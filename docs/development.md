@@ -266,6 +266,17 @@ scripts/publish-screenshots.sh <pull request> <folder>
 - Running it again replaces the artifact, so publish again after changing the interface.
 - The repository is public. Use only made-up data, and check every image for real names, addresses and hosts first.
 
+## Updates of dependencies
+
+Dependabot proposes updates every week: Go modules, npm packages, images and GitHub Actions. A version must be at least 3 days old, unless it closes a known security hole.
+
+- **Minor and patch versions** are merged by themselves once every required check has passed. This includes steps such as 0.4 to 0.5.
+- **Major versions** come one by one and wait for a maintainer.
+- **GitHub Actions** wait for a maintainer too, because GitHub does not let a workflow change workflows.
+- If somebody adds a commit to an update, it also waits.
+
+This changes `master` and the image `edge`, never a release: a maintainer decides when to publish a version. GitHub starts no other workflow after such a merge, so `edge` and the release pull request follow with the next change that a person merges.
+
 ## Container images
 
 CI publishes images for amd64 and arm64 to `ghcr.io/sealos/plotgres`, after every other check has passed.
