@@ -36,7 +36,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `PLOTGRES_DEV_PORT` | 8080 | Host port of the server |
 | `PLOTGRES_DEV_WEB_PORT` | 5173 | Port of the web app |
 | `PLOTGRES_DEV_DB_PORT` | 54329 | Host port of PostgreSQL |
-| `DOCKER_PREFIX` | `plotgres-dev` | Prefix of containers and volumes. Change it, and the three ports, to run two checkouts side by side |
+| `DOCKER_PREFIX` | `plotgres-dev` | Prefix of containers and volumes: lower-case letters, digits, hyphens and underscores, but not `_e2e` at the end. Change it, and the three ports, to run two checkouts side by side |
 | `JOBS` | 4 | Parallel jobs of `make check` |
 
 ## Layout
@@ -135,7 +135,7 @@ New screens and endpoints come with end-to-end tests. They run the production im
 | Command | What it does |
 |---|---|
 | `make e2e-up` | Builds and starts everything from nothing, then prints the address, one account per role and the logins of the sample database. Ctrl-C removes everything |
-| `make e2e-up DEV=1` | The same, with the web app from Vite, so that changes to it appear at once. Restart after changing Go code |
+| `make e2e-up DEV=1` | The same, with the web app from Vite, so that changes to it appear at once. Restart after changing Go code. Other values of `DEV` do nothing |
 | `make e2e` | Starts a new environment, runs the tests in it and removes it |
 | `make e2e-ui` | The same, in the interactive test runner. It also takes `DEV=1` |
 | `make e2e-test` | Runs the tests against a running `make e2e-up`. Give both the same variables |
@@ -177,7 +177,7 @@ test.describe("as a viewer", () => {
 `e2e/sample/shop.sql` creates `shop`, a fictional shop with data from July 2024 to June 2026. It is the same on every run, so tests can compare exact values, but "the last 30 days" is empty. Plotgres reaches it at host `postgres`, with or without TLS. `reader` can only read, `writer` can also write, and neither can read `salaries`.
 
 - `customers`, `products`, `orders` and `order_lines` are linked by foreign keys. `customers.referred_by` points to its own table, and `warehouse.returns` has a composite key.
-- `events` has 500,000 rows, with a `session_id` too large for a JavaScript number.
+- `events` has 500,000 rows, with a `session_id` too large for a JavaScript number. All events of a session have the same customer, or none.
 - `monthly_sales` is a materialized view, and `"Kundenwünsche 2025"` has names that need quotes.
 - Some `orders.note` contain HTML, line breaks or a spreadsheet formula.
 

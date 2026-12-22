@@ -11,10 +11,10 @@ function variable(name: string): string {
 /** Address of Plotgres in the browser. */
 export const url = variable("E2E_URL");
 /** Whether the web app comes from Vite instead of the production build. */
-export const development = Boolean(process.env.E2E_DEV);
+export const development = process.env.E2E_DEV === "1";
 /** Separates the output of environments that run at the same time. */
 export const prefix = variable("DOCKER_PREFIX");
-export const serverContainer = `${prefix}-e2e-server-1`;
+export const serverContainer = `${variable("E2E_PROJECT")}-server-1`;
 
 export type Role = "administrator" | "editor" | "viewer";
 

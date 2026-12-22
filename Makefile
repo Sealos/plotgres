@@ -3,6 +3,18 @@
 
 # Prefix of the containers and volumes these commands create.
 DOCKER_PREFIX ?= plotgres-dev
+# Commands below delete what this names, so no target runs with an unexpected
+# value. PREFIX_REST is what is left without all the accepted characters.
+PREFIX_REST := $(DOCKER_PREFIX)
+$(foreach character,a b c d e f g h i j k l m n o p q r s t u v w x y z 0 1 2 3 4 5 6 7 8 9 - _,\
+	$(eval PREFIX_REST := $$(subst $(character),,$$(PREFIX_REST))))
+ifneq ($(if $(DOCKER_PREFIX),,empty)$(PREFIX_REST)$(filter -% _%,$(DOCKER_PREFIX)),)
+$(error DOCKER_PREFIX may have only lower-case letters, digits, hyphens and underscores, and must start with a letter or digit)
+endif
+# The name of an end-to-end environment ends like this, so that of development must not.
+ifneq ($(filter %_e2e,$(DOCKER_PREFIX)),)
+$(error DOCKER_PREFIX must not end in _e2e, which is for the end-to-end environment)
+endif
 JOBS ?= 4
 GOTESTFLAGS ?=
 
@@ -18,12 +30,13 @@ export PLOTGRES_DEV_WEB_PORT ?= 5173
 export PLOTGRES_PUBLIC_URL ?= http://localhost:$(PLOTGRES_DEV_WEB_PORT)
 # The end-to-end environment. With DEV=1, the browser gets the web app from Vite.
 DEV ?=
-export E2E_DEV = $(DEV)
+export E2E_DEV = $(if $(filter 1,$(DEV)),1)
+export E2E_PROJECT = $(DOCKER_PREFIX)_e2e
 export E2E_PORT ?= 8090
 export E2E_WEB_PORT ?= 5183
 export E2E_DB_PORT ?= 54339
-export E2E_URL = http://localhost:$(if $(DEV),$(E2E_WEB_PORT),$(E2E_PORT))
-COMPOSE := docker compose --project-name $(DOCKER_PREFIX) --file compose.dev.yaml
+export E2E_URL = http://localhost:$(if $(E2E_DEV),$(E2E_WEB_PORT),$(E2E_PORT))
+COMPOSE := docker compose --project-name "$(DOCKER_PREFIX)" --file compose.dev.yaml
 
 # Use the host's Go if there is one, otherwise the official image. GO_DB can
 # reach the development PostgreSQL, GO_SERVER can also be reached from the host.
@@ -35,17 +48,17 @@ DEV_DB_HOST := 127.0.0.1:$(PLOTGRES_DEV_DB_PORT)
 else
 GO_IMAGE := golang:$(GO_VERSION)-alpine
 # The init process passes Ctrl-C to the whole process group, as a terminal does.
-DOCKER_GO = docker run --rm --name $(DOCKER_PREFIX)-$@ --init --env TINI_KILL_PROCESS_GROUP=1 \
+DOCKER_GO = docker run --rm --name "$(DOCKER_PREFIX)-$@" --init --env TINI_KILL_PROCESS_GROUP=1 \
 	--volume "$(CURDIR):/src" --workdir /src \
-	--volume $(DOCKER_PREFIX)-go-mod:/go/pkg/mod \
-	--volume $(DOCKER_PREFIX)-go-build:/root/.cache/go-build \
+	--volume "$(DOCKER_PREFIX)-go-mod:/go/pkg/mod" \
+	--volume "$(DOCKER_PREFIX)-go-build:/root/.cache/go-build" \
 	--env CGO_ENABLED=0
 GO = $(DOCKER_GO) $(GO_IMAGE) go
 # Every PLOTGRES_ variable of the caller, except the two whose values are only
 # valid on the host: the container has its own address and cannot see the file.
 SERVER_ENV = DATABASE_URL PLOTGRES_ENCRYPTION_KEY $(filter-out PLOTGRES_LISTEN_ADDRESS PLOTGRES_ENCRYPTION_KEY_FILE, \
 	$(filter PLOTGRES_%,$(.VARIABLES)))
-GO_DB = $(DOCKER_GO) --network $(DOCKER_PREFIX)_default $(addprefix --env ,$(sort $(SERVER_ENV))) $(GO_IMAGE) go
+GO_DB = $(DOCKER_GO) --network "$(DOCKER_PREFIX)_default"$(addprefix --env ,$(sort $(SERVER_ENV))) $(GO_IMAGE) go
 GO_SERVER = $(subst $(GO_IMAGE),--publish 127.0.0.1:$(PLOTGRES_DEV_PORT):8080 $(GO_IMAGE),$(GO_DB))
 DEV_DB_HOST := postgres:5432
 endif
@@ -97,7 +110,7 @@ db-down: ## Stop the development PostgreSQL, keeping its data
 clean: ## Remove build output and the development containers, data and caches
 	$(COMPOSE) down --volumes
 	scripts/e2e.sh --down
-	docker volume rm --force $(DOCKER_PREFIX)-go-mod $(DOCKER_PREFIX)-go-build $(DOCKER_PREFIX)-lint
+	docker volume rm --force "$(DOCKER_PREFIX)-go-mod" "$(DOCKER_PREFIX)-go-build" "$(DOCKER_PREFIX)-lint"
 	rm -rf bin web/dist
 
 .PHONY: check
@@ -107,8 +120,8 @@ check: db-up $(WEB_DEPS) $(E2E_DEPS) ## Run every check, in parallel
 
 .PHONY: lint-go
 lint-go: ## Lint the Go code
-	docker run --rm --name $(DOCKER_PREFIX)-$@ --volume "$(CURDIR):/src:ro" --workdir /src \
-		--volume $(DOCKER_PREFIX)-lint:/root/.cache \
+	docker run --rm --name "$(DOCKER_PREFIX)-$@" --volume "$(CURDIR):/src:ro" --workdir /src \
+		--volume "$(DOCKER_PREFIX)-lint:/root/.cache" \
 		golangci/golangci-lint:v$(LINT_VERSION)-alpine golangci-lint run
 
 .PHONY: test-unit
@@ -149,11 +162,11 @@ smoke-test: image ## Test the container image against a fresh PostgreSQL
 	scripts/smoke-test.sh plotgres:dev
 
 .PHONY: e2e-up
-e2e-up: $(E2E_DEPS) $(if $(DEV),$(WEB_DEPS)) ## Run Plotgres with sample data and accounts until Ctrl-C
+e2e-up: $(E2E_DEPS) $(if $(E2E_DEV),$(WEB_DEPS)) ## Run Plotgres with sample data and accounts until Ctrl-C
 	@scripts/e2e.sh
 
 .PHONY: e2e
-e2e: $(E2E_DEPS) $(if $(DEV),$(WEB_DEPS)) ## Run the end-to-end tests in a new environment
+e2e: $(E2E_DEPS) $(if $(E2E_DEV),$(WEB_DEPS)) ## Run the end-to-end tests in a new environment
 	@scripts/e2e.sh $(MAKE) --no-print-directory e2e-test
 
 .PHONY: e2e-ui
@@ -162,7 +175,7 @@ e2e-ui: ## The same, in the interactive test runner
 
 .PHONY: e2e-test
 e2e-test: $(E2E_DEPS) ## Run the end-to-end tests against a running e2e-up
-	@rm -rf e2e/test-results/$(DOCKER_PREFIX)
+	@rm -rf "e2e/test-results/$(DOCKER_PREFIX)"
 	$(E2E) pnpm test $(ARGS)
 
 .PHONY: e2e-down
