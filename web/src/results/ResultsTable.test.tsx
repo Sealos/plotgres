@@ -100,7 +100,7 @@ describe("keyboard", () => {
     press("ArrowRight", { altKey: true });
     expect(parseInt(heading.style.width)).toBe(before + 16);
     press("Enter");
-    expect(screen.getByText("Selected 100 rows by 1 column")).toBeDefined();
+    expect(screen.getByText("Selected 1 whole column")).toBeDefined();
   });
 
   it("opens a value in full, with exact numbers inside JSON", () => {
@@ -165,6 +165,59 @@ describe("changing results", () => {
     expect(screen.getAllByRole("gridcell", { selected: true }).map((cell) => cell.textContent)).toEqual(["b", "c"]);
   });
 
+  it("keeps the focus on the nearest cell when the focused row disappears", () => {
+    const { rerender } = render(table(resultFromColumns(columns, [["a", "b", "c", "d", "e"]])));
+    screen.getAllByRole("gridcell")[0]?.focus();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "End", ctrlKey: true });
+    expect(document.activeElement?.textContent).toBe("e");
+    rerender(table(resultFromColumns(columns, [["a", "b", "c"]])));
+    expect(document.activeElement?.textContent).toBe("c");
+    rerender(table(resultFromColumns(columns, [[]])));
+    expect(document.activeElement).toBe(screen.getByRole("columnheader", { name: /^id/ }));
+    // Rows that arrive later do not move the position away from the focus.
+    rerender(table(resultFromColumns(columns, [["a", "b", "c", "d", "e"]])));
+    expect(document.activeElement?.getAttribute("tabindex")).toBe("0");
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "ArrowDown" });
+    expect(document.activeElement?.textContent).toBe("a");
+  });
+
+  it("does not take the focus from elsewhere when the active row disappears", () => {
+    const page = (values: string[]) => <><button>Run</button>{table(resultFromColumns(columns, [values]))}</>;
+    const { rerender } = render(page(["a", "b"]));
+    screen.getAllByRole("gridcell")[1]?.focus();
+    const run = screen.getByRole("button", { name: "Run" });
+    run.focus();
+    rerender(page(["a"]));
+    expect(document.activeElement).toBe(run);
+    run.blur();
+    rerender(page([]));
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("drops a selection with Escape while it has no rows", () => {
+    const { rerender } = render(table(resultFromColumns(columns, [["a", "b"]])));
+    screen.getAllByRole("gridcell")[0]?.focus();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "a", ctrlKey: true });
+    rerender(table(resultFromColumns(columns, [[]])));
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    rerender(table(resultFromColumns(columns, [["a", "b"]])));
+    expect(screen.queryByText(/^Selected/)).toBeNull();
+  });
+
+  it("does not announce a selected column again for every batch of rows", () => {
+    const builder = new ResultBuilder(columns);
+    builder.append([["a"]]);
+    const { rerender } = render(table(builder.snapshot()));
+    screen.getAllByRole("gridcell")[0]?.focus();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "ArrowUp" });
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Enter" });
+    const status = screen.getByRole("status").textContent;
+    expect(status).toBe("Selected 1 whole column");
+    builder.append([["b"], ["c"]]);
+    rerender(table(builder.snapshot()));
+    expect(screen.getByRole("status").textContent).toBe(status);
+  });
+
   it("stays reachable by keyboard when there are fewer rows or other columns", () => {
     const { rerender } = render(table(resultFromColumns(columns, [["a", "b", "c"]])));
     goToEnd();
@@ -187,7 +240,7 @@ it("copies after a click on a row number, and then describes the next selection"
   expect(await screen.findByText("Copied 1 cell")).toBeDefined();
   expect(writeText).toHaveBeenCalledWith("y");
   press("a", { ctrlKey: true });
-  expect(screen.getByText("Selected 2 rows by 1 column")).toBeDefined();
+  expect(screen.getByText("Selected the whole result")).toBeDefined();
 });
 
 describe("selecting whole rows and columns", () => {

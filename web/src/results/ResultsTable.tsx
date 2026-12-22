@@ -3,6 +3,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
+  type SyntheticEvent,
   useId,
   useLayoutEffect,
   useRef,
@@ -119,6 +120,7 @@ function Grid({ result, label }: ResultsTableProps) {
   const [detail, setDetail] = useState<Position>();
   const [notice, setNotice] = useState("");
   const focusActive = useRef(false);
+  const hasFocus = useRef(false);
 
   // A newer view of the same result can have fewer rows.
   const active = { row: Math.min(position.row, rowCount - 1), column: position.column };
@@ -166,6 +168,13 @@ function Grid({ result, label }: ResultsTableProps) {
         ?.focus({ preventScroll: true });
     }
   }, [id, position]);
+
+  // The browser drops the focus without an event when the focused row disappears.
+  useLayoutEffect(() => {
+    if (hasFocus.current && document.activeElement === document.body) {
+      document.getElementById(`${id}-${String(active.row)}-${String(active.column)}`)?.focus({ preventScroll: true });
+    }
+  }, [id, active.row, active.column]);
 
   function moveTo(target: Position, extend: boolean, wholeRows = false) {
     const next = {
@@ -278,7 +287,8 @@ function Grid({ result, label }: ResultsTableProps) {
         }
         break;
       case "Escape":
-        if (selection === undefined) {
+        // Also one that is not shown, because its rows are missing for now.
+        if (intent === undefined) {
           return;
         }
         setSelection(undefined);
@@ -303,7 +313,7 @@ function Grid({ result, label }: ResultsTableProps) {
     event.preventDefault();
   }
 
-  function positionOf(event: MouseEvent): Position | undefined {
+  function positionOf(event: SyntheticEvent): Position | undefined {
     const cell = (event.target as Element).closest<HTMLElement>("[data-row]");
     return cell === null ? undefined : { row: Number(cell.dataset.row), column: Number(cell.dataset.column) };
   }
@@ -357,6 +367,18 @@ function Grid({ result, label }: ResultsTableProps) {
         aria-colcount={columns.length + 1}
         aria-multiselectable="true"
         className={styles.scroller}
+        onFocus={(event) => {
+          hasFocus.current = true;
+          // Differs after rows disappeared. It must not go back when they return.
+          const target = positionOf(event);
+          if (target !== undefined && (target.row !== position.row || target.column !== position.column)) {
+            setActive(target);
+          }
+        }}
+        onBlur={(event) => {
+          // Another window can take the focus, and the cell gets it back afterwards.
+          hasFocus.current = event.currentTarget.contains(document.activeElement);
+        }}
         onKeyDown={onKeyDown}
         onMouseDown={onMouseDown}
         onMouseMove={onMouseMove}
@@ -446,7 +468,7 @@ function Grid({ result, label }: ResultsTableProps) {
         </span>
         {result.truncated && <Badge tone="warning">Cut at the limit, more rows exist</Badge>}
         <span role="status" className={styles.notice}>
-          {notice !== "" ? notice : selection !== undefined && describe(selection)}
+          {notice !== "" ? notice : intent !== undefined && selection !== undefined && describe(intent, selection)}
         </span>
         <Button variant="quiet" icon="expand" disabled={active.row === headerRow} onClick={() => {
           setDetail(active);
@@ -475,7 +497,13 @@ function Grid({ result, label }: ResultsTableProps) {
   );
 }
 
-function describe({ top, bottom, left, right }: CellRange): string {
+/** Without the number of rows if it grows while they arrive: each change is announced. */
+function describe(intent: Selection, { top, bottom, left, right }: CellRange): string {
+  if (intent.rows === "all") {
+    return intent.columns === "all"
+      ? "Selected the whole result"
+      : `Selected ${count(right - left + 1, "whole column")}`;
+  }
   return `Selected ${count(bottom - top + 1, "row")} by ${count(right - left + 1, "column")}`;
 }
 
