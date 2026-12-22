@@ -1,0 +1,633 @@
+package dashboards
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"net/http"
+	"slices"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/parameters"
+	"github.com/Sealos/plotgres/internal/questions"
+	"github.com/Sealos/plotgres/internal/server"
+)
+
+const (
+	maxFilters            = 20
+	maxFilterDefaultBytes = 50_000 // of all filters of a dashboard
+)
+
+// filter is an input for the whole dashboard. A new one has no ID yet. People and
+// addresses know it by its name, which can change.
+type filter struct {
+	ID           string          `json:"id"`
+	Name         string          `json:"name"`
+	Label        string          `json:"label"`
+	Type         parameters.Type `json:"type"`
+	DefaultValue *string         `json:"default_value"`
+}
+
+func (f filter) equal(other filter) bool {
+	return f.Name == other.Name && f.Label == other.Label && f.Type == other.Type && textOf(f.DefaultValue) == textOf(other.DefaultValue)
+}
+
+// title is what people know the filter by.
+func (f filter) title() string {
+	if strings.TrimSpace(f.Label) == "" {
+		return f.Name
+	}
+	return f.Label
+}
+
+func textOf(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return *value
+}
+
+// filterBody is a filter as a user sees it.
+type filterBody struct {
+	filter
+	// Locked is whether it also acts on a card that the user cannot see. Then they cannot
+	// change it.
+	Locked bool `json:"locked"`
+}
+
+// mapping says which filter gives a parameter of a card its value. In a request, the name
+// is the one that the filter has in the same request.
+type mapping struct {
+	Parameter string `json:"parameter"`
+	Filter    string `json:"filter"`
+}
+
+func invalidFilter(format string, args ...any) error {
+	return server.Invalid("invalid_filter", fmt.Sprintf(format, args...))
+}
+
+func validateFilters(filters []filter) error {
+	names := map[string]bool{}
+	for i := range filters {
+		f := &filters[i]
+		switch {
+		case !parameters.ValidName(f.Name):
+			return invalidFilter("The name of a filter must have at most 63 letters, digits and underscores, and not start with a digit.")
+		case names[f.Name]:
+			return invalidFilter("There are two filters named %s.", f.Name)
+		case !f.Type.Valid():
+			return invalidFilter("The filter %s has an unknown type.", f.Name)
+		}
+		names[f.Name] = true
+		if err := server.CheckLine("filter_label", f.Label, 0, 200); err != nil {
+			return err
+		}
+		if textOf(f.DefaultValue) == "" { // An empty text is no value.
+			f.DefaultValue = nil
+			continue
+		}
+		if err := f.check(*f.DefaultValue); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkLimits compares only what the person can see, because the rest is a secret. It can
+// be more than the limits, with what others added, and must not grow then.
+func checkLimits(before, after []filter) error {
+	defaultBytes := func(filters []filter) (sum int) {
+		for _, f := range filters {
+			sum += len(textOf(f.DefaultValue))
+		}
+		return sum
+	}
+	if len(after) > max(maxFilters, len(before)) {
+		return invalidFilter("A dashboard can have at most %d filters.", maxFilters)
+	}
+	if defaultBytes(after) > max(maxFilterDefaultBytes, defaultBytes(before)) {
+		return invalidFilter("The default values of all filters can have at most %d bytes together.", maxFilterDefaultBytes)
+	}
+	return nil
+}
+
+func (f filter) check(value string) error {
+	return parameters.Parameter{Name: f.title(), Type: f.Type}.CheckValue(value)
+}
+
+func findFilters(ctx context.Context, db access.DB, dashboardID string) ([]filter, error) {
+	rows, _ := db.Query(ctx, `
+		SELECT id, name, label, type, default_value FROM plotgres.dashboard_filters
+		WHERE dashboard_id = $1 ORDER BY position, name`, dashboardID)
+	filters, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (f filter, err error) {
+		return f, row.Scan(&f.ID, &f.Name, &f.Label, &f.Type, &f.DefaultValue)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("find filters: %w", err)
+	}
+	return filters, nil
+}
+
+// feeds has the filter of each parameter of a card that has one, by its ID.
+type feeds map[string]string
+
+// findMappings returns the mappings of each card.
+func findMappings(ctx context.Context, db access.DB, dashboardID string) (map[string]feeds, error) {
+	found := map[string]feeds{}
+	rows, _ := db.Query(ctx, "SELECT card_id, parameter_name, filter_id FROM plotgres.filter_mappings WHERE dashboard_id = $1", dashboardID)
+	var cardID, parameter, filterID string
+	_, err := pgx.ForEachRow(rows, []any{&cardID, &parameter, &filterID}, func() error {
+		if found[cardID] == nil {
+			found[cardID] = feeds{}
+		}
+		found[cardID][parameter] = filterID
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("find filter mappings: %w", err)
+	}
+	return found, nil
+}
+
+// reach says on which cards a filter acts, for one user.
+type reach struct{ visible, hidden, deleted bool }
+
+// isSecret is whether the user may not know that the filter exists: its label could
+// reveal something about the cards that they cannot see. That stays so if their question
+// was deleted, because nobody knows any more who could see it.
+func (r reach) isSecret() bool { return !r.visible && (r.hidden || r.deleted) }
+
+// reachOf returns the reach of each filter that has one. cards are as the user sees them.
+func reachOf(cards []cardBody, mappings map[string]feeds) map[string]reach {
+	reaches := map[string]reach{}
+	for _, c := range cards {
+		for _, id := range mappings[c.ID] {
+			r := reaches[id]
+			r.visible = r.visible || c.Status == statusReady
+			r.hidden = r.hidden || c.Status == statusNoAccess
+			r.deleted = r.deleted || c.Status == statusQuestionDeleted
+			reaches[id] = r
+		}
+	}
+	return reaches
+}
+
+// showFilters adds the mappings to the cards that the user can see, and returns the
+// filters that they may know of.
+func showFilters(ctx context.Context, tx pgx.Tx, dashboardID string, cards []cardBody) ([]filterBody, error) {
+	filters, err := findFilters(ctx, tx, dashboardID)
+	if err != nil {
+		return nil, err
+	}
+	mappings, err := findMappings(ctx, tx, dashboardID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range cards {
+		c := &cards[i]
+		if c.Question == nil {
+			continue
+		}
+		c.Mappings = []mapping{}
+		for _, parameter := range slices.Sorted(maps.Keys(mappings[c.ID])) {
+			f, _ := withID(filters, mappings[c.ID][parameter])
+			c.Mappings = append(c.Mappings, mapping{parameter, f.Name})
+		}
+	}
+	reaches, shown := reachOf(cards, mappings), []filterBody{}
+	for _, f := range filters {
+		if r := reaches[f.ID]; !r.isSecret() {
+			shown = append(shown, filterBody{f, r.hidden})
+		}
+	}
+	return shown, nil
+}
+
+// filterState is what a dashboard has, with the cards as the user sees them.
+type filterState struct {
+	filters  []filter
+	mappings map[string]feeds // by card
+	cards    []cardBody
+	reaches  map[string]reach // by filter
+}
+
+func findFilterState(ctx context.Context, tx pgx.Tx, user server.User, dashboardID string) (state filterState, err error) {
+	if state.filters, err = findFilters(ctx, tx, dashboardID); err != nil {
+		return state, err
+	}
+	if state.mappings, err = findMappings(ctx, tx, dashboardID); err != nil {
+		return state, err
+	}
+	cards, err := findCards(ctx, tx, dashboardID)
+	if err != nil {
+		return state, err
+	}
+	state.cards, err = show(ctx, tx, user, cards)
+	state.reaches = reachOf(state.cards, state.mappings)
+	return state, err
+}
+
+// errLockedFilter is about a filter that the user can see.
+func errLockedFilter(f filter) error {
+	return &server.APIError{Status: http.StatusForbidden, Code: "filter_locked",
+		Message: fmt.Sprintf("The filter %s also acts on cards that you cannot see, so you cannot change it.", f.title())}
+}
+
+// writeFilters stores the filters of the input and what they are mapped to. If it has no
+// filters, they stay as they are, and so do the mappings of a card that leaves them out. ids
+// are those of the cards, which must have been written and their questions locked. old is
+// from before that.
+func writeFilters(ctx context.Context, tx pgx.Tx, user server.User, dashboardID string, old filterState, in input, ids []string) error {
+	given := map[string][]mapping{} // of the cards that say it
+	for i, c := range in.Cards {
+		if c.Mappings != nil {
+			given[ids[i]] = *c.Mappings
+		}
+	}
+	if in.Filters == nil && len(given) == 0 && len(old.filters) == 0 {
+		return nil
+	}
+	state, err := findFilterState(ctx, tx, user, dashboardID)
+	if err != nil {
+		return err
+	}
+	change := filterChange{filterState: state, old: old, named: map[string]filter{}}
+	if in.Filters == nil {
+		change.keepAll()
+	} else if err := change.merge(ctx, tx, *in.Filters, in.KnownFilters); err != nil {
+		return err
+	}
+	mapped, err := change.resolve(given, usedParameters(ctx, tx, user))
+	if err != nil {
+		return err
+	}
+
+	batch := &pgx.Batch{}
+	kept := make([]string, len(change.after))
+	for i, f := range change.after {
+		kept[i] = f.ID
+	}
+	batch.Queue("DELETE FROM plotgres.dashboard_filters WHERE dashboard_id = $1 AND id <> ALL ($2)", dashboardID, kept)
+	for i, f := range change.after {
+		batch.Queue(`INSERT INTO plotgres.dashboard_filters (id, dashboard_id, name, position, label, type, default_value)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)
+			ON CONFLICT (id) DO UPDATE SET name = excluded.name, position = excluded.position,
+				label = excluded.label, type = excluded.type, default_value = excluded.default_value`,
+			f.ID, dashboardID, f.Name, i+1, f.Label, f.Type, f.DefaultValue)
+	}
+	for cardID, mappings := range mapped {
+		batch.Queue("DELETE FROM plotgres.filter_mappings WHERE card_id = $1", cardID)
+		for parameter, filterID := range mappings {
+			batch.Queue(`INSERT INTO plotgres.filter_mappings (card_id, parameter_name, dashboard_id, filter_id)
+				VALUES ($1, $2, $3, $4)`, cardID, parameter, dashboardID, filterID)
+		}
+	}
+	if err := tx.SendBatch(ctx, batch).Close(); err != nil {
+		return fmt.Errorf("write filters: %w", err)
+	}
+	return nil
+}
+
+// filterChange decides what a user may change about the filters of a dashboard.
+type filterChange struct {
+	filterState             // before the change, but without the cards that it removes
+	old         filterState // with them
+	after       []filter
+	// named has the filters that the mappings of the request can name.
+	named map[string]filter
+}
+
+func withID(filters []filter, id string) (filter, bool) {
+	i := slices.IndexFunc(filters, func(f filter) bool { return f.ID == id })
+	if i < 0 {
+		return filter{}, false
+	}
+	return filters[i], true
+}
+
+// losesLastCard is whether the filter acts on nothing any more once the cards are removed.
+// One that the person did not know of goes with them. If it stayed, everyone would see it.
+func (change *filterChange) losesLastCard(f filter) bool {
+	return change.reaches[f.ID] == reach{} && change.old.reaches[f.ID] != reach{}
+}
+
+// keepAll changes no filter.
+func (change *filterChange) keepAll() {
+	for _, f := range change.filters {
+		if change.old.reaches[f.ID].isSecret() && change.losesLastCard(f) {
+			continue
+		}
+		change.after = append(change.after, f)
+		if !change.reaches[f.ID].isSecret() {
+			change.named[f.Name] = f
+		}
+	}
+}
+
+// merge makes the filters the given ones. A filter is removed only if known has it and given
+// does not: the person can have got access to its cards after they loaded the dashboard, or
+// not know that it exists. Those that act only on cards they cannot see stay as they are,
+// whatever the request says about them.
+func (change *filterChange) merge(ctx context.Context, tx pgx.Tx, given []filter, known []string) error {
+	sent := map[string]bool{}
+	for _, f := range given {
+		if f.ID == "" {
+			if err := tx.QueryRow(ctx, "SELECT gen_random_uuid()").Scan(&f.ID); err != nil {
+				return fmt.Errorf("create a filter: %w", err)
+			}
+			change.named[f.Name] = f
+			change.after = append(change.after, f)
+			continue
+		}
+		stored, ok := withID(change.filters, f.ID)
+		if !ok || sent[f.ID] {
+			return invalidFilter("A filter with an id must be on this dashboard, and only once.")
+		}
+		sent[f.ID], change.named[f.Name] = true, f
+		if r := change.reaches[f.ID]; r.hidden {
+			if r.visible && !stored.equal(f) {
+				return errLockedFilter(stored)
+			}
+			f = stored
+		}
+		change.after = append(change.after, f)
+	}
+	for i, f := range change.filters {
+		if sent[f.ID] {
+			continue
+		}
+		r := change.reaches[f.ID]
+		if slices.Contains(known, f.ID) {
+			if !r.hidden {
+				continue // Removed.
+			}
+			if r.visible {
+				return errLockedFilter(f)
+			}
+		} else if change.losesLastCard(f) {
+			continue
+		}
+		at := 0
+		if i > 0 {
+			at = slices.IndexFunc(change.after, func(other filter) bool { return other.ID == change.filters[i-1].ID }) + 1
+			if at == 0 {
+				at = len(change.after)
+			}
+		}
+		change.after = slices.Insert(change.after, at, f)
+	}
+	if err := change.checkNames(); err != nil {
+		return err
+	}
+	visible := func(filters []filter, reaches map[string]reach) []filter {
+		return slices.DeleteFunc(slices.Clone(filters), func(f filter) bool { return reaches[f.ID].isSecret() })
+	}
+	if err := checkLimits(visible(change.filters, change.old.reaches), visible(change.after, change.reaches)); err != nil {
+		return err
+	}
+	for _, f := range visible(change.after, change.reaches) {
+		if _, ok := change.named[f.Name]; !ok {
+			change.named[f.Name] = f
+		}
+	}
+	return nil
+}
+
+// checkNames refuses a name that a filter which stays has. This is the only thing that
+// somebody can learn about one that they cannot see.
+func (change *filterChange) checkNames() error {
+	names := map[string]bool{}
+	for _, f := range change.after {
+		if names[f.Name] {
+			return server.Invalid("filter_name_taken", fmt.Sprintf(
+				"This dashboard already has another filter named %s, which you may not be able to see. Choose another name.", f.Name))
+		}
+		names[f.Name] = true
+	}
+	return nil
+}
+
+// resolve validates the mappings and returns the new ones, by card. A card that is not in
+// given keeps those that it has.
+func (change *filterChange) resolve(given map[string][]mapping, used parametersOf) (map[string]feeds, error) {
+	resolved := map[string]feeds{}
+	for _, c := range change.cards {
+		mappings, isGiven := given[c.ID]
+		before := change.mappings[c.ID]
+		switch {
+		case c.Kind == textCard && isGiven:
+			return nil, invalidCard("Only a question can have filters.")
+		case c.Question == nil:
+			// The user could see it when they began. What is hidden now stays as it is.
+			continue
+		case !isGiven:
+			for _, parameter := range slices.Sorted(maps.Keys(before)) {
+				if f, ok := withID(change.after, before[parameter]); ok {
+					if err := change.checkFit(c, parameter, f, used); err != nil {
+						return nil, err
+					}
+				}
+			}
+			continue
+		}
+		next := feeds{}
+		for _, m := range mappings {
+			if next[m.Parameter] != "" {
+				return nil, invalidFilter("The parameter %.63q of a card has two filters.", m.Parameter)
+			}
+			f, ok := change.named[m.Filter]
+			if !ok {
+				return nil, invalidFilter("A card uses the filter %.63q, which this dashboard does not have.", m.Filter)
+			}
+			if before[m.Parameter] != f.ID && change.reaches[f.ID].hidden {
+				return nil, errLockedFilter(f)
+			}
+			if err := change.checkFit(c, m.Parameter, f, used); err != nil {
+				return nil, err
+			}
+			next[m.Parameter] = f.ID
+		}
+		for parameter, id := range before {
+			if next[parameter] != id && change.reaches[id].hidden {
+				f, _ := withID(change.filters, id)
+				return nil, errLockedFilter(f)
+			}
+		}
+		resolved[c.ID] = next
+	}
+	return resolved, nil
+}
+
+// checkFit looks only at what changes. A mapping can have stopped to fit because the
+// question changed, and that must not keep people from saving something else.
+func (change *filterChange) checkFit(c cardBody, parameter string, f filter, used parametersOf) error {
+	if stored, ok := withID(change.filters, f.ID); ok && change.mappings[c.ID][parameter] == f.ID && stored.Type == f.Type {
+		return nil
+	}
+	declared, err := used(c.Question.ID)
+	if err != nil {
+		return err
+	}
+	return f.checkParameter(c.Question.Name, declared, parameter)
+}
+
+// parametersOf returns the parameters that a question uses.
+type parametersOf func(questionID string) ([]parameters.Parameter, error)
+
+// usedParameters reads each question once, and only if it is asked for, because the cards
+// come without their SQL and definitions, which can be long.
+func usedParameters(ctx context.Context, tx pgx.Tx, user server.User) parametersOf {
+	found := map[string][]parameters.Parameter{}
+	return func(questionID string) ([]parameters.Parameter, error) {
+		if used, ok := found[questionID]; ok {
+			return used, nil
+		}
+		q, _, err := questions.Open(ctx, tx, user, questionID)
+		if err != nil {
+			return nil, err
+		}
+		found[questionID], err = q.UsedParameters()
+		return found[questionID], err
+	}
+}
+
+var typeWords = map[parameters.Type]string{
+	parameters.Text: "text", parameters.Integer: "whole number", parameters.Number: "number", parameters.Boolean: "true or false",
+	parameters.Date: "date", parameters.Timestamp: "date and time", parameters.UUID: "UUID",
+}
+
+// checkParameter refuses a parameter of another type, because no value would be right for both.
+func (f filter) checkParameter(question string, declared []parameters.Parameter, name string) error {
+	for _, p := range declared {
+		if p.Name != name {
+			continue
+		}
+		if p.Type != f.Type {
+			return invalidFilter("The filter %s has the type %q, but the parameter %s of %s has the type %q. Use one filter for each type.",
+				f.title(), typeWords[f.Type], name, question, typeWords[p.Type])
+		}
+		return nil
+	}
+	return invalidFilter("%s has no parameter %.63q.", question, name)
+}
+
+// FilterValues are what a person chose, by the name of the filter. An empty text is no value.
+type FilterValues map[string]string
+
+// CardQuery is what a card runs.
+type CardQuery struct {
+	QuestionID string
+	// fed has the filter of each parameter that has one.
+	fed map[string]filter
+}
+
+// CardToRun returns the question of a card and its filters, or access.ErrNotFound. version
+// is the one of the dashboard that the client shows, or nil for whichever there is: with
+// another one, the filters, their defaults or their mappings could be others than those on
+// the screen. The caller checks the user's access to the question.
+func CardToRun(ctx context.Context, tx pgx.Tx, dashboardID, cardID string, version *int) (CardQuery, error) {
+	card := CardQuery{fed: map[string]filter{}}
+	var current int
+	err := tx.QueryRow(ctx, "SELECT version FROM plotgres.dashboards WHERE id = $1", dashboardID).Scan(&current)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return card, access.ErrNotFound
+	case err != nil:
+		return card, fmt.Errorf("find the version of a dashboard: %w", err)
+	case version != nil && *version != current:
+		return card, errVersionConflict
+	}
+	rows, _ := tx.Query(ctx, `
+		SELECT question_id FROM plotgres.cards
+		WHERE id = $1 AND dashboard_id = $2 AND question_id IS NOT NULL`, cardID, dashboardID)
+	questionID, err := pgx.CollectExactlyOneRow(rows, pgx.RowTo[string])
+	if errors.Is(err, pgx.ErrNoRows) {
+		return card, access.ErrNotFound
+	}
+	if err != nil {
+		return card, fmt.Errorf("find the question of a card: %w", err)
+	}
+	card.QuestionID = questionID
+
+	rows, _ = tx.Query(ctx, `
+		SELECT m.parameter_name, f.id, f.name, f.label, f.type, f.default_value
+		FROM plotgres.filter_mappings m
+		JOIN plotgres.dashboard_filters f ON f.id = m.filter_id
+		WHERE m.card_id = $1`, cardID)
+	var (
+		parameter string
+		f         filter
+	)
+	_, err = pgx.ForEachRow(rows, []any{&parameter, &f.ID, &f.Name, &f.Label, &f.Type, &f.DefaultValue}, func() error {
+		card.fed[parameter] = f
+		return nil
+	})
+	if err != nil {
+		return card, fmt.Errorf("find the filters of a card: %w", err)
+	}
+	return card, nil
+}
+
+// Values gives the parameters that the card's question uses, as it is now, the values of the
+// filters. A filter without a value leaves its parameters alone, so they have their own
+// defaults. Nothing else can set a parameter of a card.
+func (c CardQuery) Values(given FilterValues, declared []parameters.Parameter) (parameters.Values, error) {
+	known := map[string]bool{}
+	for _, f := range c.fed {
+		known[f.Name] = true
+	}
+	for name := range given {
+		if !known[name] {
+			// Also for a filter of other cards, whose existence can be a secret.
+			return nil, server.Invalid("unknown_filter", fmt.Sprintf("This card has no filter named %.63q.", name))
+		}
+	}
+	values := parameters.Values{}
+	found := map[string]bool{}
+	for _, p := range declared {
+		f, ok := c.fed[p.Name]
+		if !ok {
+			continue
+		}
+		value := f.value(given)
+		needsValue := value == "" && p.Required && p.DefaultValue == nil
+		switch {
+		case p.Type != f.Type:
+			if needsValue {
+				return nil, errOutdatedFilter(f)
+			}
+			continue
+		case needsValue:
+			return nil, server.Invalid("filter_required", fmt.Sprintf("Enter a value for the filter %s.", f.title()))
+		case value != "":
+			if err := f.check(value); err != nil {
+				return nil, err
+			}
+			values[p.Name] = &value
+		}
+		found[p.Name] = true
+	}
+	for parameter, f := range c.fed {
+		// Rows that ignore a filter would look as if they were filtered.
+		if !found[parameter] && f.value(given) != "" {
+			return nil, errOutdatedFilter(f)
+		}
+	}
+	return values, nil
+}
+
+func errOutdatedFilter(f filter) error {
+	return server.Invalid("filter_outdated", fmt.Sprintf(
+		"The filter %s does not fit this card any more, because its question changed. Someone who can edit the dashboard can map it again.", f.title()))
+}
+
+func (f filter) value(given FilterValues) string {
+	if value := given[f.Name]; value != "" {
+		return value
+	}
+	return textOf(f.DefaultValue)
+}

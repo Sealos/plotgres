@@ -2,6 +2,7 @@ import { type KeyboardEvent, useEffect, useMemo, useState } from "react";
 import { GridLayout, type Layout, useContainerWidth } from "react-grid-layout";
 import "react-grid-layout/css/styles.css";
 
+import { ApiError } from "../api/errors";
 import { describeError, toApiError } from "../api/failures";
 import type { Dashboard, Question, QuestionSummary } from "../api/types";
 import { useLatest } from "../app/late";
@@ -13,10 +14,12 @@ import { PageHeader } from "../shell/AppShell";
 import { Button, Dialog, EmptyState, IconButton, Menu, MenuItem, useToast } from "../ui";
 import { AddQuestionDialog } from "./AddQuestionDialog";
 import { CardFrame, nameOf, withAnswer } from "./CardFrame";
-import { type EditedCard, newQuestionCard, rebase, toDashboardInput, toEdited } from "./cards";
-import { type DashboardDetails, DashboardDetailsDialog } from "./DashboardDialog";
+import { type EditedCard, type EditedDetails, idsOf, newQuestionCard, rebase, rebaseFilters, sharedName, toDashboardInput, toEdited } from "./cards";
+import { DashboardDetailsDialog } from "./DashboardDialog";
 import styles from "./DashboardEditor.module.css";
 import { type DashboardDraft, dashboardDraftName, toDashboardDraft } from "./draft";
+import { fitted } from "./filters";
+import { FiltersDialog } from "./FiltersDialog";
 import { gap, gridColumns, rowHeight } from "./grid";
 import { arrange, type Direction, freePlace, moveStep, withPlaces } from "./layout";
 import { TextDialog } from "./TextDialog";
@@ -82,7 +85,7 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
   const { api, user } = useSession();
   const toast = useToast();
   const [before] = useState(() => ({ details: detailsOf(dashboard), cards: arrange(dashboard.cards.map(toEdited)) }));
-  const [details, setDetails] = useState(draft?.details ?? before.details);
+  const [details, setDetails] = useState<EditedDetails>({ ...before.details, ...draft?.details });
   const [cards, setCards] = useState<readonly EditedCard[]>(
     // New cards get other keys, because the count started again if the page was reloaded.
     () => draft?.cards.map((card) => (card.id === undefined ? { ...card, key: newKey() } : card)) ?? before.cards,
@@ -93,7 +96,7 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
   const adding = useLatest();
   const deciding = useLatest();
   const editing = useLatest();
-  const [dialog, setDialog] = useState<"details" | "question" | "conflict">();
+  const [dialog, setDialog] = useState<"details" | "filters" | "question" | "conflict">();
   /** The card whose text is edited, or "new". */
   const [writing, setWriting] = useState<EditedCard | "new">();
   const [saving, setSaving] = useState(false);
@@ -123,7 +126,7 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
     setDialog(undefined);
   };
 
-  const openUnlessSaving = (what: "details" | "question" | "text") => {
+  const openUnlessSaving = (what: "details" | "filters" | "question" | "text") => {
     if (saving) {
       return;
     }
@@ -202,15 +205,26 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
     document.getElementById("content")?.focus({ preventScroll: true });
   };
 
+  /** What to save, over the version that was edited or a newer one. */
+  async function inputFor(over: Dashboard | undefined) {
+    if (over === undefined) {
+      return toDashboardInput(details, cards, version);
+    }
+    const filters = rebaseFilters(details.filters, over);
+    const taken = sharedName(filters);
+    if (taken !== undefined) {
+      throw new ApiError("filter_name_taken", `Someone else added a filter named ${taken}, which also acts on cards that you cannot see. Give yours another name.`);
+    }
+    const rebased = arrange(rebase(cards, over, details.filters));
+    const fitting = await Promise.all(rebased.map(async (card) => (card.id === undefined ? await fitted(api, card, filters) : card)));
+    return toDashboardInput({ ...details, filters, known: idsOf(over.filters) }, fitting, over.version);
+  }
+
   async function save(over?: Dashboard) {
     setSaving(true);
     const signal = editing.begin();
     try {
-      const input = toDashboardInput(
-        details,
-        over === undefined ? cards : arrange(rebase(cards, over)),
-        over?.version ?? version,
-      );
+      const input = await inputFor(over);
       const saved = await api.request<Dashboard>(`/api/dashboards/${dashboard.id}`, { method: "PUT", body: input });
       if (signal.aborted) {
         // The person left, and may be anywhere by now.
@@ -295,6 +309,7 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
           <>
             <Button icon="plus" aria-disabled={saving} onClick={() => { openUnlessSaving("question"); }}>Add question</Button>
             <Button icon="plus" aria-disabled={saving} onClick={() => { openUnlessSaving("text"); }}>Add text</Button>
+            <Button aria-disabled={saving} onClick={() => { openUnlessSaving("filters"); }}>Filters</Button>
             <Button aria-disabled={saving} onClick={() => { openUnlessSaving("details"); }}>Name and refresh</Button>
             <Button variant="quiet" onClick={() => { void onClose(); }}>Cancel</Button>
             <Button variant="primary" pending={saving} onClick={() => { void save(); }}>Save</Button>
@@ -364,6 +379,23 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
       </div>
       <AddQuestionDialog open={dialog === "question"} onClose={close} onAdd={addQuestion} />
       <TextDialog card={writing} onClose={() => { setWriting(undefined); }} onSubmit={writeText} />
+      <FiltersDialog
+        open={dialog === "filters"}
+        filters={details.filters ?? []}
+        // With the questions as they are now, because their parameters can have changed.
+        // Without those that this person could not see when they began, because saving leaves these as they are.
+        cards={cards.map((card) => (card.status === "ready" ? withNewest(card, newest) : card))}
+        onClose={close}
+        onChange={({ filters, cards: mapped }) => {
+          setDetails({ ...details, filters });
+          setCards((current) =>
+            current.map((card) => {
+              const mappings = mapped.find(({ key }) => key === card.key)?.mappings;
+              return mappings === undefined || mappings === card.mappings ? card : { ...card, mappings };
+            }),
+          );
+        }}
+      />
       <DashboardDetailsDialog
         open={dialog === "details"}
         title="Name and refresh"
@@ -371,7 +403,7 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
         details={details}
         onClose={close}
         onSubmit={(next) => {
-          setDetails(next);
+          setDetails({ ...details, ...next });
           close();
         }}
       />
@@ -408,6 +440,7 @@ function withNewest(card: EditedCard, { cards }: Dashboard): EditedCard {
   return shown;
 }
 
-const contentOf = (details: DashboardDetails, cards: readonly EditedCard[]) => JSON.stringify(toDashboardInput(details, cards, 0));
+const contentOf = (details: EditedDetails, cards: readonly EditedCard[]) => JSON.stringify(toDashboardInput(details, cards, 0));
 
-const detailsOf = ({ name, description, refresh_seconds }: Dashboard): DashboardDetails => ({ name, description, refresh_seconds });
+const detailsOf = ({ name, description, refresh_seconds, filters }: Dashboard): EditedDetails =>
+  ({ name, description, refresh_seconds, filters, known: idsOf(filters) });

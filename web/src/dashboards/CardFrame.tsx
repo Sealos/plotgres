@@ -60,7 +60,7 @@ export function CardFrame({ card, run: last, heading, actions }: CardFrameProps)
           {actions}
         </header>
       )}
-      <div className={styles.content}>
+      <div className={styles.content} data-outdated={last?.outdated === true || undefined}>
         <ErrorBoundary title="This card cannot be shown" resetKey={run?.execution}>
           <Content card={card} run={run} />
         </ErrorBoundary>

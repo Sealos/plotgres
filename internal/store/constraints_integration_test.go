@@ -28,6 +28,12 @@ func TestConstraintsKeepInvalidStatesOut(t *testing.T) {
 			VALUES ('00000000-0000-0000-0000-000000000004', 'D', '00000000-0000-0000-0000-000000000001');
 		INSERT INTO plotgres.cards (dashboard_id, kind, question_id, x, y, width, height)
 			VALUES ('00000000-0000-0000-0000-000000000004', 'question', '00000000-0000-0000-0000-000000000003', 6, 0, 6, 1);
+		INSERT INTO plotgres.dashboard_filters (dashboard_id, name, position, label, type)
+			VALUES ('00000000-0000-0000-0000-000000000004', 'f', 1, '', 'text');
+		INSERT INTO plotgres.filter_mappings (card_id, parameter_name, dashboard_id, filter_id)
+			SELECT c.id, 'p', c.dashboard_id, f.id FROM plotgres.cards c, plotgres.dashboard_filters f;
+		INSERT INTO plotgres.dashboards (id, name, created_by)
+			VALUES ('00000000-0000-0000-0000-000000000006', 'Other', '00000000-0000-0000-0000-000000000001');
 		INSERT INTO plotgres.visualizations (question_id, type, stacked, show_legend, show_labels)
 			VALUES ('00000000-0000-0000-0000-000000000003', 'table', false, false, false);
 		INSERT INTO plotgres.executions (id, user_id, kind, sql)
@@ -83,6 +89,12 @@ func TestConstraintsKeepInvalidStatesOut(t *testing.T) {
 		"UPDATE plotgres.builder_filters SET operator = 'like'":                                                "23514",
 		"UPDATE plotgres.builder_filters SET parameter_name = 'p'":                                             "23503",
 		"UPDATE plotgres.builder_filters SET json_path = '{}'":                                                 "23514",
+		"UPDATE plotgres.dashboard_filters SET name = '1'":                                                     "23514",
+		"UPDATE plotgres.dashboard_filters SET type = 'money'":                                                 "23514",
+		"UPDATE plotgres.dashboard_filters SET default_value = ''":                                             "23514",
+		"UPDATE plotgres.filter_mappings SET filter_id = gen_random_uuid()":                                    "23503",
+		"INSERT INTO plotgres.dashboard_filters (dashboard_id, name, position, label, type) SELECT dashboard_id, name, 2, '', 'text' FROM plotgres.dashboard_filters": "23505",
+		"UPDATE plotgres.filter_mappings SET dashboard_id = '00000000-0000-0000-0000-000000000006'":                                                                   "23503",
 	} {
 		_, err := pool.Exec(t.Context(), sql)
 		code := ""
