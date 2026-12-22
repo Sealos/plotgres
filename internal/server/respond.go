@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"log/slog"
 	"net/http"
 )
 
@@ -30,6 +31,19 @@ type errorDetail struct {
 // code; message is for people and must not contain internal details.
 func WriteError(w http.ResponseWriter, r *http.Request, status int, code, message string) {
 	WriteJSON(w, status, errorBody{errorDetail{code, message, requestID(r.Context())}})
+}
+
+// WriteFailure reports an unexpected error: the cause goes to the log only.
+func WriteFailure(w http.ResponseWriter, r *http.Request, logger *slog.Logger, err error) {
+	// A client that left does not need an answer, and is not a fault.
+	if r.Context().Err() == nil {
+		logger.LogAttrs(r.Context(), slog.LevelError, "request failed", append(RequestAttrs(r.Context()), slog.Any("error", err))...)
+	}
+	writeInternalError(w, r)
+}
+
+func writeInternalError(w http.ResponseWriter, r *http.Request) {
+	WriteError(w, r, http.StatusInternalServerError, "internal_error", "Something went wrong. The server log has the details.")
 }
 
 func notFound(w http.ResponseWriter, r *http.Request) {

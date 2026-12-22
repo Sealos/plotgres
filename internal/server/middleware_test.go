@@ -38,6 +38,7 @@ func TestRequestLogOmitsSecrets(t *testing.T) {
 	options.Logger = slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
 	r := httptest.NewRequest("POST", "/api/share/secret-path?q=secret-query", strings.NewReader("secret-body"))
+	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Authorization", "Bearer secret-header")
 	r.Header.Set("Cookie", "session=secret-cookie")
 	w := httptest.NewRecorder()
@@ -111,6 +112,7 @@ func TestBodyLimit(t *testing.T) {
 	send := func(size int, length int64) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("POST", "/api/x", bytes.NewReader(make([]byte, size)))
 		r.ContentLength = length
+		r.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)
 		return w
