@@ -6,7 +6,7 @@ import type { Account } from "../api/types";
 export interface Session {
   user: Account;
   api: ApiClient;
-  /** Grows each time the user signs in again after the session ended, when failed requests are worth repeating. */
+  /** Grows each time the user signs in again after the session ended, also in another tab, when failed requests are worth repeating. */
   renewals: number;
   /** While the user has to sign in again, nothing works. */
   ended: boolean;

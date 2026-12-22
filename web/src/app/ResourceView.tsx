@@ -12,14 +12,16 @@ interface ResourceViewProps<T> {
   failed: string;
   /** Where to go from something that does not exist. */
   back?: { to: string; label: string };
+  /** Shown below the message about something that does not exist. */
+  missing?: ReactNode;
   children: (data: T) => ReactNode;
 }
 
 /** What is shown while something loads, if it cannot be loaded, and then the thing itself. */
-export function ResourceView<T>({ resource, loading, failed, back, children }: ResourceViewProps<T>) {
+export function ResourceView<T>({ resource, loading, failed, back, missing, children }: ResourceViewProps<T>) {
   const { data, error, reload } = resource;
-  const missing = error?.status === 404;
-  if (data !== undefined && !missing) {
+  const notFound = error?.status === 404;
+  if (data !== undefined && !notFound) {
     return (
       <>
         {error !== undefined && (
@@ -35,17 +37,20 @@ export function ResourceView<T>({ resource, loading, failed, back, children }: R
     return <LoadingState>{loading}</LoadingState>;
   }
   return (
-    <ErrorState
-      title={missing ? "Not found" : failed}
-      requestId={missing ? undefined : error.requestId}
-      action={
-        <>
-          {!missing && <Button onClick={reload}>Try again</Button>}
-          {back !== undefined && <LinkButton to={back.to}>{back.label}</LinkButton>}
-        </>
-      }
-    >
-      {error.message}
-    </ErrorState>
+    <>
+      <ErrorState
+        title={notFound ? "Not found" : failed}
+        requestId={notFound ? undefined : error.requestId}
+        action={
+          <>
+            {!notFound && <Button onClick={reload}>Try again</Button>}
+            {back !== undefined && <LinkButton to={back.to}>{back.label}</LinkButton>}
+          </>
+        }
+      >
+        {error.message}
+      </ErrorState>
+      {notFound && missing}
+    </>
   );
 }

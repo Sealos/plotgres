@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { useSession } from "../session/session";
+import { isLowerRole, type Role } from "../shell/navigation";
 import { isAborted, type ApiError } from "./errors";
 import { toApiError } from "./failures";
 
@@ -18,16 +19,25 @@ export interface Resource<T> {
 interface Answer<T> {
   path: string;
   attempt: string;
+  /** Of the user when it was asked for. */
+  role: Role;
   data?: T | undefined;
   error?: ApiError;
 }
 
-/** Loads what is at an address of the API. Without an address it waits. */
+/** While something loads, an earlier answer about it stays, but not one that a higher role got. */
+const isShown = <T>(answer: Answer<T> | undefined, path: string | undefined, role: Role): answer is Answer<T> =>
+  answer !== undefined && answer.path === path && !isLowerRole(role, answer.role);
+
+/**
+ * Loads what is at an address of the API. Without an address it waits. It loads again when
+ * the role of the user changes. After a change to a lower one, it forgets what it had.
+ */
 export function useResource<T>(path: string | undefined): Resource<T> {
-  const { api, renewals } = useSession();
+  const { api, renewals, user: { role } } = useSession();
   const [reloads, setReloads] = useState(0);
   const [answer, setAnswer] = useState<Answer<T>>();
-  const attempt = `${String(renewals)} ${String(reloads)}`;
+  const attempt = `${role} ${String(renewals)} ${String(reloads)}`;
 
   useEffect(() => {
     if (path === undefined) {
@@ -35,23 +45,23 @@ export function useResource<T>(path: string | undefined): Resource<T> {
     }
     const controller = new AbortController();
     api.request<T>(path, { signal: controller.signal }).then(
-      (data) => { setAnswer({ path, attempt, data }); },
+      (data) => { setAnswer({ path, attempt, role, data }); },
       (error: unknown) => {
         if (!isAborted(error, controller.signal)) {
           setAnswer((before) => ({
             path,
             attempt,
+            role,
             error: toApiError(error),
-            data: before?.path === path ? before.data : undefined,
+            data: isShown(before, path, role) ? before.data : undefined,
           }));
         }
       },
     );
     return () => { controller.abort(); };
-  }, [api, path, attempt]);
+  }, [api, path, attempt, role]);
 
-  // An answer about another address is not shown while this one loads.
-  const current = answer !== undefined && answer.path === path ? answer : undefined;
+  const current = isShown(answer, path, role) ? answer : undefined;
   return {
     data: current?.data,
     error: current?.attempt === attempt ? current.error : undefined,
@@ -59,8 +69,8 @@ export function useResource<T>(path: string | undefined): Resource<T> {
     reload: useCallback(() => { setReloads((count) => count + 1); }, []),
     replace: useCallback((data: T) => {
       if (path !== undefined) {
-        setAnswer({ path, attempt, data });
+        setAnswer({ path, attempt, role, data });
       }
-    }, [path, attempt]),
+    }, [path, attempt, role]),
   };
 }

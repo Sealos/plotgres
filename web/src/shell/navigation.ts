@@ -14,6 +14,11 @@ export const roleNames: Record<Role, string> = {
   viewer: "Viewer",
 };
 
+const ranks: Record<Role, number> = { viewer: 0, editor: 1, administrator: 2 };
+
+/** Whether a role may see less than another one. */
+export const isLowerRole = (role: Role, than: Role) => ranks[role] < ranks[than];
+
 export interface NavigationItem {
   label: string;
   path: string;

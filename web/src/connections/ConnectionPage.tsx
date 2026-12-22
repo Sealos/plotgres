@@ -1,6 +1,6 @@
 import { useNavigate, useParams } from "react-router";
 
-import type { ConnectionDetails, ConnectionSummary } from "../api/types";
+import { type ConnectionSummary, hasDetails } from "../api/types";
 import { useResource } from "../api/useResource";
 import { LinkButton } from "../app/LinkButton";
 import { ResourceView } from "../app/ResourceView";
@@ -65,14 +65,14 @@ function Connection({ connection, section }: { connection: ConnectionSummary; se
         title={name}
         actions={access === "sql" && <LinkButton to={newQuestionPath(id)} icon="plus">New question</LinkButton>}
       />
-      {user.role === "administrator" ? (
+      {user.role === "administrator" && hasDetails(connection) ? (
         <Tabs
           label="Connection"
           selected={section}
           onSelect={(next) => { void navigate(next === "settings" ? `/connections/${id}` : `/connections/${id}/${next}`); }}
           tabs={[
-            { id: "settings", label: "Settings", content: <ConnectionEditor connection={connection as ConnectionDetails} /> },
-            { id: "access", label: "Access", content: <AccessEditor connection={connection as ConnectionDetails} /> },
+            { id: "settings", label: "Settings", content: <ConnectionEditor connection={connection} /> },
+            { id: "access", label: "Access", content: <AccessEditor connection={connection} /> },
             { id: "schema", label: "Schema", content: <Schema connectionId={id} /> },
           ]}
         />

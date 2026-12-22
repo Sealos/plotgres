@@ -7,10 +7,13 @@ import { useConnections } from "../app/connections";
 import { LinkButton } from "../app/LinkButton";
 import { ResourceView } from "../app/ResourceView";
 import { useSession } from "../session/session";
+import { isLowerRole } from "../shell/navigation";
 import { EmptyState } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
+import { newDraftName } from "./draft";
 import { QuestionView } from "./QuestionView";
 import { SqlQuestion } from "./SqlQuestion";
+import { UnsavedSql } from "./UnsavedSql";
 
 const back = { to: "/questions", label: "Go to the questions" };
 
@@ -22,22 +25,34 @@ const usable = (connections: readonly ConnectionSummary[]) => connections.filter
  */
 export function QuestionPage() {
   const { id = "" } = useParams();
+  const { user: { role } } = useSession();
   const [created, setCreated] = useState<Question>();
-  const [shown, setShown] = useState({ id, screen: 0 });
-  if (shown.id !== id) {
+  const [knownRole, setKnownRole] = useState(role);
+  if (knownRole !== role) {
+    setKnownRole(role);
+    if (isLowerRole(role, knownRole)) {
+      // The screen starts again with what the role may see, which has to be loaded.
+      setCreated(undefined);
+    }
+  }
+  // Another draft is another new question.
+  const [search] = useSearchParams();
+  const place = id === newDraftName ? `${id} ${search.get("draft") ?? ""}` : id;
+  const [shown, setShown] = useState({ place, screen: 0 });
+  if (shown.place !== place) {
     const same = created?.id === id;
-    setShown({ id, screen: same ? shown.screen : shown.screen + 1 });
+    setShown({ place, screen: same ? shown.screen : shown.screen + 1 });
     if (!same) {
       setCreated(undefined);
     }
   }
-  const isNew = id === "new" || created?.id === id;
+  const isNew = id === newDraftName || created?.id === id;
   const question = useResource<Question>(isNew ? undefined : `/api/questions/${encodeURIComponent(id)}`);
 
   return isNew ? (
     <NewQuestion key={shown.screen} onCreated={setCreated} />
   ) : (
-    <ResourceView resource={question} loading="Loading the question" failed="The question could not be loaded" back={back}>
+    <ResourceView resource={question} loading="Loading the question" failed="The question could not be loaded" back={back} missing={<UnsavedSql key={id} name={id} />}>
       {(data) => <SavedQuestion key={shown.screen} question={data} onCreated={setCreated} />}
     </ResourceView>
   );
@@ -68,9 +83,15 @@ function NewQuestion({ onCreated }: { onCreated: (question: Question) => void })
                 ? "Connect a PostgreSQL database first."
                 : "Writing SQL needs the access level SQL on a connection. An administrator can give it to you."}
             </EmptyState>
+            <UnsavedSql name={newDraftName} />
           </>
         ) : (
-          <SqlQuestion connections={usable(items)} connectionId={search.get("connection") ?? undefined} onCreated={onCreated} />
+          <SqlQuestion
+            connections={usable(items)}
+            connectionId={search.get("connection") ?? undefined}
+            continues={search.get("draft") ?? undefined}
+            onCreated={onCreated}
+          />
         )
       }
     </ResourceView>
@@ -80,7 +101,7 @@ function NewQuestion({ onCreated }: { onCreated: (question: Question) => void })
 function SavedQuestion({ question, onCreated }: { question: Question; onCreated: (question: Question) => void }) {
   const connections = useConnections();
   if (question.access !== "sql" || question.sql === undefined) {
-    return <QuestionView question={question} />;
+    return <QuestionView question={question} notice={<UnsavedSql name={question.id} />} />;
   }
   return (
     <ResourceView resource={connections} loading="Loading the connections" failed="The connections could not be loaded">

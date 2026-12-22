@@ -10,13 +10,17 @@ import { ResourceView } from "../app/ResourceView";
 import { SearchField } from "../app/SearchField";
 import { matches } from "../app/search";
 import { TimeAgo } from "../app/TimeAgo";
+import { writeDraft } from "../session/drafts";
+import { useSession } from "../session/session";
 import { PageHeader } from "../shell/AppShell";
 import { Badge, EmptyState, IconButton, type ListColumn, ListTable, Menu, MenuItem } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
+import { UnlistedSql } from "./UnsavedSql";
 import { visualizationNames } from "./visualization";
 
 export function QuestionsPage() {
   usePageTitle("Questions");
+  const { user } = useSession();
   const questions = useResource<{ questions: readonly QuestionSummary[] }>("/api/questions");
   const { data: connections } = useConnections();
   const [search, setSearch] = useState("");
@@ -51,6 +55,7 @@ export function QuestionsPage() {
         title="Questions"
         actions={canWrite && <LinkButton to="/questions/new" icon="plus">New question</LinkButton>}
       />
+      {questions.data !== undefined && <UnlistedSql listed={questions.data.questions} />}
       <ResourceView resource={questions} loading="Loading the questions" failed="The questions could not be loaded">
         {({ questions: items }) => {
           if (items.length === 0) {
@@ -82,7 +87,12 @@ export function QuestionsPage() {
         kind="question"
         item={deleting && { path: `/api/questions/${deleting.id}`, name: deleting.name }}
         onClose={() => { setDeleting(undefined); }}
-        onDeleted={questions.reload}
+        onDeleted={() => {
+          if (deleting !== undefined) {
+            writeDraft(user.id, deleting.id, undefined);
+          }
+          questions.reload();
+        }}
       >
         <p>Its cards on dashboards will say that the question is gone. This cannot be undone.</p>
       </DeleteDialog>

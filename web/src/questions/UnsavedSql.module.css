@@ -1,0 +1,25 @@
+.unsaved {
+  display: grid;
+  gap: var(--space-2);
+  margin-block: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-left: 3px solid var(--color-emphasis);
+  background: var(--color-surface);
+}
+
+.unsaved h2 {
+  overflow-wrap: anywhere;
+}
+
+.unsaved pre {
+  max-height: 14rem;
+  margin: 0;
+  overflow: auto;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
