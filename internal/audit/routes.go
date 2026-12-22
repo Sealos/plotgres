@@ -74,18 +74,20 @@ func filter(r *http.Request) (conditions []string, args []any, err error) {
 			add(condition, at)
 		}
 	}
-	if before := query.Get("before"); before != "" {
-		id, err := access.ParseID(before)
-		if err != nil {
-			return nil, nil, err
+	if value, last, found := server.ParseCursor(r); found {
+		at, timeErr := time.Parse(time.RFC3339Nano, value)
+		id, idErr := access.ParseID(last)
+		if timeErr != nil || idErr != nil {
+			return nil, nil, server.ErrInvalidCursor
 		}
-		add("(e.occurred_at, e.id) < (SELECT occurred_at, id FROM plotgres.audit_events WHERE id = $)", id)
+		args = append(args, at, id)
+		conditions = append(conditions, fmt.Sprintf("(e.occurred_at, e.id) < ($%d, $%d)", len(args)-1, len(args)))
 	}
 	return conditions, args, nil
 }
 
-// list answers with one page, newest first. The parameter before is the last event
-// of the previous page.
+// list answers with one page, newest first. The parameter before is the
+// next_before of the previous page.
 func (s *Service) list(w http.ResponseWriter, r *http.Request) {
 	conditions, args, err := filter(r)
 	var events []eventBody
@@ -99,7 +101,9 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) {
 	var next *string // nil on the last page
 	if len(events) > pageSize {
 		events = events[:pageSize]
-		next = &events[pageSize-1].ID
+		last := events[pageSize-1]
+		cursor := server.Cursor(last.OccurredAt.UTC().Format(time.RFC3339Nano), last.ID)
+		next = &cursor
 	}
 	server.WriteJSON(w, http.StatusOK, struct {
 		Events     []eventBody `json:"events"`

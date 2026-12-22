@@ -113,6 +113,25 @@ describe("the audit log", () => {
     expect(screen.queryByText("Signed out")).toBeNull();
   });
 
+  it("starts again when the first page is loaded again, and keeps the focus at the end", async () => {
+    const answers = {
+      "GET /api/audit-events": events([event({ id: "e2" })], "e2"),
+      "GET /api/audit-events?before=e2": events([event({ id: "e1", action: "signed_out" })]),
+    };
+    openAt("/activity/audit", answers);
+    const more = await screen.findByRole("button", { name: "Show older ones" });
+    more.focus();
+    fireEvent.click(more);
+    expect(await screen.findByText("Signed out")).toBeDefined();
+    expect(document.activeElement?.textContent).toBe("This is the end of the list.");
+  });
+
+  it("shows a filter that it does not know as it is", async () => {
+    openAt("/activity/queries?connection=gone", { "GET /api/executions/all?connection_id=gone": executions([]) });
+    expect(await screen.findByText("Nothing found")).toBeDefined();
+    expect(screen.getByRole<HTMLOptionElement>("option", { name: "Unknown connection" }).selected).toBe(true);
+  });
+
   it("goes away with the role", async () => {
     openAt("/activity/audit", {
       "GET /api/audit-events": events([event()], "e1"),
@@ -164,6 +183,16 @@ describe("running queries", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel the query of Cy" }));
     expect(await screen.findByText("The query of Cy had already ended.")).toBeDefined();
     expect(await screen.findByText("Nothing is running")).toBeDefined();
+  });
+
+  it("keeps the details open when the query ends", async () => {
+    const { routes: answers } = openAt("/activity", { [list]: executions([entry()]), "POST /api/executions/x1/cancel": refused(404, "not_found") });
+    fireEvent.click(await screen.findByRole("button", { name: "select 1" }));
+    answers[list] = executions([]);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel the query of Bo" }));
+    expect(await screen.findByText("Nothing is running")).toBeDefined();
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Query" })).getByRole("button", { name: "Close" }));
+    expect(document.activeElement?.textContent).toContain("Nothing is running");
   });
 
   it("keeps the button if it did not work", async () => {

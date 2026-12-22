@@ -87,7 +87,11 @@ func (s *Service) resetPassword(w http.ResponseWriter, r *http.Request) {
 			if link, err = createPasswordLink(ctx, tx, id); err != nil {
 				return err
 			}
-			return recordOn(ctx, tx, audit.PasswordLinkCreated, id, name)
+			action := audit.PasswordLinkCreated
+			if hasPassword {
+				action = audit.PasswordReset
+			}
+			return recordOn(ctx, tx, action, id, name)
 		})
 	}
 	if err != nil {

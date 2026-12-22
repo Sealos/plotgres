@@ -1,11 +1,12 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { isAborted } from "../api/errors";
 import { describeError, toApiError } from "../api/failures";
-import { type Resource, useResource } from "../api/useResource";
+import { useResource } from "../api/useResource";
 import { useSession } from "../session/session";
 import { Button, useToast } from "../ui";
-import { useLatest } from "./late";
+import { holdFocus, useLatest } from "./late";
+import styles from "./PagedView.module.css";
 import { ResourceView } from "./ResourceView";
 
 /** What the API sends of a long list, see docs/api.md. */
@@ -20,7 +21,7 @@ interface PagedViewProps<P extends Page, Item> extends Pick<Parameters<typeof Re
   itemsOf: (page: P) => readonly Item[];
   more: string;
   /** `complete` is whether these are all. */
-  children: (items: readonly Item[], complete: boolean, resource: Resource<P>) => ReactNode;
+  children: (items: readonly Item[], complete: boolean) => ReactNode;
 }
 
 /** A long list, of which more is loaded on request. */
@@ -28,39 +29,51 @@ export function PagedView<P extends Page, Item>({ path, itemsOf, more, children,
   const { api } = useSession();
   const toast = useToast();
   const first = useResource<P>(path);
-  const [others, setOthers] = useState<readonly P[]>([]);
-  const [pending, setPending] = useState(false);
+  /** The pages after the first one, as it was then. Once that is loaded again, they do not follow it any more. */
+  const [others, setOthers] = useState<{ after: P; pages: readonly P[] }>();
+  const [running, setRunning] = useState<AbortSignal>();
   const loads = useLatest();
+  const end = useRef<HTMLDivElement>(null);
+  const { data } = first;
+  useEffect(() => loads.stop, [loads, data]);
 
-  async function load(before: string) {
+  async function load(after: P, before: string) {
+    const moveFocus = holdFocus();
     const signal = loads.begin();
-    setPending(true);
+    setRunning(signal);
     try {
       const page = await api.request<P>(`${path}${path.includes("?") ? "&" : "?"}before=${encodeURIComponent(before)}`, { signal });
       if (!signal.aborted) {
-        setOthers((pages) => [...pages, page]);
+        setOthers((known) => ({ after, pages: [...(known?.after === after ? known.pages : []), page] }));
+        if (page.next_before === null) {
+          moveFocus(end.current); // The button goes away.
+        }
       }
     } catch (error) {
       if (!isAborted(error, signal)) {
         toast("error", `More could not be loaded. ${describeError(error)}`);
-        first.fail(toApiError(error));
+        const failure = toApiError(error);
+        if (failure.status === 403) {
+          first.fail(failure);
+        }
       }
     } finally {
-      if (!signal.aborted) {
-        setPending(false);
-      }
+      setRunning((current) => (current === signal ? undefined : current));
     }
   }
 
   return (
     <ResourceView resource={first} {...view}>
       {(page) => {
-        const pages = [page, ...others];
+        const pages = [page, ...(others?.after === page ? others.pages : [])];
         const next = pages.at(-1)?.next_before ?? null;
         return (
           <>
-            {children(pages.flatMap(itemsOf), next === null, first)}
-            {next !== null && <div><Button pending={pending} onClick={() => { void load(next); }}>{more}</Button></div>}
+            {children(pages.flatMap(itemsOf), next === null)}
+            <div ref={end} tabIndex={-1} className={styles.end}>
+              {next !== null && <Button pending={running !== undefined} onClick={() => { void load(page, next); }}>{more}</Button>}
+              {next === null && pages.length > 1 && "This is the end of the list."}
+            </div>
           </>
         );
       }}

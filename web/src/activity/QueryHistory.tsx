@@ -8,7 +8,7 @@ import { formatDuration } from "../workspace/execution";
 import styles from "./activity.module.css";
 import { PersonFilter } from "./PersonFilter";
 import { QueryTable } from "./QueryTable";
-import { useFilters, withQuery } from "./useFilters";
+import { useFilters, withChosen, withQuery } from "./useFilters";
 
 /** The queries that everybody ran. */
 export function QueryHistory() {
@@ -30,7 +30,7 @@ export function QueryHistory() {
           onChange={(event) => { set("connection", event.target.value); }}
           options={[
             { value: "", label: "Every connection" },
-            ...(connections?.connections.map(({ id, name }) => ({ value: id, label: name })) ?? (connection === "" ? [] : [{ value: connection, label: "One connection" }])),
+            ...withChosen(connections?.connections.map(({ id, name }) => ({ value: id, label: name })), connection, "Unknown connection"),
           ]}
         />
         <Select
@@ -56,12 +56,11 @@ export function QueryHistory() {
         failed="The queries could not be loaded"
         more={slowest ? "Show faster ones" : "Show older ones"}
       >
-        {(entries) => entries.length === 0 ? (
-          <EmptyState title="Nothing found">No query fits this choice. Old ones are deleted after a while.</EmptyState>
-        ) : (
+        {(entries) => (
           <QueryTable
             label="Queries"
             entries={entries}
+            empty={<EmptyState title="Nothing found">No query fits this choice. Old ones are deleted after a while.</EmptyState>}
             columns={[
               { header: "Status", cell: ({ status }) => <StatusBadge status={status} /> },
               { header: "Duration", cell: ({ duration_ms }) => duration_ms !== null && formatDuration(duration_ms) },

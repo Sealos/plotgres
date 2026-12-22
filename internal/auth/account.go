@@ -38,12 +38,16 @@ func (s *Service) updateAccount(w http.ResponseWriter, r *http.Request) {
 	err := checkName(name)
 	if err == nil {
 		err = s.asOneself(r, func(tx pgx.Tx) error {
+			var before string
+			if err := tx.QueryRow(ctx, "SELECT name FROM plotgres.users WHERE id = $1", user.ID).Scan(&before); err != nil {
+				return notFoundOr(err, "find account")
+			}
 			err := tx.QueryRow(ctx, "UPDATE plotgres.users SET name = $2 WHERE id = $1 RETURNING email, name, role", user.ID, name).
 				Scan(&user.Email, &user.Name, &user.Role)
 			if err != nil {
 				return notFoundOr(err, "update account")
 			}
-			if server.CurrentUser(ctx).Name == name {
+			if before == name {
 				return nil
 			}
 			return recordOn(ctx, tx, audit.UserChanged, user.ID, name, audit.Change{Field: "name"})

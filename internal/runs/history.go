@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 
@@ -342,27 +343,42 @@ func (s *Service) listAll(w http.ResponseWriter, r *http.Request) {
 	s.list(w, r, order, condition, args...)
 }
 
-// The columns that a list is sorted by, descending. The identifier makes it exact.
-const (
-	newestFirst  = "e.started_at"
-	slowestFirst = "e.duration_ms"
+// ordering is what a list is sorted by, descending. The identifier makes it exact.
+type ordering struct {
+	column string
+	// format and parse turn the value of the last entry into a part of the cursor and back.
+	format func(entry) string
+	parse  func(string) (any, error)
+}
+
+var (
+	newestFirst = ordering{
+		column: "e.started_at",
+		format: func(e entry) string { return e.StartedAt.UTC().Format(time.RFC3339Nano) },
+		parse:  func(value string) (any, error) { return time.Parse(time.RFC3339Nano, value) },
+	}
+	slowestFirst = ordering{
+		column: "e.duration_ms",
+		// Only of a list where every entry has a duration.
+		format: func(e entry) string { return strconv.FormatFloat(*e.DurationMS, 'f', -1, 64) },
+		parse:  func(value string) (any, error) { return strconv.ParseFloat(value, 64) },
+	}
 )
 
-// list answers with one page. The parameter before is the last execution of the
-// previous page. A page has fewer entries if their SQL is long.
-func (s *Service) list(w http.ResponseWriter, r *http.Request, order, condition string, args ...any) {
+// list answers with one page. The parameter before is the next_before of the previous
+// page. A page has fewer entries if their SQL is long.
+func (s *Service) list(w http.ResponseWriter, r *http.Request, order ordering, condition string, args ...any) {
 	var next *string // nil on the last page
 	entries, err := func() ([]entry, error) {
 		ctx, user := r.Context(), server.CurrentUser(r.Context())
-		if before := r.URL.Query().Get("before"); before != "" {
-			id, err := access.ParseID(before)
-			if err != nil {
-				return nil, err
+		if value, last, found := server.ParseCursor(r); found {
+			at, valueErr := order.parse(value)
+			id, idErr := access.ParseID(last)
+			if valueErr != nil || idErr != nil {
+				return nil, server.ErrInvalidCursor
 			}
-			args = append(args, id)
-			// Only one that this list has, so that nobody learns of the others.
-			condition += fmt.Sprintf(" AND (%[1]s, e.id) < (SELECT %[1]s, e.id FROM plotgres.executions e WHERE e.id = $%[2]d AND %[3]s)",
-				order, len(args), condition)
+			args = append(args, at, id)
+			condition += fmt.Sprintf(" AND (%s, e.id) < ($%d, $%d)", order.column, len(args)-1, len(args))
 		}
 		levels, err := access.All(ctx, s.db, user)
 		if err != nil {
@@ -376,7 +392,7 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request, order, condition 
 			LEFT JOIN plotgres.connections c ON c.id = e.connection_id
 			LEFT JOIN plotgres.questions q ON q.id = e.question_id
 			WHERE `+condition+`
-			ORDER BY `+order+` DESC, e.id DESC LIMIT `+fmt.Sprint(pageSize+1), args...)
+			ORDER BY `+order.column+` DESC, e.id DESC LIMIT `+fmt.Sprint(pageSize+1), args...)
 		if err != nil {
 			return nil, fmt.Errorf("list executions: %w", err)
 		}
@@ -391,7 +407,9 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request, order, condition 
 				size += len(*e.SQL)
 			}
 			if len(entries) == pageSize || size > maxPageSQL && len(entries) > 0 {
-				next = &entries[len(entries)-1].ID
+				last := entries[len(entries)-1]
+				cursor := server.Cursor(order.format(last), last.ID)
+				next = &cursor
 				return entries, nil
 			}
 			entries = append(entries, e)

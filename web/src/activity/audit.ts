@@ -24,6 +24,7 @@ const sentences: Record<string, (target: string | undefined, connection: string 
   password_changed: () => "Changed their own password",
   password_set: (target) => `Set a password for ${target ?? ""}`,
   password_link_created: (target) => `Made a password link for ${target ?? ""}`,
+  password_reset: (target) => `Removed the password of ${target ?? ""} and made a link for a new one`,
   password_chosen: () => "Chose a password with a link",
   access_granted: (target, connection) => `Set the access of ${target ?? ""} to ${connection ?? ""}`,
   access_removed: (target, connection) => `Set the access of ${target ?? ""} to ${connection ?? ""} back to the default`,

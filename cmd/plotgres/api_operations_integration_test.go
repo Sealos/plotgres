@@ -305,8 +305,13 @@ func TestAuditEvents(t *testing.T) {
 	step([]string{"Bob signed_out"}, do(person, "DELETE", "/api/session", nil, http.StatusNoContent))
 	step(nil, do(person, "DELETE", "/api/session", nil, http.StatusNoContent))
 	step([]string{"Admin password_set user=Bob"}, do(admin, "PUT", user+"/password", object{"password": password}, http.StatusNoContent))
+	step([]string{"Bob signed_in"}, func() {
+		_, got := a.signIn(email, password, "2001:db8::1")
+		got.want(http.StatusOK)
+	})
 	step([]string{"Admin sessions_ended user=Bob"}, do(admin, "DELETE", user+"/sessions", nil, http.StatusNoContent))
-	step([]string{"Admin password_link_created user=Bob"}, do(admin, "POST", user+"/password-link", object{"has_password": true}, http.StatusCreated))
+	step(nil, do(admin, "DELETE", user+"/sessions", nil, http.StatusNoContent))
+	step([]string{"Admin password_reset user=Bob"}, do(admin, "POST", user+"/password-link", object{"has_password": true}, http.StatusCreated))
 	step([]string{"Admin user_changed user=Bob email active:true>false"},
 		do(admin, "PATCH", user, object{"active": false, "email": "other@example.com"}, http.StatusOK))
 
@@ -326,8 +331,8 @@ func TestAuditEvents(t *testing.T) {
 	}
 	// Nobody has to be signed in to fail, but the event is about Bo.
 	for query, want := range map[string]int{
-		"?kind=sign_in": 5, "?kind=access": 3, "?kind=export": 2, "?kind=deletion": 3, "?kind=connection": 5,
-		"?kind=export&user_id=" + id: 2, "?kind=export&user_id=" + admin.id: 0, "?user_id=" + id: 20,
+		"?kind=sign_in": 6, "?kind=access": 3, "?kind=export": 2, "?kind=deletion": 3, "?kind=connection": 5,
+		"?kind=export&user_id=" + id: 2, "?kind=export&user_id=" + admin.id: 0, "?user_id=" + id: 21,
 		"?kind=user&from=" + url.QueryEscape(time.Now().Add(time.Hour).Format(time.RFC3339)): 0,
 		"?to=" + url.QueryEscape(time.Now().Add(-time.Hour).Format(time.RFC3339)):            0,
 		"?to=" + url.QueryEscape(time.Now().Add(time.Hour).Format(time.RFC3339)):             len(all),
@@ -368,6 +373,9 @@ func TestAuditEvents(t *testing.T) {
 		if page["next_before"] == nil {
 			break
 		}
+		// The last one is deleted before the next page is read.
+		events := page["events"].([]any)
+		a.exec("DELETE FROM plotgres.audit_events WHERE id = $1", events[len(events)-1].(object)["id"])
 		path = "/api/audit-events?before=" + page["next_before"].(string)
 	}
 	if len(seen) != 120 {

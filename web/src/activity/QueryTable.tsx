@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 
 import type { HistoryEntry } from "../api/types";
@@ -18,14 +18,25 @@ interface QueryTableProps {
   entries: readonly HistoryEntry[];
   /** After the query, the person and the connection. */
   columns: readonly ListColumn<HistoryEntry>[];
+  /** Shown if there are none. */
+  empty: ReactNode;
 }
 
 /** Queries with the person and the connection. Pressing one shows all of it. */
-export function QueryTable({ label, entries, columns }: QueryTableProps) {
+export function QueryTable({ label, entries, columns, empty }: QueryTableProps) {
   const [shown, setShown] = useState<HistoryEntry>();
+  const region = useRef<HTMLDivElement>(null);
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    // The query can have left the list while its details were open, and its button with it.
+    if (wasOpen.current && shown === undefined && document.activeElement === document.body) {
+      region.current?.focus();
+    }
+    wasOpen.current = shown !== undefined;
+  }, [shown]);
   return (
-    <>
-      <ListTable
+    <div ref={region} tabIndex={-1} className={styles.region}>
+      {entries.length === 0 ? empty : <ListTable
         label={label}
         items={entries}
         keyOf={({ id }) => id}
@@ -35,11 +46,11 @@ export function QueryTable({ label, entries, columns }: QueryTableProps) {
           { header: "Connection", cell: ({ connection }) => connection?.name ?? "Deleted", wideOnly: true },
           ...columns,
         ]}
-      />
+      />}
       <Dialog open={shown !== undefined} wide title="Query" onClose={() => { setShown(undefined); }}>
         {shown !== undefined && <Details entry={shown} />}
       </Dialog>
-    </>
+    </div>
   );
 }
 
