@@ -138,6 +138,7 @@ function Parts(props: BuilderPanelProps & { definition: Definition; takesFocus: 
     // Positions change, so notices about another definition could be at the wrong part.
     problems: fits ? compiled.problems : [],
     warnings: fits ? compiled.warnings : [],
+    joinSuggestions: areChoicesCurrent ? (choices?.joins ?? []) : [],
     multiplyingJoins: areChoicesCurrent ? choices?.multiplying_joins : undefined,
     names: fits ? compiled.columns : [],
     declarations,

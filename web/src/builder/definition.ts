@@ -267,12 +267,13 @@ export function addGroup(definition: Definition, group: Column): Definition {
   return { ...next, sorts: [group.time_bucket === "" ? { column: at + 1, descending: true } : { column: at, descending: false }] };
 }
 
-/** An alias that is not used yet. */
+/** An alias that is not used yet, and that PostgreSQL does not cut. */
 export function freeAlias(definition: Pick<Definition, "source" | "joins">, table: string): string {
   const used = new Set(usesOf(definition).map(({ alias }) => alias));
   let alias = table;
   for (let count = 2; used.has(alias); count++) {
-    alias = `${table}_${String(count)}`;
+    const suffix = `_${String(count)}`;
+    alias = cutName(table, longestName - suffix.length) + suffix;
   }
   return alias;
 }
@@ -308,9 +309,11 @@ export function addJoin(definition: Definition, join: Join, table: CatalogTable 
   return { ...next, columns: [...definition.columns, ...added].slice(0, maxColumns) };
 }
 
-/** PostgreSQL cuts longer names. */
-export function cutName(name: string): string {
-  const space = new Uint8Array(63);
+/** In bytes. PostgreSQL cuts longer names. */
+const longestName = 63;
+
+export function cutName(name: string, bytes = longestName): string {
+  const space = new Uint8Array(bytes);
   // It writes only whole characters.
   const { read } = new TextEncoder().encodeInto(name, space);
   return name.slice(0, read);
@@ -350,13 +353,25 @@ export function fit({ joins, columns, filters }: Definition, alias: string, tabl
 /**
  * Asks another table. If the question works with it, the rest stays. So does it if the
  * earlier table is gone and this one is much like it, because that repairs a question.
- * Otherwise it starts again.
+ * Otherwise it starts again. The alias follows the table, because people read it.
  */
 export function changeSource(definition: Definition, schema: string, table: CatalogTable, tables: Tables): Definition {
-  const { alias } = definition.source;
-  return fit(definition, alias, table) >= (tables.table(alias) === undefined ? 0.5 : 1)
-    ? { ...definition, source: { alias, schema, table: table.name } }
-    : startWith(schema, table);
+  const { source: { alias: before }, joins, columns, filters } = definition;
+  if (fit(definition, before, table) < (tables.table(before) === undefined ? 0.5 : 1)) {
+    return startWith(schema, table);
+  }
+  const source = { alias: table.name, schema, table: table.name };
+  if (joins.some(({ alias }) => alias === source.alias)) {
+    source.alias = freeAlias({ source, joins }, table.name);
+  }
+  const renamed = <T extends { alias: string }>(field: T): T => (field.alias === before ? { ...field, alias: source.alias } : field);
+  return {
+    ...definition,
+    source,
+    joins: joins.map((join) => (join.left_alias === before ? { ...join, left_alias: source.alias } : join)),
+    columns: columns.map(renamed),
+    filters: filters.map(renamed),
+  };
 }
 
 export function changeFilter(definition: Definition, at: number, changes: Partial<Filter>): Definition {

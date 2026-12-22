@@ -125,11 +125,17 @@ export function filterValue({ operator, operands, parameter }: Filter, labelOf: 
 export const filterName = (filter: Filter, definition: Pick<Definition, "joins">, category: TypeCategory, labelOf = (name: string) => name) =>
   `${fieldName(filter, definition)} ${operatorName(filter.operator, category)} ${filterValue(filter, labelOf)}`.trim();
 
-/** How many rows of a joined table belong to one row on the left. */
-export const matchWords = ({ left_alias, left_columns }: Pick<Join, "left_alias" | "left_columns">, multiplies: boolean) =>
-  multiplies
-    ? `can be several for each row of ${left_alias}`
-    : `at most one for each row of ${left_alias}, by ${left_columns.join(" and ")}`;
+/**
+ * How many rows of a joined table belong to one row on the left, and by which columns. Those
+ * of the foreign key say it, because several can refer to the same table. `isOnLeft` is
+ * whether the table on the left has the key.
+ */
+export const matchWords = (
+  { left_alias, left_columns, right_columns }: Pick<Join, "left_alias" | "left_columns" | "right_columns">,
+  multiplies: boolean,
+  isOnLeft: boolean,
+) =>
+  `${multiplies ? "can be several" : "at most one"} for each row of ${left_alias}, by ${(isOnLeft ? left_columns : right_columns).join(" and ")}`;
 
 /** A definition in one text, for places that do not show the builder. */
 export function describeDefinition(definition: Definition): string {

@@ -1,7 +1,7 @@
 import { createContext, use } from "react";
 
 import type { ParameterDeclaration } from "../sql/parameters";
-import type { Choices, Notice } from "./choices";
+import type { Choices, JoinSuggestion, Notice } from "./choices";
 import type { Definition, Tables } from "./definition";
 
 export type SectionName = "joins" | "columns" | "filters" | "summaries" | "groups" | "sorts";
@@ -18,6 +18,8 @@ export interface Building {
   choices: Choices | undefined;
   problems: readonly Notice[];
   warnings: readonly Notice[];
+  /** The tables that belong to those of the question. None while that is not known, because those for other tables can be wrong. */
+  joinSuggestions: readonly JoinSuggestion[];
   /** The positions of joins that can repeat rows, or undefined while that is not known. */
   multiplyingJoins: readonly number[] | undefined;
   /** The names of the columns of the result, if they are known. */

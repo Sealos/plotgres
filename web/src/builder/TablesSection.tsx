@@ -1,7 +1,7 @@
 import type { Catalog } from "../sql/catalog";
 import { Button, Checkbox, Icon, IconButton, Select } from "../ui";
 import styles from "./BuilderPanel.module.css";
-import { noticesAt } from "./choices";
+import { type JoinSuggestion, noticesAt } from "./choices";
 import { useBuilding } from "./context";
 import {
   addJoin,
@@ -22,18 +22,19 @@ const suggestionKey = (index: number) => `suggestion ${String(index)}`;
 
 /** The table that is asked, and those that belong to it. */
 export function TablesSection({ catalog }: { catalog: Catalog | undefined }) {
-  const { definition, onChange, tables, choices, problems, multiplyingJoins, setOpen } = useBuilding();
+  const { definition, onChange, tables, joinSuggestions: suggestions, problems, multiplyingJoins, setOpen } = useBuilding();
   const { source, joins } = definition;
-  const suggestions = choices?.joins ?? [];
+  const isOnLeft = ({ join, foreign_key: name }: JoinSuggestion) =>
+    tables.table(join.left_alias)?.foreign_keys?.some((key) => key.name === name && String(key.columns) === String(join.left_columns)) === true;
   const groups: PickerGroup[] = [];
   if (suggestions.length > 0) {
     groups.push({
       label: "Belongs together",
-      options: suggestions.map(({ join, multiplies_rows: multiplies = false }, index) => ({
+      options: suggestions.map((suggestion, index) => ({
         key: suggestionKey(index),
-        label: join.table,
+        label: suggestion.join.table,
         icon: "link",
-        description: matchWords(join, multiplies),
+        description: matchWords(suggestion.join, suggestion.multiplies_rows === true, isOnLeft(suggestion)),
       })),
     });
   }

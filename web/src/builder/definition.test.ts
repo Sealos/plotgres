@@ -25,7 +25,7 @@ import {
   startWith,
   tablesOf,
 } from "./definition";
-import { describeDefinition, filterName } from "./words";
+import { describeDefinition, filterName, matchWords } from "./words";
 
 const columns = (...names: string[]) => names.map((name, index) => ({ name, position: index + 1, type: "text", type_oid: 25 }));
 const table = (name: string, ...names: string[]) => ({ name, kind: "table" as const, columns: columns(...names) });
@@ -112,11 +112,28 @@ describe("a question", () => {
   it("is repaired with a similar table, and starts again with another one", () => {
     const other = (name: string) => findTable(catalog, { schema: "public", table: name }) ?? orders;
     const old = { ...start, source: { ...start.source, table: "orders_old" } };
-    expect(changeSource(old, "public", other("orders_new"), tables(old))).toEqual({ ...start, source: { alias: "orders", schema: "public", table: "orders_new" } });
+    expect(changeSource(old, "public", other("orders_new"), tables(old))).toEqual({
+      ...start,
+      source: { alias: "orders_new", schema: "public", table: "orders_new" },
+      columns: start.columns.map((column) => ({ ...column, alias: "orders_new" })),
+    });
     expect(changeSource(old, "public", other("events"), tables(old)).columns).toHaveLength(1);
     expect(changeSource(start, "public", customers, tables(start))).toEqual(startWith("public", customers));
     const counted = addSummary(start, count);
-    expect(changeSource(counted, "public", customers, tables(counted))).toEqual({ ...counted, source: { alias: "orders", schema: "public", table: "customers" } });
+    expect(changeSource(counted, "public", customers, tables(counted))).toEqual({ ...counted, source: { alias: "customers", schema: "public", table: "customers" } });
+  });
+
+  it("takes the name of the table it is about, wherever it is used", () => {
+    // A question that works with both tables.
+    const joined = {
+      ...addJoin(addGroup(start, status), { ...toCustomers, alias: "customers", left_columns: ["id"] }, customers),
+      filters: [newFilter({ alias: "orders", column: "status", operator: "is_empty" }), newFilter({ alias: "customers", column: "name", operator: "is_empty" })],
+    };
+    const next = changeSource(joined, "public", customers, tables(joined));
+    expect(next.source).toEqual({ alias: "customers_2", schema: "public", table: "customers" });
+    expect(next.joins).toEqual([{ ...joined.joins[0], left_alias: "customers_2" }]);
+    expect(next.columns.map(({ alias }) => alias)).toEqual(["customers_2", ""]);
+    expect(next.filters.map(({ alias }) => alias)).toEqual(["customers_2", "customers"]);
   });
 
   it("is the same text however it arrives", () => {
@@ -144,6 +161,14 @@ it("guesses how tables belong together only from names that say so", () => {
 it("cuts names only between characters, where PostgreSQL would cut them", () => {
   expect(cutName("ä".repeat(40))).toBe("ä".repeat(31));
   expect(cutName("short")).toBe("short");
+  // An alias must fit too, with the number that tells it from others.
+  for (const name of ["t".repeat(63), "ä".repeat(31)]) {
+    const long = startWith("public", table(name, "id"));
+    const second = freeAlias(long, name);
+    expect(second).toMatch(/^(t{61}|ä{30})_2$/);
+    const third = freeAlias({ ...long, joins: [{ ...toCustomers, alias: second }] }, name);
+    expect(third).toMatch(/^(t{61}|ä{30})_3$/);
+  }
 });
 
 it("names parameters after their column", () => {
@@ -160,4 +185,13 @@ it("says in words what a question asks", () => {
   expect(describeDefinition({ ...addGroup(start, status), filters: [between], row_limit: 1000 })).toBe(
     "Table: orders\nSummarize: Number of rows\nFor each: status\nFilter: at is between 2026-01-01 and 2026-01-31 10:00\nAt most 1,000 rows",
   );
+});
+
+it("tells joins of the same table apart by the column that refers to the other", () => {
+  const games = { left_alias: "teams", left_columns: ["id"], right_columns: ["home_team_id"] };
+  expect(matchWords(games, true, false)).toBe("can be several for each row of teams, by home_team_id");
+  expect(matchWords({ ...games, right_columns: ["guest_team_id"] }, true, false)).toBe("can be several for each row of teams, by guest_team_id");
+  // A key that is also unique.
+  expect(matchWords(games, false, false)).toBe("at most one for each row of teams, by home_team_id");
+  expect(matchWords({ left_alias: "games", left_columns: ["home_team_id"], right_columns: ["id"] }, false, true)).toBe("at most one for each row of games, by home_team_id");
 });
