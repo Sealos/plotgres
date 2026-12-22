@@ -109,10 +109,10 @@ export const orderParameters: readonly ParameterDeclaration[] = [
 ];
 
 const scan = {
-  "Node Type": "Seq Scan", "Parallel Aware": true, "Relation Name": "orders", Alias: "o", "Startup Cost": 0, "Total Cost": 28_411.5, "Plan Rows": 1240,
+  "Node Type": "Seq Scan", "Parallel Aware": true, "Relation Name": "orders", Schema: "public", Alias: "o", "Startup Cost": 0, "Total Cost": 28_411.5, "Plan Rows": 1240,
   Filter: "((created_at >= '2026-01-01'::date) AND (status <> 'returned'::text))",
 };
-const customers = { "Node Type": "Seq Scan", "Relation Name": "customers", Alias: "c", "Startup Cost": 0, "Total Cost": 892.1, "Plan Rows": 48_210 };
+const customers = { "Node Type": "Seq Scan", "Relation Name": "customers", Schema: "public", Alias: "c", "Startup Cost": 0, "Total Cost": 892.1, "Plan Rows": 48_210 };
 const hash = { "Node Type": "Hash", "Startup Cost": 892.1, "Total Cost": 892.1, "Plan Rows": 48_210 };
 const join = { "Node Type": "Hash Join", "Join Type": "Inner", "Startup Cost": 1494.7, "Total Cost": 29_951.2, "Plan Rows": 1240, "Hash Cond": "(o.customer_id = c.id)" };
 const gather = { "Node Type": "Gather", "Startup Cost": 2494.7, "Total Cost": 31_249, "Plan Rows": 2976, "Workers Planned": 2 };

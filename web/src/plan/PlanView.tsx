@@ -5,7 +5,7 @@ import { formatCount, type PlanStep, readPlan, type TableRows } from "./plan";
 import styles from "./PlanView.module.css";
 
 interface PlanViewProps {
-  /** The parsed JSON that EXPLAIN (FORMAT JSON) returned. */
+  /** The parsed JSON that EXPLAIN (FORMAT JSON, VERBOSE) returned. Only VERBOSE names the schemas of tables. */
   plan: unknown;
   /** Lets it warn about large tables without ANALYZE. Memoise it. */
   tableRows?: TableRows;
@@ -33,7 +33,7 @@ export function PlanView({ plan: json, tableRows }: PlanViewProps) {
       </ErrorState>
     );
   }
-  const { measured, steps, planningTime, executionTime } = plan;
+  const { measured, approximate, steps, planningTime, executionTime } = plan;
   const timed = steps.some(({ actual }) => actual?.time !== undefined);
   const warnings = steps.reduce((sum, step) => sum + step.warnings.length, 0);
   return (
@@ -45,6 +45,7 @@ export function PlanView({ plan: json, tableRows }: PlanViewProps) {
             {executionTime !== undefined && ` It took ${milliseconds(executionTime)}`}
             {planningTime !== undefined && `, and ${milliseconds(planningTime)} to plan`}
             {executionTime !== undefined && "."}
+            {approximate && " Own times are approximate, because PostgreSQL does not say which step ran a subquery."}
           </>
         ) : (
           <>
@@ -120,7 +121,7 @@ function Step({ step, share, measured, timed }: { step: PlanStep; share: number;
       <td data-label="Estimated rows" className={cx(wrong && styles.wrong)}>
         {estimatedRows !== undefined && formatCount(estimatedRows)}
       </td>
-      <td data-label="Cost">{totalCost !== undefined && formatCount(Math.round(totalCost))}</td>
+      <td data-label="Cost">{totalCost !== undefined && formatCount(totalCost)}</td>
     </tr>
   );
 }

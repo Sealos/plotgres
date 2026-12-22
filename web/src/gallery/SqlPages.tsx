@@ -206,5 +206,5 @@ export function PlanPage() {
   );
 }
 
-const tableRows = (_: string | undefined, name: string) =>
-  shopCatalog.schemas[0]?.tables.find((table) => table.name === name)?.estimated_rows;
+const tableRows = (schema: string, name: string) =>
+  shopCatalog.schemas.find((each) => each.name === schema)?.tables.find((table) => table.name === name)?.estimated_rows;
