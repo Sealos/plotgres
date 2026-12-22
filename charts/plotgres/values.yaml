@@ -68,7 +68,8 @@ settings:
   # address of the ingress, and one attacker can block sign-in for all.
   trustedProxies: []
   # PLOTGRES_ALLOWED_HOSTS: exact host names, addresses and networks that
-  # connections may go to. Default: every host.
+  # connections may go to. Default: every host, except addresses that start with 0.,
+  # which have to be listed.
   allowedHosts: []
   # PLOTGRES_EXPORT_MAX_ROWS: rows in one CSV export. Default: 1000000.
   exportMaxRows: null

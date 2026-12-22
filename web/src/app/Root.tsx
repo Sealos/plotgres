@@ -1,15 +1,13 @@
 import { Outlet, useRouteError } from "react-router";
 
 import { SessionGate } from "../session/SessionGate";
-import { Button, ErrorState, LoadingState, ToastProvider } from "../ui";
+import { Button, ErrorState, LoadingState } from "../ui";
 
 export function Root() {
   return (
-    <ToastProvider>
-      <SessionGate>
-        <Outlet />
-      </SessionGate>
-    </ToastProvider>
+    <SessionGate>
+      <Outlet />
+    </SessionGate>
   );
 }
 

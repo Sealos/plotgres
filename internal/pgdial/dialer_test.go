@@ -123,6 +123,101 @@ func TestPolicy(t *testing.T) {
 	}
 }
 
+// OrbStack gives host.docker.internal such an address.
+func TestReservedAddresses(t *testing.T) {
+	networks := func(values ...string) (parsed []netip.Prefix) {
+		for _, value := range values {
+			parsed = append(parsed, netip.MustParsePrefix(value))
+		}
+		return parsed
+	}
+	const name, address = "host.docker.internal", "0.250.250.254"
+	tests := map[string]struct {
+		names    []string
+		networks []netip.Prefix
+		host     string
+		answer   string
+		allowed  bool
+	}{
+		"nothing listed":              {nil, nil, name, address, false},
+		"nothing listed, address":     {nil, nil, address, address, false},
+		"nothing listed, mapped":      {nil, nil, "::ffff:" + address, address, false},
+		"name":                        {[]string{name}, nil, name, address, true},
+		"another name":                {[]string{"db.internal"}, nil, name, address, false},
+		"the name, address entered":   {[]string{name}, nil, address, address, false},
+		"address":                     {nil, networks(address + "/32"), name, address, true},
+		"address, mapped":             {nil, networks(address + "/32"), "::ffff:" + address, address, true},
+		"network":                     {nil, networks("0.250.250.0/24"), name, address, true},
+		"the whole reserved network":  {nil, networks("0.0.0.0/8"), name, address, true},
+		"every IPv4 address":          {nil, networks("0.0.0.0/0"), name, address, false},
+		"another network":             {nil, networks("10.0.0.0/8"), name, address, false},
+		"name, unspecified":           {[]string{name}, nil, name, "0.0.0.0", false},
+		"name, unspecified mapped":    {[]string{name}, nil, name, "::ffff:0.0.0.0", false},
+		"name, unspecified IPv6":      {[]string{name}, nil, name, "::", false},
+		"network, unspecified":        {nil, networks("0.0.0.0/8", "::/0"), "0.0.0.0", "0.0.0.0", false},
+		"name, metadata":              {[]string{name}, nil, name, "169.254.169.254", false},
+		"name, mapped metadata":       {[]string{name}, nil, name, "::ffff:169.254.169.254", false},
+		"network, metadata":           {nil, networks("169.254.169.254/32"), "169.254.169.254", "169.254.169.254", false},
+		"network, link-local IPv6":    {nil, networks("::/0"), name, "fe80::1", false},
+		"name, translated by gateway": {[]string{name}, networks("::/0"), name, "64:ff9b::" + address, false},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			r := &recorder{answers: [][]netip.Addr{addresses(test.answer)}}
+			_, err := connect(t, r.attach(NewDialer(test.names, test.networks)), target(test.host))
+			var want []string
+			if test.allowed {
+				want = []string{address + ":5432"}
+			}
+			if !slices.Equal(r.dialled, want) || (category(err) == NotAllowed) == test.allowed {
+				t.Errorf("dialled %v, error = %v (%v)", r.dialled, err, errors.Unwrap(err))
+			}
+		})
+	}
+}
+
+// Error is for everyone, Detail only for administrators.
+func TestRefusalsSayWhatHelps(t *testing.T) {
+	const general = "Plotgres is not allowed to connect to this host"
+	tests := map[string]struct {
+		names  []string
+		host   string
+		answer string
+		want   string
+	}{
+		"always": {nil, "db.internal", "169.254.169.254", "db.internal leads to 169.254.169.254, which is a link-local address, " +
+			"where cloud providers keep credentials. No setting allows it, so enter another host"},
+		"always, by a gateway": {nil, "64:ff9b::a9fe:a9fe", "", "64:ff9b::a9fe:a9fe is an address that can stand for 169.254.169.254, " +
+			"a link-local address, where cloud providers keep credentials. No setting allows it, so enter another host"},
+		"reserved": {nil, "host.docker.internal", "0.250.250.254", "host.docker.internal leads to 0.250.250.254, which is in the reserved network 0.0.0.0/8. " +
+			"To allow it, set PLOTGRES_ALLOWED_HOSTS to host.docker.internal. " +
+			"Plotgres then connects only to what this setting lists, so list your other databases too"},
+		"reserved, with a list": {[]string{"db"}, "0.250.250.254", "", "0.250.250.254 is in the reserved network 0.0.0.0/8. " +
+			"To allow it, add 0.250.250.254 to PLOTGRES_ALLOWED_HOSTS"},
+		"unlisted": {[]string{"db"}, "other", "10.0.0.5", "other leads to 10.0.0.5, which is not in the list PLOTGRES_ALLOWED_HOSTS. " +
+			"To allow it, add other to PLOTGRES_ALLOWED_HOSTS"},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			r := &recorder{}
+			if test.answer != "" {
+				r.answers = [][]netip.Addr{addresses(test.answer)}
+			}
+			_, err := connect(t, r.attach(NewDialer(test.names, nil)), target(test.host))
+			failure := new(Error)
+			if !errors.As(err, &failure) || failure.Error() != general {
+				t.Fatalf("error = %v", err)
+			}
+			if got, want := failure.Detail(), general+": "+test.want; got != want {
+				t.Errorf("detail = %s\nwant     %s", got, want)
+			}
+		})
+	}
+	if got := NewError(TimedOut, errors.New("secret")).Detail(); got != messages[TimedOut] {
+		t.Errorf("detail of another failure = %s", got)
+	}
+}
+
 // A name that changes its address after the check must not matter.
 func TestDNSRebinding(t *testing.T) {
 	r := &recorder{answers: [][]netip.Addr{addresses("203.0.113.1"), addresses("169.254.169.254")}}

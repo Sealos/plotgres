@@ -242,6 +242,45 @@ func TestConnectionTests(t *testing.T) {
 	other.send("POST", "/api/connections/test", a.settings).want(http.StatusOK)
 }
 
+// What a name leads to is only for administrators, wherever a connection is used.
+func TestOnlyAdministratorsLearnWhyAnAddressIsRefused(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	const (
+		general = "Plotgres is not allowed to connect to this host."
+		address = "169.254.169.254"
+	)
+	id := a.connection("host", address)
+	question := a.question(id, "SELECT 1")
+	editor, viewer := a.person("Editor", server.RoleEditor), a.person("Viewer", server.RoleViewer)
+	a.grant(id, editor, access.SQL)
+	a.grant(id, viewer, access.View)
+
+	ran := func(p *person) string {
+		body := p.send("POST", "/api/questions/"+question+"/run", object{}).want(http.StatusOK).body
+		return parse(t, body).failure()["message"].(string)
+	}
+	refused := func(p *person, method, path string, body any) string {
+		answer := p.send(method, path, body).want(http.StatusUnprocessableEntity).decode()
+		return answer["error"].(object)["message"].(string)
+	}
+	schema := "/api/connections/" + id + "/schema"
+	for what, message := range map[string]string{
+		"test": refused(a.admin, "POST", "/api/connections/"+id+"/test", object{}), "run": ran(a.admin), "schema": refused(a.admin, "GET", schema, nil),
+	} {
+		if !strings.Contains(message, address) || !strings.Contains(message, "link-local") {
+			t.Errorf("%s: the administrator gets %q", what, message)
+		}
+	}
+	for what, message := range map[string]string{
+		"run of an editor": ran(editor), "run of a viewer": ran(viewer), "schema of an editor": refused(editor, "GET", schema, nil),
+	} {
+		if message != general {
+			t.Errorf("%s: %q", what, message)
+		}
+	}
+}
+
 func TestMetadataCannotBeQueried(t *testing.T) {
 	t.Parallel()
 	a := newAPI(t)
