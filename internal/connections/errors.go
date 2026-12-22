@@ -1,0 +1,74 @@
+package connections
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/Sealos/plotgres/internal/pgdial"
+	"github.com/Sealos/plotgres/internal/query"
+	"github.com/Sealos/plotgres/internal/server"
+)
+
+var (
+	errPasswordRequired = server.Invalid("password_required",
+		"Enter the password again, because the host, port, user or TLS settings changed.")
+	errPasswordUnreadable = &server.APIError{Status: http.StatusConflict, Code: "password_unreadable",
+		Message: "The stored password of this connection cannot be read. An administrator has to enter it again."}
+	errInvalidTimeZone = server.Invalid("invalid_time_zone", "Enter a time zone that PostgreSQL knows, for example UTC or Europe/Rome.")
+	errInvalidAccess   = server.Invalid("invalid_access", "The access level must be none, view, explore or sql.")
+	errTooManyTests    = &server.APIError{Status: http.StatusTooManyRequests, Code: "too_many_tests",
+		Message: "Too many connection tests. Wait a minute and try again."}
+)
+
+func inUse(questions int) error {
+	message := fmt.Sprintf("%d questions use this connection. Delete them or move them to another connection first.", questions)
+	if questions == 1 {
+		message = "1 question uses this connection. Delete it or move it to another connection first."
+	}
+	return &server.APIError{Status: http.StatusConflict, Code: "connection_in_use", Message: message}
+}
+
+// Failure explains why a connection could not be used. It returns nil for other
+// errors.
+func Failure(err error) *server.APIError {
+	var (
+		dial    *pgdial.Error
+		refused *query.RefusedError
+		busy    *query.BusyError
+		invalid pgdial.InvalidError
+	)
+	unprocessable := func(code string, err error) *server.APIError { return server.Invalid(code, sentence(err.Error())) }
+	switch {
+	case errors.As(err, &refused):
+		return unprocessable("refused_"+string(refused.Reason), refused)
+	case errors.As(err, &dial):
+		return unprocessable("data_server_"+string(dial.Category), dial)
+	case errors.As(err, &invalid):
+		return unprocessable("invalid_connection", invalid)
+	case errors.As(err, &busy):
+		return &server.APIError{Status: http.StatusTooManyRequests, Code: "too_many_queries", Message: sentence(busy.Error())}
+	case errors.Is(err, query.ErrTimeZone):
+		return unprocessable("data_server_time_zone", query.ErrTimeZone)
+	case errors.Is(err, query.ErrClosed):
+		return &server.APIError{Status: http.StatusServiceUnavailable, Code: "shutting_down", Message: sentence(query.ErrClosed.Error())}
+	}
+	return nil
+}
+
+// failure is Failure for errors that go to server.WriteFailure.
+func failure(err error) error {
+	if known := Failure(err); known != nil {
+		return known
+	}
+	return err
+}
+
+// sentence turns the text of a Go error into one for people.
+func sentence(text string) string {
+	first, size := utf8.DecodeRuneInString(text)
+	return string(unicode.ToUpper(first)) + strings.TrimSuffix(text[size:], ".") + "."
+}

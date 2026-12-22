@@ -161,6 +161,21 @@ func awaitSlots(t *testing.T, m *Manager, want int) {
 	}
 }
 
+// awaitWaiting waits until exactly this many executions wait for a slot.
+func awaitWaiting(t *testing.T, m *Manager, want int) {
+	t.Helper()
+	waiting := func() int {
+		m.limits.mu.Lock()
+		defer m.limits.mu.Unlock()
+		return len(m.limits.waiting)
+	}
+	for deadline := time.Now().Add(20 * time.Second); waiting() != want; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d executions wait for a slot, want %d", waiting(), want)
+		}
+	}
+}
+
 func (d *database) request(sql string, parameters ...string) Request {
 	r := Request{ID: rand.Text(), Connection: d.conn, Principal: "user", SQL: sql}
 	for _, parameter := range parameters {

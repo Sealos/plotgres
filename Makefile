@@ -58,7 +58,7 @@ GO = $(DOCKER_GO) $(GO_IMAGE) go
 # valid on the host: the container has its own address and cannot see the file.
 SERVER_ENV = DATABASE_URL PLOTGRES_ENCRYPTION_KEY $(filter-out PLOTGRES_LISTEN_ADDRESS PLOTGRES_ENCRYPTION_KEY_FILE, \
 	$(filter PLOTGRES_%,$(.VARIABLES)))
-GO_DB = $(DOCKER_GO) --network "$(DOCKER_PREFIX)_default"$(addprefix --env ,$(sort $(SERVER_ENV))) $(GO_IMAGE) go
+GO_DB = $(DOCKER_GO) --network "$(DOCKER_PREFIX)_default" $(addprefix --env ,$(sort $(SERVER_ENV))) $(GO_IMAGE) go
 GO_SERVER = $(subst $(GO_IMAGE),--publish 127.0.0.1:$(PLOTGRES_DEV_PORT):8080 $(GO_IMAGE),$(GO_DB))
 DEV_DB_HOST := postgres:5432
 endif

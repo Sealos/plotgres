@@ -18,15 +18,15 @@ openssl rand -base64 32
 
 - If you lose the key, you have to enter the password of every connection again. Everything else survives.
 - Do not commit the key to a Git repository, also not to a private one.
-- To replace the key, you will set the new one, and move the old one to `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS`. The setting exists, but has no effect until connections do.
+- To replace the key, set the new one, and move the old one to `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS`. A stored password gets the new key when its connection is saved again. Keep the old key until you saved every connection.
 
 [ADR 6](adr/0006-credential-encryption.md) describes the encryption.
 
 ## A read-only role for your data
 
-Plotgres is designed to read your data and never change it: each query will run in a read-only transaction that is rolled back. That is a second line of defence, not the first. A function in the database can have effects outside of a transaction. **What the role may do in PostgreSQL is the real limit.**
+Plotgres is designed to read your data and never change it: each query runs in a read-only transaction that is rolled back. That is a second line of defence, not the first. A function in the database can have effects outside of a transaction. **What the role may do in PostgreSQL is the real limit.**
 
-So prepare a role with as few privileges as possible. You cannot connect a database in Plotgres yet, but the role is useful with every tool. Connect to the database that you want to explore, as an administrator or as the owner of its tables and schemas. Replace the names and the password:
+So prepare a role with as few privileges as possible. There is no page for connecting a database in Plotgres yet, but the role is useful with every tool. Connect to the database that you want to explore, as an administrator or as the owner of its tables and schemas. Replace the names and the password:
 
 ```sql
 CREATE ROLE plotgres_reader LOGIN PASSWORD 'change-me' CONNECTION LIMIT 10;
@@ -38,7 +38,7 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO plotgres_rea
 
 - The last line lets the role read tables that you create later. It applies only to tables created by the role that runs it. Repeat it for every role that creates tables. For more schemas, repeat the last three lines.
 - If PostgreSQL warns that "no privileges were granted", the command did nothing. The owner of the object or a superuser must run it.
-- Do not use `pg_read_all_data` or a superuser. They can read far more than you want to show, and also the tables of Plotgres itself, if those are on the same server. There, Plotgres will refuse such a role. Elsewhere it will only warn about a superuser.
+- Do not use `pg_read_all_data` or a superuser. They can read far more than you want to show, and also the tables of Plotgres itself, if those are on the same server. There, Plotgres refuses such a role. Elsewhere it only warns about a superuser.
 - Do not use the role from `DATABASE_URL`. It owns the data of Plotgres.
 
 ### Hide a table or a column

@@ -1,0 +1,48 @@
+.splitter {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  background: var(--color-control-border);
+  touch-action: none;
+}
+
+/* Easier to hit than the line that is seen. */
+.splitter::after {
+  position: absolute;
+  content: "";
+}
+
+.splitter:hover,
+.splitter:focus-visible {
+  background: var(--color-emphasis);
+  outline: 1px solid var(--color-emphasis);
+  outline-offset: 0;
+}
+
+.vertical {
+  width: 1px;
+  cursor: col-resize;
+}
+
+.vertical::after {
+  inset: 0 -4px;
+}
+
+.horizontal {
+  height: 1px;
+  cursor: row-resize;
+}
+
+.horizontal::after {
+  inset: -4px 0;
+}
+
+@media (pointer: coarse) {
+  .vertical::after {
+    inset: 0 -12px;
+  }
+
+  .horizontal::after {
+    inset: -12px 0;
+  }
+}

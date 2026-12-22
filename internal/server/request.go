@@ -1,7 +1,9 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"io"
 	"mime"
@@ -55,22 +57,38 @@ func requireJSON(next http.Handler) http.Handler {
 	})
 }
 
+// maxTokens is the most names, values and brackets in a request body. An empty
+// object takes two bytes there but can take a hundred in memory. The largest
+// request, a dashboard with 100 cards, has about 2,000.
+const maxTokens = 20_000
+
+func tooManyTokens(body []byte) bool {
+	decoder := jsontext.NewDecoder(bytes.NewBuffer(body), jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true))
+	for range maxTokens {
+		if _, err := decoder.ReadToken(); err != nil {
+			return false // It is the end, or decoding reports the error.
+		}
+	}
+	return true
+}
+
 // ReadJSON decodes the request body into target. If it cannot, it answers the
 // request and returns false. Unknown fields are errors, so that a misspelled
 // one is not silently ignored.
 func ReadJSON(w http.ResponseWriter, r *http.Request, target any) bool {
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
-	err := decoder.Decode(target)
-	if err == nil {
-		if _, err = decoder.Token(); errors.Is(err, io.EOF) {
-			return true
-		}
-	}
-	var tooLarge *http.MaxBytesError
-	if errors.As(err, &tooLarge) {
+	body, err := io.ReadAll(r.Body)
+	if errors.As(err, new(*http.MaxBytesError)) || err == nil && tooManyTokens(body) {
 		writeBodyTooLarge(w, r)
 		return false
+	}
+	if err == nil {
+		decoder := json.NewDecoder(bytes.NewReader(body))
+		decoder.DisallowUnknownFields()
+		if err = decoder.Decode(target); err == nil {
+			if _, err = decoder.Token(); errors.Is(err, io.EOF) {
+				return true
+			}
+		}
 	}
 	WriteError(w, r, http.StatusBadRequest, "invalid_json", "The request body is not the JSON object this address expects.")
 	return false

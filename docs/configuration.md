@@ -11,15 +11,17 @@ Two settings are required: the address of its database and the encryption key. I
 | `DATABASE_URL` | required | Database where Plotgres keeps its own data. PostgreSQL 14 or later |
 | `PLOTGRES_ENCRYPTION_KEY` | required, or the file | 32 bytes in base64. Create it with `openssl rand -base64 32` |
 | `PLOTGRES_ENCRYPTION_KEY_FILE` | none | Path of a file that contains the key. Set this or the variable above, not both |
-| `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS` | none | Comma-separated keys that can still decrypt, after you replaced the encryption key. No effect yet |
+| `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS` | none | Comma-separated keys that can still decrypt, after you [replaced the encryption key](security.md#the-encryption-key) |
 | `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS_FILE` | none | Path of a file that contains them. Set this or the variable above, not both |
-| `PLOTGRES_ALLOWED_HOSTS` | every host | Comma-separated host names, addresses and networks that Plotgres may connect to, for example `db.example.com, 10.0.0.0/8`. No effect yet |
+| `PLOTGRES_ALLOWED_HOSTS` | every host | Comma-separated host names, addresses and networks that Plotgres may connect to, for example `db.example.com, 10.0.0.0/8`. Link-local and cloud metadata addresses are refused even if listed |
 | `PLOTGRES_PUBLIC_URL` | none | Address where people open Plotgres, for example `https://plotgres.example.com` |
 | `PLOTGRES_TRUSTED_PROXIES` | none | Comma-separated addresses or networks of your reverse proxies, for example `10.0.0.5, 172.30.0.0/24` |
 | `PLOTGRES_LISTEN_ADDRESS` | `:8080` | Address and port to listen on inside the container |
+| `PLOTGRES_EXPORT_MAX_ROWS` | 1000000 | Rows in one CSV export |
+| `PLOTGRES_EXPORT_MAX_MEGABYTES` | 1000 | Size of the data in one CSV export |
 | `PLOTGRES_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 
-These are all the settings that exist today. "No effect yet" means that Plotgres checks the value, but the feature that needs it, connecting your databases, is not finished.
+These are all the settings that exist today.
 
 ## The database address
 
@@ -53,7 +55,7 @@ This database is for Plotgres itself. The databases that you will want to explor
 
 ## The encryption key
 
-The key will protect the passwords of the databases that you connect. [Security](security.md#the-encryption-key) explains how to keep it safe. To read it from a file, for example a Docker secret, use `PLOTGRES_ENCRYPTION_KEY_FILE`. The container runs as user 65532, who must be able to read the file.
+The key protects the passwords of the databases that you connect. [Security](security.md#the-encryption-key) explains how to keep it safe. To read it from a file, for example a Docker secret, use `PLOTGRES_ENCRYPTION_KEY_FILE`. The container runs as user 65532, who must be able to read the file.
 
 ## The public address
 

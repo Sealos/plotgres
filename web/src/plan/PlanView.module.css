@@ -1,0 +1,162 @@
+.view {
+  container-type: inline-size;
+  height: 100%;
+  overflow: auto;
+  background: var(--color-surface);
+}
+
+.summary {
+  max-width: none;
+  padding: var(--space-2) var(--space-3);
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+}
+
+.summary strong {
+  color: var(--color-text);
+}
+
+.plan {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-label);
+  font-variant-numeric: tabular-nums;
+}
+
+.plan th,
+.plan td {
+  padding: var(--space-1) var(--space-3);
+  border-top: 1px solid var(--color-border);
+  text-align: right;
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+.plan th:first-child {
+  width: 100%;
+  text-align: left;
+  white-space: normal;
+}
+
+.plan thead th {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  border-top: 0;
+  background: var(--color-sunken);
+  box-shadow: 0 1px 0 var(--color-control-border);
+  font-size: var(--text-small);
+  font-weight: 550;
+}
+
+.plan tbody th {
+  padding-left: calc(var(--space-3) + var(--depth) * var(--indent, 1.25rem));
+  font-weight: 400;
+}
+
+/* A line from each step to the one that uses its rows. */
+.step {
+  position: relative;
+  overflow-wrap: anywhere;
+}
+
+.plan tbody tr:not(:first-child) .step::before {
+  position: absolute;
+  top: calc(-1 * var(--space-1));
+  left: -0.75rem;
+  width: 0.5rem;
+  height: calc(var(--space-1) + 0.65rem);
+  border: 1px solid var(--color-control-border);
+  border-width: 0 0 1px 1px;
+  content: "";
+}
+
+.title {
+  font-weight: 600;
+}
+
+.runs {
+  color: var(--color-text-muted);
+}
+
+.detail {
+  display: block;
+  color: var(--color-text-muted);
+  font-size: var(--text-small);
+}
+
+.warning {
+  display: flex;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+  color: var(--color-warning);
+}
+
+.warning svg {
+  margin-top: 0.15rem;
+}
+
+.wrong {
+  color: var(--color-warning);
+  font-weight: 600;
+}
+
+.bar {
+  display: inline-block;
+  width: 3.5rem;
+  height: 0.5rem;
+  margin-right: var(--space-2);
+  background: var(--color-hover);
+}
+
+.bar > span {
+  display: block;
+  height: 100%;
+  background: var(--color-text-muted);
+}
+
+/* The numbers go below their step. */
+@container (width < 44rem) {
+  .plan {
+    --indent: 0.75rem;
+  }
+
+  .plan,
+  .plan tbody {
+    display: block;
+  }
+
+  .plan thead {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+
+  .plan tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--space-4);
+    padding: var(--space-2) var(--space-3);
+    border-top: 1px solid var(--color-border);
+  }
+
+  .plan tbody th,
+  .plan tbody td {
+    padding: 0;
+    border: 0;
+  }
+
+  .plan tbody th {
+    padding-left: calc(var(--depth) * var(--indent));
+  }
+
+  .plan tbody td:empty,
+  .bar {
+    display: none;
+  }
+
+  .plan tbody td::before {
+    color: var(--color-text-muted);
+    font-weight: 400;
+    content: attr(data-label) " ";
+  }
+}

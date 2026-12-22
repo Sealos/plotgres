@@ -711,19 +711,70 @@ func TestCloseEndsEverything(t *testing.T) {
 	running, queued := d.request("SELECT pg_sleep(60)"), d.request("SELECT 1")
 	runningDone := background(t.Context(), m, running, new(table))
 	d.awaitActive(running.ID)
-	done := []<-chan error{runningDone, background(t.Context(), m, queued, new(table))}
+	queuedDone := background(t.Context(), m, queued, new(table))
+	awaitWaiting(t, m, 1)
 	started := time.Now()
 	m.Close()
 	// After this time, a server that ignored the cancel request would be given up.
 	if elapsed := time.Since(started); elapsed >= cancelTimeout {
 		t.Errorf("closing took %s", elapsed)
 	}
-	errs := []error{wait(t, done[0]), wait(t, done[1])}
-	if !slices.ContainsFunc(errs, func(err error) bool { return errors.Is(err, ErrClosed) }) {
-		t.Errorf("errors = %v", errs)
+	if err := wait(t, runningDone); !errors.Is(err, ErrClosed) {
+		t.Errorf("the running query: %v", err)
+	}
+	if err := wait(t, queuedDone); !errors.Is(err, ErrClosed) {
+		t.Errorf("the queued query: %v", err)
 	}
 	d.await("the end of every session", "SELECT NOT EXISTS (SELECT FROM pg_stat_activity WHERE usename = '"+d.reader+"')")
 	if _, _, err := execute(t, m, d.request("SELECT 1")); !errors.Is(err, ErrClosed) {
 		t.Errorf("after closing: %v", err)
+	}
+}
+
+// Whoever knows the identifier can cancel at any time until the end.
+func TestCancelWhileNothingRuns(t *testing.T) {
+	t.Parallel()
+	d := newDatabase(t)
+	m := newManager(t, nil)
+	for name, before := range map[string]int{"before the first run": 0, "between two runs": 1} {
+		r := d.request("SELECT 1")
+		ctx, e, err := m.Begin(t.Context(), r.ID, r.Principal)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for range before {
+			if _, err := e.Run(ctx, r, new(table)); err != nil {
+				t.Errorf("%s: %v", name, err)
+			}
+		}
+		if m.CancelOwn("someone else", r.ID) || !m.CancelOwn("user", r.ID) {
+			t.Errorf("%s: only the owner should be able to cancel", name)
+		}
+		result := new(table)
+		_, err = e.Run(ctx, r, result)
+		if err = e.End(ctx, err); !errors.Is(err, ErrCanceled) || result.calls != 0 {
+			t.Errorf("%s: %v with %d results", name, err, result.calls)
+		}
+		if m.Cancel(r.ID) {
+			t.Errorf("%s: it can still be cancelled after the end", name)
+		}
+		e.Close()
+	}
+	// Another execution can have the identifier afterwards, and closing twice is fine.
+	r := d.request("SELECT 1")
+	ctx, first, err := m.Begin(t.Context(), r.ID, r.Principal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = first.End(ctx, nil)
+	if _, second, err := m.Begin(t.Context(), r.ID, r.Principal); err != nil {
+		t.Error(err)
+	} else {
+		first.Close()
+		first.Close()
+		if !m.Cancel(r.ID) {
+			t.Error("closing the first execution ended the second")
+		}
+		second.Close()
 	}
 }

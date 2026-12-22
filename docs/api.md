@@ -1,0 +1,97 @@
+# HTTP API
+
+The web app and the server are one release, so this API can change with any version. [Development](development.md#add-a-route) describes what all routes share: sessions, errors and content types. The [domain model](domain-model.md#permissions) has the rules behind the access levels.
+
+## Routes
+
+Level is what the user needs on the connection. Without `view` the answer is 404, the same as for something that does not exist. With a level that is too low, or a role that is too low, it is 403.
+
+| Route | Role | Level |
+|---|---|---|
+| `GET /api/connections`, `GET /api/connections/{id}` | any | `view` |
+| `POST /api/connections`, `PUT` and `DELETE /api/connections/{id}` | administrator | |
+| `POST /api/connections/test`, `POST /api/connections/{id}/test` | administrator | |
+| `GET /api/connections/{id}/grants`, `PUT` and `DELETE /api/connections/{id}/grants/{user_id}` | administrator | |
+| `POST /api/connections/{id}/run`, `POST /api/connections/{id}/export` | editor | `sql` |
+| `GET /api/questions`, `GET /api/questions/{id}` | any | `view` |
+| `POST /api/questions`, `PUT` and `DELETE /api/questions/{id}` | editor | `sql` |
+| `POST /api/questions/{id}/run`, `POST /api/questions/{id}/export` | any | `view` |
+| `GET /api/dashboards`, `GET /api/dashboards/{id}` | any | |
+| `POST /api/dashboards`, `PUT /api/dashboards/{id}` | editor | `view` for each question that is added |
+| `DELETE /api/dashboards/{id}` | editor | |
+| `POST /api/dashboards/{id}/cards/{card_id}/run` | any | `view` |
+| `GET /api/executions` (one's own), `POST /api/executions/{id}/cancel` | any | |
+| `GET /api/executions/all` | administrator | |
+
+A `PUT` replaces the whole resource. Questions and dashboards send back the `version` that was edited, and get 409 `version_conflict` if someone else saved in the meantime.
+
+## Connections
+
+- `password` is never returned: `has_password` tells whether one is stored. In a `PUT`, `null` or nothing keeps it, an empty text removes it.
+- The password is encrypted together with the host, port, user, TLS mode and CA certificate. Changing one of them without the password answers 422 `password_required`, if a password is stored.
+- `POST /api/connections/{id}/test` tests the stored settings with the changes in the body, which can be `{}`. The same rule applies to the password.
+- A test also applies the time zone on the data server, whose list of time zones can differ from that of the metadata server. It answers 422 `data_server_time_zone` if that server does not know it.
+- Each administrator can test 20 connections a minute.
+- Everyone else sees only `id`, `name` and `access`.
+- A changed grant or setting applies to the next request. Queries that were already accepted finish with the access they started with.
+
+## Dashboards
+
+`cards` has all cards, on a grid of 12 columns. A card with an `id` is an existing one, and what it leaves out, apart from its place, stays as it is. Its kind and its question cannot change, so `question_id` is refused. A card without one is new: `{"kind": "question", "question_id"}` or `{"kind": "text", "body"}`. Existing cards that are not in the list are removed.
+
+The `status` of a card is `ready`, `no_access` or `question_deleted`. Unless it is `ready`, the card has only its identifier, kind and place, because even a title can reveal something.
+
+## Parameters
+
+SQL contains `{{name}}`. Strings, quoted identifiers, dollar quoting and comments are left alone, so write `now() - {{days}} * interval '1 day'`, not `interval '{{days}} days'`. A parameter cannot touch a word or a number, as in `orders_{{year}}`. `web/src/sql/parameterGrammar.ts` has the whole grammar. Each parameter is declared:
+
+```json
+{"name": "since", "label": "Since", "type": "date", "default_value": "2026-01-01", "required": true}
+```
+
+- Types: `text`, `integer`, `number`, `boolean` (`true` or `false`), `date` (`2026-01-31`), `timestamp` (`2026-01-31 09:30`, optionally with seconds and an offset) and `uuid`. The type validates the value. PostgreSQL infers the type it uses from the SQL, so an ambiguous place needs a cast, such as `{{n}}::int`. It does so for each place separately. Only if it then refuses the query because two expressions with the same parameter are not equal, as in `SELECT` and `GROUP BY`, the name gets one type everywhere.
+- Values are sent as text by name: `{"values": {"since": "2026-02-01"}}`. A parameter that is absent has its default. `null` is NULL, which a required parameter refuses.
+- The body of `/api/connections/{id}/run` is `{"sql", "parameters", "values"}`. For a saved question or a card it is `{"values"}`, or `{}`.
+
+- A value is sent to PostgreSQL once for each place that uses it, so there are limits, also when a question is saved:
+  - 100 parameters and 1,000 places in the SQL, otherwise 422 `invalid_placeholder`;
+  - 1,000,000 bytes for the values of all places together, otherwise 422 `parameter_values_too_large`;
+  - 50,000 bytes for all default values together, otherwise 422 `invalid_parameters`.
+
+## Result stream
+
+The `run` routes answer with `application/x-ndjson`: one JSON value in each line.
+
+```
+{"execution_id":"0f3c…","columns":[{"name":"id","type":"bigint"},{"name":"city","type":"text"}]}
+["9007199254740993","Rome"]
+["2",null]
+{"row_count":2,"duration_ms":12.4,"truncated":false}
+```
+
+1. The first line describes the columns, with types as PostgreSQL names them. Names can repeat. A query that fails before it has a row does not have this line.
+2. An array is a row. Each value is PostgreSQL's text, or `null`.
+3. The last line is an object with `row_count`. If it is missing, the connection was lost and the result is incomplete.
+   - `truncated` is true if rows are missing at the end. `truncation_reason` is then `row_limit`, `byte_limit` or `row_too_large`.
+   - `error` is there if the query failed, also after some rows. It has a `code` and a `message`. For an error of PostgreSQL, the code is `sql_error`, and `sqlstate` is there too. Without `sql` access the `message` is a general one, because those of PostgreSQL quote the query. With it, there can also be `detail`, `hint` and `position`, which counts characters (Unicode code points, not UTF-16 units) of the SQL as it was written, from 1. Texts of PostgreSQL that are longer than 10,000 bytes are cut and end with `…`.
+
+Problems that are known before the query starts, such as a missing parameter, have an HTTP status and the usual error body instead. Once the query is accepted, the status is 200 whatever happens.
+
+The header `Plotgres-Execution-Id` arrives before the first row, so a slow query can be cancelled with `POST /api/executions/{id}/cancel`. Closing the connection cancels it too. Only the instance that runs a query can cancel it: with several instances behind a load balancer, close the connection.
+
+The first row is sent at once, and later ones at most 50 milliseconds after they arrive. PostgreSQL itself holds back about 8 KB of rows until it has more or the query ends.
+
+## CSV export
+
+The `export` routes take the same bodies as `run`, and answer with a CSV file with a header row. NULL is an empty field and an empty text is `""`, as in PostgreSQL, except that a row whose only field is NULL is `""` too.
+
+- `PLOTGRES_EXPORT_MAX_ROWS` and `PLOTGRES_EXPORT_MAX_MEGABYTES` bound an export, instead of the limits of the connection. An export that reaches them ends with a row that starts with `INCOMPLETE:`.
+- A failure before the first row has an HTTP status. After it, the file gets a last row that starts with `INCOMPLETE: the export failed`, and the connection is cut, so that the download fails instead of looking complete. The row is for clients of HTTP/1.0, such as some reverse proxies, which cannot tell a cut connection from the end. It has one field more than the header, so it cannot be a row of the result. A client that stopped reading when the export ended does not get it. The history has the reason.
+- A text that a spreadsheet would run as a formula gets a `'` in front.
+- This protects only a spreadsheet that separates the fields at commas. In some countries they expect semicolons, and then the second half of `a;=1+1`, or a new line inside of a text, can become a cell of its own and a formula. Fields with a semicolon or a tab are quoted, but this helps only in the first column. Their content is not changed, because lists and indented lines look the same. When you do not trust the data, import the file and choose the comma as the only separator instead of opening it.
+
+## History
+
+Entries come newest first, at most 50 at a time, and fewer if they have more than 1 MB of SQL together. `next_before` is the value of `?before=` for the next page. What the user's current access does not allow is `null`: without `view` an entry has only its status, SQLSTATE, start and duration, and the SQL needs `sql`.
+
+`status` is `running`, `succeeded`, `failed`, `canceled`, `timed_out` or `interrupted`. The last one means that the instance running the query stopped without recording its end. This is noticed after two minutes.

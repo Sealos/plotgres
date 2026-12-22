@@ -1,0 +1,227 @@
+// Package builder turns the definition of a visual question into PostgreSQL SQL.
+//
+// Compile checks a Definition against the catalog of a connection. The result can
+// be run, with every value bound as a parameter, or shown and converted to a SQL
+// question, with {{name}} for parameters. Both forms come from the same text.
+//
+// # Meaning of a question
+//
+//   - Filters are combined with AND. A filter whose parameter has no value is skipped.
+//   - "Is not", "is none of", "does not contain" and "does not include" keep rows
+//     without a value: a customer without a country is not from Italy. SQL alone
+//     would drop them. Every other filter except "is empty" drops them.
+//   - Text comparison is that of the column, so usually exact. Contains, starts with and
+//     ends with ignore case, and have no special characters. They do not ignore more,
+//     such as accents, even if the collation of the column does.
+//   - A date compared with a column that also has a time means the whole day, in the
+//     time zone of the session. "Until 31 January" includes that evening. Where clocks
+//     go back at midnight, as in Cuba, the repeated hour before it is filtered as part of
+//     the day before, but is in the time bucket of the new day.
+//   - If a column has an aggregate, the columns without one form the groups.
+//   - The sum of integers never overflows, and their average has decimals. The sum of
+//     no values is empty, not zero.
+//   - Time buckets of a "timestamp with time zone" begin at midnight in the time zone
+//     of the session, also when daylight saving changes. Weeks begin on Monday. When
+//     clocks go back, the repeated hour gives two buckets.
+//   - Descending sorts put empty values last, as ascending ones do.
+//   - A jsonb path yields text, which is cast to the chosen type. Numbers stored as
+//     text therefore work. A value that cannot be cast, such as "n/a" as a number,
+//     fails the query, because leaving it out would give a wrong total.
+//
+// # Window functions
+//
+// They work on the result of an aggregate, before the row limit.
+//
+//   - A running total and a change are ordered by the time bucket, and separate for
+//     each combination of the other groups.
+//   - Periods without rows are not in the result. A running total is still right for
+//     the periods that are. A change compares with the last period that has rows,
+//     which can be further back than one period. The first one is empty.
+//   - Rows without a time form a group of their own, which comes after the last period.
+//     It has no change, because no period comes before it. Its running total is that of
+//     all rows, with and without a time: the column ends at the total, and rows that miss
+//     a time do not go unnoticed. The running totals of the periods leave them out.
+//   - A percent of total is the share of all groups together, also of the one without a
+//     time, so the shares add up to 100. It is empty if the total is zero.
+//
+// # Safety
+//
+// Names are quoted, and values never become part of the SQL that runs. The path in a
+// jsonb column is a name, and is written as a quoted literal. Tables are always
+// written with their schema. Functions and operators are not, which keeps the SQL
+// readable: PostgreSQL finds them through the search_path of the connection's role. A
+// citext column therefore compares like text, with case, if the schema of the extension
+// is not in that search_path.
+package builder
+
+// Definition is a visual question. It maps to the builder tables of
+// docs/domain-model.md: slices are child tables, and the index is the position.
+// Every text field may be empty where that is documented.
+type Definition struct {
+	Source  Source   `json:"source"`
+	Joins   []Join   `json:"joins,omitempty"`
+	Columns []Column `json:"columns"`
+	Filters []Filter `json:"filters,omitempty"`
+	Sorts   []Sort   `json:"sorts,omitempty"`
+	// RowLimit is zero for no limit besides the one of the connection.
+	RowLimit   int         `json:"row_limit,omitempty"`
+	Parameters []Parameter `json:"parameters,omitempty"`
+}
+
+// Source is the first table. An alias names one use of a table in the question, so
+// that the same table can be joined again.
+type Source struct {
+	Alias  string `json:"alias"`
+	Schema string `json:"schema"`
+	Table  string `json:"table"`
+}
+
+// JoinType is how a table is joined.
+type JoinType string
+
+// The join types.
+const (
+	JoinInner JoinType = "inner"
+	JoinLeft  JoinType = "left"
+)
+
+// Join adds a table. LeftAlias is the source or an earlier join. LeftColumns and
+// RightColumns are pairs, which must all be equal.
+type Join struct {
+	Type         JoinType `json:"type"`
+	LeftAlias    string   `json:"left_alias"`
+	Alias        string   `json:"alias"`
+	Schema       string   `json:"schema"`
+	Table        string   `json:"table"`
+	LeftColumns  []string `json:"left_columns"`
+	RightColumns []string `json:"right_columns"`
+}
+
+// JSONType is the type a value at a JSON path is read as.
+type JSONType string
+
+// The JSON types. A timestamp without an offset is in the time zone of the session.
+const (
+	JSONText      JSONType = "text"
+	JSONNumber    JSONType = "number"
+	JSONBoolean   JSONType = "boolean"
+	JSONDate      JSONType = "date"
+	JSONTimestamp JSONType = "timestamp"
+)
+
+// Field is a column of a table, or a value inside a json or jsonb column. JSONPath
+// holds keys, or indexes of arrays, and goes together with JSONType.
+type Field struct {
+	Alias    string   `json:"alias,omitempty"`
+	Column   string   `json:"column,omitempty"`
+	JSONPath []string `json:"json_path,omitempty"`
+	JSONType JSONType `json:"json_type,omitempty"`
+}
+
+// Aggregate summarises the rows of a group.
+type Aggregate string
+
+// The aggregates.
+const (
+	Count         Aggregate = "count"
+	CountDistinct Aggregate = "count_distinct"
+	Sum           Aggregate = "sum"
+	Average       Aggregate = "average"
+	Minimum       Aggregate = "minimum"
+	Maximum       Aggregate = "maximum"
+)
+
+// TimeBucket rounds a time down.
+type TimeBucket string
+
+// The time buckets.
+const (
+	Hour    TimeBucket = "hour"
+	Day     TimeBucket = "day"
+	Week    TimeBucket = "week"
+	Month   TimeBucket = "month"
+	Quarter TimeBucket = "quarter"
+	Year    TimeBucket = "year"
+)
+
+// WindowFunction compares the result of an aggregate with other groups.
+type WindowFunction string
+
+// The window functions.
+const (
+	RunningTotal   WindowFunction = "running_total"
+	Change         WindowFunction = "change"
+	PercentOfTotal WindowFunction = "percent_of_total"
+)
+
+// Column is a column of the result. It has at most one of TimeBucket and Aggregate.
+// Count without a field counts rows. An empty Label gives a name made from the rest.
+type Column struct {
+	Field
+	TimeBucket     TimeBucket     `json:"time_bucket,omitempty"`
+	Aggregate      Aggregate      `json:"aggregate,omitempty"`
+	WindowFunction WindowFunction `json:"window_function,omitempty"`
+	Label          string         `json:"label,omitempty"`
+}
+
+// Operator is the comparison of a filter.
+type Operator string
+
+// The operators. Includes is for the elements of arrays and the values in ranges.
+const (
+	Equals         Operator = "equals"
+	NotEquals      Operator = "not_equals"
+	In             Operator = "in"
+	NotIn          Operator = "not_in"
+	Less           Operator = "less"
+	LessOrEqual    Operator = "less_or_equal"
+	Greater        Operator = "greater"
+	GreaterOrEqual Operator = "greater_or_equal"
+	Between        Operator = "between"
+	Contains       Operator = "contains"
+	NotContains    Operator = "not_contains"
+	StartsWith     Operator = "starts_with"
+	EndsWith       Operator = "ends_with"
+	Includes       Operator = "includes"
+	NotIncludes    Operator = "not_includes"
+	IsEmpty        Operator = "is_empty"
+	IsNotEmpty     Operator = "is_not_empty"
+)
+
+// Filter keeps the rows that match. An operator that takes one operand can take it
+// from a parameter instead. IsEmpty means that there is no value, and does not match
+// an empty text.
+//
+// Operands are written the same for every server: true and false, 12.5, 2026-01-31,
+// 2026-01-31T08:30:00+01:00, 08:30, 3 days.
+type Filter struct {
+	Field
+	Operator  Operator `json:"operator"`
+	Operands  []string `json:"operands,omitempty"`
+	Parameter string   `json:"parameter,omitempty"`
+}
+
+// Sort orders the result by one of its columns. Column is an index of
+// Definition.Columns.
+type Sort struct {
+	Column     int  `json:"column"`
+	Descending bool `json:"descending,omitempty"`
+}
+
+// ParameterType is the type of a question's parameter.
+type ParameterType string
+
+// The parameter types.
+const (
+	ParameterText      ParameterType = "text"
+	ParameterNumber    ParameterType = "number"
+	ParameterBoolean   ParameterType = "boolean"
+	ParameterDate      ParameterType = "date"
+	ParameterTimestamp ParameterType = "timestamp"
+)
+
+// Parameter is what the builder needs to know of a parameter of the question.
+type Parameter struct {
+	Name string        `json:"name"`
+	Type ParameterType `json:"type"`
+}

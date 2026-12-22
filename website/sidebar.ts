@@ -9,7 +9,7 @@ const slugs = (pattern: string) =>
 
 const pages = {
   use: ["installation", "kubernetes", "configuration", "reverse-proxy", "security"],
-  contribute: ["development", "domain-model", "roadmap"],
+  contribute: ["development", "domain-model", "api", "roadmap"],
   decisions: slugs("adr/*.md"),
   research: ["research/stack-backend", "research/stack-frontend"],
 };
