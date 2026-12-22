@@ -114,7 +114,7 @@ func (v *Visualization) checkColumns() error {
 		if v.XColumn != nil || v.GroupColumn != nil || len(v.Series) == 0 {
 			return invalidVisualization("A KPI card needs a column with its value, and has no axis and no groups.")
 		}
-	default:
+	case Line, Area, Bar, Pie, Scatter, Pivot:
 		if v.XColumn == nil || len(v.Series) == 0 {
 			return invalidVisualization("A chart needs a column for its axis and at least one with values.")
 		}
