@@ -8,6 +8,8 @@ export interface QueryError extends SqlProblem {
   /** The code of PostgreSQL, such as 42P01. */
   sqlState?: string;
   requestId?: string;
+  /** What the API calls it, also after the query started. */
+  code?: string;
   /** Of an answer that refused the query before it started. */
   refusal?: string;
 }
@@ -20,6 +22,9 @@ export type Execution =
   | { state: "succeeded"; result: ResultSet; duration: number }
   | { state: "failed"; error: QueryError; duration?: number }
   | { state: "cancelled"; duration?: number };
+
+/** The rows that there are, also while more arrive. */
+export const resultOf = (execution: Execution): ResultSet | undefined => ("result" in execution ? execution.result : undefined);
 
 /** "0.31 s", "12.4 s" or "2 min 5 s". */
 export function formatDuration(milliseconds: number): string {

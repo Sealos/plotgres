@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router";
 
-import type { QuestionSummary } from "../api/types";
+import type { QuestionKind, QuestionSummary } from "../api/types";
 import { useResource } from "../api/useResource";
 import { useConnections } from "../app/connections";
 import { DeleteDialog } from "../app/DeleteDialog";
@@ -10,12 +10,13 @@ import { ResourceView } from "../app/ResourceView";
 import { SearchField } from "../app/SearchField";
 import { matches } from "../app/search";
 import { TimeAgo } from "../app/TimeAgo";
+import { canEdit, newQuestionPath } from "../connections/access";
 import { writeDraft } from "../session/drafts";
 import { useSession } from "../session/session";
 import { PageHeader } from "../shell/AppShell";
 import { Badge, EmptyState, IconButton, type ListColumn, ListTable, Menu, MenuItem } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
-import { UnlistedSql } from "./UnsavedSql";
+import { UnlistedQuestions } from "./UnsavedQuestion";
 import { visualizationNames } from "./visualization";
 
 export function QuestionsPage() {
@@ -25,7 +26,9 @@ export function QuestionsPage() {
   const { data: connections } = useConnections();
   const [search, setSearch] = useState("");
   const [deleting, setDeleting] = useState<QuestionSummary>();
-  const canWrite = connections?.connections.some(({ access }) => access === "sql") === true;
+  const can = (kind: QuestionKind) => connections?.connections.some(({ access }) => canEdit(kind, access)) === true;
+  // Who may write SQL may also build.
+  const canCreate = can("builder");
 
   const columns: ListColumn<QuestionSummary>[] = [
     { header: "Name", cell: ({ id, name }) => <Link to={`/questions/${id}`}>{name}</Link> },
@@ -34,11 +37,11 @@ export function QuestionsPage() {
     { header: "Author", cell: ({ created_by }) => created_by.name, wideOnly: true },
     { header: "Last change", cell: ({ updated_at }) => <TimeAgo time={updated_at} />, wideOnly: true },
   ];
-  if (canWrite) {
+  if (canCreate) {
     columns.push({
       header: "Actions",
       cell: (question) =>
-        question.access === "sql" && (
+        canEdit(question.kind, question.access) && (
           <Menu
             label={`Actions for ${question.name}`}
             trigger={(props) => <IconButton {...props} icon="more" label={`Actions for ${question.name}`} />}
@@ -53,19 +56,26 @@ export function QuestionsPage() {
     <>
       <PageHeader
         title="Questions"
-        actions={canWrite && <LinkButton to="/questions/new" icon="plus">New question</LinkButton>}
+        actions={
+          canCreate && (
+            <>
+              {can("sql") && <LinkButton to={newQuestionPath("sql")}>Write SQL</LinkButton>}
+              <LinkButton to={newQuestionPath("builder")} icon="plus">New question</LinkButton>
+            </>
+          )
+        }
       />
-      {questions.data !== undefined && <UnlistedSql listed={questions.data.questions} />}
+      {questions.data !== undefined && <UnlistedQuestions listed={questions.data.questions} />}
       <ResourceView resource={questions} loading="Loading the questions" failed="The questions could not be loaded">
         {({ questions: items }) => {
           if (items.length === 0) {
             return (
               <EmptyState
                 title="No questions yet"
-                action={canWrite && <LinkButton to="/questions/new" variant="primary">Write the first one</LinkButton>}
+                action={canCreate && <LinkButton to={newQuestionPath("builder")} variant="primary">Ask the first one</LinkButton>}
               >
-                {canWrite
-                  ? "A question is a saved query with a table or a chart. Dashboards are made of them."
+                {canCreate
+                  ? "Choose a table, then filter and summarize it. The answer is a table or a chart, and dashboards are made of them."
                   : "Nobody has saved a question that you may see."}
               </EmptyState>
             );

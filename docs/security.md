@@ -177,7 +177,7 @@ Only an administrator can add users. Plotgres sends no email, so it gives the ad
 
 With the level View on a connection, a person also sees its name, and its saved questions with their results, and can export them. The SQL stays hidden, but the names of parameters and columns do not.
 
-Every editor can change and delete every dashboard. With the level SQL, an editor can change and delete every question of that connection, and read everything that the role of the connection can read.
+Every editor can change and delete every dashboard. With the level Explore, an editor can read everything in the tables that the role of the connection can read, except system tables, and change and delete the questions that were built. With the level SQL, they can do so with every question, and run any SQL.
 
 [The access levels](getting-started.md#roles-and-access-levels) are explained in Getting started.
 

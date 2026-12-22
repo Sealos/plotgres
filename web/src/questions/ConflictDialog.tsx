@@ -4,21 +4,22 @@ import { describeError } from "../api/failures";
 import type { Question } from "../api/types";
 import { useResource } from "../api/useResource";
 import { TimeAgo } from "../app/TimeAgo";
+import { describeDefinition } from "../builder/words";
 import { Button, Dialog } from "../ui";
-import type { Draft } from "./draft";
+import { type Draft, toDraft } from "./draft";
 
-interface ConflictDialogProps {
+interface ConflictDialogProps<D extends Draft> {
   questionId: string | undefined;
   /** What could not be saved. The dialog is open while there is something. */
-  mine: Draft | undefined;
+  mine: D | undefined;
   onClose: () => void;
   onLoad: (newest: Question) => void;
-  onOverwrite: (mine: Draft) => Promise<void>;
-  onSaveCopy: (mine: Draft) => Promise<void>;
+  onOverwrite: (mine: D) => Promise<void>;
+  onSaveCopy: (mine: D) => Promise<void>;
 }
 
 /** Someone else saved a newer version: the person decides which one stays. */
-export function ConflictDialog({ mine, onClose, ...props }: ConflictDialogProps) {
+export function ConflictDialog<D extends Draft>({ mine, onClose, ...props }: ConflictDialogProps<D>) {
   return (
     <Dialog open={mine !== undefined} wide role="alertdialog" title="Someone else saved a newer version" onClose={onClose}>
       {mine !== undefined && <Choices {...props} mine={mine} onClose={onClose} />}
@@ -26,11 +27,19 @@ export function ConflictDialog({ mine, onClose, ...props }: ConflictDialogProps)
   );
 }
 
-function Choices({ questionId, mine, onClose, onLoad, onOverwrite, onSaveCopy }: ConflictDialogProps & { mine: Draft }) {
+/** What a question asks, as text, and what that is called. */
+function contentOf(draft: Draft): { name: string; text: string } {
+  return draft.kind === "sql"
+    ? { name: "SQL of the newer version", text: draft.sql }
+    : { name: "What the newer version asks", text: draft.definition === undefined ? "" : describeDefinition(draft.definition) };
+}
+
+function Choices<D extends Draft>({ questionId, mine, onClose, onLoad, onOverwrite, onSaveCopy }: ConflictDialogProps<D> & { mine: D }) {
   const newest = useResource<Question>(questionId === undefined ? undefined : `/api/questions/${questionId}`);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
   const { data } = newest;
+  const theirs = data && contentOf(toDraft(data));
 
   const attempt = (work: Promise<void>) => {
     setPending(true);
@@ -55,10 +64,10 @@ function Choices({ questionId, mine, onClose, onLoad, onOverwrite, onSaveCopy }:
           </>
         )}
       </p>
-      {data?.sql !== undefined && data.sql !== mine.sql && (
+      {theirs !== undefined && theirs.text !== contentOf(mine).text && (
         <details>
-          <summary>SQL of the newer version</summary>
-          <pre style={{ maxHeight: "14rem", overflow: "auto" }}>{data.sql}</pre>
+          <summary>{theirs.name}</summary>
+          <pre style={{ maxHeight: "14rem", overflow: "auto" }}>{theirs.text}</pre>
         </details>
       )}
       <div role="alert">{error !== undefined && <p>{`Not saved. ${error}`}</p>}</div>

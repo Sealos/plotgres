@@ -57,9 +57,11 @@ All tables live in the `plotgres` schema of the metadata database. Primary keys 
 | `questions` | connection_id, name, description, kind (`sql` or `builder`), sql, version, created_by |
 | `question_parameters` | question_id, position, name, label, type, default_value, required |
 | `builder_sources` | question_id, alias, schema_name, table_name, row_limit |
-| `builder_joins` | question_id, position, join_type, left_alias, alias, schema_name, table_name, left and right column arrays |
+| `builder_joins` | question_id, position, type, left_alias, alias, schema_name, table_name |
+| `builder_join_columns` | question_id, join_position, position, left_column, right_column |
 | `builder_columns` | question_id, position, source_alias, column_name, json_path, json_type, aggregate, time_bucket, window_function, label |
-| `builder_filters` | question_id, position, source_alias, column_name, json_path, json_type, operator, operands, parameter_name |
+| `builder_filters` | question_id, position, source_alias, column_name, json_path, json_type, operator, parameter_name |
+| `builder_filter_operands` | question_id, filter_position, position, value |
 | `builder_sorts` | question_id, position, column_position, descending |
 | `visualizations` | question_id, type, x_column, group_column, stacked, show_legend, show_labels, number and date format, pivot columns |
 | `visualization_series` | question_id, position, column_name, label, color |
@@ -76,6 +78,7 @@ All tables live in the `plotgres` schema of the metadata database. Primary keys 
 Rules that the schema alone does not express:
 
 - A `jsonb` path yields text, so `json_type` records the type to cast it to before filtering or aggregating.
+- A definition names tables and columns. Their OIDs would be others after the database is restored from a dump. If one is gone, the question says which, and an editor can repair it.
 - Window functions need no extra columns: they are ordered by the question's time bucket and partitioned by its other groups.
 - An execution belongs to a user or to a share link, never both. Runs from a link can be traced to that link.
 - Parameter values are not stored in `executions`, because they may be personal data.

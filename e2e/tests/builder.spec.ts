@@ -1,0 +1,303 @@
+import { readFile } from "node:fs/promises";
+
+import type { Page } from "@playwright/test";
+
+import { metadata } from "../environment.ts";
+import { expect, screenshot, signedOut, signIn, test } from "../fixtures.ts";
+import { type Library, unique } from "../library.ts";
+import { connect } from "../sample.ts";
+
+const result = (page: Page) => page.getByRole("region", { name: "Result" });
+const panel = (page: Page) => page.getByRole("region", { name: "Question", exact: true });
+
+/** Chooses something from the list behind a button, with the keyboard. */
+async function add(page: Page, button: string, text: string) {
+  await page.getByRole("button", { name: button }).click();
+  const search = page.getByRole("combobox", { name: button });
+  await expect(search).toBeFocused();
+  await search.fill(text);
+  await search.press("Enter");
+  await expect(search).toBeHidden();
+}
+
+async function startWith(page: Page, connection: { id: string }, table: string) {
+  await page.goto(`/questions/build?connection=${connection.id}`);
+  const search = page.getByRole("combobox", { name: "Search tables" });
+  await expect(search).toBeFocused();
+  await search.fill(table);
+  await page.getByRole("option", { name: new RegExp(`^${table}`) }).click();
+  await expect(page.getByText(/ rows? in /)).toBeVisible();
+}
+
+/** The rows that the export of the page has, without the header. */
+async function exported(page: Page) {
+  const downloading = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export as CSV" }).click();
+  return (await readFile(await (await downloading).path(), "utf8")).split("\r\n").slice(1);
+}
+
+/** The same rows from SQL that a person wrote. */
+async function written(library: Library, connection: { id: string }, sql: string) {
+  return (await library.export(connection, sql)).split("\r\n").slice(1);
+}
+
+async function save(page: Page, name: string) {
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("textbox", { name: "Name" }).fill(name);
+  await page.getByRole("button", { name: "Save question" }).click();
+  await expect(page).toHaveURL(/\/questions\/[\da-f-]{36}$/);
+}
+
+test.describe("someone who may explore but not write SQL", () => {
+  test.use({ role: "editor" });
+
+  test("asks a question about two tables and puts its chart on a dashboard", async ({ page, library, browser }) => {
+    const connection = await library.connection({ default_access: "explore" });
+    const [name, dashboard] = [unique("Revenue per month"), unique("Sales")];
+    await page.goto("/questions");
+    // What is offered depends on every connection, so the address says which one is meant.
+    await startWith(page, connection, "order_lines");
+    await expect(page.getByText(/^1,000 rows in/)).toBeVisible();
+
+    await test.step("add the orders", async () => {
+      await page.getByRole("button", { name: "Add a table" }).click();
+      await page.getByRole("option", { name: /^orders at most one for each row of order_lines/ }).click();
+      await expect(panel(page).getByText("At most one for each row of order_lines.")).toBeVisible();
+      await expect(page.getByRole("columnheader", { name: /^status/ })).toBeVisible();
+    });
+
+    await test.step("filter", async () => {
+      await add(page, "Add a filter", "status");
+      await expect(page.getByRole("checkbox", { name: "pending" })).toBeFocused();
+      await expect(panel(page).getByText("Enter a value to apply this filter.")).toBeVisible();
+      await page.getByRole("checkbox", { name: "delivered" }).check();
+      await page.getByRole("checkbox", { name: "shipped" }).check();
+      await screenshot(page, "builder-filter");
+    });
+
+    await test.step("summarize for each month", async () => {
+      await add(page, "Add a calculation", "quantity");
+      await expect(page.getByLabel("Calculate")).toHaveValue("sum");
+      await add(page, "Add a group", "ordered_at");
+      await page.getByRole("combobox", { name: "Each", exact: true }).selectOption("quarter");
+      await expect(page.getByText(/^8 rows in/)).toBeVisible();
+      expect(await exported(page)).toEqual(await written(library, connection, `
+        select date_trunc('quarter', o.ordered_at), sum(l.quantity) from order_lines l join orders o on o.id = l.order_id
+        where o.status in ('shipped', 'delivered') group by 1 order by 1`));
+    });
+
+    await test.step("look at the SQL, which cannot be changed", async () => {
+      await page.getByRole("tab", { name: "SQL" }).click();
+      await expect(page.getByRole("group", { name: "SQL" })).toContainText("LEFT JOIN public.orders");
+      await expect(page.getByRole("button", { name: "Continue in SQL" })).toBeHidden();
+    });
+
+    await test.step("draw and save it", async () => {
+      await page.getByRole("tab", { name: "Chart" }).click();
+      await expect(page.getByRole("img", { name: /^Line chart of sum_quantity by ordered_at_quarter, with 8 points/ })).toBeVisible();
+      await screenshot(page, "builder-chart");
+      await save(page, name);
+      await expect(page).toHaveTitle(`${name} - Plotgres`);
+      await expect(page.getByText("Not saved")).toBeHidden();
+    });
+
+    await test.step("put it on a dashboard", async () => {
+      await page.getByRole("button", { name: "Create" }).click();
+      await page.getByRole("menuitem", { name: "Dashboard" }).click();
+      await page.getByRole("textbox", { name: "Name" }).fill(dashboard);
+      await page.getByRole("button", { name: "Create dashboard" }).click();
+      await page.getByRole("button", { name: "Add question" }).click();
+      await page.getByLabel("Search questions").fill(name);
+      await page.getByRole("button", { name }).click();
+      await expect(page.getByRole("region", { name }).getByRole("img", { name: /with 8 points/ })).toBeVisible();
+      await page.getByRole("button", { name: "Save" }).click();
+      await expect(page.getByRole("button", { name: "Refresh" })).toBeVisible();
+    });
+
+    await test.step("a viewer sees the answer and not how it is made", async () => {
+      const context = await browser.newContext({ storageState: signedOut });
+      const account = await library.user("viewer");
+      await signIn(context.request, account);
+      const viewer = await context.newPage();
+      await viewer.goto(page.url());
+      await expect(viewer.getByRole("region", { name }).getByRole("img", { name: /with 8 points/ })).toBeVisible();
+      await viewer.goto("/questions");
+      await viewer.getByRole("link", { name }).click();
+      await expect(viewer.getByRole("img", { name: /with 8 points/ })).toBeVisible();
+      await expect(viewer.getByRole("tab", { name: "SQL" })).toHaveCount(0);
+      await expect(viewer.getByRole("button", { name: "Save" })).toHaveCount(0);
+      await context.close();
+    });
+  });
+
+  test("gets the builder and nothing that needs SQL", async ({ page, library, browserErrors }) => {
+    const connection = await library.connection({ default_access: "view" });
+    const person = await library.user("editor");
+    await library.grant(connection, person, "explore");
+    await page.context().clearCookies();
+    await signIn(page.request, person);
+    // Other tests have connections on which everyone may write SQL.
+    await page.route("**/api/connections", async (route) => {
+      const response = await route.fetch();
+      const { connections } = (await response.json()) as { connections: { id: string }[] };
+      await route.fulfill({ response, json: { connections: connections.filter(({ id }) => id === connection.id) } });
+    });
+    await page.goto("/questions");
+    await page.getByRole("button", { name: "Create" }).click();
+    await expect(page.getByRole("menuitem")).toHaveText(["Question", "Dashboard"]);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("link", { name: "Write SQL" })).toHaveCount(0);
+    await page.goto(`/questions/new?connection=${connection.id}`);
+    await expect(page.getByText(/Writing SQL needs the access level SQL/)).toBeVisible();
+    await page.getByRole("link", { name: "Build a question without SQL" }).click();
+    await expect(page.getByRole("combobox", { name: "Search tables" })).toBeFocused();
+    browserErrors.expect(/status of 403/);
+    const refused = await page.request.post(`/api/connections/${connection.id}/run`, { data: { sql: "select 1" } });
+    expect(refused.status()).toBe(403);
+  });
+});
+
+test.describe("someone who may write SQL", () => {
+  test.use({ role: "administrator" });
+
+  test("asks for a value, and continues in SQL with the same answer", async ({ page, library }) => {
+    const connection = await library.connection();
+    const name = unique("Orders per status");
+    await startWith(page, connection, "orders");
+    await add(page, "Add a filter", "ordered_at");
+    await page.getByRole("textbox", { name: "Value", exact: true }).fill("2026-01-01");
+    await page.getByRole("checkbox", { name: "Ask for this value each time" }).check();
+    await page.getByRole("textbox", { name: "Label" }).fill("Since");
+    await add(page, "Add a group", "status");
+    await expect(page.getByText(/^6 rows in/)).toBeVisible();
+    const expected = (since: string) =>
+      written(library, connection, `select status, count(*) from orders where ordered_at >= '${since}' group by 1 order by 2 desc`);
+    expect(await exported(page)).toEqual(await expected("2026-01-01"));
+    await page.getByLabel(/^Since/).fill("2026-06-01");
+    await page.getByLabel(/^Since/).press("Enter");
+    await expect(page.getByText("Rows of earlier values")).toBeHidden();
+    expect(await exported(page)).toEqual(await expected("2026-06-01"));
+    await screenshot(page, "builder-parameter");
+    await save(page, name);
+    const { pathname } = new URL(page.url());
+
+    await page.getByRole("tab", { name: "SQL" }).click();
+    await screenshot(page, "builder-sql");
+    await page.getByRole("button", { name: "Continue in SQL" }).click();
+    await expect(page).toHaveURL(/\/questions\/new\?/);
+    await expect(page.getByRole("textbox", { name: `SQL of ${name} (SQL)` })).toContainText("{{ordered_at}}");
+    await page.getByRole("button", { name: "Run", exact: true }).click();
+    await expect(page.getByText(/^6 rows in/)).toBeVisible();
+    expect(await exported(page)).toEqual(await expected("2026-01-01"));
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await page.getByRole("button", { name: "Save question" }).click();
+    await expect(page).toHaveURL(/\/questions\/[\da-f-]{36}$/);
+
+    // The first one is still there, and still built.
+    expect(new URL(page.url()).pathname).not.toBe(pathname);
+    await page.goto(pathname);
+    await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
+    await expect(panel(page).getByRole("button", { name: "Add a filter" })).toBeVisible();
+    expect(await page.evaluate(() => Object.keys(sessionStorage).filter((key) => key.startsWith("plotgres.draft")))).toEqual([]);
+  });
+
+  test("is warned where a join repeats rows, and can count each only once", async ({ page, library }) => {
+    const connection = await library.connection();
+    await startWith(page, connection, "orders");
+    await add(page, "Add a table", "order_lines can be several");
+    await expect(panel(page).getByText(/Several rows can match each row of orders/)).toBeVisible();
+    await add(page, "Add a calculation", "Number of rows");
+    await expect(panel(page).getByRole("listitem").getByText(/Rows of orders can count more than once/)).toBeVisible();
+    await expect(page.getByRole("gridcell", { name: "20000" })).toBeHidden();
+    await screenshot(page, "builder-warning");
+    await page.getByRole("button", { name: "Count each row of orders once" }).click();
+    await expect(page.getByRole("gridcell", { name: "20000" })).toBeVisible();
+    await expect(panel(page).getByText(/can count more than once/)).toBeHidden();
+  });
+
+  test("reads values inside of JSON, compares periods and keeps unsaved work", async ({ page, library }) => {
+    const connection = await library.connection();
+    await startWith(page, connection, "customers");
+    await add(page, "Add a filter", "preferences");
+    await page.getByRole("button", { name: "Choose a value inside" }).click();
+    await page.getByRole("option", { name: /^language/ }).click();
+    await page.getByLabel("Condition").selectOption("is");
+    await page.getByRole("textbox", { name: "Value", exact: true }).fill("de");
+    await add(page, "Add a group", "created_at");
+    await page.getByRole("combobox", { name: "Each", exact: true }).selectOption("year");
+    await page.getByRole("button", { name: "Number of rows" }).first().click();
+    await page.getByLabel("Show it as").selectOption("Running total");
+    await expect(page.getByText(/^3 rows in/)).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: /count_running_total/ })).toBeVisible();
+    const expected = await written(library, connection, `
+      select date_trunc('year', created_at), sum(count(*)) over (order by date_trunc('year', created_at))
+      from customers where preferences ->> 'language' = 'de' group by 1 order by 1`);
+    expect(await exported(page)).toEqual(expected);
+    await screenshot(page, "builder-json");
+    await page.reload();
+    await expect(page.getByText(/^3 rows in/)).toBeVisible();
+    expect(await exported(page)).toEqual(expected);
+  });
+
+  test("opens and repairs a question whose column disappeared", async ({ page, library, browserErrors }) => {
+    // A table of this test alone, beside the sample database. Everyone may read it.
+    await using database = await connect(metadata.login);
+    const schema = unique("shop").replace(" ", "_");
+    await database.client.query(`
+      CREATE SCHEMA ${schema};
+      CREATE TABLE ${schema}.visits AS SELECT n AS id, n * 2 AS pages FROM generate_series(1, 5) n;
+      GRANT USAGE ON SCHEMA ${schema} TO reader; GRANT SELECT ON ${schema}.visits TO reader`);
+    try {
+      const connection = await library.connection();
+      const name = unique("Pages");
+      const definition = {
+        source: { alias: "visits", schema, table: "visits" },
+        columns: [{ alias: "visits", column: "pages", aggregate: "sum", label: "Pages" }],
+      };
+      const question = await library.built(connection, definition, { name });
+      await page.goto(`/questions/${question.id}`);
+      await expect(page.getByRole("gridcell", { name: "30" })).toBeVisible();
+      await database.client.query(`ALTER TABLE ${schema}.visits RENAME pages TO page_count`);
+
+      await page.reload();
+      await expect(result(page).getByText('The column "visits.pages" does not exist, or the connection cannot read it.')).toBeVisible();
+      // Nobody has to know that the tables are read again.
+      await expect(panel(page).getByRole("listitem").getByText('The column "visits.pages" does not exist, or the connection cannot read it.')).toBeVisible();
+      await page.getByRole("button", { name: /^Sum of pages/ }).click();
+      await screenshot(page, "builder-missing-column");
+      await page.getByLabel("Use another column").selectOption("page_count");
+      await expect(page.getByRole("gridcell", { name: "30" })).toBeVisible();
+      await page.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(page.getByText("Not saved")).toBeHidden();
+
+      await database.client.query(`DROP TABLE ${schema}.visits`);
+      browserErrors.expect(/status of 422/);
+      const card = await library.dashboard([{ question }]);
+      await page.goto(`/dashboards/${card.id}`);
+      await expect(page.getByText(`The table "${schema}.visits" does not exist, or the connection cannot read it.`)).toBeVisible();
+    } finally {
+      await database.client.query(`DROP SCHEMA ${schema} CASCADE`);
+    }
+  });
+});
+
+test.describe("on a phone", () => {
+  test.use({ role: "editor", viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test("a question can be opened and changed", async ({ page, library }) => {
+    const connection = await library.connection({ default_access: "explore" });
+    const question = await library.built(connection, {
+      source: { alias: "orders", schema: "public", table: "orders" },
+      columns: [{ alias: "orders", column: "status" }, { aggregate: "count" }],
+      sorts: [{ column: 1, descending: true }],
+    });
+    await page.goto(`/questions/${question.id}`);
+    await expect(page.getByText(/^6 rows in/)).toBeVisible();
+    await page.getByRole("button", { name: "Change", exact: true }).click();
+    await add(page, "Add a filter", "status");
+    await page.getByRole("checkbox", { name: "paid" }).check();
+    await screenshot(page, "builder-phone");
+    await page.getByRole("button", { name: "Answer" }).click();
+    await expect(page.getByText(/^1 row in/)).toBeVisible();
+  });
+});
