@@ -352,6 +352,21 @@ func TestWindowFunctions(t *testing.T) {
 	equal(t, "no rows", flat(answer(t, conn, c, d, nil)), "0 NULL NULL")
 }
 
+// TestNarrowTypes has results that do not fit the type of the column.
+func TestNarrowTypes(t *testing.T) {
+	t.Parallel()
+	conn, c := database(t, `CREATE TABLE facts (day date, small smallint, big bigint, real real);
+		INSERT INTO facts VALUES ('2026-01-01', 30000, 9223372036854775807, 16777216), ('2026-02-01', -30000, -5, 1), ('2026-02-01', -30001, -6, 1), ('2026-02-02', -30001, -6, 1)`)
+	change := func(column string) Column {
+		return Column{Field: field("facts", column), Aggregate: Maximum, WindowFunction: Change}
+	}
+	d := Definition{Source: Source{"facts", "public", "facts"}, Sorts: []Sort{{}},
+		Columns: []Column{{Field: field("facts", "day"), TimeBucket: Month}, change("small"), change("big")}}
+	equal(t, "changes", flat(answer(t, conn, c, d, nil)), "2026-01-01 NULL NULL, 2026-02-01 -60000 -9223372036854775812")
+	d.Sorts, d.Columns = nil, []Column{{Field: field("facts", "real"), Aggregate: Sum}}
+	equal(t, "sum of reals", flat(answer(t, conn, c, d, nil)), "16777219")
+}
+
 func TestBucketTypes(t *testing.T) {
 	t.Parallel()
 	conn, c := database(t, `

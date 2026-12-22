@@ -41,6 +41,8 @@ func shop() *catalog.Catalog {
 	add("daterange", catalog.Type{Category: catalog.CategoryRange, Element: catalog.CategoryDate})
 	add("int4range", catalog.Type{Category: catalog.CategoryRange, Element: catalog.CategoryNumber})
 	add("shop.state", catalog.Type{Category: catalog.CategoryEnum, Values: []string{"new", "paid"}})
+	add("cidr", catalog.Type{Category: catalog.CategoryNetwork})
+	add("name", catalog.Type{Category: catalog.CategoryText})
 	add("interval", catalog.Type{Category: catalog.CategoryInterval})
 
 	table := func(name string, key []string, columns ...string) catalog.Table {
@@ -66,7 +68,8 @@ func shop() *catalog.Catalog {
 	customers.ForeignKeys = []catalog.ForeignKey{key("customers_referred_by_fkey", "referred_by", "customers")}
 	orders := table("orders", []string{"id"}, "id integer", "customer_id integer", "total numeric(10,2)", "state shop.state",
 		"created_at timestamp with time zone", "shipped_at timestamp without time zone?", "due date?", "tags text[]?",
-		"valid daterange?", "seats int4range?", "raw json?", "spot point?", "token uuid?", "gift boolean?", "took interval?")
+		"valid daterange?", "seats int4range?", "raw json?", "spot point?", "token uuid?", "gift boolean?", "took interval?",
+		"net cidr?", "tag name?")
 	orders.ForeignKeys = []catalog.ForeignKey{key("orders_customer_id_fkey", "customer_id", "customers")}
 	items := table("items", []string{"order_id", "line"}, "order_id integer", "line integer", "quantity integer", "price numeric(10,2)")
 	items.ForeignKeys = []catalog.ForeignKey{key("items_order_id_fkey", "order_id", "orders")}
@@ -318,6 +321,8 @@ func TestInvalidDefinitions(t *testing.T) {
 		"null in text":            {filter("tags", Includes, "\x00"), "filters[0].operands[0]"},
 		"invalid text":            {filter("tags", Includes, "\xff"), "filters[0].operands[0]"},
 		"half a seat":             {filter("seats", Includes, "1.5"), "filters[0].operands[0]"},
+		"host in a network":       {filter("net", In, "10.0.0.0/8", "10.0.0.1/8"), "filters[0].operands[1]"},
+		"long name":               {filter("tag", Equals, strings.Repeat("a", 64)), "filters[0].operands[0]"},
 		"unknown parameter":       {parameter("state", Equals, "nothing"), "filters[0].parameter"},
 		"parameter for a list":    {parameter("state", In, "text"), "filters[0].parameter"},
 		"parameter of other type": {parameter("id", Equals, "text"), "filters[0].parameter"},

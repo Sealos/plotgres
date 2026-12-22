@@ -97,6 +97,9 @@ func (b *compiler) column(part string, c Column, aggregated bool) expression {
 		sql = "count(DISTINCT " + e.sql + ")"
 	case Sum:
 		sql = "sum(" + e.sql + ")"
+		if e.t.name == typeReal {
+			sql = "sum(" + e.sql + "::double precision)" // As a real, it would lose small values.
+		}
 	case Average:
 		sql = "avg(" + e.sql + ")"
 	case Minimum:
@@ -107,6 +110,7 @@ func (b *compiler) column(part string, c Column, aggregated bool) expression {
 	return expression{
 		sql:      sql,
 		name:     string(c.Aggregate) + "_" + e.name,
+		t:        e.t,
 		nullable: e.nullable && c.Aggregate != Count && c.Aggregate != CountDistinct,
 	}
 }
@@ -156,7 +160,11 @@ func (b *compiler) windows(expressions []expression) {
 		if c.WindowFunction == RunningTotal {
 			e.sql = fmt.Sprintf("sum(%s) OVER (%s)", e.sql, over)
 		} else {
-			e.sql = fmt.Sprintf("%s - lag(%s) OVER (%s)", e.sql, e.sql, over)
+			current := e.sql
+			if integerBits[e.t.name] != 0 && (c.Aggregate == Minimum || c.Aggregate == Maximum) {
+				current += "::numeric" // The difference may not fit the type of the column.
+			}
+			e.sql = fmt.Sprintf("%s - lag(%s) OVER (%s)", current, e.sql, over)
 			e.nullable = true
 		}
 	}

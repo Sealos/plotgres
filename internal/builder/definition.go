@@ -10,10 +10,12 @@
 //   - "Is not", "is none of", "does not contain" and "does not include" keep rows
 //     without a value: a customer without a country is not from Italy. SQL alone
 //     would drop them. Every other filter except "is empty" drops them.
-//   - Text comparison is exact. Contains, starts with and ends with ignore case, and
+//   - Text comparison is that of the column, so usually exact. Contains, starts with and ends with ignore case, and
 //     have no special characters.
 //   - A date compared with a column that also has a time means the whole day, in the
-//     time zone of the session. "Until 31 January" includes that evening.
+//     time zone of the session. "Until 31 January" includes that evening. Where clocks
+//     go back at midnight, as in Cuba, the repeated hour before it is filtered as part of
+//     the day before, but is in the time bucket of the new day.
 //   - If a column has an aggregate, the columns without one form the groups.
 //   - The sum of integers never overflows, and their average has decimals. The sum of
 //     no values is empty, not zero.
@@ -34,6 +36,7 @@
 //   - Periods without rows are not in the result. A running total is still right for
 //     the periods that are. A change compares with the last period that has rows,
 //     which can be further back than one period. The first one is empty.
+//   - Rows without a time form a group of their own, which comes after the last period.
 //   - A percent of total is the share of all groups together. It is empty if the total
 //     is zero.
 //
@@ -42,7 +45,9 @@
 // Names are quoted, and values never become part of the SQL that runs. The path in a
 // jsonb column is a name, and is written as a quoted literal. Tables are always
 // written with their schema. Functions and operators are not, which keeps the SQL
-// readable: PostgreSQL finds them through the search_path of the connection's role.
+// readable: PostgreSQL finds them through the search_path of the connection's role. A
+// citext column therefore compares like text, with case, if the schema of the extension
+// is not in that search_path.
 package builder
 
 // Definition is a visual question. It maps to the builder tables of

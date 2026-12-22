@@ -61,6 +61,9 @@ func (t valueType) check(value string) error {
 	if err := checkText(value); err != nil {
 		return err
 	}
+	if t.name == "name" && len(value) > maxNameBytes {
+		return fmt.Errorf("must be at most %d bytes long", maxNameBytes) // PostgreSQL would cut it.
+	}
 	valid, expected := true, ""
 	switch t.category { //nolint:exhaustive // The others accept every text, or have no operands.
 	case catalog.CategoryNumber:
@@ -86,6 +89,9 @@ func (t valueType) check(value string) error {
 		valid, expected = uuidPattern.MatchString(value), "a UUID"
 	case catalog.CategoryNetwork:
 		valid, expected = isNetwork(value), "an address or a network, such as 10.0.0.0/8"
+		if prefix, err := netip.ParsePrefix(value); err == nil && t.name == "cidr" && prefix != prefix.Masked() {
+			return fmt.Errorf("must be a network, such as %s", prefix.Masked())
+		}
 	case catalog.CategoryEnum:
 		// A truncated catalog has no labels.
 		valid, expected = len(t.values) == 0 || slices.Contains(t.values, value), "one of the values of the type"

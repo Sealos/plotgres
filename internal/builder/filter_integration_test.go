@@ -248,6 +248,18 @@ func TestTypedFilters(t *testing.T) {
 	}
 }
 
+// TestCompositeValues has a value that is neither IS NULL nor IS NOT NULL.
+func TestCompositeValues(t *testing.T) {
+	t.Parallel()
+	conn, c := database(t, `CREATE TYPE pair AS (a integer, b integer); CREATE TABLE facts (id integer, pair pair);
+		INSERT INTO facts VALUES (1, '(1,)'), (2, NULL), (3, '(,)'), (4, '(1,2)')`)
+	for operator, want := range map[Operator]string{IsEmpty: "2", IsNotEmpty: "1, 3, 4"} {
+		d := Definition{Source: Source{"facts", "public", "facts"}, Columns: []Column{{Field: field("facts", "id")}},
+			Filters: []Filter{{Field: field("facts", "pair"), Operator: operator}}, Sorts: []Sort{{}}}
+		equal(t, string(operator), flat(answer(t, conn, c, d, nil)), want)
+	}
+}
+
 // TestHostileNames gives every name in the database, and every label and alias, to
 // texts that could change the meaning of the SQL.
 func TestHostileNames(t *testing.T) {

@@ -30,11 +30,13 @@ func usesDayEnd(operator Operator) bool { return operator == LessOrEqual || oper
 // filterSQL writes a checked filter on the expression. Values are the operands, or
 // one parameter.
 func filterSQL(expression string, t valueType, f Filter, p ParameterType) []any {
-	if f.Operator == IsEmpty {
-		return []any{expression, " IS NULL"}
-	}
-	if f.Operator == IsNotEmpty {
-		return []any{expression, " IS NOT NULL"}
+	if f.Operator == IsEmpty || f.Operator == IsNotEmpty {
+		test := map[Operator]string{IsEmpty: " IS NULL", IsNotEmpty: " IS NOT NULL"}[f.Operator]
+		if t.category == catalog.CategoryOther {
+			// For a composite type, IS NULL and IS NOT NULL look at each of its fields.
+			test = map[Operator]string{IsEmpty: " IS NOT DISTINCT FROM NULL", IsNotEmpty: " IS DISTINCT FROM NULL"}[f.Operator]
+		}
+		return []any{expression, test}
 	}
 	if t.category == catalog.CategoryArray || t.category == catalog.CategoryRange {
 		return includesSQL(expression, t, f)
@@ -123,7 +125,8 @@ func daySQL(expression string, f Filter) []any {
 
 // matchSQL looks for a text inside another, ignoring case. A parameter cannot be a
 // pattern, because its special characters would have to be escaped in the SQL.
-// ILIKE compares lower case as well, so both ways find the same.
+// ILIKE compares lower case as well, so both ways find the same. PostgreSQL refuses
+// some of them for a column whose collation is not deterministic.
 func matchSQL(expression string, t valueType, f Filter) []any {
 	if t.name != typeText && t.name != typeVarchar {
 		expression += "::text" // Without it, the padding of character(n) is part of the value.
