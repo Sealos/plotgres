@@ -88,14 +88,14 @@ describe("filters", () => {
     const theirs = { ...orders, mappings: [{ parameter: "city", filter: "new" }] };
     // My mapping to the filter that is locked now goes, also under its old name.
     const mine = { ...places, mappings: [{ parameter: "city", filter: "city" }, { parameter: "size", filter: "since" }] };
-    expect(rebase([orders, mine].map(toEdited), { filters: locked, cards: [theirs] }, filters).map(({ id, mappings }) => ({ id, mappings }))).toEqual([
+    expect(rebase([orders, mine].map(toEdited), { filters: locked, cards: [theirs] }, { filters }).map(({ id, mappings }) => ({ id, mappings }))).toEqual([
       { id: "Orders", mappings: [{ parameter: "city", filter: "new" }, { parameter: "since", filter: "since" }] },
       { id: undefined, mappings: [{ parameter: "size", filter: "since" }] },
     ]);
-    const next = rebaseFilters(filters, { filters: [...locked, filter("gone")] });
-    expect(next).toEqual([locked[0], unsaved("since", { type: "date" }), locked[1]]);
-    expect(sharedName(next)).toBeUndefined();
-    expect(sharedName(rebaseFilters([unsaved("new")], { filters: locked }))).toBe("new");
+    // Only the server knows whether the date is gone or hidden.
+    expect(rebaseFilters({ filters, known: ["f-city", "f-since", "f-gone"] }, { filters: [...locked, filter("gone"), filter("added")] }))
+      .toEqual([locked[0], filters[1], locked[1], filter("added")]);
+    expect(sharedName(rebaseFilters({ filters: [unsaved("new")] }, { filters: locked }))).toBe("new");
   });
 });
 
@@ -297,5 +297,55 @@ describe("the filters of an open dashboard", () => {
     const { sent } = await replaceTheirs({ filters: [...filters, filter("size", { type: "integer", locked: true })] }, {}, addFilter("size"));
     expect(await screen.findByText(/Someone else added a filter named size/)).toBeDefined();
     expect(sent("PUT /api/dashboards/d1")).toHaveLength(1);
+  });
+
+  it("stay with their mappings if somebody else added them, and are removed if this person did it", async () => {
+    const theirs = { ...places, mappings: [{ parameter: "size", filter: "size" }] };
+    const { sent } = await replaceTheirs({ filters: [...filters, filter("size", { type: "integer" })], cards: [orders, theirs] }, {}, () => {
+      press("Filters");
+      press("Remove City");
+      press("Done");
+    });
+    await waitFor(() => { expect(sent("PUT /api/dashboards/d1")).toHaveLength(2); });
+    expect(sent("PUT /api/dashboards/d1")[1]).toMatchObject({
+      filters: [{ id: "f-since" }, { id: "f-size" }], known_filters: ["f-city", "f-since"],
+      cards: [{ id: "Orders", mappings: [{ parameter: "since" }] }, { id: "Places", mappings: theirs.mappings }],
+    });
+  });
+
+  it("can be renamed if they were locked, are gone, and somebody else took their name", async () => {
+    const page = start("/dashboards/d1/edit");
+    const locked = { ...page.dashboard, filters: [filter("city", { label: "City", locked: true }), filters[1]] };
+    page.routes["GET /api/dashboards/d1"] = () => Response.json(locked);
+    fireEvent.click(await screen.findByRole("button", { name: "Filters" }));
+    expect(screen.queryByRole("button", { name: "Edit City" })).toBeNull();
+    press("Remove since");
+    press("Done");
+    page.routes["PUT /api/dashboards/d1"] = () => Response.json({ error: { code: "version_conflict", message: "Changed." } }, { status: 409 });
+    page.routes["GET /api/dashboards/d1"] = () => Response.json({ ...locked, version: 2, filters: [filter("city", { id: "other" })] });
+    press("Save");
+    fireEvent.click(await screen.findByRole("button", { name: "Replace theirs with mine" }));
+    await screen.findByText(/Someone else added a filter named city/);
+    press("Filters");
+    expect(await screen.findByRole("button", { name: "Edit City" })).toBeDefined();
+  });
+
+  it("are taken back if they became locked without a newer version", async () => {
+    const { dashboard, routes, sent } = start("/dashboards/d1/edit");
+    fireEvent.click(await screen.findByRole("button", { name: "Filters" }));
+    press("Remove City");
+    press("Done");
+    addFilter("size")();
+    routes["PUT /api/dashboards/d1"] = () => Response.json({ error: { code: "filter_locked", message: "Locked." } }, { status: 403 });
+    const locked = filter("city", { label: "City", locked: true });
+    routes["GET /api/dashboards/d1"] = () => Response.json({ ...dashboard, filters: [locked, filters[1]] });
+    press("Save");
+    await screen.findByText(/so it is as before/);
+    routes["PUT /api/dashboards/d1"] = () => Response.json({ ...dashboard, version: 2 });
+    press("Save");
+    await waitFor(() => { expect(sent("PUT /api/dashboards/d1")).toHaveLength(2); });
+    expect(sent("PUT /api/dashboards/d1")[1]).toMatchObject({
+      filters: [{ id: "f-since" }, { name: "size" }, { id: "f-city" }], cards: [{ mappings: orders.mappings }, {}],
+    });
   });
 });

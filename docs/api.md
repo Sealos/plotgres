@@ -88,7 +88,7 @@ A filter gives its value to parameters of the questions on the cards. `filters` 
 
 To save a dashboard:
 
-- A filter with an `id` changes that one, also its name. A filter without one is new. Leave out `locked`. The names in `mappings` are those of the same request.
+- A filter with an `id` changes that one, also its name. A filter without one, or whose `id` is gone because somebody removed it, is new. Leave out `locked`. The names in `mappings` are those of the same request.
 - `known_filters` has the `id` of every filter that the client had loaded. One that is in it but not in `filters` is removed. Every other filter that is missing from `filters` stays, because access can change while somebody edits. So without `known_filters` no filter is removed.
 - If `filters` is absent, they stay as they are, and so do the `mappings` of a card that leaves them out. The `mappings` of a card whose question is hidden or deleted are ignored.
 
@@ -101,7 +101,7 @@ To run a card, send `{"version": 3, "filters": {"since": "2026-02-01"}}`:
 
 Some filters act on cards that a person cannot see:
 
-- If a filter acts only on such cards, or on cards whose question was deleted, it is not in the answer. It stays when they save, whatever they send. It goes with the last card that it acts on.
+- If a filter acts only on such cards, or on cards whose question was deleted, it is not in the answer. It stays when they save, whatever they send, and mappings to it are ignored. It goes with the last card that it acts on.
 - An editor who gives another filter the same name gets 422 `filter_name_taken`. So they can learn that a hidden filter has a name, by trying it, but not its label, type, default or cards.
 - If the filter also acts on a card that they can see, it is `locked`: an editor who changes it, or its mappings, gets 403 `filter_locked`.
 
@@ -170,7 +170,7 @@ Problems that are known before the query starts, such as a missing parameter, ha
 
 The header `Plotgres-Execution-Id` arrives before the first row, so a slow query can be cancelled with `POST /api/executions/{id}/cancel`. Closing the connection cancels it too. Everyone can cancel their own queries, and administrators those of everyone. Any other query gets 404, as if it did not run. The answer is 204. If another instance runs the query, that one stops it about a second later, unless it ends by itself before.
 
-If a person runs a saved question, or a card with it, while the same version of it with the same values still waits for its first row, it runs only once. This is never so for two people, for two questions, for SQL that is not saved, or for an export. Each instance does it for the requests that it gets.
+If a person runs a saved question, or a card with it, while the same version of it with the same values still waits for its first row, it runs only once. This is never so for two people, two questions or two dashboards, for SQL that is not saved, or for an export. Each instance does it for the requests that it gets.
 
 - Both requests get the same execution. The second one gets its answer, with the header, once the query has ended. Cancelling the execution is for both. Closing one connection does not stop it for the other.
 - The rows are kept until the query ends, so a client that reads slowly does not hold up the other. If they need more than about 512 KB of memory, the second request runs the query again, by itself. A client has 30 seconds to read what was kept.

@@ -18,7 +18,7 @@ import { type EditedCard, type EditedDetails, idsOf, newQuestionCard, rebase, re
 import { DashboardDetailsDialog } from "./DashboardDialog";
 import styles from "./DashboardEditor.module.css";
 import { type DashboardDraft, dashboardDraftName, toDashboardDraft } from "./draft";
-import { fitted } from "./filters";
+import { fitted, titleOfFilter } from "./filters";
 import { FiltersDialog } from "./FiltersDialog";
 import { gap, gridColumns, rowHeight } from "./grid";
 import { arrange, type Direction, freePlace, moveStep, withPlaces } from "./layout";
@@ -210,14 +210,14 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
     if (over === undefined) {
       return toDashboardInput(details, cards, version);
     }
-    const filters = rebaseFilters(details.filters, over);
+    const filters = rebaseFilters(details, over);
     const taken = sharedName(filters);
     if (taken !== undefined) {
-      throw new ApiError("filter_name_taken", `Someone else added a filter named ${taken}, which also acts on cards that you cannot see. Give yours another name.`);
+      throw new ApiError("filter_name_taken", `Someone else added a filter named ${taken}. Give yours another name.`);
     }
-    const rebased = arrange(rebase(cards, over, details.filters));
+    const rebased = arrange(rebase(cards, over, details));
     const fitting = await Promise.all(rebased.map(async (card) => (card.id === undefined ? await fitted(api, card, filters) : card)));
-    return toDashboardInput({ ...details, filters, known: idsOf(over.filters) }, fitting, over.version);
+    return toDashboardInput({ ...details, filters }, fitting, over.version);
   }
 
   async function save(over?: Dashboard) {
@@ -238,15 +238,43 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
       // First, so that the old arrangement does not flash.
       onSaved(saved);
       await onClose();
-      toast("success", `${saved.name} was saved.`);
+      const lost = (input.filters ?? []).filter(({ name }) => !saved.filters.some((filter) => filter.name === name)).map(titleOfFilter);
+      toast("success", `${saved.name} was saved.${lost.length === 0 ? "" : ` You cannot see or change these filters any more: ${lost.join(", ")}.`}`);
     } catch (error) {
       setSaving(false);
-      if (toApiError(error).code === "version_conflict") {
+      if (over !== undefined) {
+        // One that is not there can have been locked here, and may need another name now.
+        setDetails((current) => ({
+          ...current,
+          ...(current.filters && { filters: current.filters.map((filter) => ({ ...filter, locked: over.filters.some(({ id, locked }) => locked && id === filter.id) })) }),
+        }));
+      }
+      const { code } = toApiError(error);
+      if (code === "version_conflict") {
         setDialog("conflict");
+      } else if (code === "filter_locked" && over === undefined) {
+        await takeBackLocked();
       } else {
         toast("error", `The dashboard was not saved. ${describeError(error)}`);
         leaveIfGone(error);
       }
+    }
+  }
+
+  /** A filter can become locked without a newer version, because access changed. Everything else stays as it was edited. */
+  async function takeBackLocked() {
+    try {
+      const now = await api.request<Dashboard>(`/api/dashboards/${dashboard.id}`);
+      if (now.version !== version) {
+        setDialog("conflict");
+        return;
+      }
+      setDetails({ ...details, filters: rebaseFilters(details, now) });
+      setCards(rebase(cards, now, details));
+      toast("error", "The dashboard was not saved. A filter that you changed also acts on cards that you cannot see now, so it is as before. Save again to keep the rest.");
+    } catch (error) {
+      toast("error", `The dashboard was not saved. ${describeError(error)}`);
+      leaveIfGone(error);
     }
   }
 
@@ -413,7 +441,7 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
         title="Someone else saved a newer version"
         onClose={close}
       >
-        <p>The dashboard changed after you started to edit it. Your changes are still here.</p>
+        <p>The dashboard changed after you started to edit it. Your changes are still here. If you replace theirs, the filters that they added stay.</p>
         <div className={styles.choices}>
           <Button data-autofocus onClick={close}>Keep editing</Button>
           <Button pending={choosing} onClick={() => { void resolveConflict("theirs"); }}>Discard mine and load theirs</Button>

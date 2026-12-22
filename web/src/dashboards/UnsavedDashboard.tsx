@@ -43,7 +43,7 @@ export function UnsavedDashboard({ id }: { id: string }) {
       const all = rebase(cards, { cards: [] });
       const kept = all.filter(({ kind, question }) => kind === "text" || (question !== undefined && known.has(question.id)));
       // The questions can have changed since, and a filter that does not fit is refused.
-      const filters = rebaseFilters(details.filters, { filters: [] });
+      const filters = rebaseFilters(details, { filters: [] });
       const fitting = await Promise.all(kept.map((card) => fitted(api, card, filters)));
       const created = await api.request<Dashboard>("/api/dashboards", { method: "POST", body: toDashboardInput({ ...details, filters, known: [] }, fitting, 0) });
       dropDraft(user.id, name, draft);
