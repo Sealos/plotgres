@@ -141,3 +141,7 @@ Pull requests are squashed, and their title becomes the commit on `master`. It s
 | `docs:`, `refactor:`, `test:`, `build:`, `ci:`, `chore:`, `perf:` | `perf` is a patch, the others have none |
 
 Write titles for the people who read the changelog. After each merge, release-please updates a pull request that contains the next version and its changelog. Merging that pull request creates the git tag and the GitHub release, and CI publishes the images.
+
+If a version has no images, start CI for its tag: `gh workflow run ci.yml --ref v1.2.3`.
+
+The repository needs these settings: GitHub Actions may create pull requests, and squash commits take the title of the pull request. Without the first there is no release pull request; without the second, a pull request with a single commit takes the title of that commit and can be missing from the changelog.

@@ -27,10 +27,13 @@ jobs:
         with:
           config-file: .github/release-please-config.json
           manifest-file: .github/release-please-manifest.json
-      # GitHub does not run workflows for what a workflow's own token creates,
-      # except when they are started explicitly. Without this, the release pull
-      # request would have no checks and the version would have no images.
+      # GitHub starts no workflow for a tag that a workflow's own token creates,
+      # and lets the checks of such a pull request wait for approval. Starting CI
+      # here gives the version its images and the pull request its checks. It runs
+      # even if the step above failed after creating the release, because a second
+      # attempt would not report the tag again.
       - name: Start CI for the release
+        if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
