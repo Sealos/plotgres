@@ -37,6 +37,7 @@ export E2E_PROJECT = $(DOCKER_PREFIX)_e2e
 export E2E_PORT ?= 8090
 export E2E_WEB_PORT ?= 5183
 export E2E_DB_PORT ?= 54339
+export DEMO_PORT ?= 8091
 export E2E_URL = http://localhost:$(if $(E2E_DEV),$(E2E_WEB_PORT),$(E2E_PORT))
 COMPOSE := docker compose --project-name "$(DOCKER_PREFIX)" --file compose.dev.yaml
 
@@ -44,6 +45,7 @@ COMPOSE := docker compose --project-name "$(DOCKER_PREFIX)" --file compose.dev.y
 # reach the development PostgreSQL, GO_SERVER can also be reached from the host.
 ifneq ($(shell command -v go 2>/dev/null),)
 GO := go
+GO_SHELL := sh
 GO_DB := go
 GO_SERVER := PLOTGRES_LISTEN_ADDRESS=127.0.0.1:$(PLOTGRES_DEV_PORT) go
 DEV_DB_HOST := 127.0.0.1:$(PLOTGRES_DEV_DB_PORT)
@@ -56,6 +58,7 @@ DOCKER_GO = docker run --rm --name "$(DOCKER_PREFIX)-$@" --init --env TINI_KILL_
 	--volume "$(DOCKER_PREFIX)-go-build:/root/.cache/go-build" \
 	--env CGO_ENABLED=0
 GO = $(DOCKER_GO) $(GO_IMAGE) go
+GO_SHELL = $(DOCKER_GO) $(GO_IMAGE) sh
 # Every PLOTGRES_ variable of the caller, except the two whose values are only
 # valid on the host: the container has its own address and cannot see the file.
 SERVER_ENV = DATABASE_URL PLOTGRES_ENCRYPTION_KEY $(filter-out PLOTGRES_LISTEN_ADDRESS PLOTGRES_ENCRYPTION_KEY_FILE, \
@@ -120,7 +123,7 @@ clean: ## Remove build output and the development containers, data and caches
 	$(COMPOSE) down --volumes
 	scripts/e2e.sh --down
 	docker volume rm --force "$(DOCKER_PREFIX)-go-mod" "$(DOCKER_PREFIX)-go-build" "$(DOCKER_PREFIX)-lint"
-	rm -rf bin web/dist website/dist website/.astro
+	rm -rf bin web/dist web/demo/dist web/demo/generated website/dist website/.astro
 
 .PHONY: check
 check: db-up $(WEB_DEPS) $(E2E_DEPS) ## Run every check, in parallel
@@ -196,9 +199,24 @@ SCAN_IMAGE ?= plotgres:dev
 scan-image: ## Look for known vulnerabilities in plotgres:dev, or in SCAN_IMAGE
 	@scripts/scan.sh image "$(SCAN_IMAGE)"
 
+.PHONY: demo
+demo: $(WEB_DEPS) ## Build the demo that runs in a browser, which `make site` then includes
+	@mkdir -p bin
+	$(GO_SHELL) scripts/build-demo-server.sh
+	$(WEB) pnpm build:demo
+
+.PHONY: demo-test
+demo-test: $(E2E_DEPS) ## Test the demo in the website that was built last
+	$(E2E) pnpm test:demo $(ARGS)
+
+.PHONY: demo-up
+demo-up: ## Show the website that was built last, with the demo, on port DEMO_PORT
+	node e2e/demo/server.ts
+
 .PHONY: site
 site: $(SITE_DEPS) ## Build the public website into website/dist
 	$(SITE) pnpm build
+	@if [ -d web/demo/dist ]; then cp -R web/demo/dist website/dist/demo; else echo "Without the demo: run make demo first to include it."; fi
 
 .PHONY: site-check
 site-check: site ## Build the public website and check its links, requests and examples

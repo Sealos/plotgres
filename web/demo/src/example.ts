@@ -64,10 +64,10 @@ ORDER BY month`,
   },
   {
     name: "Orders per day",
-    description: "The last 90 days, and the average of the 7 days up to each",
+    description: "The last 90 full days, and the average of the 7 days up to each",
     sql: `SELECT day::date, count(orders.id) AS orders,
   round(avg(count(orders.id)) OVER (ORDER BY day ROWS 6 PRECEDING), 1) AS average
-FROM generate_series(date_trunc('day', now()) - interval '90 days', now(), interval '1 day') AS day
+FROM generate_series(current_date - interval '90 days', current_date - interval '1 day', interval '1 day') AS day
 LEFT JOIN orders ON ordered_at >= day AND ordered_at < day + interval '1 day'
 GROUP BY day
 ORDER BY day`,
@@ -161,9 +161,9 @@ LIMIT 200`,
   },
 ];
 
-const welcome = `An invented shop for coffee and tea. Its last order was a moment ago.
+const welcome = "An invented shop, with orders until today. Open a card to see how it was asked, or press Edit to change this dashboard.";
 
-Open a card to see how it was asked, or press Edit to change this dashboard.`;
+const dashboardName = "Coffee and tea";
 
 /** Fails unless the request succeeds. */
 const strict = (call: Call) => async (method: string, path: string, body?: object) => {
@@ -199,7 +199,7 @@ async function fill(call: Call, timeZone: string) {
     }
   }
   await request("POST", "/api/dashboards", {
-    name: "Coffee and tea", description: "How the shop is doing", refresh_seconds: null, cards,
+    name: dashboardName, description: "How the shop is doing", refresh_seconds: null, cards,
   });
 }
 
@@ -220,4 +220,11 @@ export async function signIn(call: Call, setupToken: string | undefined, timeZon
   const { id } = users.find(({ email }) => email === visitor.email) ?? { id: "" };
   await request("PUT", `/api/users/${id}/password`, { password: visitor.password });
   await request("POST", "/api/session", visitor);
+}
+
+/** The dashboard of the example, unless the visitor renamed or deleted it. */
+export async function findHome(call: Call): Promise<string | undefined> {
+  const { dashboards } = (await strict(call)("GET", "/api/dashboards")) as unknown as { dashboards: { id: string; name: string }[] };
+  const found = dashboards.find(({ name }) => name === dashboardName);
+  return found && `dashboards/${found.id}`;
 }

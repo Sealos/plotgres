@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { NavLink } from "react-router";
 
+import { inDemo } from "../demo";
 import { setTheme, type ThemeChoice, useThemeChoice } from "../theme/theme";
 import { Button, cx, Icon, Menu, MenuChoice, MenuGroup, MenuItem } from "../ui";
 import styles from "./AppShell.module.css";
@@ -129,7 +130,7 @@ function UserMenu({ user, onOpenAccount, onSignOut }: Pick<AppShellProps, "user"
         ))}
       </MenuGroup>
       <MenuItem onSelect={onOpenAccount}>Your account</MenuItem>
-      <MenuItem onSelect={onSignOut}>Sign out</MenuItem>
+      {!inDemo && <MenuItem onSelect={onSignOut}>Sign out</MenuItem>}
     </Menu>
   );
 }

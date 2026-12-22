@@ -34,7 +34,7 @@ export function redirectFetch(server: Worker) {
         },
       });
       const { status, headers } = data;
-      request.onHead(new Response(withoutBody.includes(status) ? null : body, { status, headers: headers.map(([name, value]) => [name, value]) }));
+      request.onHead(new Response(withoutBody.includes(status) ? null : body, { status, headers: headers.map(([name, value]): [string, string] => [name, value]) }));
     } else if (data.type === "data") {
       request.body?.enqueue(data.bytes);
     } else {
@@ -62,7 +62,9 @@ export function redirectFetch(server: Worker) {
         body: undefined,
         onHead: resolve,
         onError: (error) => {
-          reject(error as Error);
+          // The reason of the signal, as fetch does it.
+          // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+          reject(error);
           entry.body?.error(error);
         },
       };

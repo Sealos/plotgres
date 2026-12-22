@@ -1,13 +1,19 @@
 import DatabaseWorker from "./database.worker?worker";
 import type { DatabaseSetup, FromDatabase, PostgresFiles, ToDatabase } from "./messages";
 
+const stopped = "the query was stopped";
+
+/** Whether `restart` ended what ran. */
+export const isStopped = (error: unknown) => error instanceof Error && error.message === stopped;
+
 /** A PostgreSQL server in a worker. It does one thing at a time, and whoever uses it waits for each. */
 export class Database {
   /** The version of PostgreSQL. */
   ready: Promise<string>;
   #worker: Worker | undefined;
-  #onData: (bytes: Uint8Array<ArrayBuffer>) => void = () => {};
+  #onData: ((bytes: Uint8Array<ArrayBuffer>) => void) | undefined;
   #settle: ((outcome: FromDatabase) => void) | undefined;
+  readonly #onStored: (() => void)[] = [];
   readonly #files: PostgresFiles;
   readonly #setup: DatabaseSetup;
 
@@ -24,10 +30,18 @@ export class Database {
     await this.#send({ type: "execute", message }, [message.buffer]);
   }
 
+  /** Resolves once every change so far survives the end of the page. */
+  stored(): Promise<void> {
+    return new Promise((resolve) => {
+      this.#onStored.push(resolve);
+      this.#worker?.postMessage({ type: "store" } satisfies ToDatabase);
+    });
+  }
+
   /** Gives up what runs, the only way to stop it, and starts again. What was only in memory is made again. */
   restart() {
     this.#worker?.terminate();
-    this.#settle?.({ type: "failed", reason: "the query was stopped" });
+    this.#settle?.({ type: "failed", reason: stopped });
     this.ready = this.#open();
   }
 
@@ -36,7 +50,9 @@ export class Database {
     this.#worker = worker;
     worker.onmessage = ({ data }: MessageEvent<FromDatabase>) => {
       if (data.type === "data") {
-        this.#onData(data.bytes);
+        this.#onData?.(data.bytes);
+      } else if (data.type === "stored") {
+        this.#onStored.shift()?.();
       } else {
         this.#settle?.(data);
       }

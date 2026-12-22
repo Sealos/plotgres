@@ -28,7 +28,7 @@ const note = element("demo-note", HTMLElement);
 const dialog = element("demo-dialog", HTMLDialogElement);
 
 /** Ends the demo in this tab, with a reason and what can be done about it. */
-function stop(message: string, why: string, action: { label: string; run: () => void }, canReset: boolean) {
+function giveUpWith(message: string, why: string, action: { label: string; run: () => void }, canReset: boolean) {
   document.getElementById("root")?.remove();
   note.hidden = true;
   startScreen.hidden = false;
@@ -103,7 +103,7 @@ async function run() {
       givenUp = true;
       server.terminate();
       console.error(reason);
-      stop("The demo does not work here", `It needs a current Chrome, Firefox or Safari, and about 500 MB of memory. (${reason})`,
+      giveUpWith("The demo does not work here", `It needs a current Chrome, Firefox or Safari, and about 500 MB of memory. (${reason})`,
         { label: "Try again", run: reload }, true);
     }
   };
@@ -117,10 +117,13 @@ async function run() {
     } else if (data.type === "failed") {
       fail(data.reason);
     } else if (data.type === "ready") {
-      open().catch((error: unknown) => { fail(reasonOf(error)); });
+      open(data.home).catch((error: unknown) => { fail(reasonOf(error)); });
     }
   });
-  const open = async () => {
+  const open = async (home: string | undefined) => {
+    if (home !== undefined && window.location.pathname === base) {
+      history.replaceState(null, "", base + home);
+    }
     // Rendered by this import, so it has to come last.
     await import("../../src/main");
     element("demo-kept", HTMLSpanElement).textContent = persistent
@@ -158,7 +161,7 @@ async function run() {
 
 /** Two tabs cannot use the same files. The one that asks last gets them. */
 function takeLock(options: LockOptions) {
-  let giveUp = () => {};
+  let giveUp: (() => void) | undefined;
   navigator.locks
     .request(lockName, options, async (lock) => {
       if (lock === null) {
@@ -166,20 +169,20 @@ function takeLock(options: LockOptions) {
         return;
       }
       giveUp = await run();
-      await new Promise(() => {}); // Until the tab closes.
+      await new Promise(() => undefined); // Until the tab closes.
     })
     .catch((error: unknown) => {
-      giveUp();
+      giveUp?.();
       if (error instanceof DOMException && error.name === "AbortError") {
         inOtherTab("The demo went on in another tab");
       } else {
-        stop("The demo does not work here", reasonOf(error), { label: "Try again", run: reload }, true);
+        giveUpWith("The demo does not work here", reasonOf(error), { label: "Try again", run: reload }, true);
       }
     });
 }
 
 function inOtherTab(message: string) {
-  stop(message, "It can be open in one tab at a time.", {
+  giveUpWith(message, "It can be open in one tab at a time.", {
     label: "Use it here",
     run: () => {
       sessionStorage.setItem("plotgres.demo.take", "");
@@ -194,5 +197,5 @@ if (isSupported()) {
   sessionStorage.removeItem("plotgres.demo.take");
   takeLock(steal ? { steal } : { ifAvailable: true });
 } else {
-  stop("This browser cannot run the demo", "It needs a current Chrome, Firefox or Safari.", { label: "Try again", run: reload }, false);
+  giveUpWith("This browser cannot run the demo", "It needs a current Chrome, Firefox or Safari.", { label: "Try again", run: reload }, false);
 }

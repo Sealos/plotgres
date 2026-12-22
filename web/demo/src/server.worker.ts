@@ -3,8 +3,8 @@
  * for its own data and one with the shop. internal/demo is its other half.
  */
 import wasmExec from "../generated/wasm_exec.js?url";
-import { Database } from "./database";
-import { signIn, type Call } from "./example";
+import { Database, isStopped } from "./database";
+import { type Call, findHome, signIn } from "./example";
 import { loadFiles } from "./files";
 import { type FromServer, type Headers, reasonOf, type ToServer, type WorkerScope } from "./messages";
 import shop from "./shop.sql?raw";
@@ -22,9 +22,9 @@ interface Host {
     url: string,
     headers: Headers,
     body: Uint8Array<ArrayBuffer> | null,
-    onHead: (status: number, headers: Headers) => void,
-    onData: (bytes: Uint8Array<ArrayBuffer>) => void,
-    onEnd: (error: string | null) => void,
+    onHead: Answer["onHead"],
+    onData: Answer["onData"],
+    onEnd: Answer["onEnd"],
   ) => () => void;
 }
 
@@ -36,13 +36,16 @@ interface GoGlobals {
 }
 
 let host: Host;
+let metadata: Database;
 /** Browsers do not let programs set cookies, so the session is kept here. */
 let cookie: string | undefined;
 const running = new Map<number, () => void>();
 
-type Answer = Parameters<NonNullable<Host["request"]>> extends [...infer _, infer Head, infer Data, infer End]
-  ? { onHead: Head; onData: Data; onEnd: End }
-  : never;
+interface Answer {
+  onHead: (status: number, headers: Headers) => void;
+  onData: (bytes: Uint8Array<ArrayBuffer>) => void;
+  onEnd: (error: string | null) => void;
+}
 
 function send(method: string, path: string, headers: Headers, body: Uint8Array<ArrayBuffer> | null, { onHead, onData, onEnd }: Answer) {
   if (host.request === undefined) {
@@ -66,6 +69,9 @@ function send(method: string, path: string, headers: Headers, body: Uint8Array<A
     onEnd,
   );
 }
+
+/** Not a query, of which only the history is stored. */
+const changesSomething = (method: string, path: string) => method !== "GET" && !/\/(?:run|export|compile|choices|json-keys)$/.test(path);
 
 /** A request of the demo itself. */
 const call: Call = (method, path, body) =>
@@ -110,10 +116,8 @@ async function start(persistent: boolean, timeZone: string) {
   const files = loadFiles((loaded, total) => { scope.postMessage({ type: "loading", loaded, total }); });
   files.server.catch(() => undefined); // Waited for below.
   const postgres = await files.postgres;
-  const databases = [
-    new Database(postgres, { store: persistent ? "plotgres-demo" : undefined }),
-    new Database(postgres, { sql: shop }),
-  ];
+  metadata = new Database(postgres, { store: persistent ? "plotgres-demo" : undefined });
+  const databases = [metadata, new Database(postgres, { sql: shop })];
   const [module, , ...versions] = await Promise.all([
     files.server.then((compiled) => {
       scope.postMessage({ type: "starting" });
@@ -128,7 +132,18 @@ async function start(persistent: boolean, timeZone: string) {
       { address: "127.0.0.1:5432", exclusive: true, login: "" },
       { address: "127.0.0.1:5433", exclusive: false, login: "SET SESSION AUTHORIZATION plotgres_reader" },
     ].map((settings, index) => ({ ...settings, version: versions[index] ?? "" })),
-    execute: async (index, message, onData) => databases[index]?.execute(message, onData),
+    execute: async (index, message, onData) => {
+      try {
+        await databases[index]?.execute(message, onData);
+      } catch (error) {
+        if (index === 0) {
+          scope.postMessage({ type: "failed", reason: reasonOf(error) });
+        } else if (!isStopped(error)) {
+          databases[index]?.restart(); // It broke, for example because the memory was full.
+        }
+        throw error;
+      }
+    },
     restart: (index) => { databases[index]?.restart(); },
   };
   const globals = globalThis as unknown as GoGlobals;
@@ -152,7 +167,8 @@ async function start(persistent: boolean, timeZone: string) {
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
   await signIn(call, setupToken, timeZone);
-  scope.postMessage({ type: "ready" });
+  await metadata.stored();
+  scope.postMessage({ type: "ready", home: await findHome(call) });
 }
 
 scope.onmessage = ({ data }) => {
@@ -172,7 +188,12 @@ scope.onmessage = ({ data }) => {
           onData: (bytes) => { scope.postMessage({ type: "data", id, bytes }, [bytes.buffer]); },
           onEnd: (error) => {
             running.delete(id);
-            scope.postMessage({ type: "end", id, error });
+            const end = () => { scope.postMessage({ type: "end", id, error }); };
+            if (changesSomething(method, path)) {
+              void metadata.stored().then(end); // So that reloading the page at once loses nothing.
+            } else {
+              end();
+            }
           },
         }),
       );

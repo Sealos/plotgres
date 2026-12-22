@@ -14,7 +14,8 @@ export type ToServer =
 export type FromServer =
   | { type: "loading"; loaded: number; total: number }
   | { type: "starting" }
-  | { type: "ready" }
+  /** `home` is the page of the web app to open first, if it is still there. */
+  | { type: "ready"; home: string | undefined }
   /** Nothing works any more. */
   | { type: "failed"; reason: string }
   | { type: "head"; id: number; status: number; headers: Headers }
@@ -39,13 +40,16 @@ export interface DatabaseSetup {
 export type ToDatabase =
   | ({ type: "open"; files: PostgresFiles } & DatabaseSetup)
   /** Messages of the PostgreSQL protocol. */
-  | { type: "execute"; message: Uint8Array<ArrayBuffer> };
+  | { type: "execute"; message: Uint8Array<ArrayBuffer> }
+  /** Answered with `stored`, once every change so far is in IndexedDB. */
+  | { type: "store" };
 
-/** `done` and `failed` are about the message before, because there is only one at a time. */
+/** `done` and `failed` are about the message before, because only one is executed at a time. */
 export type FromDatabase =
   | { type: "open"; version: string }
   | { type: "data"; bytes: Uint8Array<ArrayBuffer> }
   | { type: "done" }
+  | { type: "stored" }
   | { type: "failed"; reason: string };
 
 /** `self` in a worker, whose types cannot be used together with those of a page. */

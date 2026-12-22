@@ -12,6 +12,13 @@ const pages = [
 ---
 
 <Page title="Page not found. Plotgres">
+  {/* The pages of the demo exist only in the browser, and GitHub Pages answers with this one. */}
+  <script is:inline define:vars={{ demo: `${base}demo/` }}>
+    if (location.pathname.startsWith(demo)) {
+      const page = location.pathname.slice(demo.length) + location.search;
+      location.replace(`${demo}?open=${encodeURIComponent(page)}${location.hash}`);
+    }
+  </script>
   <section>
     <h1>There is no page here</h1>
     <p>The address may have a mistake, or the page has moved. One of these may be what you want:</p>

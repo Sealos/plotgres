@@ -1,0 +1,136 @@
+import { type BrowserContext, expect, type Page, test } from "@playwright/test";
+
+const demo = "/plotgres/demo/";
+const note = (page: Page) => page.getByRole("complementary", { name: "About this demo" });
+const chart = (page: Page, card: string) => page.getByRole("region", { name: card, exact: true }).getByRole("img");
+const editor = (page: Page) => page.getByRole("textbox", { name: /^SQL of/ });
+
+/** Problems in the browser and requests to other hosts, which fail the test. */
+async function watch(context: BrowserContext, baseURL = ""): Promise<string[]> {
+  const problems: string[] = [];
+  context.on("console", (message) => {
+    // GitHub Pages answers with 404 for a page inside the demo, and then the demo opens it.
+    if (message.type() === "error" && !message.text().includes("status of 404")) {
+      problems.push(message.text());
+    }
+  });
+  context.on("weberror", (error) => { problems.push(String(error.error())); });
+  context.on("request", (request) => {
+    const url = new URL(request.url());
+    if (!["blob:", "data:"].includes(url.protocol) && url.origin !== baseURL) {
+      problems.push(`a request to ${request.url()}`);
+    }
+    if (url.pathname.startsWith("/api/")) {
+      problems.push(`a request for the server left the browser: ${request.url()}`);
+    }
+  });
+  await context.exposeFunction("reportPolicyViolation", (violation: string) => { problems.push(violation); });
+  await context.addInitScript(() => {
+    document.addEventListener("securitypolicyviolation", (event) => {
+      (window as unknown as { reportPolicyViolation: (text: string) => void })
+        .reportPolicyViolation(`${event.violatedDirective} blocked ${event.blockedURI}`);
+    });
+  });
+  return problems;
+}
+
+let problems: string[];
+test.beforeEach(async ({ context, baseURL }) => { problems = await watch(context, baseURL); });
+test.afterEach(() => { expect(problems).toEqual([]); });
+
+async function writeAndRun(page: Page, sql: string) {
+  await editor(page).click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.insertText(sql);
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+}
+
+async function save(page: Page, name: string) {
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("textbox", { name: "Name" }).fill(name);
+  await page.getByRole("button", { name: "Save question" }).click();
+  await expect(page).toHaveURL(/\/demo\/questions\/[\da-f-]{36}$/);
+}
+
+test("somebody tries it, comes back, and starts again", async ({ page }) => {
+  await page.goto("/plotgres/");
+  await page.getByRole("link", { name: "Try it in your browser" }).click();
+  await expect(page.getByRole("heading", { name: "Coffee and tea" })).toBeVisible();
+  await expect(note(page)).toContainText("Your changes stay in this browser.");
+  // Two are SQL, and two come from the query builder.
+  for (const card of ["Revenue per month by category", "Orders per day", "Revenue by country", "New customers per month"]) {
+    await expect(chart(page, card)).toBeVisible();
+  }
+
+  await test.step("write SQL", async () => {
+    await page.getByRole("link", { name: "Connections" }).click();
+    await page.getByRole("link", { name: "Write SQL on Shop" }).click();
+    // The data ends today.
+    await writeAndRun(page, "select current_user as who, max(ordered_at) > now() - interval '1 day' as fresh from orders");
+    await expect(page.getByRole("gridcell", { name: "plotgres_reader" })).toBeVisible();
+    await expect(page.getByRole("gridcell", { name: "true" })).toBeVisible();
+    await save(page, "My SQL");
+  });
+
+  await test.step("build a question", async () => {
+    await page.getByRole("link", { name: "Connections" }).click();
+    await page.getByRole("link", { name: "New question on Shop" }).click();
+    await page.getByRole("combobox", { name: "Search tables" }).fill("products");
+    await page.getByRole("option", { name: /^products/ }).click();
+    await expect(page.getByText(/^12 rows in/)).toBeVisible();
+    await save(page, "My products");
+  });
+
+  await test.step("change the dashboard", async () => {
+    await page.getByRole("link", { name: "Dashboards" }).click();
+    await page.getByRole("link", { name: "Coffee and tea" }).click();
+    await page.getByRole("link", { name: "Edit" }).click();
+    await page.getByRole("button", { name: "Add question" }).click();
+    await page.getByRole("button", { name: "My products" }).click();
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page).toHaveURL(/\/demo\/dashboards\/[\da-f-]{36}$/);
+    await expect(page.getByRole("button", { name: "Refresh" })).toBeVisible();
+  });
+
+  // The address of the dashboard is inside the demo, so 404.html has to lead back to it.
+  await page.reload();
+  await expect(page.getByRole("region", { name: "My products" }).getByRole("gridcell", { name: "House blend" })).toBeVisible();
+  await expect(page).toHaveURL(/\/demo\/dashboards\/[\da-f-]{36}$/);
+
+  await note(page).getByRole("button", { name: "Start again" }).click();
+  await page.getByRole("dialog", { name: "Start again?" }).getByRole("button", { name: "Start again" }).click();
+  await expect(page.getByRole("heading", { name: "Coffee and tea" })).toBeVisible();
+  await page.getByRole("link", { name: "Questions" }).click();
+  await expect(page.getByRole("link", { name: "Orders to send" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "My SQL" })).toHaveCount(0);
+});
+
+test("the database is protected, shows its plans, and survives a query that is stopped", async ({ page }) => {
+  await page.goto(demo);
+  await page.getByRole("link", { name: "Connections" }).click();
+  await page.getByRole("link", { name: "Write SQL on Shop" }).click();
+  await writeAndRun(page, "delete from orders");
+  await expect(page.getByText("cannot execute DELETE in a read-only transaction")).toBeVisible();
+
+  await writeAndRun(page, "select count(*) from generate_series(1, 5000000000)");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByText(/^Cancelled after/)).toBeVisible();
+  // PGlite starts again, with the same shop.
+  await writeAndRun(page, "select count(*) as products from products");
+  await expect(page.getByRole("gridcell", { name: "12" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Explain" }).click();
+  await page.getByRole("menuitem", { name: /ANALYZE/ }).click();
+  await expect(page.getByRole("table", { name: "Steps of the plan" })).toContainText("products");
+});
+
+test("only one tab has the demo at a time", async ({ page, context }) => {
+  await page.goto(demo);
+  await expect(note(page)).toBeVisible();
+  const other = await context.newPage();
+  await other.goto(demo);
+  await expect(other.getByText("The demo is open in another tab")).toBeVisible();
+  await other.getByRole("button", { name: "Use it here" }).click();
+  await expect(other.getByRole("heading", { name: "Coffee and tea" })).toBeVisible();
+  await expect(page.getByText("The demo went on in another tab")).toBeVisible();
+});
