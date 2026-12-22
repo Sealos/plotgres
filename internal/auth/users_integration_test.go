@@ -118,7 +118,7 @@ func TestManageUsers(t *testing.T) {
 		t.Fatalf("users = %v", users)
 	}
 	listed := users[1].(object)
-	if listed["id"] != id || listed["email"] != "user@example.com" || listed["role"] != "viewer" || listed["active"] != true || len(listed) != 9 || listed["has_identity"] != false ||
+	if listed["id"] != id || listed["email"] != "user@example.com" || listed["role"] != "viewer" || listed["active"] != true || len(listed) != 11 || listed["has_identity"] != false ||
 		listed["has_password"] != true || listed["last_sign_in_at"] != nil {
 		t.Errorf("user = %v", listed)
 	}

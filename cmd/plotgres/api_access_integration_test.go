@@ -389,6 +389,20 @@ func TestConnectionsOfAUser(t *testing.T) {
 	}
 }
 
+// Someone who signs in through a provider has no password.
+func TestAnAdministratorNeedsNoPassword(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	admin, user := a.person("NoPassword", server.RoleAdministrator), a.person("User", server.RoleEditor)
+	if _, err := a.metadata.Exec(t.Context(), "UPDATE plotgres.users SET password_hash = NULL WHERE id = $1", admin.id); err != nil {
+		t.Fatal(err)
+	}
+	id := admin.send("POST", "/api/connections", with(a.settings, "name", "Mine")).want(http.StatusCreated).id()
+	if got := admin.send("PUT", "/api/connections/"+id+"/grants/"+user.id, object{"access": "view"}); got.status >= 300 {
+		t.Errorf("a grant: %d", got.status)
+	}
+}
+
 // A request that was accepted before its administrator lost the role or the session
 // must not change a connection, or who may use it, afterwards.
 func TestConnectionChangesOfAFormerAdministrator(t *testing.T) {

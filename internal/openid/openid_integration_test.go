@@ -216,6 +216,8 @@ func TestWhoGetsWhichAccount(t *testing.T) {
 		b := a.browser()
 		return b, b.signIn(i, "oidc", i.url, claims)
 	}
+	// For the token that does not say whether the email is verified.
+	i.info = object{"sub": "editor@example.org"}
 
 	// Nobody can become the first user in this way.
 	_, got := signIn(mail("first@example.org"))
@@ -266,15 +268,23 @@ func TestWhoGetsWhichAccount(t *testing.T) {
 	a.exec("UPDATE plotgres.users SET active = false WHERE id = $1", a.user("gone@example.org", "editor"))
 	_, got = signIn(mail("gone@example.org"))
 	got.wantError("account_deactivated")
+	// In lower case, the Kelvin sign is a k, and this I with a dot is an i with another dot.
+	a.user("kim@example.org", "editor")
+	for _, email := range []string{"\u212aim@example.org", "k\u0130m@example.org", "k\u0131m@example.org"} {
+		_, got = signIn(mail(email))
+		got.wantError("no_account")
+	}
+	_, got = signIn(mail("kim@example.or\u212a"))
+	got.wantError("provider_account_refused")
 
 	// Names that cannot be used as they are.
-	for name, want := range map[string]string{"": "new-0", "  A\nB\t": "A B", strings.Repeat("ü", 200): strings.Repeat("ü", 100)} {
-		email := "new-" + map[bool]string{true: "0", false: "1" + strings.ToLower(name[:min(len(name), 2)]) + "x"}[name == ""] + "@example.org"
-		email = strings.NewReplacer(" ", "s", "\n", "n").Replace(email)
-		b, got = signIn(mail(email, "name", name))
+	for email, name := range map[string][2]string{
+		"new-0@example.org": {"", "new-0"}, "new-1@example.org": {"  A\nB\t", "A B"}, "new-2@example.org": {strings.Repeat("ü", 200), strings.Repeat("ü", 100)},
+	} {
+		b, got = signIn(mail(email, "name", name[0]))
 		got.want(http.StatusOK)
-		if who := b.account(); who["name"] != want || who["role"] != "viewer" {
-			t.Errorf("%q becomes %v", name, who)
+		if who := b.account(); who["name"] != name[1] || who["role"] != "viewer" {
+			t.Errorf("%q becomes %v", name[0], who)
 		}
 	}
 
@@ -348,6 +358,96 @@ func TestEmailFromTheDetails(t *testing.T) {
 	}
 }
 
+// Some providers put the email into the token, and only the details say that it is verified.
+func TestVerificationFromTheDetails(t *testing.T) {
+	t.Parallel()
+	i := newIssuerServer(t)
+	a := newApp(t, with(openID(i.url)), "", "")
+	a.user("admin@example.com", "administrator")
+	for _, test := range []struct {
+		info object
+		want string
+	}{
+		{object{"sub": "person", "email": "a@example.org"}, "provider_account_refused"},
+		{object{"sub": "person", "email_verified": true}, "provider_account_refused"},
+		{object{"sub": "person", "email": "a@example.net", "email_verified": true}, "provider_account_refused"},
+		{object{"sub": "someone else", "email": "a@example.org", "email_verified": true}, "sign_in_not_confirmed"},
+	} {
+		i.set(func() { i.info = test.info })
+		a.browser().signIn(i, "oidc", i.url, object{"email": "a@example.org"}).wantError(test.want)
+	}
+	i.set(func() { i.info = object{"sub": "person", "email": "a@example.org", "email_verified": true} })
+	// What the token says counts.
+	a.browser().signIn(i, "oidc", i.url, object{"email": "a@example.org", "email_verified": false}).wantError("provider_account_refused")
+	a.browser().signIn(i, "oidc", i.url, object{"email": "a@example.org"}).want(http.StatusOK)
+}
+
+// Someone leaves, and the address is given to somebody else.
+func TestTheEmailConnectsAnAccountOnce(t *testing.T) {
+	t.Parallel()
+	i := newIssuerServer(t)
+	google := config.OpenIDProvider{ID: config.Google, AllowedDomains: []string{"example.org"}, DefaultRole: "viewer"}
+	a := newApp(t, with(openID(i.url), google), i.url+"/google", "")
+	admin := a.session(a.user("admin@example.com", "administrator"))
+	old := a.user("ada@example.org", "editor")
+	signIn := func(sub string) (*browser, reply) {
+		b := a.browser()
+		return b, b.signIn(i, "oidc", i.url, object{"sub": sub, "email": "ada@example.org", "email_verified": true})
+	}
+	_, got := signIn("first")
+	got.want(http.StatusOK)
+
+	// Not through another provider either.
+	newcomer := object{"sub": "newcomer", "email": "ada@example.org", "email_verified": true, "hd": "example.org"}
+	a.browser().signIn(i, "google", i.url+"/google", newcomer).wantError("not_by_email")
+	_, got = signIn("newcomer")
+	got.wantError("other_identity")
+
+	disconnect := func() {
+		t.Helper()
+		identity := a.text("SELECT id::text FROM plotgres.user_identities WHERE user_id = $1", old)
+		admin.send("DELETE", "/api/users/"+old+"/identities/"+identity, nil).want(http.StatusNoContent)
+	}
+	disconnect()
+	b, got := signIn("newcomer")
+	got.wantError("not_by_email")
+	if b.account() != nil {
+		t.Error("the newcomer has the account of someone else")
+	}
+
+	// An administrator can allow it, once.
+	allow := object{"connect_by_email": true}
+	if user := admin.send("PATCH", "/api/users/"+old, allow).want(http.StatusOK).body; user["connect_by_email"] != true || user["identity_count"] != 0.0 {
+		t.Errorf("user = %v", user)
+	}
+	a.browser().send("PATCH", "/api/users/"+old, allow).want(http.StatusUnauthorized)
+	b, got = signIn("second")
+	got.want(http.StatusOK)
+	b.send("PATCH", "/api/users/"+old, allow).want(http.StatusForbidden)
+	if events := a.text("SELECT count(*) FROM plotgres.audit_event_changes WHERE field = 'connect_by_email' AND new_value = 'true'"); events != "1" {
+		t.Errorf("%s events", events)
+	}
+	// Allowed while they are connected, it does not outlive the connection.
+	admin.send("PATCH", "/api/users/"+old, allow).want(http.StatusOK)
+	disconnect()
+	_, got = signIn("newcomer")
+	got.wantError("not_by_email")
+
+	// Someone who never used a provider left, and is activated again by mistake.
+	never := a.user("bo@example.org", "editor")
+	admin.send("PATCH", "/api/users/"+never, object{"active": false}).want(http.StatusOK)
+	admin.send("PATCH", "/api/users/"+never, object{"active": true}).want(http.StatusOK)
+	a.browser().signIn(i, "oidc", i.url, object{"sub": "bo 2", "email": "bo@example.org", "email_verified": true}).wantError("not_by_email")
+
+	// As the guide says: the old account gets another address, and the newcomer an own account.
+	admin.send("PATCH", "/api/users/"+old, object{"email": "ada-old@example.org", "active": false}).want(http.StatusOK)
+	b, got = signIn("newcomer")
+	got.want(http.StatusOK)
+	if who := b.account(); who["id"] == old || who["role"] != "viewer" {
+		t.Errorf("signed in as %v", who)
+	}
+}
+
 func TestGoogle(t *testing.T) {
 	t.Parallel()
 	i := newIssuerServer(t)
@@ -382,7 +482,7 @@ func TestMicrosoft(t *testing.T) {
 	claims := func(sub, tenant, email string, verified any) object {
 		return object{"sub": sub, "tid": tenant, "email": email, "xms_edov": verified, "email_verified": true}
 	}
-	microsoft := config.OpenIDProvider{ID: config.Microsoft, Tenants: []string{tenant, config.PersonalTenant}, DefaultRole: "viewer"}
+	microsoft := config.OpenIDProvider{ID: config.Microsoft, Tenants: []string{tenant, config.PersonalTenant}, DefaultRole: "viewer", AllowedDomains: []string{"example.org"}}
 	a := newApp(t, with(microsoft), "", i.url)
 	admin := a.user("admin@example.org", "administrator")
 	signIn := func(issuer string, claims object) (*browser, reply) {
@@ -404,8 +504,11 @@ func TestMicrosoft(t *testing.T) {
 	// The address alone proves nothing, whatever email_verified says.
 	for _, verified := range []any{nil, false, "0", 0} {
 		_, got = signIn(issuerOf(tenant), claims("2", tenant, "admin@example.org", verified))
-		got.wantError("no_account")
+		got.wantError("provider_account_refused")
 	}
+	// Guests have verified addresses of anywhere.
+	_, got = signIn(issuerOf(tenant), claims("guest", tenant, "guest@example.net", true))
+	got.wantError("provider_account_refused")
 	_, got = signIn(issuerOf(config.PersonalTenant), claims("3", config.PersonalTenant, "admin@example.org", true))
 	got.wantError("no_account")
 	b, got := signIn(issuerOf(tenant), claims("4", tenant, "admin@example.org", "1"))
@@ -418,7 +521,7 @@ func TestMicrosoft(t *testing.T) {
 	got.wantError("no_account")
 
 	// With one tenant, its own entrance is used, and personal accounts are refused.
-	microsoft.Tenants = []string{tenant}
+	microsoft.Tenants, microsoft.AllowedDomains = []string{tenant}, nil
 	a = newApp(t, with(microsoft), "", i.url)
 	a.user("admin@example.org", "administrator")
 	if address := a.browser().begin("microsoft"); !strings.HasPrefix(address, issuerOf(tenant)+"/authorize?") {
@@ -430,6 +533,31 @@ func TestMicrosoft(t *testing.T) {
 	got.want(http.StatusOK)
 	if b.account()["role"] != "viewer" {
 		t.Errorf("signed in as %v", b.account())
+	}
+	// Without a list of domains, the tenant brings new people, but opens no account that
+	// exists, also not for a guest who has the address of someone.
+	_, got = signIn(issuerOf(tenant), claims("6", tenant, "admin@example.org", true))
+	got.wantError("not_by_email")
+	_, got = signIn(issuerOf(tenant), claims("7", tenant, "other@example.org", false))
+	got.wantError("no_account")
+}
+
+// A person can have a work account and a personal one, which are of one provider.
+func TestSeveralAccountsAtMicrosoft(t *testing.T) {
+	t.Parallel()
+	i := newIssuerServer(t)
+	a := newApp(t, with(config.OpenIDProvider{ID: config.Microsoft, Tenants: []string{tenant, config.PersonalTenant}}), "", i.url)
+	admin := a.session(a.user("admin@example.org", "administrator"))
+	id := admin.send("POST", "/api/users", object{"email": "ada@example.org", "name": "Ada", "role": "viewer", "password": password}).want(http.StatusCreated).body["id"].(string)
+	ada := a.session(id)
+	for n, tenant := range []string{tenant, config.PersonalTenant} {
+		address := ada.send("POST", "/api/account/identities/microsoft", object{"password": password}).want(http.StatusOK).body["url"].(string)
+		code, state := i.approve(address, i.url+"/"+tenant+"/v2.0", object{"tid": tenant})
+		ada.complete("microsoft", code, state).want(http.StatusOK)
+		own := ada.send("GET", "/api/account/identities", nil).want(http.StatusOK).body
+		if len(own["identities"].([]any)) != n+1 || own["providers"].([]any)[0].(object)["can_connect"] != (n == 0) {
+			t.Errorf("own = %v", own)
+		}
 	}
 }
 
@@ -569,6 +697,94 @@ func TestPasswordsOff(t *testing.T) {
 	b.send("POST", "/api/session", object{"email": "second@example.org", "password": password}).want(http.StatusOK)
 }
 
+// The settings can leave out the domain of an administrator who was connected before.
+func TestAdministratorsOfOtherDomainsCannotSignIn(t *testing.T) {
+	t.Parallel()
+	i := newIssuerServer(t)
+	databaseURL := testdb.New(t)
+	microsoft := config.OpenIDProvider{ID: config.Microsoft, Tenants: []string{tenant}, AllowedDomains: []string{"example.org", "example.net"}}
+	oidc := openID(i.url)
+	oidc.AllowedDomains = []string{"example.org", "example.net"}
+	google := config.OpenIDProvider{ID: config.Google, AllowedDomains: []string{"example.org", "example.net"}}
+	for name, test := range map[string]struct {
+		provider config.OpenIDProvider
+		issuer   string
+	}{"oidc": {oidc, i.url}, "google": {google, i.url + "/google"}, "microsoft": {microsoft, i.url + "/" + tenant + "/v2.0"}} {
+		open := func(domains ...string) *app {
+			test.provider.AllowedDomains = domains
+			methods := with(test.provider)
+			methods.PasswordsOff = true
+			return openApp(t, databaseURL, methods, i.url+"/google", i.url, pgdial.NewDialer(nil, nil))
+		}
+		a := open("example.org", "example.net")
+		a.exec("DELETE FROM plotgres.users")
+		ids := map[string]string{}
+		for _, domain := range []string{"example.org", "example.net"} {
+			email := "admin@" + domain
+			ids[domain] = a.user(email, "administrator")
+			a.browser().signIn(i, name, test.issuer, object{"sub": email, "email": email, "email_verified": true, "hd": domain, "tid": tenant, "xms_edov": true}).want(http.StatusOK)
+		}
+
+		a = open("example.org")
+		excluded := a.session(ids["example.net"])
+		for _, change := range []object{{"role": "viewer"}, {"active": false}} {
+			excluded.send("PATCH", "/api/users/"+ids["example.org"], change).wantError("last_administrator")
+		}
+		identity := a.text("SELECT id::text FROM plotgres.user_identities WHERE user_id = $1", ids["example.org"])
+		excluded.send("DELETE", "/api/users/"+ids["example.org"]+"/identities/"+identity, nil).wantError("last_administrator")
+		for _, user := range excluded.send("GET", "/api/users", nil).want(http.StatusOK).body["users"].([]any) {
+			user := user.(object)
+			if user["has_identity"] != (user["id"] == ids["example.org"]) || user["identity_count"] != 1.0 {
+				t.Errorf("%s: %v", name, user)
+			}
+		}
+		if a.auth.WarnIfLockedOut(t.Context()); a.logs.Len() > 0 && strings.Contains(a.logs.String(), "no administrator can sign in") {
+			t.Errorf("%s: warned too early", name)
+		}
+		a = open("example.com")
+		if a.auth.WarnIfLockedOut(t.Context()); !strings.Contains(a.logs.String(), "no administrator can sign in") {
+			t.Errorf("%s: no warning", name)
+		}
+	}
+}
+
+func TestHowTheClientProvesItself(t *testing.T) {
+	t.Parallel()
+	i := newIssuerServer(t)
+	databaseURL := testdb.New(t)
+	for name, test := range map[string]struct {
+		advertised []string
+		post       bool
+	}{
+		"nothing is advertised": {nil, false},
+		"both":                  {[]string{"client_secret_post", "client_secret_basic"}, false},
+		"basic":                 {[]string{"client_secret_basic"}, false},
+		"post":                  {[]string{"private_key_jwt", "client_secret_post"}, true},
+	} {
+		i.set(func() {
+			i.post = test.post
+			if i.metadata = nil; test.advertised != nil {
+				i.metadata = object{"token_endpoint_auth_methods_supported": test.advertised}
+			}
+		})
+		a := openApp(t, databaseURL, with(openID(i.url)), "", "", pgdial.NewDialer(nil, nil))
+		if a.text("SELECT count(*) FROM plotgres.users") == "0" {
+			a.user("admin@example.com", "administrator")
+		}
+		claims := object{"email": "a@example.org", "email_verified": true}
+		if got := a.browser().signIn(i, "oidc", i.url, claims); got.status != http.StatusOK {
+			t.Errorf("%s: %d %v", name, got.status, got.body)
+		}
+		// The client is registered for the other one.
+		i.set(func() { i.post = !test.post })
+		a.browser().signIn(i, "oidc", i.url, claims).wantError("provider_failed")
+		used := map[bool]string{false: "client_secret_basic", true: "client_secret_post"}[test.post]
+		if log := a.logs.String(); !strings.Contains(log, "authentication method "+used) || strings.Contains(log, clientSecret) {
+			t.Errorf("%s: the log is %s", name, log)
+		}
+	}
+}
+
 func TestRequestsToTheProvider(t *testing.T) {
 	t.Parallel()
 	i := newIssuerServer(t)
@@ -619,9 +835,7 @@ func TestRequestsToTheProvider(t *testing.T) {
 	a = openApp(t, databaseURL, with(openID(i.url)), "", "", pgdial.NewDialer(nil, nil))
 	a.browser().signIn(i, "oidc", i.url, nil).wantError("provider_failed")
 	// A wrong secret is reported as a problem of the server.
-	i.set(func() {
-		i.metadata = object{"token_endpoint": i.url + "/token", "token_endpoint_auth_methods_supported": []string{"client_secret_post"}}
-	})
+	i.set(func() { i.metadata, i.post = nil, true })
 	a = openApp(t, databaseURL, with(openID(i.url)), "", "", pgdial.NewDialer(nil, nil))
 	a.browser().signIn(i, "oidc", i.url, nil).wantError("provider_failed")
 	if log := a.logs.String(); !strings.Contains(log, "invalid_client") || strings.Contains(log, clientSecret) {

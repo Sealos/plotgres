@@ -29,8 +29,9 @@ const (
 	minPasswordLength = 12
 	maxPasswordLength = 1000
 
-	userColumns = "id, email, name, role, active, created_at, password_hash IS NOT NULL, last_sign_in_at, " +
-		"ARRAY (SELECT issuer FROM plotgres.user_identities i WHERE i.user_id = users.id)"
+	userColumns = "id, email, name, role, active, created_at, password_hash IS NOT NULL, last_sign_in_at, connect_by_email, " +
+		"ARRAY (SELECT issuer FROM plotgres.user_identities i WHERE i.user_id = users.id ORDER BY i.id), " +
+		"ARRAY (SELECT coalesce(domain, '') FROM plotgres.user_identities i WHERE i.user_id = users.id ORDER BY i.id)"
 )
 
 type userBody struct {
@@ -43,15 +44,30 @@ type userBody struct {
 	// HasPassword is false until the person has chosen one with a link.
 	HasPassword  bool       `json:"has_password"`
 	LastSignInAt *time.Time `json:"last_sign_in_at"`
-	Issuers      []string   `json:"-"`
-	// HasIdentity tells whether the person can sign in through a provider that is configured.
-	HasIdentity bool `json:"has_identity" db:"-"`
+	// ConnectByEmail tells whether the next sign-in with this email may connect itself.
+	ConnectByEmail bool `json:"connect_by_email"`
+	// Issuers and Domains are those of the identities, in the same order.
+	Issuers []string `json:"-"`
+	Domains []string `json:"-"`
+	// HasIdentity tells whether the person can sign in through a provider with the current
+	// settings. IdentityCount also has the others.
+	HasIdentity   bool `json:"has_identity" db:"-"`
+	IdentityCount int  `json:"identity_count" db:"-"`
 }
 
 func (s *Service) scanUser(row pgx.CollectableRow) (userBody, error) {
 	user, err := pgx.RowToStructByPos[userBody](row)
-	user.HasIdentity = slices.ContainsFunc(user.Issuers, func(issuer string) bool { return s.methods.nameOf(issuer) != nil })
+	for i, issuer := range user.Issuers {
+		user.HasIdentity = user.HasIdentity || s.methods.opens(issuer, user.Domains[i])
+	}
+	user.IdentityCount = len(user.Issuers)
 	return user, err
+}
+
+// canSignIn is the one condition for this. Someone who has not chosen a password yet cannot,
+// because the link for it can expire.
+func (s *Service) canSignIn(user userBody) bool {
+	return user.Active && (user.HasPassword && !s.methods.PasswordsOff || user.HasIdentity)
 }
 
 // account is a validated new user.
@@ -143,8 +159,7 @@ func lockUser(ctx context.Context, tx pgx.Tx, id string) error {
 
 // asAdministrator runs a change to users. It locks the administrators, which makes such
 // changes run one after the other, and checks that the actor is still one of them.
-// administrators are the identifiers of those who can sign in. Someone who has not
-// chosen a password yet does not count, because the link for it can expire.
+// administrators are the identifiers of those who can sign in.
 func (s *Service) asAdministrator(r *http.Request, change func(tx pgx.Tx, administrators []string) error) error {
 	ctx := r.Context()
 	actor := server.CurrentUser(ctx).ID
@@ -174,15 +189,16 @@ type rowsQuerier interface {
 }
 
 func (s *Service) administratorsWhoCanSignIn(ctx context.Context, db rowsQuerier) ([]string, error) {
-	rows, _ := db.Query(ctx, `
-		SELECT u.id FROM plotgres.users u
-		WHERE u.role = 'administrator' AND u.active AND (
-			u.password_hash IS NOT NULL AND $1
-			OR EXISTS (SELECT FROM plotgres.user_identities i WHERE i.user_id = u.id AND i.issuer = ANY ($2)))`,
-		!s.methods.PasswordsOff, s.methods.issuers())
-	administrators, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	rows, _ := db.Query(ctx, "SELECT "+userColumns+" FROM plotgres.users WHERE role = 'administrator' AND active")
+	users, err := pgx.CollectRows(rows, s.scanUser)
 	if err != nil {
 		return nil, fmt.Errorf("find administrators: %w", err)
+	}
+	var administrators []string
+	for _, user := range users {
+		if s.canSignIn(user) {
+			administrators = append(administrators, user.ID)
+		}
 	}
 	return administrators, nil
 }
@@ -263,6 +279,8 @@ type userChange struct {
 	Name   *string      `json:"name"`
 	Role   *server.Role `json:"role"`
 	Active *bool        `json:"active"`
+	// ConnectByEmail lets the next sign-in through a provider that has this email connect.
+	ConnectByEmail *bool `json:"connect_by_email"`
 }
 
 func (c userChange) validate() error {
@@ -316,6 +334,11 @@ func (s *Service) changeUser(r *http.Request, change userChange) (user userBody,
 	if err := change.validate(); err != nil {
 		return userBody{}, err
 	}
+	if change.deactivates() {
+		// Their address can be given to someone else. Activating them again must not let that
+		// person in.
+		change.ConnectByEmail = new(bool)
+	}
 	ctx := r.Context()
 	err = s.asAdministrator(r, func(tx pgx.Tx, administrators []string) error {
 		rows, _ := tx.Query(ctx, "SELECT "+userColumns+" FROM plotgres.users WHERE id = $1 FOR UPDATE", id)
@@ -331,9 +354,10 @@ func (s *Service) changeUser(r *http.Request, change userChange) (user userBody,
 		}
 		rows, _ = tx.Query(ctx, `
 			UPDATE plotgres.users
-			SET name = coalesce($2, name), role = coalesce($3, role), active = coalesce($4, active), email = coalesce($5, email)
+			SET name = coalesce($2, name), role = coalesce($3, role), active = coalesce($4, active), email = coalesce($5, email),
+				connect_by_email = coalesce($6, connect_by_email)
 			WHERE id = $1
-			RETURNING `+userColumns, id, change.Name, change.Role, change.Active, change.Email)
+			RETURNING `+userColumns, id, change.Name, change.Role, change.Active, change.Email, change.ConnectByEmail)
 		if user, err = pgx.CollectExactlyOneRow(rows, s.scanUser); err != nil {
 			return emailTakenOr(err, "update user")
 		}
@@ -368,6 +392,10 @@ func changesOf(before, after userBody) []audit.Change {
 	}
 	if before.Active != after.Active {
 		changes = append(changes, audit.Changed("active", strconv.FormatBool(before.Active), strconv.FormatBool(after.Active)))
+	}
+	// It always ends with a deactivation, which is recorded.
+	if before.ConnectByEmail != after.ConnectByEmail && after.Active {
+		changes = append(changes, audit.Changed("connect_by_email", strconv.FormatBool(before.ConnectByEmail), strconv.FormatBool(after.ConnectByEmail)))
 	}
 	return changes
 }

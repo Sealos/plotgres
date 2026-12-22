@@ -31,28 +31,50 @@ type Provider struct {
 	ID   string
 	Name string
 	// Issuers are whose people the provider can sign in.
-	Issuers []string
+	Issuers []Issuer
 	// RedirectURL is what has to be registered at the provider.
 	RedirectURL string
 	Settings    []config.Setting
 }
 
-func (m Methods) issuers() []string {
-	issuers := []string{}
-	for _, provider := range m.Providers {
-		issuers = append(issuers, provider.Issuers...)
-	}
-	return issuers
+// Issuer is whose people a provider can sign in.
+type Issuer struct {
+	URL string
+	// Domains are those whose people are let in. Empty means everyone.
+	Domains []string
 }
 
-// nameOf returns nil if no provider with this issuer is configured any more.
-func (m Methods) nameOf(issuer string) *string {
-	for _, provider := range m.Providers {
-		if slices.Contains(provider.Issuers, issuer) {
-			return &provider.Name
+// accepts reports whether the provider lets someone in who has this domain. It is empty if
+// it is not known.
+func (i Issuer) accepts(domain string) bool {
+	return len(i.Domains) == 0 || slices.Contains(i.Domains, domain)
+}
+
+// find returns nil if no provider with this issuer is configured any more. Never look for
+// one by its name, which is only shown.
+func (m Methods) find(issuer string) (*Provider, Issuer) {
+	for n := range m.Providers {
+		for _, i := range m.Providers[n].Issuers {
+			if i.URL == issuer {
+				return &m.Providers[n], i
+			}
 		}
 	}
+	return nil, Issuer{}
+}
+
+func (m Methods) nameOf(issuer string) *string {
+	if provider, _ := m.find(issuer); provider != nil {
+		return &provider.Name
+	}
 	return nil
+}
+
+// opens reports whether someone can sign in with an identity now, as far as it is known
+// here: the provider can have removed them.
+func (m Methods) opens(issuer, domain string) bool {
+	provider, found := m.find(issuer)
+	return provider != nil && found.accepts(domain)
 }
 
 func (s *Service) checkPasswordsOn() error {
@@ -65,10 +87,14 @@ func (s *Service) checkPasswordsOn() error {
 // Person is someone whom an identity provider confirmed.
 type Person struct {
 	Issuer, Subject string
-	// Email is empty unless the provider verified it and the operator lets the provider
-	// vouch for it, because it connects the person to the account that has this email.
+	// Email is empty unless the provider verified it, because a new account gets it.
 	Email string
-	Name  string
+	// MayConnect is set if the operator lets the provider vouch for the domain of Email. Only
+	// then can it connect the person to the account that has this email.
+	MayConnect bool
+	// Domain is what the list of allowed domains is compared with, or empty if it is not known.
+	Domain string
+	Name   string
 	// NewRole is for someone who has no account yet. If it is empty, they get none.
 	NewRole server.Role
 }
@@ -141,7 +167,8 @@ func findPerson(ctx context.Context, tx pgx.Tx, person Person, provider string) 
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return user, err
 	}
-	if person.Email == "" {
+	// Emails are compared in lower case, and other letters can become the ones of someone else.
+	if person.Email == "" || strings.ContainsFunc(person.Email, func(r rune) bool { return r > unicode.MaxASCII }) {
 		return accountBody{}, errNoAccount
 	}
 	if err := lockIdentities(ctx, tx); err != nil {
@@ -151,9 +178,9 @@ func findPerson(ctx context.Context, tx pgx.Tx, person Person, provider string) 
 		return user, err
 	}
 
-	var active, other bool
-	err = tx.QueryRow(ctx, "SELECT id, email, name, role, active FROM plotgres.users WHERE email = $1 FOR UPDATE", normalizeEmail(person.Email)).
-		Scan(&user.ID, &user.Email, &user.Name, &user.Role, &active)
+	var active, byEmail, other bool
+	err = tx.QueryRow(ctx, "SELECT id, email, name, role, active, connect_by_email FROM plotgres.users WHERE email = $1 FOR UPDATE", normalizeEmail(person.Email)).
+		Scan(&user.ID, &user.Email, &user.Name, &user.Role, &active, &byEmail)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return createPerson(ctx, tx, person, provider)
@@ -170,6 +197,9 @@ func findPerson(ctx context.Context, tx pgx.Tx, person Person, provider string) 
 	}
 	if other {
 		return user, errOtherIdentity
+	}
+	if !byEmail || !person.MayConnect {
+		return user, errNotByEmail
 	}
 	// Whoever has the link is not needed any more to get in, and may be someone else.
 	if err := deletePasswordLink(ctx, tx, user.ID); err != nil {
@@ -205,8 +235,8 @@ func findIdentity(ctx context.Context, tx pgx.Tx, person Person) (user accountBo
 	if !active {
 		return user, errDeactivated
 	}
-	tag, err := tx.Exec(ctx, "UPDATE plotgres.user_identities SET last_used_at = now() WHERE issuer = $1 AND subject = $2 AND user_id = $3",
-		person.Issuer, person.Subject, userID)
+	tag, err := tx.Exec(ctx, "UPDATE plotgres.user_identities SET last_used_at = now(), domain = nullif($4, '') WHERE issuer = $1 AND subject = $2 AND user_id = $3",
+		person.Issuer, person.Subject, userID, person.Domain)
 	if err != nil {
 		return user, fmt.Errorf("use identity: %w", err)
 	}
@@ -260,10 +290,14 @@ func nameFor(person Person) string {
 }
 
 func addIdentity(ctx context.Context, tx pgx.Tx, person Person, provider string, user accountBody, action audit.Action, changes ...audit.Change) error {
-	_, err := tx.Exec(ctx, "INSERT INTO plotgres.user_identities (user_id, issuer, subject, last_used_at) VALUES ($1, $2, $3, now())",
-		user.ID, person.Issuer, person.Subject)
+	_, err := tx.Exec(ctx, "INSERT INTO plotgres.user_identities (user_id, issuer, subject, domain, last_used_at) VALUES ($1, $2, $3, nullif($4, ''), now())",
+		user.ID, person.Issuer, person.Subject, person.Domain)
 	if err != nil {
 		return fmt.Errorf("add identity: %w", err)
+	}
+	// The email connects an account once. Later it can be the address of someone else.
+	if _, err := tx.Exec(ctx, "UPDATE plotgres.users SET connect_by_email = false WHERE id = $1", user.ID); err != nil {
+		return fmt.Errorf("end connecting by email: %w", err)
 	}
 	return audit.Record(ctx, tx, audit.Event{Action: action, Actor: &audit.Named{ID: user.ID, Name: user.Name}, Changes: append(through(provider), changes...)})
 }
@@ -391,7 +425,7 @@ func (s *Service) WarnIfLockedOut(ctx context.Context) {
 		return
 	}
 	s.logger.LogAttrs(ctx, slog.LevelWarn, "no administrator can sign in yet with the current settings. "+
-		"One whose email the provider confirms is connected when they sign in. Otherwise see https://sealos.github.io/plotgres/sign-in/")
+		"One who was never connected to a provider is connected when they sign in there, if it confirms their email. Otherwise see https://sealos.github.io/plotgres/sign-in/")
 }
 
 type providerBody struct {
@@ -435,12 +469,17 @@ func (s *Service) getMethodSettings(w http.ResponseWriter, _ *http.Request) {
 
 func (s *Service) getOwnMethods(w http.ResponseWriter, r *http.Request) {
 	ctx, user := r.Context(), server.CurrentUser(r.Context())
+	type ownProvider struct {
+		providerBody
+		// CanConnect is false once the user is connected to each issuer of the provider.
+		CanConnect bool `json:"can_connect"`
+	}
 	body := struct {
 		Password    bool           `json:"password"`
 		HasPassword bool           `json:"has_password"`
-		Providers   []providerBody `json:"providers"`
+		Providers   []ownProvider  `json:"providers"`
 		Identities  []identityBody `json:"identities"`
-	}{Password: !s.methods.PasswordsOff, Providers: s.providers()}
+	}{Password: !s.methods.PasswordsOff, Providers: []ownProvider{}}
 	err := s.db.QueryRow(ctx, "SELECT password_hash IS NOT NULL FROM plotgres.users WHERE id = $1", user.ID).Scan(&body.HasPassword)
 	if err == nil {
 		body.Identities, err = s.identitiesOf(ctx, user.ID)
@@ -448,6 +487,12 @@ func (s *Service) getOwnMethods(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	for _, p := range s.methods.Providers {
+		free := slices.ContainsFunc(p.Issuers, func(issuer Issuer) bool {
+			return !slices.ContainsFunc(body.Identities, func(identity identityBody) bool { return identity.Issuer == issuer.URL })
+		})
+		body.Providers = append(body.Providers, ownProvider{providerBody{p.ID, p.Name}, free})
 	}
 	server.WriteJSON(w, http.StatusOK, body)
 }
@@ -483,6 +528,10 @@ func deleteIdentity(ctx context.Context, tx pgx.Tx, id, userID string) (issuer s
 	}
 	if err != nil {
 		return "", fmt.Errorf("remove identity: %w", err)
+	}
+	// It can have been allowed again while the user was connected.
+	if _, err := tx.Exec(ctx, "UPDATE plotgres.users SET connect_by_email = false WHERE id = $1", userID); err != nil {
+		return "", fmt.Errorf("end connecting by email: %w", err)
 	}
 	return issuer, nil
 }

@@ -56,6 +56,7 @@ type issuerServer struct {
 	// requests counts them by path.
 	requests map[string]int
 	broken   bool
+	post     bool // The client is registered for client_secret_post.
 	metadata object
 }
 
@@ -114,6 +115,9 @@ func (i *issuerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply(http.StatusOK, i.info)
 	case strings.HasSuffix(r.URL.Path, "/token"):
 		id, given, _ := r.BasicAuth()
+		if i.post {
+			id, given = r.PostFormValue("client_id"), r.PostFormValue("client_secret")
+		}
 		claims, known := i.codes[r.PostFormValue("code")]
 		delete(i.codes, r.PostFormValue("code"))
 		digest := sha256.Sum256([]byte(r.PostFormValue("code_verifier")))

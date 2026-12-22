@@ -18,7 +18,7 @@ var (
 
 	errSetupComplete     = &server.APIError{Status: http.StatusConflict, Code: "setup_complete", Message: "Plotgres is already set up. Sign in instead."}
 	errEmailTaken        = &server.APIError{Status: http.StatusConflict, Code: "email_taken", Message: "Another user has this email."}
-	errLastAdministrator = &server.APIError{Status: http.StatusConflict, Code: "last_administrator", Message: "This is the last active administrator. Make someone else an administrator first."}
+	errLastAdministrator = &server.APIError{Status: http.StatusConflict, Code: "last_administrator", Message: "No other administrator can sign in with the current settings. Make sure first that another one can."}
 	errOwnPassword       = &server.APIError{Status: http.StatusForbidden, Code: "own_password", Message: "Change your own password at /api/account/password, which asks for the current one."}
 	errPasswordChanged   = &server.APIError{Status: http.StatusConflict, Code: "password_changed", Message: "This user has chosen a password, or got a new link, since this page was loaded. Read again what happens now."}
 	errUserInactive      = &server.APIError{Status: http.StatusConflict, Code: "user_inactive", Message: "This user is deactivated. Activate the user first."}
@@ -29,6 +29,7 @@ var (
 	errNoAccount          = &server.APIError{Status: http.StatusForbidden, Code: "no_account", Message: "No account in Plotgres is connected to you. Ask an administrator to add you. If you have a password for Plotgres, sign in with it and connect this provider on the page of your account."}
 	errDeactivated        = &server.APIError{Status: http.StatusForbidden, Code: "account_deactivated", Message: "Your account is deactivated. Ask an administrator."}
 	errOtherIdentity      = &server.APIError{Status: http.StatusConflict, Code: "other_identity", Message: "Your account in Plotgres is connected to someone else at this provider. Ask an administrator to remove that connection."}
+	errNotByEmail         = &server.APIError{Status: http.StatusConflict, Code: "not_by_email", Message: "There is an account in Plotgres with your email, but it is not connected to you. If it is yours, sign in with your password and connect this provider on the page of your account, or ask an administrator."}
 	errIdentityTaken      = &server.APIError{Status: http.StatusConflict, Code: "identity_taken", Message: "Another account in Plotgres is already connected to this one."}
 	errIdentityNotFound   = &server.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "There is no such connection to a provider."}
 	errOnlyIdentity       = &server.APIError{Status: http.StatusConflict, Code: "only_way_in", Message: "You have no password to sign in with, so you would not get in again. Ask an administrator."}
@@ -54,7 +55,7 @@ func isRejection(err error) bool {
 // refusesPerson reports whether err means that someone came from an identity provider and
 // may not sign in.
 func refusesPerson(err error) bool {
-	for _, refusal := range []error{ErrNotConfirmed, ErrNotAllowed, errNoAccount, errDeactivated, errOtherIdentity} {
+	for _, refusal := range []error{ErrNotConfirmed, ErrNotAllowed, errNoAccount, errDeactivated, errOtherIdentity, errNotByEmail} {
 		if errors.Is(err, refusal) {
 			return true
 		}

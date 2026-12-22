@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
@@ -45,7 +46,7 @@ type provider struct {
 	// they use there now, and nobody could change it.
 	choose bool
 	// person applies the rules of the provider to a verified token.
-	person func(p *provider, c claims) (email string, err error)
+	person func(p *provider, c claims) (proof, error)
 	// hosts are where the server has to connect to.
 	hosts []string
 }
@@ -97,8 +98,12 @@ func (l ProviderList) Methods(publicOrigin string) []auth.Provider {
 	var providers []auth.Provider
 	for _, p := range l {
 		method := auth.Provider{ID: p.ID, Name: p.Name, RedirectURL: redirectURL(publicOrigin, p.ID), Settings: p.Settings}
-		for _, issuer := range p.issuers {
-			method.Issuers = append(method.Issuers, issuer.url)
+		for i, issuer := range p.issuers {
+			domains := p.AllowedDomains
+			if p.ID == config.Microsoft && p.Tenants[i] == config.PersonalTenant {
+				domains = nil // See microsoftPerson.
+			}
+			method.Issuers = append(method.Issuers, auth.Issuer{URL: issuer.url, Domains: domains})
 		}
 		providers = append(providers, method)
 	}
@@ -112,14 +117,16 @@ func redirectURL(publicOrigin, id string) string {
 
 // claims are what the rules look at.
 type claims struct {
-	Email           string `json:"email"`
-	EmailVerified   truth  `json:"email_verified"`
+	Email string `json:"email"`
+	// EmailVerified is nil if the provider does not say it.
+	EmailVerified   *truth `json:"email_verified"`
 	Name            string `json:"name"`
 	AuthorizedParty string `json:"azp"`
 	// HostedDomain is the organization of a Google account.
 	HostedDomain string `json:"hd"`
-	// Tenant and DomainVerified are from Microsoft. The second one says that the owner of
-	// the domain of the email confirmed it.
+	// Tenant and DomainVerified are from Microsoft. The second one says that the email is
+	// confirmed: by the tenant, which owns its domain, or for a guest by a personal account,
+	// by Google or by a code that was sent there.
 	Tenant         string `json:"tid"`
 	DomainVerified truth  `json:"xms_edov"`
 }
@@ -132,48 +139,82 @@ func (t *truth) UnmarshalJSON(value []byte) error {
 	return nil
 }
 
+func (c claims) emailVerified() bool { return c.EmailVerified != nil && bool(*c.EmailVerified) }
+
 func (c claims) emailDomain() string {
 	_, domain, _ := strings.Cut(c.Email, "@")
-	return strings.ToLower(domain)
+	return lowerASCII(domain)
+}
+
+// lowerASCII returns nothing for other letters: in lower case, some of them become ones
+// that look like those of another domain.
+func lowerASCII(text string) string {
+	if strings.ContainsFunc(text, func(r rune) bool { return r > unicode.MaxASCII }) {
+		return ""
+	}
+	return strings.ToLower(text)
+}
+
+// proof is what a verified token shows about someone, see auth.Person.
+type proof struct {
+	email, domain string
+	mayConnect    bool
 }
 
 // openIDPerson lets a provider vouch only for the domains that the operator listed.
-func openIDPerson(p *provider, c claims) (email string, err error) {
+func openIDPerson(p *provider, c claims) (proof, error) {
+	if !c.emailVerified() {
+		if len(p.AllowedDomains) == 0 {
+			return proof{}, nil
+		}
+		return proof{}, fmt.Errorf("%w: the provider does not say that the email is verified, so the domain is unknown", auth.ErrNotAllowed)
+	}
+	domain := c.emailDomain()
 	if len(p.AllowedDomains) == 0 {
-		return "", nil
+		return proof{domain: domain}, nil
 	}
-	if !c.EmailVerified {
-		return "", fmt.Errorf("%w: the email is not verified, so the domain is unknown", auth.ErrNotAllowed)
+	if !slices.Contains(p.AllowedDomains, domain) {
+		return proof{}, fmt.Errorf("%w: the domain of the email is not in the list", auth.ErrNotAllowed)
 	}
-	if !slices.Contains(p.AllowedDomains, c.emailDomain()) {
-		return "", fmt.Errorf("%w: the domain of the email is not in the list", auth.ErrNotAllowed)
-	}
-	return c.Email, nil
+	return proof{c.Email, domain, true}, nil
 }
 
 // googlePerson goes by the organization of the account. An account with the email of a
 // domain can also be a private one that somebody made with this address.
-func googlePerson(p *provider, c claims) (email string, err error) {
+func googlePerson(p *provider, c claims) (proof, error) {
+	domain := lowerASCII(c.HostedDomain)
 	if len(p.AllowedDomains) == 0 {
-		return "", nil
+		return proof{domain: domain}, nil
 	}
-	if !slices.Contains(p.AllowedDomains, strings.ToLower(c.HostedDomain)) {
-		return "", fmt.Errorf("%w: the account does not belong to a domain in the list", auth.ErrNotAllowed)
+	if !slices.Contains(p.AllowedDomains, domain) {
+		return proof{}, fmt.Errorf("%w: the account does not belong to a domain in the list", auth.ErrNotAllowed)
 	}
-	if !c.EmailVerified {
-		return "", nil
+	if !c.emailVerified() {
+		return proof{domain: domain}, nil
 	}
-	return c.Email, nil
+	return proof{c.Email, domain, true}, nil
 }
 
-// microsoftPerson believes an email only if Microsoft says that the owner of its domain
-// confirmed it. Otherwise an administrator of any tenant could write the address of
-// someone else. The email of a personal account proves nothing about today.
-func microsoftPerson(_ *provider, c claims) (email string, err error) {
-	if c.Tenant == config.PersonalTenant || !c.DomainVerified {
-		return "", nil
+// microsoftPerson believes an email only if Microsoft says that it is confirmed. Otherwise
+// an administrator of any tenant could write the address of someone else. Guests of a tenant
+// have confirmed addresses of anywhere, so without a list the email connects nobody to an
+// account that exists. The email of a personal account proves nothing about today, and
+// whoever lists consumers lets them in without one.
+func microsoftPerson(p *provider, c claims) (proof, error) {
+	if c.Tenant == config.PersonalTenant {
+		return proof{}, nil
 	}
-	return c.Email, nil
+	if !c.DomainVerified {
+		if len(p.AllowedDomains) == 0 {
+			return proof{}, nil
+		}
+		return proof{}, fmt.Errorf("%w: Microsoft does not say that the email is verified. The app registration needs the claims email and xms_edov", auth.ErrNotAllowed)
+	}
+	domain := c.emailDomain()
+	if len(p.AllowedDomains) > 0 && !slices.Contains(p.AllowedDomains, domain) {
+		return proof{}, fmt.Errorf("%w: the domain of the email is not in the list", auth.ErrNotAllowed)
+	}
+	return proof{c.Email, domain, len(p.AllowedDomains) > 0}, nil
 }
 
 // issuer is an address that issues tokens, with what it says about itself.
@@ -230,9 +271,10 @@ func (p *provider) oauth(ctx context.Context, publicOrigin string) (*oauth2.Conf
 	if err := checkAddress(endpoint.AuthURL, p.entrance.url); err != nil {
 		return nil, metadata{}, err
 	}
-	// Guessing would send the code twice.
+	// Trying both would send the code twice. The list says what the provider can do, and not
+	// what this client is registered for, which is client_secret_basic unless someone chose.
 	endpoint.AuthStyle = oauth2.AuthStyleInHeader
-	if slices.Contains(m.ClientAuthentication, "client_secret_post") {
+	if slices.Contains(m.ClientAuthentication, clientSecretPost) && !slices.Contains(m.ClientAuthentication, clientSecretBasic) {
 		endpoint.AuthStyle = oauth2.AuthStyleInParams
 	}
 	return &oauth2.Config{
@@ -240,6 +282,11 @@ func (p *provider) oauth(ctx context.Context, publicOrigin string) (*oauth2.Conf
 		RedirectURL: redirectURL(publicOrigin, p.ID), Scopes: []string{oidc.ScopeOpenID, "email", "profile"},
 	}, m, nil
 }
+
+const (
+	clientSecretBasic = "client_secret_basic"
+	clientSecretPost  = "client_secret_post"
+)
 
 // metadata is what the library does not read.
 type metadata struct {
@@ -272,6 +319,14 @@ func (p *provider) identify(ctx context.Context, publicOrigin string, f flow, an
 	if refused := new(oauth2.RetrieveError); errors.As(err, &refused) {
 		// Its text has the whole answer.
 		cause := fmt.Errorf("the provider refused the code: status %d, error %q", refused.Response.StatusCode, brief(refused.ErrorCode))
+		if refused.ErrorCode == "invalid_client" {
+			method := clientSecretBasic
+			if client.Endpoint.AuthStyle == oauth2.AuthStyleInParams {
+				method = clientSecretPost
+			}
+			return auth.Person{}, fmt.Errorf("%w. Check the client ID and the client secret, which can have expired, "+
+				"and that the client is registered at the provider with the authentication method %s", cause, method)
+		}
 		if refused.ErrorCode != "invalid_grant" {
 			return auth.Person{}, cause // Such as a wrong secret, which is not the fault of the person.
 		}
@@ -298,17 +353,20 @@ func (p *provider) identify(ctx context.Context, publicOrigin string, f flow, an
 	if idToken.Subject == "" || len(idToken.Subject) > 255 {
 		return auth.Person{}, fmt.Errorf("%w: the token has no usable subject", auth.ErrNotConfirmed)
 	}
-	if c.Email == "" && p.ID == config.OpenID && len(p.AllowedDomains) > 0 {
+	if (c.Email == "" || c.EmailVerified == nil) && p.ID == config.OpenID && len(p.AllowedDomains) > 0 {
 		if err := addUserInfo(ctx, source, token, idToken.Subject, &c); err != nil {
 			return auth.Person{}, err
 		}
 	}
-	email, err := p.person(p, c)
+	shown, err := p.person(p, c)
 	if err != nil {
 		return auth.Person{}, err
 	}
 	// The issuer as it is configured: Google can leave out https:// in its tokens.
-	return auth.Person{Issuer: source.url, Subject: idToken.Subject, Email: email, Name: c.Name, NewRole: server.Role(p.DefaultRole)}, nil
+	return auth.Person{
+		Issuer: source.url, Subject: idToken.Subject, Name: c.Name, NewRole: server.Role(p.DefaultRole),
+		Email: shown.email, Domain: shown.domain, MayConnect: shown.mayConnect,
+	}, nil
 }
 
 // verify checks signature, issuer, audience and time.
@@ -366,7 +424,11 @@ func addUserInfo(ctx context.Context, source *issuer, token *oauth2.Token, subje
 	if info.Subject != subject {
 		return fmt.Errorf("%w: the details are about someone else", auth.ErrNotConfirmed)
 	}
-	c.Email, c.EmailVerified = info.Email, truth(info.EmailVerified)
+	// Both from the same answer, because the token can have another address.
+	if info.Email != "" {
+		verified := truth(info.EmailVerified)
+		c.Email, c.EmailVerified = info.Email, &verified
+	}
 	if c.Name == "" {
 		var more struct {
 			Name string `json:"name"`
