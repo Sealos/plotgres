@@ -71,7 +71,8 @@ type Run struct {
 	claimed time.Time // of this computer, only to measure how long ago it was
 }
 
-// Save calls f in a transaction, unless the run belongs to someone else by now: to
+// Save calls f in a transaction, which must be short because the run cannot be renewed
+// meanwhile, unless the run belongs to someone else by now: to
 // another instance, because this one seemed to be gone, or to another owner. Whatever
 // a job stores goes through it.
 func (r *Run) Save(ctx context.Context, f func(pgx.Tx) error) error {
@@ -85,7 +86,7 @@ func (r *Run) Save(ctx context.Context, f func(pgx.Tx) error) error {
 
 var (
 	errLost     = errors.New("the run was taken over, or its schedule was deleted")
-	errOwner    = errors.New("the owner of the schedule changed or was deactivated")
+	errOwner    = errors.New("the owner of the schedule is someone else, or may do something else now")
 	errStopping = errors.New("the server is stopping")
 )
 
@@ -99,11 +100,11 @@ func (r *Run) hold(ctx context.Context, tx pgx.Tx) error {
 	}
 	var allowed bool
 	err := tx.QueryRow(ctx, `
-		SELECT u.active AND s.owner_id = r.owner_id
+		SELECT u.active AND s.owner_id = r.owner_id AND u.role = $3 AND u.email = $4
 		FROM plotgres.schedule_runs r
 		JOIN plotgres.schedules s ON s.id = r.schedule_id
 		JOIN plotgres.users u ON u.id = s.owner_id
-		WHERE r.id = $1 AND r.attempt = $2 AND r.status = 'running'`, r.ID, r.Attempt).Scan(&allowed)
+		WHERE r.id = $1 AND r.attempt = $2 AND r.status = 'running'`, r.ID, r.Attempt, r.Owner.Role, r.Owner.Email).Scan(&allowed)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return errLost
@@ -308,7 +309,7 @@ func (s *Service) claimNext(ctx context.Context, tx pgx.Tx) (*Run, time.Duration
 		return end("failed", "Plotgres stopped while this ran, several times.")
 	default:
 		run.Attempt++
-		_, err = tx.Exec(ctx, "UPDATE plotgres.schedule_runs SET status = 'running', attempt = $2, owner_id = $3 WHERE id = $1",
+		_, err = tx.Exec(ctx, "UPDATE plotgres.schedule_runs SET status = 'running', attempt = $2, owner_id = $3, error = NULL WHERE id = $1",
 			run.ID, run.Attempt, run.Owner.ID)
 	}
 	if err == nil {
@@ -363,7 +364,9 @@ func (s *Service) execute(server context.Context, run *Run) {
 	var renewing sync.WaitGroup
 	renewing.Go(func() { s.renew(ctx, run, cancel) })
 	err := call(ctx, run)
-	interrupted := ctx.Err() != nil
+	// A run that could not be renewed counts as failed. The job itself can be the reason.
+	cause := context.Cause(ctx)
+	interrupted := errors.Is(cause, errStopping) || errors.Is(cause, errOwner)
 	cancel(nil)
 	renewing.Wait()
 	s.finish(ctx, run, err, interrupted)
@@ -450,6 +453,9 @@ func (s *Service) finish(ctx context.Context, run *Run, failure error, interrupt
 		// If the next regular time comes first, it is the next attempt.
 		if again := now.Add(s.limits.delay << (run.Attempt - 1)); run.Attempt < s.limits.attempts && !final(failure) && again.Before(next) {
 			status, due = "waiting", again
+		} else if !next.After(now) {
+			// The job takes longer than its interval. It fails with pauses all the same.
+			due = now.Add(s.limits.delay)
 		}
 		return record(ctx, tx, run, status, &text, next, due)
 	})

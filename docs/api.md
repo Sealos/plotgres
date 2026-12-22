@@ -155,7 +155,7 @@ No feature uses schedules yet, so the lists are empty. [ADR 11](adr/0011-schedul
 
 - `frequency` is `interval` with `interval_minutes` from 1 to 1440, `daily`, `weekly` with `weekdays` from 1 for Monday to 7 for Sunday, or `monthly` with `month_day`. All but the first have a `time` and a `time_zone`.
 - If the owner is not `active`, the schedule stands still, and `next_run_at` can be in the past.
-- `last_run` is null before the first run. Its `status` is `running`, `waiting` for another attempt, `succeeded`, `failed` or `canceled`, which means that the owner was deactivated.
+- `last_run` is null before the first run, and once old runs are deleted. Its `error` is null while another attempt runs. Its `status` is `running`, `waiting` for another attempt, `succeeded`, `failed` or `canceled`, which means that the owner was deactivated.
 - `PUT /api/schedules/{id}/owner` takes `{"owner_id"}` and answers with 204. Someone who is not active is refused with 422 `invalid_owner`.
 - `GET /api/schedule-runs` has the runs, newest first and 50 at a time, with `next_before` as the history. It takes `schedule_id` and `status`.
 

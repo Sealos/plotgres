@@ -29,12 +29,12 @@ Stored results, alerts and reports all need work that runs at certain times, wit
 **Failures**
 
 - A run has five attempts, with 1, 2, 4 and 8 minutes between them. If the next regular time comes before the next attempt, that one replaces it. A kind can say that another attempt is useless.
-- Attempts that ended with their instance count too, so a job that crashes Plotgres does not do so for ever.
+- Attempts that ended with their instance count too, so a run that crashes Plotgres is given up after five. The next regular run starts from one again. Only an attempt that ended because the server was asked to stop, or because of the owner, is repeated at once whatever its number.
 - After downtime a schedule runs once, however many times it missed, and then at its next regular time.
 
 **Owners**
 
-- A job has the current access of the owner of its schedule. The owner is read again for each attempt, and the kind checks the access as a request would.
+- A job has the current access of the owner of its schedule. The owner is read again for each attempt. If the role or the email changes meanwhile, the attempt is stopped and another one starts. The kind checks the access as a request would.
 - Schedules of a deactivated user stand still. A run in progress is told to stop within half a minute and ends as `canceled`. An administrator can give the schedule to someone else, which is an audit event. A schedule that is overdue then runs once, soon.
 
 **People first**
@@ -62,6 +62,6 @@ The API lists schedules, runs and failures, and changes owners. There is no scre
 - A job can run twice: if the outcome of a run that succeeded cannot be recorded, it runs again. What it stores must replace what was there. An email can arrive twice.
 - A new schedule is found within a minute. If its first time is sooner, that run is late by as much.
 - On a connection that allows one query at a time, a job and people share that one slot. People then wait until its query ends, or are told after 10 seconds that the connection is busy. A running query of a job is not stopped for them.
-- A schedule whose job takes longer than its interval runs again as soon as it ends.
+- A schedule whose job takes longer than its interval runs again as soon as it ends, or a minute later if it failed.
 - If PostgreSQL does not know a time zone any more, the schedule runs once a day, and the log says so.
 - Runs are deleted with the history of queries, after the same time and with a limit of the same number.

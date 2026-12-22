@@ -161,7 +161,9 @@ func TestSchedulesAreStoredAsTheyWere(t *testing.T) {
 	if got := stored(); got.Time != weekly.Time || len(got.Weekdays) != 2 || got.Weekdays[1] != 5 || got.TimeZone != weekly.TimeZone || got.MonthDay != 0 {
 		t.Errorf("stored %+v", got)
 	}
-	for _, next := range []Schedule{monthly, hourly} {
+	// A client can send an empty list for no days.
+	monthly.Weekdays = []int{}
+	for _, next := range []Schedule{monthly, {Frequency: Interval, IntervalMinutes: 60, Weekdays: []int{}}} {
 		if err := store.InTx(t.Context(), w.db, func(tx pgx.Tx) error { return Change(t.Context(), tx, id, next) }); err != nil {
 			t.Fatal(err)
 		}

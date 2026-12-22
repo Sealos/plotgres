@@ -62,6 +62,9 @@ func (s *Schedule) normalize() error {
 		(s.Frequency != Weekly && len(s.Weekdays) != 0) || (s.Frequency != Monthly && s.MonthDay != 0) {
 		return server.Invalid("invalid_schedule", "The schedule has a field that does not belong to its frequency.")
 	}
+	if len(s.Weekdays) == 0 {
+		s.Weekdays = nil // An empty list would not be null in the database.
+	}
 	if s.Frequency == Interval {
 		return server.CheckNumber("interval_minutes", s.IntervalMinutes, 1, maxIntervalMinutes)
 	}
@@ -198,7 +201,8 @@ func Change(ctx context.Context, tx pgx.Tx, id string, schedule Schedule) error 
 		UPDATE plotgres.schedules s
 		SET frequency = $1, interval_minutes = $2, time_of_day = $3::text::time, weekdays = $4, month_day = $5, time_zone = $6,
 			next_run_at = $8, updated_at = now(),
-			due_at = CASE WHEN EXISTS (SELECT FROM plotgres.schedule_runs r WHERE r.schedule_id = s.id AND r.ended_at IS NULL) THEN due_at ELSE $8 END
+			due_at = CASE (SELECT status FROM plotgres.schedule_runs r WHERE r.schedule_id = s.id AND r.ended_at IS NULL)
+				WHEN 'running' THEN due_at WHEN 'waiting' THEN least(due_at, $8) ELSE $8 END
 		WHERE id = $7`, append(schedule.columns(), id, next)...)
 	if err != nil {
 		return fmt.Errorf("change a schedule: %w", err)

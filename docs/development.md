@@ -132,7 +132,7 @@ server.Route{
 
 - `Run` acts as `run.Owner`. Check with `internal/access` what that user may do now, as for a request. Do it in every run: it may have changed since the last one.
 - Send queries with `Background: true`, so that people go first.
-- Store results with `run.Save`. It refuses if another instance has the run by now, or if the owner changed. A run can be repeated, so replace what an earlier one stored.
+- Store results with `run.Save`. It refuses if another instance has the run by now, or if the owner changed. Keep its transaction short, because the run cannot be renewed meanwhile. A run can be repeated, so replace what an earlier one stored.
 - Return soon after the context ends. Set a time limit for everything that waits.
 - Return a `jobs.Failure` for what people should know, with `Final` if another attempt is useless. Its message is stored and shown, so it must not quote an error of PostgreSQL, which can contain SQL and values. Any error is also logged, so do not wrap such texts either.
 - Test it with several instances as in `internal/jobs/jobs_integration_test.go`. Tests let time go by with an `UPDATE` of `due_at` and `next_run_at`.

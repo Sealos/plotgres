@@ -301,6 +301,12 @@ func TestRunningJobIsStopped(t *testing.T) {
 		want   string
 	}{
 		"deactivated": {func(w *world, _ *Service, _ string) { w.exec("UPDATE plotgres.users SET active = false") }, "canceled 1"},
+		// It starts again with the new role, until that changes too.
+		"demoted": {func(w *world, _ *Service, _ string) {
+			w.exec("UPDATE plotgres.users SET role = 'viewer'")
+			w.await("another attempt", func() bool { return get[int](w, "SELECT attempt FROM plotgres.schedule_runs") == 2 })
+			w.exec("UPDATE plotgres.users SET active = false")
+		}, "canceled 2"},
 		"deleted": {func(w *world, _ *Service, id string) {
 			if err := store.InTx(w.t.Context(), w.db, func(tx pgx.Tx) error { return Delete(w.t.Context(), tx, id) }); err != nil {
 				w.t.Error(err)
@@ -340,7 +346,7 @@ func TestRunningJobIsStopped(t *testing.T) {
 				t.Fatal("it goes on")
 			}
 			w.await("the outcome", func() bool { return w.runs(id) == test.want })
-			if len(started) != 0 {
+			if len(started) != 0 && name != "demoted" {
 				t.Error("it started again")
 			}
 		})
@@ -454,5 +460,71 @@ func TestWorkersAreLimited(t *testing.T) {
 	})
 	if got := int(most.Load()); got > s.limits.workers {
 		t.Errorf("%d at the same time", got)
+	}
+}
+
+// A job that keeps its own run from being renewed must not go on for ever.
+func TestJobThatCannotBeRenewedFails(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	s := w.instance(func(ctx context.Context, run *Run) error {
+		return run.Save(ctx, func(pgx.Tx) error {
+			<-ctx.Done()
+			return ctx.Err()
+		})
+	})
+	s.limits.renew, s.limits.lease, s.limits.attempts, s.limits.delay = 50*time.Millisecond, 500*time.Millisecond, 2, 10*time.Millisecond
+	s.limits.poll = 20 * time.Millisecond
+	id := w.schedule(hourly)
+	w.pass(id, "1 hour")
+	w.work(s)
+	w.await("the end", func() bool { return w.runs(id) == "failed 2" })
+}
+
+func TestFailuresOfSlowJobsHavePauses(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	s := w.instance(nil)
+	id := w.schedule(Schedule{Frequency: Interval, IntervalMinutes: 1})
+	w.pass(id, "1 minute")
+	run := w.claim(s)
+	w.exec("UPDATE plotgres.schedules SET next_run_at = now() - interval '10 seconds'")
+	s.finish(t.Context(), run, errors.New("too slow"), false)
+	w.nothingDue(s)
+	if !get[bool](w, "SELECT due_at > now() + interval '50 seconds' FROM plotgres.schedules") {
+		t.Error("it starts again at once")
+	}
+}
+
+func TestChangeWithAnOpenRun(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	s := w.instance(nil)
+	id := w.schedule(hourly)
+	change := func(minutes int) {
+		t.Helper()
+		err := store.InTx(t.Context(), w.db, func(tx pgx.Tx) error {
+			return Change(t.Context(), tx, id, Schedule{Frequency: Interval, IntervalMinutes: minutes})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.pass(id, "1 hour")
+	run := w.claim(s)
+	change(1)
+	if !get[bool](w, "SELECT due_at > next_run_at FROM plotgres.schedules") {
+		t.Error("the run lost its lease")
+	}
+	change(60)
+	s.finish(t.Context(), run, errors.New("failed"), false)
+	w.exec("UPDATE plotgres.schedules SET due_at = now() + interval '8 minutes'")
+	change(120)
+	if !get[bool](w, "SELECT due_at < now() + interval '9 minutes' FROM plotgres.schedules") {
+		t.Error("the next attempt is gone")
+	}
+	change(1)
+	if !get[bool](w, "SELECT due_at = next_run_at FROM plotgres.schedules") {
+		t.Error("the next regular time does not replace the attempt")
 	}
 }
