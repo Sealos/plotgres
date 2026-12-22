@@ -55,8 +55,13 @@ export function QuestionView({
     }
     const resolved = resolveParameters(declarations, values);
     // Unless it was loaded because its answer is already here, whatever was typed meanwhile.
+    // If it has parameters that were not sent, nobody here knows which values the answer has.
+    const { about } = answer;
     const answered =
-      loaded.version !== question.version && answer.about !== undefined && outdatedBy(answer.about, source) === undefined;
+      loaded.version !== question.version &&
+      about !== undefined &&
+      outdatedBy(about, source) === undefined &&
+      declarations.every(({ name }) => Object.hasOwn(about.values, name));
     if (resolved.ok && !answered) {
       setAsked({ ...source, values: resolved.values });
     }
@@ -71,7 +76,7 @@ export function QuestionView({
   const ran = answer.about?.query;
   const isNewer = typeof ran === "number" && ran > question.version;
   // This page only sends values that its version takes, so another one has other parameters.
-  const refusal = answer.execution.state === "failed" ? answer.execution.error.refusal : undefined;
+  const refusal = answer.execution.state === "failed" && ran === question.version ? answer.execution.error.refusal : undefined;
   const hasOtherParameters = refusal !== undefined && parameterRefusals.has(refusal);
   /** The version that was loaded again for its parameters, which happens once. */
   const reloaded = useRef<number>(undefined);

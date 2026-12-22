@@ -101,6 +101,22 @@ it("loads a question again whose parameters changed, but only once", async () =>
   rerender(page({ ...question(), version: 4, parameters: [] }));
   expect(await screen.findByText(/^1 row in/)).toBeDefined();
   expect(sent(route)[3]).toEqual({ values: {} });
+  // The refusal was about the version before.
+  expect(onNewer).toHaveBeenCalledOnce();
+});
+
+it("runs a newer version again if it has a parameter that was not sent", async () => {
+  const { sent } = serve({ [route]: () => ndjson([sourceLine(4), columnsLine(["day", "date"], ["n", "integer"]), ["2026-01-01", "1"], lastLine]) });
+  const { rerender } = render(page(question()));
+  await screen.findByText(/^1 row in/);
+  const region = { name: "region", label: "Region", type: "text" as const, default_value: "EU", required: true };
+  rerender(page({ ...question(), version: 4, parameters: [...question().parameters, region] }));
+  await waitFor(() => { expect(sent(route)).toHaveLength(2); });
+  expect(sent(route)[1]).toMatchObject({ values: { region: "EU" } });
+  await screen.findByText(/^1 row in/);
+  expect(screen.queryByText(old)).toBeNull();
+  fireEvent.change(screen.getByLabelText(/^Region/), { target: { value: "US" } });
+  expect(screen.getByText(old)).toBeDefined();
 });
 
 it("shows a newer version as its author does, without running values that are only typed", async () => {
