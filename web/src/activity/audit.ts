@@ -32,7 +32,7 @@ const sentences: Record<string, (target: string | undefined, connection: string 
   connection_changed: (target) => `Changed the connection ${target ?? ""}`,
   connection_deleted: (target) => `Deleted the connection ${target ?? ""}`,
   result_exported: (target, connection) =>
-    connection === undefined ? `Exported a query on ${target ?? ""}` : `Exported ${target ?? ""} from ${connection}`,
+    connection === undefined ? `Started an export of a query on ${target ?? ""}` : `Started an export of ${target ?? ""} from ${connection}`,
   question_deleted: (target, connection) => `Deleted the question ${target ?? ""} on ${connection ?? ""}`,
   dashboard_deleted: (target) => `Deleted the dashboard ${target ?? ""}`,
 };

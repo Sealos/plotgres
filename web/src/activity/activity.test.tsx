@@ -43,8 +43,8 @@ describe("the words for events", () => {
     [{ action: "sign_in_failed", actor: null, target: { kind: "user", ...bo } }, "Failed sign-in as Bo"],
     [{ action: "sessions_ended" }, "Ended their own sessions"],
     [{ action: "access_granted", target: { kind: "user", ...bo }, connection: { id: "c1", name: "Shop" } }, "Set the access of Bo to Shop"],
-    [{ action: "result_exported", target: { kind: "connection", id: "c1", name: "Shop" } }, "Exported a query on Shop"],
-    [{ action: "result_exported", target: { kind: "question", id: "q1", name: "Orders" }, connection: { id: "c1", name: "Shop" } }, "Exported Orders from Shop"],
+    [{ action: "result_exported", target: { kind: "connection", id: "c1", name: "Shop" } }, "Started an export of a query on Shop"],
+    [{ action: "result_exported", target: { kind: "question", id: "q1", name: "Orders" }, connection: { id: "c1", name: "Shop" } }, "Started an export of Orders from Shop"],
     [{ action: "share_link_created" }, "share link created"],
   ])("describe %o", (changes, words) => {
     expect(describeEvent(event(changes))).toBe(words);
