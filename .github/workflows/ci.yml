@@ -208,8 +208,8 @@ jobs:
             type=semver,pattern={{major}}.{{minor}},enable=${{ steps.newest.outputs.minor }}
             type=raw,value=edge,enable=${{ steps.newest.outputs.edge }}
             type=sha,format=long,enable={{is_default_branch}}
-      # A published version never changes. Starting its publication again is
-      # harmless, because every tag of a version is set in one step.
+      # A published version never changes. Its own tag is set last, so if it exists,
+      # the publication was complete. One that failed halfway can be started again.
       - id: published
         if: startsWith(github.ref, 'refs/tags/')
         shell: bash
@@ -231,12 +231,13 @@ jobs:
         if: steps.published.outputs.already != 'true'
         env:
           TAGS: ${{ steps.metadata.outputs.tags }}
+          VERSION: ${{ steps.metadata.outputs.version }}
           AMD64: ${{ needs.push-image.outputs.amd64 }}
           ARM64: ${{ needs.push-image.outputs.arm64 }}
         run: |
           image=ghcr.io/sealos/plotgres
           [[ -n $AMD64 && -n $ARM64 && -n $TAGS ]]
-          mapfile -t tags <<<"$TAGS"
+          mapfile -t tags < <(grep --invert-match --line-regexp --fixed-strings "$image:$VERSION" <<<"$TAGS"; echo "$image:$VERSION")
           docker buildx imagetools create "${tags[@]/#/--tag=}" \
             --annotation "index:org.opencontainers.image.description=Simply PostgreSQL analytics" \
             "$image@$AMD64" "$image@$ARM64"
