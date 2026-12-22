@@ -1,7 +1,7 @@
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { type KeyboardEvent, type ReactNode, useDeferredValue, useId, useMemo, useRef, useState } from "react";
 
-import { type Catalog, estimate, kindNames, type TableKind } from "../sql/catalog";
+import { type Catalog, estimate, indexCatalog, kindNames, type TableKind } from "../sql/catalog";
 import { quoteName, quoteTable } from "../sql/quoting";
 import { Button, cx, EmptyState, ErrorState, Icon, IconButton, type IconName, LoadingState } from "../ui";
 import styles from "./SchemaBrowser.module.css";
@@ -32,8 +32,8 @@ const tableIcons: Record<TableKind, IconName> = {
 const rowHeight = 26;
 const touchRowHeight = 40;
 
-function nameToInsert(row: SchemaRow): string {
-  return row.kind === "table" ? quoteTable(row.schema, row.name) : quoteName(row.name);
+function nameToInsert(row: SchemaRow, catalog: Catalog): string {
+  return row.kind === "table" ? quoteTable(row.schema, row.name, indexCatalog(catalog)) : quoteName(row.name);
 }
 
 /**
@@ -183,7 +183,7 @@ function Tree({ catalog, query, onInsert }: Pick<SchemaBrowserProps, "onInsert">
         }
         break;
       case "Enter":
-        onInsert?.(nameToInsert(active));
+        onInsert?.(nameToInsert(active, catalog));
         break;
       default: {
         if (!/^\S$/.test(event.key)) {
@@ -242,7 +242,7 @@ function Tree({ catalog, query, onInsert }: Pick<SchemaBrowserProps, "onInsert">
                   }}
                   onInsert={onInsert && (() => {
                     setActiveKey(row.key);
-                    onInsert(nameToInsert(row));
+                    onInsert(nameToInsert(row, catalog));
                   })}
                 />
               )
@@ -256,7 +256,7 @@ function Tree({ catalog, query, onInsert }: Pick<SchemaBrowserProps, "onInsert">
       {found >= 0 && (
         <Details row={active}>
           {onInsert !== undefined && (
-            <Button icon="insert" variant="quiet" onClick={() => { onInsert(nameToInsert(active)); }}>
+            <Button icon="insert" variant="quiet" onClick={() => { onInsert(nameToInsert(active, catalog)); }}>
               Insert
             </Button>
           )}

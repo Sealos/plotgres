@@ -63,6 +63,15 @@ describe("SchemaBrowser", () => {
     expect(onInsert).toHaveBeenCalledWith('"Stock".bins');
   });
 
+  it("inserts the schema public where another schema has the same name", () => {
+    const [main] = shop.schemas;
+    const { onInsert } = open({ catalog: { ...shop, schemas: [...shop.schemas, { name: "archive", tables: main?.tables.slice(0, 1) ?? [] }] } });
+    press("ArrowDown", "Enter");
+    expect(onInsert).toHaveBeenLastCalledWith("public.customers");
+    press("ArrowDown", "Enter");
+    expect(onInsert).toHaveBeenLastCalledWith("orders");
+  });
+
   it("says that the number of rows is an estimate", () => {
     open();
     const customers = screen.getByRole("treeitem", { name: /customers/ });

@@ -297,7 +297,7 @@ function tableOptions(index: CatalogIndex | undefined): readonly Suggestion[] {
   let options = tableOptionsOf.get(index);
   if (options === undefined) {
     options = [
-      ...index.relations.map((relation) => tableSuggestion(relation, quoteTable(relation.schema, relation.table.name))),
+      ...index.relations.map((relation) => tableSuggestion(relation, quoteTable(relation.schema, relation.table.name, index))),
       ...[...index.schemas.keys()].map((name): Suggestion => ({ kind: "schema", label: quoteName(name), detail: "schema" })),
     ];
     tableOptionsOf.set(index, options);
@@ -308,11 +308,11 @@ function tableOptions(index: CatalogIndex | undefined): readonly Suggestion[] {
 function tableNames({ before, sources, named }: Scope, index: CatalogIndex | undefined): readonly Suggestion[] {
   const joins: Suggestion[] = [];
   const related = new Set<string>();
-  if (keywordOf(before.at(-1)) === "join") {
+  if (index !== undefined && keywordOf(before.at(-1)) === "join") {
     for (const source of sources) {
       for (const link of linksOf(source, index)) {
         const { schema, table } = link.relation;
-        const label = quoteTable(schema, table.name);
+        const label = quoteTable(schema, table.name, index);
         // A table that is already there needs an alias, which only its author can choose.
         if (!sources.some(({ name }) => name === table.name)) {
           const alias = quoteName(table.name);

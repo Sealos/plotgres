@@ -171,13 +171,24 @@ function endOfOperator(sql: string, at: number): number {
   return end;
 }
 
+/** Undoes the escapes of U&"…". Other escape characters, chosen with UESCAPE, are not supported. */
+const unescaped = (text: string) =>
+  text.replace(/\\(?:([\dA-Fa-f]{4})|\+(0[\dA-Fa-f]{5}|10[\dA-Fa-f]{4})|\\)/g, (_, short?: string, long?: string) => {
+    const code = short ?? long;
+    return code === undefined ? "\\" : String.fromCodePoint(Number.parseInt(code, 16));
+  });
+
 /** The name that a token stands for in PostgreSQL, or undefined if it is not a name. */
 export function nameOf(token: Token | undefined): string | undefined {
   if (token?.kind === "word") {
     return token.text.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
   }
-  if (token?.kind === "quoted-name" && token.text.startsWith('"')) {
-    return token.text.slice(1, token.text.length > 1 && token.text.endsWith('"') ? -1 : undefined).replaceAll('""', '"');
+  if (token?.kind === "quoted-name") {
+    const start = token.text.indexOf('"') + 1;
+    const name = token.text
+      .slice(start, token.text.length > start && token.text.endsWith('"') ? -1 : undefined)
+      .replaceAll('""', '"');
+    return start > 1 ? unescaped(name) : name;
   }
   return undefined;
 }

@@ -70,6 +70,10 @@ export interface CatalogIndex {
   schemas: ReadonlyMap<string, ReadonlyMap<string, Relation>>;
   /** Without a schema: the table in "public", otherwise the first with this name. */
   byName: ReadonlyMap<string, Relation>;
+  /** The names that tables of more than one schema have. */
+  inSeveral: ReadonlySet<string>;
+  /** Whether it has every table, so that a name can be known to be the only one. */
+  complete: boolean;
   /** Tables that a foreign key connects, in both directions. */
   links: ReadonlyMap<CatalogTable, readonly Link[]>;
 }
@@ -77,6 +81,7 @@ export interface CatalogIndex {
 function build(catalog: Catalog): CatalogIndex {
   const schemas = new Map<string, Map<string, Relation>>();
   const byName = new Map<string, Relation>();
+  const inSeveral = new Set<string>();
   const relations: Relation[] = [];
   for (const { name: schema, tables } of catalog.schemas) {
     const inSchema = new Map<string, Relation>();
@@ -85,6 +90,9 @@ function build(catalog: Catalog): CatalogIndex {
       const relation = { schema, table };
       relations.push(relation);
       inSchema.set(table.name, relation);
+      if (byName.has(table.name)) {
+        inSeveral.add(table.name);
+      }
       if (schema === "public" || !byName.has(table.name)) {
         byName.set(table.name, relation);
       }
@@ -111,7 +119,7 @@ function build(catalog: Catalog): CatalogIndex {
       }
     }
   }
-  return { relations, schemas, byName, links };
+  return { relations, schemas, byName, inSeveral, complete: catalog.truncated !== true, links };
 }
 
 const indexes = new WeakMap<Catalog, CatalogIndex>();

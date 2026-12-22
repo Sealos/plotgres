@@ -1,3 +1,5 @@
+import type { CatalogIndex } from "./catalog";
+
 const set = (words: string) => new Set(words.split(" "));
 
 // The keywords of PostgreSQL 18 that need quotes as a name, at least in some places.
@@ -17,7 +19,9 @@ export function isReserved(word: string): boolean {
 }
 
 export function quoteAlways(name: string): string {
-  return `"${name.replaceAll('"', '""')}"`;
+  const quoted = `"${name.replaceAll('"', '""')}"`;
+  // The editor and many tools turn a carriage return into a line feed, which is another name.
+  return name.includes("\r") ? `U&${quoted.replaceAll("\\", "\\\\").replaceAll("\r", "\\000D")}` : quoted;
 }
 
 /** Quotes a name only if PostgreSQL would otherwise read it differently, as its quote_ident does. */
@@ -27,7 +31,12 @@ export function quoteName(name: string): string {
     : quoteAlways(name);
 }
 
-/** How to write a table in a query. The schema "public" is found without its name. */
-export function quoteTable(schema: string, table: string): string {
-  return schema === "public" ? quoteName(table) : `${quoteName(schema)}.${quoteName(table)}`;
+/**
+ * How to write a table in a query. Which schemas are found without their name depends
+ * on the search_path, so "public" is left out only if no other schema has the name.
+ */
+export function quoteTable(schema: string, table: string, { complete, inSeveral }: CatalogIndex): string {
+  // PostgreSQL looks into pg_catalog first, whose names all start like this.
+  const unique = complete && !inSeveral.has(table) && !table.startsWith("pg_");
+  return schema === "public" && unique ? quoteName(table) : `${quoteName(schema)}.${quoteName(table)}`;
 }
