@@ -49,16 +49,16 @@ func TestAddressesAreRefusedDuringADelay(t *testing.T) {
 		l := newLimiter(1, time.Second, time.Minute)
 		fail := func() {
 			t.Helper()
-			finish, _, ok := l.start("a", 10)
-			if !ok {
+			finish, _, refusal := l.start("a", 10)
+			if refusal != nil {
 				t.Fatal("refused without a delay")
 			}
 			finish(true)
 		}
 		fail()
 		for range 10 {
-			if _, wait, ok := l.start("a", 10); ok || wait != time.Second {
-				t.Fatalf("start = %v, %t", wait, ok)
+			if _, wait, refusal := l.start("a", 10); refusal != errTooManyAttempts || wait != time.Second {
+				t.Fatalf("start = %v, %v", wait, refusal)
 			}
 		}
 		time.Sleep(time.Second) // Refused attempts did not extend it.
@@ -70,8 +70,8 @@ func TestAddressesAreRefusedDuringADelay(t *testing.T) {
 		// After the delay, successes start no new one and do not end the penalty.
 		time.Sleep(2 * time.Second)
 		for range 10 {
-			finish, _, ok := l.start("a", 10)
-			if !ok {
+			finish, _, refusal := l.start("a", 10)
+			if refusal != nil {
 				t.Fatal("a successful attempt started a new delay")
 			}
 			finish(false)
@@ -88,23 +88,23 @@ func TestParallelAttemptsFromOneAddress(t *testing.T) {
 		l := newLimiter(2, time.Second, time.Minute)
 		var finishes []func(bool)
 		for range 5 {
-			finish, _, ok := l.start("a", 5)
-			if !ok {
+			finish, _, refusal := l.start("a", 5)
+			if refusal != nil {
 				t.Fatal("attempts in progress counted as failures")
 			}
 			finishes = append(finishes, finish)
 		}
-		if _, _, ok := l.start("a", 5); ok {
+		if _, _, refusal := l.start("a", 5); refusal != errTooManyParallel {
 			t.Error("more attempts than allowed run in parallel")
 		}
 		for _, finish := range finishes {
 			finish(true)
 		}
 		time.Sleep(time.Minute)
-		if _, _, ok := l.start("a", 5); !ok {
+		if _, _, refusal := l.start("a", 5); refusal != nil {
 			t.Fatal("refused after the delay")
 		}
-		if _, _, ok := l.start("a", 5); ok {
+		if _, _, refusal := l.start("a", 5); refusal != errTooManyParallel {
 			t.Error("a burst followed the delay")
 		}
 	})
