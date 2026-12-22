@@ -16,6 +16,13 @@ export PLOTGRES_DEV_DB_PORT ?= 54329
 export PLOTGRES_DEV_PORT ?= 8080
 export PLOTGRES_DEV_WEB_PORT ?= 5173
 export PLOTGRES_PUBLIC_URL ?= http://localhost:$(PLOTGRES_DEV_WEB_PORT)
+# The end-to-end environment. With DEV=1, the browser gets the web app from Vite.
+DEV ?=
+export E2E_DEV = $(DEV)
+export E2E_PORT ?= 8090
+export E2E_WEB_PORT ?= 5183
+export E2E_DB_PORT ?= 54339
+export E2E_URL = http://localhost:$(if $(DEV),$(E2E_WEB_PORT),$(E2E_PORT))
 COMPOSE := docker compose --project-name $(DOCKER_PREFIX) --file compose.dev.yaml
 
 # Use the host's Go if there is one, otherwise the official image. GO_DB can
@@ -51,14 +58,16 @@ PARALLEL := --no-print-directory -j$(JOBS) $(if $(filter output-sync,$(.FEATURES
 
 WEB := cd web &&
 WEB_DEPS := web/node_modules/.modules.yaml
+E2E := cd e2e &&
+E2E_DEPS := e2e/node_modules/.modules.yaml
 
-$(WEB_DEPS): web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml
-	$(WEB) pnpm install --frozen-lockfile
+$(WEB_DEPS) $(E2E_DEPS): %/node_modules/.modules.yaml: %/package.json %/pnpm-lock.yaml %/pnpm-workspace.yaml
+	cd $* && pnpm install --frozen-lockfile
 	@touch $@
 
 .PHONY: help
 help: ## Show this list
-	@awk -F ':.*## ' '/^[a-z-]+:.*## / {printf "%-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@awk -F ':.*## ' '/^[a-z0-9-]+:.*## / {printf "%-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 .PHONY: dev
 dev: db-up $(WEB_DEPS) ## Start PostgreSQL, the server and the web app
@@ -91,8 +100,8 @@ clean: ## Remove build output and the development containers, data and caches
 	rm -rf bin web/dist
 
 .PHONY: check
-check: db-up $(WEB_DEPS) ## Run every check, in parallel
-	@$(MAKE) $(PARALLEL) lint-go test-unit test-integration lint-web typecheck-web test-web build-web
+check: db-up $(WEB_DEPS) $(E2E_DEPS) ## Run every check, in parallel
+	@$(MAKE) $(PARALLEL) lint-go test-unit test-integration lint-web typecheck-web test-web build-web lint-e2e
 	@echo "All checks passed."
 
 .PHONY: lint-go
@@ -137,3 +146,28 @@ image: ## Build the container image as plotgres:dev
 .PHONY: smoke-test
 smoke-test: image ## Test the container image against a fresh PostgreSQL
 	scripts/smoke-test.sh plotgres:dev
+
+.PHONY: e2e-up
+e2e-up: $(E2E_DEPS) $(if $(DEV),$(WEB_DEPS)) ## Run Plotgres with sample data and accounts until Ctrl-C
+	@scripts/e2e.sh
+
+.PHONY: e2e
+e2e: $(E2E_DEPS) $(if $(DEV),$(WEB_DEPS)) ## Run the end-to-end tests in a new environment
+	@scripts/e2e.sh $(MAKE) --no-print-directory e2e-test
+
+.PHONY: e2e-ui
+e2e-ui: ## The same, in the interactive test runner
+	@$(MAKE) --no-print-directory e2e ARGS='--ui $(ARGS)'
+
+.PHONY: e2e-test
+e2e-test: $(E2E_DEPS) ## Run the end-to-end tests against a running e2e-up
+	@rm -rf e2e/test-results/$(DOCKER_PREFIX)
+	$(E2E) pnpm test $(ARGS)
+
+.PHONY: e2e-down
+e2e-down: ## Remove an end-to-end environment that was killed
+	@scripts/e2e.sh --down
+
+.PHONY: lint-e2e
+lint-e2e: $(E2E_DEPS) ## Lint the end-to-end tests and check their types
+	$(E2E) pnpm lint
