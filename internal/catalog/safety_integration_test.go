@@ -203,8 +203,9 @@ func TestInheritanceParentsAreMarked(t *testing.T) {
 func TestUniqueIndexes(t *testing.T) {
 	t.Parallel()
 	conn, _ := database(t, `
-		CREATE TABLE t (a integer, b integer, c text, CONSTRAINT k UNIQUE (a), CONSTRAINT later UNIQUE (a, b, c) DEFERRABLE);
-		CREATE UNIQUE INDEX i1 ON t (b, a) INCLUDE (c);
+		CREATE TABLE t (a integer, b integer, c text, d integer, CONSTRAINT k UNIQUE (a), CONSTRAINT later UNIQUE (a, b, c) DEFERRABLE);
+		CREATE UNIQUE INDEX i0 ON t (d) INCLUDE (c);
+		CREATE UNIQUE INDEX i1 ON t (b, a);
 		CREATE UNIQUE INDEX i2 ON t (b, a); -- The same columns again.
 		CREATE UNIQUE INDEX i3 ON t (b) WHERE a > 0;
 		CREATE UNIQUE INDEX i4 ON t (lower(c));
@@ -222,7 +223,7 @@ func TestUniqueIndexes(t *testing.T) {
 	}
 	c := mustLoad(t, conn)
 	for table, want := range map[string][][]string{
-		"t": {{"b", "a"}, {"a"}, {"a", "b", "c"}}, "m": {{"id"}}, "invalid": nil, "parts": {{"id"}},
+		"t": {{"d"}, {"b", "a"}, {"a"}, {"a", "b", "c"}}, "m": {{"id"}}, "invalid": nil, "parts": {{"id"}},
 	} {
 		equal(t, "unique of "+table, find(t, c, "public", table).Unique, want)
 	}
