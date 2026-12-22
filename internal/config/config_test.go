@@ -66,6 +66,17 @@ func TestLoadOverrides(t *testing.T) {
 	}
 }
 
+func TestLoadExportLimits(t *testing.T) {
+	cfg, err := Load(env(nil))
+	if err != nil || cfg.ExportRows != 1_000_000 || cfg.ExportMegabytes != 1000 {
+		t.Errorf("defaults = %d rows, %d MB, %v", cfg.ExportRows, cfg.ExportMegabytes, err)
+	}
+	cfg, err = Load(env(map[string]string{"PLOTGRES_EXPORT_MAX_ROWS": "7", "PLOTGRES_EXPORT_MAX_MEGABYTES": "8"}))
+	if err != nil || cfg.ExportRows != 7 || cfg.ExportMegabytes != 8 {
+		t.Errorf("limits = %d rows, %d MB, %v", cfg.ExportRows, cfg.ExportMegabytes, err)
+	}
+}
+
 func TestPublicOriginIsWrittenAsBrowsersDo(t *testing.T) {
 	tests := map[string]string{
 		"":                               "",
@@ -169,6 +180,8 @@ func TestLoadRejects(t *testing.T) {
 		"bad level":                 {map[string]string{"PLOTGRES_LOG_LEVEL": "verbose"}, "PLOTGRES_LOG_LEVEL"},
 		"bad previous key":          {map[string]string{"PLOTGRES_PREVIOUS_ENCRYPTION_KEYS": testKey + ",hunter2"}, "each key in PLOTGRES_PREVIOUS_ENCRYPTION_KEYS must be 32 bytes"},
 		"previous keys twice":       {map[string]string{"PLOTGRES_PREVIOUS_ENCRYPTION_KEYS": testKey, "PLOTGRES_PREVIOUS_ENCRYPTION_KEYS_FILE": "/key"}, "not both"},
+		"no export rows":            {map[string]string{"PLOTGRES_EXPORT_MAX_ROWS": "0"}, "PLOTGRES_EXPORT_MAX_ROWS"},
+		"huge export":               {map[string]string{"PLOTGRES_EXPORT_MAX_MEGABYTES": "9999999999"}, "PLOTGRES_EXPORT_MAX_MEGABYTES"},
 		"allowlist of nothing":      {map[string]string{"PLOTGRES_ALLOWED_HOSTS": " "}, "PLOTGRES_ALLOWED_HOSTS"},
 		"allowlist with a gap":      {map[string]string{"PLOTGRES_ALLOWED_HOSTS": "db.internal,"}, "PLOTGRES_ALLOWED_HOSTS"},
 		"allowlist with wildcard":   {map[string]string{"PLOTGRES_ALLOWED_HOSTS": "*.internal"}, `"*.internal"`},

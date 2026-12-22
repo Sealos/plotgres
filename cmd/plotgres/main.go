@@ -13,7 +13,6 @@ import (
 	"sync/atomic"
 	"syscall"
 
-	"github.com/Sealos/plotgres/internal/auth"
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
@@ -60,17 +59,21 @@ func serve(ctx context.Context, getenv func(string) string, logs io.Writer) erro
 	}
 	defer metadata.Close()
 
-	authentication := auth.New(metadata.Pool(), logger, cfg.PublicOrigin)
+	app, err := newModules(cfg, metadata, logger)
+	if err != nil {
+		return err
+	}
+	defer app.close()
 	var started atomic.Bool
 	srv, err := server.New(server.Options{
 		Logger:         logger,
 		TrustedProxies: cfg.TrustedProxies,
 		PublicOrigin:   cfg.PublicOrigin,
-		Authenticate:   authentication.Authenticate,
+		Authenticate:   app.authentication.Authenticate,
 		Ready:          metadata.Ping,
 		Started:        started.Load,
 		WebApp:         web.Files(),
-		Routes:         authentication.Routes(),
+		Routes:         app.routes(),
 	})
 	if err != nil {
 		return err
@@ -84,12 +87,12 @@ func serve(ctx context.Context, getenv func(string) string, logs io.Writer) erro
 		if err := metadata.Migrate(ctx, logger); err != nil {
 			return err
 		}
-		if err := authentication.PrepareSetup(ctx); err != nil {
+		if err := app.authentication.PrepareSetup(ctx); err != nil {
 			return err
 		}
 		started.Store(true)
 		return nil
-	}, authentication.CleanUp)
+	}, app.background)
 }
 
 // serveWhileStarting answers health checks during long migrations, so that an

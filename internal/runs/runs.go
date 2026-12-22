@@ -1,0 +1,328 @@
+// Package runs executes queries for people: SQL they write, saved questions and
+// the cards of dashboards. It streams the results, exports them and keeps the
+// history.
+package runs
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/connections"
+	"github.com/Sealos/plotgres/internal/dashboards"
+	"github.com/Sealos/plotgres/internal/parameters"
+	"github.com/Sealos/plotgres/internal/query"
+	"github.com/Sealos/plotgres/internal/questions"
+	"github.com/Sealos/plotgres/internal/server"
+	"github.com/Sealos/plotgres/internal/store"
+)
+
+// ExportLimits bound a CSV export, instead of the limits of its connection.
+type ExportLimits struct {
+	Rows, Bytes int64
+}
+
+// Service runs queries.
+type Service struct {
+	db          *pgxpool.Pool
+	logger      *slog.Logger
+	connections *connections.Service
+	queries     *query.Manager
+	history     *history
+	export      ExportLimits
+}
+
+// New returns a Service that must be closed before queries and db.
+func New(db *pgxpool.Pool, logger *slog.Logger, connections *connections.Service, queries *query.Manager, export ExportLimits) *Service {
+	return &Service{db, logger, connections, queries, newHistory(db, logger), export}
+}
+
+// Routes returns the endpoints of this package.
+func (s *Service) Routes() []server.Route {
+	return []server.Route{
+		{Method: http.MethodPost, Path: "/api/connections/{id}/run", Access: server.Editor, Handler: s.handler(s.adHoc, s.stream)},
+		{Method: http.MethodPost, Path: "/api/connections/{id}/export", Access: server.Editor, Handler: s.handler(s.adHoc, s.exportCSV)},
+		{Method: http.MethodPost, Path: "/api/questions/{id}/run", Access: server.SignedIn, Handler: s.handler(s.question, s.stream)},
+		{Method: http.MethodPost, Path: "/api/questions/{id}/export", Access: server.SignedIn, Handler: s.handler(s.question, s.exportCSV)},
+		{Method: http.MethodPost, Path: "/api/dashboards/{id}/cards/{card_id}/run", Access: server.SignedIn, Handler: s.handler(s.card, s.stream)},
+
+		{Method: http.MethodGet, Path: "/api/executions", Access: server.SignedIn, Handler: http.HandlerFunc(s.listOwn)},
+		{Method: http.MethodGet, Path: "/api/executions/all", Access: server.Administrator, Handler: http.HandlerFunc(s.listAll)},
+		{Method: http.MethodPost, Path: "/api/executions/{id}/cancel", Access: server.SignedIn, Handler: http.HandlerFunc(s.cancel)},
+	}
+}
+
+// Watch keeps the history true while the server runs, until ctx ends.
+func (s *Service) Watch(ctx context.Context) { s.history.watch(ctx) }
+
+// Close cancels every query and waits until the history has their outcomes.
+func (s *Service) Close() {
+	s.history.refuseNew()
+	s.queries.Close()
+	s.history.wait()
+}
+
+// job is a query that the user may run, and what it needs.
+type job struct {
+	connectionID string
+	questionID   *string
+	dashboardID  string
+	name         string // of the exported file
+	kind         questions.Kind
+	sql          string
+	// showSQL is whether the user may see the SQL, and so errors that quote it.
+	showSQL  bool
+	template parameters.Template
+	values   []*string // of the template
+}
+
+// handler joins what to run with how to deliver it. prepare checks the access of
+// the user. It returns false if it has answered the request.
+func (s *Service) handler(prepare func(http.ResponseWriter, *http.Request) (job, bool, error),
+	deliver func(http.ResponseWriter, *http.Request, job)) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		j, ok, err := prepare(w, r)
+		if err != nil {
+			server.WriteFailure(w, r, s.logger, err)
+		} else if ok {
+			deliver(w, r, j)
+		}
+	})
+}
+
+// adHoc runs SQL that the user just wrote.
+func (s *Service) adHoc(w http.ResponseWriter, r *http.Request) (j job, ok bool, err error) {
+	var in struct {
+		SQL        string                 `json:"sql"`
+		Parameters []parameters.Parameter `json:"parameters"`
+		Values     parameters.Values      `json:"values"`
+	}
+	if !server.ReadJSON(w, r, &in) {
+		return job{}, false, nil
+	}
+	id, err := access.PathID(r, "id")
+	if err != nil {
+		return job{}, false, err
+	}
+	if err := access.Require(r.Context(), s.db, server.CurrentUser(r.Context()), id, questions.KindSQL.Editing()); err != nil {
+		return job{}, false, err
+	}
+	j = job{connectionID: id, name: "result", kind: questions.KindSQL, sql: in.SQL, showSQL: true}
+	if j.template, err = questions.ParseSQL(in.SQL); err != nil {
+		return job{}, false, err
+	}
+	if err := j.template.Check(in.Parameters); err != nil {
+		return job{}, false, err
+	}
+	j.values, err = j.template.Bind(in.Parameters, in.Values)
+	return j, err == nil, err
+}
+
+type valuesInput struct {
+	Values parameters.Values `json:"values"`
+}
+
+func (s *Service) question(w http.ResponseWriter, r *http.Request) (job, bool, error) {
+	var in valuesInput
+	if !server.ReadJSON(w, r, &in) {
+		return job{}, false, nil
+	}
+	return s.saved(r, in.Values, func(pgx.Tx) (string, error) { return access.PathID(r, "id") })
+}
+
+func (s *Service) card(w http.ResponseWriter, r *http.Request) (job, bool, error) {
+	var in valuesInput
+	if !server.ReadJSON(w, r, &in) {
+		return job{}, false, nil
+	}
+	dashboardID, err := access.PathID(r, "id")
+	if err != nil {
+		return job{}, false, err
+	}
+	cardID, err := access.PathID(r, "card_id")
+	if err != nil {
+		return job{}, false, err
+	}
+	j, ok, err := s.saved(r, in.Values, func(tx pgx.Tx) (string, error) {
+		return dashboards.QuestionOf(r.Context(), tx, dashboardID, cardID)
+	})
+	j.dashboardID = dashboardID
+	return j, ok, err
+}
+
+// saved runs the question that find names.
+func (s *Service) saved(r *http.Request, values parameters.Values, find func(pgx.Tx) (string, error)) (job, bool, error) {
+	var (
+		q     questions.Question
+		level access.Level
+	)
+	err := store.InSnapshot(r.Context(), s.db, func(tx pgx.Tx) error {
+		id, err := find(tx)
+		if err != nil {
+			return err
+		}
+		q, level, err = questions.Open(r.Context(), tx, server.CurrentUser(r.Context()), id)
+		return err
+	})
+	if err != nil {
+		return job{}, false, err
+	}
+	j := job{
+		connectionID: q.Connection.ID, questionID: &q.ID, name: q.Name, kind: q.Kind, sql: *q.SQL,
+		showSQL: level.Allows(q.Kind.Editing()),
+	}
+	if j.template, err = parameters.Parse(j.sql); err != nil {
+		return job{}, false, err
+	}
+	j.values, err = j.template.Bind(q.Parameters, values)
+	return j, err == nil, err
+}
+
+// output delivers one result.
+type output interface {
+	query.Consumer
+	// begin is called once the execution has an identifier.
+	begin(executionID string)
+	// end is called exactly once, after everything else. failed is nil if the
+	// execution succeeded.
+	end(summary query.Summary, failed *failure)
+}
+
+func (s *Service) stream(w http.ResponseWriter, r *http.Request, j job) {
+	s.run(w, r, j, &ndjson{w: w, batches: newBatches(w)}, nil)
+}
+
+func (s *Service) exportCSV(w http.ResponseWriter, r *http.Request, j job) {
+	s.run(w, r, j, &csv{w: w, r: r, name: j.name, batches: newBatches(w)}, &s.export)
+}
+
+func (s *Service) run(w http.ResponseWriter, r *http.Request, j job, out output, limits *ExportLimits) {
+	ctx, user := r.Context(), server.CurrentUser(r.Context())
+	connection, err := s.connections.Load(ctx, j.connectionID)
+	if err != nil {
+		server.WriteFailure(w, r, s.logger, err)
+		return
+	}
+	if limits != nil {
+		connection.RowLimit, connection.ByteLimit = limits.Rows, limits.Bytes
+	}
+	id, err := s.history.start(ctx, user.ID, j)
+	if err != nil {
+		server.WriteFailure(w, r, s.logger, err)
+		return
+	}
+	// Unless it is replaced below, this is what a panic leaves in the history.
+	result := outcome{status: statusCanceled}
+	defer func() { s.history.finish(id, result) }()
+
+	out.begin(id)
+	summary, err := s.queries.Execute(ctx, query.Request{
+		ID:         id,
+		Connection: connection,
+		Principal:  principal(user.ID),
+		Dashboard:  j.dashboardID,
+		SQL:        j.template.SQL,
+		Parameters: j.values,
+		// The email, because it is what policies and tables in a company's own
+		// database can know.
+		UserIdentity: user.Email,
+	}, out)
+	result = outcomeOf(summary, err)
+	// Recorded first, so that whoever sees the end also finds it in the history.
+	s.history.finish(id, result)
+	out.end(summary, s.explain(r, j, id, err))
+}
+
+func principal(userID string) string { return "user:" + userID }
+
+// cancel stops an execution of this instance.
+func (s *Service) cancel(w http.ResponseWriter, r *http.Request) {
+	user := server.CurrentUser(r.Context())
+	id, err := access.PathID(r, "id")
+	if err == nil {
+		found := false
+		if user.Role == server.RoleAdministrator {
+			found = s.queries.Cancel(id)
+		} else {
+			found = s.queries.CancelOwn(principal(user.ID), id)
+		}
+		if !found {
+			err = errNotRunning
+		}
+	}
+	if err != nil {
+		server.WriteFailure(w, r, s.logger, err)
+		return
+	}
+	s.logger.LogAttrs(r.Context(), slog.LevelInfo, "query cancelled", append(server.RequestAttrs(r.Context()),
+		slog.String("actor_id", user.ID), slog.String("execution_id", id))...)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+var errNotRunning = &server.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "There is no such query running."}
+
+// failure is an error as the client gets it.
+type failure struct {
+	status   int
+	Code     string `json:"code"`
+	Message  string `json:"message"`
+	SQLState string `json:"sqlstate,omitempty"`
+	Detail   string `json:"detail,omitempty"`
+	Hint     string `json:"hint,omitempty"`
+	// Position counts characters of the SQL as the user wrote it, from 1.
+	Position int `json:"position,omitempty"`
+}
+
+// explain describes the error of an execution, and logs what the client is not
+// told.
+func (s *Service) explain(r *http.Request, j job, id string, err error) *failure {
+	if err == nil {
+		return nil
+	}
+	log := func(level slog.Level, message string, cause error) {
+		s.logger.LogAttrs(r.Context(), level, message, append(server.RequestAttrs(r.Context()),
+			slog.String("execution_id", id), slog.String("connection_id", j.connectionID), slog.Any("error", cause))...)
+	}
+	var sql *query.SQLError
+	switch {
+	case errors.Is(err, query.ErrTimedOut):
+		return simple("query_timed_out", "The query took longer than this connection allows.")
+	case errors.As(err, &sql):
+		return explainSQL(j, sql)
+	case errors.Is(err, query.ErrCanceled), errors.As(err, new(*query.ConsumerError)):
+		return simple("query_canceled", "The query was cancelled.")
+	case errors.Is(err, query.ErrCopy):
+		return simple("copy_not_supported", "COPY is not supported. Use a SELECT statement.")
+	}
+	if known := connections.Failure(err); known != nil {
+		if cause := errors.Unwrap(err); cause != nil {
+			log(slog.LevelWarn, "data server failed", cause)
+		}
+		return &failure{status: known.Status, Code: known.Code, Message: known.Message}
+	}
+	log(slog.LevelError, "execution failed", err)
+	return &failure{status: http.StatusInternalServerError, Code: "internal_error", Message: "Something went wrong. The server log has the details."}
+}
+
+func simple(code, message string) *failure {
+	return &failure{status: http.StatusUnprocessableEntity, Code: code, Message: message}
+}
+
+func explainSQL(j job, sql *query.SQLError) *failure {
+	f := simple("sql_error", sql.Message)
+	f.SQLState = sql.SQLState
+	switch sql.SQLState {
+	case "42P18", "42P08": // The type of a parameter is unknown or ambiguous.
+		f.Message = j.template.Message(sql.Message)
+	}
+	// The rest helps only the people who can change the SQL, and can quote it.
+	if j.showSQL {
+		f.Detail, f.Hint, f.Position = sql.Detail, sql.Hint, j.template.Position(sql.Position)
+	}
+	return f
+}
