@@ -1,0 +1,63 @@
+import type { ComponentProps } from "react";
+
+import styles from "./Button.module.css";
+import { cx } from "./cx";
+import { Icon, type IconName } from "./Icon";
+import { Tooltip } from "./Tooltip";
+
+export interface ButtonProps extends ComponentProps<"button"> {
+  variant?: "primary" | "secondary" | "quiet" | "danger";
+  icon?: IconName;
+  /** Shows that the action is running and ignores presses, but keeps the focus. */
+  pending?: boolean;
+}
+
+export function Button({
+  variant = "secondary",
+  icon,
+  pending = false,
+  className,
+  onClick,
+  children,
+  ...props
+}: ButtonProps) {
+  return (
+    <button
+      type="button"
+      {...props}
+      className={cx(styles.button, styles[variant], className)}
+      aria-disabled={pending || props["aria-disabled"]}
+      aria-busy={pending || undefined}
+      onClick={(event) => {
+        if (pending) {
+          event.preventDefault();
+        } else {
+          onClick?.(event);
+        }
+      }}
+    >
+      {pending ? (
+        <span className={styles.working} aria-hidden="true" />
+      ) : (
+        icon !== undefined && <Icon name={icon} />
+      )}
+      {children}
+    </button>
+  );
+}
+
+export interface IconButtonProps extends Omit<ButtonProps, "children" | "aria-label"> {
+  icon: IconName;
+  /** Names the action for screen readers and in a tooltip. */
+  label: string;
+}
+
+export function IconButton({ label, variant = "quiet", className, ...props }: IconButtonProps) {
+  return (
+    <Tooltip text={label} repeatsLabel>
+      {() => (
+        <Button {...props} variant={variant} aria-label={label} className={cx(styles.icon, className)} />
+      )}
+    </Tooltip>
+  );
+}

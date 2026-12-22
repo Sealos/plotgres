@@ -1,0 +1,53 @@
+.region {
+  position: fixed;
+  inset: auto var(--space-4) var(--space-4) auto;
+  gap: var(--space-2);
+  width: min(22rem, calc(100vw - 2rem));
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text);
+  overflow: visible;
+  pointer-events: none;
+}
+
+.region:popover-open {
+  display: grid;
+}
+
+/* Above the navigation of phones. */
+@media (width < 48rem) {
+  .region {
+    bottom: calc(4.5rem + env(safe-area-inset-bottom));
+  }
+}
+
+.toast {
+  display: flex;
+  align-items: start;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  border-radius: var(--radius-panel);
+  background: var(--color-raised);
+  box-shadow: var(--shadow-popover);
+  pointer-events: auto;
+}
+
+.toast > svg,
+.toast > p {
+  margin-top: calc((var(--control-height) - 1.3rem) / 2);
+}
+
+.toast > p {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.success > svg {
+  color: var(--color-success);
+}
+
+.error > svg {
+  color: var(--color-danger);
+}
