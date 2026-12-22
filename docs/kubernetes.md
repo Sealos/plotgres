@@ -6,8 +6,6 @@ If you manage your cluster with Terraform, there is a [module](terraform.md) tha
 
 ## Quick start
 
-**The chart is published with the first release, which does not exist yet.** Until then, get it from the repository with `git clone https://github.com/Sealos/plotgres`. In the commands below, write `plotgres/charts/plotgres` instead of `oci://ghcr.io/sealos/charts/plotgres`, and add `--set image.tag=edge`.
-
 1. Create an encryption key and keep a copy outside the cluster. Plotgres encrypts the passwords of the databases you connect with it. Without it, you have to enter all of them again.
 
    ```sh
