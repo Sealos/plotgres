@@ -74,11 +74,11 @@ const start = example("installation.md", "docker compose up");
         PostgreSQL database.
       </p>
       <p class="honest">
-        <strong>This is an early version, without a release.</strong> Use it to try Plotgres, not for work that matters.
+        <strong>Version 0.1 is the first release.</strong> It is young, and its security review has not happened yet.
         <a href="#status">See what works and what is missing</a>.
       </p>
       <p class="actions">
-        <a class="button" href="#try">Try the early version</a>
+        <a class="button" href="#try">Try Plotgres</a>
         <a href={page("installation")}>Read the documentation</a>
       </p>
     </div>
@@ -192,10 +192,10 @@ const start = example("installation.md", "docker compose up");
   </section>
 
   <section aria-labelledby="try">
-    <h2 id="try">Try the early version</h2>
+    <h2 id="try">Try Plotgres</h2>
     <p>
-      You need Docker with Compose, and <code>openssl</code>. The image <code>edge</code> is built from the newest commit: it can break, and an update can
-      need an empty database.
+      You need Docker with Compose, and <code>openssl</code>. The image <code>0.1</code> is the newest version 0.1.
+      <a href={`${page("installation")}#update`}>Updating</a> keeps your data.
     </p>
     <ol class="steps">
       <li>

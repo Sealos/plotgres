@@ -1,6 +1,6 @@
 # Roadmap
 
-Plotgres is an early version without a release. You can connect databases, ask questions in SQL, draw charts, make dashboards, and decide who may use what. [Getting started](getting-started.md) shows it.
+The first release of Plotgres is version 0.1. You can connect databases, ask questions in SQL, draw charts, make dashboards, and decide who may use what. [Getting started](getting-started.md) shows it.
 
 ## What is missing
 
