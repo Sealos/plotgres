@@ -21,7 +21,7 @@ test("someone new signs in through a provider, and gets to the page that they wa
   await screenshot(page, "sign-in-providers");
   await link.click();
   await signInAtProvider(page, "nele@example.org");
-  await expect(page.getByRole("heading", { name: "Questions" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Questions", exact: true })).toBeVisible();
   await expect(page).toHaveURL("/questions?search=orders");
   expect(await (await page.request.get("/api/account")).json()).toMatchObject({
     email: "nele@example.org", name: "Nele Newcomer", role: "viewer",
@@ -121,5 +121,29 @@ test.describe("as an administrator", () => {
     await page.goto("/activity/audit");
     await expect(page.getByText("Provider: Example Inc.").first()).toBeVisible();
     await screenshot(page, "audit-log-provider");
+  });
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 375, height: 740 } });
+  const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+
+  test("the page to sign in fits", async ({ page, browserErrors }) => {
+    browserErrors.expect(/status of 401/);
+    await page.goto("/");
+    await expect(page.getByRole("link", { name: "Sign in with Microsoft" })).toBeVisible();
+    expect(await fits(page)).toBe(true);
+    await screenshot(page, "phone-sign-in-providers");
+  });
+
+  test.describe("as an administrator", () => {
+    test.use({ role: "administrator" });
+
+    test("the settings fit", async ({ page }) => {
+      await page.goto("/users/sign-in");
+      await expect(page.getByRole("table", { name: "Settings of Microsoft" })).toBeVisible();
+      expect(await fits(page)).toBe(true);
+      await screenshot(page, "phone-sign-in-settings");
+    });
   });
 });

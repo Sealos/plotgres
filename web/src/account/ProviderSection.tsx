@@ -8,6 +8,7 @@ import { TimeAgo } from "../app/TimeAgo";
 import { goTo } from "../session/goTo";
 import { useSession } from "../session/session";
 import { Button, Dialog, Form, type FormErrors, ListTable, PasswordField, requireFields, textOf, useToast } from "../ui";
+import styles from "./ProviderSection.module.css";
 
 /** The identity providers that open one's own account. Nothing if there are none. */
 export function ProviderSection({ signIn, onChanged }: { signIn: OwnSignIn; onChanged: () => void }) {
@@ -71,7 +72,7 @@ export function ProviderSection({ signIn, onChanged }: { signIn: OwnSignIn; onCh
         />
       )}
       {free.length > 0 && (
-        <div>
+        <div className={styles.providers}>
           {free.map((provider) => (
             <Button key={provider.id} icon="link" onClick={() => { setAdding(provider); }}>Connect {provider.name}</Button>
           ))}
