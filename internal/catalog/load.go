@@ -108,14 +108,25 @@ ORDER BY n.nspname, r.relname`
 // partition, although not every row refers to that partition.
 //
 // Unique indexes without a constraint count as unique keys if they cover whole rows
-// and plain columns. NULLS NOT DISTINCT is not reported: comparing with = never
-// matches nulls, so it makes no difference to a join.
+// and plain columns. They do not if the column has a nondeterministic collation, in
+// which different strings are equal, and the index another one. NULLS NOT DISTINCT is
+// not reported: comparing with = never matches nulls, so it makes no difference to a
+// join.
 //
-// The names let the loader notice columns that were renamed since it read them.
+// The names let the loader notice columns that were renamed since it read them. A row
+// of kind "replaced" means that another table now has the name of one it read.
 var constraintsSQL = `
 WITH keys AS (
-	SELECT con.conrelid AS relation, con.contype::text AS kind, con.conname AS name, con.conkey AS columns,
-		con.confrelid AS target, con.confkey AS target_columns
+	SELECT 0::oid AS relation, 'replaced' AS kind, '' AS name, '{}'::int2[] AS columns,
+		0::oid AS target, NULL::int2[] AS target_columns
+	WHERE EXISTS (
+		SELECT FROM unnest($1::oid[], $2::text[], $3::text[]) loaded(oid, schema, name)
+		JOIN pg_namespace n ON n.nspname = loaded.schema::name
+		JOIN pg_class c ON c.relnamespace = n.oid AND c.relname = loaded.name::name
+		WHERE c.oid <> loaded.oid
+	)
+	UNION ALL
+	SELECT con.conrelid, con.contype::text, con.conname, con.conkey, con.confrelid, con.confkey
 	FROM pg_constraint con
 	WHERE con.conrelid = ANY ($1::oid[]) AND (
 		con.contype IN ('p', 'u')
@@ -133,7 +144,15 @@ WITH keys AS (
 	WHERE i.indrelid = ANY ($1::oid[]) AND i.indisunique AND i.indisvalid AND i.indimmediate
 		AND i.indpred IS NULL AND i.indexprs IS NULL
 		AND NOT EXISTS (
-			SELECT FROM pg_constraint con WHERE con.conrelid = i.indrelid AND con.conindid = i.indexrelid
+			-- A foreign key of the table to itself also names the index, but does not own it.
+			SELECT FROM pg_constraint con
+			WHERE con.conrelid = i.indrelid AND con.conindid = i.indexrelid AND con.contype IN ('p', 'u', 'x')
+		)
+		AND NOT EXISTS (
+			SELECT FROM unnest(i.indkey::int2[], i.indcollation::oid[]) k(position, used)
+			JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.position
+			JOIN pg_collation c ON c.oid = a.attcollation
+			WHERE NOT c.collisdeterministic AND k.used <> a.attcollation
 		)
 )
 SELECT relation, kind, name::text, columns, ` + namesOf("relation", "columns") + `,
@@ -346,9 +365,23 @@ func (l *loader) constraints(ctx context.Context) error {
 		names, targetNames         []string
 		full, changed              bool
 	)
+	oids := make([]uint32, 0, len(l.locations))
+	schemas := make([]string, 0, len(l.locations))
+	tables := make([]string, 0, len(l.locations))
+	for oid, at := range l.locations {
+		oids = append(oids, oid)
+		schemas = append(schemas, l.catalog.Schemas[at.schema].Name)
+		tables = append(tables, l.table(at).Name)
+	}
 	err := readCatalog(ctx, l.conn, constraintsSQL, []any{
 		&oid, &kind, &name, &positions, &names, &targetOID, &targetPositions, &targetNames,
 	}, func() error {
+		if kind == "replaced" {
+			changed = true
+		}
+		if changed {
+			return nil // The caller starts again.
+		}
 		table := l.table(l.locations[oid])
 		if kind == "n" {
 			for i := range table.Columns {
@@ -392,7 +425,7 @@ func (l *loader) constraints(ctx context.Context) error {
 			table.ForeignKeys = append(table.ForeignKeys, ForeignKey{Name: name, Columns: columns, References: reference})
 		}
 		return nil
-	}, slices.Collect(maps.Keys(l.locations)))
+	}, oids, schemas, tables)
 	if err != nil {
 		return fmt.Errorf("read keys: %w", err)
 	}

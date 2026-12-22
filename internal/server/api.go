@@ -11,7 +11,7 @@ func isAPI(path string) bool { return path == "/api" || strings.HasPrefix(path, 
 // unknownAPI answers API requests that match no route: 405 if the path exists
 // with other methods, otherwise 404.
 func unknownAPI(routes []Route) (http.Handler, error) {
-	known, err := newMux(routes)
+	known, err := newMux(Options{}, routes, nil)
 	if err != nil {
 		return nil, err
 	}

@@ -172,19 +172,20 @@ func TestCacheForget(t *testing.T) {
 func TestCacheEvictsLeastRecentlyUsed(t *testing.T) {
 	t.Parallel()
 	c := NewCache()
-	c.limit = 100 + 2*entryBytes
+	const size = 10 * entryBytes // Without it, all three would fit.
+	c.limit = 2 * (entryBytes + size)
 	add := func(id string, size int) *Catalog {
 		catalog := &Catalog{size: size}
 		mustGet(t, c, id, func(context.Context) (*Catalog, error) { return catalog, nil }, catalog)
 		return catalog
 	}
-	a := add("a", 40)
-	add("b", 40)
+	a := add("a", size)
+	add("b", size)
 	mustGet(t, c, "a", unexpected(t), a)
-	d := add("d", 40)
+	d := add("d", size)
 	mustGet(t, c, "a", unexpected(t), a)
 	mustGet(t, c, "d", unexpected(t), d)
-	add("b", 40) // Loads again, because it was evicted.
+	add("b", size) // Loads again, because it was evicted.
 	if len(c.entries) != 2 {
 		t.Errorf("%d catalogs cached, want 2", len(c.entries))
 	}

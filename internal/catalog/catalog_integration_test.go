@@ -812,6 +812,18 @@ func TestJSONKeysTimeLimit(t *testing.T) {
 	}
 }
 
+func TestTimeLimitKeepsALowerOne(t *testing.T) {
+	t.Parallel()
+	conn, _ := database(t, "")
+	for before, want := range map[string]string{
+		"0": "5s", "1ms": "1ms", "4999ms": "4999ms", "4s": "4s", "5001ms": "5s", "2min": "5s", "3h": "5s", "2d": "5s",
+	} {
+		exec(t, conn, "SET statement_timeout = '"+before+"'; BEGIN; "+timeLimit(5*time.Second))
+		equal(t, "limit after "+before, scalar[string](t, conn, "SHOW statement_timeout"), want)
+		exec(t, conn, "ROLLBACK")
+	}
+}
+
 // Not parallel, so that other tests do not disturb the measurements.
 func TestLargeSchema(t *testing.T) {
 	const tables, columns = 1000, 20

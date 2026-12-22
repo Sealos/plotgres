@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -19,8 +18,7 @@ const (
 
 // Store gives access to the metadata database.
 type Store struct {
-	pool     *pgxpool.Pool
-	migrated atomic.Bool
+	pool *pgxpool.Pool
 }
 
 // Open prepares the connection pool. It does not connect yet: call Migrate
@@ -60,15 +58,11 @@ func (s *Store) Migrate(ctx context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	if err := migrate(ctx, s.pool, migrations, logger); err != nil {
-		return err
-	}
-	s.migrated.Store(true)
-	return nil
+	return migrate(ctx, s.pool, migrations, logger)
 }
 
-// Migrated reports whether Migrate has finished.
-func (s *Store) Migrated() bool { return s.migrated.Load() }
+// Pool gives the packages that own tables access to them.
+func (s *Store) Pool() *pgxpool.Pool { return s.pool }
 
 // Ping reports whether the metadata database answers.
 func (s *Store) Ping(ctx context.Context) error { return s.pool.Ping(ctx) }

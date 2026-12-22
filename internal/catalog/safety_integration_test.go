@@ -3,10 +3,12 @@
 package catalog
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"slices"
 	"strings"
 	"testing"
@@ -26,7 +28,7 @@ func scalar[T any](t *testing.T, conn *pgx.Conn, sql string) T {
 
 // Whoever creates a view or a policy chooses functions that run with the role of
 // the connection.
-func TestJSONKeysCannotWrite(t *testing.T) {
+func TestJSONKeysKeepsRowsAndSettings(t *testing.T) {
 	t.Parallel()
 	admin, databaseURL := database(t, `
 		CREATE TABLE log (id integer);
@@ -75,6 +77,203 @@ func TestJSONKeysCannotWrite(t *testing.T) {
 	}
 }
 
+// PostgreSQL 14 and 15 let a function leave read-only mode by resetting the setting.
+// The rollback undoes what it then does to tables, but not to sequences, so only the
+// privileges of the role protect those. Later versions refuse the reset.
+func TestEscapeFromReadOnlyMode(t *testing.T) {
+	t.Parallel()
+	admin, databaseURL := database(t, `
+		CREATE TABLE log (id integer);
+		CREATE SEQUENCE allowed;
+		CREATE SEQUENCE forbidden;
+		CREATE FUNCTION escape(sequence text) RETURNS jsonb LANGUAGE plpgsql AS $$ BEGIN
+			PERFORM set_config('transaction_read_only', NULL, true);
+			INSERT INTO public.log VALUES (1);
+			PERFORM setval(sequence, 100);
+			RETURN '{"a": 1}';
+		END $$;
+		CREATE VIEW changes_allowed AS SELECT escape('public.allowed') AS body;
+		CREATE VIEW changes_forbidden AS SELECT escape('public.forbidden') AS body;`)
+	name := role(t, admin)
+	exec(t, admin, "GRANT SELECT ON changes_allowed, changes_forbidden TO "+name+
+		"; GRANT INSERT ON log TO "+name+"; GRANT UPDATE ON SEQUENCE allowed TO "+name)
+	canEscape := version(t, admin) < 16
+
+	for _, transaction := range [][2]string{{"", ""}, {"BEGIN", "COMMIT"}} {
+		begin, commit := transaction[0], transaction[1]
+		exec(t, admin, "SELECT setval('allowed', 1)")
+		conn := connect(t, databaseURL, "role", name)
+		exec(t, conn, begin)
+		_, err := LoadJSONKeys(t.Context(), conn.PgConn(), "public", "changes_allowed", "body", nil)
+		equal(t, begin+": escaped", err == nil, canEscape)
+		_, err = LoadJSONKeys(t.Context(), conn.PgConn(), "public", "changes_forbidden", "body", nil)
+		equal(t, begin+": changed a sequence without the privilege", err == nil, false)
+		exec(t, conn, commit)
+
+		want := int64(1)
+		if canEscape {
+			want = 100
+		}
+		equal(t, begin+": allowed sequence", scalar[int64](t, admin, "SELECT last_value FROM allowed"), want)
+		equal(t, begin+": forbidden sequence", scalar[int64](t, admin, "SELECT last_value FROM forbidden"), int64(1))
+		equal(t, begin+": rows written", scalar[int](t, admin, "SELECT count(*) FROM log"), 0)
+	}
+}
+
+// interceptor calls before with everything the client sends.
+type interceptor struct {
+	net.Conn
+	before func(message []byte)
+}
+
+func (i interceptor) Write(message []byte) (int, error) {
+	i.before(message)
+	return i.Conn.Write(message)
+}
+
+// A context that is already cancelled sends nothing, so there is nothing to undo.
+func TestCancelledContextKeepsTheTransaction(t *testing.T) {
+	t.Parallel()
+	admin, databaseURL := database(t, `
+		CREATE TABLE t (body jsonb);
+		CREATE TABLE log (id integer);
+		CREATE MATERIALIZED VIEW view AS SELECT 1 AS id;`)
+	cfg, err := pgx.ParseConfig(databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	afterFirstPart := func() {}
+	dial := cfg.DialFunc
+	cfg.DialFunc = func(ctx context.Context, network, address string) (net.Conn, error) {
+		conn, err := dial(ctx, network, address)
+		return interceptor{conn, func(message []byte) {
+			if bytes.Contains(message, []byte("RELEASE SAVEPOINT")) {
+				afterFirstPart()
+			}
+		}}, err
+	}
+	conn, err := pgx.ConnectConfig(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close(context.Background()) })
+
+	jsonKeys := func(ctx context.Context) error {
+		_, err := LoadJSONKeys(ctx, conn.PgConn(), "public", "t", "body", nil)
+		return err
+	}
+	tests := []struct {
+		name  string
+		later bool // Cancelled between the two parts, not before the call.
+		run   func(context.Context) error
+	}{
+		{"Load", false, func(ctx context.Context) error {
+			_, err := Load(ctx, conn.PgConn())
+			return err
+		}},
+		{"LoadMaterializedView", false, func(ctx context.Context) error {
+			_, err := LoadMaterializedView(ctx, conn.PgConn(), "public", "view")
+			return err
+		}},
+		{"LoadJSONKeys", false, jsonKeys},
+		{"LoadJSONKeys between its parts", true, jsonKeys},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			exec(t, conn, "BEGIN; INSERT INTO log VALUES (1)")
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if test.later {
+				afterFirstPart = cancel
+				defer func() { afterFirstPart = func() {} }()
+			} else {
+				cancel()
+			}
+			if err := test.run(ctx); !errors.Is(err, context.Canceled) {
+				t.Errorf("error = %v, want Canceled", err)
+			}
+			equal(t, "transaction status", string(conn.PgConn().TxStatus()), "T")
+			exec(t, conn, "COMMIT")
+			equal(t, "rows written", scalar[int](t, admin, "SELECT count(*) FROM log"), 1)
+			exec(t, admin, "DELETE FROM log")
+		})
+	}
+}
+
+// The two parts of LoadJSONKeys share one limit, also while they wait for a lock.
+func TestJSONKeysTimeLimitCoversTheColumnCheck(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name string
+		held time.Duration
+	}{
+		{"lock is never released", time.Minute},
+		{"lock is released before slow data", jsonKeysTime * 3 / 5},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			admin, databaseURL := database(t, "CREATE VIEW slow AS SELECT jsonb_build_object('a', pg_sleep(60)::text) AS body")
+			conn := connect(t, databaseURL)
+			// Loads what the session caches before the lock blocks it.
+			mustLoad(t, conn)
+			exec(t, admin, "BEGIN; LOCK TABLE pg_catalog.pg_attribute IN ACCESS EXCLUSIVE MODE")
+			start := time.Now()
+			released := make(chan error, 1)
+			stop := make(chan struct{})
+			go func() {
+				select {
+				case <-time.After(test.held):
+				case <-stop:
+				}
+				released <- admin.PgConn().Exec(context.Background(), "ROLLBACK").Close()
+			}()
+
+			ctx, cancel := context.WithTimeout(t.Context(), 4*jsonKeysTime)
+			defer cancel()
+			_, err := LoadJSONKeys(ctx, conn.PgConn(), "public", "slow", "body", nil)
+			elapsed := time.Since(start)
+			close(stop)
+			if err := <-released; err != nil {
+				t.Fatal(err)
+			}
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("error = %v, want DeadlineExceeded", err)
+			}
+			if elapsed > jsonKeysTime*3/2 {
+				t.Errorf("gave up after %v", elapsed)
+			}
+			equal(t, "connection still usable", !conn.IsClosed(), true)
+		})
+	}
+}
+
+// In a transaction of the caller, a statement can see another table under the name
+// that the previous one read, with the same columns.
+func TestTablesReplacedBetweenStatements(t *testing.T) {
+	t.Parallel()
+	for name, replace := range map[string]string{
+		"renamed":        "ALTER TABLE s.a RENAME TO old; CREATE TABLE s.a (id integer NOT NULL)",
+		"dropped":        "DROP TABLE s.a; CREATE TABLE s.a (id integer NOT NULL)",
+		"swapped":        "ALTER TABLE s.a RENAME TO c; ALTER TABLE s.b RENAME TO a; ALTER TABLE s.c RENAME TO b",
+		"another schema": "ALTER SCHEMA s RENAME TO old; CREATE SCHEMA s; CREATE TABLE s.a (id integer NOT NULL)",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			conn, databaseURL := database(t, `CREATE SCHEMA s;
+				CREATE TABLE s.a (id integer PRIMARY KEY); CREATE TABLE s.b (id integer NOT NULL);`)
+			exec(t, conn, "BEGIN; SET LOCAL search_path = pg_catalog")
+			l := newLoader(conn.PgConn(), maxCatalogBytes)
+			if err := l.relations(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			exec(t, connect(t, databaseURL), replace)
+			if err := l.constraints(t.Context()); !errors.Is(err, errChanged) {
+				t.Errorf("error = %v, want errChanged", err)
+			}
+		})
+	}
+}
+
 // Every transaction of the writer moves the primary key to another column and gives
 // that column the old name, so that the key is always called id.
 func TestKeysMatchColumnsWhileTheSchemaChanges(t *testing.T) {
@@ -87,8 +286,13 @@ func TestKeysMatchColumnsWhileTheSchemaChanges(t *testing.T) {
 			ALTER TABLE t ADD CONSTRAINT key PRIMARY KEY (id);
 			COMMIT`)
 		exec(t, conn, begin)
+		loaded := 0
 		for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); {
 			c, err := Load(t.Context(), conn.PgConn())
+			if begin != "" && errors.Is(err, errChanged) {
+				// Without one snapshot for all statements, it may give up but not be wrong.
+				continue
+			}
 			if err != nil {
 				t.Errorf("%q: %v", begin, err)
 				break
@@ -97,8 +301,12 @@ func TestKeysMatchColumnsWhileTheSchemaChanges(t *testing.T) {
 				t.Errorf("%q: primary key = %v, want [id]", begin, key)
 				break
 			}
+			loaded++
 		}
 		stop()
+		if loaded == 0 {
+			t.Errorf("%q: the catalog was never loaded", begin)
+		}
 		if begin != "" {
 			exec(t, conn, "ROLLBACK")
 		}
@@ -203,8 +411,9 @@ func TestInheritanceParentsAreMarked(t *testing.T) {
 func TestUniqueIndexes(t *testing.T) {
 	t.Parallel()
 	conn, _ := database(t, `
-		CREATE TABLE t (a integer, b integer, c text, CONSTRAINT k UNIQUE (a), CONSTRAINT later UNIQUE (a, b, c) DEFERRABLE);
-		CREATE UNIQUE INDEX i1 ON t (b, a) INCLUDE (c);
+		CREATE TABLE t (a integer, b integer, c text, d integer, CONSTRAINT k UNIQUE (a), CONSTRAINT later UNIQUE (a, b, c) DEFERRABLE);
+		CREATE UNIQUE INDEX i0 ON t (d) INCLUDE (c);
+		CREATE UNIQUE INDEX i1 ON t (b, a);
 		CREATE UNIQUE INDEX i2 ON t (b, a); -- The same columns again.
 		CREATE UNIQUE INDEX i3 ON t (b) WHERE a > 0;
 		CREATE UNIQUE INDEX i4 ON t (lower(c));
@@ -222,10 +431,44 @@ func TestUniqueIndexes(t *testing.T) {
 	}
 	c := mustLoad(t, conn)
 	for table, want := range map[string][][]string{
-		"t": {{"b", "a"}, {"a"}, {"a", "b", "c"}}, "m": {{"id"}}, "invalid": nil, "parts": {{"id"}},
+		"t": {{"d"}, {"b", "a"}, {"a"}, {"a", "b", "c"}}, "m": {{"id"}}, "invalid": nil, "parts": {{"id"}},
 	} {
 		equal(t, "unique of "+table, find(t, c, "public", table).Unique, want)
 	}
+}
+
+// The foreign key uses the index, but does not say that the column is unique.
+func TestUniqueIndexBehindSelfReference(t *testing.T) {
+	t.Parallel()
+	conn, _ := database(t, `
+		CREATE TABLE t (code integer, parent integer);
+		CREATE UNIQUE INDEX ON t (code);
+		ALTER TABLE t ADD CONSTRAINT to_parent FOREIGN KEY (parent) REFERENCES t (code);`)
+	table := find(t, mustLoad(t, conn), "public", "t")
+	equal(t, "unique", table.Unique, [][]string{{"code"}})
+	equal(t, "foreign keys", table.ForeignKeys, []ForeignKey{
+		{"to_parent", []string{"parent"}, Reference{"public", "t", []string{"code"}}},
+	})
+}
+
+// An index can tell apart values that are equal in the collation of the column.
+func TestUniqueIndexesWithAnotherCollation(t *testing.T) {
+	t.Parallel()
+	conn, _ := database(t, `
+		CREATE COLLATION ignores_case (provider = icu, locale = 'und-u-ks-level2', deterministic = false);
+		CREATE COLLATION ignores_accents (provider = icu, locale = 'und-u-ks-level1', deterministic = false);
+		CREATE TABLE t (n integer, included text COLLATE ignores_case,
+			same text COLLATE ignores_case, bytes text COLLATE ignores_case, looser text COLLATE ignores_case,
+			exact text, stricter text);
+		CREATE UNIQUE INDEX i1 ON t (same) INCLUDE (included);
+		CREATE UNIQUE INDEX i2 ON t (bytes COLLATE "C");
+		CREATE UNIQUE INDEX i3 ON t (n, bytes COLLATE "C");
+		CREATE UNIQUE INDEX i4 ON t (looser COLLATE ignores_accents);
+		CREATE UNIQUE INDEX i5 ON t (exact COLLATE "C");
+		CREATE UNIQUE INDEX i6 ON t (stricter COLLATE ignores_case);
+		INSERT INTO t (bytes) VALUES ('a'), ('A');`)
+	equal(t, "rows equal to one value", scalar[int](t, conn, "SELECT count(*) FROM t WHERE bytes = 'a'"), 2)
+	equal(t, "unique", find(t, mustLoad(t, conn), "public", "t").Unique, [][]string{{"same"}, {"exact"}, {"stricter"}})
 }
 
 // Whatever the limit, a cut catalog has everything up to one point of each step.

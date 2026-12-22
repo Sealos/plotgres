@@ -1,0 +1,130 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+
+import type { ConnectionTest, ConnectionValues } from "./connection";
+import { ConnectionForm } from "./ConnectionForm";
+import { SetupScreen } from "./SetupScreen";
+import { SignInScreen } from "./SignInScreen";
+
+const type = (label: string | RegExp, value: string) => {
+  fireEvent.input(screen.getByLabelText(label), { target: { value } });
+};
+const press = (name: string) => {
+  fireEvent.click(screen.getByRole("button", { name }));
+};
+
+it("sign-in keeps spaces in the password but not around the email", () => {
+  const onSubmit = vi.fn();
+  render(<SignInScreen onSubmit={onSubmit} />);
+  type("Email", " ada@example.com ");
+  type("Password", " secret ");
+  press("Sign in");
+  expect(onSubmit).toHaveBeenCalledWith({ email: "ada@example.com", password: " secret " });
+});
+
+it("setup refuses a short password before asking the server", () => {
+  const onSubmit = vi.fn();
+  render(<SetupScreen onSubmit={onSubmit} />);
+  type("Setup token", "token");
+  type("Your name", "Ada");
+  type("Email", "ada@example.com");
+  type("Password", "short");
+  press("Create administrator");
+  expect(screen.getByText("Use at least 12 characters.")).toBeDefined();
+  type("Password", "four unrelated words");
+  press("Create administrator");
+  expect(onSubmit).toHaveBeenCalledOnce();
+});
+
+describe("connection form", () => {
+  const stored: ConnectionValues = {
+    name: "Shop",
+    host: "db.internal",
+    port: 5432,
+    database: "shop",
+    username: "reader",
+    password: "",
+    tlsMode: "verify-full",
+    caCertificate: "",
+    defaultAccess: "view",
+    maxConnections: 5,
+    statementTimeoutSeconds: 60,
+    rowLimit: 10_000,
+    byteLimitMegabytes: 50,
+    timeZone: "UTC",
+    exposeUserIdentity: false,
+  };
+
+  function setUp(props: { editing?: "with-password" | "without-password"; test?: ConnectionTest; initial?: ConnectionValues } = {}) {
+    const onTest = vi.fn();
+    const onSave = vi.fn();
+    render(<ConnectionForm initial={stored} onTest={onTest} onSave={onSave} onCancel={vi.fn()} {...props} />);
+    return { onTest, onSave };
+  }
+
+  it("tests and saves the same typed values", () => {
+    const { onTest, onSave } = setUp();
+    type("Port", "6432");
+    press("Test connection");
+    press("Save connection");
+    expect(onTest).toHaveBeenCalledWith({ ...stored, port: 6432 });
+    expect(onSave).toHaveBeenCalledWith({ ...stored, port: 6432 });
+  });
+
+  it.each([
+    ["Port", "70000", "Enter a whole number from 1 to 65,535."],
+    ["Host", "db:5432", "Enter only the host, without a port, user or postgres:// in front."],
+    ["Host", "postgres://db/shop", "Enter only the host, without a port, user or postgres:// in front."],
+  ])("explains a wrong %s", (label, value, message) => {
+    const { onSave } = setUp();
+    type(label, value);
+    press("Save connection");
+    expect(screen.getByText(message)).toBeDefined();
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it("keeps the certificate while another TLS mode is tried, but sends it only if it is used", () => {
+    const { onSave } = setUp();
+    type(/^CA certificate/, "PEM");
+    const mode = screen.getByLabelText("TLS mode");
+    fireEvent.change(mode, { target: { value: "require" } });
+    press("Save connection");
+    fireEvent.change(mode, { target: { value: "verify-ca" } });
+    press("Save connection");
+    expect(onSave.mock.calls).toMatchObject([[{ caCertificate: "" }], [{ caCertificate: "PEM" }]]);
+  });
+
+  it("asks for the stored password again when it would go elsewhere", () => {
+    const { onSave } = setUp({ editing: "with-password" });
+    type("Name", "Shop database");
+    press("Save connection");
+    expect(onSave).toHaveBeenCalledOnce();
+    type("Host", "elsewhere.internal");
+    press("Save connection");
+    expect(onSave).toHaveBeenCalledOnce();
+    expect(screen.getByText(/Enter the password again/)).toBeDefined();
+  });
+
+  it("does not take the line endings of a stored certificate for a change", () => {
+    const caCertificate = "-----BEGIN CERTIFICATE-----\r\nAAAA\r\n-----END CERTIFICATE-----\r\n";
+    const { onSave } = setUp({ editing: "with-password", initial: { ...stored, caCertificate } });
+    type("Name", "Renamed");
+    press("Save connection");
+    // Unchanged to the last byte, because the server compares it too.
+    expect(onSave).toHaveBeenCalledWith({ ...stored, name: "Renamed", caCertificate });
+  });
+
+  it("does not ask for a password that was never stored", () => {
+    const { onSave } = setUp({ editing: "without-password" });
+    type("Host", "elsewhere.internal");
+    press("Save connection");
+    expect(onSave).toHaveBeenCalledOnce();
+  });
+
+  it("shows warnings, and says when the test is out of date", () => {
+    setUp({ test: { state: "succeeded", serverVersion: "18.1", warnings: [{ code: "superuser", role: "admin" }] } });
+    expect(screen.getByText(/admin is a superuser/)).toBeDefined();
+    type("Host", "other.internal");
+    expect(screen.getByText("You changed something since this test.")).toBeDefined();
+  });
+});

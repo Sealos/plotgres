@@ -1,0 +1,147 @@
+package server
+
+import (
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestPolicies(t *testing.T) {
+	const nobody = Role("")
+	allowed := map[Access][]Role{
+		Public:        {nobody, RoleViewer, RoleEditor, RoleAdministrator},
+		SignedIn:      {RoleViewer, RoleEditor, RoleAdministrator},
+		Editor:        {RoleEditor, RoleAdministrator},
+		Administrator: {RoleAdministrator},
+	}
+	for access, roles := range allowed {
+		for _, role := range []Role{nobody, RoleViewer, RoleEditor, RoleAdministrator, "owner"} {
+			called := false
+			options := testOptions(Route{Method: "GET", Path: "/api/x", Access: access,
+				Handler: http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+					called = true
+					if access != Public && CurrentUser(r.Context()).Role != role {
+						t.Errorf("current user = %+v, want role %q", CurrentUser(r.Context()), role)
+					}
+				})})
+			options.Authenticate = func(*http.Request) (User, error) {
+				if role == nobody {
+					return User{}, ErrNotSignedIn
+				}
+				return User{ID: "1", Role: role}, nil
+			}
+			w := request(testHandler(t, options), "GET", "/api/x")
+
+			want := access == Public
+			for _, r := range roles {
+				want = want || r == role
+			}
+			switch {
+			case called != want:
+				t.Errorf("policy %d with role %q: handler called = %t", access, role, called)
+			case want:
+			case role == nobody:
+				assertError(t, w, http.StatusUnauthorized, "sign_in_required")
+			default:
+				assertError(t, w, http.StatusForbidden, "forbidden")
+			}
+		}
+	}
+}
+
+func TestUnverifiableSessionIsRefused(t *testing.T) {
+	options := testOptions(Route{Method: "GET", Path: "/api/x", Access: SignedIn,
+		Handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("the handler ran") })})
+	options.Authenticate = func(*http.Request) (User, error) {
+		return User{Role: RoleAdministrator}, errors.New("database detail")
+	}
+	w := request(testHandler(t, options), "GET", "/api/x")
+	assertError(t, w, http.StatusInternalServerError, "internal_error")
+	if strings.Contains(w.Body.String(), "database detail") {
+		t.Error("the response reveals the cause")
+	}
+}
+
+func TestCurrentUserOnAPublicRouteFails(t *testing.T) {
+	handler := testHandler(t, testOptions(Route{Method: "GET", Path: "/api/x", Access: Public,
+		Handler: http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { CurrentUser(r.Context()) })}))
+	assertError(t, request(handler, "GET", "/api/x"), http.StatusInternalServerError, "internal_error")
+}
+
+func TestOriginCheck(t *testing.T) {
+	const json = "application/json"
+	tests := map[string]struct {
+		publicOrigin string
+		method       string
+		headers      []string
+		status       int
+		code         string
+	}{
+		"not a browser":            {"", "POST", nil, 200, ""},
+		"same origin":              {"", "POST", []string{"Origin", "https://example.com", "Sec-Fetch-Site", "same-origin"}, 200, ""},
+		"other site":               {"", "POST", []string{"Origin", "https://evil.example", "Sec-Fetch-Site", "cross-site"}, 403, "cross_origin"},
+		"other subdomain":          {"", "POST", []string{"Origin", "https://x.example.com", "Sec-Fetch-Site", "same-site"}, 403, "cross_origin"},
+		"other site, DELETE":       {"", "DELETE", []string{"Sec-Fetch-Site", "cross-site"}, 403, "cross_origin"},
+		"other site, old browser":  {"", "POST", []string{"Origin", "https://evil.example"}, 403, "cross_origin"},
+		"sandboxed page":           {"", "POST", []string{"Origin", "null"}, 403, "cross_origin"},
+		"other site, GET":          {"", "GET", []string{"Origin", "https://evil.example", "Sec-Fetch-Site", "cross-site"}, 200, ""},
+		"plain HTTP":               {"", "POST", []string{"Origin", "http://example.com"}, 403, "https_required"},
+		"plain HTTP on localhost":  {"", "POST", []string{"Origin", "http://example.com", "Sec-Fetch-Site", "same-origin"}, 403, "https_required"},
+		"plain HTTP, HTTPS set":    {"https://example.com", "POST", []string{"Origin", "http://example.com"}, 403, "https_required"},
+		"plain HTTP allowed":       {"http://example.com", "POST", []string{"Origin", "http://example.com"}, 200, ""},
+		"proxy changes the host":   {"https://public.example", "POST", []string{"Origin", "https://public.example"}, 200, ""},
+		"other site with a public": {"https://public.example", "POST", []string{"Origin", "https://evil.example"}, 403, "cross_origin"},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			options := testOptions(Route{Method: test.method, Path: "/api/x", Access: Public, Handler: http.HandlerFunc(ok)})
+			options.PublicOrigin = test.publicOrigin
+			w := request(testHandler(t, options), test.method, "/api/x", append(test.headers, "Content-Type", json)...)
+			if test.code != "" {
+				assertError(t, w, test.status, test.code)
+			} else if w.Code != test.status {
+				t.Errorf("status = %d, want %d: %s", w.Code, test.status, w.Body)
+			}
+		})
+	}
+}
+
+func TestStateChangingRequestsMustBeJSON(t *testing.T) {
+	for _, method := range []string{"POST", "PUT", "PATCH", "DELETE"} {
+		handler := testHandler(t, testOptions(Route{Method: method, Path: "/api/x", Access: Public, Handler: http.HandlerFunc(ok)}))
+		for _, contentType := range []string{"", "text/plain", "application/x-www-form-urlencoded", "multipart/form-data", "text/plain; application/json"} {
+			assertError(t, request(handler, method, "/api/x", "Content-Type", contentType), http.StatusUnsupportedMediaType, "json_required")
+		}
+		if w := request(handler, method, "/api/x", "Content-Type", "application/json; charset=utf-8"); w.Code != http.StatusOK {
+			t.Errorf("%s with JSON = %d", method, w.Code)
+		}
+	}
+}
+
+func TestReadJSON(t *testing.T) {
+	handler := testHandler(t, testOptions(Route{Method: "POST", Path: "/api/x", Access: Public,
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var input struct{ Name string }
+			if ReadJSON(w, r, &input) {
+				_, _ = io.WriteString(w, input.Name)
+			}
+		})}))
+	send := func(body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", "/api/x", strings.NewReader(body))
+		r.ContentLength = -1
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w
+	}
+	if w := send(` {"name": "x"} `); w.Body.String() != "x" {
+		t.Errorf("response = %d %s", w.Code, w.Body)
+	}
+	for _, body := range []string{"", "{", `{"name": 1}`, `{"nam": "x"}`, `{"name": "x"} {}`, `{"name": "x"} x`} {
+		assertError(t, send(body), http.StatusBadRequest, "invalid_json")
+	}
+	assertError(t, send(`{"name": "`+strings.Repeat("x", maxBodySize)+`"}`), http.StatusRequestEntityTooLarge, "body_too_large")
+}
