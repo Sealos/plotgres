@@ -84,11 +84,12 @@ export function describeChange({ field, old, new: current }: AuditEvent["changes
 }
 
 /** The server reads years with four digits. */
+const firstTime = "0001-01-01T00:00:00.000Z";
 const lastTime = "9999-12-31T23:59:59.999Z";
 
 /**
  * The start of a day where the person is, as the server reads it. `days` later if given.
- * What is later than the server can read becomes the last time that it can.
+ * What the server cannot read becomes the first or the last time that it can.
  */
 export function startOfDay(day: string, days = 0): string | undefined {
   const [year = NaN, month = NaN, date = NaN] = day.split("-").map(Number);
@@ -96,6 +97,9 @@ export function startOfDay(day: string, days = 0): string | undefined {
   start.setFullYear(year, month - 1, date + days); // The constructor takes the year 26 for 1926.
   if (Number.isNaN(start.getTime())) {
     return undefined;
+  }
+  if (start.getTime() < Date.parse(firstTime)) {
+    return firstTime;
   }
   return start.getTime() > Date.parse(lastTime) ? lastTime : start.toISOString();
 }

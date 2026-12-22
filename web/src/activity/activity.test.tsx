@@ -67,6 +67,7 @@ describe("the words for events", () => {
     expect(startOfDay("2026-01-31", 1)).toBe(new Date(2026, 1, 1).toISOString());
     expect(startOfDay("")).toBeUndefined();
     expect(startOfDay("0026-01-31")).toMatch(/^0026-0[12]-/);
+    expect(startOfDay("0000-01-01")).toBe("0001-01-01T00:00:00.000Z");
   });
 
   it.each(["9999-12-31", "10000-01-01", "275759-12-31"])("keep %s within what the server can read", (day) => {
