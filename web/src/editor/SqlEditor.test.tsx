@@ -1,0 +1,166 @@
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { createRef, useState } from "react";
+import { describe, expect, it, vi } from "vitest";
+
+import { shop } from "../test/catalog";
+import { SqlEditor, type SqlEditorHandle, type SqlEditorProps } from "./SqlEditor";
+
+function Controlled({ value: initial, onChange, ...props }: Partial<SqlEditorProps>) {
+  const [value, setValue] = useState(initial ?? "");
+  return (
+    <>
+      <SqlEditor
+        label="Query"
+        {...props}
+        value={value}
+        onChange={(next) => {
+          setValue(next);
+          onChange?.(next);
+        }}
+      />
+      <button onClick={() => { setValue("select 2"); }}>Replace</button>
+    </>
+  );
+}
+
+async function open(props: Partial<SqlEditorProps> = {}) {
+  const handle = createRef<SqlEditorHandle>();
+  const rendered = render(<Controlled ref={handle} {...props} />);
+  const content = await screen.findByRole("textbox", { name: "Query" });
+  if (handle.current === null) {
+    throw new Error("the editor has no handle");
+  }
+  return { ...rendered, content, editor: handle.current };
+}
+
+const text = (content: HTMLElement) =>
+  [...content.querySelectorAll(".cm-line")].map((line) => line.textContent).join("\n");
+const press = (element: HTMLElement, key: string, keyCode: number, more: KeyboardEventInit = {}) =>
+  fireEvent.keyDown(element, { key, keyCode, ...more });
+
+describe("SqlEditor", () => {
+  it("shows the text and reports changes, but not those of its parent", async () => {
+    const onChange = vi.fn();
+    const { content, editor } = await open({ value: "select 1", onChange });
+    expect(text(content)).toBe("select 1");
+    fireEvent.click(screen.getByText("Replace"));
+    expect(text(content)).toBe("select 2");
+    expect(onChange).not.toHaveBeenCalled();
+    act(() => { editor.insert("-- one\n"); });
+    expect(onChange).toHaveBeenLastCalledWith("-- one\nselect 2");
+  });
+
+  it("runs the selection with its place, or everything", async () => {
+    const onRun = vi.fn();
+    const onSelectionChange = vi.fn();
+    const { content, editor } = await open({
+      value: "select 1;\nselect 2",
+      onRun,
+      onSelectionChange,
+      problem: { message: "here", position: 11 },
+    });
+    press(content, "Enter", 13, { ctrlKey: true });
+    expect(onRun).toHaveBeenLastCalledWith({ sql: "select 1;\nselect 2", from: 0 });
+
+    act(() => { editor.goToProblem(); });
+    press(content, "End", 35, { ctrlKey: true, shiftKey: true });
+    expect(onSelectionChange).toHaveBeenLastCalledWith(true);
+    press(content, "Enter", 13, { ctrlKey: true });
+    expect(onRun).toHaveBeenLastCalledWith({ sql: "select 2", from: 10 });
+    press(content, "Enter", 13, { ctrlKey: true, shiftKey: true });
+    expect(onRun).toHaveBeenLastCalledWith({ sql: "select 1;\nselect 2", from: 0 });
+  });
+
+  it("cancels, saves and formats with the keyboard", async () => {
+    const onCancel = vi.fn();
+    const onSave = vi.fn();
+    const onFormatFailed = vi.fn();
+    const { content } = await open({ value: "select a,b", onCancel, onSave, onFormatFailed });
+    press(content, ".", 190, { ctrlKey: true });
+    expect(onCancel).toHaveBeenCalledOnce();
+    // Otherwise the browser offers to save the page.
+    expect(press(content, "s", 83, { ctrlKey: true })).toBe(false);
+    expect(onSave).toHaveBeenCalledOnce();
+    press(content, "F", 70, { shiftKey: true, altKey: true });
+    await waitFor(() => {
+      expect(text(content)).toBe("select\n  a,\n  b");
+    });
+    expect(onFormatFailed).not.toHaveBeenCalled();
+  });
+
+  it("leaves invalid SQL as it is and says why it was not formatted", async () => {
+    const onChange = vi.fn();
+    const onFormatFailed = vi.fn();
+    const { content } = await open({ value: "select (a,b", onChange, onFormatFailed });
+    press(content, "F", 70, { shiftKey: true, altKey: true });
+    await waitFor(() => {
+      expect(onFormatFailed).toHaveBeenCalledWith(expect.stringContaining("Not formatted"));
+    });
+    expect(text(content)).toBe("select (a,b");
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("indents with Tab, but lets it move the focus after Escape", async () => {
+    const { content } = await open({ value: "select 1" });
+    expect(press(content, "Tab", 9)).toBe(false);
+    expect(text(content)).toBe("  select 1");
+    press(content, "Escape", 27);
+    // Not prevented, so the browser moves the focus.
+    expect(press(content, "Tab", 9)).toBe(true);
+    expect(text(content)).toBe("  select 1");
+    expect(document.getElementById(content.getAttribute("aria-describedby") ?? "")?.textContent).toMatch(/Escape and then Tab/);
+  });
+
+  it("does not change or use Tab when it is read only", async () => {
+    const onChange = vi.fn();
+    const { content, editor } = await open({ value: "select 1", readOnly: true, onChange });
+    expect(content.getAttribute("aria-readonly")).toBe("true");
+    expect(press(content, "Tab", 9)).toBe(true);
+    act(() => { editor.insert("x"); });
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("marks parameters, except where they are text", async () => {
+    const { content } = await open({ value: "select {{a}}, '{{b}}', {{c.d}}" });
+    expect([...content.querySelectorAll(".cm-parameter")].map((mark) => mark.textContent)).toEqual(["{{a}}"]);
+    expect(content.querySelector(".cm-malformed")?.getAttribute("title")).toMatch(/written \{\{name\}\}/);
+  });
+
+  it("marks an error at its character, counted as PostgreSQL does, until the text changes", async () => {
+    const value = "select '😀' from ordres";
+    const position = [...value.slice(0, value.indexOf("ordres"))].length + 1;
+    const problem = { message: 'relation "<b>ordres</b>" does not exist', position };
+    const { content, editor, container } = await open({ value, problem });
+    expect(content.querySelector(".cm-problem")?.textContent).toBe("ordres");
+    expect(container.querySelector(".cm-problem-message")?.textContent).toBe(problem.message);
+    expect(screen.getByRole("alert").textContent).toBe(problem.message);
+    act(() => {
+      editor.goToProblem();
+      editor.insert("x");
+    });
+    expect(content.querySelector(".cm-problem")).toBeNull();
+  });
+
+  it("places the error of a selection", async () => {
+    const { content } = await open({ value: "select 1;\nselect x", problem: { message: "no", position: 8, from: 10 } });
+    expect(content.querySelector(".cm-problem")?.textContent).toBe("x");
+  });
+
+  it("marks the last character for an error at the end", async () => {
+    const { content } = await open({ value: "select 1 +", problem: { message: "end of input", position: 11 } });
+    expect(content.querySelector(".cm-problem")?.textContent).toBe("+");
+  });
+
+  it("completes a function with the cursor in its parentheses", async () => {
+    const onChange = vi.fn();
+    const { content, editor } = await open({ catalog: shop, onChange });
+    act(() => { editor.insert("select coal"); });
+    press(content, " ", 32, { ctrlKey: true });
+    expect(await screen.findByRole("option", { name: /coalesce/ })).toBeDefined();
+    // The list ignores keys for a moment, so that Enter is not caught by surprise.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    press(content, "Enter", 13);
+    act(() => { editor.insert("total"); });
+    expect(onChange).toHaveBeenLastCalledWith("select coalesce(total)");
+  });
+});

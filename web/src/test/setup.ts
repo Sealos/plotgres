@@ -76,6 +76,9 @@ Element.prototype.scrollTo = function (this: Element, options?: ScrollToOptions 
   }
 };
 
+// The editor measures its text.
+Range.prototype.getClientRects = () => document.createElement("div").getClientRects();
+
 Element.prototype.scrollIntoView = () => {
   // Nothing has a position here.
 };

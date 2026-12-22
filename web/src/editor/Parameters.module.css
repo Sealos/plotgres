@@ -1,0 +1,51 @@
+.inputs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+}
+
+.inputs > div {
+  width: 11rem;
+}
+
+.panel {
+  display: grid;
+}
+
+.declaration {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) 9.5rem;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.declaration:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.declaration h3 {
+  grid-column: 1 / -1;
+  font-weight: 550;
+}
+
+/* Level with the fields beside it. */
+.declaration > :last-child {
+  margin-top: 1.5rem;
+}
+
+@media (width < 48rem) {
+  .inputs > div {
+    flex: 1 1 9rem;
+    width: auto;
+  }
+
+  .declaration {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .declaration > :last-child {
+    margin-top: 1.25rem;
+  }
+}

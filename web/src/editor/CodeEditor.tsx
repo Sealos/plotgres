@@ -1,0 +1,271 @@
+import { autocompletion, closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
+import { defaultKeymap, history, historyKeymap, indentLess, indentMore } from "@codemirror/commands";
+import { PostgreSQL } from "@codemirror/lang-sql";
+import { bracketMatching, indentOnInput } from "@codemirror/language";
+import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
+import { Annotation, Compartment, EditorState, Prec } from "@codemirror/state";
+import {
+  drawSelection,
+  dropCursor,
+  EditorView,
+  highlightActiveLineGutter,
+  highlightSpecialChars,
+  type KeyBinding,
+  keymap,
+  lineNumbers,
+} from "@codemirror/view";
+import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
+
+import { cursorAfterFormat, type FormatResult, formatSql } from "../sql/format";
+import { completionKeys, completionSource, parameterMarks, placeProblem, problemField, setProblem } from "./extensions";
+import type { SqlEditorProps, SqlRun } from "./SqlEditor";
+import styles from "./SqlEditor.module.css";
+import { theme } from "./theme";
+
+/** Marks changes that come from the parent, which already knows about them. */
+const fromParent = Annotation.define<true>();
+
+const noParameters: readonly string[] = [];
+
+const isMac = /Mac|iP(hone|ad|od)/.test(navigator.userAgent);
+
+/** The selection, or everything if it is empty or only space. */
+function currentRun({ state }: EditorView): SqlRun {
+  const { from, to } = state.selection.main;
+  const sql = state.sliceDoc(from, to);
+  return sql.trim() === "" ? { sql: state.doc.toString(), from: 0 } : { sql, from };
+}
+
+async function formatView(view: EditorView): Promise<FormatResult> {
+  const before = view.state.doc;
+  const result = await formatSql(before.toString());
+  if (!result.ok || view.state.doc !== before || view.state.readOnly || result.sql === before.toString()) {
+    return result;
+  }
+  view.dispatch({
+    changes: { from: 0, to: before.length, insert: result.sql },
+    selection: { anchor: cursorAfterFormat(before.toString(), view.state.selection.main.head, result.sql) },
+    scrollIntoView: true,
+    userEvent: "input.format",
+  });
+  return result;
+}
+
+/** The keys of the product. `current` returns the latest props. */
+const productKeys = (current: () => SqlEditorProps): readonly KeyBinding[] => [
+  {
+    key: "Mod-Enter",
+    run: (view) => {
+      current().onRun?.(currentRun(view));
+      return true;
+    },
+  },
+  {
+    key: "Mod-Shift-Enter",
+    run: (view) => {
+      current().onRun?.({ sql: view.state.doc.toString(), from: 0 });
+      return true;
+    },
+  },
+  {
+    key: "Mod-.",
+    run: () => {
+      current().onCancel?.();
+      return true;
+    },
+  },
+  {
+    key: "Mod-s",
+    preventDefault: true,
+    run: () => {
+      current().onSave?.();
+      return true;
+    },
+  },
+  {
+    key: "Shift-Alt-f",
+    run: (view) => {
+      void formatView(view).then((result) => {
+        if (!result.ok) {
+          current().onFormatFailed?.(result.message);
+        }
+      });
+      return true;
+    },
+  },
+];
+
+/** Loaded by SqlEditor.tsx, which describes the props. */
+export default function CodeEditor(props: SqlEditorProps) {
+  const { ref, label, value, readOnly = false, problem } = props;
+  const id = useId();
+  const host = useRef<HTMLDivElement>(null);
+  const [view, setView] = useState<EditorView>();
+  const [settings] = useState(() => new Compartment());
+  const latest = useRef(props);
+  /** The text that the parent was last told about, or gave. */
+  const known = useRef(value);
+
+  useLayoutEffect(() => {
+    latest.current = props;
+  });
+
+  useLayoutEffect(() => {
+    if (host.current === null) {
+      return;
+    }
+    const current = () => latest.current;
+    const created = new EditorView({
+      parent: host.current,
+      state: EditorState.create({
+        doc: known.current,
+        extensions: [
+          Prec.high(keymap.of([...completionKeys, ...productKeys(current)])),
+          lineNumbers(),
+          highlightActiveLineGutter(),
+          highlightSpecialChars(),
+          history(),
+          drawSelection(),
+          dropCursor(),
+          EditorView.lineWrapping,
+          indentOnInput(),
+          bracketMatching(),
+          closeBrackets(),
+          highlightSelectionMatches({ minSelectionLength: 2 }),
+          search({ top: true }),
+          PostgreSQL.extension,
+          autocompletion({
+            override: [
+              completionSource(() => ({
+                catalog: current().catalog,
+                parameters: current().parameters ?? noParameters,
+              })),
+            ],
+            icons: false,
+            defaultKeymap: false,
+            maxRenderedOptions: 60,
+          }),
+          parameterMarks,
+          problemField,
+          theme,
+          settings.of([]),
+          keymap.of([
+            ...closeBracketsKeymap,
+            ...searchKeymap,
+            ...historyKeymap,
+            {
+              key: "Escape",
+              // Reached only when no list or panel was closed. Any other key ends it.
+              run: (target) => {
+                target.setTabFocusMode(60_000);
+                return false;
+              },
+            },
+            ...defaultKeymap,
+          ]),
+          EditorView.updateListener.of((update) => {
+            if (update.docChanged && !update.transactions.some((transaction) => transaction.annotation(fromParent) === true)) {
+              known.current = update.state.doc.toString();
+              current().onChange(known.current);
+            }
+            const selected = !update.state.selection.main.empty;
+            if (selected === update.startState.selection.main.empty) {
+              current().onSelectionChange?.(selected);
+            }
+          }),
+        ],
+      }),
+    });
+    setView(created);
+    return () => {
+      created.destroy();
+      setView(undefined);
+    };
+  }, [settings]);
+
+  useLayoutEffect(() => {
+    if (view !== undefined && value !== known.current) {
+      known.current = value;
+      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: value }, annotations: fromParent.of(true) });
+    }
+  }, [view, value]);
+
+  const invalid = problem !== undefined;
+  useLayoutEffect(() => {
+    view?.dispatch({
+      effects: settings.reconfigure([
+        EditorState.readOnly.of(readOnly),
+        readOnly ? [] : keymap.of([{ key: "Tab", run: indentMore, shift: indentLess }]),
+        EditorView.contentAttributes.of({
+          "aria-label": label,
+          "aria-describedby": `${id}-help`,
+          "aria-readonly": String(readOnly),
+          "aria-errormessage": `${id}-problem`,
+          "aria-invalid": String(invalid),
+          autocapitalize: "off",
+          autocorrect: "off",
+          spellcheck: "false",
+        }),
+      ]),
+    });
+  }, [view, settings, readOnly, label, id, invalid]);
+
+  useEffect(() => {
+    if (view === undefined) {
+      return;
+    }
+    const placed = problem && placeProblem(view.state.doc.toString(), problem);
+    view.dispatch({
+      effects: [
+        setProblem.of(placed),
+        ...(placed === undefined ? [] : [EditorView.scrollIntoView(placed.from, { y: "nearest", yMargin: 40 })]),
+      ],
+    });
+  }, [view, problem]);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      focus: () => view?.focus(),
+      insert: (text) => {
+        if (view === undefined || view.state.readOnly) {
+          return;
+        }
+        const { from, to } = view.state.selection.main;
+        const joins = /[\p{L}\p{N}_$"]$/u.test(view.state.sliceDoc(Math.max(0, from - 1), from));
+        const insert = joins ? ` ${text}` : text;
+        view.dispatch({
+          changes: { from, to, insert },
+          selection: { anchor: from + insert.length },
+          scrollIntoView: true,
+          userEvent: "input",
+        });
+        view.focus();
+      },
+      format: async () => (view === undefined ? { ok: true, sql: known.current } : formatView(view)),
+      current: () => (view === undefined ? { sql: known.current, from: 0 } : currentRun(view)),
+      goToProblem: () => {
+        const placed = view?.state.field(problemField);
+        if (view !== undefined && placed !== undefined) {
+          view.dispatch({ selection: { anchor: placed.from }, scrollIntoView: true });
+          view.focus();
+        }
+      },
+    }),
+    [view],
+  );
+
+  return (
+    <>
+      <div ref={host} className={styles.editor} />
+      <p id={`${id}-help`} hidden>
+        {readOnly
+          ? "Read only."
+          : `${isMac ? "Command" : "Control"} and Enter runs the query. To leave the editor with the keyboard, press Escape and then Tab.`}
+      </p>
+      <p id={`${id}-problem`} role="alert" className="visually-hidden">
+        {problem?.message}
+      </p>
+    </>
+  );
+}
