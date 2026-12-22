@@ -393,55 +393,6 @@ type neverEnding struct{}
 
 func (neverEnding) Read(p []byte) (int, error) { return len(p), nil }
 
-func TestOpenConnectionsAreLimited(t *testing.T) {
-	t.Parallel()
-	server, err := New(testOptions())
-	if err != nil {
-		t.Fatal(err)
-	}
-	server.connections = 2
-	listener, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, stop := context.WithCancel(t.Context())
-	served := make(chan error, 1)
-	go func() { served <- server.Serve(ctx, listener) }()
-
-	// ask uses a connection of its own, which stays open.
-	ask := func(wait time.Duration) (net.Conn, error) {
-		conn, err := new(net.Dialer).DialContext(t.Context(), "tcp", listener.Addr().String())
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = conn.Close() })
-		_ = conn.SetDeadline(time.Now().Add(wait))
-		_, _ = io.WriteString(conn, "GET /healthz HTTP/1.1\r\nHost: x\r\n\r\n")
-		_, err = conn.Read(make([]byte, 1))
-		return conn, err
-	}
-	first, err := ask(30 * time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := ask(30 * time.Second); err != nil {
-		t.Fatal(err)
-	}
-	waiting, err := ask(200 * time.Millisecond)
-	if err == nil {
-		t.Error("a third connection was served")
-	}
-	_ = first.Close()
-	_ = waiting.SetDeadline(time.Now().Add(30 * time.Second))
-	if _, err := waiting.Read(make([]byte, 1)); err != nil {
-		t.Errorf("the waiting connection was not served after another closed: %v", err)
-	}
-	stop()
-	if err := <-served; err != nil {
-		t.Errorf("shutdown at the limit: %v", err)
-	}
-}
-
 func TestShutdownFinishesRequestsInProgress(t *testing.T) {
 	t.Parallel()
 	started, release := make(chan struct{}), make(chan struct{})

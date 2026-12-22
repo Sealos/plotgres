@@ -89,10 +89,11 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	email := normalizeEmail(input.Email)
-	done, ok := s.throttle(w, r, email)
+	attempt, ok := s.throttle(w, r, email)
 	if !ok {
 		return
 	}
+	defer attempt.end()
 
 	ctx := r.Context()
 	user, passwordHash, err := s.checkCredentials(ctx, email, input.Password)
@@ -113,7 +114,7 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request) {
 			return nil
 		})
 	}
-	done(err)
+	attempt.outcome(ctx, err)
 	if err != nil {
 		if isRejection(err) {
 			attrs := []slog.Attr{slog.Bool("known_account", user.ID != "")}
@@ -194,10 +195,11 @@ func (s *Service) changePassword(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, user := r.Context(), server.CurrentUser(r.Context())
 	// A stolen session must not allow guessing the password faster than sign-in.
-	done, ok := s.throttle(w, r, user.Email)
+	attempt, ok := s.throttle(w, r, user.Email)
 	if !ok {
 		return
 	}
+	defer attempt.end()
 	session, err := func() (session string, err error) {
 		_, oldHash, err := s.checkCredentials(ctx, user.Email, input.CurrentPassword)
 		if err != nil {
@@ -223,7 +225,7 @@ func (s *Service) changePassword(w http.ResponseWriter, r *http.Request) {
 		})
 		return session, err
 	}()
-	done(err)
+	attempt.outcome(ctx, err)
 	if err != nil {
 		if isRejection(err) {
 			s.warn(r, "password change refused: wrong current password", slog.String("user_id", user.ID))

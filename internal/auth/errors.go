@@ -12,6 +12,7 @@ var (
 	errInvalidSetupToken  = &server.APIError{Status: http.StatusForbidden, Code: "invalid_setup_token", Message: "The setup token is wrong. The newest one is in the server log."}
 	errWrongPassword      = &server.APIError{Status: http.StatusForbidden, Code: "wrong_password", Message: "The current password is wrong."}
 	errTooManyAttempts    = &server.APIError{Status: http.StatusTooManyRequests, Code: "too_many_attempts", Message: "Too many failed attempts. Wait a moment and try again."}
+	errTooManyParallel    = &server.APIError{Status: http.StatusTooManyRequests, Code: "too_many_parallel_attempts", Message: "Too many attempts from this address at the same time. Try again in a moment."}
 	errBusy               = &server.APIError{Status: http.StatusServiceUnavailable, Code: "busy", Message: "The server is busy. Try again in a moment."}
 
 	errSetupComplete     = &server.APIError{Status: http.StatusConflict, Code: "setup_complete", Message: "Plotgres is already set up. Sign in instead."}

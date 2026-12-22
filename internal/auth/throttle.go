@@ -4,6 +4,7 @@ import (
 	"container/list"
 	"context"
 	"crypto/sha256"
+	"log/slog"
 	"math"
 	"net/http"
 	"net/netip"
@@ -55,18 +56,18 @@ func newLimiter(free int, base, longest time.Duration) *limiter {
 // progress are not failures, but they are limited too: to parallel at first, and
 // to one at a time after too many failures, so that a delay cannot be followed by
 // a burst. The caller passes the outcome to finish.
-func (l *limiter) start(key string, parallel int) (finish func(failed bool), retryAfter time.Duration, ok bool) {
+func (l *limiter) start(key string, parallel int) (finish func(failed bool), retryAfter time.Duration, refusal *server.APIError) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	a := l.find(key)
 	if wait := l.remaining(a); wait > 0 {
-		return nil, wait, false
+		return nil, wait, errTooManyAttempts
 	}
 	if a.failed >= l.free {
 		parallel = 1
 	}
 	if a.running >= parallel {
-		return nil, time.Second, false
+		return nil, time.Second, errTooManyParallel
 	}
 	a.running++
 	return func(failed bool) {
@@ -77,7 +78,7 @@ func (l *limiter) start(key string, parallel int) (finish func(failed bool), ret
 			a.failed++
 			a.last = time.Now()
 		}
-	}, 0, true
+	}, 0, nil
 }
 
 // reservation is an attempt counted by take.
@@ -155,59 +156,70 @@ func (l *limiter) remaining(a *attempts) time.Duration {
 	return min(delay, max(0, delay-time.Since(a.last)))
 }
 
+// attempt is one check of a secret. It holds places in the limits until end,
+// which must be deferred so that a panic cannot keep them.
+type attempt struct {
+	service       *Service
+	finishAddress func(failed bool)
+	account       reservation // Its limiter is nil if there is no account.
+	succeeded     bool
+}
+
+// outcome records how the attempt went. Without it, it counts as failed.
+func (a *attempt) outcome(ctx context.Context, err error) { a.succeeded = !countsAsFailure(ctx, err) }
+
+func (a *attempt) end() {
+	<-a.service.attempts
+	a.finishAddress(!a.succeeded)
+	if a.succeeded && a.account.limiter != nil {
+		a.account.refund()
+	}
+}
+
 // throttle slows down password guessing, before any hashing. Failures from one
 // address make further attempts from it be refused for a while. Failures on one
 // account, from anywhere, only make attempts on it wait: refusing them would let
 // an attacker lock its owner out.
 //
-// If it returns false, the request has been answered. Otherwise the caller must
-// pass the outcome of the attempt to done.
-func (s *Service) throttle(w http.ResponseWriter, r *http.Request, email string) (done func(error), ok bool) {
-	ctx := r.Context()
-	addressDone, ok := s.throttleAddress(w, r)
+// If it returns false, the request has been answered.
+func (s *Service) throttle(w http.ResponseWriter, r *http.Request, email string) (*attempt, bool) {
+	a, ok := s.throttleAddress(w, r)
 	if !ok {
 		return nil, false
 	}
 	// Hashed because the client chooses its length.
 	digest := sha256.Sum256([]byte(email))
-	account, wait := s.accounts.take(string(digest[:]))
-	if err := sleep(ctx, wait); err != nil {
-		addressDone(err)
+	var wait time.Duration
+	a.account, wait = s.accounts.take(string(digest[:]))
+	if err := sleep(r.Context(), wait); err != nil {
+		a.end()
 		s.fail(w, r, err)
 		return nil, false
 	}
-	return func(err error) {
-		addressDone(err)
-		if !countsAsFailure(ctx, err) {
-			account.refund()
-		}
-	}, true
+	return a, true
 }
 
 // throttleAddress is throttle for secrets that belong to no account. It also
 // bounds the attempts in progress in total, because each keeps its request in
 // memory while it waits.
-func (s *Service) throttleAddress(w http.ResponseWriter, r *http.Request) (done func(error), ok bool) {
+func (s *Service) throttleAddress(w http.ResponseWriter, r *http.Request) (*attempt, bool) {
 	select {
 	case s.attempts <- struct{}{}:
 	default:
-		s.warn(r, "too many attempts in progress")
+		s.warn(r, "attempt refused", slog.String("reason", errBusy.Code))
 		w.Header().Set("Retry-After", "1")
 		s.fail(w, r, errBusy)
 		return nil, false
 	}
-	finish, retryAfter, ok := s.addresses.start(addressKey(server.ClientIP(r.Context())), parallelPerAddress)
-	if !ok {
+	finish, retryAfter, refusal := s.addresses.start(addressKey(server.ClientIP(r.Context())), parallelPerAddress)
+	if refusal != nil {
 		<-s.attempts
-		s.warn(r, "too many attempts")
+		s.warn(r, "attempt refused", slog.String("reason", refusal.Code))
 		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(retryAfter.Seconds()))))
-		s.fail(w, r, errTooManyAttempts)
+		s.fail(w, r, refusal)
 		return nil, false
 	}
-	return func(err error) {
-		<-s.attempts
-		finish(countsAsFailure(r.Context(), err))
-	}, true
+	return &attempt{service: s, finishAddress: finish}, true
 }
 
 // countsAsFailure includes abandoned attempts, because otherwise disconnecting

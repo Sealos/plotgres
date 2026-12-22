@@ -73,24 +73,84 @@ func TestStalledBodiesUseLittleMemory(t *testing.T) {
 // Attempts wait in the account delay and for hashing, with their password.
 func TestWaitingAttemptsUseLittleMemory(t *testing.T) {
 	a := newApp(t)
-	a.addresses = newLimiter(20, time.Second, time.Minute)
+	a.hasher.timeout = time.Minute
 	resume := make(chan struct{})
 	a.watchHashing(func() { <-resume })
 
-	body := `{"email":"admin@example.com","password":"` + strings.Repeat("x", 1<<20-100) + `"}`
+	const refused = 200
+	// The longest password, in the longest encoding.
+	body := `{"email":"nobody@example.com","password":"` + strings.Repeat(`\ud83d\ude00`, maxPasswordLength) + `"}`
+	if len(body) > 16<<10 {
+		t.Fatalf("the body has %d bytes, so it would be refused earlier", len(body))
+	}
 	before := heap()
+	codes := make(chan int, parallelAttempts+refused)
 	var wg sync.WaitGroup
-	for i := range 300 {
+	for i := range parallelAttempts + refused {
 		wg.Go(func() {
 			r := httptest.NewRequest("POST", "/api/session", strings.NewReader(body))
 			r.RemoteAddr = fmt.Sprintf("198.51.100.%d:1", i%60)
 			r.Header.Set("Content-Type", "application/json")
-			a.handler.ServeHTTP(httptest.NewRecorder(), r)
+			w := httptest.NewRecorder()
+			a.handler.ServeHTTP(w, r)
+			codes <- w.Code
 		})
 	}
 	defer wg.Wait()
-	defer close(resume)
-	assertHeapStaysSmall(t, before, time.Second)
+	resumeOnce := sync.OnceFunc(func() { close(resume) })
+	defer resumeOnce()
+
+	eventually(t, "the attempts beyond the limit are refused", func() bool { return len(codes) == refused })
+	if waiting := len(a.attempts); waiting != parallelAttempts {
+		t.Errorf("%d attempts wait, want %d", waiting, parallelAttempts)
+	}
+	assertHeapStaysSmall(t, before, 300*time.Millisecond)
+	for range refused {
+		if code := <-codes; code != http.StatusServiceUnavailable {
+			t.Errorf("status = %d beyond the limit", code)
+		}
+	}
+	resumeOnce()
+	for range parallelAttempts {
+		if code := <-codes; code != http.StatusUnauthorized {
+			t.Errorf("status = %d", code)
+		}
+	}
+}
+
+func TestPanicsReleaseTheirPlace(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	a.administrator()
+	a.attempts = make(chan struct{}, 1)
+	a.watchHashing(func() { panic("hash") })
+	a.client().signIn(adminEmail, adminPassword).want(http.StatusInternalServerError)
+	a.watchHashing(nil)
+	a.client().signIn(adminEmail, adminPassword).want(http.StatusOK)
+}
+
+func TestParallelLimitIsNotReportedAsFailures(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	a.administrator()
+	resume := make(chan struct{})
+	a.watchHashing(func() { <-resume })
+	var wg sync.WaitGroup
+	for range parallelPerAddress {
+		wg.Go(func() {
+			if code := a.client().signIn(adminEmail, adminPassword).Code; code != http.StatusOK {
+				t.Errorf("status = %d", code)
+			}
+		})
+	}
+	eventually(t, "the attempts are in progress", func() bool { return len(a.attempts) == parallelPerAddress })
+	w := a.client().signIn(adminEmail, adminPassword)
+	w.wantError(http.StatusTooManyRequests, "too_many_parallel_attempts")
+	if strings.Contains(w.Body.String(), "failed") {
+		t.Errorf("the message speaks of failures: %s", w.Body)
+	}
+	close(resume)
+	wg.Wait()
 }
 
 func TestTooLongPasswordsAreRefusedAtOnce(t *testing.T) {

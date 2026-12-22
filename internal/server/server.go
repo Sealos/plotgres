@@ -78,6 +78,7 @@ func newServer(options Options, readTimeout, writeTimeout time.Duration) (*Serve
 			// installs a writer that limits each write instead.
 			IdleTimeout:    idleTimeout,
 			MaxHeaderBytes: maxHeaderSize,
+			ConnState:      trackIdle,
 			ErrorLog:       slog.NewLogLogger(options.Logger.Handler(), slog.LevelWarn),
 		},
 	}, nil
