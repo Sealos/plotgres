@@ -87,7 +87,7 @@ export function SignedInLayout() {
           leave();
         }}
       >
-        <p>Something you wrote or changed in this tab is not saved. Signing out discards it.</p>
+        <p>Something you wrote or changed in this tab is not saved. Signing out discards it, also in your other tabs.</p>
       </ConfirmDialog>
       <DashboardDialog open={dialog === "dashboard"} onClose={close} />
     </ConnectionsContext>

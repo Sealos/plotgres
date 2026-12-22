@@ -29,6 +29,11 @@ it("has the error of PostgreSQL, also after some rows", async () => {
   });
 });
 
+it("has the identifier of a request that the server log says more about", async () => {
+  answer(() => ndjson([{ ...lastLine, error: { code: "internal_error", message: "Something went wrong.", request_id: "R1" } }]));
+  expect(await start()).toMatchObject({ error: { requestId: "R1" } });
+});
+
 it("does not take a cut stream for a whole result", async () => {
   answer(() => ndjson([header, ["1"]]));
   expect(await start()).toMatchObject({ state: "failed", error: { message: expect.stringContaining("connection was lost") as string } });

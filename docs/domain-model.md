@@ -19,6 +19,7 @@ This document defines Plotgres vocabulary, metadata schema and permission rules.
 | **Filter** | A dashboard-wide input, mapped to parameters of its cards. |
 | **Share link** | A revocable secret URL that shows one dashboard without signing in. |
 | **Execution** | One run of a query. The history is a list of executions. |
+| **Audit event** | Something that a person did, such as signing in or changing a role. |
 | **Metadata database** | The PostgreSQL database where Plotgres stores all of the above. |
 
 ## Relationships
@@ -69,9 +70,10 @@ All tables live in the `plotgres` schema of the metadata database. Primary keys 
 | `dashboard_filters` | dashboard_id, position, name, label, type, default_value |
 | `filter_mappings` | filter_id, card_id, parameter_name |
 | `share_links` | dashboard_id, token_hash, created_by, expires_at, revoked_at |
-| `executions` | user_id or share_link_id, connection_id, question_id, kind, sql, status, sqlstate, row_count, duration_ms, started_at, last_seen_at |
-| `audit_events` | actor_id, action, target_type, target_id, target_name, ip_address, occurred_at |
-| `instance_settings` | one row: public_links_enabled, retention periods, setup_token_hash |
+| `executions` | user_id or share_link_id, connection_id, question_id, kind, sql, status, sqlstate, row_count, duration_ms, started_at, last_seen_at, cancel_requested_at |
+| `audit_events` | occurred_at, action, actor_id, actor_name, target_kind, target_id, target_name, connection_id, connection_name, ip_address |
+| `audit_event_changes` | event_id, position, field, old_value, new_value |
+| `instance_settings` | one row: public_links_enabled, setup_token_hash |
 
 Rules that the schema alone does not express:
 
@@ -81,6 +83,9 @@ Rules that the schema alone does not express:
 - An execution belongs to a user or to a share link, never both. Runs from a link can be traced to that link.
 - Parameter values are not stored in `executions`, because they may be personal data.
 - The instance that runs an execution renews its `last_seen_at`. An execution that nobody renews ends as `interrupted`, so a crash leaves none running.
+- An execution is cancelled by the instance that runs it. Others ask it with `cancel_requested_at`.
+- Audit events refer to nothing with foreign keys, because they outlive it. They are stored in the transaction of the change.
+- Executions and audit events are deleted after a time that is [configured](configuration.md#history-and-audit-log).
 - Query results are never stored. Every view runs the query, so there is no saved result to protect.
 - Questions and dashboards carry a `version`. Saving with an old version fails instead of overwriting someone else's edit.
 - Deleting a connection that still has questions is refused. Deleting a question that is on a dashboard leaves a card that says so, without its title.

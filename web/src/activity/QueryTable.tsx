@@ -1,0 +1,95 @@
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { Link } from "react-router";
+
+import type { HistoryEntry } from "../api/types";
+import { exactTime } from "../app/time";
+import { TimeAgo } from "../app/TimeAgo";
+import { withoutExplain } from "../questions/explain";
+import { statusNames } from "../runs/history";
+import { Badge, Dialog, type ListColumn, ListTable } from "../ui";
+import { formatDuration } from "../workspace/execution";
+import styles from "./activity.module.css";
+
+/** Why there is no SQL. Whoever may see it depends on the access, also for administrators whose role just changed. */
+const hidden = "The SQL is hidden, because your access does not allow you to see it.";
+
+interface QueryTableProps {
+  label: string;
+  entries: readonly HistoryEntry[];
+  /** After the query, the person and the connection. */
+  columns: readonly ListColumn<HistoryEntry>[];
+  /** Shown if there are none. */
+  empty: ReactNode;
+}
+
+/** Queries with the person and the connection. Pressing one shows all of it. */
+export function QueryTable({ label, entries, columns, empty }: QueryTableProps) {
+  const [shown, setShown] = useState<HistoryEntry>();
+  const region = useRef<HTMLDivElement>(null);
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    // The query can have left the list while its details were open, and its button with it.
+    if (wasOpen.current && shown === undefined && document.activeElement === document.body) {
+      region.current?.focus();
+    }
+    wasOpen.current = shown !== undefined;
+  }, [shown]);
+  return (
+    <div ref={region} tabIndex={-1} className={styles.region}>
+      {entries.length === 0 ? empty : <ListTable
+        label={label}
+        items={entries}
+        keyOf={({ id }) => id}
+        columns={[
+          { header: "Query", cell: (entry) => <QueryCell entry={entry} onOpen={() => { setShown(entry); }} /> },
+          { header: "Person", cell: ({ user }) => user.name, wideOnly: true },
+          { header: "Connection", cell: ({ connection }) => connection?.name ?? "Deleted", wideOnly: true },
+          ...columns,
+        ]}
+      />}
+      <Dialog open={shown !== undefined} wide title="Query" onClose={() => { setShown(undefined); }}>
+        {shown !== undefined && <Details entry={shown} />}
+      </Dialog>
+    </div>
+  );
+}
+
+function QueryCell({ entry: { sql, user, connection, question, started_at }, onOpen }: { entry: HistoryEntry; onOpen: () => void }) {
+  const query = sql === null ? undefined : withoutExplain(sql);
+  return (
+    <>
+      <button type="button" className={styles.query} aria-haspopup="dialog" onClick={onOpen}>
+        {query === undefined ? "SQL hidden" : <code>{query.sql}</code>}
+      </button>
+      {query?.explained === true && <Badge>Plan</Badge>}
+      {question !== null && <span className={styles.detail}>{question.name}</span>}
+      <span className={styles.phoneFacts}>
+        <span>{user.name}</span>
+        {connection !== null && <span>{connection.name}</span>}
+        <TimeAgo time={started_at} />
+      </span>
+    </>
+  );
+}
+
+function Details({ entry }: { entry: HistoryEntry }) {
+  const { sql, sql_cut, user, connection, question, status, sqlstate, started_at, duration_ms, row_count } = entry;
+  const facts: [string, ReactNode][] = [
+    ["Person", user.name],
+    ["Connection", connection?.name ?? "Deleted"],
+    ...(question === null ? [] : [["Question", <Link key="question" to={`/questions/${question.id}`}>{question.name}</Link>] satisfies [string, ReactNode]]),
+    ["Status", sqlstate === null ? statusNames[status] : `${statusNames[status]}, SQLSTATE ${sqlstate}`],
+    ["Started", exactTime(started_at)],
+    ...(duration_ms === null ? [] : [["Duration", formatDuration(duration_ms)] satisfies [string, ReactNode]]),
+    ...(row_count === null ? [] : [["Rows", row_count.toLocaleString("en")] satisfies [string, ReactNode]]),
+  ];
+  return (
+    <>
+      <dl className={styles.facts}>
+        {facts.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}
+      </dl>
+      {sql === null ? <p>{hidden}</p> : <pre className={styles.sql} tabIndex={0} role="region" aria-label="SQL">{withoutExplain(sql).sql}</pre>}
+      {sql_cut && <p>This is only the beginning of the SQL.</p>}
+    </>
+  );
+}

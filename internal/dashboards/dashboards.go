@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/audit"
 	"github.com/Sealos/plotgres/internal/questions"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
@@ -218,11 +219,17 @@ func (s *Service) delete(w http.ResponseWriter, r *http.Request) {
 	id, err := access.PathID(r, "id")
 	if err == nil {
 		err = store.InTx(ctx, s.db, func(tx pgx.Tx) error {
-			tag, err := tx.Exec(ctx, "DELETE FROM plotgres.dashboards WHERE id = $1", id)
-			if err == nil && tag.RowsAffected() == 0 {
+			var name string
+			err := tx.QueryRow(ctx, "DELETE FROM plotgres.dashboards WHERE id = $1 RETURNING name", id).Scan(&name)
+			if errors.Is(err, pgx.ErrNoRows) {
 				return access.ErrNotFound
 			}
-			return err
+			if err != nil {
+				return err
+			}
+			return audit.Record(ctx, tx, audit.Event{
+				Action: audit.DashboardDeleted, Actor: audit.CurrentUser(ctx), Target: audit.Dashboard(id, name),
+			})
 		})
 	}
 	if err != nil {

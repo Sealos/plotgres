@@ -1,0 +1,172 @@
+// Package audit records what people did, for administrators. The other packages
+// record their events in the transaction of the change, so there is never one
+// without the other.
+package audit
+
+import (
+	"context"
+	"fmt"
+	"net/netip"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Sealos/plotgres/internal/retention"
+	"github.com/Sealos/plotgres/internal/server"
+)
+
+// Action is what happened.
+type Action string
+
+// The values are stored in the metadata database. Each one also needs a kind below,
+// and words in web/src/activity/audit.ts.
+const (
+	SignedIn      Action = "signed_in"
+	SignInFailed  Action = "sign_in_failed"
+	SignedOut     Action = "signed_out"
+	SessionsEnded Action = "sessions_ended"
+
+	SetupCompleted      Action = "setup_completed"
+	UserCreated         Action = "user_created"
+	UserChanged         Action = "user_changed"
+	PasswordChanged     Action = "password_changed"
+	PasswordSet         Action = "password_set" // by an administrator
+	PasswordLinkCreated Action = "password_link_created"
+	PasswordReset       Action = "password_reset"  // replaced by a link
+	PasswordChosen      Action = "password_chosen" // with a link
+
+	AccessGranted Action = "access_granted"
+	AccessRemoved Action = "access_removed"
+
+	ConnectionCreated Action = "connection_created"
+	ConnectionChanged Action = "connection_changed"
+	ConnectionDeleted Action = "connection_deleted"
+
+	ResultExported Action = "result_exported"
+
+	QuestionDeleted  Action = "question_deleted"
+	DashboardDeleted Action = "dashboard_deleted"
+)
+
+// kinds group the actions, to filter by them.
+var kinds = map[string][]Action{
+	"sign_in":    {SignedIn, SignInFailed, SignedOut, SessionsEnded},
+	"user":       {SetupCompleted, UserCreated, UserChanged, PasswordChanged, PasswordSet, PasswordLinkCreated, PasswordReset, PasswordChosen},
+	"access":     {AccessGranted, AccessRemoved},
+	"connection": {ConnectionCreated, ConnectionChanged, ConnectionDeleted},
+	"export":     {ResultExported},
+	"deletion":   {ConnectionDeleted, QuestionDeleted, DashboardDeleted},
+}
+
+// Named is something at the time of the event.
+type Named struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// Target is what something was done to.
+type Target struct {
+	Kind string `json:"kind"`
+	Named
+}
+
+// User is a target.
+func User(id, name string) *Target { return &Target{"user", Named{id, name}} }
+
+// Connection is a target.
+func Connection(id, name string) *Target { return &Target{"connection", Named{id, name}} }
+
+// Question is a target.
+func Question(id, name string) *Target { return &Target{"question", Named{id, name}} }
+
+// Dashboard is a target.
+func Dashboard(id, name string) *Target { return &Target{"dashboard", Named{id, name}} }
+
+// Change is a field that has a new value. The values are nil unless they decide what
+// someone may do. Never give those of a secret, or of what could contain one.
+type Change struct {
+	Field string  `json:"field"`
+	Old   *string `json:"old"`
+	New   *string `json:"new"`
+}
+
+// Changed is a change whose values are worth recording.
+func Changed(field, before, after string) Change { return Change{field, &before, &after} }
+
+// Event is what is recorded, together with the time and the address of the client.
+type Event struct {
+	Action Action
+	// Actor is nil if nobody was signed in.
+	Actor *Named
+	// Target is nil if it is the actor.
+	Target *Target
+	// Connection is the one that is involved, if it is not the target.
+	Connection *Named
+	Changes    []Change
+}
+
+// CurrentUser is the actor of an event on a route that needs a session.
+func CurrentUser(ctx context.Context) *Named {
+	user := server.CurrentUser(ctx)
+	return &Named{user.ID, user.Name}
+}
+
+// Record stores an event. ctx is the one of the request.
+func Record(ctx context.Context, tx pgx.Tx, e Event) error {
+	target := e.Target
+	if target == nil {
+		target = &Target{}
+	}
+	fields, before, after := make([]string, len(e.Changes)), make([]*string, len(e.Changes)), make([]*string, len(e.Changes))
+	for i, change := range e.Changes {
+		fields[i], before[i], after[i] = change.Field, change.Old, change.New
+	}
+	actorID, actorName := e.Actor.columns()
+	targetID, targetName := target.columns()
+	connectionID, connectionName := e.Connection.columns()
+	_, err := tx.Exec(ctx, `
+		WITH event AS (
+			INSERT INTO plotgres.audit_events (action, actor_id, actor_name, target_kind, target_id, target_name,
+				connection_id, connection_name, ip_address)
+			VALUES ($1, $2, $3, nullif($4, ''), $5, $6, $7, $8, $9)
+			RETURNING id)
+		INSERT INTO plotgres.audit_event_changes (event_id, position, field, old_value, new_value)
+		SELECT event.id, c.position, c.field, c.old_value, c.new_value
+		FROM event, unnest($10::text[], $11::text[], $12::text[]) WITH ORDINALITY AS c (field, old_value, new_value, position)`,
+		e.Action, actorID, actorName, target.Kind, targetID, targetName, connectionID, connectionName, address(ctx),
+		fields, before, after)
+	if err != nil {
+		return fmt.Errorf("record the event %s: %w", e.Action, err)
+	}
+	return nil
+}
+
+func (n *Named) columns() (id, name *string) {
+	if n == nil || n.ID == "" {
+		return nil, nil
+	}
+	return &n.ID, &n.Name
+}
+
+// address returns nil if the address of the client is unknown.
+func address(ctx context.Context) *netip.Addr {
+	parsed, err := netip.ParseAddr(server.ClientIP(ctx))
+	if err != nil {
+		return nil
+	}
+	// PostgreSQL has no place for the zone of a link-local address.
+	parsed = parsed.WithZone("")
+	return &parsed
+}
+
+// maxFailedSignIns bounds what strangers can write. It is a limit of its own, so that
+// nobody can push other events out by failing to sign in.
+const maxFailedSignIns = 100_000
+
+// Retention returns how long events are kept.
+func Retention(days int) []retention.Rule {
+	return []retention.Rule{
+		{Name: "audit events", Table: "plotgres.audit_events", Time: "occurred_at", Days: days},
+		{Name: "failed sign-ins", Table: "plotgres.audit_events", Time: "occurred_at",
+			Where: "action = '" + string(SignInFailed) + "'", Rows: maxFailedSignIns},
+	}
+}

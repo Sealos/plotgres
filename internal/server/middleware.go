@@ -44,7 +44,8 @@ const (
 	userKey
 )
 
-func requestID(ctx context.Context) string {
+// RequestID identifies the request in log entries and in error answers.
+func RequestID(ctx context.Context) string {
 	id, _ := ctx.Value(requestIDKey).(string)
 	return id
 }
@@ -58,7 +59,7 @@ func ClientIP(ctx context.Context) string {
 
 // RequestAttrs identifies the request in log entries.
 func RequestAttrs(ctx context.Context) []slog.Attr {
-	return []slog.Attr{slog.String("request_id", requestID(ctx)), slog.String("client_ip", ClientIP(ctx))}
+	return []slog.Attr{slog.String("request_id", RequestID(ctx)), slog.String("client_ip", ClientIP(ctx))}
 }
 
 // withRequestID always creates the identifier, because one sent by the client
@@ -96,7 +97,7 @@ func withLogging(logger *slog.Logger, trustedProxies []netip.Prefix, writeTimeou
 			}
 			logger.LogAttrs(r.Context(), level, message,
 				outcome,
-				slog.String("request_id", requestID(r.Context())),
+				slog.String("request_id", RequestID(r.Context())),
 				slog.String("method", r.Method),
 				// The mux sets Pattern on this same request while serving it.
 				slog.String("route", r.Pattern),
@@ -173,7 +174,7 @@ func withRecovery(logger *slog.Logger, next http.Handler) http.Handler {
 				panic(reason)
 			}
 			logger.LogAttrs(r.Context(), slog.LevelError, "panic",
-				slog.String("request_id", requestID(r.Context())),
+				slog.String("request_id", RequestID(r.Context())),
 				slog.String("reason", fmt.Sprint(reason)),
 				slog.String("stack", string(debug.Stack())),
 			)

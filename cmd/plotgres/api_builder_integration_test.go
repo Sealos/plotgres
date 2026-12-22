@@ -372,3 +372,26 @@ func TestLargeDefinitions(t *testing.T) {
 	}
 	a.admin.send("POST", "/api/connections/"+id+"/builder/run", object{"definition": with(countItems, "filters", make([]object, 20_000))}).want(http.StatusRequestEntityTooLarge)
 }
+
+// Exports and deletions of built questions are in the audit log like those of others.
+func TestBuiltQuestionsAreAudited(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.createItems()
+	id := a.connection()
+	editor := a.person("Edda", server.RoleEditor)
+	a.grant(id, editor, access.Explore)
+	question := editor.send("POST", "/api/questions", builtOn(id, countItems, "name", "Items")).want(http.StatusCreated).id()
+	editor.send("POST", "/api/connections/"+id+"/builder/export", object{"definition": countItems}).want(http.StatusOK)
+	editor.send("POST", "/api/questions/"+question+"/export", object{}).want(http.StatusOK)
+	editor.send("DELETE", "/api/questions/"+question, nil).want(http.StatusNoContent)
+	var got []string
+	for _, event := range a.admin.events("?user_id=" + editor.id) {
+		if event["actor"].(object)["id"] == editor.id {
+			got = append(got, describe(event))
+		}
+	}
+	if want := "Edda question_deleted question=Items @Shop, Edda result_exported question=Items @Shop, Edda result_exported connection=Shop"; strings.Join(got, ", ") != want {
+		t.Errorf("events = %q\nwant %q", got, want)
+	}
+}

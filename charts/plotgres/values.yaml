@@ -75,6 +75,13 @@ settings:
   exportMaxRows: null
   # PLOTGRES_EXPORT_MAX_MEGABYTES: size of one CSV export. Default: 1000.
   exportMaxMegabytes: null
+  # PLOTGRES_HISTORY_DAYS: how long the history of queries is kept. Default: 90.
+  historyDays: null
+  # PLOTGRES_HISTORY_MAX_ROWS: how many queries it has at most. Default: 500000,
+  # which take about 400 MB in the database of Plotgres.
+  historyMaxRows: null
+  # PLOTGRES_AUDIT_DAYS: how long the audit log is kept. Default: 365.
+  auditDays: null
   # PLOTGRES_LOG_LEVEL: debug, info, warn or error. Default: info.
   logLevel: ""
   # PLOTGRES_LISTEN_ADDRESS: port in the container, as ":8080", which is the default,

@@ -77,6 +77,28 @@ func TestLoadExportLimits(t *testing.T) {
 	}
 }
 
+func TestLoadRetention(t *testing.T) {
+	cfg, err := Load(env(nil))
+	if err != nil || cfg.HistoryDays != 90 || cfg.HistoryRows != 500_000 || cfg.AuditDays != 365 {
+		t.Errorf("defaults = %d days, %d rows, %d days, %v", cfg.HistoryDays, cfg.HistoryRows, cfg.AuditDays, err)
+	}
+	cfg, err = Load(env(map[string]string{"PLOTGRES_HISTORY_DAYS": "7", "PLOTGRES_HISTORY_MAX_ROWS": "8", "PLOTGRES_AUDIT_DAYS": "36500"}))
+	if err != nil || cfg.HistoryDays != 7 || cfg.HistoryRows != 8 || cfg.AuditDays != 36_500 {
+		t.Errorf("limits = %d days, %d rows, %d days, %v", cfg.HistoryDays, cfg.HistoryRows, cfg.AuditDays, err)
+	}
+	// 0 could mean nothing or everything, so it is refused.
+	for _, name := range []string{"PLOTGRES_HISTORY_DAYS", "PLOTGRES_HISTORY_MAX_ROWS", "PLOTGRES_AUDIT_DAYS"} {
+		for _, value := range []string{"0", "-1", "1.5", "forever", "99999999999"} {
+			if _, err := Load(env(map[string]string{name: value})); err == nil || !strings.Contains(err.Error(), name) {
+				t.Errorf("%s=%s gives %v", name, value, err)
+			}
+		}
+	}
+	if _, err := Load(env(map[string]string{"PLOTGRES_AUDIT_DAYS": "36501"})); err == nil {
+		t.Error("more than 100 years are accepted")
+	}
+}
+
 func TestPublicOriginIsWrittenAsBrowsersDo(t *testing.T) {
 	tests := map[string]string{
 		"":                               "",

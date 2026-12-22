@@ -32,6 +32,7 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `POST /api/dashboards/{id}/cards/{card_id}/run` | any | `view` |
 | `GET /api/executions` (one's own), `POST /api/executions/{id}/cancel` | any | |
 | `GET /api/executions/all` | administrator | |
+| `GET /api/audit-events` | administrator | |
 
 The header `Plotgres-User-Id` can name the user for whom a request is sent. If the session belongs to someone else, because all tabs of a browser share one, the answer is 409 `other_user` and nothing is done. The web app always sends it, except to sign in and to ask who is signed in.
 
@@ -133,11 +134,11 @@ The `run` routes answer with `application/x-ndjson`: one JSON value in each line
 3. An array is a row. Each value is PostgreSQL's text, or `null`.
 4. The last line is an object with `row_count`. If it is missing, the connection was lost and the result is incomplete.
    - `truncated` is true if rows are missing at the end. `truncation_reason` is then `row_limit`, `byte_limit` or `row_too_large`.
-   - `error` is there if the query failed, also after some rows. It has a `code` and a `message`. For an error of PostgreSQL, the code is `sql_error`, and `sqlstate` is there too. Without the access to change the question, the `message` is a general one, because those of PostgreSQL quote the query. With it, there can also be `detail`, `hint` and `position`, which counts characters (Unicode code points, not UTF-16 units) of the SQL as it was written, from 1. Built questions have no `position`. Texts of PostgreSQL that are longer than 10,000 bytes are cut and end with `…`.
+   - `error` is there if the query failed, also after some rows. It has a `code` and a `message`. For an error of PostgreSQL, the code is `sql_error`, and `sqlstate` is there too. Without the access to change the question, the `message` is a general one, because those of PostgreSQL quote the query. If the server log says more about it, there is a `request_id` to find it. With that access, there can also be `detail`, `hint` and `position`, which counts characters (Unicode code points, not UTF-16 units) of the SQL as it was written, from 1. Built questions have no `position`. Texts of PostgreSQL that are longer than 10,000 bytes are cut and end with `…`.
 
 Problems that are known before the query starts, such as a missing parameter, have an HTTP status and the usual error body instead. Once the query is accepted, the status is 200 whatever happens.
 
-The header `Plotgres-Execution-Id` arrives before the first row, so a slow query can be cancelled with `POST /api/executions/{id}/cancel`. Closing the connection cancels it too. Only the instance that runs a query can cancel it: with several instances behind a load balancer, close the connection.
+The header `Plotgres-Execution-Id` arrives before the first row, so a slow query can be cancelled with `POST /api/executions/{id}/cancel`. Closing the connection cancels it too. Everyone can cancel their own queries, and administrators those of everyone. Any other query gets 404, as if it did not run. The answer is 204. If another instance runs the query, that one stops it about a second later, unless it ends by itself before.
 
 The first row is sent at once, and later ones at most 50 milliseconds after they arrive. PostgreSQL itself holds back about 8 KB of rows until it has more or the query ends.
 
@@ -152,6 +153,32 @@ The `export` routes take the same bodies as `run`, and answer with a CSV file wi
 
 ## History
 
-Entries come newest first, at most 50 at a time, and fewer if they have more than 1 MB of SQL together. `next_before` is the value of `?before=` for the next page. What the user's current access does not allow is `null`: without `view` an entry has only its status, SQLSTATE, start and duration, and the SQL needs the level that its `kind` needs: `sql`, or `explore` if it was built.
+Entries come newest first, at most 50 at a time, and fewer if they have more than 1 MB of SQL together. `next_before` is the value of `?before=` for the next page, and has no other meaning. What the user's current access does not allow is `null`: without `view` an entry has only its status, SQLSTATE, start and duration, and the SQL needs the level that its `kind` needs: `sql`, or `explore` if it was built.
 
 `status` is `running`, `succeeded`, `failed`, `canceled`, `timed_out` or `interrupted`. The last one means that the instance running the query stopped without recording its end. This is noticed after two minutes.
+
+`GET /api/executions/all` has the queries of everyone. It takes `user_id`, `connection_id` and `status`, and `order=slowest` for those that took longest, which leaves out the ones without a duration. `status=running&order=oldest` has all running queries at once, the oldest first. Their SQL is cut after 10,000 characters, and after 200 once the entries before have more than 1 MB of it together. `sql_cut` says so. An administrator sees the SQL of everyone, because their level is `sql` on every connection.
+
+Old entries are deleted, see [Configuration](configuration.md#history-and-audit-log).
+
+## Audit events
+
+`GET /api/audit-events` answers with `events`, newest first and 50 at a time, and `next_before` as the history does.
+
+```json
+{
+  "id": "9d2b…", "occurred_at": "2026-01-31T09:30:00Z", "action": "user_changed",
+  "actor": {"id": "5b1e…", "name": "Ada"},
+  "target": {"kind": "user", "id": "0f3c…", "name": "Bo"},
+  "connection": null,
+  "changes": [{"field": "role", "old": "viewer", "new": "editor"}, {"field": "email", "old": null, "new": null}],
+  "ip_address": "192.0.2.1"
+}
+```
+
+- `actor` is null if nobody was signed in. `target` is null if it is the actor, and also after a failed sign-in with an unknown email. The email itself is not recorded.
+- `connection` is the one that is involved if it is not the target, for example that of an exported question.
+- `changes` names the fields. The values are there only for `role`, `active`, `access` and `default_access`.
+- Names are as they were at that time, and what they belong to can be gone.
+- `user_id` finds what a user did and what was done to them. `kind` is `sign_in`, `user`, `access`, `connection`, `export` or `deletion`. `from` and `to` are times such as `2026-01-31T00:00:00Z`, and `to` itself is not included.
+- `internal/audit/audit.go` lists the actions. A change that changes nothing has no event.

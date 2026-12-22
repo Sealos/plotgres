@@ -287,7 +287,7 @@ func TestBuilderComesToExistingQuestions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := migrate(t.Context(), pool, migrations[:7], logger); err != nil {
+	if err := migrate(t.Context(), pool, migrations[:8], logger); err != nil {
 		t.Fatal(err)
 	}
 	const add = `

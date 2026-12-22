@@ -119,7 +119,7 @@ func serveHostile(conn net.Conn, answer func(string, func(...string) error) bool
 				case strings.Contains(sql, "exposed"):
 					_ = send("NULL", "NULL", "NULL")
 				case strings.Contains(sql, "WITH RECURSIVE"):
-					_ = send("NULL", "NULL", "NULL", "NULL", "NULL", "NULL", "NULL")
+					_ = send("NULL", "NULL", "NULL", "NULL", "NULL", "NULL", "NULL", "NULL")
 				case strings.Contains(sql, "format_type"):
 					_ = send("23", "integer")
 				case strings.Contains(sql, "setseed"):
@@ -160,7 +160,7 @@ func TestHostileServer(t *testing.T) {
 		}
 	}
 	// Each part of the text of a statement of Plotgres, and how many columns it has.
-	statements := map[string]int{"server_version_num": 1, "exposed": 3, "pg_write_all_data": 7, "format_type": 2, "setseed": 2, "user's own": 1}
+	statements := map[string]int{"server_version_num": 1, "exposed": 3, "pg_write_all_data": 8, "format_type": 2, "setseed": 2, "user's own": 1}
 	for part, columns := range statements {
 		for name, answer := range map[string]func(func(...string) error){
 			"honest":        nil,

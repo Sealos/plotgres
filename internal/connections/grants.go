@@ -2,15 +2,14 @@ package connections
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/audit"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
 )
@@ -105,43 +104,71 @@ func (s *Service) setGrant(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, errInvalidAccess)
 		return
 	}
-	s.changeGrant(w, r, "access granted", func(ctx context.Context, tx pgx.Tx, connectionID, userID string) error {
-		_, err := tx.Exec(ctx, `
-			INSERT INTO plotgres.connection_grants (connection_id, user_id, access) VALUES ($1, $2, $3)
-			ON CONFLICT (connection_id, user_id) DO UPDATE SET access = excluded.access`, connectionID, userID, in.Access)
-		if missing := new(pgconn.PgError); errors.As(err, &missing) && missing.Code == "23503" { // foreign_key_violation
-			return access.ErrNotFound
-		}
-		return err
-	}, slog.String("access", string(in.Access)))
+	s.changeGrant(w, r, &in.Access)
 }
 
-func (s *Service) deleteGrant(w http.ResponseWriter, r *http.Request) {
-	s.changeGrant(w, r, "grant removed", func(ctx context.Context, tx pgx.Tx, connectionID, userID string) error {
-		tag, err := tx.Exec(ctx, "DELETE FROM plotgres.connection_grants WHERE connection_id = $1 AND user_id = $2", connectionID, userID)
-		if err == nil && tag.RowsAffected() == 0 {
-			return access.ErrNotFound
-		}
-		return err
-	})
-}
+func (s *Service) deleteGrant(w http.ResponseWriter, r *http.Request) { s.changeGrant(w, r, nil) }
 
-func (s *Service) changeGrant(w http.ResponseWriter, r *http.Request, event string,
-	change func(ctx context.Context, tx pgx.Tx, connectionID, userID string) error, attrs ...slog.Attr) {
+// changeGrant gives the user of the path a level, or removes their grant if it is nil.
+func (s *Service) changeGrant(w http.ResponseWriter, r *http.Request, level *access.Level) {
+	ctx := r.Context()
 	connectionID, err := access.PathID(r, "id")
 	var userID string
 	if err == nil {
 		userID, err = access.PathID(r, "user_id")
 	}
 	if err == nil {
-		err = s.asAdministrator(r, func(tx pgx.Tx) error {
-			return change(r.Context(), tx, connectionID, userID)
-		})
+		err = s.asAdministrator(r, func(tx pgx.Tx) error { return writeGrant(ctx, tx, connectionID, userID, level) })
 	}
 	if err != nil {
 		s.fail(w, r, fmt.Errorf("change grant: %w", err))
 		return
 	}
-	s.info(r, event, append(attrs, slog.String("connection_id", connectionID), slog.String("user_id", userID))...)
+	event, attrs := "grant removed", []slog.Attr{slog.String("connection_id", connectionID), slog.String("user_id", userID)}
+	if level != nil {
+		event, attrs = "access granted", append(attrs, slog.String("access", string(*level)))
+	}
+	s.info(r, event, attrs...)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func writeGrant(ctx context.Context, tx pgx.Tx, connectionID, userID string, level *access.Level) error {
+	// The locks make changes of these grants run one after the other, and keep both
+	// from being deleted.
+	var connection, user string
+	err := tx.QueryRow(ctx, `
+		SELECT c.name, u.name FROM plotgres.connections c, plotgres.users u WHERE c.id = $1 AND u.id = $2
+		FOR NO KEY UPDATE OF c FOR KEY SHARE OF u`, connectionID, userID).Scan(&connection, &user)
+	if err != nil {
+		return notFoundOr(err, "find the connection and the user")
+	}
+	var before *access.Level
+	err = tx.QueryRow(ctx, "SELECT (SELECT access FROM plotgres.connection_grants WHERE connection_id = $1 AND user_id = $2)",
+		connectionID, userID).Scan(&before)
+	if err != nil {
+		return err
+	}
+	action := audit.AccessGranted
+	if level != nil {
+		_, err = tx.Exec(ctx, `
+			INSERT INTO plotgres.connection_grants (connection_id, user_id, access) VALUES ($1, $2, $3)
+			ON CONFLICT (connection_id, user_id) DO UPDATE SET access = excluded.access`, connectionID, userID, *level)
+	} else {
+		if before == nil {
+			return access.ErrNotFound
+		}
+		action = audit.AccessRemoved
+		_, err = tx.Exec(ctx, "DELETE FROM plotgres.connection_grants WHERE connection_id = $1 AND user_id = $2", connectionID, userID)
+	}
+	if err != nil {
+		return err
+	}
+	if before != nil && level != nil && *before == *level {
+		return nil // Nothing changed.
+	}
+	return audit.Record(ctx, tx, audit.Event{
+		Action: action, Actor: audit.CurrentUser(ctx), Target: audit.User(userID, user),
+		Connection: &audit.Named{ID: connectionID, Name: connection},
+		Changes:    []audit.Change{{Field: "access", Old: (*string)(before), New: (*string)(level)}},
+	})
 }

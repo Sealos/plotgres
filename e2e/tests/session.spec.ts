@@ -99,7 +99,32 @@ test("a session that ends leads to the sign-in and back, without losing SQL", as
   await page.getByRole("menuitem", { name: "Sign out" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
-  expect(await page.evaluate(() => Object.keys(sessionStorage).filter((key) => key.startsWith("plotgres")))).toEqual([]);
+  expect(await page.evaluate(() => Object.keys(sessionStorage).filter((key) => key.startsWith("plotgres.draft")))).toEqual([]);
+});
+
+test("signing out takes unsaved SQL from the other tabs too", async ({ page, library, browserErrors }) => {
+  browserErrors.expect(/status of 401/);
+  const person = await library.user("editor");
+  const connection = await library.connection({ default_access: "sql" });
+  await signIn(page.context().request, person);
+  await page.goto(`/questions/new?connection=${connection.id}`);
+  const editor = page.getByRole("textbox", { name: "SQL of New question" });
+  await expect(editor).toBeFocused();
+  await page.keyboard.insertText("select 42 as answer");
+  await expect(page.getByText("Not saved")).toBeVisible();
+
+  const other = await page.context().newPage();
+  await other.goto("/dashboards");
+  await other.getByRole("button", { name: /^Account/ }).click();
+  await other.getByRole("menuitem", { name: "Sign out" }).click();
+  await expect(other.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  await page.getByLabel("Email").fill(person.email);
+  await page.getByLabel("Password", { exact: true }).fill(person.password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("link", { name: "Questions" }).click();
+  await expect(page.getByRole("heading", { name: "Questions" })).toBeVisible();
+  await expect(page.getByText("select 42 as answer")).toHaveCount(0);
 });
 
 test("nothing is saved as someone who signed in from another tab", async ({ page, library, browserErrors }) => {

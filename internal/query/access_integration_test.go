@@ -229,6 +229,7 @@ func TestWarnings(t *testing.T) {
 		"program":            {[]string{"GRANT pg_execute_server_program TO %r"}, false, []WarningCode{WarnExecuteProgram}},
 		"program by role":    {[]string{"ALTER ROLE %r NOINHERIT", "GRANT pg_execute_server_program TO %m", "GRANT %m TO %r"}, false, []WarningCode{WarnExecuteProgram}},
 		"read files":         {[]string{"GRANT pg_read_server_files TO %r"}, false, []WarningCode{WarnReadFiles}},
+		"read all data":      {[]string{"GRANT pg_read_all_data TO %r"}, false, []WarningCode{WarnReadAll}},
 		"write files":        {[]string{"GRANT pg_write_server_files TO %r"}, false, []WarningCode{WarnWriteFiles}},
 		"superuser":          {[]string{"ALTER ROLE %r SUPERUSER"}, false, []WarningCode{WarnExecuteProgram, WarnReadFiles, WarnReplication, WarnSuperuser, WarnWrite, WarnWriteFiles}},
 		"owner":              {[]string{"ALTER TABLE protected OWNER TO %m", "GRANT %m TO %r"}, true, []WarningCode{WarnRLSOwner, WarnWrite}},

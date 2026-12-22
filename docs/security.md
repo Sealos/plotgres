@@ -147,7 +147,7 @@ Some things remain that the query does not show. The role can change its own pas
 An administrator opens **Connections**, then **New connection**, and enters the host, the database and this role.
 
 - **TLS mode** starts at `verify-full`, which encrypts the connection and checks the certificate and the host. If your own authority or your cloud provider's signed the certificate, paste the certificate of that authority. With `require`, the connection is encrypted, but someone could pretend to be your server. With `disable`, the password and the data can be read on the way.
-- **Test connection** signs in and warns if the role is a superuser, can change data, can replicate, or can reach the files or programs of the server. It does not warn about `pg_read_all_data`, and does not find everything that [the query above](#check-what-the-role-can-do) finds.
+- **Test connection** signs in and warns if the role is a superuser, can change data, can replicate, can read everything through `pg_read_all_data`, or can reach the files or programs of the server. It does not find everything that [the query above](#check-what-the-role-can-do) finds.
 - Plotgres refuses a role that could read its own data, such as the hashes of passwords:
   - in the database that holds the tables of Plotgres, every role that can read them. This includes `pg_read_all_data`.
   - in every database of the same server, a superuser, and a role that can reach the files or programs of the server. On another server, Plotgres only warns about these.
@@ -183,7 +183,11 @@ Every editor can change and delete every dashboard. With the level Explore, an e
 
 ## What is recorded
 
-Plotgres records each query: who ran it, when, the SQL and the outcome, but not the result or the values of parameters. People who write SQL find their own queries in the editor. Administrators can get those of everybody through the [HTTP API](api.md#history), there is no page for it yet. **This history is never cleaned up.** Changes to users, connections and access are only in the log of the server, without names.
+Plotgres records each query: who ran it, when, the SQL and the outcome, but not the result or the values of parameters. People who write SQL find their own queries in the editor. Administrators see those of everybody under **Activity**, and can cancel the ones that run.
+
+The audit log, also under **Activity**, says who signed in or failed to, who changed users, connections and access, and who started an export or deleted something, with the time and the address. Of a changed connection it names the fields that changed, with the old and the new value only for the default access. It never has a password. An administrator of PostgreSQL can change it, so copy it elsewhere if you need proof against them.
+
+Old entries of both are deleted. [How long they are kept](configuration.md#history-and-audit-log) is a setting.
 
 ## What Plotgres does
 
