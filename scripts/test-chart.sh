@@ -36,8 +36,8 @@ cleanup() {
       # The log contains the setup token, which is worthless once the cluster is gone.
       kubectl --namespace plotgres logs --selector app.kubernetes.io/name=plotgres --all-containers --tail 50 || true
     fi
-    # On a busy machine, Docker sometimes needs a second attempt to stop the node.
-    for _ in 1 2 3; do
+    # On a busy machine, Docker sometimes needs several attempts to stop the node.
+    for _ in 1 2 3 4 5 6; do
       if [[ $(find_node) != "$node_id" ]]; then
         echo "$cluster is no longer the cluster that this run created, so it stays." >&2
         break
@@ -45,8 +45,13 @@ cleanup() {
       if kind delete cluster --name "$cluster" --kubeconfig "$KUBECONFIG"; then break; fi
       sleep 5
     done
+    if [[ $(find_node) == "$node_id" ]]; then
+      echo "The cluster is still there. Run: kind delete cluster --name $cluster" >&2
+      status=1
+    fi
   fi
   rm -rf "$work"
+  exit "$status"
 }
 trap cleanup EXIT
 
