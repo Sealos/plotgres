@@ -120,4 +120,6 @@ test("a user that controls the server needs a decision", async ({ page, library,
   await page.getByLabel(/^Password/).fill("plotgres");
   await page.getByRole("button", { name: "Test connection" }).click();
   await expect(page.getByText(/can reach the files of the server that stores the Plotgres metadata/)).toBeVisible();
+  await expect(page.getByRole("link", { name: /security\/#a-read-only-role-for-your-data/ })).toBeVisible();
+  await screenshot(page, "connection-refused-role");
 });

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { type ConnectionTest, type ConnectionValues, newConnection } from "./connection";
@@ -190,6 +190,16 @@ describe("connection form", () => {
     press("Save connection");
     expect(onTest).toHaveBeenCalledWith(stored);
     expect(onSave).toHaveBeenCalledWith({ ...stored, allowServerPrograms: true });
+  });
+
+  it("links to the guide, but to nothing else that a message names", () => {
+    const guide = "https://sealos.github.io/plotgres/security/#a-read-only-role-for-your-data";
+    setUp({ test: { state: "failed", message: `Role "x" is refused. See ${guide} for what to do.` } });
+    expect(screen.getByRole("link", { name: guide }).getAttribute("href")).toBe(guide);
+    expect(screen.getByText(/Role "x" is refused/).textContent).toBe(`Role "x" is refused. See ${guide} for what to do.`);
+    cleanup();
+    setUp({ test: { state: "failed", message: "The host https://other.example does not exist." } });
+    expect(screen.queryByRole("link")).toBeNull();
   });
 
   it("shows warnings, and says when the test is out of date", () => {

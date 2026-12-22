@@ -71,16 +71,21 @@ type RefusedError struct {
 	Role   string
 }
 
+// roleGuide shows how to create a role that Plotgres accepts. On managed services this is
+// often the only way, because the role that they give to customers can do too much.
+const roleGuide = "https://sealos.github.io/plotgres/security/#a-read-only-role-for-your-data"
+
 func (e *RefusedError) Error() string {
+	const advice = "See " + roleGuide + " for how to create a role that can only read"
 	switch e.Reason {
 	case RefusedMetadata:
-		return fmt.Sprintf("role %q can read the Plotgres metadata, including password hashes; use a role without that access", e.Role)
+		return fmt.Sprintf("role %q can read the Plotgres metadata, including password hashes. "+advice, e.Role)
 	case RefusedServerFiles:
-		return fmt.Sprintf("role %q can reach the files of the server that stores the Plotgres metadata; use a role without that access", e.Role)
+		return fmt.Sprintf("role %q can reach the files of the server that stores the Plotgres metadata, or give itself that right. "+advice, e.Role)
 	case RefusedServerPrograms:
-		return fmt.Sprintf("role %q can run programs or write files on the database server; use a role without that access, or allow it in the settings of this connection", e.Role)
+		return fmt.Sprintf("role %q can run programs or write files on the database server, or give itself that right. "+advice+". Or allow this one in the settings of the connection", e.Role)
 	case RefusedIdentity:
-		return fmt.Sprintf("role %q is not subject to row-level security; use a role that is not a superuser and has neither BYPASSRLS nor REPLICATION", e.Role)
+		return fmt.Sprintf("role %q is not subject to row-level security; use a role that is not a superuser and has neither BYPASSRLS nor REPLICATION. "+advice, e.Role)
 	case RefusedVersion:
 		return "the server must run PostgreSQL 14 or later"
 	}

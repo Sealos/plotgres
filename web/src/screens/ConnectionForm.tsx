@@ -315,6 +315,21 @@ function Section({ title, description, children }: { title: string; description:
   );
 }
 
+/** A message of the server, in which an address of the documentation is a link. Others stay text. */
+function WithLink({ text }: { text: string }) {
+  const [before = "", address, after] = text.split(/(https:\/\/sealos\.github\.io\/plotgres\/\S*)/);
+  if (address === undefined) {
+    return text;
+  }
+  return (
+    <>
+      {before}
+      <a href={address} target="_blank" rel="noreferrer">{address}</a>
+      {after}
+    </>
+  );
+}
+
 function TestResult({ test, outdated }: { test: ConnectionTest; outdated: boolean }) {
   if (test.state === "running") {
     return <p className={styles.running}>Connecting to the database…</p>;
@@ -326,7 +341,7 @@ function TestResult({ test, outdated }: { test: ConnectionTest; outdated: boolea
         <Icon name="error" />
         <div>
           <h3>The connection does not work</h3>
-          <p>{test.message}</p>
+          <p><WithLink text={test.message} /></p>
           {note}
         </div>
       </div>
