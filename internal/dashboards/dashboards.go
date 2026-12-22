@@ -208,6 +208,10 @@ func (s *Service) save(w http.ResponseWriter, r *http.Request, status int, event
 			if err != nil {
 				return err
 			}
+			// Also before the first look at the questions, so that they stay the same from then on.
+			if err := lockQuestions(ctx, tx, id); err != nil {
+				return err
+			}
 			old, err := findFilterState(ctx, tx, user, id)
 			if err != nil {
 				return err
