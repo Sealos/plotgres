@@ -23,25 +23,30 @@ cd "$(dirname "$0")/.."
 strict=${SCAN_STRICT:-}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+touch "$work/found"
+failed=
+incomplete=
 
 message() { # message error|warning TEXT
 	if [[ ${GITHUB_ACTIONS:-} == true ]]; then echo "::$1::$2"; else echo "$1: $2"; fi
 }
 
+# What was found before still counts, so this does not end the script.
 unavailable() {
 	if [[ $strict == 1 ]]; then
 		message error "Could not look for vulnerabilities: $1"
-		exit 1
+		failed=1
+	else
+		message warning "Could not look for vulnerabilities: $1"
 	fi
-	message warning "Could not look for vulnerabilities: $1"
-	exit 0
+	incomplete=1
 }
 
 # Every scan writes one line for each vulnerability to $work/found, with tabs
 # between: whether it ships and matters, the version with the fix or nothing, and a
 # description.
 scan_go() {
-	"$@" -format json ./... >"$work/go.json" || unavailable "govulncheck failed."
+	"$@" -format json ./... >"$work/go.json" || { unavailable "govulncheck failed."; return; }
 	jq --slurp --raw-output '
 		(map(.osv // empty | {(.id): .summary}) | add) as $summaries
 		| map(.finding // empty) | group_by(.osv)[]
@@ -58,7 +63,7 @@ scan_packages() {
 		# It also fails if it finds something. Only an answer has advisories.
 		(cd "$folder" && pnpm audit --json) >"$work/audit.json" || true
 		jq --exit-status '.advisories | type == "object"' "$work/audit.json" >/dev/null 2>&1 ||
-			unavailable "pnpm audit failed in $folder."
+			{ unavailable "pnpm audit failed in $folder."; continue; }
 		jq --raw-output --arg folder "$folder" '
 			.advisories[]
 			| [any(.findings[]; .dev | not) and (.severity | IN("high", "critical")),
@@ -74,10 +79,11 @@ scan_image() {
 	docker save "$1" --output "$work/image.tar"
 	# The scanner gets a file and not Docker's socket, which would give it the machine.
 	docker run --rm --name "${DOCKER_PREFIX:-plotgres-dev}-scan-image" --volume "$work/image.tar:/image.tar:ro" \
-		"$scanner" docker-archive:/image.tar --output json >"$work/image.json" || unavailable "the image scanner failed."
-	# Go modules are left to govulncheck, which knows what Plotgres calls.
-	jq --raw-output '
-		.matches | map(select(.artifact.type != "go-module"))
+		"$scanner" docker-archive:/image.tar --output json >"$work/image.json" || { unavailable "the image scanner failed."; return; }
+	# Go modules are left to govulncheck, which knows what Plotgres calls. But once a
+	# week the image is a published one, with older modules than the code here.
+	jq --raw-output --arg strict "$strict" '
+		.matches | map(select($strict == "1" or .artifact.type != "go-module"))
 		| unique_by([.vulnerability.id, .artifact.name])[]
 		| [(.vulnerability.severity | IN("High", "Critical")),
 			(if .vulnerability.fix.state == "fixed" then .vulnerability.fix.versions[0] // "" else "" end),
@@ -93,7 +99,6 @@ case "${1:-} $#" in
 	*) usage ;;
 esac
 
-failed=
 # "read" would skip an empty field between tabs. @tsv has escaped line breaks, so an
 # advisory cannot write lines of its own.
 while IFS='|' read -r matters fix description; do
@@ -107,4 +112,4 @@ while IFS='|' read -r matters fix description; do
 	fi
 done < <(tr '\t' '|' <"$work/found")
 if [[ -n $failed ]]; then exit 1; fi
-if [[ ! -s $work/found ]]; then echo "No known vulnerabilities."; fi
+if [[ -z $incomplete && ! -s $work/found ]]; then echo "No known vulnerabilities."; fi
