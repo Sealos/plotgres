@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 
 import { describeError } from "../api/failures";
 import type { AccessLevel } from "../api/types";
+import { holdFocus } from "../app/late";
 import { useSession } from "../session/session";
 import { useToast } from "../ui";
 
@@ -18,6 +19,7 @@ export function useGrantChange(onDone: () => void) {
     region,
     /** Without a level the default applies again. Resolves with whether it worked. */
     change: async (connectionId: string, userId: string, access: AccessLevel | undefined, success: string) => {
+      const moveFocus = holdFocus();
       setPending(true);
       try {
         await api.request(
@@ -32,7 +34,7 @@ export function useGrantChange(onDone: () => void) {
       } finally {
         setPending(false);
         onDone();
-        region.current?.focus();
+        moveFocus(region.current);
       }
     },
   };
