@@ -62,6 +62,9 @@ describe("columns", () => {
     "insert into orders (|",
     "select (select | from orders)",
     "select * from customers union all select | from orders",
+    "select extract(year from |) from orders",
+    "insert into customers (id) select | from orders",
+    "insert into orders (id) values (1) returning |",
     "select /* from customers */ | from orders -- , customers",
   ])("are suggested in %j", (text) => {
     expect(at(text, "column")).toEqual(orders);
@@ -78,6 +81,8 @@ describe("columns", () => {
     "select * from orders o where exists (select 1 from customers c where c.id = o.|)",
     "select * from orders o, lateral (select o.|) x",
     "select public.orders.| from orders",
+    "select extract(epoch from o.|) from orders o",
+    "insert into orders select * from customers on conflict (id) do update set total = excluded.|",
     "select * from (customers c join orders o on o.|)",
   ])("follow an alias in %j", (text) => {
     expect(at(text)).toEqual(orders);
@@ -102,6 +107,12 @@ describe("columns", () => {
     expect(at(`${query} select * from |`, "source")).toEqual(["recent"]);
     expect(at("with a (x, y) as (select id, total from orders), b as (select * from a) select | from b", "column")).toEqual(["x", "y"]);
     expect(at("with recursive t as (select id from orders union all select t.| from t) select 1")).toEqual(["id"]);
+  });
+
+  it("have the names that PostgreSQL gives them", () => {
+    const names = (item: string) => at(`with x as (select ${item} from order_lines) select x.| from x`);
+    expect(names("count(*) over (), count(*) filter (where true), sum(line) over w total")).toEqual(["count", "count", "total"]);
+    expect(names("line * quantity, line is null, line, 1 + abs(line), quantity::text, line + 1 next")).toEqual(["line", "quantity", "next"]);
   });
 
   it("come from a subquery", () => {
@@ -160,7 +171,8 @@ it.each(["select '|'", "select 'ord|", "-- fr|", "select $$ | $$", "select /* | 
 
 it("suggests the declared parameters between braces", () => {
   expect(at("select {{|")).toEqual(["since}}", "status}}"]);
-  expect(at("select {{ st|}}")).toEqual(["since", "status"]);
+  expect(at("select {{ st|}}")).toEqual(["since}}", "status}}"]);
+  expect(suggest("select {{ na|me }}, 1".replace("|", ""), 12, undefined, ["name"])).toMatchObject({ from: 10, to: 17 });
 });
 
 it("works without a catalog", () => {

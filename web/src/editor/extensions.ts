@@ -104,8 +104,8 @@ export const problemField = StateField.define<PlacedProblem | undefined>({
 });
 
 /** The word, name or sign at a character that is counted from 1, by code points as in PostgreSQL. */
-export function placeProblem(text: string, { message, position, from = 0 }: SqlProblem): PlacedProblem | undefined {
-  if (position === undefined || position < 1) {
+export function placeProblem(text: string, { message, position, from = 0, sql }: SqlProblem): PlacedProblem | undefined {
+  if (position === undefined || position < 1 || (sql !== undefined && !text.startsWith(sql, from))) {
     return undefined;
   }
   let start = from;
@@ -124,7 +124,8 @@ function apply(suggestion: Suggestion) {
   return (view: EditorView, completion: Completion, from: number, to: number) => {
     const { label, call } = suggestion;
     const parentheses = call !== undefined && view.state.sliceDoc(to, to + 1) !== "(" ? "()" : "";
-    const cursor = from + label.length + (parentheses === "" ? 0 : call === "arguments" ? 1 : 2);
+    // A line break in a name can have another length in the text.
+    const cursor = from + view.state.toText(label).length + (parentheses === "" ? 0 : call === "arguments" ? 1 : 2);
     view.dispatch({
       changes: { from, to, insert: label + parentheses },
       selection: { anchor: cursor },

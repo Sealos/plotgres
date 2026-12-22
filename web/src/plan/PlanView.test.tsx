@@ -55,6 +55,19 @@ describe("readPlan", () => {
     expect(gather?.actual?.ownTime).toBeCloseTo(10);
   });
 
+  it("counts the time of a query in WITH once", () => {
+    const own = steps(
+      step("Aggregate", {
+        ...run(1, 102),
+        Plans: [
+          step("Seq Scan", { ...run(10, 100), "Subplan Name": "CTE x" }),
+          step("CTE Scan", { ...run(10, 101), "CTE Name": "x" }),
+        ],
+      }),
+    ).map(({ actual }) => actual?.ownTime);
+    expect(own).toEqual([1, 100, 1]);
+  });
+
   it("warns about estimates that are far off, in both directions", () => {
     const [step1] = steps(step("Index Scan", run(5000, 1)));
     expect(step1?.warnings[0]?.message).toMatch(/^500 times more rows/);
@@ -64,6 +77,7 @@ describe("readPlan", () => {
 
   it.each([
     ["few rows", step("Index Scan", { ...run(90, 1), "Plan Rows": 1 })],
+    ["a bitmap, whose rows are not counted", step("BitmapAnd", { ...run(0, 1), "Plan Rows": 5000 })],
     ["a step that never ran", step("Index Scan", { ...run(0, 0, 0), "Plan Rows": 9000 })],
   ])("does not warn about the estimate of %s", (_, plan) => {
     expect(steps(plan)[0]?.warnings).toEqual([]);
@@ -72,6 +86,8 @@ describe("readPlan", () => {
   it("expects fewer rows below a limit, but not below a sort", () => {
     const scan = step("Index Scan", { ...run(10, 1), "Plan Rows": 100_000 });
     expect(steps(step("Limit", { ...run(10, 1), Plans: [scan] }))[1]?.warnings).toEqual([]);
+    const grouped = step("Aggregate", { Strategy: "Sorted", ...run(10, 1), Plans: [scan] });
+    expect(steps(step("Limit", { ...run(10, 1), Plans: [grouped] }))[2]?.warnings).toEqual([]);
     const sorted = steps(step("Limit", { ...run(10, 1), Plans: [step("Sort", { ...run(10, 1), Plans: [scan] })] }));
     expect(sorted[2]?.warnings).toHaveLength(1);
   });
@@ -87,6 +103,13 @@ describe("readPlan", () => {
     expect(steps(scan, () => 2_000_000)[0]?.warnings[0]?.message).toMatch(/Reads all of events, about 2,000,000 rows.*index/);
     const measured = step("Seq Scan", { "Relation Name": "events", ...run(10, 5), "Rows Removed by Filter": 300_000 });
     expect(steps(measured)[0]?.warnings[0]?.message).toContain("about 300,000 rows");
+  });
+
+  it("does not warn about a scan that a limit stops, or add up equal scans of parallel processes", () => {
+    const scan = step("Seq Scan", { "Relation Name": "events" });
+    expect(steps(step("Limit", { Plans: [scan] }), () => 2_000_000)[1]?.warnings).toEqual([]);
+    const each = step("Seq Scan", { "Relation Name": "small", ...run(50_000, 1, 3), "Plan Rows": 50_000, "Parallel Aware": false });
+    expect(steps(step("Gather", { ...run(1, 1), "Workers Launched": 2, Plans: [each] }))[1]?.warnings).toEqual([]);
   });
 
   it.each([null, "text", [], [{}], { Plan: 1 }])("refuses %j", (json) => {

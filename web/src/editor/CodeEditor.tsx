@@ -29,12 +29,14 @@ const noParameters: readonly string[] = [];
 
 const isMac = /Mac|iP(hone|ad|od)/.test(navigator.userAgent);
 
-/** The selection, or everything if it is empty or only space. */
-function currentRun({ state }: EditorView): SqlRun {
+/** The selection, or undefined if it is empty or only space. */
+function selectedRun(state: EditorState): SqlRun | undefined {
   const { from, to } = state.selection.main;
   const sql = state.sliceDoc(from, to);
-  return sql.trim() === "" ? { sql: state.doc.toString(), from: 0 } : { sql, from };
+  return sql.trim() === "" ? undefined : { sql, from };
 }
+
+const currentRun = ({ state }: EditorView): SqlRun => selectedRun(state) ?? { sql: state.doc.toString(), from: 0 };
 
 async function formatView(view: EditorView): Promise<FormatResult> {
   const before = view.state.doc;
@@ -102,6 +104,8 @@ export default function CodeEditor(props: SqlEditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<EditorView>();
   const [settings] = useState(() => new Compartment());
+  /** The message of the error that is marked in the text. */
+  const [marked, setMarked] = useState<string>();
   const latest = useRef(props);
   /** The text that the parent was last told about, or gave. */
   const known = useRef(value);
@@ -168,9 +172,15 @@ export default function CodeEditor(props: SqlEditorProps) {
               known.current = update.state.doc.toString();
               current().onChange(known.current);
             }
-            const selected = !update.state.selection.main.empty;
-            if (selected === update.startState.selection.main.empty) {
-              current().onSelectionChange?.(selected);
+            if (update.selectionSet || update.docChanged) {
+              const selected = selectedRun(update.state) !== undefined;
+              if (selected !== (selectedRun(update.startState) !== undefined)) {
+                current().onSelectionChange?.(selected);
+              }
+            }
+            const message = update.state.field(problemField)?.message;
+            if (message !== update.startState.field(problemField)?.message) {
+              setMarked(message);
             }
           }),
         ],
@@ -190,7 +200,7 @@ export default function CodeEditor(props: SqlEditorProps) {
     }
   }, [view, value]);
 
-  const invalid = problem !== undefined;
+  const invalid = marked !== undefined;
   useLayoutEffect(() => {
     view?.dispatch({
       effects: settings.reconfigure([
@@ -236,7 +246,7 @@ export default function CodeEditor(props: SqlEditorProps) {
         const insert = joins ? ` ${text}` : text;
         view.dispatch({
           changes: { from, to, insert },
-          selection: { anchor: from + insert.length },
+          selection: { anchor: from + view.state.toText(insert).length },
           scrollIntoView: true,
           userEvent: "input",
         });
@@ -264,7 +274,7 @@ export default function CodeEditor(props: SqlEditorProps) {
           : `${isMac ? "Command" : "Control"} and Enter runs the query. To leave the editor with the keyboard, press Escape and then Tab.`}
       </p>
       <p id={`${id}-problem`} role="alert" className="visually-hidden">
-        {problem?.message}
+        {marked}
       </p>
     </>
   );

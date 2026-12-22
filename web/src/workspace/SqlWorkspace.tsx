@@ -61,6 +61,8 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
   const [declaring, setDeclaring] = useState(false);
   /** Found before anything was sent. The object stays the same until the next attempt. */
   const [malformed, setMalformed] = useState<SqlProblem>();
+  /** To place an error only in the text that it is about. */
+  const [sent, setSent] = useState<SqlRun>();
   const [problems, setProblems] = useState<Readonly<Record<string, string>>>();
 
   const parameters = useMemo(() => declarationsFor(sql, declarations), [sql, declarations]);
@@ -88,6 +90,7 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
     setMalformed(undefined);
     const resolved = resolveParameters(declarationsFor(run.sql, declarations), values);
     if (resolved.ok) {
+      setSent(run);
       setProblems(undefined);
       send({ ...run, values: resolved.values });
     } else {
@@ -104,6 +107,7 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
   const reportFormat = (message: string) => { toast("error", message); };
 
   const failure = execution.state === "failed" ? execution.error : undefined;
+  const problem = useMemo(() => malformed ?? (failure && { ...sent, ...failure }), [malformed, failure, sent]);
 
   return (
     <>
@@ -177,7 +181,7 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
             }}
             catalog={schema.catalog}
             parameters={names}
-            problem={malformed ?? failure}
+            problem={problem}
             onRun={run}
             onCancel={() => {
               if (execution.state === "running") {

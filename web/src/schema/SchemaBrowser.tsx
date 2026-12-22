@@ -159,7 +159,10 @@ function Tree({ catalog, query, onInsert }: Pick<SchemaBrowserProps, "onInsert">
         break;
       case "ArrowRight":
         if (expanded) {
-          moveTo(activeIndex + 1);
+          const next = rows[activeIndex + 1];
+          if (next !== undefined && levels[next.kind] > levels[active.kind]) {
+            moveTo(activeIndex + 1);
+          }
         } else if (active.kind !== "column") {
           toggle(active, true);
         }

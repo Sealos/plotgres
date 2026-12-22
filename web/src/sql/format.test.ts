@@ -44,6 +44,10 @@ describe("formatSql", () => {
     expect(await formatSql(sql)).toMatchObject({ ok: false, message: expect.stringContaining("Not formatted") as string });
   });
 
+  it("keeps strings that continue on the next line apart", async () => {
+    expect(await formatSql("select 'a'\n'b'")).toMatchObject({ ok: false });
+  });
+
   it("never changes the parameters of a query", async () => {
     for (const { sql } of cases.cases) {
       const result = await formatSql(sql);

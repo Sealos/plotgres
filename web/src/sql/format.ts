@@ -9,7 +9,17 @@ const contentOf = ({ kind, text }: Token) => (kind === "comment" ? text.replace(
 /** Whether two texts have the same tokens, so that only the space between them differs. */
 function sameContent(a: string, b: string): boolean {
   const [before, after] = [tokenize(a), tokenize(b)];
+  // Strings that follow each other are one, but only across a line break.
+  const continued = (sql: string, tokens: readonly Token[]) =>
+    tokens
+      .filter(({ kind }) => kind !== "comment")
+      .map(({ kind, from }, index, rest) => {
+        const previous = rest[index - 1];
+        return kind === "string" && previous?.kind === "string" && /[\n\r]/.test(sql.slice(previous.to, from));
+      })
+      .join();
   return (
+    continued(a, before) === continued(b, after) &&
     before.length === after.length &&
     before.every((token, index) => {
       const other = after[index];

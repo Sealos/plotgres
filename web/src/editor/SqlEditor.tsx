@@ -23,6 +23,8 @@ export interface SqlProblem {
   position?: number;
   /** The `from` of the run. */
   from?: number;
+  /** The SQL that ran. If the text is another one by now, the error has no place in it. */
+  sql?: string | undefined;
 }
 
 export interface SqlEditorHandle {

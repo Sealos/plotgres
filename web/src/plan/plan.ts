@@ -26,7 +26,7 @@ export interface PlanStep {
     loops: number;
     /** Milliseconds until the step was complete, with the steps below. Absent with TIMING OFF. */
     time?: number;
-    /** Without the steps below it. An approximation in parallel queries. */
+    /** Without the steps below it. An approximation, above all in parallel queries. */
     ownTime?: number;
   };
   warnings: readonly PlanWarning[];
@@ -131,7 +131,7 @@ function misestimate(estimated: number, actual: number, stopsEarly: boolean): Pl
 /** The estimate of the catalog for a whole table, if it is known. */
 export type TableRows = (schema: string | undefined, table: string) => number | undefined;
 
-function sequentialScan(node: Json, processes: number, tableRows: TableRows): PlanWarning | undefined {
+function sequentialScan(node: Json, processes: number, stopsEarly: boolean, tableRows: TableRows): PlanWarning | undefined {
   const table = textIn(node, "Relation Name");
   if (textIn(node, "Node Type") !== "Seq Scan" || table === undefined) {
     return undefined;
@@ -140,8 +140,11 @@ function sequentialScan(node: Json, processes: number, tableRows: TableRows): Pl
   const returned = numberIn(node, "Actual Rows");
   const removed = numberIn(node, "Rows Removed by Filter") ?? 0;
   // The loops of a parallel scan share one reading of the table.
-  const read = returned === undefined || loops === 0 ? undefined : (returned + removed) * Math.min(loops, processes);
-  const rows = Math.max(tableRows(textIn(node, "Schema"), table) ?? 0, read ?? numberIn(node, "Plan Rows") ?? 0);
+  const read = returned === undefined || loops === 0 ? undefined : (returned + removed) * (node["Parallel Aware"] === true ? Math.min(loops, processes) : 1);
+  // Below LIMIT it reads only as far as needed.
+  const rows = stopsEarly
+    ? (read ?? 0)
+    : Math.max(tableRows(textIn(node, "Schema"), table) ?? 0, read ?? numberIn(node, "Plan Rows") ?? 0);
   if (rows < largeTable) {
     return undefined;
   }
@@ -155,7 +158,11 @@ function sequentialScan(node: Json, processes: number, tableRows: TableRows): Pl
   };
 }
 
-const blocking = new Set(["Sort", "Aggregate", "Hash", "Materialize", "WindowAgg"]);
+/** Steps that read everything below them before they return a row. */
+const isBlocking = (node: Json) =>
+  node["Node Type"] === "Sort" ||
+  node["Node Type"] === "Hash" ||
+  (node["Node Type"] === "Aggregate" && node.Strategy !== "Sorted");
 
 /** Accepts the parsed JSON, or undefined is returned if it is not a plan. */
 export function readPlan(json: unknown, tableRows: TableRows = () => undefined): Plan | undefined {
@@ -164,6 +171,8 @@ export function readPlan(json: unknown, tableRows: TableRows = () => undefined):
     return undefined;
   }
   const steps: PlanStep[] = [];
+  /** The time of each query in WITH, which its first readers include in theirs. */
+  const namedTimes = new Map<string, number>();
 
   /** Returns the elapsed time, and whether the estimate is wrong. `processes` is how many share the loops. */
   function visit(node: Json, depth: number, processes: number, stopsEarly: boolean): { time: number; wrong: boolean } {
@@ -187,20 +196,36 @@ export function readPlan(json: unknown, tableRows: TableRows = () => undefined):
     const type = textIn(node, "Node Type") ?? "";
     const launched = numberIn(node, "Workers Launched");
     const below = launched === undefined ? processes : launched + 1;
-    const stopsBelow = type === "Limit" || (stopsEarly && !blocking.has(type));
+    const stopsBelow = type === "Limit" || (stopsEarly && !isBlocking(node));
     const children = Array.isArray(node.Plans) ? node.Plans.filter(isObject) : [];
     const visited = children.map((child) => visit(child, depth + 1, below, stopsBelow));
-    const timeBelow = visited.reduce((sum, child) => sum + child.time, 0);
+    let timeBelow = visited.reduce((sum, child) => sum + child.time, 0);
+    for (const [index, child] of children.entries()) {
+      const name = /^CTE (.*)$/s.exec(textIn(child, "Subplan Name") ?? "")?.[1];
+      if (name !== undefined) {
+        timeBelow -= visited[index]?.time ?? 0;
+      }
+    }
+    if (type === "CTE Scan" && time !== undefined) {
+      const name = textIn(node, "CTE Name") ?? "";
+      const included = Math.min(namedTimes.get(name) ?? 0, time);
+      namedTimes.set(name, (namedTimes.get(name) ?? 0) - included);
+      timeBelow += included;
+    }
+    const subplan = /^CTE (.*)$/s.exec(textIn(node, "Subplan Name") ?? "")?.[1];
+    if (subplan !== undefined) {
+      namedTimes.set(subplan, time ?? 0);
+    }
 
     const wrong =
-      rows === undefined || loops === undefined || loops === 0 || estimatedRows === undefined
+      rows === undefined || loops === undefined || loops === 0 || estimatedRows === undefined || type === "BitmapAnd" || type === "BitmapOr"
         ? undefined
         : misestimate(estimatedRows, rows, stopsEarly);
 
     const warnings = [
       // A wrong estimate spreads to the steps above. Only its origin is worth reading.
       visited.some((child) => child.wrong) ? undefined : wrong,
-      loops === 0 ? undefined : sequentialScan(node, processes, tableRows),
+      loops === 0 ? undefined : sequentialScan(node, processes, stopsEarly, tableRows),
     ].filter((warning) => warning !== undefined);
     steps[at] = {
       ...step,

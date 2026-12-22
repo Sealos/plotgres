@@ -118,6 +118,19 @@ describe("SqlWorkspace", () => {
     expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "SQL of Orders" }));
   });
 
+  it("does not place an error in a text that changed while the query ran", async () => {
+    const props = { sql: "select totl from t" };
+    const { container, rerender } = await open(props);
+    click("Run");
+    const content = screen.getByRole("textbox", { name: "SQL of Orders" });
+    fireEvent.keyDown(content, { key: "Tab", keyCode: 9 });
+    const execution: Execution = { state: "failed", error: { message: "no such column", position: 8 } };
+    rerender(<Example {...props} execution={execution} />);
+    expect(screen.getByText("no such column")).toBeDefined();
+    expect(container.querySelector(".cm-problem")).toBeNull();
+    expect(content.getAttribute("aria-invalid")).toBe("false");
+  });
+
   it("says that ANALYZE runs the query before it is chosen", async () => {
     const onExplain = vi.fn();
     await open({ onExplain });

@@ -92,13 +92,14 @@ function typedNameEnd(sql: string, { from, to }: Token, at: number): number {
 }
 
 function parameterSuggestions(sql: string, at: number, typed: number, parameters: readonly string[]): Suggestions | undefined {
-  const closed = sql.startsWith("}}", at) ? "" : sql.startsWith("}", at) ? "}" : "}}";
+  // The rest of the name and the braces that are already there.
+  const rest = /^\w*(?:[ \t]*\}\}?)?/.exec(sql.slice(at))?.[0] ?? "";
   return parameters.length === 0
     ? undefined
     : {
         from: at - typed,
-        to: at,
-        items: parameters.map((name) => ({ kind: "parameter", label: `${name}${closed}` })),
+        to: at + rest.length,
+        items: parameters.map((name) => ({ kind: "parameter", label: `${name}}}` })),
       };
 }
 

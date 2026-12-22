@@ -92,10 +92,8 @@ const formats: Record<ParameterType, { accepts: (text: string) => boolean; messa
   boolean: { accepts: (text) => text === "true" || text === "false", message: "Choose true or false." },
   date: { accepts: isDate, message: "Enter a date such as 2026-01-31." },
   timestamp: {
-    accepts: (text) => {
-      const [date = "", time = ""] = text.split(/[T ]/, 2);
-      return isDate(date) && /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d{1,6})?)?$/.test(time);
-    },
+    accepts: (text) =>
+      isDate(text.slice(0, 10)) && /^.{10}[T ]([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d{1,6})?)?$/.test(text),
     message: "Enter a date and a time such as 2026-01-31 18:00.",
   },
 };

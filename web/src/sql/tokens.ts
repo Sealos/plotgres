@@ -28,8 +28,11 @@ const number = /(?:\d[\d_]*(?:\.(?!\.)[\d_]*)?|\.\d[\d_]*)(?:[eE][+-]?\d+)?/y;
 const positional = /\$\d+/y;
 const dollarQuote = /\$(?:[A-Za-z_\u0080-\uffff][A-Za-z0-9_\u0080-\uffff]*)?\$/y;
 const operator = /(?:(?!--|\/\*)[-+*/<>=~!@#%^&|`?])+/y;
-/** Whitespace with a line break, after which PostgreSQL continues a string. */
-const continuation = /(?:[ \t\f\v]|--[^\n\r]*)*[\n\r](?:[ \t\n\r\f\v]|--[^\n\r]*[\n\r])*'/y;
+/**
+ * Whitespace with a line break, after which PostgreSQL continues a string. Each text
+ * matches in one way only, otherwise long comments would take forever.
+ */
+const continuation = /[ \t\f\v]*(?:--[^\n\r]*)?[\n\r](?:[ \t\n\r\f\v]|--[^\n\r]*[\n\r])*'/y;
 
 function endOf(pattern: RegExp, sql: string, at: number): number {
   pattern.lastIndex = at;

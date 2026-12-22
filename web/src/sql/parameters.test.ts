@@ -35,6 +35,15 @@ describe("the grammar of parameters", () => {
   });
 });
 
+it("reads a string before a long comment without trying it in many ways", () => {
+  const start = performance.now();
+  for (const comment of ["-".repeat(5000), "-- ".repeat(5000)]) {
+    expect(findParameters(`select E'a' ${comment}\nfrom t {{a}}`).uses).toHaveLength(1);
+    expect(findParameters(`select {{a}}, E'a' ${comment}`).uses).toHaveLength(1);
+  }
+  expect(performance.now() - start).toBeLessThan(500);
+});
+
 const declaration = (name: string, changes: Partial<ParameterDeclaration> = {}): ParameterDeclaration => ({
   name,
   label: "",
@@ -77,6 +86,8 @@ describe("problemWithValue", () => {
     ["date", "31.01.2026"],
     ["timestamp", "2026-01-31"],
     ["timestamp", "2026-01-31 24:00"],
+    ["timestamp", "2026-01-31 18:00 nonsense"],
+    ["timestamp", "2026-01-31T18:00T"],
   ] as const)("refuses the %s %j", (type, text) => {
     expect(problemWithValue(type, text)).toBeTypeOf("string");
   });
