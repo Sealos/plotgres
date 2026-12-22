@@ -109,6 +109,7 @@ Further rules:
 - Resources a user cannot access answer `404`, the same as missing ones. `403` is used only when the user can see a resource but not perform the operation.
 - Editing a question needs the level for its kind on both its current and its new connection. Any such editor may edit it, not only its author.
 - The schema browser and the query builder do not offer `pg_catalog`, `information_schema` or other system schemas, because `pg_stat_activity` would reveal other people's SQL to someone with only `explore`.
+- An error of PostgreSQL can quote the query, so someone who may not see the SQL of a question gets only a general message and the SQLSTATE.
 - History shows the SQL of an execution only if the user's current level allows it for that execution's `kind`: `explore` for builder runs, `sql` for SQL runs. The question's name is shown only with `view`. Otherwise the entry shows just its time, duration and outcome.
 - Every request through a share link checks that public links are enabled, the link is active, and its creator is still an active editor or administrator. Turning the setting off therefore stops existing links.
 - A share link runs with its creator's current access. If the creator loses access to a connection, its cards stop working.
