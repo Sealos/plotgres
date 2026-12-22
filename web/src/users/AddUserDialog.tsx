@@ -5,6 +5,7 @@ import { describeError, toApiError, toFormErrors } from "../api/failures";
 import type { PasswordLink, UserAccount } from "../api/types";
 import { useLatest } from "../app/late";
 import { useSession } from "../session/session";
+import { useSignInMethods } from "../session/useSignInMethods";
 import { Button, Dialog, Form, type FormErrors, FormFields, requireFields, Select, textOf, TextField, useToast } from "../ui";
 import type { NewPasswordLink } from "./PasswordLinkDialog";
 import { roleOptions, userErrorFields } from "./users";
@@ -35,6 +36,7 @@ function AddUserForm({ onClose, onAdded, onRefused }: Omit<AddUserDialogProps, "
   const attempt = useLatest();
   const [pending, setPending] = useState(false);
   const [errors, setErrors] = useState<FormErrors>();
+  const passwords = useSignInMethods()?.password !== false;
 
   async function add(values: FormData) {
     const signal = attempt.begin();
@@ -77,7 +79,9 @@ function AddUserForm({ onClose, onAdded, onRefused }: Omit<AddUserDialogProps, "
           label="Email"
           type="email"
           autoComplete="off"
-          hint="They sign in with it. Plotgres sends nothing there: you get a link to give to them."
+          hint={passwords
+            ? "They sign in with it. Plotgres sends nothing there: you get a link to give to them."
+            : "Use the one that they have at the provider, which connects them. Plotgres sends nothing there."}
         />
         <Select name="role" label="Role" defaultValue="viewer" options={roleOptions} />
       </FormFields>

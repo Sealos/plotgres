@@ -1,8 +1,12 @@
+import { useState } from "react";
 import { Link } from "react-router";
 
+import { describeError } from "../api/failures";
 import type { SignInProvider } from "../api/types";
 import { Icon } from "../ui";
+import { goTo, rememberStart } from "./goTo";
 import styles from "./ProviderLinks.module.css";
+import { anyone } from "./useSignInMethods";
 
 interface ProviderLinksProps {
   providers: readonly SignInProvider[];
@@ -13,31 +17,46 @@ interface ProviderLinksProps {
   newTab?: boolean;
 }
 
+const startOf = (id: string, returnTo: string) => `/sign-in/${encodeURIComponent(id)}?${new URLSearchParams({ return_to: returnTo }).toString()}`;
+
 /**
  * One button for each identity provider. Google and Microsoft have rules for theirs: the
- * words, the logo in its own colours, the same size for all, and these colours.
+ * words, the logo in its own colours, the same size for all, and these colours. Only a
+ * click starts a sign-in, because it ends the present session of the browser.
  */
 export function ProviderLinks({ providers, returnTo, alternative, newTab = false }: ProviderLinksProps) {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string>();
   if (providers.length === 0) {
     return null;
   }
+
+  async function start(id: string) {
+    setPending(true);
+    setError(undefined);
+    try {
+      const { url } = await anyone.request<{ url: string }>(`/api/sign-in/${encodeURIComponent(id)}`, { method: "POST", body: { return_to: returnTo } });
+      rememberStart(startOf(id, returnTo));
+      goTo(url);
+    } catch (failure) {
+      setError(describeError(failure));
+    }
+    // Also when it worked: Back can show this page again as it was left.
+    setPending(false);
+  }
+
   return (
     <div className={styles.providers}>
       {alternative && <p className={styles.or}>or</p>}
-      {providers.map(({ id, name }) => (
-        <Link
-          key={id}
-          to={`/sign-in/${id}?${new URLSearchParams({ return_to: returnTo }).toString()}`}
-          className={styles.provider}
-          {...(newTab ? { target: "_blank" } : {})}
-        >
-          <ProviderLogo id={id} />
-          Sign in with {name}
-        </Link>
-      ))}
-      {providers.some(({ id }) => id === "microsoft") && (
-        <p className={styles.hint}>For Microsoft, use your work or school account.</p>
-      )}
+      {providers.map(({ id, name }) => {
+        const content = <><ProviderLogo id={id} />Sign in with {name}</>;
+        return newTab ? (
+          <Link key={id} to={startOf(id, returnTo)} target="_blank" className={styles.provider}>{content}</Link>
+        ) : (
+          <button key={id} type="button" className={styles.provider} disabled={pending} onClick={() => { void start(id); }}>{content}</button>
+        );
+      })}
+      {error !== undefined && <p role="alert" className={styles.error}>{error}</p>}
       {newTab && <p className={styles.hint}>A provider opens in a new tab. Come back to this one afterwards.</p>}
     </div>
   );

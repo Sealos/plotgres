@@ -35,16 +35,41 @@ beforeEach(() => {
 
 it("offers the providers beside the password, and leads back to the page that was asked for", async () => {
   const { sent } = open("/questions?search=a%26b", { "POST /api/sign-in/google": () => Response.json({ url: "https://accounts.example/x" }) });
-  const link = await screen.findByRole("link", { name: "Sign in with Google" });
+  const button = await screen.findByRole("button", { name: "Sign in with Google" });
   expect(screen.getByLabelText("Email")).toBeDefined();
-  fireEvent.click(link);
+  fireEvent.click(button);
   await waitFor(() => { expect(goTo).toHaveBeenCalledExactlyOnceWith("https://accounts.example/x"); });
   expect(sent("POST /api/sign-in/google")).toEqual([{ return_to: "/questions?search=a%26b" }]);
+  expect(sessionStorage.getItem("plotgres.provider")).toBe("/sign-in/google?return_to=%2Fquestions%3Fsearch%3Da%2526b");
+});
+
+it("starts nothing before a click, because another site can open the page of a provider", async () => {
+  const { sent } = open("/sign-in/google?return_to=/questions", { "POST /api/sign-in/google": () => Response.json({ url: "https://accounts.example/x" }) });
+  const button = await screen.findByRole<HTMLButtonElement>("button", { name: "Sign in with Google" });
+  expect(sent("POST /api/sign-in/google")).toEqual([]);
+  expect(goTo).not.toHaveBeenCalled();
+  fireEvent.click(button);
+  await waitFor(() => { expect(goTo).toHaveBeenCalledExactlyOnceWith("https://accounts.example/x"); });
+  expect(sent("POST /api/sign-in/google")).toEqual([{ return_to: "/questions" }]);
+  // Back from the provider shows this page as it was left.
+  await waitFor(() => { expect(button.disabled).toBe(false); });
+});
+
+it("says why a provider cannot be used, where the button is", async () => {
+  open("/", { "POST /api/sign-in/google": refused("provider_failed", "The provider does not answer.") });
+  fireEvent.click(await screen.findByRole("button", { name: "Sign in with Google" }));
+  expect((await screen.findByText("The provider does not answer.")).role).toBe("alert");
+});
+
+it("says that a provider is not set up", async () => {
+  open("/sign-in/other", {});
+  expect(await screen.findByText(/This provider is not set up here/)).toBeDefined();
+  expect(screen.queryByRole("button")).toBeNull();
 });
 
 it("shows only the providers if passwords are turned off", async () => {
   open("/", { "GET /api/sign-in": () => Response.json({ password: false, providers: [google] }) });
-  await screen.findByRole("link", { name: "Sign in with Google" });
+  await screen.findByRole("button", { name: "Sign in with Google" });
   expect(screen.queryByLabelText("Email")).toBeNull();
   expect(screen.queryByText("or")).toBeNull();
 });
@@ -94,9 +119,9 @@ it("opens a provider in another tab when a session ended, to keep what is on the
 });
 
 const identity = { id: "i1", provider: "Google", issuer: "https://accounts.google.com", created_at: "2026-01-01T00:00:00Z", last_used_at: null };
-const own = (hasPassword: boolean, identities: object[]) => ({
+const own = (hasPassword: boolean, identities: object[], canConnect = true) => ({
   "GET /api/account": () => Response.json(ada),
-  "GET /api/account/identities": () => Response.json({ password: true, has_password: hasPassword, providers: [google], identities }),
+  "GET /api/account/identities": () => Response.json({ password: true, has_password: hasPassword, providers: [{ ...google, can_connect: canConnect }], identities }),
 });
 
 it("connects a provider to an account after asking for the password", async () => {
@@ -109,6 +134,43 @@ it("connects a provider to an account after asking for the password", async () =
   fireEvent.click(screen.getByRole("button", { name: "Go to Google" }));
   await waitFor(() => { expect(goTo).toHaveBeenCalledWith("https://accounts.example/x"); });
   expect(sent("POST /api/account/identities/google")).toEqual([{ password: "secret" }]);
+});
+
+it("goes by what the server says can be connected, and not by the name of a provider", async () => {
+  open("/account", own(true, [identity, { ...identity, id: "i2", issuer: "https://other.example" }]));
+  await screen.findByRole("table", { name: "Connected accounts" });
+  expect(screen.getByRole("button", { name: "Connect Google" })).toBeDefined();
+  expect(screen.getByRole("button", { name: "Disconnect Google (https://other.example)" })).toBeDefined();
+});
+
+it("offers nothing that is connected already", async () => {
+  open("/account", own(true, [identity], false));
+  await screen.findByRole("table", { name: "Connected accounts" });
+  expect(screen.queryByRole("button", { name: "Connect Google" })).toBeNull();
+});
+
+const cy = {
+  id: "u2", name: "Cy", email: "cy@example.com", role: "editor", active: true, has_password: false, last_sign_in_at: null,
+  has_identity: false, identity_count: 1, connect_by_email: false,
+};
+
+it("shows administrators what connects a user to a provider that is not set up any more, and lets the email connect again", async () => {
+  let user = cy;
+  const { sent } = open("/users/u2", {
+    "GET /api/account": () => Response.json(ada),
+    "GET /api/sign-in": () => Response.json({ password: false, providers: [google] }),
+    "GET /api/users": () => Response.json({ users: [user] }),
+    "GET /api/users/u2/identities": () => Response.json({ identities: [{ ...identity, provider: null, issuer: "https://old.example" }] }),
+    "PATCH /api/users/u2": () => {
+      user = { ...cy, connect_by_email: true };
+      return Response.json(user);
+    },
+  });
+  expect(await screen.findByRole("button", { name: "Disconnect https://old.example" })).toBeDefined();
+  fireEvent.click(await screen.findByRole("button", { name: "Allow connecting by email" }));
+  fireEvent.click(screen.getByRole("button", { name: "Allow" }));
+  await waitFor(() => { expect(sent("PATCH /api/users/u2")).toEqual([{ connect_by_email: true }]); });
+  await waitFor(() => { expect(screen.queryByRole("button", { name: "Allow connecting by email" })).toBeNull(); });
 });
 
 it("does not let someone without a password lock themselves out", async () => {

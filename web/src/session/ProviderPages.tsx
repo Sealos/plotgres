@@ -7,8 +7,9 @@ import { LinkButton } from "../app/LinkButton";
 import { EntryLayout } from "../screens/EntryLayout";
 import { LoadingState } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
-import { goTo, rememberStart, startedAt } from "./goTo";
-import { anyone } from "./useSignInMethods";
+import { startedAt } from "./goTo";
+import { ProviderLinks } from "./ProviderLinks";
+import { anyone, useSignInMethods } from "./useSignInMethods";
 
 /** Runs something once, also where React runs effects twice, because an answer of a provider works once. */
 function useOnce(run: () => Promise<void>): ApiError | undefined {
@@ -23,24 +24,24 @@ function useOnce(run: () => Promise<void>): ApiError | undefined {
   return error;
 }
 
-/** Asks the server for the address of a provider, and goes there. */
+/**
+ * Where a sign-in through one provider starts, for whoever has the address of it. It waits
+ * for a click: another site can open this page, but not sign anyone in.
+ */
 export function ProviderStartPage() {
   usePageTitle("Sign in");
   const { provider = "" } = useParams();
   const [search] = useSearchParams();
-  const returnTo = search.get("return_to") ?? "/";
-  const error = useOnce(useCallback(async () => {
-    const { url } = await anyone.request<{ url: string }>(`/api/sign-in/${encodeURIComponent(provider)}`, {
-      method: "POST",
-      body: { return_to: returnTo },
-    });
-    rememberStart(`/sign-in/${encodeURIComponent(provider)}?${new URLSearchParams({ return_to: returnTo }).toString()}`);
-    goTo(url);
-  }, [provider, returnTo]));
-  return error === undefined ? (
-    <main><LoadingState>Going to the provider</LoadingState></main>
-  ) : (
-    <Failure error={error}><LinkButton to="/">Go to the sign-in</LinkButton></Failure>
+  const methods = useSignInMethods();
+  if (methods === undefined) {
+    return <main><LoadingState>Loading the provider</LoadingState></main>;
+  }
+  const found = methods.providers.filter(({ id }) => id === provider);
+  return (
+    <EntryLayout title="Sign in" description={found.length === 0 ? "This provider is not set up here, or it could not be loaded." : undefined}>
+      <ProviderLinks providers={found} returnTo={search.get("return_to") ?? "/"} alternative={false} />
+      <p style={{ marginTop: "var(--space-4)" }}><LinkButton to="/" variant="quiet">Open Plotgres</LinkButton></p>
+    </EntryLayout>
   );
 }
 

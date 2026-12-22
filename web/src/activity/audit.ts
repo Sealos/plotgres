@@ -59,6 +59,7 @@ const fieldNames: Record<string, string> = {
   ca_certificate: "CA certificate",
   statement_timeout_seconds: "Query time limit",
   byte_limit_megabytes: "Size limit",
+  connect_by_email: "Connecting to a provider by email",
   expose_user_identity: "Telling the database who runs a query",
 };
 
@@ -68,7 +69,7 @@ const nameOfField = (field: string) => {
 };
 
 function nameOfValue(field: string, value: string): string {
-  if (field === "active") {
+  if (field === "active" || field === "connect_by_email") {
     return value === "true" ? "yes" : "no";
   }
   // Values of a newer version stay as they are.

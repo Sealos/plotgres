@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { ApiError } from "../api/errors";
 import { describeError, toApiError } from "../api/failures";
 import type { Identity, UserAccount } from "../api/types";
+import { identityName } from "../account/identityName";
 import { useResource } from "../api/useResource";
 import { ResourceView } from "../app/ResourceView";
 import { TimeAgo } from "../app/TimeAgo";
@@ -23,13 +24,12 @@ export function Identities({ user: { id, name }, onRemoved, onRefused }: Identit
   const [asking, setAsking] = useState<Identity>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
-  const nameOf = (identity: Identity) => identity.provider ?? identity.issuer;
 
-  async function remove(identity: Identity) {
+  async function remove(identity: Identity, provider: string) {
     setPending(true);
     try {
       await api.request(`/api/users/${id}/identities/${identity.id}`, { method: "DELETE" });
-      toast("success", `${nameOf(identity)} was disconnected from ${name}.`);
+      toast("success", `${provider} was disconnected from ${name}.`);
       setAsking(undefined);
       identities.reload();
       onRemoved();
@@ -42,7 +42,9 @@ export function Identities({ user: { id, name }, onRemoved, onRefused }: Identit
 
   return (
     <ResourceView resource={identities} loading="Loading the providers" failed="The providers could not be loaded">
-      {({ identities: items }) => (
+      {({ identities: items }) => {
+        const nameOf = (identity: Identity) => identityName(identity, items);
+        return (
         <>
           <ListTable
             label="Connected providers"
@@ -78,17 +80,18 @@ export function Identities({ user: { id, name }, onRemoved, onRefused }: Identit
             onCancel={() => { setAsking(undefined); }}
             onConfirm={() => {
               if (asking !== undefined) {
-                void remove(asking);
+                void remove(asking, nameOf(asking));
               }
             }}
           >
             <p>
-              They are signed out everywhere. If the provider confirms their email, they are connected again when they next sign
-              in there. To keep them out, deactivate them.
+              They are signed out everywhere. Their email alone does not connect them again: they do it in their account, after
+              signing in with their password, or you allow it here afterwards.
             </p>
           </ConfirmDialog>
         </>
-      )}
+        );
+      }}
     </ResourceView>
   );
 }

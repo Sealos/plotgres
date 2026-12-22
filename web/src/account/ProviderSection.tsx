@@ -8,6 +8,7 @@ import { TimeAgo } from "../app/TimeAgo";
 import { goTo, rememberStart } from "../session/goTo";
 import { useSession } from "../session/session";
 import { Button, Dialog, Form, type FormErrors, ListTable, PasswordField, requireFields, textOf, useToast } from "../ui";
+import { identityName } from "./identityName";
 import styles from "./ProviderSection.module.css";
 
 /** The identity providers that open one's own account. Nothing if there are none. */
@@ -20,17 +21,19 @@ export function ProviderSection({ signIn, onChanged }: { signIn: OwnSignIn; onCh
   const { providers, identities } = signIn;
   // Adding one needs the password, and without a password nothing else would be left.
   const canChange = signIn.password && signIn.has_password;
-  const free = canChange ? providers.filter(({ name }) => !identities.some(({ provider }) => provider === name)) : [];
+  const free = canChange ? providers.filter((provider) => provider.can_connect) : [];
   if (identities.length === 0 && free.length === 0) {
     return null;
   }
 
-  async function remove({ id, provider, issuer }: Identity) {
+  const nameOf = (identity: Identity) => identityName(identity, identities);
+
+  async function remove(identity: Identity) {
     const moveFocus = holdFocus();
     setPending(true);
     try {
-      await api.request(`/api/account/identities/${id}`, { method: "DELETE" });
-      toast("success", `${provider ?? issuer} does not open your account any more.`);
+      await api.request(`/api/account/identities/${identity.id}`, { method: "DELETE" });
+      toast("success", `${nameOf(identity)} does not open your account any more.`);
     } catch (error) {
       toast("error", describeError(error));
     }
@@ -51,7 +54,7 @@ export function ProviderSection({ signIn, onChanged }: { signIn: OwnSignIn; onCh
           items={identities}
           keyOf={({ id }) => id}
           columns={[
-            { header: "Provider", cell: ({ provider, issuer }) => provider ?? issuer },
+            { header: "Provider", cell: nameOf },
             { header: "Last used", cell: ({ last_used_at: time }) => (time === null ? "Never" : <TimeAgo time={time} />) },
             ...(canChange
               ? [{
@@ -60,7 +63,7 @@ export function ProviderSection({ signIn, onChanged }: { signIn: OwnSignIn; onCh
                     <Button
                       variant="quiet"
                       pending={pending}
-                      aria-label={`Disconnect ${identity.provider ?? identity.issuer}`}
+                      aria-label={`Disconnect ${nameOf(identity)}`}
                       onClick={() => { void remove(identity); }}
                     >
                       Disconnect

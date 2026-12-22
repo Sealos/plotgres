@@ -16,10 +16,10 @@ async function signInAtProvider(page: Page, email: string) {
 test("someone new signs in through a provider, and gets to the page that they wanted", async ({ page, browserErrors }) => {
   browserErrors.expect(/status of 401/);
   await page.goto("/questions?search=orders");
-  const link = page.getByRole("link", { name: "Sign in with Example Inc." });
-  await expect(link).toBeVisible();
+  const button = page.getByRole("button", { name: "Sign in with Example Inc." });
+  await expect(button).toBeVisible();
   await screenshot(page, "sign-in-providers");
-  await link.click();
+  await button.click();
   await signInAtProvider(page, "nele@example.org");
   await expect(page.getByRole("heading", { name: "Questions", exact: true })).toBeVisible();
   await expect(page).toHaveURL("/questions?search=orders");
@@ -40,7 +40,7 @@ for (const [email, reason] of [
   test(`${reason} opens nothing`, async ({ page, browserErrors }) => {
     browserErrors.expect(/status of 40[13]/);
     await page.goto("/");
-    await page.getByRole("link", { name: "Sign in with Example Inc." }).click();
+    await page.getByRole("button", { name: "Sign in with Example Inc." }).click();
     await signInAtProvider(page, email);
     await expect(page.getByRole("heading", { name: "That did not work" })).toBeFocused();
     await expect(page.getByText("This account cannot be used here.")).toBeVisible();
@@ -83,6 +83,8 @@ test("a person connects a provider, uses it after their session ended, and disco
   const opened = page.context().waitForEvent("page");
   await dialog.getByRole("link", { name: "Sign in with Example Inc." }).click();
   const other = await opened;
+  // The page that another site can open too waits for a click.
+  await other.getByRole("button", { name: "Sign in with Example Inc." }).click();
   await signInAtProvider(other, "lina@example.org");
   await expect(other.getByRole("button", { name: person.name })).toBeVisible();
   await other.close();
@@ -111,6 +113,7 @@ test.describe("as an administrator", () => {
     const context = await browser.newContext({ storageState: signedOut });
     const guest = await context.newPage();
     await guest.goto("/sign-in/oidc");
+    await guest.getByRole("button", { name: "Sign in with Example Inc." }).click();
     await signInAtProvider(guest, "nele@example.org");
     await expect(guest.getByRole("button", { name: "Nele Newcomer" })).toBeVisible();
     await context.close();
@@ -131,9 +134,13 @@ test.describe("on a phone", () => {
   test("the page to sign in fits", async ({ page, browserErrors }) => {
     browserErrors.expect(/status of 401/);
     await page.goto("/");
-    await expect(page.getByRole("link", { name: "Sign in with Microsoft" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Sign in with Microsoft" })).toBeVisible();
     expect(await fits(page)).toBe(true);
     await screenshot(page, "phone-sign-in-providers");
+    await page.goto("/sign-in/oidc");
+    await expect(page.getByRole("button", { name: "Sign in with Example Inc." })).toBeVisible();
+    expect(await fits(page)).toBe(true);
+    await screenshot(page, "phone-sign-in-start");
   });
 
   test.describe("as an administrator", () => {

@@ -20,8 +20,12 @@ export interface UserAccount extends Account {
   has_password: boolean;
   /** null if none is recorded, which does not mean that there was none: see docs/api.md. */
   last_sign_in_at: string | null;
-  /** Whether they are connected to an identity provider. */
+  /** Whether they can sign in through an identity provider with the current settings. */
   has_identity: boolean;
+  /** Also those of providers that the settings do not let in any more. */
+  identity_count: number;
+  /** Whether the next sign-in through a provider that has their email may connect itself. */
+  connect_by_email: boolean;
 }
 
 export interface SignInProvider {
@@ -39,7 +43,7 @@ export interface SignInMethods {
 /** With whom someone signs in at a provider. */
 export interface Identity {
   id: string;
-  /** null if the provider is not configured any more. */
+  /** Only to show it. null if the provider is not configured any more. */
   provider: string | null;
   issuer: string;
   created_at: string;
@@ -47,6 +51,8 @@ export interface Identity {
 }
 
 export interface OwnSignIn extends SignInMethods {
+  /** `can_connect` is false once everything that the provider has is connected. */
+  providers: readonly (SignInProvider & { can_connect: boolean })[];
   has_password: boolean;
   identities: readonly Identity[];
 }

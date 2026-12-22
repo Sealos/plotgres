@@ -99,7 +99,7 @@ function DetailsForm({ user, own, onChanged, onRefused }: UserSettingsProps & { 
           autoComplete="off"
           value={values.email}
           onChange={({ target }) => { setValues({ ...values, email: target.value }); }}
-          hint="They sign in with it. A connection with row-level security can use it to decide which rows they see."
+          hint="They sign in with it, or a provider finds them by it. A connection with row-level security can use it to decide which rows they see."
         />
         <Select
           name="role"
@@ -116,13 +116,15 @@ function DetailsForm({ user, own, onChanged, onRefused }: UserSettingsProps & { 
   );
 }
 
-type Action = "link" | "sessions" | "deactivate";
+type Action = "link" | "sessions" | "deactivate" | "connect";
 
 function SignInSection({ user, onChanged, onOutdated, onRefused }: UserSettingsProps) {
   const { api } = useSession();
   const toast = useToast();
   const { id, name, active, has_password: hasPassword, has_identity: hasIdentity, last_sign_in_at: lastSignIn } = user;
-  const passwords = useSignInMethods()?.password !== false;
+  const methods = useSignInMethods();
+  const passwords = methods?.password !== false;
+  const canAllow = methods !== undefined && methods.providers.length > 0 && !hasIdentity && !user.connect_by_email;
   const [asking, setAsking] = useState<Action>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
@@ -163,7 +165,7 @@ function SignInSection({ user, onChanged, onOutdated, onRefused }: UserSettingsP
       title: `Sign ${name} out everywhere?`,
       confirm: "End all sessions",
       failed: `${name} was not signed out.`,
-      text: "Every browser where they are signed in asks for their password again. What they have not saved can get lost.",
+      text: "Every browser where they are signed in asks them to sign in again. What they have not saved can get lost.",
       run: async () => {
         await api.request(`/api/users/${id}/sessions`, { method: "DELETE" });
         toast("success", `${name} was signed out everywhere.`);
@@ -175,6 +177,16 @@ function SignInSection({ user, onChanged, onOutdated, onRefused }: UserSettingsP
       failed: `${name} was not deactivated.`,
       text: "They are signed out everywhere at once and cannot sign in, and a link to choose a password stops working. A query that is already running finishes. Their questions and dashboards stay, and so does their access, for when you activate them again.",
       run: () => setActive(false),
+    },
+    connect: {
+      title: `Let the email connect ${name}?`,
+      confirm: "Allow",
+      failed: `${name} was not changed.`,
+      text: `Whoever signs in next through a provider that confirms ${user.email} gets this account, once. Check that the address still belongs to ${name}, and not to someone who got it later.`,
+      run: async () => {
+        onChanged(await api.request<UserAccount>(`/api/users/${id}`, { method: "PATCH", body: { connect_by_email: true } }));
+        toast("success", `${name} is connected when they next sign in through a provider.`);
+      },
     },
   };
   const asked = asking && actions[asking];
@@ -234,7 +246,9 @@ function SignInSection({ user, onChanged, onOutdated, onRefused }: UserSettingsP
           ? hasIdentity && !(hasPassword && passwords)
             ? "This user signs in through a provider."
             : !passwords
-            ? "This user is not connected to a provider yet. That happens when they sign in through one that confirms their email."
+            ? user.connect_by_email
+              ? "This user is not connected to a provider yet. That happens when they sign in through one that confirms their email."
+              : "This user cannot sign in, because no provider is connected to them. You can allow that their email connects them."
             : hasPassword
             ? "This user can sign in."
             : "This user has not chosen a password yet. A link works for 24 hours, and until you change the email or the role. If it is lost or does not work, make a new one."
@@ -246,6 +260,7 @@ function SignInSection({ user, onChanged, onOutdated, onRefused }: UserSettingsP
           <>
             {passwords && <Button icon="key" onClick={ask("link")}>{hasPassword ? "Reset password" : hasIdentity ? "Make a password link" : "Make a new link"}</Button>}
             {(hasPassword || hasIdentity) && <Button onClick={ask("sessions")}>End all sessions</Button>}
+            {canAllow && <Button icon="link" onClick={ask("connect")}>Allow connecting by email</Button>}
             <Button variant="danger" onClick={ask("deactivate")}>Deactivate</Button>
           </>
         ) : (
@@ -257,7 +272,7 @@ function SignInSection({ user, onChanged, onOutdated, onRefused }: UserSettingsP
           </Button>
         )}
       </div>
-      {hasIdentity && <Identities user={user} onRemoved={onOutdated} onRefused={onRefused} />}
+      {user.identity_count > 0 && <Identities user={user} onRemoved={onOutdated} onRefused={onRefused} />}
       <ConfirmDialog
         open={asked !== undefined}
         danger
