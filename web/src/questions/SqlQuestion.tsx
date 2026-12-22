@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router";
 
 import { describeError, toApiError } from "../api/failures";
 import type { ConnectionSummary, Question } from "../api/types";
@@ -45,6 +46,10 @@ function resultOf(execution: Execution): ResultSet | undefined {
   return "result" in execution ? execution.result : undefined;
 }
 
+/** Applies what was saved in the dialog. A chart that somebody changed meanwhile is also how they want to see it. */
+const settleDraft = (current: Draft, sent: Draft, { name, description, showAs, chart }: Draft): Draft =>
+  settle(current, sent, { name, description, ...(current.chart === sent.chart ? { showAs, chart } : {}) });
+
 /** The workspace of a question whose SQL this person may write. */
 export function SqlQuestion({ connections, question, connectionId, continues = newDraftName, onCreated }: SqlQuestionProps) {
   const { api, user } = useSession();
@@ -62,6 +67,17 @@ export function SqlQuestion({ connections, question, connectionId, continues = n
     return { ...(restored ?? emptyDraft), connectionId: known ?? written ?? connections[0]?.id ?? "" };
   });
   const change = (changes: Partial<Draft>) => { setDraft((current) => ({ ...current, ...changes })); };
+  const [, setSearch] = useSearchParams();
+  const changeConnection = (id: string) => {
+    change({ connectionId: id });
+    if (saved === undefined) {
+      // Otherwise a reload would go back to the connection in the address.
+      setSearch((search) => {
+        search.set("connection", id);
+        return search;
+      }, { replace: true });
+    }
+  };
 
   const [values, setValues] = useState<ParameterInput>({});
   const [view, setView] = useState<ResultView>(draft.showAs);
@@ -171,7 +187,7 @@ export function SqlQuestion({ connections, question, connectionId, continues = n
     setSaved(stored);
     // What was changed meanwhile stays, as a change of the new version.
     setDraft((current) => ({
-      ...settle(current, draft, { name: stored.name, description: stored.description, showAs: next.showAs, chart: next.chart }),
+      ...settleDraft(current, draft, { ...next, name: stored.name, description: stored.description }),
       version: stored.version,
     }));
     setConflict(undefined);
@@ -193,8 +209,7 @@ export function SqlQuestion({ connections, question, connectionId, continues = n
       const { code, status } = toApiError(error);
       if (code === "version_conflict") {
         // Also what was just written in the dialog, for people who go on editing.
-        const { name, description, showAs, chart } = next;
-        setDraft((current) => settle(current, draft, { name, description, showAs, chart }));
+        setDraft((current) => settleDraft(current, draft, next));
         setConflict(next);
         return true;
       }
@@ -248,7 +263,7 @@ export function SqlQuestion({ connections, question, connectionId, continues = n
               className={styles.connection}
               value={connection?.id ?? ""}
               aria-invalid={connection === undefined}
-              onChange={(event) => { change({ connectionId: event.target.value }); }}
+              onChange={(event) => { changeConnection(event.target.value); }}
             >
               {connection === undefined && <option value="" disabled>Choose a connection</option>}
               {connections.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
@@ -371,7 +386,10 @@ export function SqlQuestion({ connections, question, connectionId, continues = n
         onChoose={({ sql, connectionId: ranOn }) => {
           setDialog(undefined);
           const known = connections.some(({ id }) => id === ranOn);
-          change({ sql, ...(known && ranOn !== undefined ? { connectionId: ranOn } : {}) });
+          change({ sql });
+          if (known && ranOn !== undefined) {
+            changeConnection(ranOn);
+          }
         }}
         replaces={changed}
       />
@@ -380,8 +398,13 @@ export function SqlQuestion({ connections, question, connectionId, continues = n
         item={dialog === "delete" && saved !== undefined ? { path: `/api/questions/${saved.id}`, name: saved.name } : undefined}
         onClose={() => { setDialog(undefined); }}
         onDeleted={() => {
-          writeDraft(user.id, draftName, undefined);
-          void navigate("/questions", { replace: true });
+          // The draft as it was when the person confirmed.
+          dropDraft(user.id, draftName, draft);
+          if (readDraft(user.id, draftName) === null) {
+            void navigate("/questions", { replace: true });
+          } else {
+            toast("success", 'What you wrote meanwhile is still here. "Save as a new question" keeps it.');
+          }
         }}
       >
         <p>Its cards on dashboards will say that the question is gone. This cannot be undone.</p>

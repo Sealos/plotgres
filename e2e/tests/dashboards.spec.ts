@@ -161,6 +161,32 @@ test.describe("as a viewer", () => {
     await screenshot(page, "dashboard-failing-cards");
   });
 
+  test("rows come with the name of the question that ran", async ({ page, library }) => {
+    const [before, after] = [await library.connection(), await library.connection()];
+    const question = await library.question(before, "select 1 as january", { name: unique("January") });
+    const dashboard = await library.dashboard([{ question }]);
+    const february = unique("February");
+    // The question changes after the page was loaded.
+    const change = (version: number, name: string, sql: string) => library.send("PUT", `/api/questions/${question.id}`, {
+      connection_id: after.id, name, description: "", kind: "sql", sql, parameters: [], visualization: { type: "table" }, version,
+    });
+    await page.route(`**/api/dashboards/${dashboard.id}/cards/*/run`, async (route) => {
+      await change(1, february, "select 2 as february");
+      await route.continue();
+    }, { times: 1 });
+    await page.goto(`/dashboards/${dashboard.id}`);
+    await expect(card(page, february).getByRole("gridcell", { name: "2" })).toBeVisible();
+
+    await page.goto(`/questions/${question.id}`);
+    await expect(page.getByRole("gridcell", { name: "2" })).toBeVisible();
+    const march = unique("March");
+    await change(2, march, "select 3 as march");
+    await page.getByRole("button", { name: "Run" }).click();
+    await expect(page.getByRole("heading", { name: march })).toBeVisible();
+    await expect(page.getByRole("gridcell", { name: "3" })).toBeVisible();
+    await expect(page.getByText("Rows of an earlier query")).toBeHidden();
+  });
+
   test("a dashboard refreshes on request and by itself", async ({ page, library }) => {
     const question = await library.question(await library.connection(), "select clock_timestamp()::text as now");
     const dashboard = await library.dashboard([{ question }], { refresh_seconds: 10 });

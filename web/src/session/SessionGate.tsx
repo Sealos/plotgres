@@ -21,9 +21,17 @@ type Status =
   | { state: "signed-out" }
   /**
    * `ended` while the user has to sign in again. What they were doing stays behind the form.
-   * `since` is the time of performance.now() when they did. What failed before does not count.
    */
-  | { state: "signed-in"; user: Account; renewals: number; ended: boolean; since: number };
+  | { state: "signed-in"; user: Account; renewals: number; ended: boolean };
+
+/** Knows since when the session works, in the time of performance.now(). What failed before is about an earlier one. */
+function createSessionClock() {
+  let since = -Infinity;
+  return {
+    worksSince: (time: number) => { since = time; },
+    isEarlier: (time: number) => time < since,
+  };
+}
 
 /**
  * Shows its content to signed-in people, and what others need first: the setup or the
@@ -36,36 +44,74 @@ export function SessionGate({ children }: { children: ReactNode }) {
   const toast = useToast();
   /** Whatever tells more about the session than a check that still runs stops it. */
   const checks = useLatest();
+  const [clock] = useState(createSessionClock);
 
+  const onSignedOut = useCallback((sentAt: number) => {
+    if (clock.isEarlier(sentAt)) {
+      return;
+    }
+    checks.stop();
+    setStatus((current) => (current.state === "signed-in" ? { ...current, ended: true } : current));
+  }, [checks, clock]);
+  /** For what does not depend on who is signed in: finding that out, and signing in. */
+  const anyone = useMemo(() => createApiClient({ onSignedOut }), [onSignedOut]);
+
+  // All tabs share one session. Another tab may have signed out, or signed someone else in.
+  const check = useCallback(() => {
+    const signal = checks.begin();
+    const sentAt = performance.now();
+    anyone.request<Account>("/api/account", { signal }).then(
+      (current) => {
+        if (signal.aborted) {
+          return;
+        }
+        clock.worksSince(sentAt);
+        clearDrafts(current.id);
+        setStatus((before) => {
+          if (before.state !== "signed-in") {
+            return before;
+          }
+          const { user } = before;
+          const same = current.id === user.id && current.role === user.role && current.name === user.name;
+          if (same && !before.ended) {
+            return before;
+          }
+          // Someone signed in again in another tab, so what failed is worth repeating here too.
+          const renewals = before.renewals + (before.ended ? 1 : 0);
+          return { ...before, user: same ? user : current, renewals, ended: false };
+        });
+      },
+      () => {
+        // An ended session was reported to the client. Anything else will show when it matters.
+      },
+    );
+  }, [anyone, checks, clock]);
+
+  const user = status.state === "signed-in" ? status.user : undefined;
+  const userId = user?.id;
   const api = useMemo(
-    () =>
-      createApiClient({
-        onSignedOut: (sentAt) => {
-          checks.stop();
-          setStatus((current) =>
-            current.state === "signed-in" && sentAt >= current.since ? { ...current, ended: true } : current);
-        },
-      }),
-    [checks],
+    () => (userId === undefined ? anyone : createApiClient({ userId, onSignedOut, onOtherUser: check })),
+    [anyone, userId, onSignedOut, check],
   );
 
   useEffect(() => {
     const controller = new AbortController();
     const options = { signal: controller.signal };
-    const since = performance.now();
+    const sentAt = performance.now();
     const find = async (): Promise<Status> => {
       try {
-        const user = await api.request<Account>("/api/account", options);
+        const user = await anyone.request<Account>("/api/account", options);
+        clock.worksSince(sentAt);
         // Someone else may have signed in from another tab.
         clearDrafts(user.id);
-        return { state: "signed-in", user, renewals: 0, ended: false, since };
+        return { state: "signed-in", user, renewals: 0, ended: false };
       } catch (error) {
         controller.signal.throwIfAborted();
         if (toApiError(error).code !== "sign_in_required") {
           throw error;
         }
       }
-      const { needed } = await api.request<{ needed: boolean }>("/api/setup", options);
+      const { needed } = await anyone.request<{ needed: boolean }>("/api/setup", options);
       return { state: needed ? "setup" : "signed-out" };
     };
     find().then(setStatus, (error: unknown) => {
@@ -74,26 +120,28 @@ export function SessionGate({ children }: { children: ReactNode }) {
       }
     });
     return () => { controller.abort(); };
-  }, [api, attempt]);
+  }, [anyone, clock, attempt]);
 
   const signIn = useCallback((user: Account) => {
     // Unsaved SQL can contain what another person should not see.
     clearDrafts(user.id);
     checks.stop();
-    const since = performance.now();
+    clock.worksSince(performance.now());
     setStatus((current) => ({
       state: "signed-in",
       user,
       renewals: current.state === "signed-in" ? current.renewals + 1 : 0,
       ended: false,
-      since,
     }));
-  }, [checks]);
+  }, [checks, clock]);
 
   const signOut = useCallback(async () => {
     try {
       await api.request("/api/session", { method: "DELETE" });
     } catch (error) {
+      if (toApiError(error).code === "other_user") {
+        return; // This tab shows them now.
+      }
       toast("error", `You are still signed in. ${toApiError(error).message}`);
       return;
     }
@@ -105,43 +153,14 @@ export function SessionGate({ children }: { children: ReactNode }) {
     await navigate("/", { replace: true });
   }, [api, checks, navigate, toast]);
 
-  const user = status.state === "signed-in" ? status.user : undefined;
   const renewals = status.state === "signed-in" ? status.renewals : 0;
-  // All tabs share one session. Another tab may have signed out, or signed someone else
-  // in, and this one would then act as that person while it shows the page of another.
   useEffect(() => {
-    if (user === undefined) {
+    if (userId === undefined) {
       return;
     }
-    const check = () => {
-      const signal = checks.begin();
-      const since = performance.now();
-      api.request<Account>("/api/account", { signal }).then(
-        (current) => {
-          if (signal.aborted) {
-            return;
-          }
-          if (current.id !== user.id) {
-            clearDrafts(current.id);
-          }
-          const same = current.id === user.id && current.role === user.role && current.name === user.name;
-          setStatus((before) => {
-            if (before.state !== "signed-in" || (same && !before.ended)) {
-              return before;
-            }
-            // Someone signed in again in another tab, so what failed is worth repeating here too.
-            const renewals = before.renewals + (before.ended ? 1 : 0);
-            return { ...before, user: same ? before.user : current, renewals, ended: false, since };
-          });
-        },
-        () => {
-          // An ended session was reported to the client. Anything else will show when it matters.
-        },
-      );
-    };
     window.addEventListener("focus", check);
     return () => { window.removeEventListener("focus", check); };
-  }, [api, checks, user]);
+  }, [userId, check]);
 
   const ended = status.state === "signed-in" && status.ended;
   const session = useMemo<Session | undefined>(
@@ -150,7 +169,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
   );
 
   const authenticate = async (path: string, values: object) => {
-    signIn(await api.request<Account>(path, { method: "POST", body: values }));
+    signIn(await anyone.request<Account>(path, { method: "POST", body: values }));
   };
 
   switch (status.state) {

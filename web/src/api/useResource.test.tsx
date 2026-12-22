@@ -26,7 +26,8 @@ it("finishes when a change is answered after signing in again", async () => {
   act(() => { replace("changed"); });
   expect(result.current).toMatchObject({ data: "changed", loading: false });
   act(() => { fail(new ApiError("no", "It did not work.")); });
-  expect(result.current).toMatchObject({ data: "changed", loading: false, error: { code: "no" } });
+  // It is about the time before.
+  expect(result.current).toMatchObject({ data: "changed", loading: false, error: undefined });
 });
 
 it("does not go back to what was loaded before a change", async () => {

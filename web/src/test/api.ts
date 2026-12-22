@@ -23,6 +23,8 @@ export const columnsLine = (...columns: [name: string, type: string][]) => ({
   execution_id: "1",
   columns: columns.map(([name, type]) => ({ name, type })),
 });
+/** The first line for a saved question or a card. */
+export const sourceLine = (question_version: number, connection_id = "c1") => ({ connection_id, question_version });
 export const lastLine = { row_count: 1, duration_ms: 12, truncated: false };
 
 export const testClient = (): ApiClient => createApiClient({ onSignedOut: () => undefined });

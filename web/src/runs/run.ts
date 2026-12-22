@@ -12,8 +12,14 @@ export interface RunRequest {
 
 export type Outcome = Extract<Execution, { state: "succeeded" | "failed" | "cancelled" }>;
 
+/** What the server really ran for a saved question or a card. It can be newer than what the page knows. */
+export interface Source {
+  connection_id: string;
+  question_version: number;
+}
+
 /** The lines of a result, see docs/api.md. */
-type Line = readonly Value[] | { columns: readonly ResultColumn[] } | LastLine;
+type Line = readonly Value[] | Source | { columns: readonly ResultColumn[] } | LastLine;
 
 interface LastLine {
   row_count: number;
@@ -53,7 +59,7 @@ export async function run(
   api: ApiClient,
   { path, body }: RunRequest,
   signal: AbortSignal,
-  onProgress?: (result: ResultSet) => void,
+  { onSource, onProgress }: { onSource?: (source: Source) => void; onProgress?: (result: ResultSet) => void } = {},
 ): Promise<Outcome> {
   const startedAt = performance.now();
   let rows = new ResultBuilder([]);
@@ -65,6 +71,8 @@ export async function run(
       for (const line of lines) {
         if (isRow(line)) {
           arrived.push(line);
+        } else if ("question_version" in line) {
+          onSource?.(line);
         } else if ("columns" in line) {
           rows = new ResultBuilder(line.columns);
         } else {

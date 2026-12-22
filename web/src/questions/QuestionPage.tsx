@@ -53,7 +53,7 @@ export function QuestionPage() {
     <NewQuestion key={shown.screen} onCreated={setCreated} />
   ) : (
     <ResourceView resource={question} loading="Loading the question" failed="The question could not be loaded" back={back} missing={<UnsavedSql key={id} name={id} />}>
-      {(data) => <SavedQuestion key={shown.screen} question={data} onCreated={setCreated} />}
+      {(data) => <SavedQuestion key={shown.screen} question={data} onNewer={question.reload} onCreated={setCreated} />}
     </ResourceView>
   );
 }
@@ -98,13 +98,13 @@ function NewQuestion({ onCreated }: { onCreated: (question: Question) => void })
   );
 }
 
-function SavedQuestion({ question, onCreated }: { question: Question; onCreated: (question: Question) => void }) {
+function SavedQuestion({ question, onNewer, onCreated }: { question: Question; onNewer: () => void; onCreated: (question: Question) => void }) {
   const connections = useConnections();
   /** Also that of the question, whose access is newer than the list. */
   const withOwn = (items: readonly ConnectionSummary[]) =>
     items.some(({ id }) => id === question.connection.id) ? items : [...items, { ...question.connection, access: question.access }];
   if (question.access !== "sql" || question.sql === undefined) {
-    return <QuestionView question={question} notice={<UnsavedSql name={question.id} />} />;
+    return <QuestionView question={question} onNewer={onNewer} notice={<UnsavedSql name={question.id} />} />;
   }
   return (
     <ResourceView resource={connections} loading="Loading the connections" failed="The connections could not be loaded">

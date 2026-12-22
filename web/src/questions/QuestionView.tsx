@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useMemo, useState } from "react";
 
 import type { Question } from "../api/types";
 import { ParameterInputs } from "../editor/Parameters";
-import { answerFor } from "../runs/answer";
+import { answerFor, outdatedBy } from "../runs/answer";
 import { useExport } from "../runs/useExport";
 import { useRun } from "../runs/useRun";
 import { type ParameterInput, resolveParameters } from "../sql/parameters";
@@ -14,7 +14,17 @@ import { toDeclaration } from "./draft";
 import { toChartSpec } from "./visualization";
 
 /** The answer of a question, for people who may run it but not see or change its SQL. */
-export function QuestionView({ question, notice }: { question: Question; /** Above the answer. */ notice?: ReactNode }) {
+export function QuestionView({
+  question,
+  onNewer,
+  notice,
+}: {
+  question: Question;
+  /** Called when a newer version ran than this one, to load it. */
+  onNewer: () => void;
+  /** Above the answer. */
+  notice?: ReactNode;
+}) {
   usePageTitle(question.name);
   const { answer, start, cancel } = useRun();
   const { exporting, start: startExport } = useExport();
@@ -37,7 +47,10 @@ export function QuestionView({ question, notice }: { question: Question; /** Abo
       setChart(toChartSpec(question.visualization));
     }
     const resolved = resolveParameters(declarations, values);
-    if (resolved.ok) {
+    // Unless it was loaded because its answer is already here.
+    const answered =
+      loaded.version !== question.version && answer.about !== undefined && outdatedBy(answer.about, { ...source, declarations, values }) === undefined;
+    if (resolved.ok && !answered) {
       setAsked({ ...source, values: resolved.values });
     }
   }
@@ -49,6 +62,13 @@ export function QuestionView({ question, notice }: { question: Question; /** Abo
       void start({ path: `${path}/run`, body: { values: asked.values } }, asked);
     }
   }, [asked, path, start]);
+  const ran = answer.about?.query;
+  const isNewer = typeof ran === "number" && ran > question.version;
+  useEffect(() => {
+    if (isNewer) {
+      onNewer();
+    }
+  }, [isNewer, ran, onNewer]);
   const { execution, outdated } = answerFor(answer, { ...source, declarations, values });
 
   const withValues = (send: (body: { values: Readonly<Record<string, string | null>> }) => void) => {

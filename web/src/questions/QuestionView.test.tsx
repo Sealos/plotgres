@@ -1,17 +1,18 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 
 import type { Question } from "../api/types";
 import { SessionContext } from "../session/session";
-import { columnsLine, lastLine, ndjson, testQuestion, testSession } from "../test/api";
+import { columnsLine, lastLine, ndjson, sourceLine, testQuestion, testSession } from "../test/api";
 import { serve } from "../test/server";
 import { ToastProvider } from "../ui";
 import { QuestionView } from "./QuestionView";
 
 const session = testSession();
+const onNewer = vi.fn();
 const page = (question: Question) => (
   <ToastProvider>
-    <SessionContext value={session}><QuestionView question={question} /></SessionContext>
+    <SessionContext value={session}><QuestionView question={question} onNewer={onNewer} /></SessionContext>
   </ToastProvider>
 );
 /** A new object each time, as if it had been loaded again. */
@@ -62,4 +63,19 @@ it("marks rows of an earlier version that cannot run again yet", async () => {
   const [most] = question().parameters;
   rerender(page({ ...question(), version: 4, parameters: most === undefined ? [] : [{ ...most, default_value: null }] }));
   expect(screen.getByText("Rows of an earlier query")).toBeDefined();
+});
+
+it("shows what a newer version answered only together with that version, and does not run it twice", async () => {
+  const { sent } = serve({ [route]: () => ndjson([sourceLine(4, "c2"), columnsLine(["n", "integer"]), ["1"], lastLine]) });
+  onNewer.mockClear();
+  const { rerender } = render(page(question()));
+  await waitFor(() => { expect(onNewer).toHaveBeenCalledOnce(); });
+  // Another connection, so not even marked.
+  expect(await screen.findByText("No result yet")).toBeDefined();
+  rerender(page({ ...question(), name: "February", version: 4, connection: { id: "c2", name: "Support" } }));
+  expect(await screen.findByText(/^1 row in/)).toBeDefined();
+  expect(screen.queryByText("Rows of an earlier query")).toBeNull();
+  expect(screen.getByText("Support")).toBeDefined();
+  expect(sent(route)).toHaveLength(1);
+  expect(onNewer).toHaveBeenCalledOnce();
 });

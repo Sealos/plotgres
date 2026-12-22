@@ -2,7 +2,7 @@ import type { CSSProperties } from "react";
 import { Link } from "react-router";
 
 import type { Card } from "../api/types";
-import { CardFrame, titleOf } from "./CardFrame";
+import { CardFrame, titleOf, withAnswer } from "./CardFrame";
 import styles from "./DashboardView.module.css";
 import { gap, gridColumns, rowHeight } from "./grid";
 import type { CardRun } from "./useCardRuns";
@@ -19,7 +19,7 @@ export function DashboardView({ cards, runs }: DashboardViewProps) {
   const inOrder = [...cards].sort((a, b) => a.y - b.y || a.x - b.x);
   return (
     <div className={styles.grid} style={gridStyle}>
-      {inOrder.map((card) => (
+      {inOrder.map((saved) => withAnswer(saved, runs.get(saved.id))).map((card) => (
         <div
           key={card.id}
           className={styles.place}

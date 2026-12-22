@@ -6,12 +6,16 @@ import { toChartSpec } from "../questions/visualization";
 import { ErrorBoundary, LoadingState } from "../ui";
 import { Answer } from "../workspace/QuestionWorkspace";
 import styles from "./CardFrame.module.css";
-import { type CardRun, runFor } from "./useCardRuns";
+import { type CardRun, newestQuestion, runFor } from "./useCardRuns";
 
 const ResultsTable = lazy(async () => ({ default: (await import("../results/ResultsTable")).ResultsTable }));
 
 /** What a card shows, whether it is saved or not. */
 export type CardContent = Pick<Card, "kind" | "status" | "title" | "body" | "question">;
+
+/** A card with the question that its answer belongs to. */
+export const withAnswer = <Card extends CardContent>(card: Card, run: CardRun | undefined): Card =>
+  card.question === undefined ? card : { ...card, question: newestQuestion(card.question, run) };
 
 /** The title of a card: its own, or the name of its question. */
 export function titleOf({ status, title = "", question }: CardContent): string {
@@ -31,6 +35,7 @@ export function nameOf(card: CardContent): string {
 }
 
 interface CardFrameProps {
+  /** With the question of its answer, see withAnswer. */
   card: CardContent;
   run: CardRun | undefined;
   /** Replaces the title, for example with a link. */

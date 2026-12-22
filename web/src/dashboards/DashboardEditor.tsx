@@ -12,7 +12,7 @@ import { useKeepDraft } from "../session/useKeepDraft";
 import { PageHeader } from "../shell/AppShell";
 import { Button, Dialog, EmptyState, IconButton, Menu, MenuItem, useToast } from "../ui";
 import { AddQuestionDialog } from "./AddQuestionDialog";
-import { CardFrame, nameOf } from "./CardFrame";
+import { CardFrame, nameOf, withAnswer } from "./CardFrame";
 import { type EditedCard, newQuestionCard, rebase, toDashboardInput, toEdited } from "./cards";
 import { type DashboardDetails, DashboardDetailsDialog } from "./DashboardDialog";
 import styles from "./DashboardEditor.module.css";
@@ -20,7 +20,7 @@ import { type DashboardDraft, dashboardDraftName, toDashboardDraft } from "./dra
 import { gap, gridColumns, rowHeight } from "./grid";
 import { arrange, type Direction, freePlace, moveStep, withPlaces } from "./layout";
 import { TextDialog } from "./TextDialog";
-import { askedBy, type CardJob, type CardRun } from "./useCardRuns";
+import type { CardJob, CardRun } from "./useCardRuns";
 
 export interface DashboardEditorProps {
   /** The version that is changed. */
@@ -73,7 +73,7 @@ const newKey = () => {
 const previewsOf = (cards: readonly EditedCard[]): CardJob[] =>
   cards.flatMap(({ key, question }) =>
     question !== undefined
-      ? [{ key, path: `/api/questions/${question.id}/run`, body: {}, about: askedBy(question) }]
+      ? [{ key, path: `/api/questions/${question.id}/run`, body: {}, question }]
       : [],
   );
 
@@ -90,7 +90,6 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
   const [version] = useState(draft?.version ?? dashboard.version);
   /** Those of a draft that are not on the saved dashboard, also because someone else removed them. */
   const [restored] = useState(() => draft && cards.filter(({ id }) => !newest.cards.some((card) => card.id === id)));
-  const restoring = useLatest();
   const adding = useLatest();
   const deciding = useLatest();
   const editing = useLatest();
@@ -109,31 +108,11 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
   const forget = () => { writeDraft(user.id, draftName, undefined); };
   useKeepDraft(draftName, useMemo(() => (changed ? toDashboardDraft(details, cards, version) : undefined), [changed, details, cards, version]));
   useEffect(() => {
-    if (restored === undefined) {
-      return;
+    if (restored !== undefined) {
+      toast("success", "Your unsaved changes are back.");
+      onRun(previewsOf(restored));
     }
-    toast("success", "Your unsaved changes are back.");
-    const signal = restoring.begin();
-    for (const card of restored) {
-      if (card.question !== undefined) {
-        // It can have changed since the draft was stored, and its answer is that of today.
-        api.request<Question>(`/api/questions/${card.question.id}`, { signal }).then(
-          (question) => {
-            if (!signal.aborted) {
-              setCards((current) => current.map((other) => (other.key === card.key ? { ...other, question } : other)));
-              onRun(previewsOf([{ ...card, question }]));
-            }
-          },
-          () => {
-            if (!signal.aborted) {
-              onRun(previewsOf([card])); // Which tells why it does not work.
-            }
-          },
-        );
-      }
-    }
-    return restoring.stop;
-  }, [api, restored, restoring, onRun, toast]);
+  }, [restored, onRun, toast]);
   const { dialog: leaving, leave } = useUnsavedChanges(changed, forget);
   const layout = useMemo(() => cards.map(toItem), [cards]);
   const close = () => {
@@ -286,6 +265,7 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
       await save(theirs);
     } else {
       forget();
+      onStop((key) => !theirs.cards.some(({ id }) => id === key));
       onSaved(theirs);
     }
   }
@@ -345,10 +325,10 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
               layout={layout}
               onLayoutChange={place}
             >
-              {cards.map((card) => (
+              {cards.map((edited) => withAnswer(withNewest(edited, newest), runs.get(edited.key))).map((card) => (
                 <div key={card.key} data-card={card.key} role="group" aria-label={nameOf(card)} className={styles.item}>
                   <CardFrame
-                    card={withNewest(card, newest)}
+                    card={card}
                     run={runs.get(card.key)}
                     heading={<span data-drag-handle className={styles.title}>{nameOf(card)}</span>}
                     actions={

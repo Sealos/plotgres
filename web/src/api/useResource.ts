@@ -48,11 +48,12 @@ export function useResource<T>(path: string | undefined): Resource<T> {
   /** What the screen waits for now. An answer to a change can be older. */
   const wanted = useRef({ path, attempt, role });
   useEffect(() => { wanted.current = { path, attempt, role }; }, [path, attempt, role]);
+  /** Whether nobody else has to ask now: the address and the role are still the same. */
   const isWanted = useCallback(() => wanted.current.path === path && wanted.current.role === role, [path, role]);
 
   const fail = useCallback((error: ApiError) => {
-    if (path !== undefined && isWanted()) {
-      const { attempt } = wanted.current;
+    // After another attempt began, that one tells how it is.
+    if (path !== undefined && isWanted() && wanted.current.attempt === attempt) {
       setAnswer((before) => ({
         path,
         attempt,
@@ -61,7 +62,7 @@ export function useResource<T>(path: string | undefined): Resource<T> {
         data: isShown(before, path, role) && !isTakenAway(error) ? before.data : undefined,
       }));
     }
-  }, [path, role, isWanted]);
+  }, [path, attempt, role, isWanted]);
 
   useEffect(() => {
     if (path === undefined) {
