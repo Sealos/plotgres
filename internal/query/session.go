@@ -154,6 +154,13 @@ func (p *pools) columns(ctx context.Context, c *conn, description *pgconn.Statem
 	return columns, err
 }
 
+// keepsStateSQL finds extensions with state in the server process that DISCARD
+// ALL does not remove: the open connections of dblink, and the global variables
+// of procedural languages such as PL/Perl and PL/Python.
+const keepsStateSQL = `SELECT 1 FROM pg_catalog.pg_extension WHERE extname OPERATOR(pg_catalog.=) 'dblink'
+	UNION ALL SELECT 1 FROM pg_catalog.pg_language
+	WHERE lanname OPERATOR(pg_catalog.<>) ALL (ARRAY['internal', 'c', 'sql', 'plpgsql']::pg_catalog.name[])`
+
 // reset removes every trace of an execution and reports whether the session can
 // be used again.
 func (c *conn) reset() bool {
@@ -167,5 +174,6 @@ func (c *conn) reset() bool {
 			return false
 		}
 	}
-	return c.pg.TxStatus() == 'I'
+	stateful := c.pg.ExecParams(ctx, keepsStateSQL, nil, nil, nil, nil).Read()
+	return stateful.Err == nil && len(stateful.Rows) == 0 && c.pg.TxStatus() == 'I'
 }

@@ -29,9 +29,6 @@ var (
 // errDeadline ends an execution whose server did not enforce the timeout.
 var errDeadline = errors.New("client-side deadline")
 
-// errTruncated stops the server after a limit was reached.
-var errTruncated = errors.New("result limit reached")
-
 // SQLError is an error that PostgreSQL reported about the statement.
 type SQLError struct {
 	SQLState string
@@ -78,8 +75,12 @@ const queryCanceled = "57014"
 // classify turns any failure of an execution into one of the errors above or a
 // *pgdial.Error. ctx is the context of the execution.
 func classify(ctx context.Context, err error) error {
+	// A failure to connect can contain an error of the server too, but it is not
+	// about the statement.
+	var known *pgdial.Error
+	connecting := errors.As(err, &known)
 	var server *pgconn.PgError
-	isServer := errors.As(err, &server) && !pgdial.Fatal(server)
+	isServer := !connecting && errors.As(err, &server) && !pgdial.Fatal(server)
 	if isServer && server.Code != queryCanceled {
 		return &SQLError{
 			SQLState: server.Code,
@@ -102,7 +103,7 @@ func classify(ctx context.Context, err error) error {
 	if isServer {
 		return &SQLError{SQLState: server.Code, Message: server.Message, Detail: server.Detail, Hint: server.Hint}
 	}
-	if known := new(pgdial.Error); errors.As(err, &known) {
+	if connecting {
 		return known
 	}
 	if errors.Is(err, context.DeadlineExceeded) {

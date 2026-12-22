@@ -22,6 +22,9 @@ const (
 	WarnReadFiles      WarningCode = "read_server_files"
 	WarnWriteFiles     WarningCode = "write_server_files"
 	WarnWrite          WarningCode = "write"
+	// WarnReplication means that the role can read every change to the database
+	// by logical decoding, and create replication slots that fill its disk.
+	WarnReplication WarningCode = "replication"
 	// WarnRLSOwner is reported only for connections that expose the user's
 	// identity: a table's owner is exempt from its policies unless forced.
 	WarnRLSOwner WarningCode = "row_security_owner"
@@ -64,7 +67,7 @@ func (e *RefusedError) Error() string {
 	case RefusedServerFiles:
 		return fmt.Sprintf("role %q can reach the files of the server that stores the Plotgres metadata; use a role without that access", e.Role)
 	case RefusedIdentity:
-		return fmt.Sprintf("role %q is not subject to row-level security; use a role that is neither a superuser nor has BYPASSRLS", e.Role)
+		return fmt.Sprintf("role %q is not subject to row-level security; use a role that is not a superuser and has neither BYPASSRLS nor REPLICATION", e.Role)
 	case RefusedVersion:
 		return "the server must run PostgreSQL 14 or later"
 	}
@@ -83,7 +86,7 @@ const reachableRoles = `
 WITH session AS (
 	SELECT oid, rolsuper FROM pg_roles WHERE rolname = session_user
 ), reachable AS MATERIALIZED (
-	SELECT r.oid, r.rolname, r.rolsuper, r.rolbypassrls, r.oid <> session.oid AS other
+	SELECT r.oid, r.rolname, r.rolsuper, r.rolbypassrls, r.rolreplication, r.oid <> session.oid AS other
 	FROM pg_roles r, session
 	WHERE r.oid = session.oid OR NOT session.rolsuper AND pg_has_role(session.oid, r.oid, '%s')
 )`
@@ -100,12 +103,13 @@ func memberOf(role string) string {
 
 const (
 	// Views and materialized views over the tables count as well. USAGE on the
-	// schema is ignored: relying on its absence would be fragile.
+	// schema is ignored: relying on its absence would be fragile. Replication
+	// reads changes to every table without any privilege on it.
 	readsMetadata = `EXISTS (
 		SELECT FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 		WHERE n.nspname = 'plotgres' AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
 			AND EXISTS (SELECT FROM pg_class m WHERE m.relnamespace = n.oid AND m.relname = 'schema_migrations')
-			AND has_any_column_privilege(r.oid, c.oid, 'SELECT'))`
+			AND (r.rolreplication OR has_any_column_privilege(r.oid, c.oid, 'SELECT')))`
 
 	// These functions read any file of the database, also without membership.
 	runsFileFunctions = `EXISTS (
@@ -129,7 +133,7 @@ var (
 		firstRole(readsMetadata) + ", " +
 		firstRole("r.rolsuper OR "+memberOf("pg_execute_server_program")+" OR "+memberOf("pg_read_server_files")+
 			" OR "+memberOf("pg_write_server_files")+" OR "+runsFileFunctions) + ", " +
-		firstRole("r.rolsuper OR r.rolbypassrls")
+		firstRole("r.rolsuper OR r.rolbypassrls OR r.rolreplication")
 
 	warningSQL = reachableRoles + " SELECT " +
 		firstRole("r.rolsuper") + ", " +
@@ -137,10 +141,11 @@ var (
 		firstRole(memberOf("pg_read_server_files")+" OR "+runsFileFunctions) + ", " +
 		firstRole(memberOf("pg_write_server_files")) + ", " +
 		firstRole("r.rolsuper OR "+memberOf("pg_write_all_data")+" OR "+writesTables) + ", " +
+		firstRole("r.rolsuper OR r.rolreplication") + ", " +
 		firstRole(ownsUnforcedTables)
 
 	// In the order of the columns of warningSQL.
-	warningCodes = []WarningCode{WarnSuperuser, WarnExecuteProgram, WarnReadFiles, WarnWriteFiles, WarnWrite, WarnRLSOwner}
+	warningCodes = []WarningCode{WarnSuperuser, WarnExecuteProgram, WarnReadFiles, WarnWriteFiles, WarnWrite, WarnReplication, WarnRLSOwner}
 )
 
 // inspector examines one open connection inside a read-only transaction.
@@ -214,7 +219,7 @@ func (in inspector) refusal(ctx context.Context, exposesIdentity bool, metadataS
 	}
 	expected, err := metadataSystem(ctx)
 	if err != nil {
-		return pgdial.NewError(pgdial.Rejected, fmt.Errorf("identify the metadata server: %w", err))
+		return pgdial.NewError(pgdial.Unchecked, fmt.Errorf("identify the metadata server: %w", err))
 	}
 	system, err := in.row(ctx, "SELECT system_identifier::text FROM pg_control_system()")
 	if server := new(pgconn.PgError); err != nil && (!errors.As(err, &server) || server.Code != "42501") {

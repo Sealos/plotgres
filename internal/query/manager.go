@@ -302,10 +302,11 @@ func (m *Manager) Check(ctx context.Context, target pgdial.Target, exposesIdenti
 		return Report{}, err
 	}
 	defer release()
-	pg, err := m.pools.connect(ctx, target, exposesIdentity)
+	session, err := m.pools.connect(ctx, target, exposesIdentity)
 	if err != nil {
 		return Report{}, err
 	}
+	pg := session.pg
 	defer closeSession(pg)
 
 	report := Report{ServerVersion: pg.ParameterStatus("server_version")}
@@ -380,8 +381,8 @@ type run struct {
 
 	conn    *conn
 	reader  *pgconn.ResultReader
-	release func() // of the deadline
-	done    chan struct{}
+	release func()      // of the deadline
+	settle  func() bool // see abandonLater
 	summary Summary
 }
 
@@ -393,8 +394,7 @@ func (r *run) execute(ctx context.Context) error {
 	if err != nil {
 		return classifySetup(ctx, err)
 	}
-	r.done = make(chan struct{})
-	go abandon(ctx, r.done, r.conn.pg)
+	r.settle = abandonLater(ctx, r.conn.pg)
 
 	started := time.Now()
 	err = r.stream(ctx, columns, description)
@@ -403,10 +403,9 @@ func (r *run) execute(ctx context.Context) error {
 	}
 	// The consumer usually fails because the client left, which also ends ctx.
 	if failed := new(ConsumerError); errors.As(err, &failed) && ctx.Err() == nil {
-		r.cancel(ErrCanceled)
 		return failed
 	}
-	if errors.Is(err, ErrCopy) {
+	if errors.Is(err, ErrCopy) || errors.As(err, new(*SQLError)) {
 		return err
 	}
 	err = classify(ctx, err)
@@ -480,13 +479,13 @@ func (r *run) stream(ctx context.Context, columns []Column, description *pgconn.
 		size := rowSize(values)
 		switch {
 		case r.summary.Rows == limits.RowLimit:
-			r.truncate(TruncatedRows)
+			r.summary.Truncation = TruncatedRows
 			return nil
 		case size > min(limits.ByteLimit, maxRowSize):
-			r.truncate(TruncatedLargeRow)
+			r.summary.Truncation = TruncatedLargeRow
 			return nil
 		case r.summary.Bytes+size > limits.ByteLimit:
-			r.truncate(TruncatedBytes)
+			r.summary.Truncation = TruncatedBytes
 			return nil
 		}
 		if err := deliver(r.consumer.Row(values)); err != nil {
@@ -502,9 +501,16 @@ func (r *run) stream(ctx context.Context, columns []Column, description *pgconn.
 func (r *run) end() error {
 	tag, err := r.reader.Close()
 	if tooLarge := new(pgproto3.ExceededMaxBodyLenErr); errors.As(err, &tooLarge) {
-		// pgconn gave up the session instead of reading the row into memory.
-		r.summary.Truncation = TruncatedLargeRow
-		return nil
+		// pgconn gave up the session instead of reading the message into memory.
+		switch r.conn.input.kind() {
+		case 'D':
+			r.summary.Truncation = TruncatedLargeRow
+			return nil
+		case 'd':
+			return ErrCopy
+		default: // An error or a notice.
+			return &SQLError{SQLState: r.conn.input.sqlState(), Message: "PostgreSQL sent a message that is too long to show"}
+		}
 	}
 	if err == nil && strings.HasPrefix(tag.String(), "COPY") {
 		return ErrCopy
@@ -517,11 +523,6 @@ func deliver(err error) error {
 		return &ConsumerError{err}
 	}
 	return nil
-}
-
-func (r *run) truncate(reason Truncation) {
-	r.summary.Truncation = reason
-	r.cancel(errTruncated)
 }
 
 // rowSize is the size of a row in the protocol. It counts NULL and empty values
@@ -541,26 +542,39 @@ func (r *run) finish() {
 		r.cancel(ErrCanceled)
 		_, _ = r.reader.Close()
 	}
-	r.manager.pools.put(r.conn, r.conn.reset())
-	if r.done != nil {
-		close(r.done)
+	usable := r.conn.reset()
+	if r.settle != nil {
+		usable = r.settle() && usable
 	}
+	r.manager.pools.put(r.conn, usable)
 	r.release()
 }
 
-// abandon closes the socket of a cancelled execution that does not end, because
-// its consumer or the server is stuck.
-func abandon(ctx context.Context, done <-chan struct{}, pg *pgconn.PgConn) {
-	select {
-	case <-done:
-		return
-	case <-ctx.Done():
-	}
-	timer := time.NewTimer(abandonAfter)
-	defer timer.Stop()
-	select {
-	case <-done:
-	case <-timer.C:
-		_ = pg.Conn().Close()
+// abandonLater closes the socket of an execution that does not end after ctx is
+// done, because its consumer or the server is stuck. settle prevents that, and
+// reports whether it came in time. Until then, the session cannot be reused.
+func abandonLater(ctx context.Context, pg *pgconn.PgConn) (settle func() bool) {
+	done := make(chan struct{})
+	untouched := make(chan bool, 1)
+	go func() {
+		select {
+		case <-done:
+			untouched <- true
+			return
+		case <-ctx.Done():
+		}
+		timer := time.NewTimer(abandonAfter)
+		defer timer.Stop()
+		select {
+		case <-done:
+			untouched <- true
+		case <-timer.C:
+			_ = pg.Conn().Close()
+			untouched <- false
+		}
+	}()
+	return func() bool {
+		close(done)
+		return <-untouched
 	}
 }

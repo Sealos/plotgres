@@ -26,6 +26,8 @@ const (
 	Unavailable    Category = "unavailable"
 	Lost           Category = "connection_lost"
 	Rejected       Category = "rejected"
+	// Unchecked means that Plotgres could not find out what the user may do.
+	Unchecked Category = "access_check_failed"
 )
 
 var messages = map[Category]string{
@@ -40,6 +42,7 @@ var messages = map[Category]string{
 	Unavailable:    "the server is starting, stopping or recovering",
 	Lost:           "the connection to the server was lost",
 	Rejected:       "the server did not accept the connection",
+	Unchecked:      "the privileges of the user cannot be checked",
 }
 
 // Error is a failure to open or keep a connection. Its text is safe to show;

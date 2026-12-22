@@ -2,11 +2,14 @@ package query
 
 import (
 	"context"
+	"errors"
+	"io"
 	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgconn/ctxwatch"
+	"github.com/jackc/pgx/v5/pgproto3"
 
 	"github.com/Sealos/plotgres/internal/pgdial"
 )
@@ -23,6 +26,7 @@ const (
 // conn is one session on a data server, used by one execution at a time.
 type conn struct {
 	pg     *pgconn.PgConn
+	input  *messageTracker
 	pool   *pool
 	opened time.Time
 	idle   time.Time // when it was last returned
@@ -106,7 +110,7 @@ func (p *pools) get(ctx context.Context, c Connection, fresh bool) (*conn, error
 	p.mu.Unlock()
 	p.close(discarded)
 
-	pg, err := p.connect(ctx, c.Target, c.ExposeUserIdentity)
+	opened, err := p.connect(ctx, c.Target, c.ExposeUserIdentity)
 	if err != nil {
 		p.mu.Lock()
 		p.open--
@@ -114,7 +118,8 @@ func (p *pools) get(ctx context.Context, c Connection, fresh bool) (*conn, error
 		p.mu.Unlock()
 		return nil, err
 	}
-	return &conn{pg: pg, pool: current, opened: time.Now()}, nil
+	opened.pool = current
+	return opened, nil
 }
 
 // put returns a connection after use. One that is not usable is closed.
@@ -234,7 +239,7 @@ func closeSession(pg *pgconn.PgConn) {
 }
 
 // connect opens a session and refuses it if its role can do too much.
-func (p *pools) connect(ctx context.Context, target pgdial.Target, exposesIdentity bool) (*pgconn.PgConn, error) {
+func (p *pools) connect(ctx context.Context, target pgdial.Target, exposesIdentity bool) (*conn, error) {
 	ctx, cancel := context.WithTimeout(ctx, openTimeout)
 	defer cancel()
 	cfg, err := p.dialer.Config(target)
@@ -243,6 +248,11 @@ func (p *pools) connect(ctx context.Context, target pgdial.Target, exposesIdenti
 	}
 	cfg.BuildContextWatcherHandler = func(pg *pgconn.PgConn) ctxwatch.Handler {
 		return &pgconn.CancelRequestContextWatcherHandler{Conn: pg, DeadlineDelay: cancelTimeout}
+	}
+	var input *messageTracker
+	cfg.BuildFrontend = func(r io.Reader, w io.Writer) *pgproto3.Frontend {
+		input = &messageTracker{source: r}
+		return pgproto3.NewFrontend(input, w)
 	}
 	pg, err := pgconn.ConnectConfig(ctx, cfg)
 	if err != nil {
@@ -253,7 +263,7 @@ func (p *pools) connect(ctx context.Context, target pgdial.Target, exposesIdenti
 		closeSession(pg)
 		return nil, accessError(err)
 	}
-	return pg, nil
+	return &conn{pg: pg, input: input, opened: time.Now()}, nil
 }
 
 // accessError keeps a refusal and turns other failures of the access check into
@@ -261,6 +271,9 @@ func (p *pools) connect(ctx context.Context, target pgdial.Target, exposesIdenti
 func accessError(err error) error {
 	if refused, ok := err.(*RefusedError); ok { //nolint:errorlint // Never wrapped.
 		return refused
+	}
+	if errors.As(err, new(*pgconn.PgError)) {
+		return pgdial.NewError(pgdial.Unchecked, err)
 	}
 	return pgdial.Categorize(err)
 }

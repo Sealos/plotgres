@@ -147,6 +147,26 @@ func TestSessionStateDoesNotLeakAfterCommit(t *testing.T) {
 	}
 }
 
+// DISCARD ALL leaves connections of dblink open, with the rights of whoever
+// opened them.
+func TestSessionsWithHiddenStateAreNotShared(t *testing.T) {
+	t.Parallel()
+	d := newDatabase(t)
+	m := newManager(t, nil)
+	pid := value(t, m, d.request("SELECT pg_backend_pid()"))
+	d.exec("CREATE EXTENSION dblink")
+	connect := "SELECT dblink_connect('secret', 'host=127.0.0.1 dbname=" + d.name + " user=" + d.reader + " password=hunter2')"
+	if _, _, err := execute(t, m, d.request(connect)); err != nil {
+		t.Logf("dblink: %v", err) // Some servers trust local connections, which dblink refuses.
+	}
+	if got := value(t, m, d.request("SELECT coalesce(array_to_string(dblink_get_connections(), ','), '')")); got != "" {
+		t.Errorf("connections left: %s", got)
+	}
+	if got := value(t, m, d.request("SELECT pg_backend_pid()")); got == pid {
+		t.Error("the session was reused")
+	}
+}
+
 func TestSettingsDuringAQuery(t *testing.T) {
 	t.Parallel()
 	d := newDatabase(t)

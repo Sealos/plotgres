@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Sealos/plotgres/internal/pgdial"
 )
 
 func (d *database) createMetadata() {
@@ -31,7 +33,11 @@ func TestMetadataIsOutOfReach(t *testing.T) {
 		"column":           {func(d *database, _ string) { d.exec("GRANT SELECT (password_hash) ON plotgres.users TO " + d.reader) }, true},
 		"read all data":    {func(d *database, _ string) { d.exec("GRANT pg_read_all_data TO " + d.reader) }, true},
 		"superuser":        {func(d *database, _ string) { d.exec("ALTER ROLE " + d.reader + " SUPERUSER") }, true},
-		"owner":            {func(d *database, _ string) { d.exec("ALTER TABLE plotgres.users OWNER TO " + d.reader) }, true},
+		"replication":      {func(d *database, _ string) { d.exec("ALTER ROLE " + d.reader + " REPLICATION") }, true},
+		"replication by role": {func(d *database, middle string) {
+			d.exec("ALTER ROLE "+middle+" REPLICATION", "GRANT "+middle+" TO "+d.reader)
+		}, true},
+		"owner": {func(d *database, _ string) { d.exec("ALTER TABLE plotgres.users OWNER TO " + d.reader) }, true},
 		"materialized view": {func(d *database, _ string) {
 			d.exec("CREATE MATERIALIZED VIEW plotgres.copy AS TABLE plotgres.users", "GRANT SELECT ON plotgres.copy TO "+d.reader)
 		}, true},
@@ -178,8 +184,9 @@ func TestWarnings(t *testing.T) {
 		"program by role":    {[]string{"ALTER ROLE %r NOINHERIT", "GRANT pg_execute_server_program TO %m", "GRANT %m TO %r"}, false, []WarningCode{WarnExecuteProgram}},
 		"read files":         {[]string{"GRANT pg_read_server_files TO %r"}, false, []WarningCode{WarnReadFiles}},
 		"write files":        {[]string{"GRANT pg_write_server_files TO %r"}, false, []WarningCode{WarnWriteFiles}},
-		"superuser":          {[]string{"ALTER ROLE %r SUPERUSER"}, false, []WarningCode{WarnExecuteProgram, WarnReadFiles, WarnSuperuser, WarnWrite, WarnWriteFiles}},
+		"superuser":          {[]string{"ALTER ROLE %r SUPERUSER"}, false, []WarningCode{WarnExecuteProgram, WarnReadFiles, WarnReplication, WarnSuperuser, WarnWrite, WarnWriteFiles}},
 		"owner":              {[]string{"ALTER TABLE protected OWNER TO %m", "GRANT %m TO %r"}, true, []WarningCode{WarnRLSOwner, WarnWrite}},
+		"replication":        {[]string{"ALTER ROLE %r REPLICATION"}, false, []WarningCode{WarnReplication}},
 		"forced owner":       {[]string{"ALTER TABLE protected OWNER TO %m", "GRANT %m TO %r", "ALTER TABLE protected FORCE ROW LEVEL SECURITY"}, true, []WarningCode{WarnWrite}},
 		"owner, no identity": {[]string{"ALTER TABLE protected OWNER TO %m", "GRANT %m TO %r"}, false, []WarningCode{WarnWrite}},
 	} {
@@ -210,6 +217,7 @@ func TestIdentityNeedsRowSecurity(t *testing.T) {
 	t.Parallel()
 	for name, setup := range map[string][]string{
 		"bypass":             {"ALTER ROLE %r BYPASSRLS"},
+		"replication":        {"ALTER ROLE %r REPLICATION"},
 		"superuser":          {"ALTER ROLE %r SUPERUSER"},
 		"bypass by SET ROLE": {"ALTER ROLE %m BYPASSRLS", "GRANT %m TO %r"},
 	} {
@@ -228,5 +236,17 @@ func TestIdentityNeedsRowSecurity(t *testing.T) {
 				t.Errorf("error = %v", err)
 			}
 		})
+	}
+}
+
+func TestFailedCheckIsNotBlamedOnTheStatement(t *testing.T) {
+	t.Parallel()
+	d := newDatabase(t)
+	d.exec("REVOKE SELECT ON pg_proc FROM PUBLIC")
+	m := newManager(t, nil)
+	_, checkErr := m.Check(t.Context(), d.conn.Target, false)
+	_, _, executeErr := execute(t, m, d.request("SELECT 1"))
+	if category(checkErr) != pgdial.Unchecked || category(executeErr) != pgdial.Unchecked || sqlState(executeErr) != "" {
+		t.Errorf("Check: %v, Execute: %v", checkErr, executeErr)
 	}
 }

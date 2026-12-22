@@ -253,6 +253,31 @@ func TestSQLErrorsKeepTheirFields(t *testing.T) {
 	}
 }
 
+// A row that is too long only shortens the result. Anything else that is too long
+// must not look like success.
+func TestLongMessagesAreNotRows(t *testing.T) {
+	t.Parallel()
+	d := newDatabase(t)
+	m := newManager(t, nil)
+	for name, test := range map[string]struct{ sql, state string }{
+		"error":            {"SELECT repeat('x', 2000000)::integer", "22P02"},
+		"raised":           {"DO $$ BEGIN RAISE EXCEPTION '%', repeat('x', 2000000); END $$", "P0001"},
+		"notice":           {"DO $$ BEGIN RAISE NOTICE '%', repeat('x', 2000000); END $$", ""},
+		"error after rows": {"SELECT CASE i WHEN 3 THEN repeat('x', 2000000)::integer ELSE i END FROM generate_series(1, 5) i", "22P02"},
+	} {
+		_, summary, err := execute(t, m, d.request(test.sql))
+		if sql := new(SQLError); !errors.As(err, &sql) || sql.SQLState != test.state || summary.Truncation != Complete {
+			t.Errorf("%s: %+v, %v", name, summary, err)
+		}
+	}
+	if _, _, err := execute(t, m, d.request("COPY (SELECT repeat('x', 2000000)) TO STDOUT")); !errors.Is(err, ErrCopy) {
+		t.Errorf("COPY: %v", err)
+	}
+	if got := value(t, m, d.request("SELECT 1")); got != "1" {
+		t.Errorf("the next query gives %q", got)
+	}
+}
+
 type counter struct{ rows, bytes int64 }
 
 func (*counter) Columns([]Column) error { return nil }
@@ -271,6 +296,7 @@ func TestMemoryDoesNotGrowWithTheResult(t *testing.T) {
 	for name, sql := range map[string]string{
 		"1M rows": "SELECT i, i::numeric / 7, md5(i::text), now(), jsonb_build_object('i', i) FROM generate_series(1, 1000000) i",
 		"wide":    "SELECT " + strings.Repeat("repeat('x', 1000), ", 1599) + "i FROM generate_series(1, 500) i",
+		"huge":    "SELECT repeat('x', 400000000)",
 		"large":   "SELECT repeat('x', 3000000 + i) FROM generate_series(1, 200) i",
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -296,7 +322,7 @@ func TestMemoryDoesNotGrowWithTheResult(t *testing.T) {
 			summary, err := m.Execute(t.Context(), r, received)
 			stop()
 			<-sampled
-			if err != nil || summary.Truncation != Complete || summary.Rows != received.rows {
+			if err != nil || (summary.Truncation != Complete) != (name == "huge") || summary.Rows != received.rows {
 				t.Fatalf("%+v, %v", summary, err)
 			}
 			growth := (int64(peak.Load()) - int64(before.HeapInuse)) >> 20

@@ -16,8 +16,11 @@ import (
 )
 
 const (
-	attemptTimeout  = 5 * time.Second
+	attemptTimeout  = 10 * time.Second
 	applicationName = "plotgres"
+	// maxMessageSize keeps a hostile server from filling the memory. Whoever runs
+	// queries sets their own limit.
+	maxMessageSize = 1 << 20
 )
 
 // Dialer applies the outbound policy.
@@ -115,6 +118,7 @@ func (d *Dialer) Config(target Target) (*pgconn.Config, error) {
 	parsed.TLSConfig = tlsConfig
 	parsed.Fallbacks = nil
 	parsed.ConnectTimeout = attemptTimeout
+	parsed.MaxProtocolMessageBodyLen = maxMessageSize
 	parsed.KerberosSrvName = ""
 	parsed.KerberosSpn = ""
 	parsed.ValidateConnect = nil

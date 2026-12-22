@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgproto3"
 
 	"github.com/Sealos/plotgres/internal/config"
 )
@@ -403,5 +404,29 @@ func TestCategories(t *testing.T) {
 		if _, duplicate := all.LoadOrStore(message, true); message == "" || duplicate {
 			t.Errorf("%s has no message of its own", category)
 		}
+	}
+}
+
+func TestHostileServerCannotFillTheMemory(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = listener.Close() }()
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		_, _ = conn.Read(make([]byte, 1000))
+		_, _ = conn.Write([]byte{'S', 0x3b, 0x9a, 0xca, 0x00}) // One billion bytes follow.
+		_, _ = io.Copy(io.Discard, conn)
+	}()
+	destination := target("127.0.0.1")
+	destination.Port = uint16(listener.Addr().(*net.TCPAddr).Port)
+	_, err = connect(t, NewDialer(nil, nil), destination)
+	if tooLarge := new(pgproto3.ExceededMaxBodyLenErr); !errors.As(err, &tooLarge) {
+		t.Errorf("error = %v (%v)", err, errors.Unwrap(err))
 	}
 }
