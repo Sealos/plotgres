@@ -25,6 +25,8 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: web/package.json
-      # The image that people run, which can be older than the code on master.
+      # The image that people run, which can be older than the code on master. Without
+      # it the next step fails too, but only after the other scans.
       - run: docker pull --quiet ghcr.io/sealos/plotgres:latest
+        continue-on-error: true
       - run: make --keep-going scan-go scan-packages scan-image SCAN_STRICT=1 SCAN_IMAGE=ghcr.io/sealos/plotgres:latest
