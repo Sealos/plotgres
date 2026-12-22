@@ -20,6 +20,6 @@ Tables, pivot tables and KPI cards are ordinary HTML, not charts.
 
 ## Consequences
 
-- ECharts is the largest part of the web app, at 192 KiB gzip with React in the measured build.
+- ECharts is the largest part of the web app, at 192 KiB gzip on its own in the measured build.
 - Canvas charts are invisible to screen readers, so each chart needs a table alternative.
 - Large-series performance comes from documentation and has not been measured. M3 must verify it.
