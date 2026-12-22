@@ -10,6 +10,8 @@ GO_VERSION := $(shell sed -n 's/^go //p' go.mod)
 LINT_VERSION := $(shell cat .golangci-lint-version)
 
 export DOCKER_PREFIX
+# The development server has a fixed key, and accepts only one of the two.
+unexport PLOTGRES_ENCRYPTION_KEY_FILE
 export PLOTGRES_DEV_DB_PORT ?= 54329
 export PLOTGRES_DEV_PORT ?= 8080
 export PLOTGRES_DEV_WEB_PORT ?= 5173

@@ -74,7 +74,7 @@ func withLogging(logger *slog.Logger, trustedProxies []netip.Prefix, writeTimeou
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		r = r.WithContext(context.WithValue(r.Context(), clientIPKey, clientIP(r, trustedProxies)))
-		rw := &responseWriter{ResponseWriter: w, timeout: writeTimeout}
+		rw := &responseWriter{ResponseWriter: w, head: r.Method == http.MethodHead, timeout: writeTimeout}
 		returned := false
 		defer func() {
 			// The server flushes buffered data after the handler returns.
@@ -109,6 +109,9 @@ func withLogging(logger *slog.Logger, trustedProxies []netip.Prefix, writeTimeou
 
 func requestLevel(pattern string, status int) slog.Level {
 	switch {
+	case pattern == startingRoute:
+		// Expected, and probes repeat it for as long as a migration takes.
+		return slog.LevelDebug
 	case status >= http.StatusInternalServerError:
 		return slog.LevelError
 	case pattern == healthPattern || pattern == readyPattern:

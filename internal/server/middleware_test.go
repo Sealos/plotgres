@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -167,9 +168,18 @@ func TestPanicAfterOutputCutsTheConnection(t *testing.T) {
 }
 
 func TestBodyLimit(t *testing.T) {
-	var readErr error
+	var (
+		calls   int
+		read    int
+		readErr error
+	)
 	handler := testHandler(t, testOptions(Route{Method: "POST", Path: "/api/x", Access: Public,
-		Handler: http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { _, readErr = io.ReadAll(r.Body) })}))
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls++
+			body, err := io.ReadAll(r.Body)
+			read, readErr = len(body), err
+			w.WriteHeader(http.StatusAccepted)
+		})}))
 	send := func(size int, length int64) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("POST", "/api/x", bytes.NewReader(make([]byte, size)))
 		r.ContentLength = length
@@ -180,11 +190,25 @@ func TestBodyLimit(t *testing.T) {
 	}
 
 	assertError(t, send(maxBodySize+1, maxBodySize+1), http.StatusRequestEntityTooLarge, "body_too_large")
-	if send(maxBodySize, maxBodySize); readErr != nil {
-		t.Errorf("a body of the maximum size failed: %v", readErr)
+	if calls != 0 {
+		t.Error("the handler ran for a body announced as too large")
 	}
-	if send(maxBodySize+1, -1); readErr == nil {
-		t.Error("a body of unknown length passed the limit")
+	if w := send(maxBodySize, maxBodySize); w.Code != http.StatusAccepted || calls != 1 || read != maxBodySize || readErr != nil {
+		t.Errorf("maximum size: status = %d, calls = %d, read = %d, error = %v", w.Code, calls, read, readErr)
+	}
+	var tooLarge *http.MaxBytesError
+	if w := send(maxBodySize+1, -1); w.Code != http.StatusAccepted || calls != 2 || !errors.As(readErr, &tooLarge) {
+		t.Errorf("unknown length: status = %d, calls = %d, error = %v", w.Code, calls, readErr)
+	}
+}
+
+func TestHeadResponsesLogNoBytes(t *testing.T) {
+	var logs bytes.Buffer
+	options := testOptions(Route{Method: "GET", Path: "/api/x", Access: Public, Handler: http.HandlerFunc(ok)})
+	options.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
+	request(testHandler(t, options), "HEAD", "/api/x")
+	if !strings.Contains(logs.String(), `"status":200`) || !strings.Contains(logs.String(), `"bytes":0`) {
+		t.Errorf("unexpected log: %s", logs.String())
 	}
 }
 

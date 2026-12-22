@@ -163,6 +163,11 @@ func TestStaticFiles(t *testing.T) {
 		{"/", "", "<!doctype html>app", "", "text/html; charset=utf-8", "no-cache"},
 		{"/", "gzip, deflate, br", "index-br", "br", "text/html; charset=utf-8", "no-cache"},
 		{"/", "br;q=0, gzip;q=0.5", "index-gz", "gzip", "text/html; charset=utf-8", "no-cache"},
+		{"/", "*", "index-br", "br", "text/html; charset=utf-8", "no-cache"},
+		{"/", "br;q=0, *", "index-gz", "gzip", "text/html; charset=utf-8", "no-cache"},
+		{"/", "br; Q=0", "<!doctype html>app", "", "text/html; charset=utf-8", "no-cache"},
+		{"/", "br;level=5;q=0, gzip;level=5;q=1", "index-gz", "gzip", "text/html; charset=utf-8", "no-cache"},
+		{"/", "identity;q=0, gzip", "index-gz", "gzip", "text/html; charset=utf-8", "no-cache"},
 		{"/dashboards/42", "br", "index-br", "br", "text/html; charset=utf-8", "no-cache"},
 		{"/icon.svg", "br", "<svg/>", "", "image/svg+xml", "no-cache"},
 		{"/assets/app-abc.js", "br", "script-br", "br", "text/javascript; charset=utf-8", immutable},
@@ -185,7 +190,7 @@ func TestStaticFiles(t *testing.T) {
 			}
 
 			etag := w.Header().Get("ETag")
-			w = request(handler, "GET", test.path, "Accept-Encoding", test.accept, "If-None-Match", `"other", W/`+etag)
+			w = request(handler, "GET", test.path, "Accept-Encoding", test.accept, "If-None-Match", `"other"`, "If-None-Match", "W/"+etag)
 			if w.Code != http.StatusNotModified || w.Body.Len() != 0 {
 				t.Errorf("conditional response = %d %q", w.Code, w.Body)
 			}
@@ -208,7 +213,9 @@ func TestMissingAddresses(t *testing.T) {
 	}
 	assertError(t, request(handler, "POST", "/"), http.StatusMethodNotAllowed, "method_not_allowed")
 	assertError(t, request(handler, "POST", "/healthz"), http.StatusMethodNotAllowed, "method_not_allowed")
-	assertError(t, request(testHandler(t, testOptions()), "GET", "/"), http.StatusNotFound, "web_app_missing")
+	withoutWebApp := testHandler(t, testOptions())
+	assertError(t, request(withoutWebApp, "GET", "/"), http.StatusNotFound, "web_app_missing")
+	assertError(t, request(withoutWebApp, "POST", "/"), http.StatusMethodNotAllowed, "method_not_allowed")
 }
 
 func TestPageLoadsMayContainDots(t *testing.T) {
@@ -222,6 +229,15 @@ func TestPageLoadsMayContainDots(t *testing.T) {
 	}
 	assertError(t, request(handler, "GET", "/tables/public.users", "Accept", "*/*"), http.StatusNotFound, "not_found")
 	assertError(t, request(handler, "GET", "/assets/old.js", "Accept", accept), http.StatusNotFound, "not_found")
+}
+
+func TestNoAcceptableEncoding(t *testing.T) {
+	options := testOptions()
+	options.WebApp = webApp()
+	for _, accept := range []string{"identity;q=0", "*;q=0"} {
+		w := request(testHandler(t, options), "GET", "/", "Accept-Encoding", accept)
+		assertError(t, w, http.StatusNotAcceptable, "encoding_not_acceptable")
+	}
 }
 
 func TestStaticHead(t *testing.T) {
@@ -258,12 +274,21 @@ func serveOn(t *testing.T, readTimeout, writeTimeout time.Duration, routes ...Ro
 func TestStreamsOutliveTheTimeouts(t *testing.T) {
 	t.Parallel()
 	const timeout = 100 * time.Millisecond
+	received := make(chan struct{})
 	url := serveOn(t, timeout, timeout, Route{Method: "POST", Path: "/api/stream", Access: Public,
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if _, err := io.ReadAll(r.Body); err != nil {
 				t.Errorf("read body: %v", err)
 			}
-			for range 3 {
+			for i := range 3 {
+				if i == 1 {
+					// Go on only when the client has the first row.
+					select {
+					case <-received:
+					case <-time.After(10 * time.Second):
+						t.Error("the first row did not arrive while the handler was running")
+					}
+				}
 				time.Sleep(2 * timeout)
 				if r.Context().Err() != nil {
 					t.Error("the request was cancelled while streaming")
@@ -282,8 +307,13 @@ func TestStreamsOutliveTheTimeouts(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = response.Body.Close() }()
+	first := make([]byte, len("row\n"))
+	if _, err := io.ReadFull(response.Body, first); err != nil || string(first) != "row\n" {
+		t.Errorf("first row = %q, error = %v", first, err)
+	}
+	close(received)
 	body, err := io.ReadAll(response.Body)
-	if err != nil || string(body) != "row\nrow\nrow\nbuffered\n" {
+	if err != nil || string(body) != "row\nrow\nbuffered\n" {
 		t.Errorf("body = %q, error = %v", body, err)
 	}
 }
@@ -410,5 +440,49 @@ func TestShutdownFinishesRequestsInProgress(t *testing.T) {
 	}
 	if err := <-served; err != nil {
 		t.Errorf("Serve = %v", err)
+	}
+}
+
+func TestShutdownCancelsRequestsAfterTheGracePeriod(t *testing.T) {
+	t.Parallel()
+	started, cancelled := make(chan struct{}), make(chan struct{})
+	server, err := New(testOptions(Route{Method: "POST", Path: "/api/slow", Access: Public,
+		Handler: http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			// net/http notices a closed connection only once the body is read.
+			_, _ = r.Body.Read(make([]byte, 1))
+			close(started)
+			<-r.Context().Done()
+			close(cancelled)
+		})}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	server.gracePeriod = 50 * time.Millisecond
+	listener, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	served := make(chan error, 1)
+	go func() { served <- server.Serve(ctx, listener) }()
+
+	conn, err := new(net.Dialer).DialContext(t.Context(), "tcp", listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	if _, err := io.WriteString(conn, "POST /api/slow HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\n{"); err != nil {
+		t.Fatal(err)
+	}
+	<-started
+	stop()
+	if err := <-served; err != nil {
+		t.Errorf("Serve = %v", err)
+	}
+	select {
+	case <-cancelled:
+	case <-time.After(5 * time.Second):
+		t.Error("the request is still running")
 	}
 }

@@ -42,6 +42,10 @@ func unknownAPI(routes []Route) (http.Handler, error) {
 	}), nil
 }
 
+// startingRoute replaces the route in the log for requests answered before
+// routing, while the server starts.
+const startingRoute = "starting"
+
 // withStartup keeps requests away from the modules until the metadata database
 // has its current schema. A nil started means that it already has.
 func withStartup(started func() bool, next http.Handler) http.Handler {
@@ -50,6 +54,7 @@ func withStartup(started func() bool, next http.Handler) http.Handler {
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if (isAPI(r.URL.Path) || r.URL.Path == readyPath) && !started() {
+			r.Pattern = startingRoute
 			w.Header().Set("Retry-After", "1")
 			WriteError(w, r, http.StatusServiceUnavailable, "starting", "Plotgres is starting. Try again in a moment.")
 			return
