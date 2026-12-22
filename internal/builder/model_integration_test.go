@@ -397,6 +397,36 @@ func TestBucketTypes(t *testing.T) {
 	equal(t, "hour", flat(answer(t, conn, c, d, nil)), "2026-03-08 03:00:00 2026-03-08 03:00:00-04")
 }
 
+// TestDatesInASkippedDay has a time zone that went from 29 to 31 December 2011. A date
+// has no time zone, so all three days stay different.
+func TestDatesInASkippedDay(t *testing.T) {
+	t.Parallel()
+	conn, c := database(t, `
+		CREATE TABLE facts (day date, plain timestamp, days date[], span daterange, doc jsonb);
+		SET TimeZone = 'Pacific/Apia';
+		INSERT INTO facts SELECT day, day + time '12:00', ARRAY[day], daterange(day, day, '[]'), jsonb_build_object('day', day)
+			FROM (VALUES (date '2011-12-29'), ('2011-12-30'), ('2011-12-31')) days(day)`)
+	inJSON := Field{Alias: "facts", Column: "doc", JSONPath: []string{"day"}, JSONType: JSONDate}
+	for _, f := range []Field{field("facts", "day"), inJSON} {
+		d := Definition{Source: Source{"facts", "public", "facts"}, Sorts: []Sort{{}},
+			Columns: []Column{{Field: f, TimeBucket: Day}, {Aggregate: Count}}}
+		equal(t, "days of "+f.Column, flat(answer(t, conn, c, d, nil)), "2011-12-29 1, 2011-12-30 1, 2011-12-31 1")
+	}
+	for _, f := range []Filter{
+		{Field: field("facts", "day"), Operator: Equals}, {Field: inJSON, Operator: Equals},
+		{Field: field("facts", "plain"), Operator: Equals}, {Field: field("facts", "days"), Operator: Includes},
+		{Field: field("facts", "span"), Operator: Includes},
+	} {
+		d := Definition{Source: Source{"facts", "public", "facts"}, Columns: []Column{{Field: field("facts", "day")}}}
+		f.Operands = []string{"2011-12-30"}
+		d.Filters = []Filter{f}
+		equal(t, "fixed day in "+f.Column, flat(answer(t, conn, c, d, nil)), "2011-12-30")
+		f.Operands, f.Parameter = nil, "day"
+		d.Filters, d.Parameters = []Filter{f}, []Parameter{{"day", ParameterDate}}
+		equal(t, "parameter in "+f.Column, flat(answer(t, conn, c, d, map[string]string{"day": "2011-12-30"})), "2011-12-30")
+	}
+}
+
 // TestJoinedSums compares the warnings with what happens to the sums.
 func TestJoinedSums(t *testing.T) {
 	t.Parallel()

@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/Sealos/plotgres/internal/catalog"
 )
 
 // hostileTexts could end a literal, a pattern, a placeholder or a comment.

@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/Sealos/plotgres/internal/catalog"
 )
 
 // columns writes the select list, and fills the names of the result's columns. The
@@ -75,8 +77,10 @@ func (b *compiler) column(part string, c Column, aggregated bool) expression {
 			return expression{}
 		}
 		sql := fmt.Sprintf("date_trunc('%s', %s)", c.TimeBucket, e.sql)
-		if !slices.Contains(e.t.timeBuckets(), Hour) {
-			sql += "::date" // date_trunc makes a timestamp of a date.
+		if e.t.category == catalog.CategoryDate {
+			// PostgreSQL would choose a timestamp with time zone, in which a day can be
+			// missing: two dates would become one.
+			sql = fmt.Sprintf("date_trunc('%s', %s::timestamp)::date", c.TimeBucket, e.sql)
 		}
 		return expression{sql: sql, name: e.name + "_" + string(c.TimeBucket), t: e.t, nullable: e.nullable}
 	case c.Aggregate == "":

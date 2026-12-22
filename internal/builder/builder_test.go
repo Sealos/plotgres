@@ -213,7 +213,7 @@ func TestSmallSQL(t *testing.T) {
 		},
 		"date bucket": {
 			Definition{Columns: []Column{{Field: field("orders", "due"), TimeBucket: Week}, {Aggregate: Count}}},
-			"SELECT\n  date_trunc('week', due)::date AS due_week,\n  count(*) AS count\nFROM shop.orders\nGROUP BY 1",
+			"SELECT\n  date_trunc('week', due::timestamp)::date AS due_week,\n  count(*) AS count\nFROM shop.orders\nGROUP BY 1",
 		},
 		"empty values": {
 			Definition{Columns: []Column{{Field: field("orders", "id")}}, Filters: []Filter{
