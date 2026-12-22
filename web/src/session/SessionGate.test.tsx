@@ -315,6 +315,31 @@ describe("signing out in another tab", () => {
     expect([draft("q1"), router.state.location.pathname]).toEqual([null, "/dashboards"]);
   });
 
+  it("is noticed before anything can be written after coming back", async () => {
+    const { routes } = await openUnsaved();
+    hold(routes, "GET /api/account");
+    signOutElsewhere();
+    act(() => { fireEvent.focus(window); });
+    expect(draft("q1")).toBeNull();
+    expect(screen.queryByRole("textbox", { name: /^SQL of/ })).toBeNull();
+  });
+
+  it("does not take what is newer, if it happens while this tab opens", async () => {
+    let answer: (response: Response) => void = () => undefined;
+    const { routes, comeBack } = start("/questions/q1", "editor", { "GET /api/account": () => new Promise((resolve) => { answer = resolve; }) });
+    signOutElsewhere();
+    routes["GET /api/account"] = () => Response.json(ada); // Signed in again.
+    await act(async () => {
+      answer(Response.json(ada));
+      await new Promise((resolve) => setTimeout(resolve));
+    });
+    await screen.findByRole("textbox", { name: /^SQL of/ });
+    keep("new", "select 3");
+    routes["GET /api/account"] = signInRequired;
+    await comeBack(() => { expect(screen.getByRole("dialog", ended)).toBeDefined(); });
+    expect(draft("new")?.sql).toBe("select 3");
+  });
+
   it("is noticed by a tab that is loaded again, and only once", async () => {
     signOutElsewhere();
     keep("q1", "select 2 as mine");
