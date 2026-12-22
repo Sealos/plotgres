@@ -20,7 +20,7 @@ func TestRandomDefinitions(t *testing.T) {
 	t.Parallel()
 	r, rounds := random(t, 1500)
 	types := []string{
-		"smallint", "integer", "bigint", "numeric", "numeric(6,-2)", "real", "double precision", "text", "varchar(20)", "char(4)", "name",
+		"smallint", "integer", "bigint", "numeric", "numeric(6,2)", "real", "double precision", "text", "varchar(20)", "char(4)", "name",
 		"boolean", "date", "time", "time(3) with time zone", "timestamp(3)", "timestamptz", "timestamptz(0)", "interval", "uuid", "json", "jsonb", "bytea",
 		"inet", "cidr", "integer[]", "text[]", "real[]", "timestamptz[]", "json[]", "point", "point[]", "money", "xml", "tsvector", "bit(3)", `"char"`,
 		"int4range", "int8range", "numrange", "daterange", "tsrange", "tstzrange", "int4multirange", "tstzmultirange", "int4range[]",

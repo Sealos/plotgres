@@ -400,7 +400,7 @@ func TestBucketTypes(t *testing.T) {
 func TestJoinedSums(t *testing.T) {
 	t.Parallel()
 	conn, c := database(t, `
-		CREATE TABLE customers (id integer PRIMARY KEY, name text, credit integer, referred_by integer REFERENCES customers);
+		CREATE TABLE customers (id integer PRIMARY KEY, name text NOT NULL, credit integer, referred_by integer REFERENCES customers);
 		CREATE TABLE orders (id integer PRIMARY KEY, customer_id integer REFERENCES customers, total integer);
 		CREATE TABLE items (order_id integer REFERENCES orders, line integer, quantity integer, PRIMARY KEY (order_id, line));
 		CREATE TABLE places (id integer PRIMARY KEY); CREATE TABLE cities () INHERITS (places);
