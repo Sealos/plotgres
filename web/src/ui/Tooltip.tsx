@@ -38,20 +38,23 @@ export function Tooltip({ text, repeatsLabel = false, children }: TooltipProps) 
     },
     [],
   );
-  // On the document, because hovering leaves the focus elsewhere.
+  // On the document, because hovering leaves the focus elsewhere. The key goes no
+  // further: it would also close the dialog around the control, and lose its input.
   useEffect(() => {
     if (!open) {
       return;
     }
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
         popover.current?.togglePopover(false);
         setOpen(false);
       }
     };
-    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("keydown", onKeyDown, { capture: true });
     return () => {
-      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("keydown", onKeyDown, { capture: true });
     };
   }, [open]);
 

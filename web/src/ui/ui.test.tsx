@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   Button,
@@ -144,6 +144,11 @@ it("Dialog asks its owner before it closes", () => {
   expect(onClose).toHaveBeenCalledOnce();
 });
 
+/** Announcements wait until the region that holds them stays where it is. */
+const settle = () => {
+  act(() => { vi.advanceTimersByTime(200); });
+};
+
 it("Toasts announce themselves; only successes disappear", () => {
   vi.useFakeTimers();
   function Example() {
@@ -158,6 +163,7 @@ it("Toasts announce themselves; only successes disappear", () => {
   render(<ToastProvider><Example /></ToastProvider>);
   fireEvent.click(screen.getByRole("button", { name: "Succeed" }));
   fireEvent.click(screen.getByRole("button", { name: "Fail" }));
+  settle();
   expect(screen.getByRole("status").textContent).toBe("Saved.");
   expect(screen.getByRole("alert").textContent).toBe("Failed.");
   act(() => { vi.advanceTimersByTime(10_000); });
@@ -167,6 +173,13 @@ it("Toasts announce themselves; only successes disappear", () => {
 });
 
 describe("Toasts", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   function Example() {
     const toast = useToast();
     const [open, setOpen] = useState(false);
@@ -177,6 +190,7 @@ describe("Toasts", () => {
         <Button onClick={() => { setOpen(true); }}>Open</Button>
         <Dialog open={open} onClose={() => { setOpen(false); }} title="Rename">
           <Button onClick={() => { toast("error", "Not renamed."); }}>Rename</Button>
+          <Button onClick={() => { setOpen(false); toast("success", "Renamed."); }}>Rename and close</Button>
         </Dialog>
       </>
     );
@@ -188,10 +202,15 @@ describe("Toasts", () => {
   it("announce only what is new", () => {
     render(<ToastProvider><Example /></ToastProvider>);
     press("First");
+    settle();
+    expect(screen.getByRole("alert").textContent).toBe("First.");
     press("Second");
+    settle();
     expect(screen.getByRole("alert").textContent).toBe("Second.");
     fireEvent.click(screen.getAllByRole("button", { name: "Dismiss" })[1] ?? document.body);
-    expect(screen.getByRole("alert").textContent).not.toContain("First.");
+    settle();
+    expect(screen.queryAllByText("Second.")).toHaveLength(0);
+    expect(screen.getByRole("alert").textContent).toBe("");
     expect(screen.getByText("First.")).toBeDefined();
   });
 
@@ -208,6 +227,7 @@ describe("Toasts", () => {
     render(<ToastProvider><Example /></ToastProvider>);
     press("Open");
     press("Rename");
+    settle();
     const dialog = screen.getByRole("dialog", { name: "Rename" });
     // Everything outside a modal dialog is inert.
     expect(within(dialog).getByRole("button", { name: "Dismiss" })).toBeDefined();
@@ -215,7 +235,31 @@ describe("Toasts", () => {
     press("Close");
     expect(screen.getByText("Not renamed.").closest("dialog")).toBeNull();
     // It was announced once already.
+    settle();
     expect(screen.getByRole("alert").textContent).toBe("");
+  });
+
+  it("are announced after the dialog that raised them has closed", () => {
+    render(<ToastProvider><Example /></ToastProvider>);
+    press("Open");
+    press("Rename and close");
+    // Screen readers ignore what a region contains when it enters the page.
+    const region = screen.getByRole("status");
+    expect(region.closest("dialog")).toBeNull();
+    expect(region.textContent).toBe("");
+    settle();
+    expect(screen.getByRole("status")).toBe(region);
+    expect(region.textContent).toBe("Renamed.");
+  });
+
+  it("are all announced when they arrive together, unless dismissed before", () => {
+    render(<ToastProvider><Example /></ToastProvider>);
+    press("First");
+    press("Second");
+    press("First");
+    fireEvent.click(screen.getAllByRole("button", { name: "Dismiss" })[2] ?? document.body);
+    settle();
+    expect([...screen.getByRole("alert").children].map((item) => item.textContent)).toEqual(["First.", "Second."]);
   });
 });
 
@@ -229,6 +273,25 @@ it("Tooltip closes on Escape when it was opened by hovering", () => {
   // The focus is elsewhere, so the key does not pass through the tooltip.
   fireEvent.keyDown(document.body, { key: "Escape" });
   expect(screen.queryByRole("tooltip")).toBeNull();
+  vi.useRealTimers();
+});
+
+it("Tooltip keeps the Escape that closes it from everything around it", () => {
+  vi.useFakeTimers();
+  const onKeyDown = vi.fn();
+  render(
+    <div onKeyDown={onKeyDown}>
+      <Tooltip text="Runs again">{(props) => <Button {...props}>Refresh</Button>}</Tooltip>
+    </div>,
+  );
+  const button = screen.getByRole("button", { name: "Refresh" });
+  fireEvent.pointerOver(button.parentElement ?? document.body, { pointerType: "mouse" });
+  act(() => { vi.advanceTimersByTime(1000); });
+  // A browser closes a dialog on Escape unless the default is prevented, which returns false.
+  expect(fireEvent.keyDown(button, { key: "Escape" })).toBe(false);
+  expect(onKeyDown).not.toHaveBeenCalled();
+  expect(fireEvent.keyDown(button, { key: "Escape" })).toBe(true);
+  expect(onKeyDown).toHaveBeenCalledOnce();
   vi.useRealTimers();
 });
 
