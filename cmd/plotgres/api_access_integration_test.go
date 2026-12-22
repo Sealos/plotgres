@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/server"
 )
@@ -59,7 +61,7 @@ var policies = map[string]policy{
 	"POST /api/users":                    {server.Administrator, "", 422, at("/api/users", object{})},
 	"PATCH /api/users/{id}":              {server.Administrator, "", 422, at("/api/users/{user}", object{"role": "king"})},
 	"PUT /api/users/{id}/password":       {server.Administrator, "", 422, at("/api/users/{user}/password", object{})},
-	"POST /api/users/{id}/password-link": {server.Administrator, "", 201, at("/api/users/{user}/password-link", nil)},
+	"POST /api/users/{id}/password-link": {server.Administrator, "", 201, at("/api/users/{user}/password-link", object{"has_password": true})},
 	"DELETE /api/users/{id}/sessions":    {server.Administrator, "", 204, at("/api/users/{user}/sessions", nil)},
 	"GET /api/users/{id}/connections":    {server.Administrator, "", 200, at("/api/users/{user}/connections", nil)},
 	"GET /api/connections":               {server.SignedIn, "", 200, at("/api/connections", nil)},
@@ -312,4 +314,44 @@ func TestConnectionsOfAUser(t *testing.T) {
 	for _, id := range []string{"00000000-0000-4000-8000-000000000000", "x"} {
 		a.admin.send("GET", "/api/users/"+id+"/connections", nil).wantError(http.StatusNotFound, "not_found")
 	}
+}
+
+// A request that was accepted before its administrator lost the role must not
+// change who may use a connection afterwards.
+func TestAccessChangesOfADemotedAdministrator(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	other := connectLike(t, a.metadata)
+	for _, method := range []string{http.MethodPut, http.MethodDelete} {
+		connection, former, user := a.connection(), a.person("Former", server.RoleAdministrator), a.person("User", server.RoleEditor)
+		a.grant(connection, user, access.View)
+		tx, err := other.Begin(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec(t.Context(), "UPDATE plotgres.users SET role = 'viewer' WHERE id = $1", former.id); err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan answer, 1)
+		go func() {
+			done <- former.send(method, "/api/connections/"+connection+"/grants/"+user.id, object{"access": "sql"})
+		}()
+		a.await("an answer or a wait for the lock", func() bool {
+			return len(done) > 0 || scan[bool](t, a.metadata, `SELECT EXISTS (SELECT FROM pg_stat_activity
+				WHERE datname = current_database() AND wait_event_type = 'Lock')`)
+		})
+		if err := tx.Commit(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		(<-done).wantError(http.StatusForbidden, "forbidden")
+		level := scan[string](t, a.metadata, "SELECT access FROM plotgres.connection_grants WHERE user_id = $1", user.id)
+		if level != "view" {
+			t.Errorf("%s changed the access to %s", method, level)
+		}
+	}
+}
+
+func connectLike(t *testing.T, conn *pgx.Conn) *pgx.Conn {
+	t.Helper()
+	return connect(t, conn.Config().ConnString())
 }

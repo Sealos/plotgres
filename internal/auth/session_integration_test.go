@@ -521,7 +521,7 @@ func TestSignInDuringARevocation(t *testing.T) {
 	t.Parallel()
 	changes := map[string]func(admin *client, id string) response{
 		"reset": func(admin *client, id string) response {
-			return admin.send("POST", "/api/users/"+id+"/password-link", nil)
+			return admin.send("POST", "/api/users/"+id+"/password-link", object{"has_password": true})
 		},
 		"password": func(admin *client, id string) response {
 			return admin.send("PUT", "/api/users/"+id+"/password", object{"password": "a different password"})
@@ -674,7 +674,7 @@ func TestSecurityEventsAreLoggedWithoutSecrets(t *testing.T) {
 	a.client().signIn(adminEmail, "secret-password").want(http.StatusUnauthorized)
 	c.send("PATCH", "/api/users/"+id, object{"role": "editor"}).want(http.StatusOK)
 	c.send("PUT", "/api/users/"+id+"/password", object{"password": "secret-password"}).want(http.StatusNoContent)
-	link := c.send("POST", "/api/users/"+id+"/password-link", nil).want(http.StatusCreated).decode()["token"].(string)
+	link := c.send("POST", "/api/users/"+id+"/password-link", object{"has_password": true}).want(http.StatusCreated).decode()["token"].(string)
 	c.send("POST", "/api/password-link", object{"token": "secret-guess", "password": "secret-password"}).want(http.StatusForbidden)
 	c.send("POST", "/api/password-link/check", object{"token": link}).want(http.StatusOK)
 	c.send("POST", "/api/password-link", object{"token": link, "password": "secret-password"}).want(http.StatusNoContent)

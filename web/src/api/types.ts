@@ -17,6 +17,7 @@ export interface UserAccount extends Account {
   active: boolean;
   /** False until the person has chosen one with a link. */
   has_password: boolean;
+  /** null if none is recorded, which does not mean that there was none: see docs/api.md. */
   last_sign_in_at: string | null;
 }
 

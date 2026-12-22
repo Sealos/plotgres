@@ -61,7 +61,7 @@ function Users({ ownId }: { ownId: string }) {
                     { header: "Status", cell: (user) => <UserStatus user={user} /> },
                     {
                       header: "Last sign-in",
-                      cell: ({ last_sign_in_at: time }) => (time === null ? "Never" : <TimeAgo time={time} />),
+                      cell: ({ last_sign_in_at: time }) => (time === null ? "Not recorded" : <TimeAgo time={time} />),
                       wideOnly: true,
                     },
                   ]}

@@ -101,6 +101,85 @@ it("keeps what the fields show apart from what is loaded again", async () => {
   expect(changes[1]).toEqual(["PATCH /api/users/2", { email: "bob@example.com" }]);
 });
 
+/** Holds the answer to one request back until it is released. */
+function holdBack(request: string) {
+  const before = fetch;
+  let release: () => void = () => undefined;
+  const released = new Promise<void>((resolve) => { release = resolve; });
+  vi.stubGlobal("fetch", vi.fn(async (address: string, options: RequestInit = {}) => {
+    const answer = await before(address, options);
+    if (`${options.method ?? "GET"} ${address}` === request) {
+      await released;
+    }
+    return answer;
+  }));
+  return () => { release(); };
+}
+
+it("keeps the focus and what is typed while a user is saved", async () => {
+  const changes = openAt("/users/2", { "PATCH /api/users/2": { ...bo, name: "Bob" } });
+  await screen.findByRole("heading", { name: "Bo" });
+  const release = holdBack("PATCH /api/users/2");
+  type("Name", " Bob ");
+  press("Save");
+  const email = screen.getByLabelText<HTMLInputElement>("Email");
+  email.focus();
+  type("Email", "bob@example.com");
+  release();
+  await screen.findByRole("heading", { name: "Bob" });
+  expect(document.activeElement).toBe(email);
+  expect(email.isConnected).toBe(true);
+  expect(email.value).toBe("bob@example.com");
+  expect(screen.getByLabelText<HTMLInputElement>("Name").value).toBe("Bob");
+  await waitFor(() => { expect(screen.getByRole("button", { name: "Save" }).ariaBusy).not.toBe("true"); });
+  press("Save");
+  await waitFor(() => { expect(changes).toHaveLength(2); });
+  expect(changes[1]).toEqual(["PATCH /api/users/2", { email: "bob@example.com" }]);
+});
+
+it("keeps the focus and what is typed while one's own password is changed", async () => {
+  openAt("/account", { "GET /api/account/sessions": { sessions: [] } });
+  await screen.findByRole("heading", { name: "Your account" });
+  const release = holdBack("PUT /api/account/password");
+  type("Current password", "the old password");
+  type("New password", "four unrelated words");
+  press("Change password");
+  const next = screen.getByLabelText<HTMLInputElement>("New password");
+  next.focus();
+  type("New password", "typed meanwhile");
+  release();
+  await screen.findByText(/^Password changed/);
+  expect(document.activeElement).toBe(next);
+  expect(next.value).toBe("typed meanwhile");
+  expect(screen.getByLabelText<HTMLInputElement>("Current password").value).toBe("");
+});
+
+it("says that a changed email ends an earlier link", async () => {
+  const invited = { ...bo, has_password: false };
+  openAt("/users/2", { "GET /api/users": { users: [invited] }, "PATCH /api/users/2": { ...invited, email: "right@example.com" } });
+  await screen.findByRole("heading", { name: "Bo" });
+  type("Email", "right@example.com");
+  press("Save");
+  expect(await screen.findByText(/An earlier link stopped working/)).toBeDefined();
+});
+
+it("explains that the password was chosen meanwhile instead of removing it", async () => {
+  const answers: Record<string, unknown> = {
+    "GET /api/users": { users: [{ ...bo, has_password: false }] },
+    "POST /api/users/2/password-link": Response.json({ error: { code: "password_changed", message: "Chosen meanwhile." } }, { status: 409 }),
+  };
+  const changes = openAt("/users/2", answers);
+  fireEvent.click(await screen.findByRole("button", { name: "Make a new link" }));
+  const before = fetch;
+  vi.stubGlobal("fetch", vi.fn((address: string, options?: RequestInit) =>
+    address === "/api/users" ? Promise.resolve(Response.json({ users: [bo] })) : before(address, options)));
+  fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Make link" }));
+  expect(await screen.findByText("Chosen meanwhile.")).toBeDefined();
+  expect(changes).toEqual([["POST /api/users/2/password-link", { has_password: false }]]);
+  // The question is now the one that fits.
+  expect(await screen.findByRole("alertdialog", { name: "Reset the password of Bo?" })).toBeDefined();
+});
+
 it("offers no reset or deactivation of oneself", async () => {
   openAt("/users/1");
   await screen.findByRole("heading", { name: "Ada" });

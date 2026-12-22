@@ -137,7 +137,8 @@ func lockUser(ctx context.Context, tx pgx.Tx, id string) error {
 // in, which makes such changes run one after the other, and checks that the actor
 // is still one of them. administrators are their identifiers. Someone who has not
 // chosen a password yet does not count, because the link for it can expire.
-func (s *Service) asAdministrator(ctx context.Context, change func(tx pgx.Tx, administrators []string) error) error {
+func (s *Service) asAdministrator(r *http.Request, change func(tx pgx.Tx, administrators []string) error) error {
+	ctx := r.Context()
 	actor := server.CurrentUser(ctx).ID
 	return store.InTx(ctx, s.db, func(tx pgx.Tx) error {
 		rows, _ := tx.Query(ctx, `
@@ -147,7 +148,10 @@ func (s *Service) asAdministrator(ctx context.Context, change func(tx pgx.Tx, ad
 			return fmt.Errorf("lock administrators: %w", err)
 		}
 		if !slices.Contains(administrators, actor) {
-			return errNotAdministrator
+			return server.ErrRoleTooLow
+		}
+		if err := s.checkOwnSession(tx, r); err != nil {
+			return err
 		}
 		return change(tx, administrators)
 	})
@@ -197,7 +201,7 @@ func (s *Service) createUser(w http.ResponseWriter, r *http.Request) {
 			}
 			passwordHash = &hash
 		}
-		return s.asAdministrator(ctx, func(tx pgx.Tx, _ []string) error {
+		return s.asAdministrator(r, func(tx pgx.Tx, _ []string) error {
 			if created.userBody, err = insertUser(ctx, tx, account, passwordHash); err != nil || passwordHash != nil {
 				return err
 			}
@@ -274,9 +278,16 @@ func (s *Service) changeUser(r *http.Request, change userChange) (user userBody,
 		return userBody{}, err
 	}
 	ctx := r.Context()
-	err = s.asAdministrator(ctx, func(tx pgx.Tx, administrators []string) error {
+	err = s.asAdministrator(r, func(tx pgx.Tx, administrators []string) error {
 		if change.endsAdministrator() && len(administrators) == 1 && administrators[0] == id {
 			return errLastAdministrator
+		}
+		var (
+			email string
+			role  server.Role
+		)
+		if err := tx.QueryRow(ctx, "SELECT email, role FROM plotgres.users WHERE id = $1 FOR UPDATE", id).Scan(&email, &role); err != nil {
+			return notFoundOr(err, "lock user")
 		}
 		rows, _ := tx.Query(ctx, `
 			UPDATE plotgres.users
@@ -284,10 +295,14 @@ func (s *Service) changeUser(r *http.Request, change userChange) (user userBody,
 			WHERE id = $1
 			RETURNING `+userColumns, id, change.Name, change.Role, change.Active, change.Email)
 		if user, err = pgx.CollectExactlyOneRow(rows, scanUser); err != nil {
-			return emailTakenOr(notFoundOr(err, "update user"), "change user")
+			return emailTakenOr(err, "update user")
 		}
 		if change.deactivates() {
 			return revokeAccess(ctx, tx, id)
+		}
+		// Whoever has the link got it for the address and the role of that time.
+		if user.Email != email || user.Role != role {
+			return deletePasswordLink(ctx, tx, id)
 		}
 		return nil
 	})
@@ -306,7 +321,7 @@ func (s *Service) setUserPassword(w http.ResponseWriter, r *http.Request) {
 		err = checkPassword(input.Password)
 	}
 	if err == nil {
-		err = s.replacePassword(r.Context(), id, input.Password)
+		err = s.replacePassword(r, id, input.Password)
 	}
 	if err != nil {
 		s.fail(w, r, err)
@@ -316,12 +331,13 @@ func (s *Service) setUserPassword(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Service) replacePassword(ctx context.Context, id, password string) error {
+func (s *Service) replacePassword(r *http.Request, id, password string) error {
+	ctx := r.Context()
 	passwordHash, err := s.hasher.hash(ctx, password)
 	if err != nil {
 		return err
 	}
-	return s.asAdministrator(ctx, func(tx pgx.Tx, _ []string) error {
+	return s.asAdministrator(r, func(tx pgx.Tx, _ []string) error {
 		tag, err := tx.Exec(ctx, "UPDATE plotgres.users SET password_hash = $2 WHERE id = $1", id, passwordHash)
 		if err != nil {
 			return fmt.Errorf("set password: %w", err)
@@ -336,8 +352,8 @@ func (s *Service) replacePassword(ctx context.Context, id, password string) erro
 // revokeAccess ends the sessions of a user and the link to choose a password. As
 // revokeSessions, it must run after the statement that changes the user.
 func revokeAccess(ctx context.Context, tx pgx.Tx, id string) error {
-	if _, err := tx.Exec(ctx, "DELETE FROM plotgres.password_links WHERE user_id = $1", id); err != nil {
-		return fmt.Errorf("delete password link: %w", err)
+	if err := deletePasswordLink(ctx, tx, id); err != nil {
+		return err
 	}
 	return revokeSessions(ctx, tx, id)
 }
@@ -346,7 +362,7 @@ func (s *Service) endUserSessions(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	id, err := pathID(r, errUserNotFound)
 	if err == nil {
-		err = s.asAdministrator(ctx, func(tx pgx.Tx, _ []string) error {
+		err = s.asAdministrator(r, func(tx pgx.Tx, _ []string) error {
 			if err := lockUser(ctx, tx, id); err != nil {
 				return err
 			}

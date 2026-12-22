@@ -9,7 +9,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/Sealos/plotgres/internal/server"
+	"github.com/Sealos/plotgres/internal/store"
 )
 
 const chosenPassword = "chosen by the person"
@@ -24,9 +27,16 @@ func (c *client) invite(email string, role server.Role) (id, token string) {
 	return user["id"].(string), user["password_link"].(object)["token"].(string)
 }
 
+// newLink asks for a link as a page that shows the current state does.
+func (c *client) newLink(id string) response {
+	c.app.t.Helper()
+	hasPassword := c.app.count("users WHERE password_hash IS NOT NULL AND id = '"+id+"'") == 1
+	return c.send("POST", "/api/users/"+id+"/password-link", object{"has_password": hasPassword})
+}
+
 func (c *client) reset(id string) (token string) {
 	c.app.t.Helper()
-	return c.send("POST", "/api/users/"+id+"/password-link", nil).want(http.StatusCreated).decode()["token"].(string)
+	return c.newLink(id).want(http.StatusCreated).decode()["token"].(string)
 }
 
 func (c *client) choose(token, password string) response {
@@ -97,6 +107,12 @@ func TestLinksThatStoppedWorkingLookTheSame(t *testing.T) {
 			admin.send("PATCH", "/api/users/"+id, object{"active": false}).want(http.StatusOK)
 			admin.send("PATCH", "/api/users/"+id, object{"active": true}).want(http.StatusOK)
 		},
+		"email corrected": func(id string) {
+			admin.send("PATCH", "/api/users/"+id, object{"email": "right@example.com"}).want(http.StatusOK)
+		},
+		"role changed": func(id string) {
+			admin.send("PATCH", "/api/users/"+id, object{"role": "administrator"}).want(http.StatusOK)
+		},
 		"password set by an administrator": func(id string) {
 			admin.send("PUT", "/api/users/"+id+"/password", object{"password": adminPassword}).want(http.StatusNoContent)
 		},
@@ -124,13 +140,112 @@ func TestLinksThatStoppedWorkingLookTheSame(t *testing.T) {
 	}
 }
 
+func TestALinkSurvivesChangesThatDoNotMatter(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	admin := a.administrator()
+	id, token := admin.invite("user@example.com", server.RoleViewer)
+	admin.send("PATCH", "/api/users/"+id, object{"name": "Renamed", "email": " USER@example.com", "role": "viewer", "active": true}).want(http.StatusOK)
+	a.client().choose(token, chosenPassword).want(http.StatusNoContent)
+}
+
+// An old page that offers to replace a lost link must not remove the password
+// that the person has chosen since.
+func TestANewLinkNeedsToKnowWhatItReplaces(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	admin := a.administrator()
+	id, token := admin.invite("user@example.com", server.RoleViewer)
+	path := "/api/users/" + id + "/password-link"
+	admin.send("POST", path, object{}).wantError(http.StatusUnprocessableEntity, "invalid_has_password")
+	admin.send("POST", path, object{"has_password": true}).wantError(http.StatusConflict, "password_changed")
+
+	a.client().choose(token, chosenPassword).want(http.StatusNoContent)
+	user := a.signedIn("user@example.com", chosenPassword)
+	admin.send("POST", path, object{"has_password": false}).wantError(http.StatusConflict, "password_changed")
+	user.send("GET", "/api/account", nil).want(http.StatusOK)
+	a.client().signIn("user@example.com", chosenPassword).want(http.StatusOK)
+	admin.send("POST", path, object{"has_password": true}).want(http.StatusCreated)
+}
+
+// awaitChange waits until a request waits for a lock, or is answered.
+func (a *app) awaitChange(done <-chan response) (answer *response) {
+	a.t.Helper()
+	eventually(a.t, "the request waits or is answered", func() bool {
+		select {
+		case r := <-done:
+			answer = &r
+			return true
+		default:
+		}
+		return a.count(`users WHERE EXISTS (SELECT FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event_type = 'Lock')`) > 0
+	})
+	return answer
+}
+
+// A request that was accepted before its session ended must not change anything
+// afterwards, such as ending the session that ended it.
+func TestAnEndedSessionChangesNothing(t *testing.T) {
+	t.Parallel()
+	for name, change := range map[string]func(c *client, id, session string) response{
+		"end others": func(c *client, _, _ string) response { return c.send("DELETE", "/api/account/sessions", nil) },
+		"end one": func(c *client, _, session string) response {
+			return c.send("DELETE", "/api/account/sessions/"+session, nil)
+		},
+		"name": func(c *client, _, _ string) response {
+			return c.send("PATCH", "/api/account", object{"name": "Changed"})
+		},
+		"password": func(c *client, _, _ string) response {
+			return c.send("PUT", "/api/account/password", object{"current_password": adminPassword, "new_password": chosenPassword})
+		},
+		"administration": func(c *client, id, _ string) response {
+			return c.send("PATCH", "/api/users/"+id, object{"name": "Changed"})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			a := newApp(t)
+			stolen := a.administrator()
+			owner := a.signedIn(adminEmail, adminPassword)
+			id := owner.send("GET", "/api/account", nil).decode()["id"].(string)
+			session := owner.send("GET", "/api/account/sessions", nil).decode()["sessions"].([]any)[0].(object)["id"].(string)
+
+			done := make(chan response, 1)
+			var early *response
+			err := store.InTx(t.Context(), a.db, func(tx pgx.Tx) error {
+				if err := lockUser(t.Context(), tx, id); err != nil {
+					return err
+				}
+				go func() { done <- change(stolen, id, session) }()
+				early = a.awaitChange(done)
+				_, err := tx.Exec(t.Context(), "DELETE FROM plotgres.sessions WHERE id <> $1", session)
+				return err
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if early == nil {
+				answer := <-done
+				early = &answer
+			}
+			early.wantError(http.StatusUnauthorized, "sign_in_required")
+			owner.send("GET", "/api/account", nil).want(http.StatusOK)
+			if n := a.count("users WHERE name = 'Changed'"); n != 0 {
+				t.Error("the name was changed")
+			}
+			a.client().signIn(adminEmail, adminPassword).want(http.StatusOK)
+		})
+	}
+}
+
 func TestInactiveUsersGetNoLink(t *testing.T) {
 	t.Parallel()
 	a := newApp(t)
 	admin := a.administrator()
 	id := admin.create("user@example.com", server.RoleViewer)
 	admin.send("PATCH", "/api/users/"+id, object{"active": false}).want(http.StatusOK)
-	admin.send("POST", "/api/users/"+id+"/password-link", nil).wantError(http.StatusConflict, "user_inactive")
+	admin.newLink(id).wantError(http.StatusConflict, "user_inactive")
 	// The refusal changed nothing.
 	admin.send("PATCH", "/api/users/"+id, object{"active": true}).want(http.StatusOK)
 	a.client().signIn("user@example.com", passwordOf("user@example.com")).want(http.StatusOK)
@@ -223,7 +338,7 @@ func TestAnAdministratorWithoutPasswordDoesNotCount(t *testing.T) {
 		clients := []*client{a.signedIn(adminEmail, adminPassword), a.signedIn("second@example.com", chosenPassword)}
 		var wg sync.WaitGroup
 		for i, target := range []string{id, self} {
-			wg.Go(func() { clients[i].send("POST", "/api/users/"+target+"/password-link", nil) })
+			wg.Go(func() { clients[i].send("POST", "/api/users/"+target+"/password-link", object{"has_password": true}) })
 		}
 		wg.Wait()
 		if n := a.count("users WHERE password_hash IS NOT NULL"); n != 1 {

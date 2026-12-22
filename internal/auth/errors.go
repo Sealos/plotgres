@@ -19,8 +19,8 @@ var (
 	errSetupComplete     = &server.APIError{Status: http.StatusConflict, Code: "setup_complete", Message: "Plotgres is already set up. Sign in instead."}
 	errEmailTaken        = &server.APIError{Status: http.StatusConflict, Code: "email_taken", Message: "Another user has this email."}
 	errLastAdministrator = &server.APIError{Status: http.StatusConflict, Code: "last_administrator", Message: "This is the last active administrator. Make someone else an administrator first."}
-	errNotAdministrator  = &server.APIError{Status: http.StatusForbidden, Code: "forbidden", Message: "Your role does not allow this."}
 	errOwnPassword       = &server.APIError{Status: http.StatusForbidden, Code: "own_password", Message: "Change your own password at /api/account/password, which asks for the current one."}
+	errPasswordChanged   = &server.APIError{Status: http.StatusConflict, Code: "password_changed", Message: "This user has chosen a password, or got a new link, since this page was loaded. Read again what happens now."}
 	errUserInactive      = &server.APIError{Status: http.StatusConflict, Code: "user_inactive", Message: "This user is deactivated. Activate the user first."}
 	errSessionNotFound   = &server.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "There is no such session. It may have ended already."}
 	errUserNotFound      = &server.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "There is no such user."}

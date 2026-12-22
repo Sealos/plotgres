@@ -1,14 +1,15 @@
-import { Fragment, type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Link } from "react-router";
 
-import { describeError, toFormErrors } from "../api/failures";
+import { describeError, toApiError, toFormErrors } from "../api/failures";
 import type { PasswordLink, UserAccount } from "../api/types";
 import { PageSection } from "../app/PageSection";
 import { TimeAgo } from "../app/TimeAgo";
 import { useUnsavedChanges } from "../app/useUnsavedChanges";
 import { useSession } from "../session/session";
-import { Button, ConfirmDialog, Form, type FormErrors, requireFields, Select, textOf, TextField, useToast } from "../ui";
+import type { Role } from "../shell/navigation";
+import { Button, ConfirmDialog, Form, type FormErrors, requireFields, Select, TextField, useToast } from "../ui";
 import { type NewPasswordLink, PasswordLinkDialog } from "./PasswordLinkDialog";
 import { roleOptions, UserStatus, userErrorFields } from "./users";
 import styles from "./users.module.css";
@@ -39,32 +40,42 @@ export function UserSettings(props: UserSettingsProps) {
   );
 }
 
+const detailFields = ["name", "email", "role"] as const;
+type Details = Pick<UserAccount, (typeof detailFields)[number]>;
+const detailsOf = ({ name, email, role }: Details): Details => ({ name, email, role });
+
 function DetailsForm({ user, own, onChanged }: UserSettingsProps & { own: boolean }) {
   const { api } = useSession();
   const toast = useToast();
   const [pending, setPending] = useState(false);
   const [errors, setErrors] = useState<FormErrors>();
-  const [changed, setChanged] = useState(false);
-  const { dialog } = useUnsavedChanges(changed);
   // What the fields started with. `user` can change under them, for example when a reset
   // of the password loads it again.
-  const [shown, setShown] = useState({ user, saves: 0 });
+  const [shown, setShown] = useState(() => detailsOf(user));
+  const [values, setValues] = useState(shown);
+  const { dialog } = useUnsavedChanges(detailFields.some((field) => values[field] !== shown[field]));
 
-  async function save(values: FormData) {
+  async function save() {
     // Only what was changed here, so that an old page does not take back what someone else did,
     // such as removing the role.
     const body = Object.fromEntries(
-      (["name", "email", "role"] as const)
-        .map((field) => [field, textOf(values, field).trim()] as const)
-        .filter(([field, value]) => value !== shown.user[field]),
+      detailFields.map((field) => [field, values[field].trim()] as const).filter(([field, value]) => value !== shown[field]),
     );
     setPending(true);
     try {
       const saved = await api.request<UserAccount>(`/api/users/${user.id}`, { method: "PATCH", body });
       setErrors(undefined);
-      setChanged(false);
-      setShown({ user: saved, saves: shown.saves + 1 });
-      toast("success", `${saved.name} was saved.`);
+      setShown(detailsOf(saved));
+      // What was typed while it was saving stays.
+      const settled = <Field extends keyof Details>(current: Details, field: Field) =>
+        current[field] === values[field] ? saved[field] : current[field];
+      setValues((current) => ({
+        name: settled(current, "name"),
+        email: settled(current, "email"),
+        role: settled(current, "role"),
+      }));
+      const linkEnded = saved.active && !saved.has_password && (saved.email !== shown.email || saved.role !== shown.role);
+      toast("success", `${saved.name} was saved.${linkEnded ? " An earlier link stopped working, so make a new one." : ""}`);
       onChanged(saved);
     } catch (error) {
       setErrors(toFormErrors(error, { ...userErrorFields, last_administrator: "role" }));
@@ -73,35 +84,35 @@ function DetailsForm({ user, own, onChanged }: UserSettingsProps & { own: boolea
   }
 
   return (
-    <div onInput={() => { setChanged(true); }}>
+    <>
       <Form
         pending={pending}
         errors={errors}
         validate={(values) => requireFields(values, { name: "Enter a name.", email: "Enter an email." })}
-        onSubmit={(values) => { void save(values); }}
+        onSubmit={() => { void save(); }}
       >
-        <Fragment key={shown.saves}>
-          <TextField name="name" label="Name" autoComplete="off" defaultValue={shown.user.name} />
-          <TextField
-            name="email"
-            label="Email"
-            type="email"
-            autoComplete="off"
-            defaultValue={shown.user.email}
-            hint="They sign in with it. A connection with row-level security can use it to decide which rows they see."
-          />
-          <Select
-            name="role"
-            label="Role"
-            defaultValue={shown.user.role}
-            options={roleOptions}
-            hint={own ? "If you give up your role, you cannot come back to this page." : "Applies at once, also where they are signed in."}
-          />
-        </Fragment>
+        <TextField name="name" label="Name" autoComplete="off" value={values.name} onChange={({ target }) => { setValues({ ...values, name: target.value }); }} />
+        <TextField
+          name="email"
+          label="Email"
+          type="email"
+          autoComplete="off"
+          value={values.email}
+          onChange={({ target }) => { setValues({ ...values, email: target.value }); }}
+          hint="They sign in with it. A connection with row-level security can use it to decide which rows they see."
+        />
+        <Select
+          name="role"
+          label="Role"
+          value={values.role}
+          onChange={({ target }) => { setValues({ ...values, role: target.value as Role }); }}
+          options={roleOptions}
+          hint={own ? "If you give up your role, you cannot come back to this page." : "Applies at once, also where they are signed in."}
+        />
         <div><Button type="submit" variant="primary" pending={pending}>Save</Button></div>
       </Form>
       {dialog}
-    </div>
+    </>
   );
 }
 
@@ -130,7 +141,16 @@ function SignInSection({ user, onChanged, onOutdated }: UserSettingsProps) {
         ? "Their password stops working and they are signed out everywhere, both at once. You get a link to give to them, with which they choose a new password."
         : "You get a link to give to them, with which they choose a password. An earlier link stops working.",
       run: async () => {
-        setCreated({ name, link: await api.request<PasswordLink>(`/api/users/${id}/password-link`, { method: "POST" }) });
+        // The server refuses if this page is old: a person may have chosen a password since.
+        const body = { has_password: hasPassword };
+        try {
+          setCreated({ name, link: await api.request<PasswordLink>(`/api/users/${id}/password-link`, { method: "POST", body }) });
+        } catch (failure) {
+          if (toApiError(failure).code === "password_changed") {
+            onOutdated();
+          }
+          throw failure;
+        }
         onOutdated();
       },
     },
@@ -177,9 +197,9 @@ function SignInSection({ user, onChanged, onOutdated }: UserSettingsProps) {
         {active
           ? hasPassword
             ? "This user can sign in."
-            : "This user has not chosen a password yet. If the link is lost or older than 24 hours, make a new one."
+            : "This user has not chosen a password yet. A link works for 24 hours, and until you change the email or the role. If it is lost or does not work, make a new one."
           : "This user cannot sign in. What they made is still there."}{" "}
-        {lastSignIn === null ? "They never signed in." : <>Last sign-in: <TimeAgo time={lastSignIn} />.</>}
+        {lastSignIn === null ? "No sign-in is recorded. Sign-ins from before Plotgres was updated can be missing." : <>Last sign-in: <TimeAgo time={lastSignIn} />.</>}
       </p>
       <div className={styles.actions}>
         {active ? (

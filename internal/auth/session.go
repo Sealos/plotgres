@@ -109,6 +109,36 @@ func (s *Service) sessionHash(r *http.Request) []byte {
 	return hashToken(cookie.Value)
 }
 
+// checkOwnSession refuses a request whose session ended after it was accepted.
+// Otherwise a session that was just ended could still end others or change its
+// user. The transaction must have locked the user, as whoever ends sessions does.
+func (s *Service) checkOwnSession(tx pgx.Tx, r *http.Request) error {
+	var exists bool
+	err := tx.QueryRow(r.Context(), "SELECT EXISTS (SELECT FROM plotgres.sessions WHERE token_hash = $1 AND user_id = $2)",
+		s.sessionHash(r), server.CurrentUser(r.Context()).ID).Scan(&exists)
+	if err != nil {
+		return fmt.Errorf("check session: %w", err)
+	}
+	if !exists {
+		return server.ErrSignInRequired
+	}
+	return nil
+}
+
+// asOneself runs a change that a user makes to their own account.
+func (s *Service) asOneself(r *http.Request, change func(tx pgx.Tx) error) error {
+	ctx := r.Context()
+	return store.InTx(ctx, s.db, func(tx pgx.Tx) error {
+		if err := lockUser(ctx, tx, server.CurrentUser(ctx).ID); err != nil {
+			return err
+		}
+		if err := s.checkOwnSession(tx, r); err != nil {
+			return err
+		}
+		return change(tx)
+	})
+}
+
 // Authenticate finds the user of the request's session.
 func (s *Service) Authenticate(r *http.Request) (server.User, error) {
 	cookie, err := r.Cookie(s.cookieName())

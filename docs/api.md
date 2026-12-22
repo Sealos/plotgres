@@ -36,17 +36,19 @@ A `PUT` replaces the whole resource. Questions and dashboards send back the `ver
 ## Users
 
 - `POST /api/users` takes `email`, `name` and `role`, and answers with the user and a `password_link`: `{"token", "expires_at"}`. With a `password` in the request, for scripts, there is no link.
-- `POST /api/users/{id}/password-link` resets a password. The old one stops working and every session of the user ends at once, not only when the link is used. It answers with the new link. For a deactivated user it is 409 `user_inactive`.
+- `POST /api/users/{id}/password-link` takes `{"has_password"}`, what the caller knows about the user, and is 409 `password_changed` if that is not true any more. Otherwise a new link for someone who seems to have no password could remove one that they have just chosen.
+- It resets a password. The old one stops working and every session of the user ends at once, not only when the link is used. It answers with the new link. For a deactivated user it is 409 `user_inactive`.
 - The link that a person opens is `/choose-password#<token>`. The part after `#` never reaches a server or a proxy. A token is in no other answer and no log: only its hash is stored.
-- A link works once and for 24 hours. A newer link, a password that an administrator sets and a deactivation end it. All tokens that do not work get the same 403 `invalid_password_link`, and count as failed attempts of their address, as failed sign-ins do.
+- A link works once and for 24 hours. A newer link, a password that an administrator sets, a deactivation and a changed email or role end it, because whoever has it got it for the earlier address and role. A changed name does not. All tokens that do not work get the same 403 `invalid_password_link`, and count as failed attempts of their address, as failed sign-ins do.
 - `POST /api/password-link/check` takes `{"token"}` and answers with the `email` and `name` of its user, without using it. `POST /api/password-link` takes `{"token", "password"}`. It does not sign in.
 - `PATCH /api/users/{id}` changes `email`, `name`, `role` and `active`, and leaves out what stays. Deactivating ends all sessions. What the user made, and their grants, stay. A changed role applies to the next request.
 - The last administrator who can sign in cannot lose the role or be deactivated: 409 `last_administrator`. Someone who has not chosen a password yet (`has_password` is false) does not count.
 - Administrators cannot reset their own password, but change it as everyone does: 403 `own_password`.
-- `last_sign_in_at` is null for someone who never signed in. Changing one's own password counts, because it starts a new session.
+- `last_sign_in_at` is null if no sign-in is recorded. Someone may still have signed in before Plotgres recorded it: the update took over only the sessions that had not ended. Changing one's own password counts, because it starts a new session.
 - `GET /api/users/{id}/connections` lists every connection with its `default_access`, the user's `grant` (null if the default applies) and the resulting `access`. The routes for grants below change it.
 - `PATCH /api/account` changes only the `name`. The email is what people sign in with, and what row-level security sees, so only administrators change it.
 - `DELETE /api/account/sessions` ends all of one's own sessions except the one that asks.
+- A change is refused with 401 or 403 if the session, or the role of the administrator, ended while the request was in progress.
 
 ## Connections
 

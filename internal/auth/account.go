@@ -10,7 +10,6 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Sealos/plotgres/internal/server"
-	"github.com/Sealos/plotgres/internal/store"
 )
 
 type accountBody struct {
@@ -37,7 +36,7 @@ func (s *Service) updateAccount(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimSpace(input.Name)
 	err := checkName(name)
 	if err == nil {
-		err = store.InTx(ctx, s.db, func(tx pgx.Tx) error {
+		err = s.asOneself(r, func(tx pgx.Tx) error {
 			err := tx.QueryRow(ctx, "UPDATE plotgres.users SET name = $2 WHERE id = $1 RETURNING email, name, role", user.ID, name).
 				Scan(&user.Email, &user.Name, &user.Role)
 			if err != nil {
@@ -83,7 +82,7 @@ func (s *Service) endOwnSession(w http.ResponseWriter, r *http.Request) {
 	ctx, user := r.Context(), server.CurrentUser(r.Context())
 	id, err := pathID(r, errSessionNotFound)
 	if err == nil {
-		err = store.InTx(ctx, s.db, func(tx pgx.Tx) error {
+		err = s.asOneself(r, func(tx pgx.Tx) error {
 			tag, err := tx.Exec(ctx, "DELETE FROM plotgres.sessions WHERE id = $1 AND user_id = $2", id, user.ID)
 			if err != nil {
 				return fmt.Errorf("end session: %w", err)
@@ -105,10 +104,7 @@ func (s *Service) endOwnSession(w http.ResponseWriter, r *http.Request) {
 // endOtherSessions keeps the session of the request.
 func (s *Service) endOtherSessions(w http.ResponseWriter, r *http.Request) {
 	ctx, user := r.Context(), server.CurrentUser(r.Context())
-	err := store.InTx(ctx, s.db, func(tx pgx.Tx) error {
-		if err := lockUser(ctx, tx, user.ID); err != nil {
-			return err
-		}
+	err := s.asOneself(r, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "DELETE FROM plotgres.sessions WHERE user_id = $1 AND token_hash <> $2", user.ID, s.sessionHash(r)); err != nil {
 			return fmt.Errorf("end other sessions: %w", err)
 		}

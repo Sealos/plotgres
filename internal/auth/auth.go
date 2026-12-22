@@ -212,7 +212,7 @@ func (s *Service) changePassword(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return "", err
 		}
-		err = store.InTx(ctx, s.db, func(tx pgx.Tx) error {
+		err = s.asOneself(r, func(tx pgx.Tx) error {
 			tag, err := tx.Exec(ctx, "UPDATE plotgres.users SET password_hash = $3 WHERE id = $1 AND password_hash = $2", user.ID, oldHash, newHash)
 			if err != nil {
 				return fmt.Errorf("change password: %w", err)

@@ -37,21 +37,45 @@ func createPasswordLink(ctx context.Context, tx pgx.Tx, userID string) (password
 	return link, nil
 }
 
+func deletePasswordLink(ctx context.Context, tx pgx.Tx, userID string) error {
+	if _, err := tx.Exec(ctx, "DELETE FROM plotgres.password_links WHERE user_id = $1", userID); err != nil {
+		return fmt.Errorf("delete password link: %w", err)
+	}
+	return nil
+}
+
 // resetPassword removes the password, ends every session and returns a link to
-// choose a new password.
+// choose a new password. The request says whether the user has a password, so
+// that someone who only wants to replace a lost link cannot remove a password
+// that the person has chosen meanwhile.
 func (s *Service) resetPassword(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		HasPassword *bool `json:"has_password"`
+	}
+	if !server.ReadJSON(w, r, &input) {
+		return
+	}
 	ctx := r.Context()
 	var link passwordLink
 	id, err := otherUserID(r)
+	if err == nil && input.HasPassword == nil {
+		err = server.Invalid("invalid_has_password", "Say in has_password whether the user has a password now.")
+	}
 	if err == nil {
-		err = s.asAdministrator(ctx, func(tx pgx.Tx, _ []string) (err error) {
-			var active bool
-			err = tx.QueryRow(ctx, "UPDATE plotgres.users SET password_hash = NULL WHERE id = $1 RETURNING active", id).Scan(&active)
+		err = s.asAdministrator(r, func(tx pgx.Tx, _ []string) (err error) {
+			var active, hasPassword bool
+			err = tx.QueryRow(ctx, "SELECT active, password_hash IS NOT NULL FROM plotgres.users WHERE id = $1 FOR UPDATE", id).
+				Scan(&active, &hasPassword)
 			switch {
 			case err != nil:
-				return notFoundOr(err, "remove password")
+				return notFoundOr(err, "lock user")
 			case !active:
 				return errUserInactive
+			case hasPassword != *input.HasPassword:
+				return errPasswordChanged
+			}
+			if _, err := tx.Exec(ctx, "UPDATE plotgres.users SET password_hash = NULL WHERE id = $1", id); err != nil {
+				return fmt.Errorf("remove password: %w", err)
 			}
 			if err := revokeSessions(ctx, tx, id); err != nil {
 				return err

@@ -125,6 +125,22 @@ func levels(ctx context.Context, db DB, user server.User, only *string) (Levels,
 	return found, nil
 }
 
+// RequireAdministrator checks, in the transaction of a change, that the user still
+// is an administrator who can sign in. The lock makes a change of that wait.
+func RequireAdministrator(ctx context.Context, tx pgx.Tx, user server.User) error {
+	tag, err := tx.Exec(ctx, `
+		SELECT FROM plotgres.users
+		WHERE id = $1 AND role = 'administrator' AND active AND password_hash IS NOT NULL
+		FOR SHARE`, user.ID)
+	if err != nil {
+		return fmt.Errorf("check administrator: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return server.ErrRoleTooLow
+	}
+	return nil
+}
+
 // Require returns ErrNotFound if the user may not know about the connection, and
 // ErrForbidden if their level on it is lower than needed.
 func Require(ctx context.Context, db DB, user server.User, connectionID string, needed Level) error {

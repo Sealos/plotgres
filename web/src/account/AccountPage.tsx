@@ -77,17 +77,20 @@ function PasswordForm({ onChanged }: { onChanged: () => void }) {
   const toast = useToast();
   const [pending, setPending] = useState(false);
   const [errors, setErrors] = useState<FormErrors>();
-  const [changes, setChanges] = useState(0);
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
 
-  async function change(values: FormData) {
+  async function change() {
     setPending(true);
     try {
       await api.request("/api/account/password", {
         method: "PUT",
-        body: { current_password: textOf(values, "current"), new_password: textOf(values, "new") },
+        body: { current_password: current, new_password: next },
       });
       setErrors(undefined);
-      setChanges(changes + 1);
+      // Empty again, except for what was typed meanwhile.
+      setCurrent((typed) => (typed === current ? "" : typed));
+      setNext((typed) => (typed === next ? "" : typed));
       toast("success", "Password changed. Other browsers were signed out.");
       onChanged();
     } catch (error) {
@@ -98,8 +101,6 @@ function PasswordForm({ onChanged }: { onChanged: () => void }) {
 
   return (
     <Form
-      // Empty again after a change.
-      key={changes}
       pending={pending}
       errors={errors}
       validate={(values) => {
@@ -107,15 +108,23 @@ function PasswordForm({ onChanged }: { onChanged: () => void }) {
         const problem = passwordProblem(textOf(values, "new"));
         return problem === undefined ? problems : { ...problems, new: problem };
       }}
-      onSubmit={(values) => { void change(values); }}
+      onSubmit={() => { void change(); }}
     >
       {/* Tells password managers which account it is. */}
       <input type="text" autoComplete="username" value={user.email} readOnly hidden />
-      <PasswordField name="current" label="Current password" autoComplete="current-password" />
+      <PasswordField
+        name="current"
+        label="Current password"
+        autoComplete="current-password"
+        value={current}
+        onChange={({ target }) => { setCurrent(target.value); }}
+      />
       <PasswordField
         name="new"
         label="New password"
         autoComplete="new-password"
+        value={next}
+        onChange={({ target }) => { setNext(target.value); }}
         hint={`At least ${String(minPasswordLength)} characters.`}
       />
       <div><Button type="submit" pending={pending}>Change password</Button></div>

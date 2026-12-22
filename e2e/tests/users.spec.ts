@@ -147,6 +147,33 @@ test("a link that expired or was replaced does not work", async ({ page, library
   await expect(brokenLink(other.page)).toBeVisible();
 });
 
+test("a link does not survive a corrected email, nor a new link a password chosen meanwhile", async ({ page, library, browser, browserErrors }) => {
+  browserErrors.expect(/status of 409/);
+  const user = await library.user("viewer");
+  await page.goto(`/users/${user.id}`);
+  await page.getByRole("button", { name: "Reset password" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Reset password" }).click();
+  const wrong = await takeLink(page, user.name);
+  await page.getByLabel("Email").fill(`right.${user.email}`);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("An earlier link stopped working")).toBeVisible();
+  await using other = await elsewhere(browser);
+  await other.page.goto(wrong);
+  await expect(brokenLink(other.page)).toBeVisible();
+
+  await page.getByRole("button", { name: "Make a new link" }).click();
+  const question = page.getByRole("alertdialog");
+  await question.getByRole("button", { name: "Make link" }).click();
+  await choosePassword(other.page, await takeLink(page, user.name), password);
+  // This page still says that there is no password.
+  await page.getByRole("button", { name: "Make a new link" }).click();
+  await question.getByRole("button", { name: "Make link" }).click();
+  await expect(question).toContainText("This user has chosen a password");
+  await expect(question).toContainText("Their password stops working");
+  await question.getByRole("button", { name: "Cancel" }).click();
+  await signIn(other.page.request, { ...user, email: `right.${user.email}`, password });
+});
+
 test("an administrator sees and changes what a user can use", async ({ page, library, browser }) => {
   const user = await library.user("editor");
   const connection = await library.connection({ default_access: "none" });

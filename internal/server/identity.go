@@ -34,6 +34,12 @@ type User struct {
 // valid session. Any other error means that the session could not be checked.
 var ErrNotSignedIn = errors.New("not signed in")
 
+// ErrRoleTooLow is for users whose role does not allow what they asked for.
+var ErrRoleTooLow = &APIError{http.StatusForbidden, "forbidden", "Your role does not allow this."}
+
+// ErrSignInRequired answers a request without a valid session.
+var ErrSignInRequired = &APIError{http.StatusUnauthorized, "sign_in_required", "Sign in to continue."}
+
 // CurrentUser returns the user who sent the request. It panics on a Public
 // route, where nobody is identified: failing is safer than acting as nobody.
 func CurrentUser(ctx context.Context) User {
@@ -70,13 +76,13 @@ func (o Options) authorize(access Access, next http.Handler) http.Handler {
 		}
 		switch {
 		case errors.Is(err, ErrNotSignedIn):
-			WriteError(w, r, http.StatusUnauthorized, "sign_in_required", "Sign in to continue.")
+			WriteFailure(w, r, o.Logger, ErrSignInRequired)
 		case err != nil:
 			WriteFailure(w, r, o.Logger, err)
 		case !access.permits(user.Role):
 			o.Logger.LogAttrs(r.Context(), slog.LevelWarn, "access denied", append(RequestAttrs(r.Context()),
 				slog.String("user_id", user.ID), slog.String("route", r.Pattern))...)
-			WriteError(w, r, http.StatusForbidden, "forbidden", "Your role does not allow this.")
+			WriteFailure(w, r, o.Logger, ErrRoleTooLow)
 		default:
 			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userKey, user)))
 		}

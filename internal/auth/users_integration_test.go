@@ -196,7 +196,7 @@ func TestInvalidUserChanges(t *testing.T) {
 		{"PATCH", "/api/users/" + id, object{"email": strings.ToUpper(adminEmail)}, http.StatusConflict, "email_taken"},
 		{"PATCH", "/api/users/" + id, object{"password": adminPassword}, http.StatusBadRequest, "invalid_json"},
 		{"DELETE", "/api/users/00000000-0000-0000-0000-000000000000/sessions", nil, http.StatusNotFound, "not_found"},
-		{"POST", "/api/users/00000000-0000-0000-0000-000000000000/password-link", nil, http.StatusNotFound, "not_found"},
+		{"POST", "/api/users/00000000-0000-0000-0000-000000000000/password-link", object{"has_password": true}, http.StatusNotFound, "not_found"},
 		{"PUT", "/api/users/" + id + "/password", object{"password": "short"}, invalid, "invalid_password"},
 		{"PATCH", "/api/users/00000000-0000-0000-0000-000000000000", object{"name": "x"}, http.StatusNotFound, "not_found"},
 		{"PATCH", "/api/users/nonsense", object{"name": "x"}, http.StatusNotFound, "not_found"},
@@ -284,7 +284,7 @@ func TestAdministratorsChangeTheirOwnPasswordAsEveryoneElse(t *testing.T) {
 	admin := a.administrator()
 	id := admin.send("GET", "/api/account", nil).decode()["id"].(string)
 	for _, form := range []string{id, strings.ToUpper(id)} {
-		admin.send("POST", "/api/users/"+form+"/password-link", nil).wantError(http.StatusForbidden, "own_password")
+		admin.send("POST", "/api/users/"+form+"/password-link", object{"has_password": true}).wantError(http.StatusForbidden, "own_password")
 		w := admin.send("PUT", "/api/users/"+form+"/password", object{"password": "a different password"})
 		w.wantError(http.StatusForbidden, "own_password")
 		if !strings.Contains(w.Body.String(), "/api/account/password") {
