@@ -1,4 +1,5 @@
-import { type ReactNode, useRef, useState } from "react";
+import { Fragment, type ReactNode, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Link } from "react-router";
 
 import { describeError, toFormErrors } from "../api/failures";
@@ -45,20 +46,24 @@ function DetailsForm({ user, own, onChanged }: UserSettingsProps & { own: boolea
   const [errors, setErrors] = useState<FormErrors>();
   const [changed, setChanged] = useState(false);
   const { dialog } = useUnsavedChanges(changed);
+  // What the fields started with. `user` can change under them, for example when a reset
+  // of the password loads it again.
+  const [shown, setShown] = useState({ user, saves: 0 });
 
   async function save(values: FormData) {
-    // Only what changed, so that an old page does not take back what someone else did,
+    // Only what was changed here, so that an old page does not take back what someone else did,
     // such as removing the role.
     const body = Object.fromEntries(
       (["name", "email", "role"] as const)
         .map((field) => [field, textOf(values, field).trim()] as const)
-        .filter(([field, value]) => value !== user[field]),
+        .filter(([field, value]) => value !== shown.user[field]),
     );
     setPending(true);
     try {
       const saved = await api.request<UserAccount>(`/api/users/${user.id}`, { method: "PATCH", body });
       setErrors(undefined);
       setChanged(false);
+      setShown({ user: saved, saves: shown.saves + 1 });
       toast("success", `${saved.name} was saved.`);
       onChanged(saved);
     } catch (error) {
@@ -75,22 +80,24 @@ function DetailsForm({ user, own, onChanged }: UserSettingsProps & { own: boolea
         validate={(values) => requireFields(values, { name: "Enter a name.", email: "Enter an email." })}
         onSubmit={(values) => { void save(values); }}
       >
-        <TextField name="name" label="Name" autoComplete="off" defaultValue={user.name} />
-        <TextField
-          name="email"
-          label="Email"
-          type="email"
-          autoComplete="off"
-          defaultValue={user.email}
-          hint="They sign in with it. A connection with row-level security can use it to decide which rows they see."
-        />
-        <Select
-          name="role"
-          label="Role"
-          defaultValue={user.role}
-          options={roleOptions}
-          hint={own ? "If you give up your role, you cannot come back to this page." : "Applies at once, also where they are signed in."}
-        />
+        <Fragment key={shown.saves}>
+          <TextField name="name" label="Name" autoComplete="off" defaultValue={shown.user.name} />
+          <TextField
+            name="email"
+            label="Email"
+            type="email"
+            autoComplete="off"
+            defaultValue={shown.user.email}
+            hint="They sign in with it. A connection with row-level security can use it to decide which rows they see."
+          />
+          <Select
+            name="role"
+            label="Role"
+            defaultValue={shown.user.role}
+            options={roleOptions}
+            hint={own ? "If you give up your role, you cannot come back to this page." : "Applies at once, also where they are signed in."}
+          />
+        </Fragment>
         <div><Button type="submit" variant="primary" pending={pending}>Save</Button></div>
       </Form>
       {dialog}
@@ -149,8 +156,9 @@ function SignInSection({ user, onChanged, onOutdated }: UserSettingsProps) {
     setPending(true);
     try {
       await action();
-      setAsking(undefined);
-      // The button that was pressed can be gone.
+      // At once, because nothing behind an open dialog can receive the focus. The button
+      // that was pressed can be gone.
+      flushSync(() => { setAsking(undefined); });
       region.current?.focus();
     } catch (failure) {
       onFailure(describeError(failure));
@@ -208,7 +216,7 @@ function SignInSection({ user, onChanged, onOutdated }: UserSettingsProps) {
       <PasswordLinkDialog 
         created={created}
         onClose={() => {
-          setCreated(undefined);
+          flushSync(() => { setCreated(undefined); });
           region.current?.focus();
         }}
       />

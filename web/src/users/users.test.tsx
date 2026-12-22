@@ -71,6 +71,36 @@ it("sends only what was changed, so that an old page takes nothing back", async 
   expect(changes).toEqual([["PATCH /api/users/2", { name: "Bob" }]]);
 });
 
+it("does not give back a role that someone else removed meanwhile", async () => {
+  const changes = openAt("/users/2", { "PATCH /api/users/2": { ...bo, name: "Bob", role: "viewer" } });
+  await screen.findByRole("heading", { name: "Bo" });
+  type("Name", "Bob");
+  press("Save");
+  await screen.findByRole("heading", { name: "Bob" });
+  expect(screen.getByLabelText<HTMLSelectElement>("Role").value).toBe("viewer");
+  type("Name", "Bobby");
+  press("Save");
+  await waitFor(() => { expect(changes).toHaveLength(2); });
+  expect(changes[1]).toEqual(["PATCH /api/users/2", { name: "Bobby" }]);
+});
+
+it("keeps what the fields show apart from what is loaded again", async () => {
+  const answers: Record<string, unknown> = { "POST /api/users/2/password-link": link, "PATCH /api/users/2": bo };
+  const changes = openAt("/users/2", answers);
+  await screen.findByRole("heading", { name: "Bo" });
+  const before = fetch;
+  // Someone else removes the role, and the reset loads the user again.
+  vi.stubGlobal("fetch", vi.fn((address: string, options?: RequestInit) =>
+    address === "/api/users" ? Promise.resolve(Response.json({ users: [{ ...bo, role: "viewer", has_password: false }] })) : before(address, options)));
+  press("Reset password");
+  fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Reset password" }));
+  await screen.findByText(/has not chosen a password yet/);
+  type("Email", "bob@example.com");
+  press("Save");
+  await waitFor(() => { expect(changes).toHaveLength(2); });
+  expect(changes[1]).toEqual(["PATCH /api/users/2", { email: "bob@example.com" }]);
+});
+
 it("offers no reset or deactivation of oneself", async () => {
   openAt("/users/1");
   await screen.findByRole("heading", { name: "Ada" });

@@ -68,6 +68,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `web/src/routes.tsx`, `web/src/app` | The addresses of the web app, and what its pages share |
 | `web/src/session` | Setup, sign-in, the signed-in user and unsaved SQL |
 | `web/src/connections`, `web/src/questions`, `web/src/dashboards` | The pages of each area, connected to the API |
+| `web/src/users`, `web/src/account` | The administration of users, and what everyone changes about themselves |
 | `web/src/runs` | Running a query and exporting it from the browser |
 
 Each product area gets its own package under `internal`, for example `internal/connections`. It may import `server`, `store` and the areas it builds on. They must not import it: `cmd/plotgres/modules.go` connects them.
@@ -207,6 +208,7 @@ Never use `now()` or `random()` there. Changing existing data can break tests th
 ## Web app
 
 - `SessionGate` shows the setup or the sign-in in place of the page, without another address. When a session ends, it asks for the password in a dialog, so the page behind it keeps its state. Pages get the user and the API client from `useSession`.
+- `/choose-password` is outside of `SessionGate`, because a link to choose a password must work whoever is signed in at that browser.
 - Load something with `useResource` and show it with `ResourceView`, which has the loading and error states. There is no cache and no state library: what the server says is loaded again when a page opens.
 - `/questions/new` and `/questions/:id` keep unsaved SQL in the session storage of the tab, see `session/drafts.ts`. It is removed on saving, on discarding and on signing out. Other forms ask before they are left with `useUnsavedChanges`.
 - Hide what the role or the access level does not allow, but only as a courtesy: the server decides.

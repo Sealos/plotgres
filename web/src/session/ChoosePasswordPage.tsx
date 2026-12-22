@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
-import { useLocation } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 
 import { createApiClient } from "../api/client";
 import type { ApiError } from "../api/errors";
 import { isAborted } from "../api/errors";
-import { toApiError, toFormErrors } from "../api/failures";
+import { describeError, toApiError, toFormErrors } from "../api/failures";
 import { LinkButton } from "../app/LinkButton";
 import { EntryLayout } from "../screens/EntryLayout";
 import { minPasswordLength, passwordProblem } from "../screens/passwords";
@@ -33,6 +33,7 @@ export function ChoosePasswordPage() {
 }
 
 function ChoosePassword({ token }: { token: string }) {
+  const navigate = useNavigate();
   const api = useMemo(() => createApiClient({ onSignedOut: () => undefined }), []);
   const [status, setStatus] = useState<Status>(token === "" ? { state: "invalid" } : { state: "checking" });
   const [attempt, setAttempt] = useState(0);
@@ -59,6 +60,7 @@ function ChoosePassword({ token }: { token: string }) {
     setPending(true);
     try {
       await api.request("/api/password-link", { method: "POST", body: { token, password } });
+      setErrors(undefined);
       setStatus({ state: "done", owner });
     } catch (error) {
       if (isInvalid(error)) {
@@ -68,6 +70,18 @@ function ChoosePassword({ token }: { token: string }) {
       }
     }
     setPending(false);
+  }
+
+  /** Whoever else is signed in at this browser would otherwise stay signed in. */
+  async function goToSignIn() {
+    setPending(true);
+    try {
+      await api.request("/api/session", { method: "DELETE" });
+      await navigate("/");
+    } catch (error) {
+      setErrors({ form: describeError(error) });
+      setPending(false);
+    }
   }
 
   switch (status.state) {
@@ -98,6 +112,7 @@ function ChoosePassword({ token }: { token: string }) {
       return (
         <EntryLayout
           title="This link does not work"
+          focusTitle
           description="A link works once and for 24 hours, and a newer one replaces it. Check that you opened all of it, or ask an administrator for a new one."
         >
           <p><LinkButton to="/">Go to the sign-in</LinkButton></p>
@@ -133,9 +148,12 @@ function ChoosePassword({ token }: { token: string }) {
       return (
         <EntryLayout
           title="Your password is saved"
+          focusTitle
           description={<>Sign in with <strong>{status.owner.email}</strong> and your new password. The link does not work any more.</>}
         >
-          <p role="status"><LinkButton to="/" variant="primary">Sign in</LinkButton></p>
+          <Form pending={pending} errors={errors} onSubmit={() => { void goToSignIn(); }}>
+            <Button type="submit" variant="primary" pending={pending}>Sign in</Button>
+          </Form>
         </EntryLayout>
       );
   }

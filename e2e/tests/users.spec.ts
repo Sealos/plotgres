@@ -2,7 +2,7 @@ import { randomInt } from "node:crypto";
 
 import type { Browser, Page } from "@playwright/test";
 
-import { metadata } from "../environment.ts";
+import { accounts, metadata } from "../environment.ts";
 import { expect, screenshot, signedOut, signIn, test } from "../fixtures.ts";
 import { unique } from "../library.ts";
 import { connect } from "../sample.ts";
@@ -31,7 +31,7 @@ async function choosePassword(page: Page, link: string, chosen: string) {
   await page.goto(link);
   await page.getByLabel("New password", { exact: true }).fill(chosen);
   await page.getByRole("button", { name: "Save password" }).click();
-  await expect(page.getByRole("heading", { name: "Your password is saved" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Your password is saved" })).toBeFocused();
 }
 
 async function signInOnPage(page: Page, email: string, given: string) {
@@ -97,6 +97,7 @@ test("a user is added, changed, deactivated and gets a new password", async ({ p
   await screenshot(page, "deactivate-user");
   await confirmation.getByRole("button", { name: "Deactivate" }).click();
   await expect(page.getByText("This user cannot sign in.")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Sign-in" })).toBeFocused();
   await navigation.getByRole("link", { name: "Questions" }).click();
   const ended = person.getByRole("dialog", { name: "Your session has ended" });
   await expect(ended).toBeVisible();
@@ -116,7 +117,9 @@ test("a user is added, changed, deactivated and gets a new password", async ({ p
   expect((await person.request.get("/api/account")).status()).toBe(401);
   expect((await person.request.post("/api/session", { data: { email, password } })).status()).toBe(401);
   await choosePassword(person, second, "another made-up password");
-  await person.getByRole("link", { name: "Sign in" }).click();
+  // Someone else is signed in at this browser.
+  await signIn(person.request, accounts.viewer);
+  await person.getByRole("button", { name: "Sign in" }).click();
   await signInOnPage(person, email, "another made-up password");
   await expect(navigation).toBeVisible();
 });
