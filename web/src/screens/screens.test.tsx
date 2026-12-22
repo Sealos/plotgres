@@ -111,7 +111,18 @@ describe("connection form", () => {
     type("Name", "Renamed");
     press("Save connection");
     // Unchanged to the last byte, because the server compares it too.
-    expect(onSave).toHaveBeenCalledWith({ ...stored, name: "Renamed", caCertificate });
+    expect(onSave).toHaveBeenCalledWith({ ...stored, password: null, name: "Renamed", caCertificate });
+  });
+
+  it("keeps the stored password unless another one is typed", () => {
+    const { onTest, onSave } = setUp({ editing: "with-password" });
+    press("Test connection");
+    press("Save connection");
+    type("Password", "another");
+    press("Save connection");
+    // null keeps it. An empty text would remove it.
+    expect(onTest).toHaveBeenCalledWith({ ...stored, password: null });
+    expect(onSave.mock.calls).toMatchObject([[{ password: null }], [{ password: "another" }]]);
   });
 
   it("does not ask for a password that was never stored", () => {
@@ -122,8 +133,9 @@ describe("connection form", () => {
   });
 
   it("shows warnings, and says when the test is out of date", () => {
-    setUp({ test: { state: "succeeded", serverVersion: "18.1", warnings: [{ code: "superuser", role: "admin" }] } });
+    setUp({ test: { state: "succeeded", serverVersion: "18.1", warnings: [{ code: "superuser", role: "admin" }, { code: "replication", role: "copier" }] } });
     expect(screen.getByText(/admin is a superuser/)).toBeDefined();
+    expect(screen.getByText(/copier can replicate/)).toBeDefined();
     type("Host", "other.internal");
     expect(screen.getByText("You changed something since this test.")).toBeDefined();
   });

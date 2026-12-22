@@ -1,0 +1,53 @@
+import { afterEach, expect, it, vi } from "vitest";
+
+import { columnsLine, lastLine, ndjson, testClient } from "../test/api";
+import { run } from "./run";
+
+const header = columnsLine(["n", "integer"]);
+const request = { path: "/api/questions/1/run", body: {} };
+const answer = (response: () => Response | Promise<Response>) => {
+  vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(response())));
+};
+const start = (signal = new AbortController().signal) => run(testClient(), request, signal);
+
+afterEach(() => { vi.unstubAllGlobals(); });
+
+it("collects the rows", async () => {
+  answer(() => ndjson([header, ["1"], ["2"], { ...lastLine, truncated: true }]));
+  const outcome = await start();
+  expect(outcome).toMatchObject({ state: "succeeded", duration: 12, result: { rowCount: 2, truncated: true } });
+  expect(outcome.state === "succeeded" && outcome.result.value(1, 0)).toBe("2");
+});
+
+it("has the error of PostgreSQL, also after some rows", async () => {
+  const error = { code: "sql_error", message: "division by zero", sqlstate: "22012", position: 8 };
+  answer(() => ndjson([header, ["1"], { ...lastLine, error }]));
+  expect(await start()).toEqual({
+    state: "failed",
+    duration: 12,
+    error: { message: "division by zero", sqlState: "22012", position: 8 },
+  });
+});
+
+it("does not take a cut stream for a whole result", async () => {
+  answer(() => ndjson([header, ["1"]]));
+  expect(await start()).toMatchObject({ state: "failed", error: { message: expect.stringContaining("connection was lost") as string } });
+});
+
+it("tells an answer without a stream", async () => {
+  answer(() => Response.json({ error: { code: "parameter_required", message: "Enter a value for since.", request_id: "r1" } }, { status: 422 }));
+  expect(await start()).toEqual({ state: "failed", error: { message: "Enter a value for since.", requestId: "r1" } });
+});
+
+it("is cancelled by its signal and by the server", async () => {
+  vi.stubGlobal("fetch", vi.fn((_: string, { signal }: RequestInit) => new Promise((_resolve, reject) => {
+    signal?.addEventListener("abort", () => { reject(new DOMException("Aborted", "AbortError")); });
+  })));
+  const controller = new AbortController();
+  const running = start(controller.signal);
+  controller.abort();
+  expect(await running).toMatchObject({ state: "cancelled" });
+
+  answer(() => ndjson([{ ...lastLine, error: { code: "query_canceled", message: "The query was cancelled." } }]));
+  expect(await start()).toEqual({ state: "cancelled", duration: 12 });
+});
