@@ -296,7 +296,7 @@ func TestNewestLoggedSetupTokenIsValid(t *testing.T) {
 		return logs.Write(p)
 	}), nil))
 	if err := first.PrepareSetup(t.Context()); err != nil {
-		t.Error(err)
+		t.Fatal(err) // The second one may never have started.
 	}
 	if err := <-done; err != nil {
 		t.Error(err)
