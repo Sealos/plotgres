@@ -5,7 +5,7 @@ import type { Identity, OwnSignIn, SignInProvider } from "../api/types";
 import { holdFocus } from "../app/late";
 import { PageSection } from "../app/PageSection";
 import { TimeAgo } from "../app/TimeAgo";
-import { goTo } from "../session/goTo";
+import { goTo, rememberStart } from "../session/goTo";
 import { useSession } from "../session/session";
 import { Button, Dialog, Form, type FormErrors, ListTable, PasswordField, requireFields, textOf, useToast } from "../ui";
 import styles from "./ProviderSection.module.css";
@@ -95,6 +95,7 @@ function ConnectForm({ provider: { id, name } }: { provider: SignInProvider }) {
     setPending(true);
     try {
       const { url } = await api.request<{ url: string }>(`/api/account/identities/${id}`, { method: "POST", body: { password } });
+      rememberStart("/account");
       goTo(url);
     } catch (error) {
       setErrors(toFormErrors(error, { wrong_password: "password" }));

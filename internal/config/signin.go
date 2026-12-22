@@ -175,6 +175,12 @@ func openIDProvider(getenv func(string) string, id string) (provider OpenIDProvi
 	}
 	if id == OpenID {
 		require("ISSUER", p.Issuer == "", ", for example https://login.example.com")
+		// Their emails need rules of their own.
+		for host, own := range map[string]string{"accounts.google.com": "GOOGLE", "login.microsoftonline.com": "MICROSOFT"} {
+			if parsed, err := url.Parse(p.Issuer); err == nil && strings.EqualFold(parsed.Hostname(), host) {
+				errs = append(errs, fmt.Errorf("%sISSUER cannot be %s: use the settings that start with PLOTGRES_%s_", v.prefix, host, own))
+			}
+		}
 		if p.Issuer != "" && !validIssuer(p.Issuer) {
 			// The value is left out because it could contain a password.
 			errs = append(errs, errors.New(v.prefix+"ISSUER must be an address that starts with https:// and has no ? or #. "+

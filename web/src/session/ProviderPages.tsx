@@ -7,7 +7,7 @@ import { LinkButton } from "../app/LinkButton";
 import { EntryLayout } from "../screens/EntryLayout";
 import { LoadingState } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
-import { goTo } from "./goTo";
+import { goTo, rememberStart, startedAt } from "./goTo";
 import { anyone } from "./useSignInMethods";
 
 /** Runs something once, also where React runs effects twice, because an answer of a provider works once. */
@@ -34,6 +34,7 @@ export function ProviderStartPage() {
       method: "POST",
       body: { return_to: returnTo },
     });
+    rememberStart(`/sign-in/${encodeURIComponent(provider)}?${new URLSearchParams({ return_to: returnTo }).toString()}`);
     goTo(url);
   }, [provider, returnTo]));
   return error === undefined ? (
@@ -63,7 +64,7 @@ export function ProviderCallbackPage() {
     <main><LoadingState>Signing you in</LoadingState></main>
   ) : (
     <Failure error={error}>
-      <LinkButton to={`/sign-in/${encodeURIComponent(provider)}`} variant="primary" reloadDocument>Try again</LinkButton>{" "}
+      <LinkButton to={startedAt() ?? `/sign-in/${encodeURIComponent(provider)}`} variant="primary" reloadDocument>Try again</LinkButton>{" "}
       <LinkButton to="/">Open Plotgres</LinkButton>
     </Failure>
   );

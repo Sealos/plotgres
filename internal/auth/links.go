@@ -66,7 +66,10 @@ func (s *Service) resetPassword(w http.ResponseWriter, r *http.Request) {
 		err = server.Invalid("invalid_has_password", "Say in has_password whether the user has a password now.")
 	}
 	if err == nil {
-		err = s.asAdministrator(r, func(tx pgx.Tx, _ []string) (err error) {
+		err = s.asAdministrator(r, func(tx pgx.Tx, administrators []string) (err error) {
+			if len(administrators) == 1 && administrators[0] == id {
+				return errLastAdministrator // The one who asks could not sign in again.
+			}
 			var (
 				name                string
 				active, hasPassword bool
@@ -158,6 +161,10 @@ func (s *Service) checkPasswordLink(w http.ResponseWriter, r *http.Request) {
 		Token string `json:"token"`
 	}
 	if !server.ReadJSON(w, r, &input) {
+		return
+	}
+	if err := s.checkPasswordsOn(); err != nil {
+		s.fail(w, r, err)
 		return
 	}
 	user, ok := s.withPasswordLink(w, r, func(ctx context.Context) (accountBody, error) {

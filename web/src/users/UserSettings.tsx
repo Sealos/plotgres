@@ -234,7 +234,7 @@ function SignInSection({ user, onChanged, onOutdated, onRefused }: UserSettingsP
           ? hasIdentity && !(hasPassword && passwords)
             ? "This user signs in through a provider."
             : !passwords
-            ? "This user has not signed in yet. They can do so through a provider that confirms their email."
+            ? "This user is not connected to a provider yet. That happens when they sign in through one that confirms their email."
             : hasPassword
             ? "This user can sign in."
             : "This user has not chosen a password yet. A link works for 24 hours, and until you change the email or the role. If it is lost or does not work, make a new one."

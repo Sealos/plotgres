@@ -506,6 +506,13 @@ func TestPasswordsOff(t *testing.T) {
 		t.Errorf("the log does not warn: %s", a.logs)
 	}
 
+	// Who is still signed in from before must not leave Plotgres without an administrator.
+	early := a.session(first)
+	for _, change := range []object{{"role": "viewer"}, {"active": false}} {
+		early.send("PATCH", "/api/users/"+first, change).wantError("last_administrator")
+	}
+	a.browser().send("POST", "/api/password-link/check", object{"token": "x"}).wantError("password_sign_in_off")
+
 	if got := a.browser().send("GET", "/api/sign-in", nil).body; got["password"] != false || len(got["providers"].([]any)) != 1 {
 		t.Errorf("methods = %v", got)
 	}
@@ -607,6 +614,10 @@ func TestRequestsToTheProvider(t *testing.T) {
 	if !strings.Contains(a.logs.String(), "169.254.169.254 is a link-local address") {
 		t.Errorf("the log does not say why: %s", a.logs)
 	}
+	// Keys that do not arrive are not the fault of the person either.
+	i.set(func() { i.metadata = object{"jwks_uri": i.url + "/missing"} })
+	a = openApp(t, databaseURL, with(openID(i.url)), "", "", pgdial.NewDialer(nil, nil))
+	a.browser().signIn(i, "oidc", i.url, nil).wantError("provider_failed")
 	// A wrong secret is reported as a problem of the server.
 	i.set(func() {
 		i.metadata = object{"token_endpoint": i.url + "/token", "token_endpoint_auth_methods_supported": []string{"client_secret_post"}}

@@ -26,7 +26,7 @@ var (
 	errUserNotFound      = &server.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "There is no such user."}
 
 	errPasswordsOff       = &server.APIError{Status: http.StatusForbidden, Code: "password_sign_in_off", Message: "Signing in with a password is turned off on this server."}
-	errNoAccount          = &server.APIError{Status: http.StatusForbidden, Code: "no_account", Message: "No account in Plotgres is connected to you. If you have one, sign in with your password and connect it on the page of your account. Otherwise ask an administrator to add you."}
+	errNoAccount          = &server.APIError{Status: http.StatusForbidden, Code: "no_account", Message: "No account in Plotgres is connected to you. Ask an administrator to add you. If you have a password for Plotgres, sign in with it and connect this provider on the page of your account."}
 	errDeactivated        = &server.APIError{Status: http.StatusForbidden, Code: "account_deactivated", Message: "Your account is deactivated. Ask an administrator."}
 	errOtherIdentity      = &server.APIError{Status: http.StatusConflict, Code: "other_identity", Message: "Your account in Plotgres is connected to someone else at this provider. Ask an administrator to remove that connection."}
 	errIdentityTaken      = &server.APIError{Status: http.StatusConflict, Code: "identity_taken", Message: "Another account in Plotgres is already connected to this one."}

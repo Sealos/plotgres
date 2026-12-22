@@ -18,5 +18,5 @@ export function UserStatus({ user: { active, has_password, has_identity }, passw
   if (!active) {
     return <Badge tone="warning">Deactivated</Badge>;
   }
-  return has_password || has_identity ? "Active" : <Badge tone="accent">{passwords ? "No password yet" : "Not signed in yet"}</Badge>;
+  return (has_password && passwords) || has_identity ? "Active" : <Badge tone="accent">{passwords ? "No password yet" : "Not connected yet"}</Badge>;
 }

@@ -6,7 +6,7 @@ import { routes } from "../routes";
 import { type Handler, serve, signInRequired } from "../test/server";
 import { goTo } from "./goTo";
 
-vi.mock("./goTo", () => ({ goTo: vi.fn() }));
+vi.mock("./goTo", async (original) => ({ ...(await original<typeof import("./goTo")>()), goTo: vi.fn() }));
 
 const google = { id: "google", name: "Google" };
 const ada = { id: "u1", name: "Ada", email: "ada@example.com", role: "administrator" };
@@ -75,6 +75,12 @@ it("says why someone cannot sign in, in the words of Plotgres", async () => {
   expect(await screen.findByText("No account is connected to you.")).toBeDefined();
   expect(document.body.textContent).not.toContain("Call this number");
   expect(screen.getByRole("link", { name: "Try again" }).getAttribute("href")).toBe("/sign-in/google");
+});
+
+it("leads back to the account when connecting a provider failed, and not to a sign-in as someone new", async () => {
+  sessionStorage.setItem("plotgres.provider", "/account");
+  open("/sign-in/google/callback?error=access_denied&state=S", { "POST /api/sign-in/google/complete": refused("sign_in_cancelled", "You cancelled.") });
+  expect((await screen.findByRole("link", { name: "Try again" })).getAttribute("href")).toBe("/account");
 });
 
 it("opens a provider in another tab when a session ended, to keep what is on the page", async () => {

@@ -292,6 +292,7 @@ func TestLoadRejectsSignIn(t *testing.T) {
 		"administrators":         {google, "PLOTGRES_GOOGLE_DEFAULT_ROLE", "administrator", "cannot be administrator"},
 		"unknown role":           {google, "PLOTGRES_GOOGLE_DEFAULT_ROLE", "king", "must be viewer or editor"},
 		"no issuer":              {openID, "PLOTGRES_OIDC_ISSUER", "", "PLOTGRES_OIDC_ISSUER is required"},
+		"google as any other":    {openID, "PLOTGRES_OIDC_ISSUER", "https://Accounts.google.com", "use the settings that start with PLOTGRES_GOOGLE_"},
 		"issuer without TLS":     {openID, "PLOTGRES_OIDC_ISSUER", "http://login.example.com", "PLOTGRES_OIDC_ISSUER must be an address that starts with https://"},
 		"issuer with a password": {openID, "PLOTGRES_OIDC_ISSUER", "https://a:hunter2@login.example.com", "PLOTGRES_OIDC_ISSUER must be"},
 		"long name":              {openID, "PLOTGRES_OIDC_NAME", strings.Repeat("x", 41), "PLOTGRES_OIDC_NAME"},

@@ -30,7 +30,7 @@ const (
 	maxPasswordLength = 1000
 
 	userColumns = "id, email, name, role, active, created_at, password_hash IS NOT NULL, last_sign_in_at, " +
-		"EXISTS (SELECT FROM plotgres.user_identities i WHERE i.user_id = users.id)"
+		"ARRAY (SELECT issuer FROM plotgres.user_identities i WHERE i.user_id = users.id)"
 )
 
 type userBody struct {
@@ -43,12 +43,15 @@ type userBody struct {
 	// HasPassword is false until the person has chosen one with a link.
 	HasPassword  bool       `json:"has_password"`
 	LastSignInAt *time.Time `json:"last_sign_in_at"`
-	// HasIdentity tells whether the person can sign in through a provider.
-	HasIdentity bool `json:"has_identity"`
+	Issuers      []string   `json:"-"`
+	// HasIdentity tells whether the person can sign in through a provider that is configured.
+	HasIdentity bool `json:"has_identity" db:"-"`
 }
 
-func scanUser(row pgx.CollectableRow) (userBody, error) {
-	return pgx.RowToStructByPos[userBody](row)
+func (s *Service) scanUser(row pgx.CollectableRow) (userBody, error) {
+	user, err := pgx.RowToStructByPos[userBody](row)
+	user.HasIdentity = slices.ContainsFunc(user.Issuers, func(issuer string) bool { return s.methods.nameOf(issuer) != nil })
+	return user, err
 }
 
 // account is a validated new user.
@@ -110,7 +113,7 @@ func insertUser(ctx context.Context, tx pgx.Tx, a account, passwordHash *string)
 	rows, _ := tx.Query(ctx, `
 		INSERT INTO plotgres.users (email, name, role, password_hash) VALUES ($1, $2, $3, $4)
 		RETURNING `+userColumns, a.email, a.name, a.role, passwordHash)
-	user, err := pgx.CollectExactlyOneRow(rows, scanUser)
+	user, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByPos[userBody])
 	if err != nil {
 		return userBody{}, emailTakenOr(err, "insert user")
 	}
@@ -186,7 +189,7 @@ func (s *Service) administratorsWhoCanSignIn(ctx context.Context, db rowsQuerier
 
 func (s *Service) listUsers(w http.ResponseWriter, r *http.Request) {
 	rows, _ := s.db.Query(r.Context(), "SELECT "+userColumns+" FROM plotgres.users ORDER BY lower(name), email")
-	users, err := pgx.CollectRows(rows, scanUser)
+	users, err := pgx.CollectRows(rows, s.scanUser)
 	if err != nil {
 		s.fail(w, r, fmt.Errorf("list users: %w", err))
 		return
@@ -315,20 +318,23 @@ func (s *Service) changeUser(r *http.Request, change userChange) (user userBody,
 	}
 	ctx := r.Context()
 	err = s.asAdministrator(r, func(tx pgx.Tx, administrators []string) error {
-		if change.endsAdministrator() && len(administrators) == 1 && administrators[0] == id {
-			return errLastAdministrator
-		}
 		rows, _ := tx.Query(ctx, "SELECT "+userColumns+" FROM plotgres.users WHERE id = $1 FOR UPDATE", id)
-		before, err := pgx.CollectExactlyOneRow(rows, scanUser)
+		before, err := pgx.CollectExactlyOneRow(rows, s.scanUser)
 		if err != nil {
 			return notFoundOr(err, "lock user")
+		}
+		// Someone else must be able to sign in. Nobody can if passwords were turned off before
+		// anyone was connected to a provider, and then every administrator has to stay.
+		if before.Role == server.RoleAdministrator && before.Active && change.endsAdministrator() &&
+			!slices.ContainsFunc(administrators, func(other string) bool { return other != id }) {
+			return errLastAdministrator
 		}
 		rows, _ = tx.Query(ctx, `
 			UPDATE plotgres.users
 			SET name = coalesce($2, name), role = coalesce($3, role), active = coalesce($4, active), email = coalesce($5, email)
 			WHERE id = $1
 			RETURNING `+userColumns, id, change.Name, change.Role, change.Active, change.Email)
-		if user, err = pgx.CollectExactlyOneRow(rows, scanUser); err != nil {
+		if user, err = pgx.CollectExactlyOneRow(rows, s.scanUser); err != nil {
 			return emailTakenOr(err, "update user")
 		}
 		if changes := changesOf(before, user); len(changes) > 0 {

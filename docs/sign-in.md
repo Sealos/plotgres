@@ -123,6 +123,7 @@ PLOTGRES_OIDC_DEFAULT_ROLE=viewer
 - **The issuer** is the address that the provider calls itself, to the last slash. It is the `issuer` in the document at that address with `/.well-known/openid-configuration` at the end. For Keycloak it is `https://<host>/realms/<realm>`, and for Okta `https://<name>.okta.com`.
 - **The name** is on the button, after "Sign in with".
 - **The domains** are compared with the email of the person, whose claim `email_verified` must be true. A subdomain is another domain. In Keycloak, the email of a user is verified only after they confirmed it, or when an administrator turned on **Email verified**. If people can change their own email at the provider, it must verify the new one.
+- Google and Microsoft have settings of their own, so their addresses are refused here.
 - The issuer needs `https://`. `http://` works only for `localhost` and names that end in `.localhost`, for tests.
 - If the certificate of the provider is from an authority of your own, put the certificate of that authority into a folder, add the folder to the container as a volume, and set `SSL_CERT_DIR` to its path.
 

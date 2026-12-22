@@ -329,6 +329,10 @@ func (p *provider) verify(ctx context.Context, raw string) (*oidc.IDToken, *issu
 		return nil, nil, err
 	}
 	token, err := found.Verifier(&oidc.Config{ClientID: p.ClientID}).Verify(ctx, raw)
+	// The library has no type for this error. The person cannot help that the keys do not arrive.
+	if err != nil && strings.Contains(err.Error(), "fetching keys") {
+		return nil, nil, fmt.Errorf("verify the token: %w", err)
+	}
 	if err != nil {
 		return nil, nil, fmt.Errorf("%w: %w", auth.ErrNotConfirmed, err)
 	}
