@@ -8,6 +8,7 @@ import {
   problemWithValue,
   resolveParameters,
 } from "./parameters";
+import { charactersBefore } from "./tokens";
 
 /** What the server does before it runs a query. */
 function bind(sql: string) {
@@ -26,7 +27,7 @@ function bind(sql: string) {
 
 describe("the grammar of parameters", () => {
   it.each(cases.cases)("$name", ({ sql, bound, parameters, malformed }) => {
-    const positions = findParameters(sql).malformed.map(({ from }) => [...sql.slice(0, from)].length);
+    const positions = findParameters(sql).malformed.map(({ from }) => charactersBefore(sql, from));
     expect(positions).toEqual(malformed ?? []);
     if (malformed === undefined) {
       expect(bind(sql)).toEqual({ bound, parameters });

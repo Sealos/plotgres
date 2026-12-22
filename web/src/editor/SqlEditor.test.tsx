@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { createRef, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
+import { charactersBefore } from "../sql/tokens";
 import { shop } from "../test/catalog";
 import { SqlEditor, type SqlEditorHandle, type SqlEditorProps } from "./SqlEditor";
 
@@ -35,8 +36,9 @@ async function open(props: Partial<SqlEditorProps> = {}) {
 
 const text = (content: HTMLElement) =>
   [...content.querySelectorAll(".cm-line")].map((line) => line.textContent).join("\n");
-const press = (element: HTMLElement, key: string, keyCode: number, more: KeyboardEventInit = {}) =>
-  fireEvent.keyDown(element, { key, keyCode, ...more });
+/** The editor also reads the number of a key, which is not derived from its name here. */
+const press = (element: HTMLElement, key: string, number: number, more: KeyboardEventInit = {}) =>
+  fireEvent.keyDown(element, { key, ["keyCode"]: number, ...more });
 
 describe("SqlEditor", () => {
   it("shows the text and reports changes, but not those of its parent", async () => {
@@ -128,7 +130,7 @@ describe("SqlEditor", () => {
 
   it("marks an error at its character, counted as PostgreSQL does, until the text changes", async () => {
     const value = "select '😀' from ordres";
-    const position = [...value.slice(0, value.indexOf("ordres"))].length + 1;
+    const position = charactersBefore(value, value.indexOf("ordres")) + 1;
     const problem = { message: 'relation "<b>ordres</b>" does not exist', position };
     const { content, editor, container } = await open({ value, problem });
     expect(content.querySelector(".cm-problem")?.textContent).toBe("ordres");

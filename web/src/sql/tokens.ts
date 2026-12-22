@@ -178,3 +178,8 @@ export function nameOf(token: Token | undefined): string | undefined {
   }
   return undefined;
 }
+
+/** How many characters come before an offset, counted as PostgreSQL does: by code points. */
+export function charactersBefore(text: string, offset: number): number {
+  return Array.from(text.slice(0, offset)).length;
+}

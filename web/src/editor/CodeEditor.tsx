@@ -246,10 +246,10 @@ export default function CodeEditor(props: SqlEditorProps) {
       current: () => (view === undefined ? { sql: known.current, from: 0 } : currentRun(view)),
       goToProblem: () => {
         const placed = view?.state.field(problemField);
-        if (view !== undefined && placed !== undefined) {
-          view.dispatch({ selection: { anchor: placed.from }, scrollIntoView: true });
-          view.focus();
+        if (placed !== undefined) {
+          view?.dispatch({ selection: { anchor: placed.from }, scrollIntoView: true });
         }
+        view?.focus();
       },
     }),
     [view],

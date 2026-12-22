@@ -164,9 +164,9 @@ export function completionSource(current: () => { catalog: Catalog | undefined; 
 
 /** Enter starts a new line when the word is already complete. */
 const acceptUnlessTyped = (view: EditorView) => {
-  const selected = selectedCompletion(view.state);
+  const label = selectedCompletion(view.state)?.label ?? "";
   const { head } = view.state.selection.main;
-  if (selected !== null && view.state.sliceDoc(head - selected.label.length, head) === selected.label) {
+  if (label !== "" && view.state.sliceDoc(head - label.length, head) === label) {
     return false;
   }
   return acceptCompletion(view);

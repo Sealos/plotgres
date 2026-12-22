@@ -13,7 +13,7 @@ function sameContent(a: string, b: string): boolean {
     before.length === after.length &&
     before.every((token, index) => {
       const other = after[index];
-      return other !== undefined && token.kind === other.kind && contentOf(token) === contentOf(other);
+      return token.kind === other?.kind && contentOf(token) === contentOf(other);
     })
   );
 }
