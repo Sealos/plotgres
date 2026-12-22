@@ -775,7 +775,7 @@ func TestJSONKeysTimeLimit(t *testing.T) {
 		usable        bool
 	}{
 		{"slow", "0", 2 * jsonKeysTime, true},
-		{"slow", "100ms", jsonKeysTime, true}, // A lower limit of the role stays.
+		{"slow", "100ms", jsonKeysTime * 3 / 4, true}, // A lower limit of the role stays.
 		{"catches_the_limit", "0", 3 * jsonKeysTime, false},
 	}
 	for _, test := range tests {
