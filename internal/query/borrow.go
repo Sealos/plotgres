@@ -44,7 +44,9 @@ func (m *Manager) Borrow(ctx context.Context, c Connection, use func(context.Con
 			return classifySetup(ctx, err)
 		}
 		dead, err := m.lend(ctx, c, session, use)
-		if err == nil || !session.reused || !dead || ctx.Err() != nil {
+		// After the time limit the session is lost too, if the server does not react. But then
+		// it was not dead from the start, and another attempt would take as long again.
+		if err == nil || !session.reused || !dead || ctx.Err() != nil || errors.Is(err, ErrTimedOut) {
 			return err
 		}
 	}
