@@ -2,8 +2,10 @@ package questions
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 
@@ -22,25 +24,55 @@ const (
 	Bar     ChartType = "bar"
 	Pie     ChartType = "pie"
 	Scatter ChartType = "scatter"
+	KPI     ChartType = "kpi"
+	Pivot   ChartType = "pivot"
+)
+
+// The values of the settings that are a choice. The first one is the default.
+var (
+	chartTypes   = []ChartType{Table, Line, Area, Bar, Pie, Scatter, KPI, Pivot}
+	combinations = []string{"none", "sum", "average", "min", "max"}
+	numberStyles = []string{"auto", "plain", "compact", "percent"}
+	dateStyles   = []string{"auto", "iso", "short", "long", "month", "year"}
 )
 
 const (
 	maxSeries     = 50
 	maxColumnName = 63 // PostgreSQL cuts longer ones.
+	maxTitle      = 100
+	maxUnit       = 20
+	maxDecimals   = 10
 )
 
 // Visualization names result columns. Whether the result has them is only known
 // after running the query.
 type Visualization struct {
 	Type ChartType `json:"type"`
-	// XColumn has the positions, or the names of the slices of a pie.
+	// XColumn has the positions, the names of the slices of a pie or the rows of a pivot table.
 	XColumn *string `json:"x_column"`
-	// GroupColumn splits the values into one series for each of its values.
-	GroupColumn *string  `json:"group_column"`
-	Stacked     bool     `json:"stacked"`
-	ShowLegend  bool     `json:"show_legend"`
-	ShowLabels  bool     `json:"show_labels"`
-	Series      []Series `json:"series"`
+	// GroupColumn splits the values into one series for each of its values. In a
+	// pivot table these are the columns.
+	GroupColumn *string `json:"group_column"`
+	// CompareColumn has the number that a KPI card compares its own with.
+	CompareColumn *string `json:"compare_column"`
+	// Combine says what becomes of several rows for the same place of a grouped chart or a pivot table.
+	Combine    string `json:"combine"`
+	Stacked    bool   `json:"stacked"`
+	ShowLegend bool   `json:"show_legend"`
+	ShowLabels bool   `json:"show_labels"`
+	ShowTotals bool   `json:"show_totals"`
+	XTitle     string `json:"x_title"`
+	YTitle     string `json:"y_title"`
+	// YMin and YMax are nil if the values decide.
+	YMin        *float64 `json:"y_min"`
+	YMax        *float64 `json:"y_max"`
+	NumberStyle string   `json:"number_style"`
+	// Decimals is nil for as many as the values have.
+	Decimals     *int     `json:"decimals"`
+	NumberPrefix string   `json:"number_prefix"`
+	NumberSuffix string   `json:"number_suffix"`
+	DateStyle    string   `json:"date_style"`
+	Series       []Series `json:"series"`
 }
 
 // Series is a result column with values to draw.
@@ -51,58 +83,114 @@ type Series struct {
 	Color *int `json:"color"`
 }
 
-const visualizationColumns = "v.type, v.x_column, v.group_column, v.stacked, v.show_legend, v.show_labels"
+const visualizationColumns = `v.type, v.x_column, v.group_column, v.compare_column, v.combine, v.stacked, v.show_legend, v.show_labels, v.show_totals,
+	v.x_title, v.y_title, v.y_min, v.y_max, v.number_style, v.decimals, v.number_prefix, v.number_suffix, v.date_style`
 
 // fields are in the order of visualizationColumns.
 func (v *Visualization) fields() []any {
-	return []any{&v.Type, &v.XColumn, &v.GroupColumn, &v.Stacked, &v.ShowLegend, &v.ShowLabels}
+	return []any{&v.Type, &v.XColumn, &v.GroupColumn, &v.CompareColumn, &v.Combine, &v.Stacked, &v.ShowLegend, &v.ShowLabels, &v.ShowTotals,
+		&v.XTitle, &v.YTitle, &v.YMin, &v.YMax, &v.NumberStyle, &v.Decimals, &v.NumberPrefix, &v.NumberSuffix, &v.DateStyle}
 }
 
-func (v Visualization) validate() error {
-	invalid := func(message string) error { return server.Invalid("invalid_visualization", message) }
-	if !slices.Contains([]ChartType{Table, Line, Area, Bar, Pie, Scatter}, v.Type) {
-		return invalid("The type of a visualization must be table, line, area, bar, pie or scatter.")
+func invalidVisualization(message string) error {
+	return server.Invalid("invalid_visualization", message)
+}
+
+// validate also fills in the settings that are left out.
+func (v *Visualization) validate() error {
+	if !slices.Contains(chartTypes, v.Type) {
+		return invalidVisualization("The type of a visualization must be table, line, area, bar, pie, scatter, kpi or pivot.")
 	}
-	if v.Type == Table {
+	return errors.Join(v.checkColumns(), v.checkSeries(), v.checkSettings())
+}
+
+func (v *Visualization) checkColumns() error {
+	switch v.Type {
+	case Table:
 		if v.XColumn != nil || v.GroupColumn != nil || len(v.Series) > 0 {
-			return invalid("A table shows every column, so it has no axis and no series.")
+			return invalidVisualization("A table shows every column, so it has no axis and no series.")
 		}
-	} else if v.XColumn == nil || len(v.Series) == 0 {
-		return invalid("A chart needs a column for its axis and at least one with values.")
+	case KPI:
+		if v.XColumn != nil || v.GroupColumn != nil || len(v.Series) == 0 {
+			return invalidVisualization("A KPI card needs a column with its value, and has no axis and no groups.")
+		}
+	default:
+		if v.XColumn == nil || len(v.Series) == 0 {
+			return invalidVisualization("A chart needs a column for its axis and at least one with values.")
+		}
+	}
+	if v.CompareColumn != nil && v.Type != KPI {
+		return invalidVisualization("Only a KPI card compares its value with another one.")
 	}
 	if v.Stacked && v.Type != Area && v.Type != Bar {
-		return invalid("Only areas and bars can be stacked.")
+		return invalidVisualization("Only areas and bars can be stacked.")
 	}
-	if len(v.Series) > maxSeries {
-		return invalid(fmt.Sprintf("A chart can have at most %d series.", maxSeries))
-	}
-	var columns []string
-	for _, column := range []*string{v.XColumn, v.GroupColumn} {
+	for _, column := range []*string{v.XColumn, v.GroupColumn, v.CompareColumn} {
 		if column != nil {
-			columns = append(columns, *column)
+			if err := server.CheckText("column", *column, 1, maxColumnName); err != nil {
+				return err
+			}
 		}
+	}
+	return nil
+}
+
+func (v *Visualization) checkSeries() error {
+	if len(v.Series) > maxSeries {
+		return invalidVisualization(fmt.Sprintf("A chart can have at most %d series.", maxSeries))
 	}
 	for _, series := range v.Series {
-		columns = append(columns, series.Column)
-		if err := server.CheckLine("series_label", series.Label, 0, 200); err != nil {
+		if series.Color != nil && (*series.Color < 1 || *series.Color > 8) {
+			return invalidVisualization("The colour of a series must be from 1 to 8.")
+		}
+		if err := server.CheckText("column", series.Column, 1, maxColumnName); err != nil {
 			return err
 		}
-		if series.Color != nil && (*series.Color < 1 || *series.Color > 8) {
-			return invalid("The colour of a series must be from 1 to 8.")
-		}
-	}
-	for _, column := range columns {
-		if err := server.CheckText("column", column, 1, maxColumnName); err != nil {
+		if err := server.CheckLine("series_label", series.Label, 0, 200); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (v Visualization) queue(batch *pgx.Batch, questionID string) {
+func (v *Visualization) checkSettings() error {
+	for _, choice := range []struct {
+		name    string
+		value   *string
+		allowed []string
+	}{
+		{"combine", &v.Combine, combinations},
+		{"number_style", &v.NumberStyle, numberStyles},
+		{"date_style", &v.DateStyle, dateStyles},
+	} {
+		if *choice.value == "" {
+			*choice.value = choice.allowed[0]
+		}
+		if !slices.Contains(choice.allowed, *choice.value) {
+			return invalidVisualization(fmt.Sprintf("The setting %s must be one of: %s.", choice.name, strings.Join(choice.allowed, ", ")))
+		}
+	}
+	if v.YMin != nil && v.YMax != nil && *v.YMin >= *v.YMax {
+		return invalidVisualization("The vertical axis must start below its end.")
+	}
+	if v.Decimals != nil && (*v.Decimals < 0 || *v.Decimals > maxDecimals) {
+		return invalidVisualization(fmt.Sprintf("The decimals must be from 0 to %d.", maxDecimals))
+	}
+	return errors.Join(
+		server.CheckLine("axis_title", v.XTitle, 0, maxTitle),
+		server.CheckLine("axis_title", v.YTitle, 0, maxTitle),
+		server.CheckLine("number_unit", v.NumberPrefix, 0, maxUnit),
+		server.CheckLine("number_unit", v.NumberSuffix, 0, maxUnit),
+	)
+}
+
+func (v *Visualization) queue(batch *pgx.Batch, questionID string) {
 	batch.Queue("DELETE FROM plotgres.visualizations WHERE question_id = $1", questionID)
-	batch.Queue(`INSERT INTO plotgres.visualizations (question_id, type, x_column, group_column, stacked, show_legend, show_labels)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)`, questionID, v.Type, v.XColumn, v.GroupColumn, v.Stacked, v.ShowLegend, v.ShowLabels)
+	batch.Queue(`INSERT INTO plotgres.visualizations (question_id, type, x_column, group_column, compare_column, combine, stacked, show_legend, show_labels,
+			show_totals, x_title, y_title, y_min, y_max, number_style, decimals, number_prefix, number_suffix, date_style)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)`,
+		questionID, v.Type, v.XColumn, v.GroupColumn, v.CompareColumn, v.Combine, v.Stacked, v.ShowLegend, v.ShowLabels,
+		v.ShowTotals, v.XTitle, v.YTitle, v.YMin, v.YMax, v.NumberStyle, v.Decimals, v.NumberPrefix, v.NumberSuffix, v.DateStyle)
 	for i, series := range v.Series {
 		batch.Queue(`INSERT INTO plotgres.visualization_series (question_id, position, column_name, label, color)
 			VALUES ($1, $2, $3, $4, $5)`, questionID, i+1, series.Column, series.Label, series.Color)

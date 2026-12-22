@@ -23,7 +23,9 @@ func TestQuestionRoundTrip(t *testing.T) {
 		object{"name": "since", "label": "Since", "type": "date", "default_value": "2026-01-01", "required": true},
 		object{"name": "city", "label": "", "type": "text", "default_value": nil, "required": false},
 	}
-	visualization := object{"type": "bar", "x_column": "month", "group_column": nil, "stacked": true, "show_legend": true, "show_labels": false,
+	visualization := object{"type": "bar", "x_column": "month", "group_column": "channel", "compare_column": nil, "combine": "sum",
+		"stacked": true, "show_legend": true, "show_labels": false, "show_totals": false, "x_title": "Month", "y_title": "Euros", "y_min": -1.5, "y_max": 1e9,
+		"number_style": "compact", "decimals": 1, "number_prefix": "€ ", "number_suffix": "/day", "date_style": "month",
 		"series": []any{object{"column": "total", "label": "Total", "color": 3}, object{"column": "tax", "label": "", "color": nil}}}
 	in := questionOn(id, "SELECT {{since}}, {{city}}", "name", " Sales ", "description", "By month\n", "parameters", parameters, "visualization", visualization)
 	created := author.send("POST", "/api/questions", in).want(http.StatusCreated).decode()
@@ -120,16 +122,30 @@ func TestInvalidQuestions(t *testing.T) {
 		return with(object{"type": "line", "x_column": "x", "series": []object{{"column": "y"}}}, changes...)
 	}
 	a.question(id, "SELECT 1", "visualization", chart())
+	a.question(id, "SELECT 1", "visualization", chart("type", "pivot", "group_column", "g", "combine", "average", "show_totals", true))
+	card := a.question(id, "SELECT 1", "visualization", chart("type", "kpi", "x_column", nil, "compare_column", "before"))
+	// What is left out has its default.
+	saved := a.admin.send("GET", "/api/questions/"+card, nil).want(http.StatusOK).decode()["visualization"].(object)
+	for key, want := range (object{"combine": "none", "number_style": "auto", "date_style": "auto", "decimals": nil, "y_min": nil, "compare_column": "before"}) {
+		if saved[key] != want {
+			t.Errorf("%s = %v, want %v", key, saved[key], want)
+		}
+	}
 	for code, changes := range map[string][][]any{
-		"invalid_name":          {{"name", ""}, {"name", strings.Repeat("é", 201)}},
-		"invalid_description":   {{"description", strings.Repeat("a", 2001)}, {"description", "\x00"}},
-		"invalid_kind":          {{"kind", ""}, {"kind", "builder"}},
-		"invalid_sql":           {{"sql", ""}, {"sql", strings.Repeat("a", 100_001)}, {"sql", "SELECT '\x00'"}},
-		"undeclared_parameter":  {{"sql", "SELECT {{a}}"}},
-		"invalid_visualization": {{"visualization", object{}}, {"visualization", chart("type", "map")}, {"visualization", chart("x_column", nil)}, {"visualization", chart("series", []object{})}, {"visualization", chart("stacked", true)}, {"visualization", chart("type", "table")}, {"visualization", chart("series", []object{{"column": "y", "color": 9}})}},
-		"invalid_column":        {{"visualization", chart("x_column", "")}, {"visualization", chart("series", []object{{"column": "\x00"}})}},
-		"invalid_series_label":  {{"visualization", chart("series", []object{{"column": "y", "label": "a\nb"}})}},
-		"not_found":             {{"connection_id", ""}, {"connection_id", "00000000-0000-4000-8000-000000000000"}},
+		"invalid_name":         {{"name", ""}, {"name", strings.Repeat("é", 201)}},
+		"invalid_description":  {{"description", strings.Repeat("a", 2001)}, {"description", "\x00"}},
+		"invalid_kind":         {{"kind", ""}, {"kind", "builder"}},
+		"invalid_sql":          {{"sql", ""}, {"sql", strings.Repeat("a", 100_001)}, {"sql", "SELECT '\x00'"}},
+		"undeclared_parameter": {{"sql", "SELECT {{a}}"}},
+		"invalid_visualization": {{"visualization", object{}}, {"visualization", chart("type", "map")}, {"visualization", chart("x_column", nil)}, {"visualization", chart("series", []object{})}, {"visualization", chart("stacked", true)}, {"visualization", chart("type", "table")}, {"visualization", chart("series", []object{{"column": "y", "color": 9}})},
+			{"visualization", chart("type", "kpi")}, {"visualization", chart("type", "pivot", "x_column", nil)}, {"visualization", chart("compare_column", "z")},
+			{"visualization", chart("combine", "median")}, {"visualization", chart("number_style", "roman")}, {"visualization", chart("date_style", "%Y")},
+			{"visualization", chart("decimals", 11)}, {"visualization", chart("decimals", -1)}, {"visualization", chart("y_min", 5, "y_max", 5)}},
+		"invalid_axis_title":   {{"visualization", chart("x_title", strings.Repeat("a", 101))}, {"visualization", chart("y_title", "a\nb")}},
+		"invalid_number_unit":  {{"visualization", chart("number_prefix", strings.Repeat("€", 21))}, {"visualization", chart("number_suffix", "\x00")}},
+		"invalid_column":       {{"visualization", chart("x_column", "")}, {"visualization", chart("series", []object{{"column": "\x00"}})}},
+		"invalid_series_label": {{"visualization", chart("series", []object{{"column": "y", "label": "a\nb"}})}},
+		"not_found":            {{"connection_id", ""}, {"connection_id", "00000000-0000-4000-8000-000000000000"}},
 	} {
 		for _, change := range changes {
 			got := a.admin.send("POST", "/api/questions", questionOn(id, "SELECT 1", change...))
