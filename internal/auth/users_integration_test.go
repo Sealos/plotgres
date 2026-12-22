@@ -308,6 +308,26 @@ func TestNewestLoggedSetupTokenIsValid(t *testing.T) {
 	}
 }
 
+func TestSetupTokenThatWasNotStoredIsDisowned(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	valid := a.setupToken()
+	// A deferred trigger fails the commit, not the statement.
+	a.exec(`CREATE FUNCTION plotgres.fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'disk full'; END $$`)
+	a.exec(`CREATE CONSTRAINT TRIGGER fail AFTER UPDATE ON plotgres.instance_settings
+		DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION plotgres.fail()`)
+	if err := a.PrepareSetup(t.Context()); err == nil || !strings.Contains(err.Error(), "disk full") {
+		t.Fatalf("error = %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(a.logs.String()), "\n")
+	if len(lines) != 3 || !strings.Contains(lines[1], "setup_token") || !strings.Contains(lines[2], "not valid") {
+		t.Errorf("log = %s", a.logs)
+	}
+	if err := checkSetup(t.Context(), a.db, valid); err != nil {
+		t.Errorf("the stored token: %v", err)
+	}
+}
+
 type writerFunc func([]byte) (int, error)
 
 func (f writerFunc) Write(p []byte) (int, error) { return f(p) }

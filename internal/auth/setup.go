@@ -16,7 +16,7 @@ import (
 // PrepareSetup logs a new setup token if there is no user yet. It replaces the
 // previous token, also for other instances.
 func (s *Service) PrepareSetup(ctx context.Context) error {
-	token := newToken()
+	token, logged := newToken(), false
 	err := store.InTx(ctx, s.db, func(tx pgx.Tx) error {
 		if err := lockSettings(ctx, tx); err != nil {
 			return err
@@ -34,9 +34,14 @@ func (s *Service) PrepareSetup(ctx context.Context) error {
 		s.logger.LogAttrs(ctx, slog.LevelError,
 			"setup needed: open Plotgres and create the administrator with this token. It is valid until used or until the next start",
 			slog.String("setup_token", token))
+		logged = true
 		return nil
 	})
 	if err != nil {
+		if logged {
+			s.logger.LogAttrs(ctx, slog.LevelError,
+				"the setup token just logged is not valid, because it could not be stored. Start Plotgres again to get a new one")
+		}
 		return fmt.Errorf("prepare the setup: %w", err)
 	}
 	return nil
@@ -98,12 +103,13 @@ func (s *Service) postSetup(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	done, ok := s.throttleAddress(w, r)
+	attempt, ok := s.throttleAddress(w, r)
 	if !ok {
 		return
 	}
+	defer attempt.end()
 	user, session, err := s.setUp(r.Context(), input)
-	done(err)
+	attempt.outcome(r.Context(), err)
 	if err != nil {
 		if isRejection(err) {
 			s.warn(r, "setup refused: wrong token")
