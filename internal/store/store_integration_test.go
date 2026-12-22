@@ -94,7 +94,7 @@ func TestConcurrentInstancesMigrateSafely(t *testing.T) {
 	for _, isolation := range []string{"read committed", "serializable"} {
 		t.Run(isolation, func(t *testing.T) {
 			t.Parallel()
-			databaseURL := testdb.New(t) + "&default_transaction_isolation=" + url.PathEscape(isolation)
+			databaseURL := testdb.WithParameters(t, testdb.New(t), url.Values{"default_transaction_isolation": {isolation}})
 			testConcurrentMigration(t, databaseURL)
 		})
 	}
@@ -114,7 +114,7 @@ func TestMigrationIgnoresTimeoutsOfTheRole(t *testing.T) {
 	}
 	for _, setting := range settings {
 		// Shorter than each migration, and than the wait for another instance.
-		databaseURL += "&" + setting + "=200"
+		databaseURL = testdb.WithParameters(t, databaseURL, url.Values{setting: {"200"}})
 	}
 	testConcurrentMigration(t, databaseURL)
 }

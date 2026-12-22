@@ -11,7 +11,9 @@ import (
 // drops clients that stop reading.
 type responseWriter struct {
 	http.ResponseWriter
-	status  int
+	status int
+	// head is set for HEAD requests, whose body net/http discards.
+	head    bool
 	bytes   int64
 	timeout time.Duration
 }
@@ -30,7 +32,9 @@ func (w *responseWriter) Write(p []byte) (int, error) {
 	}
 	w.extendDeadline()
 	n, err := w.ResponseWriter.Write(p)
-	w.bytes += int64(n)
+	if !w.head {
+		w.bytes += int64(n)
+	}
 	return n, err
 }
 
@@ -51,7 +55,7 @@ func (w *responseWriter) extendDeadline() {
 // complete reports whether everything the handler announced was written. Without
 // a length only the end of the handler tells.
 func (w *responseWriter) complete() bool {
-	return w.Header().Get("Content-Length") == strconv.FormatInt(w.bytes, 10)
+	return w.head && w.status != 0 || w.Header().Get("Content-Length") == strconv.FormatInt(w.bytes, 10)
 }
 
 // Unwrap lets http.ResponseController reach the connection.

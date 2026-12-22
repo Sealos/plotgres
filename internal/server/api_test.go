@@ -1,6 +1,8 @@
 package server
 
 import (
+	"bytes"
+	"log/slog"
 	"net/http"
 	"testing"
 )
@@ -27,10 +29,15 @@ func TestOnlyHealthAndTheWebAppWorkDuringStartup(t *testing.T) {
 	options := testOptions(Route{Method: "GET", Path: "/api/x", Access: Public, Handler: http.HandlerFunc(ok)})
 	options.WebApp = webApp()
 	options.Started = func() bool { return started }
+	var logs bytes.Buffer
+	options.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
 	handler := testHandler(t, options)
 
 	for _, target := range []string{"/readyz", "/api/x", "/%61pi/x", "/api/unknown"} {
 		assertError(t, request(handler, "GET", target), http.StatusServiceUnavailable, "starting")
+	}
+	if logs.Len() > 0 {
+		t.Errorf("expected answers during startup were logged: %s", &logs)
 	}
 	for _, target := range []string{"/healthz", "/"} {
 		if w := request(handler, "GET", target); w.Code != http.StatusOK {
