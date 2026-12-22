@@ -37,5 +37,11 @@ export function useRun() {
     [api],
   );
   const cancel = useCallback(() => { running.current?.abort(); }, []);
-  return { execution, start, cancel };
+  /** Forgets the last result, which is about something else now. */
+  const reset = useCallback(() => {
+    running.current?.abort();
+    running.current = undefined;
+    setExecution({ state: "idle" });
+  }, []);
+  return { execution, start, cancel, reset };
 }

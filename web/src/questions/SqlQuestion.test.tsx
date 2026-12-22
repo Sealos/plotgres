@@ -141,3 +141,17 @@ it("can load the newer version instead", async () => {
   expect(screen.queryByText("Not saved")).toBeNull();
   expect(sessionStorage.length).toBe(0);
 });
+
+it("does not keep the rows of my version when the newer one cannot run without a value", async () => {
+  const parameters = [{ name: "most", label: "Most", type: "integer" as const, default_value: null, required: true }];
+  routes["GET /api/questions/q1"] = () => Response.json(testQuestion({ sql: "select {{most}} as n", parameters, version: 4 }));
+  routes["PUT /api/questions/q1"] = conflict;
+  open(testQuestion());
+  await screen.findByText(/^1 row in/);
+  changeConnection();
+  press("Save");
+  await screen.findByText(/after you opened it/);
+  press("Discard mine and load theirs");
+  expect(await screen.findByText("No result yet")).toBeDefined();
+  expect(screen.queryByText(/^1 row in/)).toBeNull();
+});

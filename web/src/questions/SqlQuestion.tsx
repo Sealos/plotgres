@@ -67,7 +67,7 @@ export function SqlQuestion({ connections, question, connectionId, continues = n
   /** What could not be saved, because someone else saved a newer version. */
   const [conflict, setConflict] = useState<Draft>();
   const [saving, setSaving] = useState(false);
-  const { execution, start, cancel } = useRun();
+  const { execution, start, cancel, reset } = useRun();
   const { exporting, start: startExport } = useExport();
   const schema = useSchema(draft.connectionId === "" ? undefined : draft.connectionId);
 
@@ -176,7 +176,8 @@ export function SqlQuestion({ connections, question, connectionId, continues = n
     setDraft(toDraft(newest));
     setPlan(undefined);
     setView(toDraft(newest).showAs);
-    // It runs with its defaults.
+    // It runs with its defaults, unless it needs a value first.
+    reset();
     setValues({});
     setRan(undefined);
     setAnswering(newest);
