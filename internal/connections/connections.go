@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/audit"
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/pgdial"
 	"github.com/Sealos/plotgres/internal/query"
@@ -378,8 +380,13 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) {
 		}
 		c := record{ID: id, Name: in.Name, settings: in.settings}
 		s.setPassword(&c, in.Password)
-		return s.write(ctx, tx, c, &created, `INSERT INTO plotgres.connections (id, name, password_ciphertext, key_id, `+settingsColumns+`)
+		err := s.write(ctx, tx, c, &created, `INSERT INTO plotgres.connections (id, name, password_ciphertext, key_id, `+settingsColumns+`)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`)
+		if err != nil {
+			return err
+		}
+		everyone := string(created.DefaultAccess)
+		return recordEvent(ctx, tx, audit.ConnectionCreated, created, audit.Change{Field: "default_access", New: &everyone})
 	})
 	if err != nil {
 		s.fail(w, r, fmt.Errorf("create connection: %w", err))
@@ -438,6 +445,7 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return err
 			}
+			before := c
 			c.Name, c.settings = in.Name, in.settings
 			if in.Password != nil {
 				s.setPassword(&c, in.Password)
@@ -451,7 +459,11 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return fmt.Errorf("update connection: %w", err)
 			}
-			return nil
+			changes := changesOf(before, updated, in.Password)
+			if len(changes) == 0 {
+				return nil
+			}
+			return recordEvent(ctx, tx, audit.ConnectionChanged, updated, changes...)
 		})
 		return updated, err
 	}()
@@ -462,6 +474,37 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request) {
 	s.queries.CloseConnection(updated.ID)
 	s.info(r, "connection updated", slog.String("connection_id", updated.ID))
 	server.WriteJSON(w, http.StatusOK, describe(server.CurrentUser(ctx), updated, access.SQL))
+}
+
+func recordEvent(ctx context.Context, tx pgx.Tx, action audit.Action, c record, changes ...audit.Change) error {
+	return audit.Record(ctx, tx, audit.Event{
+		Action: action, Actor: audit.CurrentUser(ctx), Target: audit.Connection(c.ID, c.Name), Changes: changes,
+	})
+}
+
+// changesOf names the fields that changed. Of the values it has only the access of
+// everyone without a grant: the others say where the data is, and the password must
+// never be recorded.
+func changesOf(before, after record, password *string) []audit.Change {
+	var changes []audit.Change
+	if before.Name != after.Name {
+		changes = append(changes, audit.Change{Field: "name"})
+	}
+	old, current := before.fields(), after.fields()
+	for i, field := range strings.Split(settingsColumns, ",") {
+		switch field = strings.TrimSpace(field); {
+		case reflect.DeepEqual(old[i], current[i]):
+		case field == "default_access":
+			changes = append(changes, audit.Changed(field, string(before.DefaultAccess), string(after.DefaultAccess)))
+		default:
+			changes = append(changes, audit.Change{Field: field})
+		}
+	}
+	// Not compared with the old one, which only the data server needs to know.
+	if password != nil && (*password != "" || before.password != nil) {
+		changes = append(changes, audit.Change{Field: "password"})
+	}
+	return changes
 }
 
 // checkBinding refuses to use the stored password with other settings, which
@@ -493,7 +536,8 @@ func (s *Service) delete(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		err = s.asAdministrator(r, func(tx pgx.Tx) error {
 			// The lock keeps new questions out until the end.
-			if _, err := find(ctx, tx, id, "FOR UPDATE"); err != nil {
+			c, err := find(ctx, tx, id, "FOR UPDATE")
+			if err != nil {
 				return err
 			}
 			var questions int
@@ -506,7 +550,7 @@ func (s *Service) delete(w http.ResponseWriter, r *http.Request) {
 			if _, err := tx.Exec(ctx, "DELETE FROM plotgres.connections WHERE id = $1", id); err != nil {
 				return fmt.Errorf("delete connection: %w", err)
 			}
-			return nil
+			return recordEvent(ctx, tx, audit.ConnectionDeleted, c)
 		})
 	}
 	if err != nil {

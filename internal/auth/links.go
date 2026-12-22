@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Sealos/plotgres/internal/audit"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
 )
@@ -63,9 +64,12 @@ func (s *Service) resetPassword(w http.ResponseWriter, r *http.Request) {
 	}
 	if err == nil {
 		err = s.asAdministrator(r, func(tx pgx.Tx, _ []string) (err error) {
-			var active, hasPassword bool
-			err = tx.QueryRow(ctx, "SELECT active, password_hash IS NOT NULL FROM plotgres.users WHERE id = $1 FOR UPDATE", id).
-				Scan(&active, &hasPassword)
+			var (
+				name                string
+				active, hasPassword bool
+			)
+			err = tx.QueryRow(ctx, "SELECT name, active, password_hash IS NOT NULL FROM plotgres.users WHERE id = $1 FOR UPDATE", id).
+				Scan(&name, &active, &hasPassword)
 			switch {
 			case err != nil:
 				return notFoundOr(err, "lock user")
@@ -80,8 +84,10 @@ func (s *Service) resetPassword(w http.ResponseWriter, r *http.Request) {
 			if err := revokeSessions(ctx, tx, id); err != nil {
 				return err
 			}
-			link, err = createPasswordLink(ctx, tx, id)
-			return err
+			if link, err = createPasswordLink(ctx, tx, id); err != nil {
+				return err
+			}
+			return recordOn(ctx, tx, audit.PasswordLinkCreated, id, name)
 		})
 	}
 	if err != nil {
@@ -179,7 +185,7 @@ func (s *Service) usePasswordLink(ctx context.Context, token, password string) (
 		if _, err := tx.Exec(ctx, "UPDATE plotgres.users SET password_hash = $2 WHERE id = $1", user.ID, passwordHash); err != nil {
 			return fmt.Errorf("choose password: %w", err)
 		}
-		return nil
+		return audit.Record(ctx, tx, audit.Event{Action: audit.PasswordChosen, Actor: &audit.Named{ID: user.ID, Name: user.Name}})
 	})
 	return user, err
 }

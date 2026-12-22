@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/audit"
 	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
@@ -383,8 +384,13 @@ func (s *Service) delete(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		id = q.ID
-		_, err = tx.Exec(ctx, "DELETE FROM plotgres.questions WHERE id = $1", id)
-		return err
+		if _, err = tx.Exec(ctx, "DELETE FROM plotgres.questions WHERE id = $1", id); err != nil {
+			return err
+		}
+		return audit.Record(ctx, tx, audit.Event{
+			Action: audit.QuestionDeleted, Actor: audit.CurrentUser(ctx), Target: audit.Question(id, q.Name),
+			Connection: &audit.Named{ID: q.Connection.ID, Name: q.Connection.Name},
+		})
 	})
 	if err != nil {
 		s.fail(w, r, fmt.Errorf("delete question: %w", err))

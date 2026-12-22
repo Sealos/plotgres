@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Sealos/plotgres/internal/audit"
 	"github.com/Sealos/plotgres/internal/server"
 )
 
@@ -42,7 +43,10 @@ func (s *Service) updateAccount(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return notFoundOr(err, "update account")
 			}
-			return nil
+			if server.CurrentUser(ctx).Name == name {
+				return nil
+			}
+			return recordOn(ctx, tx, audit.UserChanged, user.ID, name, audit.Change{Field: "name"})
 		})
 	}
 	if err != nil {
@@ -90,7 +94,7 @@ func (s *Service) endOwnSession(w http.ResponseWriter, r *http.Request) {
 			if tag.RowsAffected() == 0 {
 				return errSessionNotFound
 			}
-			return nil
+			return recordOn(ctx, tx, audit.SessionsEnded, user.ID, user.Name)
 		})
 	}
 	if err != nil {
@@ -105,10 +109,14 @@ func (s *Service) endOwnSession(w http.ResponseWriter, r *http.Request) {
 func (s *Service) endOtherSessions(w http.ResponseWriter, r *http.Request) {
 	ctx, user := r.Context(), server.CurrentUser(r.Context())
 	err := s.asOneself(r, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "DELETE FROM plotgres.sessions WHERE user_id = $1 AND token_hash <> $2", user.ID, s.sessionHash(r)); err != nil {
+		tag, err := tx.Exec(ctx, "DELETE FROM plotgres.sessions WHERE user_id = $1 AND token_hash <> $2", user.ID, s.sessionHash(r))
+		if err != nil {
 			return fmt.Errorf("end other sessions: %w", err)
 		}
-		return nil
+		if tag.RowsAffected() == 0 {
+			return nil
+		}
+		return recordOn(ctx, tx, audit.SessionsEnded, user.ID, user.Name)
 	})
 	if err != nil {
 		s.fail(w, r, err)

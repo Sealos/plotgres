@@ -27,6 +27,8 @@ const (
 
 	cleanupInterval = time.Hour
 	cleanupBatch    = 1000
+
+	recordTimeout = 10 * time.Second
 )
 
 func newToken() string {

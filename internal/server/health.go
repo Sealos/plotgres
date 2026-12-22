@@ -28,7 +28,7 @@ func ready(check func(context.Context) error, logger *slog.Logger) http.HandlerF
 		ctx, cancel := context.WithTimeout(r.Context(), readinessTimeout)
 		defer cancel()
 		if err := check(ctx); err != nil {
-			logger.WarnContext(ctx, "not ready", "request_id", requestID(ctx), "error", err)
+			logger.WarnContext(ctx, "not ready", "request_id", RequestID(ctx), "error", err)
 			WriteError(w, r, http.StatusServiceUnavailable, "database_unavailable", "The metadata database cannot be reached.")
 			return
 		}

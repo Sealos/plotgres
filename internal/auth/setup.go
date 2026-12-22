@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Sealos/plotgres/internal/audit"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
 )
@@ -152,8 +153,10 @@ func (s *Service) setUp(ctx context.Context, input setupInput) (user userBody, s
 		if user, err = insertUser(ctx, tx, account, &passwordHash); err != nil {
 			return err
 		}
-		session, err = createSession(ctx, tx, user.ID, passwordHash)
-		return err
+		if session, err = createSession(ctx, tx, user.ID, passwordHash); err != nil {
+			return err
+		}
+		return audit.Record(ctx, tx, audit.Event{Action: audit.SetupCompleted, Actor: &audit.Named{ID: user.ID, Name: user.Name}})
 	})
 	return user, session, err
 }

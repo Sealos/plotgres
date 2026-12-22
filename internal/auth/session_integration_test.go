@@ -694,6 +694,9 @@ func TestSecurityEventsAreLoggedWithoutSecrets(t *testing.T) {
 	session := c.cookie.Value
 	c.send("DELETE", "/api/session", nil).want(http.StatusNoContent)
 
+	if n := a.count("audit_events WHERE action = 'setup_completed' AND actor_name = 'Admin'"); n != 1 {
+		t.Errorf("%d events of the setup", n)
+	}
 	logs := a.logs.String()[before:]
 	for _, event := range []string{
 		"setup refused: wrong token", "setup completed", "user created", "signed in", "access denied", "sign-in failed", "user updated",
