@@ -198,16 +198,16 @@ A superuser, and a role that can run programs or write files on the database ser
 
 If you cannot use another role, turn on **Allow a user that can control the database server** for this connection. The test still warns. This does not help on the server that has the data of Plotgres: there, these roles are always refused.
 
-**If you update from version 0.1.0**, this is on for the connections that you already have, so that they keep working. There is one exception: on the server that has the data of Plotgres, a role that may run `lo_export`, or that has `CREATEROLE` on PostgreSQL 14 and 15, is refused now. Turn it off in each of them and press **Test connection**. If Plotgres then refuses the role, [make a better one](#a-read-only-role-for-your-data).
+**The role that a managed service gives you** often has `CREATEROLE`, so Plotgres refuses it on PostgreSQL 14 and 15. Some providers stop such a role from joining `pg_execute_server_program`, but Plotgres cannot know that. Do not enter that role. Use it to [create one that can only read](#a-read-only-role-for-your-data), and enter the new one.
 
-`COPY` is refused for every role, before it reaches the database.
+**SQL that is a `COPY` command is refused** for every role, before it reaches the database. This prevents accidents, and does not stop someone who wants to run it: a `DO` block that contains `COPY ... TO PROGRAM` does reach the database. Only the privileges of the role prevent that. So where you allow a user that can control the server, everyone with the level SQL can run programs there. [After an update from version 0.1.0](#update-from-version-010), this can be so for every connection that you had before.
 
 #### The password on its way
 
 With the TLS modes `require` and `disable`, someone in the network can pretend to be your server. Plotgres then never sends the password itself. It accepts only the methods SCRAM and MD5, which prove that Plotgres knows the password.
 
 - **Use a long random password**, for example from `openssl rand -hex 24`. A weak one can still be guessed from such a proof, and with MD5 much faster than with SCRAM, the default since PostgreSQL 14.
-- If your server asks for the password in clear text, for example with LDAP or PAM, the connection fails with an explanation. Use `verify-full`, or `verify-ca` with the certificate of your own authority.
+- If your server or your connection pooler asks for the password in clear text, for example with LDAP, PAM or `auth_type = plain` of PgBouncer, the connection fails with an explanation. Use `verify-full`, or `verify-ca` with the certificate of your own authority.
 - With `verify-ca` and without a certificate of your own, every public authority is trusted, for any host. Then someone else with a valid certificate can pretend to be your server.
 
 #### Tell the database who runs a query
@@ -241,8 +241,10 @@ Every request checks the session, the role and the access level. A request that 
 A query or an export that runs is stopped within about a second, on every instance of Plotgres, if the person could not start it any more:
 
 - they are deactivated, or their role or access level is too low now
-- the session that started it ended: they signed out, or changed their password, or an administrator ended the session or reset the password
+- the session that started it ended: they signed out, or changed their password in another browser, or an administrator ended the session or reset the password, or it [reached its limit](#what-plotgres-does)
 - the connection was deleted
+
+The same holds while Plotgres reads the tables and columns of a connection, or the keys in a JSON column, for someone who builds a question. Who changes their own password stays signed in at that browser, and what its tabs run goes on.
 
 The rows that arrived before stay with the person. While Plotgres cannot reach its own database, it cannot notice a change, and queries go on until their time limit.
 
@@ -276,6 +278,25 @@ Old entries of both are deleted. [How long they are kept](configuration.md#histo
 - **Requests from other sites** are refused, and the browser may load only files that come from Plotgres itself.
 - **HTTPS** stays on. If [`PLOTGRES_PUBLIC_URL`](configuration.md#the-public-address) starts with `https://`, browsers are told to open this host only with HTTPS for a year.
 - **The container** runs as an unprivileged user, has no shell, and works with a read-only file system.
+
+## Update from version 0.1.0
+
+Some connections can stop working with a later version. Before you update, look for these:
+
+| Connection | What happens | What to do |
+|---|---|---|
+| TLS mode `require` or `disable`, and the server or the connection pooler asks for the password in clear text, as with LDAP, PAM or `auth_type = plain` of PgBouncer | It fails | Use `verify-full`, or `verify-ca` with the certificate of your own authority. [Why](#the-password-on-its-way) |
+| On the server that has the data of Plotgres, with a role that may run `lo_export`, or that has `CREATEROLE` on PostgreSQL 14 or 15 | It is refused, and no setting allows it | [Create a role that can only read](#a-read-only-role-for-your-data) |
+
+After the update:
+
+- **Allow a user that can control the database server** is on for every connection that you had before, so that it keeps working. Everyone with the level SQL on it can then do [what its role can do on that server](#roles-that-control-the-server), such as running programs. Turn it off in each connection, and press **Test connection**. If Plotgres then refuses the role, create a better one. For new connections it is off.
+- A query or an export stops when the person loses the access. Before, it went on until its end.
+- One person can use about half of the places of a connection at once. If someone needs more, for example a script, raise the maximum number of connections.
+- The oldest queries in the history can be deleted earlier, because their SQL has [a limit for its size](configuration.md#history-and-audit-log) now.
+- With an `https://` address, browsers use [only HTTPS](configuration.md#the-public-address) for that host name from then on.
+
+While the instances of Plotgres are replaced one by one, the old ones do not know these rules yet. A connection that is created on an old one gets the setting above turned off.
 
 ## Check what you install
 

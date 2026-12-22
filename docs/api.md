@@ -47,12 +47,13 @@ A `PUT` replaces the whole resource. Questions and dashboards send back the `ver
 - A link works once and for 24 hours. A newer link, a password that an administrator sets, a deactivation and a changed email or role end it, because whoever has it got it for the earlier address and role. A changed name does not. All tokens that do not work get the same 403 `invalid_password_link`, and count as failed attempts of their address, as failed sign-ins do.
 - `POST /api/password-link/check` takes `{"token"}` and answers with the `email` and `name` of its user, without using it. `POST /api/password-link` takes `{"token", "password"}`. It does not sign in.
 - `PATCH /api/users/{id}` changes `email`, `name`, `role` and `active`, and leaves out what stays. Deactivating ends all sessions. What the user made, and their grants, stay. A changed role applies to the next request.
-- What a user runs is cancelled within about a second if their session ended, they were deactivated, or their role or access level is too low for it now. A request that was accepted before gets 401, 403 or 404 when its body arrives later.
+- What a user runs is cancelled within about a second if their session ended or expired, they were deactivated, or their role or access level is too low for it now. A request that was accepted before gets 401, 403 or 404 when its body arrives later.
 - The last administrator who can sign in cannot lose the role or be deactivated: 409 `last_administrator`. Someone who has not chosen a password yet (`has_password` is false) does not count.
 - Administrators cannot reset their own password, but change it as everyone does: 403 `own_password`.
-- `last_sign_in_at` is null if no sign-in is recorded. Someone may still have signed in before Plotgres recorded it: the update took over only the sessions that had not ended. Changing one's own password counts, because it starts a new session.
+- `last_sign_in_at` is null if no sign-in is recorded. Someone may still have signed in before Plotgres recorded it: the update took over only the sessions that had not ended. Changing one's own password counts, because the session starts anew.
 - `GET /api/users/{id}/connections` lists every connection with its `default_access`, the user's `grant` (null if the default applies) and the resulting `access`. The routes for grants below change it.
 - `PATCH /api/account` changes only the `name`. The email is what people sign in with, and what row-level security sees, so only administrators change it.
+- `PUT /api/account/password` ends all of one's own sessions except the one that asks. That one gets a new cookie, and the old cookie stops working. What it runs goes on.
 - `DELETE /api/account/sessions` ends all of one's own sessions except the one that asks.
 - A change, also of a connection or a grant, is refused with 401 or 403 if the session, or the role of the administrator, ended while the request was in progress.
 
@@ -70,6 +71,8 @@ A `PUT` replaces the whole resource. Questions and dashboards send back the `ver
 ## Schema
 
 `GET /api/connections/{id}/schema` describes the schemas, tables, columns and keys that the role of the connection can read. `internal/catalog/catalog.go` lists the fields. The first request reads them from the database, and later ones come from memory until `POST /api/connections/{id}/schema/refresh` reads them again. Both answer with the same body. Each instance has its own copy, so a refresh does not reach the others. Changed settings of the connection apply at once everywhere.
+
+Reading can take a while, here and for the routes of the builder below. If the access of the user ends meanwhile, it stops within about a second, and the answer is 401, 403 or 404.
 
 ## Dashboards
 
@@ -137,6 +140,7 @@ The `run` routes answer with `application/x-ndjson`: one JSON value in each line
 4. The last line is an object with `row_count`. If it is missing, the connection was lost and the result is incomplete.
    - `truncated` is true if rows are missing at the end. `truncation_reason` is then `row_limit`, `byte_limit` or `row_too_large`.
    - `error` is there if the query failed, also after some rows. It has a `code` and a `message`. For an error of PostgreSQL, the code is `sql_error`, and `sqlstate` is there too. Without the access to change the question, the `message` is a general one, because those of PostgreSQL quote the query. If the server log says more about it, there is a `request_id` to find it. With that access, there can also be `detail`, `hint` and `position`, which counts characters (Unicode code points, not UTF-16 units) of the SQL as it was written, from 1. Built questions have no `position`. Texts of PostgreSQL that are longer than 10,000 bytes are cut and end with `…`.
+   - The error `too_many_queries` means that the query waited 10 seconds for a place. Its `limit` says which one was reached: `principal_connection`, what one person can have of a connection, `principal`, what they can have in total, or `connection`, `dashboard` or `total`, which everybody shares. With the first two, the person's own queries have the places, so it is worth another try. The web app does that for the cards of a dashboard.
 
 Problems that are known before the query starts, such as a missing parameter, have an HTTP status and the usual error body instead. Once the query is accepted, the status is 200 whatever happens.
 

@@ -84,7 +84,7 @@ Rules that the schema alone does not express:
 - Parameter values are not stored in `executions`, because they may be personal data.
 - The instance that runs an execution renews its `last_seen_at`. An execution that nobody renews ends as `interrupted`, so a crash leaves none running.
 - An execution is cancelled by the instance that runs it. Others ask it with `cancel_requested_at`.
-- An execution ends when its user could not start it any more: the session is gone, the user is not active, or the level is too low. The instance that runs it looks for that.
+- An execution ends when its user could not start it any more: the session is gone or expired, the user is not active, or the level is too low. The instance that runs it looks for that.
 - Audit events refer to nothing with foreign keys, because they outlive it. They are stored in the transaction of the change.
 - Executions and audit events are deleted after a time that is [configured](configuration.md#history-and-audit-log).
 - Query results are never stored. Every view runs the query, so there is no saved result to protect.
