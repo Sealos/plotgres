@@ -53,12 +53,12 @@ SQL contains `{{name}}`. Strings, quoted identifiers, dollar quoting and comment
 - Values are sent as text by name: `{"values": {"since": "2026-02-01"}}`. A parameter that is absent has its default. `null` is NULL, which a required parameter refuses.
 - The body of `/api/connections/{id}/run` is `{"sql", "parameters", "values"}`. For a saved question or a card it is `{"values"}`, or `{}`.
 
-## Result stream
 - A value is sent to PostgreSQL once for each place that uses it, so there are limits, also when a question is saved:
   - 100 parameters and 1,000 places in the SQL, otherwise 422 `invalid_placeholder`;
   - 1,000,000 bytes for the values of all places together, otherwise 422 `parameter_values_too_large`;
   - 50,000 bytes for all default values together, otherwise 422 `invalid_parameters`.
 
+## Result stream
 
 The `run` routes answer with `application/x-ndjson`: one JSON value in each line.
 
@@ -73,7 +73,7 @@ The `run` routes answer with `application/x-ndjson`: one JSON value in each line
 2. An array is a row. Each value is PostgreSQL's text, or `null`.
 3. The last line is an object with `row_count`. If it is missing, the connection was lost and the result is incomplete.
    - `truncated` is true if rows are missing at the end. `truncation_reason` is then `row_limit`, `byte_limit` or `row_too_large`.
-   - `error` is there if the query failed, also after some rows. It has a `code` and a `message`. For an error of PostgreSQL, the code is `sql_error`, and `sqlstate` is there too. Without `sql` access the `message` is a general one, because those of PostgreSQL quote the query. With it, there can also be `detail`, `hint` and `position`, which counts characters (Unicode code points, not UTF-16 units) of the SQL as it was written, from 1.
+   - `error` is there if the query failed, also after some rows. It has a `code` and a `message`. For an error of PostgreSQL, the code is `sql_error`, and `sqlstate` is there too. Without `sql` access the `message` is a general one, because those of PostgreSQL quote the query. With it, there can also be `detail`, `hint` and `position`, which counts characters (Unicode code points, not UTF-16 units) of the SQL as it was written, from 1. Texts of PostgreSQL that are longer than 10,000 bytes are cut and end with `…`.
 
 Problems that are known before the query starts, such as a missing parameter, have an HTTP status and the usual error body instead. Once the query is accepted, the status is 200 whatever happens.
 
@@ -86,11 +86,12 @@ The first row is sent at once, and later ones at most 50 milliseconds after they
 The `export` routes take the same bodies as `run`, and answer with a CSV file with a header row. NULL is an empty field and an empty text is `""`, as in PostgreSQL, except that a row whose only field is NULL is `""` too.
 
 - `PLOTGRES_EXPORT_MAX_ROWS` and `PLOTGRES_EXPORT_MAX_MEGABYTES` bound an export, instead of the limits of the connection. An export that reaches them ends with a row that starts with `INCOMPLETE:`.
-- A failure before the first row has an HTTP status. After it, the connection is cut, so that the download fails instead of looking complete. The history has the reason.
+- A failure before the first row has an HTTP status. After it, the file gets a last row that starts with `INCOMPLETE: the export failed`, and the connection is cut, so that the download fails instead of looking complete. The row is for clients of HTTP/1.0, such as some reverse proxies, which cannot tell a cut connection from the end. It has one field more than the header, so it cannot be a row of the result. The history has the reason.
 - A text that a spreadsheet would run as a formula gets a `'` in front.
+- This protects only a spreadsheet that separates the fields at commas. In some countries they expect semicolons, and then the second half of `a;=1+1`, or a new line inside of a text, can become a cell of its own and a formula. Fields with a semicolon or a tab are quoted, but this helps only in the first column. Their content is not changed, because lists and indented lines look the same. When you do not trust the data, import the file and choose the comma as the only separator instead of opening it.
 
 ## History
 
-Entries come newest first, 50 at a time. `next_before` is the value of `?before=` for the next page. What the user's current access does not allow is `null`: without `view` an entry has only its status, SQLSTATE, start and duration, and the SQL needs `sql`.
+Entries come newest first, at most 50 at a time, and fewer if they have more than 1 MB of SQL together. `next_before` is the value of `?before=` for the next page. What the user's current access does not allow is `null`: without `view` an entry has only its status, SQLSTATE, start and duration, and the SQL needs `sql`.
 
 `status` is `running`, `succeeded`, `failed`, `canceled`, `timed_out` or `interrupted`. The last one means that the instance running the query stopped without recording its end. This is noticed after two minutes.

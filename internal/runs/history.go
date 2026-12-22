@@ -31,6 +31,8 @@ const (
 
 	recordTimeout = 10 * time.Second
 	pageSize      = 50
+	// maxPageSQL is how many bytes of SQL a page can have before it ends early.
+	maxPageSQL = 1_000_000
 )
 
 type status string
@@ -212,8 +214,9 @@ func (s *Service) listOwn(w http.ResponseWriter, r *http.Request) {
 func (s *Service) listAll(w http.ResponseWriter, r *http.Request) { s.list(w, r, "true") }
 
 // list answers with one page, newest first. The parameter before is the last
-// execution of the previous page.
+// execution of the previous page. A page has fewer entries if their SQL is long.
 func (s *Service) list(w http.ResponseWriter, r *http.Request, condition string, args ...any) {
+	var next *string // nil on the last page
 	entries, err := func() ([]entry, error) {
 		ctx, user := r.Context(), server.CurrentUser(r.Context())
 		if before := r.URL.Query().Get("before"); before != "" {
@@ -228,7 +231,7 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request, condition string,
 		if err != nil {
 			return nil, err
 		}
-		rows, _ := s.db.Query(ctx, `
+		rows, err := s.db.Query(ctx, `
 			SELECT e.id, u.id, u.name, e.status, e.sqlstate, e.started_at, e.duration_ms, e.row_count, e.kind, e.sql,
 				c.id, c.name, q.id, q.name, q.connection_id
 			FROM plotgres.executions e
@@ -237,10 +240,26 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request, condition string,
 			LEFT JOIN plotgres.questions q ON q.id = e.question_id
 			WHERE `+condition+`
 			ORDER BY e.started_at DESC, e.id DESC LIMIT `+fmt.Sprint(pageSize+1), args...)
-		entries, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (entry, error) {
-			return scanEntry(row, user, levels)
-		})
 		if err != nil {
+			return nil, fmt.Errorf("list executions: %w", err)
+		}
+		defer rows.Close()
+		entries, size := []entry{}, 0
+		for rows.Next() {
+			e, err := scanEntry(rows, user, levels)
+			if err != nil {
+				return nil, fmt.Errorf("read an execution: %w", err)
+			}
+			if e.SQL != nil {
+				size += len(*e.SQL)
+			}
+			if len(entries) == pageSize || size > maxPageSQL && len(entries) > 0 {
+				next = &entries[len(entries)-1].ID
+				return entries, nil
+			}
+			entries = append(entries, e)
+		}
+		if err := rows.Err(); err != nil {
 			return nil, fmt.Errorf("list executions: %w", err)
 		}
 		return entries, nil
@@ -249,19 +268,13 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request, condition string,
 		server.WriteFailure(w, r, s.logger, err)
 		return
 	}
-	var next *string
-	if len(entries) > pageSize {
-		entries = entries[:pageSize]
-		next = &entries[pageSize-1].ID
-	}
 	server.WriteJSON(w, http.StatusOK, struct {
 		Executions []entry `json:"executions"`
-		// NextBefore is nil on the last page.
 		NextBefore *string `json:"next_before"`
 	}{entries, next})
 }
 
-func scanEntry(row pgx.CollectableRow, user server.User, levels access.Levels) (entry, error) {
+func scanEntry(row pgx.Row, user server.User, levels access.Levels) (entry, error) {
 	var (
 		e                                                                  entry
 		kind                                                               questions.Kind

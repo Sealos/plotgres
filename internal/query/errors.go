@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5/pgconn"
 
@@ -24,10 +25,14 @@ var (
 	// ErrNoIdentity means that the connection exposes the user's identity to
 	// row-level security, but the request has none.
 	ErrNoIdentity = errors.New("this connection can only be used by a signed-in user")
-)
 	// ErrTimeZone means that the data server does not know the time zone of the
 	// connection.
 	ErrTimeZone = errors.New("the data server does not know this time zone; choose one from its pg_timezone_names view")
+)
+
+// maxErrorText is the most bytes of each text of an error that are kept. An error
+// can quote a value of many megabytes.
+const maxErrorText = 10_000
 
 // errDeadline ends an execution whose server did not enforce the timeout.
 var errDeadline = errors.New("client-side deadline")
@@ -40,14 +45,14 @@ type SQLError struct {
 	Hint     string
 	// Position counts characters of the SQL from 1. It is 0 if unknown.
 	Position int
+	// BeforeStart is true if PostgreSQL refused the statement without running any
+	// of it, so there was no result either.
+	BeforeStart bool
 
 	timedOut bool
 }
 
 func (e *SQLError) Error() string { return fmt.Sprintf("%s (SQLSTATE %s)", e.Message, e.SQLState) }
-	// BeforeStart is true if PostgreSQL refused the statement without running any
-	// of it, so there was no result either.
-	BeforeStart bool
 
 // Is makes an error caused by the statement timeout match ErrTimedOut.
 func (e *SQLError) Is(target error) bool { return target == ErrTimedOut && e.timedOut }
@@ -76,6 +81,18 @@ func (e *ConsumerError) Error() string { return "deliver the result: " + e.err.E
 // Unwrap returns the error of the consumer.
 func (e *ConsumerError) Unwrap() error { return e.err }
 
+// shorten cuts a long text between two characters.
+func shorten(text string) string {
+	if len(text) <= maxErrorText {
+		return text
+	}
+	end := maxErrorText
+	for end > maxErrorText-utf8.UTFMax && !utf8.RuneStart(text[end]) {
+		end--
+	}
+	return text[:end] + "…" // A copy, so the whole text can be freed.
+}
+
 const queryCanceled = "57014"
 
 // classify turns any failure of an execution into one of the errors above or a
@@ -90,9 +107,9 @@ func classify(ctx context.Context, err error) error {
 	if isServer && server.Code != queryCanceled {
 		return &SQLError{
 			SQLState: server.Code,
-			Message:  server.Message,
-			Detail:   server.Detail,
-			Hint:     server.Hint,
+			Message:  shorten(server.Message),
+			Detail:   shorten(server.Detail),
+			Hint:     shorten(server.Hint),
 			Position: int(server.Position),
 		}
 	}
@@ -107,7 +124,7 @@ func classify(ctx context.Context, err error) error {
 		}
 	}
 	if isServer {
-		return &SQLError{SQLState: server.Code, Message: server.Message, Detail: server.Detail, Hint: server.Hint}
+		return &SQLError{SQLState: server.Code, Message: shorten(server.Message), Detail: shorten(server.Detail), Hint: shorten(server.Hint)}
 	}
 	if connecting {
 		return known
