@@ -1,14 +1,14 @@
-import type { Parameter, Question, QuestionInput, Visualization } from "../api/types";
+import type { Parameter, Question, QuestionInput, QuestionKind, Visualization } from "../api/types";
+import { type Definition, fromSent, isDefinition, parametersOf } from "../builder/definition";
+import { newQuestionNames } from "../connections/access";
 import { declarationsFor, type ParameterDeclaration } from "../sql/parameters";
-import { type NamedChartSpec, tableVisualization, toChartSpec, toVisualization } from "./visualization";
+import { followColumns, type NamedChartSpec, tableVisualization, toChartSpec, toVisualization } from "./visualization";
 
-/** What a person is writing: a new question, or changes to a saved one. */
-export interface Draft {
+interface DraftOfAnyKind {
   connectionId: string;
   name: string;
   description: string;
-  sql: string;
-  /** All that were ever declared, also for parameters that are not in the SQL now. */
+  /** All that were ever declared, also for parameters that are not in use now. */
   declarations: readonly ParameterDeclaration[];
   /** How dashboards and the page of the question show it. */
   showAs: "table" | "chart";
@@ -16,19 +16,52 @@ export interface Draft {
   chart?: NamedChartSpec | undefined;
   /** The version that was changed. */
   version?: number | undefined;
+  /** It was made on another connection, and nobody asked this one yet. */
+  isMoved?: boolean | undefined;
+  /** It was made for the page that opens now, so nothing comes back. */
+  isJustMade?: boolean | undefined;
 }
 
-/** Under which the draft of a new question is kept. Others have the id of their question. */
-export const newDraftName = "new";
+export interface SqlDraft extends DraftOfAnyKind {
+  kind: "sql";
+  sql: string;
+}
 
-export const emptyDraft: Draft = {
-  connectionId: "",
-  name: "",
-  description: "",
-  sql: "",
-  declarations: [],
-  showAs: "table",
-};
+export interface BuilderDraft extends DraftOfAnyKind {
+  kind: "builder";
+  /** Undefined until a table is chosen. */
+  definition?: Definition | undefined;
+}
+
+/** What a person is writing or building: a new question, or changes to a saved one. */
+export type Draft = SqlDraft | BuilderDraft;
+
+/**
+ * Under which the drafts of new questions are kept, which is also the end of their address.
+ * Others have the id of their question.
+ */
+export const newDraftName = newQuestionNames.sql;
+
+/** A draft with another definition. Its chart names columns, so it changes in the same moment. */
+export const redefine = (draft: BuilderDraft, definition: Definition): Pick<BuilderDraft, "definition" | "chart"> => ({
+  definition,
+  chart: followColumns(draft.chart, draft.definition?.columns ?? [], definition.columns),
+});
+
+const converted = "sql-of-";
+
+/** Under which the SQL is kept that a built question was continued as. `name` is that of the question. */
+export const convertedDraftName = (name: string) => converted + name;
+
+export const isNewDraft = (name: string) => Object.values(newQuestionNames).includes(name) || name.startsWith(converted);
+
+/** The kind of the new question at an address, or undefined if it is that of a saved one. */
+export const newKindOf = (id: string): QuestionKind | undefined =>
+  (Object.keys(newQuestionNames) as QuestionKind[]).find((kind) => newQuestionNames[kind] === id);
+
+const empty: DraftOfAnyKind = { connectionId: "", name: "", description: "", declarations: [], showAs: "table" };
+export const emptyDraft: SqlDraft = { ...empty, kind: "sql", sql: "" };
+export const emptyBuilderDraft: BuilderDraft = { ...empty, kind: "builder" };
 
 export const toDeclaration = ({ name, label, type, default_value, required }: Parameter): ParameterDeclaration => ({
   name,
@@ -38,24 +71,39 @@ export const toDeclaration = ({ name, label, type, default_value, required }: Pa
   required,
 });
 
+const fromDeclaration = ({ name, label, type, defaultValue, required }: ParameterDeclaration): Parameter => ({
+  name,
+  label,
+  type,
+  default_value: defaultValue,
+  required,
+});
+
 /** The declarations that some SQL needs, as the API takes them. */
-export function toParameters(sql: string, declarations: readonly ParameterDeclaration[]): Parameter[] {
-  return declarationsFor(sql, declarations).map(({ name, label, type, defaultValue, required }) => ({
-    name,
-    label,
-    type,
-    default_value: defaultValue,
-    required,
-  }));
+export const toParameters = (sql: string, declarations: readonly ParameterDeclaration[]): Parameter[] =>
+  declarationsFor(sql, declarations).map(fromDeclaration);
+
+/** The declarations that a question uses, in the order in which people see them. */
+export function declarationsOf(draft: Draft): readonly ParameterDeclaration[] {
+  if (draft.kind === "sql") {
+    return declarationsFor(draft.sql, draft.declarations);
+  }
+  const used = draft.definition === undefined ? new Set() : parametersOf(draft.definition);
+  return draft.declarations.filter(({ name }) => used.has(name));
 }
 
-export function toDraft(question: Question): Draft {
+/** The declarations for SQL of the history. A built question leaves out a filter without a value, and SQL cannot. */
+export const declarationsForPast = (sql: string, kind: QuestionKind | null, known: readonly ParameterDeclaration[]) =>
+  declarationsFor(sql, known).map((declaration) => (kind === "builder" ? { ...declaration, required: true } : declaration));
+
+export const parametersToSend = (draft: Draft): Parameter[] => declarationsOf(draft).map(fromDeclaration);
+
+function sharedOf(question: Question): DraftOfAnyKind {
   const chart = toChartSpec(question.visualization);
   return {
     connectionId: question.connection.id,
     name: question.name,
     description: question.description,
-    sql: question.sql ?? "",
     declarations: question.parameters.map(toDeclaration),
     showAs: chart === undefined ? "table" : "chart",
     chart,
@@ -63,36 +111,54 @@ export function toDraft(question: Question): Draft {
   };
 }
 
+export const toSqlDraft = (question: Question): SqlDraft => ({ ...sharedOf(question), kind: "sql", sql: question.sql ?? "" });
+
+export const toBuilderDraft = (question: Question): BuilderDraft => ({
+  ...sharedOf(question),
+  kind: "builder",
+  definition: question.definition && fromSent(question.definition),
+});
+
+export const toDraft = (question: Question): Draft => (question.kind === "sql" ? toSqlDraft(question) : toBuilderDraft(question));
+
 /** `before` is the saved visualization, whose other settings stay. */
 export function toQuestionInput(draft: Draft, before: Visualization = tableVisualization): QuestionInput {
   return {
     connection_id: draft.connectionId,
     name: draft.name,
     description: draft.description,
-    kind: "sql",
-    sql: draft.sql,
-    parameters: toParameters(draft.sql, draft.declarations),
+    kind: draft.kind,
+    ...(draft.kind === "sql" ? { sql: draft.sql } : draft.definition === undefined ? {} : { definition: fromSent(draft.definition) }),
+    parameters: parametersToSend(draft),
     visualization: toVisualization(draft.showAs === "chart" ? draft.chart : undefined, before),
     ...(draft.version === undefined ? {} : { version: draft.version }),
   };
 }
 
+export const isEmptyDraft = (draft: Draft) => (draft.kind === "sql" ? draft.sql.trim() === "" : draft.definition === undefined);
+
 /** Whether saving would change something. */
 export function isChanged(draft: Draft, saved: Question | undefined): boolean {
   if (saved === undefined) {
-    return draft.sql.trim() !== "";
+    return !isEmptyDraft(draft);
   }
   // The version is not something that a person changes.
   const content = (of: Draft) => JSON.stringify(toQuestionInput({ ...of, version: undefined }, saved.visualization));
   return content(draft) !== content(toDraft(saved));
 }
 
-/** Reads what drafts.ts kept. It may come from an older version of this app. */
+/** Reads what drafts.ts kept. It may come from an older version of this app, which had only SQL. */
 export function parseDraft(stored: unknown): Draft | undefined {
   if (typeof stored !== "object" || stored === null) {
     return undefined;
   }
-  const draft = { ...emptyDraft, ...stored };
-  const texts = [draft.connectionId, draft.name, draft.description, draft.sql];
-  return texts.every((text) => typeof text === "string") && Array.isArray(draft.declarations) ? draft : undefined;
+  const isBuilder = (stored as Partial<Draft>).kind === "builder";
+  const draft: Draft = isBuilder ? { ...emptyBuilderDraft, ...stored } : { ...emptyDraft, ...stored };
+  const texts = [draft.connectionId, draft.name, draft.description, draft.kind === "sql" ? draft.sql : ""];
+  const valid = draft.kind === "sql" || draft.definition === undefined || isDefinition(draft.definition);
+  if (!valid || !texts.every((text) => typeof text === "string") || !Array.isArray(draft.declarations)) {
+    return undefined;
+  }
+  // An older version may not have had every part.
+  return draft.kind === "builder" && draft.definition !== undefined ? { ...draft, definition: fromSent(draft.definition) } : draft;
 }

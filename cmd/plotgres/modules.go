@@ -66,7 +66,6 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 	m := &modules{
 		authentication: authentication,
 		connections:    connections.New(db, logger, keys, queries, authentication.CheckOwnSession),
-		questions:      questions.New(db, logger),
 		dashboards:     dashboards.New(db, logger),
 		audit:          audit.New(db, logger),
 		retention: retention.New(db, logger,
@@ -74,10 +73,11 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 		email:  email.New(sender, cfg.PublicOrigin, logger),
 		outbox: outbox,
 	}
-	m.runs = runs.New(db, logger, m.connections, queries, runs.ExportLimits{
+	m.catalog = catalog.New(db, logger, m.connections, queries)
+	m.questions = questions.New(db, logger, m.catalog)
+	m.runs = runs.New(db, logger, m.connections, queries, m.questions.Compiler(), runs.ExportLimits{
 		Rows: int64(cfg.ExportRows), Bytes: int64(cfg.ExportMegabytes) * bytesPerMegabyte,
 	})
-	m.catalog = catalog.New(db, logger, m.connections, queries)
 	return m, nil
 }
 

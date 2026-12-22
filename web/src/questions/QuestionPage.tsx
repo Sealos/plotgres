@@ -1,26 +1,39 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { useParams, useSearchParams } from "react-router";
 
-import type { ConnectionSummary, Question } from "../api/types";
+import type { ConnectionSummary, Question, QuestionKind } from "../api/types";
 import { useResource } from "../api/useResource";
 import { useConnections } from "../app/connections";
 import { LinkButton } from "../app/LinkButton";
 import { ResourceView } from "../app/ResourceView";
+import { canEdit, newQuestionNames, newQuestionPath } from "../connections/access";
 import { useSession } from "../session/session";
 import { isLowerRole } from "../shell/navigation";
-import { EmptyState } from "../ui";
+import { EmptyState, LoadingState } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
-import { newDraftName } from "./draft";
+import { newKindOf } from "./draft";
 import { QuestionView } from "./QuestionView";
-import { SqlQuestion } from "./SqlQuestion";
-import { UnsavedSql } from "./UnsavedSql";
+import { UnsavedQuestion } from "./UnsavedQuestion";
+import type { QuestionEditorProps } from "./useQuestionDraft";
+
+const SqlQuestion = lazy(async () => ({ default: (await import("./SqlQuestion")).SqlQuestion }));
+const BuilderQuestion = lazy(async () => ({ default: (await import("./BuilderQuestion")).BuilderQuestion }));
 
 const back = { to: "/questions", label: "Go to the questions" };
 
-const usable = (connections: readonly ConnectionSummary[]) => connections.filter(({ access }) => access === "sql");
+const usable = (connections: readonly ConnectionSummary[], kind: QuestionKind) => connections.filter(({ access }) => canEdit(kind, access));
+
+/** The screen that changes a question of a kind, which only the people who need it load. */
+function QuestionEditor({ kind, ...props }: QuestionEditorProps & { kind: QuestionKind }) {
+  return (
+    <Suspense fallback={<LoadingState>Loading the question</LoadingState>}>
+      {kind === "sql" ? <SqlQuestion {...props} /> : <BuilderQuestion {...props} />}
+    </Suspense>
+  );
+}
 
 /**
- * /questions/new and /questions/:id. Saving a new question changes the address, but
+ * /questions/new for SQL, /questions/build and /questions/:id. Saving a new question changes the address, but
  * not the screen: its editor and its result stay.
  */
 export function QuestionPage() {
@@ -37,7 +50,8 @@ export function QuestionPage() {
   }
   // Another draft is another new question.
   const [search] = useSearchParams();
-  const place = id === newDraftName ? `${id} ${search.get("draft") ?? ""}` : id;
+  const newKind = newKindOf(id);
+  const place = newKind !== undefined ? `${id} ${search.get("draft") ?? ""}` : id;
   const [shown, setShown] = useState({ place, screen: 0 });
   if (shown.place !== place) {
     const same = created?.id === id;
@@ -46,19 +60,25 @@ export function QuestionPage() {
       setCreated(undefined);
     }
   }
-  const isNew = id === newDraftName || created?.id === id;
+  const createdKind = created?.id === id ? created.kind : undefined;
+  const isNew = newKind !== undefined || createdKind !== undefined;
   const question = useResource<Question>(isNew ? undefined : `/api/questions/${encodeURIComponent(id)}`);
 
   return isNew ? (
-    <NewQuestion key={shown.screen} onCreated={setCreated} />
+    <NewQuestion key={shown.screen} kind={newKind ?? createdKind ?? "sql"} onCreated={setCreated} />
   ) : (
-    <ResourceView resource={question} loading="Loading the question" failed="The question could not be loaded" back={back} missing={<UnsavedSql key={id} name={id} />}>
+    <ResourceView resource={question} loading="Loading the question" failed="The question could not be loaded" back={back} missing={<UnsavedQuestion key={id} name={id} />}>
       {(data) => <SavedQuestion key={shown.screen} question={data} onNewer={question.reload} onCreated={setCreated} />}
     </ResourceView>
   );
 }
 
-function NewQuestion({ onCreated }: { onCreated: (question: Question) => void }) {
+const missingAccess: Record<QuestionKind, string> = {
+  sql: "Writing SQL needs the access level SQL on a connection. An administrator can give it to you.",
+  builder: "Building questions needs the access level Explore on a connection. An administrator can give it to you.",
+};
+
+function NewQuestion({ kind, onCreated }: { kind: QuestionKind; onCreated: (question: Question) => void }) {
   const { user } = useSession();
   const connections = useConnections();
   const [search] = useSearchParams();
@@ -66,14 +86,16 @@ function NewQuestion({ onCreated }: { onCreated: (question: Question) => void })
   return (
     <ResourceView resource={connections} loading="Loading the connections" failed="The connections could not be loaded">
       {({ connections: items }) =>
-        usable(items).length === 0 ? (
+        usable(items, kind).length === 0 ? (
           <>
             <h1 className="visually-hidden">New question</h1>
             <EmptyState
-              title="There is no database you can query"
+              title={kind === "sql" ? "There is no database you can query" : "There is no database you can explore"}
               action={
                 user.role === "administrator" ? (
                   <LinkButton to="/connections/new" variant="primary">Connect a database</LinkButton>
+                ) : kind === "sql" && usable(items, "builder").length > 0 ? (
+                  <LinkButton to={newQuestionPath("builder")} variant="primary">Build a question without SQL</LinkButton>
                 ) : (
                   <LinkButton to="/questions">Go to the questions</LinkButton>
                 )
@@ -81,13 +103,14 @@ function NewQuestion({ onCreated }: { onCreated: (question: Question) => void })
             >
               {user.role === "administrator"
                 ? "Connect a PostgreSQL database first."
-                : "Writing SQL needs the access level SQL on a connection. An administrator can give it to you."}
+                : missingAccess[kind]}
             </EmptyState>
-            <UnsavedSql name={newDraftName} />
+            <UnsavedQuestion name={newQuestionNames[kind]} />
           </>
         ) : (
-          <SqlQuestion
-            connections={usable(items)}
+          <QuestionEditor
+            kind={kind}
+            connections={usable(items, kind)}
             connectionId={search.get("connection") ?? undefined}
             continues={search.get("draft") ?? undefined}
             onCreated={onCreated}
@@ -103,12 +126,13 @@ function SavedQuestion({ question, onNewer, onCreated }: { question: Question; o
   /** Also that of the question, whose access is newer than the list. */
   const withOwn = (items: readonly ConnectionSummary[]) =>
     items.some(({ id }) => id === question.connection.id) ? items : [...items, { ...question.connection, access: question.access }];
-  if (question.access !== "sql" || question.sql === undefined) {
-    return <QuestionView question={question} onNewer={onNewer} notice={<UnsavedSql name={question.id} />} />;
+  const { kind } = question;
+  if (!canEdit(kind, question.access) || (question.sql ?? question.definition) === undefined) {
+    return <QuestionView question={question} onNewer={onNewer} notice={<UnsavedQuestion name={question.id} />} />;
   }
   return (
     <ResourceView resource={connections} loading="Loading the connections" failed="The connections could not be loaded">
-      {({ connections: items }) => <SqlQuestion connections={withOwn(usable(items))} question={question} onCreated={onCreated} />}
+      {({ connections: items }) => <QuestionEditor kind={kind} connections={withOwn(usable(items, kind))} question={question} onCreated={onCreated} />}
     </ResourceView>
   );
 }

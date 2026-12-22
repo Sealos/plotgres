@@ -1,0 +1,690 @@
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { createMemoryRouter, RouterProvider } from "react-router";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+import type { AccessLevel, Question } from "../api/types";
+import type { Choices } from "../builder/choices";
+import type { SentDefinition } from "../builder/definition";
+import { SessionContext } from "../session/session";
+import { columnsLine, lastLine, ndjson, testQuestion, testSession } from "../test/api";
+import { serve } from "../test/server";
+import { ToastProvider } from "../ui";
+import { BuilderQuestion } from "./BuilderQuestion";
+import { toBuilderDraft } from "./draft";
+import type { QuestionEditorProps } from "./useQuestionDraft";
+import { tableVisualization } from "./visualization";
+
+const operators = [
+  { operator: "equals", operands: "one", parameter_types: ["text"] },
+  { operator: "contains", operands: "one", parameter_types: ["text"] },
+  { operator: "in", operands: "many" },
+  { operator: "is_empty", operands: "none" },
+];
+const types = {
+  1: { operators: [{ operator: "equals", operands: "one", parameter_types: ["number"] }], aggregates: [{ aggregate: "count" }, { aggregate: "sum", window_functions: ["running_total"] }], sortable: true },
+  2: { operators, aggregates: [{ aggregate: "count" }], sortable: true },
+  3: { operators: [{ operator: "in", operands: "many" }], aggregates: [{ aggregate: "count" }], sortable: true },
+  4: { operators: [{ operator: "is_empty", operands: "none" }], aggregates: [{ aggregate: "count" }], json_path: true },
+};
+const jsonTypes = {
+  text: { operators, aggregates: [{ aggregate: "count" }, { aggregate: "minimum" }], sortable: true },
+  number: { operators: [], aggregates: [{ aggregate: "count" }, { aggregate: "minimum", window_functions: ["change"] }], sortable: true },
+};
+const catalog = {
+  loaded_at: "1",
+  schemas: [{
+    name: "public",
+    tables: [
+      {
+        name: "orders", kind: "table", primary_key: ["id"],
+        columns: [["id", "integer", 1], ["city", "text", 2], ["state", "state", 3], ["place", "text", 2], ["details", "jsonb", 4]].map(([name, type, type_oid], index) => ({ name, type, type_oid, position: index + 1 })),
+      },
+      { name: "customers", kind: "table", columns: [] },
+    ],
+  }],
+  types: { 1: { category: "number" }, 2: { category: "text" }, 3: { category: "enum", values: ["new", "paid"] }, 4: { category: "jsonb" } },
+};
+const chooses = (changes: Partial<Choices> = {}) =>
+  Response.json({ joins: [], multiplying_joins: [], types, json_types: jsonTypes, rows: [{ aggregate: "count", window_functions: [] }], ...changes });
+const choose = "POST /api/connections/c1/builder/choices";
+const compile = "POST /api/connections/c1/builder/compile";
+const run = "POST /api/connections/c1/builder/run";
+const works = (changes: object = {}) =>
+  Response.json({ problems: [], warnings: [], columns: ["n"], sql: "SELECT n", ...changes });
+const wrong = (part: string, message: string) => works({ problems: [{ part, message }], columns: [], sql: null });
+const definitionOf = (body: unknown) => (body as { definition: SentDefinition }).definition;
+
+let server: ReturnType<typeof serve>;
+beforeEach(() => {
+  sessionStorage.clear();
+  localStorage.clear();
+  server = serve({
+    "GET /api/connections/c1/schema": () => Response.json(catalog),
+    "POST /api/connections/c1/builder/choices": () => chooses(),
+    [compile]: () => works(),
+    [run]: () => ndjson([columnsLine(["n", "integer"]), ["1"], lastLine]),
+  });
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+function open(question?: Question, access: AccessLevel = "explore", props: Partial<QuestionEditorProps> = {}) {
+  const connections = [{ id: "c1", name: "Shop", access }];
+  const element = <BuilderQuestion connections={connections} {...(question === undefined ? {} : { question })} onCreated={vi.fn()} {...props} />;
+  const router = createMemoryRouter([{ path: "*", element }], { initialEntries: ["/questions/x"] });
+  const { unmount } = render(
+    <ToastProvider>
+      <SessionContext value={testSession()}><RouterProvider router={router} /></SessionContext>
+    </ToastProvider>,
+  );
+  return Object.assign(router, { unmount });
+}
+
+const built = (changes: Partial<SentDefinition> = {}) =>
+  testQuestion({
+    kind: "builder",
+    access: "explore",
+    definition: { source: { alias: "orders", schema: "public", table: "orders" }, columns: [{ aggregate: "count" }], ...changes },
+  });
+const press = (name: string | RegExp) => { fireEvent.click(screen.getByRole("button", { name })); };
+/** The answer and what the server says about the definition. */
+async function settled() {
+  await screen.findByText(/^1 row in/);
+  await waitFor(() => { expect(server.sent(compile)).toHaveLength(1); });
+}
+async function pick(button: string, option: RegExp) {
+  await waitFor(() => { expect(server.sent("POST /api/connections/c1/builder/choices")).not.toEqual([]); });
+  press(button);
+  fireEvent.click(await screen.findByRole("option", { name: option }));
+}
+const ran = () => server.sent(run).map(definitionOf);
+
+it("shows the rows of a table as soon as it is chosen, with the keyboard", async () => {
+  open();
+  const search = await screen.findByRole("combobox", { name: "Search tables" });
+  expect(document.activeElement).toBe(search);
+  fireEvent.change(search, { target: { value: "ORD" } });
+  expect(within(screen.getByRole("listbox")).getAllByRole("option")).toHaveLength(1);
+  fireEvent.keyDown(search, { key: "Enter" });
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add a filter" }));
+  expect(await screen.findByText("1 row in 0.01 s")).toBeDefined();
+  expect(ran()).toEqual([expect.objectContaining({ source: { alias: "orders", schema: "public", table: "orders" }, row_limit: 1000 })]);
+});
+
+it("shows the answer of a saved question at once, and once", async () => {
+  open(built());
+  expect(await screen.findByText("1 row in 0.01 s")).toBeDefined();
+  await waitFor(() => { expect(server.sent(compile)).toHaveLength(1); });
+  expect(await screen.findByText("Number of rows")).toBeDefined();
+  expect(ran()).toHaveLength(1);
+  expect(screen.queryByText("Not saved")).toBeNull();
+});
+
+it("waits for a value before it asks, and then follows what is chosen", async () => {
+  server.routes[compile] = (body) =>
+    definitionOf(body).filters?.[0]?.operands?.length === 0 ? wrong("filters[0].operands", "The filter needs at least one value.") : works();
+  open(built());
+  await settled();
+  await pick("Add a filter", /^state/);
+  // Nothing is wrong yet: the person has just begun.
+  expect(await screen.findByText("Enter a value to apply this filter.")).toBeDefined();
+  await waitFor(() => { expect(server.sent(compile)).toHaveLength(2); });
+  expect(screen.queryByText(/needs at least one value/)).toBeNull();
+  expect(ran()).toHaveLength(1);
+  expect(screen.getByText("Rows of an earlier query")).toBeDefined();
+
+  const paid = screen.getByRole("checkbox", { name: "paid" });
+  fireEvent.click(paid);
+  await waitFor(() => { expect(ran()).toHaveLength(2); });
+  expect(ran()[1]?.filters).toMatchObject([{ column: "state", operator: "in", operands: ["paid"] }]);
+});
+
+it("shows a problem at the part it is about, and does not ask", async () => {
+  server.routes[compile] = () => wrong("columns[0].column", 'The column "orders.gone" does not exist.');
+  let refuse: (response: Response) => void = () => undefined;
+  server.routes[run] = () => new Promise((resolve) => { refuse = resolve; });
+  open(built({ columns: [{ alias: "orders", column: "gone", aggregate: "sum" }] }));
+  server.routes["POST /api/connections/c1/schema/refresh"] = () => Response.json({ ...catalog, loaded_at: "2" });
+  const problem = await screen.findByText('The column "orders.gone" does not exist.', { selector: "li p" });
+  refuse(Response.json({ error: { code: "invalid_definition", message: "It does not work." } }, { status: 422 }));
+  // The answer told that the database changed, so the tables are read again.
+  await waitFor(() => { expect(server.sent("POST /api/connections/c1/schema/refresh")).toHaveLength(1); });
+  await waitFor(() => { expect(server.sent(compile)).toHaveLength(2); });
+  expect(within(problem.closest("li") ?? document.body).getByText("Sum of gone")).toBeDefined();
+  press(/^Sum of gone/);
+  fireEvent.change(screen.getByLabelText("Use another column"), { target: { value: "id" } });
+  await waitFor(() => { expect(server.sent(compile)).toHaveLength(3); });
+  // Another try is still possible.
+  expect(screen.getByLabelText("Use another column")).toBeDefined();
+  expect(definitionOf(server.sent(compile)[2]).columns?.[0]).toMatchObject({ column: "id", aggregate: "sum" });
+  expect(ran()).toHaveLength(1);
+});
+
+it("keeps the condition, the value and the parameter of a filter whose column is replaced", async () => {
+  open(testQuestion({
+    ...built({ filters: [
+      { alias: "orders", column: "town", operator: "equals", operands: ["Rome"] },
+      { alias: "orders", column: "town", operator: "equals", parameter: "town" },
+    ] }),
+    parameters: [{ name: "town", label: "Town", type: "text", default_value: "Rome", required: false }],
+  }));
+  await settled();
+  for (const name of [/^town is Rome/, /^town is \(asks for Town\)/]) {
+    press(name);
+    fireEvent.change(screen.getByLabelText("Use another column"), { target: { value: "place" } });
+  }
+  await waitFor(() => { expect(ran().at(-1)?.filters).toMatchObject([
+    { column: "place", operator: "equals", operands: ["Rome"] },
+    { column: "place", operator: "equals", parameter: "town" },
+  ]); });
+});
+
+it("says that a join repeats rows also while something else is wrong, and nothing while it does not know", async () => {
+  const join = { alias: "customers", schema: "public", table: "customers", type: "left", left_alias: "orders", left_columns: ["id"], right_columns: ["id"] } as const;
+  server.routes[compile] = () => wrong("filters[0].operands", "The filter needs one value.");
+  let answer: (response: Response) => void = () => undefined;
+  server.routes["POST /api/connections/c1/builder/choices"] = () => new Promise((resolve) => { answer = resolve; });
+  open(built({ joins: [join], filters: [{ alias: "orders", column: "city", operator: "equals" }] }));
+  await waitFor(() => { expect(server.sent(compile)).toHaveLength(1); });
+  expect(screen.queryByText(/one for each row|Several rows/)).toBeNull();
+  answer(Response.json({ joins: [], multiplying_joins: [0], types, json_types: {}, rows: [] }));
+  expect(await screen.findByText(/Several rows can match each row of orders/)).toBeDefined();
+});
+
+it("does not ask with the first letter of a required value", async () => {
+  open(testQuestion({
+    ...built({ filters: [{ alias: "orders", column: "city", operator: "equals", parameter: "city" }] }),
+    parameters: [{ name: "city", label: "City", type: "text", default_value: null, required: true }],
+  }));
+  const field = await screen.findByLabelText("City");
+  await waitFor(() => { expect(server.sent(compile)).toHaveLength(1); });
+  fireEvent.change(field, { target: { value: "R" } });
+  fireEvent.change(field, { target: { value: "Rome" } });
+  expect(ran()).toEqual([]);
+  press("Run");
+  await waitFor(() => { expect(server.sent(run)).toMatchObject([{ values: { city: "Rome" } }]); });
+});
+
+it("tells when it does not know what can be added, and tries again", async () => {
+  const { "POST /api/connections/c1/builder/choices": works = () => Response.json({}) } = server.routes;
+  server.routes["POST /api/connections/c1/builder/choices"] = () => Response.json({ error: { code: "busy", message: "Too busy." } }, { status: 503 });
+  open(built());
+  expect(await screen.findByText(/Too busy/)).toBeDefined();
+  press("Add a group");
+  expect(await screen.findByText("What can be added is not known yet.")).toBeDefined();
+  server.routes["POST /api/connections/c1/builder/choices"] = works;
+  press("Try again");
+  expect(await screen.findByRole("option", { name: /^city/ })).toBeDefined();
+});
+
+it("keeps the focus where a control goes away or moves", async () => {
+  open(built({ columns: [{ aggregate: "count" }, { alias: "orders", column: "id", aggregate: "sum" }], row_limit: 5 }));
+  await settled();
+  press(/^Sum of id/);
+  const up = screen.getByRole("button", { name: "Move up" });
+  up.focus();
+  fireEvent.click(up);
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Move up" }));
+  const limit = screen.getByRole("button", { name: "Remove the limit" });
+  limit.focus();
+  fireEvent.click(limit);
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add an order" }));
+});
+
+it("keeps what is open while the panel is hidden", async () => {
+  open(built());
+  await settled();
+  press(/^Number of rows/);
+  expect(screen.getByLabelText("Heading (optional)")).toBeDefined();
+  press("Hide the question");
+  expect(screen.queryByLabelText("Heading (optional)")).toBeNull();
+  press("Show the question");
+  expect(screen.getByLabelText("Heading (optional)")).toBeDefined();
+});
+
+it("saves and runs with a value that is still being typed", async () => {
+  open(built({ filters: [{ alias: "orders", column: "city", operator: "in", operands: ["Rome"] }] }));
+  await settled();
+  press(/^city is any of Rome/);
+  const field = screen.getByLabelText("Values");
+  fireEvent.change(field, { target: { value: "Oslo" } });
+  fireEvent.keyDown(field, { key: "Enter", ctrlKey: true });
+  await waitFor(() => { expect(ran()[1]?.filters).toMatchObject([{ operands: ["Rome", "Oslo"] }]); });
+});
+
+it("does not take an answer about an earlier definition for one about this", async () => {
+  const waiting: ((response: Response) => void)[] = [];
+  open(built());
+  await settled();
+  server.routes[compile] = () => new Promise((resolve) => { waiting.push(resolve); });
+  await pick("Add a group", /^city/);
+  await waitFor(() => { expect(waiting).toHaveLength(1); });
+  await pick("Add a group", /^state/);
+  await waitFor(() => { expect(waiting).toHaveLength(2); });
+  await act(async () => {
+    waiting[0]?.(works());
+    await Promise.resolve();
+  });
+  expect(ran()).toHaveLength(1);
+  waiting[1]?.(works());
+  await waitFor(() => { expect(ran()).toHaveLength(2); });
+  expect(ran()[1]?.columns?.map(({ column }) => column)).toEqual(["city", "state", ""]);
+});
+
+it("waits for Run after a slow answer", async () => {
+  server.routes[run] = () => ndjson([columnsLine(["n", "integer"]), ["1"], { ...lastLine, duration_ms: 9000 }]);
+  open(built());
+  await settled();
+  await pick("Add a group", /^city/);
+  expect(await screen.findByText(/changes wait until you press Run/)).toBeDefined();
+  expect(ran()).toHaveLength(1);
+  press("Run");
+  await waitFor(() => { expect(ran()).toHaveLength(2); });
+});
+
+it("asks for a value with the present one as its default", async () => {
+  open(built({ filters: [{ alias: "orders", column: "city", operator: "equals", operands: ["Rome"] }] }));
+  await screen.findByText("1 row in 0.01 s");
+  press(/^city is Rome/);
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Ask for this value each time" }));
+  await waitFor(() => { expect(ran()).toHaveLength(2); });
+  expect(server.sent(run)[1]).toMatchObject({
+    definition: { filters: [{ parameter: "city", operands: [] }] },
+    parameters: [{ name: "city", type: "text", default_value: "Rome", required: false }],
+    values: { city: "Rome" },
+  });
+  fireEvent.click(screen.getByRole("checkbox", { name: "Ask for this value each time" }));
+  await waitFor(() => { expect(ran()).toHaveLength(3); });
+  expect(server.sent(run)[2]).toMatchObject({ definition: { filters: [{ parameter: "", operands: ["Rome"] }] }, parameters: [] });
+});
+
+it("offers to continue in SQL only to people who may write it, as another question", async () => {
+  open(built());
+  fireEvent.click(await screen.findByRole("tab", { name: "SQL" }));
+  expect(await screen.findByText("SELECT n")).toBeDefined();
+  expect(screen.queryByRole("button", { name: "Continue in SQL" })).toBeNull();
+});
+
+it("keeps the question when it continues in SQL", async () => {
+  const router = open(built(), "sql");
+  fireEvent.click(await screen.findByRole("tab", { name: "SQL" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Continue in SQL" }));
+  await waitFor(() => { expect(router.state.location.pathname).toBe("/questions/new"); });
+  const name = new URLSearchParams(router.state.location.search).get("draft") ?? "";
+  expect(JSON.parse(sessionStorage.getItem(`plotgres.draft.u1.${name}`) ?? "")).toMatchObject({ kind: "sql", sql: "SELECT n", name: "Orders (SQL)" });
+  expect(server.sent("PUT /api/questions/q1")).toEqual([]);
+});
+
+it("saves with Ctrl+S, and tells what the server refuses", async () => {
+  server.routes["PUT /api/questions/q1"] = () =>
+    Response.json({ error: { code: "invalid_definition", message: "Filter 1: The value must be a date." } }, { status: 422 });
+  open(built());
+  await settled();
+  await pick("Add a group", /^city/);
+  await waitFor(() => { expect(screen.getByText("Not saved")).toBeDefined(); });
+  fireEvent.keyDown(screen.getByRole("button", { name: "Add a group" }), { key: "s", ctrlKey: true });
+  expect(await screen.findAllByText(/The question was not saved. Filter 1: The value must be a date./)).not.toHaveLength(0);
+  expect(server.sent("PUT /api/questions/q1")).toMatchObject([{ kind: "builder", version: 3, definition: { columns: [{ column: "city" }, { aggregate: "count" }] } }]);
+});
+
+/** What a toast says, not its announcement. */
+const toast = (text: RegExp | string) => screen.findByText(text, { selector: "div:not(.visually-hidden) > p" });
+
+it("does not ask another connection than the one that unsaved work was made on, also after a reload", async () => {
+  const props = { connections: [{ id: "c1", name: "Shop", access: "explore" as const }, { id: "c2", name: "Staging", access: "explore" as const }], connectionId: "c1" };
+  const made = toBuilderDraft(built({ filters: [{ alias: "orders", column: "city", operator: "equals", operands: ["Rome"] }] }));
+  sessionStorage.setItem("plotgres.draft.u1.build", JSON.stringify({ ...made, version: undefined, connectionId: "c2" }));
+  server.routes[compile] = () => works({ warnings: [{ part: "columns[0]", message: "Now it is known to work." }] });
+  for (let visit = 0; visit < 2; visit++) {
+    const { unmount } = open(undefined, "explore", props);
+    expect(await toast("Your unsaved changes are back. They were made on another connection, so nothing runs until you press Run.")).toBeDefined();
+    await screen.findByText("Now it is known to work.", { selector: "li p" });
+    expect(screen.getByText("Press Run to see the answer.")).toBeDefined();
+    expect(ran()).toEqual([]);
+    if (visit === 0) {
+      unmount();
+    }
+  }
+  press("Run");
+  await waitFor(() => { expect(ran()).toHaveLength(1); });
+  // From here on the answer follows again.
+  await pick("Add a group", /^city/);
+  await waitFor(() => { expect(ran()).toHaveLength(2); });
+});
+
+it("asks at once with unsaved work of the same connection", async () => {
+  sessionStorage.setItem("plotgres.draft.u1.build", JSON.stringify({ ...toBuilderDraft(built()), version: undefined }));
+  open(undefined, "explore", { connectionId: "c1" });
+  expect(await toast("Your unsaved changes are back.")).toBeDefined();
+  await waitFor(() => { expect(ran()).toHaveLength(1); });
+});
+
+const chartOf = (column: string) => ({ ...tableVisualization, type: "bar" as const, x_column: "city", series: [{ column, label: "", color: null }] });
+const byCity = { columns: [{ alias: "orders", column: "city" }, { aggregate: "count", label: "Sales" }] } as const;
+
+const never = () => new Promise<Response>(() => undefined);
+const put = "PUT /api/questions/q1";
+const charted = () => ({ ...built(byCity), visualization: chartOf("Sales") });
+const rename = (heading: string) => {
+  const field = screen.getByLabelText("Heading (optional)");
+  fireEvent.change(field, { target: { value: heading } });
+  return field;
+};
+const more = async (item: string) => {
+  press("More for this question");
+  fireEvent.click(await screen.findByRole("menuitem", { name: item }));
+};
+
+it("saves what is on the screen in the moment when somebody saves, also while it is being checked", async () => {
+  server.routes[compile] = never;
+  let answer: (response: Response) => void = () => undefined;
+  server.routes[put] = () => new Promise((resolve) => { answer = resolve; });
+  // The heading changes before anything is known about the question.
+  open(charted());
+  fireEvent.click(await screen.findByRole("button", { name: /^Number of rows/ }));
+  fireEvent.keyDown(rename("Orders"), { key: "s", ctrlKey: true });
+  await waitFor(() => { expect(server.sent(put)).toHaveLength(1); });
+  fireEvent.keyDown(rename("Orders of today"), { key: "s", ctrlKey: true });
+  expect(await toast(/An earlier save is still running/)).toBeDefined();
+  const saved = { definition: { columns: [{ alias: "orders", column: "city" }, { aggregate: "count" as const, label: "Orders" }] }, visualization: chartOf("Orders") };
+  expect(server.sent(put)).toMatchObject([saved]);
+  answer(Response.json({ ...charted(), ...built(saved.definition), visualization: saved.visualization, version: 4 }));
+  expect(await toast(/was saved/)).toBeDefined();
+  // What came after it is still there, and not saved.
+  expect(screen.getByText("Not saved")).toBeDefined();
+  press("Save");
+  await waitFor(() => { expect(server.sent(put)).toHaveLength(2); });
+  expect(server.sent(put)[1]).toMatchObject({ version: 4, definition: { columns: [{}, { label: "Orders of today" }] }, visualization: chartOf("Orders of today") });
+});
+
+it("saves nothing later because of an earlier key, after the changes were given up", async () => {
+  open();
+  fireEvent.keyDown(await screen.findByRole("combobox", { name: "Search tables" }), { key: "Enter" });
+  await screen.findByText("1 row in 0.01 s");
+  server.routes[compile] = never;
+  await pick("Add a filter", /^city/);
+  fireEvent.keyDown(screen.getByRole("button", { name: "Add a filter" }), { key: "s", ctrlKey: true });
+  // It asks for a name at once.
+  expect(await screen.findByRole("dialog", { name: "Save as a new question" })).toBeDefined();
+  press("Cancel");
+  await more("Start again");
+  expect(await screen.findByRole("combobox", { name: "Search tables" })).toBeDefined();
+  expect(screen.queryByText("Choose a table first.")).toBeNull();
+});
+
+it("saves a copy with the headings of the moment", async () => {
+  server.routes["POST /api/questions"] = () => Response.json({ ...charted(), id: "q2" }, { status: 201 });
+  open(charted());
+  await settled();
+  server.routes[compile] = never;
+  press(/^Number of rows/);
+  rename("Orders");
+  await more("Save as a new question");
+  fireEvent.click(await screen.findByRole("button", { name: "Save question" }));
+  await waitFor(() => { expect(server.sent("POST /api/questions")).toMatchObject([{ definition: { columns: [{}, { label: "Orders" }] }, visualization: chartOf("Orders") }]); });
+});
+
+it("leaves it to the server whether a question can be saved that could not be checked here", async () => {
+  server.routes[compile] = () => Response.json({ error: { code: "busy", message: "Too busy." } }, { status: 503 });
+  server.routes[put] = () => Response.json({ ...charted(), name: "Other", version: 4 });
+  open(charted());
+  await screen.findByText(/The question could not be checked/);
+  await more("Name and description");
+  fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "Other" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save question" }));
+  await waitFor(() => { expect(server.sent(put)).toMatchObject([{ name: "Other" }]); });
+  await waitFor(() => { expect(screen.queryByRole("dialog")).toBeNull(); });
+  await pick("Add a group", /^state/);
+  press("Save");
+  await waitFor(() => { expect(server.sent(put)).toHaveLength(2); });
+});
+
+it("goes on drawing the rows of an earlier query after a heading changed", async () => {
+  server.routes[run] = () => ndjson([columnsLine(["city", "text"], ["Sales", "bigint"]), ["Rome", "1"], lastLine]);
+  open(charted());
+  await settled();
+  server.routes[compile] = never;
+  press(/^Number of rows/);
+  rename("Orders");
+  expect(await screen.findByText("Rows of an earlier query")).toBeDefined();
+  expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "Sales" }).checked).toBe(true);
+  expect(screen.queryByRole("checkbox", { name: "Orders" })).toBeNull();
+  // Also after another change.
+  await pick("Add a group", /^state/);
+  expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "Sales" }).checked).toBe(true);
+  // What is chosen for these rows is meant for the columns of now.
+  fireEvent.change(screen.getByRole("combobox", { name: "Chart" }), { target: { value: "line" } });
+  press("Save");
+  await waitFor(() => { expect(server.sent(put)).toMatchObject([{ visualization: { ...chartOf("Orders"), type: "line" } }]); });
+});
+
+const twoSums = { columns: [{ alias: "orders", column: "city" }, { aggregate: "count", label: "A" }, { alias: "orders", column: "id", aggregate: "sum", label: "B" }] } as const;
+/** A is drawn. Then it is called C, and B is called A. */
+async function swapHeadings() {
+  server.routes[run] = () => ndjson([columnsLine(["city", "text"], ["A", "bigint"], ["B", "bigint"]), ["Rome", "1", "2"], lastLine]);
+  open({ ...built(twoSums), visualization: chartOf("A") });
+  await settled();
+  server.routes[compile] = never;
+  press(/^Number of rows/);
+  rename("C");
+  press(/^Sum of id/);
+  rename("A");
+}
+const drawn = () => ["A", "B"].filter((name) => screen.getByRole<HTMLInputElement>("checkbox", { name }).checked);
+
+it("draws the same column after the changes were given up", async () => {
+  await swapHeadings();
+  expect(drawn()).toEqual(["A"]);
+  await more("Discard changes");
+  await waitFor(() => { expect(screen.queryByText("Not saved")).toBeNull(); });
+  expect(drawn()).toEqual(["A"]);
+});
+
+it("draws the same column after the changes were undone by hand", async () => {
+  await swapHeadings();
+  rename("B");
+  press(/^Number of rows/);
+  rename("A");
+  expect(screen.queryByText("Not saved")).toBeNull();
+  expect(drawn()).toEqual(["A"]);
+});
+
+it("asks for another column after the only one that is drawn is gone and another got its heading", async () => {
+  server.routes[run] = (body) => {
+    const names = (definitionOf(body).columns ?? []).map(({ column, label }) => label ?? column ?? "");
+    return ndjson([columnsLine(...names.map((name): [string, string] => [name === "" ? "city" : name, name === "A" || name === "B" ? "bigint" : "text"])), ["Rome", "1", "2"].slice(0, names.length), lastLine]);
+  };
+  open({ ...built(twoSums), visualization: chartOf("A") });
+  await settled();
+  press(/^Remove Number of rows/);
+  press(/^Sum of id/);
+  rename("A");
+  await waitFor(() => { expect(ran().at(-1)?.columns).toHaveLength(2); });
+  expect(await screen.findByText("Choose at least one column with numbers to draw.")).toBeDefined();
+  expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "A" }).checked).toBe(false);
+});
+
+it("forgets the values of a question that was given up", async () => {
+  open(undefined, "explore", { connectionId: "c1" });
+  const ask = async () => {
+    fireEvent.keyDown(await screen.findByRole("combobox", { name: "Search tables" }), { key: "Enter" });
+    await screen.findByText("1 row in 0.01 s");
+    await pick("Add a filter", /^city/);
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Ask for this value each time" }));
+    return screen.findByRole<HTMLInputElement>("textbox", { name: /^city/ });
+  };
+  fireEvent.change(await ask(), { target: { value: "Rome" } });
+  await more("Start again");
+  expect((await ask()).value).toBe("");
+});
+
+it("offers what belongs together only if that is about the tables of now", async () => {
+  const join = { alias: "customers", schema: "public", table: "customers", type: "left", left_alias: "orders", left_columns: ["id"], right_columns: ["id"] } as const;
+  server.routes[choose] = () => chooses({ joins: [{ join, foreign_key: "fk", multiplies_rows: true }] });
+  open(built());
+  await settled();
+  press("Add a table");
+  const suggestion = await screen.findByRole("option", { name: /can be several for each row of orders/ });
+  let answer: (response: Response) => void = () => undefined;
+  server.routes[choose] = () => new Promise((resolve) => { answer = resolve; });
+  fireEvent.click(suggestion);
+  await waitFor(() => { expect(server.sent(choose)).toHaveLength(2); });
+  press("Add a table");
+  expect(await screen.findAllByRole("option", { name: /^customers/ })).toHaveLength(1);
+  expect(screen.queryByRole("option", { name: /for each row of orders/ })).toBeNull();
+  answer(chooses({ joins: [{ join: { ...join, alias: "customers_2" }, foreign_key: "fk", multiplies_rows: true }] }));
+  expect(await screen.findByRole("option", { name: /for each row of orders/ })).toBeDefined();
+});
+
+it("offers to count each row once only where the key belongs to one row", async () => {
+  const warned = () => works({ warnings: [{ part: "columns[0]", message: "Rows can count more than once." }] });
+  server.routes[compile] = warned;
+  const { unmount } = open(built());
+  expect(await screen.findByRole("button", { name: "Count each row of orders once" })).toBeDefined();
+  unmount();
+  // Rows of a table that inherits from this one can have the same key.
+  const [schema] = catalog.schemas;
+  const inherited = { ...catalog, schemas: [{ ...schema, tables: schema?.tables.map((table) => ({ ...table, has_children: true })) }] };
+  server.routes["GET /api/connections/c1/schema"] = () => Response.json(inherited);
+  open(built());
+  expect(await screen.findByText("Rows can count more than once.", { selector: "li p" })).toBeDefined();
+  expect(screen.queryByRole("button", { name: /^Count each row/ })).toBeNull();
+});
+
+const inside = { alias: "orders", column: "details", json_path: ["size"], json_type: "number" } as const;
+const keys = "POST /api/connections/c1/builder/json-keys";
+
+it("takes away a comparison that another type does not have", async () => {
+  server.routes[keys] = () => Response.json({ keys: [] });
+  open(built({ columns: [{ ...inside, aggregate: "minimum", window_function: "change" }] }));
+  await settled();
+  press(/^Smallest of details › size, change/);
+  fireEvent.change(screen.getByLabelText("Read it as"), { target: { value: "text" } });
+  await waitFor(() => { expect(ran()).toHaveLength(2); });
+  expect(ran()[1]?.columns).toMatchObject([{ json_type: "text", aggregate: "minimum", window_function: "" }]);
+});
+
+it("goes further into JSON where something can be inside, also if no key is known there", async () => {
+  server.routes[keys] = (body) =>
+    Response.json({ keys: (body as { path: string[] }).path.length > 0 ? [] : [{ key: "lines", types: ["array"] }, { key: "size", types: ["number", "null"] }, { key: "meta", types: ["null"] }] });
+  open(built({ filters: [{ alias: "orders", column: "details", operator: "is_empty" }] }));
+  await settled();
+  press(/^details has no value/);
+  fireEvent.click(await screen.findByRole("button", { name: "Choose a value inside" }));
+  fireEvent.click(await screen.findByRole("option", { name: /^size/ }));
+  await waitFor(() => { expect(server.sent(keys)).toHaveLength(2); });
+  await screen.findByText("details › size", { selector: "p span" });
+  expect(screen.queryByPlaceholderText("Name of the value")).toBeNull();
+  press("Remove size");
+  fireEvent.click(await screen.findByRole("button", { name: "Choose a value inside" }));
+  fireEvent.click(await screen.findByRole("option", { name: /^meta/ }));
+  expect(await screen.findByLabelText("Value inside")).toBeDefined();
+  press("Remove meta");
+  fireEvent.click(await screen.findByRole("button", { name: "Choose a value inside" }));
+  fireEvent.click(await screen.findByRole("option", { name: /^lines/ }));
+  const field = await screen.findByLabelText("Position in the list, from 0");
+  fireEvent.change(field, { target: { value: "0" } });
+  press("Use");
+  expect(await screen.findByText("details › lines › 0", { selector: "p span" })).toBeDefined();
+  // Nothing is known about this one, so it can have values inside too.
+  fireEvent.change(await screen.findByLabelText("Value inside"), { target: { value: "sku" } });
+  press("Use");
+  await waitFor(() => { expect(definitionOf(server.sent(compile).at(-1)).filters).toMatchObject([{ json_path: ["lines", "0", "sku"] }]); });
+});
+
+it("goes into a key without a name", async () => {
+  server.routes[keys] = (body) => Response.json({ keys: (body as { path: string[] }).path.length > 0 ? [] : [{ key: "", types: ["string"] }] });
+  open(built({ filters: [{ alias: "orders", column: "details", operator: "is_empty" }] }));
+  await settled();
+  press(/^details has no value/);
+  fireEvent.click(await screen.findByRole("button", { name: "Choose a value inside" }));
+  fireEvent.click(await screen.findByRole("option", { name: /^\(empty\)/ }));
+  await waitFor(() => { expect(definitionOf(server.sent(compile).at(-1)).filters).toMatchObject([{ json_path: [""] }]); });
+  expect(screen.getByText("details › (empty)", { selector: "p span" })).toBeDefined();
+  expect(screen.getByRole("button", { name: "Remove (empty)" })).toBeDefined();
+  expect(screen.getByRole("button", { name: /^details › \(empty\) contains/ })).toBeDefined();
+});
+
+it("tells apart tables of another schema, and a table under another name", async () => {
+  const join = { alias: "customers", schema: "crm", table: "customers", type: "left", left_alias: "orders", left_columns: ["id"], right_columns: ["id"] } as const;
+  server.routes[choose] = () => chooses({ joins: [{ join, foreign_key: "fk", multiplies_rows: false }, { join: { ...join, schema: "public" }, foreign_key: "fk2", multiplies_rows: false }] });
+  open(built({ source: { alias: "orders_2", schema: "public", table: "orders" } }));
+  await settled();
+  expect(screen.getByText("orders_2", { selector: "small" })).toBeDefined();
+  await waitFor(() => { expect(server.sent(choose)).not.toEqual([]); });
+  press("Add a table");
+  await waitFor(() => { expect(screen.getAllByRole("option", { name: /each row|belongs/ }).filter(({ textContent }) => textContent.includes("crm"))).toHaveLength(1); });
+});
+
+it("asks for a moment if the value has a time, however that is written", async () => {
+  server.routes[choose] = () => chooses({ types: { 2: { aggregates: [], operators: [{ operator: "less", operands: "one", parameter_types: ["date", "timestamp"] }] } } });
+  open(built({ filters: [{ alias: "orders", column: "city", operator: "less", operands: ["2026-01-31 10:00"] }] }));
+  await settled();
+  press(/^city is less than/);
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Ask for this value each time" }));
+  await waitFor(() => { expect(server.sent(compile).at(-1)).toMatchObject({ parameters: [{ type: "timestamp", default_value: "2026-01-31 10:00" }] }); });
+});
+
+it("lets people continue a path that was saved", async () => {
+  server.routes[keys] = () => Response.json({ keys: [] });
+  open(built({ filters: [{ alias: "orders", column: "details", json_path: ["lines"], json_type: "text", operator: "is_empty" }] }));
+  await settled();
+  press(/^details › lines has no value/);
+  expect(await screen.findByLabelText("Value inside")).toBeDefined();
+});
+
+it("does not show a JSON column as chosen because of a value inside of it", async () => {
+  open(built({ columns: [inside] }));
+  await settled();
+  press("Choose columns");
+  const option = await screen.findByRole("option", { name: /^details/ });
+  expect(option.getAttribute("aria-selected")).toBe("false");
+  fireEvent.click(option);
+  await waitFor(() => { expect(ran().at(-1)?.columns).toMatchObject([{ json_path: ["size"] }, { column: "details", json_path: [] }]); });
+  expect(screen.getByRole("option", { name: /^details/ }).getAttribute("aria-selected")).toBe("true");
+});
+
+const asksForCity = () => testQuestion({
+  ...built({ filters: [{ alias: "orders", column: "city", operator: "equals", parameter: "city" }] }),
+  parameters: [{ name: "city", label: "City", type: "text", default_value: "Rome", required: false }],
+});
+
+it("asks again when the default of a parameter changes, and not for its label", async () => {
+  open(asksForCity());
+  await settled();
+  press(/^city is \(asks for City\)/);
+  fireEvent.change(screen.getByLabelText("Label (optional)"), { target: { value: "Town" } });
+  await waitFor(() => { expect(server.sent(compile)).toHaveLength(2); });
+  fireEvent.change(screen.getByLabelText(/^Default/), { target: { value: "Oslo" } });
+  await waitFor(() => { expect(server.sent(run)).toHaveLength(2); });
+  expect(server.sent(run)[1]).toMatchObject({ parameters: [{ label: "Town", default_value: "Oslo" }], values: { city: "Oslo" } });
+});
+
+it("lets a slow query end instead of starting another one with each change", async () => {
+  let now = 1000;
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  const answers: ((response: Response) => void)[] = [];
+  server.routes[run] = () => new Promise((resolve) => { answers.push(resolve); });
+  const known = (text: string) => screen.findByText(text, { selector: "li p" });
+  server.routes[compile] = (body) => works({ warnings: [{ part: "columns[0]", message: `${String(definitionOf(body).columns?.length)} are known.` }] });
+  open(built());
+  await known("1 are known.");
+  expect(ran()).toHaveLength(1);
+  // It is not slow yet, so the change replaces it.
+  now += 3000;
+  await pick("Add a group", /^city/);
+  await waitFor(() => { expect(ran()).toHaveLength(2); });
+  // The two together already took too long.
+  now += 3000;
+  await pick("Add a group", /^state/);
+  await known("3 are known.");
+  expect(ran()).toHaveLength(2);
+  await act(async () => {
+    answers[1]?.(ndjson([columnsLine(["n", "integer"]), ["1"], { ...lastLine, duration_ms: 9000 }]));
+    await Promise.resolve();
+  });
+  expect(await screen.findByText(/changes wait until you press Run/)).toBeDefined();
+  expect(ran()).toHaveLength(2);
+});

@@ -123,7 +123,7 @@ func TestInvalidQuestions(t *testing.T) {
 	for code, changes := range map[string][][]any{
 		"invalid_name":          {{"name", ""}, {"name", strings.Repeat("é", 201)}},
 		"invalid_description":   {{"description", strings.Repeat("a", 2001)}, {"description", "\x00"}},
-		"invalid_kind":          {{"kind", ""}, {"kind", "builder"}},
+		"invalid_kind":          {{"kind", ""}, {"kind", "builder"}, {"kind", "map"}, {"definition", countItems}},
 		"invalid_sql":           {{"sql", ""}, {"sql", strings.Repeat("a", 100_001)}, {"sql", "SELECT '\x00'"}},
 		"undeclared_parameter":  {{"sql", "SELECT {{a}}"}},
 		"invalid_visualization": {{"visualization", object{}}, {"visualization", chart("type", "map")}, {"visualization", chart("x_column", nil)}, {"visualization", chart("series", []object{})}, {"visualization", chart("stacked", true)}, {"visualization", chart("type", "table")}, {"visualization", chart("series", []object{{"column": "y", "color": 9}})}},

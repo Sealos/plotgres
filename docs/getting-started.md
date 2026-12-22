@@ -73,7 +73,7 @@ Press **Test connection**. Plotgres signs in and looks at what the role may do.
 
 ## Ask a first question
 
-A question is a saved query, with a table or a chart. Press **Write SQL** beside the connection. On the left you see the tables. Enter:
+A question is a saved query, with a table or a chart. This one is written in SQL. **New question** beside the connection [builds one without SQL](daily-use.md#questions-without-sql). Press **Write SQL** beside the connection. On the left you see the tables. Enter:
 
 ```sql
 SELECT date_trunc('month', ordered_at)::date AS month, count(*) AS orders
@@ -136,7 +136,7 @@ The role says what someone may do in Plotgres. The access level says what they m
 |---|---|
 | None | nothing. On a dashboard, a card of this connection says "No access" |
 | View | open and run saved questions, enter values for their parameters, and export the result. The SQL stays hidden |
-| Explore | for editors, also see the tables and columns |
+| Explore | for editors, also see the tables and columns, and build questions without SQL. They see the SQL of those questions |
 | SQL | for editors, also write and run their own SQL, and save, change and delete questions |
 
 - A viewer never gets more than View, whatever the level says.

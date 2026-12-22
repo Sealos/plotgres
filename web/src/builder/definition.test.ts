@@ -1,0 +1,214 @@
+import { describe, expect, it } from "vitest";
+
+import type { Catalog } from "../sql/catalog";
+import {
+  addColumn,
+  addGroup,
+  addJoin,
+  addSummary,
+  changeSource,
+  type Column,
+  columnNames,
+  cutName,
+  type Definition,
+  findTable,
+  firstRows,
+  freeAlias,
+  guessPair,
+  fromSent,
+  isDefinition,
+  moveColumn,
+  newColumn,
+  newFilter,
+  parameterName,
+  removeColumns,
+  removeJoin,
+  setAllColumns,
+  startWith,
+  tablesOf,
+} from "./definition";
+import cases from "./column-names.json";
+import { describeDefinition, filterName, matchWords } from "./words";
+
+const columns = (...names: string[]) => names.map((name, index) => ({ name, position: index + 1, type: "text", type_oid: 25 }));
+const table = (name: string, ...names: string[]) => ({ name, kind: "table" as const, columns: columns(...names) });
+const orders = table("orders", "id", "customer_id", "status", "total");
+const customers = table("customers", "id", "name", "status");
+const catalog: Catalog = {
+  loaded_at: "",
+  schemas: [{ name: "public", tables: [orders, customers, table("orders_new", "id", "customer_id", "status", "amount"), table("events", "at")] }],
+  types: { 25: { category: "text" } },
+};
+const toCustomers = {
+  alias: "customers", schema: "public", table: "customers", type: "left" as const, left_alias: "orders",
+  left_columns: ["customer_id"], right_columns: ["id"],
+};
+const start = startWith("public", orders);
+const tables = (definition: Definition) => tablesOf(catalog, definition);
+const count = newColumn({ aggregate: "count" });
+const status = newColumn({ alias: "orders", column: "status" });
+/** The columns and what they are sorted by, in few words. */
+const shape = ({ columns: all, sorts }: Definition) => ({
+  columns: all.map(({ column, aggregate, label }) => [aggregate, column, label].filter((text) => text !== "").join(" ")),
+  sorts: sorts.map(({ column, descending }) => `${String(column)} ${descending ? "down" : "up"}`),
+});
+
+describe("a question", () => {
+  it("starts with the first rows of a table", () => {
+    expect(shape(start)).toEqual({ columns: ["id", "customer_id", "status", "total"], sorts: [] });
+    expect(start.row_limit).toBe(firstRows);
+    const wide = startWith("public", table("wide", ...Array.from({ length: 80 }, (_, index) => `c${String(index)}`)));
+    expect(wide.columns).toHaveLength(50);
+  });
+
+  it("counts for each group, the most first, without another click", () => {
+    const next = addGroup(start, status);
+    expect(shape(next)).toEqual({ columns: ["status", "count"], sorts: ["1 down"] });
+    expect(next.row_limit).toBe(0);
+  });
+
+  it("puts time in its order, and later groups before the calculations", () => {
+    const monthly = addGroup(addSummary(start, count), newColumn({ alias: "orders", column: "at", time_bucket: "month" }));
+    expect(shape(monthly)).toEqual({ columns: ["at", "count"], sorts: ["0 up"] });
+    expect(shape(addGroup(monthly, status))).toEqual({ columns: ["at", "status", "count"], sorts: ["0 up"] });
+  });
+
+  it("lists rows again after the last calculation is gone", () => {
+    const next = removeColumns(addGroup(start, status), ({ aggregate }) => aggregate !== "", tables(start));
+    expect(next).toEqual(start);
+  });
+
+  it("keeps the sorts at their columns", () => {
+    const sorted = { ...start, sorts: [{ column: 3, descending: true }, { column: 1, descending: false }] };
+    expect(shape(removeColumns(sorted, (_, index) => index === 1, tables(sorted)))).toEqual({ columns: ["id", "status", "total"], sorts: ["2 down"] });
+    expect(shape(moveColumn(sorted, 3, -1))).toEqual({ columns: ["id", "customer_id", "total", "status"], sorts: ["2 down", "1 up"] });
+    expect(shape(addColumn(sorted, status)).sorts).toEqual(["3 down", "1 up"]);
+    // Groups stay before calculations.
+    const grouped = addGroup(start, status);
+    expect(moveColumn(grouped, 0, 1)).toBe(grouped);
+    expect(moveColumn(grouped, 0, -1)).toBe(grouped);
+  });
+
+  it("lists all columns or none of a table without touching the others", () => {
+    const some = { ...start, columns: [newColumn({ alias: "orders", column: "total", label: "Total" })], sorts: [{ column: 0, descending: true }] };
+    const all = setAllColumns(some, "orders", tables(some), true);
+    expect(shape(all)).toEqual({ columns: ["total Total", "id", "customer_id", "status"], sorts: ["0 down"] });
+    const joined = addJoin(all, toCustomers, customers);
+    expect(shape(setAllColumns(joined, "customers", tables(joined), false))).toEqual(shape(all));
+  });
+
+  it("gets the columns of a joined table, and tells apart those with the same name", () => {
+    const joined = addJoin(start, toCustomers, customers);
+    expect(shape(joined).columns).toEqual(["id", "customer_id", "status", "total", "name", "status customers status"]);
+    expect(freeAlias(joined, "customers")).toBe("customers_2");
+    const chained = {
+      ...addJoin(joined, { ...toCustomers, alias: "customers_2", left_alias: "customers" }, customers),
+      filters: [newFilter({ alias: "customers_2", column: "name", operator: "is_empty" }), newFilter({ alias: "orders", column: "id", operator: "is_empty" })],
+    };
+    // The second one belongs to the first, so it goes with it.
+    const removed = removeJoin(chained, 0, tables(chained));
+    expect(removed.joins).toEqual([]);
+    expect(removed.filters.map(({ alias }) => alias)).toEqual(["orders"]);
+    expect(shape(removed)).toEqual(shape(start));
+  });
+
+  it("is repaired with a similar table, and starts again with another one", () => {
+    const other = (name: string) => findTable(catalog, { schema: "public", table: name }) ?? orders;
+    const old = { ...start, source: { ...start.source, table: "orders_old" } };
+    expect(changeSource(old, "public", other("orders_new"), tables(old))).toEqual({
+      ...start,
+      source: { alias: "orders_new", schema: "public", table: "orders_new" },
+      columns: start.columns.map((column) => ({ ...column, alias: "orders_new" })),
+    });
+    expect(changeSource(old, "public", other("events"), tables(old)).columns).toHaveLength(1);
+    expect(changeSource(start, "public", customers, tables(start))).toEqual(startWith("public", customers));
+    const counted = addSummary(start, count);
+    expect(changeSource(counted, "public", customers, tables(counted))).toEqual({ ...counted, source: { alias: "customers", schema: "public", table: "customers" } });
+  });
+
+  it("takes the name of the table it is about, wherever it is used", () => {
+    // A question that works with both tables.
+    const joined = {
+      ...addJoin(addGroup(start, status), { ...toCustomers, alias: "customers", left_columns: ["id"] }, customers),
+      filters: [newFilter({ alias: "orders", column: "status", operator: "is_empty" }), newFilter({ alias: "customers", column: "name", operator: "is_empty" })],
+    };
+    const next = changeSource(joined, "public", customers, tables(joined));
+    expect(next.source).toEqual({ alias: "customers_2", schema: "public", table: "customers" });
+    expect(next.joins).toEqual([{ ...joined.joins[0], left_alias: "customers_2" }]);
+    expect(next.columns.map(({ alias }) => alias)).toEqual(["customers_2", ""]);
+    expect(next.filters.map(({ alias }) => alias)).toEqual(["customers_2", "customers"]);
+  });
+
+  it("is the same text however it arrives", () => {
+    const filter = newFilter({ operator: "equals", operands: ["paid"], column: "status", alias: "orders" });
+    const definition = { ...addGroup(addJoin(start, toCustomers, customers), status), filters: [filter] };
+    const sent = {
+      row_limit: 0, sorts: [{ descending: true, column: 1 }], filters: [{ operator: "equals", column: "status", operands: ["paid"], alias: "orders" }],
+      columns: [{ column: "status", alias: "orders" }, { aggregate: "count" }],
+      joins: [{ right_columns: ["id"], left_columns: ["customer_id"], left_alias: "orders", type: "left", table: "customers", schema: "public", alias: "customers" }], source: { table: "orders", schema: "public", alias: "orders" },
+    } as const;
+    expect(JSON.stringify(fromSent(sent))).toBe(JSON.stringify(definition));
+    expect(JSON.stringify(fromSent(definition))).toBe(JSON.stringify(definition));
+    expect([isDefinition(definition), isDefinition({ ...definition, sorts: undefined }), isDefinition(null)]).toEqual([true, false, false]);
+  });
+});
+
+it("guesses how tables belong together only from names that say so", () => {
+  const visits = table("visits", "id", "customer_id");
+  expect(guessPair(visits, customers)).toEqual(["customer_id", "id"]);
+  expect(guessPair(customers, visits)).toEqual(["id", "customer_id"]);
+  expect(guessPair(visits, table("letters", "id", "customer_id"))).toEqual(["customer_id", "customer_id"]);
+  expect(guessPair(customers, table("events", "id", "name"))).toEqual(["", ""]);
+});
+
+it.each(cases)("names $name as the server does", ({ columns: sent, names }) => {
+  expect(columnNames(sent.map((column) => newColumn(column as Partial<Column>)))).toEqual(names);
+});
+
+it("gives every column of a joined table a heading of its own, also if its name is long", () => {
+  const name = "t".repeat(63);
+  const long = table(name, "id", "name", "status");
+  const once = startWith("public", long);
+  const joined = addJoin(once, { ...toCustomers, alias: freeAlias(once, name), table: name, left_alias: name, left_columns: ["id"] }, long);
+  const headings = joined.columns.map(({ label }) => label).filter((label) => label !== "");
+  expect(new Set(headings).size).toBe(2);
+  expect(headings.every((label) => label.length <= 63)).toBe(true);
+});
+
+it("cuts names only between characters, where PostgreSQL would cut them", () => {
+  expect(cutName("ä".repeat(40))).toBe("ä".repeat(31));
+  expect(cutName("short")).toBe("short");
+  // An alias must fit too, with the number that tells it from others.
+  for (const name of ["t".repeat(63), "ä".repeat(31)]) {
+    const long = startWith("public", table(name, "id"));
+    const second = freeAlias(long, name);
+    expect(second).toMatch(/^(t{61}|ä{30})_2$/);
+    const third = freeAlias({ ...long, joins: [{ ...toCustomers, alias: second }] }, name);
+    expect(third).toMatch(/^(t{61}|ä{30})_3$/);
+  }
+});
+
+it("names parameters after their column", () => {
+  expect(parameterName("Größe (cm)", new Set())).toBe("gro_e_cm");
+  expect(parameterName("2025", new Set())).toBe("_2025");
+  expect(parameterName("希望日", new Set(["value"]))).toBe("value_2");
+});
+
+it("says in words what a question asks", () => {
+  const between = newFilter({ alias: "orders", column: "at", operator: "between", operands: ["2026-01-01", "2026-01-31T10:00"] });
+  expect(filterName(between, start, "timestamp")).toBe("at is between 2026-01-01 and 2026-01-31 10:00");
+  expect(filterName(newFilter({ alias: "orders", column: "at", operator: "greater_or_equal", parameter: "since" }), start, "date", () => "Since"))
+    .toBe("at is on or after (asks for Since)");
+  expect(describeDefinition({ ...addGroup(start, status), filters: [between], row_limit: 1000 })).toBe(
+    "Table: orders\nSummarize: Number of rows\nFor each: status\nFilter: at is between 2026-01-01 and 2026-01-31 10:00\nAt most 1,000 rows",
+  );
+});
+
+it("tells joins of the same table apart by the column that refers to the other", () => {
+  const games = { left_alias: "teams", left_columns: ["id"], right_columns: ["home_team_id"] };
+  expect(matchWords(games, true, false)).toBe("can be several for each row of teams, by home_team_id");
+  expect(matchWords({ ...games, right_columns: ["guest_team_id"] }, true, false)).toBe("can be several for each row of teams, by guest_team_id");
+  // A key that is also unique.
+  expect(matchWords(games, false, false)).toBe("at most one for each row of teams, by home_team_id");
+  expect(matchWords({ left_alias: "games", left_columns: ["home_team_id"], right_columns: ["id"] }, false, true)).toBe("at most one for each row of games, by home_team_id");
+});

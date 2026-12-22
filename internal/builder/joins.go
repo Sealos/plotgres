@@ -200,6 +200,33 @@ func (b *compiler) warnings() []Warning {
 	return warnings
 }
 
+// MultiplyingJoins returns the indexes of the joins that can find several rows for one
+// row on their left. It leaves out those whose tables or columns do not exist, about
+// which nothing is known, and does not mind problems elsewhere in the definition.
+func MultiplyingJoins(c *catalog.Catalog, d Definition) []int {
+	found := []int{}
+	tables := map[string]*catalog.Table{d.Source.Alias: findTable(c, d.Source.Schema, d.Source.Table)}
+	for i, join := range d.Joins[:min(len(d.Joins), maxJoins)] {
+		left, right := tables[join.LeftAlias], findTable(c, join.Schema, join.Table)
+		tables[join.Alias] = right
+		if left == nil || right == nil || len(join.LeftColumns) != len(join.RightColumns) ||
+			!hasColumns(left, join.LeftColumns) || !hasColumns(right, join.RightColumns) {
+			continue
+		}
+		if !isUnique(c, right, join.RightColumns, left, join.LeftColumns) {
+			found = append(found, i)
+		}
+	}
+	return found
+}
+
+func hasColumns(table *catalog.Table, names []string) bool {
+	return !slices.ContainsFunc(names, func(name string) bool {
+		_, ok := findColumn(table, name)
+		return !ok
+	})
+}
+
 // multipliedBy returns an alias whose rows can repeat those of start, or nothing. The
 // walk does not go back to where it came from.
 func (b *compiler) multipliedBy(start, from string) string {
