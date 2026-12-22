@@ -77,13 +77,14 @@ What the schema cannot check, or could only report by printing a secret value.
 {{- range $id, $provider := .Values.signIn }}
 {{- if kindIs "map" $provider }}
 {{- $path := printf "signIn.%s" $id }}
-{{- if gt (compact (list .clientSecret .existingSecret.name .clientSecretFile) | len) 1 }}
+{{- $existing := (.existingSecret | default dict).name }}
+{{- if gt (compact (list .clientSecret $existing .clientSecretFile) | len) 1 }}
 {{- fail (printf "\n\nSet only one of %s.clientSecret, %s.existingSecret.name and %s.clientSecretFile." $path $path $path) }}
 {{- end }}
 {{- if and .clientSecretFile (not (regexMatch "^/[^=,\\s]+$" .clientSecretFile)) }}
 {{- fail (printf "\n\n%s.clientSecretFile must be the absolute path of a file in the container, and not the secret itself." $path) }}
 {{- end }}
-{{- $secret := or .clientSecret .existingSecret.name .clientSecretFile }}
+{{- $secret := or .clientSecret $existing .clientSecretFile }}
 {{- if and $secret (not .clientId) }}
 {{- fail (printf "\n\n%s also needs clientId." $path) }}
 {{- end }}
@@ -97,17 +98,18 @@ What the schema cannot check, or could only report by printing a secret value.
 {{- end }}
 
 {{- $own := include "plotgres.secretName" . }}
+{{- $signIn := .Values.signIn | default dict }}
 {{- range $path, $given := dict
   "database.existingSecret" (list .Values.database.existingSecret "DATABASE_URL")
   "database.passwordSecret" (list .Values.database.passwordSecret "password")
   "encryptionKey.existingSecret" (list .Values.encryptionKey.existingSecret "PLOTGRES_ENCRYPTION_KEY")
   "previousEncryptionKeys.existingSecret" (list .Values.previousEncryptionKeys.existingSecret "PLOTGRES_PREVIOUS_ENCRYPTION_KEYS")
-  "signIn.oidc.existingSecret" (list .Values.signIn.oidc.existingSecret "PLOTGRES_OIDC_CLIENT_SECRET")
-  "signIn.google.existingSecret" (list .Values.signIn.google.existingSecret "PLOTGRES_GOOGLE_CLIENT_SECRET")
-  "signIn.microsoft.existingSecret" (list .Values.signIn.microsoft.existingSecret "PLOTGRES_MICROSOFT_CLIENT_SECRET")
+  "signIn.oidc.existingSecret" (list ($signIn.oidc | default dict).existingSecret "PLOTGRES_OIDC_CLIENT_SECRET")
+  "signIn.google.existingSecret" (list ($signIn.google | default dict).existingSecret "PLOTGRES_GOOGLE_CLIENT_SECRET")
+  "signIn.microsoft.existingSecret" (list ($signIn.microsoft | default dict).existingSecret "PLOTGRES_MICROSOFT_CLIENT_SECRET")
 }}
-{{- $secret := index $given 0 }}
-{{- if and (not $secret.name) (ne $secret.key (index $given 1)) }}
+{{- $secret := index $given 0 | default dict }}
+{{- if and (not $secret.name) $secret.key (ne $secret.key (index $given 1)) }}
 {{- fail (printf "\n\n%s.key is used only together with %s.name." $path $path) }}
 {{- end }}
 {{- if eq $secret.name $own }}

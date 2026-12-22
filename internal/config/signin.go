@@ -40,7 +40,8 @@ type OpenIDProvider struct {
 	Issuer       string
 	ClientID     string
 	ClientSecret Secret
-	// AllowedDomains are whose people can sign in. Empty means everyone at the provider.
+	// AllowedDomains are whose people can sign in. Empty means everyone at the provider,
+	// but then an email connects nobody to an account that exists.
 	AllowedDomains []string
 	// Tenants are only for Microsoft, which always has one.
 	Tenants []string
@@ -80,11 +81,9 @@ func signIn(getenv func(string) string) (SignIn, error) {
 	}
 	// Otherwise nobody could connect their account to a provider: without passwords, only
 	// an email that the provider may vouch for does that.
-	if s.PasswordsOff && len(errs) == 0 && !slices.ContainsFunc(s.Providers, func(p OpenIDProvider) bool {
-		return len(p.AllowedDomains) > 0 || slices.ContainsFunc(p.Tenants, func(tenant string) bool { return tenant != PersonalTenant })
-	}) {
+	if s.PasswordsOff && len(errs) == 0 && !slices.ContainsFunc(s.Providers, func(p OpenIDProvider) bool { return len(p.AllowedDomains) > 0 }) {
 		errs = append(errs, errors.New(switchName+" can be false only with a provider that can find the accounts of people by their email: "+
-			"set PLOTGRES_OIDC_ALLOWED_DOMAINS or PLOTGRES_GOOGLE_ALLOWED_DOMAINS, or a tenant of an organization in PLOTGRES_MICROSOFT_TENANTS"))
+			"set PLOTGRES_OIDC_ALLOWED_DOMAINS, PLOTGRES_GOOGLE_ALLOWED_DOMAINS or PLOTGRES_MICROSOFT_ALLOWED_DOMAINS"))
 	}
 	return s, errors.Join(errs...)
 }
@@ -152,6 +151,7 @@ func openIDProvider(getenv func(string) string, id string) (provider OpenIDProvi
 	case Microsoft:
 		p.Name = "Microsoft"
 		p.Tenants = v.list("TENANTS")
+		p.AllowedDomains = v.list("ALLOWED_DOMAINS")
 	}
 	p.DefaultRole = v.text("DEFAULT_ROLE")
 	p.Settings = v.found
@@ -201,6 +201,9 @@ func openIDProvider(getenv func(string) string, id string) (provider OpenIDProvi
 				errs = append(errs, fmt.Errorf("%sTENANTS must be a comma-separated list of directory (tenant) IDs such as "+
 					"72f988bf-86f1-41af-91ab-2d7cd011db47, or consumers for personal accounts, got %q", v.prefix, tenant))
 			}
+		}
+		if len(p.AllowedDomains) > 0 && len(p.Tenants) > 0 && !slices.ContainsFunc(p.Tenants, func(tenant string) bool { return tenant != PersonalTenant }) {
+			errs = append(errs, fmt.Errorf("%sALLOWED_DOMAINS needs the tenant of an organization in %sTENANTS: the email of a personal account proves nothing", v.prefix, v.prefix))
 		}
 	}
 	switch p.DefaultRole {

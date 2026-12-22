@@ -245,6 +245,7 @@ func TestLoadSignIn(t *testing.T) {
 		"PLOTGRES_GOOGLE_CLIENT_ID": "b", "PLOTGRES_GOOGLE_CLIENT_SECRET_FILE": path,
 		"PLOTGRES_MICROSOFT_CLIENT_ID": "c", "PLOTGRES_MICROSOFT_CLIENT_SECRET": "hunter2",
 		"PLOTGRES_MICROSOFT_TENANTS": "72F988BF-86f1-41af-91ab-2d7cd011db47,consumers",
+		"PLOTGRES_MICROSOFT_ALLOWED_DOMAINS": "Example.com",
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -261,7 +262,7 @@ func TestLoadSignIn(t *testing.T) {
 	if string(google.ClientSecret.Reveal()) != "hunter2" || google.DefaultRole != "" {
 		t.Errorf("Google = %+v", google)
 	}
-	if !slices.Equal(microsoft.Tenants, []string{"72f988bf-86f1-41af-91ab-2d7cd011db47", PersonalTenant}) {
+	if !slices.Equal(microsoft.Tenants, []string{"72f988bf-86f1-41af-91ab-2d7cd011db47", PersonalTenant}) || !slices.Equal(microsoft.AllowedDomains, []string{"example.com"}) {
 		t.Errorf("Microsoft = %+v", microsoft)
 	}
 	shown, err := json.Marshal(cfg.SignIn)
@@ -277,6 +278,10 @@ func TestLoadRejectsSignIn(t *testing.T) {
 	google := map[string]string{"PLOTGRES_PUBLIC_URL": "https://plotgres.example", "PLOTGRES_GOOGLE_CLIENT_ID": "a", "PLOTGRES_GOOGLE_CLIENT_SECRET": "hunter2"}
 	openID := map[string]string{"PLOTGRES_PUBLIC_URL": "https://plotgres.example", "PLOTGRES_OIDC_ISSUER": "https://login.example.com", "PLOTGRES_OIDC_CLIENT_ID": "a", "PLOTGRES_OIDC_CLIENT_SECRET": "hunter2"}
 	microsoft := map[string]string{"PLOTGRES_PUBLIC_URL": "https://plotgres.example", "PLOTGRES_MICROSOFT_CLIENT_ID": "a", "PLOTGRES_MICROSOFT_CLIENT_SECRET": "hunter2"}
+	tenants := maps.Clone(microsoft)
+	tenants["PLOTGRES_MICROSOFT_TENANTS"] = "72f988bf-86f1-41af-91ab-2d7cd011db47"
+	personal := maps.Clone(microsoft)
+	personal["PLOTGRES_MICROSOFT_TENANTS"] = "consumers"
 	for name, test := range map[string]struct {
 		base            map[string]string
 		variable, value string
@@ -299,6 +304,9 @@ func TestLoadRejectsSignIn(t *testing.T) {
 		"no tenant":              {microsoft, "PLOTGRES_MICROSOFT_TENANTS", "", "PLOTGRES_MICROSOFT_TENANTS is required"},
 		"every tenant":           {microsoft, "PLOTGRES_MICROSOFT_TENANTS", "common", `"common"`},
 		"only personal accounts": {microsoft, "PLOTGRES_MICROSOFT_TENANTS", "consumers", ""},
+		"a tenant proves no email": {tenants, "PLOTGRES_PASSWORD_SIGN_IN", "false", "PLOTGRES_MICROSOFT_ALLOWED_DOMAINS"},
+		"new people of a tenant":   {tenants, "PLOTGRES_MICROSOFT_DEFAULT_ROLE", "viewer", ""},
+		"domains of nobody":        {personal, "PLOTGRES_MICROSOFT_ALLOWED_DOMAINS", "example.com", "needs the tenant of an organization"},
 		"not a boolean":          {nil, "PLOTGRES_PASSWORD_SIGN_IN", "no", "PLOTGRES_PASSWORD_SIGN_IN must be true or false"},
 		"no way to sign in":      {nil, "PLOTGRES_PASSWORD_SIGN_IN", "false", "PLOTGRES_PASSWORD_SIGN_IN can be false only"},
 		"nobody can be found":    {google, "PLOTGRES_PASSWORD_SIGN_IN", "false", "PLOTGRES_PASSWORD_SIGN_IN can be false only"},

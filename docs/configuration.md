@@ -47,6 +47,7 @@ All of these are optional. [Sign-in providers](sign-in.md) explains them step by
 | `PLOTGRES_MICROSOFT_CLIENT_SECRET` | required, or the file | Client secret |
 | `PLOTGRES_MICROSOFT_CLIENT_SECRET_FILE` | none | Path of a file that contains it. Set this or the variable above, not both |
 | `PLOTGRES_MICROSOFT_TENANTS` | required | Comma-separated directory (tenant) IDs whose people can sign in. `consumers` stands for personal accounts |
+| `PLOTGRES_MICROSOFT_ALLOWED_DOMAINS` | everyone in the tenants | Comma-separated domains. Only people with a verified email there can sign in, and the email connects them to their account. [Set it if the directory has guests](sign-in.md#microsoft) |
 | `PLOTGRES_MICROSOFT_DEFAULT_ROLE` | none | `viewer` or `editor`, for people who sign in for the first time. Without it, only people whom an administrator added can sign in |
 
 These are all the settings of the server. The limits of queries are not here: an administrator sets them for each connection, in Plotgres.

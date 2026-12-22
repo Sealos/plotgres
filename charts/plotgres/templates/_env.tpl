@@ -78,11 +78,13 @@ a test there fails if one is missing. Secret values are only referenced.
   value: {{ . | quote }}
 {{- end }}
 {{- end }}
-{{- if kindIs "bool" .Values.signIn.passwords }}
+{{- /* Upgrades with --reuse-values from 0.1.0 do not have signIn, or only a part of it. */}}
+{{- $signIn := .Values.signIn | default dict }}
+{{- if kindIs "bool" $signIn.passwords }}
 - name: PLOTGRES_PASSWORD_SIGN_IN
-  value: {{ .Values.signIn.passwords | quote }}
+  value: {{ $signIn.passwords | quote }}
 {{- end }}
-{{- with .Values.signIn.oidc }}
+{{- with $signIn.oidc }}
 {{- with .issuer }}
 - name: PLOTGRES_OIDC_ISSUER
   value: {{ . | quote }}
@@ -106,12 +108,12 @@ a test there fails if one is missing. Secret values are only referenced.
 {{- if .clientSecretFile }}
 - name: PLOTGRES_OIDC_CLIENT_SECRET_FILE
   value: {{ .clientSecretFile | quote }}
-{{- else if or .clientSecret .existingSecret.name }}
+{{- else if or .clientSecret (.existingSecret | default dict).name }}
 - name: PLOTGRES_OIDC_CLIENT_SECRET
   {{- include "plotgres.secretRef" (list .existingSecret $secret "PLOTGRES_OIDC_CLIENT_SECRET") | nindent 2 }}
 {{- end }}
 {{- end }}
-{{- with .Values.signIn.google }}
+{{- with $signIn.google }}
 {{- with .clientId }}
 - name: PLOTGRES_GOOGLE_CLIENT_ID
   value: {{ . | quote }}
@@ -127,18 +129,22 @@ a test there fails if one is missing. Secret values are only referenced.
 {{- if .clientSecretFile }}
 - name: PLOTGRES_GOOGLE_CLIENT_SECRET_FILE
   value: {{ .clientSecretFile | quote }}
-{{- else if or .clientSecret .existingSecret.name }}
+{{- else if or .clientSecret (.existingSecret | default dict).name }}
 - name: PLOTGRES_GOOGLE_CLIENT_SECRET
   {{- include "plotgres.secretRef" (list .existingSecret $secret "PLOTGRES_GOOGLE_CLIENT_SECRET") | nindent 2 }}
 {{- end }}
 {{- end }}
-{{- with .Values.signIn.microsoft }}
+{{- with $signIn.microsoft }}
 {{- with .clientId }}
 - name: PLOTGRES_MICROSOFT_CLIENT_ID
   value: {{ . | quote }}
 {{- end }}
 {{- with .tenants }}
 - name: PLOTGRES_MICROSOFT_TENANTS
+  value: {{ join "," . | quote }}
+{{- end }}
+{{- with .allowedDomains }}
+- name: PLOTGRES_MICROSOFT_ALLOWED_DOMAINS
   value: {{ join "," . | quote }}
 {{- end }}
 {{- with .defaultRole }}
@@ -148,7 +154,7 @@ a test there fails if one is missing. Secret values are only referenced.
 {{- if .clientSecretFile }}
 - name: PLOTGRES_MICROSOFT_CLIENT_SECRET_FILE
   value: {{ .clientSecretFile | quote }}
-{{- else if or .clientSecret .existingSecret.name }}
+{{- else if or .clientSecret (.existingSecret | default dict).name }}
 - name: PLOTGRES_MICROSOFT_CLIENT_SECRET
   {{- include "plotgres.secretRef" (list .existingSecret $secret "PLOTGRES_MICROSOFT_CLIENT_SECRET") | nindent 2 }}
 {{- end }}
@@ -191,6 +197,7 @@ PLOTGRES_GOOGLE_CLIENT_SECRET: signIn.google.clientSecret or signIn.google.exist
 PLOTGRES_GOOGLE_CLIENT_SECRET_FILE: signIn.google.clientSecretFile
 PLOTGRES_MICROSOFT_CLIENT_ID: signIn.microsoft.clientId
 PLOTGRES_MICROSOFT_TENANTS: signIn.microsoft.tenants
+PLOTGRES_MICROSOFT_ALLOWED_DOMAINS: signIn.microsoft.allowedDomains
 PLOTGRES_MICROSOFT_DEFAULT_ROLE: signIn.microsoft.defaultRole
 PLOTGRES_MICROSOFT_CLIENT_SECRET: signIn.microsoft.clientSecret or signIn.microsoft.existingSecret
 PLOTGRES_MICROSOFT_CLIENT_SECRET_FILE: signIn.microsoft.clientSecretFile
@@ -210,12 +217,12 @@ PLOTGRES_MICROSOFT_CLIENT_SECRET_FILE: signIn.microsoft.clientSecretFile
 
 {{/* Arguments: the reference in the values, the Secret of the chart and the key in it. */}}
 {{- define "plotgres.secretRef" -}}
-{{- $given := index . 0 -}}
+{{- $given := index . 0 | default dict -}}
 valueFrom:
   secretKeyRef:
     {{- if $given.name }}
     name: {{ $given.name | quote }}
-    key: {{ $given.key | quote }}
+    key: {{ $given.key | default (index . 2) | quote }}
     {{- else }}
     name: {{ index . 1 | quote }}
     key: {{ index . 2 | quote }}

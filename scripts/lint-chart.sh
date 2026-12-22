@@ -116,6 +116,23 @@ contains 'writes a large history in full' '"3000000"' "${full[@]}"
 contains 'the port follows the listen address' 'containerPort: 9000' "${full[@]}"
 contains 'pins the image by digest' 'plotgres:1.2.3@sha256:0123' "${full[@]}"
 
+# helm upgrade --reuse-values takes the defaults of the old chart, and not the new ones.
+for values in "$chart"/ci/reused/*.yaml; do
+  version=$(basename "$values" .yaml)
+  cp -R "$chart" "$work/reused"
+  cp "$values" "$work/reused/values.yaml"
+  current=$chart
+  chart=$work/reused
+  render "${minimal[@]}" >"$work/output"
+  printf 'ok    renders with the values of %s\n' "$version"
+  contains "sets a provider on top of the values of $version" 'name: PLOTGRES_GOOGLE_CLIENT_SECRET' "${minimal[@]}" \
+    --set settings.publicUrl=https://host,signIn.google.clientId=a,signIn.google.clientSecret=b
+  contains "names a Secret on top of the values of $version" 'key: "PLOTGRES_GOOGLE_CLIENT_SECRET"' "${minimal[@]}" \
+    --set settings.publicUrl=https://host,signIn.google.clientId=a,signIn.google.existingSecret.name=b
+  chart=$current
+  rm -r "$work/reused"
+done
+
 # Kubernetes refuses the limits of a rolling update with another strategy.
 render "${minimal[@]}" --set strategy.type=Recreate,enabled=true >"$work/output"
 if grep --quiet rollingUpdate "$work/output"; then fail 'Recreate has rollingUpdate'; else echo 'ok    renders Recreate'; fi

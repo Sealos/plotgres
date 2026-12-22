@@ -143,6 +143,7 @@ Each setting of Plotgres has a value. Those you leave empty are not passed on, s
 | `signIn.microsoft.clientSecret` or `signIn.microsoft.existingSecret` | `PLOTGRES_MICROSOFT_CLIENT_SECRET` | none | Client secret |
 | `signIn.microsoft.clientSecretFile` | `PLOTGRES_MICROSOFT_CLIENT_SECRET_FILE` | none | Path of a file with it, in place of the two above |
 | `signIn.microsoft.tenants` | `PLOTGRES_MICROSOFT_TENANTS` | none | Directory (tenant) IDs. Required |
+| `signIn.microsoft.allowedDomains` | `PLOTGRES_MICROSOFT_ALLOWED_DOMAINS` | everyone in the tenants | Domains whose people can sign in |
 | `signIn.microsoft.defaultRole` | `PLOTGRES_MICROSOFT_DEFAULT_ROLE` | none | `viewer` or `editor`, for people who sign in for the first time |
 
 [values.yaml](../charts/plotgres/values.yaml) explains every other value: image, resources, scheduling, security, service and so on. A misspelled value is an error.

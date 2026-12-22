@@ -45,6 +45,7 @@ signIn:
   microsoft:
     clientId: 00000000-0000-4000-8000-000000000001
     tenants: [00000000-0000-4000-8000-000000000002, consumers]
+    allowedDomains: [example.com]
     defaultRole: viewer
     clientSecret: made-up
 extraEnv:

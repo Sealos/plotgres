@@ -144,6 +144,10 @@ signIn:
     # PLOTGRES_MICROSOFT_TENANTS: directory (tenant) IDs whose people can sign in.
     # Required. consumers stands for personal accounts.
     tenants: []
+    # PLOTGRES_MICROSOFT_ALLOWED_DOMAINS: only people with a verified email in these
+    # domains can sign in, and the email connects them to their account. Set it if the
+    # directory has guests.
+    allowedDomains: []
     # PLOTGRES_MICROSOFT_DEFAULT_ROLE: viewer or editor, for people who sign in for the first
     # time. Empty: only people whom an administrator added can sign in.
     defaultRole: ""
