@@ -128,7 +128,12 @@ for (const file of globSync("**/*.css", { cwd: root })) {
 }
 
 const settings = (text: string) => new Set(text.match(/\b(?:PLOTGRES_[A-Z_]*[A-Z]|DATABASE_URL)\b/g));
-const inCode = settings(readFileSync(`${repositoryRoot}internal/config/config.go`, "utf8"));
+const code = readFileSync(`${repositoryRoot}internal/config/config.go`, "utf8");
+const inCode = settings(code);
+// These can also be read from a file, and the code derives the name of that setting.
+for (const [, name] of code.matchAll(/valueOrFile\(getenv, "(\w+)"\)/g)) {
+  inCode.add(`${name}_FILE`);
+}
 const documented = settings(
   readFileSync(`${docsRoot}configuration.md`, "utf8").split("\n").filter((line) => line.startsWith("| `")).map((line) => line.split("|")[1]).join("\n"),
 );

@@ -18,7 +18,7 @@ openssl rand -base64 32
 
 - If you lose the key, you have to enter the password of every connection again. Everything else survives.
 - Do not commit the key to a Git repository, also not to a private one.
-- Replacing the key without losing the passwords is planned, and does not exist yet.
+- To replace the key, you will set the new one, and move the old one to `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS`. The setting exists, but has no effect until connections do.
 
 [ADR 6](adr/0006-credential-encryption.md) describes the encryption.
 
