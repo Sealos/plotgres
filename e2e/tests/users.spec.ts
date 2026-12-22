@@ -226,7 +226,7 @@ test.describe("one's own account", () => {
     // The newest one is the first of the others.
     await sessions.getByRole("button", { name: /^End the session/ }).first().click();
     await expect(sessions.getByRole("row")).toHaveCount(3);
-    expect([await statusOf(second), await statusOf(third)].sort()).toEqual([200, 401]);
+    expect([await statusOf(second), await statusOf(third)]).toEqual([200, 401]);
     await page.getByRole("button", { name: "End all other sessions" }).click();
     await expect(sessions.getByRole("row")).toHaveCount(2);
     expect([await statusOf(second), await statusOf(third)]).toEqual([401, 401]);
@@ -239,6 +239,10 @@ test.describe("one's own account", () => {
     await expect(page.getByText("Password changed.").first()).toBeVisible();
     expect(await statusOf(second)).toBe(401);
     expect((await page.request.get("/api/account")).status()).toBe(200);
+    const withOld = await second.page.request.post("/api/session", { data: { email: person.email, password: person.password } });
+    expect(withOld.status()).toBe(401);
+    await signIn(second.page.request, { ...person, password: "another made-up password" });
+    expect(await statusOf(second)).toBe(200);
   });
 });
 
