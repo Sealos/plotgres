@@ -43,8 +43,14 @@ export interface SqlEditorProps {
   ref?: Ref<SqlEditorHandle>;
   /** Names the editor for screen readers. */
   label: string;
+  /** A text that did not come from `onChange` replaces the document, and the history starts again. */
   value: string;
   onChange: (value: string) => void;
+  /**
+   * Which document this is, such as the id of a question. Another one starts a new
+   * history even if its text is the same. A new document can get its id later.
+   */
+  documentId?: string | undefined;
   readOnly?: boolean;
   /** Completes names and joins. Without it only keywords and functions are suggested. */
   catalog?: Catalog | undefined;

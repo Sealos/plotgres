@@ -108,16 +108,19 @@ export function placeProblem(text: string, { message, position, from = 0, sql }:
   if (position === undefined || position < 1 || (sql !== undefined && !text.startsWith(sql, from))) {
     return undefined;
   }
-  let start = from;
-  for (let left = position - 1; left > 0 && start < text.length; left--) {
-    start += (text.codePointAt(start) ?? 0) > 0xffff ? 2 : 1;
+  // A selection that ran can end inside of a word, and nothing behind it can be wrong.
+  const ran = sql ?? text.slice(from);
+  let start = 0;
+  for (let left = position - 1; left > 0 && start < ran.length; left--) {
+    start += (ran.codePointAt(start) ?? 0) > 0xffff ? 2 : 1;
   }
-  const length = /^(?:"(?:[^"]|"")*"|'(?:[^']|'')*'|\{\{[^}\n]*\}\}|[\p{L}\p{N}_$]+|\S)/u.exec(text.slice(start))?.[0].length ?? 0;
-  if (length === 0 && start > 0 && !/\s/.test(text.charAt(start - 1))) {
+  const length = /^(?:"(?:[^"]|"")*"|'(?:[^']|'')*'|\{\{[^}\n]*\}\}|[\p{L}\p{N}_$]+|\S)/u.exec(ran.slice(start))?.[0].length ?? 0;
+  const end = ran.trimEnd().length;
+  if (length === 0 && end > 0 && start >= end) {
     // "At end of input": the last character is what can be seen.
-    return { from: start - 1, to: start, message };
+    return { from: from + end - 1, to: from + end, message };
   }
-  return { from: start, to: start + length, message };
+  return { from: from + start, to: from + start + length, message };
 }
 
 function apply(suggestion: Suggestion) {

@@ -8,11 +8,13 @@ import { SqlEditor, type SqlEditorHandle, type SqlEditorProps } from "./SqlEdito
 
 function Controlled({ value: initial, onChange, ...props }: Partial<SqlEditorProps>) {
   const [value, setValue] = useState(initial ?? "");
+  const [documentId, setDocumentId] = useState<string>();
   return (
     <>
       <SqlEditor
         label="Query"
         {...props}
+        documentId={documentId}
         value={value}
         onChange={(next) => {
           setValue(next);
@@ -20,6 +22,7 @@ function Controlled({ value: initial, onChange, ...props }: Partial<SqlEditorPro
         }}
       />
       <button onClick={() => { setValue("select 2"); }}>Replace</button>
+      <button onClick={() => { setDocumentId((id) => (id === undefined ? "first" : "second")); }}>Next id</button>
     </>
   );
 }
@@ -50,6 +53,35 @@ describe("SqlEditor", () => {
     expect(onChange).not.toHaveBeenCalled();
     act(() => { editor.insert("-- one\n"); });
     expect(onChange).toHaveBeenLastCalledWith("-- one\nselect 2");
+  });
+
+  const undo = (content: HTMLElement) => press(content, "z", 90, { ctrlKey: true });
+
+  it("does not undo a text that its parent gave, or anything before it", async () => {
+    const onChange = vi.fn();
+    const { content, editor } = await open({ value: "", onChange });
+    act(() => { editor.insert("of another question"); });
+    fireEvent.click(screen.getByText("Replace"));
+    onChange.mockClear();
+    undo(content);
+    expect(text(content)).toBe("select 2");
+    expect(onChange).not.toHaveBeenCalled();
+    act(() => { editor.insert("-- one\n"); });
+    undo(content);
+    undo(content);
+    expect(text(content)).toBe("select 2");
+  });
+
+  it("starts a new history for another document with the same text, but not when a new one gets its id", async () => {
+    const { content, editor } = await open({ value: "" });
+    act(() => { editor.insert("select 1"); });
+    fireEvent.click(screen.getByText("Next id"));
+    undo(content);
+    expect(text(content)).toBe("");
+    act(() => { editor.insert("select 1"); });
+    fireEvent.click(screen.getByText("Next id"));
+    undo(content);
+    expect(text(content)).toBe("select 1");
   });
 
   it("runs the selection with its place, or everything", async () => {
@@ -146,6 +178,17 @@ describe("SqlEditor", () => {
   it("places the error of a selection", async () => {
     const { content } = await open({ value: "select 1;\nselect x", problem: { message: "no", position: 8, from: 10 } });
     expect(content.querySelector(".cm-problem")?.textContent).toBe("x");
+  });
+
+  it.each([
+    ["at its end", "select 1 +", 11, "+"],
+    ["behind the space at its end", "select 1 +\n", 12, "+"],
+    ["behind its end", "select 1 +", 40, "+"],
+    ["in a word that it cuts", "select 1 + to", 12, "to"],
+  ])("marks nothing outside of a selection for an error %s", async (_, sql, position, marked) => {
+    const value = `-- first\n${sql}tal from orders`;
+    const { content } = await open({ value, problem: { message: "no", position, from: 9, sql } });
+    expect(content.querySelector(".cm-problem")?.textContent).toBe(marked);
   });
 
   it("marks the last character for an error at the end", async () => {

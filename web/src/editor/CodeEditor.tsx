@@ -84,9 +84,19 @@ const productKeys = (current: () => SqlEditorProps): readonly KeyBinding[] => [
       return true;
     },
   },
-  {
-    key: "Shift-Alt-f",
-    run: (view) => {
+];
+
+/**
+ * Shift, Alt and F. Not one of the keys above, because Option types another character
+ * on a Mac, so that only the position of the key says which one it is.
+ */
+const formatKey = (current: () => SqlEditorProps) =>
+  EditorView.domEventHandlers({
+    keydown: (event, view) => {
+      const isF = event.code === "KeyF" || event.key.toLowerCase() === "f";
+      if (!isF || !event.shiftKey || !event.altKey || event.ctrlKey || event.metaKey) {
+        return false;
+      }
       void formatView(view).then((result) => {
         if (!result.ok) {
           current().onFormatFailed?.(result.message);
@@ -94,21 +104,23 @@ const productKeys = (current: () => SqlEditorProps): readonly KeyBinding[] => [
       });
       return true;
     },
-  },
-];
+  });
 
 /** Loaded by SqlEditor.tsx, which describes the props. */
 export default function CodeEditor(props: SqlEditorProps) {
-  const { ref, label, value, readOnly = false, problem } = props;
+  const { ref, label, value, documentId, readOnly = false, problem } = props;
   const id = useId();
   const host = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<EditorView>();
   const [settings] = useState(() => new Compartment());
+  /** Holds the history, so that it can start again. */
+  const [past] = useState(() => new Compartment());
   /** The message of the error that is marked in the text. */
   const [marked, setMarked] = useState<string>();
   const latest = useRef(props);
   /** The text that the parent was last told about, or gave. */
   const known = useRef(value);
+  const knownDocument = useRef(documentId);
 
   useLayoutEffect(() => {
     latest.current = props;
@@ -125,10 +137,11 @@ export default function CodeEditor(props: SqlEditorProps) {
         doc: known.current,
         extensions: [
           Prec.high(keymap.of([...completionKeys, ...productKeys(current)])),
+          formatKey(current),
           lineNumbers(),
           highlightActiveLineGutter(),
           highlightSpecialChars(),
-          history(),
+          past.of(history()),
           drawSelection(),
           dropCursor(),
           EditorView.lineWrapping,
@@ -191,14 +204,26 @@ export default function CodeEditor(props: SqlEditorProps) {
       created.destroy();
       setView(undefined);
     };
-  }, [settings]);
+  }, [settings, past]);
 
   useLayoutEffect(() => {
-    if (view !== undefined && value !== known.current) {
-      known.current = value;
-      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: value }, annotations: fromParent.of(true) });
+    if (view === undefined) {
+      return;
     }
-  }, [view, value]);
+    const replaced = value !== known.current;
+    const isOther = knownDocument.current !== undefined && documentId !== knownDocument.current;
+    known.current = value;
+    knownDocument.current = documentId;
+    if (replaced || isOther) {
+      // Undoing must not bring back what was there before, such as the text of another question.
+      view.dispatch({
+        ...(replaced && { changes: { from: 0, to: view.state.doc.length, insert: value } }),
+        effects: [past.reconfigure([]), setProblem.of(undefined)],
+        annotations: fromParent.of(true),
+      });
+      view.dispatch({ effects: past.reconfigure(history()) });
+    }
+  }, [view, past, value, documentId]);
 
   const invalid = marked !== undefined;
   useLayoutEffect(() => {
