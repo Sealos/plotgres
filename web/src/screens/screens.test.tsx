@@ -1,0 +1,102 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+
+import type { ConnectionTest, ConnectionValues } from "./connection";
+import { ConnectionForm } from "./ConnectionForm";
+import { SetupScreen } from "./SetupScreen";
+import { SignInScreen } from "./SignInScreen";
+
+const type = (label: string | RegExp, value: string) => {
+  fireEvent.input(screen.getByLabelText(label), { target: { value } });
+};
+const press = (name: string) => {
+  fireEvent.click(screen.getByRole("button", { name }));
+};
+
+it("sign-in keeps spaces in the password but not around the email", () => {
+  const onSubmit = vi.fn();
+  render(<SignInScreen onSubmit={onSubmit} />);
+  type("Email", " ada@example.com ");
+  type("Password", " secret ");
+  press("Sign in");
+  expect(onSubmit).toHaveBeenCalledWith({ email: "ada@example.com", password: " secret " });
+});
+
+it("setup refuses a short password before asking the server", () => {
+  const onSubmit = vi.fn();
+  render(<SetupScreen onSubmit={onSubmit} />);
+  type("Setup token", "token");
+  type("Your name", "Ada");
+  type("Email", "ada@example.com");
+  type("Password", "short");
+  press("Create administrator");
+  expect(screen.getByText("Use at least 12 characters.")).toBeDefined();
+  type("Password", "four unrelated words");
+  press("Create administrator");
+  expect(onSubmit).toHaveBeenCalledOnce();
+});
+
+describe("connection form", () => {
+  const stored: ConnectionValues = {
+    name: "Shop",
+    host: "db.internal",
+    port: 5432,
+    database: "shop",
+    username: "reader",
+    password: "",
+    tlsMode: "verify-full",
+    caCertificate: "",
+    defaultAccess: "view",
+    maxConnections: 5,
+    statementTimeoutSeconds: 60,
+    rowLimit: 10_000,
+    byteLimitMegabytes: 50,
+    timeZone: "UTC",
+    exposeUserIdentity: false,
+  };
+
+  function setUp(props: { editing?: boolean; test?: ConnectionTest } = {}) {
+    const onTest = vi.fn();
+    const onSave = vi.fn();
+    render(<ConnectionForm initial={stored} onTest={onTest} onSave={onSave} onCancel={vi.fn()} {...props} />);
+    return { onTest, onSave };
+  }
+
+  it("tests and saves the same typed values", () => {
+    const { onTest, onSave } = setUp();
+    type("Port", "6432");
+    press("Test connection");
+    press("Save connection");
+    expect(onTest).toHaveBeenCalledWith({ ...stored, port: 6432 });
+    expect(onSave).toHaveBeenCalledWith({ ...stored, port: 6432 });
+  });
+
+  it.each([
+    ["Port", "70000", "Enter a whole number from 1 to 65,535."],
+    ["Host", "postgres://db/shop", "Enter only the host, without a port, user or postgres:// in front."],
+  ])("explains a wrong %s", (label, value, message) => {
+    const { onSave } = setUp();
+    type(label, value);
+    press("Save connection");
+    expect(screen.getByText(message)).toBeDefined();
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it("asks for the stored password again when it would go elsewhere", () => {
+    const { onSave } = setUp({ editing: true });
+    type("Name", "Shop database");
+    press("Save connection");
+    expect(onSave).toHaveBeenCalledOnce();
+    type("Host", "elsewhere.internal");
+    press("Save connection");
+    expect(onSave).toHaveBeenCalledOnce();
+    expect(screen.getByText(/Enter the password again/)).toBeDefined();
+  });
+
+  it("shows warnings, and says when the test is out of date", () => {
+    setUp({ test: { state: "succeeded", serverVersion: "18.1", warnings: [{ code: "superuser", role: "admin" }] } });
+    expect(screen.getByText(/admin is a superuser/)).toBeDefined();
+    type("Host", "other.internal");
+    expect(screen.getByText("You changed something since this test.")).toBeDefined();
+  });
+});
