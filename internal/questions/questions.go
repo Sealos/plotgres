@@ -3,7 +3,9 @@
 package questions
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -16,6 +18,7 @@ import (
 
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/audit"
+	"github.com/Sealos/plotgres/internal/builder"
 	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
@@ -27,12 +30,18 @@ const MaxSQLLength = 100_000
 // Kind says how a question was written.
 type Kind string
 
-// KindSQL is the only kind so far.
-const KindSQL Kind = "sql"
+// The values are the ones stored in the metadata database.
+const (
+	KindSQL     Kind = "sql"
+	KindBuilder Kind = "builder"
+)
 
 // Editing returns the level that is needed to change a question of this kind,
-// and to see its SQL.
+// and to see its SQL or its definition.
 func (k Kind) Editing() access.Level {
+	if k == KindBuilder {
+		return access.Explore
+	}
 	// Unknown kinds need the highest level.
 	return access.SQL
 }
@@ -51,8 +60,10 @@ type Question struct {
 	Name        string       `json:"name"`
 	Description string       `json:"description"`
 	Kind        Kind         `json:"kind"`
-	// SQL is nil if the user may not see it.
-	SQL           *string                `json:"sql,omitempty"`
+	// SQL is that of a question of KindSQL. It is nil if the user may not see it.
+	SQL *string `json:"sql,omitempty"`
+	// Definition is that of a question of KindBuilder. It is nil if the user may not see it.
+	Definition    *builder.Definition    `json:"definition,omitempty"`
 	Parameters    []parameters.Parameter `json:"parameters"`
 	Visualization Visualization          `json:"visualization"`
 	Version       int                    `json:"version"`
@@ -65,36 +76,40 @@ type Question struct {
 func (q Question) For(level access.Level) Question {
 	q.Access = level
 	if !level.Allows(q.Kind.Editing()) {
-		q.SQL = nil
+		q.SQL, q.Definition = nil, nil
 	}
 	return q
 }
 
 // Service manages questions in the metadata database.
 type Service struct {
-	db      *pgxpool.Pool
-	logger  *slog.Logger
-	recheck access.Recheck
+	db       *pgxpool.Pool
+	logger   *slog.Logger
+	recheck  access.Recheck
+	compiler *Compiler
 }
 
 // New returns a Service.
-func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck) *Service {
-	return &Service{db, logger, recheck}
+func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck, catalogs Catalogs) *Service {
+	return &Service{db, logger, recheck, newCompiler(catalogs)}
 }
+
+// Compiler returns what turns built questions into SQL.
+func (s *Service) Compiler() *Compiler { return s.compiler }
 
 // Routes returns the endpoints of this package.
 func (s *Service) Routes() []server.Route {
-	return []server.Route{
+	return append(s.builderRoutes(), []server.Route{
 		{Method: http.MethodGet, Path: "/api/questions", Access: server.SignedIn, Handler: http.HandlerFunc(s.list)},
 		{Method: http.MethodPost, Path: "/api/questions", Access: server.Editor, Handler: http.HandlerFunc(s.create)},
 		{Method: http.MethodGet, Path: "/api/questions/{id}", Access: server.SignedIn, Handler: http.HandlerFunc(s.get)},
 		{Method: http.MethodPut, Path: "/api/questions/{id}", Access: server.Editor, Handler: http.HandlerFunc(s.update)},
 		{Method: http.MethodDelete, Path: "/api/questions/{id}", Access: server.Editor, Handler: http.HandlerFunc(s.delete)},
-	}
+	}...)
 }
 
-// Find returns the questions with these identifiers, without their SQL, because
-// that of many questions is long. The caller checks the access of the user and
+// Find returns the questions with these identifiers, without their SQL and definitions,
+// because those of many questions are long. The caller checks the access of the user and
 // applies Question.For. For db, see Open.
 func Find(ctx context.Context, db access.DB, ids ...string) (map[string]Question, error) {
 	return find(ctx, db, false, ids...)
@@ -158,6 +173,11 @@ func findWith(ctx context.Context, db access.DB, user server.User, id string, ne
 	q, ok := found[id]
 	if !ok {
 		return Question{}, access.None, access.ErrNotFound
+	}
+	if q.Kind == KindBuilder {
+		if q.Definition, err = findDefinition(ctx, db, id); err != nil {
+			return Question{}, access.None, err
+		}
 	}
 	level, err := access.On(ctx, db, user, q.Connection.ID)
 	if err != nil {
@@ -239,7 +259,8 @@ type input struct {
 	Name          string                 `json:"name"`
 	Description   string                 `json:"description"`
 	Kind          Kind                   `json:"kind"`
-	SQL           string                 `json:"sql"`
+	SQL           *string                `json:"sql"`
+	Definition    *builder.Definition    `json:"definition"`
 	Parameters    []parameters.Parameter `json:"parameters"`
 	Visualization Visualization          `json:"visualization"`
 	// Version is the one that was edited. It is ignored for a new question.
@@ -257,17 +278,91 @@ func (in *input) validate() error {
 	); err != nil {
 		return err
 	}
-	if in.Kind != KindSQL {
-		return server.Invalid("invalid_kind", "The kind of a question must be sql.")
-	}
-	template, err := ParseSQL(in.SQL)
-	if err != nil {
-		return err
-	}
-	if err := template.Check(in.Parameters); err != nil {
+	if err := in.validateQuery(); err != nil {
 		return err
 	}
 	return in.Visualization.validate()
+}
+
+func (in *input) validateQuery() error {
+	switch in.Kind {
+	case KindSQL:
+		if in.Definition != nil {
+			return server.Invalid("invalid_kind", "A question of the kind sql has no definition.")
+		}
+		sql := ""
+		if in.SQL != nil {
+			sql = *in.SQL
+		}
+		template, err := ParseSQL(sql)
+		if err != nil {
+			return err
+		}
+		return template.Check(in.Parameters)
+	case KindBuilder:
+		if in.SQL != nil {
+			return server.Invalid("invalid_kind", "The SQL of a question of the kind builder is made from its definition.")
+		}
+		return CheckDefinition(in.Definition, in.Parameters)
+	}
+	return server.Invalid("invalid_kind", "The kind of a question must be sql or builder.")
+}
+
+// compileInput makes sure that a built question works when it is saved. If only its name or
+// its chart changes, the database is not asked: it may have changed, or be away. The access
+// of the user comes first, because problems tell what the database has.
+func (s *Service) compileInput(r *http.Request, in input) error {
+	if in.Kind != KindBuilder {
+		return nil
+	}
+	if err := access.Require(r.Context(), s.db, server.CurrentUser(r.Context()), in.ConnectionID, in.Kind.Editing()); err != nil {
+		return err
+	}
+	if asksTheSame, err := s.asksTheSame(r, in); err != nil || asksTheSame {
+		return err
+	}
+	query, err := s.compiler.Compile(r, in.ConnectionID, *in.Definition, in.Parameters)
+	if problems := new(Problems); errors.As(err, problems) {
+		return problems.APIError(in.Kind.Editing())
+	}
+	if err != nil {
+		return err
+	}
+	// Dashboards run it with its defaults, so these have to fit the columns too.
+	defaults := map[string]string{}
+	for _, p := range in.Parameters {
+		if p.DefaultValue != nil {
+			defaults[p.Name] = *p.DefaultValue
+		}
+	}
+	_, err = bind(query, defaults)
+	return err
+}
+
+// asksTheSame reports whether a built question is saved with what it already asks.
+func (s *Service) asksTheSame(r *http.Request, in input) (bool, error) {
+	if r.Method != http.MethodPut {
+		return false, nil // It is a new one.
+	}
+	id, err := access.PathID(r, "id")
+	if err != nil {
+		return false, err
+	}
+	var q Question
+	err = store.InSnapshot(r.Context(), s.db, func(tx pgx.Tx) (err error) {
+		q, _, err = Open(r.Context(), tx, server.CurrentUser(r.Context()), id)
+		return err
+	})
+	if err != nil || q.Kind != KindBuilder {
+		return false, err
+	}
+	// As JSON, in which it does not matter whether an empty list is nil.
+	saved, err := json.Marshal([]any{q.Connection.ID, q.Definition, q.Parameters})
+	if err != nil {
+		return false, err
+	}
+	next, err := json.Marshal([]any{in.ConnectionID, in.Definition, append([]parameters.Parameter{}, in.Parameters...)})
+	return bytes.Equal(saved, next), err
 }
 
 // ParseSQL validates SQL that a person wrote.
@@ -300,10 +395,13 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request) {
 		if q.Version != in.Version {
 			return "", errVersionConflict
 		}
+		if q.Kind != in.Kind {
+			return "", server.Invalid("invalid_kind", "The kind of a question cannot change. Save a new question instead.")
+		}
 		_, err = tx.Exec(ctx, `
 			UPDATE plotgres.questions
-			SET connection_id = $2, name = $3, description = $4, kind = $5, sql = $6, version = version + 1, updated_at = now()
-			WHERE id = $1`, q.ID, in.ConnectionID, in.Name, in.Description, in.Kind, in.SQL)
+			SET connection_id = $2, name = $3, description = $4, sql = $5, version = version + 1, updated_at = now()
+			WHERE id = $1`, q.ID, in.ConnectionID, in.Name, in.Description, in.SQL)
 		return q.ID, err
 	})
 }
@@ -330,11 +428,15 @@ func (s *Service) save(w http.ResponseWriter, r *http.Request, status int, event
 	if !server.ReadJSON(w, r, &in) {
 		return
 	}
+	level := access.None
 	saved, err := func() (saved Question, err error) {
 		if err := in.validate(); err != nil {
 			return saved, err
 		}
 		if in.ConnectionID, err = access.ParseID(in.ConnectionID); err != nil {
+			return saved, err
+		}
+		if err := s.compileInput(r, in); err != nil {
 			return saved, err
 		}
 		err = store.InTx(r.Context(), s.db, func(tx pgx.Tx) error {
@@ -357,7 +459,7 @@ func (s *Service) save(w http.ResponseWriter, r *http.Request, status int, event
 			if err := writeParts(ctx, tx, id, in); err != nil {
 				return err
 			}
-			saved, _, err = Open(ctx, tx, user, id)
+			saved, level, err = Open(ctx, tx, user, id)
 			return err
 		})
 		return saved, err
@@ -367,16 +469,20 @@ func (s *Service) save(w http.ResponseWriter, r *http.Request, status int, event
 		return
 	}
 	s.info(r, event, saved.ID)
-	server.WriteJSON(w, status, saved.For(access.SQL))
+	server.WriteJSON(w, status, saved.For(level))
 }
 
-// writeParts replaces the parameters and the visualization.
+// writeParts replaces the definition, the parameters and the visualization.
 func writeParts(ctx context.Context, tx pgx.Tx, id string, in input) error {
 	batch := &pgx.Batch{}
+	queueRemoval(batch, id)
 	batch.Queue("DELETE FROM plotgres.question_parameters WHERE question_id = $1", id)
 	for i, p := range in.Parameters {
 		batch.Queue(`INSERT INTO plotgres.question_parameters (question_id, position, name, label, type, default_value, required)
 			VALUES ($1, $2, $3, $4, $5, $6, $7)`, id, i+1, p.Name, p.Label, p.Type, p.DefaultValue, p.Required)
+	}
+	if in.Definition != nil {
+		queueDefinition(batch, id, *in.Definition)
 	}
 	in.Visualization.queue(batch, id)
 	return tx.SendBatch(ctx, batch).Close()

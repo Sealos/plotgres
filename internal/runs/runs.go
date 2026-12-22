@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/builder"
 	"github.com/Sealos/plotgres/internal/connections"
 	"github.com/Sealos/plotgres/internal/dashboards"
 	"github.com/Sealos/plotgres/internal/parameters"
@@ -35,14 +36,15 @@ type Service struct {
 	logger      *slog.Logger
 	connections *connections.Service
 	queries     *query.Manager
+	compiler    *questions.Compiler
 	history     *history
 	export      ExportLimits
 }
 
 // New returns a Service that must be closed before queries and db.
 func New(db *pgxpool.Pool, logger *slog.Logger, connections *connections.Service, queries *query.Manager,
-	recheck access.Recheck, export ExportLimits) *Service {
-	return &Service{db, logger, connections, queries, newHistory(db, logger, recheck), export}
+	recheck access.Recheck, compiler *questions.Compiler, export ExportLimits) *Service {
+	return &Service{db, logger, connections, queries, compiler, newHistory(db, logger, recheck), export}
 }
 
 // Routes returns the endpoints of this package.
@@ -50,6 +52,8 @@ func (s *Service) Routes() []server.Route {
 	return []server.Route{
 		{Method: http.MethodPost, Path: "/api/connections/{id}/run", Access: server.Editor, Handler: s.handler(s.adHoc, s.stream)},
 		{Method: http.MethodPost, Path: "/api/connections/{id}/export", Access: server.Editor, Handler: s.handler(s.adHoc, s.exportCSV)},
+		{Method: http.MethodPost, Path: "/api/connections/{id}/builder/run", Access: server.Editor, Handler: s.handler(s.adHocBuilder, s.stream)},
+		{Method: http.MethodPost, Path: "/api/connections/{id}/builder/export", Access: server.Editor, Handler: s.handler(s.adHocBuilder, s.exportCSV)},
 		{Method: http.MethodPost, Path: "/api/questions/{id}/run", Access: server.SignedIn, Handler: s.handler(s.question, s.stream)},
 		{Method: http.MethodPost, Path: "/api/questions/{id}/export", Access: server.SignedIn, Handler: s.handler(s.question, s.exportCSV)},
 		{Method: http.MethodPost, Path: "/api/dashboards/{id}/cards/{card_id}/run", Access: server.SignedIn, Handler: s.handler(s.card, s.stream)},
@@ -89,6 +93,9 @@ type job struct {
 	// statements are the forms of the query that PostgreSQL gets, see
 	// parameters.Template.Bind. There is at least one.
 	statements []parameters.Statement
+	// rebuild makes the statement of a built question again, with what the role of the
+	// connection can read now. It is nil for SQL that a person wrote.
+	rebuild func() (questions.Built, error)
 	// export is whether the result becomes a file.
 	export bool
 }
@@ -144,6 +151,50 @@ func (s *Service) adHoc(w http.ResponseWriter, r *http.Request) (j job, ok bool,
 	return j, err == nil, err
 }
 
+// adHocBuilder runs a definition that is not saved.
+func (s *Service) adHocBuilder(w http.ResponseWriter, r *http.Request) (job, bool, error) {
+	var in struct {
+		Definition *builder.Definition    `json:"definition"`
+		Parameters []parameters.Parameter `json:"parameters"`
+		Values     parameters.Values      `json:"values"`
+	}
+	if !server.ReadJSON(w, r, &in) {
+		return job{}, false, nil
+	}
+	id, err := questions.ExploreForBuilder(r, s.db)
+	if err != nil {
+		return job{}, false, err
+	}
+	if err := questions.CheckDefinition(in.Definition, in.Parameters); err != nil {
+		return job{}, false, err
+	}
+	j := job{connectionID: id, name: "result", kind: questions.KindBuilder, showSQL: true}
+	err = s.build(r, &j, *in.Definition, in.Parameters, in.Values)
+	return j, err == nil, err
+}
+
+// build gives a job the SQL of a definition.
+func (s *Service) build(r *http.Request, j *job, d builder.Definition, declared []parameters.Parameter, values parameters.Values) error {
+	build := func(renew bool) (questions.Built, error) {
+		built, err := s.compiler.Build(r, j.connectionID, d, declared, values, renew)
+		if problems := new(questions.Problems); errors.As(err, problems) {
+			level := access.View
+			if j.showSQL {
+				level = j.kind.Editing()
+			}
+			return built, problems.APIError(level)
+		}
+		return built, err
+	}
+	built, err := build(false)
+	if err != nil {
+		return err
+	}
+	j.sql, j.statements = built.SQL, []parameters.Statement{built.Statement}
+	j.rebuild = func() (questions.Built, error) { return build(true) }
+	return nil
+}
+
 type valuesInput struct {
 	Values parameters.Values `json:"values"`
 }
@@ -194,9 +245,14 @@ func (s *Service) saved(r *http.Request, values parameters.Values, find func(pgx
 		return job{}, false, err
 	}
 	j := job{
-		connectionID: q.Connection.ID, questionID: &q.ID, version: q.Version, name: q.Name, kind: q.Kind, sql: *q.SQL,
+		connectionID: q.Connection.ID, questionID: &q.ID, version: q.Version, name: q.Name, kind: q.Kind,
 		showSQL: level.Allows(q.Kind.Editing()),
 	}
+	if q.Kind == questions.KindBuilder {
+		err := s.build(r, &j, *q.Definition, q.Parameters, values)
+		return j, err == nil, err
+	}
+	j.sql = *q.SQL
 	template, err := parameters.Parse(j.sql)
 	if err != nil {
 		return job{}, false, err
@@ -268,6 +324,33 @@ func (s *Service) run(w http.ResponseWriter, r *http.Request, j job, b *batches,
 		UserIdentity: user.Email,
 	}
 	statement, summary, err := tryStatements(ctx, execution, request, j.statements, out)
+	if j.rebuild != nil && isOutdated(err) && s.compiler.MayRebuild(j.connectionID, j.sql) {
+		// The schema in memory was older than the change that PostgreSQL noticed.
+		if next, buildErr := j.rebuild(); buildErr != nil {
+			err = buildErr
+			if ctx.Err() == nil && !questions.IsPassing(buildErr) {
+				s.compiler.NotRebuilt(j.connectionID, j.sql)
+			}
+		} else {
+			statement, summary, err = tryStatements(ctx, execution, request, []parameters.Statement{next.Statement}, out)
+			if isOutdated(err) {
+				s.compiler.NotRebuilt(j.connectionID, next.SQL)
+			}
+		}
+	} else if j.rebuild != nil && isFailedCast(err) && s.compiler.MayRebuild(j.connectionID, failedCast) {
+		// Usually only the value is wrong, and not the schema. So this happens once for all
+		// questions of the connection, and the error stays if it does not help.
+		next, buildErr := j.rebuild()
+		helped := buildErr == nil && next.SQL != j.sql
+		// If some rows were delivered, only the next run can use the new schema.
+		if helped && summary.Rows == 0 {
+			statement, summary, err = tryStatements(ctx, execution, request, []parameters.Statement{next.Statement}, out)
+			helped = !isFailedCast(err)
+		}
+		if !helped && ctx.Err() == nil && !questions.IsPassing(buildErr) {
+			s.compiler.NotRebuilt(j.connectionID, failedCast)
+		}
+	}
 	err = execution.End(ctx, err)
 	b.ended.Store(true)
 	result = outcomeOf(summary, err)
@@ -311,6 +394,27 @@ func needsSharedParameters(err error) bool {
 	return sql != nil &&
 		(sql.SQLState == "42803" || // grouping_error
 			sql.SQLState == "42P10") // invalid_column_reference, for DISTINCT and ORDER BY
+}
+
+// isOutdated reports whether PostgreSQL refused a built query because of a table or a
+// column that is not there, or not as it was.
+func isOutdated(err error) bool {
+	sql := refused(err)
+	// syntax_error_or_access_rule_violation has undefined and mismatched objects, and
+	// insufficient_privilege. The other is invalid_schema_name.
+	return sql != nil && (strings.HasPrefix(sql.SQLState, "42") || sql.SQLState == "3F000")
+}
+
+// failedCast stands for every statement in which a cast failed, see questions.Compiler.
+const failedCast = "failed cast"
+
+// isFailedCast reports whether a value was no date while the query ran. A filter casts a
+// column of dates, which can have become a text. PostgreSQL accepts such a cast until it
+// reads another text. It also happens to a value inside of JSON.
+func isFailedCast(err error) bool {
+	sql := new(query.SQLError)
+	// invalid_datetime_format and datetime_field_overflow.
+	return errors.As(err, &sql) && !sql.BeforeStart && (sql.SQLState == "22007" || sql.SQLState == "22008")
 }
 
 func principal(userID string) string { return "user:" + userID }
@@ -375,7 +479,10 @@ func (s *Service) explain(r *http.Request, j job, statement parameters.Statement
 		return f
 	}
 	var sql *query.SQLError
+	var known *server.APIError
 	switch {
+	case errors.As(err, &known): // The definition of a built question does not fit any more.
+		return &failure{status: known.Status, Code: known.Code, Message: known.Message}
 	case errors.Is(err, query.ErrTimedOut):
 		return simple("query_timed_out", "The query took longer than this connection allows.")
 	case errors.As(err, &sql):
@@ -420,6 +527,9 @@ func explainSQL(j job, statement parameters.Statement, sql *query.SQLError) *fai
 	case "42P18", "42P08": // The type of a parameter is unknown or ambiguous.
 		f.Message = statement.Message(sql.Message)
 	}
-	f.Detail, f.Hint, f.Position = sql.Detail, sql.Hint, statement.Position(sql.Position)
+	f.Detail, f.Hint = sql.Detail, sql.Hint
+	if j.kind == questions.KindSQL { // Nobody wrote the SQL of the others.
+		f.Position = statement.Position(sql.Position)
+	}
 	return f
 }

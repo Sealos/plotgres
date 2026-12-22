@@ -54,6 +54,33 @@ const identitySQL = `,
 const typesSQL = `SELECT oid, pg_catalog.format_type(oid, NULL) FROM pg_catalog.pg_type
 	WHERE oid OPERATOR(pg_catalog.=) ANY ($1::pg_catalog.oid[])`
 
+// settings returns the statement that prepares a transaction, and its values.
+func (c Connection) settings(applicationName, identity string) (sql string, values [][]byte) {
+	sql, values = settingsSQL, [][]byte{
+		milliseconds(c.StatementTimeout),
+		milliseconds(min(lockTimeout, c.StatementTimeout)),
+		[]byte(applicationName),
+		[]byte(c.TimeZone),
+	}
+	if c.ExposeUserIdentity {
+		sql += identitySQL
+		values = append(values, []byte(identity))
+	}
+	return sql, values
+}
+
+// ApplySettings gives the open transaction of a borrowed session the settings that
+// the queries of a person have. A statement of Plotgres that reads rows for somebody
+// needs them, because row-level security can depend on each of them. identity is that
+// of Request.UserIdentity.
+func (c Connection) ApplySettings(ctx context.Context, pg *pgconn.PgConn, identity string) error {
+	if c.ExposeUserIdentity && identity == "" {
+		return ErrNoIdentity
+	}
+	sql, values := c.settings("plotgres", identity)
+	return pg.ExecParams(ctx, sql, values, nil, nil, nil).Read().Err
+}
+
 // setupError is a failure before the user's statement was looked at.
 type setupError struct{ err error }
 
@@ -68,16 +95,7 @@ func (c *conn) begin(ctx context.Context, r Request) (*pgconn.StatementDescripti
 	c.input.statusBytes = 0
 	c.pg.Frontend().SetMaxBodyLen(int(min(r.Connection.ByteLimit, maxRowSize)) + messageOverhead)
 
-	settings, values := settingsSQL, [][]byte{
-		milliseconds(r.Connection.StatementTimeout),
-		milliseconds(min(lockTimeout, r.Connection.StatementTimeout)),
-		[]byte("plotgres " + r.ID),
-		[]byte(r.Connection.TimeZone),
-	}
-	if r.Connection.ExposeUserIdentity {
-		settings += identitySQL
-		values = append(values, []byte(r.UserIdentity))
-	}
+	settings, values := r.Connection.settings("plotgres "+r.ID, r.UserIdentity)
 	pipeline := c.pg.StartPipeline(ctx)
 	pipeline.SendQueryParams(beginSQL, nil, nil, nil, nil)
 	pipeline.SendQueryParams(settings, values, nil, nil, nil)

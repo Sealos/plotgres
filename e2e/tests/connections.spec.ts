@@ -43,10 +43,11 @@ test("an administrator gives access, and it applies at once", async ({ page, lib
   await signIn(context.request, person);
   const theirs = await context.newPage();
   await theirs.goto("/connections");
-  await theirs.getByRole("link", { name: connection.name }).click();
+  await theirs.getByRole("link", { name: connection.name, exact: true }).click();
   await expect(theirs.getByRole("tree")).toContainText("customers");
-  // Without the level SQL there is nothing to write with, and no settings either.
-  await expect(theirs.getByRole("link", { name: "New question" })).toBeHidden();
+  // Without the level SQL questions can only be built, and there are no settings either.
+  await expect(theirs.getByRole("link", { name: "New question" })).toBeVisible();
+  await expect(theirs.getByRole("link", { name: "Write SQL" })).toBeHidden();
   await expect(theirs.getByRole("tab", { name: "Settings" })).toBeHidden();
 
   await page.getByRole("button", { name: `Remove the access of ${person.name}` }).click();

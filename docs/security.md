@@ -253,7 +253,7 @@ The rows that arrived before stay with the person. While Plotgres cannot reach i
 
 With the level View on a connection, a person also sees its name, and its saved questions with their results, and can export them. The SQL stays hidden, but the names of parameters and columns do not.
 
-Every editor can change and delete every dashboard. With the level SQL, an editor can change and delete every question of that connection, and read everything that the role of the connection can read.
+Every editor can change and delete every dashboard. With the level Explore, an editor can read everything in the tables that the role of the connection can read, except system tables, and change and delete the questions that were built. With the level SQL, they can do so with every question, and run any SQL.
 
 [The access levels](getting-started.md#roles-and-access-levels) are explained in Getting started.
 
@@ -276,6 +276,25 @@ Old entries of both are deleted. [How long they are kept](configuration.md#histo
 - **Requests from other sites** are refused, and the browser may load only files that come from Plotgres itself.
 - **HTTPS** stays on. If [`PLOTGRES_PUBLIC_URL`](configuration.md#the-public-address) starts with `https://`, browsers are told to open this host only with HTTPS for a year.
 - **The container** runs as an unprivileged user, has no shell, and works with a read-only file system.
+
+## Check what you install
+
+Every version after 0.1.0 is signed on GitHub by the workflow that built it. With the [GitHub CLI](https://cli.github.com), you can check that an image comes from the code of its version in this repository. Replace `1.2.3`, twice:
+
+```sh
+gh attestation verify oci://ghcr.io/sealos/plotgres:1.2.3 --repo Sealos/plotgres \
+  --signer-workflow Sealos/plotgres/.github/workflows/ci.yml --source-ref refs/tags/v1.2.3
+```
+
+This covers both architectures. The command fails if the image was not signed. For the Helm chart, download the package first:
+
+```sh
+helm pull oci://ghcr.io/sealos/charts/plotgres --version 1.2.3
+gh attestation verify plotgres-1.2.3.tgz --repo Sealos/plotgres \
+  --signer-workflow Sealos/plotgres/.github/workflows/ci.yml --source-ref refs/tags/v1.2.3
+```
+
+A tag such as `latest` moves. To run exactly what you checked, use the digest that the command prints.
 
 ## Report a vulnerability
 

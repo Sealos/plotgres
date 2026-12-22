@@ -10,7 +10,7 @@ import { useSession } from "../session/session";
 import { PageHeader } from "../shell/AppShell";
 import { EmptyState, Tabs } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
-import { newQuestionPath } from "./access";
+import { canEdit, newQuestionPath } from "./access";
 import { AccessEditor } from "./AccessEditor";
 import { ConnectionEditor } from "./ConnectionEditor";
 import styles from "./ConnectionPage.module.css";
@@ -63,7 +63,14 @@ function Connection({ connection, section }: { connection: ConnectionSummary; se
     <>
       <PageHeader
         title={name}
-        actions={access === "sql" && <LinkButton to={newQuestionPath(id)} icon="plus">New question</LinkButton>}
+        actions={
+          canEdit("builder", access) && (
+            <>
+              {canEdit("sql", access) && <LinkButton to={newQuestionPath("sql", id)}>Write SQL</LinkButton>}
+              <LinkButton to={newQuestionPath("builder", id)} icon="plus">New question</LinkButton>
+            </>
+          )
+        }
       />
       {user.role === "administrator" && hasDetails(connection) ? (
         <Tabs

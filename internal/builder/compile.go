@@ -19,6 +19,7 @@ const (
 	maxOperands    = 1000
 	maxParameters  = 50
 	maxPathLength  = 10
+	maxPathBytes   = 10_000 // Of all paths together: window functions repeat those of other columns.
 	maxRowLimit    = 1_000_000_000
 	maxNameBytes   = 63 // PostgreSQL cuts longer names.
 )
@@ -29,6 +30,8 @@ const (
 type Error struct {
 	Part    string `json:"part"`
 	Message string `json:"message"`
+	// missing names a table or a column that the catalog does not have.
+	missing string
 }
 
 // Errors is every problem found, in the order of the definition.
@@ -44,7 +47,10 @@ func (e Errors) Error() string {
 
 // Warning is about a part of a definition that works, but may not give what a person
 // expects.
-type Warning Error
+type Warning struct {
+	Part    string `json:"part"`
+	Message string `json:"message"`
+}
 
 // Query is a definition that was checked and turned into SQL.
 type Query struct {
@@ -93,6 +99,9 @@ type expression struct {
 // the definition is at fault.
 func Compile(c *catalog.Catalog, d Definition) (*Query, error) {
 	b := &compiler{catalog: c, definition: d, relations: map[string]relation{}, parameters: map[string]ParameterType{}}
+	if b.checkPaths(); len(b.errors) > 0 {
+		return nil, b.errors
+	}
 	b.checkParameters()
 	from := b.from()
 	if len(d.Joins) > maxJoins || len(d.Parameters) > maxParameters {
@@ -132,7 +141,7 @@ func (q *Query) Bind(values map[string]string) (Statement, error) {
 	var problems Errors
 	for name := range values {
 		if !q.parameters[name] {
-			problems = append(problems, Error{"parameters." + name, "does not exist in the question"})
+			problems = append(problems, Error{Part: "parameters." + name, Message: "does not exist in the question"})
 		}
 	}
 	var active []condition
@@ -143,7 +152,7 @@ func (q *Query) Bind(values map[string]string) (Statement, error) {
 				continue
 			}
 			if err := c.valueType.checkParameter(c.parameterType, value); err != nil {
-				problem := Error{"parameters." + c.parameter, err.Error()}
+				problem := Error{Part: "parameters." + c.parameter, Message: err.Error()}
 				if !slices.Contains(problems, problem) {
 					problems = append(problems, problem)
 				}
@@ -207,7 +216,12 @@ func (q *Query) write(conditions []condition, writeOperand func(operand) string)
 }
 
 func (b *compiler) fail(part, format string, args ...any) {
-	b.errors = append(b.errors, Error{part, fmt.Sprintf(format, args...)})
+	b.errors = append(b.errors, Error{Part: part, Message: fmt.Sprintf(format, args...)})
+}
+
+// failMissing is about something that the database no longer has, or never had.
+func (b *compiler) failMissing(part, name string) {
+	b.errors = append(b.errors, Error{Part: part, Message: "does not exist, or the connection cannot read it", missing: cut(name, 2*maxNameBytes+1)})
 }
 
 // tooMany also stops the work on a list that is too long.
@@ -216,6 +230,39 @@ func (b *compiler) tooMany(part string, count, limit int) bool {
 		b.fail(part, "must have at most %d entries", limit)
 	}
 	return count > limit
+}
+
+// CheckSize refuses a definition that is too large, without a catalog. Compile checks the
+// same.
+func CheckSize(d Definition) Errors {
+	b := &compiler{definition: d}
+	b.checkPaths()
+	b.tooMany("joins", len(d.Joins), maxJoins)
+	b.tooMany("columns", len(d.Columns), maxColumns)
+	b.tooMany("filters", len(d.Filters), maxFilters)
+	b.tooMany("sorts", len(d.Sorts), maxColumns)
+	for i, f := range d.Filters[:min(len(d.Filters), maxFilters)] {
+		b.tooMany(fmt.Sprintf("filters[%d].operands", i), len(f.Operands), maxOperands)
+	}
+	return b.errors
+}
+
+func (b *compiler) checkPaths() {
+	bytes := 0
+	count := func(f Field) {
+		for _, key := range f.JSONPath {
+			bytes += len(key)
+		}
+	}
+	for _, c := range b.definition.Columns {
+		count(c.Field)
+	}
+	for _, f := range b.definition.Filters {
+		count(f.Field)
+	}
+	if bytes > maxPathBytes {
+		b.fail("json_path", "must have at most %d bytes in all columns and filters together", maxPathBytes)
+	}
 }
 
 var parameterName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
@@ -299,7 +346,7 @@ func (b *compiler) relation(part, alias, schema, table string, r relation) strin
 	if strings.HasPrefix(schema, "pg_") || schema == "information_schema" || schema == "plotgres" {
 		b.fail(part+".schema", "is not available in the query builder")
 	} else if r.table = findTable(b.catalog, schema, table); r.table == nil {
-		b.fail(part+".table", "does not exist, or the connection cannot read it")
+		b.failMissing(part+".table", schema+"."+table)
 	}
 	if _, exists := b.relations[alias]; !exists {
 		b.relations[alias] = r
@@ -326,11 +373,11 @@ func (b *compiler) joinColumns(part string, join *Join, left, right *catalog.Tab
 	for i := range join.LeftColumns {
 		l, lok := findColumn(left, join.LeftColumns[i])
 		if !lok {
-			b.fail(fmt.Sprintf("%s.left_columns[%d]", part, i), "does not exist in the table")
+			b.failMissing(fmt.Sprintf("%s.left_columns[%d]", part, i), left.Name+"."+join.LeftColumns[i])
 		}
 		r, rok := findColumn(right, join.RightColumns[i])
 		if !rok {
-			b.fail(fmt.Sprintf("%s.right_columns[%d]", part, i), "does not exist in the table")
+			b.failMissing(fmt.Sprintf("%s.right_columns[%d]", part, i), right.Name+"."+join.RightColumns[i])
 		}
 		if lok && rok && !joinable(b.catalog, l, r) {
 			b.fail(fmt.Sprintf("%s.right_columns[%d]", part, i), "has the type %s, which cannot be compared with %s", r.Type, l.Type)
@@ -392,7 +439,7 @@ func (b *compiler) field(part string, f Field) (expression, bool) {
 	}
 	column, exists := findColumn(r.table, f.Column)
 	if !exists {
-		b.fail(part+".column", "does not exist, or the connection cannot read it")
+		b.failMissing(part+".column", r.table.Name+"."+f.Column)
 		return expression{}, false
 	}
 	e := expression{
@@ -519,15 +566,15 @@ func (b *compiler) checkOperands(part string, f Filter, option OperatorOption, t
 		}
 	case OneOperand:
 		if count != 1 {
-			wrong = "must be one value"
+			wrong = "needs one value"
 		}
 	case TwoOperands:
 		if count != 2 {
-			wrong = "must be two values"
+			wrong = "needs two values"
 		}
 	case AnyOperands:
 		if count == 0 {
-			wrong = "must have at least one value"
+			wrong = "needs at least one value"
 		}
 	}
 	if wrong != "" {

@@ -17,9 +17,11 @@ $(error DOCKER_PREFIX must not end in _e2e, which is for the end-to-end environm
 endif
 JOBS ?= 4
 GOTESTFLAGS ?=
+TERRAFORM ?= terraform
 
 GO_VERSION := $(shell sed -n 's/^go //p' go.mod)
 LINT_VERSION := $(shell cat .golangci-lint-version)
+GOVULNCHECK_VERSION := v1.11.0
 
 export DOCKER_PREFIX
 # The development server has a fixed key, and accepts only one of the two.
@@ -172,9 +174,27 @@ lint-chart: ## Lint the Helm chart (needs Helm)
 test-chart: image ## Test the Helm chart in a new kind cluster (needs Helm, kubectl and kind)
 	scripts/test-chart.sh plotgres:dev
 
+.PHONY: test-terraform
+test-terraform: ## Test the Terraform module without a cluster (needs Terraform, or TERRAFORM=tofu)
+	scripts/test-terraform.sh "$(TERRAFORM)"
+
 .PHONY: smoke-test
 smoke-test: image ## Test the container image against a fresh PostgreSQL
 	scripts/smoke-test.sh plotgres:dev
+
+# What fails and what is only reported: see scripts/scan.sh.
+.PHONY: scan-go
+scan-go: ## Look for known vulnerabilities in the Go code
+	@scripts/scan.sh go $(GO) run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)
+
+.PHONY: scan-packages
+scan-packages: ## Look for known vulnerabilities in the packages of web, website and e2e
+	@scripts/scan.sh packages
+
+SCAN_IMAGE ?= plotgres:dev
+.PHONY: scan-image
+scan-image: ## Look for known vulnerabilities in plotgres:dev, or in SCAN_IMAGE
+	@scripts/scan.sh image "$(SCAN_IMAGE)"
 
 .PHONY: site
 site: $(SITE_DEPS) ## Build the public website into website/dist

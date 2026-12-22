@@ -110,6 +110,67 @@ export function ParameterInputs({ parameters, values, onChange, problems, onSubm
   );
 }
 
+interface DeclarationFieldsProps {
+  parameter: ParameterDeclaration;
+  /** Those that fit where the parameter is used. All of them if it is absent. */
+  types?: readonly ParameterType[] | undefined;
+  /** What happens without a value. */
+  withoutValue: string;
+  onChange: (changed: ParameterDeclaration) => void;
+}
+
+/** The label, type, default and necessity of a parameter. The type is not asked if there is only one. */
+export function DeclarationFields({ parameter, types, withoutValue, onChange }: DeclarationFieldsProps) {
+  const { name, label, type, defaultValue, required } = parameter;
+  const change = (changes: Partial<ParameterDeclaration>) => {
+    onChange({ ...parameter, ...changes });
+  };
+  return (
+    <>
+      <TextField
+        name={`${name}-label`}
+        label="Label"
+        optional
+        autoComplete="off"
+        placeholder={name}
+        value={label}
+        onChange={(event) => { change({ label: event.target.value }); }}
+      />
+      {types?.length !== 1 && (
+        <Select
+          name={`${name}-type`}
+          label="Type"
+          options={types === undefined ? typeOptions : typeOptions.filter(({ value }) => types.includes(value))}
+          value={type}
+          onChange={(event) => {
+            const next = event.target.value as ParameterType;
+            // A default that another type cannot read would stop every run.
+            const keeps = defaultValue === null || problemWithValue(next, defaultValue) === undefined;
+            change({ type: next, defaultValue: keeps ? defaultValue : null });
+          }}
+        />
+      )}
+      <ValueField
+        key={type}
+        name={`${name}-default`}
+        label="Default"
+        optional
+        type={type}
+        value={defaultValue ?? ""}
+        error={problemWithValue(type, defaultValue ?? "")}
+        onChange={(value) => { change({ defaultValue: value === "" ? null : value }); }}
+      />
+      <Checkbox
+        name={`${name}-required`}
+        label="Required"
+        hint={required ? "Does not run without a value." : withoutValue}
+        checked={required}
+        onChange={(event) => { change({ required: event.target.checked }); }}
+      />
+    </>
+  );
+}
+
 const typeOptions: readonly { value: ParameterType; label: string }[] = [
   { value: "text", label: "Text" },
   { value: "integer", label: "Whole number" },
@@ -139,52 +200,13 @@ export function ParameterPanel({ parameters, onChange }: ParameterPanelProps) {
   return (
     <div className={styles.panel}>
       {parameters.map((parameter, index) => {
-        const { name, label, type, defaultValue, required } = parameter;
-        const change = (changes: Partial<ParameterDeclaration>) => {
-          onChange({ ...parameter, ...changes });
-        };
+        const { name } = parameter;
         return (
           <section key={name} aria-labelledby={`${id}-${String(index)}`} className={styles.declaration}>
             <h3 id={`${id}-${String(index)}`}>
               <code>{`{{${name}}}`}</code>
             </h3>
-            <TextField
-              name={`${name}-label`}
-              label="Label"
-              optional
-              placeholder={name}
-              value={label}
-              onChange={(event) => { change({ label: event.target.value }); }}
-            />
-            <Select
-              name={`${name}-type`}
-              label="Type"
-              options={typeOptions}
-              value={type}
-              onChange={(event) => {
-                const next = event.target.value as ParameterType;
-                // A default that another type cannot read would stop every run.
-                const keeps = defaultValue === null || problemWithValue(next, defaultValue) === undefined;
-                change({ type: next, defaultValue: keeps ? defaultValue : null });
-              }}
-            />
-            <ValueField
-              key={type}
-              name={`${name}-default`}
-              label="Default"
-              optional
-              type={type}
-              value={defaultValue ?? ""}
-              error={problemWithValue(type, defaultValue ?? "")}
-              onChange={(value) => { change({ defaultValue: value === "" ? null : value }); }}
-            />
-            <Checkbox
-              name={`${name}-required`}
-              label="Required"
-              hint={required ? "Does not run without a value." : "Without a value it is NULL."}
-              checked={required}
-              onChange={(event) => { change({ required: event.target.checked }); }}
-            />
+            <DeclarationFields parameter={parameter} withoutValue="Without a value it is NULL." onChange={onChange} />
           </section>
         );
       })}
