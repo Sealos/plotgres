@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Sealos/plotgres/internal/server"
+	"github.com/Sealos/plotgres/internal/store"
 	"github.com/Sealos/plotgres/internal/testdb"
 )
 
@@ -498,7 +499,7 @@ func TestSignInDuringARevocation(t *testing.T) {
 				t.Fatal(err)
 			}
 			done := make(chan int, 1)
-			err := a.inTx(t.Context(), func(tx pgx.Tx) error {
+			err := store.InTx(t.Context(), a.db, func(tx pgx.Tx) error {
 				if _, err := createSession(t.Context(), tx, id, hash); err != nil {
 					return err
 				}

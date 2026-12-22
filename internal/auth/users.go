@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/Sealos/plotgres/internal/server"
+	"github.com/Sealos/plotgres/internal/store"
 )
 
 const (
@@ -107,7 +108,7 @@ func insertUser(ctx context.Context, tx pgx.Tx, a account, passwordHash string) 
 // still one of them. administrators are their identifiers.
 func (s *Service) asAdministrator(ctx context.Context, change func(tx pgx.Tx, administrators []string) error) error {
 	actor := server.CurrentUser(ctx).ID
-	return s.inTx(ctx, func(tx pgx.Tx) error {
+	return store.InTx(ctx, s.db, func(tx pgx.Tx) error {
 		rows, _ := tx.Query(ctx, `
 			SELECT id FROM plotgres.users WHERE role = 'administrator' AND active ORDER BY id FOR UPDATE`)
 		administrators, err := pgx.CollectRows(rows, pgx.RowTo[string])

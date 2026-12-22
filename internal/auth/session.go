@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Sealos/plotgres/internal/server"
+	"github.com/Sealos/plotgres/internal/store"
 )
 
 const (
@@ -124,7 +125,7 @@ func (s *Service) Authenticate(r *http.Request) (server.User, error) {
 		return server.User{}, fmt.Errorf("find session: %w", err)
 	}
 	if stale {
-		err := s.inTx(ctx, func(tx pgx.Tx) error {
+		err := store.InTx(ctx, s.db, func(tx pgx.Tx) error {
 			_, err := tx.Exec(ctx, `
 				UPDATE plotgres.sessions SET last_seen_at = now()
 				WHERE token_hash = $1 AND last_seen_at < now() - $2::interval`, tokenHash, lastSeenPrecision)
@@ -155,7 +156,7 @@ func (s *Service) CleanUp(ctx context.Context) {
 func (s *Service) deleteEndedSessions(ctx context.Context) (total int64, err error) {
 	for {
 		var deleted int64
-		err := s.inTx(ctx, func(tx pgx.Tx) error {
+		err := store.InTx(ctx, s.db, func(tx pgx.Tx) error {
 			// Skipping locked rows lets instances share the work without deadlocks.
 			tag, err := tx.Exec(ctx, `
 				DELETE FROM plotgres.sessions WHERE id IN (

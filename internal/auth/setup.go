@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Sealos/plotgres/internal/server"
+	"github.com/Sealos/plotgres/internal/store"
 )
 
 // PrepareSetup logs a new setup token if there is no user yet. It replaces the
@@ -17,7 +18,7 @@ import (
 func (s *Service) PrepareSetup(ctx context.Context) error {
 	token := newToken()
 	needed := false
-	err := s.inTx(ctx, func(tx pgx.Tx) error {
+	err := store.InTx(ctx, s.db, func(tx pgx.Tx) error {
 		if err := lockSettings(ctx, tx); err != nil {
 			return err
 		}
@@ -126,7 +127,7 @@ func (s *Service) setUp(ctx context.Context, input setupInput) (user userBody, s
 	if err != nil {
 		return userBody{}, "", err
 	}
-	err = s.inTx(ctx, func(tx pgx.Tx) error {
+	err = store.InTx(ctx, s.db, func(tx pgx.Tx) error {
 		if err := lockSettings(ctx, tx); err != nil {
 			return err
 		}
