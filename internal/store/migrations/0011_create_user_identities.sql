@@ -19,3 +19,11 @@ CREATE TABLE plotgres.user_identities (
 -- Whether a sign-in through a provider may connect itself to the user by the email alone.
 -- It ends with the first connection, because the address can belong to someone else later.
 ALTER TABLE plotgres.users ADD COLUMN connect_by_email boolean NOT NULL DEFAULT true;
+
+-- The same for whoever was deactivated before this update, also if they are active again.
+UPDATE plotgres.users u SET connect_by_email = false
+WHERE NOT active OR EXISTS (
+    SELECT FROM plotgres.audit_events e JOIN plotgres.audit_event_changes c ON c.event_id = e.id
+    -- There is no target if they did it themselves.
+    WHERE e.action = 'user_changed' AND coalesce(e.target_id, e.actor_id) = u.id AND c.field = 'active' AND c.new_value = 'false'
+);

@@ -50,17 +50,21 @@ type userBody struct {
 	Issuers []string `json:"-"`
 	Domains []string `json:"-"`
 	// HasIdentity tells whether the person can sign in through a provider with the current
-	// settings. IdentityCount also has the others.
-	HasIdentity   bool `json:"has_identity" db:"-"`
-	IdentityCount int  `json:"identity_count" db:"-"`
+	// settings. ConnectedProviders also names the others.
+	HasIdentity        bool     `json:"has_identity" db:"-"`
+	ConnectedProviders []string `json:"connected_providers" db:"-"`
+	// CanAllowEmail tells whether letting the email connect would do anything.
+	CanAllowEmail bool `json:"can_allow_email" db:"-"`
 }
 
 func (s *Service) scanUser(row pgx.CollectableRow) (userBody, error) {
 	user, err := pgx.RowToStructByPos[userBody](row)
+	user.ConnectedProviders = []string{}
 	for i, issuer := range user.Issuers {
 		user.HasIdentity = user.HasIdentity || s.methods.opens(issuer, user.Domains[i])
+		user.ConnectedProviders = append(user.ConnectedProviders, s.methods.label(issuer))
 	}
-	user.IdentityCount = len(user.Issuers)
+	user.CanAllowEmail = user.Active && !user.ConnectByEmail && s.methods.canConnect(user.Email, user.Issuers)
 	return user, err
 }
 
@@ -279,8 +283,9 @@ type userChange struct {
 	Name   *string      `json:"name"`
 	Role   *server.Role `json:"role"`
 	Active *bool        `json:"active"`
-	// ConnectByEmail lets the next sign-in through a provider that has this email connect.
-	ConnectByEmail *bool `json:"connect_by_email"`
+	// AllowEmail lets the next sign-in through a provider that has the email connect. It is
+	// that email, so that nobody allows it for one that they did not see.
+	AllowEmail *string `json:"allow_email"`
 }
 
 func (c userChange) validate() error {
@@ -304,6 +309,29 @@ func (c userChange) validate() error {
 
 func (c userChange) endsAdministrator() bool {
 	return (c.Role != nil && *c.Role != server.RoleAdministrator) || c.deactivates()
+}
+
+// connectByEmail returns whether the email can connect the user after the change. The
+// address of someone who was deactivated can be given to someone else, whom activating the
+// user again must not let in. An older version can have deactivated them.
+func (c userChange) connectByEmail(before userBody) (bool, error) {
+	active, email := before.Active, before.Email
+	if c.Active != nil {
+		active = *c.Active
+	}
+	if c.Email != nil {
+		email = *c.Email
+	}
+	if c.AllowEmail == nil {
+		return before.ConnectByEmail && before.Active && active, nil
+	}
+	if !active {
+		return false, errUserInactive
+	}
+	if normalizeEmail(*c.AllowEmail) != email {
+		return false, errEmailChanged
+	}
+	return true, nil
 }
 
 func (c userChange) deactivates() bool { return c.Active != nil && !*c.Active }
@@ -334,11 +362,6 @@ func (s *Service) changeUser(r *http.Request, change userChange) (user userBody,
 	if err := change.validate(); err != nil {
 		return userBody{}, err
 	}
-	if change.deactivates() {
-		// Their address can be given to someone else. Activating them again must not let that
-		// person in.
-		change.ConnectByEmail = new(bool)
-	}
 	ctx := r.Context()
 	err = s.asAdministrator(r, func(tx pgx.Tx, administrators []string) error {
 		rows, _ := tx.Query(ctx, "SELECT "+userColumns+" FROM plotgres.users WHERE id = $1 FOR UPDATE", id)
@@ -352,12 +375,16 @@ func (s *Service) changeUser(r *http.Request, change userChange) (user userBody,
 			!slices.ContainsFunc(administrators, func(other string) bool { return other != id }) {
 			return errLastAdministrator
 		}
+		byEmail, err := change.connectByEmail(before)
+		if err != nil {
+			return err
+		}
 		rows, _ = tx.Query(ctx, `
 			UPDATE plotgres.users
 			SET name = coalesce($2, name), role = coalesce($3, role), active = coalesce($4, active), email = coalesce($5, email),
-				connect_by_email = coalesce($6, connect_by_email)
+				connect_by_email = $6
 			WHERE id = $1
-			RETURNING `+userColumns, id, change.Name, change.Role, change.Active, change.Email, change.ConnectByEmail)
+			RETURNING `+userColumns, id, change.Name, change.Role, change.Active, change.Email, byEmail)
 		if user, err = pgx.CollectExactlyOneRow(rows, s.scanUser); err != nil {
 			return emailTakenOr(err, "update user")
 		}

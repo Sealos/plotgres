@@ -70,6 +70,29 @@ func (m Methods) nameOf(issuer string) *string {
 	return nil
 }
 
+// label is for people. Without a configured provider, only the issuer is known.
+func (m Methods) label(issuer string) string {
+	if name := m.nameOf(issuer); name != nil {
+		return *name
+	}
+	return issuer
+}
+
+// canConnect reports whether a provider may vouch for an email, and is not one of those that
+// the user is connected to.
+func (m Methods) canConnect(email string, connected []string) bool {
+	_, domain, _ := strings.Cut(email, "@")
+	return isASCII(email) && slices.ContainsFunc(m.Providers, func(p Provider) bool {
+		return slices.ContainsFunc(p.Issuers, func(i Issuer) bool {
+			return slices.Contains(i.Domains, domain) && !slices.Contains(connected, i.URL)
+		})
+	})
+}
+
+func isASCII(text string) bool {
+	return !strings.ContainsFunc(text, func(r rune) bool { return r > unicode.MaxASCII })
+}
+
 // opens reports whether someone can sign in with an identity now, as far as it is known
 // here: the provider can have removed them.
 func (m Methods) opens(issuer, domain string) bool {
@@ -168,7 +191,7 @@ func findPerson(ctx context.Context, tx pgx.Tx, person Person, provider string) 
 		return user, err
 	}
 	// Emails are compared in lower case, and other letters can become the ones of someone else.
-	if person.Email == "" || strings.ContainsFunc(person.Email, func(r rune) bool { return r > unicode.MaxASCII }) {
+	if person.Email == "" || !isASCII(person.Email) {
 		return accountBody{}, errNoAccount
 	}
 	if err := lockIdentities(ctx, tx); err != nil {
@@ -316,7 +339,10 @@ func (s *Service) ConfirmPassword(w http.ResponseWriter, r *http.Request, passwo
 		return false
 	}
 	defer attempt.end()
-	_, _, err := s.checkCredentials(ctx, user.Email, password)
+	owner, _, err := s.checkCredentials(ctx, user.Email, password)
+	if err == nil && owner.ID != user.ID {
+		err = errInvalidCredentials // Someone else has got the email since the request started.
+	}
 	attempt.outcome(ctx, err)
 	if isRejection(err) {
 		s.warn(r, "connecting a provider refused: wrong password", slog.String("user_id", user.ID))
@@ -538,11 +564,30 @@ func deleteIdentity(ctx context.Context, tx pgx.Tx, id, userID string) (issuer s
 
 // removed is what an event says about an identity.
 func (s *Service) removed(issuer string) []audit.Change {
-	name := &issuer
-	if configured := s.methods.nameOf(issuer); configured != nil {
-		name = configured
+	name := s.methods.label(issuer)
+	return []audit.Change{{Field: "provider", Old: &name}}
+}
+
+// disconnectAll removes every identity of a user, who must be locked, and returns the names
+// of the providers. record gets each one.
+func (s *Service) disconnectAll(ctx context.Context, tx pgx.Tx, userID string, record func(...audit.Change) error) ([]string, error) {
+	rows, _ := tx.Query(ctx, "SELECT id::text FROM plotgres.user_identities WHERE user_id = $1 ORDER BY created_at, id", userID)
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("list identities: %w", err)
 	}
-	return []audit.Change{{Field: "provider", Old: name}}
+	var names []string
+	for _, id := range ids {
+		issuer, err := deleteIdentity(ctx, tx, id, userID)
+		if err != nil {
+			return nil, err
+		}
+		if err := record(s.removed(issuer)...); err != nil {
+			return nil, err
+		}
+		names = append(names, s.methods.label(issuer))
+	}
+	return names, nil
 }
 
 // removeOwnIdentity keeps the sessions: whoever removes it is signed in, and can end the

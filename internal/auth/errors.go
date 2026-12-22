@@ -21,6 +21,7 @@ var (
 	errLastAdministrator = &server.APIError{Status: http.StatusConflict, Code: "last_administrator", Message: "No other administrator can sign in with the current settings. Make sure first that another one can."}
 	errOwnPassword       = &server.APIError{Status: http.StatusForbidden, Code: "own_password", Message: "Change your own password at /api/account/password, which asks for the current one."}
 	errPasswordChanged   = &server.APIError{Status: http.StatusConflict, Code: "password_changed", Message: "This user has chosen a password, or got a new link, since this page was loaded. Read again what happens now."}
+	errEmailChanged      = &server.APIError{Status: http.StatusConflict, Code: "email_changed", Message: "This user has another email now. Read again whom you allow this for."}
 	errUserInactive      = &server.APIError{Status: http.StatusConflict, Code: "user_inactive", Message: "This user is deactivated. Activate the user first."}
 	errSessionNotFound   = &server.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "There is no such session. It may have ended already."}
 	errUserNotFound      = &server.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "There is no such user."}

@@ -10,11 +10,13 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"strings"
 	"sync/atomic"
 	"syscall"
 
 	"github.com/Sealos/plotgres/internal/auth"
 	"github.com/Sealos/plotgres/internal/config"
+	"github.com/Sealos/plotgres/internal/openid"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
 	"github.com/Sealos/plotgres/web"
@@ -25,7 +27,8 @@ const usage = `usage: plotgres [healthcheck | password-link EMAIL]
 Without arguments, runs the server. It is configured by environment variables.
   healthcheck    exits with 0 if the server on this machine is alive
   password-link  prints a link with which an administrator who cannot sign in
-                 chooses a new password. The old one stops working`
+                 chooses a new password. The old one stops working, and
+                 their sign-in providers are disconnected`
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -111,8 +114,10 @@ func printPasswordLink(ctx context.Context, email string, getenv func(string) st
 		return err
 	}
 	defer metadata.Close()
-	authentication := auth.New(metadata.Pool(), slog.New(slog.DiscardHandler), cfg.PublicOrigin, auth.Methods{PasswordsOff: cfg.SignIn.PasswordsOff})
-	path, expiresAt, err := authentication.RecoverAdministrator(ctx, email)
+	authentication := auth.New(metadata.Pool(), slog.New(slog.DiscardHandler), cfg.PublicOrigin, auth.Methods{
+		PasswordsOff: cfg.SignIn.PasswordsOff, Providers: openid.Providers(cfg.SignIn.Providers).Methods(cfg.PublicOrigin),
+	})
+	recovery, err := authentication.RecoverAdministrator(ctx, email)
 	if err != nil {
 		return err
 	}
@@ -120,7 +125,10 @@ func printPasswordLink(ctx context.Context, email string, getenv func(string) st
 		_, err = fmt.Fprintln(output, "Add this to the address where you open Plotgres:")
 	}
 	if err == nil {
-		_, err = fmt.Fprintf(output, "%s%s\nIt works once, until %s.\n", cfg.PublicOrigin, path, expiresAt.UTC().Format("2006-01-02 15:04 UTC"))
+		_, err = fmt.Fprintf(output, "%s%s\nIt works once, until %s.\n", cfg.PublicOrigin, recovery.Path, recovery.ExpiresAt.UTC().Format("2006-01-02 15:04 UTC"))
+	}
+	if err == nil && len(recovery.Disconnected) > 0 {
+		_, err = fmt.Fprintf(output, "Disconnected from the account: %s. Connect them again after signing in.\n", strings.Join(recovery.Disconnected, ", "))
 	}
 	return err
 }

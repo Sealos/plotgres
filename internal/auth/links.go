@@ -52,6 +52,9 @@ func deletePasswordLink(ctx context.Context, tx pgx.Tx, userID string) error {
 func (s *Service) resetPassword(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		HasPassword *bool `json:"has_password"`
+		// Disconnect is true by default if there is a password to reset: whoever knew it can
+		// have connected a provider of their own.
+		Disconnect *bool `json:"disconnect_providers"`
 	}
 	if !server.ReadJSON(w, r, &input) {
 		return
@@ -87,6 +90,14 @@ func (s *Service) resetPassword(w http.ResponseWriter, r *http.Request) {
 			if _, err := tx.Exec(ctx, "UPDATE plotgres.users SET password_hash = NULL WHERE id = $1", id); err != nil {
 				return fmt.Errorf("remove password: %w", err)
 			}
+			if disconnect := input.Disconnect; disconnect != nil && *disconnect || disconnect == nil && hasPassword {
+				_, err := s.disconnectAll(ctx, tx, id, func(changes ...audit.Change) error {
+					return recordOn(ctx, tx, audit.IdentityRemoved, id, name, changes...)
+				})
+				if err != nil {
+					return err
+				}
+			}
 			if err := revokeSessions(ctx, tx, id); err != nil {
 				return err
 			}
@@ -108,12 +119,18 @@ func (s *Service) resetPassword(w http.ResponseWriter, r *http.Request) {
 	server.WriteJSON(w, http.StatusCreated, link)
 }
 
+// Recovery is the path of a link, and which providers do not open the account any more.
+type Recovery struct {
+	Path         string
+	ExpiresAt    time.Time
+	Disconnected []string
+}
+
 // RecoverAdministrator does the same as resetPassword for whoever can run commands on
-// the server, and returns the path of the link. It is the way back in when no
-// administrator can sign in.
-func (s *Service) RecoverAdministrator(ctx context.Context, email string) (path string, expiresAt time.Time, err error) {
+// the server. It is the way back in when no administrator can sign in.
+func (s *Service) RecoverAdministrator(ctx context.Context, email string) (recovery Recovery, err error) {
 	if s.methods.PasswordsOff {
-		return "", time.Time{}, errors.New("signing in with a password is turned off. Remove PLOTGRES_PASSWORD_SIGN_IN, start Plotgres again, and repeat this command")
+		return Recovery{}, errors.New("signing in with a password is turned off. Remove PLOTGRES_PASSWORD_SIGN_IN, start Plotgres again, and repeat this command")
 	}
 	var link passwordLink
 	err = store.InTx(ctx, s.db, func(tx pgx.Tx) error {
@@ -126,6 +143,12 @@ func (s *Service) RecoverAdministrator(ctx context.Context, email string) (path 
 		if err != nil {
 			return fmt.Errorf("remove password: %w", err)
 		}
+		recovery.Disconnected, err = s.disconnectAll(ctx, tx, id, func(changes ...audit.Change) error {
+			return audit.Record(ctx, tx, audit.Event{Action: audit.IdentityRemoved, Target: audit.User(id, name), Changes: changes})
+		})
+		if err != nil {
+			return err
+		}
 		if err := revokeSessions(ctx, tx, id); err != nil {
 			return err
 		}
@@ -134,7 +157,11 @@ func (s *Service) RecoverAdministrator(ctx context.Context, email string) (path 
 		}
 		return audit.Record(ctx, tx, audit.Event{Action: audit.PasswordReset, Target: audit.User(id, name)})
 	})
-	return "/choose-password#" + link.Token, link.ExpiresAt, err
+	if err != nil {
+		return Recovery{}, err
+	}
+	recovery.Path, recovery.ExpiresAt = "/choose-password#"+link.Token, link.ExpiresAt
+	return recovery, nil
 }
 
 // findPasswordLink returns the user of a valid link. Every other token gets the

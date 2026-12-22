@@ -293,11 +293,19 @@ func TestPasswordLinkCommand(t *testing.T) {
 	if _, err := conn.Exec(t.Context(), `INSERT INTO plotgres.users (email, name, role, password_hash) VALUES ('ada@example.com', 'Ada', 'administrator', '$argon2id$none')`); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := conn.Exec(t.Context(), `INSERT INTO plotgres.user_identities (user_id, issuer, subject) SELECT id, 'https://login.example', 'ada' FROM plotgres.users`); err != nil {
+		t.Fatal(err)
+	}
 	var output strings.Builder
 	if err := run(t.Context(), []string{"password-link", "nobody@example.com"}, environment(t, databaseURL), &output, io.Discard); err == nil || output.Len() > 0 {
 		t.Errorf("for nobody: %q, %v", output.String(), err)
 	}
-	if err := run(t.Context(), []string{"password-link", "Ada@example.com"}, environment(t, databaseURL), &output, io.Discard); err != nil || !strings.Contains(output.String(), "/choose-password#") {
+	if err := run(t.Context(), []string{"password-link", "Ada@example.com"}, environment(t, databaseURL), &output, io.Discard); err != nil || !strings.Contains(output.String(), "/choose-password#") ||
+		!strings.Contains(output.String(), "Disconnected from the account: https://login.example.") {
 		t.Errorf("for Ada: %q, %v", output.String(), err)
+	}
+	var identities int
+	if err := conn.QueryRow(t.Context(), "SELECT count(*) FROM plotgres.user_identities").Scan(&identities); err != nil || identities != 0 {
+		t.Errorf("%d identities are left, %v", identities, err)
 	}
 }

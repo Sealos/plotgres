@@ -189,7 +189,8 @@ func googlePerson(p *provider, c claims) (proof, error) {
 	if !slices.Contains(p.AllowedDomains, domain) {
 		return proof{}, fmt.Errorf("%w: the account does not belong to a domain in the list", auth.ErrNotAllowed)
 	}
-	if !c.emailVerified() {
+	// An organization can have domains that are not in the list.
+	if !c.emailVerified() || !slices.Contains(p.AllowedDomains, c.emailDomain()) {
 		return proof{domain: domain}, nil
 	}
 	return proof{c.Email, domain, true}, nil

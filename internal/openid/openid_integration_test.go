@@ -416,8 +416,12 @@ func TestTheEmailConnectsAnAccountOnce(t *testing.T) {
 	}
 
 	// An administrator can allow it, once.
-	allow := object{"connect_by_email": true}
-	if user := admin.send("PATCH", "/api/users/"+old, allow).want(http.StatusOK).body; user["connect_by_email"] != true || user["identity_count"] != 0.0 {
+	allow := object{"allow_email": "Ada@example.org"}
+	admin.send("PATCH", "/api/users/"+old, object{"allow_email": "bo@example.org"}).wantError("email_changed")
+	if user := admin.send("GET", "/api/users", nil).body["users"].([]any)[0].(object); user["can_allow_email"] != true {
+		t.Errorf("user = %v", user)
+	}
+	if user := admin.send("PATCH", "/api/users/"+old, allow).want(http.StatusOK).body; user["connect_by_email"] != true || len(user["connected_providers"].([]any)) != 0 || user["can_allow_email"] != false {
 		t.Errorf("user = %v", user)
 	}
 	a.browser().send("PATCH", "/api/users/"+old, allow).want(http.StatusUnauthorized)
@@ -438,6 +442,16 @@ func TestTheEmailConnectsAnAccountOnce(t *testing.T) {
 	admin.send("PATCH", "/api/users/"+never, object{"active": false}).want(http.StatusOK)
 	admin.send("PATCH", "/api/users/"+never, object{"active": true}).want(http.StatusOK)
 	a.browser().signIn(i, "oidc", i.url, object{"sub": "bo 2", "email": "bo@example.org", "email_verified": true}).wantError("not_by_email")
+	admin.send("PATCH", "/api/users/"+never, object{"active": false}).want(http.StatusOK)
+	admin.send("PATCH", "/api/users/"+never, object{"allow_email": "bo@example.org"}).wantError("user_inactive")
+	// An older version, which does not know about this, deactivated them.
+	a.exec("UPDATE plotgres.users SET connect_by_email = true WHERE id = $1", never)
+	if user := admin.send("PATCH", "/api/users/"+never, object{"active": true}).want(http.StatusOK).body; user["connect_by_email"] != false {
+		t.Errorf("user = %v", user)
+	}
+	admin.send("PATCH", "/api/users/"+never, object{"active": false}).want(http.StatusOK)
+	admin.send("PATCH", "/api/users/"+never, object{"active": true, "allow_email": "bo@example.org"}).want(http.StatusOK)
+	a.browser().signIn(i, "oidc", i.url, object{"sub": "bo", "email": "bo@example.org", "email_verified": true}).want(http.StatusOK)
 
 	// As the guide says: the old account gets another address, and the newcomer an own account.
 	admin.send("PATCH", "/api/users/"+old, object{"email": "ada-old@example.org", "active": false}).want(http.StatusOK)
@@ -463,11 +477,15 @@ func TestGoogle(t *testing.T) {
 	a.browser().signIn(i, "google", i.url, object{"sub": "1", "email": "admin@example.org", "email_verified": true}).wantError("provider_account_refused")
 	a.browser().signIn(i, "google", i.url, object{"sub": "2", "email": "admin@example.org", "email_verified": true, "hd": "example.net"}).wantError("provider_account_refused")
 	a.browser().signIn(i, "google", i.url, object{"sub": "3", "email": "admin@example.org", "email_verified": false, "hd": "example.org"}).wantError("no_account")
+	// The organization has another domain, which is not in the list.
+	a.browser().signIn(i, "google", i.url, object{"sub": "3", "email": "admin@example.net", "email_verified": true, "hd": "example.org"}).wantError("no_account")
 	b := a.browser()
 	b.signIn(i, "google", i.url, object{"sub": "4", "email": "admin@example.org", "email_verified": true, "hd": "example.org"}).want(http.StatusOK)
 	if b.account()["role"] != "administrator" {
 		t.Errorf("signed in as %v", b.account())
 	}
+	// Whoever is connected already goes by the organization.
+	a.browser().signIn(i, "google", i.url, object{"sub": "4", "email": "admin@example.net", "email_verified": true, "hd": "example.org"}).want(http.StatusOK)
 	b = a.browser()
 	b.signIn(i, "google", i.url, object{"sub": "5", "email": "new@example.org", "email_verified": true, "hd": "example.org"}).want(http.StatusOK)
 	if b.account()["role"] != "editor" {
@@ -679,22 +697,47 @@ func TestPasswordsOff(t *testing.T) {
 	}
 
 	// The way back in: passwords are turned on again.
-	if _, _, err := a.auth.RecoverAdministrator(t.Context(), "second@example.org"); err == nil {
+	if _, err := a.auth.RecoverAdministrator(t.Context(), "second@example.org"); err == nil {
 		t.Error("there is a link although passwords are turned off")
 	}
 	methods.PasswordsOff = false
 	a = openApp(t, databaseURL, methods, "", "", pgdial.NewDialer(nil, nil))
-	if _, _, err := a.auth.RecoverAdministrator(t.Context(), "first@example.org"); err == nil {
+	if _, err := a.auth.RecoverAdministrator(t.Context(), "first@example.org"); err == nil {
 		t.Error("someone who is not an administrator gets a link")
 	}
-	path, _, err := a.auth.RecoverAdministrator(t.Context(), "Second@example.org")
+	recovery, err := a.auth.RecoverAdministrator(t.Context(), "Second@example.org")
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, token, _ := strings.Cut(path, "#")
+	_, token, _ := strings.Cut(recovery.Path, "#")
 	b := a.browser()
 	b.send("POST", "/api/password-link", object{"token": token, "password": password}).want(http.StatusNoContent)
 	b.send("POST", "/api/session", object{"email": "second@example.org", "password": password}).want(http.StatusOK)
+}
+
+// Whoever knew the password can have connected a provider of their own.
+func TestAPasswordResetDisconnects(t *testing.T) {
+	t.Parallel()
+	i := newIssuerServer(t)
+	a := newApp(t, with(openID(i.url)), "", "")
+	admin := a.session(a.user("admin@example.com", "administrator"))
+	user := a.user("ada@example.org", "editor")
+	claims := object{"email": "ada@example.org", "email_verified": true}
+	a.browser().signIn(i, "oidc", i.url, claims).want(http.StatusOK)
+	path := "/api/users/" + user + "/password-link"
+	setPassword := func() { a.exec("UPDATE plotgres.users SET password_hash = '$argon2id$none' WHERE id = $1", user) }
+
+	admin.send("POST", path, object{"has_password": true, "disconnect_providers": false}).want(http.StatusCreated)
+	a.browser().signIn(i, "oidc", i.url, claims).want(http.StatusOK)
+	// Someone who only gets a password in addition keeps the provider.
+	admin.send("POST", path, object{"has_password": false}).want(http.StatusCreated)
+	a.browser().signIn(i, "oidc", i.url, claims).want(http.StatusOK)
+	setPassword()
+	admin.send("POST", path, object{"has_password": true}).want(http.StatusCreated)
+	a.browser().signIn(i, "oidc", i.url, claims).wantError("not_by_email")
+	if events := a.text("SELECT string_agg(action, ' ' ORDER BY occurred_at) FROM plotgres.audit_events WHERE target_id = $1 AND actor_id IS NOT NULL", user); !strings.HasSuffix(events, "identity_removed password_reset") {
+		t.Errorf("events: %s", events)
+	}
 }
 
 // The settings can leave out the domain of an administrator who was connected before.
@@ -734,7 +777,7 @@ func TestAdministratorsOfOtherDomainsCannotSignIn(t *testing.T) {
 		excluded.send("DELETE", "/api/users/"+ids["example.org"]+"/identities/"+identity, nil).wantError("last_administrator")
 		for _, user := range excluded.send("GET", "/api/users", nil).want(http.StatusOK).body["users"].([]any) {
 			user := user.(object)
-			if user["has_identity"] != (user["id"] == ids["example.org"]) || user["identity_count"] != 1.0 {
+			if user["has_identity"] != (user["id"] == ids["example.org"]) || len(user["connected_providers"].([]any)) != 1 {
 				t.Errorf("%s: %v", name, user)
 			}
 		}
