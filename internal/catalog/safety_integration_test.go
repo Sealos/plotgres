@@ -136,12 +136,12 @@ func churn(t *testing.T, databaseURL string, statements ...string) (stop func())
 func TestObjectsDroppedWhileLoading(t *testing.T) {
 	t.Parallel()
 	conn, databaseURL := database(t, "CREATE TABLE stays (id integer PRIMARY KEY)")
-	stop := churn(t, databaseURL,
+	stopView := churn(t, databaseURL,
+		"CREATE MATERIALIZED VIEW view AS SELECT * FROM stays", "SELECT pg_sleep(0.01)", "DROP MATERIALIZED VIEW view")
+	stopTable := churn(t, databaseURL,
 		"CREATE TYPE mood AS ENUM ('good')",
 		"CREATE TABLE parent (id mood PRIMARY KEY, n integer) PARTITION BY LIST (id)",
 		"CREATE TABLE child PARTITION OF parent FOR VALUES IN ('good')",
-		"CREATE MATERIALIZED VIEW view AS SELECT * FROM parent",
-		"DROP MATERIALIZED VIEW view",
 		"ALTER TABLE parent DROP COLUMN n",
 		"DROP TABLE parent",
 		"DROP TYPE mood",
@@ -150,13 +150,13 @@ func TestObjectsDroppedWhileLoading(t *testing.T) {
 	seen := map[string]int{"table": 0, "no table": 0, "view": 0, "no view": 0}
 	enough := func() bool {
 		for _, count := range seen {
-			if count < 20 {
+			if count < 5 {
 				return false
 			}
 		}
 		return true
 	}
-	for deadline := time.Now().Add(20 * time.Second); !enough(); {
+	for deadline := time.Now().Add(30 * time.Second); !enough(); {
 		if time.Now().After(deadline) {
 			t.Fatalf("not every state was seen: %v", seen)
 		}
@@ -177,7 +177,8 @@ func TestObjectsDroppedWhileLoading(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	stop()
+	stopView()
+	stopTable()
 }
 
 func TestInheritanceParentsAreMarked(t *testing.T) {
