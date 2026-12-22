@@ -30,8 +30,7 @@ var (
 	integerPattern  = regexp.MustCompile(`^-?\d+$`)
 	uuidPattern     = regexp.MustCompile(`^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$`)
 	offsetPattern   = regexp.MustCompile(`(Z|[+-](0\d|1[0-5])(:[0-5]\d)?)$`)
-	intervalPattern = regexp.MustCompile(
-		`^-?\d{1,6}(\.\d{1,6})? (second|minute|hour|day|week|month|year)s?( -?\d{1,6}(\.\d{1,6})? (second|minute|hour|day|week|month|year)s?)*$`)
+	intervalPattern = regexp.MustCompile(`^-?\d{1,6}(\.\d{1,6})? (second|minute|hour|day|week|month|year)s?$`)
 )
 
 const maxOperandBytes = 10_000
@@ -84,7 +83,7 @@ func (t valueType) check(value string) error {
 		}
 		valid, expected = parses(clock, "15:04", "15:04:05"), "a time of day, such as 08:30"
 	case catalog.CategoryInterval:
-		valid, expected = intervalPattern.MatchString(value), "a duration, such as 3 days or 1 hour 30 minutes"
+		valid, expected = isInterval(value), "a duration with each unit once, such as 3 days or 1 hour 30 minutes"
 	case catalog.CategoryUUID:
 		valid, expected = uuidPattern.MatchString(value), "a UUID"
 	case catalog.CategoryNetwork:
@@ -140,6 +139,23 @@ func isTimestamp(value string) bool {
 	offset := value[11+len(clock):]
 	return parses(clock, "15:04", "15:04:05") &&
 		(offset == "" || offset == "Z" || parses(offset, "-07", "-07:00"))
+}
+
+// isInterval reads pairs of a number and a unit. PostgreSQL refuses a unit that repeats.
+func isInterval(value string) bool {
+	words := strings.Split(value, " ")
+	seen := map[string]bool{}
+	for i := 0; i < len(words); i += 2 {
+		if i+1 == len(words) || !intervalPattern.MatchString(words[i]+" "+words[i+1]) {
+			return false
+		}
+		unit := strings.TrimSuffix(words[i+1], "s")
+		if seen[unit] {
+			return false
+		}
+		seen[unit] = true
+	}
+	return true
 }
 
 func isNetwork(value string) bool {

@@ -323,6 +323,7 @@ func TestInvalidDefinitions(t *testing.T) {
 		"half a seat":             {filter("seats", Includes, "1.5"), "filters[0].operands[0]"},
 		"host in a network":       {filter("net", In, "10.0.0.0/8", "10.0.0.1/8"), "filters[0].operands[1]"},
 		"long name":               {filter("tag", Equals, strings.Repeat("a", 64)), "filters[0].operands[0]"},
+		"repeated unit":           {filter("took", Equals, "1 day 2 days"), "filters[0].operands[0]"},
 		"unknown parameter":       {parameter("state", Equals, "nothing"), "filters[0].parameter"},
 		"parameter for a list":    {parameter("state", In, "text"), "filters[0].parameter"},
 		"parameter of other type": {parameter("id", Equals, "text"), "filters[0].parameter"},
