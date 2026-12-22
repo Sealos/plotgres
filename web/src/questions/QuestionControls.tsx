@@ -33,7 +33,12 @@ export function QuestionSubtitle<D extends Draft>({ editing, onChange }: { editi
 }
 
 /** What is done rarely with a question as a whole. */
-export function QuestionMenu<D extends Draft>({ editing, children }: { editing: QuestionDraft<D>; children?: ReactNode }) {
+export function QuestionMenu<D extends Draft>({ editing, onStartAgain, children }: {
+  editing: QuestionDraft<D>;
+  /** Called when a new question was given up, to forget what belonged to it. */
+  onStartAgain: () => void;
+  children?: ReactNode;
+}) {
   const { saved, changed, onConnection, setDialog, discard } = editing;
   const navigate = usePageNavigate();
   return (
@@ -41,7 +46,9 @@ export function QuestionMenu<D extends Draft>({ editing, children }: { editing: 
       {saved !== undefined && <MenuItem onSelect={() => { onConnection(() => { setDialog("save"); }); }}>Name and description</MenuItem>}
       {saved !== undefined && <MenuItem onSelect={() => { onConnection(() => { setDialog("copy"); }); }}>Save as a new question</MenuItem>}
       {children}
-      {changed && <MenuItem onSelect={discard}>{saved === undefined ? "Start again" : "Discard changes"}</MenuItem>}
+      {changed && (saved === undefined
+        ? <MenuItem onSelect={() => { discard(); onStartAgain(); }}>Start again</MenuItem>
+        : <MenuItem onSelect={discard}>Discard changes</MenuItem>)}
       <MenuItem onSelect={() => { void navigate("/questions"); }}>All questions</MenuItem>
       {saved !== undefined && <MenuItem danger onSelect={() => { setDialog("delete"); }}>Delete</MenuItem>}
     </Menu>

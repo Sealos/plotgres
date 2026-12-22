@@ -3,6 +3,7 @@ package builder
 import (
 	"encoding/json"
 	"errors"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -168,6 +169,28 @@ LIMIT 100`
 	for range 20 {
 		again := mustCompile(t, shop(), d)
 		equal(t, "repeated", again.SQL(), query.SQL())
+	}
+}
+
+// The web app names the columns itself while somebody changes them, and is tested with the
+// same cases.
+func TestColumnNames(t *testing.T) {
+	t.Parallel()
+	content, err := os.ReadFile("../../web/src/builder/column-names.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Name    string
+		Columns []Column
+		Names   []string
+	}
+	if err := json.Unmarshal(content, &cases); err != nil || len(cases) == 0 {
+		t.Fatalf("%d cases, %v", len(cases), err)
+	}
+	for _, test := range cases {
+		query := mustCompile(t, shop(), Definition{Source: orders, Joins: []Join{withCustomer}, Columns: test.Columns})
+		equal(t, test.Name, query.Columns, test.Names)
 	}
 }
 

@@ -2,7 +2,7 @@ import type { Parameter, Question, QuestionInput, QuestionKind, Visualization } 
 import { type Definition, fromSent, isDefinition, parametersOf } from "../builder/definition";
 import { newQuestionNames } from "../connections/access";
 import { declarationsFor, type ParameterDeclaration } from "../sql/parameters";
-import { type NamedChartSpec, tableVisualization, toChartSpec, toVisualization } from "./visualization";
+import { followColumns, type NamedChartSpec, tableVisualization, toChartSpec, toVisualization } from "./visualization";
 
 interface DraftOfAnyKind {
   connectionId: string;
@@ -31,8 +31,6 @@ export interface BuilderDraft extends DraftOfAnyKind {
   kind: "builder";
   /** Undefined until a table is chosen. */
   definition?: Definition | undefined;
-  /** The names of its columns when they were last known, to which the chart refers. */
-  columnNames?: readonly string[] | undefined;
 }
 
 /** What a person is writing or building: a new question, or changes to a saved one. */
@@ -43,6 +41,12 @@ export type Draft = SqlDraft | BuilderDraft;
  * Others have the id of their question.
  */
 export const newDraftName = newQuestionNames.sql;
+
+/** A draft with another definition. Its chart names columns, so it changes in the same moment. */
+export const redefine = (draft: BuilderDraft, definition: Definition): Pick<BuilderDraft, "definition" | "chart"> => ({
+  definition,
+  chart: followColumns(draft.chart, draft.definition?.columns ?? [], definition.columns),
+});
 
 const converted = "sql-of-";
 

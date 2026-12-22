@@ -1,4 +1,5 @@
 import type { Visualization, VisualizationType } from "../api/types";
+import { type Column, columnNames, newPlaces } from "../builder/definition";
 import type { ChartSpec, ColorSlot } from "../charts/model";
 import { isNumeric, isTemporal, type ResultColumn } from "../results/resultSet";
 
@@ -63,19 +64,27 @@ export function toVisualization(spec: NamedChartSpec | undefined, before: Visual
   };
 }
 
-/** The chart with the new names of columns that are the same, except for their name. */
-export function renameInChart(spec: NamedChartSpec, before: readonly string[], after: readonly string[]): NamedChartSpec {
-  if (before.length !== after.length) {
-    return spec; // Columns came or went, so their places say nothing.
-  }
-  const renamed = new Map(
-    before.map((name, index) => [name, after[index] ?? name] as const).filter(([from, to]) => !after.includes(from) && !before.includes(to)),
-  );
-  if (![spec.x, ...spec.series.map(({ column }) => column)].some((name) => renamed.has(name))) {
+/** The chart after its columns changed: it goes on naming the same ones, by the names that they have then. */
+export function followColumns<S extends NamedChartSpec | undefined>(spec: S, before: readonly Column[], after: readonly Column[]): S {
+  if (spec === undefined || before === after) {
     return spec;
   }
+  const names = columnNames(after);
+  const places = newPlaces(before, after);
+  const renamed = new Map(columnNames(before).map((name, index) => [name, names[places[index] ?? -1] ?? name]));
   const nameOf = (name: string) => renamed.get(name) ?? name;
-  return { ...spec, x: nameOf(spec.x), series: spec.series.map((series) => ({ ...series, column: nameOf(series.column) })) };
+  if ([spec.x, ...spec.series.map(({ column }) => column)].every((name) => nameOf(name) === name)) {
+    return spec;
+  }
+  const series = new Map<string, NamedChartSpec["series"][number]>();
+  for (const each of spec.series) {
+    const column = nameOf(each.column);
+    // Another column can have the name of one that is gone.
+    if (!series.has(column)) {
+      series.set(column, { ...each, column });
+    }
+  }
+  return { ...spec, x: nameOf(spec.x), series: [...series.values()] };
 }
 
 /** The columns that a chart can name. Those with the same name cannot be told apart. */

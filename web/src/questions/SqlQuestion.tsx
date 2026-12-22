@@ -164,7 +164,7 @@ export function SqlQuestion(props: QuestionEditorProps) {
               onClick={() => { onConnection(() => { runWhole((request) => { void startExport(requestFor("export", request)); }); }); }}
             />
             <IconButton icon="history" label="Your recent queries" onClick={() => { setDialog("history"); }} />
-            <QuestionMenu editing={editing} />
+            <QuestionMenu editing={editing} onStartAgain={() => { setValues({}); }} />
           </>
         }
       />

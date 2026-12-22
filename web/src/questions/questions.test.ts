@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 
+import { type Column, newColumn } from "../builder/definition";
 import { resultFromColumns } from "../results/resultSet";
 import { testQuestion } from "../test/api";
 import { isChanged, parseDraft, toBuilderDraft, toQuestionInput, toSqlDraft } from "./draft";
 import { explainSql, readExplain, withoutExplain } from "./explain";
-import { type NamedChartSpec, renameInChart, suggestChart, tableVisualization, toChartSpec, toVisualization } from "./visualization";
+import { followColumns, type NamedChartSpec, suggestChart, tableVisualization, toChartSpec, toVisualization } from "./visualization";
 
 const columns = (...all: [string, string][]) => all.map(([name, type]) => ({ name, type }));
 
@@ -96,13 +97,39 @@ describe("the plan", () => {
   });
 });
 
-it("lets a chart follow columns that got another name", () => {
-  const spec: NamedChartSpec = { type: "line", x: "at_month", series: [{ column: "count" }] };
-  expect(renameInChart(spec, ["at_month", "count"], ["at_year", "count"])).toEqual({ ...spec, x: "at_year" });
-  // Moved, not renamed.
-  expect(renameInChart(spec, ["at_month", "count"], ["count", "at_month"])).toBe(spec);
-  // Something was added, so places say nothing.
-  expect(renameInChart(spec, ["at_month", "count"], ["at_year", "state", "count"])).toBe(spec);
+describe("a chart whose columns change", () => {
+  const month = newColumn({ alias: "orders", column: "at", time_bucket: "month" });
+  const count = newColumn({ aggregate: "count" });
+  const sum = newColumn({ alias: "orders", column: "total", aggregate: "sum" });
+  const chart = (x: string, ...series: string[]): NamedChartSpec => ({ type: "line", x, series: series.map((column) => ({ column })) });
+  /** What is typed as the heading of a column, one letter after the other. */
+  const typed = (columns: readonly Column[], at: number, text: string) =>
+    Array.from({ length: text.length + 1 }, (_, length) => columns.with(at, { ...(columns[at] ?? count), label: text.slice(0, length) }));
+  const follow = (spec: NamedChartSpec, ...steps: (readonly Column[])[]) =>
+    steps.slice(1).reduce((now, columns, index) => followColumns(now, steps[index] ?? [], columns), spec);
+
+  it("follows what a column became, and those that moved", () => {
+    const spec = chart("at_month", "count");
+    expect(follow(spec, [month, count], [{ ...month, time_bucket: "year" }, count])).toEqual(chart("at_year", "count"));
+    expect(follow(spec, [month, count], [count, month])).toBe(spec);
+    expect(follow(spec, [month, count], [month, newColumn({ alias: "orders", column: "state" }), count])).toBe(spec);
+    // The numbers of those without a heading depend on the others.
+    expect(follow(chart("at_month", "count_2"), [month, { ...count, label: "count" }, count], [month, count])).toEqual(chart("at_month", "count"));
+  });
+
+  it("does not mix up columns while a heading is typed that begins like another", () => {
+    const steps = typed([month, count, sum], 2, "counted");
+    expect(follow(chart("at_month", "count", "sum_total"), ...steps)).toEqual(chart("at_month", "count", "counted"));
+    // Two headings can be the same for a moment.
+    const named = [month, { ...count, label: "Sales" }, sum];
+    expect(follow(chart("at_month", "Sales", "sum_total"), ...typed(named, 2, "Sales in euros"))).toEqual(chart("at_month", "Sales", "Sales in euros"));
+  });
+
+  it("draws nothing twice after a column is gone", () => {
+    expect(follow(chart("at_month", "count", "count_2"), [month, count, count], [month, count]).series).toHaveLength(2);
+    const [first, second] = [{ ...count, label: "count" }, count];
+    expect(follow(chart("at_month", "count", "count_2"), [month, first, second], [month, second])).toEqual(chart("at_month", "count"));
+  });
 });
 
 describe("a draft that is built", () => {
