@@ -1,9 +1,14 @@
-import { lazy, Suspense, useMemo, useState } from "react";
+import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { ResultSet } from "../results/resultSet";
-import { Badge, cx, EmptyState, ErrorBoundary, IconButton, LoadingState } from "../ui";
+import { Badge, EmptyState, ErrorBoundary, IconButton, LoadingState } from "../ui";
+import { areLying, Bars } from "./Bars";
 import styles from "./Chart.module.css";
-import { type ChartSpec, type ColorSlot, isBlank, percentage, prepareChart } from "./model";
+import type { ColorSlot } from "./colors";
+import { Kpi } from "./Kpi";
+import { type ChartSpec, type Drawing, isBlank, latestOf, outsideNotes, percentage, prepareChart } from "./model";
+import { leavesOutNames } from "./names";
+import { Pivot } from "./Pivot";
 
 const ChartCanvas = lazy(() => import("./ChartCanvas"));
 const ResultsTable = lazy(async () => ({ default: (await import("../results/ResultsTable")).ResultsTable }));
@@ -14,6 +19,11 @@ interface Entry {
   color: ColorSlot | "other";
 }
 const noEntries: readonly Entry[] = [];
+
+const wayBack: Partial<Record<ChartSpec["type"], string>> = { kpi: "KPI card", pivot: "pivot table" };
+
+/** Below this height, a chart needs all of it for its drawing. */
+const enoughForLatest = 170;
 
 interface ChartProps {
   result: ResultSet;
@@ -29,21 +39,40 @@ interface ChartProps {
 export function Chart({ result, spec, label }: ChartProps) {
   const [asTable, setAsTable] = useState(false);
   const [switchedOff, setSwitchedOff] = useState<ReadonlySet<string>>(new Set());
-  const prepared = useMemo(() => prepareChart(result, spec), [result, spec]);
+  // What a filter leaves keeps its colour.
+  const [colors] = useState(() => new Map<string, ColorSlot>());
+  const prepared = useMemo(() => prepareChart(result, spec, colors), [result, spec, colors]);
+  const chart = prepared.state === "ready" ? prepared.chart : undefined;
+  /** What is on the canvas now. */
+  const drawing: Drawing | undefined = asTable || chart?.type === "kpi" || chart?.type === "pivot" ? undefined : chart;
 
+  const pie = drawing?.type === "pie" ? drawing : undefined;
+  // Slices have no axis, so nothing else names them.
   const entries: readonly Entry[] =
-    asTable || prepared.state !== "ready"
-      ? noEntries
-      : prepared.chart.type === "pie"
-        ? prepared.chart.slices
-        : prepared.chart.series;
+    pie !== undefined ? pie.slices : drawing === undefined || drawing.type === "pie" || spec.legend === false ? noEntries : drawing.series;
   // Another result may have only what was switched off. Then everything shows.
   const hidden = useMemo(
     () => (entries.every(({ key }) => switchedOff.has(key)) ? new Set<string>() : switchedOff),
     [entries, switchedOff],
   );
 
-  const pie = !asTable && prepared.state === "ready" && prepared.chart.type === "pie" ? prepared.chart : undefined;
+  // Measured with everything around the drawing. Otherwise the legend, which takes a part of
+  // the height, would decide about itself.
+  const figure = useRef<HTMLElement>(null);
+  const [size, setSize] = useState<{ width: number; height: number }>();
+  useLayoutEffect(() => {
+    const element = figure.current;
+    if (element === null) {
+      return;
+    }
+    const measure = () => { setSize({ width: element.clientWidth, height: element.clientHeight }); };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => { observer.disconnect(); };
+  }, []);
+  const lying = drawing !== undefined && size !== undefined && areLying(drawing, size.width, size.height) ? drawing : undefined;
+  const latest = drawing === undefined || result.truncated || result.partial === true || (size?.height ?? 0) < enoughForLatest ? undefined : latestOf(drawing);
   const total = pie?.slices.reduce((sum, { key, value }) => (hidden.has(key) ? sum : sum + value), 0) ?? 0;
   const shareOf = (key: string) => {
     const slice = hidden.has(key) ? undefined : pie?.slices.find((other) => other.key === key);
@@ -59,16 +88,35 @@ export function Chart({ result, spec, label }: ChartProps) {
         The query ran and returned nothing. Its filters may be too narrow.
       </EmptyState>
     );
+  } else if (prepared.state === "waiting") {
+    content = <LoadingState>Waiting for all rows</LoadingState>;
   } else if (prepared.state === "incompatible") {
     content = <EmptyState title="This chart does not fit the result">{prepared.reason}</EmptyState>;
-  } else {
-    content = <ChartCanvas chart={prepared.chart} result={result} hidden={hidden} />;
+  } else if (prepared.chart.type === "kpi") {
+    content = <Kpi chart={prepared.chart} />;
+  } else if (prepared.chart.type === "pivot") {
+    content = <Pivot chart={prepared.chart} label={label} />;
+  } else if (lying !== undefined) {
+    content = <Bars chart={lying} />;
+  } else if (size !== undefined) {
+    content = <ChartCanvas chart={prepared.chart} hidden={hidden} />;
   }
 
   const visible = entries.filter(({ key }) => !hidden.has(key)).length;
 
+  const notes = asTable || prepared.state !== "ready" ? [] : [
+    ...prepared.notes,
+    ...(drawing === undefined ? [] : outsideNotes(drawing, hidden)),
+    ...(drawing !== undefined && drawing.type !== "pie" && lying === undefined && leavesOutNames(drawing, size?.width ?? 0) ? ["There is no room for every name. Point at the chart, or show it as a table."] : []),
+  ];
+
   return (
-    <figure className={styles.chart} data-pie={pie !== undefined || undefined} aria-label={label}>
+    <figure ref={figure} className={styles.chart} data-pie={pie !== undefined || undefined} aria-label={label}>
+      {latest !== undefined && (
+        <p className={styles.latest}>
+          <strong>{latest.value}</strong> <span>Latest, {latest.at}</span>
+        </p>
+      )}
       {/* A single series is named by the title of the question. */}
       {(pie !== undefined || entries.length > 1) && (
         <ul className={styles.legend} aria-label="Series">
@@ -88,8 +136,9 @@ export function Chart({ result, spec, label }: ChartProps) {
                   setSwitchedOff(next);
                 }}
               >
-                <span className={styles.key} data-line={spec.type === "line" || undefined} style={{ background: `var(--chart-${String(color)})` }} />
+                <span className={styles.key} style={{ background: `var(--chart-${String(color)})` }} />
                 <span className={styles.entry}>{name}</span>
+                {pie?.labels === true && <span className={styles.amount}>{pie.format.number(pie.slices[index]?.text ?? "")}</span>}
                 {pie !== undefined && <span className={styles.share}>{shareOf(key)}</span>}
               </button>
             </li>
@@ -108,18 +157,18 @@ export function Chart({ result, spec, label }: ChartProps) {
         </Suspense>
       </div>
       <figcaption className={styles.caption}>
-        {!asTable && result.truncated && (
+        {!asTable && result.truncated && spec.type !== "kpi" && (
           <Badge tone="warning">Drawn from the first {result.rowCount.toLocaleString("en")} rows, more exist</Badge>
         )}
-        {!asTable && prepared.state === "ready" && isBlank(prepared.chart, hidden) && (
+        {drawing !== undefined && isBlank(drawing, hidden) && (
           <p>Every visible slice is zero, so there is nothing to draw.</p>
         )}
-        {!asTable && prepared.state === "ready" && prepared.notes.map((note) => <p key={note}>{note}</p>)}
+        {notes.map((note) => <p key={note}>{note}</p>)}
       </figcaption>
       <IconButton
         icon={asTable ? "chart" : "table"}
-        label={asTable ? "Show as chart" : "Show as table"}
-        className={cx(styles.toggle)}
+        label={asTable ? `Show as ${wayBack[spec.type] ?? "chart"}` : "Show as table"}
+        className={styles.toggle ?? ""}
         onClick={() => { setAsTable(!asTable); }}
       />
     </figure>

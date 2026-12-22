@@ -72,6 +72,25 @@ export function wide(rowCount: number, columnCount: number): ResultSet {
   );
 }
 
+/** Orders per month, channel and region, as GROUP BY makes them: without a row where there were none. */
+export function monthlyOrders(channelCount: number, truncated = false): ResultSet {
+  const random = randomNumbers(5);
+  const names = ["Online", "In store", "Partners", "Phone", "Market", "Catalogue", "Reseller", "Trade fair"];
+  const channels = Array.from({ length: channelCount }, (_, index) => names[index] ?? `Partner ${String(index + 1)}`);
+  const rows = Array.from({ length: 12 }, (_, month) => month).flatMap((month) =>
+    channels.flatMap((channel, index) =>
+      ["North", "South"].flatMap((region): Value[][] =>
+        random() < 0.06 ? [] : [[`2026-${String(month + 1).padStart(2, "0")}-01`, channel, region, (random() * 9000 / (index + 1) + 400).toFixed(2)]],
+      ),
+    ),
+  );
+  return resultFromColumns(
+    [{ name: "month", type: "date" }, { name: "channel", type: "text" }, { name: "region", type: "text" }, { name: "revenue", type: "numeric" }],
+    [0, 1, 2, 3].map((column) => rows.map((row) => row[column] ?? null)),
+    truncated,
+  );
+}
+
 /** Daily numbers with a few gaps. */
 export function daily(days: number, truncated = false): ResultSet {
   const random = randomNumbers(11);

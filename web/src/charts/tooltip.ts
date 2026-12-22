@@ -1,10 +1,11 @@
 import styles from "./Chart.module.css";
+import { nullLabel } from "./format";
 
 export interface TooltipRow {
   color: string;
   label: string;
   value: string | null;
-  /** From the point before. */
+  /** Since the position before. */
   change?: string | undefined;
 }
 
@@ -25,7 +26,7 @@ export function buildTooltip(title: string, rows: readonly TooltipRow[], note?: 
     const row = element("div", styles.tooltipRow, "");
     const key = element("span", styles.key, "");
     key.style.background = color;
-    row.append(key, element("span", styles.tooltipLabel, label), element("strong", undefined, value ?? "NULL"));
+    row.append(key, element("span", styles.tooltipLabel, label), element("strong", undefined, value ?? nullLabel));
     if (note !== undefined) {
       row.append(element("span", styles.tooltipChange, change ?? ""));
     }

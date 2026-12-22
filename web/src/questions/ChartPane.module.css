@@ -1,6 +1,6 @@
 .pane {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 14.5rem;
+  grid-template-columns: minmax(0, 1fr) 15rem;
   height: 100%;
   min-height: 0;
 }
@@ -23,7 +23,7 @@
 
 .types {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 2px;
 }
 
@@ -68,6 +68,51 @@
   font-weight: 600;
 }
 
+.fold {
+  border-top: 1px solid var(--color-border);
+  padding-top: var(--space-2);
+}
+
+.fold > summary {
+  border-radius: var(--radius-control);
+  color: var(--color-text-muted);
+  cursor: pointer;
+  font-size: var(--text-label);
+  font-weight: 600;
+}
+
+.fold > summary:hover {
+  color: var(--color-text);
+}
+
+.folded {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-2) 0 var(--space-1);
+}
+
+.item {
+  display: grid;
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.item + .item {
+  padding-top: var(--space-3);
+  border-top: 1px dashed var(--color-border);
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.hint {
+  color: var(--color-text-muted);
+  font-size: var(--text-small);
+}
+
 .chart {
   container-type: inline-size;
   grid-row: 1;
@@ -76,7 +121,7 @@
   padding: var(--space-2) var(--space-4);
 }
 
-/* Phones: the settings above, in one line that scrolls. */
+/* Phones: the settings above, in one line that scrolls. What is open makes it higher, up to a limit. */
 @media (width < 48rem) {
   .pane {
     grid-template: auto minmax(14rem, 1fr) / minmax(0, 1fr);
@@ -87,6 +132,7 @@
     grid-auto-columns: max-content;
     gap: var(--space-4);
     grid-auto-flow: column;
+    max-height: 14rem;
     padding: var(--space-2) var(--space-3);
     border-left: 0;
     border-bottom: 1px solid var(--color-border);
@@ -104,5 +150,10 @@
     align-content: start;
     max-height: 7rem;
     overflow: auto;
+  }
+
+  .fold {
+    padding-top: 0;
+    border-top: 0;
   }
 }

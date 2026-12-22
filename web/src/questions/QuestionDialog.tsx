@@ -4,7 +4,7 @@ import { toFormErrors } from "../api/failures";
 import { useLatest } from "../app/late";
 import { Button, Dialog, Form, type FormErrors, FormFields, requireFields, Select, TextArea, TextField, textOf } from "../ui";
 import type { Draft } from "./draft";
-import type { NamedChartSpec } from "./visualization";
+import { type NamedChartSpec, visualizationNames } from "./visualization";
 
 interface QuestionDialogProps<D extends Draft> {
   open: boolean;
@@ -72,7 +72,7 @@ function QuestionForm<D extends Draft>({ draft, shownAs, chart, saving, onSave, 
           defaultValue={chart === undefined ? "table" : shownAs}
           options={[
             { value: "table", label: "Table" },
-            ...(chart === undefined ? [] : [{ value: "chart", label: `Chart (${chart.type})` }]),
+            ...(chart === undefined ? [] : [{ value: "chart", label: visualizationNames[chart.type] }]),
           ]}
           hint={
             chart === undefined

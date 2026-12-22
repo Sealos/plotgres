@@ -63,7 +63,7 @@ All tables live in the `plotgres` schema of the metadata database. Primary keys 
 | `builder_filters` | question_id, position, source_alias, column_name, json_path, json_type, operator, parameter_name |
 | `builder_filter_operands` | question_id, filter_position, position, value |
 | `builder_sorts` | question_id, position, column_position, descending |
-| `visualizations` | question_id, type, x_column, group_column, stacked, show_legend, show_labels, number and date format, pivot columns |
+| `visualizations` | question_id, type, x_column, group_column, compare_column, combine, stacked, show_legend, show_labels, show_totals, x_title, y_title, y_min, y_max, number_style, decimals, number_prefix, number_suffix, date_style |
 | `visualization_series` | question_id, position, column_name, label, color |
 | `dashboards` | name, description, refresh_seconds, version, created_by |
 | `cards` | dashboard_id, kind (`question` or `text`), question_id, title, body, x, y, width, height |
@@ -77,6 +77,7 @@ All tables live in the `plotgres` schema of the metadata database. Primary keys 
 
 Rules that the schema alone does not express:
 
+- The rows of a pivot table are its `x_column`, and its columns are the values of its `group_column`.
 - A `jsonb` path yields text, so `json_type` records the type to cast it to before filtering or aggregating.
 - A definition names tables and columns. Their OIDs would be others after the database is restored from a dump. If one is gone, the question says which, and an editor can repair it.
 - Window functions need no extra columns: they are ordered by the question's time bucket and partitioned by its other groups.

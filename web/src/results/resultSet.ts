@@ -13,6 +13,8 @@ export interface ResultSet {
   readonly rowCount: number;
   /** The row or byte limit was reached, so rows are missing at the end. */
   readonly truncated: boolean;
+  /** More rows are on their way. */
+  readonly partial?: boolean;
   value(row: number, column: number): Value;
 }
 
@@ -48,12 +50,13 @@ export class ResultBuilder {
     }
   }
 
-  snapshot(truncated = false): ResultSet {
+  snapshot(truncated = false, partial = false): ResultSet {
     const rows = this.#rows;
     return {
       columns: this.#columns,
       rowCount: rows.length,
       truncated,
+      partial,
       value: (row, column) => rows[row]?.[column] ?? null,
     };
   }
@@ -91,12 +94,3 @@ export const isReference = (name: string) => /(^|_)(id|year|number|no|code|zip)$
 
 /** Groups digits from five on, as charts do. Four digits are often years. */
 export const groupLarge = (text: string) => (/^-?\d{5}/.test(text) ? groupDigits(text) : text);
-
-const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-/** "2026-06-22" as "22 Jun 2026", or as "Jun 2026" if `ofMonth`. Any other text stays as it is. */
-export function readableDate(text: string, ofMonth = false): string {
-  const [, year, month, day] = /^(\d{4})-(\d\d)-(\d\d)(?: 00:00:00(?:[+-][\d:]+)?)?$/.exec(text) ?? [];
-  const name = months[Number(month) - 1];
-  return year === undefined || day === undefined || name === undefined ? text : `${ofMonth ? "" : `${String(Number(day))} `}${name} ${year}`;
-}

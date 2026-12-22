@@ -36,6 +36,8 @@ export const visualizationIcons: Record<VisualizationType, IconName> = {
   bar: "chart-bar",
   pie: "chart-pie",
   scatter: "chart-scatter",
+  kpi: "figure",
+  pivot: "pivot",
 };
 
 /** What the lists can be narrowed to, in the address: { type: "bar" }. */

@@ -1,0 +1,52 @@
+.bars {
+  display: grid;
+  grid-template-columns: fit-content(40%) minmax(3rem, 1fr) auto;
+  grid-auto-rows: minmax(1.375rem, 2.5rem);
+  column-gap: var(--space-3);
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  font-size: var(--text-label);
+  list-style: none;
+}
+
+.bars li {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+}
+
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Shows how far the longest bar goes, also far away from it. */
+.track {
+  height: 0.625rem;
+  border-radius: 3px;
+  background: var(--color-track);
+}
+
+.bar {
+  display: block;
+  min-width: 2px;
+  height: 100%;
+  border-radius: inherit;
+  transition: width var(--smooth);
+}
+
+.value {
+  font-variant-numeric: tabular-nums;
+  font-weight: 550;
+  text-align: right;
+}
+
+@container (width < 22rem) {
+  .bars {
+    column-gap: var(--space-2);
+  }
+}

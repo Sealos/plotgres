@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { alike } from "../charts/colors";
 import shell from "../shell/AppShell.module.css?raw";
 import css from "./tokens.css?raw";
 
@@ -125,6 +126,20 @@ describe.each<Theme>(["light", "dark"])("%s theme", (theme) => {
         expect(distance(previous, color, vision), `${previous} and ${color}, ${name}`).toBeGreaterThanOrEqual(
           name === "full" ? 15 : 8,
         );
+      }
+    }
+  });
+
+  // Groups get their colours by name, so any two of them can meet.
+  it("keeps all others apart, except for those that are never given together", () => {
+    const isKnown = (a: number, b: number) => alike.some(([one, other]) => one === a + 1 && other === b + 1);
+    for (const [a, color] of series.entries()) {
+      for (const [b, other] of series.entries()) {
+        if (a < b && !isKnown(a, b)) {
+          for (const [name, vision] of Object.entries(visions)) {
+            expect(distance(color, other, vision), `${color} and ${other}, ${name}`).toBeGreaterThanOrEqual(name === "full" ? 15 : 8);
+          }
+        }
       }
     }
   });

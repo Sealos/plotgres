@@ -1,13 +1,13 @@
-import { time } from "echarts/core";
 import { describe, expect, it } from "vitest";
 
 import { daily } from "../gallery/data";
 import { type ResultSet, resultFromColumns } from "../results/resultSet";
-import { type ChartSpec, prepareChart, type SeriesChart } from "./model";
+import { createFormat, type FormatSpec } from "./format";
+import { type ChartSpec, type Drawing, latestOf, prepareChart, type SeriesChart } from "./model";
 import { type ChartColors, furthestFromMean, numberAxis, pieOption, seriesOption } from "./options";
 
 const colors: ChartColors = {
-  series: { 1: "red", 2: "blue", 3: "green", 4: "x", 5: "x", 6: "x", 7: "x", 8: "x", other: "gray" },
+  series: { 1: "rgb(1, 1, 1)", 2: "blue", 3: "green", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight", other: "gray" },
   surface: "white",
   text: "black",
   muted: "gray",
@@ -21,9 +21,10 @@ function optionFor(result: ResultSet, spec: ChartSpec, hidden = new Set<string>(
   if (prepared.state !== "ready") {
     throw new Error(`The chart is ${prepared.state}`);
   }
-  return prepared.chart.type === "pie"
-    ? pieOption(prepared.chart, hidden, colors, false)
-    : seriesOption(prepared.chart, result, hidden, colors, 400, false);
+  const chart = prepared.chart as Drawing;
+  return chart.type === "pie"
+    ? pieOption(chart, hidden, colors, false)
+    : seriesOption(chart, hidden, colors, 400, false);
 }
 
 function tooltipOf(option: ReturnType<typeof optionFor>, parameters: unknown): HTMLElement {
@@ -51,7 +52,7 @@ describe("tooltips", () => {
     const tooltip = tooltipOf(option, type === "bar" ? [{ dataIndex: 0 }] : { dataIndex: 0 });
     expect(tooltip.querySelector("img")).toBeNull();
     expect(tooltip.textContent).toContain(attack);
-    expect(tooltip.textContent).toContain("12345678901234567890.10");
+    expect(tooltip.textContent).toContain("12,345,678,901,234,567,890.10");
   });
 
   it("list every visible series, with NULL as a word", () => {
@@ -104,18 +105,15 @@ it("labels ticks below a second so that neighbours differ", () => {
     ),
     { type: "line", x: "at", series: [{ column: "n" }] },
   );
-  const labels = JSON.parse(JSON.stringify(xAxis)) as { axisLabel: { formatter: { millisecond: string } } };
-  const at = (milliseconds: number) => time.format(milliseconds, labels.axisLabel.formatter.millisecond, true);
-  expect([at(100), at(200)]).toEqual(["00:00:00.100", "00:00:00.200"]);
+  const { formatter } = (xAxis as { axisLabel: { formatter: (value: number) => string } }).axisLabel;
+  expect([formatter(100), formatter(200)]).toEqual(["12:00:00.100 AM", "12:00:00.200 AM"]);
 });
 
 it("keeps the colour of a series when another one is hidden", () => {
-  const option = optionFor(
-    daily(5),
-    { type: "line", x: "day", series: [{ column: "Online" }, { column: "Partners" }] },
-    new Set(["Online 1"]),
-  );
-  expect(seriesOf(option)).toMatchObject([{ name: "Partners", itemStyle: { color: "blue" } }]);
+  const spec: ChartSpec = { type: "line", x: "day", series: [{ column: "Online" }, { column: "Partners" }] };
+  const before = seriesOf(optionFor(daily(5), spec)).map(({ itemStyle }) => itemStyle?.color);
+  const option = optionFor(daily(5), spec, new Set(["Online 1"]));
+  expect(seriesOf(option)).toMatchObject([{ name: "Partners", itemStyle: { color: before[1] } }]);
 });
 
 it("starts lengths at zero, but not positions", () => {
@@ -127,11 +125,22 @@ it("starts lengths at zero, but not positions", () => {
 });
 
 it("labels ticks so that neighbours differ", () => {
-  const labels = (numbers: number[], ticks: number[]) => ticks.map(numberAxis(numbers, false).label);
+  const labels = (numbers: number[], ticks: number[], spec?: FormatSpec) => ticks.map(numberAxis(numbers, false, createFormat(spec, "en")).label);
   expect(labels([0, 100_000], [0, 50_000])).toEqual(["0", "50K"]);
   expect(labels([1_234_100, 1_234_450], [1_234_100, 1_234_200])).toEqual(["1,234,100", "1,234,200"]);
   expect(labels([1000.001, 1000.004], [1000.001, 1000.002])).toEqual(["1000.001", "1000.002"]);
   expect(labels([2020, 2022], [2020, 2021])).toEqual(["2020", "2021"]);
+  // Also if the settings ask for something shorter.
+  expect(labels([0.011, 0.014], [0.011, 0.012], { numbers: "percent", decimals: 0 })).toEqual(["1.1%", "1.2%"]);
+  expect(labels([1_234_100, 1_234_450], [1_234_100, 1_234_200], { numbers: "compact", decimals: 0 })).toEqual(["1.2341M", "1.2342M"]);
+  expect(labels([0, 100_000], [50_000], { numbers: "plain", suffix: " kg" })).toEqual(["50000 kg"]);
+});
+
+it("labels the ticks between fixed ends by what is between them", () => {
+  const result = resultFromColumns([{ name: "x", type: "integer" }, { name: "n", type: "numeric" }], [["1", "2", "3"], ["12000", "12050", "900000"]]);
+  const { yAxis } = optionFor(result, { type: "line", x: "x", series: [{ column: "n" }], yMin: 12_000, yMax: 12_100 });
+  const { formatter } = (yAxis as { axisLabel: { formatter: (value: number) => string } }).axisLabel;
+  expect([formatter(12_020), formatter(12_040)]).toEqual(["12.02K", "12.04K"]);
 });
 
 it("draws an empty ring, not a full circle, when only slices of zero are visible", () => {
@@ -163,4 +172,37 @@ it("leaves out dates that would be cut, but shortens names", () => {
   };
   expect(labelsOf(["2026-01-01", "2026-02-01", "2026-03-01", "2026-04-01", "2026-05-01", "2026-06-01"]).interval).toBeUndefined();
   expect(labelsOf(["Kitchen", "Storage", "Garden", "Furniture", "Lighting", "Office"]).interval).toBe(0);
+});
+
+describe("the change since the point before", () => {
+  const changesOf = (days: readonly string[], numbers: readonly (string | null)[], type: "line" | "bar" = "line") => {
+    const result = resultFromColumns([{ name: "day", type: "date" }, { name: "n", type: "integer" }], [days, numbers]);
+    const option = optionFor(result, { type, x: "day", series: [{ column: "n" }] });
+    return days.map((_, dataIndex) => tooltipOf(option, [{ dataIndex }]).textContent.replaceAll("\u00a0", " "));
+  };
+
+  it("is in the box of a line over time, unless it says nothing", () => {
+    const texts = changesOf(["2026-01-01", "2026-01-02", "2026-01-03", "2026-01-04", "2026-01-05"], ["100", "105", "0", "7", null]);
+    expect(texts[0]).toBe("Jan 1, 2026n100");
+    expect(texts[1]).toBe("Jan 2, 2026n105+5%Change since Jan 1, 2026");
+    expect(texts[2]).toContain("-100%");
+    expect(texts[3]).toBe("Jan 4, 2026n7");
+    expect(texts[4]).toBe("Jan 5, 2026nNULL");
+  });
+
+  it("is not in that of bars that go back in time", () => {
+    expect(changesOf(["2026-01-01", "2026-01-02"], ["100", "105"], "bar")[1]).toContain("+5%");
+    expect(changesOf(["2026-01-02", "2026-01-01"], ["105", "100"], "bar").join()).not.toContain("%");
+  });
+});
+
+it("says the last value of a single line over time", () => {
+  const chartOf = (spec: Partial<ChartSpec>, numbers: readonly (string | null)[]) => {
+    const result = resultFromColumns([{ name: "day", type: "date" }, { name: "n", type: "integer" }], [["2026-01-02", "2026-01-01"], numbers]);
+    const prepared = prepareChart(result, { type: "line", x: "day", series: [{ column: "n" }], ...spec });
+    return prepared.state === "ready" ? latestOf(prepared.chart as Drawing) : undefined;
+  };
+  expect(chartOf({}, ["12345", "1"])).toEqual({ value: "12,345", at: "Jan 2, 2026" });
+  expect(chartOf({ type: "bar" }, ["12345", "1"])).toBeUndefined();
+  expect(chartOf({}, [null, "1"])).toBeUndefined();
 });

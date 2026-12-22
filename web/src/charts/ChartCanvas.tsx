@@ -1,16 +1,16 @@
 import { BarChart, LineChart, PieChart as PieSeries, ScatterChart } from "echarts/charts";
 import { GridComponent, TooltipComponent } from "echarts/components";
 import { type EChartsType, init, use as register } from "echarts/core";
+import { LabelLayout } from "echarts/features";
 import { CanvasRenderer } from "echarts/renderers";
 import { useEffect, useRef, useState } from "react";
 
-import type { ResultSet } from "../results/resultSet";
 import { useTheme } from "../theme/theme";
 import styles from "./Chart.module.css";
-import { describeChart, type PieChart, type SeriesChart } from "./model";
+import { describeChart, type Drawing } from "./model";
 import { type ChartColors, pieOption, seriesOption } from "./options";
 
-register([LineChart, BarChart, PieSeries, ScatterChart, GridComponent, TooltipComponent, CanvasRenderer]);
+register([LineChart, BarChart, PieSeries, ScatterChart, GridComponent, TooltipComponent, LabelLayout, CanvasRenderer]);
 
 /** Lets the browser turn the variables into colours for the theme of `parent`. */
 function readColors(parent: HTMLElement): ChartColors {
@@ -47,16 +47,15 @@ function readColors(parent: HTMLElement): ChartColors {
 }
 
 interface ChartCanvasProps {
-  chart: SeriesChart | PieChart;
-  result: ResultSet;
+  chart: Drawing;
   hidden: ReadonlySet<string>;
 }
 
 /** The part of a chart that needs ECharts. Only Chart.tsx imports it, lazily. */
-export default function ChartCanvas({ chart, result, hidden }: ChartCanvasProps) {
+export default function ChartCanvas({ chart, hidden }: ChartCanvasProps) {
   const container = useRef<HTMLDivElement>(null);
   const instance = useRef<EChartsType>(undefined);
-  const drawn = useRef<SeriesChart | PieChart>(undefined);
+  const drawn = useRef<Drawing>(undefined);
   const [{ width, height }, setSize] = useState({ width: 0, height: 0 });
   const theme = useTheme();
 
@@ -89,10 +88,10 @@ export default function ChartCanvas({ chart, result, hidden }: ChartCanvasProps)
     const option =
       chart.type === "pie"
         ? pieOption(chart, hidden, colors, animate)
-        : seriesOption(chart, result, hidden, colors, width, animate, height);
+        : seriesOption(chart, hidden, colors, width, animate, height);
     instance.current?.setOption(option, { notMerge: true });
     drawn.current = chart;
-  }, [chart, result, hidden, theme, width, height]);
+  }, [chart, hidden, theme, width, height]);
 
   return <div ref={container} role="img" aria-label={describeChart(chart, hidden)} className={styles.canvas} />;
 }

@@ -59,16 +59,19 @@
 
   --color-backdrop: light-dark(rgb(33 29 18 / 45%), rgb(8 7 4 / 65%));
 
-  /* Chart series, always assigned in this order: neighbours stay distinct with
-     colour vision deficiency because of it. */
-  --chart-1: light-dark(#3a6fe0, #6b99f2);
-  --chart-2: light-dark(#c67c07, #d2840b);
-  --chart-3: light-dark(#05959b, #05adb4);
-  --chart-4: light-dark(#6137a6, #7f59cb);
-  --chart-5: light-dark(#016819, #1b7e2a);
-  --chart-6: light-dark(#ba367c, #d24e91);
-  --chart-7: light-dark(#676402, #767308);
-  --chart-8: light-dark(#3b7ea8, #5aa3cf);
+  /* Chart series, see charts/colors.ts. The second one is calm, because it often fills
+     the larger part of a stack. All but green and red can be told apart with every
+     type of colour vision, and those two are never given to neighbours. */
+  --chart-1: light-dark(#3a6dd0, #5697ed);
+  --chart-2: light-dark(#509db4, #71d1c6);
+  --chart-3: light-dark(#cc813a, #f5ab57);
+  --chart-4: light-dark(#5b3495, #855ac9);
+  --chart-5: light-dark(#b04e88, #e673aa);
+  --chart-6: light-dark(#175c36, #3a7c54);
+  --chart-7: light-dark(#7a7502, #9d9655);
+  --chart-8: light-dark(#9d2403, #c3452b);
+  /* What the longest bar would fill, behind the others. */
+  --color-track: light-dark(#f0eee8, #312e29);
   --chart-other: light-dark(#827d72, #837e73);
 
   /* SQL. Comments have the muted colour, names and operators that of the text. */
