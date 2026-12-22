@@ -379,7 +379,23 @@ func TestNullsDespiteNotNull(t *testing.T) {
 		Columns: []Column{{Field: field("sales", "day"), TimeBucket: Month}, {Aggregate: Count, WindowFunction: Change}},
 		Sorts:   []Sort{{Descending: true}},
 	}
-	equal(t, "changes", flat(answer(t, conn, c, d, nil)), "2026-02-01 -1, 2026-01-01 NULL, NULL NULL")
+	want := "2026-02-01 -1, 2026-01-01 NULL, NULL NULL"
+	equal(t, "changes", flat(answer(t, conn, c, d, nil)), want)
+
+	// A partition in another database, which here is the same one.
+	exec(t, conn, `
+		CREATE EXTENSION postgres_fdw;
+		DO $$ BEGIN EXECUTE format('CREATE SERVER here FOREIGN DATA WRAPPER postgres_fdw OPTIONS (dbname %L)', current_database()); END $$;
+		CREATE USER MAPPING FOR CURRENT_USER SERVER here OPTIONS (user `+quoteLiteral(conn.Config().User)+`);
+		CREATE TABLE parts (day date NOT NULL, place text) PARTITION BY LIST (place);
+		CREATE TABLE remote AS SELECT day, 'far' AS place FROM sales;
+		CREATE FOREIGN TABLE far PARTITION OF parts FOR VALUES IN ('far') SERVER here OPTIONS (table_name 'remote');`)
+	c, err := catalog.Load(t.Context(), conn.PgConn())
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Source = Source{"sales", "public", "parts"}
+	equal(t, "changes with a foreign partition", flat(answer(t, conn, c, d, nil)), want)
 }
 
 // TestPercentOfHugeSums has sums that a double can hold, but not a hundred times.
