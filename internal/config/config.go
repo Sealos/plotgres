@@ -168,16 +168,25 @@ func trustedProxies(getenv func(string) string) ([]netip.Prefix, error) {
 	return prefixes, nil
 }
 
-// parseNetwork accepts a network, or an address as a network of one.
+// parseNetwork accepts a network, or an address as a network of one. Addresses
+// are compared in their IPv4 form, so it converts IPv4-mapped networks, which
+// would never match, and rejects those that cover more than IPv4.
 func parseNetwork(value string) (netip.Prefix, bool) {
-	if prefix, err := netip.ParsePrefix(value); err == nil {
-		return prefix.Masked(), true
+	prefix, err := netip.ParsePrefix(value)
+	if err != nil {
+		address, err := netip.ParseAddr(value)
+		if err != nil || address.Zone() != "" {
+			return netip.Prefix{}, false
+		}
+		prefix = netip.PrefixFrom(address, address.BitLen())
 	}
-	address, err := netip.ParseAddr(value)
-	if err != nil || address.Zone() != "" {
-		return netip.Prefix{}, false
+	if prefix.Addr().Is4In6() {
+		if prefix.Bits() < 96 {
+			return netip.Prefix{}, false
+		}
+		prefix = netip.PrefixFrom(prefix.Addr().Unmap(), prefix.Bits()-96)
 	}
-	return netip.PrefixFrom(address, address.BitLen()), true
+	return prefix.Masked(), true
 }
 
 // The last label needs a letter, so that a mistyped address is not taken for a name.
@@ -192,8 +201,6 @@ func allowedHosts(getenv func(string) string) (names []string, networks []netip.
 		item = strings.TrimSpace(item)
 		network, ok := parseNetwork(item)
 		switch {
-		case ok && network.Addr().Is4In6():
-			return nil, nil, fmt.Errorf("PLOTGRES_ALLOWED_HOSTS must give IPv4 networks in IPv4 form, got %q", item)
 		case ok:
 			networks = append(networks, network)
 		case hostName.MatchString(item):

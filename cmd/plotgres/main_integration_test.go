@@ -12,9 +12,15 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/Sealos/plotgres/internal/testdb"
 )
+
+// migrationLock is the key in internal/store/migrate.go, which never changes.
+const migrationLock int64 = 0x706c6f7467726573
 
 func environment(t *testing.T, databaseURL string) func(string) string {
 	t.Helper()
@@ -40,44 +46,8 @@ func TestServerLifecycle(t *testing.T) {
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
 
-	logs, logWriter := io.Pipe()
-	stopped := make(chan error, 1)
-	go func() {
-		err := run(ctx, nil, environment(t, databaseURL), logWriter)
-		_ = logWriter.Close()
-		stopped <- err
-	}()
-
-	var address string
-	scanner := bufio.NewScanner(logs)
-	for address == "" && scanner.Scan() {
-		var entry struct{ Address string }
-		if err := json.Unmarshal(scanner.Bytes(), &entry); err != nil {
-			t.Fatalf("log line %q: %v", scanner.Text(), err)
-		}
-		address = entry.Address
-	}
-	if address == "" {
-		t.Fatalf("the server did not start: %v", <-stopped)
-	}
-	go func() { _, _ = io.Copy(io.Discard, logs) }()
-
-	status := func(path string) int {
-		t.Helper()
-		r, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+address+path, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		response, err := http.DefaultClient.Do(r)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_ = response.Body.Close()
-		return response.StatusCode
-	}
-	if got := status("/readyz"); got != http.StatusOK {
-		t.Errorf("/readyz = %d", got)
-	}
+	status, stopped := start(ctx, t, databaseURL)
+	awaitReady(t, status)
 
 	testdb.Drop(t, databaseURL)
 	if got := status("/readyz"); got != http.StatusServiceUnavailable {
@@ -90,6 +60,123 @@ func TestServerLifecycle(t *testing.T) {
 	stop()
 	if err := <-stopped; err != nil {
 		t.Errorf("shutdown: %v", err)
+	}
+}
+
+// start runs the server until ctx ends, and returns once it listens.
+func start(ctx context.Context, t *testing.T, databaseURL string) (status func(path string) int, stopped <-chan error) {
+	t.Helper()
+	logs, logWriter := io.Pipe()
+	result := make(chan error, 1)
+	getenv := environment(t, databaseURL)
+	go func() {
+		err := run(ctx, nil, getenv, logWriter)
+		_ = logWriter.Close()
+		result <- err
+	}()
+
+	var address string
+	scanner := bufio.NewScanner(logs)
+	for address == "" && scanner.Scan() {
+		var entry struct{ Address string }
+		if err := json.Unmarshal(scanner.Bytes(), &entry); err != nil {
+			t.Fatalf("log line %q: %v", scanner.Text(), err)
+		}
+		address = entry.Address
+	}
+	if address == "" {
+		t.Fatalf("the server did not start: %v", <-result)
+	}
+	go func() { _, _ = io.Copy(io.Discard, logs) }()
+
+	status = func(path string) int {
+		t.Helper()
+		r, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+address+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = response.Body.Close()
+		return response.StatusCode
+	}
+	return status, result
+}
+
+func awaitReady(t *testing.T, status func(string) int) {
+	t.Helper()
+	for deadline := time.Now().Add(30 * time.Second); status("/readyz") != http.StatusOK; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the server did not become ready")
+		}
+	}
+}
+
+// holdMigrationLock simulates another instance that is migrating until release
+// is called.
+func holdMigrationLock(t *testing.T, databaseURL string) (release func()) {
+	t.Helper()
+	conn, err := pgx.Connect(t.Context(), databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(t.Context(), "SELECT pg_advisory_lock($1)", migrationLock); err != nil {
+		t.Fatal(err)
+	}
+	return func() { _ = conn.Close(context.Background()) }
+}
+
+func TestServerAnswersWhileMigrating(t *testing.T) {
+	databaseURL := testdb.New(t)
+	release := holdMigrationLock(t, databaseURL)
+
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	status, stopped := start(ctx, t, databaseURL)
+	if got := status("/healthz"); got != http.StatusOK {
+		t.Errorf("/healthz = %d while migrating", got)
+	}
+	for _, path := range []string{"/readyz", "/api/anything"} {
+		if got := status(path); got != http.StatusServiceUnavailable {
+			t.Errorf("%s = %d while migrating", path, got)
+		}
+	}
+	release()
+	awaitReady(t, status)
+	stop()
+	if err := <-stopped; err != nil {
+		t.Errorf("shutdown: %v", err)
+	}
+}
+
+func TestStoppingWhileMigratingIsNotAFailure(t *testing.T) {
+	databaseURL := testdb.New(t)
+	defer holdMigrationLock(t, databaseURL)()
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	_, stopped := start(ctx, t, databaseURL)
+	stop()
+	if err := <-stopped; err != nil {
+		t.Errorf("shutdown: %v", err)
+	}
+}
+
+func TestFailedMigrationStopsTheServer(t *testing.T) {
+	databaseURL := testdb.New(t)
+	conn, err := pgx.Connect(t.Context(), databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(context.Background()) }()
+	// A history table of another shape.
+	if _, err := conn.Exec(t.Context(), "CREATE SCHEMA plotgres CREATE TABLE schema_migrations (id integer)"); err != nil {
+		t.Fatal(err)
+	}
+	err = run(t.Context(), nil, environment(t, databaseURL), io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "migrate the metadata database") {
+		t.Errorf("error = %v", err)
 	}
 }
 

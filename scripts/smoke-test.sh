@@ -50,6 +50,14 @@ wait_healthy() {
   exit 1
 }
 
+# The server is healthy while it still migrates, so readiness comes later.
+wait_ready() {
+  for _ in $(seq 120); do
+    if [[ $(get /readyz) == 200 ]]; then return 0; fi
+    sleep 0.25
+  done
+}
+
 find_url() { url="http://$(docker port "$server" 8080/tcp | head -n 1)"; }
 
 docker network create "$prefix" >/dev/null
@@ -70,6 +78,7 @@ docker run --detach --name "$server" --network "$prefix" --publish 127.0.0.1::80
   "$image" >/dev/null
 wait_healthy "$server"
 find_url
+wait_ready
 
 check 'image user' "$(docker inspect --format '{{.Config.User}}' "$image")" 65532
 check '/healthz' "$(get /healthz)" 200
@@ -109,6 +118,7 @@ check 'exit status after SIGTERM' "$(docker inspect --format '{{.State.ExitCode}
 docker start "$server" >/dev/null
 wait_healthy "$server"
 find_url
+wait_ready
 check '/readyz after a restart' "$(get /readyz)" 200
 check 'migrations after a restart' "$(query "$history")" "$before"
 

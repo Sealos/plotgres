@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 )
 
 // WriteJSON sends value as JSON. API responses describe live state, so they are
@@ -30,6 +31,11 @@ type errorDetail struct {
 // code; message is for people and must not contain internal details.
 func WriteError(w http.ResponseWriter, r *http.Request, status int, code, message string) {
 	WriteJSON(w, status, errorBody{errorDetail{code, message, requestID(r.Context())}})
+}
+
+func methodNotAllowed(w http.ResponseWriter, r *http.Request, allowed ...string) {
+	w.Header().Set("Allow", strings.Join(allowed, ", "))
+	WriteError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "This address does not accept that method.")
 }
 
 func notFound(w http.ResponseWriter, r *http.Request) {

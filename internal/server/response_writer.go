@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"strconv"
 	"time"
 )
 
@@ -45,6 +46,12 @@ func (w *responseWriter) FlushError() error {
 func (w *responseWriter) extendDeadline() {
 	// Test recorders do not support deadlines.
 	_ = http.NewResponseController(w.ResponseWriter).SetWriteDeadline(time.Now().Add(w.timeout))
+}
+
+// complete reports whether everything the handler announced was written. Without
+// a length only the end of the handler tells.
+func (w *responseWriter) complete() bool {
+	return w.Header().Get("Content-Length") == strconv.FormatInt(w.bytes, 10)
 }
 
 // Unwrap lets http.ResponseController reach the connection.

@@ -5,6 +5,7 @@ import { fetchReadiness, type Readiness } from "../readiness";
 const messages: Record<Readiness | "checking", { title: string; detail: string }> = {
   checking: { title: "Checking", detail: "Asking the server for its status." },
   ready: { title: "Ready", detail: "The server is running and its metadata database answers." },
+  starting: { title: "Starting", detail: "The server is preparing its metadata database." },
   "database-unavailable": {
     title: "Not ready",
     detail: "The server is running but cannot reach its metadata database.",
