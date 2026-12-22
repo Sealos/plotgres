@@ -23,6 +23,10 @@ const (
 	messageOverhead = 256 << 10
 )
 
+// The statements below run with the search path of the role, because it is also
+// that of the user's statement. They qualify every name, operator and type, as
+// explained at inspect.
+
 // The transaction needs an explicit isolation level because a serializable
 // default could make a query fail that only reads.
 const beginSQL = "BEGIN ISOLATION LEVEL READ COMMITTED READ ONLY"
@@ -45,7 +49,6 @@ const settingsSQL = `SELECT
 const identitySQL = `,
 	pg_catalog.set_config('` + IdentitySetting + `', $5, true)`
 
-// typesSQL does not trust the role's search path to find the real operator.
 const typesSQL = `SELECT oid, pg_catalog.format_type(oid, NULL) FROM pg_catalog.pg_type
 	WHERE oid OPERATOR(pg_catalog.=) ANY ($1::pg_catalog.oid[])`
 

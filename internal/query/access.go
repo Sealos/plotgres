@@ -155,9 +155,11 @@ type inspector struct {
 }
 
 // inspect runs examine with a search path that no schema of the database can
-// influence, so that planted functions and operators do not answer for real ones.
+// influence. Otherwise anyone who may create objects in a schema of the role's
+// search path could define operators and functions that PostgreSQL prefers to its
+// own, and that lie or act with the rights of the connection.
 func inspect(ctx context.Context, pg *pgconn.PgConn, examine func(inspector) error) error {
-	if err := pg.Exec(ctx, "BEGIN READ ONLY; SET LOCAL search_path = pg_catalog; SET LOCAL statement_timeout = '10s'").Close(); err != nil {
+	if err := pg.Exec(ctx, "BEGIN READ ONLY; SET LOCAL search_path = pg_catalog, pg_temp; SET LOCAL statement_timeout = '10s'").Close(); err != nil {
 		return err
 	}
 	in := inspector{pg: pg}

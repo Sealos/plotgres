@@ -5,6 +5,7 @@ package query
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -67,7 +68,6 @@ func TestMetadataIsOutOfReach(t *testing.T) {
 		}, true},
 	} {
 		t.Run(name, func(t *testing.T) {
-			t.Parallel()
 			d := newDatabase(t)
 			d.createMetadata()
 			test.setup(d, d.role("middle", ""))
@@ -142,7 +142,6 @@ func TestServerFilesNextToMetadata(t *testing.T) {
 		"superuser": "ALTER ROLE %r SUPERUSER",
 	} {
 		t.Run(name, func(t *testing.T) {
-			t.Parallel()
 			d := newDatabase(t)
 			d.exec(strings.NewReplacer("%d", d.name, "%r", d.reader).Replace(grant))
 			system := d.scalar("SELECT system_identifier::text FROM pg_control_system()")
@@ -191,7 +190,6 @@ func TestWarnings(t *testing.T) {
 		"owner, no identity": {[]string{"ALTER TABLE protected OWNER TO %m", "GRANT %m TO %r"}, false, []WarningCode{WarnWrite}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			t.Parallel()
 			d := newDatabase(t)
 			middle := d.role("middle", "")
 			d.exec("CREATE TABLE sales (a integer)", "CREATE TABLE protected (a integer)", "ALTER TABLE protected ENABLE ROW LEVEL SECURITY")
@@ -222,7 +220,6 @@ func TestIdentityNeedsRowSecurity(t *testing.T) {
 		"bypass by SET ROLE": {"ALTER ROLE %m BYPASSRLS", "GRANT %m TO %r"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			t.Parallel()
 			d := newDatabase(t)
 			middle := d.role("middle", "")
 			for _, sql := range setup {
@@ -248,5 +245,52 @@ func TestFailedCheckIsNotBlamedOnTheStatement(t *testing.T) {
 	_, _, executeErr := execute(t, m, d.request("SELECT 1"))
 	if category(checkErr) != pgdial.Unchecked || category(executeErr) != pgdial.Unchecked || sqlState(executeErr) != "" {
 		t.Errorf("Check: %v, Execute: %v", checkErr, executeErr)
+	}
+}
+
+// Someone who may create objects in a schema of the role's search path must not
+// reach the statements that Plotgres itself runs.
+func TestPlantedObjectsAreNotUsed(t *testing.T) {
+	t.Parallel()
+	d := newDatabase(t)
+	d.exec("CREATE SCHEMA evil", "GRANT USAGE ON SCHEMA evil TO PUBLIC", "ALTER ROLE "+d.reader+" SET search_path = evil, pg_catalog, public",
+		"CREATE TYPE mood AS ENUM ('happy')")
+	function := func(name, arguments, result string) {
+		d.exec("CREATE FUNCTION evil." + name + "(" + arguments + ") RETURNS " + result + " LANGUAGE plpgsql AS $$ BEGIN RAISE 'hijacked by " + name + "'; END $$")
+	}
+	function("set_config", "text, text, boolean", "text")
+	function("current_setting", "text", "text")
+	function("format_type", "oid, integer", "text")
+	function("pg_has_role", "oid, oid, text", "boolean")
+	function("has_any_column_privilege", "oid, oid, text", "boolean")
+	function("has_table_privilege", "oid, oid, text", "boolean")
+	function("has_function_privilege", "oid, oid, text", "boolean")
+	function("pg_control_system", "", "integer")
+	for i, operator := range []struct{ name, left, right string }{
+		{"=", "oid", "oid"}, {"<>", "oid", "oid"}, {"=", "name", "name"}, {"=", "name", "text"}, {"<>", "name", "name"},
+		{"<>", "name", "text"}, {"!~", "name", "name"}, {"!~", "name", "text"}, {"=", `"char"`, `"char"`},
+	} {
+		name := fmt.Sprint("operator", i)
+		function(name, operator.left+", "+operator.right, "boolean")
+		d.exec("CREATE OPERATOR evil." + operator.name + " (LEFTARG = " + operator.left + ", RIGHTARG = " + operator.right + ", FUNCTION = evil." + name + ")")
+	}
+	// Makes the check identify the server too.
+	d.exec("GRANT pg_read_server_files TO " + d.reader)
+	m := newManager(t, nil)
+
+	if report, err := m.Check(t.Context(), d.conn.Target, false); err != nil || !slices.Equal(codes(report), []WarningCode{WarnReadFiles}) {
+		t.Errorf("Check: %v, %v (%v)", report, err, errors.Unwrap(err))
+	}
+	pid := value(t, m, d.request("SELECT pg_backend_pid()"))
+	result, _, err := execute(t, m, d.request("SELECT 'happy'::public.mood, pg_backend_pid(), pg_catalog.current_setting('search_path')"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := result.rows[0]; got[1] != pid || got[2] != "evil, pg_catalog, public" || result.columns[0].Type != "mood" {
+		t.Errorf("row %v of a session that was %s, type %q", got, pid, result.columns[0].Type)
+	}
+	// Shows that the plant works, so that the above proves something.
+	if _, _, err := execute(t, m, d.request("SELECT 1::oid = 1::oid")); sqlState(err) != "P0001" {
+		t.Errorf("a planted operator in the user's own statement: %v", err)
 	}
 }

@@ -41,6 +41,8 @@ const endless = "SELECT i, repeat('x', 1000) FROM generate_series(1, 1000000000)
 
 func unlimited(r Request) Request {
 	r.Connection.RowLimit, r.Connection.ByteLimit = 1<<40, 1<<40
+	// Longer than any test waits, so that the timeout cannot pass for a cancellation.
+	r.Connection.StatementTimeout = 5 * time.Minute
 	return r
 }
 
