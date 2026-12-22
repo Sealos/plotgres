@@ -8,7 +8,7 @@
 # with buildx.
 set -euo pipefail
 
-if [[ $# -lt 1 || $# -gt 2 || ${2:---print} != --print ]]; then
+if [[ $# -lt 1 || $# -gt 2 || ($# -eq 2 && $2 != --print) ]]; then
 	sed -n '5s/^# //p' "$0" >&2
 	exit 2
 fi
@@ -24,12 +24,14 @@ megabytes() { awk -v bytes="$1" 'BEGIN { printf "%.1f MB", bytes / 1000000 }'; }
 token=$(curl --fail --silent --show-error "https://ghcr.io/token?scope=repository:$repository:pull" |
 	jq --exit-status --raw-output .token)
 
-# The size of all layers after unpacking, which is what they take on a disk.
+# The size of all layers after unpacking, which is what they take on a disk. "set
+# -e" does not reach into a command substitution, so each step says how to fail.
 unpacked() {
-	local total=0 digest size
-	for digest in $(jq --raw-output '.layers[].digest' <<<"$1"); do
+	local total=0 digests digest size
+	digests=$(jq --exit-status --raw-output '.layers[].digest' <<<"$1") || return 1
+	for digest in $digests; do
 		size=$(curl --fail --silent --show-error --location --header "Authorization: Bearer $token" \
-			"https://ghcr.io/v2/$repository/blobs/$digest" | gzip --decompress --stdout | wc -c)
+			"https://ghcr.io/v2/$repository/blobs/$digest" | gzip --decompress --stdout | wc -c) || return 1
 		total=$((total + size))
 	done
 	echo "$total"
@@ -62,6 +64,10 @@ fi
 notes=$(gh release view "$tag" --repo Sealos/plotgres --json body --jq .body | tr -d '\r')
 if [[ $notes == *"$start"*"$end"* ]]; then
 	notes=${notes%%"$start"*}${notes#*"$end"}
+fi
+if [[ $notes == *"$start"* || $notes == *"$end"* ]]; then
+	echo "The notes of $tag have only one of the two marks around the sizes. Remove it first." >&2
+	exit 1
 fi
 # Command substitution drops the line breaks at the end.
 notes=$(printf '%s' "$notes")
