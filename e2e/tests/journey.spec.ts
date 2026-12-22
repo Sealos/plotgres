@@ -17,7 +17,7 @@ test("from a database to a dashboard with live data", async ({ page, browserErro
 
   await test.step("connect", async () => {
     await page.getByRole("link", { name: "New connection" }).click();
-    await page.getByLabel("Name").fill(connection);
+    await page.getByRole("textbox", { name: "Name" }).fill(connection);
     await page.getByLabel("Host").fill(sample.host);
     await page.getByRole("textbox", { name: "Database" }).fill(sample.database);
     await page.getByLabel("User", { exact: true }).fill(sample.writer.user);
@@ -58,7 +58,7 @@ test("from a database to a dashboard with live data", async ({ page, browserErro
   await test.step("save it", async () => {
     await page.keyboard.press("ControlOrMeta+s");
     await page.getByRole("button", { name: "Save", exact: true }).click();
-    await page.getByLabel("Name").fill(question);
+    await page.getByRole("textbox", { name: "Name" }).fill(question);
     await expect(page.getByLabel("Show it as")).toHaveValue("chart");
     await page.getByRole("button", { name: "Save question" }).click();
     await expect(page).toHaveURL(/\/questions\/[\da-f-]{36}$/);
@@ -68,7 +68,7 @@ test("from a database to a dashboard with live data", async ({ page, browserErro
   await test.step("put it on a dashboard", async () => {
     await page.getByRole("button", { name: "Create" }).click();
     await page.getByRole("menuitem", { name: "Dashboard" }).click();
-    await page.getByLabel("Name").fill(dashboard);
+    await page.getByRole("textbox", { name: "Name" }).fill(dashboard);
     await page.getByRole("button", { name: "Create dashboard" }).click();
     await page.getByRole("button", { name: "Add question" }).click();
     await page.getByLabel("Search questions").fill(question);

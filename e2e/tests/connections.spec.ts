@@ -1,4 +1,4 @@
-import { expect, screenshot, signIn, test } from "../fixtures.ts";
+import { expect, screenshot, signedOut, signIn, test } from "../fixtures.ts";
 
 test.use({ role: "administrator" });
 
@@ -26,12 +26,12 @@ test("an administrator gives access, and it applies at once", async ({ page, lib
   const person = await library.user("editor");
   await page.goto(`/connections/${connection.id}/access`);
   await page.getByLabel("User").selectOption({ label: `${person.name} (${person.email}), editor` });
-  await page.getByLabel("Access", { exact: true }).selectOption("Explore");
+  await page.getByRole("combobox", { name: "Access", exact: true }).selectOption("Explore");
   await page.getByRole("button", { name: "Give access" }).click();
-  await expect(page.getByLabel(`Access of ${person.name}`)).toHaveValue("explore");
+  await expect(page.getByLabel(`Access of ${person.name}`, { exact: true })).toHaveValue("explore");
   await screenshot(page, "connection-access");
 
-  const context = await browser.newContext();
+  const context = await browser.newContext({ storageState: signedOut });
   await signIn(context.request, person);
   const theirs = await context.newPage();
   await theirs.goto("/connections");

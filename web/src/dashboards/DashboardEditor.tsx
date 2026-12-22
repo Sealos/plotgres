@@ -86,7 +86,7 @@ export function DashboardEditor({ dashboard, runs, onRun, onSaved, onClose }: Da
     window.requestAnimationFrame(() => {
       const element = document.querySelector<HTMLElement>(`[data-card="${card.key}"]`);
       element?.scrollIntoView({ block: "center" });
-      element?.querySelector<HTMLElement>("[data-drag-handle]")?.focus({ preventScroll: true });
+      element?.querySelector<HTMLElement>("button[data-drag-handle]")?.focus({ preventScroll: true });
     });
     return card;
   }
@@ -133,8 +133,9 @@ export function DashboardEditor({ dashboard, runs, onRun, onSaved, onClose }: Da
       );
       const saved = await api.request<Dashboard>(`/api/dashboards/${dashboard.id}`, { method: "PUT", body: input });
       leave();
-      await onClose();
+      // First, so that the old arrangement does not flash.
       onSaved(saved);
+      await onClose();
       toast("success", `${saved.name} was saved.`);
     } catch (error) {
       setSaving(false);

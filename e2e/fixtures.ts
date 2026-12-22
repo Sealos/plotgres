@@ -12,6 +12,12 @@ export { expect };
 
 type StorageState = Awaited<ReturnType<BrowserContext["storageState"]>>;
 
+/**
+ * For new contexts in which someone else signs in. Otherwise they have the cookie of the
+ * test, whose session the server then replaces.
+ */
+export const signedOut: StorageState = { cookies: [], origins: [] };
+
 export interface Options {
   /** Who `page` and `request` are signed in as. Nobody by default. */
   role: Role | undefined;
@@ -71,7 +77,7 @@ export const test = base.extend<Options & Fixtures, WorkerFixtures>({
     async ({ playwright }, use) => {
       const sessions = new Map<Role, Promise<StorageState>>();
       const start = async (role: Role) => {
-        const request = await playwright.request.newContext({ baseURL: url });
+        const request = await playwright.request.newContext({ baseURL: url, storageState: signedOut });
         await signIn(request, accounts[role]);
         const state = await request.storageState();
         await request.dispose();

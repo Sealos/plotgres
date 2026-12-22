@@ -58,6 +58,11 @@ test("cancelling a query stops it in PostgreSQL", async ({ page, library }) => {
   await expect(page.getByText(/^Cancelled after/)).toBeVisible();
   await expect.poll(active).toBe(0);
 
+  // PostgreSQL can be done a moment before the history has the outcome.
+  await expect.poll(async () => {
+    const { executions } = await library.send<{ executions: { sql: string | null; status: string }[] }>("GET", "/api/executions");
+    return executions.find(({ sql }) => sql?.includes(marker))?.status;
+  }).toBe("canceled");
   await page.getByRole("button", { name: "Your recent queries" }).click();
   await expect(page.getByRole("listitem").filter({ hasText: marker })).toContainText("Cancelled");
 });
@@ -117,7 +122,8 @@ test("ANALYZE cannot change data, even if the role may", async ({ page, library 
   await expect(page.getByRole("region", { name: "Result" })).toContainText("read-only transaction");
 });
 
-test("unsaved SQL survives a reload, and saving over someone else's version is a choice", async ({ page, library }) => {
+test("unsaved SQL survives a reload, and saving over someone else's version is a choice", async ({ page, library, browserErrors }) => {
+  browserErrors.expect(/status of 409/);
   const connection = await library.connection();
   const question = await library.question(connection, "select 1 as first");
   await page.goto(`/questions/${question.id}`);

@@ -43,9 +43,9 @@ test.describe("as an editor", () => {
     await expect.poll(async () => (await boxOf(page, "Note")).width).toBeGreaterThan(before.width + 20);
 
     // By the title, to the place of the other card.
-    const second = await boxOf(page, "Second");
+    // Hovering waits until nothing moves any more.
+    await card(page, "Second").getByText("Second", { exact: true }).hover();
     const first = await boxOf(page, "First");
-    await page.mouse.move(second.x + 60, second.y + 15);
     await page.mouse.down();
     await page.mouse.move(first.x + 80, first.y + 25, { steps: 12 });
     await page.mouse.move(first.x + 60, first.y + 15, { steps: 4 });
@@ -61,6 +61,8 @@ test.describe("as an editor", () => {
         return [name, [Math.round(x), Math.round(y)]] as const;
       })),
     );
+    await expect(card(page, "Second").getByRole("gridcell", { name: "7" })).toBeVisible();
+    await expect(page.getByRole("slider")).toHaveCount(0);
     const saved = await places();
     await page.reload();
     await expect(card(page, "Second").getByRole("gridcell", { name: "7" })).toBeVisible();
@@ -77,7 +79,7 @@ test.describe("as an editor", () => {
     const dialog = page.getByRole("alertdialog", { name: "Leave without saving?" });
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect(page.getByText("No cards yet")).toBeVisible();
-    await page.getByRole("button", { name: "Cancel" }).click();
+    await page.getByRole("main").getByRole("button", { name: "Cancel" }).first().click();
     await dialog.getByRole("button", { name: "Discard changes" }).click();
     await expect(card(page, "Note")).toBeVisible();
   });
