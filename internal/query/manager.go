@@ -307,8 +307,9 @@ func (m *Manager) forget(id string, e *execution) {
 }
 
 // Check opens a new session for c and describes the server. It returns a
-// *RefusedError if Plotgres would refuse to run queries there. Of c it uses only
-// the target, ExposeUserIdentity and, if the connection is saved, its ID and
+// *RefusedError if Plotgres would refuse to run queries there, and ErrTimeZone if
+// the server does not know the time zone. Of c it uses only the target, the time
+// zone, ExposeUserIdentity and, if the connection is saved, its ID and
 // MaxConnections, within which the session counts.
 func (m *Manager) Check(ctx context.Context, c Connection) (Report, error) {
 	ctx, cancel := context.WithCancelCause(ctx)
@@ -342,9 +343,14 @@ func (m *Manager) Check(ctx context.Context, c Connection) (Report, error) {
 	defer closeSession(session.pg)
 	report := Report{ServerVersion: session.pg.ParameterStatus("server_version")}
 	err = inspect(ctx, session.pg, func(ctx context.Context, in inspector) (err error) {
-		report.Warnings, err = in.warnings(ctx, c.ExposeUserIdentity)
-		return err
+		if report.Warnings, err = in.warnings(ctx, c.ExposeUserIdentity); err != nil {
+			return err
+		}
+		return in.checkTimeZone(ctx, c.TimeZone)
 	})
+	if errors.Is(err, ErrTimeZone) {
+		return Report{}, err
+	}
 	if err != nil {
 		return Report{}, classifySetup(ctx, accessError(err))
 	}

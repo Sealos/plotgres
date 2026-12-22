@@ -250,6 +250,19 @@ func (in inspector) refusal(ctx context.Context, exposesIdentity bool, metadataS
 	return nil
 }
 
+// checkTimeZone returns ErrTimeZone if the server refuses the time zone. Each
+// server has its own list, which depends on how it was built and on its system.
+func (in inspector) checkTimeZone(ctx context.Context, name string) error {
+	if name == "" {
+		return nil
+	}
+	_, err := ownQuery(ctx, in.pg, "SELECT set_config('TimeZone', $1, true)", 1, 1, name)
+	if server := new(pgconn.PgError); errors.As(err, &server) && server.Code == "22023" { // invalid_parameter_value
+		return ErrTimeZone
+	}
+	return err
+}
+
 func (in inspector) warnings(ctx context.Context, exposesIdentity bool) ([]Warning, error) {
 	roles, err := in.aboutRoles(ctx, warningSQL, len(warningCodes))
 	if err != nil {

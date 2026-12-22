@@ -30,6 +30,7 @@ A `PUT` replaces the whole resource. Questions and dashboards send back the `ver
 - `password` is never returned: `has_password` tells whether one is stored. In a `PUT`, `null` or nothing keeps it, an empty text removes it.
 - The password is encrypted together with the host, port, user, TLS mode and CA certificate. Changing one of them without the password answers 422 `password_required`, if a password is stored.
 - `POST /api/connections/{id}/test` tests the stored settings with the changes in the body, which can be `{}`. The same rule applies to the password.
+- A test also applies the time zone on the data server, whose list of time zones can differ from that of the metadata server. It answers 422 `data_server_time_zone` if that server does not know it.
 - Each administrator can test 20 connections a minute.
 - Everyone else sees only `id`, `name` and `access`.
 - A changed grant or setting applies to the next request. Queries that were already accepted finish with the access they started with.

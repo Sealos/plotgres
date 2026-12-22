@@ -25,6 +25,9 @@ var (
 	// row-level security, but the request has none.
 	ErrNoIdentity = errors.New("this connection can only be used by a signed-in user")
 )
+	// ErrTimeZone means that the data server does not know the time zone of the
+	// connection.
+	ErrTimeZone = errors.New("the data server does not know this time zone; choose one from its pg_timezone_names view")
 
 // errDeadline ends an execution whose server did not enforce the timeout.
 var errDeadline = errors.New("client-side deadline")

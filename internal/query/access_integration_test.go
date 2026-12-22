@@ -341,3 +341,15 @@ func TestPlantedObjectsAreNotUsed(t *testing.T) {
 		t.Errorf("a planted operator in the user's own statement: %v", err)
 	}
 }
+
+func TestCheckAppliesTheTimeZone(t *testing.T) {
+	t.Parallel()
+	d := newDatabase(t)
+	m := newManager(t, nil)
+	for zone, want := range map[string]error{"Europe/Rome": nil, "+05:30": nil, "Mars/Olympus": ErrTimeZone} {
+		d.conn.TimeZone = zone
+		if _, err := m.Check(t.Context(), d.conn); !errors.Is(err, want) {
+			t.Errorf("%s: %v, want %v", zone, err, want)
+		}
+	}
+}
