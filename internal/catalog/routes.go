@@ -91,7 +91,7 @@ func (s *Service) explain(r *http.Request, connectionID string, err error) error
 		return err // Nobody is left to read it.
 	}
 	var refused *engine.RefusedError
-	known := connections.Failure(err)
+	known := connections.FailureFor(server.CurrentUser(r.Context()), err)
 	switch {
 	case errors.Is(err, engine.ErrTimedOut):
 		return server.Invalid("query_timed_out", "Reading the schema took longer than this connection allows.")

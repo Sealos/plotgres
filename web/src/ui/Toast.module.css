@@ -1,9 +1,11 @@
+/* At the top, between the title of the page and its buttons. Results are further down. */
 .region {
   position: fixed;
-  inset: auto var(--space-4) var(--space-4) auto;
+  inset: var(--space-1) 0 auto;
+  justify-items: center;
   gap: var(--space-2);
-  width: min(22rem, calc(100vw - 2rem));
-  margin: 0;
+  width: min(30rem, calc(100vw - 2rem));
+  margin: 0 auto;
   padding: 0;
   border: 0;
   background: none;
@@ -16,9 +18,10 @@
   display: grid;
 }
 
-/* Above the navigation of phones. */
+/* Phones have no room between them, so above the navigation. */
 @media (width < 48rem) {
   .region {
+    top: auto;
     bottom: calc(4.5rem + env(safe-area-inset-bottom));
   }
 }
@@ -27,7 +30,8 @@
   display: flex;
   align-items: start;
   gap: var(--space-2);
-  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  max-width: 100%;
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
   border-radius: var(--radius-panel);
   background: var(--color-raised);
   box-shadow: var(--shadow-popover);
