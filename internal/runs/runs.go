@@ -35,14 +35,14 @@ type Service struct {
 	logger      *slog.Logger
 	connections *connections.Service
 	queries     *query.Manager
-	compiler    questions.Compiler
+	compiler    *questions.Compiler
 	history     *history
 	export      ExportLimits
 }
 
 // New returns a Service that must be closed before queries and db.
 func New(db *pgxpool.Pool, logger *slog.Logger, connections *connections.Service, queries *query.Manager,
-	compiler questions.Compiler, export ExportLimits) *Service {
+	compiler *questions.Compiler, export ExportLimits) *Service {
 	return &Service{db, logger, connections, queries, compiler, newHistory(db, logger), export}
 }
 
@@ -310,7 +310,7 @@ func (s *Service) run(w http.ResponseWriter, r *http.Request, j job, b *batches,
 		UserIdentity: user.Email,
 	}
 	statement, summary, err := tryStatements(ctx, execution, request, j.statements, out)
-	if j.rebuild != nil && isOutdated(err) {
+	if j.rebuild != nil && isOutdated(err) && s.compiler.MayRebuild(j.connectionID, j.sql) {
 		// The schema in memory was older than the change that PostgreSQL noticed.
 		if next, buildErr := j.rebuild(); buildErr != nil {
 			err = buildErr

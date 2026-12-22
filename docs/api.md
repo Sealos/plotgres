@@ -93,8 +93,8 @@ A question has the `kind` `sql`, with its `sql`, or `builder`, with a `definitio
 
 The routes under `/api/connections/{id}/builder` are for definitions that are not saved. The first two take `{"definition", "parameters"}`.
 
-- `compile` answers with the `sql`, the names of the `columns`, `warnings` and `multiplying_joins`, the positions of joins that can repeat rows. If something is wrong, `sql` is null and `problems` has each `message` with its `part`, such as `filters[2].operands[0]`.
-- `choices` answers with suggested `joins` along foreign keys, and with the operators, calculations and time periods for each type: `types` by the `type_oid` of a column, `json_types` for values inside JSON, and `rows` for calculations without a column.
+- `compile` answers with the `sql`, the names of the `columns` and `warnings`. If something is wrong, `sql` is null and `problems` has each `message` with its `part`, such as `filters[2].operands[0]`.
+- `choices` answers with suggested `joins` along foreign keys, `multiplying_joins`, the positions of present joins that can repeat rows, and with the operators, calculations and time periods for each type: `types` by the `type_oid` of a column, `json_types` for values inside JSON, and `rows` for calculations without a column.
 - `json-keys` takes `{"schema", "table", "column", "path"}` and answers with the `keys` that some of the rows have there. The column must be `jsonb`.
 - `run` and `export` take `{"definition", "parameters", "values"}` and answer as the routes for SQL do.
 

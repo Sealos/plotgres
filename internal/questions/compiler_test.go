@@ -42,13 +42,15 @@ func TestMissingTableIsLookedForAgain(t *testing.T) {
 		works    bool
 		renewals int
 	}{
-		"known":            {fakeCatalogs{known: tables(long, "new")}, true, 0},
-		"created since":    {fakeCatalogs{known: tables(long), now: tables(time.Now(), "new")}, true, 1},
-		"still missing":    {fakeCatalogs{known: tables(long), now: tables(time.Now())}, false, 1},
-		"read a while ago": {fakeCatalogs{known: tables(time.Now()), now: tables(time.Now(), "new")}, false, 0},
+		"known":         {fakeCatalogs{known: tables(long, "new")}, true, 0},
+		"created since": {fakeCatalogs{known: tables(long), now: tables(time.Now(), "new")}, true, 1},
+		"still missing": {fakeCatalogs{known: tables(long), now: tables(time.Now())}, false, 1},
+		// Reading it can take longer than the time after which it is read again.
+		"slow to read":  {fakeCatalogs{known: tables(long), now: tables(long)}, false, 1},
+		"read just now": {fakeCatalogs{known: tables(time.Now()), now: tables(time.Now(), "new")}, false, 0},
 	} {
 		c := test.catalogs
-		_, err := Compiler{&c}.Compile(nil, "", count, nil)
+		_, err := newCompiler(&c).Compile(nil, "", count, nil)
 		if (err == nil) != test.works || c.renewals != test.renewals {
 			t.Errorf("%s: %v after %d renewals", name, err, c.renewals)
 		}
@@ -65,5 +67,18 @@ func TestMissingTableIsLookedForAgain(t *testing.T) {
 		if message := problems.APIError(access.View).Message; strings.Contains(message, "new") {
 			t.Errorf("%s: a viewer reads %s", name, message)
 		}
+	}
+}
+
+func TestRefusedStatementRenewsOnce(t *testing.T) {
+	t.Parallel()
+	c := newCompiler(&fakeCatalogs{})
+	for i, want := range []bool{true, false, false} {
+		if got := c.MayRebuild("a", "SELECT 1"); got != want {
+			t.Errorf("attempt %d = %t", i+1, got)
+		}
+	}
+	if !c.MayRebuild("a", "SELECT 2") || !c.MayRebuild("b", "SELECT 1") {
+		t.Error("another statement or connection was held back")
 	}
 }

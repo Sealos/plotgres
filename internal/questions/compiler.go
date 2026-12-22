@@ -1,10 +1,13 @@
 package questions
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -30,7 +33,33 @@ type Catalogs interface {
 
 // Compiler turns definitions into SQL, with what the role of the connection can read
 // now. The caller checks the access of the user.
-type Compiler struct{ catalogs Catalogs }
+type Compiler struct {
+	catalogs Catalogs
+
+	mu sync.Mutex
+	// refused has when a statement that PostgreSQL refused last led to reading the
+	// schema again, by connection and SQL.
+	refused map[string]time.Time
+}
+
+func newCompiler(catalogs Catalogs) *Compiler {
+	return &Compiler{catalogs: catalogs, refused: map[string]time.Time{}}
+}
+
+// MayRebuild reports whether it is worth reading the schema again, because PostgreSQL
+// refused this SQL. It is not if that was just tried and did not help.
+func (c *Compiler) MayRebuild(connectionID, sql string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	maps.DeleteFunc(c.refused, func(_ string, at time.Time) bool { return time.Since(at) > renewAfter })
+	hash := sha256.Sum256([]byte(sql))
+	key := connectionID + string(hash[:])
+	if _, tried := c.refused[key]; tried {
+		return false
+	}
+	c.refused[key] = time.Now()
+	return true
+}
 
 // Built is a definition that was compiled, with the values of its parameters.
 type Built struct {
@@ -53,11 +82,11 @@ func (p Problems) APIError(level access.Level) *server.APIError {
 
 // Compile checks a definition and prepares its SQL. The error is of type Problems if the
 // definition is at fault.
-func (c Compiler) Compile(r *http.Request, connectionID string, d builder.Definition, declared []parameters.Parameter) (*builder.Query, error) {
+func (c *Compiler) Compile(r *http.Request, connectionID string, d builder.Definition, declared []parameters.Parameter) (*builder.Query, error) {
 	return c.compile(r, connectionID, d, declared, false)
 }
 
-func (c Compiler) compile(r *http.Request, connectionID string, d builder.Definition, declared []parameters.Parameter, renew bool) (*builder.Query, error) {
+func (c *Compiler) compile(r *http.Request, connectionID string, d builder.Definition, declared []parameters.Parameter, renew bool) (*builder.Query, error) {
 	d.Parameters = builderParameters(declared)
 	load := c.catalogs.Load
 	if renew {
@@ -69,7 +98,7 @@ func (c Compiler) compile(r *http.Request, connectionID string, d builder.Defini
 	}
 	query, err := builder.Compile(known, d)
 	var problems builder.Errors
-	if errors.As(err, &problems) && problems.Missing() && time.Since(known.LoadedAt) > renewAfter {
+	if errors.As(err, &problems) && problems.Missing() && !renew && time.Since(known.LoadedAt) > renewAfter {
 		// It may have been created since.
 		return c.compile(r, connectionID, d, declared, true)
 	}
@@ -81,7 +110,7 @@ func (c Compiler) compile(r *http.Request, connectionID string, d builder.Defini
 
 // Build compiles a definition and binds the values. With renew it first reads the schema
 // again, after PostgreSQL refused what an older one allowed.
-func (c Compiler) Build(r *http.Request, connectionID string, d builder.Definition, declared []parameters.Parameter,
+func (c *Compiler) Build(r *http.Request, connectionID string, d builder.Definition, declared []parameters.Parameter,
 	values parameters.Values, renew bool) (Built, error) {
 	resolved, err := parameters.Resolve(declared, values)
 	if err != nil {
@@ -97,11 +126,8 @@ func (c Compiler) Build(r *http.Request, connectionID string, d builder.Definiti
 			given[name] = *value
 		}
 	}
-	statement, err := query.Bind(given)
-	if problems := (builder.Errors)(nil); errors.As(err, &problems) {
-		name := strings.TrimPrefix(problems[0].Part, "parameters.")
-		return Built{}, server.Invalid("invalid_parameter_value", fmt.Sprintf("The value of %s %s.", name, problems[0].Message))
-	} else if err != nil {
+	statement, err := bind(query, given)
+	if err != nil {
 		return Built{}, err
 	}
 	built := Built{SQL: query.SQL(), Statement: parameters.Statement{SQL: statement.SQL}}
@@ -109,6 +135,15 @@ func (c Compiler) Build(r *http.Request, connectionID string, d builder.Definiti
 		built.Statement.Values = append(built.Statement.Values, &value)
 	}
 	return built, nil
+}
+
+func bind(query *builder.Query, given map[string]string) (builder.Statement, error) {
+	statement, err := query.Bind(given)
+	if problems := (builder.Errors)(nil); errors.As(err, &problems) {
+		name := strings.TrimPrefix(problems[0].Part, "parameters.")
+		return statement, server.Invalid("invalid_parameter_value", fmt.Sprintf("The value of %s %s.", name, problems[0].Message))
+	}
+	return statement, err
 }
 
 // builderParameters tells the builder what each parameter can give. A whole number is a
@@ -200,14 +235,12 @@ type notice struct {
 type compiled struct {
 	Problems []notice `json:"problems"`
 	Warnings []notice `json:"warnings"`
-	// MultiplyingJoins are the indexes of joins that can repeat rows.
-	MultiplyingJoins []int    `json:"multiplying_joins"`
-	Columns          []string `json:"columns"`
-	SQL              *string  `json:"sql"`
+	Columns  []string `json:"columns"`
+	SQL      *string  `json:"sql"`
 }
 
 func (s *Service) compile(r *http.Request, connectionID string, in builderInput) (any, error) {
-	answer := compiled{Problems: []notice{}, Warnings: []notice{}, MultiplyingJoins: []int{}, Columns: []string{}}
+	answer := compiled{Problems: []notice{}, Warnings: []notice{}, Columns: []string{}}
 	query, err := s.compiler.Compile(r, connectionID, *in.Definition, in.Parameters)
 	var problems Problems
 	if errors.As(err, &problems) {
@@ -223,13 +256,15 @@ func (s *Service) compile(r *http.Request, connectionID string, in builderInput)
 		answer.Warnings = append(answer.Warnings, notice(warning))
 	}
 	sql := query.SQL()
-	answer.MultiplyingJoins, answer.Columns, answer.SQL = query.MultiplyingJoins, query.Columns, &sql
+	answer.Columns, answer.SQL = query.Columns, &sql
 	return answer, nil
 }
 
 // choices are what can be added to a definition.
 type choices struct {
 	Joins []builder.JoinSuggestion `json:"joins"`
+	// MultiplyingJoins are the indexes of the joins it has that can repeat rows.
+	MultiplyingJoins []int `json:"multiplying_joins"`
 	// Types has what can be done with a column, by the OID of its type.
 	Types map[uint32]builder.Options `json:"types"`
 	// JSONTypes has the same for a value inside a json or jsonb column.
@@ -245,7 +280,8 @@ func (s *Service) choices(r *http.Request, connectionID string, in builderInput)
 	}
 	answer := choices{
 		Joins: builder.SuggestJoins(known, *in.Definition), Types: builder.OptionsForTables(known, *in.Definition),
-		JSONTypes: map[builder.JSONType]builder.Options{}, Rows: builder.OptionsForRows(),
+		MultiplyingJoins: builder.MultiplyingJoins(known, *in.Definition),
+		JSONTypes:        map[builder.JSONType]builder.Options{}, Rows: builder.OptionsForRows(),
 	}
 	for _, t := range builder.JSONTypes() {
 		answer.JSONTypes[t] = builder.OptionsForJSON(t)

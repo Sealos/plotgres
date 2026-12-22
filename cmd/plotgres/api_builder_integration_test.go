@@ -210,8 +210,14 @@ func TestCompile(t *testing.T) {
 	parts := object{"type": "left", "left_alias": "items", "alias": "parts", "schema": "public", "table": "parts",
 		"left_columns": []string{"id"}, "right_columns": []string{"item_id"}}
 	got = compile(with(countItems, "joins", []object{parts}))
-	if warnings := got["warnings"].([]any); len(warnings) != 1 || warnings[0].(object)["part"] != "columns[0]" || fmt.Sprint(got["multiplying_joins"]) != "[0]" {
+	if warnings := got["warnings"].([]any); len(warnings) != 1 || warnings[0].(object)["part"] != "columns[0]" {
 		t.Errorf("a join that repeats rows: %v", got)
+	}
+
+	// Known also while something else is wrong.
+	repeating := editor.send("POST", "/api/connections/"+id+"/builder/choices", object{"definition": with(countItems, "joins", []object{parts}, "columns", []object{})})
+	if joins := repeating.want(http.StatusOK).decode()["multiplying_joins"]; fmt.Sprint(joins) != "[0]" {
+		t.Errorf("multiplying joins = %v", joins)
 	}
 
 	got = compile(with(countItems, "filters", []object{column("items", "price", "operator", "less", "operands", []string{"many"}), column("items", "colour", "operator", "is_empty")}))
@@ -250,6 +256,10 @@ func TestBuiltQuestionRefusesValues(t *testing.T) {
 	} {
 		a.admin.send("POST", path, object{"values": values}).wantError(http.StatusUnprocessableEntity, code)
 	}
+	// Neither is it saved with a default that no run could use.
+	wide := with(countItems, "filters", []object{column("items", "id", "operator", "equals", "parameter", "n")})
+	number := object{"name": "n", "label": "", "type": "number", "default_value": "1.5", "required": false}
+	a.admin.send("POST", "/api/questions", builtOn(a.connection(), wide, "parameters", []object{number})).wantError(http.StatusUnprocessableEntity, "invalid_parameter_value")
 	if entries := a.admin.history("/api/executions"); len(entries) != 0 {
 		t.Errorf("history = %v", entries)
 	}

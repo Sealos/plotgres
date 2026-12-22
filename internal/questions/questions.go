@@ -82,16 +82,16 @@ func (q Question) For(level access.Level) Question {
 type Service struct {
 	db       *pgxpool.Pool
 	logger   *slog.Logger
-	compiler Compiler
+	compiler *Compiler
 }
 
 // New returns a Service.
 func New(db *pgxpool.Pool, logger *slog.Logger, catalogs Catalogs) *Service {
-	return &Service{db, logger, Compiler{catalogs}}
+	return &Service{db, logger, newCompiler(catalogs)}
 }
 
 // Compiler returns what turns built questions into SQL.
-func (s *Service) Compiler() Compiler { return s.compiler }
+func (s *Service) Compiler() *Compiler { return s.compiler }
 
 // Routes returns the endpoints of this package.
 func (s *Service) Routes() []server.Route {
@@ -313,10 +313,21 @@ func (s *Service) compileInput(r *http.Request, in input) error {
 	if err := access.Require(r.Context(), s.db, server.CurrentUser(r.Context()), in.ConnectionID, in.Kind.Editing()); err != nil {
 		return err
 	}
-	_, err := s.compiler.Compile(r, in.ConnectionID, *in.Definition, in.Parameters)
+	query, err := s.compiler.Compile(r, in.ConnectionID, *in.Definition, in.Parameters)
 	if problems := new(Problems); errors.As(err, problems) {
 		return problems.APIError(in.Kind.Editing())
 	}
+	if err != nil {
+		return err
+	}
+	// Dashboards run it with its defaults, so these have to fit the columns too.
+	defaults := map[string]string{}
+	for _, p := range in.Parameters {
+		if p.DefaultValue != nil {
+			defaults[p.Name] = *p.DefaultValue
+		}
+	}
+	_, err = bind(query, defaults)
 	return err
 }
 

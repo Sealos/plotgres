@@ -57,9 +57,6 @@ type Query struct {
 	// Columns are the names of the result's columns.
 	Columns  []string
 	Warnings []Warning
-	// MultiplyingJoins are the indexes of the joins that can find several rows for one
-	// row on their left.
-	MultiplyingJoins []int
 
 	head, tail string
 	conditions []condition
@@ -125,7 +122,6 @@ func Compile(c *catalog.Catalog, d Definition) (*Query, error) {
 	}
 
 	query.Warnings = b.warnings()
-	query.MultiplyingJoins = b.multiplyingJoins()
 	query.head = "SELECT\n  " + strings.Join(selected, ",\n  ") + "\nFROM " + strings.Join(from, "\n")
 	if len(groups) > 0 {
 		query.tail += "\nGROUP BY " + strings.Join(groups, ", ")
