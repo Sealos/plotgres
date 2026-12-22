@@ -1,0 +1,364 @@
+//go:build integration
+
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/server"
+)
+
+// createItems makes the tables that built questions ask in these tests.
+func (a *api) createItems() {
+	a.t.Helper()
+	a.execData(`
+		CREATE TYPE state AS ENUM ('new', 'sold');
+		CREATE TABLE makers (id int PRIMARY KEY, name text NOT NULL);
+		CREATE TABLE items (id int PRIMARY KEY, maker_id int NOT NULL REFERENCES makers, state state NOT NULL, price numeric(10,2) NOT NULL,
+			made_at timestamptz NOT NULL, details jsonb NOT NULL);
+		CREATE TABLE parts (item_id int NOT NULL REFERENCES items, name text NOT NULL);
+		INSERT INTO makers VALUES (1, 'Ada'), (2, 'Bob');
+		INSERT INTO items SELECT n, 1 + n % 2, CASE WHEN n % 3 = 0 THEN 'sold' ELSE 'new' END::state, n * 1.5,
+			timestamptz '2026-01-15 12:00Z' + n * interval '10 days', jsonb_build_object('size', jsonb_build_object('width', n))
+			FROM generate_series(1, 12) n;
+		INSERT INTO parts SELECT id, part FROM items, unnest(ARRAY['a', 'b']) part;
+		GRANT SELECT ON makers, items, parts TO ` + a.reader)
+}
+
+var (
+	items      = object{"alias": "items", "schema": "public", "table": "items"}
+	countItems = object{"source": items, "columns": []object{{"aggregate": "count"}}}
+)
+
+func builtOn(connection string, definition object, changes ...any) object {
+	return with(object{"connection_id": connection, "name": "Built", "description": "", "kind": "builder", "definition": definition,
+		"parameters": []object{}, "visualization": object{"type": "table"}}, changes...)
+}
+
+func column(alias, name string, changes ...any) object {
+	return with(object{"alias": alias, "column": name}, changes...)
+}
+
+// salesByMaker uses everything that a definition can have.
+var salesByMaker = object{
+	"source": items,
+	"joins": []object{{"type": "inner", "left_alias": "items", "alias": "makers", "schema": "public", "table": "makers",
+		"left_columns": []string{"maker_id"}, "right_columns": []string{"id"}}},
+	"columns": []object{
+		column("items", "made_at", "time_bucket", "month"),
+		column("makers", "name", "label", "Maker"),
+		{"aggregate": "count", "window_function": "running_total"},
+		column("items", "price", "aggregate", "sum", "label", "Sales"),
+		column("items", "details", "json_path", []string{"size", "width"}, "json_type", "number", "aggregate", "maximum"),
+	},
+	"filters": []object{
+		column("items", "state", "operator", "in", "operands", []string{"new", "sold"}),
+		column("items", "made_at", "operator", "greater_or_equal", "parameter", "since"),
+		column("items", "details", "json_path", []string{"size", "width"}, "json_type", "number", "operator", "between", "operands", []string{"2", "11"}),
+		column("makers", "name", "operator", "is_not_empty"),
+	},
+	"sorts":     []object{{"column": 0}, {"column": 3, "descending": true}},
+	"row_limit": 100,
+}
+
+const salesByMakerSQL = `
+	SELECT date_trunc('month', i.made_at), m.name, sum(count(*)) OVER (PARTITION BY m.name ORDER BY date_trunc('month', i.made_at)),
+		sum(i.price), max((i.details #>> '{size,width}')::numeric)
+	FROM items i JOIN makers m ON m.id = i.maker_id
+	WHERE i.made_at >= $since AND (i.details #>> '{size,width}')::numeric BETWEEN 2 AND 11
+	GROUP BY 1, 2 ORDER BY 1, 4 DESC LIMIT 100`
+
+var since = object{"name": "since", "label": "Since", "type": "date", "default_value": "2026-02-10", "required": false}
+
+func rowsOf(r result) string {
+	var rows []string
+	for _, row := range r.rows {
+		var values []string
+		for _, value := range row {
+			if value == nil {
+				values = append(values, "NULL")
+			} else {
+				values = append(values, *value)
+			}
+		}
+		rows = append(rows, strings.Join(values, "|"))
+	}
+	return strings.Join(rows, "\n")
+}
+
+func (p *person) runAt(path string, body object) result {
+	p.a.t.Helper()
+	return parse(p.a.t, p.send("POST", path, body).want(http.StatusOK).body)
+}
+
+func TestBuiltQuestion(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.createItems()
+	id := a.connection()
+	author, viewer := a.person("Author", server.RoleEditor), a.person("Viewer", server.RoleViewer)
+	a.grant(id, author, access.Explore)
+	a.grant(id, viewer, access.View)
+
+	created := author.send("POST", "/api/questions", builtOn(id, salesByMaker, "parameters", []object{since})).want(http.StatusCreated).decode()
+	path := "/api/questions/" + created["id"].(string)
+	got := author.send("GET", path, nil).want(http.StatusOK).decode()
+	if fmt.Sprint(got) != fmt.Sprint(created) || got["access"] != "explore" || got["kind"] != "builder" || got["sql"] != nil {
+		t.Errorf("read %v, created %v", got, created)
+	}
+	// What was stored is what was sent, apart from what is empty.
+	encoded, err := json.Marshal(salesByMaker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sent := (answer{t: t, body: string(encoded)}).decode(); fmt.Sprint(got["definition"]) != fmt.Sprint(sent) {
+		t.Errorf("definition = %v\nwant %v", got["definition"], sent)
+	}
+
+	want := func(day string) string {
+		return rowsOf(a.admin.run(id, strings.ReplaceAll(salesByMakerSQL, "$since", "'"+day+"'")))
+	}
+	if want("2026-02-10") == want("2026-04-01") || want("2026-04-01") == "" {
+		t.Fatal("the hand-written SQL does not tell the values apart")
+	}
+	for name, run := range map[string]func(values object) result{
+		"question": func(values object) result { return viewer.runAt(path+"/run", object{"values": values}) },
+		"unsaved": func(values object) result {
+			return author.runAt("/api/connections/"+id+"/builder/run", object{"definition": salesByMaker, "parameters": []object{since}, "values": values})
+		},
+	} {
+		for day, values := range map[string]object{"2026-02-10": {}, "2026-04-01": {"since": "2026-04-01"}, "2000-01-01": {"since": nil}} {
+			if r := run(values); r.failure() != nil || rowsOf(r) != want(day) {
+				t.Errorf("%s with %v:\n%s\nwant\n%s\n%v", name, values, rowsOf(r), want(day), r.last)
+			}
+		}
+	}
+	card := a.dashboard(cardFor(created["id"].(string)))
+	r := viewer.runAt("/api/dashboards/"+card["id"].(string)+"/cards/"+cardsOf(card)[0]["id"].(string)+"/run", object{})
+	if rowsOf(r) != want("2026-02-10") || r.source["question_version"] != 1.0 {
+		t.Errorf("card: %v %s", r.source, rowsOf(r))
+	}
+	csv := viewer.send("POST", path+"/export", object{}).want(http.StatusOK)
+	if !strings.HasPrefix(csv.body, "made_at_month,Maker,count_running_total,Sales,maximum_width\r\n") {
+		t.Errorf("export = %s", csv.body)
+	}
+
+	// Viewers learn nothing about how it is made, also from the history.
+	for _, shown := range []answer{viewer.send("GET", path, nil), viewer.send("GET", "/api/executions", nil), viewer.send("GET", "/api/dashboards/"+card["id"].(string), nil)} {
+		if strings.Contains(shown.want(http.StatusOK).body, "maker_id") || strings.Contains(shown.body, "definition") {
+			t.Errorf("the viewer sees %s", shown.body)
+		}
+	}
+	entry := author.history("/api/executions")[0]
+	if entry["kind"] != "builder" || !strings.Contains(fmt.Sprint(entry["sql"]), "{{since}}") {
+		t.Errorf("history = %v", entry)
+	}
+
+	updated := author.send("PUT", path, builtOn(id, countItems, "version", 1)).want(http.StatusOK).decode()
+	if updated["version"] != 2.0 || len(updated["definition"].(object)["columns"].([]any)) != 1 || updated["definition"].(object)["joins"] != nil {
+		t.Errorf("updated = %v", updated)
+	}
+	author.send("PUT", path, builtOn(id, countItems, "version", 1)).wantError(http.StatusConflict, "version_conflict")
+	// It never becomes another kind, and nothing of it stays.
+	a.admin.send("PUT", path, questionOn(id, "SELECT 1", "version", 2)).wantError(http.StatusUnprocessableEntity, "invalid_kind")
+	author.send("DELETE", path, nil).want(http.StatusNoContent)
+	if left := scan[int](t, a.metadata, `SELECT (SELECT count(*) FROM plotgres.builder_sources) + (SELECT count(*) FROM plotgres.builder_columns)
+		+ (SELECT count(*) FROM plotgres.builder_filters) + (SELECT count(*) FROM plotgres.builder_filter_operands)`); left != 0 {
+		t.Errorf("%d rows are left", left)
+	}
+}
+
+// With parameters and filters that use them, everything is removed in one statement.
+func TestDeleteBuiltQuestionWithParameters(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.createItems()
+	id := a.connection()
+	question := a.admin.send("POST", "/api/questions", builtOn(id, salesByMaker, "parameters", []object{since})).want(http.StatusCreated).id()
+	a.admin.send("PUT", "/api/questions/"+question, builtOn(id, salesByMaker, "parameters", []object{with(since, "label", "From")}, "version", 1)).want(http.StatusOK)
+	a.admin.send("DELETE", "/api/questions/"+question, nil).want(http.StatusNoContent)
+}
+
+func TestCompile(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.createItems()
+	id := a.connection()
+	editor := a.person("Editor", server.RoleEditor)
+	a.grant(id, editor, access.Explore)
+	compile := func(definition object, changes ...any) object {
+		return editor.send("POST", "/api/connections/"+id+"/builder/compile", with(object{"definition": definition}, changes...)).want(http.StatusOK).decode()
+	}
+
+	got := compile(salesByMaker, "parameters", []object{since})
+	if fmt.Sprint(got["columns"]) != "[made_at_month Maker count_running_total Sales maximum_width]" || len(got["problems"].([]any)) != 0 {
+		t.Errorf("compiled = %v", got)
+	}
+	// The SQL question that it can become has the same result.
+	sql := a.admin.send("POST", "/api/connections/"+id+"/run", object{"sql": got["sql"], "parameters": []object{since}}).want(http.StatusOK)
+	built := editor.runAt("/api/connections/"+id+"/builder/run", object{"definition": salesByMaker, "parameters": []object{since}})
+	if rows := rowsOf(parse(t, sql.body)); rows == "" || rows != rowsOf(built) {
+		t.Errorf("as SQL:\n%s\nbuilt:\n%s", rows, rowsOf(built))
+	}
+
+	parts := object{"type": "left", "left_alias": "items", "alias": "parts", "schema": "public", "table": "parts",
+		"left_columns": []string{"id"}, "right_columns": []string{"item_id"}}
+	got = compile(with(countItems, "joins", []object{parts}))
+	if warnings := got["warnings"].([]any); len(warnings) != 1 || warnings[0].(object)["part"] != "columns[0]" || fmt.Sprint(got["multiplying_joins"]) != "[0]" {
+		t.Errorf("a join that repeats rows: %v", got)
+	}
+
+	got = compile(with(countItems, "filters", []object{column("items", "price", "operator", "less", "operands", []string{"many"}), column("items", "colour", "operator", "is_empty")}))
+	problems := fmt.Sprint(got["problems"])
+	if got["sql"] != nil || !strings.Contains(problems, "filters[0].operands[0]") || !strings.Contains(problems, "The value must be a number") ||
+		!strings.Contains(problems, `The column "items.colour" does not exist`) {
+		t.Errorf("problems = %v", got)
+	}
+	for _, body := range []object{{}, {"definition": with(countItems, "parameters", []object{{"name": "a", "type": "text"}})},
+		{"definition": with(countItems, "columns", make([]object, 51))}} {
+		editor.send("POST", "/api/connections/"+id+"/builder/compile", body).wantError(http.StatusUnprocessableEntity, "invalid_definition")
+	}
+
+	choices := editor.send("POST", "/api/connections/"+id+"/builder/choices", object{"definition": countItems}).want(http.StatusOK)
+	joins := fmt.Sprint(choices.decode()["joins"])
+	if !strings.Contains(joins, "makers") || !strings.Contains(joins, "parts") || len(choices.decode()["types"].(object)) != 5 {
+		t.Errorf("choices = %s", choices.body)
+	}
+	keys := editor.send("POST", "/api/connections/"+id+"/builder/json-keys", object{"schema": "public", "table": "items", "column": "details", "path": []string{"size"}}).want(http.StatusOK)
+	if fmt.Sprint(keys.decode()["keys"]) != "[map[key:width types:[number]]]" {
+		t.Errorf("keys = %s", keys.body)
+	}
+	for _, other := range []string{"price", "colour"} {
+		editor.send("POST", "/api/connections/"+id+"/builder/json-keys", object{"schema": "public", "table": "items", "column": other}).wantError(http.StatusUnprocessableEntity, "no_json_keys")
+	}
+}
+
+// A request with values that do not fit is refused before anything runs.
+func TestBuiltQuestionRefusesValues(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.createItems()
+	path := "/api/questions/" + a.admin.send("POST", "/api/questions", builtOn(a.connection(), salesByMaker, "parameters", []object{since})).want(http.StatusCreated).id() + "/run"
+	for code, values := range map[string]object{
+		"invalid_parameter_value": {"since": "x"}, "unknown_parameter": {"until": "2026-01-01"},
+	} {
+		a.admin.send("POST", path, object{"values": values}).wantError(http.StatusUnprocessableEntity, code)
+	}
+	if entries := a.admin.history("/api/executions"); len(entries) != 0 {
+		t.Errorf("history = %v", entries)
+	}
+}
+
+// The schema in memory is older than the change, so only PostgreSQL notices it at first.
+func TestChangedTables(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.createItems()
+	id := a.connection()
+	editor, viewer := a.person("Editor", server.RoleEditor), a.person("Viewer", server.RoleViewer)
+	a.grant(id, editor, access.Explore)
+	a.grant(id, viewer, access.View)
+	path := "/api/questions/" + editor.send("POST", "/api/questions", builtOn(id, salesByMaker, "parameters", []object{since})).want(http.StatusCreated).id()
+	before := rowsOf(viewer.runAt(path+"/run", object{}))
+
+	message := func(p *person) string {
+		got := p.send("POST", path+"/run", object{})
+		if got.status == http.StatusOK {
+			failure := parse(t, got.body).failure()
+			if failure == nil || failure["code"] != "invalid_definition" {
+				t.Fatalf("answer = %s", got.body)
+			}
+			return failure["message"].(string)
+		}
+		got.wantError(http.StatusUnprocessableEntity, "invalid_definition")
+		return got.decode()["error"].(object)["message"].(string)
+	}
+	a.execData("ALTER TABLE items RENAME price TO amount")
+	for range 2 { // First noticed by PostgreSQL, then known.
+		if got := message(editor); !strings.Contains(got, "items.price") {
+			t.Errorf("the editor reads %q", got)
+		}
+		if got := message(viewer); strings.Contains(got, "price") || !strings.Contains(got, "can repair it") {
+			t.Errorf("the viewer reads %q", got)
+		}
+	}
+	// It can still be opened, and the problem has a place.
+	definition := editor.send("GET", path, nil).want(http.StatusOK).decode()["definition"].(object)
+	compiled := editor.send("POST", "/api/connections/"+id+"/builder/compile", object{"definition": definition, "parameters": []object{since}}).want(http.StatusOK)
+	if problems := compiled.decode()["problems"].([]any); len(problems) != 1 || problems[0].(object)["part"] != "columns[3].column" {
+		t.Errorf("compiled = %s", compiled.body)
+	}
+	editor.send("PUT", path, builtOn(id, definition, "parameters", []object{since}, "version", 1)).wantError(http.StatusUnprocessableEntity, "invalid_definition")
+	columns := slices.Clone(definition["columns"].([]any))
+	columns[3] = with(columns[3].(object), "column", "amount")
+	editor.send("PUT", path, builtOn(id, with(definition, "columns", columns), "parameters", []object{since}, "version", 1)).want(http.StatusOK)
+	if after := rowsOf(viewer.runAt(path+"/run", object{})); after != before {
+		t.Errorf("after the repair:\n%s\nwant\n%s", after, before)
+	}
+
+	// Another type still works, although PostgreSQL refuses the statement for the old one.
+	count := builtOn(id, with(countItems, "filters", []object{column("items", "state", "operator", "equals", "operands", []string{"new"})}))
+	question := "/api/questions/" + editor.send("POST", "/api/questions", count).want(http.StatusCreated).id() + "/run"
+	a.execData("ALTER TABLE items DROP CONSTRAINT items_maker_id_fkey; DROP TABLE makers")
+	a.execData("ALTER TABLE items ALTER state TYPE text")
+	if got := rowsOf(viewer.runAt(question, object{})); got != "8" {
+		t.Errorf("after the change of the type: %s", got)
+	}
+	if got := message(editor); !strings.Contains(got, `The table "public.makers"`) {
+		t.Errorf("the editor reads %q", got)
+	}
+}
+
+func TestProblemsNeedAccess(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.createItems()
+	open, closed := a.connection(), a.connection()
+	editor := a.person("Editor", server.RoleEditor)
+	a.grant(open, editor, access.View)
+	secret := with(countItems, "filters", []object{column("items", "secret", "operator", "is_empty")})
+	// Whether a table or a column exists is not told to someone who may not explore.
+	editor.send("POST", "/api/questions", builtOn(open, secret)).wantError(http.StatusForbidden, "forbidden")
+	editor.send("POST", "/api/questions", builtOn(closed, secret)).wantError(http.StatusNotFound, "not_found")
+	editor.send("POST", "/api/connections/"+open+"/builder/run", object{"definition": secret}).wantError(http.StatusForbidden, "forbidden")
+}
+
+func TestLargeDefinitions(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.createItems()
+	id := a.connection()
+	operands := func(count int) []string {
+		values := make([]string, count)
+		for i := range values {
+			values[i] = fmt.Sprint(i)
+		}
+		return values
+	}
+	ids := func(count int) object {
+		return with(countItems, "filters", []object{column("items", "id", "operator", "in", "operands", operands(count))})
+	}
+	created := a.admin.send("POST", "/api/questions", builtOn(id, ids(1000))).want(http.StatusCreated)
+	if got := rowsOf(a.admin.runAt("/api/questions/"+created.id()+"/run", object{})); got != "12" {
+		t.Errorf("rows = %s", got)
+	}
+	long := strings.Repeat("a", 9_000)
+	deep := column("items", "details", "json_path", []string{long}, "json_type", "text")
+	for name, definition := range map[string]object{
+		"operands": ids(1001), "paths": with(countItems, "columns", []object{deep, deep}),
+		"joins": with(countItems, "joins", make([]object, 11)), "filters": with(countItems, "filters", make([]object, 51)),
+		"sorts": with(countItems, "sorts", make([]object, 51)),
+	} {
+		got := a.admin.send("POST", "/api/connections/"+id+"/builder/run", object{"definition": definition})
+		if got.status != http.StatusUnprocessableEntity {
+			t.Errorf("%s: %d %.200s", name, got.status, got.body)
+		}
+	}
+	a.admin.send("POST", "/api/connections/"+id+"/builder/run", object{"definition": with(countItems, "filters", make([]object, 20_000))}).want(http.StatusRequestEntityTooLarge)
+}

@@ -200,6 +200,17 @@ func (b *compiler) warnings() []Warning {
 	return warnings
 }
 
+func (b *compiler) multiplyingJoins() []int {
+	found := []int{}
+	for i, join := range b.definition.Joins {
+		left, right := b.relations[join.LeftAlias].table, b.relations[join.Alias].table
+		if !isUnique(b.catalog, right, join.RightColumns, left, join.LeftColumns) {
+			found = append(found, i)
+		}
+	}
+	return found
+}
+
 // multipliedBy returns an alias whose rows can repeat those of start, or nothing. The
 // walk does not go back to where it came from.
 func (b *compiler) multipliedBy(start, from string) string {

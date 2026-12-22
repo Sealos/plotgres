@@ -80,6 +80,11 @@ var policies = map[string]policy{
 	"POST /api/connections/{id}/export":             {server.Editor, access.SQL, 200, at("/api/connections/{connection}/export", object{"sql": "SELECT 1"})},
 	"GET /api/connections/{id}/schema":              {server.Editor, access.Explore, 200, at("/api/connections/{connection}/schema", nil)},
 	"POST /api/connections/{id}/schema/refresh":     {server.Editor, access.Explore, 200, at("/api/connections/{connection}/schema/refresh", nil)},
+	"POST /api/connections/{id}/builder/compile":    {server.Editor, access.Explore, 200, at("/api/connections/{connection}/builder/compile", object{"definition": countItems})},
+	"POST /api/connections/{id}/builder/choices":    {server.Editor, access.Explore, 200, at("/api/connections/{connection}/builder/choices", object{"definition": countItems})},
+	"POST /api/connections/{id}/builder/run":        {server.Editor, access.Explore, 200, at("/api/connections/{connection}/builder/run", object{"definition": countItems})},
+	"POST /api/connections/{id}/builder/export":     {server.Editor, access.Explore, 200, at("/api/connections/{connection}/builder/export", object{"definition": countItems})},
+	"POST /api/connections/{id}/builder/json-keys":  {server.Editor, access.Explore, 200, at("/api/connections/{connection}/builder/json-keys", object{"schema": "public", "table": "items", "column": "details"})},
 	"GET /api/questions":                            {server.SignedIn, "", 200, at("/api/questions", nil)},
 	"GET /api/questions/{id}":                       {server.SignedIn, access.View, 200, at("/api/questions/{question}", nil)},
 	"DELETE /api/questions/{id}":                    {server.Editor, access.SQL, 204, at("/api/questions/{question}", nil)},
@@ -106,6 +111,21 @@ var policies = map[string]policy{
 	"POST /api/executions/{id}/cancel": {server.SignedIn, "", 404, at("/api/executions/{execution}/cancel", nil)},
 }
 
+// builderPolicies are for the same routes when the question was built and not written.
+// Those that are not here do not depend on that.
+var builderPolicies = map[string]policy{
+	"GET /api/questions/{id}":         policies["GET /api/questions/{id}"],
+	"POST /api/questions/{id}/run":    policies["POST /api/questions/{id}/run"],
+	"POST /api/questions/{id}/export": policies["POST /api/questions/{id}/export"],
+	"DELETE /api/questions/{id}":      {server.Editor, access.Explore, 204, at("/api/questions/{question}", nil)},
+	"POST /api/questions":             {server.Editor, access.Explore, 201, func(_ *api, s scene) request { return request{"/api/questions", builtOn(s.connection, countItems)} }},
+	"PUT /api/questions/{id}": {server.Editor, access.Explore, 200, func(_ *api, s scene) request {
+		return request{"/api/questions/" + s.question, builtOn(s.connection, countItems, "version", 1)}
+	}},
+	"POST /api/dashboards":                          policies["POST /api/dashboards"],
+	"POST /api/dashboards/{id}/cards/{card_id}/run": policies["POST /api/dashboards/{id}/cards/{card_id}/run"],
+}
+
 // want is the status that a person must get.
 func (p policy) want(role server.Role, level access.Level) int {
 	rank := map[server.Role]server.Access{"": server.Public, server.RoleViewer: server.SignedIn, server.RoleEditor: server.Editor, server.RoleAdministrator: server.Administrator}
@@ -127,6 +147,7 @@ func (p policy) want(role server.Role, level access.Level) int {
 func TestEveryRouteForEveryone(t *testing.T) {
 	t.Parallel()
 	a := newAPI(t)
+	a.createItems()
 	routes := map[string]bool{}
 	for _, route := range a.modules.routes() {
 		name := route.Method + " " + route.Path
@@ -154,15 +175,28 @@ func TestEveryRouteForEveryone(t *testing.T) {
 		{"viewer with view", server.RoleViewer, access.View, access.View},
 		{"viewer with sql", server.RoleViewer, access.SQL, access.View},
 	}
+	type variant struct {
+		name  string
+		p     policy
+		scene func() scene
+	}
+	var variants []variant
 	for name, p := range policies {
 		if !routes[name] {
 			t.Errorf("%s does not exist", name)
 			continue
 		}
-		method, _, _ := strings.Cut(name, " ")
-		t.Run(name, func(t *testing.T) {
+		variants = append(variants, variant{name, p, a.scene})
+	}
+	for name, p := range builderPolicies {
+		variants = append(variants, variant{name + " of a built question", p, a.builderScene})
+	}
+	for _, v := range variants {
+		p := v.p
+		method, _, _ := strings.Cut(v.name, " ")
+		t.Run(v.name, func(t *testing.T) {
 			for _, person := range people {
-				s := a.scene()
+				s := v.scene()
 				who := a.nobody()
 				if person.role != "" {
 					who = a.person("Someone", person.role)
@@ -182,7 +216,7 @@ func TestEveryRouteForEveryone(t *testing.T) {
 			}
 
 			// A request that names its user is done for nobody else, also where nobody is identified.
-			s := a.scene()
+			s := v.scene()
 			who, request := a.person("Someone", server.RoleAdministrator), p.request(a, s)
 			who.meant = s.other.id
 			who.send(method, request.path, request.body).wantError(http.StatusConflict, "other_user")
@@ -203,9 +237,19 @@ func (a *api) nobody() *person { return &person{a: a} }
 
 func (a *api) scene() scene {
 	a.t.Helper()
+	return a.sceneWith(func(connection string) object { return questionOn(connection, "SELECT 1") })
+}
+
+func (a *api) builderScene() scene {
+	a.t.Helper()
+	return a.sceneWith(func(connection string) object { return builtOn(connection, countItems) })
+}
+
+func (a *api) sceneWith(question func(connection string) object) scene {
+	a.t.Helper()
 	s := scene{connection: a.connection(), other: a.person("Other", server.RoleEditor)}
 	a.grant(s.connection, s.other, access.SQL)
-	s.question = a.question(s.connection, "SELECT 1")
+	s.question = a.admin.send("POST", "/api/questions", question(s.connection)).want(http.StatusCreated).id()
 	dashboard := a.dashboard(cardFor(s.question))
 	s.dashboard, s.card = dashboard["id"].(string), cardsOf(dashboard)[0]["id"].(string)
 	s.execution = scan[string](a.t, a.metadata, `INSERT INTO plotgres.executions (id, user_id, connection_id, kind, sql)
@@ -230,6 +274,7 @@ func TestHiddenLooksMissing(t *testing.T) {
 		{"GET", "/api/connections/ID", s.connection},
 		{"POST", "/api/connections/ID/run", s.connection},
 		{"GET", "/api/connections/ID/schema", s.connection},
+		{"POST", "/api/connections/ID/builder/compile", s.connection},
 		{"GET", "/api/questions/ID", s.question},
 		{"PUT", "/api/questions/ID", s.question},
 		{"DELETE", "/api/questions/ID", s.question},
@@ -240,6 +285,8 @@ func TestHiddenLooksMissing(t *testing.T) {
 			var body any = object{}
 			if strings.HasSuffix(test.path, "ID/run") && strings.Contains(test.path, "connections") {
 				body = object{"sql": "SELECT 1"}
+			} else if strings.HasSuffix(test.path, "/builder/compile") {
+				body = object{"definition": countItems}
 			} else if test.method == "PUT" {
 				body = questionOn(s.connection, "SELECT 1", "version", 1)
 			}

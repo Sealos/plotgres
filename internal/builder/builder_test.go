@@ -547,3 +547,26 @@ func TestDefinitionIsFlat(t *testing.T) {
 	}
 	check("", reflect.TypeFor[Definition](), 0)
 }
+
+func TestExplain(t *testing.T) {
+	t.Parallel()
+	d := Definition{
+		Source:  Source{"orders", "shop", "orders"},
+		Columns: []Column{{Aggregate: Count, WindowFunction: RunningTotal}, {Field: field("orders", "gone")}},
+		Filters: []Filter{{Field: field("orders", "total"), Operator: Less, Operands: []string{"x"}}, {Field: field("orders", "total"), Operator: Less}},
+	}
+	_, err := Compile(shop(), d)
+	var problems Errors
+	if !errors.As(err, &problems) || !problems.Missing() {
+		t.Fatalf("Compile: %v", err)
+	}
+	equal(t, "explanation", problems.Explain(), `The column "orders.gone" does not exist, or the connection cannot read it. `+
+		"Column 1: The comparison needs exactly one column with a time bucket. "+
+		"Filter 1: The value must be a number, such as 12.5, that the type can hold. There are more problems.")
+	d.Columns, d.Filters = d.Columns[:0], nil
+	_, err = Compile(shop(), d)
+	if !errors.As(err, &problems) || problems.Missing() {
+		t.Fatalf("Compile: %v", err)
+	}
+	equal(t, "explanation", problems.Explain(), "The question must have at least one column.")
+}

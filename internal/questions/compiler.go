@@ -1,0 +1,254 @@
+package questions
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/builder"
+	"github.com/Sealos/plotgres/internal/catalog"
+	"github.com/Sealos/plotgres/internal/parameters"
+	"github.com/Sealos/plotgres/internal/server"
+)
+
+// renewAfter is how old a schema must be to be read again because a table or a column
+// is missing. A broken question on a dashboard that refreshes itself must not read it
+// each time.
+const renewAfter = 30 * time.Second
+
+// Catalogs gives what the role of a connection can read. It is the Service of the
+// package catalog.
+type Catalogs interface {
+	Load(r *http.Request, connectionID string) (*catalog.Catalog, error)
+	Renew(r *http.Request, connectionID string) (*catalog.Catalog, error)
+}
+
+// Compiler turns definitions into SQL, with what the role of the connection can read
+// now. The caller checks the access of the user.
+type Compiler struct{ catalogs Catalogs }
+
+// Built is a definition that was compiled, with the values of its parameters.
+type Built struct {
+	// SQL is what people see. Parameters are names in it, and not values.
+	SQL       string
+	Statement parameters.Statement
+}
+
+// Problems is the error of a definition that does not work.
+type Problems struct{ builder.Errors }
+
+// APIError explains the problems. Only someone who may explore the connection may learn
+// the names of its tables.
+func (p Problems) APIError(level access.Level) *server.APIError {
+	if !level.Allows(KindBuilder.Editing()) {
+		return server.Invalid("invalid_definition", "This question does not work any more, because the database changed. Someone who can edit it can repair it.")
+	}
+	return server.Invalid("invalid_definition", p.Explain())
+}
+
+// Compile checks a definition and prepares its SQL. The error is of type Problems if the
+// definition is at fault.
+func (c Compiler) Compile(r *http.Request, connectionID string, d builder.Definition, declared []parameters.Parameter) (*builder.Query, error) {
+	return c.compile(r, connectionID, d, declared, false)
+}
+
+func (c Compiler) compile(r *http.Request, connectionID string, d builder.Definition, declared []parameters.Parameter, renew bool) (*builder.Query, error) {
+	d.Parameters = builderParameters(declared)
+	load := c.catalogs.Load
+	if renew {
+		load = c.catalogs.Renew
+	}
+	known, err := load(r, connectionID)
+	if err != nil {
+		return nil, err
+	}
+	query, err := builder.Compile(known, d)
+	var problems builder.Errors
+	if errors.As(err, &problems) && problems.Missing() && time.Since(known.LoadedAt) > renewAfter {
+		// It may have been created since.
+		return c.compile(r, connectionID, d, declared, true)
+	}
+	if problems != nil {
+		return nil, Problems{problems}
+	}
+	return query, err
+}
+
+// Build compiles a definition and binds the values. With renew it first reads the schema
+// again, after PostgreSQL refused what an older one allowed.
+func (c Compiler) Build(r *http.Request, connectionID string, d builder.Definition, declared []parameters.Parameter,
+	values parameters.Values, renew bool) (Built, error) {
+	resolved, err := parameters.Resolve(declared, values)
+	if err != nil {
+		return Built{}, err
+	}
+	query, err := c.compile(r, connectionID, d, declared, renew)
+	if err != nil {
+		return Built{}, err
+	}
+	given := map[string]string{}
+	for name, value := range resolved {
+		if value != nil { // Without a value, the filter is skipped.
+			given[name] = *value
+		}
+	}
+	statement, err := query.Bind(given)
+	if problems := (builder.Errors)(nil); errors.As(err, &problems) {
+		name := strings.TrimPrefix(problems[0].Part, "parameters.")
+		return Built{}, server.Invalid("invalid_parameter_value", fmt.Sprintf("The value of %s %s.", name, problems[0].Message))
+	} else if err != nil {
+		return Built{}, err
+	}
+	built := Built{SQL: query.SQL(), Statement: parameters.Statement{SQL: statement.SQL}}
+	for _, value := range statement.Values {
+		built.Statement.Values = append(built.Statement.Values, &value)
+	}
+	return built, nil
+}
+
+// builderParameters tells the builder what each parameter can give. A whole number is a
+// number, and the column of a filter decides whether a value fits.
+func builderParameters(declared []parameters.Parameter) []builder.Parameter {
+	types := map[parameters.Type]builder.ParameterType{
+		parameters.Integer: builder.ParameterNumber, parameters.Number: builder.ParameterNumber, parameters.Boolean: builder.ParameterBoolean,
+		parameters.Date: builder.ParameterDate, parameters.Timestamp: builder.ParameterTimestamp,
+	}
+	converted := make([]builder.Parameter, len(declared))
+	for i, p := range declared {
+		t, ok := types[p.Type]
+		if !ok {
+			t = builder.ParameterText // Also a UUID.
+		}
+		converted[i] = builder.Parameter{Name: p.Name, Type: t}
+	}
+	return converted
+}
+
+// CheckDefinition validates what does not depend on the database. What takes much memory
+// is refused here, before a schema is loaded.
+func CheckDefinition(d *builder.Definition, declared []parameters.Parameter) error {
+	if d == nil {
+		return server.Invalid("invalid_definition", "Choose a table first.")
+	}
+	if len(d.Parameters) > 0 {
+		return server.Invalid("invalid_definition", "The parameters belong to the question and not to its definition.")
+	}
+	if err := (parameters.Template{}).Check(declared); err != nil {
+		return err
+	}
+	if problems := builder.CheckSize(*d); problems != nil {
+		return Problems{problems}.APIError(KindBuilder.Editing())
+	}
+	return nil
+}
+
+// builderRoutes are what the screen of the visual query builder needs.
+func (s *Service) builderRoutes() []server.Route {
+	route := func(path string, answer func(*http.Request, string, builderInput) (any, error)) server.Route {
+		return server.Route{Method: http.MethodPost, Path: "/api/connections/{id}/builder/" + path, Access: server.Editor,
+			Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var in builderInput
+				if !server.ReadJSON(w, r, &in) {
+					return
+				}
+				body, err := func() (any, error) {
+					id, err := ExploreForBuilder(r, s.db)
+					if err != nil {
+						return nil, err
+					}
+					if err := CheckDefinition(in.Definition, in.Parameters); err != nil {
+						return nil, err
+					}
+					return answer(r, id, in)
+				}()
+				if err != nil {
+					s.fail(w, r, err)
+					return
+				}
+				server.WriteJSON(w, http.StatusOK, body)
+			})}
+	}
+	return []server.Route{route("compile", s.compile), route("choices", s.choices)}
+}
+
+// ExploreForBuilder returns the connection of the path if the user may build questions on it.
+func ExploreForBuilder(r *http.Request, db *pgxpool.Pool) (string, error) {
+	id, err := access.PathID(r, "id")
+	if err != nil {
+		return "", err
+	}
+	return id, access.Require(r.Context(), db, server.CurrentUser(r.Context()), id, KindBuilder.Editing())
+}
+
+type builderInput struct {
+	Definition *builder.Definition    `json:"definition"`
+	Parameters []parameters.Parameter `json:"parameters"`
+}
+
+type notice struct {
+	Part    string `json:"part"`
+	Message string `json:"message"`
+}
+
+// compiled is what the screen shows beside a definition. Either it has problems, or the
+// rest.
+type compiled struct {
+	Problems []notice `json:"problems"`
+	Warnings []notice `json:"warnings"`
+	// MultiplyingJoins are the indexes of joins that can repeat rows.
+	MultiplyingJoins []int    `json:"multiplying_joins"`
+	Columns          []string `json:"columns"`
+	SQL              *string  `json:"sql"`
+}
+
+func (s *Service) compile(r *http.Request, connectionID string, in builderInput) (any, error) {
+	answer := compiled{Problems: []notice{}, Warnings: []notice{}, MultiplyingJoins: []int{}, Columns: []string{}}
+	query, err := s.compiler.Compile(r, connectionID, *in.Definition, in.Parameters)
+	var problems Problems
+	if errors.As(err, &problems) {
+		for _, problem := range problems.Errors {
+			answer.Problems = append(answer.Problems, notice{problem.Part, problem.Sentence()})
+		}
+		return answer, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	for _, warning := range query.Warnings {
+		answer.Warnings = append(answer.Warnings, notice(warning))
+	}
+	sql := query.SQL()
+	answer.MultiplyingJoins, answer.Columns, answer.SQL = query.MultiplyingJoins, query.Columns, &sql
+	return answer, nil
+}
+
+// choices are what can be added to a definition.
+type choices struct {
+	Joins []builder.JoinSuggestion `json:"joins"`
+	// Types has what can be done with a column, by the OID of its type.
+	Types map[uint32]builder.Options `json:"types"`
+	// JSONTypes has the same for a value inside a json or jsonb column.
+	JSONTypes map[builder.JSONType]builder.Options `json:"json_types"`
+	// Rows has the calculations that need no column.
+	Rows []builder.AggregateOption `json:"rows"`
+}
+
+func (s *Service) choices(r *http.Request, connectionID string, in builderInput) (any, error) {
+	known, err := s.compiler.catalogs.Load(r, connectionID)
+	if err != nil {
+		return nil, err
+	}
+	answer := choices{
+		Joins: builder.SuggestJoins(known, *in.Definition), Types: builder.OptionsForTables(known, *in.Definition),
+		JSONTypes: map[builder.JSONType]builder.Options{}, Rows: builder.OptionsForRows(),
+	}
+	for _, t := range builder.JSONTypes() {
+		answer.JSONTypes[t] = builder.OptionsForJSON(t)
+	}
+	return answer, nil
+}
