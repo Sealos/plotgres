@@ -185,7 +185,7 @@ func (s *Service) sendResetLink(ctx context.Context, request forgottenPassword) 
 		err = tx.QueryRow(working, `
 			SELECT count(*) FILTER (WHERE status = 'waiting'),
 				count(*) FILTER (WHERE status = 'sent' AND finished_at > now() - interval '1 hour'),
-				coalesce(sum(CASE status WHEN 'waiting' THEN attempts ELSE 1 END)
+				coalesce(sum(attempts)
 					FILTER (WHERE status = 'waiting' OR status = 'failed' AND finished_at > now() - interval '1 hour'), 0)
 			FROM plotgres.deliveries
 			WHERE user_id = $1 AND kind = 'password_forgotten' AND created_at > now() - interval '1 day'`, userID).Scan(&waiting, &sent, &attempts)

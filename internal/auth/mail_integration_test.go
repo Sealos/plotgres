@@ -297,6 +297,13 @@ func TestOnlyMessagesThatArrivedCount(t *testing.T) {
 	if n := a.count("deliveries WHERE status = 'sent'"); n != 1 {
 		t.Errorf("%d messages after too many attempts", n)
 	}
+	// A message that was tried often counts as often, also after it failed.
+	a.exec("DELETE FROM plotgres.deliveries WHERE status = 'failed' AND id <> (SELECT id FROM plotgres.deliveries WHERE status = 'failed' LIMIT 1)")
+	a.exec("UPDATE plotgres.deliveries SET attempts = $1 WHERE status = 'failed'", attemptsPerHour)
+	a.forgotAndDone("bo@example.com")
+	if n := a.count("deliveries WHERE status = 'sent'"); n != 1 {
+		t.Errorf("%d messages after one with too many attempts", n)
+	}
 	a.exec("UPDATE plotgres.deliveries SET finished_at = now() - interval '1 hour' WHERE status = 'failed'")
 	a.forgotAndDone("bo@example.com")
 	mail.next(t, 2, "bo@example.com")
