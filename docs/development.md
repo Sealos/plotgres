@@ -22,6 +22,8 @@ This starts PostgreSQL, the server and the web app. Open http://localhost:5173. 
 | `make test-integration` | All Go tests, including those that use PostgreSQL |
 | `make build` | Builds `bin/plotgres` with the web app inside |
 | `make smoke-test` | Builds the container image and tests it against a fresh PostgreSQL |
+| `make site` | Builds the public website. See [Website](#website) |
+| `make site-check` | Builds the website and checks its links, anchors, examples and settings, and that it loads nothing from other hosts |
 | `make db-down` | Stops the development PostgreSQL and keeps its data |
 | `make clean` | Removes build output and every development container, volume and cache |
 
@@ -54,19 +56,13 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `web/src/results`, `web/src/charts` | Results table and charts, both drawn from a `ResultSet` |
 | `web/src/screens` | Whole screens, given data and callbacks as props |
 | `web/src/api` | API client, errors and NDJSON streams |
+| `website` | Public website. Its documentation is this folder, `docs` |
 
 Each product area gets its own package under `internal`, for example `internal/connections`. It may import `server` and `store`. They must not import it: `cmd/plotgres` connects them.
 
 ## Server configuration
 
-| Variable | Default | Meaning |
-|---|---|---|
-| `DATABASE_URL` | required | Metadata database, PostgreSQL 14 or later |
-| `PLOTGRES_ENCRYPTION_KEY` or `PLOTGRES_ENCRYPTION_KEY_FILE` | required | 32 bytes in base64, or a file that contains them. Create with `openssl rand -base64 32` |
-| `PLOTGRES_LISTEN_ADDRESS` | `:8080` | Address and port to listen on |
-| `PLOTGRES_TRUSTED_PROXIES` | none | Comma-separated addresses or networks whose `X-Forwarded-For` header is believed |
-| `PLOTGRES_PUBLIC_URL` | none | Address where people open Plotgres, for example `https://plotgres.example.com`. Required to use plain `http://`, and behind a proxy that changes the `Host` header |
-| `PLOTGRES_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
+[Configuration](configuration.md) describes every variable. When you add one to `internal/config/config.go`, add it there too: `make site-check` compares the two.
 
 Hold secrets in `config.Secret`, which prints as `[redacted]`.
 
@@ -137,6 +133,20 @@ Files that need PostgreSQL start with `//go:build integration`. Call `testdb.New
 - The content security policy forbids inline scripts and every other origin. Inline styles are allowed because the chart and editor libraries need them.
 - Production files are compressed during the build. The binary contains the web app only when compiled with `-tags webapp`, so Go tests do not need a web build.
 - pnpm refuses package versions younger than three days.
+
+## Website
+
+The public website, <https://sealos.github.io/plotgres/>, is built from `website` with [Astro Starlight](https://starlight.astro.build). Its documentation is the Markdown in `docs`, so write for both GitHub and the website:
+
+- Start each file with one `#` heading. It becomes the title. No front matter is needed.
+- Link to other files with relative paths, also to source files: `[config.go](../internal/config/config.go)`. The build fails if the file does not exist.
+- Mermaid diagrams are drawn during the build. An `accTitle:` line describes the diagram to people who cannot see it. Flowcharts, state, sequence, class and entity relationship diagrams work.
+- Add new pages to `website/sidebar.ts`. The build fails if one is missing. Files in `docs/adr` are added by themselves.
+- The website allows no request to other hosts: no remote fonts, images or scripts.
+
+`make site-dev` shows the website at http://localhost:5200/plotgres/ and follows your changes. Only its search needs a full build. Every pull request that changes the website or what it shows runs `make site-check`. A push to `master` publishes it.
+
+To take the screenshots again after the interface changed, run `make dev`, then `node scripts/images.ts` in `website`. It needs Google Chrome.
 
 ## Screenshots in pull requests
 

@@ -1,0 +1,64 @@
+# Configuration
+
+Plotgres reads its settings from environment variables when it starts. There is no configuration file. After a change, start the container again.
+
+Two settings are required: the address of its database and the encryption key. If a value is missing or wrong, Plotgres does not start. The log then lists every problem at once, and never shows a secret.
+
+## All settings
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `DATABASE_URL` | required | Database where Plotgres keeps its own data. PostgreSQL 14 or later |
+| `PLOTGRES_ENCRYPTION_KEY` | required, or the file | 32 bytes in base64. Create it with `openssl rand -base64 32` |
+| `PLOTGRES_ENCRYPTION_KEY_FILE` | none | Path of a file that contains the key. Set this or the variable above, not both |
+| `PLOTGRES_PUBLIC_URL` | none | Address where people open Plotgres, for example `https://plotgres.example.com` |
+| `PLOTGRES_TRUSTED_PROXIES` | none | Comma-separated addresses or networks of your reverse proxies, for example `10.0.0.5, 172.30.0.0/24` |
+| `PLOTGRES_LISTEN_ADDRESS` | `:8080` | Address and port to listen on inside the container |
+| `PLOTGRES_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
+
+These are all the settings that exist today.
+
+## The database address
+
+`DATABASE_URL` looks like this:
+
+```text
+postgres://user:password@host:5432/database?sslmode=verify-full
+```
+
+Special characters in the password must be percent-encoded: `@` becomes `%40`, and `/` becomes `%2F`. A password from `openssl rand -hex 24` has none.
+
+`sslmode` decides how the connection is protected:
+
+| Value | Encrypted | Checks the certificate |
+|---|---|---|
+| `verify-full` | yes | yes, and that it belongs to this host |
+| `require` | yes | no |
+| `disable` | no | no |
+
+Without `sslmode`, Plotgres tries encryption first and continues without it if the server has none. Set it, so that this cannot happen unnoticed.
+
+The image contains the public certificate authorities. If your server uses a private one, mount its certificate into the container and add its path: `&sslrootcert=/ca.pem`.
+
+This database is for Plotgres itself. The databases that you will want to explore are a different matter: see [a read-only role](security.md#a-read-only-role-for-your-data).
+
+## The encryption key
+
+The key protects the passwords of the databases that you connect. [Security](security.md#the-encryption-key) explains how to keep it safe. To read it from a file, for example a Docker secret, use `PLOTGRES_ENCRYPTION_KEY_FILE`. The container runs as user 65532, who must be able to read the file.
+
+## The public address
+
+Plotgres assumes that people open it with HTTPS. Then `PLOTGRES_PUBLIC_URL` is optional. You need it in two cases:
+
+- **You use plain HTTP**, for example `http://localhost:8080` for a test. Without the setting, signing in fails with an explanation, because browsers do not send a protected cookie over plain HTTP.
+- **A reverse proxy changes the `Host` header.** Without the setting, Plotgres takes requests of its own page for requests of another site and refuses them.
+
+The address must not have a path. Plotgres cannot run below a path such as `https://example.com/plotgres`.
+
+## Trusted proxies
+
+Set `PLOTGRES_TRUSTED_PROXIES` when a reverse proxy is in front of Plotgres, and only then. [Behind a reverse proxy](reverse-proxy.md) explains why and shows a complete example.
+
+## Logs
+
+Plotgres writes its log to standard error, one JSON object on each line. Docker collects it: `docker compose logs plotgres`. The log has no passwords, query strings or session tokens. The [setup token](installation.md#create-the-administrator) is the exception: while there is no user, it is printed at each start, at every log level.

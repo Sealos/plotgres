@@ -24,6 +24,7 @@ This document defines Plotgres vocabulary, metadata schema and permission rules.
 
 ```mermaid
 erDiagram
+    accTitle: How users, connections, questions, dashboards and share links relate
     USER ||--o{ SESSION : has
     USER ||--o{ GRANT : receives
     CONNECTION ||--o{ GRANT : restricts
