@@ -237,7 +237,8 @@ jobs:
         run: |
           image=ghcr.io/sealos/plotgres
           [[ -n $AMD64 && -n $ARM64 && -n $TAGS ]]
-          mapfile -t tags < <(grep --invert-match --line-regexp --fixed-strings "$image:$VERSION" <<<"$TAGS"; echo "$image:$VERSION")
+          others=$(grep --invert-match --line-regexp --fixed-strings "$image:$VERSION" <<<"$TAGS" || true)
+          mapfile -t tags <<<"${others:+$others$'\n'}$image:$VERSION"
           docker buildx imagetools create "${tags[@]/#/--tag=}" \
             --annotation "index:org.opencontainers.image.description=Simply PostgreSQL analytics" \
             "$image@$AMD64" "$image@$ARM64"
