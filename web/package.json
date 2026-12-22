@@ -9,6 +9,7 @@
     "dev": "vite",
     "build": "vite build",
     "build:gallery": "vite build --mode gallery",
+    "build:demo": "node demo/prepare.ts && vite build --config demo/vite.config.ts",
     "typecheck": "tsc --build",
     "lint": "eslint --max-warnings 0 .",
     "test": "vitest run"
@@ -31,6 +32,7 @@
     "sql-formatter": "15.10.1"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.3",
     "@testing-library/dom": "10.4.2",
     "@testing-library/react": "16.3.3",
     "@types/node": "26.6.12",

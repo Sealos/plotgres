@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <!-- As the server sends it, and for workers. GitHub Pages cannot send headers. -->
+    <meta
+      http-equiv="content-security-policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="description" content="Try Plotgres in your browser, with the data of an invented shop. Nothing to install." />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <script src="/theme.js"></script>
+    <title>Demo of Plotgres</title>
+  </head>
+  <body>
+    <aside id="demo-note" aria-label="About this demo" hidden>
+      <p><span class="demo-long">This is a demo that runs in your browser. </span><span id="demo-kept"></span></p>
+      <button type="button" id="demo-again">Start again</button>
+      <a href="https://sealos.github.io/plotgres/#install">Install Plotgres</a>
+    </aside>
+    <main id="demo-start">
+      <img src="/icon.svg" alt="" width="48" height="48" />
+      <h1 id="demo-title">Plotgres, in your browser</h1>
+      <p id="demo-text">Loading the demo.</p>
+      <progress id="demo-progress" aria-labelledby="demo-title"></progress>
+      <p id="demo-detail" role="status">The server and PostgreSQL run here, on your device. Nothing you do is sent anywhere.</p>
+      <p id="demo-actions" hidden>
+        <button type="button" id="demo-retry">Try again</button>
+        <button type="button" id="demo-reset">Start again from the beginning</button>
+        <a href="https://sealos.github.io/plotgres/">Back to the website</a>
+      </p>
+      <noscript><p>The demo needs JavaScript.</p></noscript>
+    </main>
+    <div id="root"></div>
+    <dialog id="demo-dialog" aria-labelledby="demo-question">
+      <form method="dialog">
+        <h2 id="demo-question">Start again?</h2>
+        <p>The demo goes back to how it was at first. What you made or changed in it is deleted.</p>
+        <div>
+          <button value="">Cancel</button>
+          <button value="yes" class="demo-primary">Start again</button>
+        </div>
+      </form>
+    </dialog>
+    <script type="module" src="./src/start.ts"></script>
+  </body>
+</html>

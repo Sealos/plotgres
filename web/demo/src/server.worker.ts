@@ -1,0 +1,184 @@
+/*
+ * Runs the server of Plotgres, compiled to WebAssembly, with two PostgreSQL servers: one
+ * for its own data and one with the shop. internal/demo is its other half.
+ */
+import wasmExec from "../generated/wasm_exec.js?url";
+import { Database } from "./database";
+import { signIn, type Call } from "./example";
+import { loadFiles } from "./files";
+import { type FromServer, type Headers, reasonOf, type ToServer, type WorkerScope } from "./messages";
+import shop from "./shop.sql?raw";
+
+const scope = self as unknown as WorkerScope<ToServer, FromServer>;
+const server = "http://127.0.0.1:8080";
+
+/** The part of internal/demo that JavaScript gives, and `request`, which Go adds. */
+interface Host {
+  databases: { address: string; exclusive: boolean; version: string; login: string }[];
+  execute: (index: number, message: Uint8Array<ArrayBuffer>, onData: (bytes: Uint8Array<ArrayBuffer>) => void) => Promise<void>;
+  restart: (index: number) => void;
+  request?: (
+    method: string,
+    url: string,
+    headers: Headers,
+    body: Uint8Array<ArrayBuffer> | null,
+    onHead: (status: number, headers: Headers) => void,
+    onData: (bytes: Uint8Array<ArrayBuffer>) => void,
+    onEnd: (error: string | null) => void,
+  ) => () => void;
+}
+
+/** What wasm_exec.js of the Go distribution adds to the global object. */
+interface GoGlobals {
+  Go: new () => { env: Record<string, string>; importObject: WebAssembly.Imports; run: (instance: WebAssembly.Instance) => Promise<void> };
+  fs: { writeSync: (file: number, bytes: Uint8Array) => number };
+  plotgresDemo: Host;
+}
+
+let host: Host;
+/** Browsers do not let programs set cookies, so the session is kept here. */
+let cookie: string | undefined;
+const running = new Map<number, () => void>();
+
+type Answer = Parameters<NonNullable<Host["request"]>> extends [...infer _, infer Head, infer Data, infer End]
+  ? { onHead: Head; onData: Data; onEnd: End }
+  : never;
+
+function send(method: string, path: string, headers: Headers, body: Uint8Array<ArrayBuffer> | null, { onHead, onData, onEnd }: Answer) {
+  if (host.request === undefined) {
+    throw new Error("The server does not run.");
+  }
+  return host.request(
+    method,
+    server + path,
+    cookie === undefined ? headers : [...headers, ["Cookie", cookie]],
+    body,
+    (status, received) => {
+      for (const [name, value] of received) {
+        if (name === "Set-Cookie") {
+          const [pair = ""] = value.split(";");
+          cookie = pair.endsWith("=") ? undefined : pair;
+        }
+      }
+      onHead(status, received.filter(([name]) => name !== "Set-Cookie"));
+    },
+    onData,
+    onEnd,
+  );
+}
+
+/** A request of the demo itself. */
+const call: Call = (method, path, body) =>
+  new Promise((resolve, reject) => {
+    let status = 0;
+    const parts: Uint8Array<ArrayBuffer>[] = [];
+    const bytes = body === undefined ? null : new TextEncoder().encode(JSON.stringify(body));
+    send(method, path, [["Content-Type", "application/json"]], bytes, {
+      onHead: (code) => { status = code; },
+      onData: (part) => { parts.push(part); },
+      onEnd: (error) => {
+        if (error !== null) {
+          reject(new Error(error));
+          return;
+        }
+        new Blob(parts).text().then((text) => { resolve({ status, body: text.startsWith("{") ? (JSON.parse(text) as object) : {} }); }, reject);
+      },
+    });
+  });
+
+/** Passes the log of the server to the console, and finds the token of the setup in it. */
+function readLog(onSetupToken: (token: string) => void) {
+  const decoder = new TextDecoder();
+  let pending = "";
+  return (_: number, bytes: Uint8Array) => {
+    pending += decoder.decode(bytes, { stream: true });
+    const lines = pending.split("\n");
+    pending = lines.pop() ?? "";
+    for (const line of lines) {
+      const token = /"setup_token":"([^"]+)"/.exec(line)?.[1];
+      if (token !== undefined) {
+        onSetupToken(token);
+      } else {
+        console.debug(line);
+      }
+    }
+    return bytes.length;
+  };
+}
+
+async function start(persistent: boolean, timeZone: string) {
+  const files = loadFiles((loaded, total) => { scope.postMessage({ type: "loading", loaded, total }); });
+  files.server.catch(() => undefined); // Waited for below.
+  const postgres = await files.postgres;
+  const databases = [
+    new Database(postgres, { store: persistent ? "plotgres-demo" : undefined }),
+    new Database(postgres, { sql: shop }),
+  ];
+  const [module, , ...versions] = await Promise.all([
+    files.server.then((compiled) => {
+      scope.postMessage({ type: "starting" });
+      return compiled;
+    }),
+    import(/* @vite-ignore */ wasmExec),
+    ...databases.map(({ ready }) => ready),
+  ]);
+
+  host = {
+    databases: [
+      { address: "127.0.0.1:5432", exclusive: true, login: "" },
+      { address: "127.0.0.1:5433", exclusive: false, login: "SET SESSION AUTHORIZATION plotgres_reader" },
+    ].map((settings, index) => ({ ...settings, version: versions[index] ?? "" })),
+    execute: async (index, message, onData) => databases[index]?.execute(message, onData),
+    restart: (index) => { databases[index]?.restart(); },
+  };
+  const globals = globalThis as unknown as GoGlobals;
+  globals.plotgresDemo = host;
+  let setupToken: string | undefined;
+  globals.fs.writeSync = readLog((token) => { setupToken = token; });
+
+  const go = new globals.Go();
+  go.env = {
+    // One connection, because PGlite has one session.
+    DATABASE_URL: "postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable&pool_max_conns=1",
+    PLOTGRES_LISTEN_ADDRESS: "127.0.0.1:8080",
+    // Not a secret: what it encrypts is in the same browser.
+    PLOTGRES_ENCRYPTION_KEY: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+  };
+  const stopped = go.run(await WebAssembly.instantiate(module, go.importObject)).then(() => {
+    throw new Error("The server stopped. The console has its log.");
+  });
+  stopped.catch((error: unknown) => { scope.postMessage({ type: "failed", reason: reasonOf(error) }); });
+  while ((await call("GET", "/readyz")).status !== 200) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  await signIn(call, setupToken, timeZone);
+  scope.postMessage({ type: "ready" });
+}
+
+scope.onmessage = ({ data }) => {
+  switch (data.type) {
+    case "start":
+      start(data.persistent, data.timeZone).catch((error: unknown) => {
+        console.error(error);
+        scope.postMessage({ type: "failed", reason: reasonOf(error) });
+      });
+      break;
+    case "request": {
+      const { id, method, path, headers, body } = data;
+      running.set(
+        id,
+        send(method, path, headers, body, {
+          onHead: (status, received) => { scope.postMessage({ type: "head", id, status, headers: received }); },
+          onData: (bytes) => { scope.postMessage({ type: "data", id, bytes }, [bytes.buffer]); },
+          onEnd: (error) => {
+            running.delete(id);
+            scope.postMessage({ type: "end", id, error });
+          },
+        }),
+      );
+      break;
+    }
+    case "cancel":
+      running.get(data.id)?.();
+  }
+};
