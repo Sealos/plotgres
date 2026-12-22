@@ -384,6 +384,24 @@ jobs:
           fi
           docker buildx imagetools inspect "${tags[0]}"
 
+  # A job of its own, because only this one may change the release.
+  publish-image-sizes:
+    name: publish image sizes
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # To edit the notes of the release.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/publish-image-sizes.sh "$GITHUB_REF_NAME"
+
   # Runs after the images, so that a published chart can always be installed.
   publish-chart:
     if: startsWith(github.ref, 'refs/tags/v')

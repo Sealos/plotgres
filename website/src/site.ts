@@ -1,3 +1,4 @@
+import { globSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 export const origin = "https://sealos.github.io";
@@ -14,8 +15,11 @@ export const ownPages = ["", "404.html"];
 export const repositoryRoot = fileURLToPath(new URL("../", pathToFileURL(`${process.cwd()}/`)));
 export const docsRoot = `${repositoryRoot}docs/`;
 
-/** Documents that stay on GitHub. Comparisons with other products wait for the benchmarks. */
-export const unpublished = ["research/competitor-analysis"];
+/** Documents that stay on GitHub, because they are for people who work on Plotgres. */
+const isInternal = (document: string) => /^(adr|research)\//.test(document);
+export const unpublished = globSync("**/*.md", { cwd: docsRoot })
+  .map((file) => file.replaceAll("\\", "/").replace(/\.md$/, ""))
+  .filter(isInternal);
 
 /** Address of a file or folder of the repository on GitHub, given its path from the root. */
 export function sourceUrl(path: string): string {
