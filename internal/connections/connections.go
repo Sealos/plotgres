@@ -344,6 +344,21 @@ func (s *Service) get(w http.ResponseWriter, r *http.Request) {
 	server.WriteJSON(w, http.StatusOK, describe(user, c, level))
 }
 
+// asAdministrator runs a change, unless the user lost the role or the session after
+// the request was accepted.
+func (s *Service) asAdministrator(r *http.Request, change func(tx pgx.Tx) error) error {
+	ctx := r.Context()
+	return store.InTx(ctx, s.db, func(tx pgx.Tx) error {
+		if err := access.RequireAdministrator(ctx, tx, server.CurrentUser(ctx)); err != nil {
+			return err
+		}
+		if err := s.checkSession(tx, r); err != nil {
+			return err
+		}
+		return change(tx)
+	})
+}
+
 func (s *Service) create(w http.ResponseWriter, r *http.Request) {
 	var in input
 	if !server.ReadJSON(w, r, &in) {
@@ -355,7 +370,7 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var created record
-	err := store.InTx(ctx, s.db, func(tx pgx.Tx) error {
+	err := s.asAdministrator(r, func(tx pgx.Tx) error {
 		// The password is encrypted with the identifier, so that comes first.
 		var id string
 		if err := tx.QueryRow(ctx, "SELECT gen_random_uuid()").Scan(&id); err != nil {
@@ -412,7 +427,7 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request) {
 		if err := s.validate(ctx, &in); err != nil {
 			return updated, err
 		}
-		err = store.InTx(ctx, s.db, func(tx pgx.Tx) error {
+		err = s.asAdministrator(r, func(tx pgx.Tx) error {
 			c, err := find(ctx, tx, id, "FOR UPDATE")
 			if err != nil {
 				return err
@@ -476,7 +491,7 @@ func (s *Service) delete(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	id, err := access.PathID(r, "id")
 	if err == nil {
-		err = store.InTx(ctx, s.db, func(tx pgx.Tx) error {
+		err = s.asAdministrator(r, func(tx pgx.Tx) error {
 			// The lock keeps new questions out until the end.
 			if _, err := find(ctx, tx, id, "FOR UPDATE"); err != nil {
 				return err

@@ -332,50 +332,58 @@ func TestConnectionsOfAUser(t *testing.T) {
 }
 
 // A request that was accepted before its administrator lost the role or the session
-// must not change who may use a connection afterwards.
-func TestAccessChangesOfAFormerAdministrator(t *testing.T) {
+// must not change a connection, or who may use it, afterwards.
+func TestConnectionChangesOfAFormerAdministrator(t *testing.T) {
 	t.Parallel()
 	a := newAPI(t)
 	other := connectLike(t, a.metadata)
-	const demote = "UPDATE plotgres.users SET role = 'viewer' WHERE id = $1"
-	// As whoever ends sessions does, with the user locked first.
-	const endSessions = `WITH locked AS MATERIALIZED (SELECT id FROM plotgres.users WHERE id = $1 FOR UPDATE)
-		DELETE FROM plotgres.sessions WHERE user_id IN (SELECT id FROM locked)`
-	for _, test := range []struct {
-		method, end string
-		status      int
-		code        string
+	const state = `SELECT coalesce(string_agg(concat_ws(' ', c.id, c.name, g.access), ', ' ORDER BY c.id), '')
+		FROM plotgres.connections c LEFT JOIN plotgres.connection_grants g ON g.connection_id = c.id`
+	changed := with(a.settings, "name", "Changed")
+	for _, end := range []struct {
+		sql    string
+		status int
+		code   string
 	}{
-		{http.MethodPut, demote, http.StatusForbidden, "forbidden"},
-		{http.MethodDelete, demote, http.StatusForbidden, "forbidden"},
-		{http.MethodPut, endSessions, http.StatusUnauthorized, "sign_in_required"},
-		{http.MethodDelete, endSessions, http.StatusUnauthorized, "sign_in_required"},
+		{"UPDATE plotgres.users SET role = 'viewer' WHERE id = $1", http.StatusForbidden, "forbidden"},
+		// As whoever ends sessions does, with the user locked first.
+		{`WITH locked AS MATERIALIZED (SELECT id FROM plotgres.users WHERE id = $1 FOR UPDATE)
+			DELETE FROM plotgres.sessions WHERE user_id IN (SELECT id FROM locked)`, http.StatusUnauthorized, "sign_in_required"},
 	} {
-		method := test.method
-		connection, former, user := a.connection(), a.person("Former", server.RoleAdministrator), a.person("User", server.RoleEditor)
-		a.grant(connection, user, access.View)
-		tx, err := other.Begin(t.Context())
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := tx.Exec(t.Context(), test.end, former.id); err != nil {
-			t.Fatal(err)
-		}
-		done := make(chan answer, 1)
-		go func() {
-			done <- former.send(method, "/api/connections/"+connection+"/grants/"+user.id, object{"access": "sql"})
-		}()
-		a.await("an answer or a wait for the lock", func() bool {
-			return len(done) > 0 || scan[bool](t, a.metadata, `SELECT EXISTS (SELECT FROM pg_stat_activity
-				WHERE datname = current_database() AND wait_event_type = 'Lock')`)
-		})
-		if err := tx.Commit(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-		(<-done).wantError(test.status, test.code)
-		level := scan[string](t, a.metadata, "SELECT access FROM plotgres.connection_grants WHERE user_id = $1", user.id)
-		if level != "view" {
-			t.Errorf("%s changed the access to %s", method, level)
+		for _, change := range []struct {
+			method, path string
+			body         any
+		}{
+			{http.MethodPost, "/api/connections", changed},
+			{http.MethodPut, "/api/connections/{connection}", changed},
+			{http.MethodDelete, "/api/connections/{connection}", nil},
+			{http.MethodPut, "/api/connections/{connection}/grants/{user}", object{"access": "sql"}},
+			{http.MethodDelete, "/api/connections/{connection}/grants/{user}", nil},
+		} {
+			connection, former, user := a.connection(), a.person("Former", server.RoleAdministrator), a.person("User", server.RoleEditor)
+			a.grant(connection, user, access.View)
+			before := scan[string](t, a.metadata, state)
+			tx, err := other.Begin(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := tx.Exec(t.Context(), end.sql, former.id); err != nil {
+				t.Fatal(err)
+			}
+			path := strings.NewReplacer("{connection}", connection, "{user}", user.id).Replace(change.path)
+			done := make(chan answer, 1)
+			go func() { done <- former.send(change.method, path, change.body) }()
+			a.await("an answer or a wait for the lock", func() bool {
+				return len(done) > 0 || scan[bool](t, a.metadata, `SELECT EXISTS (SELECT FROM pg_stat_activity
+					WHERE datname = current_database() AND wait_event_type = 'Lock')`)
+			})
+			if err := tx.Commit(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			(<-done).wantError(end.status, end.code)
+			if after := scan[string](t, a.metadata, state); after != before {
+				t.Errorf("%s %s after %q changed %s to %s", change.method, change.path, end.code, before, after)
+			}
 		}
 	}
 }

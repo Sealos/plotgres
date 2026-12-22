@@ -50,7 +50,7 @@ A `PUT` replaces the whole resource. Questions and dashboards send back the `ver
 - `GET /api/users/{id}/connections` lists every connection with its `default_access`, the user's `grant` (null if the default applies) and the resulting `access`. The routes for grants below change it.
 - `PATCH /api/account` changes only the `name`. The email is what people sign in with, and what row-level security sees, so only administrators change it.
 - `DELETE /api/account/sessions` ends all of one's own sessions except the one that asks.
-- A change, also of a grant, is refused with 401 or 403 if the session, or the role of the administrator, ended while the request was in progress.
+- A change, also of a connection or a grant, is refused with 401 or 403 if the session, or the role of the administrator, ended while the request was in progress.
 
 ## Connections
 
