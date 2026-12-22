@@ -1,0 +1,29 @@
+import { defineConfig } from "@playwright/test";
+
+import { prefix, url } from "./environment.ts";
+import type { Options } from "./fixtures.ts";
+
+const ci = Boolean(process.env.CI);
+
+export default defineConfig<Options>({
+  testDir: "tests",
+  outputDir: `test-results/${prefix}/failures`,
+  fullyParallel: true,
+  workers: 4,
+  forbidOnly: ci,
+  // A test that passes only the second time is reported as flaky.
+  retries: ci ? 1 : 0,
+  reporter: [
+    ci ? ["github"] : ["list"],
+    ["html", { open: "never", outputFolder: `test-results/${prefix}/report` }],
+  ],
+  use: {
+    baseURL: url,
+    // CI has Playwright's own Chromium. Elsewhere the installed Chrome avoids a download.
+    ...(ci ? {} : { channel: "chrome" }),
+    locale: "en-US",
+    timezoneId: "UTC",
+    trace: "retain-on-failure",
+    screenshot: "only-on-failure",
+  },
+});

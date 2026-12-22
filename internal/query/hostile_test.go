@@ -6,6 +6,8 @@ import (
 	"net"
 	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -13,6 +15,15 @@ import (
 
 	"github.com/Sealos/plotgres/internal/pgdial"
 )
+
+// What answer is asked besides the text of statements.
+const (
+	onCancel  = "a cancel request"
+	onPrepare = "the description of a prepared statement"
+)
+
+// obeyed is sent in place of a row to end the statement as a cancel request does.
+const obeyed = "SQLSTATE 57014"
 
 // hostileServer accepts anyone and answers each statement with the rows that
 // answer sends. Without an answer it behaves like a server without findings.
@@ -44,15 +55,26 @@ func hostileServer(t *testing.T, answer func(sql string, send func(...string) er
 func serveHostile(conn net.Conn, answer func(string, func(...string) error) bool) {
 	defer func() { _ = conn.Close() }()
 	backend := pgproto3.NewBackend(conn, conn)
-	if message, err := backend.ReceiveStartupMessage(); err != nil {
+	message, err := backend.ReceiveStartupMessage()
+	if err != nil {
 		return
-	} else if _, ok := message.(*pgproto3.StartupMessage); !ok {
+	}
+	switch message.(type) {
+	case *pgproto3.StartupMessage:
+	case *pgproto3.CancelRequest:
+		answer(onCancel, nil)
+		return
+	default:
 		return
 	}
 	backend.Send(&pgproto3.AuthenticationOk{})
 	backend.Send(&pgproto3.BackendKeyData{ProcessID: 1, SecretKey: []byte{1, 2, 3, 4}})
 	backend.Send(&pgproto3.ReadyForQuery{TxStatus: 'I'})
 	send := func(values ...string) error {
+		if len(values) == 1 && values[0] == obeyed {
+			backend.Send(&pgproto3.ErrorResponse{Severity: "ERROR", SeverityUnlocalized: "ERROR", Code: queryCanceled, Message: "canceled"})
+			return backend.Flush()
+		}
 		row := make([][]byte, len(values))
 		for i, value := range values {
 			if value != "NULL" {
@@ -73,6 +95,7 @@ func serveHostile(conn net.Conn, answer func(string, func(...string) error) bool
 		}
 		switch message := message.(type) {
 		case *pgproto3.Query:
+			answer(message.String, send)
 			backend.Send(&pgproto3.CommandComplete{CommandTag: []byte("OK")})
 			backend.Send(&pgproto3.ReadyForQuery{TxStatus: 'I'})
 		case *pgproto3.Parse:
@@ -82,6 +105,9 @@ func serveHostile(conn net.Conn, answer func(string, func(...string) error) bool
 			backend.Send(&pgproto3.BindComplete{})
 		case *pgproto3.Describe:
 			if message.ObjectType == 'S' {
+				if answer(onPrepare, send) {
+					continue
+				}
 				backend.Send(&pgproto3.ParameterDescription{})
 			}
 			backend.Send(&pgproto3.RowDescription{Fields: []pgproto3.FieldDescription{{Name: []byte("x"), DataTypeOID: 23}}})
@@ -145,7 +171,11 @@ func TestHostileServer(t *testing.T) {
 			"endless short": func(send func(...string) error) { endless(send, "x") },
 		} {
 			t.Run(part+", "+name, func(t *testing.T) {
+				var sessions atomic.Int32
 				connection := hostileServer(t, func(sql string, send func(...string) error) bool {
+					if strings.Contains(sql, "exposed") {
+						sessions.Add(1)
+					}
 					if answer == nil || !strings.Contains(sql, part) {
 						return false
 					}
@@ -163,8 +193,18 @@ func TestHostileServer(t *testing.T) {
 				if name == "honest" && (checkErr != nil || executeErr != nil) {
 					t.Errorf("Check: %v, Execute: %v", checkErr, executeErr)
 				}
-				if name == "no columns" && part != "setseed" && checkErr == nil && executeErr == nil {
-					t.Error("a row without columns is accepted")
+				if part == "setseed" {
+					// Nobody sees the outcome of cleaning a session, except that the next
+					// query gets another one. The check has its own.
+					want := int32(3)
+					if name == "honest" {
+						want = 2
+					}
+					if got := sessions.Load(); got != want {
+						t.Errorf("%d sessions, want %d", got, want)
+					}
+				} else if strings.HasSuffix(name, " columns") && checkErr == nil && executeErr == nil {
+					t.Error("a row of another shape is accepted")
 				}
 				if elapsed := time.Since(started); elapsed > 15*time.Second {
 					t.Errorf("took %s", elapsed)
@@ -214,6 +254,194 @@ func TestSilentServer(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A server may accept a cancel request and never close its connection. pgconn
+// waits 15 seconds for that.
+func TestSilentServerDoesNotDelayClosing(t *testing.T) {
+	t.Parallel()
+	running := make(chan struct{})
+	connection := hostileServer(t, func(sql string, _ func(...string) error) bool {
+		switch sql {
+		case "SELECT 1":
+			close(running)
+			<-t.Context().Done()
+		case onCancel:
+			<-t.Context().Done()
+		}
+		return false
+	})
+	m := hostileManager(t)
+	done := make(chan error, 1)
+	go func() {
+		_, err := m.Execute(context.WithoutCancel(t.Context()), Request{ID: "1", Principal: "x", SQL: "SELECT 1", Connection: connection}, nothing{})
+		done <- err
+	}()
+	<-running
+	started := time.Now()
+	m.Close()
+	if elapsed := time.Since(started); elapsed > cancelTimeout+closeTimeout+3*time.Second {
+		t.Errorf("closing took %s", elapsed)
+	}
+	if err := <-done; !errors.Is(err, ErrClosed) {
+		t.Errorf("error = %v", err)
+	}
+	if m.pools.open != 0 || len(m.limits.used) != 0 {
+		t.Errorf("left: %d open, %v slots", m.pools.open, m.limits.used)
+	}
+}
+
+// lateServer answers one statement only once it is told to cancel it.
+func lateServer(t *testing.T, part string, row ...string) Connection {
+	t.Helper()
+	canceled := make(chan struct{})
+	var once sync.Once
+	return hostileServer(t, func(sql string, send func(...string) error) bool {
+		if sql == onCancel {
+			once.Do(func() { close(canceled) })
+		}
+		if !strings.Contains(sql, part) {
+			return false
+		}
+		select {
+		case <-canceled:
+		case <-t.Context().Done():
+			return false
+		}
+		if row == nil {
+			return false
+		}
+		_ = send(row...)
+		return true
+	})
+}
+
+// The deadline of the reset passes just as its last statement succeeds.
+func TestSessionIsNotReusedAfterALateReset(t *testing.T) {
+	t.Parallel()
+	m := hostileManager(t)
+	c, err := m.pools.get(t.Context(), lateServer(t, "setseed"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	usable := c.reset()
+	if !c.canceled.Load() {
+		t.Error("no cancel request was sent, so this proves nothing")
+	}
+	if usable {
+		t.Error("a session with a cancel request on its way is reused")
+	}
+	m.pools.put(c, false)
+}
+
+func TestSlowSetupIsATimeout(t *testing.T) {
+	t.Parallel()
+	for name, connection := range map[string]Connection{
+		"access check, finished": lateServer(t, "ROLLBACK"),
+		"settings, stopped":      lateServer(t, "'statement_timeout'", obeyed),
+		"settings, finished":     lateServer(t, "'statement_timeout'"),
+		"statement, stopped":     lateServer(t, onPrepare, obeyed),
+		"statement, finished":    lateServer(t, onPrepare),
+		"type names, stopped":    lateServer(t, "format_type", obeyed),
+		"type names, finished":   lateServer(t, "format_type"),
+		"type names, by a server": hostileServer(t, func(sql string, send func(...string) error) bool {
+			return strings.Contains(sql, "format_type") && send(obeyed) == nil
+		}),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m := hostileManager(t)
+			_, err := m.Execute(t.Context(), Request{ID: "1", Principal: "x", SQL: "SELECT 1", Connection: connection}, nothing{})
+			if failure := new(pgdial.Error); !errors.As(err, &failure) || failure.Category != pgdial.TimedOut {
+				t.Errorf("error = %v (%v)", err, errors.Unwrap(err))
+			}
+		})
+	}
+}
+
+// callbacks is a consumer that accepts everything.
+type callbacks struct{ onColumns, onRow func() }
+
+func (c callbacks) Columns(context.Context, []Column) error { c.onColumns(); return nil }
+func (c callbacks) Row(context.Context, [][]byte) error     { c.onRow(); return nil }
+
+// Whoever cancels is told that it worked, so the execution must not succeed.
+func TestCancelAfterTheLastRowIsReported(t *testing.T) {
+	for name, rows := range map[string]int{"empty": 0, "one row": 1, "truncated": 11} {
+		t.Run(name, func(t *testing.T) {
+			connection := hostileServer(t, func(sql string, send func(...string) error) bool {
+				if sql != "SELECT 1" {
+					return false
+				}
+				for range rows {
+					_ = send("1")
+				}
+				return true
+			})
+			m := hostileManager(t)
+			seen := 0
+			cancel := func() {
+				if seen == min(rows, int(connection.RowLimit)) && !m.Cancel("1") {
+					t.Error("nothing to cancel")
+				}
+				seen++
+			}
+			_, err := m.Execute(t.Context(), Request{ID: "1", Principal: "x", SQL: "SELECT 1", Connection: connection}, callbacks{cancel, cancel})
+			if !errors.Is(err, ErrCanceled) {
+				t.Errorf("error = %v", err)
+			}
+		})
+	}
+}
+
+func TestLowerLimitClosesIdleSessions(t *testing.T) {
+	var m *Manager
+	var during atomic.Int32
+	connection := hostileServer(t, func(sql string, _ func(...string) error) bool {
+		if strings.Contains(sql, "pg_write_all_data") { // Only a check asks this.
+			m.pools.mu.Lock()
+			during.Store(int32(m.pools.open))
+			m.pools.mu.Unlock()
+		}
+		return false
+	})
+	m = hostileManager(t)
+	take := func(most int) *conn {
+		t.Helper()
+		connection.MaxConnections = most
+		c, err := m.pools.get(t.Context(), connection, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	fill := func() []*conn { return []*conn{take(3), take(3), take(3)} }
+	giveBack := func(sessions ...*conn) {
+		for _, c := range sessions {
+			m.pools.put(c, true)
+		}
+	}
+
+	giveBack(fill()...)
+	connection.MaxConnections = 1
+	if _, err := m.Check(t.Context(), connection); err != nil || during.Load() != 1 {
+		t.Errorf("%d sessions during a check, %v", during.Load(), err)
+	}
+
+	giveBack(fill()...)
+	one := take(1)
+	if m.pools.open != 1 {
+		t.Errorf("%d sessions during a query", m.pools.open)
+	}
+	giveBack(one)
+
+	sessions := fill()
+	giveBack(sessions[0])
+	giveBack(take(2)) // Two are in use from before the change, so this one must go.
+	if m.pools.open != 2 {
+		t.Errorf("%d sessions after a query beside two that began with a higher limit", m.pools.open)
+	}
+	giveBack(sessions[1:]...)
 }
 
 func TestEndlessStatusIsRefused(t *testing.T) {

@@ -291,11 +291,19 @@ func (m *Manager) start(id string, e *execution) (end func(), err error) {
 	m.running[id] = e
 	m.background.Add(1)
 	return func() {
-		m.mu.Lock()
-		delete(m.running, id)
-		m.mu.Unlock()
+		m.forget(id, e)
 		m.background.Done()
 	}, nil
+}
+
+// forget makes an execution impossible to cancel. Another one can have its
+// identifier from then on.
+func (m *Manager) forget(id string, e *execution) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.running[id] == e {
+		delete(m.running, id)
+	}
 }
 
 // Check opens a new session for c and describes the server. It returns a
@@ -363,7 +371,8 @@ func (m *Manager) Execute(ctx context.Context, r Request, consumer Consumer) (Su
 		return Summary{}, err
 	}
 	ctx, cancel := context.WithCancelCause(ctx)
-	end, err := m.start(r.ID, &execution{r.Principal, cancel})
+	registered := &execution{r.Principal, cancel}
+	end, err := m.start(r.ID, registered)
 	if err != nil {
 		cancel(nil)
 		return Summary{}, err
@@ -399,6 +408,12 @@ func (m *Manager) Execute(ctx context.Context, r Request, consumer Consumer) (Su
 	started := time.Now()
 	err = run.execute(ctx)
 	run.summary.Duration = time.Since(started)
+	// A cancellation can come too late to stop anything. Whoever sent it was told
+	// that it worked, which nobody is from here on.
+	m.forget(r.ID, registered)
+	if err == nil && ctx.Err() != nil {
+		err = classify(ctx, ctx.Err())
+	}
 	return run.summary, err
 }
 
@@ -461,6 +476,9 @@ func classifySetup(ctx context.Context, err error) error {
 	setup := new(setupError)
 	server := new(pgconn.PgError)
 	if ctx.Err() == nil && errors.As(err, &setup) && errors.As(err, &server) && !pgdial.Fatal(server) {
+		if server.Code == queryCanceled { // By a timeout of the server.
+			return pgdial.NewError(pgdial.TimedOut, err)
+		}
 		return pgdial.NewError(pgdial.Rejected, err)
 	}
 	return classify(ctx, err)

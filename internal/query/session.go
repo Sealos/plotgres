@@ -89,7 +89,18 @@ func (c *conn) begin(ctx context.Context, r Request) (*pgconn.StatementDescripti
 	if closeErr := pipeline.Close(); err == nil {
 		err = closeErr
 	}
-	return description, err
+	return description, c.setupResult(ctx, err)
+}
+
+// setupResult is err, unless the deadline of ctx sent a cancel request. That
+// either stopped a statement of the setup, or is still on its way and would stop
+// the next one.
+func (c *conn) setupResult(ctx context.Context, err error) error {
+	server := new(pgconn.PgError)
+	if c.canceled.Load() && (err == nil || errors.As(err, &server) && server.Code == queryCanceled) {
+		return &setupError{ctx.Err()}
+	}
+	return err
 }
 
 func readSetup(pipeline *pgconn.Pipeline) (*pgconn.StatementDescription, error) {
@@ -140,7 +151,7 @@ func (p *pools) columns(ctx context.Context, c *conn, description *pgconn.Statem
 	defer cancel()
 	rows, err := ownQuery(ctx, c.pg, typesSQL, 2, len(missing), "{"+strings.Join(missing, ",")+"}")
 	if err != nil {
-		return nil, &setupError{err}
+		return nil, c.setupResult(ctx, &setupError{err})
 	}
 	names := make(map[uint32]string, len(rows))
 	for _, row := range rows {
@@ -162,7 +173,7 @@ func (p *pools) columns(ctx context.Context, c *conn, description *pgconn.Statem
 	}
 	// That query replaced the unnamed statement.
 	_, err = c.pg.Prepare(ctx, "", sql, nil)
-	return columns, err
+	return columns, c.setupResult(ctx, err)
 }
 
 // ownQuery runs a statement of Plotgres itself, which must give rows of exactly
@@ -216,7 +227,8 @@ func randomSeed() string {
 // be used again.
 func (c *conn) reset() bool {
 	// A cancel request can reach the server after the query ended. It would then
-	// stop the next one, so a session never outlives a cancel request.
+	// stop the next one, so a session never outlives a cancel request. The deadline
+	// below can send one too, even if every statement succeeds.
 	if c.pg.IsClosed() || c.canceled.Load() || c.input.copying {
 		return false
 	}
@@ -228,5 +240,5 @@ func (c *conn) reset() bool {
 		}
 	}
 	rows, err := ownQuery(ctx, c.pg, cleanSQL, 2, 1, randomSeed())
-	return err == nil && len(rows) == 1 && rows[0][1] == "f" && c.pg.TxStatus() == 'I'
+	return err == nil && len(rows) == 1 && rows[0][1] == "f" && c.pg.TxStatus() == 'I' && !c.canceled.Load()
 }

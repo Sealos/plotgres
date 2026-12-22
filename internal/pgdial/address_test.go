@@ -16,6 +16,8 @@ func TestRefusedAddresses(t *testing.T) {
 		"64:ff9b:1::169.254.169.254", "64:ff9b:1:a9fe:a9:fe00::", "64:ff9b:1:fea9:fe:a9fe::", "64:ff9b:1::a9:fea9:fe00:0",
 		"::169.254.169.254", "2002:a9fe:a9fe::1",
 		"64:ff9b:1::", "64:ff9b:1::1", "64:ff9b:1:a9fe:a9:fe00:a00:5", "64:ff9b::1",
+		"64:ff9b::127.0.0.1", "64:ff9b:1::127.0.0.1", "64:ff9b:1:7f00:0:100::", "64:ff9b:1:aa9:fe:100::",
+		"64:ff9b::224.0.0.1", "64:ff9b:1::224.0.0.1",
 	} {
 		if !refused(netip.MustParseAddr(address)) {
 			t.Errorf("%s is not refused", address)
@@ -23,7 +25,7 @@ func TestRefusedAddresses(t *testing.T) {
 	}
 	for _, address := range []string{
 		"127.0.0.1", "::1", "10.0.0.5", "172.17.0.1", "192.168.1.10", "100.64.0.1", "203.0.113.7",
-		"fd12:3456::1", "2001:db8::1", "::ffff:10.0.0.5", "64:ff9b::10.0.0.5", "64:ff9b:1::a00:5", "64:ff9b:1::10.0.0.5", "64:ff9b:1:a00:0:500::", "64:ff9b:1::192.168.1.10", "169.253.255.255", "fec0::1",
+		"fd12:3456::1", "2001:db8::1", "::ffff:10.0.0.5", "64:ff9b::10.0.0.5", "64:ff9b:1::a00:5", "64:ff9b:1::10.0.0.5", "64:ff9b:1:a00:0:500::", "64:ff9b:1:ae0:0:500::", "64:ff9b:1:aff:ff:ff00::", "64:ff9b:1::192.168.1.10", "169.253.255.255", "fec0::1",
 	} {
 		if refused(netip.MustParseAddr(address)) {
 			t.Errorf("%s is refused", address)

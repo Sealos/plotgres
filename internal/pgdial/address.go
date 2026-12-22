@@ -30,22 +30,29 @@ func parsePrefixes(values ...string) []netip.Prefix {
 
 // refused reports whether address, or an IPv4 address it stands for, is one that
 // no configuration can allow.
+//
+// An address can stand for several IPv4 addresses, of which only the gateway
+// knows the right one. Then any that would be dangerous to reach refuses it:
+// link-local, metadata, or loopback, which is the gateway itself. This also refuses
+// some harmless addresses, which is the safe mistake. Those that merely cannot
+// hold a database prove only that the guess is wrong, so they refuse the address
+// if there is no better guess. Apart from multicast, that is 0.0.0.0/8: a place
+// that is not used holds zeros, so every address has such guesses.
 func refused(address netip.Addr) bool {
 	if inRefusedNetwork(address.WithZone("").Unmap()) {
 		return true
 	}
-	// With several possible places for the address, those that hold no address
-	// give 0.0.0.x. That counts only if no place holds one.
 	forms := embeddedIPv4(address)
-	empty := 0
+	useless := 0
 	for _, form := range forms {
-		if thisNetwork.Contains(form) {
-			empty++
-		} else if inRefusedNetwork(form) {
+		switch {
+		case thisNetwork.Contains(form), form.IsMulticast(), form == broadcast:
+			useless++
+		case form.IsLoopback(), inRefusedNetwork(form):
 			return true
 		}
 	}
-	return empty > 0 && empty == len(forms)
+	return useless > 0 && useless == len(forms)
 }
 
 func inRefusedNetwork(address netip.Addr) bool {
@@ -54,6 +61,7 @@ func inRefusedNetwork(address netip.Addr) bool {
 
 var (
 	thisNetwork    = netip.MustParsePrefix("0.0.0.0/8")
+	broadcast      = netip.MustParseAddr("255.255.255.255")
 	ipv4Compatible = netip.MustParsePrefix("::/96")
 	nat64          = netip.MustParsePrefix("64:ff9b::/96")
 	nat64Local     = netip.MustParsePrefix("64:ff9b:1::/48")
