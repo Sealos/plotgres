@@ -185,7 +185,7 @@ Every editor can change and delete every dashboard. With the level SQL, an edito
 
 Plotgres records each query: who ran it, when, the SQL and the outcome, but not the result or the values of parameters. People who write SQL find their own queries in the editor. Administrators see those of everybody under **Activity**, and can cancel the ones that run.
 
-The audit log, also under **Activity**, says who signed in or failed to, who changed users, connections and access, and who exported or deleted something, with the time and the address. Of a changed connection it has only which fields changed, and never a password. An administrator of PostgreSQL can change it, so copy it elsewhere if you need proof against them.
+The audit log, also under **Activity**, says who signed in or failed to, who changed users, connections and access, and who exported or deleted something, with the time and the address. Of a changed connection it names the fields that changed. It has the old and the new value only of the default access, and never a password. An administrator of PostgreSQL can change it, so copy it elsewhere if you need proof against them.
 
 Old entries of both are deleted. [How long they are kept](configuration.md#history-and-audit-log) is a setting.
 
