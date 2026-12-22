@@ -132,7 +132,7 @@ describe("the session", () => {
       fireEvent.focus(window);
       expect(screen.getByRole("button", { name: /^Account: ?Bo/ })).toBeDefined();
     });
-    expect(sessionStorage.length).toBe(0);
+    expect(sessionStorage.getItem("plotgres.draft.1.new")).toBeNull();
   });
 
   it("shows a page for unknown addresses", async () => {

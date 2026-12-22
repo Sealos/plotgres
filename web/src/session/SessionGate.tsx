@@ -12,7 +12,7 @@ import { SetupScreen } from "../screens/SetupScreen";
 import { SignInForm, SignInScreen, type SignInValues } from "../screens/SignInScreen";
 import { Button, Dialog, ErrorState, type FormErrors, LoadingState, ToastProvider } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
-import { clearDrafts } from "./drafts";
+import { announceSignOut, clearDrafts, noticeSignOut, signOutKey } from "./drafts";
 import { type Session, SessionContext } from "./session";
 
 type Status =
@@ -46,13 +46,29 @@ export function SessionGate({ children }: { children: ReactNode }) {
   const checks = useLatest();
   const [clock] = useState(createSessionClock);
 
+  /**
+   * If someone signed out in another tab, nothing of this one may stay, whoever is signed
+   * in by now. Returns whether that is so. A session that only expired keeps everything.
+   */
+  const followSignOut = useCallback(() => {
+    if (!noticeSignOut()) {
+      return false;
+    }
+    checks.stop();
+    // At once, so that no page with unsaved changes can stop the navigation.
+    flushSync(() => { setStatus({ state: "loading" }); });
+    void navigate("/", { replace: true });
+    setAttempt((count) => count + 1);
+    return true;
+  }, [checks, navigate]);
+
   const onSignedOut = useCallback((sentAt: number) => {
-    if (clock.isEarlier(sentAt)) {
+    if (clock.isEarlier(sentAt) || followSignOut()) {
       return;
     }
     checks.stop();
     setStatus((current) => (current.state === "signed-in" ? { ...current, ended: true } : current));
-  }, [checks, clock]);
+  }, [checks, clock, followSignOut]);
   /** For what does not depend on who is signed in: finding that out, and signing in. */
   const anyone = useMemo(() => createApiClient({ onSignedOut }), [onSignedOut]);
 
@@ -62,7 +78,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
     const sentAt = performance.now();
     anyone.request<Account>("/api/account", { signal }).then(
       (current) => {
-        if (signal.aborted) {
+        if (signal.aborted || followSignOut()) {
           return;
         }
         clock.worksSince(sentAt);
@@ -86,7 +102,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
         // An ended session was reported to the client. Anything else will show when it matters.
       },
     );
-  }, [anyone, checks, clock]);
+  }, [anyone, checks, clock, followSignOut]);
 
   const user = status.state === "signed-in" ? status.user : undefined;
   const userId = user?.id;
@@ -99,6 +115,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
     const controller = new AbortController();
     const options = { signal: controller.signal };
     const sentAt = performance.now();
+    noticeSignOut();
     const find = async (): Promise<Status> => {
       try {
         const user = await anyone.request<Account>("/api/account", options);
@@ -145,7 +162,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
       }
       throw error;
     }
-    clearDrafts();
+    announceSignOut();
     checks.stop();
     // At once, so that no page with unsaved changes can stop the navigation.
     flushSync(() => { setStatus({ state: "signed-out" }); });
@@ -174,9 +191,18 @@ export function SessionGate({ children }: { children: ReactNode }) {
     if (userId === undefined) {
       return;
     }
+    const onStorage = ({ key }: StorageEvent) => {
+      if (key === signOutKey) {
+        followSignOut();
+      }
+    };
     window.addEventListener("focus", check);
-    return () => { window.removeEventListener("focus", check); };
-  }, [userId, check]);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener("focus", check);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, [userId, check, followSignOut]);
 
   const ended = status.state === "signed-in" && status.ended;
   const session = useMemo<Session | undefined>(

@@ -28,7 +28,7 @@ On a Mac, use ⌘ in place of Ctrl, except for the list of suggestions.
 
 A query is one SQL statement. Plotgres runs it in a read-only transaction, in which PostgreSQL refuses `INSERT`, `UPDATE`, `DELETE` and `CREATE TABLE`. Some functions have effects outside of a transaction, so this is not a full protection. What the role of the connection may do is [the real limit](security.md#a-read-only-role-for-your-data).
 
-SQL and changes to a dashboard that you did not save stay in the browser tab, also after a reload. Values in the fields of parameters do not. All of it is gone when you close the tab, or sign out in it. **Other tabs keep theirs**, so on a computer that you share, close them too.
+SQL and changes to a dashboard that you did not save stay in the browser tab, also after a reload. Values in the fields of parameters do not. All of it is gone when you close the tab. Signing out removes it in every tab of the browser. A session that only expired does not: sign in again and go on.
 
 ## Parameters
 
@@ -90,4 +90,4 @@ The button with the clock lists what you ran, newest first, with the result and 
 
 - You see only your own queries. Those on a connection where you may not write SQL any more are not in the list.
 - The history has the SQL, but neither the results nor the values of parameters.
-- **It is never cleaned up.** It grows in the database of Plotgres. Do not write secrets into a query.
+- Administrators see the queries of everybody. Old ones are deleted, by default after 90 days. Do not write secrets into a query.

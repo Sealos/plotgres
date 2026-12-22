@@ -26,6 +26,7 @@ export type WarningCode =
   | "read_server_files"
   | "write_server_files"
   | "write"
+  | "read_all_data"
   | "replication"
   | "row_security_owner";
 
@@ -48,6 +49,7 @@ const warningTexts: Record<WarningCode, (role: string) => string> = {
   write_server_files: (role) => `${role} can write files on the database server.`,
   write: (role) =>
     `${role} can change data. Plotgres runs queries in read-only transactions, but some functions work around that.`,
+  read_all_data: (role) => `${role} can read every table, also those that are created later.`,
   replication: (role) =>
     `${role} can replicate. It can read every change to the database, whatever its other rights, and keep the server from freeing disk space.`,
   row_security_owner: (role) => `${role} owns tables that do not force row-level security, so their policies do not apply to it.`,

@@ -1,6 +1,7 @@
 /*
  * Unsaved work, kept in this browser tab until it is saved or discarded. It survives a
- * reload, leaving the page and an ended session, but not signing out. What the browser
+ * reload, leaving the page and an ended session, but not signing out, in whichever tab of
+ * the browser that happens. What the browser
  * cannot store survives everything except the reload, which then asks first.
  */
 const prefix = "plotgres.draft.";
@@ -94,5 +95,35 @@ export function clearDrafts(exceptUserId?: string) {
     if (kept === undefined || !key.startsWith(kept)) {
       remove(key);
     }
+  }
+}
+
+/** All tabs share the last sign-out. Each one remembers which it knows, also while the browser has unloaded it. */
+export const signOutKey = "plotgres.sign-out";
+
+/** Forgets the drafts of this tab, and makes the other ones do the same. */
+export function announceSignOut() {
+  clearDrafts();
+  try {
+    const signOut = `${String(Date.now())}.${String(Math.random())}`;
+    sessionStorage.setItem(signOutKey, signOut);
+    localStorage.setItem(signOutKey, signOut);
+  } catch {
+    // Storage is blocked, so other tabs have only what is on their screens.
+  }
+}
+
+/** Forgets the drafts if someone signed out in another tab since the last call, and returns whether that is so. */
+export function noticeSignOut(): boolean {
+  try {
+    const signOut = localStorage.getItem(signOutKey);
+    if (signOut === null || signOut === sessionStorage.getItem(signOutKey)) {
+      return false;
+    }
+    clearDrafts();
+    sessionStorage.setItem(signOutKey, signOut);
+    return true;
+  } catch {
+    return false;
   }
 }

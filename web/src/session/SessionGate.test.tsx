@@ -32,6 +32,7 @@ function start(path: string, role: Role, more: Record<string, Handler> = {}) {
   const signedIn = (answer: () => unknown): Handler => () => (state.signedIn ? Response.json(answer()) : signInRequired());
   const missing = () => Response.json({ error: { code: "not_found", message: "Nothing here." } }, { status: 404 });
   const server = serve({
+    "GET /api/setup": () => Response.json({ needed: false }),
     "GET /api/account": signedIn(() => ({ id: "u1", name: "Ada", email: "ada@example.com", role: state.role })),
     "GET /api/connections": signedIn(() => ({ connections: [connectionFor()] })),
     "GET /api/connections/c1": signedIn(connectionFor),
@@ -61,7 +62,10 @@ const keep = (name: string, sql: string) => {
 };
 const draft = (name: string) => JSON.parse(sessionStorage.getItem(`plotgres.draft.u1.${name}`) ?? "null") as { sql: string } | null;
 
-beforeEach(() => { sessionStorage.clear(); });
+beforeEach(() => {
+  sessionStorage.clear();
+  localStorage.clear();
+});
 
 describe("when the role changes", () => {
   it("shows the settings of a connection to a new administrator", async () => {
@@ -272,6 +276,65 @@ describe("another account in another tab", () => {
     expect(await screen.findByRole("button", { name: /Bob/ })).toBeDefined();
     expect(await screen.findByText("No dashboards yet")).toBeDefined();
   });
+});
+
+describe("signing out in another tab", () => {
+  const signOutElsewhere = () => { localStorage.setItem("plotgres.sign-out", "1"); };
+  const tellThisTab = () => { fireEvent(window, new StorageEvent("storage", { key: "plotgres.sign-out" })); };
+  const openUnsaved = async () => {
+    keep("q1", "select 2 as mine");
+    const page = start("/questions/q1", "editor");
+    await screen.findByText("Not saved");
+    return page;
+  };
+
+  it("takes unsaved work from the screen and from the browser", async () => {
+    const { state, router } = await openUnsaved();
+    state.signedIn = false;
+    signOutElsewhere();
+    tellThisTab();
+    expect(await screen.findByLabelText("Email")).toBeDefined();
+    expect(screen.queryByRole("textbox", { name: /^SQL of/ })).toBeNull();
+    expect(draft("q1")).toBeNull();
+    expect(router.state.location.pathname).toBe("/dashboards");
+  });
+
+  it("is noticed later by a tab that slept, although someone is signed in again", async () => {
+    const { comeBack } = await openUnsaved();
+    signOutElsewhere();
+    await comeBack(() => { expect(draft("q1")).toBeNull(); });
+    expect(await screen.findByText("No dashboards yet")).toBeDefined();
+  });
+
+  it("is noticed when the next request finds no session", async () => {
+    const { state, router } = await openUnsaved();
+    state.signedIn = false;
+    signOutElsewhere();
+    act(() => { fireEvent.focus(window); });
+    expect(await screen.findByLabelText("Password")).toBeDefined();
+    expect([draft("q1"), router.state.location.pathname]).toEqual([null, "/dashboards"]);
+  });
+
+  it("is noticed by a tab that is loaded again, and only once", async () => {
+    signOutElsewhere();
+    keep("q1", "select 2 as mine");
+    const { state, comeBack } = start("/questions/q1", "editor");
+    await screen.findByRole("textbox", { name: /^SQL of/ });
+    expect(draft("q1")).toBeNull();
+    // What is written from now on stays when the session only expires.
+    keep("new", "select 3");
+    state.signedIn = false;
+    await comeBack(() => { expect(screen.getByRole("dialog", ended)).toBeDefined(); });
+    expect(draft("new")?.sql).toBe("select 3");
+  });
+});
+
+it("tells the other tabs that this one signs out", async () => {
+  const { state } = start("/questions", "editor", { "DELETE /api/session": () => { state.signedIn = false; return new Response(null, { status: 204 }); } });
+  fireEvent.click(await screen.findByRole("button", { name: /Ada/ }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
+  expect(await screen.findByLabelText("Email")).toBeDefined();
+  expect(localStorage.getItem("plotgres.sign-out")).not.toBeNull();
 });
 
 it("says so when signing out failed", async () => {
