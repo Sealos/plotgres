@@ -1,0 +1,157 @@
+package config
+
+import (
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+const testURL = "postgres://plotgres:hunter2@localhost:5432/plotgres"
+
+var testKey = base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32))
+
+func env(overrides map[string]string) func(string) string {
+	values := map[string]string{"DATABASE_URL": testURL, "PLOTGRES_ENCRYPTION_KEY": testKey}
+	for name, value := range overrides {
+		values[name] = value
+	}
+	return func(name string) string { return values[name] }
+}
+
+func TestLoadDefaults(t *testing.T) {
+	cfg, err := Load(env(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(cfg.DatabaseURL.Reveal()); got != testURL {
+		t.Errorf("DatabaseURL = %q", got)
+	}
+	if got := cfg.EncryptionKey.Reveal(); !bytes.Equal(got, bytes.Repeat([]byte{7}, 32)) {
+		t.Errorf("EncryptionKey = %v", got)
+	}
+	if cfg.ListenAddress != ":8080" || cfg.LogLevel != slog.LevelInfo || cfg.TrustedProxies != nil {
+		t.Errorf("unexpected defaults: %+v", cfg)
+	}
+}
+
+func TestLoadOverrides(t *testing.T) {
+	cfg, err := Load(env(map[string]string{
+		"PLOTGRES_LISTEN_ADDRESS":  "127.0.0.1:9000",
+		"PLOTGRES_TRUSTED_PROXIES": "10.1.2.3/8, 192.0.2.7,2001:db8::/32, ::ffff:198.51.100.7, ::ffff:172.16.0.0/108",
+		"PLOTGRES_LOG_LEVEL":       "debug",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []netip.Prefix{
+		netip.MustParsePrefix("10.0.0.0/8"),
+		netip.MustParsePrefix("192.0.2.7/32"),
+		netip.MustParsePrefix("2001:db8::/32"),
+		netip.MustParsePrefix("198.51.100.7/32"),
+		netip.MustParsePrefix("172.16.0.0/12"),
+	}
+	if !slices.Equal(cfg.TrustedProxies, want) {
+		t.Errorf("TrustedProxies = %v", cfg.TrustedProxies)
+	}
+	if cfg.ListenAddress != "127.0.0.1:9000" || cfg.LogLevel != slog.LevelDebug {
+		t.Errorf("unexpected values: %+v", cfg)
+	}
+}
+
+func TestLoadEncryptionKeyFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "key")
+	if err := os.WriteFile(path, []byte(testKey+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(env(map[string]string{"PLOTGRES_ENCRYPTION_KEY": "", "PLOTGRES_ENCRYPTION_KEY_FILE": path}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.EncryptionKey.Reveal()) != 32 {
+		t.Error("key was not read from the file")
+	}
+}
+
+func TestLoadRejects(t *testing.T) {
+	tests := map[string]struct {
+		env  map[string]string
+		want string
+	}{
+		"missing database":         {map[string]string{"DATABASE_URL": ""}, "DATABASE_URL is required"},
+		"not a URL":                {map[string]string{"DATABASE_URL": "host=db password=hunter2"}, "must start with postgres://"},
+		"malformed URL":            {map[string]string{"DATABASE_URL": "postgres://u:hunter2%zz@db/x"}, "percent-encoded"},
+		"bad port in URL":          {map[string]string{"DATABASE_URL": "postgres://u:hunter2#1@db:x/y"}, "not a valid PostgreSQL URL"},
+		"missing key":              {map[string]string{"PLOTGRES_ENCRYPTION_KEY": ""}, "openssl rand -base64 32"},
+		"short key":                {map[string]string{"PLOTGRES_ENCRYPTION_KEY": "aHVudGVyMg=="}, "must be 32 bytes"},
+		"key not base64":           {map[string]string{"PLOTGRES_ENCRYPTION_KEY": "hunter2!"}, "must be 32 bytes"},
+		"key given twice":          {map[string]string{"PLOTGRES_ENCRYPTION_KEY_FILE": "/key"}, "not both"},
+		"unreadable key":           {map[string]string{"PLOTGRES_ENCRYPTION_KEY": "", "PLOTGRES_ENCRYPTION_KEY_FILE": "/does/not/exist"}, "cannot be read"},
+		"key in the file variable": {map[string]string{"PLOTGRES_ENCRYPTION_KEY": "", "PLOTGRES_ENCRYPTION_KEY_FILE": "hunter2"}, "cannot be read"},
+		"address no port":          {map[string]string{"PLOTGRES_LISTEN_ADDRESS": "localhost"}, "PLOTGRES_LISTEN_ADDRESS"},
+		"address port zero":        {map[string]string{"PLOTGRES_LISTEN_ADDRESS": ":0"}, "1 to 65535"},
+		"bad proxy":                {map[string]string{"PLOTGRES_TRUSTED_PROXIES": "10.0.0.0/8,proxy"}, `"proxy"`},
+		"proxy wider than IPv4":    {map[string]string{"PLOTGRES_TRUSTED_PROXIES": "::ffff:10.0.0.0/90"}, "PLOTGRES_TRUSTED_PROXIES"},
+		"bad level":                {map[string]string{"PLOTGRES_LOG_LEVEL": "verbose"}, "PLOTGRES_LOG_LEVEL"},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			_, err := Load(env(test.env))
+			if err == nil {
+				t.Fatal("no error")
+			}
+			if !strings.Contains(err.Error(), test.want) {
+				t.Errorf("error %q does not contain %q", err, test.want)
+			}
+			if strings.Contains(err.Error(), "hunter2") {
+				t.Errorf("error reveals a secret: %q", err)
+			}
+		})
+	}
+}
+
+func TestLoadReportsEveryProblem(t *testing.T) {
+	_, err := Load(func(string) string { return "" })
+	if err == nil {
+		t.Fatal("no error")
+	}
+	for _, name := range []string{"DATABASE_URL", "PLOTGRES_ENCRYPTION_KEY"} {
+		if !strings.Contains(err.Error(), name) {
+			t.Errorf("error %q does not mention %s", err, name)
+		}
+	}
+}
+
+func TestSecretsAreNeverPrinted(t *testing.T) {
+	cfg := Config{DatabaseURL: NewSecret([]byte("hunter2")), EncryptionKey: NewSecret([]byte("hunter2"))}
+
+	// fmt does not call methods on values in unexported fields.
+	hidden := struct{ key Secret }{cfg.DatabaseURL}
+
+	var out bytes.Buffer
+	for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%x", "%d"} {
+		fmt.Fprintf(&out, verb+"\n", cfg)
+		fmt.Fprintf(&out, verb+"\n", cfg.DatabaseURL)
+		fmt.Fprintf(&out, verb+"\n", hidden)
+	}
+	encoded, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out.Write(encoded)
+	slog.New(slog.NewJSONHandler(&out, nil)).Info("config", "config", cfg, "url", cfg.DatabaseURL)
+	slog.New(slog.NewTextHandler(&out, nil)).Info("config", "config", cfg, "hidden", hidden, "url", cfg.DatabaseURL)
+
+	for _, leak := range []string{"hunter2", fmt.Sprintf("%x", "hunter2"), "104 117 110", base64.StdEncoding.EncodeToString([]byte("hunter2"))} {
+		if strings.Contains(out.String(), leak) {
+			t.Errorf("output contains %q:\n%s", leak, out.String())
+		}
+	}
+}

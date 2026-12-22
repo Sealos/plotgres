@@ -1,0 +1,249 @@
+//go:build integration
+
+package store
+
+import (
+	"context"
+	"log/slog"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+	"testing/fstest"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Sealos/plotgres/internal/testdb"
+)
+
+func open(t *testing.T, databaseURL string) *Store {
+	t.Helper()
+	s, err := Open(t.Context(), databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	if s.Migrated() {
+		t.Error("the store claims to be migrated before Migrate")
+	}
+	if err := s.Migrate(t.Context(), slog.New(slog.DiscardHandler)); err != nil {
+		t.Fatal(err)
+	}
+	if !s.Migrated() {
+		t.Error("the store is not migrated after Migrate")
+	}
+	return s
+}
+
+func newPool(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+	pool, err := pgxpool.New(t.Context(), testdb.New(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	return pool
+}
+
+func scalar[T any](t *testing.T, pool *pgxpool.Pool, sql string) T {
+	t.Helper()
+	var value T
+	if err := pool.QueryRow(t.Context(), sql).Scan(&value); err != nil {
+		t.Fatalf("%s: %v", sql, err)
+	}
+	return value
+}
+
+// fixture builds migrations on top of the real first one, which creates the
+// history table.
+func fixture(t *testing.T, sql ...string) []migration {
+	t.Helper()
+	first, err := loadMigrations(embeddedMigrations)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := fstest.MapFS{"0001_create_schema.sql": {Data: []byte(first[0].sql)}}
+	for i, content := range sql {
+		files["000"+string(rune('2'+i))+"_step.sql"] = &fstest.MapFile{Data: []byte(content)}
+	}
+	migrations, err := loadMigrations(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return migrations
+}
+
+func TestOpenMigratesOnce(t *testing.T) {
+	t.Parallel()
+	databaseURL := testdb.New(t)
+
+	first := open(t, databaseURL)
+	const history = "SELECT string_agg(version || ' ' || applied_at, ',') FROM plotgres.schema_migrations"
+	before := scalar[string](t, first.pool, history)
+
+	second := open(t, databaseURL)
+	if after := scalar[string](t, second.pool, history); after != before {
+		t.Errorf("history changed from %q to %q", before, after)
+	}
+}
+
+func TestConcurrentInstancesMigrateSafely(t *testing.T) {
+	t.Parallel()
+	// An existing database can have a different default, and the stricter levels
+	// would read the history as it was before waiting for the lock.
+	for _, isolation := range []string{"read committed", "serializable"} {
+		t.Run(isolation, func(t *testing.T) {
+			t.Parallel()
+			databaseURL := testdb.WithParameters(t, testdb.New(t), url.Values{"default_transaction_isolation": {isolation}})
+			testConcurrentMigration(t, databaseURL)
+		})
+	}
+}
+
+func TestMigrationIgnoresTimeoutsOfTheRole(t *testing.T) {
+	t.Parallel()
+	databaseURL := testdb.New(t)
+	settings := []string{"statement_timeout", "lock_timeout", "idle_in_transaction_session_timeout"}
+	pool, err := pgxpool.New(t.Context(), databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if scalar[bool](t, pool, "SELECT current_setting('server_version_num')::integer >= 170000") {
+		settings = append(settings, "transaction_timeout")
+	}
+	for _, setting := range settings {
+		// Shorter than each migration, and than the wait for another instance.
+		databaseURL = testdb.WithParameters(t, databaseURL, url.Values{setting: {"200"}})
+	}
+	testConcurrentMigration(t, databaseURL)
+}
+
+func testConcurrentMigration(t *testing.T, databaseURL string) {
+	t.Helper()
+	// Each step fails if it runs twice; the sleep makes the instances overlap.
+	migrations := fixture(t,
+		"SELECT pg_sleep(0.3); CREATE TABLE plotgres.a (id integer);",
+		"SELECT pg_sleep(0.3); CREATE TABLE plotgres.b (id integer);",
+	)
+
+	var wg sync.WaitGroup
+	errs := make([]error, 4)
+	for i := range errs {
+		// Separate pools, as separate processes would have.
+		pool, err := pgxpool.New(t.Context(), databaseURL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(pool.Close)
+		wg.Go(func() { errs[i] = migrate(t.Context(), pool, migrations, slog.New(slog.DiscardHandler)) })
+	}
+	wg.Wait()
+
+	for i, err := range errs {
+		if err != nil {
+			t.Errorf("instance %d: %v", i, err)
+		}
+	}
+	pool, err := pgxpool.New(t.Context(), databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if got := scalar[int](t, pool, "SELECT count(*) FROM plotgres.schema_migrations"); got != len(migrations) {
+		t.Errorf("%d migrations recorded, want %d", got, len(migrations))
+	}
+}
+
+func TestFailedMigrationLeavesNoTrace(t *testing.T) {
+	t.Parallel()
+	pool := newPool(t)
+	logger := slog.New(slog.DiscardHandler)
+
+	broken := fixture(t, "CREATE TABLE plotgres.a (id integer);", "CREATE TABLE plotgres.b (id integer); SELECT 1/0;")
+	err := migrate(t.Context(), pool, broken, logger)
+	if err == nil || !strings.Contains(err.Error(), "0003_step") {
+		t.Fatalf("error = %v, want one naming 0003_step", err)
+	}
+	if got := scalar[int](t, pool, "SELECT max(version) FROM plotgres.schema_migrations"); got != 2 {
+		t.Errorf("last recorded version = %d, want 2", got)
+	}
+	if scalar[bool](t, pool, "SELECT to_regclass('plotgres.b') IS NOT NULL") {
+		t.Error("the failed migration was partly applied")
+	}
+
+	fixed := fixture(t, "CREATE TABLE plotgres.a (id integer);", "CREATE TABLE plotgres.b (id integer);")
+	if err := migrate(t.Context(), pool, fixed, logger); err != nil {
+		t.Errorf("a corrected migration did not apply: %v", err)
+	}
+}
+
+func TestMigrateRejectsForeignHistory(t *testing.T) {
+	t.Parallel()
+	pool := newPool(t)
+	logger := slog.New(slog.DiscardHandler)
+	if err := migrate(t.Context(), pool, fixture(t, "SELECT 1;"), logger); err != nil {
+		t.Fatal(err)
+	}
+
+	tests := map[string]struct {
+		migrations []migration
+		want       string
+	}{
+		"edited migration": {fixture(t, "SELECT 2;"), "must not be edited"},
+		"older version":    {fixture(t), "does not know"},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			err := migrate(t.Context(), pool, test.migrations, logger)
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Errorf("error = %v, want %q", err, test.want)
+			}
+		})
+	}
+}
+
+func TestMigrateIntoExistingSchemaWithoutCreatePrivilege(t *testing.T) {
+	t.Parallel()
+	pool := newPool(t)
+	role := "plotgres_role_" + scalar[string](t, pool, "SELECT replace(gen_random_uuid()::text, '-', '')")
+	for _, sql := range []string{
+		"CREATE ROLE " + role,
+		"CREATE SCHEMA plotgres AUTHORIZATION " + role,
+	} {
+		if _, err := pool.Exec(t.Context(), sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() {
+		for _, sql := range []string{"DROP OWNED BY " + role, "DROP ROLE " + role} {
+			if _, err := pool.Exec(context.Background(), sql); err != nil {
+				t.Errorf("%s: %v", sql, err)
+			}
+		}
+	})
+
+	cfg := pool.Config()
+	cfg.ConnConfig.RuntimeParams["role"] = role
+	restricted, err := pgxpool.NewWithConfig(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restricted.Close()
+	if err := migrate(t.Context(), restricted, fixture(t), slog.New(slog.DiscardHandler)); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestPingFailsWhenDatabaseIsGone(t *testing.T) {
+	t.Parallel()
+	databaseURL := testdb.New(t)
+	s := open(t, databaseURL)
+	if err := s.Ping(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	testdb.Drop(t, databaseURL)
+	if err := s.Ping(t.Context()); err == nil {
+		t.Error("Ping succeeded without a database")
+	}
+}

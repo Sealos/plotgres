@@ -1,0 +1,105 @@
+# Development
+
+## Setup
+
+You need Docker, Make, Node 24 and [pnpm](https://pnpm.io/installation). Go is optional: without it, the Makefile runs the Go version from `go.mod` in a container, with its caches in Docker volumes.
+
+```sh
+make dev
+```
+
+This starts PostgreSQL, the server and the web app. Open http://localhost:5173. Changes to the web app appear at once; restart the command after changing Go code. The Vite server forwards `/api`, `/healthz` and `/readyz` to the Go server on port 8080.
+
+## Commands
+
+`make help` lists every command. The main ones:
+
+| Command | What it does |
+|---|---|
+| `make dev` | Runs everything needed for development |
+| `make check` | Runs every lint, type check, test and the web build, in parallel. Run it before pushing |
+| `make test-unit` | Go tests that need no database |
+| `make test-integration` | All Go tests, including those that use PostgreSQL |
+| `make build` | Builds `bin/plotgres` with the web app inside |
+| `make smoke-test` | Builds the container image and tests it against a fresh PostgreSQL |
+| `make db-down` | Stops the development PostgreSQL and keeps its data |
+| `make clean` | Removes build output and every development container, volume and cache |
+
+`make dev` passes every `PLOTGRES_` variable of your shell to the server, except the listen address and the encryption key.
+
+Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PLOTGRES_DEV_PORT` | 8080 | Host port of the server |
+| `PLOTGRES_DEV_WEB_PORT` | 5173 | Port of the web app |
+| `PLOTGRES_DEV_DB_PORT` | 54329 | Host port of PostgreSQL |
+| `DOCKER_PREFIX` | `plotgres-dev` | Prefix of containers and volumes. Change it, and the three ports, to run two checkouts side by side |
+| `JOBS` | 4 | Parallel jobs of `make check` |
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `cmd/plotgres` | The program: reads the configuration, connects the packages, runs the server or the health check |
+| `internal/config` | Environment variables and their validation |
+| `internal/store` | Metadata database: connection pool and migrations |
+| `internal/server` | HTTP: routes, access policies, middleware, web app files |
+| `internal/testdb` | A database for each integration test |
+| `web` | React app, and the Go package that embeds its build |
+
+Each product area gets its own package under `internal`, for example `internal/connections`. It may import `server` and `store`. They must not import it: `cmd/plotgres` connects them.
+
+## Server configuration
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `DATABASE_URL` | required | Metadata database, PostgreSQL 14 or later |
+| `PLOTGRES_ENCRYPTION_KEY` or `PLOTGRES_ENCRYPTION_KEY_FILE` | required | 32 bytes in base64, or a file that contains them. Create with `openssl rand -base64 32` |
+| `PLOTGRES_LISTEN_ADDRESS` | `:8080` | Address and port to listen on |
+| `PLOTGRES_TRUSTED_PROXIES` | none | Comma-separated addresses or networks whose `X-Forwarded-For` header is believed |
+| `PLOTGRES_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
+
+Hold secrets in `config.Secret`, which prints as `[redacted]`.
+
+## Add a route
+
+A package returns its routes, and `cmd/plotgres` passes them to `server.New` in `Options.Routes`:
+
+```go
+server.Route{
+	Method:  http.MethodGet,
+	Path:    "/api/connections/{id}",
+	Access:  server.SignedIn,
+	Handler: http.HandlerFunc(h.get),
+}
+```
+
+- `Access` is required: `Public`, `SignedIn`, `Editor` or `Administrator`. The server refuses to start if a route has none, so the integration tests fail too. Until authentication exists, every policy except `Public` answers 401.
+- A role is only the first check. Handlers still check the access level on the connection, as described in the [domain model](domain-model.md#permissions).
+- Answer with `server.WriteJSON` and `server.WriteError`, so that all errors look the same: `{"error": {"code", "message", "request_id"}}`.
+- During startup, routes under `/api` answer 503 until the migrations finish, so handlers can rely on the schema. Known paths called with another method answer 405.
+- Request bodies are limited to 1 MiB and 30 seconds. A response can last as long as it needs, but each write must finish within 30 seconds. Flush streams with `http.NewResponseController`.
+- A request that was cut off is logged as `request aborted`, without a status.
+- Logs contain the route pattern, not the path, because paths can contain secrets such as share tokens. Do not log query strings, bodies or credentials.
+
+## Add a migration
+
+Add the next numbered file to `internal/store/migrations`, for example `0002_create_users.sql`.
+
+- Each file runs in its own transaction, so it must not contain `BEGIN`, `COMMIT` or statements that cannot run in a transaction, such as `CREATE INDEX CONCURRENTLY`.
+- A migration has no time limit, except that it fails after waiting 60 seconds for a table lock.
+- Name the schema explicitly: `plotgres.users`.
+- Never edit or renumber a migration that has been released. Its checksum is recorded, and the server refuses to start if it changed. Add a new one instead.
+- There are no down migrations. While developing, `make clean` gives you an empty database.
+
+## Tests
+
+Files that need PostgreSQL start with `//go:build integration`. Call `testdb.New(t)` to get the URL of an empty database that is dropped when the test ends. Such tests can use `t.Parallel()`.
+
+## Web app
+
+- Colours, spacing and type come from the variables in `web/src/styles/tokens.css`. Each colour has a light and a dark value, and the browser chooses according to the system setting.
+- The content security policy forbids inline scripts and every other origin. Inline styles are allowed because the chart and editor libraries need them.
+- Production files are compressed during the build. The binary contains the web app only when compiled with `-tags webapp`, so Go tests do not need a web build.
+- pnpm refuses package versions younger than three days.
