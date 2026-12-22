@@ -1,0 +1,113 @@
+package query
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/Sealos/plotgres/internal/pgdial"
+)
+
+var (
+	// ErrCanceled means that the execution was cancelled on request, or because
+	// the caller's context ended.
+	ErrCanceled = errors.New("the query was cancelled")
+	// ErrTimedOut means that the execution reached its statement timeout. A
+	// *SQLError can match it too.
+	ErrTimedOut = errors.New("the query took longer than the connection allows")
+	// ErrCopy means that the statement was COPY, whose output is not a result.
+	ErrCopy = errors.New("COPY is not supported; use a SELECT statement")
+	// ErrClosed means that the manager is shutting down.
+	ErrClosed = errors.New("the server is shutting down")
+	// ErrNoIdentity means that the connection exposes the user's identity to
+	// row-level security, but the request has none.
+	ErrNoIdentity = errors.New("this connection can only be used by a signed-in user")
+)
+
+// errDeadline ends an execution whose server did not enforce the timeout.
+var errDeadline = errors.New("client-side deadline")
+
+// SQLError is an error that PostgreSQL reported about the statement.
+type SQLError struct {
+	SQLState string
+	Message  string
+	Detail   string
+	Hint     string
+	// Position counts characters of the SQL from 1. It is 0 if unknown.
+	Position int
+
+	timedOut bool
+}
+
+func (e *SQLError) Error() string { return fmt.Sprintf("%s (SQLSTATE %s)", e.Message, e.SQLState) }
+
+// Is makes an error caused by the statement timeout match ErrTimedOut.
+func (e *SQLError) Is(target error) bool { return target == ErrTimedOut && e.timedOut }
+
+// BusyError means that no slot became free in time.
+type BusyError struct{ Limit Limit }
+
+func (e *BusyError) Error() string {
+	switch e.Limit {
+	case LimitConnection:
+		return "this connection is running as many queries as it allows; try again shortly"
+	case LimitPrincipal:
+		return "you are running too many queries at once; try again shortly"
+	case LimitDashboard:
+		return "this dashboard is running too many queries at once; try again shortly"
+	case LimitTotal:
+	}
+	return "Plotgres is running too many queries at once; try again shortly"
+}
+
+// ConsumerError means that the consumer did not accept the result.
+type ConsumerError struct{ err error }
+
+func (e *ConsumerError) Error() string { return "deliver the result: " + e.err.Error() }
+
+// Unwrap returns the error of the consumer.
+func (e *ConsumerError) Unwrap() error { return e.err }
+
+const queryCanceled = "57014"
+
+// classify turns any failure of an execution into one of the errors above or a
+// *pgdial.Error. ctx is the context of the execution.
+func classify(ctx context.Context, err error) error {
+	// A failure to connect can contain an error of the server too, but it is not
+	// about the statement.
+	var known *pgdial.Error
+	connecting := errors.As(err, &known)
+	var server *pgconn.PgError
+	isServer := !connecting && errors.As(err, &server) && !pgdial.Fatal(server)
+	if isServer && server.Code != queryCanceled {
+		return &SQLError{
+			SQLState: server.Code,
+			Message:  server.Message,
+			Detail:   server.Detail,
+			Hint:     server.Hint,
+			Position: int(server.Position),
+		}
+	}
+	if ctx.Err() != nil {
+		switch cause := context.Cause(ctx); {
+		case errors.Is(cause, errDeadline), errors.Is(cause, context.DeadlineExceeded):
+			return ErrTimedOut
+		case errors.Is(cause, ErrClosed):
+			return ErrClosed
+		default:
+			return ErrCanceled
+		}
+	}
+	if isServer {
+		return &SQLError{SQLState: server.Code, Message: server.Message, Detail: server.Detail, Hint: server.Hint}
+	}
+	if connecting {
+		return known
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return pgdial.NewError(pgdial.TimedOut, err)
+	}
+	return pgdial.NewError(pgdial.Lost, err)
+}
