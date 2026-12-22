@@ -28,7 +28,7 @@
 }
 
 .tab[aria-selected="true"] {
-  border-bottom-color: var(--color-marker);
+  border-bottom-color: var(--color-emphasis);
   color: var(--color-text);
 }
 

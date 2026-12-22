@@ -42,7 +42,7 @@
   display: block;
   width: 40%;
   height: 100%;
-  background: var(--color-accent);
+  background: var(--color-emphasis);
   animation: sweep 1.2s ease-in-out infinite alternate;
 }
 
@@ -92,5 +92,5 @@
 
 .accent {
   background: var(--color-accent-soft);
-  color: var(--color-accent);
+  color: var(--color-link);
 }

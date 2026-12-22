@@ -28,8 +28,8 @@ interface AppShellProps {
 
 /**
  * The frame of every signed-in screen. Its navigation is drawn as a chart axis:
- * vertical beside the content, horizontal at the bottom of phones. The long
- * ochre tick marks the current screen.
+ * vertical beside the content, horizontal at the bottom of phones. The current
+ * screen has the accent and a long tick, which does not depend on colour.
  */
 export function AppShell({
   user,

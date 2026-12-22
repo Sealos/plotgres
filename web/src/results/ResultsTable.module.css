@@ -116,7 +116,7 @@
 }
 
 .scroller:focus-within .active {
-  outline-color: var(--color-accent);
+  outline-color: var(--color-emphasis);
 }
 
 .null,
@@ -142,7 +142,7 @@
 }
 
 .handle:hover {
-  border-right: 3px solid var(--color-marker);
+  border-right: 3px solid var(--color-emphasis);
 }
 
 @media (pointer: coarse) {

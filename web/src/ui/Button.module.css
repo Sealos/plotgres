@@ -21,6 +21,7 @@
 }
 
 .primary {
+  border-color: var(--color-accent-edge);
   background: var(--color-accent);
   color: var(--color-on-accent);
 }

@@ -7,48 +7,58 @@
   color-scheme: light dark;
 
   /* Surfaces, from the page to what floats above it */
-  --color-background: light-dark(#edf2f2, #0f181a);
-  --color-sunken: light-dark(#f5f8f8, #131d20);
-  --color-surface: light-dark(#ffffff, #182326);
-  --color-raised: light-dark(#ffffff, #1f2d31);
-  --color-hover: light-dark(#e6eeee, #24343a);
+  --color-background: light-dark(#f7f7f5, #161512);
+  --color-sunken: light-dark(#fafaf8, #1b1a16);
+  --color-surface: light-dark(#ffffff, #211f1b);
+  --color-raised: light-dark(#ffffff, #2a2823);
+  --color-hover: light-dark(#eeedea, #322f29);
 
   /* Hairlines separate; control borders must be visible on their own */
-  --color-border: light-dark(#d3dedf, #2b3b40);
-  --color-control-border: light-dark(#71868b, #70868b);
+  --color-border: light-dark(#dfddd7, #38352e);
+  --color-control-border: light-dark(#827d72, #837e73);
 
-  --color-text: light-dark(#16262a, #e3ecec);
-  --color-text-muted: light-dark(#4d6166, #9db1b4);
+  --color-text: light-dark(#211f1a, #efece4);
+  --color-text-muted: light-dark(#625e55, #b0aba0);
 
-  /* Petrol acts, ochre marks where you are */
-  --color-accent: light-dark(#0b5f6b, #6cc5cf);
-  --color-accent-hover: light-dark(#084b55, #8ad5dd);
-  --color-accent-soft: light-dark(#dcecee, #1d3b41);
-  --color-on-accent: light-dark(#ffffff, #0c2226);
-  --color-marker: light-dark(#a86400, #efae45);
+  /*
+   * Pastel yellow fills what you act on and marks where you are, always with ink on
+   * it. It cannot be seen on white by itself, so fills have the edge around them, and
+   * links, focus rings and thin marks use the two colours below instead.
+   */
+  --color-accent: light-dark(#fbe38e, #fbe38e);
+  --color-accent-hover: light-dark(#f6d768, #fdeeb5);
+  --color-accent-edge: light-dark(#8f6f0a, #fbe38e);
+  --color-accent-soft: light-dark(#fcf0bf, #3f3920);
+  --color-on-accent: light-dark(#2b2618, #2b2618);
+  --color-link: light-dark(#6b5200, #fbe38e);
+  --color-emphasis: light-dark(#2b2618, #fbe38e);
 
+  /* The logo keeps its own colour. */
+  --color-logo-point: light-dark(#a86400, #efae45);
+
+  /* Never without an icon or a text. Warnings are orange, to differ from the accent. */
   --color-success: light-dark(#1d6b38, #74cf93);
-  --color-success-soft: light-dark(#e2f1e6, #1b3425);
-  --color-warning: light-dark(#7d4e00, #efb95c);
-  --color-warning-soft: light-dark(#faefd9, #382c17);
+  --color-success-soft: light-dark(#e2f1e6, #1c3424);
+  --color-warning: light-dark(#a04400, #ffa25c);
+  --color-warning-soft: light-dark(#fde8d8, #40270f);
   --color-danger: light-dark(#a92318, #ff9d8f);
   --color-danger-hover: light-dark(#8a1a11, #ffb5aa);
-  --color-danger-soft: light-dark(#fbe9e6, #3a2220);
+  --color-danger-soft: light-dark(#fbe9e6, #3d221f);
   --color-on-danger: light-dark(#ffffff, #351310);
 
-  --color-backdrop: light-dark(rgb(15 32 36 / 45%), rgb(4 9 10 / 65%));
+  --color-backdrop: light-dark(rgb(33 29 18 / 45%), rgb(8 7 4 / 65%));
 
   /* Chart series, always assigned in this order: neighbours stay distinct with
      colour vision deficiency because of it. */
-  --chart-1: light-dark(#05959b, #05adb4);
-  --chart-2: light-dark(#c67c07, #d2840b);
+  --chart-1: light-dark(#c67c07, #d2840b);
+  --chart-2: light-dark(#05959b, #05adb4);
   --chart-3: light-dark(#6137a6, #7f59cb);
   --chart-4: light-dark(#016819, #1b7e2a);
   --chart-5: light-dark(#ba367c, #d24e91);
   --chart-6: light-dark(#676402, #767308);
   --chart-7: light-dark(#0850ab, #2a6cc9);
   --chart-8: light-dark(#a2080c, #c83b32);
-  --chart-other: light-dark(#71868b, #70868b);
+  --chart-other: light-dark(#827d72, #837e73);
 
   --space-1: 0.25rem;
   --space-2: 0.5rem;
@@ -73,8 +83,8 @@
   --radius-control: 3px;
   --radius-panel: 6px;
 
-  --shadow-popover: 0 0 0 1px var(--color-border), 0 6px 20px -6px rgb(6 22 26 / 28%);
-  --shadow-dialog: 0 0 0 1px var(--color-border), 0 24px 56px -16px rgb(6 22 26 / 45%);
+  --shadow-popover: 0 0 0 1px var(--color-border), 0 6px 20px -6px rgb(33 29 18 / 28%);
+  --shadow-dialog: 0 0 0 1px var(--color-border), 0 24px 56px -16px rgb(33 29 18 / 45%);
 }
 
 :root[data-theme="light"] {

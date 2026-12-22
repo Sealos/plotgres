@@ -62,7 +62,7 @@ describe.each<Theme>(["light", "dark"])("%s theme", (theme) => {
   const onSurfaces = ["background", "sunken", "surface", "raised"];
 
   it.each([
-    ...["text", "text-muted", "accent", "danger", "success", "warning"].flatMap((text) =>
+    ...["text", "text-muted", "link", "danger", "success", "warning"].flatMap((text) =>
       [...onSurfaces, "hover", "accent-soft"].map((surface): [string, string] => [text, surface]),
     ),
     ["on-accent", "accent"],
@@ -78,9 +78,17 @@ describe.each<Theme>(["light", "dark"])("%s theme", (theme) => {
     expect(contrast(token(`color-${text}`, theme), token(`color-${surface}`, theme))).toBeGreaterThanOrEqual(4.5);
   });
 
-  it.each(["control-border", "marker", "accent"])("%s is visible on every surface", (part) => {
+  // The accent itself is not here: pastel yellow does not stand out on white, so
+  // what is filled with it has the edge around it.
+  it.each(["control-border", "emphasis", "accent-edge"])("%s is visible on every surface", (part) => {
     for (const surface of onSurfaces) {
       expect(contrast(token(`color-${part}`, theme), token(`color-${surface}`, theme))).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it("does not let a warning look like the accent", () => {
+    for (const vision of Object.values(visions)) {
+      expect(distance(token("color-warning", theme), token("color-accent", theme), vision)).toBeGreaterThanOrEqual(8);
     }
   });
 

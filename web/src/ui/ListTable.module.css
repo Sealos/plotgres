@@ -38,7 +38,7 @@
 }
 
 .list tbody th a:hover {
-  color: var(--color-accent);
+  color: var(--color-link);
   text-decoration: underline;
 }
 
