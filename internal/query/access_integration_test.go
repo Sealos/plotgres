@@ -83,6 +83,26 @@ func TestMetadataIsOutOfReach(t *testing.T) {
 		"parent table": {func(d *database, _ string) {
 			d.exec("CREATE TABLE public.parent (id integer)", "ALTER TABLE plotgres.users INHERIT public.parent", "GRANT SELECT ON public.parent TO "+d.reader)
 		}, true},
+		"grandparent table": {func(d *database, _ string) {
+			d.exec("CREATE TABLE public.top (id integer)", "CREATE TABLE public.parent () INHERITS (public.top)",
+				"ALTER TABLE plotgres.users INHERIT public.parent", "GRANT SELECT ON public.top TO "+d.reader)
+		}, true},
+		"view on a parent": {func(d *database, _ string) {
+			d.exec("CREATE TABLE public.parent (id integer)", "ALTER TABLE plotgres.users INHERIT public.parent",
+				"CREATE VIEW public.v AS SELECT * FROM public.parent", "GRANT SELECT ON public.v TO "+d.reader)
+		}, true},
+		"child table": {func(d *database, _ string) {
+			d.exec("CREATE TABLE public.child () INHERITS (plotgres.users)", "GRANT SELECT ON public.child TO "+d.reader)
+		}, true},
+		"other parent of a child": {func(d *database, _ string) {
+			d.exec("CREATE TABLE public.parent (id integer)", "CREATE TABLE public.child () INHERITS (plotgres.users, public.parent)",
+				"GRANT SELECT ON public.parent TO "+d.reader)
+		}, true},
+		"sibling table": {func(d *database, _ string) {
+			d.exec("CREATE TABLE public.parent (id integer)", "ALTER TABLE plotgres.users INHERIT public.parent",
+				"CREATE TABLE public.sibling () INHERITS (public.parent)", "CREATE TABLE public.nephew () INHERITS (public.sibling)",
+				"CREATE VIEW public.v AS SELECT * FROM public.sibling", "GRANT SELECT ON public.sibling, public.nephew, public.v TO "+d.reader)
+		}, false},
 		"view out of reach": {func(d *database, _ string) { d.exec("CREATE VIEW public.v AS SELECT * FROM plotgres.users") }, false},
 		"unrelated view": {func(d *database, _ string) {
 			d.exec("CREATE TABLE public.sales (a integer)", "CREATE VIEW public.v AS SELECT * FROM sales", "GRANT SELECT ON public.v TO "+d.reader)

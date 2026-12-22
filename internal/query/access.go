@@ -92,21 +92,25 @@ WITH RECURSIVE session AS (
 )`
 
 // exposedRelations are those that give the content of a Plotgres metadata schema:
-// its own, the views on them in any schema, the views on those, and the tables
-// related by inheritance, because reading a parent reads its children. Without
-// such a schema it ends at once.
-const exposedRelations = `, exposed AS (
-	SELECT c.oid FROM pg_class m
+// its own, the views on them in any schema, the views on those, and tables
+// related by inheritance. Without such a schema it ends at once.
+//
+// Reading a table reads its children, so every ancestor of an exposed table is
+// exposed. In the other direction, the children of a metadata table hold part of
+// its rows, and so do their children. But the children of a mere ancestor, such
+// as a parent that the metadata shares with other tables, hold only their own.
+const exposedRelations = `, exposed (oid, holds_rows) AS (
+	SELECT c.oid, true FROM pg_class m
 		JOIN pg_namespace n ON n.oid = m.relnamespace
 		JOIN pg_class c ON c.relnamespace = n.oid
 	WHERE m.relname = 'schema_migrations' AND n.nspname = 'plotgres' AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
 	UNION
-	SELECT next.oid FROM exposed e CROSS JOIN LATERAL (
-		SELECT w.ev_class FROM pg_depend d JOIN pg_rewrite w ON w.oid = d.objid
+	SELECT next.oid, next.holds_rows FROM exposed e CROSS JOIN LATERAL (
+		SELECT w.ev_class, false FROM pg_depend d JOIN pg_rewrite w ON w.oid = d.objid
 		WHERE d.refclassid = 'pg_class'::regclass AND d.refobjid = e.oid AND d.classid = 'pg_rewrite'::regclass AND w.ev_type = '1'
-		UNION ALL SELECT inhparent FROM pg_inherits WHERE inhrelid = e.oid
-		UNION ALL SELECT inhrelid FROM pg_inherits WHERE inhparent = e.oid
-	) next (oid)
+		UNION ALL SELECT inhparent, false FROM pg_inherits WHERE inhrelid = e.oid
+		UNION ALL SELECT inhrelid, true FROM pg_inherits WHERE inhparent = e.oid AND e.holds_rows
+	) next (oid, holds_rows)
 )`
 
 // firstRole is a subquery for one role that meets a condition, preferring the
