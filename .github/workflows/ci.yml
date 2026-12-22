@@ -183,6 +183,7 @@ jobs:
       # Tags that move must only move forward: not for a fix to an older version,
       # and not when an older run is started again.
       - id: newest
+        shell: bash # Unlike the default, it stops when a command in a pipe fails.
         run: |
           remote=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY
           versions=$(git ls-remote --tags --refs "$remote" 'v*' | sed 's|.*refs/tags/||' |
@@ -216,5 +217,7 @@ jobs:
           image=ghcr.io/sealos/plotgres
           [[ -n $AMD64 && -n $ARM64 && -n $TAGS ]]
           mapfile -t tags <<<"$TAGS"
-          docker buildx imagetools create "${tags[@]/#/--tag=}" "$image@$AMD64" "$image@$ARM64"
+          docker buildx imagetools create "${tags[@]/#/--tag=}" \
+            --annotation "index:org.opencontainers.image.description=Simply PostgreSQL analytics" \
+            "$image@$AMD64" "$image@$ARM64"
           docker buildx imagetools inspect "${tags[0]}"
