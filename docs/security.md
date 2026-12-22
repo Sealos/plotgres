@@ -175,7 +175,7 @@ Only an administrator can add users. Each new person gets a link and chooses a p
 With email, everyone can ask for a link for a forgotten password at the sign-in.
 
 - **Whoever can read the email of a person can get their account.** This is so with every service that resets passwords by email. If a mailbox was taken over, change the email of the user in Plotgres, or deactivate the user, before you reset the password.
-- Asking changes nothing. The password and the sessions stay until the link is used, and then all sessions end. The link works once and for one hour. It does not end a link from an administrator.
+- Asking changes nothing. The password and the sessions stay until the link is used, and then all sessions end. The link works once and for one hour. It ends no other link, so a stranger who asks cannot keep the person out. They can only cause up to 3 messages an hour.
 - The answer is always the same, and it is sent before Plotgres looks for the account. So nobody can find out who has one, also not by measuring the time.
 - **No link is stored.** A message that waits says only what it is about and to whom it goes. The link is made when the message is sent, and the database gets only its hash. So neither the database nor a backup has a link that works.
 - Links start with `PLOTGRES_PUBLIC_URL`, never with an address from a request.

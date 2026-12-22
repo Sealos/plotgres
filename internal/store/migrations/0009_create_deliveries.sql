@@ -28,9 +28,12 @@ CREATE INDEX deliveries_user_id_idx ON plotgres.deliveries (user_id, created_at,
 
 -- Links for people who forgot their password. Unlike password_links, the password stays
 -- until the link is used. They are apart, because everyone can ask for one, and nobody
--- must be able to end the link that an administrator gave to someone.
+-- must be able to end the link that an administrator gave to someone. For the same
+-- reason a user can have several, which all end when one is used.
 CREATE TABLE plotgres.password_reset_links (
-    user_id    uuid        PRIMARY KEY REFERENCES plotgres.users ON DELETE CASCADE,
-    token_hash bytea       NOT NULL UNIQUE CHECK (octet_length(token_hash) = 32),
+    user_id    uuid        NOT NULL REFERENCES plotgres.users ON DELETE CASCADE,
+    token_hash bytea       PRIMARY KEY CHECK (octet_length(token_hash) = 32),
     expires_at timestamptz NOT NULL
 );
+
+CREATE INDEX password_reset_links_user_id_idx ON plotgres.password_reset_links (user_id);

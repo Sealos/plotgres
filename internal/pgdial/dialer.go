@@ -104,8 +104,12 @@ func (d *Dialer) Dial(ctx context.Context, host string, port uint16) (net.Conn, 
 		return nil, err
 	}
 	for _, address := range addresses {
+		// One that does not answer must not take the time of the others.
+		attempt, cancel := context.WithTimeout(ctx, attemptTimeout)
 		var conn net.Conn
-		if conn, err = d.dial(ctx, "tcp", net.JoinHostPort(address, strconv.Itoa(int(port)))); err == nil {
+		conn, err = d.dial(attempt, "tcp", net.JoinHostPort(address, strconv.Itoa(int(port))))
+		cancel()
+		if err == nil {
 			return conn, nil
 		}
 	}

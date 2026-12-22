@@ -292,7 +292,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
           <div key={status.user.id} style={{ display: "contents" }}><ToastProvider>{children}</ToastProvider></div>
           <Dialog open={status.ended} title="Your session has ended" dismissible={false} onClose={() => undefined}>
             <p>Sign in again to continue. Nothing on this page was lost.</p>
-            <SignInAgain email={status.user.email} onSubmit={(values) => authenticate("/api/session", values)} />
+            <SignInAgain api={anyone} email={status.user.email} onSubmit={(values) => authenticate("/api/session", values)} />
           </Dialog>
         </SessionContext>
       );
@@ -339,9 +339,8 @@ function SetupPage({
 
 type SignIn = (values: SignInValues) => Promise<void>;
 
-/** `known` is missing for someone who just signed out, so this asks for it. */
-function SignInPage({ api, known, onSubmit }: { api: ApiClient; known: boolean | undefined; onSubmit: SignIn }) {
-  usePageTitle("Sign in");
+/** Whether a link for a new password can be sent. It asks the server unless that is `known`. */
+function usePasswordReset(api: ApiClient, known?: boolean) {
   const [passwordReset, setPasswordReset] = useState(known);
   const loads = useLatest();
   useEffect(() => {
@@ -361,9 +360,15 @@ function SignInPage({ api, known, onSubmit }: { api: ApiClient; known: boolean |
     );
     return loads.stop;
   }, [api, known, loads]);
-  return <SignInScreen passwordReset={passwordReset} {...useAttempt(onSubmit, toFormErrors)} />;
+  return passwordReset;
 }
 
-function SignInAgain({ email, onSubmit }: { email: string; onSubmit: SignIn }) {
-  return <SignInForm email={email} {...useAttempt(onSubmit, toFormErrors)} />;
+/** `known` is missing for someone who just signed out. */
+function SignInPage({ api, known, onSubmit }: { api: ApiClient; known: boolean | undefined; onSubmit: SignIn }) {
+  usePageTitle("Sign in");
+  return <SignInScreen passwordReset={usePasswordReset(api, known)} {...useAttempt(onSubmit, toFormErrors)} />;
+}
+
+function SignInAgain({ api, email, onSubmit }: { api: ApiClient; email: string; onSubmit: SignIn }) {
+  return <SignInForm email={email} passwordReset={usePasswordReset(api)} {...useAttempt(onSubmit, toFormErrors)} />;
 }

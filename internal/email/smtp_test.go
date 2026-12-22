@@ -49,17 +49,17 @@ func reasonOf(t *testing.T, err error) *delivery.Error {
 func TestSendInEachMode(t *testing.T) {
 	t.Parallel()
 	for name, test := range map[string]struct {
-		server    testsmtp.Server
+		server    *testsmtp.Server
 		change    func(*config.SMTP)
 		encrypted bool
 		user      string
 	}{
-		"starttls":       {testsmtp.Server{Mechanisms: "LOGIN PLAIN"}, nil, true, "plotgres"},
-		"login only":     {testsmtp.Server{Mechanisms: "XOAUTH2 LOGIN"}, nil, true, "plotgres"},
-		"tls":            {testsmtp.Server{Implicit: true, Mechanisms: "PLAIN"}, func(c *config.SMTP) { c.TLS = config.SMTPImplicit }, true, "plotgres"},
-		"no user":        {testsmtp.Server{}, func(c *config.SMTP) { c.Username, c.Password = "", config.Secret{} }, true, ""},
-		"not encrypted":  {testsmtp.Server{}, func(c *config.SMTP) { c.TLS, c.Username, c.Password = config.SMTPDisable, "", config.Secret{} }, false, ""},
-		"allowed domain": {testsmtp.Server{Mechanisms: "PLAIN"}, func(c *config.SMTP) { c.AllowedDomains = []string{"example.com"} }, true, "plotgres"},
+		"starttls":       {&testsmtp.Server{Mechanisms: "LOGIN PLAIN"}, nil, true, "plotgres"},
+		"login only":     {&testsmtp.Server{Mechanisms: "XOAUTH2 LOGIN"}, nil, true, "plotgres"},
+		"tls":            {&testsmtp.Server{Implicit: true, Mechanisms: "PLAIN"}, func(c *config.SMTP) { c.TLS = config.SMTPImplicit }, true, "plotgres"},
+		"no user":        {&testsmtp.Server{}, func(c *config.SMTP) { c.Username, c.Password = "", config.Secret{} }, true, ""},
+		"not encrypted":  {&testsmtp.Server{}, func(c *config.SMTP) { c.TLS, c.Username, c.Password = config.SMTPDisable, "", config.Secret{} }, false, ""},
+		"allowed domain": {&testsmtp.Server{Mechanisms: "PLAIN"}, func(c *config.SMTP) { c.AllowedDomains = []string{"example.com"} }, true, "plotgres"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -84,13 +84,13 @@ func TestSendInEachMode(t *testing.T) {
 func TestNothingIsSentOverAWeakConnection(t *testing.T) {
 	t.Parallel()
 	for name, test := range map[string]struct {
-		server testsmtp.Server
+		server *testsmtp.Server
 		roots  bool
 		want   string
 	}{
-		"the offer of TLS is hidden": {testsmtp.Server{NoStartTLS: true, Mechanisms: "PLAIN"}, true, "does not offer STARTTLS"},
-		"TLS is refused":             {testsmtp.Server{Answers: map[string]string{"STARTTLS": "454 not now"}, Mechanisms: "PLAIN"}, true, "454 not now"},
-		"an unknown authority":       {testsmtp.Server{Mechanisms: "PLAIN"}, false, "secure connection"},
+		"the offer of TLS is hidden": {&testsmtp.Server{NoStartTLS: true, Mechanisms: "PLAIN"}, true, "does not offer STARTTLS"},
+		"TLS is refused":             {&testsmtp.Server{Answers: map[string]string{"STARTTLS": "454 not now"}, Mechanisms: "PLAIN"}, true, "454 not now"},
+		"an unknown authority":       {&testsmtp.Server{Mechanisms: "PLAIN"}, false, "secure connection"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -131,7 +131,9 @@ func TestRefusals(t *testing.T) {
 		"sender":          {map[string]string{"MAIL": "553 not yours"}, "The server refused the sender plotgres@example.com: 553 not yours.", false},
 		"recipient":       {map[string]string{"RCPT": "550 no bo@example.com here"}, "The server refused the recipient: 550 no [recipient] here.", true},
 		"recipient later": {map[string]string{"RCPT": "451 try later"}, "451 try later", false},
-		"content":         {map[string]string{".": "554 spam"}, "The server refused the message: 554 spam.", true},
+		"link": {map[string]string{".": "554 bad address https://plotgres.example.com/x#token or https%3A%2F%2Fplotgres.example.com%2Fx%23token"},
+			"554 bad address [link] or https%3A%2F%2Fplotgres.example.com%2Fx%23[redacted].", true},
+		"content": {map[string]string{".": "554 spam"}, "The server refused the message: 554 spam.", true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -150,7 +152,9 @@ func TestRefusals(t *testing.T) {
 func TestAServerThatNeverEnds(t *testing.T) {
 	t.Parallel()
 	server := (&testsmtp.Server{Answers: map[string]string{"greeting": strings.Repeat("220-more\r\n", 1<<20)}}).Start(t)
-	reasonOf(t, senderFor(server, nil).Send(t.Context(), recipient, message))
+	if failure := reasonOf(t, senderFor(server, nil).Send(t.Context(), recipient, message)); failure.Permanent {
+		t.Errorf("failure = %+v", failure)
+	}
 
 	// It accepts the connection and says nothing, until the time is over.
 	silent := (&testsmtp.Server{Answers: map[string]string{"greeting": "220-"}}).Start(t)

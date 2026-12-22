@@ -22,9 +22,10 @@ import (
 const (
 	// resetLinkLifetime is shorter than that of an invitation, because the person waits for it.
 	resetLinkLifetime = time.Hour
-	// resetsPerHour and resetsPerDay keep strangers from filling the inbox of someone.
+	// resetsPerHour keeps strangers from filling the inbox of someone. Each link works for an
+	// hour, so whoever gets no other one has some that work. A longer limit, such as one for
+	// a day, would let strangers keep a person from getting any.
 	resetsPerHour = 3
-	resetsPerDay  = 10
 	// waitingRequests is how many requests can wait to be looked at.
 	waitingRequests = 100
 	forgottenTime   = 10 * time.Second
@@ -77,7 +78,7 @@ func (s *Service) composePasswordForgotten(ctx context.Context, tx pgx.Tx, userI
 		Title:      "Choose a new password for Plotgres",
 		Paragraphs: []string{"Hello " + name + ",", "Someone asked for a new password for your account on Plotgres at " + s.publicOrigin + ". If it was you, choose one now."},
 		Link:       link,
-		Note:       "The link works once and for one hour. A newer one replaces it. If it was not you, ignore this message: your password stays as it is.",
+		Note:       "The link works once and for one hour. If it was not you, ignore this message: your password stays as it is.",
 	}, err
 }
 
@@ -176,15 +177,16 @@ func (s *Service) sendResetLink(ctx context.Context, request forgottenPassword) 
 		if err != nil {
 			return err
 		}
-		var waiting, hour, day int
+		var waiting, recent int
 		err = tx.QueryRow(working, `
-			SELECT count(*) FILTER (WHERE status = 'waiting'), count(*) FILTER (WHERE created_at > now() - interval '1 hour'), count(*)
+			SELECT count(*) FILTER (WHERE status = 'waiting'),
+				count(*) FILTER (WHERE status IN ('sent', 'failed') AND finished_at > now() - interval '1 hour')
 			FROM plotgres.deliveries
-			WHERE user_id = $1 AND kind = 'password_forgotten' AND created_at > now() - interval '1 day'`, userID).Scan(&waiting, &hour, &day)
+			WHERE user_id = $1 AND kind = 'password_forgotten' AND created_at > now() - interval '1 day'`, userID).Scan(&waiting, &recent)
 		if err != nil {
 			return fmt.Errorf("count earlier requests: %w", err)
 		}
-		if waiting > 0 || hour >= resetsPerHour || day >= resetsPerDay {
+		if waiting > 0 || recent >= resetsPerHour {
 			return nil
 		}
 		added = true

@@ -234,12 +234,17 @@ func TestForgottenPasswordHasLimits(t *testing.T) {
 	if n := len(mail.all()); n != resetsPerHour {
 		t.Errorf("%d messages in an hour, want %d", n, resetsPerHour)
 	}
-	a.exec("UPDATE plotgres.deliveries SET created_at = created_at - interval '2 hours'")
-	a.exec("INSERT INTO plotgres.deliveries (channel, kind, user_id, recipient, status, created_at, finished_at, expires_at) SELECT channel, kind, user_id, recipient, status, created_at, finished_at, expires_at FROM plotgres.deliveries, generate_series(1, 2)")
-	ask(3)
-	if n := len(mail.all()); n != resetsPerHour+1 {
-		t.Errorf("%d messages in a day", n)
+	// Whoever asked for them, all of these work, so nobody can keep the owner out.
+	for i := range resetsPerHour {
+		token, _ := mail.next(t, i+1, "bo@example.com")
+		a.client().check(token).want(http.StatusOK)
 	}
+	a.exec("UPDATE plotgres.deliveries SET created_at = created_at - interval '1 hour', finished_at = finished_at - interval '1 hour'")
+	ask(1)
+	last, _ := mail.next(t, resetsPerHour+1, "bo@example.com")
+	first, _ := mail.next(t, 1, "bo@example.com")
+	a.client().choose(first, chosenPassword).want(http.StatusNoContent)
+	a.client().check(last).wantError(http.StatusForbidden, "invalid_password_link")
 
 	a.resets = newLimiter(3, time.Hour, time.Hour)
 	c := a.client()
@@ -330,7 +335,7 @@ func TestLinksOnRequestAreApart(t *testing.T) {
 			admin.send("PATCH", "/api/users/"+id, object{"active": true}).want(http.StatusOK)
 		},
 	} {
-		a.exec("UPDATE plotgres.deliveries SET created_at = now() - interval '2 days'")
+		a.exec("UPDATE plotgres.deliveries SET finished_at = now() - interval '2 days'")
 		a.client().forgot("bo@example.com").want(http.StatusNoContent)
 		token, _ := mail.next(t, i+2, "bo@example.com")
 		a.client().check(token).want(http.StatusOK)
@@ -338,7 +343,7 @@ func TestLinksOnRequestAreApart(t *testing.T) {
 		a.client().check(token).wantError(http.StatusForbidden, "invalid_password_link")
 	}
 
-	a.exec("UPDATE plotgres.deliveries SET created_at = now() - interval '2 days'")
+	a.exec("UPDATE plotgres.deliveries SET finished_at = now() - interval '2 days'")
 	a.client().forgot("bo@example.com").want(http.StatusNoContent)
 	token, _ := mail.next(t, 6, "bo@example.com")
 	a.exec("UPDATE plotgres.password_reset_links SET expires_at = now()")

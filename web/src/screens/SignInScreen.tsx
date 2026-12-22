@@ -24,7 +24,7 @@ export function SignInScreen(props: SignInScreenProps) {
   );
 }
 
-/** `email` is that of a person whose session ended. */
+/** `email` is that of a person whose session ended. Links must not leave the page behind the form. */
 export function SignInForm({ email, onSubmit, pending = false, errors, passwordReset = false }: SignInScreenProps & { email?: string }) {
   return (
     <Form
@@ -42,7 +42,7 @@ export function SignInForm({ email, onSubmit, pending = false, errors, passwordR
         autoComplete="current-password"
         hint={
           passwordReset
-            ? <>Forgot it? <Link to="/forgot-password">Get a link by email</Link></>
+            ? <>Forgot it? <Link to="/forgot-password" target={email === undefined ? undefined : "_blank"}>Get a link by email</Link></>
             : "Forgot it? An administrator can give you a link to choose a new one."
         }
         data-autofocus={email === undefined ? undefined : true}

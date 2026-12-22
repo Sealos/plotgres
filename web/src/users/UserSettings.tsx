@@ -285,6 +285,7 @@ function SignInSection({ user, onChanged, onOutdated, onRefused }: UserSettingsP
         <p>{asked?.text}</p>
         {asking === "link" && canEmail && (
           <Checkbox
+            className={styles.choice}
             name="send_email"
             label="Send the link by email"
             checked={wantsEmail}

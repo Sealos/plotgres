@@ -26,22 +26,27 @@ type passwordLink struct {
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
-// linkTable is where the hash of a link is. There is one of each for a user.
+// linkTable is where the hash of a link is.
 type linkTable string
 
 const (
-	// linksFromAdministrators are for users without a password.
+	// linksFromAdministrators are for users without a password. A new one replaces the last.
 	linksFromAdministrators linkTable = "plotgres.password_links"
-	// linksOnRequest can be asked for by anyone, so the password stays until one is used.
+	// linksOnRequest can be asked for by anyone. So the password stays until one is used, and
+	// a new one ends no other: a stranger could take the link away that someone needs.
 	linksOnRequest linkTable = "plotgres.password_reset_links"
 )
 
-// createPasswordLink replaces an earlier link of the user.
+// createPasswordLink stores a new link of the user.
 func createPasswordLink(ctx context.Context, tx pgx.Tx, table linkTable, userID string, lifetime time.Duration) (passwordLink, error) {
 	link := passwordLink{Token: newToken()}
+	replace := ""
+	if table == linksFromAdministrators {
+		replace = "ON CONFLICT (user_id) DO UPDATE SET token_hash = excluded.token_hash, expires_at = excluded.expires_at"
+	}
 	err := tx.QueryRow(ctx, `
 		INSERT INTO `+string(table)+` (user_id, token_hash, expires_at) VALUES ($1, $2, now() + $3::interval)
-		ON CONFLICT (user_id) DO UPDATE SET token_hash = excluded.token_hash, expires_at = excluded.expires_at
+		`+replace+`
 		RETURNING expires_at`, userID, hashToken(link.Token), lifetime).Scan(&link.ExpiresAt)
 	if err != nil {
 		return passwordLink{}, fmt.Errorf("create password link: %w", err)

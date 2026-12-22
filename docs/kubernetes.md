@@ -126,7 +126,6 @@ Each setting of Plotgres has a value. Those you leave empty are not passed on, s
 | `settings.auditDays` | `PLOTGRES_AUDIT_DAYS` | 365 | Days that the audit log is kept |
 | `settings.logLevel` | `PLOTGRES_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 | `settings.listenAddress` | `PLOTGRES_LISTEN_ADDRESS` | `:8080` | Port in the container. Only for all addresses, as `:8080`, `0.0.0.0:8080` or `[::]:8080`, because Kubernetes has to reach it |
-
 | `smtp.host` | `PLOTGRES_SMTP_HOST` | none | Server that takes [email](configuration.md#email). Without it, Plotgres sends none. Also needs `settings.publicUrl` |
 | `smtp.port` | `PLOTGRES_SMTP_PORT` | 587, or by `smtp.tls` | Its port |
 | `smtp.tls` | `PLOTGRES_SMTP_TLS` | `starttls` | `starttls`, `tls` or `disable` |

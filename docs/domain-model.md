@@ -30,7 +30,7 @@ erDiagram
     accTitle: How users, connections, questions, dashboards and share links relate
     USER ||--o{ SESSION : has
     USER ||--o| PASSWORD_LINK : "chooses a password with"
-    USER ||--o| PASSWORD_RESET_LINK : "asks for"
+    USER ||--o{ PASSWORD_RESET_LINK : "asks for"
     USER ||--o{ DELIVERY : "is told by"
     USER ||--o{ GRANT : receives
     CONNECTION ||--o{ GRANT : restricts
@@ -55,7 +55,7 @@ All tables live in the `plotgres` schema of the metadata database. Primary keys 
 | `users` | email (unique, case-insensitive), name, password_hash (null until one is chosen), role, active, last_sign_in_at |
 | `sessions` | token_hash, user_id, expires_at, last_seen_at |
 | `password_links` | user_id (one link each), token_hash, expires_at |
-| `password_reset_links` | the same, for links that someone asked for at the sign-in |
+| `password_reset_links` | the same, for links that someone asked for at the sign-in. A user can have several |
 | `deliveries` | channel, kind, user_id, recipient, status, attempts, next_attempt_at, expires_at, finished_at, error |
 | `connections` | name, host, port, database, username, password_ciphertext, key_id, tls_mode, ca_certificate, max_connections, statement_timeout_seconds, row_limit, byte_limit_megabytes, time_zone, default_access, expose_user_identity |
 | `connection_grants` | connection_id, user_id, access |

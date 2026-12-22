@@ -103,6 +103,8 @@ refuses 'a route without a gateway' 'httpRoute.parentRefs' "${minimal[@]}" --set
 mail=("${minimal[@]}" --set settings.publicUrl=https://plotgres.example.com,smtp.host=smtp.example.com,smtp.from=plotgres@example.com)
 refuses 'settings of email without a host' 'without smtp.host' "${minimal[@]}" --set smtp.from=plotgres@example.com
 refuses 'an address as the SMTP host' 'only a host name' "${mail[@]}" --set smtp.host=smtp://user:hunter2@host
+refuses 'an SMTP host with a port' 'smtp.port' "${mail[@]}" --set smtp.host=smtp.example.com:587
+contains 'works without the values of email' 'kind: Deployment' "${minimal[@]}" --set smtp=null
 refuses 'email without a sender' 'needs smtp.from' "${mail[@]}" --set smtp.from=
 refuses 'email without a public URL' 'needs settings.publicUrl' "${mail[@]}" --set settings.publicUrl=
 refuses 'an SMTP password without a user' 'belong together' "${mail[@]}" --set smtp.password=hunter2

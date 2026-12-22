@@ -12,12 +12,16 @@ import (
 	"os/signal"
 	"sync/atomic"
 	"syscall"
+	"time"
 
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
 	"github.com/Sealos/plotgres/web"
 )
+
+// backgroundGrace is for recording what was just done, such as that a message was sent.
+const backgroundGrace = 2 * time.Second
 
 const usage = `usage: plotgres [healthcheck]
 
@@ -103,8 +107,9 @@ func serveWhileStarting(ctx context.Context, srv *server.Server, listener net.Li
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 
-	startup := make(chan error, 1)
+	startup, ended := make(chan error, 1), make(chan struct{})
 	go func() {
+		defer close(ended)
 		err := start(ctx)
 		if ctx.Err() != nil {
 			// The server is stopping anyway, which is not a failure of the start.
@@ -119,5 +124,10 @@ func serveWhileStarting(ctx context.Context, srv *server.Server, listener net.Li
 
 	served := srv.Serve(ctx, listener)
 	stop()
-	return errors.Join(<-startup, served)
+	err := errors.Join(<-startup, served)
+	select {
+	case <-ended:
+	case <-time.After(backgroundGrace):
+	}
+	return err
 }

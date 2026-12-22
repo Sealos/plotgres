@@ -50,6 +50,8 @@ test("a new user gets the link by email", async ({ page, browser }) => {
   const second = await mailTo(email, 2);
   expect(second.text).toContain("An administrator reset your password");
   expect((await other.page.request.get("/api/account")).status()).toBe(401);
+  // The page is loaded again, because only the part after the # is another one.
+  await other.page.goto("/status");
   await choosePassword(other.page, second.link, "another made-up password");
 });
 

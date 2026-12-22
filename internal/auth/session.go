@@ -238,8 +238,8 @@ func (s *Service) deleteEndedSessions(ctx context.Context) (total int64, err err
 func (s *Service) deleteExpiredLinks(ctx context.Context) error {
 	return store.InTx(ctx, s.db, func(tx pgx.Tx) error {
 		for _, table := range []linkTable{linksFromAdministrators, linksOnRequest} {
-			_, err := tx.Exec(ctx, "DELETE FROM "+string(table)+` WHERE user_id IN (
-				SELECT user_id FROM `+string(table)+` WHERE expires_at <= now() FOR UPDATE SKIP LOCKED)`)
+			_, err := tx.Exec(ctx, "DELETE FROM "+string(table)+` WHERE token_hash IN (
+				SELECT token_hash FROM `+string(table)+` WHERE expires_at <= now() FOR UPDATE SKIP LOCKED)`)
 			if err != nil {
 				return err
 			}

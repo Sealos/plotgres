@@ -70,7 +70,7 @@ func (s *Sender) Send(ctx context.Context, recipient string, message delivery.Me
 		return s.failure("The server refused the sender "+s.config.From.Address, err)
 	}
 	if err := client.Rcpt(recipient); err != nil {
-		return aboutMessage(s.failure("The server refused the recipient", err), err, recipient)
+		return aboutMessage(s.failure("The server refused the recipient", err), err, recipient, message)
 	}
 	content, err := client.Data()
 	if err == nil {
@@ -79,7 +79,7 @@ func (s *Sender) Send(ctx context.Context, recipient string, message delivery.Me
 		}
 	}
 	if err != nil {
-		return aboutMessage(s.failure("The server refused the message", err), err, recipient)
+		return aboutMessage(s.failure("The server refused the message", err), err, recipient, message)
 	}
 	_ = client.Quit() // The server has accepted the message, whatever it says now.
 	return nil
@@ -227,10 +227,18 @@ func (s *Sender) clean(text string) string {
 
 // aboutMessage completes a refusal of this message. It is final if the server says so.
 // Other refusals, such as of a password, can be corrected while the message waits. The
-// address is left out, because the reason is also logged.
-func aboutMessage(failure *delivery.Error, cause error, recipient string) *delivery.Error {
+// address is left out, because the reason is also logged, and so is the link: a server
+// can quote it, and it opens an account.
+func aboutMessage(failure *delivery.Error, cause error, recipient string, message delivery.Message) *delivery.Error {
 	answer := new(textproto.Error)
 	failure.Permanent = errors.As(cause, &answer) && answer.Code >= 500
 	failure.Reason = strings.ReplaceAll(failure.Reason, recipient, "[recipient]")
+	if message.Link != nil {
+		failure.Reason = strings.ReplaceAll(failure.Reason, message.Link.URL, "[link]")
+		// Servers can write the rest of an address in another way, but not the token.
+		if _, token, _ := strings.Cut(message.Link.URL, "#"); token != "" {
+			failure.Reason = strings.ReplaceAll(failure.Reason, token, "[redacted]")
+		}
+	}
 	return failure
 }

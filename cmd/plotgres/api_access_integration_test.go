@@ -56,7 +56,7 @@ var policies = map[string]policy{
 	"DELETE /api/account/sessions/{id}":  {server.SignedIn, "", 404, at("/api/account/sessions/{session}", nil)},
 	"POST /api/password-link/check":      {server.Public, "", 400, at("/api/password-link/check", object{"token": 1})},
 	"POST /api/password-link":            {server.Public, "", 422, at("/api/password-link", object{})},
-	"POST /api/password-reset":          {server.Public, "", 409, at("/api/password-reset", object{"email": "a@example.com"})},
+	"POST /api/password-reset":           {server.Public, "", 409, at("/api/password-reset", object{"email": "a@example.com"})},
 	"PUT /api/account/password":          {server.SignedIn, "", 422, at("/api/account/password", object{})},
 	"GET /api/users":                     {server.Administrator, "", 200, at("/api/users", nil)},
 	"POST /api/users":                    {server.Administrator, "", 422, at("/api/users", object{})},
@@ -104,9 +104,9 @@ var policies = map[string]policy{
 	"GET /api/executions":                           {server.SignedIn, "", 200, at("/api/executions", nil)},
 	"GET /api/executions/all":                       {server.Administrator, "", 200, at("/api/executions/all", nil)},
 	"GET /api/audit-events":                         {server.Administrator, "", 200, at("/api/audit-events", nil)},
-	"GET /api/deliveries":                          {server.Administrator, "", 200, at("/api/deliveries", nil)},
-	"GET /api/email":                               {server.Administrator, "", 200, at("/api/email", nil)},
-	"POST /api/email/test":                         {server.Administrator, "", 409, at("/api/email/test", nil)},
+	"GET /api/deliveries":                           {server.Administrator, "", 200, at("/api/deliveries", nil)},
+	"GET /api/email":                                {server.Administrator, "", 200, at("/api/email", nil)},
+	"POST /api/email/test":                          {server.Administrator, "", 409, at("/api/email/test", nil)},
 	// One that has ended, because who may cancel depends on whose it is: see TestCancel.
 	"POST /api/executions/{id}/cancel": {server.SignedIn, "", 404, at("/api/executions/{execution}/cancel", nil)},
 }

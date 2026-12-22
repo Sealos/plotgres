@@ -35,11 +35,11 @@ test("a user is added, changed, deactivated and gets a new password", async ({ p
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Users" }).click();
   await page.getByRole("button", { name: "Add user" }).click();
   await page.getByLabel("Name", { exact: true }).fill(name);
-  await page.getByLabel("Email").fill("admin@example.com");
+  await page.getByLabel("Email", { exact: true }).fill("admin@example.com");
   await page.getByLabel("Send the link by email").uncheck();
   await page.getByRole("dialog").getByRole("button", { name: "Add user" }).click();
   await expect(page.getByText("Another user has this email.")).toBeVisible();
-  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Email", { exact: true }).fill(email);
   await page.getByRole("dialog").getByRole("button", { name: "Add user" }).click();
   await expect(page.getByRole("button", { name: "Copy link" })).toBeFocused();
   const link = await takeLink(page, name);
