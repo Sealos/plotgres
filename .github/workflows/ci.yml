@@ -6,7 +6,7 @@ on:
   pull_request:
   push:
     branches: [master]
-    tags: ["v*"]
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
   workflow_dispatch: # The release workflow starts it, see release.yml.
 
 permissions:
@@ -91,41 +91,49 @@ jobs:
           cache-dependency-path: web/pnpm-lock.yaml
       - run: make -j4 --output-sync=target lint-web typecheck-web test-web build-web
 
+  # Each architecture is built and run on a machine of its own kind.
   image:
-    runs-on: ubuntu-24.04
+    name: image (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: &architectures
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: Build for amd64 and arm64
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          platforms: linux/amd64,linux/arm64
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-      - name: Load the amd64 image
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           load: true
           tags: plotgres:ci
+          cache-from: type=gha,scope=image-${{ matrix.arch }}
+          cache-to: type=gha,scope=image-${{ matrix.arch }},mode=max
       - run: scripts/smoke-test.sh plotgres:ci
 
-  # Publishes only what passed every check. Images from master are for trying out
-  # changes; "latest" always means the newest release.
-  publish:
+  # Publishes only what passed every check. The images have no tag until both
+  # architectures are there, so nobody gets half a version.
+  push-image:
+    name: push image (${{ matrix.arch }})
     if: >-
       github.repository == 'Sealos/plotgres' && github.event_name != 'pull_request' &&
       (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v'))
     needs: [lint, unit, integration, web, image]
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     permissions:
       contents: read
       packages: write
+    strategy:
+      matrix: *architectures
+    outputs:
+      amd64: ${{ steps.digest.outputs.amd64 }}
+      arm64: ${{ steps.digest.outputs.arm64 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -136,36 +144,77 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      # A fix for an older version must not take over "latest".
+      - id: metadata
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ghcr.io/sealos/plotgres
+          labels: |
+            org.opencontainers.image.title=Plotgres
+            org.opencontainers.image.description=Simply PostgreSQL analytics
+            org.opencontainers.image.licenses=LicenseRef-Apache-2.0-with-Commons-Clause
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          outputs: type=image,name=ghcr.io/sealos/plotgres,push-by-digest=true,name-canonical=true,push=true
+          labels: ${{ steps.metadata.outputs.labels }}
+          sbom: true
+          provenance: mode=max
+          cache-from: type=gha,scope=image-${{ matrix.arch }}
+      - id: digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: echo "${{ matrix.arch }}=$DIGEST" >>"$GITHUB_OUTPUT"
+
+  publish:
+    needs: push-image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # Tags that move must only move forward: not for a fix to an older version,
+      # and not when an older run is started again.
       - id: newest
         run: |
-          newest=$(git ls-remote --tags --refs origin 'v*' | sed 's|.*refs/tags/||' |
-            { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -V | tail -n 1)
-          [[ $GITHUB_REF == "refs/tags/$newest" ]] && newest=true || newest=false
-          echo "release=$newest" >>"$GITHUB_OUTPUT"
+          remote=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY
+          versions=$(git ls-remote --tags --refs "$remote" 'v*' | sed 's|.*refs/tags/||' |
+            { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -V)
+          minor=${GITHUB_REF_NAME%.*}
+          newest_minor=$({ grep -F "$minor." <<<"$versions" || true; } | tail -n 1)
+          tip=$(git ls-remote "$remote" refs/heads/master | cut -f 1)
+          is() { [[ $1 == "$2" ]] && echo true || echo false; }
+          {
+            echo "latest=$(is "$GITHUB_REF" "refs/tags/$(tail -n 1 <<<"$versions")")"
+            echo "minor=$(is "$GITHUB_REF" "refs/tags/$newest_minor")"
+            echo "edge=$(is "$GITHUB_REF $GITHUB_SHA" "refs/heads/master $tip")"
+          } | tee -a "$GITHUB_OUTPUT"
       - id: metadata
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ghcr.io/sealos/plotgres
           flavor: latest=false
           tags: |
-            type=raw,value=latest,enable=${{ steps.newest.outputs.release }}
+            type=raw,value=latest,enable=${{ steps.newest.outputs.latest }}
             type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=edge,branch=master
+            type=semver,pattern={{major}}.{{minor}},enable=${{ steps.newest.outputs.minor }}
+            type=raw,value=edge,enable=${{ steps.newest.outputs.edge }}
             type=sha,format=long,enable={{is_default_branch}}
-          labels: |
-            org.opencontainers.image.title=Plotgres
-            org.opencontainers.image.description=Simply PostgreSQL analytics
-            org.opencontainers.image.licenses=LicenseRef-Apache-2.0-with-Commons-Clause
-      - name: Build and push for amd64 and arm64
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.metadata.outputs.tags }}
-          labels: ${{ steps.metadata.outputs.labels }}
-          sbom: true
-          provenance: mode=max
-          cache-from: type=gha
+      - name: Tag the images of both architectures as one
+        env:
+          TAGS: ${{ steps.metadata.outputs.tags }}
+          AMD64: ${{ needs.push-image.outputs.amd64 }}
+          ARM64: ${{ needs.push-image.outputs.arm64 }}
+        run: |
+          image=ghcr.io/sealos/plotgres
+          [[ -n $AMD64 && -n $ARM64 && -n $TAGS ]]
+          mapfile -t tags <<<"$TAGS"
+          docker buildx imagetools create "${tags[@]/#/--tag=}" "$image@$AMD64" "$image@$ARM64"
+          docker buildx imagetools inspect "${tags[0]}"
