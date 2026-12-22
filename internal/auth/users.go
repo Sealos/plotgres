@@ -27,7 +27,7 @@ const (
 	minPasswordLength = 12
 	maxPasswordLength = 1000
 
-	userColumns = "id, email, name, role, active, created_at"
+	userColumns = "id, email, name, role, active, created_at, password_hash IS NOT NULL, last_sign_in_at"
 )
 
 type userBody struct {
@@ -37,6 +37,9 @@ type userBody struct {
 	Role      server.Role `json:"role"`
 	Active    bool        `json:"active"`
 	CreatedAt time.Time   `json:"created_at"`
+	// HasPassword is false until the person has chosen one with a link.
+	HasPassword  bool       `json:"has_password"`
+	LastSignInAt *time.Time `json:"last_sign_in_at"`
 }
 
 func scanUser(row pgx.CollectableRow) (userBody, error) {
@@ -49,12 +52,12 @@ type account struct {
 	role        server.Role
 }
 
-func newAccount(email, name string, role server.Role, password string) (account, error) {
+func newAccount(email, name string, role server.Role) (account, error) {
 	a := account{normalizeEmail(email), strings.TrimSpace(name), role}
 	if !validEmail(a.email) {
 		return account{}, errInvalidEmail
 	}
-	return a, errors.Join(checkName(a.name), checkRole(role), checkPassword(password))
+	return a, errors.Join(checkName(a.name), checkRole(role))
 }
 
 func normalizeEmail(email string) string { return strings.ToLower(strings.TrimSpace(email)) }
@@ -97,29 +100,48 @@ func checkPasswordSize(password string) error {
 	return nil
 }
 
-func insertUser(ctx context.Context, tx pgx.Tx, a account, passwordHash string) (userBody, error) {
+// insertUser adds a user without a password if passwordHash is nil.
+func insertUser(ctx context.Context, tx pgx.Tx, a account, passwordHash *string) (userBody, error) {
 	rows, _ := tx.Query(ctx, `
 		INSERT INTO plotgres.users (email, name, role, password_hash) VALUES ($1, $2, $3, $4)
 		RETURNING `+userColumns, a.email, a.name, a.role, passwordHash)
 	user, err := pgx.CollectExactlyOneRow(rows, scanUser)
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.ConstraintName == "users_email_key" {
-		return userBody{}, errEmailTaken
-	}
 	if err != nil {
-		return userBody{}, fmt.Errorf("insert user: %w", err)
+		return userBody{}, emailTakenOr(err, "insert user")
 	}
 	return user, nil
 }
 
-// asAdministrator runs a change to users. It locks the active administrators,
-// which makes such changes run one after the other, and checks that the actor is
-// still one of them. administrators are their identifiers.
+func emailTakenOr(err error, action string) error {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.ConstraintName == "users_email_key" {
+		return errEmailTaken
+	}
+	return fmt.Errorf("%s: %w", action, err)
+}
+
+// lockUser makes changes to one user and to what belongs to them run one after
+// the other.
+func lockUser(ctx context.Context, tx pgx.Tx, id string) error {
+	tag, err := tx.Exec(ctx, "SELECT FROM plotgres.users WHERE id = $1 FOR UPDATE", id)
+	if err != nil {
+		return fmt.Errorf("lock user: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return errUserNotFound
+	}
+	return nil
+}
+
+// asAdministrator runs a change to users. It locks the administrators who can sign
+// in, which makes such changes run one after the other, and checks that the actor
+// is still one of them. administrators are their identifiers. Someone who has not
+// chosen a password yet does not count, because the link for it can expire.
 func (s *Service) asAdministrator(ctx context.Context, change func(tx pgx.Tx, administrators []string) error) error {
 	actor := server.CurrentUser(ctx).ID
 	return store.InTx(ctx, s.db, func(tx pgx.Tx) error {
 		rows, _ := tx.Query(ctx, `
-			SELECT id FROM plotgres.users WHERE role = 'administrator' AND active ORDER BY id FOR UPDATE`)
+			SELECT id FROM plotgres.users WHERE role = 'administrator' AND active AND password_hash IS NOT NULL ORDER BY id FOR UPDATE`)
 		administrators, err := pgx.CollectRows(rows, pgx.RowTo[string])
 		if err != nil {
 			return fmt.Errorf("lock administrators: %w", err)
@@ -143,47 +165,70 @@ func (s *Service) listUsers(w http.ResponseWriter, r *http.Request) {
 	}{users})
 }
 
+// createUser returns a link to choose a password, unless the request has one.
 func (s *Service) createUser(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Email    string      `json:"email"`
 		Name     string      `json:"name"`
 		Role     server.Role `json:"role"`
-		Password string      `json:"password"`
+		Password *string     `json:"password"`
 	}
 	if !server.ReadJSON(w, r, &input) {
 		return
 	}
-	user, err := func() (user userBody, err error) {
-		account, err := newAccount(input.Email, input.Name, input.Role, input.Password)
+	var created struct {
+		userBody
+		PasswordLink *passwordLink `json:"password_link,omitempty"`
+	}
+	ctx := r.Context()
+	err := func() error {
+		account, err := newAccount(input.Email, input.Name, input.Role)
 		if err != nil {
-			return userBody{}, err
+			return err
 		}
-		passwordHash, err := s.hasher.hash(r.Context(), input.Password)
-		if err != nil {
-			return userBody{}, err
+		var passwordHash *string
+		if input.Password != nil {
+			if err := checkPassword(*input.Password); err != nil {
+				return err
+			}
+			hash, err := s.hasher.hash(ctx, *input.Password)
+			if err != nil {
+				return err
+			}
+			passwordHash = &hash
 		}
-		err = s.asAdministrator(r.Context(), func(tx pgx.Tx, _ []string) error {
-			user, err = insertUser(r.Context(), tx, account, passwordHash)
+		return s.asAdministrator(ctx, func(tx pgx.Tx, _ []string) error {
+			if created.userBody, err = insertUser(ctx, tx, account, passwordHash); err != nil || passwordHash != nil {
+				return err
+			}
+			link, err := createPasswordLink(ctx, tx, created.ID)
+			created.PasswordLink = &link
 			return err
 		})
-		return user, err
 	}()
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	s.info(r, "user created", actor(r), slog.String("user_id", user.ID), slog.String("role", string(user.Role)))
-	server.WriteJSON(w, http.StatusCreated, user)
+	s.info(r, "user created", actor(r), slog.String("user_id", created.ID), slog.String("role", string(created.Role)))
+	server.WriteJSON(w, http.StatusCreated, created)
 }
 
 // userChange holds the fields to change; nil ones stay as they are.
 type userChange struct {
+	Email  *string      `json:"email"`
 	Name   *string      `json:"name"`
 	Role   *server.Role `json:"role"`
 	Active *bool        `json:"active"`
 }
 
 func (c userChange) validate() error {
+	if c.Email != nil {
+		*c.Email = normalizeEmail(*c.Email)
+		if !validEmail(*c.Email) {
+			return errInvalidEmail
+		}
+	}
 	if c.Name != nil {
 		*c.Name = strings.TrimSpace(*c.Name)
 		if err := checkName(*c.Name); err != nil {
@@ -221,7 +266,7 @@ func (s *Service) updateUser(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) changeUser(r *http.Request, change userChange) (user userBody, err error) {
-	id, err := pathID(r)
+	id, err := pathID(r, errUserNotFound)
 	if err != nil {
 		return userBody{}, err
 	}
@@ -235,14 +280,14 @@ func (s *Service) changeUser(r *http.Request, change userChange) (user userBody,
 		}
 		rows, _ := tx.Query(ctx, `
 			UPDATE plotgres.users
-			SET name = coalesce($2, name), role = coalesce($3, role), active = coalesce($4, active)
+			SET name = coalesce($2, name), role = coalesce($3, role), active = coalesce($4, active), email = coalesce($5, email)
 			WHERE id = $1
-			RETURNING `+userColumns, id, change.Name, change.Role, change.Active)
+			RETURNING `+userColumns, id, change.Name, change.Role, change.Active, change.Email)
 		if user, err = pgx.CollectExactlyOneRow(rows, scanUser); err != nil {
-			return notFoundOr(err, "update user")
+			return emailTakenOr(notFoundOr(err, "update user"), "change user")
 		}
 		if change.deactivates() {
-			return revokeSessions(ctx, tx, id)
+			return revokeAccess(ctx, tx, id)
 		}
 		return nil
 	})
@@ -256,10 +301,7 @@ func (s *Service) setUserPassword(w http.ResponseWriter, r *http.Request) {
 	if !server.ReadJSON(w, r, &input) {
 		return
 	}
-	id, err := pathID(r)
-	if err == nil && id == server.CurrentUser(r.Context()).ID {
-		err = errOwnPassword
-	}
+	id, err := otherUserID(r)
 	if err == nil {
 		err = checkPassword(input.Password)
 	}
@@ -287,18 +329,56 @@ func (s *Service) replacePassword(ctx context.Context, id, password string) erro
 		if tag.RowsAffected() == 0 {
 			return errUserNotFound
 		}
-		return revokeSessions(ctx, tx, id)
+		return revokeAccess(ctx, tx, id)
 	})
+}
+
+// revokeAccess ends the sessions of a user and the link to choose a password. As
+// revokeSessions, it must run after the statement that changes the user.
+func revokeAccess(ctx context.Context, tx pgx.Tx, id string) error {
+	if _, err := tx.Exec(ctx, "DELETE FROM plotgres.password_links WHERE user_id = $1", id); err != nil {
+		return fmt.Errorf("delete password link: %w", err)
+	}
+	return revokeSessions(ctx, tx, id)
+}
+
+func (s *Service) endUserSessions(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	id, err := pathID(r, errUserNotFound)
+	if err == nil {
+		err = s.asAdministrator(ctx, func(tx pgx.Tx, _ []string) error {
+			if err := lockUser(ctx, tx, id); err != nil {
+				return err
+			}
+			return revokeSessions(ctx, tx, id)
+		})
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.info(r, "sessions ended by an administrator", actor(r), slog.String("user_id", id))
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // pathID returns the canonical form, because the path can write a UUID in
 // several ways and it is compared with others.
-func pathID(r *http.Request) (string, error) {
+func pathID(r *http.Request, missing error) (string, error) {
 	var id pgtype.UUID
 	if err := id.Scan(r.PathValue("id")); err != nil {
-		return "", errUserNotFound
+		return "", missing
 	}
 	return id.String(), nil
+}
+
+// otherUserID is for changes of a password without the current one, which a
+// stolen session must not be able to make to its own user.
+func otherUserID(r *http.Request) (string, error) {
+	id, err := pathID(r, errUserNotFound)
+	if err == nil && id == server.CurrentUser(r.Context()).ID {
+		return "", errOwnPassword
+	}
+	return id, err
 }
 
 func notFoundOr(err error, action string) error {

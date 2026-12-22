@@ -128,8 +128,11 @@ func (s *Service) setUp(ctx context.Context, input setupInput) (user userBody, s
 	if err := checkSetup(ctx, s.db, token); err != nil {
 		return userBody{}, "", err
 	}
-	account, err := newAccount(input.Email, input.Name, server.RoleAdministrator, input.Password)
+	account, err := newAccount(input.Email, input.Name, server.RoleAdministrator)
 	if err != nil {
+		return userBody{}, "", err
+	}
+	if err := checkPassword(input.Password); err != nil {
 		return userBody{}, "", err
 	}
 	passwordHash, err := s.hasher.hash(ctx, input.Password)
@@ -146,7 +149,7 @@ func (s *Service) setUp(ctx context.Context, input setupInput) (user userBody, s
 		if _, err := tx.Exec(ctx, "UPDATE plotgres.instance_settings SET setup_token_hash = NULL"); err != nil {
 			return err
 		}
-		if user, err = insertUser(ctx, tx, account, passwordHash); err != nil {
+		if user, err = insertUser(ctx, tx, account, &passwordHash); err != nil {
 			return err
 		}
 		session, err = createSession(ctx, tx, user.ID, passwordHash)

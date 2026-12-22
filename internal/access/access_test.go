@@ -32,8 +32,8 @@ func TestEffectiveLevel(t *testing.T) {
 		for role, want := range map[server.Role]Level{
 			server.RoleAdministrator: test.administrator, server.RoleEditor: test.editor, server.RoleViewer: test.viewer, "": None,
 		} {
-			if got := effective(role, test.byDefault, grant); got != want {
-				t.Errorf("effective(%q, default %s, grant %q) = %s, want %s", role, test.byDefault, test.grant, got, want)
+			if got := Effective(role, test.byDefault, grant); got != want {
+				t.Errorf("Effective(%q, default %s, grant %q) = %s, want %s", role, test.byDefault, test.grant, got, want)
 			}
 		}
 	}

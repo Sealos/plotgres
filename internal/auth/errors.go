@@ -8,18 +8,21 @@ import (
 )
 
 var (
-	errInvalidCredentials = &server.APIError{Status: http.StatusUnauthorized, Code: "invalid_credentials", Message: "The email or the password is wrong."}
-	errInvalidSetupToken  = &server.APIError{Status: http.StatusForbidden, Code: "invalid_setup_token", Message: "The setup token is wrong. The newest one is in the server log."}
-	errWrongPassword      = &server.APIError{Status: http.StatusForbidden, Code: "wrong_password", Message: "The current password is wrong."}
-	errTooManyAttempts    = &server.APIError{Status: http.StatusTooManyRequests, Code: "too_many_attempts", Message: "Too many failed attempts. Wait a moment and try again."}
-	errTooManyParallel    = &server.APIError{Status: http.StatusTooManyRequests, Code: "too_many_parallel_attempts", Message: "Too many attempts from this address at the same time. Try again in a moment."}
-	errBusy               = &server.APIError{Status: http.StatusServiceUnavailable, Code: "busy", Message: "The server is busy. Try again in a moment."}
+	errInvalidCredentials  = &server.APIError{Status: http.StatusUnauthorized, Code: "invalid_credentials", Message: "The email or the password is wrong."}
+	errInvalidSetupToken   = &server.APIError{Status: http.StatusForbidden, Code: "invalid_setup_token", Message: "The setup token is wrong. The newest one is in the server log."}
+	errInvalidPasswordLink = &server.APIError{Status: http.StatusForbidden, Code: "invalid_password_link", Message: "This link does not work any more. It works once and for a limited time. Ask an administrator for a new one."}
+	errWrongPassword       = &server.APIError{Status: http.StatusForbidden, Code: "wrong_password", Message: "The current password is wrong."}
+	errTooManyAttempts     = &server.APIError{Status: http.StatusTooManyRequests, Code: "too_many_attempts", Message: "Too many failed attempts. Wait a moment and try again."}
+	errTooManyParallel     = &server.APIError{Status: http.StatusTooManyRequests, Code: "too_many_parallel_attempts", Message: "Too many attempts from this address at the same time. Try again in a moment."}
+	errBusy                = &server.APIError{Status: http.StatusServiceUnavailable, Code: "busy", Message: "The server is busy. Try again in a moment."}
 
 	errSetupComplete     = &server.APIError{Status: http.StatusConflict, Code: "setup_complete", Message: "Plotgres is already set up. Sign in instead."}
 	errEmailTaken        = &server.APIError{Status: http.StatusConflict, Code: "email_taken", Message: "Another user has this email."}
 	errLastAdministrator = &server.APIError{Status: http.StatusConflict, Code: "last_administrator", Message: "This is the last active administrator. Make someone else an administrator first."}
 	errNotAdministrator  = &server.APIError{Status: http.StatusForbidden, Code: "forbidden", Message: "Your role does not allow this."}
 	errOwnPassword       = &server.APIError{Status: http.StatusForbidden, Code: "own_password", Message: "Change your own password at /api/account/password, which asks for the current one."}
+	errUserInactive      = &server.APIError{Status: http.StatusConflict, Code: "user_inactive", Message: "This user is deactivated. Activate the user first."}
+	errSessionNotFound   = &server.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "There is no such session. It may have ended already."}
 	errUserNotFound      = &server.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "There is no such user."}
 
 	errInvalidEmail    = &server.APIError{Status: http.StatusUnprocessableEntity, Code: "invalid_email", Message: "Enter a valid email address."}
@@ -30,7 +33,7 @@ var (
 
 // isRejection reports whether err means that a wrong secret was given.
 func isRejection(err error) bool {
-	return errors.Is(err, errInvalidCredentials) || errors.Is(err, errInvalidSetupToken)
+	return errors.Is(err, errInvalidCredentials) || errors.Is(err, errInvalidSetupToken) || errors.Is(err, errInvalidPasswordLink)
 }
 
 func (s *Service) fail(w http.ResponseWriter, r *http.Request, err error) {

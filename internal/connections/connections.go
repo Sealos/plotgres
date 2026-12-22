@@ -58,6 +58,8 @@ func (s *Service) Routes() []server.Route {
 		{Method: http.MethodGet, Path: "/api/connections/{id}/grants", Access: server.Administrator, Handler: http.HandlerFunc(s.listGrants)},
 		{Method: http.MethodPut, Path: "/api/connections/{id}/grants/{user_id}", Access: server.Administrator, Handler: http.HandlerFunc(s.setGrant)},
 		{Method: http.MethodDelete, Path: "/api/connections/{id}/grants/{user_id}", Access: server.Administrator, Handler: http.HandlerFunc(s.deleteGrant)},
+		// The same from the other side: everything that one user may use.
+		{Method: http.MethodGet, Path: "/api/users/{id}/connections", Access: server.Administrator, Handler: http.HandlerFunc(s.listOfUser)},
 	}
 }
 

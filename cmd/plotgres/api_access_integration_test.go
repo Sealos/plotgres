@@ -3,6 +3,7 @@
 package main
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -15,7 +16,7 @@ import (
 type scene struct {
 	connection, question, dashboard, card string
 	other                                 *person
-	execution                             string // of the other person, running
+	execution, session                    string // of the other person, the first one running
 }
 
 type request struct {
@@ -36,27 +37,37 @@ type policy struct {
 func at(path string, body any) func(*api, scene) request {
 	return func(_ *api, s scene) request {
 		return request{strings.NewReplacer("{connection}", s.connection, "{question}", s.question, "{dashboard}", s.dashboard,
-			"{card}", s.card, "{user}", s.other.id, "{execution}", s.execution).Replace(path), body}
+			"{card}", s.card, "{user}", s.other.id, "{execution}", s.execution, "{session}", s.session).Replace(path), body}
 	}
 }
 
 var policies = map[string]policy{
-	"GET /api/setup":                   {server.Public, "", 200, at("/api/setup", nil)},
-	"POST /api/setup":                  {server.Public, "", 409, at("/api/setup", object{})},
-	"POST /api/session":                {server.Public, "", 401, at("/api/session", object{})},
-	"DELETE /api/session":              {server.Public, "", 204, at("/api/session", nil)},
-	"GET /api/account":                 {server.SignedIn, "", 200, at("/api/account", nil)},
-	"PUT /api/account/password":        {server.SignedIn, "", 422, at("/api/account/password", object{})},
-	"GET /api/users":                   {server.Administrator, "", 200, at("/api/users", nil)},
-	"POST /api/users":                  {server.Administrator, "", 422, at("/api/users", object{})},
-	"PATCH /api/users/{id}":            {server.Administrator, "", 422, at("/api/users/{user}", object{"role": "king"})},
-	"PUT /api/users/{id}/password":     {server.Administrator, "", 422, at("/api/users/{user}/password", object{})},
-	"GET /api/connections":             {server.SignedIn, "", 200, at("/api/connections", nil)},
-	"GET /api/connections/{id}":        {server.SignedIn, access.View, 200, at("/api/connections/{connection}", nil)},
-	"POST /api/connections":            {server.Administrator, "", 201, func(a *api, _ scene) request { return request{"/api/connections", a.settings} }},
-	"POST /api/connections/test":       {server.Administrator, "", 200, func(a *api, _ scene) request { return request{"/api/connections/test", a.settings} }},
-	"DELETE /api/connections/{id}":     {server.Administrator, "", 409, at("/api/connections/{connection}", nil)},
-	"GET /api/connections/{id}/grants": {server.Administrator, "", 200, at("/api/connections/{connection}/grants", nil)},
+	"GET /api/setup":               {server.Public, "", 200, at("/api/setup", nil)},
+	"POST /api/setup":              {server.Public, "", 409, at("/api/setup", object{})},
+	"POST /api/session":            {server.Public, "", 401, at("/api/session", object{})},
+	"DELETE /api/session":          {server.Public, "", 204, at("/api/session", nil)},
+	"GET /api/account":             {server.SignedIn, "", 200, at("/api/account", nil)},
+	"PATCH /api/account":           {server.SignedIn, "", 422, at("/api/account", object{})},
+	"GET /api/account/sessions":    {server.SignedIn, "", 200, at("/api/account/sessions", nil)},
+	"DELETE /api/account/sessions": {server.SignedIn, "", 204, at("/api/account/sessions", nil)},
+	// Someone else's.
+	"DELETE /api/account/sessions/{id}":  {server.SignedIn, "", 404, at("/api/account/sessions/{session}", nil)},
+	"POST /api/password-link/check":      {server.Public, "", 400, at("/api/password-link/check", object{"token": 1})},
+	"POST /api/password-link":            {server.Public, "", 422, at("/api/password-link", object{})},
+	"PUT /api/account/password":          {server.SignedIn, "", 422, at("/api/account/password", object{})},
+	"GET /api/users":                     {server.Administrator, "", 200, at("/api/users", nil)},
+	"POST /api/users":                    {server.Administrator, "", 422, at("/api/users", object{})},
+	"PATCH /api/users/{id}":              {server.Administrator, "", 422, at("/api/users/{user}", object{"role": "king"})},
+	"PUT /api/users/{id}/password":       {server.Administrator, "", 422, at("/api/users/{user}/password", object{})},
+	"POST /api/users/{id}/password-link": {server.Administrator, "", 201, at("/api/users/{user}/password-link", nil)},
+	"DELETE /api/users/{id}/sessions":    {server.Administrator, "", 204, at("/api/users/{user}/sessions", nil)},
+	"GET /api/users/{id}/connections":    {server.Administrator, "", 200, at("/api/users/{user}/connections", nil)},
+	"GET /api/connections":               {server.SignedIn, "", 200, at("/api/connections", nil)},
+	"GET /api/connections/{id}":          {server.SignedIn, access.View, 200, at("/api/connections/{connection}", nil)},
+	"POST /api/connections":              {server.Administrator, "", 201, func(a *api, _ scene) request { return request{"/api/connections", a.settings} }},
+	"POST /api/connections/test":         {server.Administrator, "", 200, func(a *api, _ scene) request { return request{"/api/connections/test", a.settings} }},
+	"DELETE /api/connections/{id}":       {server.Administrator, "", 409, at("/api/connections/{connection}", nil)},
+	"GET /api/connections/{id}/grants":   {server.Administrator, "", 200, at("/api/connections/{connection}/grants", nil)},
 	"PUT /api/connections/{id}": {server.Administrator, "", 200, func(a *api, s scene) request {
 		return request{"/api/connections/" + s.connection, a.settings}
 	}},
@@ -182,6 +193,7 @@ func (a *api) scene() scene {
 	s.dashboard, s.card = dashboard["id"].(string), cardsOf(dashboard)[0]["id"].(string)
 	s.execution = scan[string](a.t, a.metadata, `INSERT INTO plotgres.executions (id, user_id, connection_id, kind, sql)
 		VALUES (gen_random_uuid(), $1, $2, 'sql', 'SELECT 1') RETURNING id::text`, s.other.id, s.connection)
+	s.session = scan[string](a.t, a.metadata, "SELECT id::text FROM plotgres.sessions WHERE user_id = $1", s.other.id)
 	return s
 }
 
@@ -262,4 +274,42 @@ func TestGrantsApplyToTheNextRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	editor.send("POST", "/api/connections/"+connection+"/run", object{"sql": "SELECT 1"}).wantError(http.StatusForbidden, "forbidden")
+}
+
+func TestConnectionsOfAUser(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	byDefault := map[string]string{}
+	for _, level := range []string{"none", "sql", "view"} {
+		created := a.admin.send("POST", "/api/connections", with(with(a.settings, "name", "Default "+level), "default_access", level)).want(http.StatusCreated)
+		byDefault[level] = created.decode()["id"].(string)
+	}
+	viewer, editor := a.person("Viewer", server.RoleViewer), a.person("Editor", server.RoleEditor)
+	a.grant(byDefault["none"], editor, access.SQL)
+	a.grant(byDefault["view"], editor, access.None)
+
+	for _, test := range []struct {
+		who  *person
+		want string
+	}{
+		// In the order of their names: the grant, and what follows from all of it.
+		{editor, "Default none: sql sql, Default sql: <nil> sql, Default view: none none"},
+		{viewer, "Default none: <nil> none, Default sql: <nil> view, Default view: <nil> view"},
+		{a.admin, "Default none: <nil> sql, Default sql: <nil> sql, Default view: <nil> sql"},
+	} {
+		var got []string
+		for _, item := range a.admin.send("GET", "/api/users/"+test.who.id+"/connections", nil).want(http.StatusOK).decode()["connections"].([]any) {
+			c := item.(object)
+			if c["id"] != byDefault[c["default_access"].(string)] || len(c) != 5 {
+				t.Errorf("connection = %v", c)
+			}
+			got = append(got, fmt.Sprintf("%v: %v %v", c["name"], c["grant"], c["access"]))
+		}
+		if got := strings.Join(got, ", "); got != test.want {
+			t.Errorf("%s: %s, want %s", test.who.email, got, test.want)
+		}
+	}
+	for _, id := range []string{"00000000-0000-4000-8000-000000000000", "x"} {
+		a.admin.send("GET", "/api/users/"+id+"/connections", nil).wantError(http.StatusNotFound, "not_found")
+	}
 }

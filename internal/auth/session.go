@@ -70,16 +70,17 @@ func (s *Service) clearSession(w http.ResponseWriter) {
 }
 
 // createSession starts a session if the user is still active and still has the
-// password that was checked. Locking the row makes a concurrent password change
+// password that was checked. Updating the row, which locks it, makes a concurrent password change
 // or deactivation either prevent the session or revoke it.
 func createSession(ctx context.Context, tx pgx.Tx, userID, passwordHash string) (token string, err error) {
 	token = newToken()
 	tag, err := tx.Exec(ctx, `
+		WITH signed_in AS (
+			UPDATE plotgres.users SET last_sign_in_at = now()
+			WHERE id = $3 AND active AND password_hash = $4
+			RETURNING id)
 		INSERT INTO plotgres.sessions (token_hash, user_id, expires_at)
-		SELECT $1, id, now() + $2::interval
-		FROM plotgres.users
-		WHERE id = $3 AND active AND password_hash = $4
-		FOR SHARE`,
+		SELECT $1, id, now() + $2::interval FROM signed_in`,
 		hashToken(token), sessionLifetime, userID, passwordHash)
 	if err != nil {
 		return "", fmt.Errorf("create session: %w", err)
@@ -97,6 +98,15 @@ func revokeSessions(ctx context.Context, tx pgx.Tx, userID string) error {
 		return fmt.Errorf("revoke sessions: %w", err)
 	}
 	return nil
+}
+
+// sessionHash is what the request's own session is stored as.
+func (s *Service) sessionHash(r *http.Request) []byte {
+	cookie, err := r.Cookie(s.cookieName())
+	if err != nil {
+		return nil // Not on a route that needs a session.
+	}
+	return hashToken(cookie.Value)
 }
 
 // Authenticate finds the user of the request's session.
@@ -139,7 +149,7 @@ func (s *Service) Authenticate(r *http.Request) (server.User, error) {
 	return user, nil
 }
 
-// CleanUp deletes ended sessions until ctx ends. Every instance can run it.
+// CleanUp deletes ended sessions and expired password links until ctx ends. Every instance can run it.
 func (s *Service) CleanUp(ctx context.Context) {
 	for {
 		deleted, err := s.deleteEndedSessions(ctx)
@@ -147,6 +157,9 @@ func (s *Service) CleanUp(ctx context.Context) {
 			s.logger.LogAttrs(ctx, slog.LevelError, "session cleanup failed", slog.Any("error", err))
 		} else if deleted > 0 {
 			s.logger.LogAttrs(ctx, slog.LevelInfo, "ended sessions deleted", slog.Int64("count", deleted))
+		}
+		if err := s.deleteExpiredLinks(ctx); err != nil && ctx.Err() == nil {
+			s.logger.LogAttrs(ctx, slog.LevelError, "password link cleanup failed", slog.Any("error", err))
 		}
 		if sleep(ctx, cleanupInterval) != nil {
 			return
@@ -175,4 +188,13 @@ func (s *Service) deleteEndedSessions(ctx context.Context) (total int64, err err
 			return total, nil
 		}
 	}
+}
+
+func (s *Service) deleteExpiredLinks(ctx context.Context) error {
+	return store.InTx(ctx, s.db, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `
+			DELETE FROM plotgres.password_links WHERE user_id IN (
+				SELECT user_id FROM plotgres.password_links WHERE expires_at <= now() FOR UPDATE SKIP LOCKED)`)
+		return err
+	})
 }

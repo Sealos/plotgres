@@ -21,6 +21,6 @@ The MVP needs local accounts without an external identity provider, and must run
 
 ## Consequences
 
-- Password reset is done by an administrator, because the MVP sends no email.
+- Password reset is done by an administrator, because the MVP sends no email. They get a one-time link, not a password, so only the person knows it. The link is a random 256-bit token in the fragment of the address, stored as a SHA-256 hash, and a user who has one has no password.
 - Single sign-on can be added later as another way to create a session.
 - The client address is read from proxy headers only when trusted proxies are configured.
