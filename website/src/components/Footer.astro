@@ -1,0 +1,42 @@
+---
+import { base, repository, sourceUrl } from "../site.ts";
+---
+
+<footer>
+  <div>
+    <p>
+      Plotgres is source-available under the <a href={sourceUrl("LICENSE")}>Apache License 2.0 with the Commons Clause</a>.
+    </p>
+    <p>This website has no cookies and no tracking, and loads nothing from other hosts.</p>
+    <nav aria-label="Footer">
+      <a href={`${base}installation/`}>Installation</a>
+      <a href={`${base}security/`}>Security</a>
+      <a href={`${base}development/`}>Development</a>
+      <a href={repository}>Source code</a>
+      <a href={`${repository}/issues`}>Issues</a>
+    </nav>
+  </div>
+</footer>
+
+<style>
+  footer {
+    border-top: 1px solid var(--color-control-border);
+    color: var(--color-text-muted);
+    font-size: 0.9375rem;
+  }
+
+  div {
+    display: grid;
+    gap: var(--space-2);
+    max-width: var(--page-width);
+    margin-inline: auto;
+    padding: var(--space-6) var(--page-margin) var(--space-7);
+  }
+
+  nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-5);
+    margin-top: var(--space-2);
+  }
+</style>

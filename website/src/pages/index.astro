@@ -1,0 +1,453 @@
+---
+import { Code } from "astro-expressive-code/components";
+
+import chartsDark from "../assets/charts-dark.webp";
+import chartsLight from "../assets/charts-light.webp";
+import tableDark from "../assets/table-dark.webp";
+import tableLight from "../assets/table-light.webp";
+import Screenshot from "../components/Screenshot.astro";
+import Stack from "../components/Stack.astro";
+import { example } from "../examples.ts";
+import Page from "../layouts/Page.astro";
+import { base, repository, sourceUrl, tagline } from "../site.ts";
+
+const page = (path: string) => `${base}${path}/`;
+const issue = (number: number) => `${repository}/issues/${number}`;
+
+const audience = [
+  ["Developers", "Write SQL with parameters, read the query plan, and keep the result as a chart. Run one container next to the database you already have."],
+  ["Analysts", "Save questions, arrange them on a dashboard, and filter the whole dashboard at once. Share it with a link that you can take back."],
+  ["People who do not write SQL", "Choose a table, then filter and group it in a form. Plotgres writes the SQL. You get a table and a chart."],
+];
+
+const design = [
+  {
+    name: "One container",
+    state: "Today",
+    text: "The server, its API and the web app are one program in one image. It runs without a shell and as a user without privileges.",
+    link: ["Installation", page("installation")],
+  },
+  {
+    name: "Only PostgreSQL",
+    state: "Today",
+    text: "Version 14 and later. There is no layer for other databases, so nothing hides what PostgreSQL can do: its types, its query plans, its own way to cancel a query.",
+    link: ["How queries run", page("adr/0005-query-execution")],
+  },
+  {
+    name: "No Redis, no message broker",
+    state: "Today",
+    text: "Users, sessions and settings live in one PostgreSQL schema. One backup covers everything except the encryption key.",
+    link: ["Metadata storage", page("adr/0004-metadata-storage")],
+  },
+  {
+    name: "Read-only by default",
+    state: "Planned",
+    text: "Every query will run in a read-only transaction that is rolled back. The role that you give to Plotgres remains the real limit, and the documentation shows how to create one.",
+    link: ["A read-only role", `${page("security")}#a-read-only-role-for-your-data`],
+  },
+  {
+    name: "Small images",
+    state: "Today",
+    text: "The download is 5.7 MB for amd64 and 5.3 MB for arm64. Measured in the registry on 22 December 2026, for the image named edge.",
+    link: ["Container images", `${page("development")}#container-images`],
+  },
+];
+
+const milestones = [
+  ["M0", "Foundations"],
+  ["M1", "First query to dashboard"],
+  ["M2", "Schema, SQL, builder"],
+  ["M3", "Charts and sharing"],
+  ["M4", "Permissions and logs"],
+  ["M5", "First full release"],
+];
+const current = "M1";
+
+const secrets = example("installation.md", "test -e .env");
+const compose = example("installation.md", "services:");
+const start = example("installation.md", "docker compose up");
+---
+
+<Page title={`Plotgres: ${tagline}`} path="">
+  <section class="hero">
+    <div>
+      <h1>{tagline}</h1>
+      <p class="lead">
+        Plotgres is a tool to ask questions of a PostgreSQL database, draw the answers as charts, and share them on
+        dashboards. You run it yourself: one container, and one
+        PostgreSQL database.
+      </p>
+      <p class="honest">
+        <strong>It is in early development.</strong> You can install the server today, but queries, charts and dashboards are
+        not in it yet. <a href="#status">See what works</a>.
+      </p>
+      <p class="actions">
+        <a class="button" href="#try">Try the early version</a>
+        <a href={page("installation")}>Read the documentation</a>
+      </p>
+    </div>
+    <Stack />
+  </section>
+
+  <section aria-labelledby="interface">
+    <h2 id="interface">The interface so far</h2>
+    <p>
+      These are real screenshots of parts that are built, with made-up data. They are not connected to a database yet, so you
+      find them in the source code and not in the published image.
+    </p>
+    <figure>
+      <Screenshot
+        light={chartsLight}
+        dark={chartsDark}
+        alt="Four charts in Plotgres: orders per day as lines, the same as stacked areas, orders by product as a pie, and price and cost by weight as dots. Each has a legend and a button to show it as a table."
+        sizes="(width < 76rem) 88vw, 65rem"
+        crop={{ ratio: "515 / 740", position: "25%" }}
+      />
+      <figcaption>Charts. Each one can also be shown as a table, and says when values are missing.</figcaption>
+    </figure>
+    <figure class="narrow">
+      <Screenshot
+        light={tableLight}
+        dark={tableDark}
+        alt="A results table in Plotgres with recent orders. The header shows the PostgreSQL type of each column, such as bigint, numeric and timestamp with time zone. A missing total is marked NULL."
+        sizes="50rem"
+        crop={{ ratio: "1", position: "23%" }}
+      />
+      <figcaption>
+        Results. Columns keep their PostgreSQL types, large numbers are not rounded, and NULL does not look like an empty text.
+      </figcaption>
+    </figure>
+  </section>
+
+  <section aria-labelledby="audience">
+    <h2 id="audience">Who it is for</h2>
+    <p>One tool for the whole team. This is what the first full version is planned to do for you.</p>
+    <dl class="rows">
+      {
+        audience.map(([who, what]) => (
+          <div>
+            <dt>{who}</dt>
+            <dd>{what}</dd>
+          </div>
+        ))
+      }
+    </dl>
+  </section>
+
+  <section aria-labelledby="design">
+    <h2 id="design">Different by design</h2>
+    <p>Each of these is a decision with a reason, and the reasons are public.</p>
+    <dl class="rows">
+      {
+        design.map(({ name, state, text, link: [label, href] }) => (
+          <div>
+            <dt>
+              {name}
+              <span class:list={["state", { planned: state === "Planned" }]}>{state}</span>
+            </dt>
+            <dd>
+              {text} <a href={href}>{label}</a>
+            </dd>
+          </div>
+        ))
+      }
+    </dl>
+  </section>
+
+  <section aria-labelledby="status">
+    <h2 id="status">What works today</h2>
+    <div class="columns">
+      <div>
+        <h3>In the image</h3>
+        <ul>
+          <li>The server starts, creates its tables and updates them.</li>
+          <li>The first administrator is created with a one-time token.</li>
+          <li>Users with three roles, sign-in, sessions, and protection against guessed passwords. You use them through the HTTP API.</li>
+          <li>A web page that shows the status of the server.</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Built, not connected yet</h3>
+        <ul>
+          <li>Reading the tables, columns and keys of a database.</li>
+          <li>Charts and the results table.</li>
+          <li>The screens to sign in, to set up Plotgres and to add a database.</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Next</h3>
+        <ul>
+          <li><a href={issue(7)}>Connect a PostgreSQL database</a></li>
+          <li><a href={issue(8)}>Run and cancel queries</a></li>
+          <li><a href={issue(9)}>Save a chart to a dashboard, in the browser</a></li>
+        </ul>
+      </div>
+    </div>
+    <ol class="milestones" aria-label="Milestones">
+      {
+        milestones.map(([number, name]) => (
+          <li aria-current={number === current ? "step" : undefined}>
+            <span class="number">{number}</span>
+            <span>{name}</span>
+            {number === current && <span class="now">We are here</span>}
+          </li>
+        ))
+      }
+    </ol>
+    <p>The <a href={page("roadmap")}>roadmap</a> says when each milestone is done. There are no dates.</p>
+  </section>
+
+  <section aria-labelledby="try">
+    <h2 id="try">Try the early version</h2>
+    <p>
+      You need Docker with Compose. The image <code>edge</code> is built from the newest commit: it can break, and an update can
+      need an empty database.
+    </p>
+    <ol class="steps">
+      <li>
+        <p>Create two secrets in an empty folder.</p>
+        <Code code={secrets} lang="sh" frame="none" />
+      </li>
+      <li>
+        <p>Save this as <code>compose.yaml</code>.</p>
+        <Code code={compose} lang="yaml" frame="none" />
+      </li>
+      <li>
+        <p>Start Plotgres and its PostgreSQL.</p>
+        <Code code={start} lang="sh" frame="none" />
+      </li>
+    </ol>
+    <p>
+      Then open <code>http://localhost:8080</code>, which shows that the server is ready. The documentation explains how to
+      <a href={`${page("installation")}#create-the-administrator`}>create the administrator</a>, how to
+      <a href={`${page("installation")}#with-a-postgresql-you-already-have`}>use a PostgreSQL that you already have</a>, and how
+      to <a href={`${page("installation")}#remove`}>remove everything</a>.
+    </p>
+  </section>
+
+  <section aria-labelledby="licence">
+    <h2 id="licence">Free to use, not to sell</h2>
+    <p>
+      The source code is public. You can use, copy, modify and share Plotgres, including inside a company. You cannot sell it, or
+      sell a product or service whose value comes substantially from it. Plotgres is source-available under the
+      <a href={sourceUrl("LICENSE")}>Apache License 2.0 with the Commons Clause</a>. The licence text decides, not this summary.
+    </p>
+  </section>
+</Page>
+
+<style>
+  .hero {
+    display: grid;
+    align-items: center;
+    gap: var(--space-6);
+    padding-top: clamp(var(--space-5), 5vw, 4rem);
+  }
+
+  .hero h1 {
+    max-width: 11ch;
+    font-size: clamp(2.5rem, 1.6rem + 4vw, 4.25rem);
+    letter-spacing: -0.035em;
+    line-height: 1.02;
+  }
+
+  .lead {
+    margin-top: var(--space-5);
+    font-size: 1.1875rem;
+  }
+
+  .honest {
+    margin-top: var(--space-4);
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-4) var(--space-5);
+    margin-top: var(--space-5);
+  }
+
+  .button {
+    padding: 0.7rem 1.1rem;
+    border: 1px solid var(--color-accent-edge);
+    border-radius: var(--radius-control);
+    background: var(--color-accent);
+    color: var(--color-on-accent);
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .button:hover {
+    background: var(--color-accent-hover);
+  }
+
+  @media (width >= 56rem) {
+    .hero {
+      grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+      gap: var(--space-7);
+    }
+  }
+
+  figure {
+    margin-top: var(--space-5);
+  }
+
+  figcaption {
+    max-width: 65ch;
+    margin-top: var(--space-3);
+    color: var(--color-text-muted);
+    font-size: 0.9375rem;
+  }
+
+  .narrow {
+    max-width: 50rem;
+    margin-top: var(--space-6);
+  }
+
+  .rows {
+    margin-top: var(--space-5);
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .rows > div {
+    display: grid;
+    gap: var(--space-1) var(--space-6);
+    padding-block: var(--space-4);
+    border-top: 1px solid var(--color-border);
+  }
+
+  .rows dt {
+    font-size: 1.125rem;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+  }
+
+  .rows dd {
+    max-width: 62ch;
+    margin: 0;
+  }
+
+  .state {
+    display: block;
+    color: var(--color-success);
+    font-size: 0.875rem;
+    font-weight: 500;
+    letter-spacing: 0;
+  }
+
+  .planned {
+    color: var(--color-text-muted);
+  }
+
+  @media (width >= 48rem) {
+    .rows > div {
+      grid-template-columns: 16rem minmax(0, 1fr);
+    }
+  }
+
+  .columns {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+    gap: var(--space-5) var(--space-6);
+    margin-top: var(--space-5);
+  }
+
+  .columns ul {
+    display: grid;
+    gap: var(--space-2);
+    margin: var(--space-2) 0 0;
+    padding-left: 1.1rem;
+  }
+
+  /* The axis of a chart, with a tick for each milestone. */
+  .milestones {
+    display: grid;
+    margin: var(--space-6) 0 var(--space-5);
+    padding: 0;
+    list-style: none;
+  }
+
+  .milestones li {
+    position: relative;
+    display: grid;
+    align-content: start;
+    padding: 0 var(--space-3) var(--space-4) var(--space-5);
+    border-left: 1px solid var(--color-control-border);
+  }
+
+  .milestones li::before {
+    position: absolute;
+    top: 0.7em;
+    left: 0;
+    width: 0.6rem;
+    height: 1px;
+    background: var(--color-control-border);
+    content: "";
+  }
+
+  .milestones [aria-current]::before {
+    height: 4px;
+    margin-top: -2px;
+    background: var(--color-emphasis);
+  }
+
+  .number {
+    font-weight: 650;
+  }
+
+  .now {
+    justify-self: start;
+    margin-top: var(--space-1);
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-control);
+    background: var(--color-accent);
+    color: var(--color-on-accent);
+    font-weight: 600;
+  }
+
+  @media (width >= 48rem) {
+    .milestones {
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      border-top: 1px solid var(--color-control-border);
+      font-size: 0.9375rem;
+    }
+
+    .milestones li {
+      padding: var(--space-4) var(--space-3) 0 0;
+      border-left: 0;
+    }
+
+    .milestones li::before {
+      top: 0;
+      width: 1px;
+      height: 0.6rem;
+    }
+
+    .milestones [aria-current]::before {
+      width: 4px;
+      height: 0.8rem;
+      margin-top: 0;
+    }
+  }
+
+  .steps {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-5);
+    max-width: 50rem;
+    margin: var(--space-5) 0;
+    padding-left: 1.4rem;
+  }
+
+  .steps li::marker {
+    font-weight: 650;
+  }
+
+  .steps li {
+    min-width: 0;
+  }
+
+  .steps p {
+    margin-bottom: var(--space-2);
+  }
+</style>

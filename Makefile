@@ -56,6 +56,13 @@ $(WEB_DEPS): web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml
 	$(WEB) pnpm install --frozen-lockfile
 	@touch $@
 
+SITE := cd website &&
+SITE_DEPS := website/node_modules/.modules.yaml
+
+$(SITE_DEPS): website/package.json website/pnpm-lock.yaml website/pnpm-workspace.yaml
+	$(SITE) pnpm install --frozen-lockfile
+	@touch $@
+
 .PHONY: help
 help: ## Show this list
 	@awk -F ':.*## ' '/^[a-z-]+:.*## / {printf "%-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -88,7 +95,7 @@ db-down: ## Stop the development PostgreSQL, keeping its data
 clean: ## Remove build output and the development containers, data and caches
 	$(COMPOSE) down --volumes
 	docker volume rm --force $(DOCKER_PREFIX)-go-mod $(DOCKER_PREFIX)-go-build $(DOCKER_PREFIX)-lint
-	rm -rf bin web/dist
+	rm -rf bin web/dist website/dist website/.astro
 
 .PHONY: check
 check: db-up $(WEB_DEPS) ## Run every check, in parallel
@@ -137,3 +144,15 @@ image: ## Build the container image as plotgres:dev
 .PHONY: smoke-test
 smoke-test: image ## Test the container image against a fresh PostgreSQL
 	scripts/smoke-test.sh plotgres:dev
+
+.PHONY: site
+site: $(SITE_DEPS) ## Build the public website into website/dist
+	$(SITE) pnpm build
+
+.PHONY: site-check
+site-check: site ## Build the public website and check its links, requests and examples
+	$(SITE) pnpm check
+
+.PHONY: site-dev
+site-dev: $(SITE_DEPS) ## Show the public website while you change it
+	$(SITE) pnpm dev
