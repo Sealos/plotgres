@@ -100,12 +100,26 @@ export function clearDrafts(exceptUserId?: string) {
 
 /** All tabs share the last sign-out. Each one remembers which it knows, also while the browser has unloaded it. */
 export const signOutKey = "plotgres.sign-out";
+/** When someone last signed in while this tab was open. */
+const signInKey = "plotgres.sign-in";
 
-/** Forgets the drafts of this tab, and makes the other ones do the same. */
-export function announceSignOut() {
+/** What is written from now on is newer than every sign-out that was asked for before. */
+export function rememberSignIn() {
+  try {
+    sessionStorage.setItem(signInKey, String(Date.now()));
+  } catch {
+    // Storage is blocked, and then no sign-out is noticed either.
+  }
+}
+
+/**
+ * Forgets the drafts of this tab, and makes the other ones do the same. `askedAt` is when
+ * the person asked for it, in the time of Date.now(): the answer can take long.
+ */
+export function announceSignOut(askedAt: number) {
   clearDrafts();
   try {
-    const signOut = `${String(Date.now())}.${String(Math.random())}`;
+    const signOut = `${String(askedAt)}.${String(Math.random())}`;
     sessionStorage.setItem(signOutKey, signOut);
     localStorage.setItem(signOutKey, signOut);
   } catch {
@@ -113,11 +127,18 @@ export function announceSignOut() {
   }
 }
 
-/** Forgets the drafts if someone signed out in another tab since the last call, and returns whether that is so. */
+/**
+ * Forgets the drafts if someone signed out in another tab since the last call, and returns
+ * whether that is so. A sign-out from before the last sign-in here has nothing to remove.
+ */
 export function noticeSignOut(): boolean {
   try {
     const signOut = localStorage.getItem(signOutKey);
     if (signOut === null || signOut === sessionStorage.getItem(signOutKey)) {
+      return false;
+    }
+    if (Number.parseFloat(signOut) < Number(sessionStorage.getItem(signInKey) ?? 0)) {
+      sessionStorage.setItem(signOutKey, signOut);
       return false;
     }
     clearDrafts();

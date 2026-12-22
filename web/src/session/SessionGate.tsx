@@ -12,7 +12,7 @@ import { SetupScreen } from "../screens/SetupScreen";
 import { SignInForm, SignInScreen, type SignInValues } from "../screens/SignInScreen";
 import { Button, Dialog, ErrorState, type FormErrors, LoadingState, ToastProvider } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
-import { announceSignOut, clearDrafts, noticeSignOut, signOutKey } from "./drafts";
+import { announceSignOut, clearDrafts, noticeSignOut, rememberSignIn, signOutKey } from "./drafts";
 import { type Session, SessionContext } from "./session";
 
 type Status =
@@ -158,6 +158,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
       flushSync(() => { setStatus({ state: "loading" }); });
       void navigate("/", { replace: true });
     }
+    rememberSignIn();
     // Unsaved SQL can contain what another person should not see.
     clearDrafts(user.id);
     finding.stop();
@@ -172,6 +173,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
   }, [checks, clock, finding, navigate, userId]);
 
   const signOut = useCallback(async () => {
+    const askedAt = Date.now();
     try {
       await api.request("/api/session", { method: "DELETE" });
     } catch (error) {
@@ -180,7 +182,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
       }
       throw error;
     }
-    announceSignOut();
+    announceSignOut(askedAt);
     checks.stop();
     // At once, so that no page with unsaved changes can stop the navigation.
     flushSync(() => { setStatus({ state: "signed-out" }); });

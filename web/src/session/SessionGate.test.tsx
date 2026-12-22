@@ -340,6 +340,24 @@ describe("signing out in another tab", () => {
     expect(draft("new")?.sql).toBe("select 3");
   });
 
+  it("does not take what was written after signing in again, if the other tab tells it late", async () => {
+    const { routes, comeBack } = start("/questions/q1", "editor", { "POST /api/session": () => Response.json(ada) });
+    await screen.findByRole("textbox", { name: /^SQL of/ });
+    const askedAt = Date.now() - 1;
+    const account = routes["GET /api/account"];
+    routes["GET /api/account"] = signInRequired;
+    await comeBack(() => { expect(screen.getByRole("dialog", ended)).toBeDefined(); });
+    fireEvent.input(screen.getByLabelText("Password"), { target: { value: "made-up password" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => { expect(screen.queryByRole("dialog", ended)).toBeNull(); });
+    routes["GET /api/account"] = account ?? signInRequired;
+    keep("new", "select 3");
+    localStorage.setItem("plotgres.sign-out", `${String(askedAt)}.5`);
+    act(tellThisTab);
+    expect(draft("new")?.sql).toBe("select 3");
+    expect(screen.getByRole("textbox", { name: /^SQL of/ })).toBeDefined();
+  });
+
   it("is noticed by a tab that is loaded again, and only once", async () => {
     signOutElsewhere();
     keep("q1", "select 2 as mine");
@@ -355,11 +373,20 @@ describe("signing out in another tab", () => {
 });
 
 it("tells the other tabs that this one signs out", async () => {
-  const { state } = start("/questions", "editor", { "DELETE /api/session": () => { state.signedIn = false; return new Response(null, { status: 204 }); } });
+  let received = 0;
+  const { state } = start("/questions", "editor", {
+    "DELETE /api/session": async () => {
+      state.signedIn = false;
+      received = Date.now();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return new Response(null, { status: 204 });
+    },
+  });
   fireEvent.click(await screen.findByRole("button", { name: /Ada/ }));
   fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
   expect(await screen.findByLabelText("Email")).toBeDefined();
-  expect(localStorage.getItem("plotgres.sign-out")).not.toBeNull();
+  // With the time when it was asked for, however long the answer took.
+  expect(Number.parseFloat(localStorage.getItem("plotgres.sign-out") ?? "")).toBeLessThanOrEqual(received);
 });
 
 it("says so when signing out failed", async () => {
