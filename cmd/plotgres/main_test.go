@@ -1,11 +1,17 @@
 package main
 
 import (
+	"context"
 	"io"
+	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/Sealos/plotgres/internal/server"
 )
 
 func TestInvalidConfigurationStopsStartup(t *testing.T) {
@@ -62,5 +68,32 @@ func TestLocalAddress(t *testing.T) {
 		if got := localAddress(listen); got != want {
 			t.Errorf("localAddress(%q) = %q, want %q", listen, got, want)
 		}
+	}
+}
+
+func TestStoppingWaitsForTheBackground(t *testing.T) {
+	srv, err := server.New(server.Options{Logger: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	closed, finished := make(chan struct{}), false
+	err = serveWhileStarting(ctx, srv, listener, func(context.Context) error { return nil }, func(ctx context.Context) {
+		stop()
+		<-ctx.Done()
+		select {
+		case <-closed: // A slow job does not keep the queries of people open.
+		case <-time.After(20 * time.Second):
+			t.Error("the queries of people are still open")
+		}
+		time.Sleep(100 * time.Millisecond) // Such as giving back the jobs in progress.
+		finished = true
+	}, func() { close(closed) })
+	if err != nil || !finished {
+		t.Errorf("finished = %t, error = %v", finished, err)
 	}
 }

@@ -434,6 +434,66 @@ func TestLimitsOnConcurrency(t *testing.T) {
 	}
 }
 
+func TestPeopleGoBeforeBackgroundWork(t *testing.T) {
+	t.Parallel()
+	d := newDatabase(t)
+	m := newManager(t, func(o *Options) { o.MaxTotal, o.Wait = 100, time.Minute })
+	start := func(connection string, most int, unattended bool) (id string, done <-chan error) {
+		r := d.request("SELECT pg_sleep(60)")
+		r.Principal, r.Connection.ID, r.Connection.MaxConnections, r.Background = r.ID, connection, most, unattended
+		return r.ID, background(t.Context(), m, r, new(table))
+	}
+	// Background work waits first, and gets the only slot last.
+	person, _ := start("one", 1, false)
+	d.awaitActive(person)
+	job, _ := start("one", 1, true)
+	awaitWaiting(t, m, 1)
+	next, _ := start("one", 1, false)
+	awaitWaiting(t, m, 2)
+	m.Cancel(person)
+	d.awaitActive(next)
+	awaitWaiting(t, m, 1)
+	m.Cancel(next)
+	d.awaitActive(job)
+
+	// It leaves half of the slots to people, also if nobody else is there.
+	for range 2 {
+		id, _ := start("five", 5, true)
+		d.awaitActive(id)
+	}
+	third, done := start("five", 5, true)
+	awaitWaiting(t, m, 1)
+	for range 3 {
+		id, _ := start("five", 5, false)
+		d.awaitActive(id)
+	}
+	awaitWaiting(t, m, 1)
+	m.Cancel(third)
+	if err := wait(t, done); !errors.Is(err, ErrCanceled) {
+		t.Errorf("error = %v", err)
+	}
+}
+
+func TestBackgroundWorkIsToldThatItIsBusy(t *testing.T) {
+	t.Parallel()
+	d := newDatabase(t)
+	m := newManager(t, func(o *Options) { o.MaxTotal, o.Wait = 3, 50*time.Millisecond })
+	r := d.request("SELECT pg_sleep(60)")
+	r.Background = true
+	background(t.Context(), m, r, new(table))
+	d.awaitActive(r.ID)
+	// Half of the total, whatever the connection.
+	second := d.request("SELECT 1")
+	second.Background, second.Connection.ID = true, "other"
+	if _, _, err := execute(t, m, second); !errors.As(err, new(*BusyError)) {
+		t.Errorf("error = %v", err)
+	}
+	second.Background = false
+	if _, _, err := execute(t, m, second); err != nil {
+		t.Errorf("a person: %v", err)
+	}
+}
+
 func TestQueriesWaitForTheirTurn(t *testing.T) {
 	t.Parallel()
 	d := newDatabase(t)
