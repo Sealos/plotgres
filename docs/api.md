@@ -68,8 +68,9 @@ A `PUT` replaces the whole resource. Questions and dashboards send back the `ver
 3. The provider sends the browser to the page `/sign-in/{provider}/callback`, which passes `code`, `state`, `iss` and `error` on to `POST /api/sign-in/{provider}/complete`. This sets the session and answers with `return_to`. It works once, and only in the browser that started.
 
 - `POST /api/account/identities/{provider}` takes the current `password` and starts the same way. At the end, the provider is connected to the user who asked, if the session is still theirs.
-- With `DELETE`, an administrator also ends the sessions of the user. Nobody can disconnect their own last way in: 409 `only_way_in`.
-- `has_identity` of a user says whether a provider is connected. While passwords are turned off, every route about them answers 403 `password_sign_in_off`, and `POST /api/users` answers without a `password_link`.
+- With `DELETE`, an administrator also ends the sessions of the user. The email does not connect the user again. Nobody can disconnect their own last way in: 409 `only_way_in`.
+- `has_identity` of a user says whether they can sign in through a provider with the current settings, and `identity_count` how many are connected in all. `connect_by_email` says whether their email can connect the next sign-in. It becomes false with the first connection, a disconnection and a deactivation. An administrator sets it with `PATCH /api/users/{id}`.
+- While passwords are turned off, every route about them answers 403 `password_sign_in_off`, and `POST /api/users` answers without a `password_link`.
 
 ## Connections
 

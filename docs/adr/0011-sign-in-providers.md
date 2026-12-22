@@ -16,14 +16,24 @@ Organizations want to sign in with the accounts that they have at Google, at Mic
 
 **Connecting to an existing account** happens in two ways:
 
-- By email, if the provider verified it and the operator listed the domain or the tenant. The list is the explicit statement that the provider may vouch for these addresses. If the account already has an identity of this issuer, it is refused, because the address was probably given to someone else.
+- By email, if the provider verified it and the operator listed its domain. The list is the explicit statement that the provider may vouch for these addresses. This works once for each account, and for all providers together: the first connection, a disconnection and a deactivation end it. An address can be given to someone else later, and nobody can tell from outside. An administrator can allow it once more.
 - By the person, who is signed in and enters their password again. Without the password, a stolen session could add a way in that stays.
+
+An address with other letters than ASCII never connects or creates an account. In lower case, some letters become those of another address.
+
+**New people** get an account with the default role if the provider verified their email. For Google and other providers, that needs the list of domains. For Microsoft, the tenant is enough.
 
 **What counts as verified:**
 
-- Any provider: `email_verified`, and a domain in the list.
-- Google: also `hd`, the organization of the account. Anyone can make a private account with the address of a company.
-- Microsoft: only `xms_edov`, which says that the owner of the domain confirmed the address. `email` can be any text. Personal accounts never count.
+- Any provider: `email_verified`, and a domain in the list. If the token does not say whether the email is verified, UserInfo is asked.
+- Google: also `hd`, the organization of the account. Anyone can make a private account with the address of a company. Google does not document whether `hd` is the primary domain or that of the person when an organization has several, so the guide says to list all.
+- Microsoft: only `xms_edov`. `email` can be any text. [Microsoft documents](https://learn.microsoft.com/en-us/entra/identity-platform/optional-claims-reference) that `xms_edov` is true for a domain that the tenant verified, and also for personal accounts, accounts of Google and one-time codes, which is how guests sign in. So it proves the address, but not that the person belongs to the organization. That is what the list of domains is for. Without one, a tenant only brings new people. Accounts of the tenant for personal accounts never count.
+
+**Who can still sign in** is asked in one place, with the current settings: a password if passwords are on, or an identity whose issuer is configured and whose domain is in its list. The domain of the last sign-in is stored for this. If it is not known and there is a list, the person does not count.
+
+**The secret of the client** is sent with `client_secret_basic`, the default of the standard, and with `client_secret_post` only if the provider supports only that. The metadata says what a provider supports, and not what this client is registered for. Trying both would send the code twice.
+
+**A sign-in needs a click on a page of Plotgres.** Another site can open that page. If it started at once, that site could end the present session and sign someone in with the account that they use at the provider.
 
 **Each tenant of Microsoft is an issuer of its own**, with its own keys. With several tenants, people start at the shared address, whose metadata has only a template as its issuer. The issuer in the token selects which tenant verifies it, and the token has to pass there. So neither a key nor a name of another tenant is ever accepted.
 
@@ -45,7 +55,9 @@ Organizations want to sign in with the accounts that they have at Google, at Mic
 - **State in the database**: strangers could fill the table, and it needs cleaning up.
 - **Connecting by any verified email**: whoever controls an address at any provider would get the account.
 - **`email` or `preferred_username` of Microsoft for tenants in the list**: simpler to set up, but an administrator of one tenant could take over the accounts of another, and guests bring addresses that nobody checked.
-- **A button that asks administrators to approve each connection**: safe too, but people would wait. It can be added.
+- **A button that asks administrators to approve each connection**: safe too, but everyone would wait. It exists only for accounts that the email cannot connect any more.
+- **Refusing only a second identity of the same issuer**: then the email opens the account again after a disconnection, which is what an administrator does when the address has a new owner.
+- **A setting for the authentication method of the client**: every provider with a choice also has the default. It can be added.
 
 ## Consequences
 

@@ -151,7 +151,8 @@ curl -b cookies localhost:8080/api/account
 [ADR 11](adr/0011-sign-in-providers.md) has the reasons.
 
 - `internal/openid` finds out who someone is, and hands an `auth.Person` to `internal/auth`, which decides which account they get. Another protocol does the same from a package of its own.
-- `Email` of a person is empty unless the provider verified it and the operator listed its domain or tenant. Keep it so: it connects people to accounts.
+- `Email` of a person is empty unless the provider verified it, and `MayConnect` is set only if the operator listed its domain. Keep it so: together they connect people to accounts.
+- Names of providers are only shown. Look for a provider by its ID or its issuer.
 - The tests use two providers. A real one, [Dex](https://dexidp.io), runs in a container, configured by `e2e/openid/dex.yaml`, for the integration and end-to-end tests. For what no real one does, such as wrong tokens and the claims of Google and Microsoft, `internal/openid` has a server that signs whatever a test wants.
 
 To try it with `make dev`, start Dex and pass the settings. Sign in as `nele@example.org` with `made-up password`:
@@ -240,7 +241,7 @@ Never use `now()` or `random()` there. Changing existing data can break tests th
 ## Web app
 
 - `SessionGate` shows the setup or the sign-in in place of the page, without another address. When a session ends, it asks for the password in a dialog, so the page behind it keeps its state. Pages get the user and the API client from `useSession`. The client belongs to that user: once someone else signs in at the same browser, the server refuses its requests and the page changes to the new user.
-- `/sign-in/<provider>` goes to an identity provider, and `/sign-in/<provider>/callback` receives its answer. Both are outside of `SessionGate` too. When a session ended, a provider opens in another tab, and this one notices the new session.
+- `/sign-in/<provider>` has the button that goes to an identity provider, and `/sign-in/<provider>/callback` receives its answer. Both are outside of `SessionGate` too. When a session ended, a provider opens in another tab, and this one notices the new session.
 - `/choose-password` is outside of `SessionGate`, because a link to choose a password must work whoever is signed in at that browser. Its requests name no user.
 - Load something with `useResource` and show it with `ResourceView`, which has the loading and error states. There is no cache and no state library: what the server says is loaded again when a page opens. It is also loaded again when the role changes, and after a change to a lower one the old answer is not shown meanwhile. An answer of 403 or 404 also removes it. If a change is refused like that, pass the error to `fail`, so that nothing about a person stays on the screen of someone who may not see it any more.
 - People go on working while a request runs. What an answer does when it arrives goes through `app/late.ts`: `useLatest` tells whether it still counts, `settle` keeps the fields that were changed meanwhile, `holdFocus` does not take the focus from someone who went on, and `usePageNavigate` does not move someone who already left. A form that is left after saving puts its fields in `FormFields`, which cannot be edited while it saves.

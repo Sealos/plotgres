@@ -160,12 +160,12 @@ By default, administrators can point Plotgres at almost every host that it can r
 
 ## Users and passwords
 
-Only an administrator can add users. Plotgres sends no email, so it gives the administrator a link for each new person, who chooses a password with it. [Getting started](getting-started.md#invite-a-colleague) shows how.
+An administrator adds users. With a [default role for a sign-in provider](sign-in.md#who-can-sign-in), people of your organization also get an account when they first sign in. Plotgres sends no email, so it gives the administrator a link for each new person, who chooses a password with it. [Getting started](getting-started.md#invite-a-colleague) shows how.
 
 - **A link works once and for 24 hours.** It is shown once. Whoever has it can take the account, so send it in a way that only this person can read. If someone else used it first, it does not work for the right person: then reset the password at once.
 - A newer link, a deactivation, and a change of the email or the role end the link before.
 - **Reset password** is for someone who forgot it. The old password stops working and all sessions of the person end at once, not only when the new link is used. Check that the request really comes from this person.
-- **Deactivate** a person who leaves. They are signed out at once. What they made stays, and so does their access, for when you activate them again.
+- **Deactivate** a person who leaves. They are signed out at once. What they made stays, and so does their access, for when you activate them again. If their email address is given to someone else, [change the email of the old account](sign-in.md#when-an-email-address-gets-a-new-owner).
 - Everyone can change their own password and end their own sessions, in their account.
 
 **Create a second administrator, and check that they can sign in.** Nobody can reset their own password. If the only administrator forgets it, someone who can run commands on the server has to [make a link](sign-in.md#if-no-administrator-can-sign-in). Plotgres refuses to deactivate the last administrator who can sign in, or to take away their role.
@@ -195,7 +195,7 @@ Old entries of both are deleted. [How long they are kept](configuration.md#histo
 
 - **Passwords** of users are stored as Argon2id hashes. They need at least 12 characters.
 - **Sessions** end after 7 days without use, and 30 days after signing in. The database holds only a hash of each session token, and of each link to choose a password.
-- **Providers** have to sign who someone is, for this browser and this sign-in. An email connects someone to an account only if the provider verified it and you listed its domain or tenant.
+- **Providers** have to sign who someone is, for this browser and this sign-in. An email connects someone to an account only if the provider verified it and you listed its domain, and only once for each account.
 - **Guessing passwords** gets slower after several failed attempts, for each address and for each account. No account is ever locked. An attacker with very many addresses can still keep sign-in busy. The limits are in [Development](development.md#users-and-sessions).
 - **The first administrator** needs a one-time token from the log.
 - **Requests from other sites** are refused, and the browser may load only files that come from Plotgres itself.
