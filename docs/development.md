@@ -126,3 +126,34 @@ scripts/publish-screenshots.sh <pull request> <folder>
 - Name pairs `sign-in-before.png` and `sign-in-after.png`, or `sign-in-light.png` and `sign-in-dark.png`, to show them side by side.
 - Running it again replaces the artifact, so publish again after changing the interface.
 - The repository is public. Use only made-up data, and check every image for real names, addresses and hosts first.
+
+## Container images
+
+CI publishes images for amd64 and arm64 to `ghcr.io/sealos/plotgres`, after every other check has passed.
+
+| Tag | Contents |
+|---|---|
+| `latest`, `1.2.3`, `1.2` | Releases, see below. |
+| `edge` | The newest commit on `master`. It may be broken or change its database schema in ways that need a fresh database. |
+| `sha-<commit>` | One commit on `master`. Commits that follow each other quickly may be skipped. |
+
+Each image comes with a list of its contents and a record of how it was built.
+
+## Releases
+
+Pull requests are squashed, and their title becomes the commit on `master`. It starts with a type, which CI checks:
+
+| Title | Effect on the next version |
+|---|---|
+| `fix: keep filters after a refresh` | Patch |
+| `feat: add pivot tables` | Minor |
+| `feat!: require PostgreSQL 15` | Major, or minor before version 1.0. Explain what to do in the pull request. |
+| `docs:`, `refactor:`, `test:`, `build:`, `ci:`, `chore:`, `perf:` | `perf` is a patch, the others have none |
+
+Write titles for the people who read the changelog. After each merge, release-please updates a pull request that contains the next version and its changelog. Merging that pull request creates the git tag and the GitHub release, and CI publishes the images. Its checks wait until a maintainer approves them on GitHub, because a workflow created it.
+
+Published versions never change. GitHub locks the tag and the files of a release, though not its notes, and CI refuses to replace an image that has a version number. To correct a release, publish the next one. Only `latest`, `edge` and tags such as `1.2` move, always forward. To pin an image for good, use its digest.
+
+If a version has no images, start CI for its tag: `gh workflow run ci.yml --ref v1.2.3`.
+
+The repository needs these settings: releases are immutable, GitHub Actions may create pull requests, and squash commits take the title of the pull request. Without the second there is no release pull request; without the third, a pull request with a single commit takes the title of that commit and can be missing from the changelog.
