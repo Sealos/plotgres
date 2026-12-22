@@ -45,6 +45,9 @@ type SQLError struct {
 }
 
 func (e *SQLError) Error() string { return fmt.Sprintf("%s (SQLSTATE %s)", e.Message, e.SQLState) }
+	// BeforeStart is true if PostgreSQL refused the statement without running any
+	// of it, so there was no result either.
+	BeforeStart bool
 
 // Is makes an error caused by the statement timeout match ErrTimedOut.
 func (e *SQLError) Is(target error) bool { return target == ErrTimedOut && e.timedOut }

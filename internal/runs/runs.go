@@ -228,27 +228,28 @@ func (s *Service) run(w http.ResponseWriter, r *http.Request, j job, b *batches,
 	result := outcome{status: statusCanceled}
 	defer func() { s.history.finish(id, result) }()
 
+	// Before anyone gets the identifier, so that a cancellation is never too early.
+	ctx, execution, err := s.queries.Begin(ctx, id, principal(user.ID))
+	if err != nil {
+		result = outcomeOf(query.Summary{}, err)
+		if known := connections.Failure(err); known != nil {
+			err = known
+		}
+		server.WriteFailure(w, r, s.logger, err)
+		return
+	}
+	defer execution.Close()
+
 	out.begin(id)
 	request := query.Request{
-		ID:         id,
 		Connection: connection,
-		Principal:  principal(user.ID),
 		Dashboard:  j.dashboardID,
 		// The email, because it is what policies and tables in a company's own
 		// database can know.
 		UserIdentity: user.Email,
 	}
-	var (
-		statement parameters.Statement
-		summary   query.Summary
-	)
-	for _, statement = range j.statements {
-		request.SQL, request.Parameters = statement.SQL, statement.Values
-		summary, err = s.queries.Execute(ctx, request, out)
-		if !needsSharedParameters(err) {
-			break
-		}
-	}
+	statement, summary, err := tryStatements(ctx, execution, request, j.statements, out)
+	err = execution.End(ctx, err)
 	b.ended.Store(true)
 	result = outcomeOf(summary, err)
 	// Recorded first, so that whoever sees the end also finds it in the history.
@@ -256,11 +257,39 @@ func (s *Service) run(w http.ResponseWriter, r *http.Request, j job, b *batches,
 	out.end(summary, s.explain(r, j, statement, id, err))
 }
 
+// tryStatements runs the first statement that PostgreSQL accepts, and returns it
+// with its outcome. If it accepts none, the outcome is that of the first one,
+// which is closest to what the user wrote.
+func tryStatements(ctx context.Context, execution *query.Execution, request query.Request, statements []parameters.Statement,
+	out query.Consumer) (statement parameters.Statement, summary query.Summary, err error) {
+	for i, next := range statements {
+		request.SQL, request.Parameters = next.SQL, next.Values
+		nextSummary, nextErr := execution.Run(ctx, request, out)
+		if i > 0 && refused(nextErr) != nil {
+			break
+		}
+		statement, summary, err = next, nextSummary, nextErr
+		if !needsSharedParameters(err) {
+			break
+		}
+	}
+	return statement, summary, err
+}
+
+// refused returns the error if PostgreSQL did not even start the query.
+func refused(err error) *query.SQLError {
+	if sql := new(query.SQLError); errors.As(err, &sql) && sql.BeforeStart {
+		return sql
+	}
+	return nil
+}
+
 // needsSharedParameters reports whether PostgreSQL refused a query because it
-// could not tell that two expressions are equal. It does so before it runs it.
+// could not tell that two expressions are equal. A function can raise the same
+// errors while the query runs, when part of the result may have been delivered.
 func needsSharedParameters(err error) bool {
-	var sql *query.SQLError
-	return errors.As(err, &sql) &&
+	sql := refused(err)
+	return sql != nil &&
 		(sql.SQLState == "42803" || // grouping_error
 			sql.SQLState == "42P10") // invalid_column_reference, for DISTINCT and ORDER BY
 }
