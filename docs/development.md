@@ -47,6 +47,11 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/server` | HTTP: routes, access policies, middleware, web app files |
 | `internal/testdb` | A database for each integration test |
 | `web` | React app, and the Go package that embeds its build |
+| `web/src/ui` | Core components: buttons, fields, dialogs, menus, states |
+| `web/src/shell` | Navigation, user menu and page header |
+| `web/src/results`, `web/src/charts` | Results table and charts, both drawn from a `ResultSet` |
+| `web/src/screens` | Whole screens, given data and callbacks as props |
+| `web/src/api` | API client, errors and NDJSON streams |
 
 Each product area gets its own package under `internal`, for example `internal/connections`. It may import `server` and `store`. They must not import it: `cmd/plotgres` connects them.
 
@@ -99,7 +104,11 @@ Files that need PostgreSQL start with `//go:build integration`. Call `testdb.New
 
 ## Web app
 
-- Colours, spacing and type come from the variables in `web/src/styles/tokens.css`. Each colour has a light and a dark value, and the browser chooses according to the system setting.
+- Colours, spacing and type come from the variables in `web/src/styles/tokens.css`. Each colour has a light and a dark value. The browser follows the system setting unless the user chose a theme. `tokens.test.ts` checks contrast and that chart colours can be told apart with colour vision deficiency.
+- `make dev` serves a gallery of all components with test data at `/gallery`. Production builds do not contain it. To check the compiled and compressed result under the real content security policy, run `pnpm build:gallery` in `web`, then build the binary with `go build -tags webapp ./cmd/plotgres` without another `make build`.
+- Charts and the results table are large, so import `charts/Chart` freely, but load `results/ResultsTable` with `lazy`.
+- Values from a database are untrusted text. Never build HTML from them, and do not convert numbers: use PostgreSQL's text except to place a mark in a chart.
+- One API client, created with `createApiClient`, reacts to an ended session. Requests outside it would miss that.
 - The content security policy forbids inline scripts and every other origin. Inline styles are allowed because the chart and editor libraries need them.
 - Production files are compressed during the build. The binary contains the web app only when compiled with `-tags webapp`, so Go tests do not need a web build.
 - pnpm refuses package versions younger than three days.
