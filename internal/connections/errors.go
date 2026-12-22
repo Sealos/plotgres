@@ -51,6 +51,8 @@ func Failure(err error) *server.APIError {
 		return unprocessable("invalid_connection", invalid)
 	case errors.As(err, &busy):
 		return &server.APIError{Status: http.StatusTooManyRequests, Code: "too_many_queries", Message: sentence(busy.Error())}
+	case errors.Is(err, query.ErrTimeZone):
+		return unprocessable("data_server_time_zone", query.ErrTimeZone)
 	case errors.Is(err, query.ErrClosed):
 		return &server.APIError{Status: http.StatusServiceUnavailable, Code: "shutting_down", Message: sentence(query.ErrClosed.Error())}
 	}

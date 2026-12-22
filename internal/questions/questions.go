@@ -89,18 +89,23 @@ func (s *Service) Routes() []server.Route {
 	}
 }
 
-// Find returns the questions with these identifiers, with their SQL. The caller
-// checks the access of the user and applies Question.For. For db, see Open.
+// Find returns the questions with these identifiers, without their SQL, because
+// that of many questions is long. The caller checks the access of the user and
+// applies Question.For. For db, see Open.
 func Find(ctx context.Context, db access.DB, ids ...string) (map[string]Question, error) {
+	return find(ctx, db, false, ids...)
+}
+
+func find(ctx context.Context, db access.DB, withSQL bool, ids ...string) (map[string]Question, error) {
 	found := make(map[string]Question, len(ids))
 	rows, _ := db.Query(ctx, `
-		SELECT q.id, c.id, c.name, q.name, q.description, q.kind, q.sql, q.version, u.id, u.name, q.created_at, q.updated_at,
+		SELECT q.id, c.id, c.name, q.name, q.description, q.kind, CASE WHEN $2 THEN q.sql END, q.version, u.id, u.name, q.created_at, q.updated_at,
 			`+visualizationColumns+`
 		FROM plotgres.questions q
 		JOIN plotgres.connections c ON c.id = q.connection_id
 		JOIN plotgres.users u ON u.id = q.created_by
 		JOIN plotgres.visualizations v ON v.question_id = q.id
-		WHERE q.id = ANY ($1)`, ids)
+		WHERE q.id = ANY ($1)`, ids, withSQL)
 	var q Question
 	_, err := pgx.ForEachRow(rows, append([]any{&q.ID, &q.Connection.ID, &q.Connection.Name, &q.Name, &q.Description, &q.Kind, &q.SQL,
 		&q.Version, &q.CreatedBy.ID, &q.CreatedBy.Name, &q.CreatedAt, &q.UpdatedAt}, q.Visualization.fields()...), func() error {
@@ -142,7 +147,7 @@ func Open(ctx context.Context, db access.DB, user server.User, id string) (Quest
 
 // findWith returns a question if the user has the level that needed names.
 func findWith(ctx context.Context, db access.DB, user server.User, id string, needed func(Question) access.Level) (Question, access.Level, error) {
-	found, err := Find(ctx, db, id)
+	found, err := find(ctx, db, true, id)
 	if err != nil {
 		return Question{}, access.None, err
 	}

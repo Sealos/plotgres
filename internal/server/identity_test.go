@@ -145,3 +145,25 @@ func TestReadJSON(t *testing.T) {
 	}
 	assertError(t, send(`{"name": "`+strings.Repeat("x", maxBodySize)+`"}`), http.StatusRequestEntityTooLarge, "body_too_large")
 }
+
+// Many small values take far more memory than text.
+func TestReadJSONLimitsTheNumberOfValues(t *testing.T) {
+	read := func(items int) int {
+		body := `{"items":[` + strings.Repeat("{},", items-1) + "{}]}"
+		r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+		w := httptest.NewRecorder()
+		var input struct {
+			Items []struct{ A, B, C, D string } `json:"items"`
+		}
+		if ReadJSON(w, r, &input) != (len(input.Items) == items) {
+			t.Errorf("%d items were read of %d", len(input.Items), items)
+		}
+		return w.Code
+	}
+	if got := read(9_000); got != http.StatusOK {
+		t.Errorf("status = %d", got)
+	}
+	if got := read(300_000); got != http.StatusRequestEntityTooLarge {
+		t.Errorf("status = %d for too many values", got)
+	}
+}

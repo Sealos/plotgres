@@ -52,7 +52,7 @@ func (o *csv) Columns(ctx context.Context, columns []query.Column) error {
 func (o *csv) Row(_ context.Context, values [][]byte) error { return o.write(values) }
 
 func (o *csv) write(values [][]byte) error {
-	return o.batches.add(true, func(b []byte) []byte {
+	return o.batches.add(true, func(b []byte, spill spill) []byte {
 		for i, value := range values {
 			if i > 0 {
 				b = append(b, ',')
@@ -61,30 +61,40 @@ func (o *csv) write(values [][]byte) error {
 			if value == nil && len(values) == 1 {
 				value = []byte{}
 			}
-			b = appendField(b, value, o.exact[i])
+			b = appendField(b, value, o.exact[i], spill)
 		}
 		return append(b, '\r', '\n')
 	})
 }
 
 // end makes sure that nobody takes an incomplete file for a whole one. After a
-// failure the connection is cut, so the download fails.
+// failure the connection is cut, so the download fails. Over HTTP/1.0, which some
+// reverse proxies use, that looks like a normal end, so a last row says it too.
 func (o *csv) end(summary query.Summary, failed *failure) {
 	o.batches.end()
 	if failed != nil {
-		if o.started {
-			panic(http.ErrAbortHandler)
+		if !o.started {
+			server.WriteError(o.w, o.r, failed.status, failed.Code, failed.Message)
+			return
 		}
-		server.WriteError(o.w, o.r, failed.status, failed.Code, failed.Message)
-		return
+		// With one field more than the header, it cannot be a row of the result, and
+		// programs that check the number of fields refuse the file.
+		o.notice(fmt.Sprintf("INCOMPLETE: the export failed after %d rows", summary.Rows), o.columns+1)
+		o.batches.finish()
+		panic(http.ErrAbortHandler)
 	}
 	if summary.Truncation != query.Complete {
-		o.exact = make([]bool, max(o.columns, 1))
-		notice := make([][]byte, len(o.exact))
-		notice[0] = []byte(truncationNotice(summary))
-		_ = o.write(notice)
+		o.notice(truncationNotice(summary), max(o.columns, 1))
 	}
 	o.batches.finish()
+}
+
+// notice writes a last row that is about the file.
+func (o *csv) notice(text string, fields int) {
+	o.exact = make([]bool, fields)
+	row := make([][]byte, fields)
+	row[0] = []byte(text)
+	_ = o.write(row) // An error means that the client is gone.
 }
 
 func truncationNotice(summary query.Summary) string {
@@ -125,25 +135,38 @@ var (
 // appendField writes NULL as nothing and an empty text as "", as PostgreSQL does.
 // A text that a spreadsheet would run as a formula gets a ' in front. Copying in
 // web/src/results/clipboard.ts follows the same rule.
-func appendField(b, value []byte, exact bool) []byte {
+//
+// Semicolons and tabs are quoted for spreadsheets that take them for separators.
+// That does not help in every place, see docs/api.md, but a ' inside of a text
+// would change data such as lists and indented lines.
+func appendField(b, value []byte, exact bool, spill spill) []byte {
 	if value == nil {
 		return b
 	}
 	neutralise := !exact && formula.Match(value) && !signedNumber.Match(value)
-	if !neutralise && len(value) > 0 && !bytes.ContainsAny(value, "\",\r\n") && value[0] != ' ' && value[len(value)-1] != ' ' {
-		return append(b, value...)
+	quoted := neutralise || len(value) == 0 || bytes.ContainsAny(value, "\",;\t\r\n") || value[0] == ' ' || value[len(value)-1] == ' '
+	if quoted {
+		b = append(b, '"')
 	}
-	b = append(b, '"')
 	if neutralise {
 		b = append(b, '\'')
 	}
-	for {
-		before, after, quoted := bytes.Cut(value, []byte{'"'})
-		b = append(b, before...)
-		if !quoted {
-			return append(b, '"')
+	for len(value) > 0 {
+		piece := value[:min(len(value), pieceSize)]
+		value = value[len(piece):]
+		for {
+			before, after, found := bytes.Cut(piece, []byte{'"'})
+			b = append(b, before...)
+			if !found {
+				break
+			}
+			b = append(b, '"', '"')
+			piece = after
 		}
-		b = append(b, '"', '"')
-		value = after
+		b = spill(b)
 	}
+	if quoted {
+		b = append(b, '"')
+	}
+	return b
 }

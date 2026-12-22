@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"encoding/json/jsontext"
 	"net/http"
+	"unicode/utf8"
 
 	"github.com/Sealos/plotgres/internal/query"
 )
@@ -55,11 +56,11 @@ func (o *ndjson) line(value any) error {
 	if err != nil {
 		return err
 	}
-	return o.batches.add(false, func(b []byte) []byte { return append(append(b, encoded...), '\n') })
+	return o.batches.add(false, func(b []byte, _ spill) []byte { return append(append(b, encoded...), '\n') })
 }
 
 func (o *ndjson) Row(_ context.Context, values [][]byte) error {
-	return o.batches.add(true, func(b []byte) []byte {
+	return o.batches.add(true, func(b []byte, spill spill) []byte {
 		b = append(b, '[')
 		for i, value := range values {
 			if i > 0 {
@@ -69,12 +70,31 @@ func (o *ndjson) Row(_ context.Context, values [][]byte) error {
 				b = append(b, "null"...)
 				continue
 			}
-			// The error is about invalid UTF-8, which only a SQL_ASCII database
-			// sends. JSON cannot contain it, so it is replaced.
-			b, _ = jsontext.AppendQuote(b, value)
+			b = appendString(b, value, spill)
 		}
 		return append(b, ']', '\n')
 	})
+}
+
+// appendString writes a JSON string in pieces, because a control character takes
+// six bytes and a value can have megabytes of them.
+func appendString(b, value []byte, spill spill) []byte {
+	b = append(b, '"')
+	for len(value) > 0 {
+		end := min(len(value), pieceSize)
+		for back := 1; back < utf8.UTFMax && end < len(value) && !utf8.RuneStart(value[end]); back++ {
+			end--
+		}
+		// The quotes of the piece are removed again. The error is about invalid
+		// UTF-8, which only a SQL_ASCII database sends. JSON cannot contain it, so
+		// it is replaced.
+		start := len(b)
+		b, _ = jsontext.AppendQuote(b, value[:end])
+		b = append(b[:start], b[start+1:len(b)-1]...)
+		value = value[end:]
+		b = spill(b)
+	}
+	return append(b, '"')
 }
 
 func (o *ndjson) end(summary query.Summary, failed *failure) {

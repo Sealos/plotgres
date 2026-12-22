@@ -14,7 +14,14 @@ import (
 	"github.com/Sealos/plotgres/internal/server"
 )
 
-const maxCount = 100
+// One value is sent once for each place that uses it, so the places and what they
+// add up to are limited, not only the parameters.
+const (
+	maxCount        = 100
+	maxPlaces       = 1000
+	maxBoundBytes   = 1_000_000
+	maxDefaultBytes = 50_000 // of all parameters, because a dashboard shows those of 100 questions
+)
 
 // Template is SQL with placeholders.
 type Template struct {
@@ -56,11 +63,13 @@ func Parse(sql string) (Template, error) {
 		return invalid(numbered, "parameters are written {{name}}, not $1")
 	case len(t.Names) > maxCount:
 		return Template{}, server.Invalid("invalid_placeholder", fmt.Sprintf("There can be at most %d parameters.", maxCount))
+	case len(t.places) > maxPlaces:
+		return Template{}, server.Invalid("invalid_placeholder", fmt.Sprintf("The SQL can use parameters in at most %d places.", maxPlaces))
 	}
 	return t, nil
 }
 
-// read collects the placeholders. It returns where the malformed ones start, and
+// read collects the placeholders, until there are too many. It returns where the malformed ones start, and
 // where the first $1 is that the user wrote, or -1.
 func (t *Template) read() (malformed []int, numbered int) {
 	numbered = -1
@@ -93,10 +102,28 @@ func (t *Template) read() (malformed []int, numbered int) {
 			if !slices.Contains(t.Names, match[1]) {
 				t.Names = append(t.Names, match[1])
 			}
+			if len(t.places) > maxPlaces {
+				return malformed, numbered
+			}
 		}
 		at = end
 	}
 	return malformed, numbered
+}
+
+// checkSize limits the bytes that PostgreSQL gets for all places together.
+func (t Template) checkSize(values Values) error {
+	size := 0
+	for _, p := range t.places {
+		if value := values[p.name]; value != nil {
+			size += len(*value)
+		}
+	}
+	if size > maxBoundBytes {
+		return server.Invalid("parameter_values_too_large", fmt.Sprintf(
+			"The values of the parameters can have at most %d bytes together, counted once for each place that uses them. These have %d.", maxBoundBytes, size))
+	}
+	return nil
 }
 
 func isWord(c byte) bool { return isNameStart(c) || isDigit(c) || c == '$' }

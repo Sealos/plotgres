@@ -66,7 +66,7 @@ func TestPasswordRules(t *testing.T) {
 	keep := func(changes ...any) object { return with(with(a.settings, "password", nil), changes...) }
 	certificate := testCertificate
 	bound := map[string]object{
-		"host": keep("host", "127.0.0.1"),
+		"host": keep("host", "127.0.0.2"),
 		"port": keep("port", 1), "user": keep("username", "other"),
 		"TLS mode":    keep("tls_mode", "verify-full"),
 		"certificate": keep("tls_mode", "verify-ca", "ca_certificate", certificate),

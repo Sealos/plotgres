@@ -10,6 +10,9 @@ import (
 
 const (
 	batchSize = 32 << 10
+	// pieceSize is how much of a long value is encoded at a time. Encoding can
+	// make it six times as long.
+	pieceSize = 8 << 10
 	// batchDelay is how long a row can wait for others.
 	batchDelay = 50 * time.Millisecond
 	// partingTime is how long a query can still deliver after it was cancelled.
@@ -48,14 +51,23 @@ func (b *batches) watch(ctx context.Context) {
 	})
 }
 
-// add appends to the output. The first call with now sends it at once.
-func (b *batches) add(now bool, appendTo func([]byte) []byte) error {
+// spill sends what appendTo has so far if it is enough, and returns the rest.
+type spill func([]byte) []byte
+
+// add appends to the output. The first call with now sends it at once. appendTo
+// calls spill between the pieces of long output.
+func (b *batches) add(now bool, appendTo func([]byte, spill) []byte) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.err != nil {
 		return b.err
 	}
-	b.pending = appendTo(b.pending)
+	b.pending = appendTo(b.pending, func(pending []byte) []byte {
+		if b.pending = pending; len(pending) >= batchSize {
+			b.flush()
+		}
+		return b.pending
+	})
 	switch {
 	case len(b.pending) >= batchSize, now && !b.sent:
 		b.flush()
@@ -74,12 +86,11 @@ func (b *batches) add(now bool, appendTo func([]byte) []byte) error {
 // flush needs the mutex.
 func (b *batches) flush() {
 	b.stopTimer()
-	if b.err != nil || len(b.pending) == 0 {
-		return
-	}
-	b.sent = true
-	if _, b.err = b.w.Write(b.pending); b.err == nil {
-		b.err = b.controller.Flush()
+	if b.err == nil && len(b.pending) > 0 {
+		b.sent = true
+		if _, b.err = b.w.Write(b.pending); b.err == nil {
+			b.err = b.controller.Flush()
+		}
 	}
 	b.pending = b.pending[:0]
 }
