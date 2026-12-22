@@ -32,6 +32,10 @@ func TestConstraintsKeepInvalidStatesOut(t *testing.T) {
 			VALUES ('00000000-0000-0000-0000-000000000003', 'table', false, false, false);
 		INSERT INTO plotgres.executions (id, user_id, kind, sql)
 			VALUES ('00000000-0000-0000-0000-000000000005', '00000000-0000-0000-0000-000000000001', 'sql', 'SELECT 1');
+		INSERT INTO plotgres.schedules (id, kind, owner_id, frequency, time_of_day, weekdays, time_zone, next_run_at, due_at)
+			VALUES ('00000000-0000-0000-0000-000000000007', 'test', '00000000-0000-0000-0000-000000000001', 'weekly', '08:00', '{1,7}', 'UTC', now(), now());
+		INSERT INTO plotgres.schedule_runs (schedule_id, owner_id, scheduled_for)
+			VALUES ('00000000-0000-0000-0000-000000000007', '00000000-0000-0000-0000-000000000001', now());
 		INSERT INTO plotgres.questions (id, connection_id, name, kind, created_by)
 			VALUES ('00000000-0000-0000-0000-000000000006', '00000000-0000-0000-0000-000000000002', 'B', 'builder', '00000000-0000-0000-0000-000000000001');
 		INSERT INTO plotgres.builder_sources (question_id, alias, schema_name, table_name)
@@ -83,6 +87,19 @@ func TestConstraintsKeepInvalidStatesOut(t *testing.T) {
 		"UPDATE plotgres.builder_filters SET operator = 'like'":                                                "23514",
 		"UPDATE plotgres.builder_filters SET parameter_name = 'p'":                                             "23503",
 		"UPDATE plotgres.builder_filters SET json_path = '{}'":                                                 "23514",
+		"UPDATE plotgres.schedules SET losses = -1":                                                            "23514",
+		"UPDATE plotgres.schedules SET kind = 'Test'":                                                          "23514",
+		"UPDATE plotgres.schedules SET frequency = 'daily'":                                                    "23514",
+		"UPDATE plotgres.schedules SET interval_minutes = 5":                                                   "23514",
+		"UPDATE plotgres.schedules SET month_day = 1":                                                          "23514",
+		"UPDATE plotgres.schedules SET time_zone = NULL":                                                       "23514",
+		"UPDATE plotgres.schedules SET time_of_day = '24:00'":                                                  "23514",
+		"UPDATE plotgres.schedules SET weekdays = '{}'":                                                        "23514",
+		"UPDATE plotgres.schedules SET weekdays = '{0}'":                                                       "23514",
+		"UPDATE plotgres.schedules SET weekdays = '{1,NULL}'":                                                  "23514",
+		"UPDATE plotgres.schedule_runs SET status = 'succeeded'":                                               "23514",
+		"UPDATE plotgres.schedule_runs SET ended_at = now()":                                                   "23514",
+		"INSERT INTO plotgres.schedule_runs (schedule_id, owner_id, scheduled_for) SELECT schedule_id, owner_id, now() FROM plotgres.schedule_runs": "23505",
 	} {
 		_, err := pool.Exec(t.Context(), sql)
 		code := ""
