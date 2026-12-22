@@ -25,6 +25,8 @@
 //	        "type": "numeric(10,2)",          with its schema, unless built in
 //	        "type_oid": 1700,                 key in "types"
 //	        "nullable": true,                 optional
+//	        "collation": "\"C\"",             optional: unless it is that of the database
+//	        "nondeterministic_collation": true, optional: see Column
 //	        "comment": "..."                  optional
 //	      }],
 //	      "has_children": true,               optional: see Table
@@ -40,8 +42,10 @@
 //	  "types": {
 //	    "1700": {
 //	      "category": "number",               see Category
-//	      "base": "integer",                  optional: what a domain is made of
+//	      "base": "public.age",               optional: what a domain is made of
+//	      "innermost": "integer",             optional: type under all domains, see Type
 //	      "element": "text",                  optional: category inside an array or range
+//	      "element_type": "character varying", optional: type of these, see Type
 //	      "values": ["new", "paid"]           optional: labels of an enum
 //	    }
 //	  }
@@ -113,13 +117,20 @@ type Table struct {
 }
 
 // Column is a readable column. TypeOID is its key in Catalog.Types.
+//
+// Collation is quoted as in SQL, with its schema unless it is built in. It is empty for
+// the default of the database, and for types without one. In a nondeterministic
+// collation, different texts can be equal: a unique column can have only one of "a" and
+// "A", while a unique column with another collation can have both.
 type Column struct {
-	Name     string `json:"name"`
-	Position int16  `json:"position"`
-	Type     string `json:"type"`
-	TypeOID  uint32 `json:"type_oid"`
-	Nullable bool   `json:"nullable,omitempty"`
-	Comment  string `json:"comment,omitempty"`
+	Name                      string `json:"name"`
+	Position                  int16  `json:"position"`
+	Type                      string `json:"type"`
+	TypeOID                   uint32 `json:"type_oid"`
+	Nullable                  bool   `json:"nullable,omitempty"`
+	Collation                 string `json:"collation,omitempty"`
+	NondeterministicCollation bool   `json:"nondeterministic_collation,omitempty"`
+	Comment                   string `json:"comment,omitempty"`
 }
 
 // ForeignKey pairs Columns with References.Columns, in order.

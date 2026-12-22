@@ -32,13 +32,17 @@ const (
 )
 
 // Type describes a column type. A domain has the category, element and values of
-// the type under it. A NOT NULL of the domain is not reported anywhere, because its
+// the type under it, which is Base. That can be a domain too: Innermost is the first type
+// below that is none. ElementType is the same for what an array or range contains. Both
+// are written like Column.Type, but without modifiers such as a length. A NOT NULL of the domain is not reported anywhere, because its
 // columns can still contain nulls, for example in a view with an outer join.
 type Type struct {
-	Category Category `json:"category"`
-	Base     string   `json:"base,omitempty"`
-	Element  Category `json:"element,omitempty"`
-	Values   []string `json:"values,omitempty"`
+	Category    Category `json:"category"`
+	Base        string   `json:"base,omitempty"`
+	Innermost   string   `json:"innermost,omitempty"`
+	Element     Category `json:"element,omitempty"`
+	ElementType string   `json:"element_type,omitempty"`
+	Values      []string `json:"values,omitempty"`
 }
 
 var builtinCategories = map[uint32]Category{
@@ -86,7 +90,7 @@ WITH RECURSIVE used(oid) AS (
 	) part(oid)
 	WHERE part.oid <> 0
 )
-SELECT t.oid, t.typtype::text, t.typcategory::text, t.typbasetype,
+SELECT t.oid, format_type(t.oid, NULL), t.typtype::text, t.typcategory::text, t.typbasetype,
 	CASE WHEN t.typbasetype <> 0 THEN format_type(t.typbasetype, t.typtypmod) ELSE '' END,
 	coalesce(CASE WHEN t.typcategory = 'A' THEN t.typelem ELSE r.rngsubtype END, 0),
 	e.enumlabel::text
@@ -99,6 +103,7 @@ ORDER BY t.oid, e.enumsortorder`
 // rawType is a type as typesSQL reads it.
 type rawType struct {
 	oid      uint32
+	name     string // without modifiers
 	kind     string
 	category string
 	base     uint32
@@ -121,7 +126,7 @@ func loadTypes(ctx context.Context, conn *pgconn.PgConn, oids []uint32, maxLabel
 	var label *string
 	var enumBytes int
 	err := readCatalog(ctx, conn, typesSQL,
-		[]any{&row.oid, &row.kind, &row.category, &row.base, &row.baseName, &row.element, &label},
+		[]any{&row.oid, &row.name, &row.kind, &row.category, &row.base, &row.baseName, &row.element, &label},
 		func() error {
 			t, known := set.types[row.oid]
 			if !known {
@@ -154,7 +159,7 @@ func (s *typeSet) resolve(oid uint32) Type {
 	switch {
 	case t.base != 0:
 		resolved := s.resolve(t.base)
-		resolved.Base = t.baseName
+		resolved.Base, resolved.Innermost = t.baseName, s.innermost(oid)
 		return resolved
 	case t.kind == "e":
 		return Type{Category: CategoryEnum, Values: t.labels}
@@ -164,7 +169,7 @@ func (s *typeSet) resolve(oid uint32) Type {
 		if t.kind != "b" {
 			category = CategoryRange
 		}
-		return Type{Category: category, Element: element.Category, Values: element.Values}
+		return Type{Category: category, Element: element.Category, ElementType: s.innermost(t.element), Values: element.Values}
 	}
 	if category, ok := builtinCategories[oid]; ok {
 		return Type{Category: category}
@@ -174,4 +179,12 @@ func (s *typeSet) resolve(oid uint32) Type {
 		return Type{Category: CategoryText}
 	}
 	return Type{Category: CategoryOther}
+}
+
+// innermost names the type under all domains, or the type itself if it is not one.
+func (s *typeSet) innermost(oid uint32) string {
+	for s.types[oid].base != 0 {
+		oid = s.types[oid].base
+	}
+	return s.types[oid].name
 }
