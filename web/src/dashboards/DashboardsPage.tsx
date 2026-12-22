@@ -68,7 +68,7 @@ export function DashboardsPage() {
                 title="Start with a database"
                 action={<LinkButton to="/connections/new" variant="primary">Connect a database</LinkButton>}
               >
-                Connect a PostgreSQL database, write a question about it, and put the answer on a dashboard.
+                Connect a PostgreSQL database, ask a question about it, and put the answer on a dashboard.
               </EmptyState>
             ) : (
               <EmptyState title="No dashboards yet" action={canEdit && create("primary", "Create a dashboard")}>

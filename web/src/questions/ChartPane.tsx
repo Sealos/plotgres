@@ -147,7 +147,7 @@ function Data({ result, spec, onChange }: SettingsProps) {
           name="chart-value"
           label="Value"
           value={chosen[0] ?? ""}
-          options={toOptions(seriesOptions)}
+          options={[...(chosen.length === 0 ? [{ value: "", label: "Choose a column" }] : []), ...toOptions(seriesOptions)]}
           onChange={(event) => {
             const column = event.target.value;
             change({ series: [known.get(column) ?? { column }] });

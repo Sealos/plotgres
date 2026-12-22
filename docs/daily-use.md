@@ -28,11 +28,26 @@ On a Mac, use ⌘ in place of Ctrl, except for the list of suggestions.
 
 A query is one SQL statement. Plotgres runs it in a read-only transaction, in which PostgreSQL refuses `INSERT`, `UPDATE`, `DELETE` and `CREATE TABLE`. Some functions have effects outside of a transaction, so this is not a full protection. What the role of the connection may do is [the real limit](security.md#a-read-only-role-for-your-data).
 
-SQL and changes to a dashboard that you did not save stay in the browser tab, also after a reload. Values in the fields of parameters do not. All of it is gone when you close the tab. Signing out removes it in every tab of the browser. A session that only expired does not: sign in again and go on.
+Questions and changes to a dashboard that you did not save stay in the browser tab, also after a reload. Values in the fields of parameters do not. All of it is gone when you close the tab. Signing out removes it in every tab of the browser. A session that only expired does not: sign in again and go on.
+
+## Questions without SQL
+
+**Create**, then **Question**, asks for a table and shows its first 1,000 rows. The panel on the left changes the question, from top to bottom, and the answer follows:
+
+- **Table** adds others. Those that a foreign key connects come first. If it says that rows are repeated, counts and sums of the first table can be too high: the place where this happens has a warning.
+- **Filter** keeps the rows that fit. Without a value it does nothing yet.
+- **Summarize** counts and calculates, and **For each** says for what: each country, or each month. A sum can also be shown as a running total, as the change since the period before, or as a percentage. The first calculation replaces the list of rows.
+- **Ask for this value each time**, in a filter, makes a field of it. If the field is empty and has no default, the filter is left out.
+
+If an answer takes more than four seconds, later changes wait until you press **Run**. Ctrl+Enter runs and Ctrl+S saves, as in the SQL editor.
+
+The tab **SQL** shows what Plotgres asks the database. With the level SQL, **Continue in SQL** opens it as a new question, and the first one stays as it is.
+
+If a table or a column was renamed or removed, the question says which one is missing. An editor can open it and choose another.
 
 ## Parameters
 
-Write `{{name}}` where a value goes, without quotes. A field for it appears below the editor. **Parameters**, above the editor, sets its label, type and default. A new parameter is a text and optional.
+In SQL, write `{{name}}` where a value goes, without quotes. A field for it appears below the editor. **Parameters**, above the editor, sets its label, type and default. A new parameter is a text and optional.
 
 - **A parameter is a value.** It cannot be a table, a column or a part of a name. `orders_{{year}}` does not work.
 - **It does nothing inside quotes.** Write `now() - {{days}} * interval '1 day'`, not `interval '{{days}} days'`. To search in a text, write `name ILIKE '%' || {{word}} || '%'`.
@@ -54,7 +69,7 @@ If a badge says "Rows of an earlier query" or "Rows of earlier values", you chan
 
 ## Charts
 
-Open **Chart** above the result. Plotgres suggests one from the columns: lines over time, bars over names, and a card for a number alone. You choose the type, the axis and the values beside it.
+Open **Chart** above the result. Plotgres suggests one from the result: lines over time, bars over names, and a card for a number alone. You choose the type, the axis and the values beside it.
 
 | Type | What it shows |
 |---|---|
@@ -76,13 +91,14 @@ FROM orders GROUP BY month, country ORDER BY month
 ```
 
 - **Several rows for the same place.** If two rows have the same month and the same country, a chart asks how to combine them: add them up, or take the average, the smallest or the largest. A pivot table adds them up unless you change that. A note below says how many values were combined.
-- **More than eight groups.** A stack shows the seven largest and adds up the others, so its height is right. A scatter chart shows the others in grey. Other charts show the eight largest and say so.
+- **More than eight groups.** A stack shows the seven largest and adds up the others, so its height is right. If some of the others are below zero, those have a sum of their own. A scatter chart shows the others in grey. Other charts show the eight largest and say so.
 - **Colours belong to names.** The same name has the same colour after a refresh, and in most charts: if two names in a chart want the same colour, one of them gets another. For columns you can choose the colour yourself.
+- **The order** of names is that of the query. If each group has only some of them, they get an order that agrees with every group. Dates and numbers then go upwards, or downwards if the query has them so.
 - **A group without a row** leaves a gap in a line. It is not zero, because only the query knows that.
 
 ### Totals and incomplete results
 
-Sums, averages and totals are exact, also for numbers with more digits than a browser can calculate with. The total of averages is the average of all rows.
+Sums, averages and totals are exact, also for numbers with more digits than a browser can calculate with. The total of averages is the average of all rows. An average has up to four digits more than the values, unless you choose **Decimals**.
 
 If the result ended at a limit, a badge says so. Values that were combined can then be incomplete, and a pivot table has no totals. Group in the query to have fewer rows.
 
@@ -92,6 +108,7 @@ What is needed rarely is folded away: the legend, values in the chart, names and
 
 - **Short** writes 1,200,000 as 1.2M. **Percent** writes 0.5 as 50%. If your values are already percentages, write `%` into **After** instead.
 - **Lowest** and **Highest** fix the ends of the vertical axis. Bars and areas always include zero. A note says how many values are outside.
+- **Dates** can be written as months or years only. If different dates would then look the same, they are written in full, and a note says so.
 
 ## Export as CSV
 
@@ -116,8 +133,8 @@ The plan is a table. Each step stands above the steps whose rows it uses. **Own 
 
 ## Your recent queries
 
-The button with the clock lists what you ran, newest first, with the result and the time of each query. Choose one to put its SQL back into the editor. It replaces what is there.
+The button with the clock lists what you ran, newest first, with the result and the time of each query. Choose one to put its SQL back into the editor. It replaces what is there. From a question that is built, it opens as a new one.
 
-- You see only your own queries. Those on a connection where you may not write SQL any more are not in the list.
+- You see only your own queries. Those whose SQL you may not see any more are not in the list.
 - The history has the SQL, but neither the results nor the values of parameters.
 - Administrators see the queries of everybody. Old ones are deleted, by default after 90 days. Do not write secrets into a query.

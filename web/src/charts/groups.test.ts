@@ -114,8 +114,7 @@ describe("the order of positions", () => {
 
   it("is that of the query if the query decided it", () => {
     expect(order("text", [["c", "1"], ["c", "2"], ["a", "2"], ["b", "1"], ["b", "2"]])).toBe("c a b");
-    const { group: _, ...single } = lines;
-    const { chart } = ready(table([["2026-01-02", "", "9"], ["2026-01-03", "", "5"], ["2026-01-01", "", "1"]]), { ...single, type: "pivot" });
+    const { chart } = ready(table([["2026-01-02", "", "9"], ["2026-01-03", "", "5"], ["2026-01-01", "", "1"]]), { type: "pivot", x: "day", series: lines.series });
     expect((chart as PivotTable).rows.map(({ row }) => row)).toEqual([0, 1, 2]);
   });
 

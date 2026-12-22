@@ -1,5 +1,8 @@
 version: 2
 
+# Small updates come together, and .github/workflows/automatic-updates.yml merges
+# them once every check has passed. Major versions come one by one and wait for a
+# person.
 updates:
   - package-ecosystem: github-actions
     directory: /
@@ -7,15 +10,27 @@ updates:
     commit-message: { prefix: chore }
     cooldown: { default-days: 3 }
     groups:
-      actions: { patterns: ["*"] }
+      actions: { patterns: ["*"], update-types: [minor, patch] }
 
   - package-ecosystem: docker
+    directories: [/, /.github/scanner]
+    schedule: { interval: weekly }
+    commit-message: { prefix: chore }
+    cooldown: { default-days: 3 }
+    groups:
+      docker: { patterns: ["*"], update-types: [minor, patch] }
+
+  - package-ecosystem: docker-compose
     directory: /
     schedule: { interval: weekly }
     commit-message: { prefix: chore }
     cooldown: { default-days: 3 }
     groups:
-      docker: { patterns: ["*"] }
+      compose: { patterns: ["*"], update-types: [minor, patch] }
+    ignore:
+      # The tests choose the versions of PostgreSQL that they need.
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: gomod
     directory: /
@@ -23,7 +38,7 @@ updates:
     commit-message: { prefix: chore }
     cooldown: { default-days: 3 }
     groups:
-      go: { patterns: ["*"] }
+      go: { patterns: ["*"], update-types: [minor, patch] }
 
   - package-ecosystem: npm
     directories: [/web, /e2e]
@@ -32,7 +47,7 @@ updates:
     # At least the minimumReleaseAge in the pnpm-workspace.yaml files.
     cooldown: { default-days: 3 }
     groups:
-      npm: { patterns: ["*"] }
+      npm: { patterns: ["*"], update-types: [minor, patch] }
     ignore:
       # typescript-eslint does not support TypeScript 7 yet.
       - dependency-name: typescript
@@ -45,4 +60,4 @@ updates:
     # At least the minimumReleaseAge in website/pnpm-workspace.yaml.
     cooldown: { default-days: 3 }
     groups:
-      website: { patterns: ["*"] }
+      website: { patterns: ["*"], update-types: [minor, patch] }

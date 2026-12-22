@@ -65,6 +65,17 @@ it("runs a saved question at once, and unsaved changes only on request", async (
   expect(requests.filter(({ route }) => route.endsWith("/run"))).toEqual([]);
 });
 
+it("does not say that something is back when a built question continues as SQL", async () => {
+  sessionStorage.setItem(`${draftKey}new`, JSON.stringify({ connectionId: "c1", sql: "select 2", isJustMade: true }));
+  const { unmount } = open();
+  expect(await screen.findByText("Not saved")).toBeDefined();
+  expect(screen.queryByText("Your unsaved changes are back.")).toBeNull();
+  unmount();
+  // After a reload they are.
+  open();
+  expect(await screen.findByText("Your unsaved changes are back.", { selector: "div:not(.visually-hidden) > p" })).toBeDefined();
+});
+
 it("asks for a name before it saves a new question, and keeps the screen", async () => {
   sessionStorage.setItem(`${draftKey}new`, JSON.stringify({ sql: "select 2" }));
   const saved = testQuestion({ id: "q9", name: "Two", sql: "select 2", version: 1 });

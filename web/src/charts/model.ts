@@ -581,7 +581,6 @@ function pointsOfGroups(result: ResultSet, located: Located, group: LocatedColum
 function otherParts(rows: readonly Heading[], values: ReadonlyMap<Heading, ReadonlyMap<Heading, Value>>, rest: readonly Heading[]) {
   const small = new Set(rest);
   const leftOut: Value[] = [];
-  let hasBoth = false;
   const signed = rows.map((row) => {
     const present = [...(values.get(row) ?? [])].filter(([heading]) => small.has(heading)).map(([, value]) => value);
     const placed = present.filter((value) => toNumber(value) !== null);
@@ -590,10 +589,10 @@ function otherParts(rows: readonly Heading[], values: ReadonlyMap<Heading, Reado
     }
     const below = placed.filter((value) => (toNumber(value) ?? 0) < 0);
     const above = placed.filter((value) => (toNumber(value) ?? 0) >= 0);
-    hasBoth ||= below.length > 0 && above.some((value) => toNumber(value) !== 0);
     return { present, placed, above, below };
   });
-  const add = (some: readonly Value[] = []) => (some.length === 0 ? undefined : combineValues(some, "sum"));
+  const hasBoth = signed.some(({ above, below }) => below.length > 0 && above.some((value) => toNumber(value) !== 0));
+  const add = (some: readonly Value[]) => (some.length === 0 ? undefined : combineValues(some, "sum"));
   const label = others(rest.length);
   const part = (key: string, name: string, sums: readonly (Value | undefined)[]) => ({ key, name: "", label: name, color: "other" as const, valueAt: (point: number) => sums[point] });
   // Where no value has a position, what is left says why.

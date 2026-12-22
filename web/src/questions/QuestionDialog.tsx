@@ -6,23 +6,23 @@ import { Button, Dialog, Form, type FormErrors, FormFields, requireFields, Selec
 import type { Draft } from "./draft";
 import { type NamedChartSpec, visualizationNames } from "./visualization";
 
-interface QuestionDialogProps {
+interface QuestionDialogProps<D extends Draft> {
   open: boolean;
   title: string;
-  draft: Draft;
+  draft: D;
   /** What is chosen at first. */
-  shownAs: Draft["showAs"];
+  shownAs: D["showAs"];
   /** The chart that would be saved. Without one it can only be a table. */
   chart: NamedChartSpec | undefined;
   /** While another save runs. */
   saving: boolean;
   onClose: () => void;
   /** Rejects with what the server answered, which the form then shows. Resolves with whether the dialog is done. */
-  onSave: (draft: Draft) => Promise<boolean>;
+  onSave: (draft: D) => Promise<boolean>;
 }
 
 /** Asks for what the workspace does not show: the name, the description and how others see the answer. */
-export function QuestionDialog({ open, title, onClose, ...props }: QuestionDialogProps) {
+export function QuestionDialog<D extends Draft>({ open, title, onClose, ...props }: QuestionDialogProps<D>) {
   return (
     <Dialog open={open} title={title} onClose={onClose}>
       <QuestionForm {...props} onClose={onClose} />
@@ -30,7 +30,7 @@ export function QuestionDialog({ open, title, onClose, ...props }: QuestionDialo
   );
 }
 
-function QuestionForm({ draft, shownAs, chart, saving, onSave, onClose }: Omit<QuestionDialogProps, "open" | "title">) {
+function QuestionForm<D extends Draft>({ draft, shownAs, chart, saving, onSave, onClose }: Omit<QuestionDialogProps<D>, "open" | "title">) {
   const [submitted, setSubmitted] = useState(false);
   const pending = submitted || saving;
   const [errors, setErrors] = useState<FormErrors>();

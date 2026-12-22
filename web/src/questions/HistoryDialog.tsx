@@ -1,16 +1,25 @@
-import type { HistoryEntry } from "../api/types";
+import type { HistoryEntry, QuestionKind } from "../api/types";
 import { PagedView } from "../app/PagedView";
 import { type HistoryPage, RunFacts } from "../runs/history";
 import { Dialog, EmptyState } from "../ui";
 import { withoutExplain } from "./explain";
 import styles from "./HistoryDialog.module.css";
 
+export interface PastQuery {
+  sql: string;
+  connectionId: string | undefined;
+  kind: QuestionKind | null;
+  /** The question that ran, if it was a saved one. */
+  questionId: string | undefined;
+}
+
 interface HistoryDialogProps {
   open: boolean;
   onClose: () => void;
-  onChoose: (query: { sql: string; connectionId: string | undefined }) => void;
-  /** Whether choosing one replaces SQL that is not saved. */
-  replaces: boolean;
+  /** Absent for people who may not write SQL, and so can only look. */
+  onChoose: ((query: PastQuery) => void) | undefined;
+  /** What choosing one does, if that is not what people expect. */
+  explanation?: string | undefined;
 }
 
 /** The queries that this person ran, newest first, to continue with one of them. */
@@ -22,7 +31,7 @@ export function HistoryDialog({ open, onClose, ...props }: HistoryDialogProps) {
   );
 }
 
-function History({ onChoose, replaces }: Omit<HistoryDialogProps, "open" | "onClose">) {
+function History({ onChoose, explanation }: Omit<HistoryDialogProps, "open" | "onClose">) {
   return (
     <PagedView<HistoryPage, HistoryEntry>
       path="/api/executions"
@@ -33,17 +42,30 @@ function History({ onChoose, replaces }: Omit<HistoryDialogProps, "open" | "onCl
     >
       {(entries, complete) => (
         <>
-          {replaces && <p>Choosing one replaces the SQL in the editor, which is not saved.</p>}
+          {explanation !== undefined && onChoose !== undefined && <p>{explanation}</p>}
           {entries.length === 0 && complete && <EmptyState title="No queries yet">What you run appears here.</EmptyState>}
           <ul className={styles.list} aria-label="Queries">
             {entries.map((entry) => {
               const query = withoutExplain(entry.sql ?? "");
+              const content = (
+                <>
+                  <code className={styles.sql}>{query.sql}</code>
+                  <span className={styles.facts}><RunFacts entry={entry} explained={query.explained} /></span>
+                </>
+              );
+              const { connection, kind, question } = entry;
               return (
                 <li key={entry.id}>
-                  <button type="button" onClick={() => { onChoose({ sql: query.sql, connectionId: entry.connection?.id }); }}>
-                    <code className={styles.sql}>{query.sql}</code>
-                    <span className={styles.facts}><RunFacts entry={entry} explained={query.explained} /></span>
-                  </button>
+                  {onChoose === undefined ? (
+                    <div>{content}</div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => { onChoose({ sql: query.sql, connectionId: connection?.id, kind, questionId: question?.id }); }}
+                    >
+                      {content}
+                    </button>
+                  )}
                 </li>
               );
             })}

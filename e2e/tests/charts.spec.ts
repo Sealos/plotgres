@@ -47,6 +47,29 @@ test.describe("as an editor", () => {
     await expect(settings(page).getByLabel("Vertical title")).toHaveValue("Revenue in euros");
   });
 
+  test("a question that was built is grouped by a column, whatever its heading is", async ({ page, library }) => {
+    const connection = await library.connection({ default_access: "explore" });
+    const definition = {
+      source: { alias: "sales", schema: "public", table: "monthly_sales" },
+      columns: [{ alias: "sales", column: "month" }, { alias: "sales", column: "category" }, { alias: "sales", column: "revenue", aggregate: "sum", label: "Revenue" }],
+    };
+    const question = await library.built(connection, definition, visualization("line", "month", "Revenue"));
+    await page.goto(`/questions/${question.id}`);
+    await settings(page).getByLabel("Group by").selectOption("category");
+    const drawing = page.getByRole("img", { name: /^Line chart of .+, .+ by month, with \d+ points/ });
+    await expect(drawing).toBeVisible();
+
+    await page.getByRole("button", { name: /^category/ }).click();
+    await page.getByLabel("Heading (optional)").fill("Department");
+    await expect(settings(page).getByLabel("Group by")).toHaveValue("Department");
+    await expect(drawing).toBeVisible();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByText("Not saved")).toBeHidden();
+    await page.reload();
+    await expect(settings(page).getByLabel("Group by")).toHaveValue("Department");
+    await expect(drawing).toBeVisible();
+  });
+
   test("a number alone starts as a card", async ({ page, library }) => {
     const question = await library.question(await library.connection({ default_access: "sql" }), "select sum(revenue) as revenue from monthly_sales", { name: unique("Revenue") });
     await page.goto(`/questions/${question.id}`);

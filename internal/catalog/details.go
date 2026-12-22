@@ -108,7 +108,10 @@ LIMIT $2::pg_catalog.int8`
 // It can run functions that other database users put in a view or a policy. Their
 // changes to tables are undone, whether or not the caller has a transaction. On
 // PostgreSQL 14 and 15 they can change sequences, if the role may.
-func LoadJSONKeys(ctx context.Context, conn *pgconn.PgConn, schema, table, column string, path []string) (*JSONKeys, error) {
+//
+// prepare runs in the transaction that reads the rows. It says for whom they are read,
+// see query.Connection.ApplySettings, because policies can depend on it. It can be nil.
+func LoadJSONKeys(ctx context.Context, conn *pgconn.PgConn, prepare func(context.Context, *pgconn.PgConn) error, schema, table, column string, path []string) (*JSONKeys, error) {
 	// PostgreSQL stops a statement first, which keeps the connection usable. But a
 	// function can catch that, and the limit applies to each statement separately.
 	deadline := time.Now().Add(jsonKeysTime)
@@ -135,6 +138,15 @@ func LoadJSONKeys(ctx context.Context, conn *pgconn.PgConn, schema, table, colum
 	result := &JSONKeys{}
 	// The search_path stays, because functions in a view can depend on it.
 	err = readOnly(limited, conn, timeLimit(time.Until(deadline)), func() error {
+		if prepare != nil {
+			if err := prepare(limited, conn); err != nil {
+				return err
+			}
+			// It can have set a longer limit.
+			if err := conn.Exec(limited, timeLimit(time.Until(deadline))).Close(); err != nil {
+				return err
+			}
+		}
 		rows, err := query(limited, conn, sql, path, strconv.Itoa(maxJSONKeys+1))
 		if err != nil {
 			return err
