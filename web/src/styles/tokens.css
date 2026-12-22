@@ -1,24 +1,94 @@
-/* Components use these variables, never literal colours. */
+/*
+ * Components use these variables, never literal colours. Each colour has a light
+ * and a dark value; `color-scheme` picks one. src/styles/tokens.test.ts checks the
+ * contrast of the pairs in use and how well the chart colours can be told apart.
+ */
 :root {
   color-scheme: light dark;
 
-  --color-background: light-dark(#f6f7f9, #14161a);
-  --color-surface: light-dark(#ffffff, #1d2026);
-  --color-border: light-dark(#d9dde3, #343943);
-  --color-text: light-dark(#1b1f26, #e8eaee);
-  --color-text-muted: light-dark(#59616e, #a2a9b5);
-  --color-accent: light-dark(#2f5bd0, #8fadff);
-  --color-success: light-dark(#1b7a43, #67d391);
-  --color-danger: light-dark(#b3261e, #ff9a90);
+  /* Surfaces, from the page to what floats above it */
+  --color-background: light-dark(#edf2f2, #0f181a);
+  --color-sunken: light-dark(#f5f8f8, #131d20);
+  --color-surface: light-dark(#ffffff, #182326);
+  --color-raised: light-dark(#ffffff, #1f2d31);
+  --color-hover: light-dark(#e6eeee, #24343a);
+
+  /* Hairlines separate; control borders must be visible on their own */
+  --color-border: light-dark(#d3dedf, #2b3b40);
+  --color-control-border: light-dark(#71868b, #70868b);
+
+  --color-text: light-dark(#16262a, #e3ecec);
+  --color-text-muted: light-dark(#4d6166, #9db1b4);
+
+  /* Petrol acts, ochre marks where you are */
+  --color-accent: light-dark(#0b5f6b, #6cc5cf);
+  --color-accent-hover: light-dark(#084b55, #8ad5dd);
+  --color-accent-soft: light-dark(#dcecee, #1d3b41);
+  --color-on-accent: light-dark(#ffffff, #0c2226);
+  --color-marker: light-dark(#a86400, #efae45);
+
+  --color-success: light-dark(#1d6b38, #74cf93);
+  --color-success-soft: light-dark(#e2f1e6, #1b3425);
+  --color-warning: light-dark(#7d4e00, #efb95c);
+  --color-warning-soft: light-dark(#faefd9, #382c17);
+  --color-danger: light-dark(#a92318, #ff9d8f);
+  --color-danger-hover: light-dark(#8a1a11, #ffb5aa);
+  --color-danger-soft: light-dark(#fbe9e6, #3a2220);
+  --color-on-danger: light-dark(#ffffff, #351310);
+
+  --color-backdrop: light-dark(rgb(15 32 36 / 45%), rgb(4 9 10 / 65%));
+
+  /* Chart series, always assigned in this order: neighbours stay distinct with
+     colour vision deficiency because of it. */
+  --chart-1: light-dark(#05959b, #05adb4);
+  --chart-2: light-dark(#c67c07, #d2840b);
+  --chart-3: light-dark(#6137a6, #7f59cb);
+  --chart-4: light-dark(#016819, #1b7e2a);
+  --chart-5: light-dark(#ba367c, #d24e91);
+  --chart-6: light-dark(#676402, #767308);
+  --chart-7: light-dark(#0850ab, #2a6cc9);
+  --chart-8: light-dark(#a2080c, #c83b32);
+  --chart-other: light-dark(#71868b, #70868b);
 
   --space-1: 0.25rem;
   --space-2: 0.5rem;
-  --space-3: 1rem;
-  --space-4: 1.5rem;
-  --space-5: 2.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-7: 3rem;
 
-  --radius: 0.5rem;
   --font-sans: system-ui, sans-serif;
-  --font-size-body: 1rem;
-  --font-size-title: 1.375rem;
+  --font-mono: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace;
+  --text-small: 0.75rem;
+  --text-label: 0.8125rem;
+  --text-body: 0.875rem;
+  --text-heading: 1rem;
+  --text-title: 1.375rem;
+  --text-control: var(--text-body);
+
+  --control-height: 2rem;
+
+  /* Things you operate are tighter than things that hold them */
+  --radius-control: 3px;
+  --radius-panel: 6px;
+
+  --shadow-popover: 0 0 0 1px var(--color-border), 0 6px 20px -6px rgb(6 22 26 / 28%);
+  --shadow-dialog: 0 0 0 1px var(--color-border), 0 24px 56px -16px rgb(6 22 26 / 45%);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+/* Fingers need bigger targets, and iOS zooms into fields with smaller text. */
+@media (pointer: coarse) {
+  :root {
+    --control-height: 2.75rem;
+    --text-control: 1rem;
+  }
 }

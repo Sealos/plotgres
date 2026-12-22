@@ -4,24 +4,70 @@
   box-sizing: border-box;
 }
 
-body {
-  margin: 0;
+html {
   background: var(--color-background);
   color: var(--color-text);
-  font: var(--font-size-body) / 1.5 var(--font-sans);
+  font: var(--text-body) / 1.5 var(--font-sans);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body,
+h1,
+h2,
+h3,
+p,
+dl,
+dd,
+pre,
+figure,
+fieldset {
+  margin: 0;
+}
+
+fieldset {
+  min-width: 0;
+  padding: 0;
+  border: 0;
 }
 
 h1 {
-  margin: 0 0 var(--space-3);
-  font-size: var(--font-size-title);
+  font-size: var(--text-title);
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+
+h2,
+h3 {
+  font-size: var(--text-heading);
+  font-weight: 650;
+  line-height: 1.4;
 }
 
 p {
-  margin: 0 0 var(--space-3);
+  max-width: 70ch;
+  text-wrap: pretty;
 }
 
 a {
   color: var(--color-accent);
+  text-underline-offset: 0.2em;
+}
+
+button,
+input,
+select,
+textarea {
+  color: inherit;
+  font: inherit;
+}
+
+code,
+pre {
+  font-family: var(--font-mono);
+  font-size: 0.93em;
 }
 
 :focus-visible {
@@ -29,56 +75,20 @@ a {
   outline-offset: 2px;
 }
 
-button {
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  background: var(--color-surface);
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
-button:disabled {
-  color: var(--color-text-muted);
-  cursor: default;
-}
-
-.app-header {
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--color-border);
-  background: var(--color-surface);
-}
-
-.app-name {
-  color: inherit;
-  font-weight: 600;
-  text-decoration: none;
-}
-
-.app-main {
-  max-width: 40rem;
-  margin: 0 auto;
-  padding: var(--space-5) var(--space-3);
-}
-
-.panel {
-  padding: var(--space-4);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  background: var(--color-surface);
-}
-
-.status-title {
-  margin-bottom: var(--space-1);
-  font-weight: 600;
-}
-
-.status-title[data-status="ready"] {
-  color: var(--color-success);
-}
-
-.status-title[data-status="database-unavailable"],
-.status-title[data-status="server-unreachable"] {
-  color: var(--color-danger);
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
+  }
 }
