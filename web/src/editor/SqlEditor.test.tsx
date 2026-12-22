@@ -196,6 +196,21 @@ describe("SqlEditor", () => {
     expect(content.querySelector(".cm-problem")?.textContent).toBe("+");
   });
 
+  it.each([
+    ["adds the schema that is missing", "select * from bins", /^bins/, 'select * from "Stock".bins'],
+    ["starts a line if nothing is missing", "select * from customers", /^customers/, "select * from customers\n"],
+    ["starts a line if only parentheses are missing", "select coalesce", /^coalesce/, "select coalesce\n"],
+  ])("with Enter on a name that is already written %s", async (_, sql, option, result) => {
+    const onChange = vi.fn();
+    const { content, editor } = await open({ catalog: shop, onChange });
+    act(() => { editor.insert(sql); });
+    press(content, " ", 32, { ctrlKey: true });
+    expect((await screen.findByRole("option", { name: option, selected: true }))).toBeDefined();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    press(content, "Enter", 13);
+    expect(onChange).toHaveBeenLastCalledWith(result);
+  });
+
   it("completes a function with the cursor in its parentheses", async () => {
     const onChange = vi.fn();
     const { content, editor } = await open({ catalog: shop, onChange });

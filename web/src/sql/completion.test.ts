@@ -117,6 +117,9 @@ describe("columns", () => {
     "select total, | from only public.orders as o",
     "update orders set |",
     "insert into orders (|",
+    "insert into orders as o (|",
+    "insert into orders as o (id, |",
+    "insert into orders as o (total, id) values (1, 2) returning |",
     "select (select | from orders)",
     "select * from customers union all select | from orders",
     "select extract(year from |) from orders",
@@ -263,6 +266,12 @@ describe("columns", () => {
 
   it("of a query in FROM do not include its neighbours", () => {
     expect(at("select * from customers c, (select | from orders) o", "column")).toEqual(orders);
+  });
+
+  it("are completed inside of quotes also if their name has a dot", () => {
+    expect(at('with x as (select 1 as "a.b", 2 as c) select "|" from x', "column")).toEqual(['"a.b"', '"c"']);
+    // Only what is qualified cannot follow a quote.
+    expect(at('select "|" from orders o join customers c on true', "column")).not.toContain("o.id");
   });
 
   it("that both tables have are suggested in USING", () => {
