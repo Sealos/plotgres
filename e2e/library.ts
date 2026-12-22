@@ -76,7 +76,7 @@ export class Library {
     });
   }
 
-  dashboard(cards: readonly CardOptions[], changes: object = {}): Promise<Named> {
+  dashboard(cards: readonly CardOptions[], changes: object = {}): Promise<Named & Record<"filters" | "cards", readonly { id: string }[]>> {
     return this.send("POST", "/api/dashboards", {
       name: unique("Dashboard"),
       description: "",

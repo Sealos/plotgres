@@ -35,6 +35,9 @@ const inputTypes: Record<Exclude<ParameterType, "boolean">, string> = {
   uuid: "text",
 };
 
+/** What a date and time field can hold. Others, such as one with an offset from a link, need a text field to be seen. */
+const localTime = /^(\d{4}-\d\d-\d\d[T ]\d\d:\d\d(:\d\d(\.\d{1,3})?)?)?$/;
+
 interface ValueFieldProps {
   name: string;
   label: string;
@@ -69,7 +72,7 @@ export function ValueField({ name, label, type, value, fallback = null, optional
       {...common}
       // Date fields cannot show a placeholder.
       label={fallback !== null && (type === "date" || type === "timestamp") ? `${label} (default ${fallback.replace("T", " ")})` : label}
-      type={inputTypes[type]}
+      type={type === "timestamp" && !localTime.test(value) ? "text" : inputTypes[type]}
       inputMode={type === "number" ? "decimal" : type === "integer" ? "numeric" : undefined}
       autoComplete="off"
       value={value}

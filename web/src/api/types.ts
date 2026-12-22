@@ -157,6 +157,8 @@ export interface DashboardSummary extends Named {
 
 /** An input for a whole dashboard. Its name is in the address of the page. */
 export interface Filter {
+  /** Absent for one that is not saved yet. */
+  id?: string;
   name: string;
   label: string;
   type: ParameterType;
@@ -213,6 +215,8 @@ export interface DashboardInput {
   refresh_seconds: number | null;
   /** They stay as they are if this is absent. */
   filters?: readonly Filter[];
+  /** The ids of those that this person saw. The others stay. */
+  known_filters?: readonly string[];
   cards: readonly CardInput[];
   version?: number;
 }

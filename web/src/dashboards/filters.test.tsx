@@ -7,11 +7,13 @@ import { routes as pages } from "../routes";
 import { clearDrafts } from "../session/drafts";
 import { columnsLine, lastLine, ndjson, sourceLine, testQuestion } from "../test/api";
 import { type Handler, serve } from "../test/server";
-import { rebase, rebaseFilters, toDashboardInput, toEdited } from "./cards";
+import { rebase, rebaseFilters, sharedName, toDashboardInput, toEdited } from "./cards";
 import { givenTo, outdatedCards, putFilter, removeFilter, suggestFilter, targetsOn, toFields, valuesFor, valuesIn, withValuesIn } from "./filters";
 
 const parameter = (name: string, changes: Partial<Parameter> = {}): Parameter => ({ name, label: "", type: "text", default_value: null, required: false, ...changes });
-const filter = (name: string, changes: Partial<DashboardFilter> = {}): DashboardFilter => ({ name, label: "", type: "text", default_value: null, locked: false, ...changes });
+const filter = (name: string, changes: Partial<DashboardFilter> = {}): DashboardFilter => ({ id: `f-${name}`, name, label: "", type: "text", default_value: null, locked: false, ...changes });
+/** One that is not saved yet. */
+const unsaved = (name: string, changes: Partial<DashboardFilter> = {}): DashboardFilter => ({ name, label: "", type: "text", default_value: null, locked: false, ...changes });
 const card = (id: string, y: number, parameters: readonly Parameter[], mappings: Card["mappings"] = []): Card => ({
   x: 0, y, width: 6, height: 4, id, kind: "question", status: "ready", title: id, question: testQuestion({ id: `q-${id}`, parameters }), mappings,
 });
@@ -57,8 +59,8 @@ describe("filters", () => {
   it("take their mappings with them when they are renamed or removed, and touch no other card", () => {
     const state = { filters, cards: [orders, places].map(toEdited) };
     const chosen = new Set(targetsOn(state.cards).filter((target) => target.filter === "city").map(({ key }) => key));
-    const renamed = putFilter(state, filter("town"), chosen, "city");
-    expect(renamed.filters.map(({ name }) => name)).toEqual(["town", "since"]);
+    const renamed = putFilter(state, unsaved("town"), chosen, "city");
+    expect(renamed.filters.map(({ id, name }) => [id, name])).toEqual([["f-city", "town"], ["f-since", "since"]]);
     expect(renamed.cards[0]?.mappings).toEqual([{ parameter: "city", filter: "town" }, { parameter: "since", filter: "since" }]);
     expect(renamed.cards[1]).toBe(state.cards[1]);
     expect(removeFilter(state, "city").cards[0]?.mappings).toEqual([{ parameter: "since", filter: "since" }]);
@@ -70,20 +72,30 @@ describe("filters", () => {
     expect(filters.map((each) => outdatedCards(each, [toEdited(orders)]))).toEqual([[], []]);
   });
 
-  it("are saved without what only this page needs, and leave locked ones as they are", () => {
+  it("are saved without what only this page needs", () => {
     const details = { name: "Sales", description: "", refresh_seconds: null };
-    const input = toDashboardInput({ ...details, filters }, [toEdited(orders)], 1);
-    expect(input.filters?.[0]).toEqual({ name: "city", label: "City", type: "text", default_value: null });
+    const input = toDashboardInput({ ...details, filters: [...filters, unsaved("new")], known: ["f-city", "f-gone"] }, [toEdited(orders)], 1);
+    expect(input.filters?.[0]).toEqual({ id: "f-city", name: "city", label: "City", type: "text", default_value: null });
+    expect(input.filters?.[2]).not.toHaveProperty("id");
+    expect(input.known_filters).toEqual(["f-city", "f-gone"]);
     expect(input.cards[0]).toMatchObject({ id: "Orders", mappings: orders.mappings });
     // A draft from before there were filters changes none.
     expect("filters" in toDashboardInput(details, [], 1)).toBe(false);
-    const locked = [filter("city", { label: "Theirs", locked: true }), filter("new", { locked: true })];
+  });
+
+  it("are recognised by their id over a newer version, and leave locked ones as they are", () => {
+    const locked = [filter("town", { id: "f-city", label: "Theirs", locked: true }), filter("new", { locked: true })];
     const theirs = { ...orders, mappings: [{ parameter: "city", filter: "new" }] };
-    expect(rebase([toEdited(orders), toEdited(places)], { filters: locked, cards: [theirs] }).map(({ id, mappings }) => ({ id, mappings }))).toEqual([
+    // My mapping to the filter that is locked now goes, also under its old name.
+    const mine = { ...places, mappings: [{ parameter: "city", filter: "city" }, { parameter: "size", filter: "since" }] };
+    expect(rebase([orders, mine].map(toEdited), { filters: locked, cards: [theirs] }, filters).map(({ id, mappings }) => ({ id, mappings }))).toEqual([
       { id: "Orders", mappings: [{ parameter: "city", filter: "new" }, { parameter: "since", filter: "since" }] },
-      { id: undefined, mappings: [] },
+      { id: undefined, mappings: [{ parameter: "size", filter: "since" }] },
     ]);
-    expect(rebaseFilters(filters, { filters: [...locked, filter("gone")] })).toEqual([locked[0], filters[1], locked[1]]);
+    const next = rebaseFilters(filters, { filters: [...locked, filter("gone")] });
+    expect(next).toEqual([locked[0], unsaved("since", { type: "date" }), locked[1]]);
+    expect(sharedName(next)).toBeUndefined();
+    expect(sharedName(rebaseFilters([unsaved("new")], { filters: locked }))).toBe("new");
   });
 });
 
@@ -118,8 +130,8 @@ describe("the filters of an open dashboard", () => {
   it("come from the address, and run only the cards that they are for", async () => {
     const { router, sent } = start("/dashboards/d1?city=Rome&since=2026-01-31&x=1");
     await screen.findByRole("form", { name: "Filters" });
-    await waitFor(() => { expect(sent(placesRun)).toEqual([{ filters: {} }]); });
-    expect(sent(ordersRun)).toEqual([{ filters: { city: "Rome", since: "2026-01-31" } }]);
+    await waitFor(() => { expect(sent(placesRun)).toEqual([{ version: 1, filters: {} }]); });
+    expect(sent(ordersRun)).toEqual([{ version: 1, filters: { city: "Rome", since: "2026-01-31" } }]);
     expect(field(/^City/)).toBe("Rome");
 
     type(/^City/, "Oslo");
@@ -127,7 +139,7 @@ describe("the filters of an open dashboard", () => {
     expect(sent(ordersRun)).toHaveLength(1);
     fireEvent.submit(screen.getByRole("form", { name: "Filters" }));
     await waitFor(() => { expect(sent(ordersRun)).toHaveLength(2); });
-    expect(sent(ordersRun)[1]).toEqual({ filters: { city: "Oslo", since: "2026-01-31" } });
+    expect(sent(ordersRun)[1]).toEqual({ version: 1, filters: { city: "Oslo", since: "2026-01-31" } });
     expect(sent(placesRun)).toHaveLength(1);
     expect(new URLSearchParams(router.state.location.search).toString()).toBe("city=Oslo&since=2026-01-31&x=1");
 
@@ -160,7 +172,7 @@ describe("the filters of an open dashboard", () => {
     expect(await screen.findByText("Enter a value.")).toBeDefined();
     await settled();
     expect(router.state.location.search).toBe("");
-    expect(sent(ordersRun).at(-1)).toEqual({ filters: {} });
+    expect(sent(ordersRun).at(-1)).toEqual({ version: 1, filters: {} });
   });
 
   it("mark rows of earlier values until the new ones are there", async () => {
@@ -178,13 +190,46 @@ describe("the filters of an open dashboard", () => {
     await waitFor(() => { expect(isMarked()).toBe(false); });
   });
 
-  it("are loaded again, once, if someone else changed them", async () => {
-    const refused = () => Response.json({ error: { code: "unknown_filter", message: "This card has no such filter." } }, { status: 422 });
-    const { sent } = start("/dashboards/d1?city=Rome&since=2026-01-31", { [ordersRun]: refused });
+  const conflict = () => Response.json({ error: { code: "version_conflict", message: "Someone else changed this dashboard." } }, { status: 409 });
+
+  it("are loaded again if someone else changed the dashboard, and keep their values", async () => {
+    const { dashboard, router, routes, sent } = start("/dashboards/d1?city=Rome&since=2026-01-31");
+    routes[ordersRun] = (body) => ((body as { version: number }).version === 1 ? conflict() : rows());
+    // The second card fails later, after the dashboard was loaded again.
+    routes[placesRun] = routes[ordersRun];
+    let loads = 0;
+    routes["GET /api/dashboards/d1"] = () => {
+      loads += 1;
+      return Response.json(loads === 1 ? dashboard : { ...dashboard, version: 2, filters: [filter("city", { default_value: "Oslo" }), filter("from", { type: "date" })],
+        cards: [{ ...orders, mappings: [{ parameter: "city", filter: "city" }] }, places] });
+    };
+    const region = await screen.findByRole("region", { name: "Orders" });
+    await within(region).findByRole("grid");
+    await settled();
+    expect(loads).toBe(2);
+    expect(sent(ordersRun)).toEqual([{ version: 1, filters: { city: "Rome", since: "2026-01-31" } }, { version: 2, filters: { city: "Rome" } }]);
+    expect(field(/^City/i)).toBe("Rome");
+    expect(router.state.location.search).toContain("city=Rome");
+  });
+
+  it("are loaded again only once if that does not help", async () => {
+    const { sent } = start("/dashboards/d1?since=2026-01-31", { [ordersRun]: conflict });
     await waitFor(() => { expect(sent(ordersRun)).toHaveLength(2); });
-    expect(await screen.findByText("This card has no such filter.")).toBeDefined();
+    expect(await screen.findByText("Someone else changed this dashboard.")).toBeDefined();
     await settled();
     expect(sent(ordersRun)).toHaveLength(2);
+  });
+
+  it("can have a time with an offset, which does not keep others from being applied", async () => {
+    const at = { ...orders, question: testQuestion({ parameters: [parameter("city"), parameter("at", { type: "timestamp" })] }),
+      mappings: [{ parameter: "at", filter: "at" }, { parameter: "city", filter: "city" }] };
+    const { dashboard, routes, sent } = start(`/dashboards/d1?at=${encodeURIComponent("2026-01-31T09:30+02:00")}`);
+    routes["GET /api/dashboards/d1"] = () => Response.json({ ...dashboard, filters: [filter("city", { label: "City" }), filter("at", { label: "At", type: "timestamp" })], cards: [at] });
+    await screen.findByRole("form", { name: "Filters" });
+    expect(field(/^At/)).toBe("2026-01-31T09:30+02:00");
+    type(/^City/, "Oslo");
+    press("Apply");
+    await waitFor(() => { expect(sent(ordersRun).at(-1)).toEqual({ version: 1, filters: { at: "2026-01-31T09:30+02:00", city: "Oslo" } }); });
   });
 
   it("stay in the address while the dashboard is edited, where they can be changed", async () => {
@@ -210,8 +255,47 @@ describe("the filters of an open dashboard", () => {
     await waitFor(() => { expect(router.state.location.pathname).toBe("/dashboards/d1"); });
     expect(router.state.location.search).toBe("?since=2026-01-31");
     expect(sent("PUT /api/dashboards/d1")).toMatchObject([{
-      filters: [{ name: "town", label: "City" }, { name: "since" }],
+      filters: [{ id: "f-city", name: "town", label: "City" }, { id: "f-since", name: "since" }],
+      known_filters: ["f-city", "f-since"],
       cards: [{ mappings: [{ parameter: "city", filter: "town" }, { parameter: "since" }] }, { mappings: [{ parameter: "city", filter: "town" }] }],
     }]);
+  });
+
+  /** Changes something, and saves it over what somebody else saved meanwhile. */
+  async function replaceTheirs(theirs: Partial<Dashboard>, more: Record<string, Handler>, change: () => void) {
+    const page = start("/dashboards/d1/edit?since=2026-01-31", more);
+    await screen.findByRole("button", { name: "Filters" });
+    change();
+    page.routes["PUT /api/dashboards/d1"] = (body) =>
+      (body as { version: number }).version === 1
+        ? Response.json({ error: { code: "version_conflict", message: "Changed." } }, { status: 409 })
+        : Response.json({ ...page.dashboard, version: 3 });
+    page.routes["GET /api/dashboards/d1"] = () => Response.json({ ...page.dashboard, version: 2, ...theirs });
+    press("Save");
+    fireEvent.click(await screen.findByRole("button", { name: "Replace theirs with mine" }));
+    return page;
+  }
+  const addFilter = (name: string) => () => {
+    press("Filters");
+    press("Add filter");
+    fireEvent.input(screen.getByLabelText(/^Name in the address/), { target: { value: name } });
+    fireEvent.submit(screen.getByLabelText(/^Name in the address/));
+    press("Done");
+  };
+
+  it("lose only the mappings that do not fit any more if their card is added again", async () => {
+    const { sent } = await replaceTheirs({ cards: [places] }, {
+      "GET /api/questions/q-Orders": () => Response.json(testQuestion({ id: "q-Orders", version: 4, parameters: [parameter("since", { type: "date" })] })),
+    }, addFilter("size"));
+    await waitFor(() => { expect(sent("PUT /api/dashboards/d1")).toHaveLength(2); });
+    expect(sent("PUT /api/dashboards/d1")[1]).toMatchObject({
+      version: 2, cards: [{ question_id: "q-Orders", mappings: [{ parameter: "since", filter: "since" }] }, { id: "Places" }],
+    });
+  });
+
+  it("are not replaced by one with the same name that somebody else added", async () => {
+    const { sent } = await replaceTheirs({ filters: [...filters, filter("size", { type: "integer", locked: true })] }, {}, addFilter("size"));
+    expect(await screen.findByText(/Someone else added a filter named size/)).toBeDefined();
+    expect(sent("PUT /api/dashboards/d1")).toHaveLength(1);
   });
 });

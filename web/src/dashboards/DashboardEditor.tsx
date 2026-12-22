@@ -2,6 +2,7 @@ import { type KeyboardEvent, useEffect, useMemo, useState } from "react";
 import { GridLayout, type Layout, useContainerWidth } from "react-grid-layout";
 import "react-grid-layout/css/styles.css";
 
+import { ApiError } from "../api/errors";
 import { describeError, toApiError } from "../api/failures";
 import type { Dashboard, Question, QuestionSummary } from "../api/types";
 import { useLatest } from "../app/late";
@@ -13,11 +14,11 @@ import { PageHeader } from "../shell/AppShell";
 import { Button, Dialog, EmptyState, IconButton, Menu, MenuItem, useToast } from "../ui";
 import { AddQuestionDialog } from "./AddQuestionDialog";
 import { CardFrame, nameOf, withAnswer } from "./CardFrame";
-import { type EditedCard, type EditedDetails, newQuestionCard, rebase, rebaseFilters, toDashboardInput, toEdited } from "./cards";
+import { type EditedCard, type EditedDetails, idsOf, newQuestionCard, rebase, rebaseFilters, sharedName, toDashboardInput, toEdited } from "./cards";
 import { DashboardDetailsDialog } from "./DashboardDialog";
 import styles from "./DashboardEditor.module.css";
 import { type DashboardDraft, dashboardDraftName, toDashboardDraft } from "./draft";
-import { withFitting } from "./filters";
+import { fitted } from "./filters";
 import { FiltersDialog } from "./FiltersDialog";
 import { gap, gridColumns, rowHeight } from "./grid";
 import { arrange, type Direction, freePlace, moveStep, withPlaces } from "./layout";
@@ -204,16 +205,26 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
     document.getElementById("content")?.focus({ preventScroll: true });
   };
 
+  /** What to save, over the version that was edited or a newer one. */
+  async function inputFor(over: Dashboard | undefined) {
+    if (over === undefined) {
+      return toDashboardInput(details, cards, version);
+    }
+    const filters = rebaseFilters(details.filters, over);
+    const taken = sharedName(filters);
+    if (taken !== undefined) {
+      throw new ApiError("filter_name_taken", `Someone else added a filter named ${taken}, which also acts on cards that you cannot see. Give yours another name.`);
+    }
+    const rebased = arrange(rebase(cards, over, details.filters));
+    const fitting = await Promise.all(rebased.map(async (card) => (card.id === undefined ? await fitted(api, card, filters) : card)));
+    return toDashboardInput({ ...details, filters, known: idsOf(over.filters) }, fitting, over.version);
+  }
+
   async function save(over?: Dashboard) {
     setSaving(true);
     const signal = editing.begin();
     try {
-      const filters = over === undefined ? details.filters : rebaseFilters(details.filters, over);
-      const input = toDashboardInput(
-        filters === undefined ? details : { ...details, filters },
-        over === undefined ? cards : arrange(rebase(cards, over)).map((card) => (card.id === undefined ? withFitting(withNewest(card, newest), filters ?? []) : card)),
-        over?.version ?? version,
-      );
+      const input = await inputFor(over);
       const saved = await api.request<Dashboard>(`/api/dashboards/${dashboard.id}`, { method: "PUT", body: input });
       if (signal.aborted) {
         // The person left, and may be anywhere by now.
@@ -372,7 +383,8 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
         open={dialog === "filters"}
         filters={details.filters ?? []}
         // With the questions as they are now, because their parameters can have changed.
-        cards={cards.map((card) => withNewest(card, newest))}
+        // Without those that this person could not see when they began, because saving leaves these as they are.
+        cards={cards.map((card) => (card.status === "ready" ? withNewest(card, newest) : card))}
         onClose={close}
         onChange={({ filters, cards: mapped }) => {
           setDetails({ ...details, filters });
@@ -430,4 +442,5 @@ function withNewest(card: EditedCard, { cards }: Dashboard): EditedCard {
 
 const contentOf = (details: EditedDetails, cards: readonly EditedCard[]) => JSON.stringify(toDashboardInput(details, cards, 0));
 
-const detailsOf = ({ name, description, refresh_seconds, filters }: Dashboard): EditedDetails => ({ name, description, refresh_seconds, filters });
+const detailsOf = ({ name, description, refresh_seconds, filters }: Dashboard): EditedDetails =>
+  ({ name, description, refresh_seconds, filters, known: idsOf(filters) });

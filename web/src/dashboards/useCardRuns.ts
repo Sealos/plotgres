@@ -19,6 +19,8 @@ export interface CardJob extends RunRequest {
   question: Question;
   /** What the filters give its parameters. */
   values?: Readonly<Record<string, string>>;
+  /** Of the dashboard whose card it is. */
+  version?: number;
 }
 
 /** The last answer, which stays while the card is refreshed. */
@@ -30,6 +32,8 @@ export interface CardRun {
   refreshing: boolean;
   /** Whether the answer is for other values of the filters than those that are asked for now. */
   outdated?: boolean;
+  /** The version of the dashboard that it was for. */
+  version?: number | undefined;
 }
 
 /** What a card asks: its question with the values of the filters. */
@@ -122,7 +126,7 @@ export function useCardRuns() {
         void runCard(job, job.controller.signal).then((answer) => {
           work.current.active--;
           if (latest.current.get(job.key) === job.controller) {
-            setRuns((before) => new Map(before).set(job.key, { ...answer, refreshing: false }));
+            setRuns((before) => new Map(before).set(job.key, { ...answer, refreshing: false, version: job.version }));
             setFinishedAt(Date.now());
           }
           runNext();

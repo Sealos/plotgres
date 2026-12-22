@@ -1,4 +1,5 @@
-import type { Card, DashboardFilter, Filter, FilterMapping, Parameter } from "../api/types";
+import type { ApiClient } from "../api/client";
+import type { Card, DashboardFilter, Filter, FilterMapping, Parameter, Question } from "../api/types";
 import type { ParameterDeclaration, ParameterInput } from "../sql/parameters";
 import type { EditedCard } from "./cards";
 import { nameOf } from "./CardFrame";
@@ -56,10 +57,17 @@ export const givenTo = (
     return value === "" ? [] : [[parameter, value]];
   }));
 
-/** The card without mappings that do not fit its question, which the server refuses for a new card. */
-export function withFitting<Card extends EditedCard>(card: Card, filters: readonly Filter[]): Card {
+function withFitting(card: EditedCard, filters: readonly Filter[]): EditedCard {
   const { mappings, question } = card;
   return mappings === undefined ? card : { ...card, mappings: mappings.filter((mapping) => parameterOf(mapping, question, filters) !== undefined) };
+}
+
+/** A new card without the mappings that do not fit its question as it is now, which can be newer than what this page knows. */
+export async function fitted(api: ApiClient, card: EditedCard, filters: readonly Filter[]): Promise<EditedCard> {
+  if (card.question === undefined || (card.mappings ?? []).length === 0) {
+    return card;
+  }
+  return withFitting({ ...card, question: await api.request<Question>(`/api/questions/${card.question.id}`) }, filters);
 }
 
 /** A parameter of a card on the dashboard. */
@@ -119,7 +127,8 @@ const remap = (cards: readonly EditedCard[], next: (card: EditedCard, mappings: 
 
 /** Adds a filter, or replaces the one named `before`. It then acts on the chosen parameters only. */
 export function putFilter({ filters, cards }: FilterState, filter: Filter, chosen: ReadonlySet<string>, before?: string): FilterState {
-  const next = { ...filter, locked: false };
+  const id = filters.find(({ name }) => name === before)?.id;
+  const next = { ...filter, ...(id === undefined ? {} : { id }), locked: false };
   return {
     filters: before === undefined ? [...filters, next] : filters.map((other) => (other.name === before ? next : other)),
     cards: remap(cards, (card, mappings) => {

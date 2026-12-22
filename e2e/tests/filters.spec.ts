@@ -159,6 +159,29 @@ test.describe("as a viewer", () => {
     await expect(card(page, needs.name).getByRole("gridcell", { name: "2026-05-04" })).toBeVisible();
   });
 
+  test("an open page follows a change that someone else makes", async ({ page, library, browserErrors }) => {
+    browserErrors.expect(/status of 409/);
+    const { countries } = await questions(library);
+    const dashboard = await library.dashboard(
+      [{ question: countries, mappings: mapped("country", "since") }],
+      { filters: [...country, { name: "since", label: "From", type: "date", default_value: null }] },
+    );
+    const cell = (name: string) => card(page, countries.name).getByRole("gridcell", { name, exact: true });
+    await page.goto(`/dashboards/${dashboard.id}`);
+    await expect(cell("ES")).toBeVisible();
+    // Without the filter for the country, and with another default for the date.
+    await library.send("PUT", `/api/dashboards/${dashboard.id}`, {
+      name: dashboard.name, version: 1, filters: [{ name: "since", label: "Start", type: "date", default_value: "2026-03-01" }],
+      known_filters: dashboard.filters.map(({ id }) => id),
+      cards: dashboard.cards.map(({ id }) => ({ id, x: 0, y: 0, width: 6, height: 4, mappings: mapped("since") })),
+    });
+    await filters(page).getByLabel(/^Country/).fill("IT");
+    await page.keyboard.press("Enter");
+    await expect(filters(page).getByLabel(/^Start/)).toBeVisible();
+    await expect(filters(page).getByLabel(/^Country/)).toBeHidden();
+    await expect(cell("ES")).toBeVisible();
+  });
+
   test("filters of cards that this person cannot see are not shown", async ({ page, library }) => {
     const { countries } = await questions(library);
     const secret = await questions(library, "none");

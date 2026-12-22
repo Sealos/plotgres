@@ -74,14 +74,22 @@ function EditingSession({ dashboard, onSaved, ...props }: Omit<DashboardEditorPr
   );
 }
 
-const jobsOf = ({ id, cards, filters }: Dashboard, values: ParameterInput): CardJob[] =>
+const jobsOf = ({ id, version, cards, filters }: Dashboard, values: ParameterInput): CardJob[] =>
   [...cards]
     .sort((a, b) => a.y - b.y || a.x - b.x)
     .flatMap(({ id: key, status, question, mappings }) => {
       if (status !== "ready" || question === undefined) {
         return [];
       }
-      return [{ key, path: `/api/dashboards/${id}/cards/${key}/run`, body: { filters: valuesFor(mappings, values) }, values: givenTo(mappings, values, filters), question }];
+      return [{
+        key,
+        path: `/api/dashboards/${id}/cards/${key}/run`,
+        // With another version, the server could use filters or defaults that are not on the screen.
+        body: { version, filters: valuesFor(mappings, values) },
+        values: givenTo(mappings, values, filters),
+        question,
+        version,
+      }];
     });
 
 const clock = new Intl.DateTimeFormat("en", { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
@@ -133,16 +141,17 @@ function OpenDashboard({
     }
   }, [jobs, editing, stop]);
 
-  // Someone changed the filters since this page was loaded. Loading it again helps only once.
-  const hasOtherFilters = [...runs.values()].some(({ execution, refreshing: again }) => !again && execution.state === "failed" && execution.error.refusal === "unknown_filter");
+  // Someone changed the dashboard since this page loaded it. Loading it again helps only once.
+  const isOld = [...runs.values()].some(({ execution, refreshing: again, version }) =>
+    !again && version === dashboard.version && execution.state === "failed" && execution.error.refusal === "version_conflict");
   const reloaded = useRef<number>(undefined);
   const { reload } = resource;
   useEffect(() => {
-    if (hasOtherFilters && !editing && reloaded.current !== dashboard.version) {
+    if (isOld && reloaded.current !== dashboard.version) {
       reloaded.current = dashboard.version;
       reload();
     }
-  }, [hasOtherFilters, editing, dashboard.version, reload]);
+  }, [isOld, dashboard.version, reload]);
 
   const refreshing = running || resource.loading;
   useAutoRefresh({
