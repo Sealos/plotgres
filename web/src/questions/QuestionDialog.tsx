@@ -14,6 +14,8 @@ interface QuestionDialogProps {
   shownAs: Draft["showAs"];
   /** The chart that would be saved. Without one it can only be a table. */
   chart: NamedChartSpec | undefined;
+  /** While another save runs. */
+  saving: boolean;
   onClose: () => void;
   /** Rejects with what the server answered, which the form then shows. Resolves with whether the dialog is done. */
   onSave: (draft: Draft) => Promise<boolean>;
@@ -28,8 +30,9 @@ export function QuestionDialog({ open, title, onClose, ...props }: QuestionDialo
   );
 }
 
-function QuestionForm({ draft, shownAs, chart, onSave, onClose }: Omit<QuestionDialogProps, "open" | "title">) {
-  const [pending, setPending] = useState(false);
+function QuestionForm({ draft, shownAs, chart, saving, onSave, onClose }: Omit<QuestionDialogProps, "open" | "title">) {
+  const [submitted, setSubmitted] = useState(false);
+  const pending = submitted || saving;
   const [errors, setErrors] = useState<FormErrors>();
   const attempt = useLatest();
   return (
@@ -39,7 +42,7 @@ function QuestionForm({ draft, shownAs, chart, onSave, onClose }: Omit<QuestionD
       validate={(values) => requireFields(values, { name: "Give the question a name, for example Orders per day." })}
       onSubmit={(values) => {
         const showAs = chart !== undefined && textOf(values, "showAs") === "chart" ? "chart" : "table";
-        setPending(true);
+        setSubmitted(true);
         const signal = attempt.begin();
         onSave({
           ...draft,
@@ -57,7 +60,7 @@ function QuestionForm({ draft, shownAs, chart, onSave, onClose }: Omit<QuestionD
           .catch((error: unknown) => {
             setErrors(toFormErrors(error, { invalid_name: "name", invalid_description: "description" }));
           })
-          .finally(() => { setPending(false); });
+          .finally(() => { setSubmitted(false); });
       }}
     >
       <FormFields saving={pending}>

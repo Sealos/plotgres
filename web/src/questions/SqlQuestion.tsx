@@ -152,10 +152,16 @@ export function SqlQuestion({ connections, question, connectionId, continues = n
   /** Writes the draft, as a new question or over the saved one. Throws what the server answers. */
   async function write(next: Draft, id: string | undefined) {
     const signal = writing.begin();
-    const stored = await api.request<Question>(id === undefined ? "/api/questions" : `/api/questions/${id}`, {
-      method: id === undefined ? "POST" : "PUT",
-      body: toQuestionInput(next, saved?.visualization),
-    });
+    setSaving(true);
+    let stored: Question;
+    try {
+      stored = await api.request<Question>(id === undefined ? "/api/questions" : `/api/questions/${id}`, {
+        method: id === undefined ? "POST" : "PUT",
+        body: toQuestionInput(next, saved?.visualization),
+      });
+    } finally {
+      setSaving(false);
+    }
     toast("success", `${stored.name} was saved.`);
     if (signal.aborted) {
       // The person left. What they wrote after this was sent is still unsaved.
@@ -180,7 +186,6 @@ export function SqlQuestion({ connections, question, connectionId, continues = n
 
   /** Saves over the known version. Returns whether the dialog with the name is done. */
   async function saveOver(next: Draft, id: string) {
-    setSaving(true);
     try {
       await write(next, id);
       return true;
@@ -196,8 +201,6 @@ export function SqlQuestion({ connections, question, connectionId, continues = n
       const advice = status === 404 ? ' "Save as a new question" keeps your work.' : "";
       toast("error", `The question was not saved. ${describeError(error)}${advice}`);
       return false;
-    } finally {
-      setSaving(false);
     }
   }
 
@@ -340,6 +343,7 @@ export function SqlQuestion({ connections, question, connectionId, continues = n
         draft={dialog === "copy" ? { ...draft, name: `${draft.name} (copy)` } : draft}
         shownAs={saved === undefined && view === "chart" && suggestion !== undefined ? "chart" : draft.showAs}
         chart={draft.chart ?? suggestion}
+        saving={saving}
         onClose={() => { setDialog(undefined); }}
         onSave={async (next) => {
           const id = dialog === "copy" ? undefined : saved?.id;

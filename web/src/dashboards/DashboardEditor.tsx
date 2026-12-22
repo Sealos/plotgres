@@ -6,7 +6,7 @@ import { describeError, toApiError } from "../api/failures";
 import type { Dashboard, Question, QuestionSummary } from "../api/types";
 import { useLatest } from "../app/late";
 import { useUnsavedChanges } from "../app/useUnsavedChanges";
-import { writeDraft } from "../session/drafts";
+import { dropDraft, writeDraft } from "../session/drafts";
 import { useSession } from "../session/session";
 import { useKeepDraft } from "../session/useKeepDraft";
 import { PageHeader } from "../shell/AppShell";
@@ -69,10 +69,10 @@ const newKey = () => {
   return `new-${String(addedCards)}`;
 };
 
-/** A card that is not on the saved dashboard yet runs as a question. */
+/** Cards that are not on the saved dashboard run as questions. */
 const previewsOf = (cards: readonly EditedCard[]): CardJob[] =>
-  cards.flatMap(({ key, id, question }) =>
-    id === undefined && question !== undefined
+  cards.flatMap(({ key, question }) =>
+    question !== undefined
       ? [{ key, path: `/api/questions/${question.id}/run`, body: {}, about: askedBy(question) }]
       : [],
   );
@@ -88,7 +88,9 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
     () => draft?.cards.map((card) => (card.id === undefined ? { ...card, key: newKey() } : card)) ?? before.cards,
   );
   const [version] = useState(draft?.version ?? dashboard.version);
-  const [restored] = useState(() => (draft === undefined ? undefined : previewsOf(cards)));
+  /** Those of a draft that are not on the saved dashboard, also because someone else removed them. */
+  const [restored] = useState(() => draft && cards.filter(({ id }) => !newest.cards.some((card) => card.id === id)));
+  const restoring = useLatest();
   const adding = useLatest();
   const deciding = useLatest();
   const editing = useLatest();
@@ -107,11 +109,31 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
   const forget = () => { writeDraft(user.id, draftName, undefined); };
   useKeepDraft(draftName, useMemo(() => (changed ? toDashboardDraft(details, cards, version) : undefined), [changed, details, cards, version]));
   useEffect(() => {
-    if (restored !== undefined) {
-      toast("success", "Your unsaved changes are back.");
-      onRun(restored);
+    if (restored === undefined) {
+      return;
     }
-  }, [restored, onRun, toast]);
+    toast("success", "Your unsaved changes are back.");
+    const signal = restoring.begin();
+    for (const card of restored) {
+      if (card.question !== undefined) {
+        // It can have changed since the draft was stored, and its answer is that of today.
+        api.request<Question>(`/api/questions/${card.question.id}`, { signal }).then(
+          (question) => {
+            if (!signal.aborted) {
+              setCards((current) => current.map((other) => (other.key === card.key ? { ...other, question } : other)));
+              onRun(previewsOf([{ ...card, question }]));
+            }
+          },
+          () => {
+            if (!signal.aborted) {
+              onRun(previewsOf([card])); // Which tells why it does not work.
+            }
+          },
+        );
+      }
+    }
+    return restoring.stop;
+  }, [api, restored, restoring, onRun, toast]);
   const { dialog: leaving, leave } = useUnsavedChanges(changed, forget);
   const layout = useMemo(() => cards.map(toItem), [cards]);
   const close = () => {
@@ -213,6 +235,7 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
       const saved = await api.request<Dashboard>(`/api/dashboards/${dashboard.id}`, { method: "PUT", body: input });
       if (signal.aborted) {
         // The person left, and may be anywhere by now.
+        dropDraft(user.id, draftName, toDashboardDraft(details, cards, version));
         onSaved(saved);
         toast("success", `${saved.name} was saved.`);
         return;

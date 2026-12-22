@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useLatest } from "../app/late";
 import { useSession } from "../session/session";
@@ -43,11 +43,16 @@ export function useResource<T>(path: string | undefined): Resource<T> {
   const { api, renewals, user: { role } } = useSession();
   const [reloads, setReloads] = useState(0);
   const [answer, setAnswer] = useState<Answer<T>>();
-  const loads = useLatest();
   const attempt = `${role} ${String(renewals)} ${String(reloads)}`;
+  const loads = useLatest();
+  /** What the screen waits for now. An answer to a change can be older. */
+  const wanted = useRef({ path, attempt, role });
+  useEffect(() => { wanted.current = { path, attempt, role }; }, [path, attempt, role]);
+  const isWanted = useCallback(() => wanted.current.path === path && wanted.current.role === role, [path, role]);
 
   const fail = useCallback((error: ApiError) => {
-    if (path !== undefined) {
+    if (path !== undefined && isWanted()) {
+      const { attempt } = wanted.current;
       setAnswer((before) => ({
         path,
         attempt,
@@ -56,7 +61,7 @@ export function useResource<T>(path: string | undefined): Resource<T> {
         data: isShown(before, path, role) && !isTakenAway(error) ? before.data : undefined,
       }));
     }
-  }, [path, attempt, role]);
+  }, [path, role, isWanted]);
 
   useEffect(() => {
     if (path === undefined) {
@@ -85,12 +90,15 @@ export function useResource<T>(path: string | undefined): Resource<T> {
     loading: path !== undefined && current?.attempt !== attempt,
     reload: useCallback(() => { setReloads((count) => count + 1); }, []),
     replace: useCallback((data: T) => {
-      if (path !== undefined) {
+      if (path !== undefined && !isWanted()) {
+        // Another role may see less of it, so it has to ask for itself.
+        setReloads((count) => count + 1);
+      } else if (path !== undefined) {
         // A request that still runs was sent before the change, and can have the old state.
         loads.stop();
-        setAnswer({ path, attempt, role, data });
+        setAnswer({ path, attempt: wanted.current.attempt, role, data });
       }
-    }, [loads, path, attempt, role]),
+    }, [loads, path, role, isWanted]),
     fail,
   };
 }

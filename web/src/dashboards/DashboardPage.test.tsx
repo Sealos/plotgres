@@ -221,6 +221,38 @@ describe("unsaved changes of a dashboard", () => {
     expect(draftNames("u1")).toEqual([]);
   });
 
+  it("come back with the questions of today, also for a card that someone else removed", async () => {
+    const saved = asking(testQuestion({ id: "q8", name: "Removed" }));
+    const first = start("/dashboards/d1/edit", {}, [text, saved]);
+    await rename("Mine");
+    await addQuestion();
+    await screen.findByRole("region", { name: "Orders" });
+    first.unmount();
+    start("/dashboards/d1/edit", {
+      "GET /api/questions/q1": () => Response.json(testQuestion({ name: "Orders today", version: 4 })),
+      "GET /api/questions/q8": () => Response.json(testQuestion({ id: "q8", name: "Removed" })),
+      "POST /api/questions/q8/run": () => rows("8"),
+    });
+    for (const name of ["Orders today", "Removed"]) {
+      expect(await within(await screen.findByRole("region", { name })).findByRole("grid")).toBeDefined();
+    }
+  });
+
+  it("are gone if they were saved while the role changed", async () => {
+    let answer: (response: Response) => void = () => undefined;
+    const { state, dashboard } = start("/dashboards/d1/edit", { "PUT /api/dashboards/d1": () => new Promise((resolve) => { answer = resolve; }) });
+    await rename("Mine");
+    press("Save");
+    state.role = "viewer";
+    await waitFor(() => {
+      fireEvent.focus(window);
+      expect(screen.getByRole("region", mine)).toBeDefined();
+    });
+    answer(Response.json({ ...dashboard, name: "Mine", version: 2 }));
+    await settled();
+    expect(draftNames("u1")).toEqual([]);
+  });
+
   it("do not call a person back who left while it was saved", async () => {
     let answer: (response: Response) => void = () => undefined;
     const { state, router } = start("/dashboards/d1/edit", { "PUT /api/dashboards/d1": () => new Promise((resolve) => { answer = resolve; }) });

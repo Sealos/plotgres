@@ -5,10 +5,29 @@ import { expect, it } from "vitest";
 import { SessionContext } from "../session/session";
 import { testSession } from "../test/api";
 import { serve } from "../test/server";
+import { ApiError } from "./errors";
 import { useResource } from "./useResource";
 
 const session = testSession();
 const wrapper = ({ children }: { children: ReactNode }) => <SessionContext value={session}>{children}</SessionContext>;
+
+it("finishes when a change is answered after signing in again", async () => {
+  const { routes } = serve({ "GET /thing": () => Response.json("first") });
+  let renewals = 0;
+  const { result, rerender } = renderHook(() => useResource<string>("/thing"), {
+    wrapper: ({ children }: { children: ReactNode }) => <SessionContext value={{ ...session, renewals }}>{children}</SessionContext>,
+  });
+  await waitFor(() => { expect(result.current.data).toBe("first"); });
+  const { replace, fail } = result.current;
+  routes["GET /thing"] = () => Response.json("second");
+  renewals = 1;
+  rerender();
+  await waitFor(() => { expect(result.current.data).toBe("second"); });
+  act(() => { replace("changed"); });
+  expect(result.current).toMatchObject({ data: "changed", loading: false });
+  act(() => { fail(new ApiError("no", "It did not work.")); });
+  expect(result.current).toMatchObject({ data: "changed", loading: false, error: { code: "no" } });
+});
 
 it("does not go back to what was loaded before a change", async () => {
   const { routes } = serve({ "GET /thing": () => Response.json("first") });

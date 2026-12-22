@@ -239,6 +239,18 @@ describe("while a question is saved", () => {
     expect(sent("PUT /api/questions/q1")[1]).toMatchObject({ version: 4, visualization: { type: "bar" } });
   });
 
+  it("it cannot be saved a second time from its dialog", async () => {
+    open(testQuestion());
+    for (const name of ["Cancel", "Save question"]) {
+      choose("Name and description");
+      press("Save question");
+      press(name);
+    }
+    expect(sent("PUT /api/questions/q1")).toHaveLength(1);
+    await arrive();
+    expect(screen.queryByText("Not saved")).toBeNull();
+  });
+
   it("the person can leave, and is neither called back nor told of unsaved changes later", async () => {
     const { router, unmount } = open(testQuestion());
     press("Save");
