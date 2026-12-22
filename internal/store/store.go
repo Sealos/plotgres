@@ -64,6 +64,13 @@ func (s *Store) Migrate(ctx context.Context, logger *slog.Logger) error {
 // Pool gives the packages that own tables access to them.
 func (s *Store) Pool() *pgxpool.Pool { return s.pool }
 
+// SystemIdentifier names the PostgreSQL server that stores the metadata, so that
+// a connection to the same one can be recognised.
+func (s *Store) SystemIdentifier(ctx context.Context) (identifier string, err error) {
+	err = s.pool.QueryRow(ctx, "SELECT system_identifier::text FROM pg_control_system()").Scan(&identifier)
+	return identifier, err
+}
+
 // Ping reports whether the metadata database answers.
 func (s *Store) Ping(ctx context.Context) error { return s.pool.Ping(ctx) }
 

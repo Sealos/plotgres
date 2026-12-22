@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func TestTypesKeepTheirValue(t *testing.T) {
@@ -358,5 +359,23 @@ func TestMemoryDoesNotGrowWithTheResult(t *testing.T) {
 				t.Errorf("the heap grew by %d MiB", growth)
 			}
 		})
+	}
+}
+
+func TestErrorTextsAreShortened(t *testing.T) {
+	t.Parallel()
+	d := newDatabase(t)
+	d.conn.ByteLimit = 10 << 20
+	m := newManager(t, nil)
+	const sql = "DO $$ BEGIN RAISE '%', repeat('é', 500000) USING DETAIL = repeat('é', 500000), HINT = 'x' || repeat('é', 500000); END $$"
+	_, _, err := execute(t, m, d.request(sql))
+	got := new(SQLError)
+	if !errors.As(err, &got) || got.SQLState != "P0001" {
+		t.Fatalf("error = %v", err)
+	}
+	for _, text := range []string{got.Message, got.Detail, got.Hint} {
+		if len(text) > maxErrorText+len("…") || len(text) < maxErrorText || !utf8.ValidString(text) || !strings.HasSuffix(text, "é…") {
+			t.Errorf("%d bytes that end with %q", len(text), text[len(text)-10:])
+		}
 	}
 }

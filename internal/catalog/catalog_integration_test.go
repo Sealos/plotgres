@@ -775,7 +775,7 @@ func TestJSONKeysTimeLimit(t *testing.T) {
 		usable        bool
 	}{
 		{"slow", "0", 2 * jsonKeysTime, true},
-		{"slow", "100ms", jsonKeysTime / 2, true}, // A lower limit of the role stays.
+		{"slow", "100ms", jsonKeysTime * 3 / 4, true}, // A lower limit of the role stays.
 		{"catches_the_limit", "0", 3 * jsonKeysTime, false},
 	}
 	for _, test := range tests {
@@ -816,7 +816,7 @@ func TestTimeLimitKeepsALowerOne(t *testing.T) {
 	t.Parallel()
 	conn, _ := database(t, "")
 	for before, want := range map[string]string{
-		"0": "5s", "1ms": "1ms", "4999ms": "4999ms", "4s": "4s", "5001ms": "5s", "2min": "5s", "3h": "5s", "2d": "5s",
+		"0": "5s", "999ms": "999ms", "4999ms": "4999ms", "4s": "4s", "5001ms": "5s", "2min": "5s", "3h": "5s", "2d": "5s",
 	} {
 		exec(t, conn, "SET statement_timeout = '"+before+"'; BEGIN; "+timeLimit(5*time.Second))
 		equal(t, "limit after "+before, scalar[string](t, conn, "SHOW statement_timeout"), want)

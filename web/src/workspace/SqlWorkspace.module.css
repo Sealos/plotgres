@@ -1,0 +1,11 @@
+.choice {
+  display: grid;
+  max-width: 18rem;
+  padding: var(--space-1) 0;
+}
+
+.choice small {
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+  line-height: 1.4;
+}
