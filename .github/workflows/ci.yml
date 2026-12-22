@@ -31,6 +31,10 @@ jobs:
         with:
           version-file: .golangci-lint-version
       - run: go mod tidy -diff
+      # The scans run only for pull requests here: a new advisory must not stop the
+      # publication of a version. scan.yml looks at master once a week.
+      - if: github.event_name == 'pull_request'
+        run: make scan-go
 
   unit:
     runs-on: ubuntu-24.04
@@ -59,10 +63,13 @@ jobs:
         env:
           POSTGRES_PASSWORD: postgres
         ports: ["127.0.0.1:54329:5432"]
+        # The runner prints the log of the server at the end. The tests make it so
+        # long that this took more time than the tests, so only the end is kept.
         options: >-
           --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
           --health-interval 1s
           --health-retries 60
+          --log-opt max-size=1m
     env:
       PLOTGRES_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:54329/postgres?sslmode=disable
       PLOTGRES_TEST_OIDC_ISSUER: http://localhost:5556/dex
@@ -70,12 +77,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+          fetch-depth: 2
+      - id: changes
+        run: scripts/changes.sh >>"$GITHUB_OUTPUT"
+      - if: steps.changes.outputs.code == 'true'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
       # Not a service, because its configuration is in the repository.
-      - run: make oidc-up
-      - run: go test -race -count=1 -tags integration ./...
+      - if: steps.changes.outputs.code == 'true'
+        run: make oidc-up
+      - if: steps.changes.outputs.code == 'true'
+        run: go test -race -count=1 -tags integration ./...
 
   web:
     runs-on: ubuntu-24.04
@@ -93,8 +106,11 @@ jobs:
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
       - run: make -j4 --output-sync=target lint-web typecheck-web test-web build-web
+      - if: github.event_name == 'pull_request'
+        run: make scan-packages
 
-  # Each architecture is built and run on a machine of its own kind.
+  # Each architecture is built and run on a machine of its own kind. This job and the
+  # other slow ones do nothing if only documents changed, see scripts/changes.sh.
   image:
     name: image (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
@@ -109,15 +125,24 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+          fetch-depth: 2
+      - id: changes
+        run: scripts/changes.sh >>"$GITHUB_OUTPUT"
+      - if: steps.changes.outputs.code == 'true'
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - if: steps.changes.outputs.code == 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           load: true
           tags: plotgres:ci
           cache-from: type=gha,scope=image-${{ matrix.arch }}
           cache-to: type=gha,scope=image-${{ matrix.arch }},mode=max
-      - run: scripts/smoke-test.sh plotgres:ci
+      - if: steps.changes.outputs.code == 'true'
+        run: scripts/smoke-test.sh plotgres:ci
+      # Both architectures have the same packages.
+      - if: github.event_name == 'pull_request' && matrix.arch == 'amd64' && steps.changes.outputs.code == 'true'
+        run: make scan-image SCAN_IMAGE=plotgres:ci
 
   e2e:
     runs-on: ubuntu-24.04
@@ -126,21 +151,30 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+          fetch-depth: 2
+      - id: changes
+        run: scripts/changes.sh >>"$GITHUB_OUTPUT"
+      - if: steps.changes.outputs.code == 'true'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: e2e/package.json
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - if: steps.changes.outputs.code == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
           cache-dependency-path: e2e/pnpm-lock.yaml
-      - run: make lint-e2e
-      - run: pnpm exec playwright install --with-deps --only-shell chromium
+      - if: steps.changes.outputs.code == 'true'
+        run: make lint-e2e
+      - if: steps.changes.outputs.code == 'true'
+        run: pnpm exec playwright install --with-deps --only-shell chromium
         working-directory: e2e
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - if: steps.changes.outputs.code == 'true'
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       # The image job writes the cache. Waiting for it would take longer than
       # compiling the server again.
       - name: Build the image
+        if: steps.changes.outputs.code == 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -148,6 +182,7 @@ jobs:
           tags: plotgres:ci
           cache-from: type=gha,scope=image-amd64
       - id: e2e
+        if: steps.changes.outputs.code == 'true'
         run: make e2e E2E_IMAGE=plotgres:ci
       - name: Keep the report, traces, screenshots and server log
         # Also when a test passed only the second time: each failed attempt has a folder.
@@ -166,16 +201,23 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: make lint-chart
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+          fetch-depth: 2
+      - id: changes
+        run: scripts/changes.sh >>"$GITHUB_OUTPUT"
+      - if: steps.changes.outputs.code == 'true'
+        run: make lint-chart
+      - if: steps.changes.outputs.code == 'true'
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build the image
+        if: steps.changes.outputs.code == 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           load: true
           tags: plotgres:ci
           cache-from: type=gha,scope=image-amd64
-      - run: scripts/test-chart.sh plotgres:ci
+      - if: steps.changes.outputs.code == 'true'
+        run: scripts/test-chart.sh plotgres:ci
 
   terraform:
     runs-on: ubuntu-24.04
@@ -214,6 +256,19 @@ jobs:
       amd64: ${{ steps.digest.outputs.amd64 }}
       arm64: ${{ steps.digest.outputs.arm64 }}
     steps:
+      # Protects against mistakes. Someone who may push tags could also change this
+      # file in the commit of the tag, which only a rule for tags prevents.
+      - name: Refuse a version that is not on master
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          master=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/master" --jq .object.sha)
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$master...$GITHUB_SHA?per_page=1" --jq .status)
+          if [[ $status != identical && $status != behind ]]; then
+            echo "::error::$GITHUB_REF_NAME points to $GITHUB_SHA, which is not on master. Nothing was published. Delete the tag: while it exists, it counts as the newest version."
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -252,6 +307,10 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write # To sign the attestation as this workflow.
+      attestations: write
+    env:
+      ANNOTATION: index:org.opencontainers.image.description=Simply PostgreSQL analytics
     steps:
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -306,6 +365,24 @@ jobs:
             200) echo "already=true" >>"$GITHUB_OUTPUT"; echo "::notice::$VERSION is already published and stays as it is." ;;
             *) echo "::error::The registry answered $status for $VERSION."; exit 1 ;;
           esac
+      # Tags choose between the architectures through an index, so its digest is what
+      # people get and what the attestation is about. It is signed before it has a
+      # version, because a second attempt leaves a published version alone.
+      - id: index
+        if: steps.published.outputs.already != 'true'
+        env:
+          AMD64: ${{ needs.push-image.outputs.amd64 }}
+          ARM64: ${{ needs.push-image.outputs.arm64 }}
+        run: |
+          image=ghcr.io/sealos/plotgres
+          [[ -n $AMD64 && -n $ARM64 ]]
+          index=$(docker buildx imagetools create --dry-run --annotation "$ANNOTATION" "$image@$AMD64" "$image@$ARM64")
+          echo "digest=sha256:$(printf %s "$index" | sha256sum | cut -d ' ' -f 1)" | tee -a "$GITHUB_OUTPUT"
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        if: steps.published.outputs.already != 'true'
+        with:
+          subject-name: ghcr.io/sealos/plotgres
+          subject-digest: ${{ steps.index.outputs.digest }}
       - name: Tag the images of both architectures as one
         if: steps.published.outputs.already != 'true'
         env:
@@ -313,14 +390,20 @@ jobs:
           VERSION: ${{ steps.metadata.outputs.version }}
           AMD64: ${{ needs.push-image.outputs.amd64 }}
           ARM64: ${{ needs.push-image.outputs.arm64 }}
+          DIGEST: ${{ steps.index.outputs.digest }}
         run: |
           image=ghcr.io/sealos/plotgres
-          [[ -n $AMD64 && -n $ARM64 && -n $TAGS ]]
+          [[ -n $TAGS ]]
           others=$(grep --invert-match --line-regexp --fixed-strings "$image:$VERSION" <<<"$TAGS" || true)
           mapfile -t tags <<<"${others:+$others$'\n'}$image:$VERSION"
           docker buildx imagetools create "${tags[@]/#/--tag=}" \
-            --annotation "index:org.opencontainers.image.description=Simply PostgreSQL analytics" \
+            --annotation "$ANNOTATION" \
             "$image@$AMD64" "$image@$ARM64"
+          published=$(docker buildx imagetools inspect "$image:$VERSION" --format '{{.Manifest.Digest}}')
+          if [[ $published != "$DIGEST" ]]; then
+            echo "::error::$image:$VERSION is $published, but $DIGEST was signed."
+            exit 1
+          fi
           docker buildx imagetools inspect "${tags[0]}"
 
   # A job of its own, because only this one may change the release.
@@ -350,6 +433,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write # To sign the attestation as this workflow.
+      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -367,32 +452,21 @@ jobs:
             exit 1
           fi
           echo "version=$version" >>"$GITHUB_OUTPUT"
-      # A published version never changes, as for the images. The registry refuses a
-      # token that can only read a package that does not exist yet, so this asks for
-      # the same access as a push. Any answer but a clear one stops the job.
+      # A published version never changes, as for the images.
       - id: published
-        shell: bash
         env:
+          GITHUB_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.package.outputs.version }}
-          TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          token=$(curl --fail --silent --show-error --user "$GITHUB_ACTOR:$TOKEN" \
-            "https://ghcr.io/token?service=ghcr.io&scope=repository:sealos/charts/plotgres:pull,push" | jq --exit-status --raw-output .token)
-          answer=$RUNNER_TEMP/answer.json
-          status=$(curl --silent --show-error --output "$answer" --write-out '%{http_code}' \
-            --header "Authorization: Bearer $token" --header 'Accept: application/vnd.oci.image.manifest.v1+json' \
-            "https://ghcr.io/v2/sealos/charts/plotgres/manifests/$VERSION")
-          code=$(jq --raw-output '.errors[0].code? // empty' "$answer" || true)
-          case "$status $code" in
-            "404 MANIFEST_UNKNOWN" | "404 NAME_UNKNOWN") echo "already=false" >>"$GITHUB_OUTPUT" ;;
-            200*) echo "already=true" >>"$GITHUB_OUTPUT"; echo "::notice::Chart $VERSION is already published and stays as it is." ;;
-            *) echo "::error::The registry answered $status $code for chart $VERSION."; exit 1 ;;
-          esac
+        run: scripts/publish-chart.sh check "$VERSION" >>"$GITHUB_OUTPUT"
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        if: steps.published.outputs.already != 'true'
+        with:
+          subject-path: ${{ runner.temp }}/plotgres-${{ steps.package.outputs.version }}.tgz
       - name: Push the chart
         if: steps.published.outputs.already != 'true'
         env:
+          GITHUB_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.package.outputs.version }}
-          TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$TOKEN"
-          helm push "$RUNNER_TEMP/plotgres-$VERSION.tgz" oci://ghcr.io/sealos/charts
+          helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$GITHUB_TOKEN"
+          scripts/publish-chart.sh push "$VERSION" "$RUNNER_TEMP/plotgres-$VERSION.tgz"

@@ -158,8 +158,35 @@ func OptionsForColumn(c *catalog.Catalog, column catalog.Column) Options {
 	return columnType(c, column).options()
 }
 
+// OptionsForTables lists what can be done with the columns of the tables in a
+// definition, by the OID of their type. It leaves out tables that do not exist.
+func OptionsForTables(c *catalog.Catalog, d Definition) map[uint32]Options {
+	found := map[uint32]Options{}
+	add := func(schema, name string) {
+		table := findTable(c, schema, name)
+		if table == nil {
+			return
+		}
+		for _, column := range table.Columns {
+			if _, known := found[column.TypeOID]; !known {
+				found[column.TypeOID] = OptionsForColumn(c, column)
+			}
+		}
+	}
+	add(d.Source.Schema, d.Source.Table)
+	for _, join := range d.Joins[:min(len(d.Joins), maxJoins)] {
+		add(join.Schema, join.Table)
+	}
+	return found
+}
+
 // OptionsForJSON lists what can be done with a value inside a json or jsonb column.
 func OptionsForJSON(t JSONType) Options { return jsonTypes[t].options() }
+
+// JSONTypes lists the types that a value inside a json or jsonb column can be read as.
+func JSONTypes() []JSONType {
+	return []JSONType{JSONText, JSONNumber, JSONBoolean, JSONDate, JSONTimestamp}
+}
 
 // OptionsForRows lists the aggregates that need no field.
 func OptionsForRows() []AggregateOption {

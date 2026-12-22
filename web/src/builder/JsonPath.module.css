@@ -1,0 +1,36 @@
+.path {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.keys {
+  display: flex;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+
+.next {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-1) var(--space-2);
+}
+
+.next label {
+  grid-column: 1 / -1;
+  font-size: var(--text-label);
+  font-weight: 600;
+}
+
+.next input {
+  min-width: 0;
+  min-height: var(--control-height);
+  padding: 0.25rem var(--space-2);
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  font-size: var(--text-control);
+}
+
+.next input::placeholder {
+  color: var(--color-text-muted);
+}

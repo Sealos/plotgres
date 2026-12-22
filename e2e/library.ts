@@ -75,6 +75,29 @@ export class Library {
     });
   }
 
+  /** A question that is built instead of written. */
+  built(connection: Named, definition: object, changes: object = {}): Promise<Named> {
+    return this.send("POST", "/api/questions", {
+      connection_id: connection.id,
+      name: unique("Question"),
+      description: "",
+      kind: "builder",
+      definition,
+      parameters: [],
+      visualization: { type: "table" },
+      ...changes,
+    });
+  }
+
+  /** The result of SQL as a CSV file. */
+  async export(connection: { id: string }, sql: string): Promise<string> {
+    const response = await this.request.post(`/api/connections/${connection.id}/export`, { data: { sql } });
+    if (!response.ok()) {
+      throw new Error(`export: ${String(response.status())} ${await response.text()}`);
+    }
+    return response.text();
+  }
+
   dashboard(cards: readonly CardOptions[], changes: object = {}): Promise<Named> {
     return this.send("POST", "/api/dashboards", {
       name: unique("Dashboard"),

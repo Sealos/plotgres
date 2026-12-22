@@ -26,6 +26,7 @@ This starts PostgreSQL, the server and the web app. Open http://localhost:5173. 
 | `make smoke-test` | Builds the container image and tests it against a fresh PostgreSQL |
 | `make site` | Builds the public website. See [Website](#website) |
 | `make site-check` | Builds the website and checks its links, anchors, examples and settings, and that it loads nothing from other hosts. Needs Docker Compose for its examples |
+| `make scan-go`, `make scan-packages`, `make scan-image` | Look for [known vulnerabilities](#known-vulnerabilities) |
 | `make lint-chart` | Checks the Helm chart without a cluster. Needs Helm |
 | `make test-chart` | Installs the chart with a new image into a new kind cluster, and deletes the cluster. Needs Helm, kubectl and kind |
 | `make test-terraform` | Checks the Terraform module and its examples without a cluster. Needs Terraform, or OpenTofu with `TERRAFORM=tofu` |
@@ -82,6 +83,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `web/src/session` | Setup, sign-in, the signed-in user and unsaved work |
 | `web/src/connections`, `web/src/questions`, `web/src/dashboards` | The pages of each area, connected to the API |
 | `web/src/users`, `web/src/account` | The administration of users, and what everyone changes about themselves |
+| `web/src/builder` | The visual query builder: the definition, its words, and the panel that changes it |
 | `web/src/activity` | What everybody does and did, for administrators |
 | `web/src/runs` | Running a query and exporting it from the browser, and what an answer is about |
 | `website` | Public website. Its documentation is this folder, `docs` |
@@ -119,7 +121,7 @@ server.Route{
 - Answer with `server.WriteJSON` and `server.WriteError`, so that all errors look the same: `{"error": {"code", "message", "request_id"}}`.
 - During startup, routes under `/api` answer 503 until the migrations finish, so handlers can rely on the schema. Known paths called with another method answer 405.
 - Request bodies are limited to 1 MiB, or 16 KiB on `Public` routes, and 30 seconds. The server keeps at most 2,000 connections open. To accept another, it closes the one that has been idle longest. If all have a request in progress, new ones wait. A response can last as long as it needs, but each write must finish within 30 seconds. Flush streams with `http.NewResponseController`.
-- To send statements of Plotgres itself to a data server, borrow a session with `query.Manager.Borrow`, which counts within the limits of the connection. SQL that a person wrote always goes through `Execute`.
+- To send statements of Plotgres itself to a data server, borrow a session with `query.Manager.Borrow`, which counts within the limits of the connection. If they read rows for a person and not only the system catalogs, call `ApplySettings` in their transaction, so that row-level security knows who asks. SQL that a person wrote always goes through `Execute`.
 - A request that was cut off is logged as `request aborted`, without a status.
 - PostgreSQL can use one plan of a prepared statement for all values of its parameters. That plan has no use for a partial index, and is slow for values that are rare. Write a constant, such as a status, into the SQL. `TestListsFindWhatIsRareWithAnIndex` checks the lists.
 - Record what administrators would want to know later with `audit.Record`, in the transaction of the change. A new action needs a kind in `internal/audit/audit.go` and words in `web/src/activity/audit.ts`. Never give it the value of something that can be a secret.
@@ -243,7 +245,10 @@ Never use `now()` or `random()` there. Changing existing data can break tests th
 - Load something with `useResource` and show it with `ResourceView`, which has the loading and error states. There is no cache and no state library: what the server says is loaded again when a page opens. It is also loaded again when the role changes, and after a change to a lower one the old answer is not shown meanwhile. An answer of 403 or 404 also removes it. If a change is refused like that, pass the error to `fail`, so that nothing about a person stays on the screen of someone who may not see it any more.
 - People go on working while a request runs. What an answer does when it arrives goes through `app/late.ts`: `useLatest` tells whether it still counts, `settle` keeps the fields that were changed meanwhile, `holdFocus` does not take the focus from someone who went on, and `usePageNavigate` does not move someone who already left. A form that is left after saving puts its fields in `FormFields`, which cannot be edited while it saves.
 - Every result of a query carries what it is about: the connection, the SQL or the version of the question, and the values. For a saved question the server says which version ran. If it is newer than what the page has, the page loads the question again and shows the rows with it. Only `runs/answer.ts` compares that with what is on the screen. Rows of earlier SQL or values are marked. Those of another connection, or of another version in a card, are not shown.
-- Unsaved SQL and unsaved changes of a dashboard stay in the session storage of the tab, see `useKeepDraft` and `session/drafts.ts`. They are removed on saving, on discarding and on signing out, then in every tab. A sign-out removes only what was written before it, and `session/tabs.test.tsx` lists the orders in which tabs can sign in and out. If the question or the dashboard was deleted or may not be changed any more, `UnsavedSql` and `UnsavedDashboard` offer them as a new one. If the browser cannot store them, a message says so and they stay in memory until the tab is reloaded. Dashboards and other forms also ask before they are left with `useUnsavedChanges`.
+- Unsaved questions and unsaved changes of a dashboard stay in the session storage of the tab, see `useKeepDraft` and `session/drafts.ts`. They are removed on saving, on discarding and on signing out, then in every tab. A sign-out removes only what was written before it, and `session/tabs.test.tsx` lists the orders in which tabs can sign in and out. If the question or the dashboard was deleted or may not be changed any more, `UnsavedQuestion` and `UnsavedDashboard` offer them as a new one. If the browser cannot store them, a message says so and they stay in memory until the tab is reloaded. Dashboards and other forms also ask before they are left with `useUnsavedChanges`.
+- Every kind of question is saved, restored and deleted by `useQuestionDraft` and `QuestionControls`. `SqlQuestion` and `BuilderQuestion` add only how it is asked.
+- The server knows what a definition of the builder can have: `builder/choices.ts` has its answer. Do not repeat these rules in the web app. Changes to a definition are functions in `builder/definition.ts`. They keep the sorts at their columns.
+- An answer of the builder follows each change, unless the last one was slow or was cancelled. Then it waits for Run. So does unsaved work that was made on another connection than the one that was chosen now: `isMoved` in its draft says so. A query that is already slow is not replaced by a change.
 - Hide what the role or the access level does not allow, but only as a courtesy: the server decides.
 - Cancelling a query closes its connection, which works with any number of instances. `runs/run.ts` reads every result.
 - Show a long list with `PagedView`, which loads more on request. On the server, `server.Cursor` marks where a page ended.
@@ -258,6 +263,25 @@ Never use `now()` or `random()` there. Changing existing data can break tests th
 - The content security policy forbids inline scripts and every other origin. Inline styles are allowed because the chart and editor libraries need them.
 - Production files are compressed during the build. The binary contains the web app only when compiled with `-tags webapp`, so Go tests do not need a web build.
 - pnpm refuses package versions younger than three days.
+- `packageManager` in each `package.json` has the hash of pnpm, which Corepack checks when it builds the image. Dependabot does not update pnpm: run `corepack use pnpm@<version>` in `web`, `website` and `e2e`.
+
+## Known vulnerabilities
+
+CI looks for known vulnerabilities in the Go code, in the packages of `web`, `website` and `e2e`, and in the image. `scripts/scan.sh` decides what to do about them:
+
+| Vulnerability | Pull request | Once a week |
+|---|---|---|
+| Ships with Plotgres, matters and has a fix: Go code that Plotgres calls, or a high or critical one in the `dependencies` of a `package.json` or in the image | Fails | Fails |
+| Any other with a fix, for example in a development tool | Warning | Fails |
+| Without a fix | Warning | Warning |
+
+An advisory can appear at any time, so a pull request fails only for what reaches users and can be repaired. A development tool sees only our own files, and waiting a few days for its update is safe. The weekly run (`scan.yml`) looks at `master` and at the newest published image. It blocks nothing, and GitHub tells the person who last changed its schedule when it fails. Pushes and releases are not scanned, because an advisory must not stop the publication of a version, which may itself be the fix.
+
+If a pull request fails, update the package, in the same pull request or in one of its own. If a package that you do not use directly holds back the update, add an override to `pnpm-workspace.yaml`. To accept a vulnerability that does not affect Plotgres, add its GHSA number to `audit.ignore` there and write down why.
+
+## What CI runs
+
+A new commit in a pull request stops the runs for the commit before it. If a pull request changes only `docs`, `website` or Markdown files at the top, the jobs for images, end-to-end tests, integration tests and the chart end after a few seconds. They still report success, because pull requests wait for them. `scripts/changes.sh` decides this. Pushes to `master` always run everything.
 
 ## Website
 
@@ -312,7 +336,7 @@ CI publishes images for amd64 and arm64 to `ghcr.io/sealos/plotgres`, after ever
 | `edge` | The newest commit on `master`. It may be broken or change its database schema in ways that need a fresh database. |
 | `sha-<commit>` | One commit on `master`. Commits that follow each other quickly may be skipped. |
 
-Each image comes with a list of its contents and a record of how it was built.
+Each image comes with a list of its contents and a record of how it was built. Images and charts are also signed by the workflow that built them. See [how to check them](security.md#check-what-you-install).
 
 ## Releases
 
@@ -330,6 +354,8 @@ Write titles for the people who read the changelog. After each merge, release-pl
 CI also writes the sizes of the images into the notes of the release. `scripts/publish-image-sizes.sh v1.2.3` does the same by hand.
 
 Published versions never change. GitHub locks the tag and the files of a release, though not its notes, and CI refuses to replace an image or chart that has a version number. To correct a release, publish the next one. Only `latest`, `edge` and tags such as `1.2` move, always forward. To pin an image for good, use its digest.
+
+CI publishes a version only if its tag points to a commit on `master`. Delete a tag that was refused: while it exists, older versions do not become `latest`.
 
 If a version has no images or no chart, start CI for its tag: `gh workflow run ci.yml --ref v1.2.3`.
 

@@ -3,6 +3,7 @@ package builder
 import (
 	"encoding/json"
 	"errors"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -168,6 +169,28 @@ LIMIT 100`
 	for range 20 {
 		again := mustCompile(t, shop(), d)
 		equal(t, "repeated", again.SQL(), query.SQL())
+	}
+}
+
+// The web app names the columns itself while somebody changes them, and is tested with the
+// same cases.
+func TestColumnNames(t *testing.T) {
+	t.Parallel()
+	content, err := os.ReadFile("../../web/src/builder/column-names.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Name    string
+		Columns []Column
+		Names   []string
+	}
+	if err := json.Unmarshal(content, &cases); err != nil || len(cases) == 0 {
+		t.Fatalf("%d cases, %v", len(cases), err)
+	}
+	for _, test := range cases {
+		query := mustCompile(t, shop(), Definition{Source: orders, Joins: []Join{withCustomer}, Columns: test.Columns})
+		equal(t, test.Name, query.Columns, test.Names)
 	}
 }
 
@@ -546,4 +569,27 @@ func TestDefinitionIsFlat(t *testing.T) {
 		}
 	}
 	check("", reflect.TypeFor[Definition](), 0)
+}
+
+func TestExplain(t *testing.T) {
+	t.Parallel()
+	d := Definition{
+		Source:  Source{"orders", "shop", "orders"},
+		Columns: []Column{{Aggregate: Count, WindowFunction: RunningTotal}, {Field: field("orders", "gone")}},
+		Filters: []Filter{{Field: field("orders", "total"), Operator: Less, Operands: []string{"x"}}, {Field: field("orders", "total"), Operator: Less}},
+	}
+	_, err := Compile(shop(), d)
+	var problems Errors
+	if !errors.As(err, &problems) || !problems.Missing() {
+		t.Fatalf("Compile: %v", err)
+	}
+	equal(t, "explanation", problems.Explain(), `The column "orders.gone" does not exist, or the connection cannot read it. `+
+		"Column 1: The comparison needs exactly one date that forms groups, such as by month. "+
+		"Filter 1: The value must be a number, such as 12.5, that the type can hold. There are more problems.")
+	d.Columns, d.Filters = d.Columns[:0], nil
+	_, err = Compile(shop(), d)
+	if !errors.As(err, &problems) || problems.Missing() {
+		t.Fatalf("Compile: %v", err)
+	}
+	equal(t, "explanation", problems.Explain(), "The question must have at least one column.")
 }

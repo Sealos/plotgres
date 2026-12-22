@@ -10,15 +10,20 @@ import { useSession } from "../session/session";
 import { PageHeader } from "../shell/AppShell";
 import { Badge, EmptyState, IconButton, type ListColumn, ListTable, Menu, MenuItem } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
-import { accessNames, newQuestionPath } from "./access";
+import { accessNames, canEdit, newQuestionPath } from "./access";
+import styles from "./ConnectionsPage.module.css";
 
-const writeColumn: ListColumn<ConnectionSummary> = {
-  header: "Query",
-  cell: ({ id, name, access }) =>
-    access === "sql" && <Link to={newQuestionPath(id)} aria-label={`Write SQL on ${name}`}>Write SQL</Link>,
+const askColumn: ListColumn<ConnectionSummary> = {
+  header: "Ask",
+  cell: ({ id, name, access }) => (
+    <span className={styles.ask}>
+      {canEdit("builder", access) && <Link to={newQuestionPath("builder", id)} aria-label={`New question on ${name}`}>New question</Link>}
+      {canEdit("sql", access) && <Link to={newQuestionPath("sql", id)} aria-label={`Write SQL on ${name}`}>Write SQL</Link>}
+    </span>
+  ),
 };
 
-const canExplore = ({ access }: ConnectionSummary) => access === "explore" || access === "sql";
+const canExplore = ({ access }: ConnectionSummary) => canEdit("builder", access);
 
 export function ConnectionsPage() {
   usePageTitle("Connections");
@@ -47,7 +52,7 @@ export function ConnectionsPage() {
           cell: (connection) => hasDetails(connection) && <Badge>{accessNames[connection.default_access]}</Badge>,
           wideOnly: true,
         },
-        writeColumn,
+        askColumn,
         {
           header: "Actions",
           cell: (connection) => (
@@ -63,7 +68,7 @@ export function ConnectionsPage() {
     : [
         nameColumn,
         { header: "Your access", cell: ({ access }) => <Badge>{accessNames[access]}</Badge> },
-        writeColumn,
+        askColumn,
       ];
 
   return (

@@ -480,3 +480,56 @@ func TestJSONValueThatCannotBeCast(t *testing.T) {
 		t.Errorf("error = %v", err)
 	}
 }
+
+// TestDateThatBecameATimestamp asks with a schema that is older than the change of a type.
+// PostgreSQL then compares a day with moments, and accepts that without an error.
+func TestDateThatBecameATimestamp(t *testing.T) {
+	t.Parallel()
+	conn, c := database(t, `
+		SET TimeZone = 'America/New_York';
+		CREATE DOMAIN due AS date;
+		CREATE TABLE facts (id text PRIMARY KEY, day date, due due, days date[]);
+		INSERT INTO facts SELECT id, day, day, ARRAY[day, NULL] FROM (VALUES
+			('a', '2026-03-07'::date), ('b', '2026-03-08'), ('c', '2026-03-09'), ('d', '2026-03-10'), ('z', NULL)) v(id, day)`)
+	type asked struct {
+		filter    Filter
+		parameter ParameterType
+	}
+	ask := func(q asked) string {
+		d := Definition{
+			Source: Source{"facts", "public", "facts"}, Columns: []Column{{Field: field("facts", "id")}}, Sorts: []Sort{{}}, Filters: []Filter{q.filter},
+		}
+		var values map[string]string
+		if q.parameter != "" {
+			values = map[string]string{"p": q.filter.Operands[0]}
+			d.Filters[0].Operands, d.Filters[0].Parameter = nil, "p"
+			d.Parameters = []Parameter{{"p", q.parameter}}
+		}
+		return strings.ReplaceAll(flat(answer(t, conn, c, d, values)), ", ", "")
+	}
+	want := map[string]string{}
+	each := func(check func(name string, q asked)) {
+		for _, name := range []string{"day", "due", "days"} {
+			column, ok := findColumn(findTable(c, "public", "facts"), name)
+			if !ok {
+				t.Fatalf("no column %s", name)
+			}
+			for _, option := range OptionsForColumn(c, column).Operators {
+				operands := map[OperandCount][]string{OneOperand: {"2026-03-08"}, TwoOperands: {"2026-03-08", "2026-03-09"}, AnyOperands: {"2026-03-08", "2026-03-10"}}[option.Operands]
+				q := asked{filter: Filter{Field: field("facts", name), Operator: option.Operator, Operands: operands}}
+				check(name+" "+string(option.Operator), q)
+				if option.Operands == OneOperand {
+					q.parameter = ParameterDate
+					check(name+" "+string(option.Operator)+" parameter", q)
+				}
+			}
+		}
+	}
+	each(func(name string, q asked) { want[name] = ask(q) })
+	equal(t, "at most the 8th", want["day less_or_equal"], "ab")
+	// Every moment stays on its day, near to the end of it.
+	exec(t, conn, `
+		ALTER TABLE facts ALTER day TYPE timestamptz, ALTER due TYPE timestamptz, ALTER days TYPE timestamptz[];
+		UPDATE facts SET day = day + interval '20 hours', due = due + interval '20 hours', days = ARRAY[days[1] + interval '20 hours', NULL]`)
+	each(func(name string, q asked) { equal(t, name, ask(q), want[name]) })
+}
