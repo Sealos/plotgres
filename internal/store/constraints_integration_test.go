@@ -30,8 +30,8 @@ func TestConstraintsKeepInvalidStatesOut(t *testing.T) {
 			VALUES ('00000000-0000-0000-0000-000000000004', 'question', '00000000-0000-0000-0000-000000000003', 6, 0, 6, 1);
 		INSERT INTO plotgres.dashboard_filters (dashboard_id, name, position, label, type)
 			VALUES ('00000000-0000-0000-0000-000000000004', 'f', 1, '', 'text');
-		INSERT INTO plotgres.filter_mappings (card_id, parameter_name, dashboard_id, filter_name)
-			SELECT id, 'p', dashboard_id, 'f' FROM plotgres.cards;
+		INSERT INTO plotgres.filter_mappings (card_id, parameter_name, dashboard_id, filter_id)
+			SELECT c.id, 'p', c.dashboard_id, f.id FROM plotgres.cards c, plotgres.dashboard_filters f;
 		INSERT INTO plotgres.dashboards (id, name, created_by)
 			VALUES ('00000000-0000-0000-0000-000000000006', 'Other', '00000000-0000-0000-0000-000000000001');
 		INSERT INTO plotgres.visualizations (question_id, type, stacked, show_legend, show_labels)
@@ -47,32 +47,33 @@ func TestConstraintsKeepInvalidStatesOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	for sql, want := range map[string]string{
-		"UPDATE plotgres.connections SET password_ciphertext = 'x'":                                            "23514",
-		"UPDATE plotgres.connections SET ca_certificate = 'x'":                                                 "23514",
-		"UPDATE plotgres.connections SET tls_mode = 'prefer'":                                                  "23514",
-		"UPDATE plotgres.connections SET default_access = 'all'":                                               "23514",
-		"DELETE FROM plotgres.connections":                                                                     "23001 23503", // restrict_violation from PostgreSQL 18
-		"UPDATE plotgres.questions SET sql = NULL":                                                             "23514",
-		"UPDATE plotgres.questions SET name = ' '":                                                             "23514",
-		"UPDATE plotgres.visualizations SET x_column = 'x'":                                                    "23514",
-		"UPDATE plotgres.visualizations SET type = 'line'":                                                     "23514",
-		"UPDATE plotgres.visualizations SET stacked = true":                                                    "23514",
-		"UPDATE plotgres.cards SET width = 7":                                                                  "23514",
-		"UPDATE plotgres.cards SET kind = 'text', body = 'x'":                                                  "23514",
-		"UPDATE plotgres.cards SET body = 'x'":                                                                 "23514",
-		"UPDATE plotgres.cards SET kind = 'text', question_id = NULL":                                          "23514",
-		"UPDATE plotgres.dashboard_filters SET name = '1'":                                                     "23514",
-		"UPDATE plotgres.dashboard_filters SET type = 'money'":                                                 "23514",
-		"UPDATE plotgres.dashboard_filters SET default_value = ''":                                             "23514",
-		"UPDATE plotgres.filter_mappings SET filter_name = 'g'":                                                "23503",
-		"UPDATE plotgres.filter_mappings SET dashboard_id = '00000000-0000-0000-0000-000000000006'":            "23503",
-		"UPDATE plotgres.executions SET status = 'succeeded'":                                                  "23514",
-		"UPDATE plotgres.executions SET row_count = 1":                                                         "23514",
-		"UPDATE plotgres.executions SET sqlstate = '42601'":                                                    "23514",
-		"INSERT INTO plotgres.audit_events (action) VALUES ('')":                                               "23514",
-		"INSERT INTO plotgres.audit_events (action, actor_name) VALUES ('signed_in', 'A')":                     "23514",
-		"INSERT INTO plotgres.audit_events (action, target_name) VALUES ('user_changed', 'A')":                 "23514",
-		"INSERT INTO plotgres.audit_events (action, connection_id) VALUES ('user_changed', gen_random_uuid())": "23514",
+		"UPDATE plotgres.connections SET password_ciphertext = 'x'":         "23514",
+		"UPDATE plotgres.connections SET ca_certificate = 'x'":              "23514",
+		"UPDATE plotgres.connections SET tls_mode = 'prefer'":               "23514",
+		"UPDATE plotgres.connections SET default_access = 'all'":            "23514",
+		"DELETE FROM plotgres.connections":                                  "23001 23503", // restrict_violation from PostgreSQL 18
+		"UPDATE plotgres.questions SET sql = NULL":                          "23514",
+		"UPDATE plotgres.questions SET name = ' '":                          "23514",
+		"UPDATE plotgres.visualizations SET x_column = 'x'":                 "23514",
+		"UPDATE plotgres.visualizations SET type = 'line'":                  "23514",
+		"UPDATE plotgres.visualizations SET stacked = true":                 "23514",
+		"UPDATE plotgres.cards SET width = 7":                               "23514",
+		"UPDATE plotgres.cards SET kind = 'text', body = 'x'":               "23514",
+		"UPDATE plotgres.cards SET body = 'x'":                              "23514",
+		"UPDATE plotgres.cards SET kind = 'text', question_id = NULL":       "23514",
+		"UPDATE plotgres.dashboard_filters SET name = '1'":                  "23514",
+		"UPDATE plotgres.dashboard_filters SET type = 'money'":              "23514",
+		"UPDATE plotgres.dashboard_filters SET default_value = ''":          "23514",
+		"UPDATE plotgres.filter_mappings SET filter_id = gen_random_uuid()": "23503",
+		"INSERT INTO plotgres.dashboard_filters (dashboard_id, name, position, label, type) SELECT dashboard_id, name, 2, '', 'text' FROM plotgres.dashboard_filters": "23505",
+		"UPDATE plotgres.filter_mappings SET dashboard_id = '00000000-0000-0000-0000-000000000006'":                                                                   "23503",
+		"UPDATE plotgres.executions SET status = 'succeeded'":                                                                                                         "23514",
+		"UPDATE plotgres.executions SET row_count = 1":                                                                                                                "23514",
+		"UPDATE plotgres.executions SET sqlstate = '42601'":                                                                                                           "23514",
+		"INSERT INTO plotgres.audit_events (action) VALUES ('')":                                                                                                      "23514",
+		"INSERT INTO plotgres.audit_events (action, actor_name) VALUES ('signed_in', 'A')":                                                                            "23514",
+		"INSERT INTO plotgres.audit_events (action, target_name) VALUES ('user_changed', 'A')":                                                                        "23514",
+		"INSERT INTO plotgres.audit_events (action, connection_id) VALUES ('user_changed', gen_random_uuid())":                                                        "23514",
 	} {
 		_, err := pool.Exec(t.Context(), sql)
 		code := ""

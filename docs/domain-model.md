@@ -65,8 +65,8 @@ All tables live in the `plotgres` schema of the metadata database. Primary keys 
 | `visualization_series` | question_id, position, column_name, label, color |
 | `dashboards` | name, description, refresh_seconds, version, created_by |
 | `cards` | dashboard_id, kind (`question` or `text`), question_id, title, body, x, y, width, height |
-| `dashboard_filters` | dashboard_id, name, position, label, type, default_value |
-| `filter_mappings` | card_id, parameter_name, dashboard_id, filter_name |
+| `dashboard_filters` | id, dashboard_id, name, position, label, type, default_value |
+| `filter_mappings` | card_id, parameter_name, dashboard_id, filter_id |
 | `share_links` | dashboard_id, token_hash, created_by, expires_at, revoked_at |
 | `executions` | user_id or share_link_id, connection_id, question_id, kind, sql, status, sqlstate, row_count, duration_ms, started_at, last_seen_at, cancel_requested_at |
 | `audit_events` | occurred_at, action, actor_id, actor_name, target_kind, target_id, target_name, connection_id, connection_name, ip_address |

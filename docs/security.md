@@ -174,7 +174,7 @@ Only an administrator can add users. Plotgres sends no email, so it gives the ad
 
 - The names, descriptions and authors of **all dashboards**, and the texts and titles that were written on them. There are no private dashboards. Do not write anything secret there.
 - For a card whose data they may not see, only that it exists. It shows "No access", without its title.
-- The filters of a dashboard with their labels and defaults, if they act on at least one card that the person may see. Do not make a secret the default of a filter.
+- The filters of a dashboard with their labels and defaults, if they act on at least one card that the person may see. Do not make a secret the default of a filter. An editor can also find out that a filter which they cannot see has a certain name, because they get an error when they use the same one.
 
 With the level View on a connection, a person also sees its name, and its saved questions with their results, and can export them. The SQL stays hidden, but the names of parameters and columns do not.
 

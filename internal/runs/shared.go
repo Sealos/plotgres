@@ -1,15 +1,27 @@
 package runs
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"fmt"
-	"slices"
+	"net/http"
 	"sync"
+	"time"
 
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/query"
+)
+
+const (
+	// maxSharedBytes is the largest result that requests share. Whoever waits for a larger
+	// one runs the query again, alone.
+	maxSharedBytes = 512 << 10
+	// valueOverhead is about what a value takes in memory besides its bytes.
+	valueOverhead = 32
+	// replayTime is how long a client can take for a result that is kept for it.
+	replayTime = 30 * time.Second
 )
 
 // flights has the executions that can be joined, by what they ask. If a person asks the
@@ -20,40 +32,52 @@ type flights struct {
 	byKey map[string]*flight
 }
 
-// flight is one execution and the requests that read it. The first request runs it to the
-// end, even if its own client has left and only others still read. It is a query.Consumer.
+// flight is one execution. The request that came first runs it to the end, even if its own
+// client has left and only others still wait.
+//
+// A result for more than one request is kept until it is complete, and then each of them
+// sends it by itself. So no client can slow down the query or another client. If the result
+// becomes too large for that, the others are told to run alone, and the rest goes straight
+// to the first client, as it does if nobody else waits. It is a query.Consumer.
 type flight struct {
 	flights *flights
 	key     string // empty if nobody can join, or not any more
-	// ctx ends when the last reader left.
+	// ctx ends when nobody waits any more.
 	ctx    context.Context
 	cancel context.CancelFunc
+	// The first request.
+	out     output
+	batches *batches
 
-	// Guarded by flights.mu. Nobody is added once the key is empty.
-	id      string
-	readers []*reader
+	// Guarded by flights.mu.
+	first  bool // whether the first request still waits
+	others int  // how many others do
 
-	// How it ended. Read only after done is closed.
-	done      chan struct{}
+	// Only for the goroutine that runs the query, until settled is closed.
+	keeping bool
+	kept    result
+
+	// settled is closed once the others can go on. The rest is how it ended, which they
+	// can read then.
+	settled   chan struct{}
+	tooLarge  bool // they must run alone, and nothing else here is for them
+	id        string
 	refused   error // why it never began
 	statement parameters.Statement
 	summary   query.Summary
 	err       error
 }
 
-// reader is a request that waits for a result.
-type reader struct {
-	out     output
-	batches *batches
-	left    chan struct{} // closed once the request does not wait any more
-	gone    bool          // the same, guarded by flights.mu
-
-	writing sync.Mutex
-	closed  bool // nothing may be written any more
+// result is what a query returned.
+type result struct {
+	described bool // whether it came as far as having columns
+	columns   []query.Column
+	rows      [][][]byte
+	bytes     int
 }
 
-// flightKey is the same only for the same query of the same person, with the same values,
-// settings of the connection and right to see errors.
+// flightKey is the same only for the same version of a question for the same person, with
+// the same values, settings of the connection and right to see errors.
 func flightKey(principal, identity string, c query.Connection, j job) string {
 	if j.questionID == nil || j.export {
 		// Whoever writes SQL can want it to run twice at once, and a file has other limits.
@@ -62,7 +86,7 @@ func flightKey(principal, identity string, c query.Connection, j job) string {
 	hash := sha256.New()
 	password := c.Target.Password.Reveal()
 	c.Target.Password = config.Secret{}
-	_, _ = fmt.Fprintf(hash, "%q %q %#v %q %q %t", principal, identity, c, password, j.kind, j.showSQL)
+	_, _ = fmt.Fprintf(hash, "%q %q %#v %q %q %d %q %t", principal, identity, c, password, *j.questionID, j.version, j.kind, j.showSQL)
 	for _, statement := range j.statements {
 		_, _ = fmt.Fprintf(hash, " %q", statement.SQL)
 		for _, value := range statement.Values {
@@ -76,30 +100,21 @@ func flightKey(principal, identity string, c query.Connection, j job) string {
 	return string(hash.Sum(nil))
 }
 
-// join returns the flight with this key, or a new one, which the caller must run.
-func (all *flights) join(ctx context.Context, key string, out output, b *batches) (f *flight, me *reader, first bool) {
-	me = &reader{out: out, batches: b, left: make(chan struct{})}
+// join returns the flight with this key, or a new one, which the caller must run. Nobody
+// can join one without a key.
+func (all *flights) join(ctx context.Context, key string, out output, b *batches) (f *flight, first bool) {
 	all.mu.Lock()
-	f, found := all.byKey[key]
-	if !found {
-		defer all.mu.Unlock()
-		f = &flight{flights: all, key: key, readers: []*reader{me}, done: make(chan struct{})}
-		f.ctx, f.cancel = context.WithCancel(context.WithoutCancel(ctx))
-		if key != "" {
-			all.byKey[key] = f
-		}
-		return f, me, true
+	defer all.mu.Unlock()
+	if f := all.byKey[key]; f != nil {
+		f.others++
+		return f, false
 	}
-	id := f.id
-	// Held, so that no row comes before begin.
-	me.writing.Lock()
-	defer me.writing.Unlock()
-	f.readers = append(f.readers, me)
-	all.mu.Unlock()
-	if id != "" {
-		me.out.begin(id)
+	f = &flight{flights: all, key: key, out: out, batches: b, first: true, settled: make(chan struct{})}
+	f.ctx, f.cancel = context.WithCancel(context.WithoutCancel(ctx))
+	if key != "" {
+		all.byKey[key] = f
 	}
-	return f, me, false
+	return f, true
 }
 
 // land makes sure that nobody else joins.
@@ -116,93 +131,121 @@ func (f *flight) landLocked() {
 	}
 }
 
-// leave ends the execution if nobody else reads it.
-func (f *flight) leave(r *reader) {
+// leave is for a request that does not wait any more. The last one ends the execution.
+func (f *flight) leave(first bool) {
 	f.flights.mu.Lock()
 	defer f.flights.mu.Unlock()
-	if r.gone {
-		return
+	if first {
+		f.first = false
+	} else {
+		f.others--
 	}
-	r.gone = true
-	close(r.left)
-	if !slices.ContainsFunc(f.readers, func(other *reader) bool { return !other.gone }) {
+	f.stopIfAloneLocked()
+}
+
+func (f *flight) stopIfAloneLocked() {
+	if !f.first && f.others <= 0 {
 		f.landLocked()
 		f.cancel()
 	}
 }
 
-// begin tells every reader the identifier. Those who join later learn it then.
-func (f *flight) begin(id string) {
-	f.flights.mu.Lock()
-	f.id = id
-	readers := slices.Clone(f.readers)
-	f.flights.mu.Unlock()
-	for _, r := range readers {
-		_, _ = r.write(func(out output) error { out.begin(id); return nil })
+// wait returns once the flight is settled, or false if the client left before.
+func (f *flight) wait(ctx context.Context) bool {
+	select {
+	case <-f.settled:
+		return true
+	case <-ctx.Done():
+		f.leave(false)
+		return false
 	}
 }
 
 // Columns implements query.Consumer.
 func (f *flight) Columns(ctx context.Context, columns []query.Column) error {
-	f.land()
-	return f.each(func(out output) error { return out.Columns(ctx, columns) })
-}
-
-// Row implements query.Consumer. The slowest reader sets the pace, until it leaves or a
-// write to it takes too long.
-func (f *flight) Row(ctx context.Context, values [][]byte) error {
-	return f.each(func(out output) error { return out.Row(ctx, values) })
-}
-
-// each writes to every reader. It fails only if there is none left. It must be called after land.
-func (f *flight) each(write func(output) error) error {
-	failure, delivered := context.Canceled, false
-	for _, r := range f.readers {
-		switch written, err := r.write(write); {
-		case err != nil:
-			failure = err
-			f.leave(r)
-		case written:
-			delivered = true
-		}
+	f.flights.mu.Lock()
+	f.landLocked()
+	f.keeping = f.others > 0
+	f.flights.mu.Unlock()
+	if !f.keeping {
+		return f.out.Columns(ctx, columns)
 	}
-	if delivered {
+	f.kept.described, f.kept.columns = true, append([]query.Column(nil), columns...)
+	return nil
+}
+
+// Row implements query.Consumer.
+func (f *flight) Row(ctx context.Context, values [][]byte) error {
+	if !f.keeping {
+		return f.out.Row(ctx, values)
+	}
+	size := valueOverhead
+	for _, value := range values {
+		size += valueOverhead + len(value)
+	}
+	if f.kept.bytes+size <= maxSharedBytes {
+		row := make([][]byte, len(values))
+		for i, value := range values {
+			row[i] = bytes.Clone(value) // nil stays nil.
+		}
+		f.kept.rows, f.kept.bytes = append(f.kept.rows, row), f.kept.bytes+size
 		return nil
 	}
-	return failure
+
+	f.flights.mu.Lock()
+	f.others = 0
+	f.stopIfAloneLocked()
+	f.flights.mu.Unlock()
+	f.keeping, f.tooLarge = false, true
+	close(f.settled)
+	kept := f.kept
+	f.kept = result{}
+	if err := kept.sendTo(ctx, f.out); err != nil {
+		return err
+	}
+	return f.out.Row(ctx, values)
 }
 
-// ended tells the readers that no row follows, see batches.watch.
+// ended tells the first client that no row follows, see batches.watch. Otherwise what is
+// kept is still to be sent, with a limit of its own.
 func (f *flight) ended() {
 	f.land()
-	for _, r := range f.readers {
-		r.batches.ended.Store(true)
+	if !f.keeping {
+		f.batches.ended.Store(true)
 	}
 }
 
-// finish lets the readers go on with how it ended.
+// finish lets everyone go on with how it ended.
 func (f *flight) finish() {
 	f.land()
 	f.cancel()
-	close(f.done)
+	if !f.tooLarge {
+		close(f.settled)
+	}
 }
 
-func (r *reader) write(write func(output) error) (written bool, err error) {
-	r.writing.Lock()
-	defer r.writing.Unlock()
-	if r.closed {
-		return false, nil
+// deliver sends what is kept, if there is something, to one of the clients.
+func (f *flight) deliver(r *http.Request, out output) {
+	if !f.keeping {
+		return
 	}
-	if err := write(r.out); err != nil {
-		r.closed = true
-		return false, err
-	}
-	return true, nil
+	ctx, cancel := context.WithTimeout(r.Context(), replayTime)
+	defer cancel()
+	// An error means that the client is gone, and then the last line fails too.
+	_ = f.kept.sendTo(ctx, out)
 }
 
-// close returns once nothing is written any more, so that the request can end.
-func (r *reader) close() {
-	r.writing.Lock()
-	defer r.writing.Unlock()
-	r.closed = true
+func (r result) sendTo(ctx context.Context, out output) error {
+	if !r.described {
+		return nil
+	}
+	if err := out.Columns(ctx, r.columns); err != nil {
+		return err
+	}
+	for _, row := range r.rows {
+		if err := out.Row(ctx, row); err != nil {
+			return err
+		}
+	}
+	return nil
 }

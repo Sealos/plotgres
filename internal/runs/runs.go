@@ -158,6 +158,8 @@ func (s *Service) question(w http.ResponseWriter, r *http.Request) (job, bool, e
 func (s *Service) card(w http.ResponseWriter, r *http.Request) (job, bool, error) {
 	var in struct {
 		Filters dashboards.FilterValues `json:"filters"`
+		// Version is that of the dashboard which the client shows.
+		Version *int `json:"version"`
 	}
 	if !server.ReadJSON(w, r, &in) {
 		return job{}, false, nil
@@ -171,7 +173,7 @@ func (s *Service) card(w http.ResponseWriter, r *http.Request) (job, bool, error
 		return job{}, false, err
 	}
 	j, ok, err := s.saved(r, func(tx pgx.Tx) (string, valuesFor, error) {
-		card, err := dashboards.CardToRun(r.Context(), tx, dashboardID, cardID)
+		card, err := dashboards.CardToRun(r.Context(), tx, dashboardID, cardID, in.Version)
 		return card.QuestionID, func(declared []parameters.Parameter) (parameters.Values, error) {
 			return card.Values(in.Filters, declared)
 		}, err
@@ -180,7 +182,7 @@ func (s *Service) card(w http.ResponseWriter, r *http.Request) (job, bool, error
 	return j, ok, err
 }
 
-// valuesFor gives the parameters of a question their values. It is called only after the
+// valuesFor gives the parameters that a question uses their values. It is called only after the
 // access to the question was checked.
 type valuesFor func(declared []parameters.Parameter) (parameters.Values, error)
 
@@ -203,15 +205,15 @@ func (s *Service) saved(r *http.Request, find func(pgx.Tx) (string, valuesFor, e
 	if err != nil {
 		return job{}, false, err
 	}
-	values, err := resolve(q.Parameters)
-	if err != nil {
-		return job{}, false, err
-	}
 	j := job{
 		connectionID: q.Connection.ID, questionID: &q.ID, version: q.Version, name: q.Name, kind: q.Kind, sql: *q.SQL,
 		showSQL: level.Allows(q.Kind.Editing()),
 	}
 	template, err := parameters.Parse(j.sql)
+	if err != nil {
+		return job{}, false, err
+	}
+	values, err := resolve(template.Used(q.Parameters))
 	if err != nil {
 		return job{}, false, err
 	}
@@ -252,34 +254,32 @@ func (s *Service) run(w http.ResponseWriter, r *http.Request, j job, b *batches,
 	if j.export {
 		connection.RowLimit, connection.ByteLimit = s.export.Rows, s.export.Bytes
 	}
-	f, me, first := s.flights.join(ctx, flightKey(principal(user.ID), user.Email, connection, j), out, b)
-	defer me.close()
-	defer context.AfterFunc(ctx, func() { f.leave(me) })()
-	if first {
-		s.execute(f, user, j, connection)
-	} else {
-		select {
-		case <-f.done:
-		case <-me.left:
+	f, first := s.flights.join(ctx, flightKey(principal(user.ID), user.Email, connection, j), out, b)
+	if !first {
+		s.logger.LogAttrs(ctx, slog.LevelDebug, "waiting for the same query", append(server.RequestAttrs(ctx), slog.String("connection_id", j.connectionID))...)
+		if !f.wait(ctx) {
 			return
 		}
+		if f.tooLarge {
+			f, first = s.flights.join(ctx, "", out, b)
+		}
 	}
-	me.close()
+	if first {
+		defer context.AfterFunc(ctx, func() { f.leave(true) })()
+		s.execute(f, user, j, connection)
+	}
 	if f.refused != nil {
 		server.WriteFailure(w, r, s.logger, f.refused)
 		return
 	}
-	statement := f.statement
-	for _, own := range j.statements {
-		if own.SQL == statement.SQL {
-			// Another question can give the same SQL with other names of parameters.
-			statement = own
-		}
+	if !first {
+		out.begin(f.id)
 	}
-	out.end(f.summary, s.explain(r, j, statement, f.id, f.err))
+	f.deliver(r, out)
+	out.end(f.summary, s.explain(r, j, f.statement, f.id, f.err))
 }
 
-// execute runs a job once for everyone who reads f.
+// execute runs a job once for everyone who waits for f.
 func (s *Service) execute(f *flight, user server.User, j job, connection query.Connection) {
 	defer f.finish()
 	id, err := s.history.start(f.ctx, user, j)
@@ -306,7 +306,8 @@ func (s *Service) execute(f *flight, user server.User, j job, connection query.C
 	// Nobody joins one that was cancelled, which can take a moment to end.
 	defer context.AfterFunc(ctx, f.land)()
 
-	f.begin(id)
+	f.id = id
+	f.out.begin(id)
 	request := query.Request{
 		Connection: connection,
 		Dashboard:  j.dashboardID,

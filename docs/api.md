@@ -78,16 +78,30 @@ The `status` of a card is `ready`, `no_access` or `question_deleted`. Unless it 
 A filter gives its value to parameters of the questions on the cards. `filters` has them in the order in which they are shown, at most 20:
 
 ```json
-{"name": "since", "label": "From", "type": "date", "default_value": "2026-01-01", "locked": false}
+{"id": "0f3c…", "name": "since", "label": "From", "type": "date", "default_value": "2026-01-01", "locked": false}
 ```
 
-- `name` identifies the filter, in the API and in the address of the page. Changing it makes another filter. Types and values are those of [parameters](#parameters). An empty text is no value.
-- A question card has `mappings`, such as `[{"parameter": "ordered_since", "filter": "since"}]`. A parameter has one filter at most, and a filter can have many parameters, all of its own type. Otherwise the answer is 422 `invalid_filter`.
-- In a `PUT`, `filters` replaces all of them, without `locked`. If it is absent, they stay as they are, and so do the `mappings` of a card that leaves them out. Those of a card whose question is hidden or deleted are ignored.
-- To run a card, send `{"filters": {"since": "2026-02-01"}}`. A filter that is absent has its default. Without a default it changes nothing, so the parameter has its own default. The parameters themselves cannot be set.
+- `id` identifies the filter. `name` is what mappings, runs and the address of the page call it, and no two filters of a dashboard have the same. Types and values are those of [parameters](#parameters). An empty text is no value.
+- A question card has `mappings`, such as `[{"parameter": "ordered_since", "filter": "since"}]`. A parameter has one filter at most, and a filter can have many parameters, all of its own type. Otherwise the answer is 422 `invalid_filter`. A parameter that is declared but that the SQL does not use counts as missing.
+
+To save a dashboard:
+
+- A filter with an `id` changes that one, also its name. A filter without one is new. Leave out `locked`. The names in `mappings` are those of the same request.
+- `known_filters` has the `id` of every filter that the client had loaded. One that is in it but not in `filters` is removed. Every other filter that is missing from `filters` stays, because access can change while somebody edits. So without `known_filters` no filter is removed.
+- If `filters` is absent, they stay as they are, and so do the `mappings` of a card that leaves them out. The `mappings` of a card whose question is hidden or deleted are ignored.
+
+To run a card, send `{"version": 3, "filters": {"since": "2026-02-01"}}`:
+
+- `version` is that of the dashboard which the client shows. If it is not the current one, the answer is 409 `version_conflict`, because the filters, their defaults and their mappings can be others. Load the dashboard again. Without `version`, the card runs with what the dashboard has now.
+- A filter that is absent has its default. Without a default it changes nothing, so the parameter has its own default. The parameters themselves cannot be set.
 - The server checks the values. It answers 422 `unknown_filter` for one that the card does not have, `filter_required` if a required parameter gets no value, and `invalid_parameter_value`.
-- A question can change after a filter was mapped to it. If the parameter is gone or has another type, the card answers 422 `filter_outdated` as long as the filter has a value, because its rows would not be filtered.
-- Nobody learns of filters that act only on cards they cannot see, or whose question was deleted. If the filter also acts on a card that they can see, it is `locked`: an editor who changes it, or its mappings, gets 403 `filter_locked`.
+- A question can change after a filter was mapped to it. If its SQL does not use the parameter any more, or the parameter has another type, the card answers 422 `filter_outdated` as long as the filter has a value, because its rows would not be filtered.
+
+Some filters act on cards that a person cannot see:
+
+- If a filter acts only on such cards, or on cards whose question was deleted, it is not in the answer. It stays when they save, whatever they send. It goes with the last card that it acts on.
+- An editor who gives another filter the same name gets 422 `filter_name_taken`. So they can learn that a hidden filter has a name, by trying it, but not its label, type, default or cards.
+- If the filter also acts on a card that they can see, it is `locked`: an editor who changes it, or its mappings, gets 403 `filter_locked`.
 
 ## Parameters
 
@@ -128,7 +142,10 @@ Problems that are known before the query starts, such as a missing parameter, ha
 
 The header `Plotgres-Execution-Id` arrives before the first row, so a slow query can be cancelled with `POST /api/executions/{id}/cancel`. Closing the connection cancels it too. Everyone can cancel their own queries, and administrators those of everyone. Any other query gets 404, as if it did not run. The answer is 204. If another instance runs the query, that one stops it about a second later, unless it ends by itself before.
 
-If a person runs a saved question or a card while the same query, with the same values, still waits for its first row, it runs only once. Both requests get the same execution, whose identifier cancels it for both. Closing one connection does not stop it for the other. This is also so for two questions with the same SQL, but never for two people, for SQL that is not saved, or for an export. Each instance does it for the requests that it gets.
+If a person runs a saved question, or a card with it, while the same version of it with the same values still waits for its first row, it runs only once. This is never so for two people, for two questions, for SQL that is not saved, or for an export. Each instance does it for the requests that it gets.
+
+- Both requests get the same execution. The second one gets its answer, with the header, once the query has ended. Cancelling the execution is for both. Closing one connection does not stop it for the other.
+- The rows are kept until the query ends, so a client that reads slowly does not hold up the other. If they need more than about 512 KB of memory, the second request runs the query again, by itself. A client has 30 seconds to read what was kept.
 
 The first row is sent at once, and later ones at most 50 milliseconds after they arrive. PostgreSQL itself holds back about 8 KB of rows until it has more or the query ends.
 

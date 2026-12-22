@@ -128,8 +128,10 @@ type input struct {
 	Description    string `json:"description"`
 	RefreshSeconds *int   `json:"refresh_seconds"`
 	// Filters stay as they are if they are left out.
-	Filters *[]filter   `json:"filters"`
-	Cards   []cardInput `json:"cards"`
+	Filters *[]filter `json:"filters"`
+	// KnownFilters are the IDs of those that the editor had seen. Without it, none is removed.
+	KnownFilters []string    `json:"known_filters"`
+	Cards        []cardInput `json:"cards"`
 	// Version is the one that was edited. It is ignored for a new dashboard.
 	Version int `json:"version"`
 }
@@ -223,7 +225,7 @@ func (s *Service) save(w http.ResponseWriter, r *http.Request, status int, event
 			if err := lockQuestions(ctx, tx, id); err != nil {
 				return err
 			}
-			if err := writeFilters(ctx, tx, user, id, old, in.Filters, in.Cards, ids); err != nil {
+			if err := writeFilters(ctx, tx, user, id, old, in, ids); err != nil {
 				return err
 			}
 			saved, err = open(ctx, tx, user, id)

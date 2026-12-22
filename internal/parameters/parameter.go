@@ -3,6 +3,7 @@ package parameters
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -143,6 +144,17 @@ func (t Template) Check(declared []Parameter) error {
 		return server.Invalid("invalid_parameters", fmt.Sprintf("The default values of all parameters can have at most %d bytes together.", maxDefaultBytes))
 	}
 	return t.checkSize(defaults)
+}
+
+// Used returns the declarations of the parameters that the SQL uses, see Check.
+func (t Template) Used(declared []Parameter) []Parameter {
+	used := []Parameter{}
+	for _, p := range declared {
+		if slices.Contains(t.Names, p.Name) {
+			used = append(used, p)
+		}
+	}
+	return used
 }
 
 // Bind returns the statements to try, in this order. The template must have been
