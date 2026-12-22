@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 
@@ -15,6 +15,7 @@ function show(role: Role) {
     <MemoryRouter initialEntries={["/questions/7"]}>
       <AppShell
         user={{ name: "Ada", email: "ada@example.com", role }}
+        create={role === "viewer" ? [] : [{ label: "Question", onSelect: vi.fn() }]}
         onChangePassword={vi.fn()}
         onSignOut={vi.fn()}
       >
@@ -31,6 +32,14 @@ it.each<[Role, string[]]>([
   ["administrator", ["Dashboards", "Questions", "Connections", "Administration"]],
 ])("shows a %s what the role can use", (role, labels) => {
   expect(show(role).map((link) => link.textContent)).toEqual(labels);
+});
+
+it("offers to create only if there is something to create", () => {
+  show("viewer");
+  expect(screen.queryByRole("button", { name: "Create" })).toBeNull();
+  cleanup();
+  show("editor");
+  expect(screen.getByRole("button", { name: "Create" })).toBeDefined();
 });
 
 it("marks the current section", () => {

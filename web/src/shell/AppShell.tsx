@@ -2,13 +2,25 @@ import type { ReactNode } from "react";
 import { NavLink } from "react-router";
 
 import { setTheme, type ThemeChoice, useThemeChoice } from "../theme/theme";
-import { cx, Icon, Menu, MenuChoice, MenuGroup, MenuItem } from "../ui";
+import { Button, cx, Icon, Menu, MenuChoice, MenuGroup, MenuItem } from "../ui";
 import styles from "./AppShell.module.css";
 import { Logo } from "./Logo";
 import { navigationFor, roleNames, type User } from "./navigation";
 
+export interface CreateAction {
+  label: string;
+  onSelect: () => void;
+}
+
 interface AppShellProps {
   user: User;
+  /** What the user may create. The button is absent if this is empty. */
+  create: readonly CreateAction[];
+  /**
+   * "workspace" gives a screen all of the width and exactly the height of the window,
+   * without margins, for panes that scroll by themselves. The navigation stays narrow.
+   */
+  layout?: "page" | "workspace";
   onChangePassword: () => void;
   onSignOut: () => void;
   children: ReactNode;
@@ -19,9 +31,16 @@ interface AppShellProps {
  * vertical beside the content, horizontal at the bottom of phones. The long
  * ochre tick marks the current screen.
  */
-export function AppShell({ user, onChangePassword, onSignOut, children }: AppShellProps) {
+export function AppShell({
+  user,
+  create,
+  layout = "page",
+  onChangePassword,
+  onSignOut,
+  children,
+}: AppShellProps) {
   return (
-    <div className={styles.shell}>
+    <div className={styles.shell} data-layout={layout}>
       <a href="#content" className={styles.skip}>
         Skip to content
       </a>
@@ -30,6 +49,24 @@ export function AppShell({ user, onChangePassword, onSignOut, children }: AppShe
           <Logo />
         </NavLink>
       </header>
+      {create.length > 0 && (
+        <div className={styles.create}>
+          <Menu
+            label="Create"
+            trigger={(props) => (
+              <Button {...props} variant="primary" icon="plus">
+                Create
+              </Button>
+            )}
+          >
+            {create.map(({ label, onSelect }) => (
+              <MenuItem key={label} onSelect={onSelect}>
+                {label}
+              </MenuItem>
+            ))}
+          </Menu>
+        </div>
+      )}
       <nav aria-label="Main" className={styles.navigation}>
         <ul>
           {navigationFor(user.role).map(({ label, path, icon }) => (
@@ -58,7 +95,7 @@ const themes: readonly { value: ThemeChoice; label: string }[] = [
   { value: "dark", label: "Dark" },
 ];
 
-function UserMenu({ user, onChangePassword, onSignOut }: Omit<AppShellProps, "children">) {
+function UserMenu({ user, onChangePassword, onSignOut }: Pick<AppShellProps, "user" | "onChangePassword" | "onSignOut">) {
   const choice = useThemeChoice();
   return (
     <Menu

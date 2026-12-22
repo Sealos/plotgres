@@ -21,6 +21,8 @@ import {
   Form,
   type FormErrors,
   IconButton,
+  type ListColumn,
+  ListTable,
   LoadingState,
   Menu,
   MenuItem,
@@ -42,7 +44,7 @@ const ResultsTable = lazy(async () => ({ default: (await import("../results/Resu
 /** What stands in for the screens of the main navigation. */
 const standIns: Record<string, ReactNode> = {
   "/dashboards": <ChartsPage />,
-  "/questions": <TablePage />,
+  "/questions": <QuestionsPage />,
   "/connections": <ConnectionPage />,
 };
 
@@ -62,6 +64,7 @@ export function Gallery() {
         <Route index element={<Contents />} />
         <Route path="components" element={<InShell><Components /></InShell>} />
         <Route path="table" element={<InShell><TablePage /></InShell>} />
+        <Route path="workspace" element={<InShell layout="workspace"><Workspace /></InShell>} />
         <Route path="charts" element={<InShell><ChartsPage /></InShell>} />
         <Route path="connection" element={<InShell><ConnectionPage /></InShell>} />
         <Route path="sign-in" element={<SignInPage />} />
@@ -74,6 +77,7 @@ export function Gallery() {
 const pages = [
   ["components", "Components"],
   ["table", "Results table"],
+  ["workspace", "Full-size layout"],
   ["charts", "Charts"],
   ["connection", "Connection form"],
   ["sign-in", "Sign in"],
@@ -96,7 +100,7 @@ function Contents() {
 }
 
 /** Add ?role=viewer to see the shell of another role. */
-function InShell({ children }: { children: ReactNode }) {
+function InShell({ layout = "page", children }: { layout?: "page" | "workspace"; children: ReactNode }) {
   const [parameters] = useSearchParams();
   const toast = useToast();
   const role = (parameters.get("role") ?? "administrator") as Role;
@@ -104,6 +108,17 @@ function InShell({ children }: { children: ReactNode }) {
   return (
     <AppShell
       user={user}
+      layout={layout}
+      create={
+        role === "viewer"
+          ? []
+          : ["Question", "Dashboard"].map((label) => ({
+              label,
+              onSelect: () => {
+                toast("success", `This would open a new ${label.toLowerCase()}.`);
+              },
+            }))
+      }
       onChangePassword={() => {
         toast("success", "This would open the password form.");
       }}
@@ -138,7 +153,6 @@ function Components() {
       <PageHeader
         title="Components"
         description="The parts that screens are made of."
-        actions={<Button variant="primary" icon="plus">New question</Button>}
       />
       <Example title="Buttons">
         <Button variant="primary">Save question</Button>
@@ -236,6 +250,53 @@ function Components() {
         <LoadingState>Running the query</LoadingState>
       </Example>
     </>
+  );
+}
+
+interface Question {
+  name: string;
+  kind: "SQL" | "Builder";
+  connection: string;
+  author: string;
+  changed: string;
+}
+
+const questions: readonly Question[] = [
+  { name: "Orders per day", kind: "SQL", connection: "Shop", author: "Ada Rossi", changed: "2 hours ago" },
+  { name: "Revenue and costs by region", kind: "Builder", connection: "Shop", author: "Chen Wei", changed: "Yesterday" },
+  { name: "Customers without an order", kind: "SQL", connection: "Shop", author: "Ada Rossi", changed: "3 days ago" },
+  { name: "Open tickets by team", kind: "Builder", connection: "Support", author: "Efua Mensah", changed: "12 Dec 2026" },
+  { name: "Slowest answers this month", kind: "SQL", connection: "Support", author: "Dmitri Orlov", changed: "9 Dec 2026" },
+  { name: "Stock below the minimum", kind: "Builder", connection: "Warehouse", author: "Chen Wei", changed: "30 Nov 2026" },
+];
+
+const questionColumns: readonly ListColumn<Question>[] = [
+  { header: "Name", cell: ({ name }) => <Link to="/gallery/table">{name}</Link> },
+  { header: "Kind", cell: ({ kind }) => <Badge>{kind}</Badge>, wideOnly: true },
+  { header: "Connection", cell: ({ connection }) => connection },
+  { header: "Author", cell: ({ author }) => author, wideOnly: true },
+  { header: "Last change", cell: ({ changed }) => changed },
+];
+
+function QuestionsPage() {
+  return (
+    <>
+      <PageHeader title="Questions" />
+      <ListTable label="Questions" items={questions} keyOf={({ name }) => name} columns={questionColumns} />
+    </>
+  );
+}
+
+/** Shows the space that the shell leaves to a screen made of panes. */
+function Workspace() {
+  const [result] = useState(() => orders(200));
+  return (
+    <div className={styles.workspace}>
+      <h1 className="visually-hidden">Full-size layout</h1>
+      <Suspense fallback={<LoadingState>Loading the table</LoadingState>}>
+        <ResultsTable result={result} label="Recent orders" />
+      </Suspense>
+    </div>
   );
 }
 

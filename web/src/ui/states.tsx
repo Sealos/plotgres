@@ -14,9 +14,6 @@ interface StateProps {
 export function EmptyState({ title, children, action }: StateProps) {
   return (
     <div className={styles.state}>
-      <svg className={styles.axes} width="72" height="48" viewBox="0 0 72 48" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
-        <path d="M8 2v44M2 40h68M4 10h4M4 20h4M4 30h4M22 40v4M36 40v4M50 40v4M64 40v4" />
-      </svg>
       <h2>{title}</h2>
       {children !== undefined && <p>{children}</p>}
       {action !== undefined && <div className={styles.action}>{action}</div>}

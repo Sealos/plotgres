@@ -47,3 +47,7 @@
 .card > figure {
   flex: 1;
 }
+
+.workspace {
+  height: 100%;
+}
