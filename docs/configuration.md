@@ -77,7 +77,7 @@ Inside a container, `localhost` is the container itself. For a PostgreSQL that r
 
   With Compose, run `docker compose up --detach` first, even if Plotgres does not start yet, because this creates the network. Find its name with `docker network ls`: it is the name of your folder in a simpler form, and ends in `_default`. Write that name instead of `bridge`. If you use `--network` with `docker run`, write the name of that network.
 
-  If there is a firewall, it must let the connection through.
+  Restart PostgreSQL after these changes. If there is a firewall, it must let the connection through.
 - **OrbStack** knows the name, but gives it an address that Plotgres connects to only if you list it. This is not needed for `DATABASE_URL`, only for the databases that you connect in Plotgres. [Add the setting](#add-or-change-a-setting) `PLOTGRES_ALLOWED_HOSTS` with the value `host.docker.internal`. From then on, Plotgres connects only to what is listed, so add your other databases too, separated by commas: `host.docker.internal, db.example.com`. The [example of the guide](getting-started.md#the-example) has the host `postgres`.
 
 ## The database address
