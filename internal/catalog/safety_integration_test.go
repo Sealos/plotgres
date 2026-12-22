@@ -229,6 +229,40 @@ func TestUniqueIndexes(t *testing.T) {
 	}
 }
 
+// The foreign key uses the index, but does not say that the column is unique.
+func TestUniqueIndexBehindSelfReference(t *testing.T) {
+	t.Parallel()
+	conn, _ := database(t, `
+		CREATE TABLE t (code integer, parent integer);
+		CREATE UNIQUE INDEX ON t (code);
+		ALTER TABLE t ADD CONSTRAINT to_parent FOREIGN KEY (parent) REFERENCES t (code);`)
+	table := find(t, mustLoad(t, conn), "public", "t")
+	equal(t, "unique", table.Unique, [][]string{{"code"}})
+	equal(t, "foreign keys", table.ForeignKeys, []ForeignKey{
+		{"to_parent", []string{"parent"}, Reference{"public", "t", []string{"code"}}},
+	})
+}
+
+// An index can tell apart values that are equal in the collation of the column.
+func TestUniqueIndexesWithAnotherCollation(t *testing.T) {
+	t.Parallel()
+	conn, _ := database(t, `
+		CREATE COLLATION ignores_case (provider = icu, locale = 'und-u-ks-level2', deterministic = false);
+		CREATE COLLATION ignores_accents (provider = icu, locale = 'und-u-ks-level1', deterministic = false);
+		CREATE TABLE t (n integer, included text COLLATE ignores_case,
+			same text COLLATE ignores_case, bytes text COLLATE ignores_case, looser text COLLATE ignores_case,
+			exact text, stricter text);
+		CREATE UNIQUE INDEX i1 ON t (same) INCLUDE (included);
+		CREATE UNIQUE INDEX i2 ON t (bytes COLLATE "C");
+		CREATE UNIQUE INDEX i3 ON t (n, bytes COLLATE "C");
+		CREATE UNIQUE INDEX i4 ON t (looser COLLATE ignores_accents);
+		CREATE UNIQUE INDEX i5 ON t (exact COLLATE "C");
+		CREATE UNIQUE INDEX i6 ON t (stricter COLLATE ignores_case);
+		INSERT INTO t (bytes) VALUES ('a'), ('A');`)
+	equal(t, "rows equal to one value", scalar[int](t, conn, "SELECT count(*) FROM t WHERE bytes = 'a'"), 2)
+	equal(t, "unique", find(t, mustLoad(t, conn), "public", "t").Unique, [][]string{{"same"}, {"exact"}, {"stricter"}})
+}
+
 // Whatever the limit, a cut catalog has everything up to one point of each step.
 func TestTruncatedKeysAndLabels(t *testing.T) {
 	t.Parallel()

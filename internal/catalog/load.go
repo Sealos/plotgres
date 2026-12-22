@@ -108,8 +108,10 @@ ORDER BY n.nspname, r.relname`
 // partition, although not every row refers to that partition.
 //
 // Unique indexes without a constraint count as unique keys if they cover whole rows
-// and plain columns. NULLS NOT DISTINCT is not reported: comparing with = never
-// matches nulls, so it makes no difference to a join.
+// and plain columns. They do not if the column has a nondeterministic collation, in
+// which different strings are equal, and the index another one. NULLS NOT DISTINCT is
+// not reported: comparing with = never matches nulls, so it makes no difference to a
+// join.
 //
 // The names let the loader notice columns that were renamed since it read them.
 var constraintsSQL = `
@@ -133,7 +135,15 @@ WITH keys AS (
 	WHERE i.indrelid = ANY ($1::oid[]) AND i.indisunique AND i.indisvalid AND i.indimmediate
 		AND i.indpred IS NULL AND i.indexprs IS NULL
 		AND NOT EXISTS (
-			SELECT FROM pg_constraint con WHERE con.conrelid = i.indrelid AND con.conindid = i.indexrelid
+			-- A foreign key of the table to itself also names the index, but does not own it.
+			SELECT FROM pg_constraint con
+			WHERE con.conrelid = i.indrelid AND con.conindid = i.indexrelid AND con.contype IN ('p', 'u', 'x')
+		)
+		AND NOT EXISTS (
+			SELECT FROM unnest(i.indkey::int2[], i.indcollation::oid[]) k(position, used)
+			JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.position
+			JOIN pg_collation c ON c.oid = a.attcollation
+			WHERE NOT c.collisdeterministic AND k.used <> a.attcollation
 		)
 )
 SELECT relation, kind, name::text, columns, ` + namesOf("relation", "columns") + `,
