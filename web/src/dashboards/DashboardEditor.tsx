@@ -11,7 +11,7 @@ import { Button, Dialog, EmptyState, IconButton, Menu, MenuItem, useToast } from
 import { AddQuestionDialog } from "./AddQuestionDialog";
 import { CardFrame, nameOf } from "./CardFrame";
 import { type EditedCard, newQuestionCard, rebase, toDashboardInput, toEdited } from "./cards";
-import { DashboardDetailsDialog } from "./DashboardDialog";
+import { type DashboardDetails, DashboardDetailsDialog } from "./DashboardDialog";
 import styles from "./DashboardEditor.module.css";
 import { gap, gridColumns, rowHeight } from "./grid";
 import { arrange, type Direction, freePlace, moveStep, withPlaces } from "./layout";
@@ -66,7 +66,8 @@ export function DashboardEditor({ dashboard, runs, onRun, onSaved, onClose }: Da
   const [moved, setMoved] = useState("");
   const { width, containerRef, mounted } = useContainerWidth({ measureBeforeMount: true });
 
-  const changed = details !== before.details || cards !== before.cards;
+  // What would be sent, because opening a dialog and moving a card back make new objects.
+  const changed = useMemo(() => contentOf(details, cards) !== contentOf(before.details, before.cards), [details, cards, before]);
   const { dialog: leaving, leave } = useUnsavedChanges(changed);
   const layout = useMemo(() => cards.map(toItem), [cards]);
   const close = () => { setDialog(undefined); };
@@ -297,4 +298,6 @@ export function DashboardEditor({ dashboard, runs, onRun, onSaved, onClose }: Da
   );
 }
 
-const detailsOf = ({ name, description, refresh_seconds }: Dashboard) => ({ name, description, refresh_seconds });
+const contentOf = (details: DashboardDetails, cards: readonly EditedCard[]) => JSON.stringify(toDashboardInput(details, cards, 0));
+
+const detailsOf = ({ name, description, refresh_seconds }: Dashboard): DashboardDetails => ({ name, description, refresh_seconds });
