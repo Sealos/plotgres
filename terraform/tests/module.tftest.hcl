@@ -121,6 +121,14 @@ run "refuses_another_kind_of_database" {
   expect_failures = [var.database_url]
 }
 
+run "refuses_a_second_public_url" {
+  command = plan
+  variables {
+    values = { settings = { publicUrl = "https://other.example.com" } }
+  }
+  expect_failures = [var.values]
+}
+
 run "refuses_no_encryption_key" {
   command = plan
   variables {

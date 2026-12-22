@@ -139,6 +139,10 @@ variable "values" {
     error_message = "Set the database and the encryption key with the inputs of the module, not in values, which are stored in the state."
   }
   validation {
+    condition     = !can(var.values.settings.publicUrl)
+    error_message = "Set the address with public_url, which would replace settings.publicUrl in values."
+  }
+  validation {
     condition     = try(length(var.values.previousEncryptionKeys.values), 0) == 0
     error_message = "Put previous encryption keys into a Secret, and its name into previousEncryptionKeys.existingSecret.name. values are stored in the state."
   }

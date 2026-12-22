@@ -87,6 +87,8 @@ You need Terraform or OpenTofu 1.11 or later, Kubernetes 1.30 or later, and `kub
 
    It is finished when Plotgres is ready. If it is not after ten minutes, `kubectl --namespace plotgres logs deployment/plotgres` says why.
 
+   If the address or the key was wrong, correct it, and also [raise its number](#change-something). Otherwise Terraform keeps the first value.
+
 Terraform needs both values each time you run `plan` or `apply`, because it does not store them. With [Secrets of your own](#secrets-of-your-own) it never needs them.
 
 The database user must be able to create a schema in the database. Do not use the same user for the databases you analyse.
@@ -197,7 +199,13 @@ The key has a number of its own, `encryption_key_revision`. So a wrong key in yo
 
 **Do not change `namespace` later.** Terraform would delete the old namespace with everything in it, and install Plotgres again in the new one.
 
-If the state is lost, do not import the Secrets of the module, because that can write their values into the new state. Use them as [Secrets of your own](#secrets-of-your-own) instead.
+If the state is lost, do not import the Secrets of the module, because that can write their values into the new state. Use them as [Secrets of your own](#secrets-of-your-own) instead. Plotgres itself is still installed, so tell Terraform about it before you apply:
+
+```sh
+terraform import module.plotgres.helm_release.plotgres plotgres/plotgres
+```
+
+The last part is the namespace and the name of the installation.
 
 ### Replace the encryption key
 
