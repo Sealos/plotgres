@@ -30,8 +30,8 @@ const design = [
   {
     name: "Only PostgreSQL",
     state: "Today",
-    text: "Version 14 and later. There is no layer for other databases, so nothing hides what PostgreSQL can do: its types, its query plans, its own way to cancel a query.",
-    link: ["How queries run", page("adr/0005-query-execution")],
+    text: "Version 14 and later. There is no layer for other databases, and none is planned. This leaves room for what PostgreSQL does best: its own types, its query plans, its way to cancel a query.",
+    link: ["How queries will run", page("adr/0005-query-execution")],
   },
   {
     name: "No Redis, no message broker",
@@ -55,11 +55,11 @@ const design = [
 
 const milestones = [
   ["M0", "Foundations"],
-  ["M1", "First query to dashboard"],
-  ["M2", "Schema, SQL, builder"],
-  ["M3", "Charts and sharing"],
-  ["M4", "Permissions and logs"],
-  ["M5", "First full release"],
+  ["M1", "Vertical slice"],
+  ["M2", "Explore"],
+  ["M3", "Visualize"],
+  ["M4", "Administer"],
+  ["M5", "Ship"],
 ];
 const current = "M1";
 
@@ -200,7 +200,7 @@ const start = example("installation.md", "docker compose up");
   <section aria-labelledby="try">
     <h2 id="try">Try the early version</h2>
     <p>
-      You need Docker with Compose. The image <code>edge</code> is built from the newest commit: it can break, and an update can
+      You need Docker with Compose, and <code>openssl</code>. The image <code>edge</code> is built from the newest commit: it can break, and an update can
       need an empty database.
     </p>
     <ol class="steps">

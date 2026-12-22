@@ -54,12 +54,12 @@ psql 'postgres://plotgres_reader:change-me@db.example.com:5432/shop' \
 
 - **Passwords** of users are stored as Argon2id hashes. They need at least 12 characters.
 - **Sessions** end after 7 days without use, and 30 days after signing in. An administrator can deactivate a user, which ends their sessions. The database holds only a hash of each session token.
-- **Guessing passwords** gets slower with every failed attempt. No account is ever locked, so an attacker cannot lock you out that way. The limits are in [Development](development.md#users-and-sessions).
+- **Guessing passwords** gets slower after several failed attempts, for each address and for each account. No account is ever locked. An attacker with very many addresses can still keep sign-in busy. The limits are in [Development](development.md#users-and-sessions).
 - **The first administrator** needs a one-time token from the log.
 - **Requests from other sites** are refused, and the browser may load only files that come from Plotgres itself.
 - **The container** runs as an unprivileged user, has no shell, and works with a read-only file system.
 
-There is no email, so nobody can reset their own password if they forget it. An administrator sets a new one.
+There is no email, so nobody can reset their own password if they forget it. An administrator sets a new one for them. **Create a second administrator**: if the only one forgets the password, Plotgres has no way to set a new one.
 
 ## Report a vulnerability
 

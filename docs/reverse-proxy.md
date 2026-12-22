@@ -4,7 +4,7 @@ To let other people use Plotgres, put a reverse proxy in front of it. The proxy 
 
 ## Two settings that matter
 
-**`PLOTGRES_PUBLIC_URL`** is the address that people type, for example `https://plotgres.example.com`. Plotgres compares it with the origin that the browser sends, and so refuses requests that another site makes in the name of your users. If the proxy changes the `Host` header and this setting is missing, Plotgres refuses its own page too.
+**`PLOTGRES_PUBLIC_URL`** is the address that people type, for example `https://plotgres.example.com`. Plotgres compares it with the origin that the browser sends, and so refuses requests that another site makes in the name of your users. If the proxy changes the `Host` header and this setting is missing, Plotgres can refuse its own page too, for example in an older browser.
 
 **`PLOTGRES_TRUSTED_PROXIES`** is the address or network of the proxy. Behind a proxy, every request seems to come from the proxy. The address of the person is only in the `X-Forwarded-For` header, and anyone can write anything in that header. Plotgres therefore believes it only when the request comes from a proxy in this list.
 
@@ -68,6 +68,8 @@ location / {
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 }
 ```
+
+If nginx runs on the host and Plotgres in Docker, Plotgres does not see `127.0.0.1`. It sees the gateway of the Docker network. Find the address to trust in the `client_ip` of the log, as described below.
 
 ## Check it
 

@@ -1,4 +1,4 @@
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 export const origin = "https://sealos.github.io";
 export const base = "/plotgres/";
@@ -11,7 +11,7 @@ export const description =
 export const ownPages = ["", "404.html"];
 
 /** Root of the repository. The working directory is always the one of package.json. */
-export const repositoryRoot = fileURLToPath(new URL("../", `file://${process.cwd()}/`));
+export const repositoryRoot = fileURLToPath(new URL("../", pathToFileURL(`${process.cwd()}/`)));
 export const docsRoot = `${repositoryRoot}docs/`;
 
 /** Address of a file or folder of the repository on GitHub, given its path from the root. */

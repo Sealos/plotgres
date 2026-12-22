@@ -31,7 +31,10 @@ export async function withPage(task: (page: Page) => Promise<void>): Promise<voi
     "--hide-scrollbars",
     "about:blank",
   ], { stdio: ["ignore", "ignore", "pipe"] });
-  const exited = new Promise((done) => browser.once("exit", done));
+  const exited = new Promise((done) => {
+    browser.once("exit", done);
+    browser.once("error", done); // It could not be started.
+  });
   try {
     const port = await new Promise<string>((found, failed) => {
       let output = "";
@@ -100,7 +103,10 @@ export async function withPage(task: (page: Page) => Promise<void>): Promise<voi
           };
           page.on("Page.loadEventFired", listener);
         });
-        await page.send("Page.navigate", { url });
+        const { errorText } = await page.send<{ errorText?: string }>("Page.navigate", { url });
+        if (errorText !== undefined) {
+          throw new Error(`${url} cannot be opened: ${errorText}`);
+        }
         await loaded;
         await page.evaluate("new Promise((done) => setTimeout(done, 700))");
       },

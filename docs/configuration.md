@@ -1,6 +1,6 @@
 # Configuration
 
-Plotgres reads its settings from environment variables when it starts. There is no configuration file. After a change, start the container again.
+Plotgres reads its settings from environment variables when it starts. There is no configuration file. After a change, create the container again: a restart alone keeps the old values. With Compose, `docker compose up --detach` does this.
 
 Two settings are required: the address of its database and the encryption key. If a value is missing or wrong, Plotgres does not start. The log then lists every problem at once, and never shows a secret.
 
@@ -44,14 +44,14 @@ This database is for Plotgres itself. The databases that you will want to explor
 
 ## The encryption key
 
-The key protects the passwords of the databases that you connect. [Security](security.md#the-encryption-key) explains how to keep it safe. To read it from a file, for example a Docker secret, use `PLOTGRES_ENCRYPTION_KEY_FILE`. The container runs as user 65532, who must be able to read the file.
+The key will protect the passwords of the databases that you connect. [Security](security.md#the-encryption-key) explains how to keep it safe. To read it from a file, for example a Docker secret, use `PLOTGRES_ENCRYPTION_KEY_FILE`. The container runs as user 65532, who must be able to read the file.
 
 ## The public address
 
 Plotgres assumes that people open it with HTTPS. Then `PLOTGRES_PUBLIC_URL` is optional. You need it in two cases:
 
 - **You use plain HTTP**, for example `http://localhost:8080` for a test. Without the setting, signing in fails with an explanation, because browsers do not send a protected cookie over plain HTTP.
-- **A reverse proxy changes the `Host` header.** Without the setting, Plotgres takes requests of its own page for requests of another site and refuses them.
+- **A reverse proxy changes the `Host` header.** Without the setting, Plotgres can take requests of its own page for requests of another site and refuse them. Current browsers send another header that prevents this. Older ones do not.
 
 The address must not have a path. Plotgres cannot run below a path such as `https://example.com/plotgres`.
 
@@ -61,4 +61,4 @@ Set `PLOTGRES_TRUSTED_PROXIES` when a reverse proxy is in front of Plotgres, and
 
 ## Logs
 
-Plotgres writes its log to standard error, one JSON object on each line. Docker collects it: `docker compose logs plotgres`. The log has no passwords, query strings or session tokens. The [setup token](installation.md#create-the-administrator) is the exception: while there is no user, it is printed at each start, at every log level.
+Plotgres writes its log to standard error, one JSON object on each line. Only the reason why it could not start is plain text. Docker collects it: `docker compose logs plotgres`. The log has no passwords, query strings or session tokens. The [setup token](installation.md#create-the-administrator) is the exception: while there is no user, it is printed at each start, at every log level.
