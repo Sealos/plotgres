@@ -1,0 +1,165 @@
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  Button,
+  Dialog,
+  Form,
+  type FormErrors,
+  Menu,
+  MenuItem,
+  PasswordField,
+  requireFields,
+  Tabs,
+  TextField,
+  ToastProvider,
+  useToast,
+} from ".";
+
+describe("Form", () => {
+  function setUp(errors?: FormErrors, pending = false) {
+    const onSubmit = vi.fn();
+    const form = (current: FormErrors | undefined) => (
+      <Form
+        onSubmit={onSubmit}
+        errors={current}
+        pending={pending}
+        validate={(values) => requireFields(values, { email: "Enter your email." })}
+      >
+        <TextField name="name" label="Name" hint="As others see it." />
+        <TextField name="email" label="Email" />
+        <Button type="submit">Save</Button>
+      </Form>
+    );
+    const { rerender } = render(form(errors));
+    return {
+      onSubmit,
+      email: screen.getByRole("textbox", { name: "Email" }),
+      submit: () => {
+        fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      },
+      answer: (next: FormErrors) => {
+        rerender(form(next));
+      },
+    };
+  }
+
+  it("takes the focus to the first problem and ties the message to the field", () => {
+    const { onSubmit, email, submit } = setUp();
+    submit();
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(email);
+    expect(email.getAttribute("aria-invalid")).toBe("true");
+    const described = email.getAttribute("aria-describedby") ?? "";
+    expect(document.getElementById(described)?.textContent).toBe("Enter your email.");
+  });
+
+  it("shows the server's answer until the field is edited", () => {
+    const { email, answer } = setUp();
+    answer({ form: "Not saved.", fields: { email: "Another user has this email." } });
+    expect(screen.getByRole("alert").textContent).toBe("Not saved.");
+    expect(document.activeElement).toBe(email);
+    fireEvent.input(email, { target: { value: "b@example.com" } });
+    expect(screen.queryByText("Another user has this email.")).toBeNull();
+  });
+
+  it("ignores a second submit while the first one runs", () => {
+    const { onSubmit, email, submit } = setUp(undefined, true);
+    fireEvent.input(email, { target: { value: "a@example.com" } });
+    submit();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+});
+
+it("PasswordField reveals the password on request", () => {
+  render(<PasswordField name="password" label="Password" />);
+  const field = screen.getByLabelText("Password");
+  fireEvent.click(screen.getByRole("button", { name: "Show password" }));
+  expect(field.getAttribute("type")).toBe("text");
+  fireEvent.click(screen.getByRole("button", { name: "Hide password" }));
+  expect(field.getAttribute("type")).toBe("password");
+});
+
+it("Menu opens, moves and selects by keyboard", () => {
+  const onRename = vi.fn();
+  render(
+    <Menu label="Question" trigger={(props) => <Button {...props}>More</Button>}>
+      <MenuItem onSelect={vi.fn()}>Duplicate</MenuItem>
+      <MenuItem onSelect={onRename}>Rename</MenuItem>
+      <MenuItem onSelect={vi.fn()}>Delete</MenuItem>
+    </Menu>,
+  );
+  const trigger = screen.getByRole("button", { name: "More" });
+  const press = (key: string) => {
+    fireEvent.keyDown(document.activeElement ?? document.body, { key });
+    return document.activeElement?.textContent;
+  };
+  trigger.focus();
+  expect(press("ArrowDown")).toBe("Duplicate");
+  expect(trigger.getAttribute("aria-expanded")).toBe("true");
+  expect(press("ArrowUp")).toBe("Delete");
+  expect(press("ArrowDown")).toBe("Duplicate");
+  expect(press("r")).toBe("Rename");
+  fireEvent.click(document.activeElement ?? document.body);
+  expect(onRename).toHaveBeenCalledOnce();
+  expect(trigger.getAttribute("aria-expanded")).toBe("false");
+});
+
+it("Tabs moves with the arrow keys and shows one panel", () => {
+  function Example() {
+    const [selected, setSelected] = useState<"a" | "b">("a");
+    return (
+      <Tabs
+        label="Question"
+        selected={selected}
+        onSelect={setSelected}
+        tabs={[
+          { id: "a", label: "Result", content: "Rows" },
+          { id: "b", label: "SQL", content: "Query" },
+        ]}
+      />
+    );
+  }
+  render(<Example />);
+  const first = screen.getByRole("tab", { name: "Result" });
+  first.focus();
+  fireEvent.keyDown(first, { key: "ArrowLeft" });
+  expect(document.activeElement?.textContent).toBe("SQL");
+  expect(screen.getByRole("tabpanel", { name: "SQL" }).textContent).toBe("Query");
+});
+
+it("Dialog asks its owner before it closes", () => {
+  const onClose = vi.fn();
+  render(
+    <Dialog open onClose={onClose} title="Rename">
+      Content
+    </Dialog>,
+  );
+  const cancel = new Event("cancel", { cancelable: true });
+  fireEvent(screen.getByRole("dialog", { name: "Rename" }), cancel);
+  expect(cancel.defaultPrevented).toBe(true);
+  expect(onClose).toHaveBeenCalledOnce();
+});
+
+it("Toasts announce themselves; only successes disappear", () => {
+  vi.useFakeTimers();
+  function Example() {
+    const toast = useToast();
+    return (
+      <>
+        <Button onClick={() => { toast("success", "Saved."); }}>Succeed</Button>
+        <Button onClick={() => { toast("error", "Failed."); }}>Fail</Button>
+      </>
+    );
+  }
+  render(<ToastProvider><Example /></ToastProvider>);
+  fireEvent.click(screen.getByRole("button", { name: "Succeed" }));
+  fireEvent.click(screen.getByRole("button", { name: "Fail" }));
+  expect(screen.getByRole("status").textContent).toBe("Saved.");
+  expect(screen.getByRole("alert").textContent).toBe("Failed.");
+  act(() => { vi.advanceTimersByTime(10_000); });
+  expect(screen.queryAllByText("Saved.")).toHaveLength(0);
+  expect(screen.getAllByText("Failed.")).not.toHaveLength(0);
+  vi.useRealTimers();
+});

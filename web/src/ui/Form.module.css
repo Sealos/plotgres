@@ -1,0 +1,162 @@
+.form,
+.fields {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.field {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  align-content: start;
+}
+
+.label {
+  font-size: var(--text-label);
+  font-weight: 600;
+}
+
+.optional {
+  color: var(--color-text-muted);
+  font-weight: 400;
+}
+
+.hint {
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+  line-height: 1.4;
+}
+
+.error {
+  display: flex;
+  gap: var(--space-1);
+  color: var(--color-danger);
+  font-size: var(--text-label);
+  line-height: 1.4;
+}
+
+.error svg {
+  margin-top: 0.1rem;
+}
+
+.control {
+  width: 100%;
+  min-height: var(--control-height);
+  padding: 0.25rem var(--space-2);
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  font-size: var(--text-control);
+}
+
+.control:hover:not(:disabled) {
+  border-color: var(--color-text-muted);
+}
+
+.control:focus-visible {
+  outline-offset: 0;
+  border-color: var(--color-accent);
+}
+
+.control[aria-invalid="true"] {
+  border-color: var(--color-danger);
+}
+
+.control:disabled {
+  background: var(--color-sunken);
+  color: var(--color-text-muted);
+}
+
+.control::placeholder {
+  color: var(--color-text-muted);
+}
+
+.code {
+  font-family: var(--font-mono);
+}
+
+textarea.control {
+  min-height: 6rem;
+  padding-block: var(--space-2);
+  resize: vertical;
+}
+
+.select {
+  position: relative;
+}
+
+.select > select {
+  padding-right: var(--space-6);
+  appearance: none;
+  text-overflow: ellipsis;
+}
+
+.select > svg {
+  position: absolute;
+  top: calc(50% - 8px);
+  right: var(--space-2);
+  color: var(--color-text-muted);
+  pointer-events: none;
+}
+
+.password {
+  display: flex;
+}
+
+.password > input {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.password button {
+  border: 1px solid var(--color-control-border);
+  border-left: 0;
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+  background: var(--color-surface);
+}
+
+/* Otherwise its outline is under the button. */
+.password > input:focus-visible {
+  z-index: 1;
+}
+
+.checkbox {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: var(--space-2);
+}
+
+.checkbox > input {
+  width: 1rem;
+  height: 1rem;
+  margin: 0.15rem 0 0;
+  accent-color: var(--color-accent);
+}
+
+.checkbox > label {
+  font-size: var(--text-body);
+  font-weight: 500;
+}
+
+.checkbox > :not(input, label) {
+  grid-column: 2;
+}
+
+/* Always present for screen readers, but without taking a gap of the grid. */
+.alert:empty {
+  position: absolute;
+}
+
+.formError {
+  display: flex;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-left: 3px solid var(--color-danger);
+  background: var(--color-danger-soft);
+}
+
+.formError svg {
+  margin-top: 0.15rem;
+  color: var(--color-danger);
+}
