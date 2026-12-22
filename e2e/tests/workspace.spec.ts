@@ -167,7 +167,7 @@ test("unsaved SQL of a question that someone deleted becomes a new question", as
   await page.reload();
   await expect(page.getByRole("heading", { name: "Not found" })).toBeVisible();
   await screenshot(page, "question-deleted");
-  await page.getByRole("link", { name: "Questions" }).click();
+  await page.getByRole("link", { name: "Questions", exact: true }).click();
   await page.getByRole("region", { name: `Your unsaved SQL of ${question.name}` })
     .getByRole("link", { name: "Continue as a new question" }).click();
   await expect(editorOf(page)).toContainText("select 2 as mine");

@@ -71,7 +71,8 @@ test("a connection with questions cannot be deleted", async ({ page, library, br
   await expect(page.getByRole("link", { name: connection.name, exact: true })).toBeHidden();
 });
 
-test("a stored password can be removed", async ({ page, library }) => {
+test("a stored password can be removed", async ({ page, library, browserErrors }) => {
+  browserErrors.expect(/status of 422/);
   const connection = await library.connection();
   await page.goto(`/connections/${connection.id}`);
   await page.getByLabel("Remove the stored password").check();
