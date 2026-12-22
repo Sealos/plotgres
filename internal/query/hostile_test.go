@@ -6,6 +6,7 @@ import (
 	"net"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -13,6 +14,15 @@ import (
 
 	"github.com/Sealos/plotgres/internal/pgdial"
 )
+
+// What answer is asked besides the text of statements.
+const (
+	onCancel  = "a cancel request"
+	onPrepare = "the description of a prepared statement"
+)
+
+// obeyed is sent in place of a row to end the statement as a cancel request does.
+const obeyed = "SQLSTATE 57014"
 
 // hostileServer accepts anyone and answers each statement with the rows that
 // answer sends. Without an answer it behaves like a server without findings.
@@ -44,15 +54,26 @@ func hostileServer(t *testing.T, answer func(sql string, send func(...string) er
 func serveHostile(conn net.Conn, answer func(string, func(...string) error) bool) {
 	defer func() { _ = conn.Close() }()
 	backend := pgproto3.NewBackend(conn, conn)
-	if message, err := backend.ReceiveStartupMessage(); err != nil {
+	message, err := backend.ReceiveStartupMessage()
+	if err != nil {
 		return
-	} else if _, ok := message.(*pgproto3.StartupMessage); !ok {
+	}
+	switch message.(type) {
+	case *pgproto3.StartupMessage:
+	case *pgproto3.CancelRequest:
+		answer(onCancel, nil)
+		return
+	default:
 		return
 	}
 	backend.Send(&pgproto3.AuthenticationOk{})
 	backend.Send(&pgproto3.BackendKeyData{ProcessID: 1, SecretKey: []byte{1, 2, 3, 4}})
 	backend.Send(&pgproto3.ReadyForQuery{TxStatus: 'I'})
 	send := func(values ...string) error {
+		if len(values) == 1 && values[0] == obeyed {
+			backend.Send(&pgproto3.ErrorResponse{Severity: "ERROR", SeverityUnlocalized: "ERROR", Code: queryCanceled, Message: "canceled"})
+			return backend.Flush()
+		}
 		row := make([][]byte, len(values))
 		for i, value := range values {
 			if value != "NULL" {
@@ -73,6 +94,7 @@ func serveHostile(conn net.Conn, answer func(string, func(...string) error) bool
 		}
 		switch message := message.(type) {
 		case *pgproto3.Query:
+			answer(message.String, send)
 			backend.Send(&pgproto3.CommandComplete{CommandTag: []byte("OK")})
 			backend.Send(&pgproto3.ReadyForQuery{TxStatus: 'I'})
 		case *pgproto3.Parse:
@@ -82,6 +104,9 @@ func serveHostile(conn net.Conn, answer func(string, func(...string) error) bool
 			backend.Send(&pgproto3.BindComplete{})
 		case *pgproto3.Describe:
 			if message.ObjectType == 'S' {
+				if answer(onPrepare, send) {
+					continue
+				}
 				backend.Send(&pgproto3.ParameterDescription{})
 			}
 			backend.Send(&pgproto3.RowDescription{Fields: []pgproto3.FieldDescription{{Name: []byte("x"), DataTypeOID: 23}}})
@@ -145,7 +170,11 @@ func TestHostileServer(t *testing.T) {
 			"endless short": func(send func(...string) error) { endless(send, "x") },
 		} {
 			t.Run(part+", "+name, func(t *testing.T) {
+				var sessions atomic.Int32
 				connection := hostileServer(t, func(sql string, send func(...string) error) bool {
+					if strings.Contains(sql, "exposed") {
+						sessions.Add(1)
+					}
 					if answer == nil || !strings.Contains(sql, part) {
 						return false
 					}
@@ -163,8 +192,18 @@ func TestHostileServer(t *testing.T) {
 				if name == "honest" && (checkErr != nil || executeErr != nil) {
 					t.Errorf("Check: %v, Execute: %v", checkErr, executeErr)
 				}
-				if name == "no columns" && part != "setseed" && checkErr == nil && executeErr == nil {
-					t.Error("a row without columns is accepted")
+				if part == "setseed" {
+					// Nobody sees the outcome of cleaning a session, except that the next
+					// query gets another one. The check has its own.
+					want := int32(3)
+					if name == "honest" {
+						want = 2
+					}
+					if got := sessions.Load(); got != want {
+						t.Errorf("%d sessions, want %d", got, want)
+					}
+				} else if strings.HasSuffix(name, " columns") && checkErr == nil && executeErr == nil {
+					t.Error("a row of another shape is accepted")
 				}
 				if elapsed := time.Since(started); elapsed > 15*time.Second {
 					t.Errorf("took %s", elapsed)

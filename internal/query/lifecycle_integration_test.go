@@ -569,19 +569,29 @@ func TestCheckCountsItsSession(t *testing.T) {
 	d.exec("GRANT pg_read_server_files TO " + d.reader) // So that the check asks for the metadata system.
 	var m *Manager
 	var open, used []int
+	var idle []string
 	m = newManager(t, func(o *Options) {
 		o.MaxTotal, o.Wait = 3, 100*time.Millisecond
 		o.MetadataSystem = func(context.Context) (string, error) {
 			m.pools.mu.Lock()
 			defer m.pools.mu.Unlock()
 			open, used = append(open, m.pools.open), append(used, m.pools.used[d.conn.ID])
+			idle = nil
+			for id, p := range m.pools.byID {
+				if len(p.idle) > 0 {
+					idle = append(idle, id)
+				}
+			}
 			return "another server", nil
 		}
 	})
-	value(t, m, d.request("SELECT 1"))
+	// The other connection has the oldest session, which is the one that goes when
+	// only the total matters.
 	other := d.request("SELECT 1")
 	other.Connection.ID = "other"
 	value(t, m, other)
+	d.awaitNoneActive()
+	value(t, m, d.request("SELECT 1"))
 	d.awaitNoneActive()
 
 	open, used = nil, nil
@@ -591,6 +601,9 @@ func TestCheckCountsItsSession(t *testing.T) {
 	// The connection allows one session, so its idle one had to go.
 	if !slices.Equal(open, []int{2}) || !slices.Equal(used, []int{1}) {
 		t.Errorf("during the check: %v open, %v used", open, used)
+	}
+	if !slices.Equal(idle, []string{"other"}) {
+		t.Errorf("idle during the check: %v", idle)
 	}
 	value(t, m, d.request("SELECT 1"))
 	third := d.request("SELECT 1")
