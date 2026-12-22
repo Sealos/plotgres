@@ -24,6 +24,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2 # See scripts/scan.sh.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -93,6 +94,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2 # See scripts/scan.sh.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: web/package.json
@@ -262,7 +264,7 @@ jobs:
           master=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/master" --jq .object.sha)
           status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$master...$GITHUB_SHA?per_page=1" --jq .status)
           if [[ $status != identical && $status != behind ]]; then
-            echo "::error::$GITHUB_REF_NAME points to $GITHUB_SHA, which is not on master. Nothing was published. Delete the tag: while it exists, it counts as the newest version."
+            echo "::error::$GITHUB_REF_NAME points to $GITHUB_SHA, which is not on master. Nothing was published."
             exit 1
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -315,16 +317,18 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       # Tags that move must only move forward: not for a fix to an older version,
-      # and not when an older run is started again.
+      # and not when an older run is started again. Tags that are not on master were
+      # refused, so they do not count.
       - id: newest
         shell: bash # Unlike the default, it stops when a command in a pipe fails.
         run: |
-          remote=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY
-          versions=$(git ls-remote --tags --refs "$remote" 'v*' | sed 's|.*refs/tags/||' |
+          history=$RUNNER_TEMP/history
+          git clone --quiet --bare --filter=tree:0 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$history"
+          versions=$(git -C "$history" tag --merged refs/heads/master |
             { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -V)
           minor=${GITHUB_REF_NAME%.*}
           newest_minor=$({ grep -F "$minor." <<<"$versions" || true; } | tail -n 1)
-          tip=$(git ls-remote "$remote" refs/heads/master | cut -f 1)
+          tip=$(git -C "$history" rev-parse refs/heads/master)
           is() { [[ $1 == "$2" ]] && echo true || echo false; }
           {
             echo "latest=$(is "$GITHUB_REF" "refs/tags/$(tail -n 1 <<<"$versions")")"
