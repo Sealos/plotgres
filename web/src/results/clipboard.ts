@@ -1,5 +1,4 @@
-import type { ResultSet } from "./resultSet";
-import { displayText } from "./resultSet";
+import { displayText, isNumeric, isTemporal, type ResultSet } from "./resultSet";
 
 /** A rectangle of cells. All bounds are included. */
 export interface CellRange {
@@ -11,6 +10,20 @@ export interface CellRange {
 
 function quote(text: string): string {
   return /["\t\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+}
+
+/** Types whose text PostgreSQL writes, so that it cannot be a formula. */
+function hasFixedForm(type: string): boolean {
+  return isNumeric(type) || isTemporal(type) || type === "money" || type === "interval";
+}
+
+/**
+ * A spreadsheet runs text that starts with one of these characters as a formula,
+ * which can send the sheet elsewhere. An apostrophe in front makes it plain text.
+ * The server's CSV export follows the same rule.
+ */
+function neutralise(text: string): string {
+  return /^[\t\r\n]*[=+\-@]/.test(text) ? `'${text}` : text;
 }
 
 /**
@@ -29,7 +42,8 @@ export function rangeToText(result: ResultSet, range: CellRange): string {
   for (let row = range.top; row <= range.bottom; row++) {
     const cells: string[] = [];
     for (let column = range.left; column <= range.right; column++) {
-      cells.push(quote(text(row, column)));
+      const plain = text(row, column);
+      cells.push(quote(hasFixedForm(result.columns[column]?.type ?? "") ? plain : neutralise(plain)));
     }
     lines.push(cells.join("\t"));
   }

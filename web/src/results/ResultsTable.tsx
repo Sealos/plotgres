@@ -34,6 +34,22 @@ interface ResultsTableProps {
   label: string;
 }
 
+/**
+ * What was selected. "all" keeps its meaning while rows arrive, and when a selection
+ * of whole rows is extended.
+ */
+interface Selection {
+  rows: readonly [from: number, to: number] | "all";
+  columns: readonly [from: number, to: number] | "all";
+}
+
+/** The selected cells, or undefined if some of them no longer exist. */
+function rangeOf({ rows, columns }: Selection, rowCount: number, columnCount: number): CellRange | undefined {
+  const [top, bottom] = rows === "all" ? [0, rowCount - 1] : [Math.min(...rows), Math.max(...rows)];
+  const [left, right] = columns === "all" ? [0, columnCount - 1] : [Math.min(...columns), Math.max(...columns)];
+  return rowCount === 0 || bottom >= rowCount ? undefined : { top, bottom, left, right };
+}
+
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
 const count = (n: number, noun: string) => `${n.toLocaleString("en")} ${noun}${n === 1 ? "" : "s"}`;
 
@@ -45,15 +61,6 @@ function fittingWidth(result: ResultSet, column: number, sample: number, maxWidt
     longest = Math.max(longest, result.value(row, column)?.length ?? 0);
   }
   return clamp(Math.ceil(longest * 7.8) + 26, 72, maxWidth);
-}
-
-function rangeBetween(a: Position, b: Position): CellRange {
-  return {
-    top: Math.min(a.row, b.row),
-    bottom: Math.max(a.row, b.row),
-    left: Math.min(a.column, b.column),
-    right: Math.max(a.column, b.column),
-  };
 }
 
 /** Keeps the active cell in the page while it is scrolled away, and with it the focus. */
@@ -104,16 +111,16 @@ function Grid({ result, label }: ResultsTableProps) {
 
   const [position, setActive] = useState<Position>({ row: rowCount > 0 ? 0 : headerRow, column: 0 });
   const [anchor, setAnchor] = useState<Position>({ row: 0, column: 0 });
-  const [range, setRange] = useState<CellRange>();
+  const [intent, setIntent] = useState<Selection>();
   const [detail, setDetail] = useState<Position>();
   const [notice, setNotice] = useState("");
   const focusActive = useRef(false);
 
   // A newer view of the same result can have fewer rows.
   const active = { row: Math.min(position.row, rowCount - 1), column: position.column };
-  const selection = range === undefined || range.bottom >= rowCount ? undefined : range;
-  const setSelection = (next: CellRange | undefined) => {
-    setRange(next);
+  const selection = intent && rangeOf(intent, rowCount, columns.length);
+  const setSelection = (next: Selection | undefined) => {
+    setIntent(next);
     setNotice("");
   };
 
@@ -155,13 +162,16 @@ function Grid({ result, label }: ResultsTableProps) {
     }
   }, [id, position]);
 
-  function moveTo(target: Position, extend: boolean) {
+  function moveTo(target: Position, extend: boolean, wholeRows = false) {
     const next = {
       row: clamp(target.row, extend ? 0 : headerRow, rowCount - 1),
       column: clamp(target.column, 0, columns.length - 1),
     };
     if (extend) {
-      setSelection(rangeBetween(anchor, next));
+      setSelection({
+        rows: [anchor.row, next.row],
+        columns: wholeRows ? "all" : [anchor.column, next.column],
+      });
     } else {
       setAnchor({ row: Math.max(next.row, 0), column: next.column });
       setSelection(undefined);
@@ -179,9 +189,7 @@ function Grid({ result, label }: ResultsTableProps) {
     focusActive.current = true;
     setActive({ row: headerRow, column });
     setAnchor({ row: 0, column: from });
-    if (rowCount > 0) {
-      setSelection(rangeBetween({ row: 0, column: from }, { row: rowCount - 1, column }));
-    }
+    setSelection({ rows: "all", columns: [from, column] });
   }
 
   function selectRow(row: number, extend: boolean) {
@@ -189,7 +197,7 @@ function Grid({ result, label }: ResultsTableProps) {
     focusActive.current = true;
     setActive({ row, column: 0 });
     setAnchor({ row: from, column: 0 });
-    setSelection(rangeBetween({ row: from, column: 0 }, { row, column: columns.length - 1 }));
+    setSelection({ rows: [from, row], columns: "all" });
   }
 
   function resize(column: number, width: number) {
@@ -197,7 +205,10 @@ function Grid({ result, label }: ResultsTableProps) {
   }
 
   const selected: CellRange | undefined =
-    selection ?? (active.row === headerRow ? undefined : rangeBetween(active, active));
+    selection ??
+    (active.row === headerRow
+      ? undefined
+      : { top: active.row, bottom: active.row, left: active.column, right: active.column });
 
   function copy() {
     if (selected === undefined) {
@@ -222,6 +233,7 @@ function Grid({ result, label }: ResultsTableProps) {
     const { row, column } = active;
     const extend = event.shiftKey && row !== headerRow;
     const command = event.ctrlKey || event.metaKey;
+    const wholeRows = intent?.columns === "all";
     const page = Math.max(Math.floor((scroller.current.clientHeight - headerHeight) / rowHeight) - 1, 1);
 
     if (event.altKey) {
@@ -233,28 +245,28 @@ function Grid({ result, label }: ResultsTableProps) {
     }
     switch (event.key) {
       case "ArrowUp":
-        moveTo({ row: command ? 0 : row - 1, column }, extend);
+        moveTo({ row: command ? 0 : row - 1, column }, extend, wholeRows);
         break;
       case "ArrowDown":
-        moveTo({ row: command ? rowCount - 1 : row + 1, column }, extend);
+        moveTo({ row: command ? rowCount - 1 : row + 1, column }, extend, wholeRows);
         break;
       case "ArrowLeft":
-        moveTo({ row, column: command ? 0 : column - 1 }, extend);
+        moveTo({ row, column: command ? 0 : column - 1 }, extend, wholeRows);
         break;
       case "ArrowRight":
-        moveTo({ row, column: command ? columns.length - 1 : column + 1 }, extend);
+        moveTo({ row, column: command ? columns.length - 1 : column + 1 }, extend, wholeRows);
         break;
       case "PageUp":
-        moveTo({ row: Math.max(row - page, 0), column }, extend);
+        moveTo({ row: Math.max(row - page, 0), column }, extend, wholeRows);
         break;
       case "PageDown":
-        moveTo({ row: row + page, column }, extend);
+        moveTo({ row: row + page, column }, extend, wholeRows);
         break;
       case "Home":
-        moveTo({ row: command ? 0 : row, column: 0 }, extend);
+        moveTo({ row: command ? 0 : row, column: 0 }, extend, wholeRows);
         break;
       case "End":
-        moveTo({ row: command ? rowCount - 1 : row, column: columns.length - 1 }, extend);
+        moveTo({ row: command ? rowCount - 1 : row, column: columns.length - 1 }, extend, wholeRows);
         break;
       case "Enter":
       case " ":
@@ -275,7 +287,7 @@ function Grid({ result, label }: ResultsTableProps) {
         if (!command || rowCount === 0) {
           return;
         }
-        setSelection({ top: 0, left: 0, bottom: rowCount - 1, right: columns.length - 1 });
+        setSelection({ rows: "all", columns: "all" });
         break;
       case "c":
       case "C":

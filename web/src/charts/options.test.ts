@@ -55,7 +55,7 @@ describe("tooltips", () => {
 
   it("list every visible series, with NULL as a word", () => {
     const spec: ChartSpec = { type: "bar", x: "name", series: [{ column: attack }, { column: "other" }] };
-    const tooltip = tooltipOf(optionFor(result, spec, new Set([attack])), [{ dataIndex: 0 }]);
+    const tooltip = tooltipOf(optionFor(result, spec, new Set([`${attack} 1`])), [{ dataIndex: 0 }]);
     expect([...tooltip.querySelectorAll("strong")].map((value) => value.textContent)).toEqual(["NULL"]);
   });
 });
@@ -83,7 +83,7 @@ it("keeps the colour of a series when another one is hidden", () => {
   const option = optionFor(
     daily(5),
     { type: "line", x: "day", series: [{ column: "Online" }, { column: "Partners" }] },
-    new Set(["Online"]),
+    new Set(["Online 1"]),
   );
   expect(seriesOf(option)).toMatchObject([{ name: "Partners", itemStyle: { color: "blue" } }]);
 });
@@ -102,4 +102,19 @@ it("labels ticks so that neighbours differ", () => {
   expect(labels([1_234_100, 1_234_450], [1_234_100, 1_234_200])).toEqual(["1,234,100", "1,234,200"]);
   expect(labels([1000.001, 1000.004], [1000.001, 1000.002])).toEqual(["1000.001", "1000.002"]);
   expect(labels([2020, 2022], [2020, 2021])).toEqual(["2020", "2021"]);
+});
+
+it("shows 0% when only slices of nothing are visible", () => {
+  const result = resultFromColumns(
+    [
+      { name: "name", type: "text" },
+      { name: "n", type: "integer" },
+    ],
+    [["some", "none"], ["5", "0"]],
+  );
+  const spec: ChartSpec = { type: "pie", x: "name", series: [{ column: "n" }] };
+  const prepared = prepareChart(result, spec);
+  const some = prepared.state === "ready" && prepared.chart.type === "pie" ? prepared.chart.slices[0]?.key : undefined;
+  const tooltip = tooltipOf(optionFor(result, spec, new Set([some ?? ""])), { dataIndex: 0 });
+  expect(tooltip.textContent).toBe("none0%0");
 });

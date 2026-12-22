@@ -169,7 +169,7 @@ export function seriesOption(
 
   return {
     ...baseOption(colors, animate && !many),
-    // Positions are clock times, see clockTime.
+    // Positions are clock times, see parseTime.
     useUTC: true,
     grid: { top: 16, right: 20, bottom: 8, left: 8, outerBoundsMode: "same", outerBoundsContain: "axisLabel" },
     xAxis: horizontalAxis(chart, colors, width),
@@ -213,7 +213,7 @@ export function seriesOption(
   };
 }
 
-const seriesId = (item: Series) => `column-${String(item.column)}`;
+const seriesId = (item: Series) => `series ${item.key}`;
 
 function drawSeries(chart: SeriesChart, item: Series, colors: ChartColors, many: boolean): AnySeries[] {
   const { type, x, xAxis, stacked } = chart;
@@ -309,7 +309,8 @@ export function pieOption(
 ): ChartOption {
   const slices = chart.slices.filter(({ key }) => !hidden.has(key));
   const total = slices.reduce((sum, slice) => sum + slice.value, 0);
-  const share = (value: number) => `${String(Math.round((value / total) * 1000) / 10)}%`;
+  // Only slices of nothing can be left when others are hidden.
+  const share = (value: number) => (total === 0 ? "0%" : `${String(Math.round((value / total) * 1000) / 10)}%`);
   return {
     ...baseOption(colors, animate),
     tooltip: {

@@ -50,10 +50,9 @@
 }
 
 .main {
-  align-self: end;
   width: 100%;
   max-width: 25rem;
-  padding-top: var(--space-6);
+  padding-top: var(--space-5);
 }
 
 .main > h1 {
@@ -77,5 +76,11 @@
     padding-top: var(--space-6);
     padding-left: calc(var(--margin-left) + var(--space-6));
     padding-bottom: calc(var(--margin-bottom) + var(--space-6));
+  }
+
+  /* Where the axes meet. Phones start at the top, to show more of the form. */
+  .main {
+    align-self: end;
+    padding-top: var(--space-6);
   }
 }

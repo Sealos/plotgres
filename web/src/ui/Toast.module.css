@@ -1,7 +1,6 @@
 .region {
   position: fixed;
   inset: auto var(--space-4) var(--space-4) auto;
-  display: grid;
   gap: var(--space-2);
   width: min(22rem, calc(100vw - 2rem));
   margin: 0;
@@ -11,6 +10,10 @@
   color: var(--color-text);
   overflow: visible;
   pointer-events: none;
+}
+
+.region:popover-open {
+  display: grid;
 }
 
 /* Above the navigation of phones. */

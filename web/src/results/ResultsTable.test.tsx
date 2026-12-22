@@ -172,6 +172,35 @@ it("copies after a click on a row number, and then describes the next selection"
   expect(screen.getByText("Selected 2 rows by 1 column")).toBeDefined();
 });
 
+describe("selecting whole rows and columns", () => {
+  it("keeps the full width when a row selection is extended by keyboard", () => {
+    const { grid, press } = show(orders(10));
+    fireEvent.mouseDown(within(grid).getByRole("rowheader", { name: "2" }));
+    press("ArrowDown", { shiftKey: true });
+    expect(screen.getByText("Selected 2 rows by 8 columns")).toBeDefined();
+  });
+
+  it.each([
+    ["a column", (press: ReturnType<typeof show>["press"]) => { press("ArrowUp"); press("Enter"); }, "1\n2\n3"],
+    ["everything", (press: ReturnType<typeof show>["press"]) => { press("a", { ctrlKey: true }); }, "1\ta\n2\tb\n3\tc"],
+  ])("includes rows that arrive after %s was selected", (_, select, copied) => {
+    const writeText = vi.fn(() => Promise.resolve());
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    const builder = new ResultBuilder([{ name: "n", type: "integer" }, { name: "t", type: "text" }]);
+    builder.append([["1", "a"]]);
+    const { rerender } = render(<ResultsTable result={builder.snapshot()} label="Orders" />);
+    screen.getAllByRole("gridcell")[0]?.focus();
+    const press = (key: string, modifiers = {}) => {
+      fireEvent.keyDown(document.activeElement ?? document.body, { key, ...modifiers });
+    };
+    select(press);
+    builder.append([["2", "b"], ["3", "c"]]);
+    rerender(<ResultsTable result={builder.snapshot()} label="Orders" />);
+    press("c", { ctrlKey: true });
+    expect(writeText).toHaveBeenCalledWith(copied);
+  });
+});
+
 it("shows spaces, which can explain why a filter finds nothing", () => {
   const { grid } = show(resultFromColumns([{ name: "a", type: "text" }], [["  a  b ", "   ", "a\nb"]]));
   expect(within(grid).getAllByRole("gridcell").map((cell) => cell.textContent)).toEqual([

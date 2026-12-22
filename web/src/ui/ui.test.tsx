@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -162,4 +162,48 @@ it("Toasts announce themselves; only successes disappear", () => {
   expect(screen.queryAllByText("Saved.")).toHaveLength(0);
   expect(screen.getAllByText("Failed.")).not.toHaveLength(0);
   vi.useRealTimers();
+});
+
+describe("Toasts", () => {
+  function Example() {
+    const toast = useToast();
+    const [open, setOpen] = useState(false);
+    return (
+      <>
+        <Button onClick={() => { toast("error", "First."); }}>First</Button>
+        <Button onClick={() => { toast("error", "Second."); }}>Second</Button>
+        <Button onClick={() => { setOpen(true); }}>Open</Button>
+        <Dialog open={open} onClose={() => { setOpen(false); }} title="Rename">
+          <Button onClick={() => { toast("error", "Not renamed."); }}>Rename</Button>
+        </Dialog>
+      </>
+    );
+  }
+  const press = (name: string) => {
+    fireEvent.click(screen.getByRole("button", { name }));
+  };
+
+  it("announce only what is new", () => {
+    render(<ToastProvider><Example /></ToastProvider>);
+    press("First");
+    press("Second");
+    expect(screen.getByRole("alert").textContent).toBe("Second.");
+    fireEvent.click(screen.getAllByRole("button", { name: "Dismiss" })[1] ?? document.body);
+    expect(screen.getByRole("alert").textContent).not.toContain("First.");
+    expect(screen.getByText("First.")).toBeDefined();
+  });
+
+  it("appear inside an open dialog, and stay when it closes", () => {
+    render(<ToastProvider><Example /></ToastProvider>);
+    press("Open");
+    press("Rename");
+    const dialog = screen.getByRole("dialog", { name: "Rename" });
+    // Everything outside a modal dialog is inert.
+    expect(within(dialog).getByRole("button", { name: "Dismiss" })).toBeDefined();
+    expect(within(dialog).getByRole("alert").textContent).toBe("Not renamed.");
+    press("Close");
+    expect(screen.getByText("Not renamed.").closest("dialog")).toBeNull();
+    // It was announced once already.
+    expect(screen.getByRole("alert").textContent).toBe("");
+  });
 });

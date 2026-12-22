@@ -5,6 +5,7 @@ import { cx } from "./cx";
 import styles from "./Dialog.module.css";
 import formStyles from "./Form.module.css";
 import { Icon } from "./Icon";
+import { addOpenDialog } from "./openDialogs";
 
 interface DialogProps {
   open: boolean;
@@ -35,9 +36,11 @@ export function Dialog({ open, onClose, title, wide = false, role = "dialog", ac
       return;
     }
     element.showModal();
+    const removeOpenDialog = addOpenDialog(element);
     element.querySelector<HTMLElement>("[data-autofocus]")?.focus();
     return () => {
       element.close();
+      removeOpenDialog();
     };
   }, [open]);
 

@@ -24,6 +24,27 @@ it("copies a range so that a spreadsheet keeps its cells apart", () => {
   );
 });
 
+it("keeps a spreadsheet from running text as a formula, without touching numbers", () => {
+  const formulas = new ResultBuilder([
+    { name: "text", type: "text" },
+    { name: "number", type: "numeric" },
+  ]);
+  formulas.append([
+    ["=1+1", "-5"],
+    ["+1", "1"],
+    ["-1", "1"],
+    ["@SUM(A1)", "1"],
+    ["\t=1", "1"],
+    ["\r=1", "1"],
+    ["a=1", "1"],
+  ]);
+  const all = formulas.snapshot();
+  expect(rangeToText(all, { top: 0, bottom: 6, left: 0, right: 1 })).toBe(
+    "'=1+1\t-5\n'+1\t1\n'-1\t1\n'@SUM(A1)\t1\n\"'\t=1\"\t1\n\"'\r=1\"\t1\na=1\t1",
+  );
+  expect(rangeToText(all, { top: 0, bottom: 0, left: 0, right: 0 })).toBe("=1+1");
+});
+
 it("keeps earlier snapshots as they were while rows arrive", () => {
   const growing = new ResultBuilder([{ name: "n", type: "integer" }]);
   growing.append([["1"]]);

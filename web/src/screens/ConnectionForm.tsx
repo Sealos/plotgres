@@ -59,11 +59,15 @@ const numbers = {
 } as const;
 type NumberField = keyof typeof numbers;
 
-function readValues(values: FormData): ConnectionValues {
+/** Browsers change line endings in a textarea, and people paste blank lines around it. */
+const withoutLayout = (certificate: string) => certificate.replace(/\r\n?/g, "\n").trim();
+
+function readValues(values: FormData, initial: ConnectionValues): ConnectionValues {
   const text = (name: keyof ConnectionValues) => textOf(values, name).trim();
   const number = (name: NumberField) => Number(text(name));
   // The options of the select elements are the only possible values.
   const tlsMode = text("tlsMode") as TlsMode;
+  const certificate = usesCertificate(tlsMode) ? withoutLayout(textOf(values, "caCertificate")) : "";
   return {
     name: text("name"),
     host: text("host"),
@@ -72,7 +76,9 @@ function readValues(values: FormData): ConnectionValues {
     username: text("username"),
     password: textOf(values, "password"),
     tlsMode,
-    caCertificate: usesCertificate(tlsMode) ? text("caCertificate") : "",
+    // The stored text if it is the same: the server compares it with the one that
+    // the password is bound to.
+    caCertificate: certificate === withoutLayout(initial.caCertificate) ? initial.caCertificate : certificate,
     defaultAccess: text("defaultAccess") as AccessLevel,
     maxConnections: number("maxConnections"),
     statementTimeoutSeconds: number("statementTimeoutSeconds"),
@@ -91,7 +97,7 @@ function findProblems(form: FormData, initial: ConnectionValues, editing: boolea
     username: "Enter the database user.",
     timeZone: "Enter a time zone, for example UTC or Europe/Rome.",
   });
-  const values = readValues(form);
+  const values = readValues(form, initial);
   for (const [name, { min, max }] of Object.entries(numbers)) {
     const value = values[name as NumberField];
     if (!Number.isInteger(value) || value < min || value > max) {
@@ -164,7 +170,7 @@ export function ConnectionForm({
         errors={errors}
         validate={(values) => findProblems(values, initial, editing)}
         onSubmit={(form) => {
-          const values = readValues(form);
+          const values = readValues(form, initial);
           if (textOf(form, "action") === "test") {
             setChangedSinceTest(false);
             onTest(values);
