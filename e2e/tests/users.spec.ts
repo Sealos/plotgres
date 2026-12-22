@@ -86,7 +86,7 @@ test("a user is added, changed, deactivated and gets a new password", async ({ p
   await page.getByRole("link", { name }).click();
   await page.getByLabel("Role").selectOption("editor");
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText(`${name} was saved.`)).toBeVisible();
+  await expect(page.getByText(`${name} was saved.`).first()).toBeVisible();
   await screenshot(page, "user-settings");
   await person.reload();
   await expect(navigation.getByRole("link")).toHaveText(["Dashboards", "Questions", "Connections"]);
@@ -156,7 +156,7 @@ test("a link does not survive a corrected email, nor a new link a password chose
   const wrong = await takeLink(page, user.name);
   await page.getByLabel("Email").fill(`right.${user.email}`);
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText("An earlier link stopped working")).toBeVisible();
+  await expect(page.getByText("An earlier link stopped working").first()).toBeVisible();
   await using other = await elsewhere(browser);
   await other.page.goto(wrong);
   await expect(brokenLink(other.page)).toBeVisible();
@@ -236,7 +236,7 @@ test.describe("one's own account", () => {
     await page.getByLabel("Current password", { exact: true }).fill(person.password);
     await page.getByLabel("New password", { exact: true }).fill("another made-up password");
     await page.getByRole("button", { name: "Change password" }).click();
-    await expect(page.getByText("Password changed.")).toBeVisible();
+    await expect(page.getByText("Password changed.").first()).toBeVisible();
     expect(await statusOf(second)).toBe(401);
     expect((await page.request.get("/api/account")).status()).toBe(200);
   });
