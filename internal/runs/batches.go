@@ -12,7 +12,7 @@ const (
 	batchSize = 32 << 10
 	// batchDelay is how long a row can wait for others.
 	batchDelay = 50 * time.Millisecond
-	// partingTime is how long a write can still take when its query has ended.
+	// partingTime is how long a query can still deliver after it was cancelled.
 	partingTime = time.Second
 )
 
@@ -21,7 +21,7 @@ const (
 type batches struct {
 	w          http.ResponseWriter
 	controller *http.ResponseController
-	ended      atomic.Bool
+	ended      atomic.Bool // the query has ended
 
 	mu      sync.Mutex
 	pending []byte
@@ -34,12 +34,16 @@ func newBatches(w http.ResponseWriter) *batches {
 	return &batches{w: w, controller: http.NewResponseController(w)}
 }
 
-// watch makes writes give up soon after ctx ends. Otherwise a client that stopped
-// reading would keep the slot of the query.
+// watch makes writes fail when the query should have ended but has not. Otherwise
+// a client that stopped reading would keep the slot of the query.
 func (b *batches) watch(ctx context.Context) {
 	context.AfterFunc(ctx, func() {
-		if !b.ended.Load() {
-			_ = b.controller.SetWriteDeadline(time.Now().Add(partingTime))
+		// ctx also ends when the query succeeds. Then ended is set long before this.
+		time.Sleep(partingTime)
+		for !b.ended.Load() {
+			// Repeated, because each write starts by extending the deadline.
+			_ = b.controller.SetWriteDeadline(time.Now())
+			time.Sleep(partingTime / 10)
 		}
 	})
 }

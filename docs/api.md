@@ -32,23 +32,23 @@ A `PUT` replaces the whole resource. Questions and dashboards send back the `ver
 - `POST /api/connections/{id}/test` tests the stored settings with the changes in the body, which can be `{}`. The same rule applies to the password.
 - Each administrator can test 20 connections a minute.
 - Everyone else sees only `id`, `name` and `access`.
-- A changed grant or setting applies to the next request. Queries that are running finish with the access they started with.
+- A changed grant or setting applies to the next request. Queries that were already accepted finish with the access they started with.
 
 ## Dashboards
 
-`cards` has all cards, on a grid of 12 columns. A card with an `id` is an existing one, and what it leaves out, apart from its place, stays as it is. A card without one is new: `{"kind": "question", "question_id"}` or `{"kind": "text", "body"}`. Existing cards that are not in the list are removed.
+`cards` has all cards, on a grid of 12 columns. A card with an `id` is an existing one, and what it leaves out, apart from its place, stays as it is. Its kind and its question cannot change, so `question_id` is refused. A card without one is new: `{"kind": "question", "question_id"}` or `{"kind": "text", "body"}`. Existing cards that are not in the list are removed.
 
 The `status` of a card is `ready`, `no_access` or `question_deleted`. Unless it is `ready`, the card has only its identifier, kind and place, because even a title can reveal something.
 
 ## Parameters
 
-SQL contains `{{name}}`. Strings, quoted identifiers, dollar quoting and comments are left alone, so write `now() - {{days}} * interval '1 day'`, not `interval '{{days}} days'`. Each parameter is declared:
+SQL contains `{{name}}`. Strings, quoted identifiers, dollar quoting and comments are left alone, so write `now() - {{days}} * interval '1 day'`, not `interval '{{days}} days'`. A parameter cannot touch a word or a number, as in `orders_{{year}}`. `web/src/sql/parameterGrammar.ts` has the whole grammar. Each parameter is declared:
 
 ```json
 {"name": "since", "label": "Since", "type": "date", "default_value": "2026-01-01", "required": true}
 ```
 
-- Types: `text`, `integer`, `number`, `boolean` (`true` or `false`), `date` (`2026-01-31`), `timestamp` (`2026-01-31 09:30`, optionally with seconds and an offset) and `uuid`. The type validates the value. PostgreSQL infers the type it uses from the SQL, so an ambiguous place needs a cast, such as `{{n}}::int`.
+- Types: `text`, `integer`, `number`, `boolean` (`true` or `false`), `date` (`2026-01-31`), `timestamp` (`2026-01-31 09:30`, optionally with seconds and an offset) and `uuid`. The type validates the value. PostgreSQL infers the type it uses from the SQL, so an ambiguous place needs a cast, such as `{{n}}::int`. It does so for each place separately. Only if it then refuses the query because two expressions with the same parameter are not equal, as in `SELECT` and `GROUP BY`, the name gets one type everywhere.
 - Values are sent as text by name: `{"values": {"since": "2026-02-01"}}`. A parameter that is absent has its default. `null` is NULL, which a required parameter refuses.
 - The body of `/api/connections/{id}/run` is `{"sql", "parameters", "values"}`. For a saved question or a card it is `{"values"}`, or `{}`.
 
@@ -67,7 +67,7 @@ The `run` routes answer with `application/x-ndjson`: one JSON value in each line
 2. An array is a row. Each value is PostgreSQL's text, or `null`.
 3. The last line is an object with `row_count`. If it is missing, the connection was lost and the result is incomplete.
    - `truncated` is true if rows are missing at the end. `truncation_reason` is then `row_limit`, `byte_limit` or `row_too_large`.
-   - `error` is there if the query failed, also after some rows. It has a `code` and a `message`. For an error of PostgreSQL, the code is `sql_error`, and `sqlstate` is there too. With `sql` access it can also have `detail`, `hint` and `position`, which counts characters (Unicode code points, not UTF-16 units) of the SQL as it was written, from 1.
+   - `error` is there if the query failed, also after some rows. It has a `code` and a `message`. For an error of PostgreSQL, the code is `sql_error`, and `sqlstate` is there too. Without `sql` access the `message` is a general one, because those of PostgreSQL quote the query. With it, there can also be `detail`, `hint` and `position`, which counts characters (Unicode code points, not UTF-16 units) of the SQL as it was written, from 1.
 
 Problems that are known before the query starts, such as a missing parameter, have an HTTP status and the usual error body instead. Once the query is accepted, the status is 200 whatever happens.
 

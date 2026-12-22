@@ -119,11 +119,12 @@ var exactType = map[string]bool{
 
 var (
 	formula      = regexp.MustCompile(`^[\t\r\n]*[=+\-@]`)
-	signedNumber = regexp.MustCompile(`^[+-][0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?$`)
+	signedNumber = regexp.MustCompile(`^[+-]([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?$`)
 )
 
 // appendField writes NULL as nothing and an empty text as "", as PostgreSQL does.
-// A text that a spreadsheet would run as a formula gets a ' in front.
+// A text that a spreadsheet would run as a formula gets a ' in front. Copying in
+// web/src/results/clipboard.ts follows the same rule.
 func appendField(b, value []byte, exact bool) []byte {
 	if value == nil {
 		return b

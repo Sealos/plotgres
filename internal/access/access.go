@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -149,7 +150,8 @@ func (l Level) Check(needed Level) error {
 // cannot be one, because then there is nothing with it.
 func ParseID(id string) (string, error) {
 	var parsed pgtype.UUID
-	if err := parsed.Scan(id); err != nil {
+	// Scan does not look at the separators.
+	if err := parsed.Scan(id); err != nil || !strings.EqualFold(parsed.String(), id) {
 		return "", ErrNotFound
 	}
 	return parsed.String(), nil

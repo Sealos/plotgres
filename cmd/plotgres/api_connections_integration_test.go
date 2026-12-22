@@ -144,7 +144,7 @@ func TestInvalidConnections(t *testing.T) {
 		"invalid_connection":                {{"host", ""}, {"host", "db:5432"}, {"host", "/var/run"}, {"tls_mode", "prefer"}, {"tls_mode", ""}, {"ca_certificate", "x"}, {"tls_mode", "verify-ca", "ca_certificate", "x"}},
 		"invalid_port":                      {{"port", 0}, {"port", 65536}, {"port", -1}},
 		"invalid_database":                  {{"database", ""}, {"database", "a\x00"}},
-		"invalid_username":                  {{"username", ""}},
+		"invalid_username":                  {{"username", ""}, {"username", strings.Repeat("é", 32)}},
 		"invalid_password":                  {{"password", "a\x00"}, {"password", strings.Repeat("a", 1001)}},
 		"invalid_max_connections":           {{"max_connections", 0}, {"max_connections", 101}},
 		"invalid_statement_timeout_seconds": {{"statement_timeout_seconds", 0}, {"statement_timeout_seconds", 86401}},

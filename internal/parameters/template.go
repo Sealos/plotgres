@@ -16,26 +16,24 @@ import (
 
 const maxCount = 100
 
-// Template is SQL whose placeholders were replaced.
+// Template is SQL with placeholders.
 type Template struct {
-	// SQL is what PostgreSQL gets.
-	SQL string
-	// Names are the parameters in the order of their numbers. The same name has the
-	// same number everywhere, so PostgreSQL sees that both are equal, for example
-	// in SELECT and GROUP BY.
+	// Names are the parameters in the order of their first appearance.
 	Names []string
 
-	replaced []replacement
+	sql    string
+	places []place
 }
 
-// replacement says where a placeholder was. All numbers count characters from 0.
-type replacement struct {
-	written    int // where it starts in the text of the user
-	start, end int // in Template.SQL
-	shift      int // what to subtract from positions after it
+// place is a placeholder in the SQL, in bytes.
+type place struct {
+	start, end int
+	name       string
 }
 
-var placeholder = regexp.MustCompile(`^\{\{[ \t]*([A-Za-z_][A-Za-z0-9_]*)[ \t]*\}\}`)
+// The grammar is described in web/src/sql/parameterGrammar.ts. The web app and
+// this package are tested with the same cases.
+var placeholder = regexp.MustCompile(`^\{\{[ \t]*([A-Za-z_][A-Za-z0-9_]{0,62})[ \t]*\}\}`)
 
 // Parse finds the placeholders outside of strings, quoted identifiers, dollar
 // quoting and comments, where PostgreSQL could not replace a parameter either.
@@ -44,63 +42,127 @@ var placeholder = regexp.MustCompile(`^\{\{[ \t]*([A-Za-z_][A-Za-z0-9_]*)[ \t]*\
 // could take a string for longer or shorter than PostgreSQL does. That can only
 // cause an error, because the values are bound in any case.
 func Parse(sql string) (Template, error) {
-	var (
-		t       Template
-		out     strings.Builder
-		copied  int // bytes of sql that are in out
-		written int // characters of sql that are in out
-		length  int // characters in out
-	)
-	emit := func(text string) {
-		out.WriteString(text)
-		length += utf8.RuneCountInString(text)
+	t := Template{sql: sql}
+	malformed, numbered := t.read()
+	line := func(at int) int { return 1 + strings.Count(sql[:at], "\n") }
+	invalid := func(at int, message string) (Template, error) {
+		return Template{}, server.Invalid("invalid_placeholder", fmt.Sprintf("On line %d: %s.", line(at), message))
 	}
+	switch {
+	case len(malformed) > 0:
+		return invalid(malformed[0], "a parameter is written {{name}}, with a name of at most 63 letters, digits and underscores, and stands apart from words and numbers")
+	case numbered >= 0:
+		// It would take the value of another parameter.
+		return invalid(numbered, "parameters are written {{name}}, not $1")
+	case len(t.Names) > maxCount:
+		return Template{}, server.Invalid("invalid_placeholder", fmt.Sprintf("There can be at most %d parameters.", maxCount))
+	}
+	return t, nil
+}
+
+// read collects the placeholders. It returns where the malformed ones start, and
+// where the first $1 is that the user wrote, or -1.
+func (t *Template) read() (malformed []int, numbered int) {
+	numbered = -1
+	sql := t.sql
 	for at := 0; at < len(sql); {
 		if end := skipQuoted(sql, at); end > at {
 			at = end
 			continue
 		}
 		rest := sql[at:]
-		if len(rest) > 1 && rest[0] == '$' && isDigit(rest[1]) {
-			return Template{}, syntaxError(sql, at, "parameters are written {{name}}, not $1")
+		if numbered < 0 && len(rest) > 1 && rest[0] == '$' && isDigit(rest[1]) {
+			numbered = at
 		}
 		if !strings.HasPrefix(rest, "{{") {
 			at++
 			continue
 		}
 		match := placeholder.FindStringSubmatch(rest)
-		if match == nil || len(match[1]) > maxNameLength {
-			return Template{}, syntaxError(sql, at, "a parameter is written {{name}}, with a name of letters, digits and underscores")
+		if match == nil {
+			malformed = append(malformed, at)
+			at += len("{{")
+			continue
 		}
-		number := slices.Index(t.Names, match[1])
-		if number < 0 {
-			if number = len(t.Names); number == maxCount {
-				return Template{}, syntaxError(sql, at, fmt.Sprintf("there can be at most %d parameters", maxCount))
+		end := at + len(match[0])
+		if at > 0 && isWord(sql[at-1]) || end < len(sql) && isWord(sql[end]) {
+			// $1 would become part of the word.
+			malformed = append(malformed, at)
+		} else {
+			t.places = append(t.places, place{at, end, match[1]})
+			if !slices.Contains(t.Names, match[1]) {
+				t.Names = append(t.Names, match[1])
 			}
-			t.Names = append(t.Names, match[1])
 		}
-
-		emit(sql[copied:at])
-		written += utf8.RuneCountInString(sql[copied:at])
-		r := replacement{written: written, start: length}
-		// The spaces keep it apart from what touches it: x{{a}}1 is not x$11.
-		emit(" $" + strconv.Itoa(number+1) + " ")
-		written += len(match[0])
-		r.end, r.shift = length, length-written
-		t.replaced = append(t.replaced, r)
-		at += len(match[0])
-		copied = at
+		at = end
 	}
-	emit(sql[copied:])
-	t.SQL = out.String()
-	return t, nil
+	return malformed, numbered
 }
 
-// Position converts the position of an error in Template.SQL into one in the text
+func isWord(c byte) bool { return isNameStart(c) || isDigit(c) || c == '$' }
+
+// Statement is SQL for PostgreSQL with the values of $1, $2 and so on. It can come
+// from a template or from elsewhere. Then its positions and messages are left as
+// they are.
+type Statement struct {
+	SQL    string
+	Values []*string
+
+	names    []string // of the values
+	replaced []replacement
+}
+
+// replacement says where a placeholder was. All numbers count characters from 0.
+type replacement struct {
+	written    int // where it starts in the text of the user
+	start, end int // in Statement.SQL
+	shift      int // what to subtract from positions after it
+}
+
+// statement replaces the placeholders. With shared, all places with the same name
+// have the same number.
+func (t Template) statement(values Values, shared bool) Statement {
+	var (
+		s       Statement
+		out     strings.Builder
+		copied  int // bytes of the template that are in out
+		written int // characters of the template that are in out
+		length  int // characters in out
+	)
+	emit := func(text string) {
+		out.WriteString(text)
+		length += utf8.RuneCountInString(text)
+	}
+	for _, p := range t.places {
+		before := t.sql[copied:p.start]
+		emit(before)
+		written += utf8.RuneCountInString(before)
+		number := -1
+		if shared {
+			number = slices.Index(s.names, p.name)
+		}
+		if number < 0 {
+			number = len(s.names)
+			s.names = append(s.names, p.name)
+			s.Values = append(s.Values, values[p.name])
+		}
+		r := replacement{written: written, start: length}
+		emit("$" + strconv.Itoa(number+1))
+		written += p.end - p.start // It has only ASCII characters.
+		r.end, r.shift = length, length-written
+		s.replaced = append(s.replaced, r)
+		copied = p.end
+	}
+	emit(t.sql[copied:])
+	s.SQL = out.String()
+	return s
+}
+
+// Position converts the position of an error in Statement.SQL into one in the text
 // of the user. Both count characters from 1, and 0 means unknown.
-func (t Template) Position(position int) int {
+func (s Statement) Position(position int) int {
 	at, shift := position-1, 0
-	for _, r := range t.replaced {
+	for _, r := range s.replaced {
 		if at < r.start {
 			break
 		}
@@ -116,19 +178,14 @@ var number = regexp.MustCompile(`\$[1-9][0-9]*`)
 
 // Message replaces the numbers of parameters in an error of PostgreSQL with their
 // names.
-func (t Template) Message(message string) string {
+func (s Statement) Message(message string) string {
 	return number.ReplaceAllStringFunc(message, func(match string) string {
 		n, err := strconv.Atoi(match[1:])
-		if err != nil || n > len(t.Names) {
+		if err != nil || n > len(s.names) {
 			return match
 		}
-		return "{{" + t.Names[n-1] + "}}"
+		return "{{" + s.names[n-1] + "}}"
 	})
-}
-
-func syntaxError(sql string, at int, message string) error {
-	line := 1 + strings.Count(sql[:at], "\n")
-	return server.Invalid("invalid_placeholder", fmt.Sprintf("On line %d: %s.", line, message))
 }
 
 // skipQuoted returns the end of the comment, string, identifier or number that

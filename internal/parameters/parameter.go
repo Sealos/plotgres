@@ -71,7 +71,8 @@ func (t Type) valid(value string) bool {
 		return match != nil && validDate(match[1])
 	case UUID:
 		var id pgtype.UUID
-		return id.Scan(value) == nil
+		// Scan does not look at the separators.
+		return id.Scan(value) == nil && strings.EqualFold(id.String(), value)
 	}
 	return false
 }
@@ -130,9 +131,15 @@ func (t Template) Check(declared []Parameter) error {
 	return nil
 }
 
-// Bind returns the values of $1, $2 and so on. The template must have been
+// Bind returns the statements to try, in this order. The template must have been
 // checked with the same declarations.
-func (t Template) Bind(declared []Parameter, values Values) ([]*string, error) {
+//
+// In the first one, each place has its own number, because PostgreSQL infers one
+// type for each number, and the places can need different ones. If a name appears
+// more than once, there is a second one that gives it the same number everywhere.
+// Only then can PostgreSQL tell that two expressions are equal, as it must in
+// SELECT date_trunc({{unit}}, day) ... GROUP BY date_trunc({{unit}}, day).
+func (t Template) Bind(declared []Parameter, values Values) ([]Statement, error) {
 	resolved := make(Values, len(declared))
 	for _, p := range declared {
 		value, given := values[p.Name]
@@ -155,9 +162,9 @@ func (t Template) Bind(declared []Parameter, values Values) ([]*string, error) {
 			return nil, server.Invalid("unknown_parameter", fmt.Sprintf("There is no parameter named %q.", unknown))
 		}
 	}
-	bound := make([]*string, len(t.Names))
-	for i, name := range t.Names {
-		bound[i] = resolved[name]
+	statements := []Statement{t.statement(resolved, false)}
+	if len(t.places) > len(t.Names) {
+		statements = append(statements, t.statement(resolved, true))
 	}
-	return bound, nil
+	return statements, nil
 }

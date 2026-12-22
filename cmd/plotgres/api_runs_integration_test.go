@@ -232,7 +232,7 @@ func TestErrorsInAStream(t *testing.T) {
 	viewer := a.person("Viewer", server.RoleViewer)
 	a.grant(id, viewer, access.View)
 	failure = parse(t, viewer.send("POST", "/api/questions/"+question+"/run", object{}).want(http.StatusOK).body).failure()
-	if failure["sqlstate"] != "42P01" || failure["message"] == "" || len(failure) != 3 {
+	if failure["sqlstate"] != "42P01" || strings.Contains(failure["message"].(string), "no_such_table") || len(failure) != 3 {
 		t.Errorf("the viewer gets %v", failure)
 	}
 }
@@ -286,14 +286,15 @@ func TestParametersAreBound(t *testing.T) {
 		{"timestamp", "SELECT {{p}}::timestamptz", "2026-01-31T09:30+02:00", "2026-01-31 07:30:00+00"},
 		{"uuid", "SELECT {{p}}::uuid", "2F6B1C1E-0D43-4A4E-9C43-3B5F7F0F7A11", "2f6b1c1e-0d43-4a4e-9c43-3b5f7f0f7a11"},
 		{"text", "SELECT {{p}} || {{ p }}", "é", "éé"},
-		{"text", "SELECT x{{p}}1 FROM (SELECT 1 AS x) s", "", "syntax"},
+		// Each place can have its own type.
+		{"integer", "SELECT ({{p}}::int + 1) || {{p}}", "4", "54"},
+		{"text", "SELECT count(*) FROM pg_class WHERE relname = {{p}} AND relkind = 'r' AND oid::text <> {{p}} AND {{p}} <> 'x'::name", "pg_class", "1"},
+		// But the same expression must stay the same.
+		{"text", "SELECT date_trunc({{p}}, d) FROM (VALUES (timestamp '2026-05-17')) v (d) GROUP BY date_trunc({{p}}, d)", "month", "2026-05-01 00:00:00"},
+		{"text", "SELECT DISTINCT x || {{p}} FROM (VALUES ('a')) v (x) ORDER BY x || {{p}}", "b", "ab"},
 	} {
 		r := parse(t, run(test.sql, test.kind, test.value).want(http.StatusOK).body)
-		if test.want == "syntax" {
-			if r.failure()["sqlstate"] != "42601" { // Not a column named x$11.
-				t.Errorf("%s: %v", test.sql, r.last)
-			}
-		} else if r.failure() != nil || texts(r.rows)[0][0] != test.want {
+		if r.failure() != nil || texts(r.rows)[0][0] != test.want {
 			t.Errorf("%s with %s: %v %v", test.sql, test.value, texts(r.rows), r.last)
 		}
 	}
@@ -328,6 +329,7 @@ func TestParametersAreBound(t *testing.T) {
 			t.Errorf("a value was recorded: %v", entry)
 		}
 	}
+	run("SELECT x{{p}}", "text", "a").wantError(http.StatusUnprocessableEntity, "invalid_placeholder")
 	if got := parse(t, run("SELECT {{p}} = ANY (NULL)", "text", "a").want(http.StatusOK).body).failure(); got != nil && strings.Contains(got["message"].(string), "$1") {
 		t.Errorf("the message names $1: %v", got)
 	}

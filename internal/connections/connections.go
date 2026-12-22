@@ -224,9 +224,8 @@ func (s *Service) validateSettings(ctx context.Context, in *input) error {
 	if err := errors.Join(
 		server.CheckText("password", password, 0, maxPasswordLength),
 		server.CheckText("ca_certificate", in.CACertificate, 0, maxCertificateLength),
-		// PostgreSQL cuts longer names, which would then mean another role or database.
-		server.CheckText("database", in.Database, 1, 63),
-		server.CheckText("username", in.Username, 1, 63),
+		checkIdentifier("database", in.Database),
+		checkIdentifier("username", in.Username),
 	); err != nil {
 		return err
 	}
@@ -237,6 +236,16 @@ func (s *Service) validateSettings(ctx context.Context, in *input) error {
 		return failure(err)
 	}
 	return s.checkTimeZone(ctx, in.TimeZone)
+}
+
+// checkIdentifier counts bytes, as PostgreSQL does. It cuts longer names, which
+// would then mean another role or database.
+func checkIdentifier(field, value string) error {
+	const most = 63
+	if len(value) > most {
+		return server.Invalid("invalid_"+field, fmt.Sprintf("The %s can have at most %d bytes.", field, most))
+	}
+	return server.CheckText(field, value, 1, most)
 }
 
 // checkTimeZone asks PostgreSQL, because its list and its rules are the ones that

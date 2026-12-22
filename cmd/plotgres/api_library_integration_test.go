@@ -222,9 +222,9 @@ func TestInvalidDashboards(t *testing.T) {
 			{"cards", []object{with(cardFor(question), "body", "x")}}, {"cards", []object{with(place, "kind", "text")}},
 			{"cards", []object{existing, existing}}, {"cards", []object{with(place, "id", other["id"])}},
 			{"cards", []object{with(existing, "kind", "text")}}, {"cards", []object{with(existing, "body", "x")}},
-			{"cards", []object{with(existing, "question_id", other["id"])}},
+			{"cards", []object{with(existing, "question_id", other["id"])}}, {"cards", []object{with(existing, "question_id", question)}},
 		},
-		"not_found": {{"cards", []object{cardFor("00000000-0000-4000-8000-000000000000")}}, {"cards", []object{cardFor("x")}}},
+		"not_found": {{"cards", []object{cardFor("00000000-0000-4000-8000-000000000000")}}, {"cards", []object{cardFor("x")}}, {"cards", []object{cardFor(strings.ReplaceAll(question, "-", "_"))}}},
 	} {
 		for _, change := range changes {
 			got := a.admin.send("PUT", "/api/dashboards/"+dashboard["id"].(string), with(object{"name": "Dashboard", "version": 1}, change...))

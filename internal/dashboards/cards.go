@@ -201,6 +201,7 @@ func writeCards(ctx context.Context, tx pgx.Tx, user server.User, dashboardID st
 				if _, _, err := questions.Open(ctx, tx, user, id); err != nil {
 					return err
 				}
+				in.QuestionID = &id
 			}
 			title := ""
 			if in.Title != nil {
@@ -237,12 +238,9 @@ func (in cardInput) checkUnchanged(existing card) error {
 	if in.Kind != "" && in.Kind != existing.Kind || in.Body != nil && existing.Kind != textCard {
 		return invalidCard("A card keeps its kind. Add another card instead.")
 	}
-	// The question can have been deleted since the editor loaded the dashboard.
-	if in.QuestionID == nil || existing.Kind == questionCard && existing.QuestionID == nil {
-		return nil
-	}
-	if id, err := access.ParseID(*in.QuestionID); err != nil || existing.QuestionID == nil || id != *existing.QuestionID {
-		return invalidCard("A card keeps its question. Add another card instead.")
+	// Always, because comparing would tell which question a hidden card has.
+	if in.QuestionID != nil {
+		return invalidCard("A card keeps its question. Leave out question_id for a card that has an id, or add another card.")
 	}
 	return nil
 }

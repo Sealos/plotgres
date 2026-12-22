@@ -8,6 +8,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -76,9 +77,10 @@ type job struct {
 	kind         questions.Kind
 	sql          string
 	// showSQL is whether the user may see the SQL, and so errors that quote it.
-	showSQL  bool
-	template parameters.Template
-	values   []*string // of the template
+	showSQL bool
+	// statements are the forms of the query that PostgreSQL gets, see
+	// parameters.Template.Bind. There is at least one.
+	statements []parameters.Statement
 }
 
 // handler joins what to run with how to deliver it. prepare checks the access of
@@ -113,13 +115,14 @@ func (s *Service) adHoc(w http.ResponseWriter, r *http.Request) (j job, ok bool,
 		return job{}, false, err
 	}
 	j = job{connectionID: id, name: "result", kind: questions.KindSQL, sql: in.SQL, showSQL: true}
-	if j.template, err = questions.ParseSQL(in.SQL); err != nil {
+	template, err := questions.ParseSQL(in.SQL)
+	if err != nil {
 		return job{}, false, err
 	}
-	if err := j.template.Check(in.Parameters); err != nil {
+	if err := template.Check(in.Parameters); err != nil {
 		return job{}, false, err
 	}
-	j.values, err = j.template.Bind(in.Parameters, in.Values)
+	j.statements, err = template.Bind(in.Parameters, in.Values)
 	return j, err == nil, err
 }
 
@@ -176,10 +179,11 @@ func (s *Service) saved(r *http.Request, values parameters.Values, find func(pgx
 		connectionID: q.Connection.ID, questionID: &q.ID, name: q.Name, kind: q.Kind, sql: *q.SQL,
 		showSQL: level.Allows(q.Kind.Editing()),
 	}
-	if j.template, err = parameters.Parse(j.sql); err != nil {
+	template, err := parameters.Parse(j.sql)
+	if err != nil {
 		return job{}, false, err
 	}
-	j.values, err = j.template.Bind(q.Parameters, values)
+	j.statements, err = template.Bind(q.Parameters, values)
 	return j, err == nil, err
 }
 
@@ -196,16 +200,16 @@ type output interface {
 func (s *Service) stream(w http.ResponseWriter, r *http.Request, j job) {
 	b := newBatches(w)
 	defer b.end() // Also after a panic, nothing may be sent once this returns.
-	s.run(w, r, j, &ndjson{w: w, batches: b}, nil)
+	s.run(w, r, j, b, &ndjson{w: w, batches: b}, nil)
 }
 
 func (s *Service) exportCSV(w http.ResponseWriter, r *http.Request, j job) {
 	b := newBatches(w)
 	defer b.end()
-	s.run(w, r, j, &csv{w: w, r: r, name: j.name, batches: b}, &s.export)
+	s.run(w, r, j, b, &csv{w: w, r: r, name: j.name, batches: b}, &s.export)
 }
 
-func (s *Service) run(w http.ResponseWriter, r *http.Request, j job, out output, limits *ExportLimits) {
+func (s *Service) run(w http.ResponseWriter, r *http.Request, j job, b *batches, out output, limits *ExportLimits) {
 	ctx, user := r.Context(), server.CurrentUser(r.Context())
 	connection, err := s.connections.Load(ctx, j.connectionID)
 	if err != nil {
@@ -225,21 +229,40 @@ func (s *Service) run(w http.ResponseWriter, r *http.Request, j job, out output,
 	defer func() { s.history.finish(id, result) }()
 
 	out.begin(id)
-	summary, err := s.queries.Execute(ctx, query.Request{
+	request := query.Request{
 		ID:         id,
 		Connection: connection,
 		Principal:  principal(user.ID),
 		Dashboard:  j.dashboardID,
-		SQL:        j.template.SQL,
-		Parameters: j.values,
 		// The email, because it is what policies and tables in a company's own
 		// database can know.
 		UserIdentity: user.Email,
-	}, out)
+	}
+	var (
+		statement parameters.Statement
+		summary   query.Summary
+	)
+	for _, statement = range j.statements {
+		request.SQL, request.Parameters = statement.SQL, statement.Values
+		summary, err = s.queries.Execute(ctx, request, out)
+		if !needsSharedParameters(err) {
+			break
+		}
+	}
+	b.ended.Store(true)
 	result = outcomeOf(summary, err)
 	// Recorded first, so that whoever sees the end also finds it in the history.
 	s.history.finish(id, result)
-	out.end(summary, s.explain(r, j, id, err))
+	out.end(summary, s.explain(r, j, statement, id, err))
+}
+
+// needsSharedParameters reports whether PostgreSQL refused a query because it
+// could not tell that two expressions are equal. It does so before it runs it.
+func needsSharedParameters(err error) bool {
+	var sql *query.SQLError
+	return errors.As(err, &sql) &&
+		(sql.SQLState == "42803" || // grouping_error
+			sql.SQLState == "42P10") // invalid_column_reference, for DISTINCT and ORDER BY
 }
 
 func principal(userID string) string { return "user:" + userID }
@@ -284,7 +307,7 @@ type failure struct {
 
 // explain describes the error of an execution, and logs what the client is not
 // told.
-func (s *Service) explain(r *http.Request, j job, id string, err error) *failure {
+func (s *Service) explain(r *http.Request, j job, statement parameters.Statement, id string, err error) *failure {
 	if err == nil {
 		return nil
 	}
@@ -297,7 +320,7 @@ func (s *Service) explain(r *http.Request, j job, id string, err error) *failure
 	case errors.Is(err, query.ErrTimedOut):
 		return simple("query_timed_out", "The query took longer than this connection allows.")
 	case errors.As(err, &sql):
-		return explainSQL(j, sql)
+		return explainSQL(j, statement, sql)
 	case errors.Is(err, query.ErrCanceled), errors.As(err, new(*query.ConsumerError)):
 		return simple("query_canceled", "The query was cancelled.")
 	case errors.Is(err, query.ErrCopy):
@@ -322,16 +345,21 @@ func simple(code, message string) *failure {
 	return &failure{status: http.StatusUnprocessableEntity, Code: code, Message: message}
 }
 
-func explainSQL(j job, sql *query.SQLError) *failure {
+func explainSQL(j job, statement parameters.Statement, sql *query.SQLError) *failure {
 	f := simple("sql_error", sql.Message)
 	f.SQLState = sql.SQLState
+	if !j.showSQL {
+		// PostgreSQL quotes the query in its messages.
+		f.Message = "The query failed. Someone who can edit it can run it to see why."
+		if strings.HasPrefix(sql.SQLState, "22") { // data_exception
+			f.Message = "The query failed because of a value. Check the parameters."
+		}
+		return f
+	}
 	switch sql.SQLState {
 	case "42P18", "42P08": // The type of a parameter is unknown or ambiguous.
-		f.Message = j.template.Message(sql.Message)
+		f.Message = statement.Message(sql.Message)
 	}
-	// The rest helps only the people who can change the SQL, and can quote it.
-	if j.showSQL {
-		f.Detail, f.Hint, f.Position = sql.Detail, sql.Hint, j.template.Position(sql.Position)
-	}
+	f.Detail, f.Hint, f.Position = sql.Detail, sql.Hint, statement.Position(sql.Position)
 	return f
 }
