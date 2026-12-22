@@ -1,0 +1,101 @@
+import { lazy, Suspense, useMemo, useState } from "react";
+
+import type { ResultSet } from "../results/resultSet";
+import { Badge, Button, EmptyState, LoadingState } from "../ui";
+import styles from "./Chart.module.css";
+import { type ChartSpec, type ColorSlot, prepareChart } from "./model";
+
+const ChartCanvas = lazy(() => import("./ChartCanvas"));
+const ResultsTable = lazy(async () => ({ default: (await import("../results/ResultsTable")).ResultsTable }));
+
+interface ChartProps {
+  result: ResultSet;
+  spec: ChartSpec;
+  /** Names the chart for screen readers, for example the name of the question. */
+  label: string;
+}
+
+/**
+ * Draws a result, or shows it as a table on request. It fills the height of its
+ * container. Memoise `spec`: a new object redraws the chart.
+ */
+export function Chart({ result, spec, label }: ChartProps) {
+  const [asTable, setAsTable] = useState(false);
+  const [hidden, setHidden] = useState<ReadonlySet<number>>(new Set());
+  const prepared = useMemo(() => prepareChart(result, spec), [result, spec]);
+
+  let content;
+  if (asTable) {
+    content = <ResultsTable result={result} label={label} />;
+  } else if (prepared.state === "empty") {
+    content = (
+      <EmptyState title="No rows to draw">
+        The query ran and returned nothing. Its filters may be too narrow.
+      </EmptyState>
+    );
+  } else if (prepared.state === "incompatible") {
+    content = <EmptyState title="This chart does not fit the result">{prepared.reason}</EmptyState>;
+  } else {
+    content = <ChartCanvas chart={prepared.chart} result={result} hidden={hidden} />;
+  }
+
+  const entries: { key: number; label: string; color: ColorSlot | "other" }[] =
+    asTable || prepared.state !== "ready"
+      ? []
+      : prepared.chart.type === "pie"
+        ? prepared.chart.slices.map((slice, index) => ({ key: index, label: slice.label, color: slice.color }))
+        : prepared.chart.series.map((series) => ({ key: series.column, label: series.label, color: series.color }));
+  const visible = entries.filter(({ key }) => !hidden.has(key)).length;
+
+  return (
+    <figure className={styles.chart} aria-label={label}>
+      <div className={styles.plot}>
+        <Suspense fallback={<LoadingState>{asTable ? "Loading the table" : "Drawing the chart"}</LoadingState>}>
+          {content}
+        </Suspense>
+      </div>
+      <figcaption className={styles.caption}>
+        {/* A single series is named by the title of the question. */}
+        {entries.length > 1 && (
+          <ul className={styles.legend} aria-label="Series">
+            {entries.map(({ key, label: name, color }) => (
+              <li key={key}>
+                <button
+                  type="button"
+                  aria-pressed={!hidden.has(key)}
+                  // Hiding the last one would leave an empty chart.
+                  aria-disabled={visible === 1 && !hidden.has(key)}
+                  title={name}
+                  onClick={() => {
+                    const next = new Set(hidden);
+                    if (!next.delete(key) && visible > 1) {
+                      next.add(key);
+                    }
+                    setHidden(next);
+                  }}
+                >
+                  <span className={styles.key} style={{ background: `var(--chart-${String(color)})` }} />
+                  <span className={styles.entry}>{name}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {!asTable && result.truncated && (
+          <Badge tone="warning">Drawn from the first {result.rowCount.toLocaleString("en")} rows, more exist</Badge>
+        )}
+        {!asTable && prepared.state === "ready" && prepared.notes.map((note) => <p key={note}>{note}</p>)}
+        <Button
+          variant="quiet"
+          icon={asTable ? "chart" : "table"}
+          className={styles.toggle}
+          onClick={() => {
+            setAsTable(!asTable);
+          }}
+        >
+          {asTable ? "Show as chart" : "Show as table"}
+        </Button>
+      </figcaption>
+    </figure>
+  );
+}

@@ -1,0 +1,97 @@
+import { describe, expect, it } from "vitest";
+
+import { daily } from "../gallery/data";
+import { type ResultSet, resultFromColumns } from "../results/resultSet";
+import { type ChartSpec, prepareChart, type SeriesChart } from "./model";
+import { type ChartColors, furthestFromMean, pieOption, seriesOption } from "./options";
+
+const colors: ChartColors = {
+  series: { 1: "red", 2: "blue", 3: "green", 4: "x", 5: "x", 6: "x", 7: "x", 8: "x", other: "gray" },
+  surface: "white",
+  text: "black",
+  muted: "gray",
+  line: "gray",
+  axis: "gray",
+  font: "sans-serif",
+};
+
+function optionFor(result: ResultSet, spec: ChartSpec, hidden = new Set<number>()) {
+  const prepared = prepareChart(result, spec);
+  if (prepared.state !== "ready") {
+    throw new Error(`The chart is ${prepared.state}`);
+  }
+  return prepared.chart.type === "pie"
+    ? pieOption(prepared.chart, hidden, colors, false)
+    : seriesOption(prepared.chart, result, hidden, colors, 400, false);
+}
+
+function tooltipOf(option: ReturnType<typeof optionFor>, parameters: unknown): HTMLElement {
+  const { tooltip } = option;
+  const formatter = tooltip !== undefined && !Array.isArray(tooltip) ? tooltip.formatter : undefined;
+  if (typeof formatter !== "function") {
+    throw new Error("The tooltip has no formatter");
+  }
+  return (formatter as (parameters: unknown) => HTMLElement)(parameters);
+}
+
+describe("tooltips", () => {
+  const attack = '<img src=x onerror="alert(1)">';
+  const result = resultFromColumns(
+    [
+      { name: "name", type: "text" },
+      { name: attack, type: "numeric" },
+      { name: "other", type: "numeric" },
+    ],
+    [[attack], ["12345678901234567890.10"], [null]],
+  );
+
+  it.each(["bar", "pie"] as const)("of a %s show names from the database as text", (type) => {
+    const option = optionFor(result, { type, x: "name", series: [{ column: attack }] });
+    const tooltip = tooltipOf(option, type === "bar" ? [{ dataIndex: 0 }] : { dataIndex: 0 });
+    expect(tooltip.querySelector("img")).toBeNull();
+    expect(tooltip.textContent).toContain(attack);
+    expect(tooltip.textContent).toContain("12345678901234567890.10");
+  });
+
+  it("list every visible series, with NULL as a word", () => {
+    const spec: ChartSpec = { type: "bar", x: "name", series: [{ column: attack }, { column: "other" }] };
+    const tooltip = tooltipOf(optionFor(result, spec, new Set([1])), [{ dataIndex: 0 }]);
+    expect([...tooltip.querySelectorAll("strong")].map((value) => value.textContent)).toEqual(["NULL"]);
+  });
+});
+
+function seriesOf(option: ReturnType<typeof optionFor>) {
+  return Array.isArray(option.series) ? option.series : [];
+}
+
+describe("lines", () => {
+  const spec: ChartSpec = { type: "line", x: "day", series: [{ column: "Online" }] };
+
+  it("mark a point that no line reaches, such as a single row", () => {
+    expect(seriesOf(optionFor(daily(1), spec))).toMatchObject([{ type: "line" }, { type: "scatter", data: [{ length: 2 }] }]);
+    expect(seriesOf(optionFor(daily(5), spec))).toHaveLength(1);
+  });
+
+  it("keep their peaks and ignore gaps when many points share a pixel", () => {
+    expect(furthestFromMean([5, Number.NaN, 6, 90, 5])).toBe(90);
+    expect(furthestFromMean([5, -90, 6])).toBe(-90);
+    expect(furthestFromMean([Number.NaN, Number.NaN])).toBeNaN();
+  });
+});
+
+it("keeps the colour of a series when another one is hidden", () => {
+  const option = optionFor(
+    daily(5),
+    { type: "line", x: "day", series: [{ column: "Online" }, { column: "Partners" }] },
+    new Set([1]),
+  );
+  expect(seriesOf(option)).toMatchObject([{ name: "Partners", itemStyle: { color: "blue" } }]);
+});
+
+it("starts lengths at zero, but not positions", () => {
+  const scale = (type: SeriesChart["type"]) => {
+    const { yAxis } = optionFor(daily(5), { type, x: "day", series: [{ column: "Online" }] });
+    return yAxis !== undefined && !Array.isArray(yAxis) && "scale" in yAxis && yAxis.scale;
+  };
+  expect([scale("bar"), scale("area"), scale("line")]).toEqual([false, false, true]);
+});
