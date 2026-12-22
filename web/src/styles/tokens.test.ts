@@ -79,6 +79,12 @@ describe.each<Theme>(["light", "dark"])("%s theme", (theme) => {
     expect(contrast(token(`color-${text}`, theme), token(`color-${surface}`, theme))).toBeGreaterThanOrEqual(4.5);
   });
 
+  it.each(["keyword", "string", "number", "type"])("%s in SQL is readable, also when selected", (part) => {
+    for (const surface of ["surface", "sunken", "accent-soft"]) {
+      expect(contrast(token(`syntax-${part}`, theme), token(`color-${surface}`, theme))).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
   // The accent itself is not here: pastel yellow does not stand out on white, so
   // what is filled with it has the edge around it.
   it.each(["control-border", "emphasis", "accent-edge"])("%s is visible on every surface", (part) => {
