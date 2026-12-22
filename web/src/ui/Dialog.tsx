@@ -1,0 +1,139 @@
+import { type ReactNode, useId, useLayoutEffect, useRef } from "react";
+
+import { Button, IconButton } from "./Button";
+import { cx } from "./cx";
+import styles from "./Dialog.module.css";
+import formStyles from "./Form.module.css";
+import { Icon } from "./Icon";
+import { addOpenDialog } from "./openDialogs";
+
+interface DialogProps {
+  open: boolean;
+  /** Called on Escape and on the close button. The parent then sets `open`. */
+  onClose: () => void;
+  title: string;
+  wide?: boolean;
+  role?: "dialog" | "alertdialog";
+  /** Buttons, the main one last. */
+  actions?: ReactNode;
+  children: ReactNode;
+}
+
+/**
+ * A modal dialog. The browser keeps the focus inside and returns it afterwards.
+ * The first control gets the focus, unless another has `data-autofocus`.
+ * Content is unmounted while closed, so it starts fresh each time.
+ */
+export function Dialog({ open, onClose, title, wide = false, role = "dialog", actions, children }: DialogProps) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+
+  // A layout effect, because an unmounted dialog must close before it leaves the
+  // page: only then does the browser return the focus.
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    if (!open || element === null) {
+      return;
+    }
+    element.showModal();
+    const removeOpenDialog = addOpenDialog(element);
+    element.querySelector<HTMLElement>("[data-autofocus]")?.focus();
+    return () => {
+      element.close();
+      removeOpenDialog();
+    };
+  }, [open]);
+
+  return (
+    <dialog
+      ref={dialog}
+      role={role}
+      aria-labelledby={titleId}
+      className={cx(styles.dialog, wide && styles.wide)}
+      onCancel={(event) => {
+        // The event of a file input inside also gets here.
+        if (event.target === event.currentTarget) {
+          event.preventDefault();
+          onClose();
+        }
+      }}
+      onClose={(event) => {
+        // Browsers may close it without asking when Escape is pressed twice.
+        if (open && event.target === event.currentTarget && !event.currentTarget.open) {
+          onClose();
+        }
+      }}
+    >
+      {open && (
+        <>
+          <header className={styles.header}>
+            <h2 id={titleId}>{title}</h2>
+            <IconButton icon="close" label="Close" onClick={onClose} />
+          </header>
+          <div className={styles.body}>{children}</div>
+          {actions !== undefined && <footer className={styles.actions}>{actions}</footer>}
+        </>
+      )}
+    </dialog>
+  );
+}
+
+interface ConfirmDialogProps {
+  open: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+  title: string;
+  /** Names the action, for example "Delete question". */
+  confirmLabel: string;
+  /** The action cannot be undone. The focus then starts on Cancel. */
+  danger?: boolean;
+  pending?: boolean;
+  error?: string | undefined;
+  children: ReactNode;
+}
+
+export function ConfirmDialog({
+  open,
+  onCancel,
+  onConfirm,
+  title,
+  confirmLabel,
+  danger = false,
+  pending = false,
+  error,
+  children,
+}: ConfirmDialogProps) {
+  return (
+    <Dialog
+      open={open}
+      onClose={onCancel}
+      title={title}
+      role="alertdialog"
+      actions={
+        <>
+          <Button onClick={onCancel} data-autofocus={danger || undefined}>
+            Cancel
+          </Button>
+          <Button
+            variant={danger ? "danger" : "primary"}
+            pending={pending}
+            onClick={onConfirm}
+            data-autofocus={!danger || undefined}
+          >
+            {confirmLabel}
+          </Button>
+        </>
+      }
+    >
+      <div>{children}</div>
+      <div role="alert">
+        {error !== undefined && (
+          <p className={formStyles.error}>
+            <Icon name="error" size={14} />
+            {error}
+          </p>
+        )}
+      </div>
+    </Dialog>
+  );
+}
