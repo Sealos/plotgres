@@ -104,3 +104,16 @@ Files that need PostgreSQL start with `//go:build integration`. Call `testdb.New
 - The content security policy forbids inline scripts and every other origin. Inline styles are allowed because the chart and editor libraries need them.
 - Production files are compressed during the build. The binary contains the web app only when compiled with `-tags webapp`, so Go tests do not need a web build.
 - pnpm refuses package versions younger than three days.
+
+## Screenshots in pull requests
+
+A pull request that changes what people see shows it in its Artifacts tab. Put the images or short videos in a folder outside the repository, then run:
+
+```sh
+gh extension install github/gh-pr-artifact # Once.
+scripts/publish-screenshots.sh <pull request> <folder>
+```
+
+- Name pairs `sign-in-before.png` and `sign-in-after.png`, or `sign-in-light.png` and `sign-in-dark.png`, to show them side by side.
+- Running it again replaces the artifact, so publish again after changing the interface.
+- The repository is public. Use only made-up data, and check every image for real names, addresses and hosts first.
