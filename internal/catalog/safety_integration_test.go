@@ -157,6 +157,53 @@ func TestCancelledContextKeepsTheTransaction(t *testing.T) {
 	}
 }
 
+// The two parts of LoadJSONKeys share one limit, also while they wait for a lock.
+func TestJSONKeysTimeLimitCoversTheColumnCheck(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name string
+		held time.Duration
+	}{
+		{"lock is never released", time.Minute},
+		{"lock is released before slow data", jsonKeysTime * 3 / 5},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			admin, databaseURL := database(t, "CREATE VIEW slow AS SELECT jsonb_build_object('a', pg_sleep(60)::text) AS body")
+			conn := connect(t, databaseURL)
+			// Loads what the session caches before the lock blocks it.
+			mustLoad(t, conn)
+			exec(t, admin, "BEGIN; LOCK TABLE pg_catalog.pg_attribute IN ACCESS EXCLUSIVE MODE")
+			start := time.Now()
+			released := make(chan error, 1)
+			stop := make(chan struct{})
+			go func() {
+				select {
+				case <-time.After(test.held):
+				case <-stop:
+				}
+				released <- admin.PgConn().Exec(context.Background(), "ROLLBACK").Close()
+			}()
+
+			ctx, cancel := context.WithTimeout(t.Context(), 4*jsonKeysTime)
+			defer cancel()
+			_, err := LoadJSONKeys(ctx, conn.PgConn(), "public", "slow", "body", nil)
+			elapsed := time.Since(start)
+			close(stop)
+			if err := <-released; err != nil {
+				t.Fatal(err)
+			}
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("error = %v, want DeadlineExceeded", err)
+			}
+			if elapsed > jsonKeysTime*3/2 {
+				t.Errorf("gave up after %v", elapsed)
+			}
+			equal(t, "connection still usable", !conn.IsClosed(), true)
+		})
+	}
+}
+
 // In a transaction of the caller, a statement can see another table under the name
 // that the previous one read, with the same columns.
 func TestTablesReplacedBetweenStatements(t *testing.T) {

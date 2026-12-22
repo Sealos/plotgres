@@ -102,16 +102,29 @@ LIMIT $2::pg_catalog.int8`
 
 // LoadJSONKeys reads up to 1,000 rows to find the keys of the objects at path,
 // which is empty for the top level. Unlike Load it reads data, so call it only when
-// a user asks. After five seconds it returns context.DeadlineExceeded.
+// a user asks. After about five seconds, which include waiting for locks, it returns
+// context.DeadlineExceeded.
 //
 // It can run functions that other database users put in a view or a policy. They
 // cannot write, whether or not the caller has a transaction.
 func LoadJSONKeys(ctx context.Context, conn *pgconn.PgConn, schema, table, column string, path []string) (*JSONKeys, error) {
-	err := readOnly(ctx, conn, catalogSettings, func() error {
-		return requireJSONB(ctx, conn, schema, table, column)
+	// PostgreSQL stops a statement first, which keeps the connection usable. But a
+	// function can catch that, and the limit applies to each statement separately.
+	deadline := time.Now().Add(jsonKeysTime)
+	limited, cancel := context.WithDeadline(ctx, deadline.Add(2*time.Second))
+	defer cancel()
+	timedOut := func(err error) error {
+		if sqlState(err) == queryCanceled && ctx.Err() == nil {
+			return context.DeadlineExceeded
+		}
+		return err
+	}
+
+	err := readOnly(limited, conn, catalogSettings+"; "+timeLimit(time.Until(deadline)), func() error {
+		return requireJSONB(limited, conn, schema, table, column)
 	})
 	if err != nil {
-		return nil, fmt.Errorf("find the jsonb column: %w", err)
+		return nil, fmt.Errorf("find the jsonb column: %w", timedOut(err))
 	}
 
 	if path == nil {
@@ -119,11 +132,8 @@ func LoadJSONKeys(ctx context.Context, conn *pgconn.PgConn, schema, table, colum
 	}
 	sql := fmt.Sprintf(jsonKeysSQL, pgx.Identifier{column}.Sanitize(), pgx.Identifier{schema, table}.Sanitize())
 	result := &JSONKeys{}
-	// PostgreSQL stops the statement first, which keeps the connection usable. But a
-	// function can catch that.
-	limited, cancel := context.WithTimeout(ctx, jsonKeysTime+2*time.Second)
-	defer cancel()
-	err = readOnly(limited, conn, dataSettings, func() error {
+	// The search_path stays, because functions in a view can depend on it.
+	err = readOnly(limited, conn, timeLimit(time.Until(deadline)), func() error {
 		rows, err := query(limited, conn, sql, path, strconv.Itoa(maxJSONKeys+1))
 		if err != nil {
 			return err
@@ -132,10 +142,7 @@ func LoadJSONKeys(ctx context.Context, conn *pgconn.PgConn, schema, table, colum
 		return err
 	})
 	if err != nil {
-		if sqlState(err) == queryCanceled && ctx.Err() == nil {
-			err = context.DeadlineExceeded
-		}
-		return nil, fmt.Errorf("read jsonb keys: %w", err)
+		return nil, fmt.Errorf("read jsonb keys: %w", timedOut(err))
 	}
 	if len(result.Keys) > maxJSONKeys {
 		result.Keys, result.Truncated = result.Keys[:maxJSONKeys], true

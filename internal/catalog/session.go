@@ -10,23 +10,24 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const (
-	// catalogSettings protects statements on the system catalogs. Otherwise a role
-	// that may create objects in a schema of the search_path could define an operator
-	// such as !~ (name, name), which PostgreSQL would prefer to its own !~ (name, text)
-	// and run with our privileges.
-	catalogSettings = "SET LOCAL search_path = pg_catalog, pg_temp"
+// catalogSettings protects statements on the system catalogs. Otherwise a role
+// that may create objects in a schema of the search_path could define an operator
+// such as !~ (name, name), which PostgreSQL would prefer to its own !~ (name, text)
+// and run with our privileges.
+const catalogSettings = "SET LOCAL search_path = pg_catalog, pg_temp"
 
-	// dataSettings limits each statement to five seconds, unless the limit is already
-	// lower. The search_path stays, because functions in a view can depend on it.
-	dataSettings = `
-		SELECT pg_catalog.set_config('statement_timeout', '5000', true)
-		FROM pg_catalog.pg_settings
-		WHERE name OPERATOR(pg_catalog.=) 'statement_timeout' AND (
-			setting::pg_catalog.int8 OPERATOR(pg_catalog.=) 0::pg_catalog.int8
-			OR setting::pg_catalog.int8 OPERATOR(pg_catalog.>) 5000::pg_catalog.int8
-		)`
-)
+// timeLimit returns the setting that stops each statement after the given time,
+// unless the limit is already lower. It works with any search_path, and reads no
+// table or view, because it would wait for a lock on the catalogs without a limit.
+func timeLimit(limit time.Duration) string {
+	return fmt.Sprintf(`
+		SELECT pg_catalog.set_config('statement_timeout', '%[1]d', true)
+		WHERE pg_catalog.current_setting('statement_timeout')::pg_catalog.interval
+				OPERATOR(pg_catalog.=) '0'::pg_catalog.interval
+			OR pg_catalog.current_setting('statement_timeout')::pg_catalog.interval
+				OPERATOR(pg_catalog.>) '%[1]d ms'::pg_catalog.interval`,
+		max(limit.Milliseconds(), 1)) // Zero would mean no limit.
+}
 
 // readOnly runs fn where nothing can be written, with settings that end with it.
 // Reading a view or a table with row-level security runs functions that other
