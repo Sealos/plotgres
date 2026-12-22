@@ -23,7 +23,9 @@ const (
 	TimedOut       Category = "timed_out"
 	TLS            Category = "tls"
 	Authentication Category = "authentication"
-	NoDatabase     Category = "no_database"
+	// ClearText means that the server wanted the password itself, see TLSMode.authentication.
+	ClearText  Category = "clear_text_password"
+	NoDatabase Category = "no_database"
 	TooMany        Category = "too_many_connections"
 	Unavailable    Category = "unavailable"
 	Lost           Category = "connection_lost"
@@ -39,6 +41,8 @@ var messages = map[Category]string{
 	TimedOut:       "the server did not answer in time",
 	TLS:            "a TLS connection that satisfies the chosen mode cannot be established",
 	Authentication: "the server refused the user or password",
+	ClearText: "the server does not ask for the password with SCRAM or MD5. Plotgres sends a password in clear text " +
+		"only if the TLS mode is verify-full or verify-ca, because otherwise someone could pretend to be the server to get it",
 	NoDatabase:     "the database does not exist, or the user may not connect to it",
 	TooMany:        "the server has no free connections for this user",
 	Unavailable:    "the server is starting, stopping or recovering",
@@ -129,6 +133,8 @@ func categoryOf(err error) Category {
 	switch {
 	case strings.Contains(err.Error(), "server refused TLS connection"):
 		return TLS
+	case strings.Contains(err.Error(), "require_auth check failed"):
+		return ClearText
 	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &network) && network.Timeout():
 		return TimedOut
 	case strings.Contains(err.Error(), "failed SASL auth"):

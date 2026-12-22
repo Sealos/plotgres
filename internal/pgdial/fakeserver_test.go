@@ -80,6 +80,9 @@ type fakeServer struct {
 	mu                           sync.Mutex
 	certificate                  *tls.Certificate
 	startups, cancels, plaintext int
+	// ask is what it asks to authenticate, or nil for nothing. passwords are the answers.
+	ask       pgproto3.BackendMessage
+	passwords []string
 }
 
 func newFakeServer(t *testing.T, certificate *tls.Certificate) *fakeServer {
@@ -123,6 +126,24 @@ func (s *fakeServer) count(counter *int, encrypted bool) {
 	}
 }
 
+func (s *fakeServer) authenticate(backend *pgproto3.Backend) bool {
+	backend.Send(s.ask)
+	if err := backend.Flush(); err != nil {
+		return false
+	}
+	if err := backend.SetAuthType(pgproto3.AuthTypeCleartextPassword); err != nil {
+		return false
+	}
+	message, err := backend.Receive()
+	if password, ok := message.(*pgproto3.PasswordMessage); ok && err == nil {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.passwords = append(s.passwords, password.Password)
+		return true
+	}
+	return false
+}
+
 func (s *fakeServer) serve(conn net.Conn) {
 	defer func() { _ = conn.Close() }()
 	encrypted := false
@@ -154,6 +175,9 @@ func (s *fakeServer) serve(conn net.Conn) {
 			return
 		case *pgproto3.StartupMessage:
 			s.count(&s.startups, encrypted)
+			if s.ask != nil && !s.authenticate(backend) {
+				return
+			}
 			backend.Send(&pgproto3.AuthenticationOk{})
 			backend.Send(&pgproto3.BackendKeyData{ProcessID: 1, SecretKey: []byte{1, 2, 3, 4}})
 			backend.Send(&pgproto3.ReadyForQuery{TxStatus: 'I'})

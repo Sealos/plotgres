@@ -124,6 +124,7 @@ func (d *Dialer) Config(target Target) (*pgconn.Config, error) {
 	parsed.Fallbacks = nil
 	parsed.ConnectTimeout = attemptTimeout
 	parsed.MaxProtocolMessageBodyLen = maxMessageSize
+	parsed.RequireAuth = target.TLSMode.authentication()
 	parsed.KerberosSrvName = ""
 	parsed.KerberosSpn = ""
 	parsed.ValidateConnect = nil

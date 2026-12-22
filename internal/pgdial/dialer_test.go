@@ -525,3 +525,44 @@ func TestHostileServerCannotFillTheMemory(t *testing.T) {
 		t.Errorf("error = %v (%v)", err, errors.Unwrap(err))
 	}
 }
+
+// Without a verified certificate, anyone can pretend to be the server and ask.
+func TestPasswordIsSentInClearTextOnlyToAVerifiedServer(t *testing.T) {
+	ca := newAuthority(t)
+	certificate := ca.issue(t, "127.0.0.1")
+	clearText := &pgproto3.AuthenticationCleartextPassword{}
+	md5 := &pgproto3.AuthenticationMD5Password{Salt: [4]byte{1, 2, 3, 4}}
+	for name, test := range map[string]struct {
+		mode TLSMode
+		ask  pgproto3.BackendMessage
+		sent bool
+	}{
+		"disable":              {TLSDisable, clearText, false},
+		"require":              {TLSRequire, clearText, false},
+		"verify-ca":            {TLSVerifyCA, clearText, true},
+		"verify-full":          {TLSVerifyFull, clearText, true},
+		"disable, MD5":         {TLSDisable, md5, true},
+		"require, MD5":         {TLSRequire, md5, true},
+		"require, no password": {TLSRequire, nil, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := newFakeServer(t, &certificate)
+			server.ask = test.ask
+			destination := target("127.0.0.1")
+			destination.Port, destination.TLSMode = server.port, test.mode
+			if test.mode == TLSVerifyCA || test.mode == TLSVerifyFull {
+				destination.CACertificate = ca.pem
+			}
+			_, err := connect(t, NewDialer(nil, nil), destination)
+			refused := test.ask != nil && !test.sent
+			if refused != (category(err) == ClearText) || !refused && err != nil {
+				t.Errorf("error = %v (%v)", err, errors.Unwrap(err))
+			}
+			server.mu.Lock()
+			defer server.mu.Unlock()
+			if (len(server.passwords) > 0) != test.sent || test.ask == md5 && slices.Contains(server.passwords, "hunter2") {
+				t.Errorf("the server got %q", server.passwords)
+			}
+		})
+	}
+}
