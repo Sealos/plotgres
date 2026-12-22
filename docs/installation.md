@@ -353,4 +353,4 @@ Keep the encryption key for as long as you keep a backup.
 
 ## Kubernetes
 
-A Helm chart is in preparation: see [issue #58](https://github.com/Sealos/plotgres/issues/58).
+There is a Helm chart. See [Kubernetes](kubernetes.md).

@@ -164,6 +164,14 @@ build: build-web ## Build the binary for this machine's architecture (Linux when
 image: ## Build the container image as plotgres:dev
 	docker build --tag plotgres:dev .
 
+.PHONY: lint-chart
+lint-chart: ## Lint the Helm chart (needs Helm)
+	scripts/lint-chart.sh
+
+.PHONY: test-chart
+test-chart: image ## Test the Helm chart in a new kind cluster (needs Helm, kubectl and kind)
+	scripts/test-chart.sh plotgres:dev
+
 .PHONY: smoke-test
 smoke-test: image ## Test the container image against a fresh PostgreSQL
 	scripts/smoke-test.sh plotgres:dev
