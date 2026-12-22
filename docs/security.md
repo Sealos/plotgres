@@ -150,6 +150,7 @@ Some things remain that the query does not show. The role can change its own pas
 - **Sessions** end after 7 days without use, and 30 days after signing in. An administrator can deactivate a user, which ends their sessions. The database holds only a hash of each session token.
 - **Guessing passwords** gets slower after several failed attempts, for each address and for each account. No account is ever locked. An attacker with very many addresses can still keep sign-in busy. The limits are in [Development](development.md#users-and-sessions).
 - **The first administrator** needs a one-time token from the log.
+- **The audit log** says who signed in, who changed users, access and connections, and who exported or deleted something. Administrators find it under **Activity**, with all queries and those that run now. It does not contain passwords, and of a changed connection only which fields changed. An administrator of PostgreSQL can change it, so copy it elsewhere if you need proof against them. [How long it is kept](configuration.md#history-and-audit-log) is a setting.
 - **Requests from other sites** are refused, and the browser may load only files that come from Plotgres itself.
 - **The container** runs as an unprivileged user, has no shell, and works with a read-only file system.
 

@@ -55,6 +55,8 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/parameters` | `{{name}}` in SQL, and the validation of values |
 | `internal/questions`, `internal/dashboards` | Saved questions and dashboards |
 | `internal/runs` | Running queries over HTTP, CSV export and the history |
+| `internal/audit` | Audit events: recording and listing them |
+| `internal/retention` | The job that deletes old records |
 | `internal/store` | Metadata database: connection pool and migrations |
 | `internal/catalog` | What a connection's role can read: tables, columns, types, keys, the cache of it and its routes |
 | `internal/builder` | Turns the definition of a visual question into SQL |
@@ -75,6 +77,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `web/src/session` | Setup, sign-in, the signed-in user and unsaved work |
 | `web/src/connections`, `web/src/questions`, `web/src/dashboards` | The pages of each area, connected to the API |
 | `web/src/users`, `web/src/account` | The administration of users, and what everyone changes about themselves |
+| `web/src/activity` | What everybody does and did, for administrators |
 | `web/src/runs` | Running a query and exporting it from the browser, and what an answer is about |
 | `website` | Public website. Its documentation is this folder, `docs` |
 
@@ -113,7 +116,9 @@ server.Route{
 - Request bodies are limited to 1 MiB, or 16 KiB on `Public` routes, and 30 seconds. The server keeps at most 2,000 connections open. To accept another, it closes the one that has been idle longest. If all have a request in progress, new ones wait. A response can last as long as it needs, but each write must finish within 30 seconds. Flush streams with `http.NewResponseController`.
 - To send statements of Plotgres itself to a data server, borrow a session with `query.Manager.Borrow`, which counts within the limits of the connection. SQL that a person wrote always goes through `Execute`.
 - A request that was cut off is logged as `request aborted`, without a status.
-- Logs contain the route pattern, not the path, because paths can contain secrets such as share tokens. Do not log query strings, bodies or credentials.
+- Record what administrators would want to know later with `audit.Record`, in the transaction of the change. A new action needs a kind in `internal/audit/audit.go` and words in `web/src/activity/audit.ts`. Never give it the value of something that can be a secret.
+- A table that only grows needs a `retention.Rule`, see `cmd/plotgres/modules.go`.
+- Logs contain the route pattern, not the path, because paths can contain secrets such as share tokens. Do not log query strings, bodies, credentials, SQL or values. `TestSecretsStayOutOfLogsAndEvents` sends a marker through the main flows and looks for it: add new flows there.
 
 ## Users and sessions
 
@@ -215,6 +220,7 @@ Never use `now()` or `random()` there. Changing existing data can break tests th
 - Unsaved SQL and unsaved changes of a dashboard stay in the session storage of the tab, see `useKeepDraft` and `session/drafts.ts`. They are removed on saving, on discarding and on signing out. If the question or the dashboard was deleted or may not be changed any more, `UnsavedSql` and `UnsavedDashboard` offer them as a new one. If the browser cannot store them, a message says so and they stay in memory until the tab is reloaded. Dashboards and other forms also ask before they are left with `useUnsavedChanges`.
 - Hide what the role or the access level does not allow, but only as a courtesy: the server decides.
 - Cancelling a query closes its connection, which works with any number of instances. `runs/run.ts` reads every result.
+- Show a long list with `PagedView`, which loads more on request.
 - Pages that need the editor, charts or the grid are loaded with `lazy` in `routes.tsx`. The lists and the sign-in are part of the first load.
 - Dashboards are drawn with CSS. Only editing them loads react-grid-layout. It cannot move cards with the keyboard, so `dashboards/layout.ts` does, with the same rules.
 - Colours, spacing and type come from the variables in `web/src/styles/tokens.css`. Each colour has a light and a dark value. The browser follows the system setting unless the user chose a theme. `tokens.test.ts` checks contrast and that chart colours can be told apart with colour vision deficiency.
