@@ -105,8 +105,9 @@ LIMIT $2::pg_catalog.int8`
 // a user asks. After about five seconds, which include waiting for locks, it returns
 // context.DeadlineExceeded.
 //
-// It can run functions that other database users put in a view or a policy. They
-// cannot write, whether or not the caller has a transaction.
+// It can run functions that other database users put in a view or a policy. Their
+// changes to tables are undone, whether or not the caller has a transaction. On
+// PostgreSQL 14 and 15 they can change sequences, if the role may.
 func LoadJSONKeys(ctx context.Context, conn *pgconn.PgConn, schema, table, column string, path []string) (*JSONKeys, error) {
 	// PostgreSQL stops a statement first, which keeps the connection usable. But a
 	// function can catch that, and the limit applies to each statement separately.

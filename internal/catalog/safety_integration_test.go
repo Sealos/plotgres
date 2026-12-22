@@ -28,7 +28,7 @@ func scalar[T any](t *testing.T, conn *pgx.Conn, sql string) T {
 
 // Whoever creates a view or a policy chooses functions that run with the role of
 // the connection.
-func TestJSONKeysCannotWrite(t *testing.T) {
+func TestJSONKeysKeepsRowsAndSettings(t *testing.T) {
 	t.Parallel()
 	admin, databaseURL := database(t, `
 		CREATE TABLE log (id integer);
@@ -74,6 +74,49 @@ func TestJSONKeysCannotWrite(t *testing.T) {
 		if begin == "" {
 			exec(t, admin, "DELETE FROM log")
 		}
+	}
+}
+
+// PostgreSQL 14 and 15 let a function leave read-only mode by resetting the setting.
+// The rollback undoes what it then does to tables, but not to sequences, so only the
+// privileges of the role protect those. Later versions refuse the reset.
+func TestEscapeFromReadOnlyMode(t *testing.T) {
+	t.Parallel()
+	admin, databaseURL := database(t, `
+		CREATE TABLE log (id integer);
+		CREATE SEQUENCE allowed;
+		CREATE SEQUENCE forbidden;
+		CREATE FUNCTION escape(sequence text) RETURNS jsonb LANGUAGE plpgsql AS $$ BEGIN
+			PERFORM set_config('transaction_read_only', NULL, true);
+			INSERT INTO public.log VALUES (1);
+			PERFORM setval(sequence, 100);
+			RETURN '{"a": 1}';
+		END $$;
+		CREATE VIEW changes_allowed AS SELECT escape('public.allowed') AS body;
+		CREATE VIEW changes_forbidden AS SELECT escape('public.forbidden') AS body;`)
+	name := role(t, admin)
+	exec(t, admin, "GRANT SELECT ON changes_allowed, changes_forbidden TO "+name+
+		"; GRANT INSERT ON log TO "+name+"; GRANT UPDATE ON SEQUENCE allowed TO "+name)
+	canEscape := version(t, admin) < 16
+
+	for _, transaction := range [][2]string{{"", ""}, {"BEGIN", "COMMIT"}} {
+		begin, commit := transaction[0], transaction[1]
+		exec(t, admin, "SELECT setval('allowed', 1)")
+		conn := connect(t, databaseURL, "role", name)
+		exec(t, conn, begin)
+		_, err := LoadJSONKeys(t.Context(), conn.PgConn(), "public", "changes_allowed", "body", nil)
+		equal(t, begin+": escaped", err == nil, canEscape)
+		_, err = LoadJSONKeys(t.Context(), conn.PgConn(), "public", "changes_forbidden", "body", nil)
+		equal(t, begin+": changed a sequence without the privilege", err == nil, false)
+		exec(t, conn, commit)
+
+		want := int64(1)
+		if canEscape {
+			want = 100
+		}
+		equal(t, begin+": allowed sequence", scalar[int64](t, admin, "SELECT last_value FROM allowed"), want)
+		equal(t, begin+": forbidden sequence", scalar[int64](t, admin, "SELECT last_value FROM forbidden"), int64(1))
+		equal(t, begin+": rows written", scalar[int](t, admin, "SELECT count(*) FROM log"), 0)
 	}
 }
 

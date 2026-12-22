@@ -29,14 +29,16 @@ func timeLimit(limit time.Duration) string {
 		max(limit.Milliseconds(), 1)) // Zero would mean no limit.
 }
 
-// readOnly runs fn where nothing can be written, with settings that end with it.
-// Reading a view or a table with row-level security runs functions that other
-// database users chose, with the privileges of the connection's role.
+// readOnly runs fn in a read-only transaction that is rolled back, with settings
+// that end with it. Reading a view or a table with row-level security runs functions
+// that other database users chose, with the privileges of the connection's role.
+// On PostgreSQL 14 and 15 such a function can leave read-only mode. The rollback then
+// undoes its changes to tables, but not to sequences: only the privileges of the role
+// prevent those. See docs/adr/0005.
 //
 // In a transaction of the caller it uses a savepoint: rolling back to it restores
-// every setting, and the transaction survives an error. PostgreSQL does not allow
-// going back to read-write inside a savepoint. Without a transaction it uses its
-// own, with one snapshot for all statements.
+// every setting, and the transaction survives an error. Without a transaction it uses
+// its own, with one snapshot for all statements.
 func readOnly(ctx context.Context, conn *pgconn.PgConn, settings string, fn func() error) (err error) {
 	begin, end := "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY", "ROLLBACK"
 	if conn.TxStatus() != 'I' {
