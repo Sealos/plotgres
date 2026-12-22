@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -34,8 +35,22 @@ func WriteError(w http.ResponseWriter, r *http.Request, status int, code, messag
 	WriteJSON(w, status, errorBody{errorDetail{code, message, requestID(r.Context())}})
 }
 
-// WriteFailure reports an unexpected error: the cause goes to the log only.
+// APIError is an expected failure and how to answer it.
+type APIError struct {
+	Status        int
+	Code, Message string
+}
+
+func (e *APIError) Error() string { return e.Message }
+
+// WriteFailure answers a request that failed. An APIError says how. The cause of
+// any other error goes to the log only.
 func WriteFailure(w http.ResponseWriter, r *http.Request, logger *slog.Logger, err error) {
+	var expected *APIError
+	if errors.As(err, &expected) {
+		WriteError(w, r, expected.Status, expected.Code, expected.Message)
+		return
+	}
 	// A client that left does not need an answer, and is not a fault.
 	if r.Context().Err() == nil {
 		logger.LogAttrs(r.Context(), slog.LevelError, "request failed", append(RequestAttrs(r.Context()), slog.Any("error", err))...)
