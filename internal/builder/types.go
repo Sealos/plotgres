@@ -18,6 +18,8 @@ type valueType struct {
 	elementName string
 	values      []string
 	domain      bool
+	// nondeterministic is about the collation of the column.
+	nondeterministic bool
 }
 
 // Names of types that need special treatment.
@@ -53,6 +55,8 @@ func columnType(c *catalog.Catalog, column catalog.Column) valueType {
 		elementName: t.ElementType,
 		values:      t.Values,
 		domain:      t.Base != "",
+
+		nondeterministic: column.NondeterministicCollation,
 	}
 }
 

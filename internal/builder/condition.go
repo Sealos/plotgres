@@ -125,10 +125,14 @@ func daySQL(expression string, f Filter) []any {
 
 // matchSQL looks for a text inside another, ignoring case. A parameter is compared with
 // the same operator as a fixed value, which takes lower case from the collation of the
-// column for both sides. PostgreSQL refuses it if that is not deterministic.
+// column for both sides.
 func matchSQL(expression string, t valueType, f Filter) []any {
 	if t.name != typeText && t.name != typeVarchar {
 		expression += "::text" // Without it, the padding of character(n) is part of the value.
+	}
+	if t.nondeterministic {
+		// PostgreSQL has no ILIKE for these. The default of the database is never one.
+		expression += ` COLLATE "default"`
 	}
 	anyStart, anyEnd := f.Operator != StartsWith, f.Operator != EndsWith
 	var pattern []any

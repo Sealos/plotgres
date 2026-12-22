@@ -93,16 +93,17 @@ func TestTextFilters(t *testing.T) {
 func TestTextFiltersWithCollations(t *testing.T) {
 	t.Parallel()
 	conn, c := database(t, `
+		CREATE COLLATION any_accent (provider = icu, locale = 'und-u-ks-level1', deterministic = false);
 		CREATE DOMAIN turkish AS text COLLATE "tr-x-icu";
 		CREATE TABLE facts (id integer PRIMARY KEY, tr text COLLATE "tr-x-icu", el varchar(20) COLLATE "el-x-icu",
-			ascii text COLLATE "C", domain turkish, code char(5) COLLATE "tr-x-icu")`)
+			ascii text COLLATE "C", domain turkish, code char(5) COLLATE "tr-x-icu", loose text COLLATE any_accent)`)
 	words := []string{"I", "ı", "İ", "i", "DIŞ", "dış", "diş", "É", "é", "ΟΔΟΣ", "οδος", "οδοσ", "Σ", `0%_\!`, "!", `\`}
 	for i, word := range words {
-		if _, err := conn.Exec(t.Context(), "INSERT INTO facts SELECT $1, w, w, w, w, w FROM (SELECT $2::text) w(w)", i, word); err != nil {
+		if _, err := conn.Exec(t.Context(), "INSERT INTO facts SELECT $1, w, w, w, w, w, w FROM (SELECT $2::text) w(w)", i, word); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for _, column := range []string{"tr", "el", "ascii", "domain", "code"} {
+	for _, column := range []string{"tr", "el", "ascii", "domain", "code", "loose"} {
 		for _, operator := range []Operator{Contains, NotContains, StartsWith, EndsWith} {
 			for _, word := range words {
 				d := Definition{
@@ -115,6 +116,9 @@ func TestTextFiltersWithCollations(t *testing.T) {
 				equal(t, column+" "+string(operator)+" "+word, flat(answer(t, conn, c, d, map[string]string{"p": word})), fixed)
 				if column == "tr" && operator == Contains && word == "I" {
 					equal(t, "Turkish I", fixed, "0, 1, 4, 5")
+				}
+				if column == "loose" && operator == EndsWith && word == "é" {
+					equal(t, "case is ignored, accents are not", fixed, "7, 8")
 				}
 			}
 		}

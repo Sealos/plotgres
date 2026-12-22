@@ -10,8 +10,9 @@
 //   - "Is not", "is none of", "does not contain" and "does not include" keep rows
 //     without a value: a customer without a country is not from Italy. SQL alone
 //     would drop them. Every other filter except "is empty" drops them.
-//   - Text comparison is that of the column, so usually exact. Contains, starts with and ends with ignore case, and
-//     have no special characters.
+//   - Text comparison is that of the column, so usually exact. Contains, starts with and
+//     ends with ignore case, and have no special characters. They do not ignore more,
+//     such as accents, even if the collation of the column does.
 //   - A date compared with a column that also has a time means the whole day, in the
 //     time zone of the session. "Until 31 January" includes that evening. Where clocks
 //     go back at midnight, as in Cuba, the repeated hour before it is filtered as part of
