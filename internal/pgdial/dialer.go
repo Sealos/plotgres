@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -93,6 +94,22 @@ func (d *Dialer) resolve(ctx context.Context, host string) ([]string, error) {
 		return nil, &Error{Category: NameResolution, err: errors.New("the name has no address")}
 	}
 	return checked, nil
+}
+
+// Dial connects to something other than PostgreSQL under the same policy. The error is
+// an Error if it has a category.
+func (d *Dialer) Dial(ctx context.Context, host string, port uint16) (net.Conn, error) {
+	addresses, err := d.resolve(ctx, host)
+	if err != nil {
+		return nil, err
+	}
+	for _, address := range addresses {
+		var conn net.Conn
+		if conn, err = d.dial(ctx, "tcp", net.JoinHostPort(address, strconv.Itoa(int(port)))); err == nil {
+			return conn, nil
+		}
+	}
+	return nil, Categorize(err)
 }
 
 // Config returns the settings for pgconn. pgconn also uses them to send cancel

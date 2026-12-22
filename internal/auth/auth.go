@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Sealos/plotgres/internal/audit"
+	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
 )
@@ -30,11 +31,19 @@ type Service struct {
 	accounts  *limiter
 	// attempts holds one element for each attempt in progress.
 	attempts chan struct{}
+	// publicOrigin is what links in messages start with. Nothing of a request is, because
+	// whoever sends it can choose it.
+	publicOrigin string
+	outbox       *delivery.Outbox
+	// resets limits how often one address can ask for a new password.
+	resets    *limiter
+	forgotten chan forgottenPassword
 }
 
-// New returns a Service. publicOrigin is server.Options.PublicOrigin.
-func New(db *pgxpool.Pool, logger *slog.Logger, publicOrigin string) *Service {
-	return &Service{
+// New returns a Service. publicOrigin is server.Options.PublicOrigin. It is required if
+// outbox can send email.
+func New(db *pgxpool.Pool, logger *slog.Logger, publicOrigin string, outbox *delivery.Outbox) *Service {
+	s := &Service{
 		db:        db,
 		logger:    logger,
 		hasher:    newHasher(),
@@ -43,7 +52,16 @@ func New(db *pgxpool.Pool, logger *slog.Logger, publicOrigin string) *Service {
 		addresses: newLimiter(20, time.Second, time.Minute),
 		accounts:  newLimiter(5, 500*time.Millisecond, 8*time.Second),
 		attempts:  make(chan struct{}, parallelAttempts),
+
+		publicOrigin: publicOrigin,
+		outbox:       outbox,
+		resets:       newLimiter(10, 30*time.Second, 10*time.Minute),
+		forgotten:    make(chan forgottenPassword, waitingRequests),
 	}
+	outbox.Compose(delivery.Invitation, s.composeInvitation)
+	outbox.Compose(delivery.PasswordReset, s.composePasswordReset)
+	outbox.Compose(delivery.PasswordForgotten, s.composePasswordForgotten)
+	return s
 }
 
 // Routes returns the endpoints of this package.
@@ -66,6 +84,7 @@ func (s *Service) Routes() []server.Route {
 		// Public, because the token in the body is what identifies the person.
 		{Method: http.MethodPost, Path: "/api/password-link/check", Access: server.Public, Handler: http.HandlerFunc(s.checkPasswordLink)},
 		{Method: http.MethodPost, Path: "/api/password-link", Access: server.Public, Handler: http.HandlerFunc(s.choosePassword)},
+		{Method: http.MethodPost, Path: "/api/password-reset", Access: server.Public, Handler: http.HandlerFunc(s.forgotPassword)},
 
 		{Method: http.MethodGet, Path: "/api/users", Access: server.Administrator, Handler: http.HandlerFunc(s.listUsers)},
 		{Method: http.MethodPost, Path: "/api/users", Access: server.Administrator, Handler: http.HandlerFunc(s.createUser)},
@@ -248,7 +267,7 @@ func (s *Service) changePassword(w http.ResponseWriter, r *http.Request) {
 			if tag.RowsAffected() == 0 {
 				return errInvalidCredentials
 			}
-			if err := revokeSessions(ctx, tx, user.ID); err != nil {
+			if err := revokeAccess(ctx, tx, user.ID); err != nil {
 				return err
 			}
 			if session, err = createSession(ctx, tx, user.ID, newHash); err != nil {

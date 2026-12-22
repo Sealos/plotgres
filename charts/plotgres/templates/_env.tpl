@@ -78,6 +78,39 @@ a test there fails if one is missing. Secret values are only referenced.
   value: {{ . | quote }}
 {{- end }}
 {{- end }}
+{{- with .Values.smtp }}
+{{- with .host }}
+- name: PLOTGRES_SMTP_HOST
+  value: {{ . | quote }}
+{{- end }}
+{{- with .port }}
+- name: PLOTGRES_SMTP_PORT
+  value: {{ int64 . | quote }}
+{{- end }}
+{{- with .tls }}
+- name: PLOTGRES_SMTP_TLS
+  value: {{ . | quote }}
+{{- end }}
+{{- with .from }}
+- name: PLOTGRES_SMTP_FROM
+  value: {{ . | quote }}
+{{- end }}
+{{- with .allowedDomains }}
+- name: PLOTGRES_SMTP_ALLOWED_DOMAINS
+  value: {{ join "," . | quote }}
+{{- end }}
+{{- with .username }}
+- name: PLOTGRES_SMTP_USERNAME
+  value: {{ . | quote }}
+{{- end }}
+{{- if .passwordFile }}
+- name: PLOTGRES_SMTP_PASSWORD_FILE
+  value: {{ .passwordFile | quote }}
+{{- else if or .password .passwordSecret.name }}
+- name: PLOTGRES_SMTP_PASSWORD
+  {{- include "plotgres.secretRef" (list .passwordSecret $secret "PLOTGRES_SMTP_PASSWORD") | nindent 2 }}
+{{- end }}
+{{- end }}
 {{- with .Values.extraEnv }}
 {{ toYaml . }}
 {{- end }}
@@ -101,6 +134,14 @@ PLOTGRES_HISTORY_MAX_ROWS: settings.historyMaxRows
 PLOTGRES_AUDIT_DAYS: settings.auditDays
 PLOTGRES_LOG_LEVEL: settings.logLevel
 PLOTGRES_LISTEN_ADDRESS: settings.listenAddress
+PLOTGRES_SMTP_HOST: smtp.host
+PLOTGRES_SMTP_PORT: smtp.port
+PLOTGRES_SMTP_TLS: smtp.tls
+PLOTGRES_SMTP_FROM: smtp.from
+PLOTGRES_SMTP_ALLOWED_DOMAINS: smtp.allowedDomains
+PLOTGRES_SMTP_USERNAME: smtp.username
+PLOTGRES_SMTP_PASSWORD: smtp.password or smtp.passwordSecret
+PLOTGRES_SMTP_PASSWORD_FILE: smtp.passwordFile
 {{- end }}
 
 {{- define "plotgres.databaseURL" -}}

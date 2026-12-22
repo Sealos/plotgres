@@ -1,0 +1,331 @@
+// Package delivery sends messages to people, in the background and with retries. It
+// knows neither what they are about nor how they travel: a Composer writes a message at
+// the moment when it is sent, and a Channel sends it.
+package delivery
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Sealos/plotgres/internal/retention"
+	"github.com/Sealos/plotgres/internal/store"
+)
+
+const (
+	// pollInterval is how soon an instance finds what is due for another attempt, or what
+	// another instance left. New messages wake the instance that has the request.
+	pollInterval = 30 * time.Second
+	// pause limits how fast an instance sends, so that no server takes it for a source of spam.
+	pause = time.Second
+	// sendTimeout ends before the claim, so that no two instances send the same message.
+	sendTimeout = 45 * time.Second
+	claimTime   = 2 * time.Minute
+	stepTimeout = 15 * time.Second
+	// maxReason is the length of a stored reason, which can come from another server.
+	maxReason = 500
+	keptDays  = 30
+)
+
+// delays between the attempts. The last one repeats until the message expires.
+var delays = []time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute, time.Hour, 3 * time.Hour}
+
+// Message is what to say, in a form that each channel can show in its own way. All of it
+// is plain text, which the channel escapes.
+type Message struct {
+	Title      string
+	Paragraphs []string
+	Link       *Link
+	// Note is less important than the rest.
+	Note string
+}
+
+// Link is something to open.
+type Link struct{ Label, URL string }
+
+// Channel is a way to send messages.
+type Channel interface {
+	Name() string
+	// Accepts reports whether messages may go to this recipient.
+	Accepts(recipient string) bool
+	// Send returns an Error if it can say what is wrong.
+	Send(ctx context.Context, recipient string, message Message) error
+}
+
+// Email is the name of a channel.
+const Email = "email"
+
+// Error is a failed attempt. Reason is shown to administrators, so it has no secret.
+type Error struct {
+	Reason string
+	// Permanent means that another attempt cannot help.
+	Permanent bool
+}
+
+func (e *Error) Error() string { return e.Reason }
+
+// Kind is the reason for a message.
+type Kind string
+
+// The values are stored in the metadata database. Each one also needs a Composer, and
+// words in web/src/settings/deliveries.ts.
+const (
+	Invitation        Kind = "invitation"         // to a user without a password
+	PasswordReset     Kind = "password_reset"     // by an administrator
+	PasswordForgotten Kind = "password_forgotten" // asked for at the sign-in
+)
+
+// Request is a message to be sent.
+type Request struct {
+	Channel   string
+	Kind      Kind
+	UserID    string
+	Recipient string
+	// Within is how long attempts make sense.
+	Within time.Duration
+}
+
+// Composer writes a message in a transaction that is committed before the message is
+// sent. It returns ErrObsolete if nobody needs it any more. It must first lock whatever
+// the callers of Cancel lock, so that a message is either cancelled or written, never both.
+type Composer func(ctx context.Context, tx pgx.Tx, userID, recipient string) (Message, error)
+
+// ErrObsolete cancels a message.
+var ErrObsolete = errors.New("the message is not needed any more")
+
+// Outbox stores messages and sends them.
+type Outbox struct {
+	db        *pgxpool.Pool
+	logger    *slog.Logger
+	channels  map[string]Channel
+	composers map[Kind]Composer
+	wake      map[string]chan struct{}
+	pause     time.Duration
+}
+
+// New returns an Outbox for the channels that are configured.
+func New(db *pgxpool.Pool, logger *slog.Logger, channels ...Channel) *Outbox {
+	o := &Outbox{db: db, logger: logger, channels: map[string]Channel{}, composers: map[Kind]Composer{}, wake: map[string]chan struct{}{}, pause: pause}
+	for _, channel := range channels {
+		o.channels[channel.Name()] = channel
+		o.wake[channel.Name()] = make(chan struct{}, 1)
+	}
+	return o
+}
+
+// Compose sets who writes the messages of a kind. It must be called before Run.
+func (o *Outbox) Compose(kind Kind, composer Composer) { o.composers[kind] = composer }
+
+// Has reports whether a channel is configured.
+func (o *Outbox) Has(channel string) bool { return o.channels[channel] != nil }
+
+// Accepts reports whether a channel is configured and may send to this recipient.
+func (o *Outbox) Accepts(channel, recipient string) bool {
+	c := o.channels[channel]
+	return c != nil && c.Accepts(recipient)
+}
+
+// Add stores a message in the transaction of what it is about. Call Wake after the commit.
+func (o *Outbox) Add(ctx context.Context, tx pgx.Tx, r Request) error {
+	_, err := tx.Exec(ctx, `
+		INSERT INTO plotgres.deliveries (channel, kind, user_id, recipient, expires_at) VALUES ($1, $2, $3, $4, now() + $5::interval)`,
+		r.Channel, r.Kind, r.UserID, r.Recipient, r.Within)
+	if err != nil {
+		return fmt.Errorf("add a delivery: %w", err)
+	}
+	return nil
+}
+
+// Cancel ends the messages about a user that are still waiting.
+func Cancel(ctx context.Context, tx pgx.Tx, userID string) error {
+	_, err := tx.Exec(ctx, `
+		UPDATE plotgres.deliveries SET status = 'cancelled', finished_at = now() WHERE user_id = $1 AND status = 'waiting'`, userID)
+	if err != nil {
+		return fmt.Errorf("cancel deliveries: %w", err)
+	}
+	return nil
+}
+
+// Wake makes this instance look for new messages now.
+func (o *Outbox) Wake(channel string) {
+	select {
+	case o.wake[channel] <- struct{}{}:
+	default: // It is awake, or the channel is not configured.
+	}
+}
+
+// Run sends messages until ctx ends. Every instance can run it. Without a channel it
+// ends at once.
+func (o *Outbox) Run(ctx context.Context) {
+	var wg sync.WaitGroup
+	for name, channel := range o.channels {
+		wg.Go(func() { o.serve(ctx, channel, o.wake[name]) })
+	}
+	wg.Wait()
+}
+
+func (o *Outbox) serve(ctx context.Context, channel Channel, wake <-chan struct{}) {
+	ticker := time.NewTicker(pollInterval)
+	defer ticker.Stop()
+	for {
+		found, err := o.next(ctx, channel)
+		if err != nil && ctx.Err() == nil {
+			o.logger.LogAttrs(ctx, slog.LevelError, "messages could not be delivered", slog.String("channel", channel.Name()), slog.Any("error", err))
+		}
+		if found && err == nil {
+			select {
+			case <-time.After(o.pause):
+				continue
+			case <-ctx.Done():
+				return
+			}
+		}
+		select {
+		case <-wake:
+		case <-ticker.C:
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+// claimed is a message that this instance sends. attempt tells it from later claims, in
+// case this one takes too long.
+type claimed struct {
+	id, userID, recipient string
+	kind                  Kind
+	attempt               int
+	expired               bool
+}
+
+// next sends the message that is due for the longest time, if there is one. An instance
+// that dies meanwhile leaves it to be claimed again, so in rare cases it is sent twice.
+func (o *Outbox) next(ctx context.Context, channel Channel) (found bool, err error) {
+	d, err := o.claim(ctx, channel)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("claim a delivery: %w", err)
+	}
+	if d.expired {
+		return true, o.update(ctx, `
+			UPDATE plotgres.deliveries SET status = 'failed', finished_at = now(), error = coalesce(error, 'It could not be sent in time.')
+			WHERE id = $1 AND attempts = $2 AND status = 'waiting'`, d.id, d.attempt)
+	}
+	message, err := o.compose(ctx, d)
+	if err == nil {
+		sending, cancel := context.WithTimeout(ctx, sendTimeout)
+		err = channel.Send(sending, d.recipient, message)
+		cancel()
+	}
+	switch {
+	case err == nil:
+		o.logger.LogAttrs(ctx, slog.LevelInfo, "message sent", d.attrs()...)
+		// Also while the server stops, so that it is not sent again.
+		return true, o.finish(context.WithoutCancel(ctx), d, "sent")
+	case ctx.Err() != nil:
+		return true, ctx.Err() // An instance goes on when the claim ends.
+	case errors.Is(err, ErrObsolete):
+		return true, o.finish(ctx, d, "cancelled")
+	default:
+		return true, o.fail(ctx, d, err)
+	}
+}
+
+func (d claimed) attrs() []slog.Attr {
+	return []slog.Attr{slog.String("delivery_id", d.id), slog.String("kind", string(d.kind)), slog.String("user_id", d.userID), slog.Int("attempt", d.attempt)}
+}
+
+func (o *Outbox) claim(ctx context.Context, channel Channel) (d claimed, err error) {
+	ctx, cancel := context.WithTimeout(ctx, stepTimeout)
+	defer cancel()
+	err = store.InTx(ctx, o.db, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `
+			WITH due AS MATERIALIZED (
+				SELECT id FROM plotgres.deliveries
+				WHERE status = 'waiting' AND channel = $1 AND next_attempt_at <= now()
+				ORDER BY next_attempt_at LIMIT 1 FOR UPDATE SKIP LOCKED)
+			UPDATE plotgres.deliveries d SET attempts = attempts + 1, next_attempt_at = now() + $2::interval
+			FROM due WHERE d.id = due.id
+			RETURNING d.id, d.user_id, d.recipient, d.kind, d.attempts, d.expires_at <= now()`, channel.Name(), claimTime).
+			Scan(&d.id, &d.userID, &d.recipient, &d.kind, &d.attempt, &d.expired)
+	})
+	return d, err
+}
+
+func (o *Outbox) compose(ctx context.Context, d claimed) (message Message, err error) {
+	composer := o.composers[d.kind]
+	if composer == nil {
+		// A newer version made it, and its instances know what to say.
+		return Message{}, &Error{Reason: "This version of Plotgres does not know this kind of message."}
+	}
+	ctx, cancel := context.WithTimeout(ctx, stepTimeout)
+	defer cancel()
+	err = store.InTx(ctx, o.db, func(tx pgx.Tx) error {
+		if message, err = composer(ctx, tx, d.userID, d.recipient); err != nil {
+			return err
+		}
+		// Only now, because the composer waited for whoever was about to cancel it.
+		var waiting bool
+		err := tx.QueryRow(ctx, "SELECT status = 'waiting' AND attempts = $2 FROM plotgres.deliveries WHERE id = $1", d.id, d.attempt).Scan(&waiting)
+		if err == nil && !waiting {
+			return ErrObsolete
+		}
+		return err
+	})
+	if err != nil {
+		return Message{}, err
+	}
+	return message, nil
+}
+
+func (o *Outbox) fail(ctx context.Context, d claimed, cause error) error {
+	failure := new(Error)
+	level := slog.LevelWarn
+	if !errors.As(cause, &failure) {
+		failure = &Error{Reason: "Something went wrong. The server log has the details."}
+		level = slog.LevelError
+	}
+	o.logger.LogAttrs(ctx, level, "message not sent", append(d.attrs(), slog.Any("error", cause))...)
+	reason := failure.Reason
+	if runes := []rune(reason); len(runes) > maxReason {
+		reason = string(runes[:maxReason]) + "…"
+	}
+	delay := delays[min(d.attempt, len(delays))-1]
+	return o.update(ctx, `
+		UPDATE plotgres.deliveries SET error = $4, next_attempt_at = now() + $5::interval,
+			status = CASE WHEN $3 OR now() + $5::interval >= expires_at THEN 'failed' ELSE 'waiting' END,
+			finished_at = CASE WHEN $3 OR now() + $5::interval >= expires_at THEN now() END
+		WHERE id = $1 AND attempts = $2 AND status = 'waiting'`, d.id, d.attempt, failure.Permanent, reason, delay)
+}
+
+func (o *Outbox) finish(ctx context.Context, d claimed, status string) error {
+	return o.update(ctx, `
+		UPDATE plotgres.deliveries SET status = $3, finished_at = now(), error = NULL
+		WHERE id = $1 AND attempts = $2 AND status = 'waiting'`, d.id, d.attempt, status)
+}
+
+func (o *Outbox) update(ctx context.Context, sql string, args ...any) error {
+	ctx, cancel := context.WithTimeout(ctx, stepTimeout)
+	defer cancel()
+	err := store.InTx(ctx, o.db, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, sql, args...)
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("record a delivery: %w", err)
+	}
+	return nil
+}
+
+// Retention returns how long messages are listed.
+func Retention() retention.Rule {
+	return retention.Rule{Name: "deliveries", Table: "plotgres.deliveries", Time: "created_at", Days: keptDays}
+}
