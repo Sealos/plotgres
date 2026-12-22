@@ -1,0 +1,499 @@
+// Package connections owns the databases that Plotgres can query: their settings,
+// their encrypted passwords and who may use them.
+package connections
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/config"
+	"github.com/Sealos/plotgres/internal/pgdial"
+	"github.com/Sealos/plotgres/internal/query"
+	"github.com/Sealos/plotgres/internal/secret"
+	"github.com/Sealos/plotgres/internal/server"
+	"github.com/Sealos/plotgres/internal/store"
+)
+
+const (
+	maxPasswordLength    = 1000
+	maxCertificateLength = 200_000
+	bytesPerMegabyte     = 1_000_000
+)
+
+// Service manages connections in the metadata database.
+type Service struct {
+	db      *pgxpool.Pool
+	logger  *slog.Logger
+	keys    *secret.Keyring
+	queries *query.Manager
+	tests   *testLimiter
+}
+
+// New returns a Service. It tells queries when a connection changes.
+func New(db *pgxpool.Pool, logger *slog.Logger, keys *secret.Keyring, queries *query.Manager) *Service {
+	return &Service{db: db, logger: logger, keys: keys, queries: queries, tests: newTestLimiter()}
+}
+
+// Routes returns the endpoints of this package.
+func (s *Service) Routes() []server.Route {
+	return []server.Route{
+		{Method: http.MethodGet, Path: "/api/connections", Access: server.SignedIn, Handler: http.HandlerFunc(s.list)},
+		{Method: http.MethodPost, Path: "/api/connections", Access: server.Administrator, Handler: http.HandlerFunc(s.create)},
+		{Method: http.MethodPost, Path: "/api/connections/test", Access: server.Administrator, Handler: http.HandlerFunc(s.testUnsaved)},
+		{Method: http.MethodGet, Path: "/api/connections/{id}", Access: server.SignedIn, Handler: http.HandlerFunc(s.get)},
+		{Method: http.MethodPut, Path: "/api/connections/{id}", Access: server.Administrator, Handler: http.HandlerFunc(s.update)},
+		{Method: http.MethodDelete, Path: "/api/connections/{id}", Access: server.Administrator, Handler: http.HandlerFunc(s.delete)},
+		{Method: http.MethodPost, Path: "/api/connections/{id}/test", Access: server.Administrator, Handler: http.HandlerFunc(s.testSaved)},
+		{Method: http.MethodGet, Path: "/api/connections/{id}/grants", Access: server.Administrator, Handler: http.HandlerFunc(s.listGrants)},
+		{Method: http.MethodPut, Path: "/api/connections/{id}/grants/{user_id}", Access: server.Administrator, Handler: http.HandlerFunc(s.setGrant)},
+		{Method: http.MethodDelete, Path: "/api/connections/{id}/grants/{user_id}", Access: server.Administrator, Handler: http.HandlerFunc(s.deleteGrant)},
+	}
+}
+
+// settings are what an administrator chooses, except for the password.
+type settings struct {
+	Host                    string         `json:"host"`
+	Port                    int            `json:"port"`
+	Database                string         `json:"database"`
+	Username                string         `json:"username"`
+	TLSMode                 pgdial.TLSMode `json:"tls_mode"`
+	CACertificate           string         `json:"ca_certificate"`
+	MaxConnections          int            `json:"max_connections"`
+	StatementTimeoutSeconds int            `json:"statement_timeout_seconds"`
+	RowLimit                int            `json:"row_limit"`
+	ByteLimitMegabytes      int            `json:"byte_limit_megabytes"`
+	TimeZone                string         `json:"time_zone"`
+	DefaultAccess           access.Level   `json:"default_access"`
+	ExposeUserIdentity      bool           `json:"expose_user_identity"`
+}
+
+const settingsColumns = `host, port, database, username, tls_mode, ca_certificate, max_connections,
+	statement_timeout_seconds, row_limit, byte_limit_megabytes, time_zone, default_access, expose_user_identity`
+
+// fields are in the order of settingsColumns.
+func (c *settings) fields() []any {
+	return []any{&c.Host, &c.Port, &c.Database, &c.Username, &c.TLSMode, &c.CACertificate, &c.MaxConnections,
+		&c.StatementTimeoutSeconds, &c.RowLimit, &c.ByteLimitMegabytes, &c.TimeZone, &c.DefaultAccess, &c.ExposeUserIdentity}
+}
+
+// input is a connection as an administrator sends it.
+type input struct {
+	Name string `json:"name"`
+	settings
+	// Password is nil to keep the stored one, and empty for none.
+	Password *string `json:"password"`
+}
+
+// record is a connection as it is stored.
+type record struct {
+	ID   string
+	Name string
+	settings
+	password *secret.Encrypted
+	created  time.Time
+	updated  time.Time
+}
+
+const recordColumns = "id, name, password_ciphertext, key_id, created_at, updated_at, " + settingsColumns
+
+func scanRecord(row pgx.CollectableRow) (record, error) {
+	var (
+		c          record
+		ciphertext []byte
+		keyID      *string
+	)
+	err := row.Scan(append([]any{&c.ID, &c.Name, &ciphertext, &keyID, &c.created, &c.updated}, c.fields()...)...)
+	if keyID != nil {
+		c.password = &secret.Encrypted{KeyID: *keyID, Ciphertext: ciphertext}
+	}
+	return c, err
+}
+
+func find(ctx context.Context, db access.DB, id, lock string) (record, error) {
+	rows, _ := db.Query(ctx, "SELECT "+recordColumns+" FROM plotgres.connections WHERE id = $1 "+lock, id)
+	c, err := pgx.CollectExactlyOneRow(rows, scanRecord)
+	return c, notFoundOr(err, "find connection")
+}
+
+func notFoundOr(err error, action string) error {
+	if errors.Is(err, pgx.ErrNoRows) {
+		return access.ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("%s: %w", action, err)
+	}
+	return nil
+}
+
+// binding is what the password of a connection is encrypted with. Changing it
+// needs the password again.
+func (c settings) binding(id string) secret.Binding {
+	return secret.Binding{
+		ConnectionID: id, Host: c.Host, Port: uint16(c.Port), Username: c.Username, //nolint:gosec // Validated.
+		TLSMode: string(c.TLSMode), CACertificate: c.CACertificate,
+	}
+}
+
+func (c settings) target(password config.Secret) pgdial.Target {
+	return pgdial.Target{
+		Host: c.Host, Port: uint16(c.Port), Database: c.Database, Username: c.Username, Password: password, //nolint:gosec // Validated.
+		TLSMode: c.TLSMode, CACertificate: c.CACertificate,
+	}
+}
+
+func (c settings) connection(id string, password config.Secret) query.Connection {
+	return query.Connection{
+		ID:                 id,
+		Target:             c.target(password),
+		MaxConnections:     c.MaxConnections,
+		StatementTimeout:   time.Duration(c.StatementTimeoutSeconds) * time.Second,
+		RowLimit:           int64(c.RowLimit),
+		ByteLimit:          int64(c.ByteLimitMegabytes) * bytesPerMegabyte,
+		TimeZone:           c.TimeZone,
+		ExposeUserIdentity: c.ExposeUserIdentity,
+	}
+}
+
+func (s *Service) decrypt(c record) (config.Secret, error) {
+	if c.password == nil {
+		return config.Secret{}, nil
+	}
+	password, err := s.keys.Decrypt(*c.password, c.binding(c.ID))
+	if err != nil {
+		return config.Secret{}, errors.Join(errPasswordUnreadable, err)
+	}
+	return password, nil
+}
+
+// Load returns a connection that is ready to run queries, or access.ErrNotFound.
+// The caller checks the access of the user.
+func (s *Service) Load(ctx context.Context, id string) (query.Connection, error) {
+	c, err := find(ctx, s.db, id, "")
+	if err != nil {
+		return query.Connection{}, err
+	}
+	password, err := s.decrypt(c)
+	if err != nil {
+		s.logger.LogAttrs(ctx, slog.LevelError, "connection password unreadable", append(server.RequestAttrs(ctx),
+			slog.String("connection_id", id), slog.Any("error", err))...)
+		return query.Connection{}, err
+	}
+	return c.connection(c.ID, password), nil
+}
+
+// validate also puts the input in its canonical form.
+func (s *Service) validate(ctx context.Context, in *input) error {
+	in.Name = strings.TrimSpace(in.Name)
+	if err := server.CheckLine("name", in.Name, 1, 100); err != nil {
+		return err
+	}
+	return s.validateSettings(ctx, in)
+}
+
+func (s *Service) validateSettings(ctx context.Context, in *input) error {
+	for _, number := range []struct {
+		field        string
+		value, least int
+		most         int
+	}{
+		{"port", in.Port, 1, 65535},
+		{"max_connections", in.MaxConnections, 1, 100},
+		{"statement_timeout_seconds", in.StatementTimeoutSeconds, 1, 86400},
+		{"row_limit", in.RowLimit, 1, 500_000},
+		{"byte_limit_megabytes", in.ByteLimitMegabytes, 1, 1000},
+	} {
+		if err := server.CheckNumber(number.field, number.value, number.least, number.most); err != nil {
+			return err
+		}
+	}
+	password := ""
+	if in.Password != nil {
+		password = *in.Password
+	}
+	if err := errors.Join(
+		server.CheckText("password", password, 0, maxPasswordLength),
+		server.CheckText("ca_certificate", in.CACertificate, 0, maxCertificateLength),
+		// PostgreSQL cuts longer names, which would then mean another role or database.
+		server.CheckText("database", in.Database, 1, 63),
+		server.CheckText("username", in.Username, 1, 63),
+	); err != nil {
+		return err
+	}
+	if !in.DefaultAccess.Valid() {
+		return errInvalidAccess
+	}
+	if err := in.target(config.NewSecret([]byte(password))).Validate(); err != nil {
+		return failure(err)
+	}
+	return s.checkTimeZone(ctx, in.TimeZone)
+}
+
+// checkTimeZone asks PostgreSQL, because its list and its rules are the ones that
+// count.
+func (s *Service) checkTimeZone(ctx context.Context, name string) error {
+	if name == "" || server.CheckLine("time_zone", name, 1, 100) != nil {
+		return errInvalidTimeZone
+	}
+	_, err := s.db.Exec(ctx, "SELECT set_config('TimeZone', $1, true)", name)
+	if invalid := new(pgconn.PgError); errors.As(err, &invalid) {
+		return errInvalidTimeZone
+	}
+	if err != nil {
+		return fmt.Errorf("check the time zone: %w", err)
+	}
+	return nil
+}
+
+// summary is what everyone who may use a connection sees.
+type summary struct {
+	ID     string       `json:"id"`
+	Name   string       `json:"name"`
+	Access access.Level `json:"access"`
+}
+
+// details are for administrators only.
+type details struct {
+	settings
+	HasPassword bool      `json:"has_password"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+type body struct {
+	summary
+	*details
+}
+
+func describe(user server.User, c record, level access.Level) body {
+	b := body{summary: summary{c.ID, c.Name, level}}
+	if user.Role == server.RoleAdministrator {
+		b.details = &details{c.settings, c.password != nil, c.created, c.updated}
+	}
+	return b
+}
+
+func (s *Service) list(w http.ResponseWriter, r *http.Request) {
+	ctx, user := r.Context(), server.CurrentUser(r.Context())
+	levels, err := access.All(ctx, s.db, user)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	rows, _ := s.db.Query(ctx, "SELECT "+recordColumns+" FROM plotgres.connections WHERE id = ANY ($1) ORDER BY lower(name), id",
+		levels.Allowing(access.View))
+	records, err := pgx.CollectRows(rows, scanRecord)
+	if err != nil {
+		s.fail(w, r, fmt.Errorf("list connections: %w", err))
+		return
+	}
+	bodies := make([]body, len(records))
+	for i, c := range records {
+		bodies[i] = describe(user, c, levels.Of(c.ID))
+	}
+	server.WriteJSON(w, http.StatusOK, struct {
+		Connections []body `json:"connections"`
+	}{bodies})
+}
+
+func (s *Service) get(w http.ResponseWriter, r *http.Request) {
+	ctx, user := r.Context(), server.CurrentUser(r.Context())
+	c, level, err := func() (c record, level access.Level, err error) {
+		id, err := access.PathID(r, "id")
+		if err != nil {
+			return c, level, err
+		}
+		if level, err = access.On(ctx, s.db, user, id); err != nil {
+			return c, level, err
+		}
+		if err = level.Check(access.View); err != nil {
+			return c, level, err
+		}
+		c, err = find(ctx, s.db, id, "")
+		return c, level, err
+	}()
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	server.WriteJSON(w, http.StatusOK, describe(user, c, level))
+}
+
+func (s *Service) create(w http.ResponseWriter, r *http.Request) {
+	var in input
+	if !server.ReadJSON(w, r, &in) {
+		return
+	}
+	ctx := r.Context()
+	if err := s.validate(ctx, &in); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	var created record
+	err := store.InTx(ctx, s.db, func(tx pgx.Tx) error {
+		// The password is encrypted with the identifier, so that comes first.
+		var id string
+		if err := tx.QueryRow(ctx, "SELECT gen_random_uuid()").Scan(&id); err != nil {
+			return err
+		}
+		c := record{ID: id, Name: in.Name, settings: in.settings}
+		s.setPassword(&c, in.Password)
+		return s.write(ctx, tx, c, &created, `INSERT INTO plotgres.connections (id, name, password_ciphertext, key_id, `+settingsColumns+`)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`)
+	})
+	if err != nil {
+		s.fail(w, r, fmt.Errorf("create connection: %w", err))
+		return
+	}
+	s.info(r, "connection created", slog.String("connection_id", created.ID))
+	server.WriteJSON(w, http.StatusCreated, describe(server.CurrentUser(ctx), created, access.SQL))
+}
+
+// write runs a statement whose parameters are the columns of c.
+func (s *Service) write(ctx context.Context, tx pgx.Tx, c record, written *record, sql string) error {
+	var (
+		ciphertext []byte
+		keyID      *string
+	)
+	if c.password != nil {
+		ciphertext, keyID = c.password.Ciphertext, &c.password.KeyID
+	}
+	rows, _ := tx.Query(ctx, sql+" RETURNING "+recordColumns, append([]any{c.ID, c.Name, ciphertext, keyID}, c.fields()...)...)
+	var err error
+	*written, err = pgx.CollectExactlyOneRow(rows, scanRecord)
+	return err
+}
+
+// setPassword encrypts a password for the settings that c has now.
+func (s *Service) setPassword(c *record, password *string) {
+	c.password = nil
+	if password != nil && *password != "" {
+		encrypted := s.keys.Encrypt(config.NewSecret([]byte(*password)), c.binding(c.ID))
+		c.password = &encrypted
+	}
+}
+
+func (s *Service) update(w http.ResponseWriter, r *http.Request) {
+	var in input
+	if !server.ReadJSON(w, r, &in) {
+		return
+	}
+	ctx := r.Context()
+	updated, err := func() (updated record, err error) {
+		id, err := access.PathID(r, "id")
+		if err != nil {
+			return updated, err
+		}
+		if err := s.validate(ctx, &in); err != nil {
+			return updated, err
+		}
+		err = store.InTx(ctx, s.db, func(tx pgx.Tx) error {
+			c, err := find(ctx, tx, id, "FOR UPDATE")
+			if err != nil {
+				return err
+			}
+			if in.Password == nil {
+				err = checkBinding(c, in.settings)
+			}
+			if err != nil {
+				return err
+			}
+			c.Name, c.settings = in.Name, in.settings
+			if in.Password != nil {
+				s.setPassword(&c, in.Password)
+			} else if err := s.renewKey(&c); err != nil {
+				return err
+			}
+			err = s.write(ctx, tx, c, &updated, `UPDATE plotgres.connections
+				SET (name, password_ciphertext, key_id, updated_at, `+settingsColumns+`)
+					= ($2, $3, $4, now(), $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+				WHERE id = $1`)
+			if err != nil {
+				return fmt.Errorf("update connection: %w", err)
+			}
+			return nil
+		})
+		return updated, err
+	}()
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.queries.CloseConnection(updated.ID)
+	s.info(r, "connection updated", slog.String("connection_id", updated.ID))
+	server.WriteJSON(w, http.StatusOK, describe(server.CurrentUser(ctx), updated, access.SQL))
+}
+
+// checkBinding refuses to use the stored password with other settings, which
+// could send it to someone else's server.
+func checkBinding(c record, changed settings) error {
+	if c.password != nil && c.binding(c.ID) != changed.binding(c.ID) {
+		return errPasswordRequired
+	}
+	return nil
+}
+
+// renewKey encrypts the stored password again if its key was replaced.
+func (s *Service) renewKey(c *record) error {
+	if c.password == nil || !s.keys.Outdated(*c.password) {
+		return nil
+	}
+	password, err := s.decrypt(*c)
+	if err != nil {
+		return err
+	}
+	encrypted := s.keys.Encrypt(password, c.binding(c.ID))
+	c.password = &encrypted
+	return nil
+}
+
+func (s *Service) delete(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	id, err := access.PathID(r, "id")
+	if err == nil {
+		err = store.InTx(ctx, s.db, func(tx pgx.Tx) error {
+			// The lock keeps new questions out until the end.
+			if _, err := find(ctx, tx, id, "FOR UPDATE"); err != nil {
+				return err
+			}
+			var questions int
+			if err := tx.QueryRow(ctx, "SELECT count(*) FROM plotgres.questions WHERE connection_id = $1", id).Scan(&questions); err != nil {
+				return fmt.Errorf("count questions: %w", err)
+			}
+			if questions > 0 {
+				return inUse(questions)
+			}
+			if _, err := tx.Exec(ctx, "DELETE FROM plotgres.connections WHERE id = $1", id); err != nil {
+				return fmt.Errorf("delete connection: %w", err)
+			}
+			return nil
+		})
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.queries.CloseConnection(id)
+	s.info(r, "connection deleted", slog.String("connection_id", id))
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Service) fail(w http.ResponseWriter, r *http.Request, err error) {
+	server.WriteFailure(w, r, s.logger, err)
+}
+
+// info records what an administrator did.
+func (s *Service) info(r *http.Request, event string, attrs ...slog.Attr) {
+	s.logger.LogAttrs(r.Context(), slog.LevelInfo, event, slices.Concat(server.RequestAttrs(r.Context()),
+		[]slog.Attr{slog.String("actor_id", server.CurrentUser(r.Context()).ID)}, attrs)...)
+}
