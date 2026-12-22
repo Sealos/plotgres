@@ -1,10 +1,13 @@
 name: Website
 
-# Runs only for changes to the website and to what it shows. For this reason it
-# must not be a required check: it would never finish for other pull requests.
+# Runs for every pull request, because the documents link to files anywhere in the
+# repository, and renaming one breaks the link. It takes less than a minute, next to
+# the other checks. Only changes to what the website shows publish it.
 on:
   pull_request:
-    paths: &paths
+  push:
+    branches: [master]
+    paths:
       - .github/workflows/website.yml
       - LICENSE
       - Makefile
@@ -13,9 +16,6 @@ on:
       - web/public/icon.svg
       - web/src/styles/tokens.css
       - website/**
-  push:
-    branches: [master]
-    paths: *paths
 
 permissions:
   contents: read
