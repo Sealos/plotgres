@@ -1,0 +1,327 @@
+.shell {
+  --axis: var(--color-control-border);
+
+  display: grid;
+  grid-template:
+    "header" auto
+    "content" 1fr / minmax(0, 1fr);
+  min-height: 100dvh;
+}
+
+.skip {
+  position: fixed;
+  z-index: 10;
+  top: var(--space-2);
+  left: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+.skip:not(:focus) {
+  translate: 0 -200%;
+}
+
+.header {
+  grid-area: header;
+  display: flex;
+  align-items: center;
+  min-height: 3.5rem;
+  padding: 0 var(--space-4);
+}
+
+.home {
+  border-radius: var(--radius-control);
+  color: inherit;
+  text-decoration: none;
+}
+
+.content {
+  grid-area: content;
+  min-width: 0;
+  padding: var(--space-2) var(--space-4) calc(5.5rem + env(safe-area-inset-bottom));
+}
+
+.content:focus {
+  outline: none;
+}
+
+.navigation ul {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-text-muted);
+  font-weight: 550;
+  text-decoration: none;
+}
+
+.item:hover {
+  color: var(--color-text);
+}
+
+.item[aria-current="page"] {
+  color: var(--color-text);
+  font-weight: 650;
+}
+
+/* The tick of each item on the axis. */
+.item::after {
+  position: absolute;
+  background: var(--axis);
+  content: "";
+}
+
+.item[aria-current="page"]::after {
+  background: var(--color-marker);
+}
+
+.account {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+  min-height: var(--control-height);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.account:hover,
+.account[aria-expanded="true"] {
+  background: var(--color-hover);
+}
+
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.identity {
+  display: grid;
+  padding: var(--space-1) var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+  overflow-wrap: anywhere;
+}
+
+.identity strong {
+  color: var(--color-text);
+  font-size: var(--text-body);
+}
+
+.pageHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-5);
+}
+
+.pageHeader p {
+  margin-top: var(--space-1);
+  color: var(--color-text-muted);
+}
+
+.pageActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* Phones: the x axis at the bottom. */
+@media (width < 48rem) {
+  .navigation {
+    position: fixed;
+    z-index: 5;
+    inset: auto 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+    border-top: 1px solid var(--axis);
+    background: var(--color-background);
+  }
+
+  .navigation li {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .item {
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.125rem;
+    min-height: 3.75rem;
+    padding-top: var(--space-1);
+    font-size: var(--text-small);
+  }
+
+  .item:focus-visible {
+    outline-offset: -3px;
+  }
+
+  .item::after {
+    top: 0;
+    left: calc(50% - 0.5px);
+    width: 1px;
+    height: 5px;
+  }
+
+  .item[aria-current="page"]::after {
+    left: calc(50% - 1.5px);
+    width: 3px;
+    height: 9px;
+  }
+
+  .user {
+    position: absolute;
+    top: 0.375rem;
+    right: var(--space-2);
+    max-width: 50%;
+  }
+}
+
+/* Wider: the y axis at the side. */
+@media (width >= 48rem) {
+  .shell {
+    grid-template:
+      "header content" auto
+      "navigation content" 1fr
+      "user content" auto / 6.5rem minmax(0, 1fr);
+  }
+
+  /* One line along the whole height, however long the page is. */
+  .shell::before {
+    grid-row: 1 / -1;
+    grid-column: 1;
+    justify-self: end;
+    width: 1px;
+    background: var(--axis);
+    content: "";
+  }
+
+  .header,
+  .navigation,
+  .user {
+    position: sticky;
+    align-self: start;
+  }
+
+  .header {
+    top: 0;
+    justify-content: center;
+    padding: 0;
+  }
+
+  .header svg {
+    display: none;
+  }
+
+  .navigation {
+    grid-area: navigation;
+    top: 4rem;
+  }
+
+  .navigation ul {
+    flex-direction: column;
+    gap: var(--space-1);
+  }
+
+  .item {
+    flex-direction: column;
+    justify-content: center;
+    gap: var(--space-1);
+    min-height: 3.75rem;
+    font-size: var(--text-small);
+  }
+
+  .item:focus-visible {
+    outline-offset: -4px;
+  }
+
+  .item::after {
+    top: calc(50% - 0.5px);
+    right: 0;
+    width: 6px;
+    height: 1px;
+  }
+
+  .item[aria-current="page"]::after {
+    top: calc(50% - 1.5px);
+    width: 14px;
+    height: 3px;
+  }
+
+  .user {
+    grid-area: user;
+    bottom: 0;
+    align-self: end;
+    padding: var(--space-3) var(--space-2);
+  }
+
+  .account {
+    flex-direction: column;
+    gap: var(--space-1);
+    width: 100%;
+    padding: var(--space-2) 0;
+    font-size: var(--text-small);
+  }
+
+  .name {
+    max-width: 100%;
+  }
+
+  .content {
+    padding: var(--space-5);
+  }
+}
+
+@media (width >= 75rem) {
+  .shell {
+    grid-template-columns: 13rem minmax(0, 1fr);
+  }
+
+  .header {
+    justify-content: start;
+    padding-left: var(--space-5);
+  }
+
+  .header svg {
+    display: block;
+  }
+
+  .item {
+    flex-direction: row;
+    justify-content: start;
+    gap: var(--space-3);
+    min-height: 2.5rem;
+    padding: 0 var(--space-5);
+    font-size: var(--text-body);
+  }
+
+  .user {
+    padding: var(--space-4);
+  }
+
+  .account {
+    flex-direction: row;
+    gap: var(--space-3);
+    padding: 0 var(--space-2);
+    font-size: var(--text-body);
+  }
+
+  .content {
+    padding: var(--space-5) var(--space-6) var(--space-6);
+  }
+}
