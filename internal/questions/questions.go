@@ -3,7 +3,9 @@
 package questions
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -305,13 +307,17 @@ func (in *input) validateQuery() error {
 	return server.Invalid("invalid_kind", "The kind of a question must be sql or builder.")
 }
 
-// compileInput makes sure that a built question works when it is saved. The access of the
-// user comes first, because problems tell what the database has.
+// compileInput makes sure that a built question works when it is saved. If only its name or
+// its chart changes, the database is not asked: it may have changed, or be away. The access
+// of the user comes first, because problems tell what the database has.
 func (s *Service) compileInput(r *http.Request, in input) error {
 	if in.Kind != KindBuilder {
 		return nil
 	}
 	if err := access.Require(r.Context(), s.db, server.CurrentUser(r.Context()), in.ConnectionID, in.Kind.Editing()); err != nil {
+		return err
+	}
+	if asksTheSame, err := s.asksTheSame(r, in); err != nil || asksTheSame {
 		return err
 	}
 	query, err := s.compiler.Compile(r, in.ConnectionID, *in.Definition, in.Parameters)
@@ -330,6 +336,32 @@ func (s *Service) compileInput(r *http.Request, in input) error {
 	}
 	_, err = bind(query, defaults)
 	return err
+}
+
+// asksTheSame reports whether a built question is saved with what it already asks.
+func (s *Service) asksTheSame(r *http.Request, in input) (bool, error) {
+	if r.Method != http.MethodPut {
+		return false, nil // It is a new one.
+	}
+	id, err := access.PathID(r, "id")
+	if err != nil {
+		return false, err
+	}
+	var q Question
+	err = store.InSnapshot(r.Context(), s.db, func(tx pgx.Tx) (err error) {
+		q, _, err = Open(r.Context(), tx, server.CurrentUser(r.Context()), id)
+		return err
+	})
+	if err != nil || q.Kind != KindBuilder {
+		return false, err
+	}
+	// As JSON, in which it does not matter whether an empty list is nil.
+	saved, err := json.Marshal([]any{q.Connection.ID, q.Definition, q.Parameters})
+	if err != nil {
+		return false, err
+	}
+	next, err := json.Marshal([]any{in.ConnectionID, in.Definition, append([]parameters.Parameter{}, in.Parameters...)})
+	return bytes.Equal(saved, next), err
 }
 
 // ParseSQL validates SQL that a person wrote.

@@ -69,7 +69,7 @@ export function ChartPane({ result, label, chart, onChange }: ChartPaneProps) {
           name="chart-x"
           label={slices ? "Slices" : "Horizontal axis"}
           value={spec.x}
-          options={xOptions.map((name) => ({ value: name, label: name }))}
+          options={xOptions.map((name) => ({ value: name, label: name === "" ? "Choose" : name }))}
           onChange={(event) => { change({ x: event.target.value }); }}
         />
         <fieldset className={styles.series} aria-labelledby={`${id}-values`}>

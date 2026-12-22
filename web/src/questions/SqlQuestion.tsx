@@ -156,7 +156,7 @@ export function SqlQuestion(props: QuestionEditorProps) {
           />
         )}
         changed={changed}
-        actions={<QuestionMenu editing={editing} />}
+        actions={<QuestionMenu editing={editing} onStartAgain={() => { setValues({}); }} />}
         tools={<Button variant="quiet" onClick={() => { setDialog("history"); }}>Recent queries</Button>}
         resultActions={
           <Button

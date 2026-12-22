@@ -320,7 +320,7 @@ func (s *Service) run(w http.ResponseWriter, r *http.Request, j job, b *batches,
 		// The schema in memory was older than the change that PostgreSQL noticed.
 		if next, buildErr := j.rebuild(); buildErr != nil {
 			err = buildErr
-			if ctx.Err() == nil {
+			if ctx.Err() == nil && !questions.IsPassing(buildErr) {
 				s.compiler.NotRebuilt(j.connectionID, j.sql)
 			}
 		} else {
@@ -328,6 +328,19 @@ func (s *Service) run(w http.ResponseWriter, r *http.Request, j job, b *batches,
 			if isOutdated(err) {
 				s.compiler.NotRebuilt(j.connectionID, next.SQL)
 			}
+		}
+	} else if j.rebuild != nil && isFailedCast(err) && s.compiler.MayRebuild(j.connectionID, failedCast) {
+		// Usually only the value is wrong, and not the schema. So this happens once for all
+		// questions of the connection, and the error stays if it does not help.
+		next, buildErr := j.rebuild()
+		helped := buildErr == nil && next.SQL != j.sql
+		// If some rows were delivered, only the next run can use the new schema.
+		if helped && summary.Rows == 0 {
+			statement, summary, err = tryStatements(ctx, execution, request, []parameters.Statement{next.Statement}, out)
+			helped = !isFailedCast(err)
+		}
+		if !helped && ctx.Err() == nil && !questions.IsPassing(buildErr) {
+			s.compiler.NotRebuilt(j.connectionID, failedCast)
 		}
 	}
 	err = execution.End(ctx, err)
@@ -382,6 +395,18 @@ func isOutdated(err error) bool {
 	// syntax_error_or_access_rule_violation has undefined and mismatched objects, and
 	// insufficient_privilege. The other is invalid_schema_name.
 	return sql != nil && (strings.HasPrefix(sql.SQLState, "42") || sql.SQLState == "3F000")
+}
+
+// failedCast stands for every statement in which a cast failed, see questions.Compiler.
+const failedCast = "failed cast"
+
+// isFailedCast reports whether a value was no date while the query ran. A filter casts a
+// column of dates, which can have become a text. PostgreSQL accepts such a cast until it
+// reads another text. It also happens to a value inside of JSON.
+func isFailedCast(err error) bool {
+	sql := new(query.SQLError)
+	// invalid_datetime_format and datetime_field_overflow.
+	return errors.As(err, &sql) && !sql.BeforeStart && (sql.SQLState == "22007" || sql.SQLState == "22008")
 }
 
 func principal(userID string) string { return "user:" + userID }

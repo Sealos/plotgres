@@ -1,10 +1,9 @@
 import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import { describeError } from "../api/failures";
 import type { Parameter, Question } from "../api/types";
 import { usePageNavigate } from "../app/late";
 import { BuilderPanel } from "../builder/BuilderPanel";
-import { type Definition, parametersOf } from "../builder/definition";
+import { type Column, type Definition, parametersOf } from "../builder/definition";
 import { SqlPreview } from "../builder/SqlPreview";
 import { useChoices, useCompiled } from "../builder/useBuilder";
 import { canEdit, newQuestionPath } from "../connections/access";
@@ -29,13 +28,14 @@ import {
   emptyBuilderDraft,
   emptyDraft,
   parametersToSend,
+  redefine,
   type SqlDraft,
   toBuilderDraft,
 } from "./draft";
 import { HistoryDialog } from "./HistoryDialog";
 import { QuestionDialogs, QuestionMenu, QuestionSubtitle } from "./QuestionControls";
 import { type QuestionEditorProps, useQuestionDraft } from "./useQuestionDraft";
-import { type NamedChartSpec, renameInChart, suggestChart } from "./visualization";
+import { followColumns, isWhole, type NamedChartSpec, suggestChart } from "./visualization";
 
 /** An answer that took longer is asked for only on request. In milliseconds. */
 const slow = 4000;
@@ -43,6 +43,11 @@ const slow = 4000;
 /** The text of a definition with its parameters, which tells whether an answer is about it. Their labels change nothing. */
 const textOf = (definition: Definition | undefined, parameters: readonly Parameter[]) =>
   definition === undefined ? "" : JSON.stringify([definition, parameters.map((parameter) => ({ ...parameter, label: "" }))]);
+
+const noColumns: readonly Column[] = [];
+
+/** The columns of a definition whose text this is. */
+const columnsIn = (text: string) => (text === "" ? noColumns : (JSON.parse(text) as [Definition])[0].columns);
 
 /** The workspace of a question that this person may build. Its answer follows what they change. */
 export function BuilderQuestion(props: QuestionEditorProps) {
@@ -124,16 +129,27 @@ export function BuilderQuestion(props: QuestionEditorProps) {
     }
   });
 
-  // The name of a column follows what it is, and the chart that somebody chose follows the name.
-  // The draft has both, because the page can be left before the new names are known.
-  const { columnNames: named } = draft;
-  if (compiling.isCurrent && compiled !== undefined && compiled.sql !== null && JSON.stringify(named) !== JSON.stringify(compiled.columns)) {
-    change({ columnNames: compiled.columns, chart: draft.chart && named ? renameInChart(draft.chart, named, compiled.columns) : draft.chart });
-  }
-
   const { execution, outdated } = answerFor(answer, { connectionId, query: text, declarations: used, values });
   const result = resultOf(execution);
-  const suggestion: NamedChartSpec | undefined = result && suggestChart(result.columns);
+  // The rows can be those of an earlier definition, whose columns had other names. The chart
+  // of the draft has the names of now, so it goes through the changes in between.
+  const columns = definition?.columns ?? noColumns;
+  const about = answer.about?.query;
+  const [since, setSince] = useState<{ about: typeof about; steps: readonly (readonly Column[])[] }>({ about, steps: [columns] });
+  if (since.about !== about || since.steps.at(-1) !== columns) {
+    const shown = typeof about === "string" ? columnsIn(about) : columns;
+    const before = since.about === about ? since.steps : [shown];
+    // Nothing is in between if the columns are those of the rows again, however that came about.
+    setSince({ about, steps: JSON.stringify(shown) === JSON.stringify(columns) ? [columns] : [...before, columns] });
+  }
+  const [toShown, toDraft] = useMemo(() => {
+    const through = (steps: typeof since.steps) => (chart: NamedChartSpec | undefined) =>
+      steps.reduce((now, step, index) => followColumns(now, steps[index - 1] ?? step, step), chart);
+    return [through(since.steps.toReversed()), through(since.steps)];
+  }, [since]);
+  const shownChart = useMemo(() => toShown(draft.chart), [toShown, draft.chart]);
+  const suggested = toDraft(result && suggestChart(result.columns));
+  const suggestion = suggested && isWhole(suggested) ? suggested : undefined;
 
   /** Calls `action` if the question works as far as it is known, otherwise says why not. */
   const whenWhole = (action: () => void) => {
@@ -158,24 +174,11 @@ export function BuilderQuestion(props: QuestionEditorProps) {
     });
   };
   const runAgain = () => { whenComplete(run); };
-  // The chart gets the new names of columns from the check of the definition, so saving waits for it.
-  const [wantsSave, setWantsSave] = useState(false);
-  const unchecked = compiling.error === undefined ? (schema.catalog === undefined ? schema.error : undefined) : describeError(compiling.error);
-  const isChecking = definition !== undefined && connection !== undefined && !compiling.isCurrent && unchecked === undefined;
-  const save = () => {
-    if (isChecking) {
-      setWantsSave(true);
-    } else if (definition !== undefined && connection !== undefined && unchecked !== undefined) {
-      toast("error", `The question was not saved, because it could not be checked. ${unchecked}`);
-    } else {
-      whenWhole(editing.save);
-    }
-  };
+  // The server checks the definition once more, so this does not wait for what it says now.
+  const save = () => { whenWhole(editing.save); };
 
-  /** Shows a version without what this person changed. */
-  function show(newest: Question) {
-    editing.load(newest);
-    setView(toBuilderDraft(newest).showAs);
+  /** Forgets the answer and what was entered for it. The next question can mean something else by the same names. */
+  function forget() {
     reset();
     sent.current = undefined;
     setOpenPart(undefined);
@@ -183,17 +186,14 @@ export function BuilderQuestion(props: QuestionEditorProps) {
     setProblems(undefined);
   }
 
+  /** Shows a version without what this person changed. */
+  function show(newest: Question) {
+    editing.load(newest);
+    setView(toBuilderDraft(newest).showAs);
+    forget();
+  }
+
   useLayoutEffect(() => { latest.current = { runAgain, save, readTables: schema.onRefresh }; });
-  useEffect(() => {
-    if (!wantsSave || isChecking) {
-      return undefined;
-    }
-    const timer = window.setTimeout(() => {
-      setWantsSave(false);
-      latest.current?.save();
-    });
-    return () => { window.clearTimeout(timer); };
-  }, [wantsSave, isChecking]);
 
   const mayWriteSql = connection !== undefined && canEdit("sql", connection.access);
   const continueInSql = (sql: string, on: string, settings: Partial<SqlDraft>) => {
@@ -218,7 +218,9 @@ export function BuilderQuestion(props: QuestionEditorProps) {
             latest.current?.runAgain();
           } else if (event.key === "s") {
             event.preventDefault();
-            if (!saving) {
+            if (saving) {
+              toast("error", "An earlier save is still running. Save again when it is done.");
+            } else {
               latest.current?.save();
             }
           }
@@ -235,7 +237,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
             connectionId={connectionId}
             schema={schema}
             definition={definition}
-            onChange={(next) => { change({ definition: next }); }}
+            onChange={(next) => { change(redefine(draft, next)); }}
             declarations={declarations}
             onDeclarationsChange={(next) => {
               setProblems(undefined);
@@ -274,11 +276,11 @@ export function BuilderQuestion(props: QuestionEditorProps) {
         onRun={runAgain}
         onCancel={cancel}
         onSave={save}
-        saving={saving || wantsSave}
+        saving={saving}
         view={view}
         onViewChange={setView}
         chart={(rows) => (
-          <ChartPane result={rows} label={title} chart={draft.chart} onChange={(chart) => { change({ chart, showAs: "chart" }); }} />
+          <ChartPane result={rows} label={title} chart={shownChart} onChange={(chart) => { change({ chart: toDraft(chart), showAs: "chart" }); }} />
         )}
         sql={
           definition === undefined ? undefined : (
@@ -319,7 +321,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
         }
         changed={editing.changed}
         actions={
-          <QuestionMenu editing={editing}>
+          <QuestionMenu editing={editing} onStartAgain={forget}>
             {definition !== undefined && <MenuItem onSelect={() => { setView("sql"); }}>Show the SQL</MenuItem>}
             <MenuItem onSelect={() => { setDialog("history"); }}>Recent queries</MenuItem>
           </QuestionMenu>

@@ -363,48 +363,161 @@ it("asks at once with unsaved work of the same connection", async () => {
 
 const chartOf = (column: string) => ({ ...tableVisualization, type: "bar" as const, x_column: "city", series: [{ column, label: "", color: null }] });
 const byCity = { columns: [{ alias: "orders", column: "city" }, { aggregate: "count", label: "Sales" }] } as const;
-const namesOf = (body: unknown) => ["city", definitionOf(body).columns?.[1]?.label ?? ""];
 
-it("saves the chart with a heading that was changed just before", async () => {
-  server.routes[compile] = (body) => works({ columns: namesOf(body) });
-  server.routes["PUT /api/questions/q1"] = () => Response.json({ ...built(byCity), version: 4 });
-  open({ ...built(byCity), visualization: chartOf("Sales") });
-  await settled();
-  press(/^Number of rows/);
-  const heading = screen.getByLabelText("Heading (optional)");
-  fireEvent.change(heading, { target: { value: "Orders" } });
-  fireEvent.keyDown(heading, { key: "s", ctrlKey: true });
-  await waitFor(() => { expect(server.sent("PUT /api/questions/q1")).toHaveLength(1); });
-  expect(server.sent("PUT /api/questions/q1")).toMatchObject([{ definition: { columns: [{}, { label: "Orders" }] }, visualization: { series: [{ column: "Orders" }] } }]);
-});
+const never = () => new Promise<Response>(() => undefined);
+const put = "PUT /api/questions/q1";
+const charted = () => ({ ...built(byCity), visualization: chartOf("Sales") });
+const rename = (heading: string) => {
+  const field = screen.getByLabelText("Heading (optional)");
+  fireEvent.change(field, { target: { value: heading } });
+  return field;
+};
+const more = async (item: string) => {
+  press("More for this question");
+  fireEvent.click(await screen.findByRole("menuitem", { name: item }));
+};
 
-it("gives the chart the new heading also if the page was left before that was checked", async () => {
-  server.routes[compile] = (body) => works({ columns: namesOf(body) });
-  server.routes["PUT /api/questions/q1"] = () => Response.json({ ...built(byCity), version: 4 });
-  const question = { ...built(byCity), visualization: chartOf("Sales") };
-  const { unmount } = open(question);
-  await settled();
-  press(/^Number of rows/);
-  fireEvent.change(screen.getByLabelText("Heading (optional)"), { target: { value: "Orders" } });
-  unmount();
-  expect(server.sent(compile)).toHaveLength(1);
-  open(question);
-  await waitFor(() => { expect(server.sent(compile)).toHaveLength(2); });
+it("saves what is on the screen in the moment when somebody saves, also while it is being checked", async () => {
+  server.routes[compile] = never;
+  let answer: (response: Response) => void = () => undefined;
+  server.routes[put] = () => new Promise((resolve) => { answer = resolve; });
+  // The heading changes before anything is known about the question.
+  open(charted());
+  fireEvent.click(await screen.findByRole("button", { name: /^Number of rows/ }));
+  fireEvent.keyDown(rename("Orders"), { key: "s", ctrlKey: true });
+  await waitFor(() => { expect(server.sent(put)).toHaveLength(1); });
+  fireEvent.keyDown(rename("Orders of today"), { key: "s", ctrlKey: true });
+  expect(await toast(/An earlier save is still running/)).toBeDefined();
+  const saved = { definition: { columns: [{ alias: "orders", column: "city" }, { aggregate: "count" as const, label: "Orders" }] }, visualization: chartOf("Orders") };
+  expect(server.sent(put)).toMatchObject([saved]);
+  answer(Response.json({ ...charted(), ...built(saved.definition), visualization: saved.visualization, version: 4 }));
+  expect(await toast(/was saved/)).toBeDefined();
+  // What came after it is still there, and not saved.
+  expect(screen.getByText("Not saved")).toBeDefined();
   press("Save");
-  await waitFor(() => { expect(server.sent("PUT /api/questions/q1")).toMatchObject([{ visualization: { series: [{ column: "Orders" }] } }]); });
+  await waitFor(() => { expect(server.sent(put)).toHaveLength(2); });
+  expect(server.sent(put)[1]).toMatchObject({ version: 4, definition: { columns: [{}, { label: "Orders of today" }] }, visualization: chartOf("Orders of today") });
 });
 
-it("does not save what could not be checked, and says so", async () => {
-  server.routes[compile] = (body) => works({ columns: namesOf(body) });
-  open({ ...built(byCity), visualization: chartOf("Sales") });
+it("saves nothing later because of an earlier key, after the changes were given up", async () => {
+  open();
+  fireEvent.keyDown(await screen.findByRole("combobox", { name: "Search tables" }), { key: "Enter" });
+  await screen.findByText("1 row in 0.01 s");
+  server.routes[compile] = never;
+  await pick("Add a filter", /^city/);
+  fireEvent.keyDown(screen.getByRole("button", { name: "Add a filter" }), { key: "s", ctrlKey: true });
+  // It asks for a name at once.
+  expect(await screen.findByRole("dialog", { name: "Save as a new question" })).toBeDefined();
+  press("Cancel");
+  await more("Start again");
+  expect(await screen.findByRole("combobox", { name: "Search tables" })).toBeDefined();
+  expect(screen.queryByText("Choose a table first.")).toBeNull();
+});
+
+it("saves a copy with the headings of the moment", async () => {
+  server.routes["POST /api/questions"] = () => Response.json({ ...charted(), id: "q2" }, { status: 201 });
+  open(charted());
   await settled();
-  server.routes[compile] = () => Response.json({ error: { code: "busy", message: "Too busy." } }, { status: 503 });
+  server.routes[compile] = never;
   press(/^Number of rows/);
-  const heading = screen.getByLabelText("Heading (optional)");
-  fireEvent.change(heading, { target: { value: "Orders" } });
-  fireEvent.keyDown(heading, { key: "s", ctrlKey: true });
-  expect(await toast(/^The question was not saved, because it could not be checked\. .*Too busy/)).toBeDefined();
-  expect(server.sent("PUT /api/questions/q1")).toEqual([]);
+  rename("Orders");
+  await more("Save as a new question");
+  fireEvent.click(await screen.findByRole("button", { name: "Save question" }));
+  await waitFor(() => { expect(server.sent("POST /api/questions")).toMatchObject([{ definition: { columns: [{}, { label: "Orders" }] }, visualization: chartOf("Orders") }]); });
+});
+
+it("leaves it to the server whether a question can be saved that could not be checked here", async () => {
+  server.routes[compile] = () => Response.json({ error: { code: "busy", message: "Too busy." } }, { status: 503 });
+  server.routes[put] = () => Response.json({ ...charted(), name: "Other", version: 4 });
+  open(charted());
+  await screen.findByText(/The question could not be checked/);
+  await more("Name and description");
+  fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "Other" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save question" }));
+  await waitFor(() => { expect(server.sent(put)).toMatchObject([{ name: "Other" }]); });
+  await waitFor(() => { expect(screen.queryByRole("dialog")).toBeNull(); });
+  await pick("Add a group", /^state/);
+  press("Save");
+  await waitFor(() => { expect(server.sent(put)).toHaveLength(2); });
+});
+
+it("goes on drawing the rows of an earlier query after a heading changed", async () => {
+  server.routes[run] = () => ndjson([columnsLine(["city", "text"], ["Sales", "bigint"]), ["Rome", "1"], lastLine]);
+  open(charted());
+  await settled();
+  server.routes[compile] = never;
+  press(/^Number of rows/);
+  rename("Orders");
+  expect(await screen.findByText("Rows of an earlier query")).toBeDefined();
+  expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "Sales" }).checked).toBe(true);
+  expect(screen.queryByRole("checkbox", { name: "Orders" })).toBeNull();
+  // Also after another change.
+  await pick("Add a group", /^state/);
+  expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "Sales" }).checked).toBe(true);
+  // What is chosen for these rows is meant for the columns of now.
+  fireEvent.change(screen.getByRole("combobox", { name: "Chart" }), { target: { value: "line" } });
+  press("Save");
+  await waitFor(() => { expect(server.sent(put)).toMatchObject([{ visualization: { ...chartOf("Orders"), type: "line" } }]); });
+});
+
+const twoSums = { columns: [{ alias: "orders", column: "city" }, { aggregate: "count", label: "A" }, { alias: "orders", column: "id", aggregate: "sum", label: "B" }] } as const;
+/** A is drawn. Then it is called C, and B is called A. */
+async function swapHeadings() {
+  server.routes[run] = () => ndjson([columnsLine(["city", "text"], ["A", "bigint"], ["B", "bigint"]), ["Rome", "1", "2"], lastLine]);
+  open({ ...built(twoSums), visualization: chartOf("A") });
+  await settled();
+  server.routes[compile] = never;
+  press(/^Number of rows/);
+  rename("C");
+  press(/^Sum of id/);
+  rename("A");
+}
+const drawn = () => ["A", "B"].filter((name) => screen.getByRole<HTMLInputElement>("checkbox", { name }).checked);
+
+it("draws the same column after the changes were given up", async () => {
+  await swapHeadings();
+  expect(drawn()).toEqual(["A"]);
+  await more("Discard changes");
+  await waitFor(() => { expect(screen.queryByText("Not saved")).toBeNull(); });
+  expect(drawn()).toEqual(["A"]);
+});
+
+it("draws the same column after the changes were undone by hand", async () => {
+  await swapHeadings();
+  rename("B");
+  press(/^Number of rows/);
+  rename("A");
+  expect(screen.queryByText("Not saved")).toBeNull();
+  expect(drawn()).toEqual(["A"]);
+});
+
+it("asks for another column after the only one that is drawn is gone and another got its heading", async () => {
+  server.routes[run] = (body) => {
+    const names = (definitionOf(body).columns ?? []).map(({ column, label }) => label ?? column ?? "");
+    return ndjson([columnsLine(...names.map((name): [string, string] => [name === "" ? "city" : name, name === "A" || name === "B" ? "bigint" : "text"])), ["Rome", "1", "2"].slice(0, names.length), lastLine]);
+  };
+  open({ ...built(twoSums), visualization: chartOf("A") });
+  await settled();
+  press(/^Remove Number of rows/);
+  press(/^Sum of id/);
+  rename("A");
+  await waitFor(() => { expect(ran().at(-1)?.columns).toHaveLength(2); });
+  expect(await screen.findByText("Choose at least one column with numbers to draw.")).toBeDefined();
+  expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "A" }).checked).toBe(false);
+});
+
+it("forgets the values of a question that was given up", async () => {
+  open(undefined, "explore", { connectionId: "c1" });
+  const ask = async () => {
+    fireEvent.keyDown(await screen.findByRole("combobox", { name: "Search tables" }), { key: "Enter" });
+    await screen.findByText("1 row in 0.01 s");
+    await pick("Add a filter", /^city/);
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Ask for this value each time" }));
+    return screen.findByRole<HTMLInputElement>("textbox", { name: /^city/ });
+  };
+  fireEvent.change(await ask(), { target: { value: "Rome" } });
+  await more("Start again");
+  expect((await ask()).value).toBe("");
 });
 
 it("offers what belongs together only if that is about the tables of now", async () => {
@@ -479,6 +592,39 @@ it("goes further into JSON where something can be inside, also if no key is know
   fireEvent.change(await screen.findByLabelText("Value inside"), { target: { value: "sku" } });
   press("Use");
   await waitFor(() => { expect(definitionOf(server.sent(compile).at(-1)).filters).toMatchObject([{ json_path: ["lines", "0", "sku"] }]); });
+});
+
+it("goes into a key without a name", async () => {
+  server.routes[keys] = (body) => Response.json({ keys: (body as { path: string[] }).path.length > 0 ? [] : [{ key: "", types: ["string"] }] });
+  open(built({ filters: [{ alias: "orders", column: "details", operator: "is_empty" }] }));
+  await settled();
+  press(/^details has no value/);
+  fireEvent.click(await screen.findByRole("button", { name: "Choose a value inside" }));
+  fireEvent.click(await screen.findByRole("option", { name: /^\(empty\)/ }));
+  await waitFor(() => { expect(definitionOf(server.sent(compile).at(-1)).filters).toMatchObject([{ json_path: [""] }]); });
+  expect(screen.getByText("details › (empty)", { selector: "p span" })).toBeDefined();
+  expect(screen.getByRole("button", { name: "Remove (empty)" })).toBeDefined();
+  expect(screen.getByRole("button", { name: /^details › \(empty\) contains/ })).toBeDefined();
+});
+
+it("tells apart tables of another schema, and a table under another name", async () => {
+  const join = { alias: "customers", schema: "crm", table: "customers", type: "left", left_alias: "orders", left_columns: ["id"], right_columns: ["id"] } as const;
+  server.routes[choose] = () => chooses({ joins: [{ join, foreign_key: "fk", multiplies_rows: false }, { join: { ...join, schema: "public" }, foreign_key: "fk2", multiplies_rows: false }] });
+  open(built({ source: { alias: "orders_2", schema: "public", table: "orders" } }));
+  await settled();
+  expect(screen.getByText("orders_2", { selector: "small" })).toBeDefined();
+  await waitFor(() => { expect(server.sent(choose)).not.toEqual([]); });
+  press("Add a table");
+  await waitFor(() => { expect(screen.getAllByRole("option", { name: /each row|belongs/ }).filter(({ textContent }) => textContent.includes("crm"))).toHaveLength(1); });
+});
+
+it("asks for a moment if the value has a time, however that is written", async () => {
+  server.routes[choose] = () => chooses({ types: { 2: { aggregates: [], operators: [{ operator: "less", operands: "one", parameter_types: ["date", "timestamp"] }] } } });
+  open(built({ filters: [{ alias: "orders", column: "city", operator: "less", operands: ["2026-01-31 10:00"] }] }));
+  await settled();
+  press(/^city is less than/);
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Ask for this value each time" }));
+  await waitFor(() => { expect(server.sent(compile).at(-1)).toMatchObject({ parameters: [{ type: "timestamp", default_value: "2026-01-31 10:00" }] }); });
 });
 
 it("lets people continue a path that was saved", async () => {

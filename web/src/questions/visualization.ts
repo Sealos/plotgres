@@ -1,4 +1,5 @@
 import type { Visualization, VisualizationType } from "../api/types";
+import { type Column, columnNames, newPlaces } from "../builder/definition";
 import type { ChartSpec, ColorSlot } from "../charts/model";
 import { isNumeric, isTemporal, type ResultColumn } from "../results/resultSet";
 
@@ -54,7 +55,7 @@ export function toVisualization(spec: NamedChartSpec | undefined, before: Visual
   }
   return {
     type: spec.type,
-    x_column: spec.x,
+    x_column: spec.x === "" ? null : spec.x,
     group_column: before.type === "table" ? null : before.group_column,
     stacked: spec.stacked === true && canStack(spec.type),
     show_legend,
@@ -63,19 +64,31 @@ export function toVisualization(spec: NamedChartSpec | undefined, before: Visual
   };
 }
 
-/** The chart with the new names of columns that are the same, except for their name. */
-export function renameInChart(spec: NamedChartSpec, before: readonly string[], after: readonly string[]): NamedChartSpec {
-  if (before.length !== after.length) {
-    return spec; // Columns came or went, so their places say nothing.
-  }
-  const renamed = new Map(
-    before.map((name, index) => [name, after[index] ?? name] as const).filter(([from, to]) => !after.includes(from) && !before.includes(to)),
-  );
-  if (![spec.x, ...spec.series.map(({ column }) => column)].some((name) => renamed.has(name))) {
+/** Whether it has all that it needs to be drawn. */
+export const isWhole = ({ x, series }: NamedChartSpec) => x !== "" && series.length > 0;
+
+/**
+ * The chart after its columns changed. Its axis and its series belong to columns and not to
+ * names, so they get the names that these have then. The name of a column that is gone
+ * stays, so that people see what is missing, unless another column has it now. Then nothing
+ * is chosen in its place, and the axis is "".
+ */
+export function followColumns<S extends NamedChartSpec | undefined>(spec: S, before: readonly Column[], after: readonly Column[]): S {
+  if (spec === undefined || before === after) {
     return spec;
   }
-  const nameOf = (name: string) => renamed.get(name) ?? name;
-  return { ...spec, x: nameOf(spec.x), series: spec.series.map((series) => ({ ...series, column: nameOf(series.column) })) };
+  const names = columnNames(after);
+  const places = newPlaces(before, after);
+  const renamed = new Map(columnNames(before).map((name, index) => [name, names[places[index] ?? -1]]));
+  const nameOf = (name: string) => renamed.get(name) ?? (names.includes(name) ? undefined : name);
+  if ([spec.x, ...spec.series.map(({ column }) => column)].every((name) => nameOf(name) === name)) {
+    return spec;
+  }
+  const series = spec.series.flatMap((each) => {
+    const column = nameOf(each.column);
+    return column === undefined ? [] : [{ ...each, column }];
+  });
+  return { ...spec, x: nameOf(spec.x) ?? "", series };
 }
 
 /** The columns that a chart can name. Those with the same name cannot be told apart. */

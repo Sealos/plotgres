@@ -7,6 +7,8 @@ import {
   addJoin,
   addSummary,
   changeSource,
+  type Column,
+  columnNames,
   cutName,
   type Definition,
   findTable,
@@ -25,6 +27,7 @@ import {
   startWith,
   tablesOf,
 } from "./definition";
+import cases from "./column-names.json";
 import { describeDefinition, filterName, matchWords } from "./words";
 
 const columns = (...names: string[]) => names.map((name, index) => ({ name, position: index + 1, type: "text", type_oid: 25 }));
@@ -156,6 +159,20 @@ it("guesses how tables belong together only from names that say so", () => {
   expect(guessPair(customers, visits)).toEqual(["id", "customer_id"]);
   expect(guessPair(visits, table("letters", "id", "customer_id"))).toEqual(["customer_id", "customer_id"]);
   expect(guessPair(customers, table("events", "id", "name"))).toEqual(["", ""]);
+});
+
+it.each(cases)("names $name as the server does", ({ columns: sent, names }) => {
+  expect(columnNames(sent.map((column) => newColumn(column as Partial<Column>)))).toEqual(names);
+});
+
+it("gives every column of a joined table a heading of its own, also if its name is long", () => {
+  const name = "t".repeat(63);
+  const long = table(name, "id", "name", "status");
+  const once = startWith("public", long);
+  const joined = addJoin(once, { ...toCustomers, alias: freeAlias(once, name), table: name, left_alias: name, left_columns: ["id"] }, long);
+  const headings = joined.columns.map(({ label }) => label).filter((label) => label !== "");
+  expect(new Set(headings).size).toBe(2);
+  expect(headings.every((label) => label.length <= 63)).toBe(true);
 });
 
 it("cuts names only between characters, where PostgreSQL would cut them", () => {

@@ -267,15 +267,80 @@ export function addGroup(definition: Definition, group: Column): Definition {
   return { ...next, sorts: [group.time_bucket === "" ? { column: at + 1, descending: true } : { column: at, descending: false }] };
 }
 
-/** An alias that is not used yet, and that PostgreSQL does not cut. */
-export function freeAlias(definition: Pick<Definition, "source" | "joins">, table: string): string {
-  const used = new Set(usesOf(definition).map(({ alias }) => alias));
-  let alias = table;
-  for (let count = 2; used.has(alias); count++) {
+/** The name, with a number if it is used already, and so that PostgreSQL does not cut it. */
+function freeName(name: string, used: ReadonlySet<string>): string {
+  let free = cutName(name);
+  for (let count = 2; used.has(free); count++) {
     const suffix = `_${String(count)}`;
-    alias = cutName(table, longestName - suffix.length) + suffix;
+    free = cutName(name, longestName - suffix.length) + suffix;
   }
-  return alias;
+  return free;
+}
+
+/** An alias that is not used yet. */
+export const freeAlias = (definition: Pick<Definition, "source" | "joins">, table: string): string =>
+  freeName(table, new Set(usesOf(definition).map(({ alias }) => alias)));
+
+/** What a column is called without a heading. */
+function plainName({ column, json_path: path, time_bucket: bucket, aggregate, window_function: window }: Column): string {
+  if (column === "") {
+    return [aggregate, window].filter((part) => part !== "").join("_");
+  }
+  const name = path.at(-1) ?? column;
+  if (bucket !== "") {
+    return `${name}_${bucket}`;
+  }
+  return aggregate === "" ? name : `${aggregate}_${name}${window === "" ? "" : `_${window}`}`;
+}
+
+/**
+ * The names of the columns of the result, as names() in internal/builder/columns.go gives
+ * them. Both are tested with column-names.json. The server refuses a heading that is there
+ * twice, and here the second one gets a number: so each name always stands for one column,
+ * also while somebody types.
+ */
+export function columnNames(columns: readonly Column[]): readonly string[] {
+  const used = new Set<string>();
+  const take = (name: string) => {
+    const free = freeName(name === "" ? "value" : name, used);
+    used.add(free);
+    return free;
+  };
+  const headings = new Map<number, string>();
+  columns.forEach(({ label }, index) => {
+    if (label !== "" && !used.has(label)) {
+      used.add(label);
+      headings.set(index, label);
+    }
+  });
+  return columns.map((column, index) => headings.get(index) ?? take(column.label === "" ? plainName(column) : column.label));
+}
+
+/**
+ * The place that each column has after a change, or -1. Those that are still the same are
+ * found wherever they are. If exactly one is another now, at the same place, it is what the
+ * column became. More than one were replaced.
+ */
+export function newPlaces(before: readonly Column[], after: readonly Column[]): readonly number[] {
+  if (before === after) {
+    return positions(before.length);
+  }
+  const [from, to] = [before, after].map((columns) => columns.map((column) => JSON.stringify(column))) as [string[], string[]];
+  const free = new Set(positions(to.length));
+  const places = from.map((text, index) => (text === to[index] && free.delete(index) ? index : -1));
+  const fill = (find: (index: number) => number | undefined) => {
+    places.forEach((place, index) => {
+      const found = place === -1 ? find(index) : undefined;
+      if (found !== undefined && free.delete(found)) {
+        places[index] = found;
+      }
+    });
+  };
+  fill((index) => [...free].find((at) => to[at] === from[index]));
+  if (from.length === to.length && free.size === 1) {
+    fill((index) => index);
+  }
+  return places;
 }
 
 /**
@@ -303,10 +368,18 @@ export function addJoin(definition: Definition, join: Join, table: CatalogTable 
   if (isSummary(definition) || table === undefined) {
     return next;
   }
-  const names = new Set(definition.columns.map(({ label, column }) => (label === "" ? column : label)));
-  const added = rowColumns(join.alias, table.columns.filter(({ name }) => !join.right_columns.includes(name))).map((column) =>
-    names.has(column.column) ? { ...column, label: cutName(`${join.alias} ${column.column}`) } : column);
-  return { ...next, columns: [...definition.columns, ...added].slice(0, maxColumns) };
+  const names = new Set(columnNames(definition.columns));
+  const added = rowColumns(join.alias, table.columns.filter(({ name }) => !join.right_columns.includes(name)));
+  const used = new Set([...names, ...added.map(({ column }) => column)]);
+  const told = added.map((column) => {
+    if (!names.has(column.column)) {
+      return column;
+    }
+    const label = freeName(`${join.alias} ${column.column}`, used);
+    used.add(label);
+    return { ...column, label };
+  });
+  return { ...next, columns: [...definition.columns, ...told].slice(0, maxColumns) };
 }
 
 /** In bytes. PostgreSQL cuts longer names. */

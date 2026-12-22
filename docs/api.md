@@ -89,7 +89,7 @@ A question has the `kind` `sql`, with its `sql`, or `builder`, with a `definitio
 ```
 
 - Its `parameters` are those of the question and not part of the definition. A filter names one in `parameter`. If it has no value, the filter is left out.
-- The definition is compiled against what the role of the connection can read. A question that does not work is not saved: 422 `invalid_definition` says why. One that stops working, because a table or a column is gone, can still be read and gets the same error when it runs. Only someone with `explore` is told the names.
+- The definition is compiled against what the role of the connection can read. A question that does not work is not saved: 422 `invalid_definition` says why. This is not checked again if a change keeps the connection, the definition and the parameters, such as a new name. One that stops working, because a table or a column is gone, can still be read and gets the same error when it runs. Only someone with `explore` is told the names.
 - People with `view` get neither the definition nor the SQL.
 
 The routes under `/api/connections/{id}/builder` are for definitions that are not saved. The first two take `{"definition", "parameters"}`.

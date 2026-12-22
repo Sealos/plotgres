@@ -34,6 +34,7 @@ export function TablesSection({ catalog }: { catalog: Catalog | undefined }) {
         key: suggestionKey(index),
         label: suggestion.join.table,
         icon: "link",
+        ...(suggestion.join.schema === source.schema ? {} : { detail: suggestion.join.schema }),
         description: matchWords(suggestion.join, suggestion.multiplies_rows === true, isOnLeft(suggestion)),
       })),
     });
@@ -75,7 +76,7 @@ export function TablesSection({ catalog }: { catalog: Catalog | undefined }) {
       <ul className={styles.items}>
         <li className={styles.item}>
           <div className={styles.line}>
-            <span className={styles.text}><Icon name="table" size={14} /><strong>{source.table}</strong></span>
+            <span className={styles.text}><Icon name="table" size={14} /><strong>{source.table}</strong>{source.alias !== source.table && <small>{source.alias}</small>}</span>
             <Picker
               label="Search tables"
               groups={tableGroups(catalog)}

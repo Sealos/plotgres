@@ -7,6 +7,7 @@ import { useBuilding } from "./context";
 import type { Field, JsonType } from "./definition";
 import styles from "./JsonPath.module.css";
 import { Picker } from "./Picker";
+import { keyName } from "./words";
 
 interface Key {
   key: string;
@@ -69,11 +70,14 @@ export function JsonPath({ field, onChange }: { field: Field; onChange: (changes
   const keys = isKnown ? found.keys : [];
 
   const add = (key: string) => {
-    if (key !== "") {
-      const seen = keys.find((known) => known.key === key);
-      setLast(seen);
-      onChange({ json_path: [...path, key], json_type: guessType(seen ?? { types: [] }) });
-      setTyped("");
+    const seen = keys.find((known) => known.key === key);
+    setLast(seen);
+    onChange({ json_path: [...path, key], json_type: guessType(seen ?? { types: [] }) });
+    setTyped("");
+  };
+  const addTyped = () => {
+    if (typed !== "") {
+      add(typed);
     }
   };
 
@@ -85,10 +89,10 @@ export function JsonPath({ field, onChange }: { field: Field; onChange: (changes
     <div className={styles.path}>
       {path.length > 0 && (
         <p className={styles.keys}>
-          <span>{[field.column, ...path].join(" › ")}</span>
+          <span>{[field.column, ...path.map(keyName)].join(" › ")}</span>
           <IconButton
             icon="close"
-            label={`Remove ${path.at(-1) ?? ""}`}
+            label={`Remove ${keyName(path.at(-1) ?? "")}`}
             onClick={() => {
               const shorter = path.slice(0, -1);
               setLast(undefined);
@@ -101,8 +105,8 @@ export function JsonPath({ field, onChange }: { field: Field; onChange: (changes
         <Picker
           label="Search the values inside"
           groups={[{
-            label: path.at(-1) ?? field.column,
-            options: keys.map((key) => ({ key: key.key, label: key.key, detail: isObject(key) ? "has values inside" : key.types.join(", ") })),
+            label: path.length === 0 ? field.column : keyName(path.at(-1) ?? ""),
+            options: keys.map((key) => ({ key: key.key, label: keyName(key.key), detail: isObject(key) ? "has values inside" : key.types.join(", ") })),
           }]}
           empty=""
           onChoose={add}
@@ -124,11 +128,11 @@ export function JsonPath({ field, onChange }: { field: Field; onChange: (changes
             onKeyDown={(event) => {
               if (event.key === "Enter" && !event.ctrlKey && !event.metaKey) {
                 event.preventDefault();
-                add(typed);
+                addTyped();
               }
             }}
           />
-          <Button onClick={() => { add(typed); }}>Use</Button>
+          <Button onClick={addTyped}>Use</Button>
         </div>
       )}
       {type !== "" && (

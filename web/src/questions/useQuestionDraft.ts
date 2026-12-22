@@ -10,7 +10,7 @@ import { useSession } from "../session/session";
 import { useKeepDraft } from "../session/useKeepDraft";
 import { useToast } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
-import { type Draft, isChanged, parseDraft, toQuestionInput } from "./draft";
+import { type Draft, isChanged, parseDraft, redefine, toQuestionInput } from "./draft";
 
 export interface QuestionEditorProps {
   /** Those on which this person may make such a question. */
@@ -28,8 +28,12 @@ export interface QuestionEditorProps {
 export type QuestionDialogName = "save" | "copy" | "history" | "delete";
 
 /** Applies what was saved in the dialog. A chart that somebody changed meanwhile is also how they want to see it. */
-const settleDraft = <D extends Draft>(current: D, sent: D, { name, description, showAs, chart }: D): D =>
-  settle(current, sent, { name, description, ...(current.chart === sent.chart ? { showAs, chart } : {}) } as Partial<D>);
+function settleDraft<D extends Draft>(current: D, sent: D, stored: D): D {
+  const { name, description, showAs } = stored;
+  // Its columns can have other names by now.
+  const { chart } = stored.kind === "builder" && current.kind === "builder" && current.definition ? redefine(stored, current.definition) : stored;
+  return settle(current, sent, { name, description, ...(current.chart === sent.chart ? { showAs, chart } : {}) } as Partial<D>);
+}
 
 /** What changes do to a question need, in the words of its kind. */
 const words = {
