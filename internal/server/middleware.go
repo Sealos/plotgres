@@ -57,7 +57,7 @@ func withRequestID(next http.Handler) http.Handler {
 func withLogging(logger *slog.Logger, trustedProxies []netip.Prefix, writeTimeout time.Duration, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
-		rw := &responseWriter{ResponseWriter: w, timeout: writeTimeout}
+		rw := &responseWriter{ResponseWriter: w, head: r.Method == http.MethodHead, timeout: writeTimeout}
 		returned := false
 		defer func() {
 			// The server flushes buffered data after the handler returns.
