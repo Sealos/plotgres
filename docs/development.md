@@ -21,6 +21,8 @@ This starts PostgreSQL, the server and the web app. Open http://localhost:5173. 
 | `make test-unit` | Go tests that need no database |
 | `make test-integration` | All Go tests, including those that use PostgreSQL |
 | `make build` | Builds `bin/plotgres` with the web app inside |
+| `make e2e-up` | Runs Plotgres with sample data and accounts. See [end-to-end tests](#end-to-end-tests) |
+| `make e2e` | Runs the browser tests in a new environment |
 | `make smoke-test` | Builds the container image and tests it against a fresh PostgreSQL |
 | `make db-down` | Stops the development PostgreSQL and keeps its data |
 | `make clean` | Removes build output and every development container, volume and cache |
@@ -34,7 +36,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `PLOTGRES_DEV_PORT` | 8080 | Host port of the server |
 | `PLOTGRES_DEV_WEB_PORT` | 5173 | Port of the web app |
 | `PLOTGRES_DEV_DB_PORT` | 54329 | Host port of PostgreSQL |
-| `DOCKER_PREFIX` | `plotgres-dev` | Prefix of containers and volumes. Change it, and the three ports, to run two checkouts side by side |
+| `DOCKER_PREFIX` | `plotgres-dev` | Prefix of containers and volumes: lower-case letters, digits, hyphens and underscores, but not `_e2e` at the end. Change it, and the three ports, to run two checkouts side by side |
 | `JOBS` | 4 | Parallel jobs of `make check` |
 
 ## Layout
@@ -49,6 +51,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/builder` | Turns the definition of a visual question into SQL |
 | `internal/server` | HTTP: routes, access policies, middleware, web app files |
 | `internal/testdb` | A database for each integration test |
+| `e2e` | End-to-end tests and the sample database |
 | `web` | React app, and the Go package that embeds its build |
 | `web/src/ui` | Core components: buttons, fields, dialogs, menus, states |
 | `web/src/shell` | Navigation, user menu and page header |
@@ -126,6 +129,61 @@ Add the next numbered file to `internal/store/migrations`, for example `0003_cre
 ## Tests
 
 Files that need PostgreSQL start with `//go:build integration`. Call `testdb.New(t)` to get the URL of an empty database that is dropped when the test ends. Such tests can use `t.Parallel()`.
+
+## End-to-end tests
+
+New screens and endpoints come with end-to-end tests. They run the production image with a real PostgreSQL, in Chrome, and nothing in Plotgres is mocked. CI runs them on every pull request. `make check` does not, so run `make e2e` too before pushing.
+
+| Command | What it does |
+|---|---|
+| `make e2e-up` | Builds and starts everything from nothing, then prints the address, one account per role and the logins of the sample database. Ctrl-C removes everything |
+| `make e2e-up DEV=1` | The same, with the web app from Vite, so that changes to it appear at once. Restart after changing Go code. Other values of `DEV` do nothing |
+| `make e2e` | Starts a new environment, runs the tests in it and removes it |
+| `make e2e-ui` | The same, in the interactive test runner. It also takes `DEV=1` |
+| `make e2e-test` | Runs the tests against a running `make e2e-up`. Give both the same variables |
+| `make e2e-down` | Removes the containers of an environment that was killed before it could clean up. A Vite server started with `DEV=1` must be stopped by hand |
+
+`ARGS` goes to Playwright: `make e2e ARGS='tests/session.spec.ts --headed'`. The tests use the installed Google Chrome, and Playwright's own Chromium when `CI` is set.
+
+To run several environments at the same time, give each its own `DOCKER_PREFIX` and ports: `E2E_PORT` (8090), `E2E_DB_PORT` (54339) and, with `DEV=1`, `E2E_WEB_PORT` (5183). `E2E_IMAGE` runs an existing image instead of building one.
+
+### Results
+
+`e2e/test-results/<DOCKER_PREFIX>` has the results of the last run. For each failed test, `failures` has a trace, a screenshot and the server log from that time. `report` is the same as a web page. In CI, the artifact `e2e` has them if a test failed, even if it passed when repeated. A test that passes only when repeated is reported as flaky: find the cause.
+
+### Add a test
+
+```ts
+import { expect, screenshot, test } from "../fixtures.ts";
+
+test.describe("as a viewer", () => {
+  test.use({ role: "viewer" }); // page and request are signed in. Leave it out to be signed out.
+
+  test("the start page shows the status", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.getByRole("status")).toContainText("Ready");
+    await screenshot(page, "status");
+  });
+});
+```
+
+- Tests run in parallel, in any order, on one server. Create what the test changes, with a unique name, and do not rely on lists being empty.
+- Tests of the same role share a session. A test that signs out or changes a password starts its own with `signIn`.
+- Select by role, label or text, and wait with `expect(...)`. Lint refuses CSS selectors and fixed waits.
+- Console errors, uncaught exceptions and violations of the content security policy fail the test. If one is part of the test, use `browserErrors.expect(/status of 401/)`.
+- `screenshot(page, name)` saves a light and a dark version in `e2e/test-results/<DOCKER_PREFIX>/screenshots`, which can be given to `scripts/publish-screenshots.sh`.
+- After 20 failed sign-ins from one address the server refuses more for a while. A test that fails to sign in on purpose sends an `X-Forwarded-For` header with a random address, as in `session.spec.ts`.
+
+### Sample database
+
+`e2e/sample/shop.sql` creates `shop`, a fictional shop with data from July 2024 to June 2026. It is the same on every run, so tests can compare exact values, but "the last 30 days" is empty. Plotgres reaches it at host `postgres`, with or without TLS. `reader` can only read, `writer` can also write, and neither can read `salaries`.
+
+- `customers`, `products`, `orders` and `order_lines` are linked by foreign keys. `customers.referred_by` points to its own table, and `warehouse.returns` has a composite key.
+- `events` has 500,000 rows, with a `session_id` too large for a JavaScript number. All events of a session have the same customer, or none.
+- `monthly_sales` is a materialized view, and `"Kundenwünsche 2025"` has names that need quotes.
+- Some `orders.note` contain HTML, line breaks or a spreadsheet formula.
+
+Never use `now()` or `random()` there. Changing existing data can break tests that compare values.
 
 ## Web app
 
