@@ -38,6 +38,7 @@ const (
 	AccessRemoved Action = "access_removed"
 
 	ScheduleReassigned Action = "schedule_reassigned"
+	ScheduleResumed    Action = "schedule_resumed"
 
 	ConnectionCreated Action = "connection_created"
 	ConnectionChanged Action = "connection_changed"
@@ -53,7 +54,7 @@ const (
 var kinds = map[string][]Action{
 	"sign_in":    {SignedIn, SignInFailed, SignedOut, SessionsEnded},
 	"user":       {SetupCompleted, UserCreated, UserChanged, PasswordChanged, PasswordSet, PasswordLinkCreated, PasswordReset, PasswordChosen},
-	"access":     {AccessGranted, AccessRemoved, ScheduleReassigned},
+	"access":     {AccessGranted, AccessRemoved, ScheduleReassigned, ScheduleResumed},
 	"connection": {ConnectionCreated, ConnectionChanged, ConnectionDeleted},
 	"export":     {ResultExported},
 	"deletion":   {ConnectionDeleted, QuestionDeleted, DashboardDeleted},

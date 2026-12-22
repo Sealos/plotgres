@@ -30,6 +30,7 @@ func (s *Service) Routes() []server.Route {
 	return []server.Route{
 		{Method: http.MethodGet, Path: "/api/schedules", Access: server.Administrator, Handler: http.HandlerFunc(s.listSchedules)},
 		{Method: http.MethodPut, Path: "/api/schedules/{id}/owner", Access: server.Administrator, Handler: http.HandlerFunc(s.reassign)},
+		{Method: http.MethodPost, Path: "/api/schedules/{id}/resume", Access: server.Administrator, Handler: http.HandlerFunc(s.resume)},
 		{Method: http.MethodGet, Path: "/api/schedule-runs", Access: server.Administrator, Handler: http.HandlerFunc(s.listRuns)},
 	}
 }
@@ -51,6 +52,13 @@ type runBody struct {
 	Error        *string    `json:"error"`
 }
 
+type pauseBody struct {
+	At     time.Time `json:"at"`
+	Reason string    `json:"reason"`
+}
+
+const pauseReason = "Plotgres stopped several times in a row while this ran. Perhaps it needs too much memory."
+
 type scheduleBody struct {
 	ID        string    `json:"id"`
 	Kind      string    `json:"kind"`
@@ -58,6 +66,8 @@ type scheduleBody struct {
 	Owner     ownerBody `json:"owner"`
 	Schedule  Schedule  `json:"schedule"`
 	NextRunAt time.Time `json:"next_run_at"`
+	// Paused is nil unless the schedule waits for someone to act.
+	Paused *pauseBody `json:"paused"`
 	// LastRun can still be running. It is nil before the first one.
 	LastRun *runBody `json:"last_run"`
 }
@@ -76,7 +86,7 @@ func (s *Service) listSchedules(w http.ResponseWriter, r *http.Request) {
 
 func (s *Service) schedules(ctx context.Context) ([]scheduleBody, error) {
 	rows, _ := s.db.Query(ctx, `
-		SELECT s.id::text, s.kind, u.id::text, u.name, u.active, s.next_run_at,
+		SELECT s.id::text, s.kind, u.id::text, u.name, u.active, s.next_run_at, s.paused_at,
 			r.id::text, r.status, r.failures, r.scheduled_for, r.started_at, r.ended_at, r.error, `+scheduleColumns+`
 		FROM plotgres.schedules s
 		JOIN plotgres.users u ON u.id = s.owner_id
@@ -89,10 +99,14 @@ func (s *Service) schedules(ctx context.Context) ([]scheduleBody, error) {
 			runID, status           *string
 			failures                *int
 			scheduledFor, startedAt *time.Time
+			pausedAt                *time.Time
 			run                     runBody
 		)
-		err := row.Scan(append([]any{&b.ID, &b.Kind, &b.Owner.ID, &b.Owner.Name, &b.Owner.Active, &b.NextRunAt,
+		err := row.Scan(append([]any{&b.ID, &b.Kind, &b.Owner.ID, &b.Owner.Name, &b.Owner.Active, &b.NextRunAt, &pausedAt,
 			&runID, &status, &failures, &scheduledFor, &startedAt, &run.EndedAt, &run.Error}, b.Schedule.fields()...)...)
+		if pausedAt != nil {
+			b.Paused = &pauseBody{*pausedAt, pauseReason}
+		}
 		if err == nil && runID != nil {
 			run.ID, run.Status, run.Failures, run.ScheduledFor, run.StartedAt = *runID, *status, *failures, *scheduledFor, *startedAt
 			b.LastRun = &run
@@ -224,6 +238,34 @@ func (s *Service) reassign(w http.ResponseWriter, r *http.Request) {
 	if !server.ReadJSON(w, r, &in) {
 		return
 	}
+	s.change(w, r, "schedule reassigned", func(ctx context.Context, tx pgx.Tx, id string) error {
+		return s.changeOwner(ctx, tx, id, in.OwnerID)
+	})
+}
+
+// resume starts a paused schedule again. If it is overdue, it runs soon.
+func (s *Service) resume(w http.ResponseWriter, r *http.Request) {
+	s.change(w, r, "schedule resumed", func(ctx context.Context, tx pgx.Tx, id string) error {
+		if _, err := lock(ctx, tx, id); err != nil {
+			return err
+		}
+		var kind string
+		err := tx.QueryRow(ctx, `
+			UPDATE plotgres.schedules SET losses = 0, paused_at = NULL, updated_at = now()
+			WHERE id = $1 AND paused_at IS NOT NULL RETURNING kind`, id).Scan(&kind)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil // Someone else was faster.
+		}
+		if err != nil {
+			return fmt.Errorf("resume a schedule: %w", err)
+		}
+		return s.audit(ctx, tx, audit.ScheduleResumed, id, kind)
+	})
+}
+
+// change runs f for the schedule in the path, unless the user lost the role or the session
+// after the request was accepted. done is for the log.
+func (s *Service) change(w http.ResponseWriter, r *http.Request, done string, f func(ctx context.Context, tx pgx.Tx, id string) error) {
 	id, err := access.PathID(r, "id")
 	if err == nil {
 		err = store.InTx(r.Context(), s.db, func(tx pgx.Tx) error {
@@ -233,14 +275,14 @@ func (s *Service) reassign(w http.ResponseWriter, r *http.Request) {
 			if err := s.checkSession(tx, r); err != nil {
 				return err
 			}
-			return s.changeOwner(r.Context(), tx, id, in.OwnerID)
+			return f(r.Context(), tx, id)
 		})
 	}
 	if err != nil {
 		server.WriteFailure(w, r, s.logger, err)
 		return
 	}
-	s.logger.LogAttrs(r.Context(), slog.LevelInfo, "schedule reassigned", append(server.RequestAttrs(r.Context()),
+	s.logger.LogAttrs(r.Context(), slog.LevelInfo, done, append(server.RequestAttrs(r.Context()),
 		slog.String("actor_id", server.CurrentUser(r.Context()).ID), slog.String("schedule_id", id))...)
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -266,17 +308,20 @@ func (s *Service) changeOwner(ctx context.Context, tx pgx.Tx, id, ownerID string
 		return nil
 	}
 	err = tx.QueryRow(ctx, `
-		UPDATE plotgres.schedules s SET owner_id = $2, updated_at = now()
+		UPDATE plotgres.schedules s SET owner_id = $2, updated_at = now(), losses = 0, paused_at = NULL
 		FROM plotgres.users u WHERE s.id = $1 AND u.id = $3 RETURNING u.name, s.kind`, id, ownerID, previous).Scan(&before, &kind)
 	if err != nil {
 		return fmt.Errorf("change the owner of a schedule: %w", err)
 	}
+	return s.audit(ctx, tx, audit.ScheduleReassigned, id, kind, audit.Changed("owner", before, after))
+}
+
+func (s *Service) audit(ctx context.Context, tx pgx.Tx, action audit.Action, id, kind string, changes ...audit.Change) error {
 	titles, err := s.titles(ctx, tx, map[string][]string{kind: {id}})
 	if err != nil {
 		return err
 	}
 	return audit.Record(ctx, tx, audit.Event{
-		Action: audit.ScheduleReassigned, Actor: audit.CurrentUser(ctx), Target: audit.Schedule(id, titles[id]),
-		Changes: []audit.Change{audit.Changed("owner", before, after)},
+		Action: action, Actor: audit.CurrentUser(ctx), Target: audit.Schedule(id, titles[id]), Changes: changes,
 	})
 }

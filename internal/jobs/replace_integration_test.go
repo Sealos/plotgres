@@ -3,6 +3,7 @@
 package jobs
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -145,5 +146,136 @@ func TestChangedScheduleReplacesTheWaitingRun(t *testing.T) {
 	}
 	if got := w.statuses(id); got != "replaced running" {
 		t.Errorf("runs = %s", got)
+	}
+}
+
+// The job is perhaps what stops Plotgres. Each regular time starts a new run, so the
+// schedule has to remember.
+func TestScheduleThatIsLostEachTimeIsPaused(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	s := w.instance(nil)
+	c := w.client(s)
+	id := w.schedule(Schedule{Frequency: Interval, IntervalMinutes: 1})
+	lose := func(times int) {
+		t.Helper()
+		for range times {
+			w.claim(s)
+			w.pass(id, "2 minutes") // Longer than the lease, so the next time has come.
+		}
+	}
+	paused := func() any { return c.send("GET", "/api/schedules", "", 200)["schedules"].([]any)[0].(object)["paused"] }
+	w.pass(id, "1 minute")
+	lose(4)
+	// A requested stop says nothing, neither good nor bad.
+	s.finish(t.Context(), w.claim(s), errors.New("stopped"), true)
+	if got := get[int](w, "SELECT losses FROM plotgres.schedules"); got != 4 || paused() != nil {
+		t.Errorf("%d losses, paused = %v", got, paused())
+	}
+	lose(1)
+	w.nothingDue(s)
+	if pause, ok := paused().(object); !ok || pause["reason"] != pauseReason || pause["at"] == nil {
+		t.Errorf("paused = %v", paused())
+	}
+	if got := get[string](w, "SELECT string_agg(DISTINCT status, ' ' ORDER BY status) FROM plotgres.schedule_runs"); got != "failed replaced" {
+		t.Errorf("runs = %s", got)
+	}
+	w.pass(id, "1 day")
+	w.nothingDue(s)
+
+	heir := w.user("Heir", server.RoleEditor)
+	for name, start := range map[string]func(){
+		"resume": func() {
+			for range 2 { // The second one changes nothing.
+				c.send("POST", "/api/schedules/"+id+"/resume", "null", 204)
+			}
+		},
+		"reassign": func() { c.send("PUT", "/api/schedules/"+id+"/owner", `{"owner_id": "`+heir+`"}`, 204) },
+		"change": func() {
+			err := store.InTx(t.Context(), w.db, func(tx pgx.Tx) error {
+				return Change(t.Context(), tx, id, Schedule{Frequency: Interval, IntervalMinutes: 1})
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			w.pass(id, "1 minute")
+		},
+	} {
+		w.exec("UPDATE plotgres.schedules SET losses = 5, paused_at = now()")
+		w.nothingDue(s)
+		start()
+		if paused() != nil {
+			t.Errorf("%s: paused = %v", name, paused())
+		}
+		// It has all its chances again.
+		lose(4)
+		if w.claim(s); paused() != nil {
+			t.Errorf("%s: paused after 4 losses", name)
+		}
+		w.pass(id, "2 minutes")
+		w.nothingDue(s)
+		if paused() == nil {
+			t.Errorf("%s: not paused after 5 losses", name)
+		}
+	}
+	c.sendError("POST", "/api/schedules/00000000-0000-4000-8000-000000000000/resume", "null", 404, "not_found")
+	if got := get[string](w, "SELECT string_agg(action || ' ' || target_name, ', ' ORDER BY action) FROM plotgres.audit_events"); got != "schedule_reassigned Clean up, schedule_resumed Clean up" {
+		t.Errorf("audit log = %s", got)
+	}
+}
+
+func TestAttemptThatEndsResetsTheLosses(t *testing.T) {
+	t.Parallel()
+	for name, failure := range map[string]error{"success": nil, "failure": errors.New("failed")} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := newWorld(t)
+			s := w.instance(nil)
+			id := w.schedule(Schedule{Frequency: Interval, IntervalMinutes: 1})
+			w.pass(id, "1 minute")
+			for range 4 {
+				w.claim(s)
+				w.pass(id, "2 minutes")
+			}
+			s.finish(t.Context(), w.claim(s), failure, false)
+			if got := get[int](w, "SELECT losses FROM plotgres.schedules"); got != 0 {
+				t.Errorf("%d losses", got)
+			}
+			w.pass(id, "2 minutes")
+			w.claim(s)
+			w.pass(id, "2 minutes")
+			w.claim(s) // Lost once, not five times.
+			if got := get[int](w, "SELECT losses FROM plotgres.schedules"); got != 1 {
+				t.Errorf("%d losses after another one", got)
+			}
+		})
+	}
+}
+
+// A deactivation waits until something that was allowed is saved.
+func TestDeactivationWaitsForSave(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	s := w.instance(nil)
+	w.pass(w.schedule(hourly), "1 hour")
+	done := make(chan error, 1)
+	err := w.claim(s).Save(t.Context(), func(pgx.Tx) error {
+		go func() {
+			_, err := w.db.Exec(context.Background(), "UPDATE plotgres.users SET active = false WHERE id = $1", w.owner)
+			done <- err
+		}()
+		w.await("the wait", func() bool {
+			return len(done) > 0 || get[bool](w, "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock')")
+		})
+		if len(done) > 0 {
+			t.Error("the owner was deactivated before the end")
+		}
+		return nil
+	})
+	if err != nil {
+		t.Error(err)
+	}
+	if err := <-done; err != nil {
+		t.Error(err)
 	}
 }

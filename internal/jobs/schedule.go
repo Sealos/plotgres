@@ -201,7 +201,8 @@ func Create(ctx context.Context, tx pgx.Tx, kind, ownerID string, schedule Sched
 	return id, nil
 }
 
-// Change replaces when a job runs. A run in progress goes on.
+// Change replaces when a job runs. A run in progress goes on, and a paused schedule starts
+// again.
 func Change(ctx context.Context, tx pgx.Tx, id string, schedule Schedule) error {
 	// Locked first, so that the end of a run does not come between.
 	if _, err := lock(ctx, tx, id); err != nil {
@@ -214,7 +215,7 @@ func Change(ctx context.Context, tx pgx.Tx, id string, schedule Schedule) error 
 	_, err = tx.Exec(ctx, `
 		UPDATE plotgres.schedules s
 		SET frequency = $1, interval_minutes = $2, time_of_day = $3::text::time, weekdays = $4, month_day = $5, time_zone = $6,
-			next_run_at = $8, updated_at = now(),
+			next_run_at = $8, updated_at = now(), losses = 0, paused_at = NULL,
 			due_at = CASE (SELECT status FROM plotgres.schedule_runs r WHERE r.schedule_id = s.id AND r.ended_at IS NULL)
 				WHEN 'running' THEN due_at WHEN 'waiting' THEN least(due_at, $8) ELSE $8 END
 		WHERE id = $7`, append(schedule.columns(), id, next)...)

@@ -83,6 +83,7 @@ func TestConstraintsKeepInvalidStatesOut(t *testing.T) {
 		"UPDATE plotgres.builder_filters SET operator = 'like'":                                                "23514",
 		"UPDATE plotgres.builder_filters SET parameter_name = 'p'":                                             "23503",
 		"UPDATE plotgres.builder_filters SET json_path = '{}'":                                                 "23514",
+		"UPDATE plotgres.schedules SET losses = -1":                                                            "23514",
 		"UPDATE plotgres.schedules SET kind = 'Test'":                                                          "23514",
 		"UPDATE plotgres.schedules SET frequency = 'daily'":                                                    "23514",
 		"UPDATE plotgres.schedules SET interval_minutes = 5":                                                   "23514",

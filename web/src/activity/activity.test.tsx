@@ -45,6 +45,7 @@ describe("the words for events", () => {
     [{ action: "access_granted", target: { kind: "user", ...bo }, connection: { id: "c1", name: "Shop" } }, "Set the access of Bo to Shop"],
     [{ action: "result_exported", target: { kind: "connection", id: "c1", name: "Shop" } }, "Started an export of a query on Shop"],
     [{ action: "result_exported", target: { kind: "question", id: "q1", name: "Orders" }, connection: { id: "c1", name: "Shop" } }, "Started an export of Orders from Shop"],
+    [{ action: "schedule_resumed", target: { kind: "schedule", id: "s1", name: "Orders" } }, "Started the paused schedule of Orders again"],
     [{ action: "schedule_reassigned", target: { kind: "schedule", id: "s1", name: "Orders" } }, "Gave the schedule of Orders to someone else"],
     [{ action: "share_link_created" }, "share link created"],
   ])("describe %o", (changes, words) => {

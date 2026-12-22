@@ -29,6 +29,7 @@ const sentences: Record<string, (target: string | undefined, connection: string 
   access_granted: (target, connection) => `Set the access of ${target ?? ""} to ${connection ?? ""}`,
   access_removed: (target, connection) => `Set the access of ${target ?? ""} to ${connection ?? ""} back to the default`,
   schedule_reassigned: (target) => `Gave the schedule of ${target ?? ""} to someone else`,
+  schedule_resumed: (target) => `Started the paused schedule of ${target ?? ""} again`,
   connection_created: (target) => `Added the connection ${target ?? ""}`,
   connection_changed: (target) => `Changed the connection ${target ?? ""}`,
   connection_deleted: (target) => `Deleted the connection ${target ?? ""}`,

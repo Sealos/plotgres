@@ -20,6 +20,10 @@ CREATE TABLE plotgres.schedules (
     -- When an instance has to do something: the next regular time, the next attempt of
     -- a run that failed, or the time when a run counts as lost unless it is renewed.
     due_at           timestamptz NOT NULL,
+    -- How often in a row an instance disappeared while it ran this. The job can be the
+    -- reason, so after too many the schedule is paused until someone acts.
+    losses           integer     NOT NULL DEFAULT 0 CHECK (losses >= 0),
+    paused_at        timestamptz,
     created_at       timestamptz NOT NULL DEFAULT now(),
     updated_at       timestamptz NOT NULL DEFAULT now(),
     CHECK ((frequency = 'interval') = (interval_minutes IS NOT NULL)),

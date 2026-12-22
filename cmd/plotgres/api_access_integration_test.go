@@ -110,6 +110,7 @@ var policies = map[string]policy{
 	"GET /api/audit-events":                         {server.Administrator, "", 200, at("/api/audit-events", nil)},
 	"GET /api/schedules":                            {server.Administrator, "", 200, at("/api/schedules", nil)},
 	"GET /api/schedule-runs":                        {server.Administrator, "", 200, at("/api/schedule-runs", nil)},
+	"POST /api/schedules/{id}/resume":               {server.Administrator, "", 204, at("/api/schedules/{schedule}/resume", nil)},
 	"PUT /api/schedules/{id}/owner":                 {server.Administrator, "", 422, at("/api/schedules/{schedule}/owner", object{})},
 	// One that has ended, because who may cancel depends on whose it is: see TestCancel.
 	"POST /api/executions/{id}/cancel": {server.SignedIn, "", 404, at("/api/executions/{execution}/cancel", nil)},
