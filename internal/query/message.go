@@ -3,13 +3,18 @@ package query
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"io"
 )
 
-// messageTracker remembers the start of the protocol message being read. When a
-// message is too long, pgconn does not say whether it was a row or an error.
+// messageTracker watches the protocol messages being read, for what pgconn does
+// not tell: whether a message that is too long was a row or an error, and that a
+// COPY started, whose data pgconn would read to the end and drop.
 type messageTracker struct {
 	source io.Reader
+
+	copying     bool
+	statusBytes int // of ParameterStatus messages, all of which pgconn keeps
 
 	head      []byte // the type, the length and the first bytes of the body
 	remaining int    // of the body
@@ -18,9 +23,17 @@ type messageTracker struct {
 const (
 	messageHeader = 5
 	headSize      = 200 // reaches the SQLSTATE, which comes before the text
+
+	// maxStatusBytes is far more than PostgreSQL sends for one execution.
+	maxStatusBytes = 64 << 10
 )
 
+var errUnwanted = errors.New("the server sent messages that Plotgres does not accept")
+
 func (t *messageTracker) Read(p []byte) (int, error) {
+	if t.copying || t.statusBytes > maxStatusBytes {
+		return 0, errUnwanted
+	}
 	n, err := t.source.Read(p)
 	t.track(p[:n])
 	return n, err
@@ -40,6 +53,12 @@ func (t *messageTracker) track(data []byte) {
 			}
 			// The length includes itself.
 			t.remaining = max(int(binary.BigEndian.Uint32(t.head[1:]))-4, 0)
+			switch t.head[0] {
+			case 'G', 'H', 'W': // CopyInResponse, CopyOutResponse, CopyBothResponse
+				t.copying = true
+			case 'S':
+				t.statusBytes += t.remaining
+			}
 			continue
 		}
 		taken := min(t.remaining, len(data))

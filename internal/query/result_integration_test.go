@@ -193,10 +193,11 @@ func TestLimits(t *testing.T) {
 		"below":                {"SELECT i FROM generate_series(1, 9) i", 10, 1000, 9, Complete},
 		"exactly the rows":     {"SELECT i FROM generate_series(1, 10) i", 10, 1000, 10, Complete},
 		"one row more":         {"SELECT i FROM generate_series(1, 11) i", 10, 1000, 10, TruncatedRows},
-		"far more rows":        {"SELECT i FROM generate_series(1, 100000000) i", 10, 1000, 10, TruncatedRows},
-		"exactly the bytes":    {"SELECT 'abcdef' FROM generate_series(1, 10) i", 100, 100, 10, Complete},
-		"one byte more":        {"SELECT 'abcdef' FROM generate_series(1, 10) i", 100, 99, 9, TruncatedBytes},
-		"nulls have a size":    {"SELECT NULL, NULL FROM generate_series(1, 100) i", 1000, 80, 10, TruncatedBytes},
+		"far more rows":        {"SELECT generate_series(1, 100000000)", 10, 1000, 10, TruncatedRows},
+		"exactly the bytes":    {"SELECT 'abcdef' FROM generate_series(1, 10) i", 100, 170, 10, Complete},
+		"one byte more":        {"SELECT 'abcdef' FROM generate_series(1, 10) i", 100, 169, 9, TruncatedBytes},
+		"nulls have a size":    {"SELECT NULL, NULL FROM generate_series(1, 100) i", 1000, 150, 10, TruncatedBytes},
+		"rows have a size":     {"SELECT FROM generate_series(1, 100)", 1000, 70, 10, TruncatedBytes},
 		"large value":          {"SELECT repeat('x', 200) FROM generate_series(1, 2)", 10, 100, 0, TruncatedLargeRow},
 		"huge value":           {"SELECT repeat('x', 200000000)", 10, 1000, 0, TruncatedLargeRow},
 		"huge, then small":     {"SELECT repeat('x', CASE i WHEN 3 THEN 200000000 ELSE 1 END) FROM generate_series(1, 5) i", 10, 1000, 2, TruncatedLargeRow},
@@ -278,10 +279,36 @@ func TestLongMessagesAreNotRows(t *testing.T) {
 	}
 }
 
+func TestRenamedTypeGetsItsNewName(t *testing.T) {
+	t.Parallel()
+	d := newDatabase(t)
+	d.exec("CREATE TYPE mood AS ENUM ('sad')", "CREATE TABLE days (mood mood)", "GRANT SELECT ON days TO "+d.reader)
+	m := newManager(t, nil)
+	name := func() string {
+		result, _, err := execute(t, m, d.request("SELECT mood FROM days"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result.columns[0].Type
+	}
+	if m.pools.typeLifetime > time.Minute {
+		t.Errorf("names are kept for %s", m.pools.typeLifetime)
+	}
+	m.pools.typeLifetime = 200 * time.Millisecond
+	if got := name(); got != "mood" {
+		t.Error(got)
+	}
+	d.exec("ALTER TYPE mood RENAME TO feeling")
+	time.Sleep(250 * time.Millisecond)
+	if got := name(); got != "feeling" {
+		t.Errorf("the type is still called %s", got)
+	}
+}
+
 type counter struct{ rows, bytes int64 }
 
-func (*counter) Columns([]Column) error { return nil }
-func (c *counter) Row(values [][]byte) error {
+func (*counter) Columns(context.Context, []Column) error { return nil }
+func (c *counter) Row(_ context.Context, values [][]byte) error {
 	c.rows++
 	for _, value := range values {
 		c.bytes += int64(len(value))

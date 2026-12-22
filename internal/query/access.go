@@ -83,12 +83,30 @@ const minimumVersion = 140000
 // %s is the privilege that SET ROLE requires. From version 16 a membership can
 // exclude it, and before that the name SET is an error.
 const reachableRoles = `
-WITH session AS (
+WITH RECURSIVE session AS (
 	SELECT oid, rolsuper FROM pg_roles WHERE rolname = session_user
 ), reachable AS MATERIALIZED (
 	SELECT r.oid, r.rolname, r.rolsuper, r.rolbypassrls, r.rolreplication, r.oid <> session.oid AS other
 	FROM pg_roles r, session
 	WHERE r.oid = session.oid OR NOT session.rolsuper AND pg_has_role(session.oid, r.oid, '%s')
+)`
+
+// exposedRelations are those that give the content of a Plotgres metadata schema:
+// its own, the views on them in any schema, the views on those, and the tables
+// related by inheritance, because reading a parent reads its children. Without
+// such a schema it ends at once.
+const exposedRelations = `, exposed AS (
+	SELECT c.oid FROM pg_class m
+		JOIN pg_namespace n ON n.oid = m.relnamespace
+		JOIN pg_class c ON c.relnamespace = n.oid
+	WHERE m.relname = 'schema_migrations' AND n.nspname = 'plotgres' AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+	UNION
+	SELECT next.oid FROM exposed e CROSS JOIN LATERAL (
+		SELECT w.ev_class FROM pg_depend d JOIN pg_rewrite w ON w.oid = d.objid
+		WHERE d.refclassid = 'pg_class'::regclass AND d.refobjid = e.oid AND d.classid = 'pg_rewrite'::regclass AND w.ev_type = '1'
+		UNION ALL SELECT inhparent FROM pg_inherits WHERE inhrelid = e.oid
+		UNION ALL SELECT inhrelid FROM pg_inherits WHERE inhparent = e.oid
+	) next (oid)
 )`
 
 // firstRole is a subquery for one role that meets a condition, preferring the
@@ -102,14 +120,10 @@ func memberOf(role string) string {
 }
 
 const (
-	// Views and materialized views over the tables count as well. USAGE on the
-	// schema is ignored: relying on its absence would be fragile. Replication
-	// reads changes to every table without any privilege on it.
+	// USAGE on the schema is ignored: relying on its absence would be fragile.
+	// Replication reads changes to every table without any privilege on it.
 	readsMetadata = `EXISTS (
-		SELECT FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-		WHERE n.nspname = 'plotgres' AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
-			AND EXISTS (SELECT FROM pg_class m WHERE m.relnamespace = n.oid AND m.relname = 'schema_migrations')
-			AND (r.rolreplication OR has_any_column_privilege(r.oid, c.oid, 'SELECT')))`
+		SELECT FROM exposed e WHERE r.rolreplication OR has_any_column_privilege(r.oid, e.oid, 'SELECT'))`
 
 	// These functions read any file of the database, also without membership.
 	runsFileFunctions = `EXISTS (
@@ -129,7 +143,7 @@ const (
 )
 
 var (
-	refusalSQL = reachableRoles + " SELECT " +
+	refusalSQL = reachableRoles + exposedRelations + " SELECT " +
 		firstRole(readsMetadata) + ", " +
 		firstRole("r.rolsuper OR "+memberOf("pg_execute_server_program")+" OR "+memberOf("pg_read_server_files")+
 			" OR "+memberOf("pg_write_server_files")+" OR "+runsFileFunctions) + ", " +
@@ -158,12 +172,14 @@ type inspector struct {
 // influence. Otherwise anyone who may create objects in a schema of the role's
 // search path could define operators and functions that PostgreSQL prefers to its
 // own, and that lie or act with the rights of the connection.
-func inspect(ctx context.Context, pg *pgconn.PgConn, examine func(inspector) error) error {
+func inspect(ctx context.Context, pg *pgconn.PgConn, examine func(context.Context, inspector) error) error {
+	ctx, cancel := context.WithTimeout(ctx, openTimeout)
+	defer cancel()
 	if err := pg.Exec(ctx, "BEGIN READ ONLY; SET LOCAL search_path = pg_catalog, pg_temp; SET LOCAL statement_timeout = '10s'").Close(); err != nil {
 		return err
 	}
 	in := inspector{pg: pg}
-	version, err := in.row(ctx, "SELECT current_setting('server_version_num')")
+	version, err := in.row(ctx, "SELECT current_setting('server_version_num')", 1)
 	if err != nil {
 		return err
 	}
@@ -173,39 +189,35 @@ func inspect(ctx context.Context, pg *pgconn.PgConn, examine func(inspector) err
 	if in.version < minimumVersion {
 		return &RefusedError{Reason: RefusedVersion}
 	}
-	if err := examine(in); err != nil {
+	if err := examine(ctx, in); err != nil {
 		return err
 	}
 	return pg.Exec(ctx, "ROLLBACK").Close()
 }
 
-// row returns the only row of a query. NULL becomes an empty string.
-func (in inspector) row(ctx context.Context, sql string) ([]string, error) {
-	result := in.pg.ExecParams(ctx, sql, nil, nil, nil, nil).Read()
-	if result.Err != nil {
-		return nil, result.Err
+// row returns the only row of a query.
+func (in inspector) row(ctx context.Context, sql string, columns int) ([]string, error) {
+	rows, err := ownQuery(ctx, in.pg, sql, columns, 1)
+	if err != nil {
+		return nil, err
 	}
-	if len(result.Rows) != 1 {
-		return nil, fmt.Errorf("expected one row, got %d", len(result.Rows))
+	if len(rows) == 0 {
+		return nil, errUnwanted
 	}
-	values := make([]string, len(result.Rows[0]))
-	for i, value := range result.Rows[0] {
-		values[i] = string(value)
-	}
-	return values, nil
+	return rows[0], nil
 }
 
-func (in inspector) aboutRoles(ctx context.Context, sql string) ([]string, error) {
+func (in inspector) aboutRoles(ctx context.Context, sql string, columns int) ([]string, error) {
 	privilege := "MEMBER"
 	if in.version >= 160000 {
 		privilege = "SET"
 	}
-	return in.row(ctx, fmt.Sprintf(sql, privilege))
+	return in.row(ctx, fmt.Sprintf(sql, privilege), columns)
 }
 
 // refusal returns a *RefusedError if the connection must not be used.
 func (in inspector) refusal(ctx context.Context, exposesIdentity bool, metadataSystem func(context.Context) (string, error)) error {
-	roles, err := in.aboutRoles(ctx, refusalSQL)
+	roles, err := in.aboutRoles(ctx, refusalSQL, 3)
 	if err != nil {
 		return err
 	}
@@ -223,7 +235,7 @@ func (in inspector) refusal(ctx context.Context, exposesIdentity bool, metadataS
 	if err != nil {
 		return pgdial.NewError(pgdial.Unchecked, fmt.Errorf("identify the metadata server: %w", err))
 	}
-	system, err := in.row(ctx, "SELECT system_identifier::text FROM pg_control_system()")
+	system, err := in.row(ctx, "SELECT system_identifier::text FROM pg_control_system()", 1)
 	if server := new(pgconn.PgError); err != nil && (!errors.As(err, &server) || server.Code != "42501") {
 		return err
 	}
@@ -235,7 +247,7 @@ func (in inspector) refusal(ctx context.Context, exposesIdentity bool, metadataS
 }
 
 func (in inspector) warnings(ctx context.Context, exposesIdentity bool) ([]Warning, error) {
-	roles, err := in.aboutRoles(ctx, warningSQL)
+	roles, err := in.aboutRoles(ctx, warningSQL, len(warningCodes))
 	if err != nil {
 		return nil, err
 	}

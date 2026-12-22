@@ -60,6 +60,33 @@ func TestMetadataIsOutOfReach(t *testing.T) {
 		"default role": {func(d *database, middle string) {
 			d.exec("GRANT SELECT ON plotgres.users TO "+middle, "ALTER ROLE "+d.reader+" NOINHERIT", "GRANT "+middle+" TO "+d.reader, "ALTER ROLE "+d.reader+" SET role = "+middle)
 		}, true},
+		// The session's role, not the current one, decides which roles are reachable.
+		"default role that is weaker": {func(d *database, middle string) {
+			weak := d.role("weak", "")
+			d.exec("GRANT SELECT ON plotgres.users TO "+middle, "ALTER ROLE "+d.reader+" NOINHERIT",
+				"GRANT "+middle+", "+weak+" TO "+d.reader, "ALTER ROLE "+d.reader+" SET role = "+weak)
+		}, true},
+		"view": {func(d *database, _ string) {
+			d.exec("CREATE VIEW public.v AS SELECT * FROM plotgres.users", "GRANT SELECT ON public.v TO "+d.reader)
+		}, true},
+		"column of a view": {func(d *database, _ string) {
+			d.exec("CREATE VIEW public.v AS SELECT * FROM plotgres.users", "GRANT SELECT (password_hash) ON public.v TO "+d.reader)
+		}, true},
+		"view by SET ROLE": {func(d *database, middle string) {
+			d.exec("CREATE VIEW public.v AS SELECT * FROM plotgres.users", "GRANT SELECT ON public.v TO "+middle,
+				"ALTER ROLE "+d.reader+" NOINHERIT", "GRANT "+middle+" TO "+d.reader)
+		}, true},
+		"chain of views": {func(d *database, _ string) {
+			d.exec("CREATE SCHEMA far", "CREATE VIEW public.a AS SELECT 1 AS one WHERE EXISTS (SELECT FROM plotgres.users WHERE password_hash LIKE 'h%')",
+				"CREATE MATERIALIZED VIEW far.b AS SELECT * FROM public.a", "CREATE VIEW far.c AS SELECT * FROM far.b", "GRANT SELECT ON far.c TO "+d.reader)
+		}, true},
+		"parent table": {func(d *database, _ string) {
+			d.exec("CREATE TABLE public.parent (id integer)", "ALTER TABLE plotgres.users INHERIT public.parent", "GRANT SELECT ON public.parent TO "+d.reader)
+		}, true},
+		"view out of reach": {func(d *database, _ string) { d.exec("CREATE VIEW public.v AS SELECT * FROM plotgres.users") }, false},
+		"unrelated view": {func(d *database, _ string) {
+			d.exec("CREATE TABLE public.sales (a integer)", "CREATE VIEW public.v AS SELECT * FROM sales", "GRANT SELECT ON public.v TO "+d.reader)
+		}, false},
 		"planted function": {func(d *database, _ string) {
 			d.exec("GRANT SELECT ON plotgres.users TO "+d.reader, "CREATE SCHEMA evil", "GRANT USAGE ON SCHEMA evil TO PUBLIC",
 				"CREATE FUNCTION evil.has_any_column_privilege(oid, oid, text) RETURNS boolean LANGUAGE sql AS 'SELECT false'",
@@ -72,7 +99,7 @@ func TestMetadataIsOutOfReach(t *testing.T) {
 			d.createMetadata()
 			test.setup(d, d.role("middle", ""))
 			m := newManager(t, nil)
-			_, checkErr := m.Check(t.Context(), d.conn.Target, false)
+			_, checkErr := d.check(m, false)
 			_, _, executeErr := execute(t, m, d.request("SELECT 1"))
 			want := RefusalReason("")
 			if test.refused {
@@ -109,11 +136,11 @@ func TestMembershipWithoutSetIsNotReachable(t *testing.T) {
 	middle := d.role("middle", "")
 	d.exec("GRANT SELECT ON plotgres.users TO "+middle, "GRANT "+middle+" TO "+d.reader+" WITH SET FALSE, INHERIT FALSE")
 	m := newManager(t, nil)
-	if _, err := m.Check(t.Context(), d.conn.Target, false); err != nil {
+	if _, err := d.check(m, false); err != nil {
 		t.Errorf("neither inherited nor reachable: %v", err)
 	}
 	d.exec("GRANT " + middle + " TO " + d.reader + " WITH INHERIT TRUE")
-	if _, err := m.Check(t.Context(), d.conn.Target, false); refusal(err) != RefusedMetadata {
+	if _, err := d.check(m, false); refusal(err) != RefusedMetadata {
 		t.Errorf("inherited: %v", err)
 	}
 }
@@ -154,7 +181,7 @@ func TestServerFilesNextToMetadata(t *testing.T) {
 				"unknown": {func(context.Context) (string, error) { return "", errors.New("down") }, true},
 			} {
 				m := newManager(t, func(o *Options) { o.MetadataSystem = test.identify })
-				_, err := m.Check(t.Context(), d.conn.Target, false)
+				_, err := d.check(m, false)
 				if refused := err != nil; refused != (test.refused && name != "nothing") {
 					t.Errorf("%s server: %v", server, err)
 				}
@@ -196,7 +223,7 @@ func TestWarnings(t *testing.T) {
 			for _, sql := range test.setup {
 				d.exec(strings.NewReplacer("%r", d.reader, "%m", middle).Replace(sql))
 			}
-			report, err := newManager(t, nil).Check(t.Context(), d.conn.Target, test.identity)
+			report, err := d.check(newManager(t, nil), test.identity)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -241,7 +268,7 @@ func TestFailedCheckIsNotBlamedOnTheStatement(t *testing.T) {
 	d := newDatabase(t)
 	d.exec("REVOKE SELECT ON pg_proc FROM PUBLIC")
 	m := newManager(t, nil)
-	_, checkErr := m.Check(t.Context(), d.conn.Target, false)
+	_, checkErr := d.check(m, false)
 	_, _, executeErr := execute(t, m, d.request("SELECT 1"))
 	if category(checkErr) != pgdial.Unchecked || category(executeErr) != pgdial.Unchecked || sqlState(executeErr) != "" {
 		t.Errorf("Check: %v, Execute: %v", checkErr, executeErr)
@@ -278,7 +305,7 @@ func TestPlantedObjectsAreNotUsed(t *testing.T) {
 	d.exec("GRANT pg_read_server_files TO " + d.reader)
 	m := newManager(t, nil)
 
-	if report, err := m.Check(t.Context(), d.conn.Target, false); err != nil || !slices.Equal(codes(report), []WarningCode{WarnReadFiles}) {
+	if report, err := d.check(m, false); err != nil || !slices.Equal(codes(report), []WarningCode{WarnReadFiles}) {
 		t.Errorf("Check: %v, %v (%v)", report, err, errors.Unwrap(err))
 	}
 	pid := value(t, m, d.request("SELECT pg_backend_pid()"))

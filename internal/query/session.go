@@ -2,6 +2,8 @@ package query
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"strconv"
@@ -63,6 +65,7 @@ func (e *setupError) Unwrap() error { return e.err }
 func (c *conn) begin(ctx context.Context, r Request) (*pgconn.StatementDescription, error) {
 	ctx, cancel := context.WithTimeoutCause(ctx, setupTimeout, errDeadline)
 	defer cancel()
+	c.input.statusBytes = 0
 	c.pg.Frontend().SetMaxBodyLen(int(min(r.Connection.ByteLimit, maxRowSize)) + messageOverhead)
 
 	settings, values := settingsSQL, [][]byte{
@@ -118,6 +121,9 @@ func (p *pools) columns(ctx context.Context, c *conn, description *pgconn.Statem
 	columns := make([]Column, len(description.Fields))
 	var missing []string
 	p.mu.Lock()
+	if time.Since(c.pool.typesSince) > p.typeLifetime {
+		c.pool.types, c.pool.typesSince = make(map[uint32]string), time.Now()
+	}
 	for i, field := range description.Fields {
 		name, known := c.pool.types[field.DataTypeOID]
 		columns[i] = Column{Name: field.Name, TypeOID: field.DataTypeOID, Type: name}
@@ -130,17 +136,19 @@ func (p *pools) columns(ctx context.Context, c *conn, description *pgconn.Statem
 		return columns, nil
 	}
 
-	result := c.pg.ExecParams(ctx, typesSQL, [][]byte{[]byte("{" + strings.Join(missing, ",") + "}")}, nil, nil, nil).Read()
-	if result.Err != nil {
-		return nil, &setupError{result.Err}
+	ctx, cancel := context.WithTimeoutCause(ctx, setupTimeout, errDeadline)
+	defer cancel()
+	rows, err := ownQuery(ctx, c.pg, typesSQL, 2, len(missing), "{"+strings.Join(missing, ",")+"}")
+	if err != nil {
+		return nil, &setupError{err}
 	}
-	names := make(map[uint32]string, len(result.Rows))
-	for _, row := range result.Rows {
-		oid, err := strconv.ParseUint(string(row[0]), 10, 32)
+	names := make(map[uint32]string, len(rows))
+	for _, row := range rows {
+		oid, err := strconv.ParseUint(row[0], 10, 32)
 		if err != nil {
 			return nil, &setupError{err}
 		}
-		names[uint32(oid)] = string(row[1])
+		names[uint32(oid)] = row[1]
 	}
 	p.mu.Lock()
 	for oid, name := range names {
@@ -153,21 +161,63 @@ func (p *pools) columns(ctx context.Context, c *conn, description *pgconn.Statem
 		}
 	}
 	// That query replaced the unnamed statement.
-	_, err := c.pg.Prepare(ctx, "", sql, nil)
+	_, err = c.pg.Prepare(ctx, "", sql, nil)
 	return columns, err
 }
 
-// keepsStateSQL finds extensions with state in the server process that DISCARD
-// ALL does not remove: the open connections of dblink, and the global variables
-// of procedural languages such as PL/Perl and PL/Python.
-const keepsStateSQL = `SELECT 1 FROM pg_catalog.pg_extension WHERE extname OPERATOR(pg_catalog.=) 'dblink'
-	UNION ALL SELECT 1 FROM pg_catalog.pg_language
-	WHERE lanname OPERATOR(pg_catalog.<>) ALL (ARRAY['internal', 'c', 'sql', 'plpgsql']::pg_catalog.name[])`
+// ownQuery runs a statement of Plotgres itself, which must give rows of exactly
+// this many columns. NULL becomes an empty string. The server is not trusted: a
+// result of another shape is an error, after which the session must be closed.
+func ownQuery(ctx context.Context, pg *pgconn.PgConn, sql string, columns, maxRows int, parameters ...string) ([][]string, error) {
+	values := make([][]byte, len(parameters))
+	for i, parameter := range parameters {
+		values[i] = []byte(parameter)
+	}
+	reader := pg.ExecParams(ctx, sql, values, nil, nil, nil)
+	var rows [][]string
+	for reader.NextRow() {
+		// The reader stays open, because closing it would read the rest.
+		if len(reader.Values()) != columns || len(rows) == maxRows {
+			return nil, errUnwanted
+		}
+		row := make([]string, columns)
+		for i, value := range reader.Values() {
+			row[i] = string(value)
+		}
+		rows = append(rows, row)
+	}
+	_, err := reader.Close()
+	return rows, err
+}
+
+// cleanSQL removes what DISCARD ALL leaves in the server process, and reports
+// whether more is left that only the end of the session removes: the connections
+// of dblink, the variables and buffers of some extensions, the global variables
+// of languages such as PL/Perl and PL/Python, and temporary replication slots.
+//
+// The first column replaces the state of random(), which setseed() makes
+// predictable.
+const cleanSQL = `SELECT pg_catalog.setseed($1::pg_catalog.float8),
+	EXISTS (SELECT FROM pg_catalog.pg_extension
+		WHERE extname OPERATOR(pg_catalog.=) ANY (ARRAY['dblink', 'orafce', 'pg_variables', 'session_variable']::pg_catalog.name[]))
+	OR EXISTS (SELECT FROM pg_catalog.pg_language
+		WHERE lanname OPERATOR(pg_catalog.<>) ALL (ARRAY['internal', 'c', 'sql', 'plpgsql']::pg_catalog.name[]))
+	OR EXISTS (SELECT FROM pg_catalog.pg_replication_slots
+		WHERE temporary AND active_pid OPERATOR(pg_catalog.=) pg_catalog.pg_backend_pid())`
+
+// randomSeed returns a number from -1 to 1, as setseed() takes.
+func randomSeed() string {
+	var b [8]byte
+	_, _ = rand.Read(b[:]) // Never fails.
+	return strconv.FormatFloat(float64(binary.BigEndian.Uint64(b[:])>>11)/(1<<52)-1, 'g', -1, 64)
+}
 
 // reset removes every trace of an execution and reports whether the session can
 // be used again.
 func (c *conn) reset() bool {
-	if c.pg.IsClosed() {
+	// A cancel request can reach the server after the query ended. It would then
+	// stop the next one, so a session never outlives a cancel request.
+	if c.pg.IsClosed() || c.canceled.Load() || c.input.copying {
 		return false
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), resetTimeout)
@@ -177,6 +227,6 @@ func (c *conn) reset() bool {
 			return false
 		}
 	}
-	stateful := c.pg.ExecParams(ctx, keepsStateSQL, nil, nil, nil, nil).Read()
-	return stateful.Err == nil && len(stateful.Rows) == 0 && c.pg.TxStatus() == 'I'
+	rows, err := ownQuery(ctx, c.pg, cleanSQL, 2, 1, randomSeed())
+	return err == nil && len(rows) == 1 && rows[0][1] == "f" && c.pg.TxStatus() == 'I'
 }

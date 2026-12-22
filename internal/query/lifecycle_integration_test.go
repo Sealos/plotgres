@@ -4,11 +4,15 @@ package query
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -37,7 +41,8 @@ func wait(t *testing.T, done <-chan error) error {
 	}
 }
 
-const endless = "SELECT i, repeat('x', 1000) FROM generate_series(1, 1000000000) i"
+// A set-returning function in FROM would first be stored on the server's disk.
+const endless = "SELECT generate_series(1, 1000000000), repeat('x', 1000)"
 
 func unlimited(r Request) Request {
 	r.Connection.RowLimit, r.Connection.ByteLimit = 1<<40, 1<<40
@@ -66,7 +71,7 @@ func TestDisconnectStopsTheServer(t *testing.T) {
 	t.Run("while rows arrive", func(t *testing.T) {
 		ctx, leave := context.WithCancel(t.Context())
 		result := &table{}
-		result.onRow = func() error {
+		result.onRow = func(context.Context) error {
 			if len(result.rows) == 100 {
 				leave()
 			}
@@ -80,7 +85,7 @@ func TestDisconnectStopsTheServer(t *testing.T) {
 	})
 	t.Run("while the client does not read", func(t *testing.T) {
 		ctx, leave := context.WithCancel(t.Context())
-		stuck := &table{onRow: func() error { <-ctx.Done(); return ctx.Err() }}
+		stuck := &table{onRow: func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }}
 		r := unlimited(d.request("SELECT repeat('x', 1000000) FROM generate_series(1, 1000)"))
 		done := background(ctx, m, r, stuck)
 		d.await("backpressure", "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE wait_event = 'ClientWrite' AND usename = '"+d.reader+"')")
@@ -93,7 +98,7 @@ func TestDisconnectStopsTheServer(t *testing.T) {
 	t.Run("when writing fails", func(t *testing.T) {
 		broken := errors.New("broken pipe")
 		r := unlimited(d.request("SELECT i, pg_sleep(0.001) FROM generate_series(1, 1000000) i"))
-		err := wait(t, background(t.Context(), m, r, &table{onRow: func() error { return broken }}))
+		err := wait(t, background(t.Context(), m, r, &table{onRow: func(context.Context) error { return broken }}))
 		if consumer := new(ConsumerError); !errors.As(err, &consumer) || !errors.Is(err, broken) {
 			t.Errorf("error = %v", err)
 		}
@@ -102,12 +107,47 @@ func TestDisconnectStopsTheServer(t *testing.T) {
 	t.Run("when the consumer panics", func(t *testing.T) {
 		func() {
 			defer func() { _ = recover() }()
-			_, _ = m.Execute(t.Context(), unlimited(d.request(endless)), &table{onRow: func() error { panic("abort") }})
+			_, _ = m.Execute(t.Context(), unlimited(d.request(endless)), &table{onRow: func(context.Context) error { panic("abort") }})
 		}()
 		d.awaitNoneActive()
 	})
-	if got := value(t, m, d.request("SELECT pg_backend_pid()")); got != pid {
-		t.Error("cancelling cost the session")
+	if got := value(t, m, d.request("SELECT pg_backend_pid()")); got == pid {
+		t.Error("a session survived a cancel request")
+	}
+}
+
+// The consumer sees cancellations that its caller did not cause.
+func TestBlockedConsumerIsToldToStop(t *testing.T) {
+	t.Parallel()
+	d := newDatabase(t)
+	m := newManager(t, nil)
+	start := func() (Request, <-chan error) {
+		blocked := make(chan struct{})
+		var once sync.Once
+		r := unlimited(d.request(endless))
+		done := background(t.Context(), m, r, &table{onRow: func(ctx context.Context) error {
+			once.Do(func() { close(blocked) })
+			<-ctx.Done()
+			return ctx.Err()
+		}})
+		<-blocked
+		return r, done
+	}
+	r, done := start()
+	m.Cancel(r.ID)
+	if err := wait(t, done); !errors.Is(err, ErrCanceled) {
+		t.Errorf("Cancel: %v", err)
+	}
+	_, done = start()
+	closed := make(chan struct{})
+	go func() { m.Close(); close(closed) }()
+	if err := wait(t, done); !errors.Is(err, ErrClosed) {
+		t.Errorf("Close: %v", err)
+	}
+	select {
+	case <-closed:
+	case <-time.After(20 * time.Second):
+		t.Error("Close hangs")
 	}
 }
 
@@ -119,7 +159,7 @@ func TestStuckConsumerLosesItsSession(t *testing.T) {
 	m := newManager(t, nil)
 	unblock := make(chan struct{})
 	r := unlimited(d.request("SELECT repeat('x', 1000000) FROM generate_series(1, 1000)"))
-	done := background(t.Context(), m, r, &table{onRow: func() error { <-unblock; return nil }})
+	done := background(t.Context(), m, r, &table{onRow: func(context.Context) error { <-unblock; return nil }})
 	d.await("backpressure", "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE wait_event = 'ClientWrite' AND usename = '"+d.reader+"')")
 	if !m.Cancel(r.ID) {
 		t.Error("nothing to cancel")
@@ -168,18 +208,130 @@ func TestCancelByIdentifier(t *testing.T) {
 	}
 }
 
-// A cancel request that arrives late must not hit the next query.
-func TestCancelDoesNotHitTheNextQuery(t *testing.T) {
+// lateProxy forwards connections to the test server. It accepts cancel requests
+// at once, as a connection pooler may, but delivers them later.
+func (d *database) lateProxy(delay time.Duration) (port uint16, delivered *atomic.Int32) {
+	d.t.Helper()
+	server := net.JoinHostPort(d.conn.Target.Host, fmt.Sprint(d.conn.Target.Port))
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		d.t.Fatal(err)
+	}
+	d.t.Cleanup(func() { _ = listener.Close() })
+	delivered = new(atomic.Int32)
+	forward := func(client net.Conn) {
+		defer func() { _ = client.Close() }()
+		start := make([]byte, 8)
+		if _, err := io.ReadFull(client, start); err != nil {
+			return
+		}
+		if binary.BigEndian.Uint32(start[4:]) == 80877102 { // CancelRequest
+			rest := make([]byte, binary.BigEndian.Uint32(start)-8)
+			_, _ = io.ReadFull(client, rest)
+			_ = client.Close()
+			time.Sleep(delay)
+			if upstream, err := net.Dial("tcp", server); err == nil {
+				_, _ = upstream.Write(append(start, rest...))
+				_, _ = io.Copy(io.Discard, upstream)
+				_ = upstream.Close()
+				delivered.Add(1)
+			}
+			return
+		}
+		upstream, err := net.Dial("tcp", server)
+		if err != nil {
+			return
+		}
+		defer func() { _ = upstream.Close() }()
+		_, _ = upstream.Write(start)
+		go func() { _, _ = io.Copy(upstream, client); _ = upstream.Close() }()
+		_, _ = io.Copy(client, upstream)
+	}
+	go func() {
+		for {
+			client, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			go forward(client)
+		}
+	}()
+	return uint16(listener.Addr().(*net.TCPAddr).Port), delivered
+}
+
+// A cancel request arrives while the next query runs. The first query either
+// ended by itself just after it was cancelled, or was cut at the row limit.
+func TestLateCancelDoesNotHitTheNextQuery(t *testing.T) {
+	t.Parallel()
+	d := newDatabase(t)
+	port, delivered := d.lateProxy(700 * time.Millisecond)
+	d.conn.Target.Host, d.conn.Target.Port = "127.0.0.1", port
+	for name, first := range map[string]func(m *Manager, r Request){
+		"cancelled": func(m *Manager, r Request) {
+			r.SQL = "SELECT pg_sleep(0.4)"
+			done := background(t.Context(), m, r, new(table))
+			d.awaitActive(r.ID)
+			if !m.Cancel(r.ID) {
+				t.Error("nothing was cancelled")
+			}
+			_ = wait(t, done)
+		},
+		"truncated": func(m *Manager, r Request) {
+			r.SQL, r.Connection.RowLimit = "SELECT generate_series(1, 200000)", 10
+			if _, summary, err := execute(t, m, r); err != nil || summary.Truncation != TruncatedRows {
+				t.Errorf("%+v, %v", summary, err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			delivered.Store(0)
+			m := newManager(t, nil)
+			value(t, m, d.request("SELECT 1"))
+			first(m, d.request(""))
+			if _, _, err := execute(t, m, d.request("SELECT pg_sleep(2)")); err != nil {
+				t.Errorf("the next query: %v", err)
+			}
+			if delivered.Load() != 1 {
+				t.Errorf("%d cancel requests arrived, so this proves nothing", delivered.Load())
+			}
+		})
+	}
+}
+
+// Without a cancel request, the rest of the result would be read first.
+func TestTruncationStopsTheServer(t *testing.T) {
 	t.Parallel()
 	d := newDatabase(t)
 	m := newManager(t, nil)
-	for i := range 30 {
-		ctx, cancel := context.WithTimeout(t.Context(), time.Duration(i)*200*time.Microsecond)
-		_, _ = m.Execute(ctx, d.request("SELECT i FROM generate_series(1, 500) i"), new(table))
-		cancel()
-		if got := value(t, m, d.request("SELECT pg_sleep(0.01)::text")); got != "" {
-			t.Fatal(got)
+	r := unlimited(d.request(endless))
+	r.Connection.RowLimit = 10
+	started := time.Now()
+	if _, summary, err := execute(t, m, r); err != nil || summary.Truncation != TruncatedRows {
+		t.Errorf("%+v, %v", summary, err)
+	}
+	// The connection has one slot, which is free once the first query is over.
+	if got := value(t, m, d.request("SELECT 1")); got != "1" {
+		t.Error(got)
+	}
+	if elapsed := time.Since(started); elapsed > 20*time.Second {
+		t.Errorf("the next query had to wait %s", elapsed)
+	}
+}
+
+func TestSlowConnectTakesNothingFromTheQuery(t *testing.T) {
+	t.Parallel()
+	d := newDatabase(t)
+	d.exec("GRANT pg_read_server_files TO " + d.reader) // So that the check asks for the metadata system.
+	m := newManager(t, func(o *Options) {
+		o.MetadataSystem = func(context.Context) (string, error) {
+			time.Sleep(deadlineGrace + time.Second)
+			return "another server", nil
 		}
+	})
+	r := d.request("SELECT pg_sleep(0.5)")
+	r.Connection.StatementTimeout = time.Second
+	if _, _, err := execute(t, m, r); err != nil {
+		t.Errorf("error = %v", err)
 	}
 }
 
@@ -382,6 +534,16 @@ func TestConnectionFailures(t *testing.T) {
 		}
 	}
 
+	invalid := d.request("SELECT 1")
+	invalid.Connection.Target.TLSMode, invalid.Connection.Target.CACertificate = pgdial.TLSVerifyFull, "not PEM"
+	want := invalid.Connection.Target.Validate()
+	if _, _, err := execute(t, m, invalid); want == nil || err == nil || err.Error() != want.Error() {
+		t.Errorf("invalid settings: Execute: %v, want %v", err, want)
+	}
+	if _, err := m.Check(t.Context(), invalid.Connection); err == nil || err.Error() != want.Error() {
+		t.Errorf("invalid settings: Check: %v, want %v", err, want)
+	}
+
 	d.exec("ALTER ROLE " + d.reader + " CONNECTION LIMIT 1")
 	r := d.request("SELECT pg_sleep(60)")
 	done := background(t.Context(), m, r, new(table))
@@ -395,10 +557,86 @@ func TestConnectionFailures(t *testing.T) {
 	_ = wait(t, done)
 	d.awaitNoneActive()
 	// Repeated failures must not consume slots.
-	m.pools.mu.Lock()
-	defer m.pools.mu.Unlock()
-	if m.pools.open != 1 {
-		t.Errorf("%d open sessions are counted", m.pools.open)
+	m.Close() // Waits until the cancelled session is gone.
+	if m.pools.open != 0 || len(m.pools.used) != 0 {
+		t.Errorf("%d open sessions are counted, %v in use", m.pools.open, m.pools.used)
+	}
+}
+
+func TestCheckCountsItsSession(t *testing.T) {
+	t.Parallel()
+	d := newDatabase(t)
+	d.exec("GRANT pg_read_server_files TO " + d.reader) // So that the check asks for the metadata system.
+	var m *Manager
+	var open, used []int
+	m = newManager(t, func(o *Options) {
+		o.MaxTotal, o.Wait = 2, 100*time.Millisecond
+		o.MetadataSystem = func(context.Context) (string, error) {
+			m.pools.mu.Lock()
+			defer m.pools.mu.Unlock()
+			open, used = append(open, m.pools.open), append(used, m.pools.used[d.conn.ID])
+			return "another server", nil
+		}
+	})
+	value(t, m, d.request("SELECT 1"))
+	other := d.request("SELECT 1")
+	other.Connection.ID = "other"
+	value(t, m, other)
+	d.awaitNoneActive()
+
+	open, used = nil, nil
+	if _, err := m.Check(t.Context(), d.conn); err != nil {
+		t.Fatal(err)
+	}
+	// The connection allows one session, so its idle one had to go.
+	if !slices.Equal(open, []int{2}) || !slices.Equal(used, []int{1}) {
+		t.Errorf("during the check: %v open, %v used", open, used)
+	}
+	value(t, m, d.request("SELECT 1"))
+	open = nil
+	if _, err := m.Check(t.Context(), Connection{Target: d.conn.Target}); err != nil || !slices.Equal(open, []int{2}) {
+		t.Errorf("during the check of a new connection: %v open, %v", open, err)
+	}
+
+	r := d.request("SELECT pg_sleep(60)")
+	done := background(t.Context(), m, r, new(table))
+	d.awaitActive(r.ID)
+	var busy *BusyError
+	if _, err := m.Check(t.Context(), d.conn); !errors.As(err, &busy) || busy.Limit != LimitConnection {
+		t.Errorf("check of a busy connection: %v", err)
+	}
+	m.Cancel(r.ID)
+	_ = wait(t, done)
+}
+
+func TestCloseEndsChecks(t *testing.T) {
+	t.Parallel()
+	d := newDatabase(t)
+	d.exec("GRANT pg_read_server_files TO " + d.reader)
+	checking := make(chan struct{})
+	m := newManager(t, func(o *Options) {
+		o.MetadataSystem = func(ctx context.Context) (string, error) {
+			close(checking)
+			<-ctx.Done()
+			return "", ctx.Err()
+		}
+	})
+	done := make(chan error, 1)
+	go func() {
+		_, err := d.check(m, false)
+		done <- err
+	}()
+	<-checking
+	started := time.Now()
+	m.Close()
+	if elapsed := time.Since(started); elapsed > 5*time.Second {
+		t.Errorf("closing took %s", elapsed)
+	}
+	if err := wait(t, done); !errors.Is(err, ErrClosed) {
+		t.Errorf("the check: %v", err)
+	}
+	if _, err := d.check(m, false); !errors.Is(err, ErrClosed) {
+		t.Errorf("a check after closing: %v", err)
 	}
 }
 

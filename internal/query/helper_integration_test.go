@@ -155,16 +155,16 @@ type table struct {
 	columns []Column
 	rows    [][]string
 	calls   int
-	onRow   func() error
+	onRow   func(context.Context) error
 }
 
-func (c *table) Columns(columns []Column) error {
+func (c *table) Columns(_ context.Context, columns []Column) error {
 	c.calls++
 	c.columns = columns
 	return nil
 }
 
-func (c *table) Row(values [][]byte) error {
+func (c *table) Row(ctx context.Context, values [][]byte) error {
 	row := make([]string, len(values))
 	for i, value := range values {
 		row[i] = "NULL"
@@ -174,7 +174,7 @@ func (c *table) Row(values [][]byte) error {
 	}
 	c.rows = append(c.rows, row)
 	if c.onRow != nil {
-		return c.onRow()
+		return c.onRow(ctx)
 	}
 	return nil
 }
@@ -218,6 +218,11 @@ func refusal(err error) RefusalReason {
 		return refused.Reason
 	}
 	return ""
+}
+
+// check examines the reader as a connection that was not saved yet.
+func (d *database) check(m *Manager, exposesIdentity bool) (Report, error) {
+	return m.Check(d.t.Context(), Connection{Target: d.conn.Target, ExposeUserIdentity: exposesIdentity})
 }
 
 func codes(report Report) []WarningCode {

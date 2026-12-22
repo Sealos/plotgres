@@ -34,6 +34,8 @@ Plotgres does not parse SQL to decide whether it is allowed.
 - For row-level security, the user's identity is a transaction-local setting, bound as a parameter. It holds for saved questions and builder questions. It does not hold against someone with `sql` access, who can change the setting inside their query. Enabling it is refused when the role, or one it can switch to, is a superuser or has `BYPASSRLS`, and warns when the role owns tables that do not force row-level security.
 - `REPLICATION` counts like `BYPASSRLS`, because logical decoding ignores row-level security.
 - A row is held in memory as a whole. The result therefore ends before a row that is larger than the byte limit or than 4 MiB, and says so.
-- `DISCARD ALL` does not close `dblink` connections or clear the global variables of languages such as PL/Perl. In a database with such an extension, a session is closed after each query.
+- PostgreSQL does not confirm which query a cancel request stopped, and a late one would stop the next query. A session is therefore closed after a cancel request, including when a result reaches its row or byte limit.
+- `DISCARD ALL` keeps the state of `random()`, so each session gets a new random seed before it is used again.
+- `DISCARD ALL` does not close `dblink` connections or clear the global variables of languages such as PL/Perl. In a database with a known extension of this kind, or with any language besides SQL and PL/pgSQL, a session is closed after each query.
 - `PREPARE TRANSACTION`, which works only if the server enables `max_prepared_transactions`, leaves a prepared transaction behind.
 - Paging through a large table means another query. Export covers full results.

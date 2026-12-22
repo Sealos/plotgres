@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -25,12 +26,14 @@ const (
 
 // conn is one session on a data server, used by one execution at a time.
 type conn struct {
-	pg     *pgconn.PgConn
-	input  *messageTracker
-	pool   *pool
-	opened time.Time
-	idle   time.Time // when it was last returned
-	reused bool
+	pg    *pgconn.PgConn
+	input *messageTracker
+	// canceled is set when a cancel request for this session was sent.
+	canceled *atomic.Bool
+	pool     *pool
+	opened   time.Time
+	idle     time.Time // when it was last returned
+	reused   bool
 }
 
 // pool holds the idle connections of one connection record and one version of
@@ -44,8 +47,9 @@ type pool struct {
 	max      int
 	retired  bool
 
-	// types caches the names of data types by their OID.
-	types map[uint32]string
+	// types caches the names of data types by their OID, since typesSince.
+	types      map[uint32]string
+	typesSince time.Time
 }
 
 func (p *pool) serves(c Connection) bool {
@@ -62,10 +66,13 @@ type pools struct {
 	idleTimeout    time.Duration
 	// maxLifetime makes the access check happen again, because privileges change.
 	maxLifetime time.Duration
+	// typeLifetime is how long a renamed type can have its old name.
+	typeLifetime time.Duration
 
 	mu     sync.Mutex
 	byID   map[string]*pool
-	open   int
+	used   map[string]int // sessions in use by the ID of their connection
+	open   int            // sessions in use or idle
 	closed bool
 }
 
@@ -80,11 +87,12 @@ func (p *pools) get(ctx context.Context, c Connection, fresh bool) (*conn, error
 	current := p.byID[c.ID]
 	if current == nil || !current.serves(c) {
 		discarded = p.retire(c.ID)
-		current = &pool{id: c.ID, target: c.Target, identity: c.ExposeUserIdentity, types: make(map[uint32]string)}
+		current = &pool{id: c.ID, target: c.Target, identity: c.ExposeUserIdentity}
 		p.byID[c.ID] = current
 	}
 	current.max = c.MaxConnections
 	current.inUse++
+	p.used[c.ID]++
 	if fresh {
 		// The caller found a dead connection, so the others are suspect.
 		discarded = append(discarded, current.idle...)
@@ -110,16 +118,54 @@ func (p *pools) get(ctx context.Context, c Connection, fresh bool) (*conn, error
 	p.mu.Unlock()
 	p.close(discarded)
 
+	var opened *conn
+	defer func() {
+		if opened == nil {
+			p.mu.Lock()
+			p.open--
+			p.leave(current)
+			p.mu.Unlock()
+		}
+	}()
 	opened, err := p.connect(ctx, c.Target, c.ExposeUserIdentity)
 	if err != nil {
-		p.mu.Lock()
-		p.open--
-		p.leave(current)
-		p.mu.Unlock()
 		return nil, err
 	}
 	opened.pool = current
 	return opened, nil
+}
+
+// reserve makes room for a session outside the pools and counts it. id is empty
+// if it does not belong to a connection record.
+func (p *pools) reserve(id string, most int) (release func(), err error) {
+	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		return nil, ErrClosed
+	}
+	var discarded []*conn
+	if own := p.byID[id]; own != nil && len(own.idle) > 0 && p.used[id]+len(own.idle) >= most {
+		discarded = p.takeOldest(own)
+	}
+	p.used[id]++
+	p.open++
+	if p.open-len(discarded) > p.max {
+		discarded = append(discarded, p.takeOldestIdle()...)
+	}
+	p.mu.Unlock()
+	p.close(discarded)
+	return func() {
+		p.mu.Lock()
+		p.open--
+		p.unuse(id)
+		p.mu.Unlock()
+	}, nil
+}
+
+func (p *pools) unuse(id string) {
+	if p.used[id]--; p.used[id] == 0 {
+		delete(p.used, id)
+	}
 }
 
 // put returns a connection after use. One that is not usable is closed.
@@ -140,6 +186,7 @@ func (p *pools) put(c *conn, usable bool) {
 // leave ends one use of a pool. An empty pool is forgotten, with its password.
 func (p *pools) leave(used *pool) {
 	used.inUse--
+	p.unuse(used.id)
 	p.forgetIfEmpty(used)
 }
 
@@ -173,9 +220,13 @@ func (p *pools) takeOldestIdle() []*conn {
 	if oldest == nil {
 		return nil
 	}
-	taken := oldest.idle[0]
-	oldest.idle = oldest.idle[1:]
-	p.forgetIfEmpty(oldest)
+	return p.takeOldest(oldest)
+}
+
+func (p *pools) takeOldest(from *pool) []*conn {
+	taken := from.idle[0]
+	from.idle = from.idle[1:]
+	p.forgetIfEmpty(from)
 	return []*conn{taken}
 }
 
@@ -233,9 +284,14 @@ func closeSession(pg *pgconn.PgConn) {
 	ctx, cancel := context.WithTimeout(context.Background(), closeTimeout)
 	defer cancel()
 	_ = pg.Close(ctx)
-	// After a failure pgconn is already closing it in the background, for at most
-	// 15 seconds.
-	<-pg.CleanupDone()
+	// After a failure pgconn is already closing it in the background. It would
+	// wait 15 seconds for a server that does not answer.
+	select {
+	case <-pg.CleanupDone():
+	case <-ctx.Done():
+		_ = pg.Conn().Close()
+		<-pg.CleanupDone()
+	}
 }
 
 // connect opens a session and refuses it if its role can do too much.
@@ -246,8 +302,9 @@ func (p *pools) connect(ctx context.Context, target pgdial.Target, exposesIdenti
 	if err != nil {
 		return nil, err
 	}
+	canceled := new(atomic.Bool)
 	cfg.BuildContextWatcherHandler = func(pg *pgconn.PgConn) ctxwatch.Handler {
-		return &pgconn.CancelRequestContextWatcherHandler{Conn: pg, DeadlineDelay: cancelTimeout}
+		return &canceler{pgconn.CancelRequestContextWatcherHandler{Conn: pg, DeadlineDelay: cancelTimeout}, canceled}
 	}
 	var input *messageTracker
 	cfg.BuildFrontend = func(r io.Reader, w io.Writer) *pgproto3.Frontend {
@@ -258,12 +315,31 @@ func (p *pools) connect(ctx context.Context, target pgdial.Target, exposesIdenti
 	if err != nil {
 		return nil, pgdial.Categorize(err)
 	}
-	err = inspect(ctx, pg, func(in inspector) error { return in.refusal(ctx, exposesIdentity, p.metadataSystem) })
+	accepted := false
+	defer func() {
+		if !accepted {
+			closeSession(pg)
+		}
+	}()
+	err = inspect(ctx, pg, func(ctx context.Context, in inspector) error {
+		return in.refusal(ctx, exposesIdentity, p.metadataSystem)
+	})
 	if err != nil {
-		closeSession(pg)
 		return nil, accessError(err)
 	}
-	return &conn{pg: pg, input: input, opened: time.Now()}, nil
+	accepted = true
+	return &conn{pg: pg, input: input, canceled: canceled, opened: time.Now()}, nil
+}
+
+// canceler sends cancel requests and remembers that it did.
+type canceler struct {
+	pgconn.CancelRequestContextWatcherHandler
+	sent *atomic.Bool
+}
+
+func (c *canceler) HandleCancel(ctx context.Context) {
+	c.sent.Store(true)
+	c.CancelRequestContextWatcherHandler.HandleCancel(ctx)
 }
 
 // accessError keeps a refusal and turns other failures of the access check into
@@ -272,7 +348,7 @@ func accessError(err error) error {
 	if refused, ok := err.(*RefusedError); ok { //nolint:errorlint // Never wrapped.
 		return refused
 	}
-	if errors.As(err, new(*pgconn.PgError)) {
+	if errors.As(err, new(*pgconn.PgError)) || errors.Is(err, errUnwanted) {
 		return pgdial.NewError(pgdial.Unchecked, err)
 	}
 	return pgdial.Categorize(err)

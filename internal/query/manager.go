@@ -4,6 +4,7 @@ package query
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"strings"
@@ -113,16 +114,17 @@ type Column struct {
 // Consumer receives a result while it arrives. An error from either method ends
 // the execution.
 //
-// Both must return soon after the context of Execute ends. Until they do, the
-// execution keeps its slot, although its query is stopped.
+// ctx ends when the execution must end: when the caller leaves, on Cancel, on
+// Close and at the deadline. Both methods must then return soon. Until they do,
+// the execution keeps its slot, although its query is stopped.
 type Consumer interface {
 	// Columns is called once, before the first row. It is not called for a query
 	// that fails before it has a row.
-	Columns(columns []Column) error
+	Columns(ctx context.Context, columns []Column) error
 	// Row receives values in PostgreSQL's text format. nil is NULL. They are valid
 	// only during the call. In a database with the encoding SQL_ASCII they may not
 	// be valid UTF-8.
-	Row(values [][]byte) error
+	Row(ctx context.Context, values [][]byte) error
 }
 
 // Truncation says why a result is incomplete.
@@ -202,7 +204,9 @@ func NewManager(options Options) (*Manager, error) {
 			max:            options.MaxTotal,
 			idleTimeout:    options.IdleTimeout,
 			maxLifetime:    options.MaxLifetime,
+			typeLifetime:   time.Minute,
 			byID:           make(map[string]*pool),
+			used:           make(map[string]int),
 		},
 		running: make(map[string]*execution),
 		stop:    make(chan struct{}),
@@ -294,37 +298,65 @@ func (m *Manager) start(id string, e *execution) (end func(), err error) {
 	}, nil
 }
 
-// Check opens a new connection to target and describes the server. It returns a
-// *RefusedError if Plotgres would refuse to run queries there.
-func (m *Manager) Check(ctx context.Context, target pgdial.Target, exposesIdentity bool) (Report, error) {
-	release, err := m.limits.acquire(ctx, m.options.Wait, []demand{{limitKey{limit: LimitTotal}, m.options.MaxTotal}})
+// Check opens a new session for c and describes the server. It returns a
+// *RefusedError if Plotgres would refuse to run queries there. Of c it uses only
+// the target, ExposeUserIdentity and, if the connection is saved, its ID and
+// MaxConnections, within which the session counts.
+func (m *Manager) Check(ctx context.Context, c Connection) (Report, error) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	end, err := m.start("check "+rand.Text(), &execution{cancel: cancel})
 	if err != nil {
 		return Report{}, err
+	}
+	defer end()
+
+	most := max(c.MaxConnections, 1)
+	demands := []demand{{limitKey{limit: LimitTotal}, m.options.MaxTotal}}
+	if c.ID != "" {
+		demands = append(demands, demand{limitKey{LimitConnection, c.ID}, most})
+	}
+	release, err := m.limits.acquire(ctx, m.options.Wait, demands)
+	if err != nil {
+		return Report{}, waitError(ctx, err)
 	}
 	defer release()
-	session, err := m.pools.connect(ctx, target, exposesIdentity)
+	leave, err := m.pools.reserve(c.ID, most)
 	if err != nil {
 		return Report{}, err
 	}
-	pg := session.pg
-	defer closeSession(pg)
+	defer leave()
 
-	report := Report{ServerVersion: pg.ParameterStatus("server_version")}
-	err = inspect(ctx, pg, func(in inspector) (err error) {
-		report.Warnings, err = in.warnings(ctx, exposesIdentity)
+	session, err := m.pools.connect(ctx, c.Target, c.ExposeUserIdentity)
+	if err != nil {
+		return Report{}, classifySetup(ctx, err)
+	}
+	defer closeSession(session.pg)
+	report := Report{ServerVersion: session.pg.ParameterStatus("server_version")}
+	err = inspect(ctx, session.pg, func(ctx context.Context, in inspector) (err error) {
+		report.Warnings, err = in.warnings(ctx, c.ExposeUserIdentity)
 		return err
 	})
 	if err != nil {
-		return Report{}, accessError(err)
+		return Report{}, classifySetup(ctx, accessError(err))
 	}
 	return report, nil
+}
+
+// waitError explains why no slot was given.
+func waitError(ctx context.Context, err error) error {
+	if errors.As(err, new(*BusyError)) {
+		return err
+	}
+	return classify(ctx, err)
 }
 
 // Execute runs one statement in a read-only transaction and streams its result
 // to consumer. A query that is still running when it returns is being cancelled.
 //
 // The error is ErrCanceled, ErrTimedOut, ErrClosed, ErrCopy, ErrNoIdentity, a
-// *SQLError, *BusyError, *RefusedError, *ConsumerError or *pgdial.Error, or it
+// *SQLError, *BusyError, *RefusedError, *ConsumerError, *pgdial.Error or
+// pgdial.InvalidError, or it
 // says what is wrong with the request.
 func (m *Manager) Execute(ctx context.Context, r Request, consumer Consumer) (Summary, error) {
 	if err := r.validate(); err != nil {
@@ -348,9 +380,7 @@ func (m *Manager) Execute(ctx context.Context, r Request, consumer Consumer) (Su
 	}
 	release, err := m.limits.acquire(ctx, m.options.Wait, demands)
 	if err != nil {
-		if busy := new(BusyError); !errors.As(err, &busy) {
-			err = classify(ctx, err)
-		}
+		err = waitError(ctx, err)
 		cancel(nil)
 		return Summary{}, err
 	}
@@ -388,12 +418,13 @@ type run struct {
 
 func (r *run) execute(ctx context.Context) error {
 	timeout := r.request.Connection.StatementTimeout
-	ctx, r.release = context.WithTimeoutCause(ctx, timeout+deadlineGrace, errDeadline)
-
+	// Connecting and preparing have their own deadlines and take nothing from the
+	// time of the statement.
 	columns, description, err := r.prepare(ctx)
 	if err != nil {
 		return classifySetup(ctx, err)
 	}
+	ctx, r.release = context.WithTimeoutCause(ctx, timeout+deadlineGrace, errDeadline)
 	r.settle = abandonLater(ctx, r.conn.pg)
 
 	started := time.Now()
@@ -423,6 +454,9 @@ func classifySetup(ctx context.Context, err error) error {
 		return refused
 	case errors.Is(err, ErrClosed):
 		return ErrClosed
+	}
+	if invalid := pgdial.InvalidError(""); errors.As(err, &invalid) {
+		return invalid
 	}
 	setup := new(setupError)
 	server := new(pgconn.PgError)
@@ -471,11 +505,14 @@ func (r *run) stream(ctx context.Context, columns []Column, description *pgconn.
 			return err
 		}
 	}
-	if err := deliver(r.consumer.Columns(columns)); err != nil || !hasRow {
+	if err := deliver(r.consumer.Columns(ctx, columns)); err != nil || !hasRow {
 		return err
 	}
 	for ; hasRow; hasRow = r.reader.NextRow() {
 		values := r.reader.Values()
+		if len(values) != len(columns) {
+			return errUnwanted
+		}
 		size := rowSize(values)
 		switch {
 		case r.summary.Rows == limits.RowLimit:
@@ -488,7 +525,7 @@ func (r *run) stream(ctx context.Context, columns []Column, description *pgconn.
 			r.summary.Truncation = TruncatedBytes
 			return nil
 		}
-		if err := deliver(r.consumer.Row(values)); err != nil {
+		if err := deliver(r.consumer.Row(ctx, values)); err != nil {
 			return err
 		}
 		r.summary.Rows++
@@ -500,14 +537,15 @@ func (r *run) stream(ctx context.Context, columns []Column, description *pgconn.
 // end reads the outcome after the last row.
 func (r *run) end() error {
 	tag, err := r.reader.Close()
+	if r.conn.input.copying {
+		return ErrCopy
+	}
 	if tooLarge := new(pgproto3.ExceededMaxBodyLenErr); errors.As(err, &tooLarge) {
 		// pgconn gave up the session instead of reading the message into memory.
 		switch r.conn.input.kind() {
 		case 'D':
 			r.summary.Truncation = TruncatedLargeRow
 			return nil
-		case 'd':
-			return ErrCopy
 		default: // An error or a notice.
 			return &SQLError{SQLState: r.conn.input.sqlState(), Message: "PostgreSQL sent a message that is too long to show"}
 		}
@@ -526,9 +564,9 @@ func deliver(err error) error {
 }
 
 // rowSize is the size of a row in the protocol. It counts NULL and empty values
-// too, so that a very wide result of nothing still has a size.
+// and the row itself too, so that a long or wide result of nothing has a size.
 func rowSize(values [][]byte) int64 {
-	size := int64(4 * len(values))
+	size := int64(messageHeader + 2 + 4*len(values))
 	for _, value := range values {
 		size += int64(len(value))
 	}
@@ -537,17 +575,22 @@ func rowSize(values [][]byte) int64 {
 
 // finish stops the query if it still runs, and returns the session.
 func (r *run) finish() {
+	usable := false
+	defer func() {
+		r.manager.pools.put(r.conn, usable)
+		if r.release != nil {
+			r.release()
+		}
+	}()
 	if r.reader != nil {
 		// Cancelling comes first, because closing reads the rest of the result.
 		r.cancel(ErrCanceled)
 		_, _ = r.reader.Close()
 	}
-	usable := r.conn.reset()
+	usable = r.conn.reset()
 	if r.settle != nil {
 		usable = r.settle() && usable
 	}
-	r.manager.pools.put(r.conn, usable)
-	r.release()
 }
 
 // abandonLater closes the socket of an execution that does not end after ctx is

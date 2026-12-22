@@ -75,8 +75,36 @@ func TestCopyIsRefused(t *testing.T) {
 	if !errors.Is(err, ErrCopy) || result.calls != 0 {
 		t.Errorf("error = %v", err)
 	}
+	// All of its output would take minutes.
+	started := time.Now()
+	_, _, err = execute(t, m, unlimited(d.request("COPY ("+endless+") TO STDOUT")))
+	if elapsed := time.Since(started); !errors.Is(err, ErrCopy) || elapsed > 10*time.Second {
+		t.Errorf("long COPY: %v after %s", err, elapsed)
+	}
+	d.awaitNoneActive()
 	if got := value(t, m, d.request("SELECT 1")); got != "1" {
 		t.Errorf("the next query gives %q", got)
+	}
+}
+
+func TestRandomNumbersAreNotPredictable(t *testing.T) {
+	t.Parallel()
+	d := newDatabase(t)
+	m := newManager(t, nil)
+	pid := value(t, m, d.request("SELECT pg_backend_pid()"))
+	// Two rows, because the seed set while reading the first decides the second.
+	seeded := "SELECT setseed(0.5) UNION ALL SELECT NULL"
+	d.exec("SELECT setseed(0.5)")
+	predicted := d.scalar("SELECT random()")
+	if _, _, err := execute(t, m, d.request(seeded)); err != nil {
+		t.Fatal(err)
+	}
+	result, _, err := execute(t, m, d.request("SELECT random(), pg_backend_pid()"))
+	if err != nil || result.rows[0][0] == predicted {
+		t.Errorf("another user's seed gives %v, %v", result.rows, err)
+	}
+	if result.rows[0][1] != pid {
+		t.Error("the session was not reused, so this proves nothing")
 	}
 }
 
