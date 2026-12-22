@@ -38,6 +38,7 @@ import {
 } from "../ui";
 import { daily, eightSeries, orders, points, products, regions, wide } from "./data";
 import styles from "./Gallery.module.css";
+import { EditorPage, ParametersPage, PlanPage, SchemaPage, SqlWorkspacePage } from "./SqlPages";
 
 const ResultsTable = lazy(async () => ({ default: (await import("../results/ResultsTable")).ResultsTable }));
 
@@ -66,6 +67,11 @@ export function Gallery() {
         <Route path="table" element={<InShell><TablePage /></InShell>} />
         <Route path="workspace" element={<InShell layout="workspace"><Workspace /></InShell>} />
         <Route path="charts" element={<InShell><ChartsPage /></InShell>} />
+        <Route path="sql" element={<InShell layout="workspace"><SqlWorkspacePage /></InShell>} />
+        <Route path="editor" element={<InShell><EditorPage /></InShell>} />
+        <Route path="parameters" element={<InShell><ParametersPage /></InShell>} />
+        <Route path="schema" element={<InShell><SchemaPage /></InShell>} />
+        <Route path="plan" element={<InShell><PlanPage /></InShell>} />
         <Route path="connection" element={<InShell><ConnectionPage /></InShell>} />
         <Route path="sign-in" element={<SignInPage />} />
         <Route path="setup" element={<SetupPage />} />
@@ -79,6 +85,11 @@ const pages = [
   ["table", "Results table"],
   ["workspace", "Full-size layout"],
   ["charts", "Charts"],
+  ["sql", "SQL question"],
+  ["editor", "SQL editor"],
+  ["parameters", "Parameters"],
+  ["schema", "Schema browser"],
+  ["plan", "Query plan"],
   ["connection", "Connection form"],
   ["sign-in", "Sign in"],
   ["setup", "First-run setup"],
