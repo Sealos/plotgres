@@ -123,8 +123,25 @@ CI publishes images for amd64 and arm64 to `ghcr.io/sealos/plotgres`, after ever
 
 | Tag | Contents |
 |---|---|
-| `latest`, `1.2.3`, `1.2` | Releases. Pushing the git tag `v1.2.3` publishes them; a tag such as `v1.2.3-rc.1` publishes only its own version. |
+| `latest`, `1.2.3`, `1.2` | Releases, see below. |
 | `edge` | The newest commit on `master`. It may be broken or change its database schema in ways that need a fresh database. |
 | `sha-<commit>` | One commit on `master`. Commits that follow each other quickly may be skipped. |
 
 Each image comes with a list of its contents and a record of how it was built.
+
+## Releases
+
+Pull requests are squashed, and their title becomes the commit on `master`. It starts with a type, which CI checks:
+
+| Title | Effect on the next version |
+|---|---|
+| `fix: keep filters after a refresh` | Patch |
+| `feat: add pivot tables` | Minor |
+| `feat!: require PostgreSQL 15` | Major, or minor before version 1.0. Explain what to do in the pull request. |
+| `docs:`, `refactor:`, `test:`, `build:`, `ci:`, `chore:`, `perf:` | `perf` is a patch, the others have none |
+
+Write titles for the people who read the changelog. After each merge, release-please updates a pull request that contains the next version and its changelog. Merging that pull request creates the git tag and the GitHub release, and CI publishes the images. Its checks wait until a maintainer approves them on GitHub, because a workflow created it.
+
+If a version has no images, start CI for its tag: `gh workflow run ci.yml --ref v1.2.3`.
+
+The repository needs these settings: GitHub Actions may create pull requests, and squash commits take the title of the pull request. Without the first there is no release pull request; without the second, a pull request with a single commit takes the title of that commit and can be missing from the changelog.

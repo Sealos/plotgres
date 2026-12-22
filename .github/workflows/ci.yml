@@ -7,6 +7,7 @@ on:
   push:
     branches: [master]
     tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+  workflow_dispatch: # The release workflow starts it, see release.yml.
 
 permissions:
   contents: read
@@ -119,7 +120,9 @@ jobs:
   # architectures are there, so nobody gets half a version.
   push-image:
     name: push image (${{ matrix.arch }})
-    if: github.event_name == 'push' && github.repository == 'Sealos/plotgres'
+    if: >-
+      github.repository == 'Sealos/plotgres' && github.event_name != 'pull_request' &&
+      (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v'))
     needs: [lint, unit, integration, web, image]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
