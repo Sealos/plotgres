@@ -2,8 +2,8 @@
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
-  name: {{ include "plotgres.fullname" . }}
-  namespace: {{ .Release.Namespace }}
+  name: {{ include "plotgres.fullname" . | quote }}
+  namespace: {{ .Release.Namespace | quote }}
   labels:
     {{- include "plotgres.labels" . | trim | nindent 4 }}
 spec:

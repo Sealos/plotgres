@@ -2,8 +2,8 @@
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: {{ include "plotgres.fullname" . }}
-  namespace: {{ .Release.Namespace }}
+  name: {{ include "plotgres.fullname" . | quote }}
+  namespace: {{ .Release.Namespace | quote }}
   labels:
     {{- include "plotgres.labels" . | trim | nindent 4 }}
 spec:

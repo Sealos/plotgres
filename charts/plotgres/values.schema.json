@@ -50,13 +50,68 @@
           "type": "integer",
           "minimum": 1
         },
-        "successThreshold": {
-          "type": "integer",
-          "minimum": 1
-        },
         "terminationGracePeriodSeconds": {
           "type": "integer",
           "minimum": 1
+        }
+      },
+      "description": "successThreshold must be 1 in Kubernetes, so it is not here."
+    },
+    "peer": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ipBlock": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "cidr": {
+              "type": "string"
+            },
+            "except": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "cidr"
+          ]
+        },
+        "namespaceSelector": {
+          "type": "object"
+        },
+        "podSelector": {
+          "type": "object"
+        }
+      },
+      "minProperties": 1
+    },
+    "policyPort": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "port": {
+          "type": [
+            "integer",
+            "string"
+          ],
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "endPort": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "protocol": {
+          "type": "string",
+          "enum": [
+            "TCP",
+            "UDP",
+            "SCTP"
+          ]
         }
       }
     }
@@ -170,7 +225,7 @@
           "type": "array",
           "items": {
             "type": "string",
-            "pattern": "^[0-9a-fA-F.:]+(/[0-9]{1,3})?$"
+            "pattern": "^(((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\\.){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(/(3[0-2]|[12]?[0-9]))?|[0-9A-Fa-f:]*:[0-9A-Fa-f:.]*(/(12[0-8]|1[01][0-9]|[1-9]?[0-9]))?)$"
           },
           "description": "PLOTGRES_TRUSTED_PROXIES, addresses or networks such as 10.0.0.0/8"
         },
@@ -178,7 +233,7 @@
           "type": "array",
           "items": {
             "type": "string",
-            "pattern": "^[^,\\s]+$"
+            "pattern": "^(((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\\.){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(/(3[0-2]|[12]?[0-9]))?|[0-9A-Fa-f:]*:[0-9A-Fa-f:.]*(/(12[0-8]|1[01][0-9]|[1-9]?[0-9]))?|([A-Za-z0-9_-]+\\.)*[A-Za-z0-9_-]*[A-Za-z_][A-Za-z0-9_-]*\\.?)$"
           },
           "description": "PLOTGRES_ALLOWED_HOSTS, host names, addresses or networks"
         },
@@ -213,7 +268,6 @@
         },
         "listenAddress": {
           "type": "string",
-          "pattern": "^(.*:[1-9][0-9]{0,4})?$",
           "description": "PLOTGRES_LISTEN_ADDRESS, for example :8080"
         }
       }
@@ -319,7 +373,26 @@
           "type": [
             "object",
             "null"
-          ]
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "maxSurge": {
+              "type": [
+                "integer",
+                "string"
+              ],
+              "minimum": 0,
+              "pattern": "^[0-9]+%$"
+            },
+            "maxUnavailable": {
+              "type": [
+                "integer",
+                "string"
+              ],
+              "minimum": 0,
+              "pattern": "^[0-9]+%$"
+            }
+          }
         }
       }
     },
@@ -360,7 +433,30 @@
       "$ref": "#/definitions/probe"
     },
     "readinessProbe": {
-      "$ref": "#/definitions/probe"
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "initialDelaySeconds": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "periodSeconds": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "timeoutSeconds": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "failureThreshold": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "successThreshold": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
     },
     "podSecurityContext": {
       "type": "object"
@@ -503,7 +599,32 @@
         "parentRefs": {
           "type": "array",
           "items": {
-            "type": "object"
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "group": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "namespace": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "sectionName": {
+                "type": "string"
+              },
+              "port": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "name"
+            ]
           }
         },
         "hostnames": {
@@ -514,10 +635,12 @@
           "additionalProperties": false,
           "properties": {
             "request": {
-              "type": "string"
+              "type": "string",
+              "pattern": "^([0-9]{1,5}(h|m|s|ms)){1,4}$"
             },
             "backendRequest": {
-              "type": "string"
+              "type": "string",
+              "pattern": "^([0-9]{1,5}(h|m|s|ms)){1,4}$"
             }
           }
         }
@@ -533,13 +656,28 @@
         "ingressFrom": {
           "type": "array",
           "items": {
-            "type": "object"
+            "$ref": "#/definitions/peer"
           }
         },
         "egress": {
           "type": "array",
           "items": {
-            "type": "object"
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "to": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/definitions/peer"
+                }
+              },
+              "ports": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/definitions/policyPort"
+                }
+              }
+            }
           }
         }
       }

@@ -12,7 +12,7 @@ database:
     name: ""
     key: DATABASE_URL
 
-  # Or separate fields. Special characters need no encoding.
+  # Or separate fields, used only with host. Special characters need no encoding.
   host: ""
   port: 5432
   name: plotgres
@@ -20,7 +20,8 @@ database:
   # disable, allow, prefer, require, verify-ca or verify-full. Plotgres defaults to
   # prefer, which does not check who the server is. Use verify-full if you can.
   sslMode: ""
-  # Path in the container of the certificate authority, see extraVolumes.
+  # Path in the container of the certificate authority, see extraVolumes. Needs
+  # sslMode verify-full or verify-ca, because other modes do not check it.
   sslRootCert: ""
   # The chart stores it in a Secret. Leave it empty to use passwordSecret.
   password: ""
@@ -75,7 +76,8 @@ settings:
   exportMaxMegabytes: null
   # PLOTGRES_LOG_LEVEL: debug, info, warn or error. Default: info.
   logLevel: ""
-  # PLOTGRES_LISTEN_ADDRESS: address and port in the container. Default: ":8080".
+  # PLOTGRES_LISTEN_ADDRESS: port in the container, as ":8080", which is the default,
+  # "0.0.0.0:8080" or "[::]:8080".
   # The ports and checks of the chart follow it.
   listenAddress: ""
 
@@ -250,7 +252,8 @@ extraObjects: []
 # -- Names, labels and annotations -----------------------------------------------
 nameOverride: ""
 fullnameOverride: ""
-# For every object of the chart.
+# Labels and annotations that the chart itself sets cannot be changed.
+# For every object of the chart, and the pods.
 commonLabels: {}
 deploymentAnnotations: {}
 podAnnotations: {}

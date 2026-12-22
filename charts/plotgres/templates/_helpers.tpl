@@ -14,8 +14,8 @@
 {{- end }}
 
 {{- define "plotgres.selectorLabels" -}}
-app.kubernetes.io/name: {{ include "plotgres.name" . }}
-app.kubernetes.io/instance: {{ .Release.Name }}
+app.kubernetes.io/name: {{ include "plotgres.name" . | quote }}
+app.kubernetes.io/instance: {{ .Release.Name | quote }}
 {{- end }}
 
 {{/* The labels of the chart come last, so that commonLabels cannot break the selector. */}}
@@ -32,6 +32,11 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{/* Its own name, so that it cannot be confused with a Secret that the user created. */}}
 {{- define "plotgres.secretName" -}}
 {{- include "plotgres.fullname" . | trunc 56 | trimSuffix "-" }}-values
+{{- end }}
+
+{{/* Without the line break at the end of a file. Spaces can belong to a password. */}}
+{{- define "plotgres.secretValue" -}}
+{{- . | trimSuffix "\n" | trimSuffix "\r" }}
 {{- end }}
 
 {{- define "plotgres.serviceAccountName" -}}

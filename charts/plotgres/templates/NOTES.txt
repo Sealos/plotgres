@@ -1,5 +1,7 @@
 {{- $name := include "plotgres.fullname" . -}}
 {{- $namespace := .Release.Namespace -}}
+{{- $host := "" -}}
+{{- range .Values.ingress.hosts }}{{ if not (or $host (hasPrefix "*" .)) }}{{ $host = . }}{{ end }}{{ end -}}
 Plotgres {{ .Values.image.tag | default .Chart.AppVersion }} is starting. Wait until it is ready:
 
   kubectl --namespace {{ $namespace }} rollout status deployment/{{ $name }}
@@ -10,8 +12,8 @@ The first time, it asks for a token to create the administrator. The newest one 
 
 {{ if .Values.settings.publicUrl -}}
 Open {{ .Values.settings.publicUrl }}
-{{- else if and .Values.ingress.enabled .Values.ingress.tls -}}
-Open https://{{ first .Values.ingress.hosts }}
+{{- else if and .Values.ingress.enabled .Values.ingress.tls $host -}}
+Open https://{{ $host }}
 {{- else -}}
 Open it at the https:// address of your ingress or load balancer. Signing in over plain http:// works only if settings.publicUrl is set to that address.
 {{- end }}

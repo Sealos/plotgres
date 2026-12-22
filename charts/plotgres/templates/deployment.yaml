@@ -2,8 +2,8 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "plotgres.fullname" . }}
-  namespace: {{ .Release.Namespace }}
+  name: {{ include "plotgres.fullname" . | quote }}
+  namespace: {{ .Release.Namespace | quote }}
   labels:
     {{- include "plotgres.labels" . | trim | nindent 4 }}
   {{- with .Values.deploymentAnnotations }}
@@ -25,18 +25,18 @@ spec:
   template:
     metadata:
       labels:
-        {{- with omit .Values.podLabels "app.kubernetes.io/name" "app.kubernetes.io/instance" }}
+        {{- with omit (merge (dict) .Values.podLabels .Values.commonLabels) "app.kubernetes.io/name" "app.kubernetes.io/instance" }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
         {{- include "plotgres.selectorLabels" . | nindent 8 }}
       annotations:
         # Restarts the pods when a value in the Secret of the chart changes.
         checksum/secret: {{ include (print .Template.BasePath "/secret.yaml") . | sha256sum }}
-        {{- with .Values.podAnnotations }}
+        {{- with omit .Values.podAnnotations "checksum/secret" }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
     spec:
-      serviceAccountName: {{ include "plotgres.serviceAccountName" . }}
+      serviceAccountName: {{ include "plotgres.serviceAccountName" . | quote }}
       automountServiceAccountToken: false
       # Otherwise Kubernetes adds variables such as PLOTGRES_PORT for the Service.
       enableServiceLinks: false

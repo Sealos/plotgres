@@ -7,6 +7,8 @@ chart=$(cd "$(dirname "$0")/../charts/plotgres" && pwd)
 work=$(mktemp -d "${TMPDIR:-/tmp}/plotgres-chart.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 # Nothing here needs a cluster. This file does not exist, so none can be reached.
+# shellcheck disable=SC2046 # One argument for each name.
+unset $(compgen -e | grep -E '^(HELM_KUBE|KUBE)') HELM_NAMESPACE
 export KUBECONFIG="$work/none"
 failures=0
 
@@ -75,6 +77,19 @@ refuses 'a key as the file' 'not the key itself' "${minimal[@]}" --set encryptio
 refuses 'a password in the public URL' 'without a path or password' "${minimal[@]}" --set settings.publicUrl=https://user:hunter2@host
 refuses 'a port that does not exist' 'from 1 to 65535' "${minimal[@]}" --set settings.listenAddress=:99999
 refuses 'the Secret of the chart as an existing one' 'belongs to the chart' "${minimal[@]}" --set encryptionKey.value=,encryptionKey.existingSecret.name=release-plotgres-values
+refuses 'a certificate authority that is not checked' 'needs database.sslMode' "${minimal[@]}" --set database.url=,database.host=postgres,database.sslRootCert=/ca.crt
+refuses 'a TLS mode next to an address' 'used only with database.host' "${minimal[@]}" --set database.sslMode=verify-full
+refuses 'a user next to an address' 'used only with database.host' "${minimal[@]}" --set database.user=other
+refuses 'a key name without a Secret' 'previousEncryptionKeys.existingSecret.key is used only' "${minimal[@]}" --set previousEncryptionKeys.existingSecret.key=old
+refuses 'a node port of a ClusterIP' 'used only with service.type' "${minimal[@]}" --set service.nodePort=30000
+refuses 'network rules that are off' 'restrict nothing' "${minimal[@]}" --set 'networkPolicy.ingressFrom[0].podSelector.matchLabels.a=b'
+refuses 'a key with a slash as the file' 'not the key itself' "${minimal[@]}" --set encryptionKey.value=,encryptionKey.file=/hunter2AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+refuses 'previous keys with a slash as the file' 'not the key itself' "${minimal[@]}" --set previousEncryptionKeys.file="/hunter2AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\,$key"
+refuses 'a loopback address' 'could not reach' "${minimal[@]}" --set settings.listenAddress=127.0.0.1:8080
+refuses 'an invalid proxy network' 'trustedProxies' "${minimal[@]}" --set 'settings.trustedProxies={10.0.0.0/33}'
+refuses 'an invalid allowed host' 'allowedHosts' "${minimal[@]}" --set 'settings.allowedHosts={10.0.0.256}'
+refuses 'a probe that Kubernetes refuses' 'successThreshold' "${minimal[@]}" --set livenessProbe.successThreshold=2
+refuses 'an unknown field of a network rule' 'namespaceselector' "${minimal[@]}" --set 'networkPolicy.enabled=true,networkPolicy.ingressFrom[0].namespaceselector.a=b'
 refuses 'a misspelled setting' 'publicURL' "${minimal[@]}" --set settings.publicURL=https://plotgres.example.com
 refuses 'an unknown value' 'autoscaling' "${minimal[@]}" --set autoscaling.enabled=true
 refuses 'an unknown log level' 'logLevel' "${minimal[@]}" --set settings.logLevel=verbose
@@ -98,6 +113,13 @@ if grep --quiet rollingUpdate "$work/output"; then fail 'Recreate has rollingUpd
 
 # As written by openssl, with a line break at the end.
 echo "$key" >"$work/key"
+printf ' hunter2 \n' >"$work/password"
+contains 'keeps the spaces of a password' "PGPASSWORD: $(printf ' hunter2 ' | base64)" "${minimal[@]}" --set database.url=,database.host=postgres --set-file "database.password=$work/password"
+render "${minimal[@]}" --set-string podAnnotations.checksum/secret=mine --set commonLabels.team=data >"$work/output"
+if grep --quiet 'checksum/secret: mine' "$work/output"; then fail 'podAnnotations replace the checksum'; else echo 'ok    keeps its own checksum'; fi
+if [[ $(grep --count '^        team: data' "$work/output") == 1 ]]; then echo 'ok    labels the pods'; else fail 'commonLabels do not reach the pods'; fi
+helm template 123 "$chart" --namespace 456 "${minimal[@]}" >"$work/output"
+if grep --quiet --extended-regexp '(instance|namespace): [0-9]' "$work/output"; then fail 'a number as a name is not text'; else echo 'ok    quotes a release called 123'; fi
 contains 'reads the key from a file' "$(printf %s "$key" | base64)" --set database.host=postgres --set-file "encryptionKey.value=$work/key"
 
 # Encoded in the Secret, and nowhere as they are.

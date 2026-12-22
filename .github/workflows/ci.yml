@@ -322,9 +322,15 @@ jobs:
           cp LICENSE charts/plotgres/
           helm package charts/plotgres --destination "$RUNNER_TEMP"
           # Fails if release-please did not set both versions to the one of the tag.
-          helm show chart "$RUNNER_TEMP/plotgres-$version.tgz" | grep --line-regexp "appVersion: \"\?$version\"\?"
+          app=$(helm show chart "$RUNNER_TEMP/plotgres-$version.tgz" | sed -n 's/^appVersion: //p' | tr -d "\"'")
+          if [[ $app != "$version" ]]; then
+            echo "::error::The chart installs Plotgres $app, not $version."
+            exit 1
+          fi
           echo "version=$version" >>"$GITHUB_OUTPUT"
-      # A published version never changes, as for the images.
+      # A published version never changes, as for the images. The registry refuses a
+      # token that can only read a package that does not exist yet, so this asks for
+      # the same access as a push. Any answer but a clear one stops the job.
       - id: published
         shell: bash
         env:
@@ -332,14 +338,16 @@ jobs:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           token=$(curl --fail --silent --show-error --user "$GITHUB_ACTOR:$TOKEN" \
-            "https://ghcr.io/token?scope=repository:sealos/charts/plotgres:pull" | jq --exit-status --raw-output .token)
-          status=$(curl --silent --show-error --head --output /dev/null --write-out '%{http_code}' \
+            "https://ghcr.io/token?service=ghcr.io&scope=repository:sealos/charts/plotgres:pull,push" | jq --exit-status --raw-output .token)
+          answer=$RUNNER_TEMP/answer.json
+          status=$(curl --silent --show-error --output "$answer" --write-out '%{http_code}' \
             --header "Authorization: Bearer $token" --header 'Accept: application/vnd.oci.image.manifest.v1+json' \
             "https://ghcr.io/v2/sealos/charts/plotgres/manifests/$VERSION")
-          case $status in
-            404) echo "already=false" >>"$GITHUB_OUTPUT" ;;
-            200) echo "already=true" >>"$GITHUB_OUTPUT"; echo "::notice::Chart $VERSION is already published and stays as it is." ;;
-            *) echo "::error::The registry answered $status for chart $VERSION."; exit 1 ;;
+          code=$(jq --raw-output '.errors[0].code? // empty' "$answer" || true)
+          case "$status $code" in
+            "404 MANIFEST_UNKNOWN" | "404 NAME_UNKNOWN") echo "already=false" >>"$GITHUB_OUTPUT" ;;
+            200*) echo "already=true" >>"$GITHUB_OUTPUT"; echo "::notice::Chart $VERSION is already published and stays as it is." ;;
+            *) echo "::error::The registry answered $status $code for chart $VERSION."; exit 1 ;;
           esac
       - name: Push the chart
         if: steps.published.outputs.already != 'true'

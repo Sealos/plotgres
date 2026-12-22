@@ -120,7 +120,7 @@ Each setting of Plotgres has a value. Those you leave empty are not passed on, s
 | `settings.exportMaxRows` | `PLOTGRES_EXPORT_MAX_ROWS` | 1000000 | Rows in one CSV export |
 | `settings.exportMaxMegabytes` | `PLOTGRES_EXPORT_MAX_MEGABYTES` | 1000 | Size of one CSV export |
 | `settings.logLevel` | `PLOTGRES_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
-| `settings.listenAddress` | `PLOTGRES_LISTEN_ADDRESS` | `:8080` | Address and port in the container. The checks of Kubernetes need an address they can reach, so not `127.0.0.1` |
+| `settings.listenAddress` | `PLOTGRES_LISTEN_ADDRESS` | `:8080` | Port in the container. Only for all addresses, as `:8080`, `0.0.0.0:8080` or `[::]:8080`, because Kubernetes has to reach it |
 
 [values.yaml](../charts/plotgres/values.yaml) explains every other value: image, resources, scheduling, security, service and so on. A misspelled value is an error.
 
@@ -168,17 +168,29 @@ The chart and Plotgres have the same version. Read the [release notes](https://g
 
 ## Replace the encryption key
 
+Do it in this order, so that at every moment each pod, including one that Kubernetes happens to restart, can read all passwords. The example uses the Secret of the quick start.
+
 1. Create a new key and keep a copy outside the cluster.
-2. In your Secret, move the old key to `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS` and put the new one in `PLOTGRES_ENCRYPTION_KEY`:
+2. Add the old and the new key as previous keys, which can only decrypt:
 
    ```sh
    kubectl --namespace plotgres patch secret plotgres --patch \
-     '{"stringData": {"PLOTGRES_ENCRYPTION_KEY": "NEW KEY", "PLOTGRES_PREVIOUS_ENCRYPTION_KEYS": "OLD KEY"}}'
+     '{"stringData": {"PLOTGRES_PREVIOUS_ENCRYPTION_KEYS": "OLD KEY,NEW KEY"}}'
    ```
 
-3. Set `previousEncryptionKeys.existingSecret.name` to the Secret, run `helm upgrade`, then restart the pods as shown [above](#secrets). Until the restart is complete, do not change connections: pods with only the old key could not read their passwords.
+   Set `previousEncryptionKeys.existingSecret.name` to `plotgres` and run `helm upgrade`. If it was set already, restart the pods as shown [above](#secrets) instead. Wait until all pods are replaced.
+
+3. Now make the new key the current one, and restart the pods:
+
+   ```sh
+   kubectl --namespace plotgres patch secret plotgres --patch \
+     '{"stringData": {"PLOTGRES_ENCRYPTION_KEY": "NEW KEY"}}'
+   kubectl --namespace plotgres rollout restart deployment/plotgres
+   kubectl --namespace plotgres rollout status deployment/plotgres
+   ```
+
 4. Open each connection in Plotgres and save it, which encrypts its password with the new key.
-5. Remove the old key: set `previousEncryptionKeys.existingSecret.name` to empty again, upgrade, and delete it from the Secret. A connection that was not saved in step 4 then needs its password again.
+5. Remove the old key: set `previousEncryptionKeys.existingSecret.name` to empty again, run `helm upgrade`, and delete `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS` from the Secret. A connection that was not saved in step 4 then needs its password again.
 
 If you replace the key because someone may have seen it, also change the passwords of the databases.
 

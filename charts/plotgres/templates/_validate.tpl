@@ -9,7 +9,7 @@ What the schema cannot check, or could only report by printing a secret value.
 {{- else if gt $given 1 }}
 {{- fail "\n\nSet only one of database.url, database.existingSecret.name and database.host." }}
 {{- end }}
-{{- if and .url (not (regexMatch "^postgres(ql)?://" (trim .url))) }}
+{{- if and .url (not (regexMatch "^postgres(ql)?://" .url)) }}
 {{- fail "\n\ndatabase.url must start with postgres:// or postgresql://" }}
 {{- end }}
 {{- if and .password .passwordSecret.name }}
@@ -17,6 +17,12 @@ What the schema cannot check, or could only report by printing a secret value.
 {{- end }}
 {{- if and (or .password .passwordSecret.name) (not .host) }}
 {{- fail "\n\ndatabase.password and database.passwordSecret are used only with database.host. database.url and database.existingSecret contain the password themselves." }}
+{{- end }}
+{{- if and (or .sslMode .sslRootCert (ne (int .port) 5432) (ne .name "plotgres") (ne .user "plotgres")) (not .host) }}
+{{- fail "\n\ndatabase.port, name, user, sslMode and sslRootCert are used only with database.host. With database.url or database.existingSecret, put them into the address, for example ?sslmode=verify-full&sslrootcert=/path" }}
+{{- end }}
+{{- if and .sslRootCert (not (has .sslMode (list "verify-ca" "verify-full"))) }}
+{{- fail "\n\ndatabase.sslRootCert also needs database.sslMode verify-full, or verify-ca. In any other mode, Plotgres does not reliably check the certificate." }}
 {{- end }}
 {{- if and .host (not (regexMatch "^([A-Za-z0-9._-]+|\\[?[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*\\]?)$" .host)) }}
 {{- fail "\n\ndatabase.host must be only a host name or address. The port goes into database.port, and a whole address into database.url." }}
@@ -33,7 +39,7 @@ What the schema cannot check, or could only report by printing a secret value.
 {{- else if gt $given 1 }}
 {{- fail "\n\nSet only one of encryptionKey.value, encryptionKey.existingSecret.name and encryptionKey.file." }}
 {{- end }}
-{{- if and .value (not (regexMatch "^[A-Za-z0-9+/]{43}=$" (trim .value))) }}
+{{- if and .value (not (regexMatch "^[A-Za-z0-9+/]{43}=$" (include "plotgres.secretValue" .value))) }}
 {{- fail "\n\nencryptionKey.value must be 32 bytes in base64. Create it with: openssl rand -base64 32" }}
 {{- end }}
 {{- end }}
@@ -43,15 +49,16 @@ What the schema cannot check, or could only report by printing a secret value.
 {{- fail "\n\nSet only one of previousEncryptionKeys.values, previousEncryptionKeys.existingSecret.name and previousEncryptionKeys.file." }}
 {{- end }}
 {{- range .values }}
-{{- if not (regexMatch "^[A-Za-z0-9+/]{43}=$" (trim .)) }}
+{{- if not (regexMatch "^[A-Za-z0-9+/]{43}=$" (include "plotgres.secretValue" .)) }}
 {{- fail "\n\nEach key in previousEncryptionKeys.values must be 32 bytes in base64." }}
 {{- end }}
 {{- end }}
 {{- end }}
 
 {{- range $path, $file := dict "encryptionKey.file" .Values.encryptionKey.file "previousEncryptionKeys.file" .Values.previousEncryptionKeys.file }}
-{{- if and $file (not (hasPrefix "/" $file)) }}
-{{- fail (printf "\n\n%s must be the absolute path of a file in the container, not the key itself." $path) }}
+{{- /* A key can begin with a slash too, but always ends with an equals sign. */}}
+{{- if and $file (not (regexMatch "^/[^=,\\s]+$" $file)) }}
+{{- fail (printf "\n\n%s must be the absolute path of a file in the container, without = , or spaces, and not the key itself." $path) }}
 {{- end }}
 {{- end }}
 {{- with .Values.settings }}
@@ -59,14 +66,26 @@ What the schema cannot check, or could only report by printing a secret value.
 {{- fail "\n\nsettings.publicUrl must be an address without a path or password, such as https://plotgres.example.com" }}
 {{- end }}
 {{- end }}
+{{- if not (regexMatch "^(|(0\\.0\\.0\\.0|\\[::\\])?:[0-9]+)$" .Values.settings.listenAddress) }}
+{{- fail "\n\nsettings.listenAddress must be :port, 0.0.0.0:port or [::]:port. Kubernetes could not reach Plotgres at another address, such as 127.0.0.1." }}
+{{- end }}
 {{- $port := include "plotgres.port" . | int }}
 {{- if or (lt $port 1) (gt $port 65535) }}
 {{- fail "\n\nsettings.listenAddress must have a port from 1 to 65535." }}
 {{- end }}
 
 {{- $own := include "plotgres.secretName" . }}
-{{- range list .Values.database.existingSecret .Values.database.passwordSecret .Values.encryptionKey.existingSecret .Values.previousEncryptionKeys.existingSecret }}
-{{- if eq .name $own }}
+{{- range $path, $given := dict
+  "database.existingSecret" (list .Values.database.existingSecret "DATABASE_URL")
+  "database.passwordSecret" (list .Values.database.passwordSecret "password")
+  "encryptionKey.existingSecret" (list .Values.encryptionKey.existingSecret "PLOTGRES_ENCRYPTION_KEY")
+  "previousEncryptionKeys.existingSecret" (list .Values.previousEncryptionKeys.existingSecret "PLOTGRES_PREVIOUS_ENCRYPTION_KEYS")
+}}
+{{- $secret := index $given 0 }}
+{{- if and (not $secret.name) (ne $secret.key (index $given 1)) }}
+{{- fail (printf "\n\n%s.key is used only together with %s.name." $path $path) }}
+{{- end }}
+{{- if eq $secret.name $own }}
 {{- fail (printf "\n\nThe Secret %s belongs to the chart, which deletes it when its values are no longer set. Copy it to a Secret with another name first." $own) }}
 {{- end }}
 {{- end }}
@@ -81,6 +100,20 @@ What the schema cannot check, or could only report by printing a secret value.
 {{- fail (printf "\n\nextraEnv contains %s twice." .name) }}
 {{- end }}
 {{- $_ := set $seen .name true }}
+{{- end }}
+
+{{- with .Values.service }}
+{{- if and (eq .type "ClusterIP") (or .nodePort .externalTrafficPolicy) }}
+{{- fail "\n\nservice.nodePort and service.externalTrafficPolicy are used only with service.type NodePort or LoadBalancer." }}
+{{- end }}
+{{- end }}
+{{- with .Values.networkPolicy }}
+{{- if and (not .enabled) (or .ingressFrom .egress) }}
+{{- fail "\n\nnetworkPolicy.ingressFrom and networkPolicy.egress restrict nothing unless networkPolicy.enabled is true." }}
+{{- end }}
+{{- end }}
+{{- if and (not .Values.serviceAccount.create) .Values.serviceAccount.annotations }}
+{{- fail "\n\nserviceAccount.annotations are used only if serviceAccount.create is true." }}
 {{- end }}
 
 {{- if lt (int .Values.terminationGracePeriodSeconds) (add 10 (int .Values.preStopSleepSeconds) | int) }}

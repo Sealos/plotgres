@@ -13,18 +13,23 @@ gateway_api=https://raw.githubusercontent.com/kubernetes-sigs/gateway-api/1f723f
 root=$(cd "$(dirname "$0")/.." && pwd)
 chart=$root/charts/plotgres
 work=$(mktemp -d "${TMPDIR:-/tmp}/plotgres-chart.XXXXXX")
-# Never the configuration of the person who runs this.
+# Never the configuration of the person who runs this. Helm also reads variables
+# such as HELM_KUBEAPISERVER, which win over the file.
+# shellcheck disable=SC2046 # One argument for each name.
+unset $(compgen -e | grep -E '^(HELM_KUBE|KUBE)') HELM_NAMESPACE
 export KUBECONFIG="$work/kubeconfig"
-created=false
+server=none.invalid # Set once the cluster exists.
+node_id=            # The container of the cluster that this run created.
 failures=0
 
-# Every command names both the file and the context.
-kubectl() { command kubectl --kubeconfig "$KUBECONFIG" --context "$context" "$@"; }
-helm() { command helm --kubeconfig "$KUBECONFIG" --kube-context "$context" "$@"; }
+# Every command names the file, the context and the address.
+kubectl() { command kubectl --kubeconfig "$KUBECONFIG" --context "$context" --server "$server" "$@"; }
+helm() { command helm --kubeconfig "$KUBECONFIG" --kube-context "$context" --kube-apiserver "$server" "$@"; }
+find_node() { docker inspect --format '{{.Id}}' "$cluster-control-plane" 2>/dev/null || true; }
 
 cleanup() {
   local status=$?
-  if $created; then
+  if [[ -n $node_id ]]; then
     if ((status != 0)); then
       kubectl get pods --all-namespaces || true
       kubectl --namespace plotgres describe pods || true
@@ -33,6 +38,10 @@ cleanup() {
     fi
     # On a busy machine, Docker sometimes needs a second attempt to stop the node.
     for _ in 1 2 3; do
+      if [[ $(find_node) != "$node_id" ]]; then
+        echo "$cluster is no longer the cluster that this run created, so it stays." >&2
+        break
+      fi
       if kind delete cluster --name "$cluster" --kubeconfig "$KUBECONFIG"; then break; fi
       sleep 5
     done
@@ -53,18 +62,22 @@ check() { # check NAME ACTUAL EXPECTED
 step() { printf '\n%s (%ss)\n' "$1" "$SECONDS"; }
 
 step 'Create the cluster'
-if grep --quiet --line-regexp --fixed-strings "$cluster" <<<"$(kind get clusters 2>/dev/null)"; then
+clusters=$(kind get clusters) # Stops here if the list cannot be read.
+if grep --quiet --line-regexp --fixed-strings "$cluster" <<<"$clusters"; then
   echo "A kind cluster called $cluster exists already. This script uses only one that it creates." >&2
   exit 1
 fi
-created=true
+# If this fails, kind removes what it started.
 kind create cluster --quiet --name "$cluster" --kubeconfig "$KUBECONFIG" --image "$node" --wait 2m
-# A kind cluster listens on this machine. Anything else is not the one just created.
-server=$(kubectl config view --minify --output 'jsonpath={.clusters[0].cluster.server}')
-if [[ $server != https://127.0.0.1:* ]]; then
-  echo "$context is at $server, which is not a kind cluster on this machine." >&2
-  exit 1
-fi
+node_id=$(find_node)
+# A kind cluster listens on this machine, at the port of its container.
+server=$(command kubectl --kubeconfig "$KUBECONFIG" --context "$context" config view --minify --output 'jsonpath={.clusters[0].cluster.server}')
+for address in "$server" "$(helm env HELM_KUBEAPISERVER)"; do
+  if [[ -z $node_id || $address != "https://$(docker port "$node_id" 6443/tcp)" || $address != https://127.0.0.1:* ]]; then
+    echo "$context is at $address, which is not the cluster that this run created." >&2
+    exit 1
+  fi
+done
 kind load docker-image --name "$cluster" "$image"
 
 step 'Validate the objects against the API server'
@@ -225,13 +238,42 @@ for pod in $(pods); do
 done
 for _ in 1 2 3 4; do check 'session on two replicas' "$(request /api/account --header "Cookie: $session")" 200; done
 
-step 'Replace the encryption key'
+step 'Change the Secret of the chart'
 before=$(pods)
 start_requests
 deploy --set "encryptionKey.value=$second_key,previousEncryptionKeys.values={$first_key}" --set replicaCount=2
 wait_for_pods 2
 stop_requests 'new key'
 check 'pods that were not replaced' "$(comm -12 <(echo "$before") <(pods))" ''
+check 'sign in' "$(sign_in)" 200
+
+step 'Replace the encryption key in a Secret of the user'
+# In the order of the guide, with a pod lost at each point in between.
+third_key=$(openssl rand -base64 32)
+patch_keys() { kubectl --namespace plotgres patch secret keys --patch "{\"stringData\": {$1}}"; }
+lose_pod() { # lose_pod WHEN
+  local pod
+  pod=$(pods | head -n 1)
+  kubectl --namespace plotgres delete "$pod" --wait=false
+  wait_for_pods 2
+  kubectl --namespace plotgres rollout status --timeout 2m deployment/plotgres
+  check "ready without the lost pod, $1" "$(comm -12 <(echo "$pod") <(pods))$(request /readyz)" 200
+}
+kubectl --namespace plotgres create secret generic keys --from-literal "PLOTGRES_ENCRYPTION_KEY=$second_key"
+deploy --set encryptionKey.existingSecret.name=keys,replicaCount=2
+wait_for_pods 2
+start_requests
+patch_keys "\"PLOTGRES_PREVIOUS_ENCRYPTION_KEYS\": \"$second_key,$third_key\""
+lose_pod 'before the upgrade'
+deploy --set encryptionKey.existingSecret.name=keys,previousEncryptionKeys.existingSecret.name=keys,replicaCount=2
+wait_for_pods 2
+patch_keys "\"PLOTGRES_ENCRYPTION_KEY\": \"$third_key\""
+lose_pod 'before the restart'
+kubectl --namespace plotgres rollout restart deployment/plotgres
+kubectl --namespace plotgres rollout status --timeout 3m deployment/plotgres
+wait_for_pods 2
+stop_requests 'the order of the guide'
+check 'restarts of containers' "$(kubectl --namespace plotgres get pods --output 'jsonpath={.items[*].status.containerStatuses[*].restartCount}')" '0 0'
 check 'sign in' "$(sign_in)" 200
 
 step 'Restrict the network'
@@ -247,7 +289,7 @@ podDisruptionBudget: { enabled: true }
 YAML
 blocked() { kubectl --namespace database exec curl -- curl --silent --output /dev/null --max-time 3 "$url/healthz" >/dev/null 2>&1 && echo open || echo blocked; }
 check 'another namespace, before' "$(blocked)" open
-deploy --set "encryptionKey.value=$second_key" --set replicaCount=2
+deploy --set encryptionKey.existingSecret.name=keys,replicaCount=2
 for _ in $(seq 20); do if [[ $(blocked) == blocked ]]; then break; fi; sleep 1; done
 check 'another namespace' "$(blocked)" blocked
 check 'the allowed namespace' "$(request /readyz)" 200
