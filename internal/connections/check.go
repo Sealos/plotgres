@@ -109,7 +109,10 @@ func (s *Service) test(w http.ResponseWriter, r *http.Request, id string, in *in
 			s.info(r, "connection test failed", slog.String("connection_id", id),
 				slog.String("category", string(dial.Category)), slog.Any("error", dial.Unwrap()))
 		}
-		s.fail(w, r, failure(err))
+		if known := FailureFor(server.CurrentUser(ctx), err); known != nil {
+			err = known
+		}
+		s.fail(w, r, err)
 		return
 	}
 	warnings := make([]warningBody, len(report.Warnings))

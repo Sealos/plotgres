@@ -56,6 +56,23 @@ test("an administrator gives access, and it applies at once", async ({ page, lib
   await context.close();
 });
 
+test("only an administrator learns why an address is refused", async ({ page, library, browser, browserErrors }) => {
+  browserErrors.expect(/status of 422/);
+  const connection = await library.connection({ host: "0.250.250.254" });
+  const question = await library.question(connection, "select 1");
+  await page.goto(`/connections/${connection.id}`);
+  await page.getByRole("button", { name: "Test connection" }).click();
+  await expect(page.getByText(/0\.250\.250\.254 is in the reserved network .* set PLOTGRES_ALLOWED_HOSTS to 0\.250\.250\.254\./)).toBeVisible();
+
+  const context = await browser.newContext({ storageState: signedOut });
+  await signIn(context.request, await library.user("viewer"));
+  const theirs = await context.newPage();
+  await theirs.goto(`/questions/${question.id}`);
+  await expect(theirs.getByText("Plotgres is not allowed to connect to this host.", { exact: true })).toBeVisible();
+  await expect(theirs.getByText("PLOTGRES_ALLOWED_HOSTS")).toBeHidden();
+  await context.close();
+});
+
 test("a connection with questions cannot be deleted", async ({ page, library, browserErrors }) => {
   browserErrors.expect(/status of 409/);
   const connection = await library.connection();
