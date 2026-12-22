@@ -476,7 +476,8 @@ func TestSignInDuringARevocation(t *testing.T) {
 				}
 			})
 			result := make(chan int)
-			go func() { result <- a.client().signIn("user@example.com", passwordOf("user@example.com")).Code }()
+			user := a.client()
+			go func() { result <- user.signIn("user@example.com", passwordOf("user@example.com")).Code }()
 			<-hashing
 			if code := change(admin, id).Code; code >= 300 {
 				t.Errorf("change = %d", code)
@@ -537,6 +538,53 @@ func TestDatabaseWithStricterIsolation(t *testing.T) {
 		})
 	}
 	wg.Wait()
+
+	// Two tabs sign out at once, while a third keeps the session fresh.
+	for range 10 {
+		c.signIn(adminEmail, adminPassword).want(http.StatusOK)
+		a.exec("UPDATE plotgres.sessions SET last_seen_at = last_seen_at - interval '1 day'")
+		for _, method := range []string{"DELETE", "DELETE", "GET"} {
+			cookie := *c.cookie
+			wg.Go(func() {
+				path := map[string]string{"DELETE": "/api/session", "GET": "/api/account"}[method]
+				if code := (&client{app: a, address: "192.0.2.1", cookie: &cookie}).send(method, path, nil).Code; code >= 500 {
+					t.Errorf("%s = %d", method, code)
+				}
+			})
+		}
+		wg.Wait()
+	}
+}
+
+// Signing in again deletes the browser's old session, which a revocation also
+// deletes.
+func TestSignInAgainDuringARevocation(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	admin := a.administrator()
+	id := admin.create("user@example.com", server.RoleViewer)
+	for range 30 {
+		admin.send("PATCH", "/api/users/"+id, object{"active": true}).want(http.StatusOK)
+		user := a.signedIn("user@example.com", passwordOf("user@example.com"))
+		var wg sync.WaitGroup
+		wg.Go(func() {
+			if code := user.signIn("user@example.com", passwordOf("user@example.com")).Code; code >= 500 {
+				t.Errorf("sign-in = %d", code)
+			}
+		})
+		wg.Go(func() {
+			// Its transaction starts at about the same time as the other one's,
+			// which first computes a hash.
+			_ = a.hasher.verifyNothing(t.Context(), "")
+			if code := admin.send("PATCH", "/api/users/"+id, object{"active": false}).Code; code != http.StatusOK {
+				t.Errorf("deactivation = %d", code)
+			}
+		})
+		wg.Wait()
+		if n := a.count("sessions WHERE user_id = '" + id + "'"); n != 0 {
+			t.Fatalf("%d sessions survived", n)
+		}
+	}
 }
 
 func TestSecurityEventsAreLoggedWithoutSecrets(t *testing.T) {

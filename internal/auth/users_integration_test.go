@@ -3,6 +3,7 @@
 package auth
 
 import (
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
@@ -53,6 +54,13 @@ func TestSetup(t *testing.T) {
 	if a.logs.String() != before || a.count("instance_settings WHERE setup_token_hash IS NULL") != 1 {
 		t.Error("a later start made a new token")
 	}
+}
+
+func TestNoLogLevelHidesTheSetupToken(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	a.logger = slog.New(slog.NewJSONHandler(a.logs, &slog.HandlerOptions{Level: slog.LevelError}))
+	a.setupToken()
 }
 
 func TestRacedSetupCreatesOneAdministrator(t *testing.T) {

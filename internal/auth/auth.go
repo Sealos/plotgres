@@ -91,14 +91,18 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request) {
 	var session string
 	if err == nil {
 		err = s.inTx(ctx, func(tx pgx.Tx) (err error) {
-			// The browser is about to forget this one.
+			// First, because it locks the user. Revocations lock the user and then
+			// the sessions, and the opposite order could deadlock with them.
+			if session, err = createSession(ctx, tx, user.ID, passwordHash); err != nil {
+				return err
+			}
+			// The browser is about to forget its old session.
 			if old, cookieErr := r.Cookie(s.cookieName()); cookieErr == nil {
 				if _, err := tx.Exec(ctx, "DELETE FROM plotgres.sessions WHERE token_hash = $1", hashToken(old.Value)); err != nil {
 					return fmt.Errorf("replace session: %w", err)
 				}
 			}
-			session, err = createSession(ctx, tx, user.ID, passwordHash)
-			return err
+			return nil
 		})
 	}
 	done(err)
@@ -150,8 +154,10 @@ func (s *Service) checkCredentials(ctx context.Context, email, password string) 
 func (s *Service) signOut(w http.ResponseWriter, r *http.Request) {
 	if cookie, err := r.Cookie(s.cookieName()); err == nil {
 		var userID string
-		err := s.db.QueryRow(r.Context(), "DELETE FROM plotgres.sessions WHERE token_hash = $1 RETURNING user_id", hashToken(cookie.Value)).
-			Scan(&userID)
+		err := s.inTx(r.Context(), func(tx pgx.Tx) error {
+			return tx.QueryRow(r.Context(), "DELETE FROM plotgres.sessions WHERE token_hash = $1 RETURNING user_id", hashToken(cookie.Value)).
+				Scan(&userID)
+		})
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			s.fail(w, r, fmt.Errorf("delete session: %w", err))
 			return

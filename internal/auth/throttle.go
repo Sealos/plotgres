@@ -41,42 +41,62 @@ func newLimiter(free int, base, longest time.Duration) *limiter {
 	}
 }
 
-// take counts an attempt and returns how long it must wait. Attempts count as
-// failed until refunded, so parallel ones cannot all pass before the first
-// fails.
-func (l *limiter) take(key string) time.Duration {
+// reservation is an attempt whose outcome is not known yet.
+type reservation struct {
+	limiter  *limiter
+	key      string
+	at       time.Time
+	previous time.Time
+}
+
+// take counts an attempt and returns how long it must wait. It counts as failed
+// until refunded, so each of several parallel attempts makes the next one wait
+// longer. They do not wait for each other.
+func (l *limiter) take(key string) (reservation, time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	a := l.find(key)
 	wait := l.remaining(a)
-	a.failed++
-	a.last = time.Now()
-	return wait
+	// The next delay starts when this one ends.
+	return l.reserve(a, time.Now().Add(wait)), wait
 }
 
 // takeNow is take for attempts that are refused instead of made to wait. A
-// refused attempt is not counted.
-func (l *limiter) takeNow(key string) (retryAfter time.Duration, ok bool) {
+// refused attempt is not counted. While a delay runs, one attempt at most is in
+// progress, so parallel ones gain nothing.
+func (l *limiter) takeNow(key string) (_ reservation, retryAfter time.Duration, ok bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	a := l.find(key)
 	if wait := l.remaining(a); wait > 0 {
-		return wait, false
+		return reservation{}, wait, false
 	}
-	a.failed++
-	a.last = time.Now()
-	return 0, true
+	return l.reserve(a, time.Now()), 0, true
 }
 
-// refund forgets one attempt that turned out not to be a failure. The others
-// stay, so signing in to one's own account does not reset the count.
-func (l *limiter) refund(key string) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if element, ok := l.entries[key]; ok {
-		if a := element.Value.(*attempts); a.failed > 0 {
-			a.failed--
-		}
+func (l *limiter) reserve(a *attempts, at time.Time) reservation {
+	r := reservation{l, a.key, at, a.last}
+	a.failed++
+	a.last = at
+	return r
+}
+
+// refund forgets an attempt that turned out not to be a failure, including the
+// delay it started. Earlier failures stay, so signing in to one's own account
+// does not reset the count.
+func (r reservation) refund() {
+	r.limiter.mu.Lock()
+	defer r.limiter.mu.Unlock()
+	element, ok := r.limiter.entries[r.key]
+	if !ok {
+		return
+	}
+	a := element.Value.(*attempts)
+	if a.failed > 0 {
+		a.failed--
+	}
+	if a.last.Equal(r.at) {
+		a.last = r.previous
 	}
 }
 
@@ -107,7 +127,8 @@ func (l *limiter) remaining(a *attempts) time.Duration {
 	if over < 30 { // Beyond that the shift could overflow.
 		delay = min(l.base<<over, l.longest)
 	}
-	return max(0, delay-time.Since(a.last))
+	// The last attempt can still be waiting, which puts its time in the future.
+	return min(delay, max(0, delay-time.Since(a.last)))
 }
 
 // throttle slows down password guessing, before any hashing. Failures from one
@@ -119,33 +140,33 @@ func (l *limiter) remaining(a *attempts) time.Duration {
 // pass the outcome of the attempt to done.
 func (s *Service) throttle(w http.ResponseWriter, r *http.Request, email string) (done func(error), ok bool) {
 	ctx := r.Context()
-	address := addressKey(server.ClientIP(ctx))
-	if !s.throttleAddress(w, r, address) {
+	address, ok := s.throttleAddress(w, r)
+	if !ok {
 		return nil, false
 	}
 	// Hashed because the client chooses its length.
 	digest := sha256.Sum256([]byte(email))
-	account := string(digest[:])
-	if err := sleep(ctx, s.accounts.take(account)); err != nil {
+	account, wait := s.accounts.take(string(digest[:]))
+	if err := sleep(ctx, wait); err != nil {
 		s.fail(w, r, err)
 		return nil, false
 	}
 	return func(err error) {
 		if !countsAsFailure(ctx, err) {
-			s.addresses.refund(address)
-			s.accounts.refund(account)
+			address.refund()
+			account.refund()
 		}
 	}, true
 }
 
-func (s *Service) throttleAddress(w http.ResponseWriter, r *http.Request, address string) bool {
-	retryAfter, ok := s.addresses.takeNow(address)
+func (s *Service) throttleAddress(w http.ResponseWriter, r *http.Request) (reservation, bool) {
+	address, retryAfter, ok := s.addresses.takeNow(addressKey(server.ClientIP(r.Context())))
 	if !ok {
 		s.warn(r, "too many attempts")
 		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(retryAfter.Seconds()))))
 		s.fail(w, r, errTooManyAttempts)
 	}
-	return ok
+	return address, ok
 }
 
 // countsAsFailure includes abandoned attempts, because otherwise disconnecting

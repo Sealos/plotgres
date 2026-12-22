@@ -32,7 +32,8 @@ func (s *Service) PrepareSetup(ctx context.Context) error {
 		return fmt.Errorf("prepare the setup: %w", err)
 	}
 	if needed {
-		s.logger.LogAttrs(ctx, slog.LevelWarn,
+		// Not an error, but no log level may hide it: the token is nowhere else.
+		s.logger.LogAttrs(ctx, slog.LevelError,
 			"setup needed: open Plotgres and create the administrator with this token. It is valid until used or until the next start",
 			slog.String("setup_token", token))
 	}
@@ -91,13 +92,13 @@ func (s *Service) postSetup(w http.ResponseWriter, r *http.Request) {
 	if !server.ReadJSON(w, r, &input) {
 		return
 	}
-	address := addressKey(server.ClientIP(r.Context()))
-	if !s.throttleAddress(w, r, address) {
+	address, ok := s.throttleAddress(w, r)
+	if !ok {
 		return
 	}
 	user, session, err := s.setUp(r.Context(), input)
 	if !countsAsFailure(r.Context(), err) {
-		s.addresses.refund(address)
+		address.refund()
 	}
 	if err != nil {
 		if isRejection(err) {
