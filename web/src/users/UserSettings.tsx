@@ -127,16 +127,19 @@ function SignInSection({ user, onChanged, onOutdated, onRefused }: UserSettingsP
   const region = useRef<HTMLElement>(null);
   /** What the open dialog waits for. Closing it does not stop the server, but the answer is no longer about it. */
   const attempt = useLatest();
+  /** From when the dialog was closed too early: the button that opened it can still go away. */
+  const moveFocus = useRef<ReturnType<typeof holdFocus>>(undefined);
 
   const setActive = async (next: boolean) => {
     onChanged(await api.request<UserAccount>(`/api/users/${id}`, { method: "PATCH", body: { active: next } }));
     toast("success", next ? `${name} can sign in again.` : `${name} was deactivated.`);
   };
 
-  const actions: Record<Action, { title: string; confirm: string; text: ReactNode; run: (signal: AbortSignal) => Promise<void> }> = {
+  const actions: Record<Action, { title: string; confirm: string; failed: string; text: ReactNode; run: (signal: AbortSignal) => Promise<void> }> = {
     link: {
       title: hasPassword ? `Reset the password of ${name}?` : `Make a new link for ${name}?`,
       confirm: hasPassword ? "Reset password" : "Make link",
+      failed: hasPassword ? `The password of ${name} was not reset.` : `No new link for ${name} was made.`,
       text: hasPassword
         ? "Their password stops working and they are signed out everywhere, both at once. You get a link to give to them, with which they choose a new password."
         : "You get a link to give to them, with which they choose a password. An earlier link stops working.",
@@ -156,6 +159,7 @@ function SignInSection({ user, onChanged, onOutdated, onRefused }: UserSettingsP
     sessions: {
       title: `Sign ${name} out everywhere?`,
       confirm: "End all sessions",
+      failed: `${name} was not signed out.`,
       text: "Every browser where they are signed in asks for their password again. What they have not saved can get lost.",
       run: async () => {
         await api.request(`/api/users/${id}/sessions`, { method: "DELETE" });
@@ -165,6 +169,7 @@ function SignInSection({ user, onChanged, onOutdated, onRefused }: UserSettingsP
     deactivate: {
       title: `Deactivate ${name}?`,
       confirm: "Deactivate",
+      failed: `${name} was not deactivated.`,
       text: "They are signed out everywhere at once and cannot sign in, and a link to choose a password stops working. A query that is already running finishes. Their questions and dashboards stay, and so does their access, for when you activate them again.",
       run: () => setActive(false),
     },
@@ -177,19 +182,23 @@ function SignInSection({ user, onChanged, onOutdated, onRefused }: UserSettingsP
     setAsking(undefined);
   };
 
-  async function confirm(action: (signal: AbortSignal) => Promise<void>) {
+  async function confirm({ run, failed }: (typeof actions)[Action]) {
     const signal = attempt.begin();
     setPending(true);
     try {
-      await action(signal);
-      if (!signal.aborted) {
+      await run(signal);
+      if (signal.aborted) {
+        moveFocus.current?.(region.current);
+      } else {
         // At once, because nothing behind an open dialog can receive the focus. The button
         // that was pressed can be gone.
         flushSync(close);
         region.current?.focus();
       }
     } catch (failure) {
-      if (!signal.aborted) {
+      if (signal.aborted) {
+        toast("error", `${failed} ${describeError(failure)}`);
+      } else {
         setError(describeError(failure));
         setPending(false);
       }
@@ -248,10 +257,13 @@ function SignInSection({ user, onChanged, onOutdated, onRefused }: UserSettingsP
         confirmLabel={asked?.confirm ?? ""}
         pending={pending}
         error={error}
-        onCancel={close}
+        onCancel={() => {
+          flushSync(close);
+          moveFocus.current = holdFocus();
+        }}
         onConfirm={() => {
           if (asked !== undefined) {
-            void confirm(asked.run);
+            void confirm(asked);
           }
         }}
       >

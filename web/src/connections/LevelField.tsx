@@ -10,7 +10,8 @@ interface LevelFieldProps<Value extends string> {
   value: Value;
   options: readonly (SelectOption & { value: Value })[];
   pending: boolean;
-  onChange: (value: Value) => void;
+  /** Resolves with whether it was saved. */
+  onChange: (value: Value) => Promise<boolean>;
 }
 
 /** Nothing changes until it is applied: the arrow keys alone already choose another level. */
@@ -32,9 +33,6 @@ export function LevelField<Value extends string>({ label, value, options, pendin
         value={chosen}
         onChange={(event) => {
           setChosen(event.target.value as Value);
-          if (!pending) {
-            setSent(undefined);
-          }
         }}
       >
         {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
@@ -45,7 +43,11 @@ export function LevelField<Value extends string>({ label, value, options, pendin
           aria-label={`Change the ${label}`}
           onClick={() => {
             setSent(chosen);
-            onChange(chosen);
+            void onChange(chosen).then((saved) => {
+              if (!saved) {
+                setSent(undefined);
+              }
+            });
           }}
         >
           Change

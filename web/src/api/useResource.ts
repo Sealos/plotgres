@@ -52,6 +52,10 @@ export function useResource<T>(path: string | undefined): Resource<T> {
 
   const fail = useCallback((error: ApiError) => {
     if (path !== undefined && isWanted()) {
+      if (isTakenAway(error)) {
+        // A request that still runs was allowed before, and would bring it back.
+        loads.stop();
+      }
       const { attempt } = wanted.current;
       setAnswer((before) => ({
         path,
@@ -61,7 +65,7 @@ export function useResource<T>(path: string | undefined): Resource<T> {
         data: isShown(before, path, role) && !isTakenAway(error) ? before.data : undefined,
       }));
     }
-  }, [path, role, isWanted]);
+  }, [loads, path, role, isWanted]);
 
   useEffect(() => {
     if (path === undefined) {

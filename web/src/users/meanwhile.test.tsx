@@ -105,6 +105,32 @@ describe("a link to choose a password", () => {
   });
 });
 
+it("tells that a user was not added after the dialog was closed", async () => {
+  const adding = later();
+  openAt("/users", { "POST /api/users": adding.handler });
+  await screen.findByRole("table", { name: "Users" });
+  press("Add user");
+  type("Name", "Cy");
+  type("Email", "bo@example.com");
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Add user" }));
+  expect(screen.getByLabelText("Name").closest("[inert]")).not.toBeNull();
+  press("Cancel");
+  await adding.answer(refuse(409, "email_taken", "Another user has this email.")());
+  expect(screen.getAllByText("Cy was not added. Another user has this email.")).not.toHaveLength(0);
+});
+
+it("does not lose the focus if a deactivation works after its dialog was closed", async () => {
+  const saving = later();
+  const { state } = await openBo({ "PATCH /api/users/2": saving.handler });
+  press("Deactivate");
+  confirm("Deactivate");
+  confirm("Cancel");
+  state.users = [{ ...bo, active: false }];
+  await saving.answer(state.users[0]);
+  await screen.findByRole("button", { name: "Activate" });
+  expect(document.activeElement).toBe(screen.getByRole("region", { name: "Sign-in" }));
+});
+
 it("does not show why one action failed in the dialog of another", async () => {
   const ending = later();
   await openBo({ "DELETE /api/users/2/sessions": ending.handler });
@@ -113,7 +139,8 @@ it("does not show why one action failed in the dialog of another", async () => {
   confirm("Cancel");
   press("Deactivate");
   await ending.answer(refuse(500, "internal", "It broke.")());
-  expect(within(screen.getByRole("alertdialog", { name: "Deactivate Bo?" })).queryByText(/It broke/)).toBeNull();
+  expect(screen.getByRole("alertdialog", { name: "Deactivate Bo?" }).querySelector(":scope > div [role=alert]")?.textContent ?? "").not.toContain("It broke");
+  expect(screen.getAllByText(/^Bo was not signed out. It broke/)).not.toHaveLength(0);
 });
 
 it("shows what the server knows if two changes are answered in the wrong order", async () => {
@@ -155,6 +182,20 @@ describe("someone who is not an administrator any more", () => {
 
   it("sees nothing of a user after a refused action", async () => {
     await openBo({ "DELETE /api/users/2/sessions": forbidden });
+    press("End all sessions");
+    confirm("End all sessions");
+    await gone();
+  });
+
+  it("sees nothing of a user after a refused activation", async () => {
+    const { state } = openAt("/users/2", { "PATCH /api/users/2": forbidden });
+    state.users = [{ ...bo, active: false }];
+    fireEvent.click(await screen.findByRole("button", { name: "Activate" }));
+    await gone();
+  });
+
+  it("sees nothing of a user who does not exist any more", async () => {
+    await openBo({ "DELETE /api/users/2/sessions": refuse(404, "not_found", "There is no such user.") });
     press("End all sessions");
     confirm("End all sessions");
     await gone();

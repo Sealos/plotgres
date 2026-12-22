@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import type { ApiError } from "../api/errors";
-import { toApiError, toFormErrors } from "../api/failures";
+import { describeError, toApiError, toFormErrors } from "../api/failures";
 import type { PasswordLink, UserAccount } from "../api/types";
 import { useLatest } from "../app/late";
 import { useSession } from "../session/session";
@@ -46,6 +46,9 @@ function AddUserForm({ onClose, onAdded, onRefused }: Omit<AddUserDialogProps, "
       }
       onAdded(signal.aborted ? undefined : { name, link });
     } catch (error) {
+      if (signal.aborted) {
+        toast("error", `${textOf(values, "name").trim()} was not added. ${describeError(error)}`);
+      }
       setErrors(toFormErrors(error, userErrorFields));
       setPending(false);
       const failure = toApiError(error);

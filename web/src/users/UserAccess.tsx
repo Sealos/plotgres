@@ -44,11 +44,10 @@ export function UserAccess({ user, onRefused }: { user: UserAccount; onRefused: 
               ...levelsFor(user.role, grant ?? undefined),
             ]}
             pending={pending}
-            onChange={(level) => {
-              void (level === "default"
+            onChange={(level) =>
+              level === "default"
                 ? change(id, user.id, undefined, `${user.name} has the default access to ${name} again.`)
-                : change(id, user.id, level, `${user.name} now has the access ${accessNames[level]} to ${name}.`));
-            }}
+                : change(id, user.id, level, `${user.name} now has the access ${accessNames[level]} to ${name}.`)}
           />
         ),
       },
