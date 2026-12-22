@@ -372,13 +372,16 @@ func TestSlowConnectTakesNothingFromTheQuery(t *testing.T) {
 	d.exec("GRANT pg_read_server_files TO " + d.reader) // So that the check asks for the metadata system.
 	r := d.request("SELECT 1")
 	r.Connection.StatementTimeout = 2 * time.Second
+	var started time.Time
 	m := newManager(t, func(o *Options) {
 		o.MetadataSystem = func(context.Context) (string, error) {
-			// All the time that the query may take.
-			time.Sleep(r.Connection.StatementTimeout + deadlineGrace)
+			// Until just after all the time that the query may take. What connecting
+			// took so far counts, to stay well within openTimeout.
+			time.Sleep(time.Until(started.Add(r.Connection.StatementTimeout + deadlineGrace + 100*time.Millisecond)))
 			return "another server", nil
 		}
 	})
+	started = time.Now()
 	if _, _, err := execute(t, m, r); err != nil {
 		t.Errorf("error = %v", err)
 	}
@@ -538,7 +541,7 @@ func TestServerRestart(t *testing.T) {
 	kill := "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = '" + d.reader + "'"
 	for range 3 {
 		fill()
-		d.awaitNoneActive()
+		awaitSlots(t, m, 0) // The sessions are then back in the pool.
 		d.exec(kill)
 		if got := value(t, m, d.request("SELECT 1")); got != "1" {
 			t.Error(got)
@@ -706,8 +709,9 @@ func TestCloseEndsEverything(t *testing.T) {
 	d := newDatabase(t)
 	m := newManager(t, nil)
 	running, queued := d.request("SELECT pg_sleep(60)"), d.request("SELECT 1")
-	done := []<-chan error{background(t.Context(), m, running, new(table)), background(t.Context(), m, queued, new(table))}
-	d.await("a query", "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE state = 'active' AND application_name IN ('plotgres "+running.ID+"', 'plotgres "+queued.ID+"'))")
+	runningDone := background(t.Context(), m, running, new(table))
+	d.awaitActive(running.ID)
+	done := []<-chan error{runningDone, background(t.Context(), m, queued, new(table))}
 	started := time.Now()
 	m.Close()
 	// After this time, a server that ignored the cancel request would be given up.
