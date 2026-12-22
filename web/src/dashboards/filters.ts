@@ -46,6 +46,22 @@ export function withValuesIn(address: URLSearchParams, filters: readonly Pick<Fi
 export const valuesFor = (mappings: readonly FilterMapping[] = [], values: ParameterInput): Readonly<Record<string, string>> =>
   Object.fromEntries(mappings.flatMap(({ filter }) => (Object.hasOwn(values, filter) ? [[filter, values[filter] ?? ""]] : [])));
 
+/** What the parameters of a card get, with the defaults of the filters. It says whether two answers are about the same. */
+export const givenTo = (
+  mappings: readonly FilterMapping[] = [], values: ParameterInput, filters: readonly Filter[],
+): Readonly<Record<string, string>> =>
+  Object.fromEntries(mappings.flatMap(({ parameter, filter }) => {
+    const entered = Object.hasOwn(values, filter) ? values[filter] : undefined;
+    const value = entered ?? filters.find(({ name }) => name === filter)?.default_value ?? "";
+    return value === "" ? [] : [[parameter, value]];
+  }));
+
+/** The card without mappings that do not fit its question, which the server refuses for a new card. */
+export function withFitting<Card extends EditedCard>(card: Card, filters: readonly Filter[]): Card {
+  const { mappings, question } = card;
+  return mappings === undefined ? card : { ...card, mappings: mappings.filter((mapping) => parameterOf(mapping, question, filters) !== undefined) };
+}
+
 /** A parameter of a card on the dashboard. */
 export interface Target {
   key: string;

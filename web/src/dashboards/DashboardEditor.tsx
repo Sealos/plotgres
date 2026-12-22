@@ -17,6 +17,7 @@ import { type EditedCard, type EditedDetails, newQuestionCard, rebase, rebaseFil
 import { DashboardDetailsDialog } from "./DashboardDialog";
 import styles from "./DashboardEditor.module.css";
 import { type DashboardDraft, dashboardDraftName, toDashboardDraft } from "./draft";
+import { withFitting } from "./filters";
 import { FiltersDialog } from "./FiltersDialog";
 import { gap, gridColumns, rowHeight } from "./grid";
 import { arrange, type Direction, freePlace, moveStep, withPlaces } from "./layout";
@@ -207,9 +208,10 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
     setSaving(true);
     const signal = editing.begin();
     try {
+      const filters = over === undefined ? details.filters : rebaseFilters(details.filters, over);
       const input = toDashboardInput(
-        over === undefined ? details : { ...details, filters: rebaseFilters(details.filters, over) },
-        over === undefined ? cards : arrange(rebase(cards, over)),
+        filters === undefined ? details : { ...details, filters },
+        over === undefined ? cards : arrange(rebase(cards, over)).map((card) => (card.id === undefined ? withFitting(withNewest(card, newest), filters ?? []) : card)),
         over?.version ?? version,
       );
       const saved = await api.request<Dashboard>(`/api/dashboards/${dashboard.id}`, { method: "PUT", body: input });

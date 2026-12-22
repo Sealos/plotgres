@@ -83,11 +83,11 @@ A filter gives its value to parameters of the questions on the cards. `filters` 
 
 - `name` identifies the filter, in the API and in the address of the page. Changing it makes another filter. Types and values are those of [parameters](#parameters). An empty text is no value.
 - A question card has `mappings`, such as `[{"parameter": "ordered_since", "filter": "since"}]`. A parameter has one filter at most, and a filter can have many parameters, all of its own type. Otherwise the answer is 422 `invalid_filter`.
-- In a `PUT`, `filters` replaces all of them, without `locked`. If it is absent, they stay as they are, and so do the `mappings` of a card that leaves them out.
+- In a `PUT`, `filters` replaces all of them, without `locked`. If it is absent, they stay as they are, and so do the `mappings` of a card that leaves them out. Those of a card whose question is hidden or deleted are ignored.
 - To run a card, send `{"filters": {"since": "2026-02-01"}}`. A filter that is absent has its default. Without a default it changes nothing, so the parameter has its own default. The parameters themselves cannot be set.
 - The server checks the values. It answers 422 `unknown_filter` for one that the card does not have, `filter_required` if a required parameter gets no value, and `invalid_parameter_value`.
 - A question can change after a filter was mapped to it. If the parameter is gone or has another type, the card answers 422 `filter_outdated` as long as the filter has a value, because its rows would not be filtered.
-- Nobody learns of filters that act only on cards they cannot see. If the filter also acts on a card that they can see, it is `locked`: an editor who changes it, or its mappings, gets 403 `filter_locked`.
+- Nobody learns of filters that act only on cards they cannot see, or whose question was deleted. If the filter also acts on a card that they can see, it is `locked`: an editor who changes it, or its mappings, gets 403 `filter_locked`.
 
 ## Parameters
 

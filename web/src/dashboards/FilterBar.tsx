@@ -27,9 +27,10 @@ export function FilterBar({ filters, values, onApply }: FilterBarProps) {
     setFields(values);
     setProblems(undefined);
   }
+  const of = (input: ParameterInput, name: string) => (Object.hasOwn(input, name) ? (input[name] ?? "") : "");
   const inAddress = Object.fromEntries(
     filters.flatMap(({ name, type }) => {
-      const problem = fields[name] === values[name] ? problemWithValue(type, values[name] ?? "") : undefined;
+      const problem = of(fields, name) === of(values, name) ? problemWithValue(type, of(values, name)) : undefined;
       return problem === undefined ? [] : [[name, problem]];
     }),
   );
@@ -55,20 +56,20 @@ export function FilterBar({ filters, values, onApply }: FilterBarProps) {
         actions={
           <>
             <Button type="submit" variant={changed ? "primary" : "secondary"}>Apply</Button>
-            {(changed || Object.keys(values).length > 0) && (
-              <Button
-                variant="quiet"
-                onClick={() => {
-                  setFields({});
-                  setProblems(undefined);
-                  if (Object.keys(values).length > 0) {
-                    onApply({});
-                  }
-                }}
-              >
-                Reset
-              </Button>
-            )}
+            {/* It stays, so that the keyboard does not lose its place. */}
+            <Button
+              variant="quiet"
+              aria-disabled={!changed && Object.keys(values).length === 0}
+              onClick={() => {
+                setFields({});
+                setProblems(undefined);
+                if (Object.keys(values).length > 0) {
+                  onApply({});
+                }
+              }}
+            >
+              Reset
+            </Button>
           </>
         }
       />

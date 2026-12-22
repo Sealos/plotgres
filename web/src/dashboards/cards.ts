@@ -68,13 +68,25 @@ export function toDashboardInput(
  * The cards to save over a newer version of the dashboard. Those that someone else
  * removed are added again, except the ones whose content this person cannot see.
  */
-export function rebase(cards: readonly EditedCard[], newest: Pick<Dashboard, "cards">): readonly EditedCard[] {
-  const known = new Set(newest.cards.map(({ id }) => id));
+export function rebase(
+  cards: readonly EditedCard[],
+  newest: Pick<Dashboard, "cards"> & Partial<Pick<Dashboard, "filters">>,
+): readonly EditedCard[] {
+  const saved = new Map(newest.cards.map((card) => [card.id, card]));
+  // This person cannot change which parameters these act on.
+  const locked = new Set(newest.filters?.filter((filter) => filter.locked).map(({ name }) => name));
   return cards.flatMap((card) => {
-    if (card.id === undefined || known.has(card.id)) {
-      return [card];
+    const theirs = card.id === undefined ? undefined : saved.get(card.id);
+    if (card.id !== undefined && theirs === undefined && card.status !== "ready") {
+      return [];
     }
-    return card.status === "ready" ? [{ ...card, id: undefined }] : [];
+    const next = theirs === undefined ? { ...card, id: undefined } : card;
+    if (card.mappings === undefined || locked.size === 0) {
+      return [next];
+    }
+    const kept = (theirs?.mappings ?? []).filter(({ filter }) => locked.has(filter));
+    const mine = card.mappings.filter(({ filter, parameter }) => !locked.has(filter) && !kept.some((other) => other.parameter === parameter));
+    return [{ ...next, mappings: [...kept, ...mine] }];
   });
 }
 

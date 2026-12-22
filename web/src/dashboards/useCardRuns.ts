@@ -17,7 +17,7 @@ export interface CardJob extends RunRequest {
   key: string;
   /** As this page knows it. */
   question: Question;
-  /** Those of the filters, by name. */
+  /** What the filters give its parameters. */
   values?: Readonly<Record<string, string>>;
 }
 

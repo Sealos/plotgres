@@ -240,23 +240,56 @@ func TestFiltersOfHiddenCards(t *testing.T) {
 	}
 	put(append(rest, filter("secret", "text")), first, second).wantError(http.StatusUnprocessableEntity, "invalid_filter")
 	put(rest, with(first, "mappings", feeds("p", "both", "q", "secret")), second).wantError(http.StatusUnprocessableEntity, "invalid_filter")
-	put(rest, first, with(second, "mappings", feeds())).wantError(http.StatusUnprocessableEntity, "invalid_card")
 
 	// Everything else can change, and what is hidden stays.
-	put([]object{filter("new", "text"), filter("open", "text", "label", "Open"), rest[0]}, with(first, "mappings", feeds("p", "both", "q", "new")), second).want(http.StatusOK)
+	put([]object{filter("new", "text"), filter("open", "text", "label", "Open"), rest[0]}, with(first, "mappings", feeds("p", "both", "q", "new")),
+		// Ignored, because the question can have been visible when they began to edit.
+		with(second, "mappings", feeds())).want(http.StatusOK)
 	after := a.admin.send("GET", path, nil).want(http.StatusOK).decode()
 	names := []any{}
 	for _, f := range after["filters"].([]any) {
 		names = append(names, f.(object)["name"])
 	}
-	if fmt.Sprint(names) != "[new open both secret]" || fmt.Sprint(cardsOf(after)[1]["mappings"]) != fmt.Sprint(feeds("p", "both", "q", "secret")) {
+	if fmt.Sprint(names) != "[secret new open both]" || fmt.Sprint(cardsOf(after)[1]["mappings"]) != fmt.Sprint(feeds("p", "both", "q", "secret")) {
 		t.Errorf("afterwards: %v", after)
 	}
+	// Without the card that they see, the locked filter becomes a secret, and stays.
+	shared := rest[0]
+	gone := editor.send("PUT", path, object{"name": "D", "version": 2, "filters": []object{shared}, "cards": []object{second}}).want(http.StatusOK).decode()
+	if len(gone["filters"].([]any)) != 0 || len(a.admin.send("GET", path, nil).decode()["filters"].([]any)) != 2 {
+		t.Errorf("without the visible card: %v", gone)
+	}
 	// With the card, the reason to lock its filters goes too.
-	editor.send("PUT", path, object{"name": "D", "version": 2, "filters": []object{}, "cards": []object{}}).want(http.StatusOK)
+	editor.send("PUT", path, object{"name": "D", "version": 3, "filters": []object{}, "cards": []object{}}).want(http.StatusOK)
 	if count := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.dashboard_filters"); count != 0 {
 		t.Errorf("%d filters are left", count)
 	}
+}
+
+// A secret must not come out because the card that it was about is gone.
+func TestSecretFiltersStaySecret(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	id := a.connection()
+	editor := a.person("Editor", server.RoleEditor)
+	create := func() (path, question string, card object) {
+		question = a.question(id, "SELECT {{p}}::text", "parameters", []object{parameter("p", "text")})
+		dashboard := a.admin.send("POST", "/api/dashboards", object{"name": "D", "filters": []object{filter("f", "text", "label", "Secret")},
+			"cards": []object{with(cardFor(question), "mappings", feeds("p", "f"))}}).want(http.StatusCreated).decode()
+		return "/api/dashboards/" + dashboard["id"].(string), question, cardsOf(dashboard)[0]
+	}
+	path, _, _ := create()
+	if got := editor.send("PUT", path, object{"name": "D", "version": 1, "cards": []object{}}).want(http.StatusOK); strings.Contains(got.body, "Secret") {
+		t.Errorf("after the card was removed: %s", got.body)
+	}
+	path, question, card := create()
+	a.admin.send("DELETE", "/api/questions/"+question, nil).want(http.StatusNoContent)
+	if got := editor.send("GET", path, nil).want(http.StatusOK); strings.Contains(got.body, "Secret") {
+		t.Errorf("after the question was deleted: %s", got.body)
+	}
+	// Someone who had it open can still save, and the name is free.
+	a.admin.send("PUT", path, object{"name": "D", "version": 1, "filters": []object{filter("f", "date")},
+		"cards": []object{with(keep(card), "title", "", "mappings", feeds("p", "f"))}}).want(http.StatusOK)
 }
 
 // The same query of the same person runs once while it waits for its first row.

@@ -41,6 +41,7 @@ function Filters({ filters, cards, onChange, onClose }: Omit<FiltersDialogProps,
     setChanges((count) => count + 1);
   };
   const targets = targetsOn(cards);
+  const canAdd = filters.length < maxFilters && targets.length > 0;
 
   if (editing !== undefined) {
     return (
@@ -114,11 +115,11 @@ function Filters({ filters, cards, onChange, onClose }: Omit<FiltersDialogProps,
           })}
         </ul>
       )}
-      <div>
-        {filters.length < maxFilters && targets.length > 0 && (
+      <div className={styles.actions}>
+        {canAdd && (
           <Button icon="plus" data-autofocus onClick={() => { show(suggestFilter(filters, cards)); }}>Add filter</Button>
-        )}{" "}
-        <Button variant="quiet" {...(targets.length === 0 ? { "data-autofocus": true } : {})} onClick={onClose}>Done</Button>
+        )}
+        <Button variant="quiet" {...(!canAdd ? { "data-autofocus": true } : {})} onClick={onClose}>Done</Button>
       </div>
     </div>
   );

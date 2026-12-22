@@ -19,7 +19,7 @@ import styles from "./DashboardPage.module.css";
 import { DashboardView } from "./DashboardView";
 import { dashboardDraftName, parseDashboardDraft } from "./draft";
 import { FilterBar } from "./FilterBar";
-import { toFields, valuesFor, valuesIn, withValuesIn } from "./filters";
+import { givenTo, toFields, valuesFor, valuesIn, withValuesIn } from "./filters";
 import { UnsavedDashboard } from "./UnsavedDashboard";
 import { type CardJob, sameValues, useCardRuns } from "./useCardRuns";
 import { useAutoRefresh } from "./useAutoRefresh";
@@ -74,15 +74,14 @@ function EditingSession({ dashboard, onSaved, ...props }: Omit<DashboardEditorPr
   );
 }
 
-const jobsOf = ({ id, cards }: Dashboard, values: ParameterInput): CardJob[] =>
+const jobsOf = ({ id, cards, filters }: Dashboard, values: ParameterInput): CardJob[] =>
   [...cards]
     .sort((a, b) => a.y - b.y || a.x - b.x)
     .flatMap(({ id: key, status, question, mappings }) => {
       if (status !== "ready" || question === undefined) {
         return [];
       }
-      const filters = valuesFor(mappings, values);
-      return [{ key, path: `/api/dashboards/${id}/cards/${key}/run`, body: { filters }, values: filters, question }];
+      return [{ key, path: `/api/dashboards/${id}/cards/${key}/run`, body: { filters: valuesFor(mappings, values) }, values: givenTo(mappings, values, filters), question }];
     });
 
 const clock = new Intl.DateTimeFormat("en", { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
@@ -135,7 +134,7 @@ function OpenDashboard({
   }, [jobs, editing, stop]);
 
   // Someone changed the filters since this page was loaded. Loading it again helps only once.
-  const hasOtherFilters = [...runs.values()].some(({ execution }) => execution.state === "failed" && execution.error.refusal === "unknown_filter");
+  const hasOtherFilters = [...runs.values()].some(({ execution, refreshing: again }) => !again && execution.state === "failed" && execution.error.refusal === "unknown_filter");
   const reloaded = useRef<number>(undefined);
   const { reload } = resource;
   useEffect(() => {

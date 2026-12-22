@@ -269,7 +269,14 @@ func (s *Service) run(w http.ResponseWriter, r *http.Request, j job, b *batches,
 		server.WriteFailure(w, r, s.logger, f.refused)
 		return
 	}
-	out.end(f.summary, s.explain(r, j, f.statement, f.id, f.err))
+	statement := f.statement
+	for _, own := range j.statements {
+		if own.SQL == statement.SQL {
+			// Another question can give the same SQL with other names of parameters.
+			statement = own
+		}
+	}
+	out.end(f.summary, s.explain(r, j, statement, f.id, f.err))
 }
 
 // execute runs a job once for everyone who reads f.
@@ -296,6 +303,8 @@ func (s *Service) execute(f *flight, user server.User, j job, connection query.C
 		return
 	}
 	defer execution.Close()
+	// Nobody joins one that was cancelled, which can take a moment to end.
+	defer context.AfterFunc(ctx, f.land)()
 
 	f.begin(id)
 	request := query.Request{

@@ -7,8 +7,8 @@ import { routes as pages } from "../routes";
 import { clearDrafts } from "../session/drafts";
 import { columnsLine, lastLine, ndjson, sourceLine, testQuestion } from "../test/api";
 import { type Handler, serve } from "../test/server";
-import { rebaseFilters, toDashboardInput, toEdited } from "./cards";
-import { outdatedCards, putFilter, removeFilter, suggestFilter, targetsOn, toFields, valuesFor, valuesIn, withValuesIn } from "./filters";
+import { rebase, rebaseFilters, toDashboardInput, toEdited } from "./cards";
+import { givenTo, outdatedCards, putFilter, removeFilter, suggestFilter, targetsOn, toFields, valuesFor, valuesIn, withValuesIn } from "./filters";
 
 const parameter = (name: string, changes: Partial<Parameter> = {}): Parameter => ({ name, label: "", type: "text", default_value: null, required: false, ...changes });
 const filter = (name: string, changes: Partial<DashboardFilter> = {}): DashboardFilter => ({ name, label: "", type: "text", default_value: null, locked: false, ...changes });
@@ -35,6 +35,13 @@ describe("filters", () => {
     expect(valuesIn(address, filters)).toEqual({ city: "Rome" });
     expect(withValuesIn(address, filters, { since: "2026-01-31", city: "" }).toString()).toBe("other=1&since=2026-01-31");
     expect(valuesFor([{ parameter: "x", filter: "city" }], { city: "Rome", since: "2026-01-31" })).toEqual({ city: "Rome" });
+  });
+
+  it("count as other values if only the default changes", () => {
+    const mappings = [{ parameter: "x", filter: "city" }, { parameter: "y", filter: "constructor" }];
+    const given = (fallback: string, values = {}) => givenTo(mappings, values, [filter("city", { default_value: fallback }), filter("constructor")]);
+    expect(given("Rome")).toEqual({ x: "Rome" });
+    expect(given("Oslo", { city: "Bern" })).toEqual({ x: "Bern" });
   });
 
   it("are suggested for the parameters that have none", () => {
@@ -71,6 +78,11 @@ describe("filters", () => {
     // A draft from before there were filters changes none.
     expect("filters" in toDashboardInput(details, [], 1)).toBe(false);
     const locked = [filter("city", { label: "Theirs", locked: true }), filter("new", { locked: true })];
+    const theirs = { ...orders, mappings: [{ parameter: "city", filter: "new" }] };
+    expect(rebase([toEdited(orders), toEdited(places)], { filters: locked, cards: [theirs] }).map(({ id, mappings }) => ({ id, mappings }))).toEqual([
+      { id: "Orders", mappings: [{ parameter: "city", filter: "new" }, { parameter: "since", filter: "since" }] },
+      { id: undefined, mappings: [] },
+    ]);
     expect(rebaseFilters(filters, { filters: [...locked, filter("gone")] })).toEqual([locked[0], filters[1], locked[1]]);
   });
 });

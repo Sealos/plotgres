@@ -208,6 +208,10 @@ func (s *Service) save(w http.ResponseWriter, r *http.Request, status int, event
 			if err != nil {
 				return err
 			}
+			old, err := findFilterState(ctx, tx, user, id)
+			if err != nil {
+				return err
+			}
 			ids, err := writeCards(ctx, tx, user, id, in.Cards)
 			if err != nil {
 				return err
@@ -215,7 +219,7 @@ func (s *Service) save(w http.ResponseWriter, r *http.Request, status int, event
 			if err := lockQuestions(ctx, tx, id); err != nil {
 				return err
 			}
-			if err := writeFilters(ctx, tx, user, id, in.Filters, in.Cards, ids); err != nil {
+			if err := writeFilters(ctx, tx, user, id, old, in.Filters, in.Cards, ids); err != nil {
 				return err
 			}
 			saved, err = open(ctx, tx, user, id)
