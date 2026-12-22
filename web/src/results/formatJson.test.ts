@@ -1,0 +1,23 @@
+import { expect, it } from "vitest";
+
+import { formatJson } from "./formatJson";
+
+it("indents without changing numbers", () => {
+  expect(formatJson('{"id": 12345678901234567890, "price": 1.50, "e": [1E400, -0]}')).toBe(
+    '{\n  "id": 12345678901234567890,\n  "price": 1.50,\n  "e": [\n    1E400,\n    -0\n  ]\n}',
+  );
+});
+
+it("leaves the content of strings alone", () => {
+  const text = '{"a,b": "{\\"x\\": [1, 2]}", "c": "\\\\"}';
+  expect(formatJson(text)).toBe('{\n  "a,b": "{\\"x\\": [1, 2]}",\n  "c": "\\\\"\n}');
+});
+
+it("keeps empty objects and arrays on one line", () => {
+  expect(formatJson('{"a": {}, "b": [ ]}')).toBe('{\n  "a": {},\n  "b": []\n}');
+  expect(formatJson("null")).toBe("null");
+});
+
+it("does not pretend that other text is JSON", () => {
+  expect(formatJson('{"cut": "of')).toBeUndefined();
+});

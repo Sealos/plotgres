@@ -1,0 +1,510 @@
+import { defaultRangeExtractor, type Range, useVirtualizer } from "@tanstack/react-virtual";
+import {
+  type KeyboardEvent,
+  type MouseEvent,
+  type PointerEvent,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+
+import { Badge, Button, cx } from "../ui";
+import { CellDetail } from "./CellDetail";
+import { type CellRange, copyText, rangeToText } from "./clipboard";
+import styles from "./ResultsTable.module.css";
+import { displayText, isRightAligned, type ResultColumn, type ResultSet, type Value } from "./resultSet";
+
+const rowHeight = 30;
+const headerHeight = 46;
+const minColumnWidth = 48;
+const headerRow = -1;
+/** Longer values are cut in the grid and shown whole in the detail view. */
+const maxCellText = 300;
+
+/** A cell, or a column heading if the row is `headerRow`. */
+interface Position {
+  row: number;
+  column: number;
+}
+
+interface ResultsTableProps {
+  result: ResultSet;
+  /** Names the table for screen readers. */
+  label: string;
+}
+
+const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
+const count = (n: number, noun: string) => `${n.toLocaleString("en")} ${noun}${n === 1 ? "" : "s"}`;
+
+/** Wide enough for the longest text among the first rows. */
+function fittingWidth(result: ResultSet, column: number, sample: number, maxWidth: number): number {
+  const { name = "", type = "" } = result.columns[column] ?? {};
+  let longest = Math.max(name.length * 1.08, type.length * 0.9, 4);
+  for (let row = 0; row < Math.min(sample, result.rowCount); row++) {
+    longest = Math.max(longest, result.value(row, column)?.length ?? 0);
+  }
+  return clamp(Math.ceil(longest * 7.8) + 26, 72, maxWidth);
+}
+
+function rangeBetween(a: Position, b: Position): CellRange {
+  return {
+    top: Math.min(a.row, b.row),
+    bottom: Math.max(a.row, b.row),
+    left: Math.min(a.column, b.column),
+    right: Math.max(a.column, b.column),
+  };
+}
+
+/** Keeps the active cell in the page while it is scrolled away, and with it the focus. */
+function including(index: number) {
+  return (range: Range) => {
+    const visible = defaultRangeExtractor(range);
+    if (index < 0 || index >= range.count || visible.includes(index)) {
+      return visible;
+    }
+    return [...visible, index].sort((a, b) => a - b);
+  };
+}
+
+/**
+ * A query result as a grid. Only the cells in view are in the page, so results
+ * with many rows or columns stay fast. It fills the height of its container.
+ *
+ * It is made of `div`s with grid roles because a `table` loses its semantics
+ * once its rows are positioned. The aria-*index attributes tell screen readers
+ * where the cells in the page belong.
+ *
+ * Give it a new `key` for the result of another query.
+ */
+export function ResultsTable({ result, label }: ResultsTableProps) {
+  const { columns, rowCount } = result;
+  const id = useId();
+  const scroller = useRef<HTMLDivElement>(null);
+  const [initialWidths] = useState(() => columns.map((_, column) => fittingWidth(result, column, 100, 360)));
+  const [resized, setResized] = useState<ReadonlyMap<number, number>>(new Map());
+  const widthOf = (column: number) => resized.get(column) ?? initialWidths[column] ?? 120;
+
+  const [active, setActive] = useState<Position>({ row: rowCount > 0 ? 0 : headerRow, column: 0 });
+  const [anchor, setAnchor] = useState<Position>({ row: 0, column: 0 });
+  const [selection, setSelection] = useState<CellRange>();
+  const [detail, setDetail] = useState<Position>();
+  const [notice, setNotice] = useState("");
+  const focusActive = useRef(false);
+
+  const gutterWidth = Math.max(String(rowCount).length * 8 + 20, 44);
+
+  // The React Compiler, which this rule prepares for, is not in use.
+  // eslint-disable-next-line react-hooks/incompatible-library
+  const rows = useVirtualizer({
+    count: rowCount,
+    getScrollElement: () => scroller.current,
+    estimateSize: () => rowHeight,
+    paddingStart: headerHeight,
+    scrollPaddingStart: headerHeight,
+    overscan: 8,
+    rangeExtractor: including(active.row),
+  });
+  const cells = useVirtualizer({
+    count: columns.length,
+    horizontal: true,
+    getScrollElement: () => scroller.current,
+    estimateSize: widthOf,
+    paddingStart: gutterWidth,
+    scrollPaddingStart: gutterWidth,
+    overscan: 2,
+    rangeExtractor: including(active.column),
+  });
+
+  // The virtualizer keeps the sizes it has seen until it is told to look again.
+  useLayoutEffect(() => {
+    cells.measure();
+  }, [cells, resized]);
+
+  useLayoutEffect(() => {
+    if (focusActive.current) {
+      focusActive.current = false;
+      document
+        .getElementById(`${id}-${String(active.row)}-${String(active.column)}`)
+        ?.focus({ preventScroll: true });
+    }
+  }, [id, active]);
+
+  function moveTo(target: Position, extend: boolean) {
+    const next = {
+      row: clamp(target.row, extend ? 0 : headerRow, rowCount - 1),
+      column: clamp(target.column, 0, columns.length - 1),
+    };
+    if (extend) {
+      setSelection(rangeBetween(anchor, next));
+    } else {
+      setAnchor({ row: Math.max(next.row, 0), column: next.column });
+      setSelection(undefined);
+    }
+    focusActive.current = true;
+    setActive(next);
+    setNotice("");
+    if (next.row !== headerRow) {
+      rows.scrollToIndex(next.row);
+    }
+    cells.scrollToIndex(next.column);
+  }
+
+  function selectColumn(column: number, extend: boolean) {
+    const from = extend ? anchor.column : column;
+    focusActive.current = true;
+    setActive({ row: headerRow, column });
+    setAnchor({ row: 0, column: from });
+    if (rowCount > 0) {
+      setSelection(rangeBetween({ row: 0, column: from }, { row: rowCount - 1, column }));
+    }
+  }
+
+  function selectRow(row: number, extend: boolean) {
+    const from = extend ? anchor.row : row;
+    focusActive.current = true;
+    setActive({ row, column: 0 });
+    setAnchor({ row: from, column: 0 });
+    setSelection(rangeBetween({ row: from, column: 0 }, { row, column: columns.length - 1 }));
+  }
+
+  function resize(column: number, width: number) {
+    setResized(new Map(resized).set(column, clamp(Math.round(width), minColumnWidth, 1200)));
+  }
+
+  const selected: CellRange | undefined =
+    selection ?? (active.row === headerRow ? undefined : rangeBetween(active, active));
+
+  function copy() {
+    if (selected === undefined) {
+      return;
+    }
+    const size = (selected.bottom - selected.top + 1) * (selected.right - selected.left + 1);
+    copyText(rangeToText(result, selected)).then(
+      () => {
+        setNotice(`Copied ${count(size, "cell")}`);
+      },
+      () => {
+        setNotice("The browser did not allow copying");
+      },
+    );
+  }
+
+  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    // Keys pressed in the detail view also arrive here, through React's tree.
+    if (scroller.current?.contains(event.target as Node) !== true) {
+      return;
+    }
+    const { row, column } = active;
+    const extend = event.shiftKey && row !== headerRow;
+    const command = event.ctrlKey || event.metaKey;
+    const page = Math.max(Math.floor((scroller.current.clientHeight - headerHeight) / rowHeight) - 1, 1);
+
+    if (event.altKey) {
+      if (row === headerRow && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+        event.preventDefault();
+        resize(column, widthOf(column) + (event.key === "ArrowRight" ? 16 : -16));
+      }
+      return;
+    }
+    switch (event.key) {
+      case "ArrowUp":
+        moveTo({ row: command ? 0 : row - 1, column }, extend);
+        break;
+      case "ArrowDown":
+        moveTo({ row: command ? rowCount - 1 : row + 1, column }, extend);
+        break;
+      case "ArrowLeft":
+        moveTo({ row, column: command ? 0 : column - 1 }, extend);
+        break;
+      case "ArrowRight":
+        moveTo({ row, column: command ? columns.length - 1 : column + 1 }, extend);
+        break;
+      case "PageUp":
+        moveTo({ row: Math.max(row - page, 0), column }, extend);
+        break;
+      case "PageDown":
+        moveTo({ row: row + page, column }, extend);
+        break;
+      case "Home":
+        moveTo({ row: command ? 0 : row, column: 0 }, extend);
+        break;
+      case "End":
+        moveTo({ row: command ? rowCount - 1 : row, column: columns.length - 1 }, extend);
+        break;
+      case "Enter":
+      case " ":
+        if (row === headerRow) {
+          selectColumn(column, event.shiftKey);
+        } else {
+          setDetail(active);
+        }
+        break;
+      case "Escape":
+        if (selection === undefined) {
+          return;
+        }
+        setSelection(undefined);
+        break;
+      case "a":
+      case "A":
+        if (!command || rowCount === 0) {
+          return;
+        }
+        setSelection({ top: 0, left: 0, bottom: rowCount - 1, right: columns.length - 1 });
+        break;
+      case "c":
+      case "C":
+        if (!command) {
+          return;
+        }
+        copy();
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+  }
+
+  function positionOf(event: MouseEvent): Position | undefined {
+    const cell = (event.target as Element).closest<HTMLElement>("[data-row]");
+    return cell === null ? undefined : { row: Number(cell.dataset.row), column: Number(cell.dataset.column) };
+  }
+
+  function onMouseDown(event: MouseEvent) {
+    const position = positionOf(event);
+    if (position === undefined || event.button !== 0) {
+      return;
+    }
+    if (position.row === headerRow) {
+      selectColumn(position.column, event.shiftKey);
+    } else if (position.column < 0) {
+      selectRow(position.row, event.shiftKey);
+    } else {
+      moveTo(position, event.shiftKey);
+    }
+  }
+
+  function onMouseMove(event: MouseEvent) {
+    const position = event.buttons === 1 ? positionOf(event) : undefined;
+    if (
+      position !== undefined &&
+      position.row !== headerRow &&
+      position.column >= 0 &&
+      active.row !== headerRow &&
+      (position.row !== active.row || position.column !== active.column)
+    ) {
+      moveTo(position, true);
+    }
+  }
+
+  const visibleColumns = cells.getVirtualItems();
+  const width = cells.getTotalSize();
+  const isSelected = (row: number, column: number) =>
+    selected !== undefined &&
+    row >= selected.top &&
+    row <= selected.bottom &&
+    column >= selected.left &&
+    column <= selected.right;
+
+  return (
+    <div className={styles.frame}>
+      <div
+        ref={scroller}
+        role="grid"
+        aria-label={label}
+        aria-describedby={`${id}-help`}
+        aria-rowcount={rowCount + 1}
+        aria-colcount={columns.length + 1}
+        aria-multiselectable="true"
+        className={styles.scroller}
+        onKeyDown={onKeyDown}
+        onMouseDown={onMouseDown}
+        onMouseMove={onMouseMove}
+        onDoubleClick={(event) => {
+          const position = positionOf(event);
+          if (position !== undefined && position.row !== headerRow && position.column >= 0) {
+            setDetail(position);
+          }
+        }}
+      >
+        <div role="rowgroup" className={styles.header} style={{ width, height: headerHeight }}>
+          <div role="row" aria-rowindex={1}>
+            <div role="columnheader" aria-colindex={1} className={styles.corner} style={{ width: gutterWidth }}>
+              <span className="visually-hidden">Row</span>
+            </div>
+            {visibleColumns.map(({ index, start, size }) => {
+              const column = columns[index];
+              return (
+                column && (
+                  <HeaderCell
+                    key={index}
+                    id={`${id}-${String(headerRow)}-${String(index)}`}
+                    column={column}
+                    index={index}
+                    start={start}
+                    width={size}
+                    active={active.row === headerRow && active.column === index}
+                    onResize={(next) => {
+                      resize(index, next);
+                    }}
+                    onFit={() => {
+                      resize(index, fittingWidth(result, index, 1000, 800));
+                    }}
+                  />
+                )
+              );
+            })}
+          </div>
+        </div>
+        <div role="rowgroup" style={{ width, height: rows.getTotalSize() - headerHeight }}>
+          {rows.getVirtualItems().map(({ index: row, start }) => (
+            <div
+              key={row}
+              role="row"
+              aria-rowindex={row + 2}
+              className={styles.row}
+              style={{ width, height: rowHeight, top: start }}
+            >
+              <div
+                role="rowheader"
+                aria-colindex={1}
+                data-row={row}
+                data-column={-1}
+                className={styles.gutter}
+                style={{ width: gutterWidth }}
+              >
+                {row + 1}
+              </div>
+              {visibleColumns.map(({ index: column, start: left, size }) => {
+                const type = columns[column]?.type ?? "";
+                const isActive = active.row === row && active.column === column;
+                return (
+                  <div
+                    key={column}
+                    id={`${id}-${String(row)}-${String(column)}`}
+                    role="gridcell"
+                    aria-colindex={column + 2}
+                    aria-selected={isSelected(row, column)}
+                    tabIndex={isActive ? 0 : -1}
+                    data-row={row}
+                    data-column={column}
+                    className={cx(styles.cell, isRightAligned(type) && styles.right, isActive && styles.active)}
+                    style={{ left, width: size }}
+                  >
+                    <CellText value={result.value(row, column)} type={type} />
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      </div>
+      {rowCount === 0 && <p className={styles.empty}>The query ran and returned no rows.</p>}
+      <div className={styles.footer}>
+        <span>
+          {count(rowCount, "row")}, {count(columns.length, "column")}
+        </span>
+        {result.truncated && <Badge tone="warning">Cut at the limit, more rows exist</Badge>}
+        <span role="status" className={styles.notice}>
+          {notice !== "" ? notice : selection !== undefined && describe(selection)}
+        </span>
+        <Button variant="quiet" icon="expand" disabled={active.row === headerRow} onClick={() => {
+          setDetail(active);
+        }}>
+          Open cell
+        </Button>
+        <Button variant="quiet" icon="copy" disabled={selected === undefined} onClick={copy}>
+          Copy
+        </Button>
+      </div>
+      <p id={`${id}-help`} hidden>
+        Use the arrow keys to move, with Shift to select. Enter opens a cell. On a column heading, Enter
+        selects the column, and Alt with the left or right arrow changes its width.
+      </p>
+      {detail !== undefined && (
+        <CellDetail
+          result={result}
+          {...detail}
+          onClose={() => {
+            setDetail(undefined);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function describe({ top, bottom, left, right }: CellRange): string {
+  return `Selected ${count(bottom - top + 1, "row")} by ${count(right - left + 1, "column")}`;
+}
+
+function CellText({ value, type }: { value: Value; type: string }) {
+  if (value === null) {
+    return <span className={styles.null}>NULL</span>;
+  }
+  if (value === "") {
+    return (
+      <span className={styles.emptyText}>
+        <span aria-hidden="true">&apos;&apos;</span>
+        <span className="visually-hidden">empty text</span>
+      </span>
+    );
+  }
+  const text = displayText(value, type);
+  return text.length > maxCellText ? `${text.slice(0, maxCellText)}…` : text;
+}
+
+interface HeaderCellProps {
+  id: string;
+  column: ResultColumn;
+  index: number;
+  start: number;
+  width: number;
+  active: boolean;
+  onResize: (width: number) => void;
+  onFit: () => void;
+}
+
+function HeaderCell({ id, column, index, start, width, active, onResize, onFit }: HeaderCellProps) {
+  const drag = useRef<{ x: number; width: number }>(undefined);
+  const { name, type } = column;
+  return (
+    <div
+      id={id}
+      role="columnheader"
+      aria-colindex={index + 2}
+      tabIndex={active ? 0 : -1}
+      data-row={headerRow}
+      data-column={index}
+      title={name}
+      className={cx(styles.heading, isRightAligned(type) && styles.right, active && styles.active)}
+      style={{ left: start, width }}
+    >
+      <span className={styles.name}>{name === "" ? `Column ${String(index + 1)}` : name}</span>
+      <span className={styles.type}>{type}</span>
+      {/* Alt and the arrow keys do the same. */}
+      <span
+        aria-hidden="true"
+        data-testid={`resize-${String(index)}`}
+        className={styles.handle}
+        onMouseDown={(event) => {
+          event.stopPropagation();
+        }}
+        onPointerDown={(event: PointerEvent<HTMLSpanElement>) => {
+          event.currentTarget.setPointerCapture(event.pointerId);
+          drag.current = { x: event.clientX, width };
+        }}
+        onPointerMove={(event) => {
+          if (drag.current !== undefined) {
+            onResize(drag.current.width + event.clientX - drag.current.x);
+          }
+        }}
+        onLostPointerCapture={() => {
+          drag.current = undefined;
+        }}
+        onDoubleClick={onFit}
+      />
+    </div>
+  );
+}
