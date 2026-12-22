@@ -8,6 +8,7 @@ import {
   changeJoin,
   changeSource,
   freeAlias,
+  guessPair,
   type Join,
   removeJoin,
   usesOf,
@@ -53,15 +54,15 @@ export function TablesSection({ catalog }: { catalog: Catalog | undefined }) {
       return;
     }
     // A first guess, which the open settings let people correct.
-    const same = left.columns.find(({ name, type }) => found.table.columns.some((other) => other.name === name && other.type === type));
+    const [leftColumn, rightColumn] = guessPair(left, found.table);
     const join: Join = {
       alias: freeAlias(definition, found.table.name),
       schema: found.schema,
       table: found.table.name,
       type: "left",
       left_alias: source.alias,
-      left_columns: [same?.name ?? left.columns[0]?.name ?? ""],
-      right_columns: [same?.name ?? found.table.columns[0]?.name ?? ""],
+      left_columns: [leftColumn],
+      right_columns: [rightColumn],
     };
     onChange(addJoin(definition, join, found.table));
     setOpen(part, true);
@@ -104,6 +105,7 @@ function JoinItem({ join, index, multiplies, catalog }: { join: Join; index: num
   const change = (changes: Partial<Join>) => { onChange(changeJoin(definition, index, changes)); };
   const changePair = (at: number, side: "left_columns" | "right_columns", value: string) => { change({ [side]: join[side].with(at, value) }); };
   const [left, right] = [tables.table(left_alias), tables.table(alias)];
+  const isWaiting = [...left_columns, ...right_columns].includes("");
   const earlier = usesOf(definition).slice(0, index + 1);
   return (
     <Item
@@ -111,8 +113,9 @@ function JoinItem({ join, index, multiplies, catalog }: { join: Join; index: num
       part={`joins[${String(index)}]`}
       name={alias}
       text={<><Icon name="link" size={14} />{alias}{alias !== table && <small>{table}</small>}</>}
+      waitsFor={isWaiting ? "Choose the columns that connect the two tables." : undefined}
       note={
-        multiplies
+        isWaiting ? undefined : multiplies
           ? `Several rows can match each row of ${left_alias}, which is then repeated.`
           : `${type === "inner" ? "Exactly" : "At most"} one for each row of ${left_alias}.`
       }
@@ -140,7 +143,7 @@ function JoinItem({ join, index, multiplies, catalog }: { join: Join; index: num
           options={earlier.map((use) => ({ value: use.alias, label: use.alias }))}
           onChange={(event) => {
             const next = event.target.value;
-            change({ left_alias: next, left_columns: left_columns.map(() => tables.table(next)?.columns[0]?.name ?? "") });
+            change({ left_alias: next, left_columns: left_columns.map(() => "") });
           }}
         />
       )}
@@ -175,8 +178,8 @@ function JoinItem({ join, index, multiplies, catalog }: { join: Join; index: num
         className={styles.start}
         onClick={() => {
           change({
-            left_columns: [...left_columns, left?.columns[0]?.name ?? ""],
-            right_columns: [...right_columns, right?.columns[0]?.name ?? ""],
+            left_columns: [...left_columns, ""],
+            right_columns: [...right_columns, ""],
           });
         }}
       >

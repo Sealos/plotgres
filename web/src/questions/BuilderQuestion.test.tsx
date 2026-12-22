@@ -93,6 +93,7 @@ it("shows the rows of a table as soon as it is chosen, with the keyboard", async
   fireEvent.change(search, { target: { value: "ORD" } });
   expect(within(screen.getByRole("listbox")).getAllByRole("option")).toHaveLength(1);
   fireEvent.keyDown(search, { key: "Enter" });
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add a filter" }));
   expect(await screen.findByText("1 row in 0.01 s")).toBeDefined();
   expect(ran()).toEqual([expect.objectContaining({ source: { alias: "orders", schema: "public", table: "orders" }, row_limit: 1000 })]);
 });

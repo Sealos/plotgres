@@ -265,6 +265,25 @@ export function freeAlias(definition: Pick<Definition, "source" | "joins">, tabl
   return alias;
 }
 
+/**
+ * The columns that probably connect two tables without a foreign key, by their names. Two
+ * columns "id" say nothing, so without a better guess they are empty and a person chooses.
+ */
+export function guessPair(left: CatalogTable, right: CatalogTable): [left: string, right: string] {
+  const keyOf = ({ primary_key: key, columns }: CatalogTable) => (key?.length === 1 ? key[0] : columns.find(({ name }) => name === "id")?.name);
+  const refersTo = (from: CatalogTable, to: CatalogTable) =>
+    from.columns.find(({ name }) => [to.name, to.name.replace(/s$/, ""), to.name.replace(/ies$/, "y")].some((word) => name === `${word}_id`))?.name;
+  const [toRight, toLeft, rightKey, leftKey] = [refersTo(left, right), refersTo(right, left), keyOf(right), keyOf(left)];
+  if (toRight !== undefined && rightKey !== undefined) {
+    return [toRight, rightKey];
+  }
+  if (toLeft !== undefined && leftKey !== undefined) {
+    return [leftKey, toLeft];
+  }
+  const same = left.columns.find(({ name, type }) => /._id$/.test(name) && right.columns.some((other) => other.name === name && other.type === type));
+  return same === undefined ? ["", ""] : [same.name, same.name];
+}
+
 /** Adds a table. A list of rows also gets its columns, except those that repeat the other side. */
 export function addJoin(definition: Definition, join: Join, table: CatalogTable | undefined): Definition {
   const next = { ...definition, joins: [...definition.joins, join] };

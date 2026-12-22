@@ -12,6 +12,7 @@ import {
   findTable,
   firstRows,
   freeAlias,
+  guessPair,
   fromSent,
   isDefinition,
   moveColumn,
@@ -121,6 +122,14 @@ describe("a question", () => {
     expect(JSON.stringify(fromSent(definition))).toBe(JSON.stringify(definition));
     expect([isDefinition(definition), isDefinition({ ...definition, sorts: undefined }), isDefinition(null)]).toEqual([true, false, false]);
   });
+});
+
+it("guesses how tables belong together only from names that say so", () => {
+  const visits = table("visits", "id", "customer_id");
+  expect(guessPair(visits, customers)).toEqual(["customer_id", "id"]);
+  expect(guessPair(customers, visits)).toEqual(["id", "customer_id"]);
+  expect(guessPair(visits, table("letters", "id", "customer_id"))).toEqual(["customer_id", "customer_id"]);
+  expect(guessPair(customers, table("events", "id", "name"))).toEqual(["", ""]);
 });
 
 it("cuts names only between characters, where PostgreSQL would cut them", () => {

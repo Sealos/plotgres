@@ -35,17 +35,25 @@ interface OptionListProps {
 /** More would be slow to draw, and nobody reads them. */
 const mostShown = 200;
 
-/** What has every word of the search, as much of it as can be shown. */
+/** A name that begins with the search is more likely meant than a description that has it somewhere. */
+function rank({ label }: PickerOption, query: string): number {
+  const [name, wanted] = [label.toLowerCase(), query.trim().toLowerCase()];
+  return name.startsWith(wanted) ? 0 : name.includes(wanted) ? 1 : 2;
+}
+
+/** What has every word of the search, the best of each group first, as much of it as can be shown. */
 function search(groups: readonly PickerGroup[], query: string) {
   const found = groups.flatMap((group) =>
     group.options
       .filter((option) => matches(query, option.label, option.detail ?? "", option.description ?? "", group.label))
-      .map((option) => ({ group, option })));
+      .map((option) => ({ group, option, rank: rank(option, query) }))
+      .sort((a, b) => a.rank - b.rank));
   const options = found.slice(0, mostShown);
   const shown = groups
     .map((group) => ({ label: group.label, options: options.filter((each) => each.group === group).map(({ option }) => option) }))
     .filter((group) => group.options.length > 0);
-  return { shown, options: options.map(({ option }) => option), more: found.length - options.length };
+  const best = options.reduce((first, each, index) => (each.rank < (options[first]?.rank ?? 0) ? index : first), 0);
+  return { shown, options: options.map(({ option }) => option), best, more: found.length - options.length };
 }
 
 /** A list to search and choose from. The focus stays in the search, which names the active option. */
@@ -61,10 +69,19 @@ export function OptionList({ label, groups, onChoose, selected, empty, autoFocus
     }
   }, [autoFocus]);
 
-  const { shown, options, more } = useMemo(() => search(groups, query), [groups, query]);
-  const activeIndex = Math.max(options.findIndex(({ key }) => key === activeKey), 0);
+  const { shown, options, best, more } = useMemo(() => search(groups, query), [groups, query]);
+  const moved = options.findIndex(({ key }) => key === activeKey);
+  const activeIndex = moved < 0 ? best : moved;
   const active = options[activeIndex];
   const optionId = (key: string) => `${id}-${encodeURIComponent(key)}`;
+
+  // The best one can be further down, in another group.
+  const bestKey = moved < 0 ? active?.key : undefined;
+  useEffect(() => {
+    if (bestKey !== undefined && query !== "") {
+      document.getElementById(`${id}-${encodeURIComponent(bestKey)}`)?.scrollIntoView({ block: "nearest" });
+    }
+  }, [id, bestKey, query]);
 
   const moveTo = (index: number) => {
     const next = options[(index + options.length) % options.length];

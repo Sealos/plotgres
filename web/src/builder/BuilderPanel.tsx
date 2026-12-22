@@ -1,4 +1,4 @@
-import { useCallback, useId, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 
 import type { ApiError } from "../api/errors";
 import { describeError } from "../api/failures";
@@ -42,9 +42,11 @@ const nothing: Compiled = { problems: [], warnings: [], multiplying_joins: [], c
 export function BuilderPanel(props: BuilderPanelProps) {
   const { schema, definition, onChange, onDone } = props;
   const { catalog } = schema;
+  /** Whether the table was just chosen here, in a list that is gone now. */
+  const [hasChosen, setHasChosen] = useState(false);
   let content;
   if (definition !== undefined) {
-    content = <Parts {...props} definition={definition} />;
+    content = <Parts {...props} definition={definition} takesFocus={hasChosen} />;
   } else if (catalog !== undefined) {
     content = (
       <>
@@ -58,6 +60,7 @@ export function BuilderPanel(props: BuilderPanelProps) {
             onChoose={(key) => {
               const found = tableOf(catalog, key);
               if (found !== undefined) {
+                setHasChosen(true);
                 onChange(startWith(found.schema, found.table));
                 onDone();
               }
@@ -88,7 +91,7 @@ export function BuilderPanel(props: BuilderPanelProps) {
   );
 }
 
-function Parts(props: BuilderPanelProps & { definition: Definition }) {
+function Parts(props: BuilderPanelProps & { definition: Definition; takesFocus: boolean }) {
   const { connectionId, schema, definition, onChange, declarations, onDeclarationsChange, choices, fits, failure, note } = props;
   const id = useId();
   const compiled = props.compiled ?? nothing;
@@ -96,6 +99,12 @@ function Parts(props: BuilderPanelProps & { definition: Definition }) {
   const [{ part: open, focus: wantsFocus }, setOpened] = useState<{ part: string | undefined; focus: boolean }>({ part: undefined, focus: false });
   const setOpen = useCallback((part: string | undefined, focus = false) => { setOpened({ part, focus }); }, []);
   const sectionId = useCallback((section: string) => `${id}-${section}`, [id]);
+  const { takesFocus } = props;
+  useEffect(() => {
+    if (takesFocus) {
+      document.getElementById(sectionId("filters"))?.focus();
+    }
+  }, [takesFocus, sectionId]);
   const building: Building = {
     connectionId,
     definition,
