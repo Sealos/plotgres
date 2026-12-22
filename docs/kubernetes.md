@@ -1,0 +1,199 @@
+# Kubernetes
+
+The Helm chart installs Plotgres as a Deployment and a Service. You provide the PostgreSQL database (14 or later) where Plotgres keeps its own data, because the chart does not contain one. It needs Kubernetes 1.30 or later and Helm 3 or 4.
+
+## Quick start
+
+1. Create an encryption key and keep a copy outside the cluster. Plotgres encrypts the passwords of the databases you connect with it. Without it, you have to enter all of them again.
+
+   ```sh
+   openssl rand -base64 32
+   ```
+
+2. Put the key and the address of the database into a Secret. Encode special characters in the password, for example `@` as `%40`.
+
+   ```sh
+   kubectl create namespace plotgres
+   kubectl --namespace plotgres create secret generic plotgres \
+     --from-literal DATABASE_URL='postgres://plotgres:PASSWORD@postgres.example.com:5432/plotgres?sslmode=require' \
+     --from-literal PLOTGRES_ENCRYPTION_KEY='KEY'
+   ```
+
+3. Install the chart. The public URL allows signing in without TLS at that address, for this first test.
+
+   ```sh
+   helm install plotgres oci://ghcr.io/sealos/charts/plotgres --namespace plotgres --wait \
+     --set database.existingSecret.name=plotgres \
+     --set encryptionKey.existingSecret.name=plotgres \
+     --set settings.publicUrl=http://localhost:8080
+   ```
+
+4. Follow the notes that Helm prints: read the setup token from the log, forward port 8080 to the Service, and create the administrator at http://localhost:8080.
+
+The database user must be able to create a schema in the database. Do not use the same user for the databases you analyse, see [ADR 4](adr/0004-metadata-storage.md).
+
+## Production example
+
+An external PostgreSQL whose certificate is checked, two pods, and an ingress with TLS. Save it as `values.yaml` and add `--version` to the command, so that you choose when to upgrade:
+
+```yaml
+replicaCount: 2
+
+# Fields need no encoding, and the password stays in its Secret.
+database:
+  host: postgres.example.com
+  name: plotgres
+  user: plotgres
+  passwordSecret:
+    name: plotgres
+    key: password
+  sslMode: verify-full
+  sslRootCert: /etc/plotgres/database-ca/ca.crt
+extraVolumes:
+  - name: database-ca
+    configMap:
+      name: database-ca # kubectl create configmap database-ca --from-file ca.crt
+extraVolumeMounts:
+  - name: database-ca
+    mountPath: /etc/plotgres/database-ca
+    readOnly: true
+
+encryptionKey:
+  existingSecret:
+    name: plotgres
+
+settings:
+  publicUrl: https://plotgres.example.com
+  trustedProxies: [10.244.0.0/16] # The addresses of the ingress pods.
+
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    # Long queries and exports.
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+  hosts: [plotgres.example.com]
+  tls:
+    - secretName: plotgres-tls
+      hosts: [plotgres.example.com]
+
+podDisruptionBudget:
+  enabled: true
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: kubernetes.io/hostname
+    whenUnsatisfiable: ScheduleAnyway
+
+networkPolicy:
+  enabled: true
+  ingressFrom:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: ingress-nginx
+```
+
+If your PostgreSQL has a certificate from a public authority, leave out `sslRootCert`, `extraVolumes` and `extraVolumeMounts`.
+
+## Behind an ingress or gateway
+
+- **Serve Plotgres from the root of a host name.** It does not work under a path.
+- **Use TLS.** The session cookie is only sent over HTTPS. For plain HTTP, `settings.publicUrl` must be the `http://` address.
+- **Set `settings.publicUrl`** if the proxy changes the `Host` header. Otherwise changes are refused as coming from another site. Setting it always does no harm.
+- **Set `settings.trustedProxies`** to the addresses from which the ingress connects to the pods. Plotgres limits failed sign-ins for each client address. Without this setting everyone seems to have the address of the ingress, so one attacker can block sign-in for everyone. List only your proxies: anyone at a listed address can pretend to be someone else. Usually this is the network of the pods, so combine it with a network policy that admits only the ingress. Plotgres reads `X-Forwarded-For`, which the ingress must set or extend.
+- With `service.type: LoadBalancer` and no proxy, set `service.externalTrafficPolicy: Local`, so that Plotgres sees the addresses of the clients.
+- For the Gateway API use `httpRoute` in place of `ingress`. TLS is configured in the Gateway.
+
+## Settings
+
+Each setting of Plotgres has a value. Those you leave empty are not passed on, so the default of Plotgres applies.
+
+| Value | Variable | Default | Meaning |
+|---|---|---|---|
+| `database.url`, `database.existingSecret` or `database.host` and the fields after it | `DATABASE_URL` | required | Database of Plotgres itself |
+| `encryptionKey.value` or `encryptionKey.existingSecret` | `PLOTGRES_ENCRYPTION_KEY` | required | 32 bytes in base64 |
+| `encryptionKey.file` | `PLOTGRES_ENCRYPTION_KEY_FILE` | none | Path of a file with the key, in place of the two above |
+| `previousEncryptionKeys.values` or `previousEncryptionKeys.existingSecret` | `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS` | none | Keys that can still decrypt. In a Secret, separate them with commas |
+| `previousEncryptionKeys.file` | `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS_FILE` | none | Path of a file with those keys |
+| `settings.publicUrl` | `PLOTGRES_PUBLIC_URL` | none | Address where people open Plotgres |
+| `settings.trustedProxies` | `PLOTGRES_TRUSTED_PROXIES` | none | Addresses or networks whose `X-Forwarded-For` is believed |
+| `settings.allowedHosts` | `PLOTGRES_ALLOWED_HOSTS` | every host | Host names, addresses and networks that connections may go to |
+| `settings.exportMaxRows` | `PLOTGRES_EXPORT_MAX_ROWS` | 1000000 | Rows in one CSV export |
+| `settings.exportMaxMegabytes` | `PLOTGRES_EXPORT_MAX_MEGABYTES` | 1000 | Size of one CSV export |
+| `settings.logLevel` | `PLOTGRES_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
+| `settings.listenAddress` | `PLOTGRES_LISTEN_ADDRESS` | `:8080` | Port in the container. Only for all addresses, as `:8080`, `0.0.0.0:8080` or `[::]:8080`, because Kubernetes has to reach it |
+
+[values.yaml](../charts/plotgres/values.yaml) explains every other value: image, resources, scheduling, security, service and so on. A misspelled value is an error.
+
+For other environment variables use `extraEnv`, which takes values and references to Secrets and ConfigMaps, or `extraEnvFrom`, which loads all their keys:
+
+```yaml
+extraEnv:
+  - name: GOMEMLIMIT
+    value: 200MiB
+  - name: PGSSLPASSWORD
+    valueFrom:
+      secretKeyRef: { name: client-certificate, key: password }
+extraEnvFrom:
+  - configMapRef: { name: plotgres-environment }
+```
+
+`extraEnv` refuses the variables in the table above. `extraEnvFrom` cannot be checked, so make sure that it does not contain them: a value that is set wins, but one that is empty does not, and the chart would not know the port of a `PLOTGRES_LISTEN_ADDRESS` from there.
+
+### Secrets
+
+Values such as `encryptionKey.value` are for trying things out. The chart puts them into a Secret of its own, called `plotgres-values` for a release called `plotgres`, but Helm also stores them with the release, and they end up in your shell history or repository. Prefer Secrets of your own.
+
+Pods restart when a value of the chart changes, including those in its own Secret. Helm cannot see changes in your Secrets and ConfigMaps, so restart the pods after changing one:
+
+```sh
+kubectl --namespace plotgres rollout restart deployment/plotgres
+```
+
+### Number of pods
+
+Use two to survive the loss of a node. There is no autoscaling: PostgreSQL does the heavy work, so more pods do not make queries faster. Each pod opens its own connections to your databases, and counts failed sign-ins on its own, so more pods also mean weaker limits.
+
+## Upgrades
+
+```sh
+helm upgrade plotgres oci://ghcr.io/sealos/charts/plotgres --namespace plotgres --version VERSION --values values.yaml
+```
+
+The chart and Plotgres have the same version. Read the [release notes](https://github.com/Sealos/plotgres/releases) and back up the database first.
+
+- The new version changes the database when it starts. One pod does it while the others wait. The new pod receives requests only when it has finished, however long that takes.
+- The old pods serve requests until then, already with the changed database. If release notes say that this does not work, set `strategy.type` to `Recreate` for that upgrade. Plotgres is then unavailable during it.
+- If it takes longer than `progressDeadlineSeconds` or the `--timeout` of Helm, the upgrade is reported as failed but continues. Follow it with `kubectl logs`. Do not use `--atomic` or `--rollback-on-failure`, which would go back to the old version halfway.
+- **You cannot go back** to an older version with `helm rollback` once the database has changed. Restore the backup, then install the old version.
+
+## Replace the encryption key
+
+Do it in this order, so that at every moment each pod, including one that Kubernetes happens to restart, can read all passwords. The example uses the Secret of the quick start.
+
+1. Create a new key and keep a copy outside the cluster.
+2. Add the old and the new key as previous keys, which can only decrypt:
+
+   ```sh
+   kubectl --namespace plotgres patch secret plotgres --patch \
+     '{"stringData": {"PLOTGRES_PREVIOUS_ENCRYPTION_KEYS": "OLD KEY,NEW KEY"}}'
+   ```
+
+   Set `previousEncryptionKeys.existingSecret.name` to `plotgres` and run `helm upgrade`. If it was set already, restart the pods as shown [above](#secrets) instead. Wait until all pods are replaced.
+
+3. Now make the new key the current one, and restart the pods:
+
+   ```sh
+   kubectl --namespace plotgres patch secret plotgres --patch \
+     '{"stringData": {"PLOTGRES_ENCRYPTION_KEY": "NEW KEY"}}'
+   kubectl --namespace plotgres rollout restart deployment/plotgres
+   kubectl --namespace plotgres rollout status deployment/plotgres
+   ```
+
+4. Open each connection in Plotgres and save it, which encrypts its password with the new key.
+5. Remove the old key: set `previousEncryptionKeys.existingSecret.name` to empty again, run `helm upgrade`, and delete `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS` from the Secret. A connection that was not saved in step 4 then needs its password again.
+
+If you replace the key because someone may have seen it, also change the passwords of the databases.
+
+## Uninstall
+
+`helm uninstall plotgres --namespace plotgres` removes everything the chart created, including the encryption key if you gave it as a value. Your own Secrets and the database stay.
