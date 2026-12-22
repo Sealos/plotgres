@@ -1,0 +1,54 @@
+---
+import "../../../web/src/styles/tokens.css";
+import "../styles/page.css";
+import Header from "../components/Header.astro";
+import Footer from "../components/Footer.astro";
+import { base, description as siteDescription, origin } from "../site.ts";
+
+interface Props {
+  title: string;
+  description?: string;
+  /** Leave out for a page that search engines should not list. */
+  path?: string;
+}
+
+const { title, description = siteDescription, path } = Astro.props;
+const url = path === undefined ? undefined : `${origin}${base}${path}`;
+const image = `${origin}${base}social.png`;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta name="referrer" content="no-referrer" />
+    <link rel="icon" href={`${base}icon.svg`} type="image/svg+xml" />
+    <link rel="sitemap" href={`${base}sitemap-index.xml`} />
+    {url === undefined ? <meta name="robots" content="noindex" /> : <link rel="canonical" href={url} />}
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Plotgres" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    {url !== undefined && <meta property="og:url" content={url} />}
+    <meta property="og:image" content={image} />
+    <meta property="og:image:alt" content="Plotgres. Simply PostgreSQL analytics." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script is:inline>
+      // Before the first paint. The documentation uses the same key.
+      try {
+        const theme = localStorage.getItem("starlight-theme");
+        if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+      } catch {}
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to the content</a>
+    <Header />
+    <main id="content"><slot /></main>
+    <Footer />
+  </body>
+</html>

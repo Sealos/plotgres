@@ -1,0 +1,9 @@
+---
+// The drawing of web/public/icon.svg, without the tile when it is part of a larger one.
+import icon from "../../../web/public/icon.svg?raw";
+
+const { size = 28 } = Astro.props as { size?: number };
+const html = icon.replace("<svg ", `<svg width="${size}" height="${size}" aria-hidden="true" `);
+---
+
+<Fragment set:html={html} />

@@ -78,6 +78,13 @@ $(WEB_DEPS) $(E2E_DEPS): %/node_modules/.modules.yaml: %/package.json %/pnpm-loc
 	cd $* && pnpm install --frozen-lockfile
 	@touch $@
 
+SITE := cd website &&
+SITE_DEPS := website/node_modules/.modules.yaml
+
+$(SITE_DEPS): website/package.json website/pnpm-lock.yaml website/pnpm-workspace.yaml
+	$(SITE) pnpm install --frozen-lockfile
+	@touch $@
+
 .PHONY: help
 help: ## Show this list
 	@awk -F ':.*## ' '/^[a-z0-9-]+:.*## / {printf "%-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -111,7 +118,7 @@ clean: ## Remove build output and the development containers, data and caches
 	$(COMPOSE) down --volumes
 	scripts/e2e.sh --down
 	docker volume rm --force "$(DOCKER_PREFIX)-go-mod" "$(DOCKER_PREFIX)-go-build" "$(DOCKER_PREFIX)-lint"
-	rm -rf bin web/dist
+	rm -rf bin web/dist website/dist website/.astro
 
 .PHONY: check
 check: db-up $(WEB_DEPS) $(E2E_DEPS) ## Run every check, in parallel
@@ -168,6 +175,18 @@ test-chart: image ## Test the Helm chart in a new kind cluster (needs Helm, kube
 .PHONY: smoke-test
 smoke-test: image ## Test the container image against a fresh PostgreSQL
 	scripts/smoke-test.sh plotgres:dev
+
+.PHONY: site
+site: $(SITE_DEPS) ## Build the public website into website/dist
+	$(SITE) pnpm build
+
+.PHONY: site-check
+site-check: site ## Build the public website and check its links, requests and examples
+	$(SITE) pnpm check
+
+.PHONY: site-dev
+site-dev: $(SITE_DEPS) ## Show the public website while you change it
+	$(SITE) pnpm dev
 
 .PHONY: e2e-up
 e2e-up: $(E2E_DEPS) $(if $(E2E_DEV),$(WEB_DEPS)) ## Run Plotgres with sample data and accounts until Ctrl-C
