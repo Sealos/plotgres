@@ -77,7 +77,8 @@ type result struct {
 }
 
 // flightKey is the same only for the same version of a question for the same person, with
-// the same values, settings of the connection and right to see errors.
+// the same values, settings of the connection and right to see errors. It has the dashboard,
+// because each has a limit of its own, and nobody should wait for that of another one.
 func flightKey(principal, identity string, c query.Connection, j job) string {
 	if j.questionID == nil || j.export {
 		// Whoever writes SQL can want it to run twice at once, and a file has other limits.
@@ -86,7 +87,7 @@ func flightKey(principal, identity string, c query.Connection, j job) string {
 	hash := sha256.New()
 	password := c.Target.Password.Reveal()
 	c.Target.Password = config.Secret{}
-	_, _ = fmt.Fprintf(hash, "%q %q %#v %q %q %d %q %t", principal, identity, c, password, *j.questionID, j.version, j.kind, j.showSQL)
+	_, _ = fmt.Fprintf(hash, "%q %q %#v %q %q %q %d %q %t", principal, identity, c, password, j.dashboardID, *j.questionID, j.version, j.kind, j.showSQL)
 	for _, statement := range j.statements {
 		_, _ = fmt.Fprintf(hash, " %q", statement.SQL)
 		for _, value := range statement.Values {

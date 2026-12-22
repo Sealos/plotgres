@@ -91,3 +91,13 @@ func TestSharedQueryStopsWithItsLastClient(t *testing.T) {
 		t.Error("the query goes on for nobody")
 	}
 }
+
+func TestDashboardsDoNotShareQueries(t *testing.T) {
+	question := "q"
+	key := func(dashboard string) string {
+		return flightKey("user", "a@example.com", query.Connection{}, job{questionID: &question, dashboardID: dashboard})
+	}
+	if key("a") == key("b") || key("a") == key("") {
+		t.Error("a card would wait for the limit of another dashboard")
+	}
+}
