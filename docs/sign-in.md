@@ -202,4 +202,4 @@ The page says what the person can do. The log of Plotgres says the rest, in the 
 
 Plotgres connects to the provider itself, on port 443, and not through an HTTP proxy. The hosts are `accounts.google.com`, `oauth2.googleapis.com` and `www.googleapis.com` for Google, `login.microsoftonline.com` for Microsoft, and that of the issuer. They do not have to be in `PLOTGRES_ALLOWED_HOSTS`. If another provider uses more hosts than that of its issuer, add those to the list, if you have one.
 
-[ADR 11](adr/0011-sign-in-providers.md) has the reasons for these rules.
+[ADR 13](adr/0013-sign-in-providers.md) has the reasons for these rules.

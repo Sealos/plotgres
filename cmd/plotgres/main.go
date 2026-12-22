@@ -98,7 +98,7 @@ func serve(ctx context.Context, getenv func(string) string, logs io.Writer) erro
 		app.authentication.WarnIfLockedOut(ctx)
 		started.Store(true)
 		return nil
-	}, app.background)
+	}, app.background, app.close)
 }
 
 func printPasswordLink(ctx context.Context, email string, getenv func(string) string, output io.Writer) error {
@@ -127,14 +127,17 @@ func printPasswordLink(ctx context.Context, email string, getenv func(string) st
 
 // serveWhileStarting answers health checks during long migrations, so that an
 // orchestrator does not kill the server halfway. A failed start ends it. After a
-// successful one, background runs until the server stops.
+// successful one, background runs until the server stops. close then ends the queries of
+// people, before anything waits for the background.
 func serveWhileStarting(ctx context.Context, srv *server.Server, listener net.Listener,
-	start func(context.Context) error, background func(context.Context)) error {
+	start func(context.Context) error, background func(context.Context), close func()) error {
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 
 	startup := make(chan error, 1)
+	finished, done := context.WithCancel(context.Background())
 	go func() {
+		defer done()
 		err := start(ctx)
 		if ctx.Err() != nil {
 			// The server is stopping anyway, which is not a failure of the start.
@@ -149,5 +152,7 @@ func serveWhileStarting(ctx context.Context, srv *server.Server, listener net.Li
 
 	served := srv.Serve(ctx, listener)
 	stop()
+	close()
+	<-finished.Done()
 	return errors.Join(<-startup, served)
 }

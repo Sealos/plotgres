@@ -1,4 +1,4 @@
-# 11. Sign-in through identity providers
+# 13. Sign-in through identity providers
 
 Status: accepted
 

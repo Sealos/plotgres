@@ -62,6 +62,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/runs` | Running queries over HTTP, CSV export and the history |
 | `internal/audit` | Audit events: recording and listing them |
 | `internal/retention` | The job that deletes old records |
+| `internal/jobs` | Work on a schedule: when, as whom, retries and history |
 | `internal/store` | Metadata database: connection pool and migrations |
 | `internal/catalog` | What a connection's role can read: tables, columns, types, keys, the cache of it and its routes |
 | `internal/builder` | Turns the definition of a visual question into SQL |
@@ -128,6 +129,21 @@ server.Route{
 - A table that only grows needs a `retention.Rule`, see `cmd/plotgres/modules.go`.
 - Logs contain the route pattern, not the path, because paths can contain secrets such as share tokens. Do not log query strings, bodies, credentials, SQL or values. `TestSecretsStayOutOfLogsAndEvents` sends a marker through the main flows and looks for it: add new flows there.
 
+## Add a kind of job
+
+`internal/jobs` runs work on schedules. [ADR 11](adr/0011-scheduled-jobs.md) has the rules. There is no kind of job yet. To add one:
+
+1. Create a table for what the schedules are about, with `schedule_id uuid PRIMARY KEY REFERENCES plotgres.schedules ON DELETE CASCADE`.
+2. Implement `jobs.Kind`, and give it to `jobs.New` in `cmd/plotgres/modules.go`.
+3. Call `jobs.Create`, `jobs.Change` and `jobs.Delete` in the transaction that changes your table. They validate the schedule. Who may do it is up to you.
+
+- `Run` acts as `run.Owner`. Check with `internal/access` what that user may do now, as for a request. Do it in every run: it may have changed since the last one.
+- Send queries with `Background: true`, so that people go first.
+- Store results with `run.Save`. It refuses if another instance has the run by now, or if the owner changed. Keep its transaction short, because the run cannot be renewed meanwhile. A run can be repeated, so replace what an earlier one stored.
+- Return soon after the context ends. Set a time limit for everything that waits.
+- Return a `jobs.Failure` for what people should know, with `Final` if another attempt is useless. Its message is stored and shown, so it must not quote an error of PostgreSQL, which can contain SQL and values. Any error is also logged, so do not wrap such texts either.
+- Test it with several instances as in `internal/jobs/jobs_integration_test.go`. Tests let time go by with an `UPDATE` of `due_at` and `next_run_at`.
+
 ## Users and sessions
 
 [ADR 7](adr/0007-authentication.md) has the reasons. What it leaves open is set in `internal/auth`:
@@ -148,7 +164,7 @@ curl -b cookies localhost:8080/api/account
 
 ### Sign-in providers
 
-[ADR 11](adr/0011-sign-in-providers.md) has the reasons.
+[ADR 13](adr/0013-sign-in-providers.md) has the reasons.
 
 - `internal/openid` finds out who someone is, and hands an `auth.Person` to `internal/auth`, which decides which account they get. Another protocol does the same from a package of its own.
 - `Email` of a person is empty unless the provider verified it, and `MayConnect` is set only if the operator listed its domain. Keep it so: together they connect people to accounts.

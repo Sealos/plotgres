@@ -12,6 +12,7 @@ import (
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/connections"
 	"github.com/Sealos/plotgres/internal/dashboards"
+	"github.com/Sealos/plotgres/internal/jobs"
 	"github.com/Sealos/plotgres/internal/openid"
 	"github.com/Sealos/plotgres/internal/pgdial"
 	"github.com/Sealos/plotgres/internal/query"
@@ -36,6 +37,7 @@ type modules struct {
 	catalog        *catalog.Service
 	audit          *audit.Service
 	retention      *retention.Job
+	jobs           *jobs.Service
 }
 
 func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (*modules, error) {
@@ -63,7 +65,10 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 		dashboards:     dashboards.New(db, logger),
 		audit:          audit.New(db, logger),
 		retention: retention.New(db, logger,
-			append(audit.Retention(cfg.AuditDays), runs.Retention(cfg.HistoryDays, cfg.HistoryRows))...),
+			append(audit.Retention(cfg.AuditDays), runs.Retention(cfg.HistoryDays, cfg.HistoryRows),
+				jobs.Retention(cfg.HistoryDays, cfg.HistoryRows))...),
+		// The kinds of jobs go here. There are none yet, so it does nothing.
+		jobs: jobs.New(db, logger, authentication.CheckOwnSession),
 	}
 	m.catalog = catalog.New(db, logger, m.connections, queries)
 	m.questions = questions.New(db, logger, m.catalog)
@@ -75,7 +80,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 
 func (m *modules) routes() []server.Route {
 	return slices.Concat(m.authentication.Routes(), m.providers.Routes(), m.connections.Routes(), m.questions.Routes(), m.dashboards.Routes(), m.runs.Routes(),
-		m.catalog.Routes(), m.audit.Routes())
+		m.catalog.Routes(), m.audit.Routes(), m.jobs.Routes())
 }
 
 // background does the regular work of the modules until ctx ends.
@@ -84,6 +89,7 @@ func (m *modules) background(ctx context.Context) {
 	wg.Go(func() { m.authentication.CleanUp(ctx) })
 	wg.Go(func() { m.runs.Watch(ctx) })
 	wg.Go(func() { m.retention.Run(ctx) })
+	wg.Go(func() { m.jobs.Work(ctx) })
 	wg.Wait()
 }
 

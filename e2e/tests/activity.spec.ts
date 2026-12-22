@@ -115,7 +115,7 @@ test("the audit log says who did what, and from where", async ({ page, library, 
   await expect(rows.nth(8)).toContainText(accounts.administrator.name);
   await screenshot(page, "audit-log");
 
-  await page.getByLabel("What").selectOption({ label: "Access to connections" });
+  await page.getByLabel("What").selectOption({ label: "Access" });
   await expect(rows).toHaveCount(3);
   await page.getByLabel("From").fill("2040-01-01");
   await expect(page.getByRole("heading", { name: "Nothing found" })).toBeVisible();
