@@ -682,7 +682,8 @@ func TestTruncation(t *testing.T) {
 		CREATE TABLE a (id integer PRIMARY KEY);
 		CREATE TABLE b (id integer PRIMARY KEY REFERENCES a);
 		CREATE TABLE c (id integer);
-		CREATE SCHEMA z;`)
+		CREATE SCHEMA z;
+		COMMENT ON TABLE a IS '`+strings.Repeat("x", 1000)+`'; -- Smaller tables after it must not fill the gap.`)
 	full := mustLoad(t, conn)
 	for limit := 0; limit < full.size; limit += 20 {
 		c, err := load(t.Context(), conn.PgConn(), limit)
@@ -706,6 +707,7 @@ func TestMaterializedView(t *testing.T) {
 	t.Parallel()
 	conn, _ := database(t, `
 		CREATE TABLE plain (id integer);
+		CREATE VIEW a_view AS SELECT id FROM plain;
 		CREATE MATERIALIZED VIEW filled AS SELECT n AS id FROM generate_series(1, 1000) n;
 		CREATE MATERIALIZED VIEW empty AS SELECT id FROM plain WITH NO DATA;`)
 	before, err := LoadMaterializedView(t.Context(), conn.PgConn(), "public", "filled")
@@ -730,7 +732,7 @@ func TestMaterializedView(t *testing.T) {
 	if empty.Populated {
 		t.Error("a view without data is reported as populated")
 	}
-	for _, name := range []string{"plain", "missing"} {
+	for _, name := range []string{"plain", "a_view", "missing"} {
 		if _, err := LoadMaterializedView(t.Context(), conn.PgConn(), "public", name); !errors.Is(err, ErrNotFound) {
 			t.Errorf("%s: error = %v, want ErrNotFound", name, err)
 		}
