@@ -99,7 +99,8 @@ func question(t *testing.T, sql string, values map[string]string) (string, []str
 }
 
 // answer compiles a definition and runs it, bound and as a SQL question. Both must
-// give the same rows. The question is skipped if a parameter has no value.
+// give the same rows. The question is skipped if a parameter has no value. With a row
+// limit, it also compares the answers without one.
 func answer(t *testing.T, conn *pgx.Conn, c *catalog.Catalog, d Definition, values map[string]string) [][]string {
 	t.Helper()
 	query, err := Compile(c, d)
@@ -120,14 +121,28 @@ func answer(t *testing.T, conn *pgx.Conn, c *catalog.Catalog, d Definition, valu
 		if err != nil {
 			t.Fatalf("SQL question: %v\n%s", err, query.SQL())
 		}
-		// The order of equal rows is open, and so is which of them a limit keeps.
-		if d.RowLimit > 0 {
-			equal(t, "number of rows of the SQL question\n"+query.SQL(), len(converted), len(rows))
-		} else {
+		equal(t, "order of the SQL question\n"+query.SQL(), sortKeys(d, converted), sortKeys(d, rows))
+		if d.RowLimit == 0 {
 			equal(t, "rows of the SQL question\n"+query.SQL(), sorted(converted), sorted(rows))
+		} else {
+			unlimited := d
+			unlimited.RowLimit = 0
+			answer(t, conn, c, unlimited, values)
 		}
 	}
 	return rows
+}
+
+// sortKeys leaves only the sorted columns. The order of rows that are equal in them is
+// open, and so is which of those a limit keeps.
+func sortKeys(d Definition, rows [][]string) [][]string {
+	keys := make([][]string, len(rows))
+	for i, row := range rows {
+		for _, s := range d.Sorts {
+			keys[i] = append(keys[i], row[s.Column])
+		}
+	}
+	return keys
 }
 
 func sorted(rows [][]string) [][]string {

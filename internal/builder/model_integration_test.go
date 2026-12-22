@@ -295,8 +295,9 @@ func TestAgainstModel(t *testing.T) {
 			}
 			value, found := want[key]
 			if !found || !near(t, row[1], value) {
-				problem = fmt.Sprintf("row %q, want %v", row, value)
+				problem = fmt.Sprintf("row %q, want %v (known group: %v)", row, value, found)
 			}
+			delete(want, key) // A group that comes twice is not known the second time.
 		}
 		if problem != "" {
 			t.Fatalf("round %d in %s: %s\n%s", round, zoneName, problem, mustCompile(t, c, d).SQL())
