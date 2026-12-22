@@ -235,6 +235,33 @@ func TestSmallSQL(t *testing.T) {
 	}
 }
 
+// TestNewestFirst has NULLS LAST only where a time can be empty: PostgreSQL cannot read
+// the latest rows from an ordinary index with it.
+func TestNewestFirst(t *testing.T) {
+	t.Parallel()
+	for name, test := range map[string]struct {
+		change func(*catalog.Table)
+		last   bool
+	}{
+		"table":                  {func(*catalog.Table) {}, false},
+		"table with children":    {func(o *catalog.Table) { o.HasChildren = true }, true},
+		"foreign table":          {func(o *catalog.Table) { o.Kind = catalog.KindForeignTable }, true},
+		"partitioned with a key": {func(o *catalog.Table) { o.Kind = catalog.KindPartitionedTable }, false},
+		"partitioned, only unique": {func(o *catalog.Table) {
+			o.Kind, o.PrimaryKey, o.Unique = catalog.KindPartitionedTable, nil, [][]string{{"id"}}
+		}, false},
+		"partitioned without key": {func(o *catalog.Table) { o.Kind, o.PrimaryKey = catalog.KindPartitionedTable, nil }, true},
+	} {
+		c := shop()
+		tables := c.Schemas[0].Tables
+		test.change(&tables[slices.IndexFunc(tables, func(t catalog.Table) bool { return t.Name == "orders" })])
+		sql := mustCompile(t, c, Definition{
+			Source: orders, Columns: []Column{{Field: field("orders", "created_at")}}, Sorts: []Sort{{Descending: true}},
+		}).SQL()
+		equal(t, name, strings.HasSuffix(sql, "DESC NULLS LAST"), test.last)
+	}
+}
+
 func TestInvalidDefinitions(t *testing.T) {
 	t.Parallel()
 	id := Column{Field: field("orders", "id")}

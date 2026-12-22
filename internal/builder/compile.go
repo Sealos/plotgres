@@ -366,10 +366,17 @@ func findColumn(table *catalog.Table, name string) (catalog.Column, bool) {
 }
 
 // enforcesNotNull says that no row of the table can break a NOT NULL. PostgreSQL does
-// not check foreign tables, which can also be partitions, and tables that inherit from
-// this one can be without it.
+// not check foreign tables, which can be partitions unless the partitioned table has a
+// unique key, and tables that inherit from this one can be without it.
 func enforcesNotNull(table *catalog.Table) bool {
-	return !table.HasChildren && table.Kind != catalog.KindForeignTable && table.Kind != catalog.KindPartitionedTable
+	switch table.Kind { //nolint:exhaustive // PostgreSQL checks the others.
+	case catalog.KindForeignTable:
+		return false
+	case catalog.KindPartitionedTable:
+		return len(table.PrimaryKey) > 0 || len(table.Unique) > 0
+	default:
+		return !table.HasChildren
+	}
 }
 
 var arrayIndex = regexp.MustCompile(`^-?\d+$`)
