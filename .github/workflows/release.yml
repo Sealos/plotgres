@@ -1,0 +1,45 @@
+name: Release
+
+# Keeps a pull request with the next version and its changelog. Merging it tags
+# the version and creates the GitHub release.
+on:
+  push:
+    branches: [master]
+
+permissions: {}
+
+concurrency:
+  group: release
+
+jobs:
+  release:
+    if: github.repository == 'Sealos/plotgres'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      issues: write # For the labels that release-please uses to track its state.
+      pull-requests: write
+      actions: write # To start CI, see below.
+    steps:
+      - id: release
+        uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
+        with:
+          config-file: .github/release-please-config.json
+          manifest-file: .github/release-please-manifest.json
+      # GitHub does not run workflows for what a workflow's own token creates,
+      # except when they are started explicitly. Without this, the release pull
+      # request would have no checks and the version would have no images.
+      - name: Start CI for the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.release.outputs.tag_name }}
+          PULL_REQUEST: ${{ steps.release.outputs.pr }}
+        run: |
+          if [ -n "$TAG" ]; then
+            gh workflow run ci.yml --ref "$TAG"
+          fi
+          if [ -n "$PULL_REQUEST" ]; then
+            gh workflow run ci.yml --ref "$(jq -r .headBranchName <<<"$PULL_REQUEST")"
+          fi

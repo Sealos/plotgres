@@ -7,6 +7,7 @@ on:
   push:
     branches: [master]
     tags: ["v*"]
+  workflow_dispatch: # The release workflow starts it, see release.yml.
 
 permissions:
   contents: read
@@ -116,7 +117,9 @@ jobs:
   # Publishes only what passed every check. Images from master are for trying out
   # changes; "latest" always means the newest release.
   publish:
-    if: github.event_name == 'push' && github.repository == 'Sealos/plotgres'
+    if: >-
+      github.repository == 'Sealos/plotgres' && github.event_name != 'pull_request' &&
+      (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v'))
     needs: [lint, unit, integration, web, image]
     runs-on: ubuntu-24.04
     timeout-minutes: 20

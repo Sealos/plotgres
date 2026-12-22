@@ -1,0 +1,14 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "bootstrap-sha": "222a3d6abb9ac9a98bad94987a547f5c5e85801b",
+  "release-type": "go",
+  "bump-minor-pre-major": true,
+  "include-component-in-tag": false,
+  "changelog-sections": [
+    { "type": "feat", "section": "Added" },
+    { "type": "fix", "section": "Fixed" },
+    { "type": "perf", "section": "Faster" },
+    { "type": "revert", "section": "Reverted" }
+  ],
+  "packages": { ".": { "initial-version": "0.1.0" } }
+}

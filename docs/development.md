@@ -123,8 +123,21 @@ CI publishes images for amd64 and arm64 to `ghcr.io/sealos/plotgres`, after ever
 
 | Tag | Contents |
 |---|---|
-| `latest`, `1.2.3`, `1.2` | Releases. Pushing the git tag `v1.2.3` publishes them; a tag such as `v1.2.3-rc.1` publishes only its own version. |
+| `latest`, `1.2.3`, `1.2` | Releases, see below. |
 | `edge` | The newest commit on `master`. It may be broken or change its database schema in ways that need a fresh database. |
 | `sha-<commit>` | One commit on `master`. |
 
 Each image comes with a list of its contents and a record of how it was built.
+
+## Releases
+
+Pull requests are squashed, and their title becomes the commit on `master`. It starts with a type, which CI checks:
+
+| Title | Effect on the next version |
+|---|---|
+| `fix: keep filters after a refresh` | Patch |
+| `feat: add pivot tables` | Minor |
+| `feat!: require PostgreSQL 15` | Major, or minor before version 1.0. Explain what to do in the pull request. |
+| `docs:`, `refactor:`, `test:`, `build:`, `ci:`, `chore:`, `perf:` | `perf` is a patch, the others have none |
+
+Write titles for the people who read the changelog. After each merge, release-please updates a pull request that contains the next version and its changelog. Merging that pull request creates the git tag and the GitHub release, and CI publishes the images.
