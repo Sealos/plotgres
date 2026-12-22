@@ -152,7 +152,7 @@ An administrator opens **Connections**, then **New connection**, and enters the 
 - **Limits** protect the database: the time, the rows and the size of one query, and the number of connections.
 - The password is never shown again. If you change the host, the port, the user or the encryption, you have to enter it again, so that an administrator who does not know it cannot send it to another server.
 
-By default, administrators can point Plotgres at every host that it can reach, also inside your network. [`PLOTGRES_ALLOWED_HOSTS`](configuration.md#all-settings) limits this.
+By default, administrators can point Plotgres at almost every host that it can reach, also inside your network. Only addresses that cannot be a database, such as the metadata service of a cloud, are always refused. [`PLOTGRES_ALLOWED_HOSTS`](configuration.md#all-settings) limits this.
 
 ## Users and passwords
 
@@ -179,7 +179,7 @@ Every editor can change and delete every dashboard. With the level SQL, an edito
 
 ## What is recorded
 
-Plotgres records each query: who ran it, when, the SQL and the outcome, but not the result or the values of parameters. Everyone sees their own queries. Administrators can get those of everybody through the [HTTP API](api.md#history), there is no page for it yet. **This history is never cleaned up.** Changes to users, connections and access are only in the log of the server, without names.
+Plotgres records each query: who ran it, when, the SQL and the outcome, but not the result or the values of parameters. People who write SQL find their own queries in the editor. Administrators can get those of everybody through the [HTTP API](api.md#history), there is no page for it yet. **This history is never cleaned up.** Changes to users, connections and access are only in the log of the server, without names.
 
 ## What Plotgres does
 

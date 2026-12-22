@@ -224,7 +224,7 @@ docker compose pull && docker compose up --detach --wait
 With `docker run`, get the new image and remove the old container, which holds no data. Then run the same `docker run` command as [when you installed it](#with-a-postgresql-you-already-have):
 
 ```sh
-docker pull "$(docker inspect --format '{{.Config.Image}}' plotgres)" && docker rm --force plotgres
+docker pull ghcr.io/sealos/plotgres:edge && docker rm --force plotgres
 ```
 
 ## Restore a backup

@@ -28,7 +28,7 @@ On a Mac, use ⌘ in place of Ctrl, except for the list of suggestions.
 
 A query is one SQL statement. It can only read: PostgreSQL refuses `INSERT`, `UPDATE`, `DELETE` and `CREATE TABLE`.
 
-What you did not save stays in the browser tab, also after a reload. It is gone when you close the tab or sign out.
+SQL and changes to a dashboard that you did not save stay in the browser tab, also after a reload. Values in the fields of parameters do not. All of it is gone when you close the tab or sign out.
 
 ## Parameters
 
@@ -69,7 +69,7 @@ The button with the arrow runs the question again and saves the whole result, no
 
 - **An export has its own limits**: 1,000,000 rows or 1,000 MB, unless [the server is set differently](configuration.md#all-settings). The time limit of the connection applies too.
 - **Look at the last row.** If it starts with `INCOMPLETE:`, the export reached a limit and rows are missing. If an export fails, you get an error, and normally no file.
-- `NULL` is an empty field. An empty text is `""`.
+- `NULL` is an empty field. An empty text is `""`. In a file with a single column, both are `""`.
 - **Formulas.** A text that a spreadsheet would run as a formula gets a `'` in front. This is safe only if the spreadsheet separates the fields at commas. In some countries it separates them at semicolons. Then the second half of a text such as `a;=1+1` can become a cell of its own, and a formula. If other people can write into the data, do not open the file with a double click. Import it, and choose the comma as the only separator.
 
 ## Query plans
@@ -79,7 +79,7 @@ The button with the arrow runs the question again and saves the whole result, no
 - **Explain** only estimates. The query does not run.
 - **Explain with ANALYZE** runs the query and measures each step. It takes as long as the query.
 
-The plan is a table. Each step stands above the steps whose rows it uses. **Own time** is the time of a step without the steps below it, so look for the longest bar. Plotgres also warns about two things:
+The plan is a table. Each step stands above the steps whose rows it uses. **Own time** is the time of a step without the steps below it, so look for the longest bar. Only **Explain with ANALYZE** measures it. Plotgres also warns about two things:
 
 - A step reads a whole table of 100,000 rows or more. If the query needs only a few of them, an index can help.
 - The number of rows was very different from the estimate, at least ten times. `ANALYZE` of the table updates its statistics. An administrator of the database has to run it, because Plotgres only reads.
