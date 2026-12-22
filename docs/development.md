@@ -53,6 +53,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/runs` | Running queries over HTTP, CSV export and the history |
 | `internal/store` | Metadata database: connection pool and migrations |
 | `internal/catalog` | What a connection's role can read: tables, columns, types, keys, the cache of it and its routes |
+| `internal/builder` | Turns the definition of a visual question into SQL |
 | `internal/server` | HTTP: routes, access policies, middleware, web app files |
 | `internal/secret` | Encryption of connection passwords |
 | `internal/pgdial` | Connections to data servers: allowed addresses, TLS and error categories |

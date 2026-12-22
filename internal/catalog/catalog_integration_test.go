@@ -222,6 +222,7 @@ func TestTypes(t *testing.T) {
 		CREATE DOMAIN positive AS numeric(10,2) CHECK (VALUE > 0);
 		CREATE DOMAIN required_positive AS positive NOT NULL;
 		CREATE DOMAIN nested AS required_positive;
+		CREATE DOMAIN nested_list AS nested[];
 		CREATE DOMAIN state AS other.status;
 		CREATE DOMAIN states AS other.status[];
 		CREATE TYPE composite AS (a integer);
@@ -229,6 +230,10 @@ func TestTypes(t *testing.T) {
 	number, text := Type{Category: CategoryNumber}, Type{Category: CategoryText}
 	timestamp, other := Type{Category: CategoryTimestamp}, Type{Category: CategoryOther}
 	labels := []string{"new", "paid", `It's "done"`}
+	numeric := func(base string) Type { return Type{Category: CategoryNumber, Base: base, Innermost: "numeric"} }
+	array := func(element Category, name string) Type {
+		return Type{Category: CategoryArray, Element: element, ElementType: name}
+	}
 	tests := []struct {
 		sql, written string
 		want         Type
@@ -260,19 +265,26 @@ func TestTypes(t *testing.T) {
 		{sql: "xml", want: other},
 		{sql: "composite", written: "public.composite", want: other},
 		{sql: "other.status", want: Type{Category: CategoryEnum, Values: labels}},
-		{sql: "integer[][]", written: "integer[]", want: Type{Category: CategoryArray, Element: CategoryNumber}},
-		{sql: "other.status[]", want: Type{Category: CategoryArray, Element: CategoryEnum, Values: labels}},
-		{sql: "point[]", want: Type{Category: CategoryArray, Element: CategoryOther}},
-		{sql: "daterange", want: Type{Category: CategoryRange, Element: CategoryDate}},
-		{sql: "tstzmultirange", want: Type{Category: CategoryRange, Element: CategoryTimestamp}},
-		{sql: "text_range", written: "public.text_range", want: Type{Category: CategoryRange, Element: CategoryText}},
-		{sql: "positive", written: "public.positive", want: Type{Category: CategoryNumber, Base: "numeric(10,2)"}},
-		{sql: "required_positive", written: "public.required_positive", want: Type{Category: CategoryNumber, Base: "public.positive"}},
-		{sql: "nested", written: "public.nested", want: Type{Category: CategoryNumber, Base: "public.required_positive"}},
-		{sql: "positive[]", written: "public.positive[]", want: Type{Category: CategoryArray, Element: CategoryNumber}},
-		{sql: "state", written: "public.state", want: Type{Category: CategoryEnum, Base: "other.status", Values: labels}},
+		{sql: "integer[][]", written: "integer[]", want: array(CategoryNumber, "integer")},
+		{sql: "varchar(20)[]", written: "character varying(20)[]", want: array(CategoryText, "character varying")},
+		{sql: "other.status[]", want: Type{Category: CategoryArray, Element: CategoryEnum, ElementType: "other.status", Values: labels}},
+		{sql: "point[]", want: array(CategoryOther, "point")},
+		{sql: "daterange", want: Type{Category: CategoryRange, Element: CategoryDate, ElementType: "date"}},
+		{sql: "tstzmultirange", want: Type{Category: CategoryRange, Element: CategoryTimestamp, ElementType: "timestamp with time zone"}},
+		{sql: "text_range", written: "public.text_range", want: Type{Category: CategoryRange, Element: CategoryText, ElementType: "text"}},
+		{sql: "positive", written: "public.positive", want: numeric("numeric(10,2)")},
+		{sql: "required_positive", written: "public.required_positive", want: numeric("public.positive")},
+		{sql: "nested", written: "public.nested", want: numeric("public.required_positive")},
+		{sql: "nested[]", written: "public.nested[]", want: array(CategoryNumber, "numeric")},
+		{sql: "nested_list", written: "public.nested_list", want: Type{
+			Category: CategoryArray, Element: CategoryNumber, ElementType: "numeric", Base: "public.nested[]", Innermost: "public.nested[]",
+		}},
+		{sql: "state", written: "public.state", want: Type{
+			Category: CategoryEnum, Base: "other.status", Innermost: "other.status", Values: labels,
+		}},
 		{sql: "states", written: "public.states", want: Type{
-			Category: CategoryArray, Element: CategoryEnum, Base: "other.status[]", Values: labels,
+			Category: CategoryArray, Element: CategoryEnum, ElementType: "other.status",
+			Base: "other.status[]", Innermost: "other.status[]", Values: labels,
 		}},
 	}
 	definitions := make([]string, len(tests))
@@ -325,6 +337,30 @@ func TestColumns(t *testing.T) {
 	table := find(t, mustLoad(t, conn), "public", "t")
 	equal(t, "columns", table.Columns, want)
 	equal(t, "unique", table.Unique, [][]string{{"added", "id"}})
+}
+
+func TestCollations(t *testing.T) {
+	t.Parallel()
+	conn, _ := database(t, `
+		CREATE SCHEMA other;
+		CREATE COLLATION other."any case" (provider = icu, locale = 'und-u-ks-level2', deterministic = false);
+		CREATE DOMAIN folded AS text COLLATE other."any case";
+		CREATE TABLE t (number integer, plain text, exact text COLLATE "C", name name, loose varchar(9) COLLATE other."any case",
+			domain folded, looses text[] COLLATE other."any case", explicit text COLLATE "default");
+		CREATE VIEW v AS SELECT plain COLLATE "C" AS plain, domain FROM t;`)
+	c := mustLoad(t, conn)
+	collations := func(table string) []string {
+		var lines []string
+		for _, column := range find(t, c, "public", table).Columns {
+			lines = append(lines, fmt.Sprintf("%s %s %v", column.Name, column.Collation, column.NondeterministicCollation))
+		}
+		return lines
+	}
+	equal(t, "of a table", collations("t"), []string{
+		"number  false", "plain  false", `exact "C" false`, `name "C" false`, `loose other."any case" true`,
+		`domain other."any case" true`, `looses other."any case" true`, "explicit  false",
+	})
+	equal(t, "of a view", collations("v"), []string{`plain "C" false`, `domain other."any case" true`})
 }
 
 func TestKeys(t *testing.T) {
