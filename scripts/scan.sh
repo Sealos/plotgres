@@ -12,6 +12,8 @@
 # It only reports the others, so that a new advisory for a development tool does not
 # stop every pull request. With SCAN_STRICT=1, as once a week, it fails for
 # everything that has a fix, and also if it could not look.
+#
+# .github/scanner/accepted.txt lists the ones that do not affect Plotgres.
 set -euo pipefail
 
 usage() {
@@ -24,8 +26,18 @@ strict=${SCAN_STRICT:-}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 touch "$work/found"
+accepted=.github/scanner/accepted.txt
+today=$(date -u +%F)
 failed=
 incomplete=
+
+# A scan that fails, for example because of the network, stops nobody. But what may
+# have broken it must not be merged. This needs the last two commits, see changes.sh.
+must_work=$strict
+if [[ ${GITHUB_EVENT_NAME:-} == pull_request ]] &&
+	! git diff --quiet HEAD^1 HEAD -- scripts/scan.sh .github/scanner Makefile go.mod '*/package.json' '*/pnpm-*.yaml' .github/workflows/ci.yml; then
+	must_work=1
+fi
 
 message() { # message error|warning TEXT
 	if [[ ${GITHUB_ACTIONS:-} == true ]]; then echo "::$1::$2"; else echo "$1: $2"; fi
@@ -33,7 +45,7 @@ message() { # message error|warning TEXT
 
 # What was found before still counts, so this does not end the script.
 unavailable() {
-	if [[ $strict == 1 ]]; then
+	if [[ $must_work == 1 ]]; then
 		message error "Could not look for vulnerabilities: $1"
 		failed=1
 	else
@@ -76,7 +88,11 @@ scan_packages() {
 scan_image() {
 	local scanner
 	scanner=$(sed -n 's/^FROM //p' .github/scanner/Dockerfile)
-	docker save "$1" --output "$work/image.tar"
+	if ! docker save "$1" --output "$work/image.tar"; then
+		message error "There is no image $1."
+		failed=1 incomplete=1
+		return
+	fi
 	# The scanner gets a file and not Docker's socket, which would give it the machine.
 	docker run --rm --name "${DOCKER_PREFIX:-plotgres-dev}-scan-image" --volume "$work/image.tar:/image.tar:ro" \
 		"$scanner" docker-archive:/image.tar --output json >"$work/image.json" || { unavailable "the image scanner failed."; return; }
@@ -91,6 +107,13 @@ scan_image() {
 		| @tsv' "$work/image.json" >"$work/found"
 }
 
+# A mistake in the list must not hide anything, or accept it for ever. Of two lines
+# for the same ID, the later date counts.
+if grep --invert-match --extended-regexp '^(#.*|[^[:space:]#]+ [0-9]{4}-(0[1-9]|1[0-2])-[0-3][0-9] .*[^[:space:]].*)?$' "$accepted"; then
+	message error "Write each line of $accepted as: ID YYYY-MM-DD reason"
+	exit 1
+fi
+
 case "${1:-} $#" in
 	"go 1") usage ;;
 	go\ *) scan_go "${@:2}" ;;
@@ -99,10 +122,14 @@ case "${1:-} $#" in
 	*) usage ;;
 esac
 
-# "read" would skip an empty field between tabs. @tsv has escaped line breaks, so an
-# advisory cannot write lines of its own.
-while IFS='|' read -r matters fix description; do
-	if [[ -z $fix ]]; then
+# "read" would skip an empty field between tabs, so another character that no text has
+# takes their place. @tsv has escaped line breaks, so an advisory cannot write lines of
+# its own.
+while IFS=$'\037' read -r matters fix description; do
+	read -r until reason < <(awk -v id="${description%% *}" '$1 == id && $2 > until { until = $2; $1 = ""; line = $0 } END { print line }' "$accepted") || true
+	if [[ -n $until && ! $today > $until ]]; then
+		message warning "$description (accepted until $until: $reason)"
+	elif [[ -z $fix ]]; then
 		message warning "$description (no fix yet)"
 	elif [[ $matters == true || $strict == 1 ]]; then
 		message error "$description (fixed in $fix)"
@@ -110,6 +137,6 @@ while IFS='|' read -r matters fix description; do
 	else
 		message warning "$description (fixed in $fix)"
 	fi
-done < <(tr '\t' '|' <"$work/found")
+done < <(tr '\t' '\037' <"$work/found")
 if [[ -n $failed ]]; then exit 1; fi
 if [[ -z $incomplete && ! -s $work/found ]]; then echo "No known vulnerabilities."; fi

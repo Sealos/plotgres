@@ -256,7 +256,9 @@ CI looks for known vulnerabilities in the Go code, in the packages of `web`, `we
 
 An advisory can appear at any time, so a pull request fails only for what reaches users and can be repaired. A development tool sees only our own files, and waiting a few days for its update is safe. The weekly run (`scan.yml`) looks at `master` and at the newest published image. It blocks nothing, and GitHub tells the person who last changed its schedule when it fails. Pushes and releases are not scanned, because an advisory must not stop the publication of a version, which may itself be the fix.
 
-If a pull request fails, update the package, in the same pull request or in one of its own. If a package that you do not use directly holds back the update, add an override to `pnpm-workspace.yaml`. To accept a vulnerability that does not affect Plotgres, add its GHSA number to `audit.ignore` there and write down why.
+If a pull request fails, update the package, in the same pull request or in one of its own. If a package that you do not use directly holds back the update, add an override to `pnpm-workspace.yaml`. To accept a vulnerability that does not affect Plotgres, add it to `.github/scanner/accepted.txt` with a reason and a date. After that date it counts again.
+
+If a scan cannot run, a pull request only gets a warning, unless it changes the scanner or something that can break it.
 
 ## What CI runs
 
@@ -334,7 +336,7 @@ CI also writes the sizes of the images into the notes of the release. `scripts/p
 
 Published versions never change. GitHub locks the tag and the files of a release, though not its notes, and CI refuses to replace an image or chart that has a version number. To correct a release, publish the next one. Only `latest`, `edge` and tags such as `1.2` move, always forward. To pin an image for good, use its digest.
 
-CI publishes a version only if its tag points to a commit on `master`. Delete a tag that was refused: while it exists, older versions do not become `latest`.
+CI publishes a version only if its tag points to a commit on `master`.
 
 If a version has no images or no chart, start CI for its tag: `gh workflow run ci.yml --ref v1.2.3`.
 
