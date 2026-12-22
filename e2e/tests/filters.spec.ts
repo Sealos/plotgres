@@ -146,8 +146,11 @@ test.describe("as a viewer", () => {
     await expect(filters(page).getByLabel(/^Country/)).toHaveValue("ES");
 
     await page.getByRole("link", { name: countries.name }).click();
+    // The card has the same heading.
+    await expect(page).toHaveURL(new RegExp(`/questions/${countries.id}`));
     await expect(page.getByRole("heading", { name: countries.name })).toBeVisible();
     await page.goBack();
+    await expect(page).toHaveURL(/country=ES/);
     await expect(cell("ES")).toBeVisible();
     await page.goBack();
     await expect(cell("IT")).toBeVisible();
