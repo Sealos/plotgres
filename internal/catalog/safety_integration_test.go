@@ -75,6 +75,33 @@ func TestJSONKeysCannotWrite(t *testing.T) {
 	}
 }
 
+// In a transaction of the caller, a statement can see another table under the name
+// that the previous one read, with the same columns.
+func TestTablesReplacedBetweenStatements(t *testing.T) {
+	t.Parallel()
+	for name, replace := range map[string]string{
+		"renamed":        "ALTER TABLE s.a RENAME TO old; CREATE TABLE s.a (id integer NOT NULL)",
+		"dropped":        "DROP TABLE s.a; CREATE TABLE s.a (id integer NOT NULL)",
+		"swapped":        "ALTER TABLE s.a RENAME TO c; ALTER TABLE s.b RENAME TO a; ALTER TABLE s.c RENAME TO b",
+		"another schema": "ALTER SCHEMA s RENAME TO old; CREATE SCHEMA s; CREATE TABLE s.a (id integer NOT NULL)",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			conn, databaseURL := database(t, `CREATE SCHEMA s;
+				CREATE TABLE s.a (id integer PRIMARY KEY); CREATE TABLE s.b (id integer NOT NULL);`)
+			exec(t, conn, "BEGIN; SET LOCAL search_path = pg_catalog")
+			l := newLoader(conn.PgConn(), maxCatalogBytes)
+			if err := l.relations(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			exec(t, connect(t, databaseURL), replace)
+			if err := l.constraints(t.Context()); !errors.Is(err, errChanged) {
+				t.Errorf("error = %v, want errChanged", err)
+			}
+		})
+	}
+}
+
 // Every transaction of the writer moves the primary key to another column and gives
 // that column the old name, so that the key is always called id.
 func TestKeysMatchColumnsWhileTheSchemaChanges(t *testing.T) {

@@ -113,11 +113,20 @@ ORDER BY n.nspname, r.relname`
 // not reported: comparing with = never matches nulls, so it makes no difference to a
 // join.
 //
-// The names let the loader notice columns that were renamed since it read them.
+// The names let the loader notice columns that were renamed since it read them. A row
+// of kind "replaced" means that another table now has the name of one it read.
 var constraintsSQL = `
 WITH keys AS (
-	SELECT con.conrelid AS relation, con.contype::text AS kind, con.conname AS name, con.conkey AS columns,
-		con.confrelid AS target, con.confkey AS target_columns
+	SELECT 0::oid AS relation, 'replaced' AS kind, '' AS name, '{}'::int2[] AS columns,
+		0::oid AS target, NULL::int2[] AS target_columns
+	WHERE EXISTS (
+		SELECT FROM unnest($1::oid[], $2::text[], $3::text[]) loaded(oid, schema, name)
+		JOIN pg_namespace n ON n.nspname = loaded.schema::name
+		JOIN pg_class c ON c.relnamespace = n.oid AND c.relname = loaded.name::name
+		WHERE c.oid <> loaded.oid
+	)
+	UNION ALL
+	SELECT con.conrelid, con.contype::text, con.conname, con.conkey, con.confrelid, con.confkey
 	FROM pg_constraint con
 	WHERE con.conrelid = ANY ($1::oid[]) AND (
 		con.contype IN ('p', 'u')
@@ -356,9 +365,23 @@ func (l *loader) constraints(ctx context.Context) error {
 		names, targetNames         []string
 		full, changed              bool
 	)
+	oids := make([]uint32, 0, len(l.locations))
+	schemas := make([]string, 0, len(l.locations))
+	tables := make([]string, 0, len(l.locations))
+	for oid, at := range l.locations {
+		oids = append(oids, oid)
+		schemas = append(schemas, l.catalog.Schemas[at.schema].Name)
+		tables = append(tables, l.table(at).Name)
+	}
 	err := readCatalog(ctx, l.conn, constraintsSQL, []any{
 		&oid, &kind, &name, &positions, &names, &targetOID, &targetPositions, &targetNames,
 	}, func() error {
+		if kind == "replaced" {
+			changed = true
+		}
+		if changed {
+			return nil // The caller starts again.
+		}
 		table := l.table(l.locations[oid])
 		if kind == "n" {
 			for i := range table.Columns {
@@ -402,7 +425,7 @@ func (l *loader) constraints(ctx context.Context) error {
 			table.ForeignKeys = append(table.ForeignKeys, ForeignKey{Name: name, Columns: columns, References: reference})
 		}
 		return nil
-	}, slices.Collect(maps.Keys(l.locations)))
+	}, oids, schemas, tables)
 	if err != nil {
 		return fmt.Errorf("read keys: %w", err)
 	}
