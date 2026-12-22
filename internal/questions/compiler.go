@@ -68,6 +68,13 @@ func (c *Compiler) NotRebuilt(connectionID, sql string) {
 	c.useless[uselessKey(connectionID, sql)] = time.Now()
 }
 
+// IsPassing reports whether reading the schema failed for a reason that is gone in a
+// moment: somebody left, or too many queries were running.
+func IsPassing(err error) bool {
+	refused := new(server.APIError)
+	return errors.Is(err, context.Canceled) || errors.As(err, &refused) && refused.Status == http.StatusTooManyRequests
+}
+
 func uselessKey(connectionID, sql string) string {
 	hash := sha256.Sum256([]byte(sql))
 	return connectionID + string(hash[:])
@@ -106,7 +113,7 @@ func (c *Compiler) compile(r *http.Request, connectionID string, d builder.Defin
 	}
 	known, err := load(r, connectionID)
 	if err != nil {
-		if renew && !errors.Is(err, context.Canceled) {
+		if renew && !IsPassing(err) {
 			c.NotRebuilt(connectionID, "")
 		}
 		return nil, err

@@ -505,9 +505,23 @@ func TestDateThatBecameAText(t *testing.T) {
 	if got := a.admin.runAt(listed, object{}); got.failure() != nil || rowsOf(got) != "2" {
 		t.Errorf("afterwards: %v", got)
 	}
-	// Nothing was sent yet here, so nobody notices.
+	// Nothing was sent yet here, so nobody notices, also if several ask at the same time.
+	const people = 6
+	results := make(chan string)
+	for range people {
+		go func() { results <- a.admin.send("POST", counted, object{}).body }()
+	}
+	for range people {
+		if got := <-results; !strings.Contains(got, `["1"]`) {
+			t.Errorf("counted: %s", got)
+		}
+	}
+	// That helped, so it is done again when it happens again.
+	a.execData("ALTER TABLE visits ALTER at TYPE date USING CASE WHEN at <> 'TBD' THEN at::date END")
+	a.admin.send("POST", "/api/connections/"+other+"/schema/refresh", nil).want(http.StatusOK)
+	a.execData("ALTER TABLE visits ALTER at TYPE text; UPDATE visits SET at = 'TBD' WHERE at IS NULL")
 	if got := rowsOf(a.admin.runAt(counted, object{})); got != "1" {
-		t.Errorf("counted: %s", got)
+		t.Errorf("counted again: %s", got)
 	}
 }
 

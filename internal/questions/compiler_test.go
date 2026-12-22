@@ -11,6 +11,7 @@ import (
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/builder"
 	"github.com/Sealos/plotgres/internal/catalog"
+	"github.com/Sealos/plotgres/internal/server"
 )
 
 // fakeCatalogs has a schema in memory and what is in the database by now.
@@ -121,10 +122,13 @@ func TestFailedRenewalIsNotRepeatedAtOnce(t *testing.T) {
 	if _, err := c.Compile(nil, "b", count("new"), nil); !errors.Is(err, timedOut) {
 		t.Errorf("another connection: %v", err)
 	}
-	catalogs.failing = context.Canceled
-	for range 2 {
-		if _, err := c.Compile(nil, "c", count("new"), nil); !errors.Is(err, context.Canceled) {
-			t.Errorf("after somebody left: %v", err)
+	busy := &server.APIError{Status: http.StatusTooManyRequests, Code: "too_many_queries"}
+	for _, passing := range []error{context.Canceled, busy} {
+		catalogs.failing = passing
+		for range 2 {
+			if _, err := c.Compile(nil, "c", count("new"), nil); !errors.Is(err, passing) {
+				t.Errorf("after %v: %v", passing, err)
+			}
 		}
 	}
 }

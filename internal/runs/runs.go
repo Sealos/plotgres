@@ -320,7 +320,7 @@ func (s *Service) run(w http.ResponseWriter, r *http.Request, j job, b *batches,
 		// The schema in memory was older than the change that PostgreSQL noticed.
 		if next, buildErr := j.rebuild(); buildErr != nil {
 			err = buildErr
-			if ctx.Err() == nil {
+			if ctx.Err() == nil && !questions.IsPassing(buildErr) {
 				s.compiler.NotRebuilt(j.connectionID, j.sql)
 			}
 		} else {
@@ -333,12 +333,14 @@ func (s *Service) run(w http.ResponseWriter, r *http.Request, j job, b *batches,
 		// Usually only the value is wrong, and not the schema. So this happens once for all
 		// questions of the connection, and the error stays if it does not help.
 		next, buildErr := j.rebuild()
-		if ctx.Err() == nil {
-			s.compiler.NotRebuilt(j.connectionID, failedCast)
-		}
+		helped := buildErr == nil && next.SQL != j.sql
 		// If some rows were delivered, only the next run can use the new schema.
-		if buildErr == nil && next.SQL != j.sql && summary.Rows == 0 {
+		if helped && summary.Rows == 0 {
 			statement, summary, err = tryStatements(ctx, execution, request, []parameters.Statement{next.Statement}, out)
+			helped = !isFailedCast(err)
+		}
+		if !helped && ctx.Err() == nil && !questions.IsPassing(buildErr) {
+			s.compiler.NotRebuilt(j.connectionID, failedCast)
 		}
 	}
 	err = execution.End(ctx, err)
