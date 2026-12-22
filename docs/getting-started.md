@@ -43,7 +43,7 @@ The password `change-me` is acceptable here only because nobody else can reach t
 
 Create a role that can only read, as in [A read-only role](security.md#a-read-only-role-for-your-data). Do not use a superuser or the role of your application: what the role may do in PostgreSQL is the real limit.
 
-If PostgreSQL runs on the same machine as Plotgres, `localhost` does not work, because it is the container itself. With Docker Desktop, use the host `host.docker.internal`. On Linux, this name needs an [additional setting](installation.md#with-a-postgresql-you-already-have). OrbStack gives it an address that Plotgres refuses, so use the address of your computer in its network instead.
+If PostgreSQL runs on the same machine as Plotgres, `localhost` does not work, because it is the container itself. With Docker Desktop, use the host `host.docker.internal`. On Linux, this name needs an [additional setting](installation.md#with-a-postgresql-you-already-have). OrbStack gives it an address that Plotgres refuses unless you list it: set `PLOTGRES_ALLOWED_HOSTS=host.docker.internal`, and add your other databases, separated by commas, because Plotgres then connects only to what is listed.
 
 ## Connect it
 
