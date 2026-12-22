@@ -177,6 +177,32 @@ describe("SqlWorkspace", () => {
     expect(marks()).toBe(1);
   });
 
+  describe("when the question changes", () => {
+    const since: ParameterDeclaration = { name: "since", label: "", type: "date", defaultValue: null, required: true };
+    const invalid = () => screen.getByLabelText("since").getAttribute("aria-invalid");
+
+    it("forgets the parameter errors of the previous one, but not when a new one gets its id", async () => {
+      const props = { sql: "select {{since}}", declarations: [since] };
+      const { rerender } = await open(props);
+      click("Run");
+      rerender(<Example {...props} questionId="1" />);
+      expect(invalid()).toBe("true");
+      rerender(<Example {...props} questionId="2" />);
+      expect(invalid()).not.toBe("true");
+    });
+
+    it("forgets the SQL that the previous one sent, but not when a new one gets its id", async () => {
+      const props = { sql: "select totl from t" };
+      const { rerender } = await open(props);
+      click("Run");
+      fireEvent.keyDown(textbox(), { key: "Tab", keyCode: 9 });
+      rerender(<Example {...props} questionId="1" execution={failed("of the first")} />);
+      expect(marks()).toBe(0);
+      rerender(<Example {...props} questionId="2" execution={failed("of the second")} />);
+      expect(marks()).toBe(1);
+    });
+  });
+
   it("does not save again while it is saving", async () => {
     const onSave = vi.fn();
     const { rerender } = await open({ onSave, saving: true });

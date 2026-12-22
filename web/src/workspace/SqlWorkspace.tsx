@@ -81,7 +81,16 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
   }, [schema.catalog]);
 
   const failure = execution.state === "failed" ? execution.error : undefined;
-  if (failure !== lastFailure) {
+  const [lastQuestion, setLastQuestion] = useState(props.questionId);
+  if (props.questionId !== lastQuestion) {
+    setLastQuestion(props.questionId);
+    // A new question gets its id when it is first saved, and stays the same.
+    if (lastQuestion !== undefined) {
+      setSent(undefined);
+      setMarked(undefined);
+      setProblems(undefined);
+    }
+  } else if (failure !== lastFailure) {
     setLastFailure(failure);
     setMarked(failure && { error: { ...(sent ?? { sql, from: 0 }), ...failure }, malformed: false });
   }
