@@ -207,7 +207,7 @@ test.describe("someone who may write SQL", () => {
     await add(page, "Add a table", "order_lines can be several");
     await expect(panel(page).getByText(/Several rows can match each row of orders/)).toBeVisible();
     await add(page, "Add a calculation", "Number of rows");
-    await expect(panel(page).getByText(/Rows of orders can count more than once/)).toBeVisible();
+    await expect(panel(page).getByRole("listitem").getByText(/Rows of orders can count more than once/)).toBeVisible();
     await expect(page.getByRole("gridcell", { name: "20000" })).toBeHidden();
     await screenshot(page, "builder-warning");
     await page.getByRole("button", { name: "Count each row of orders once" }).click();
@@ -262,7 +262,7 @@ test.describe("someone who may write SQL", () => {
       await page.reload();
       await expect(result(page).getByText('The column "visits.pages" does not exist, or the connection cannot read it.')).toBeVisible();
       // Nobody has to know that the tables are read again.
-      await expect(panel(page).getByText('The column "visits.pages" does not exist, or the connection cannot read it.')).toBeVisible();
+      await expect(panel(page).getByRole("listitem").getByText('The column "visits.pages" does not exist, or the connection cannot read it.')).toBeVisible();
       await page.getByRole("button", { name: /^Sum of pages/ }).click();
       await screenshot(page, "builder-missing-column");
       await page.getByLabel("Use another column").selectOption("page_count");

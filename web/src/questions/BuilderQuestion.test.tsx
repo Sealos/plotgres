@@ -218,6 +218,17 @@ it("keeps the focus where a control goes away or moves", async () => {
   expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add an order" }));
 });
 
+it("keeps what is open while the panel is hidden", async () => {
+  open(built());
+  await settled();
+  press(/^Number of rows/);
+  expect(screen.getByLabelText("Heading (optional)")).toBeDefined();
+  press("Hide the question");
+  expect(screen.queryByLabelText("Heading (optional)")).toBeNull();
+  press("Show the question");
+  expect(screen.getByLabelText("Heading (optional)")).toBeDefined();
+});
+
 it("saves and runs with a value that is still being typed", async () => {
   open(built({ filters: [{ alias: "orders", column: "city", operator: "in", operands: ["Rome"] }] }));
   await settled();

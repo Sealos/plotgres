@@ -53,6 +53,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
 
   const [values, setValues] = useState<ParameterInput>({});
   const [problems, setProblems] = useState<Readonly<Record<string, string>>>();
+  const [openPart, setOpenPart] = useState<string>();
   const [view, setView] = useState<ResultView>(draft.showAs);
   const { answer, start, cancel, reset } = useRun();
   const { exporting, start: startExport } = useExport();
@@ -155,6 +156,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
     setView(toBuilderDraft(newest).showAs);
     reset();
     sent.current = undefined;
+    setOpenPart(undefined);
     setValues({});
     setProblems(undefined);
   }
@@ -221,6 +223,8 @@ export function BuilderQuestion(props: QuestionEditorProps) {
               }
             }
             note={isWaiting ? "The last answer took a while, so changes wait until you press Run." : undefined}
+            open={openPart}
+            onOpen={setOpenPart}
             onDone={done}
           />
         )}

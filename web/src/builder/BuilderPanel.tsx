@@ -34,6 +34,9 @@ interface BuilderPanelProps {
   failure: { error: ApiError; onRetry: () => void } | undefined;
   /** Something about the answer that the person should know, such as that it waits for Run. */
   note?: string | undefined;
+  /** The part whose settings are open. It is kept outside, because the panel goes away when it is hidden. */
+  open: string | undefined;
+  onOpen: (part: string | undefined) => void;
   /** Shows the answer where the panel covers it. */
   onDone: () => void;
 }
@@ -98,8 +101,12 @@ function Parts(props: BuilderPanelProps & { definition: Definition; takesFocus: 
   const id = useId();
   const compiled = props.compiled ?? nothing;
   const tables = useMemo(() => tablesOf(schema.catalog, definition), [schema.catalog, definition]);
-  const [{ part: open, focus: wantsFocus }, setOpened] = useState<{ part: string | undefined; focus: Focus }>({ part: undefined, focus: false });
-  const setOpen = useCallback((part: string | undefined, focus: Focus = false) => { setOpened({ part, focus }); }, []);
+  const { open, onOpen } = props;
+  const [wantsFocus, setWantsFocus] = useState<Focus>(false);
+  const setOpen = useCallback((part: string | undefined, focus: Focus = false) => {
+    onOpen(part);
+    setWantsFocus(focus);
+  }, [onOpen]);
   const sectionId = useCallback((section: string) => `${id}-${section}`, [id]);
   const { takesFocus } = props;
   useEffect(() => {
