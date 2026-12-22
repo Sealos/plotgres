@@ -75,6 +75,11 @@
   background: var(--color-surface);
 }
 
+/* A long address in the text of a table would push the text off a narrow screen. */
+.sl-markdown-content td:last-child code {
+  overflow-wrap: anywhere;
+}
+
 /* Names of settings and tables break after an underscore, and only on a narrow screen. */
 @media (width >= 50rem) {
   .sl-markdown-content td:first-child code {
