@@ -49,8 +49,12 @@ type JoinSuggestion struct {
 
 // SuggestJoins follows the foreign keys of every table in the definition, first those
 // it has, then those that point to it. The joins are left joins, which keep every row,
-// and have aliases that are not used yet.
+// and have aliases that are not used yet. A key along which the definition already joins
+// the table is left out, in both directions. There are none if no join can be added.
 func SuggestJoins(c *catalog.Catalog, d Definition) []JoinSuggestion {
+	if len(d.Joins) >= maxJoins {
+		return []JoinSuggestion{}
+	}
 	type use struct{ alias, schema, table string }
 	uses := []use{{d.Source.Alias, d.Source.Schema, d.Source.Table}}
 	for _, join := range d.Joins {
@@ -68,7 +72,7 @@ func SuggestJoins(c *catalog.Catalog, d Definition) []JoinSuggestion {
 	suggestions := []JoinSuggestion{}
 	suggest := func(left use, key catalog.ForeignKey, schema, table string, leftColumns, rightColumns []string) {
 		from, to := findTable(c, left.schema, left.table), findTable(c, schema, table)
-		if from == nil || to == nil {
+		if from == nil || to == nil || isJoined(d, left.alias, schema, table, leftColumns, rightColumns) {
 			return
 		}
 		for i := range leftColumns {
@@ -105,6 +109,32 @@ func SuggestJoins(c *catalog.Catalog, d Definition) []JoinSuggestion {
 		}
 	}
 	return suggestions
+}
+
+// isJoined reports whether a join already connects this use of a table to a use of the
+// other one by the same pairs of columns.
+func isJoined(d Definition, alias, schema, table string, columns, otherColumns []string) bool {
+	samePairs := func(left, right []string) bool {
+		if len(left) != len(columns) || len(right) != len(columns) {
+			return false
+		}
+		for i := range columns { // The columns of a key are all different.
+			at := slices.Index(left, columns[i])
+			if at < 0 || right[at] != otherColumns[i] {
+				return false
+			}
+		}
+		return true
+	}
+	tables := map[string][2]string{d.Source.Alias: {d.Source.Schema, d.Source.Table}}
+	for _, join := range d.Joins {
+		tables[join.Alias] = [2]string{join.Schema, join.Table}
+	}
+	other := [2]string{schema, table}
+	return slices.ContainsFunc(d.Joins, func(join Join) bool {
+		return join.LeftAlias == alias && tables[join.Alias] == other && samePairs(join.LeftColumns, join.RightColumns) ||
+			join.Alias == alias && tables[join.LeftAlias] == other && samePairs(join.RightColumns, join.LeftColumns)
+	})
 }
 
 // warnings finds sums, averages and counts that a join can change. The joins form a

@@ -440,6 +440,9 @@ func TestSuggestJoins(t *testing.T) {
 			lines = append(lines, line)
 			d := d
 			d.Columns = []Column{{Aggregate: Count}}
+			if len(mustCompile(t, c, d).Warnings) > 0 {
+				continue
+			}
 			d.Joins = append(slices.Clone(d.Joins), s.Join)
 			query := mustCompile(t, c, d)
 			equal(t, line+": warned", len(query.Warnings) > 0, s.MultipliesRows)
@@ -451,8 +454,20 @@ func TestSuggestJoins(t *testing.T) {
 	equal(t, "self-reference", summary(Definition{Source: Source{"customers", "shop", "customers"}}), []string{
 		"customers.referred_by = customers_2.id", "customers.id = customers_2.referred_by many", "customers.id = orders.customer_id many"})
 	equal(t, "after a join", summary(Definition{Source: orders, Joins: []Join{withCustomer}}), []string{
-		"orders.customer_id = customers_2.id", "orders.id = items.order_id many",
-		"customers.referred_by = customers_2.id", "customers.id = customers_2.referred_by many", "customers.id = orders_2.customer_id many"})
+		"orders.id = items.order_id many", "customers.referred_by = customers_2.id", "customers.id = customers_2.referred_by many"})
+	fromCustomers := Join{JoinLeft, "customers", "orders", "shop", "orders", []string{"id"}, []string{"customer_id"}}
+	equal(t, "after a join against the key", summary(Definition{Source: Source{"customers", "shop", "customers"}, Joins: []Join{fromCustomers}}), []string{
+		"customers.referred_by = customers_2.id", "customers.id = customers_2.referred_by many", "orders.id = items.order_id many"})
+	referrer := Join{JoinLeft, "customers", "r", "shop", "customers", []string{"referred_by"}, []string{"id"}}
+	equal(t, "after a self-join", summary(Definition{Source: Source{"customers", "shop", "customers"}, Joins: []Join{referrer}}), []string{
+		"customers.id = customers_2.referred_by many", "customers.id = orders.customer_id many",
+		"r.referred_by = customers_2.id", "r.id = orders.customer_id many"})
+	byOther := withCustomer
+	byOther.LeftColumns = []string{"id"}
+	equal(t, "after a join by other columns", summary(Definition{Source: orders, Joins: []Join{byOther}})[0], "orders.customer_id = customers_2.id")
+	for _, count := range []int{maxJoins, 100_000} {
+		equal(t, "no more joins allowed", SuggestJoins(c, Definition{Source: orders, Joins: slices.Repeat([]Join{withItems}, count)}), []JoinSuggestion{})
+	}
 	equal(t, "to a table with children", summary(Definition{Source: Source{"visits", "shop", "visits"}}),
 		[]string{"visits.event_id = events.id many"})
 	equal(t, "unknown table", summary(Definition{}), []string(nil))
