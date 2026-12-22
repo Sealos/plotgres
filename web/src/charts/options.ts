@@ -234,7 +234,7 @@ const placeLabel =
   (inside: boolean) =>
   ({ rect, labelRect }: { rect: { width: number; height: number }; labelRect: { width: number; height: number } }) =>
     // ECharts has no way to hide a single label, so it goes to where nobody sees it.
-    inside && (rect.width < labelRect.width || rect.height < labelRect.height) ? { x: -1000, y: -1000 } : { hideOverlap: true };
+    inside && (rect.width < labelRect.width + 4 || rect.height < labelRect.height + 2) ? { x: -1000, y: -1000 } : { hideOverlap: true };
 
 function drawSeries(chart: SeriesChart, item: Series, colors: ChartColors, many: boolean): AnySeries[] {
   const { type, x, xAxis, stacked } = chart;
@@ -284,7 +284,8 @@ function drawSeries(chart: SeriesChart, item: Series, colors: ChartColors, many:
         {
           ...base,
           type: "bar",
-          barMaxWidth: 32,
+          // Wide enough for a number inside.
+          barMaxWidth: stacked && labelled(chart) ? 48 : 32,
           barGap: "8%",
           ...(stacked ? { stack: "all" } : {}),
           large: many,
