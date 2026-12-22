@@ -41,7 +41,7 @@ describe("the words for events", () => {
     [{ action: "signed_in" }, "Signed in"],
     [{ action: "sign_in_failed", actor: null }, "Failed sign-in with an unknown email"],
     [{ action: "sign_in_failed", actor: null, target: { kind: "user", ...bo } }, "Failed sign-in as Bo"],
-    [{ action: "sessions_ended" }, "Ended own sessions"],
+    [{ action: "sessions_ended" }, "Ended their own sessions"],
     [{ action: "access_granted", target: { kind: "user", ...bo }, connection: { id: "c1", name: "Shop" } }, "Set the access of Bo to Shop"],
     [{ action: "result_exported", target: { kind: "connection", id: "c1", name: "Shop" } }, "Exported a query on Shop"],
     [{ action: "result_exported", target: { kind: "question", id: "q1", name: "Orders" }, connection: { id: "c1", name: "Shop" } }, "Exported Orders from Shop"],
@@ -81,7 +81,7 @@ describe("the audit log", () => {
     expect(await screen.findByText("Role: from Viewer to Editor")).toBeDefined();
     await screen.findByRole("option", { name: "Bo (bo@example.com)" });
     choose("Person", "2");
-    expect(await screen.findByText("Changed the own password")).toBeDefined();
+    expect(await screen.findByText("Changed their own password")).toBeDefined();
     choose("From", "2026-01-31");
     choose("Until", "2026-01-31");
     expect(await screen.findByText("Nothing found")).toBeDefined();
