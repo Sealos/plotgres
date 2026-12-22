@@ -44,6 +44,8 @@ export interface SqlWorkspaceProps {
 
   /** An error is marked when its object is new, in the SQL that was sent last unless it has its own. */
   execution: Execution;
+  /** See QuestionWorkspace. */
+  outdated?: boolean;
   onRun: (request: SqlRequest) => void;
   onCancel: () => void;
   onSave?: (() => void) | undefined;
@@ -144,6 +146,7 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
         title={props.title}
         subtitle={props.subtitle}
         execution={execution}
+        outdated={props.outdated ?? false}
         runLabel={hasSelection ? "Run selection" : "Run"}
         onRun={runCurrent}
         onCancel={props.onCancel}

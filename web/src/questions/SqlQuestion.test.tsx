@@ -107,6 +107,28 @@ it("lets the person decide when someone else saved a newer version", async () =>
   expect(sent("PUT /api/questions/q1")).toMatchObject([{ version: 3 }, { version: 3 }, { version: 4, connection_id: "c2" }]);
 });
 
+it("marks rows of earlier values, and starts with the defaults when it loads the newer version", async () => {
+  const parameters = [{ name: "most", label: "Most", type: "integer" as const, default_value: "2", required: true }];
+  const question = testQuestion({ sql: "select {{most}} as n", parameters });
+  routes["GET /api/questions/q1"] = () => Response.json({ ...question, version: 4 });
+  routes["PUT /api/questions/q1"] = conflict;
+  open(question);
+  await screen.findByText(/^1 row in/);
+  fireEvent.change(screen.getByLabelText(/^Most/), { target: { value: "5" } });
+  expect(screen.getByText("Rows of earlier values")).toBeDefined();
+  press("Run");
+  await screen.findByText(/^1 row in/);
+  expect(screen.queryByText("Rows of earlier values")).toBeNull();
+
+  changeConnection();
+  press("Save");
+  await screen.findByText(/after you opened it/);
+  press("Discard mine and load theirs");
+  await waitFor(() => { expect(sent("POST /api/connections/c1/run")).toHaveLength(3); });
+  expect(sent("POST /api/connections/c1/run")[2]).toMatchObject({ values: { most: "2" } });
+  expect(screen.getByLabelText<HTMLInputElement>(/^Most/).value).toBe("");
+});
+
 it("can load the newer version instead", async () => {
   routes["GET /api/questions/q1"] = () => Response.json(testQuestion({ name: "Newer", version: 4 }));
   routes["PUT /api/questions/q1"] = conflict;

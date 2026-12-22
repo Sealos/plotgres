@@ -11,7 +11,7 @@ import { useExport } from "../runs/useExport";
 import { useRun } from "../runs/useRun";
 import { readDraft, writeDraft } from "../session/drafts";
 import { useSession } from "../session/session";
-import { declarationsFor, type ParameterInput, resolveParameters } from "../sql/parameters";
+import { areSent, declarationsFor, type ParameterInput, resolveParameters } from "../sql/parameters";
 import { Badge, IconButton, Menu, MenuItem, useToast } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 import type { Execution } from "../workspace/execution";
@@ -19,7 +19,7 @@ import type { ResultView } from "../workspace/QuestionWorkspace";
 import { type SqlRequest, SqlWorkspace } from "../workspace/SqlWorkspace";
 import { ChartPane } from "./ChartPane";
 import { ConflictDialog } from "./ConflictDialog";
-import { type Draft, emptyDraft, isChanged, parseDraft, toDraft, toParameters, toQuestionInput } from "./draft";
+import { type Draft, emptyDraft, isChanged, newDraftName, parseDraft, toDraft, toParameters, toQuestionInput } from "./draft";
 import { explainSql, readExplain } from "./explain";
 import { HistoryDialog } from "./HistoryDialog";
 import { QuestionDialog } from "./QuestionDialog";
@@ -33,23 +33,23 @@ interface SqlQuestionProps {
   question?: Question;
   /** Where a new question starts. */
   connectionId?: string | undefined;
+  /** The unsaved SQL that a new question continues, by the name of its draft. */
+  continues?: string | undefined;
   /** Called when a new question got its address, before going there. */
   onCreated: (question: Question) => void;
 }
-
-const newDraftName = "new";
 
 function resultOf(execution: Execution): ResultSet | undefined {
   return "result" in execution ? execution.result : undefined;
 }
 
 /** The workspace of a question whose SQL this person may write. */
-export function SqlQuestion({ connections, question, connectionId, onCreated }: SqlQuestionProps) {
+export function SqlQuestion({ connections, question, connectionId, continues = newDraftName, onCreated }: SqlQuestionProps) {
   const { api, user } = useSession();
   const navigate = useNavigate();
   const toast = useToast();
   const [saved, setSaved] = useState(question);
-  const [restored] = useState(() => parseDraft(readDraft(user.id, question?.id ?? newDraftName)));
+  const [restored] = useState(() => parseDraft(readDraft(user.id, question?.id ?? continues)));
   const [draft, setDraft] = useState<Draft>(() => {
     if (question !== undefined) {
       return restored ?? toDraft(question);
@@ -75,7 +75,7 @@ export function SqlQuestion({ connections, question, connectionId, onCreated }: 
   usePageTitle(title);
 
   const changed = useMemo(() => isChanged(draft, saved), [draft, saved]);
-  const draftName = saved?.id ?? newDraftName;
+  const draftName = saved?.id ?? continues;
   useEffect(() => {
     writeDraft(user.id, draftName, changed ? draft : undefined);
   }, [user.id, draftName, changed, draft]);
@@ -92,48 +92,51 @@ export function SqlQuestion({ connections, question, connectionId, onCreated }: 
 
   // A saved question shows its answer at once. Unsaved SQL waits for its author.
   const [answering, setAnswering] = useState(restored === undefined ? question : undefined);
-  useEffect(() => {
+  const answer = useMemo(() => {
     if (answering?.sql === undefined) {
-      return;
+      return undefined;
     }
     const { sql, connection } = answering;
     const { declarations } = toDraft(answering);
     const resolved = resolveParameters(declarationsFor(sql, declarations), {});
-    if (resolved.ok) {
-      void start({
-        path: `/api/connections/${connection.id}/run`,
-        body: { sql, parameters: toParameters(sql, declarations), values: resolved.values },
-      });
+    return resolved.ok ? { connection, body: { sql, parameters: toParameters(sql, declarations), values: resolved.values } } : undefined;
+  }, [answering]);
+  useEffect(() => {
+    if (answer !== undefined) {
+      void start({ path: `/api/connections/${answer.connection.id}/run`, body: answer.body });
     }
-  }, [answering, start]);
+  }, [answer, start]);
+  /** What the rows on the screen are the answer to. */
+  const [ran, setRan] = useState<Pick<SqlRequest, "sql" | "values">>();
+  const shown = ran ?? answer?.body;
 
   const result = resultOf(execution);
   const suggestion = result && suggestChart(result.columns);
 
   /** Writes the draft, as a new question or over the saved one. Throws what the server answers. */
   async function write(next: Draft, id: string | undefined) {
-    const answer = await api.request<Question>(id === undefined ? "/api/questions" : `/api/questions/${id}`, {
+    const stored = await api.request<Question>(id === undefined ? "/api/questions" : `/api/questions/${id}`, {
       method: id === undefined ? "POST" : "PUT",
       body: toQuestionInput(next, saved?.visualization),
     });
-    setSaved(answer);
+    setSaved(stored);
     // What was written meanwhile stays, as a change of the new version.
     change({
-      name: answer.name,
-      description: answer.description,
+      name: stored.name,
+      description: stored.description,
       showAs: next.showAs,
       chart: next.chart,
-      version: answer.version,
+      version: stored.version,
     });
     setDialog(undefined);
     setConflict(undefined);
-    toast("success", `${answer.name} was saved.`);
+    toast("success", `${stored.name} was saved.`);
     if (id === undefined) {
       writeDraft(user.id, draftName, undefined);
       if (saved === undefined) {
-        onCreated(answer);
+        onCreated(stored);
       }
-      await navigate(`/questions/${answer.id}`, { replace: saved === undefined });
+      await navigate(`/questions/${stored.id}`, { replace: saved === undefined });
     }
   }
 
@@ -173,6 +176,9 @@ export function SqlQuestion({ connections, question, connectionId, onCreated }: 
     setDraft(toDraft(newest));
     setPlan(undefined);
     setView(toDraft(newest).showAs);
+    // It runs with its defaults.
+    setValues({});
+    setRan(undefined);
     setAnswering(newest);
   }
 
@@ -212,7 +218,9 @@ export function SqlQuestion({ connections, question, connectionId, onCreated }: 
         values={values}
         onValuesChange={setValues}
         execution={execution}
+        outdated={shown !== undefined && !areSent(declarationsFor(shown.sql, draft.declarations), values, shown.values)}
         onRun={(request) => {
+          setRan(request);
           setPlan(undefined);
           if (view === "plan") {
             setView(draft.showAs);
@@ -227,11 +235,11 @@ export function SqlQuestion({ connections, question, connectionId, onCreated }: 
           const before: Execution = execution.state === "succeeded" ? execution : { state: "idle" };
           setPlan(undefined);
           void start(requestFor("run", request, explainSql(request.sql, analyze)), (outcome) => {
-            const answer = readExplain(outcome, analyze);
-            if ("failure" in answer) {
-              return answer.failure;
+            const explained = readExplain(outcome, analyze);
+            if ("failure" in explained) {
+              return explained.failure;
             }
-            setPlan(answer.plan);
+            setPlan(explained.plan);
             setView("plan");
             return before;
           });
@@ -239,9 +247,9 @@ export function SqlQuestion({ connections, question, connectionId, onCreated }: 
         plan={plan}
         view={view}
         onViewChange={setView}
-        chart={(shown) => (
+        chart={(rows) => (
           <ChartPane
-            result={shown}
+            result={rows}
             label={title}
             chart={draft.chart}
             onChange={(chart) => { change({ chart, showAs: "chart" }); }}
