@@ -395,3 +395,56 @@ func TestBuiltQuestionsAreAudited(t *testing.T) {
 		t.Errorf("events = %q\nwant %q", got, want)
 	}
 }
+
+// Everything that the builder reads, it reads as the person who asks. A policy can show
+// nothing without an identity, or everything.
+func TestBuilderReadsWithTheIdentityOfThePerson(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	const identity = "current_setting('plotgres.user', true)"
+	for table, policy := range map[string]string{
+		"strict": "owner = " + identity,
+		"open":   "coalesce(" + identity + ", '') IN ('', owner)",
+		// Fails without an identity.
+		"loud": "owner = current_setting('plotgres.user')",
+		// The rest of the session is that of a query too.
+		"zoned": "owner = " + identity + " AND current_setting('TimeZone') = 'Asia/Tokyo' AND current_setting('DateStyle') = 'ISO, YMD'",
+	} {
+		a.execData(fmt.Sprintf(`CREATE TABLE %[1]s (owner text, details jsonb); ALTER TABLE %[1]s ENABLE ROW LEVEL SECURITY;
+			CREATE POLICY own ON %[1]s USING (%[2]s); GRANT SELECT ON %[1]s TO %[3]s`, table, policy, a.reader))
+	}
+	tables := []string{"strict", "open", "loud", "zoned"}
+	exposed, hidden := a.connection("expose_user_identity", true, "time_zone", "Asia/Tokyo"), a.connection()
+	var people []*person
+	for _, name := range []string{"Ada", "Bob"} {
+		p := a.person(name, server.RoleEditor)
+		a.grant(exposed, p, access.Explore)
+		a.grant(hidden, p, access.Explore)
+		for _, table := range tables {
+			a.execData(fmt.Sprintf(`INSERT INTO %[1]s VALUES ('%[2]s', '{"%[2]s": 1}')`, table, p.email))
+		}
+		people = append(people, p)
+	}
+	keysOf := func(p *person, connection, table string) string {
+		return p.send("POST", "/api/connections/"+connection+"/builder/json-keys", object{"schema": "public", "table": table, "column": "details"}).want(http.StatusOK).body
+	}
+	for _, p := range slices.Concat(people, people) {
+		for _, table := range tables {
+			if got := keysOf(p, exposed, table); !strings.Contains(got, p.email) || strings.Count(got, "@") != 1 {
+				t.Errorf("%s: %s gets the keys %s", table, p.email, got)
+			}
+			definition := object{"source": object{"alias": table, "schema": "public", "table": table}, "columns": []object{column(table, "owner")}}
+			if got := rowsOf(p.runAt("/api/connections/"+exposed+"/builder/run", object{"definition": definition})); got != p.email {
+				t.Errorf("%s: %s sees %q", table, p.email, got)
+			}
+			csv := p.send("POST", "/api/connections/"+exposed+"/builder/export", object{"definition": definition}).want(http.StatusOK).body
+			if !strings.Contains(csv, p.email) || strings.Count(csv, "@") != 1 {
+				t.Errorf("%s: %s exports %q", table, p.email, csv)
+			}
+		}
+	}
+	// Nothing of it stays where the connection does not tell who asks.
+	if got := keysOf(people[0], hidden, "open"); strings.Count(got, "@") != 2 {
+		t.Errorf("without an identity: %s", got)
+	}
+}

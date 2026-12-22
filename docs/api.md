@@ -96,7 +96,7 @@ The routes under `/api/connections/{id}/builder` are for definitions that are no
 
 - `compile` answers with the `sql`, the names of the `columns` and `warnings`. If something is wrong, `sql` is null and `problems` has each `message` with its `part`, such as `filters[2].operands[0]`.
 - `choices` answers with suggested `joins` along foreign keys, `multiplying_joins`, the positions of present joins that can repeat rows, and with the operators, calculations and time periods for each type: `types` by the `type_oid` of a column, `json_types` for values inside JSON, and `rows` for calculations without a column.
-- `json-keys` takes `{"schema", "table", "column", "path"}` and answers with the `keys` that some of the rows have there. The column must be `jsonb`.
+- `json-keys` takes `{"schema", "table", "column", "path"}` and answers with the `keys` that some of the rows have there, among those that the person may see. The column must be `jsonb`.
 - `run` and `export` take `{"definition", "parameters", "values"}` and answer as the routes for SQL do.
 
 To continue in SQL, create a new question of the kind `sql` with the `sql` of `compile`. Make its parameters required, because SQL cannot leave out a filter.

@@ -109,7 +109,8 @@ func (s *Service) jsonKeys(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, err
 		}
-		if err := access.Require(ctx, s.db, server.CurrentUser(ctx), id, access.Explore); err != nil {
+		user := server.CurrentUser(ctx)
+		if err := access.Require(ctx, s.db, user, id, access.Explore); err != nil {
 			return nil, err
 		}
 		if err := checkJSONPath(in.Path); err != nil {
@@ -120,7 +121,10 @@ func (s *Service) jsonKeys(w http.ResponseWriter, r *http.Request) {
 			return nil, err
 		}
 		err = s.queries.Borrow(ctx, connection, func(ctx context.Context, pg *pgconn.PgConn) (err error) {
-			keys, err = LoadJSONKeys(ctx, pg, in.Schema, in.Table, in.Column, in.Path)
+			asUser := func(ctx context.Context, pg *pgconn.PgConn) error {
+				return connection.ApplySettings(ctx, pg, user.Email)
+			}
+			keys, err = LoadJSONKeys(ctx, pg, asUser, in.Schema, in.Table, in.Column, in.Path)
 			return err
 		})
 		switch {
