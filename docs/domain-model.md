@@ -47,14 +47,14 @@ All tables live in the `plotgres` schema of the metadata database. Primary keys 
 |---|---|
 | `users` | email (unique, case-insensitive), name, password_hash, role, active |
 | `sessions` | token_hash, user_id, expires_at, last_seen_at |
-| `connections` | name, host, port, database, username, password_ciphertext, key_id, tls_mode, ca_certificate, max_connections, statement_timeout, row_limit, default_access, expose_user_identity |
+| `connections` | name, host, port, database, username, password_ciphertext, key_id, tls_mode, ca_certificate, max_connections, statement_timeout, row_limit, byte_limit, time_zone, default_access, expose_user_identity |
 | `connection_grants` | connection_id, user_id, access |
 | `questions` | connection_id, name, description, kind (`sql` or `builder`), sql, version, created_by |
 | `question_parameters` | question_id, position, name, label, type, default_value, required |
-| `builder_sources` | question_id, schema_name, table_name, row_limit |
-| `builder_joins` | question_id, position, join_type, alias, schema_name, table_name, left and right column arrays |
-| `builder_columns` | question_id, position, source_alias, column_name, json_path, aggregate, time_bucket, window_function, label |
-| `builder_filters` | question_id, position, source_alias, column_name, json_path, operator, operands, parameter_name |
+| `builder_sources` | question_id, alias, schema_name, table_name, row_limit |
+| `builder_joins` | question_id, position, join_type, left_alias, alias, schema_name, table_name, left and right column arrays |
+| `builder_columns` | question_id, position, source_alias, column_name, json_path, json_type, aggregate, time_bucket, window_function, label |
+| `builder_filters` | question_id, position, source_alias, column_name, json_path, json_type, operator, operands, parameter_name |
 | `builder_sorts` | question_id, position, column_position, descending |
 | `visualizations` | question_id, type, x_column, group_column, stacked, show_legend, show_labels, number and date format, pivot columns |
 | `visualization_series` | question_id, position, column_name, label, color |
@@ -63,12 +63,15 @@ All tables live in the `plotgres` schema of the metadata database. Primary keys 
 | `dashboard_filters` | dashboard_id, position, name, label, type, default_value |
 | `filter_mappings` | filter_id, card_id, parameter_name |
 | `share_links` | dashboard_id, token_hash, created_by, expires_at, revoked_at |
-| `executions` | user_id, connection_id, question_id, sql, status, sqlstate, row_count, duration, started_at |
+| `executions` | user_id or share_link_id, connection_id, question_id, kind, sql, status, sqlstate, row_count, duration, started_at |
 | `audit_events` | actor_id, action, target_type, target_id, target_name, ip_address, occurred_at |
-| `instance_settings` | one row: public_links_enabled, retention periods |
+| `instance_settings` | one row: public_links_enabled, retention periods, setup_token_hash |
 
 Rules that the schema alone does not express:
 
+- A `jsonb` path yields text, so `json_type` records the type to cast it to before filtering or aggregating.
+- Window functions need no extra columns: they are ordered by the question's time bucket and partitioned by its other groups.
+- An execution belongs to a user or to a share link, never both. Runs from a link can be traced to that link.
 - Parameter values are not stored in `executions`, because they may be personal data.
 - Query results are never stored. Every view runs the query, so there is no saved result to protect.
 - Questions and dashboards carry a `version`. Saving with an old version fails instead of overwriting someone else's edit.
@@ -86,20 +89,32 @@ The effective access level of a user on a connection is the grant if there is on
 
 | Operation | Requires |
 |---|---|
-| Sign in, change own password, see own history | any user |
+| Sign in, change own password, see own history, cancel own queries | any user |
 | List and open questions, run them, export their result | `view` on the connection |
-| Browse the schema, preview rows, run and save builder questions | editor with `explore` |
-| Write, run, explain and save SQL; see the SQL of a question | editor with `sql` |
-| Create, edit and delete dashboards | editor |
+| Browse the schema, preview rows, run and save builder questions, see the SQL generated from them | editor with `explore` |
+| Write, run, explain and save SQL; see the SQL of a SQL question; convert a builder question to SQL | editor with `sql` |
+| Delete a question | editor with the level needed to edit it |
+| Create, rename and delete dashboards; arrange, retitle and remove cards; edit text cards | editor |
+| Add a question to a dashboard | editor with `view` on the question's connection |
+| Add, change, map or delete a filter | editor with `view` on the connection of every card the filter is or becomes mapped to |
+| Open a dashboard | any user |
 | See a dashboard's cards | `view` on each card's connection; other cards show "no access" |
 | Create a share link | editor with `view` on every connection of the dashboard, when public links are enabled |
+| List and revoke a dashboard's share links | the link's creator, or an administrator |
 | Manage connections, users, grants and settings; see all history and audit events; cancel anyone's query | administrator |
 
 Further rules:
 
 - Resources a user cannot access answer `404`, the same as missing ones. `403` is used only when the user can see a resource but not perform the operation.
 - Editing a question needs the level for its kind on both its current and its new connection. Any such editor may edit it, not only its author.
-- A share link runs with its creator's current access. If the creator is deactivated or loses access to a connection, the affected cards stop working.
+- The schema browser and the query builder do not offer `pg_catalog`, `information_schema` or other system schemas, because `pg_stat_activity` would reveal other people's SQL to someone with only `explore`.
+- History shows the SQL of an execution only if the user's current level allows it for that execution's `kind`: `explore` for builder runs, `sql` for SQL runs. The question's name is shown only with `view`. Otherwise the entry shows just its time, duration and outcome.
+- Every request through a share link checks that public links are enabled, the link is active, and its creator is still an active editor or administrator. Turning the setting off therefore stops existing links.
+- A share link runs with its creator's current access. If the creator loses access to a connection, its cards stop working.
+- A request through a share link can set only the dashboard's filters. Every other parameter keeps its default.
+- Changing what a shared dashboard shows requires access to the data involved, so nobody can use another person's link to publish data they cannot see. The editor shows when a dashboard is public, and each change to a public dashboard is an audit event. Content added by someone who later loses access stays until it is removed or the link's creator loses access.
+- Cards on a connection that exposes the user's identity are never shown through a share link, because there is no user whose rows they could show.
+- Identical concurrent queries, with the same parameter values, are merged only for the same user or the same share link, so row-level security cannot leak rows between users.
 
 ## MVP acceptance
 
