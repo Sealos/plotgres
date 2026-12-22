@@ -1,0 +1,9 @@
+*
+!LICENSE
+!go.mod
+!go.sum
+!cmd
+!internal
+!web
+web/dist
+web/node_modules
