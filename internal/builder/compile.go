@@ -555,6 +555,9 @@ func (b *compiler) checkOperands(part string, f Filter, option OperatorOption, t
 // sorts names the columns of the result, which PostgreSQL prefers to those of the
 // tables. Names of results are unique.
 func (b *compiler) sorts(names []string, nullable []bool) []string {
+	if b.tooMany("sorts", len(b.definition.Sorts), maxColumns) {
+		return nil
+	}
 	var order []string
 	seen := map[int]bool{}
 	for i, s := range b.definition.Sorts {

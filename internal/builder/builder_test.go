@@ -369,6 +369,7 @@ func TestInvalidDefinitions(t *testing.T) {
 		}, "parameters"},
 		"sort":            {func(d *Definition) { d.Sorts = []Sort{{Column: 1}, {Column: -1}} }, "sorts[0].column sorts[1].column"},
 		"sort twice":      {func(d *Definition) { d.Sorts = []Sort{{Column: 0}, {Column: 0}} }, "sorts[1].column"},
+		"too many sorts":  {func(d *Definition) { d.Sorts = make([]Sort, 51) }, "sorts"},
 		"sort by a point": {func(d *Definition) { d.Columns[0] = Column{Field: field("orders", "spot")}; d.Sorts = []Sort{{}} }, "sorts[0].column"},
 		"row limit":       {func(d *Definition) { d.RowLimit = -1 }, "row_limit"},
 	} {
