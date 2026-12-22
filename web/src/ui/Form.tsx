@@ -1,4 +1,4 @@
-import { createContext, type ReactNode, use, useEffect, useRef, useState } from "react";
+import { createContext, type ReactNode, use, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { cx } from "./cx";
 import styles from "./Form.module.css";
@@ -99,6 +99,20 @@ export function Form({ onSubmit, validate, errors, pending = false, className, c
       <FieldErrors value={fieldErrors}>{children}</FieldErrors>
     </form>
   );
+}
+
+/**
+ * The fields of a form that is left once it is saved. They cannot be edited while that runs,
+ * because what is typed then would be lost. The focus waits on the button.
+ */
+export function FormFields({ saving, children }: { saving: boolean; children: ReactNode }) {
+  const fields = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (saving && fields.current?.contains(document.activeElement) === true) {
+      fields.current.closest("form")?.querySelector<HTMLElement>("button[type=submit]")?.focus();
+    }
+  }, [saving]);
+  return <div ref={fields} inert={saving} style={{ display: "contents" }}>{children}</div>;
 }
 
 /** The text of a field, or an empty string if it is missing. */

@@ -225,7 +225,9 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request, condition string,
 				return nil, err
 			}
 			args = append(args, id)
-			condition += fmt.Sprintf(" AND (e.started_at, e.id) < (SELECT started_at, id FROM plotgres.executions WHERE id = $%d)", len(args))
+			// Only one that this list has, so that nobody learns of the others.
+			condition += fmt.Sprintf(" AND (e.started_at, e.id) < (SELECT e.started_at, e.id FROM plotgres.executions e WHERE e.id = $%d AND %s)",
+				len(args), condition)
 		}
 		levels, err := access.All(ctx, s.db, user)
 		if err != nil {

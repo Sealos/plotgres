@@ -1,0 +1,58 @@
+---
+import { Image } from "astro:assets";
+
+/** An image for each theme. The browser loads only the one it shows. */
+interface Props {
+  light: ImageMetadata;
+  dark: ImageMetadata;
+  alt: string;
+  /** Width on the page from 48rem, as in the attribute sizes. */
+  sizes: string;
+  /** The part that a phone shows, where the whole would be too small to read. */
+  crop: { ratio: string; position: string };
+}
+
+const { light, dark, alt, sizes, crop } = Astro.props;
+const widths = [640, 960, 1280, 1920].filter((width) => width < light.width).concat(light.width);
+---
+
+{
+  [["light", light], ["dark", dark]].map(([theme, src]) => (
+    <Image class={`only-${theme}`} src={src as ImageMetadata} alt={alt} widths={widths} sizes={`(width < 48rem) 230vw, ${sizes}`} style={`--ratio: ${crop.ratio}; --position: ${crop.position}`} loading="lazy" quality={70} />
+  ))
+}
+
+<style is:global>
+  .only-light,
+  .only-dark {
+    display: block;
+    width: 100%;
+    height: auto;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-panel);
+  }
+
+  @media (width < 48rem) {
+    .only-light,
+    .only-dark {
+      aspect-ratio: var(--ratio);
+      object-fit: cover;
+      object-position: var(--position) 0;
+    }
+  }
+
+  :root[data-theme="dark"] .only-light,
+  :root:not([data-theme="dark"]) .only-dark {
+    display: none;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme]) .only-light {
+      display: none;
+    }
+
+    :root:not([data-theme]) .only-dark {
+      display: block;
+    }
+  }
+</style>

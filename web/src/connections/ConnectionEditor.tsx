@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { useNavigate } from "react-router";
 
 import { toFormErrors } from "../api/failures";
 import type { ConnectionDetails } from "../api/types";
 import { useConnections } from "../app/connections";
+import { usePageNavigate } from "../app/late";
 import { useUnsavedChanges } from "../app/useUnsavedChanges";
 import {
   connectionErrorFields,
@@ -21,7 +21,7 @@ import { useConnectionTest } from "./useConnectionTest";
 export function ConnectionEditor({ connection }: { connection?: ConnectionDetails }) {
   const { api } = useSession();
   const connections = useConnections();
-  const navigate = useNavigate();
+  const navigate = usePageNavigate();
   const toast = useToast();
   const { test, start } = useConnectionTest(connection?.id);
   const [saving, setSaving] = useState(false);

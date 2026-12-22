@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { beforeEach, describe, expect, it } from "vitest";
 
@@ -129,6 +129,85 @@ it("goes on after signing in again in another tab, and loads what failed", async
   state.signedIn = true;
   await comeBack(() => { expect(screen.queryByRole("dialog", { name: "Your session has ended" })).toBeNull(); });
   expect(await screen.findByText("No dashboards yet")).toBeDefined();
+});
+
+/** Answers a route only when it is told to, in any order. */
+function hold(routes: Record<string, Handler>, route: string) {
+  const waiting: ((response: Response) => void)[] = [];
+  routes[route] = () => new Promise((resolve) => { waiting.push(resolve); });
+  return {
+    waiting,
+    answer: (index: number, response: Response) => act(async () => {
+      waiting[index]?.(response);
+      await new Promise((resolve) => setTimeout(resolve));
+    }),
+  };
+}
+const ada = { id: "u1", name: "Ada", email: "ada@example.com", role: "editor" };
+const ended = { name: "Your session has ended" };
+
+describe("answers about the session that arrive late", () => {
+  it("do not open the page again after the session ended", async () => {
+    const { routes } = start("/questions", "editor");
+    await screen.findByRole("link", { name: "Orders" });
+    const account = hold(routes, "GET /api/account");
+    fireEvent.focus(window);
+    fireEvent.focus(window);
+    await waitFor(() => { expect(account.waiting).toHaveLength(2); });
+    await account.answer(1, signInRequired());
+    expect(screen.getByRole("dialog", ended)).toBeDefined();
+    await account.answer(0, Response.json(ada));
+    expect(screen.getByRole("dialog", ended)).toBeDefined();
+  });
+
+  it("do not end the session that was started since", async () => {
+    const { routes, router } = start("/questions", "editor", { "POST /api/session": () => Response.json(ada) });
+    await screen.findByRole("link", { name: "Orders" });
+    const dashboards = hold(routes, "GET /api/dashboards");
+    await router.navigate("/dashboards");
+    await waitFor(() => { expect(dashboards.waiting).toHaveLength(1); });
+    const old = dashboards.waiting[0];
+    routes["GET /api/account"] = signInRequired;
+    fireEvent.focus(window);
+    const dialog = await screen.findByRole("dialog", ended);
+    fireEvent.input(screen.getByLabelText("Password"), { target: { value: "made-up password" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => { expect(dialog.hasAttribute("open")).toBe(false); });
+    await act(async () => {
+      old?.(signInRequired());
+      await new Promise((resolve) => setTimeout(resolve));
+    });
+    expect(screen.queryByRole("dialog", ended)).toBeNull();
+  });
+});
+
+describe("a schema that is read again", () => {
+  const table = { name: "orders", kind: "table", comment: "", estimated_rows: 1, columns: [], primary_key: [], unique_keys: [], foreign_keys: [] };
+  const open = async () => {
+    const page = start("/connections/c1", "editor", {
+      "GET /api/connections/c1/schema": () => Response.json({ loaded_at: "", types: {}, schemas: [{ name: "public", comment: "", tables: [table] }] }),
+    });
+    await screen.findByRole("tree");
+    return page;
+  };
+  const refuse = (status: number) => () => Response.json({ error: { code: "no", message: "It did not work." } }, { status });
+  const refresh = () => { fireEvent.click(screen.getByRole("button", { name: "Read the schema again" })); };
+
+  it.each([403, 404])("goes away with the access to it (%i)", async (status) => {
+    const { routes } = await open();
+    routes["POST /api/connections/c1/schema/refresh"] = refuse(status);
+    refresh();
+    expect(await screen.findByText("It did not work.")).toBeDefined();
+    expect(screen.queryByRole("tree")).toBeNull();
+  });
+
+  it("stays after any other failure", async () => {
+    const { routes } = await open();
+    routes["POST /api/connections/c1/schema/refresh"] = refuse(422);
+    refresh();
+    expect(await screen.findByText("It did not work.")).toBeDefined();
+    expect(screen.getByRole("tree")).toBeDefined();
+  });
 });
 
 describe("unsaved SQL that has no page any more", () => {

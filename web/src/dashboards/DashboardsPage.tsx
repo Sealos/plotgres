@@ -10,11 +10,14 @@ import { ResourceView } from "../app/ResourceView";
 import { matches } from "../app/search";
 import { SearchField } from "../app/SearchField";
 import { TimeAgo } from "../app/TimeAgo";
+import { writeDraft } from "../session/drafts";
 import { useSession } from "../session/session";
 import { PageHeader } from "../shell/AppShell";
 import { Button, EmptyState, IconButton, type ListColumn, ListTable, Menu, MenuItem } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 import { DashboardDialog } from "./DashboardDialog";
+import { dashboardDraftName } from "./draft";
+import { UnlistedDashboards } from "./UnsavedDashboard";
 
 export function DashboardsPage() {
   usePageTitle("Dashboards");
@@ -56,6 +59,7 @@ export function DashboardsPage() {
   return (
     <>
       <PageHeader title="Dashboards" actions={canEdit && create("secondary", "New dashboard")} />
+      {dashboards.data !== undefined && <UnlistedDashboards listed={dashboards.data.dashboards} />}
       <ResourceView resource={dashboards} loading="Loading the dashboards" failed="The dashboards could not be loaded">
         {({ dashboards: items }) => {
           if (items.length === 0) {
@@ -92,7 +96,12 @@ export function DashboardsPage() {
         kind="dashboard"
         item={deleting && { path: `/api/dashboards/${deleting.id}`, name: deleting.name }}
         onClose={() => { setDeleting(undefined); }}
-        onDeleted={dashboards.reload}
+        onDeleted={() => {
+          if (deleting !== undefined) {
+            writeDraft(user.id, dashboardDraftName(deleting.id), undefined);
+          }
+          dashboards.reload();
+        }}
       >
         <p>Its questions stay. The arrangement and its texts are lost, which cannot be undone.</p>
       </DeleteDialog>

@@ -4,6 +4,7 @@ import { ParameterInputs, ParameterPanel } from "../editor/Parameters";
 import { SqlEditor, type SqlEditorHandle, type SqlProblem, type SqlRun } from "../editor/SqlEditor";
 import { PlanView } from "../plan/PlanView";
 import type { ResultSet } from "../results/resultSet";
+import type { Outdated } from "../runs/answer";
 import { SchemaBrowser, type SchemaBrowserProps } from "../schema/SchemaBrowser";
 import { indexCatalog } from "../sql/catalog";
 import {
@@ -45,7 +46,7 @@ export interface SqlWorkspaceProps {
   /** An error is marked when its object is new, in the SQL that was sent last unless it has its own. */
   execution: Execution;
   /** See QuestionWorkspace. */
-  outdated?: boolean;
+  outdated?: Outdated | undefined;
   onRun: (request: SqlRequest) => void;
   onCancel: () => void;
   onSave?: (() => void) | undefined;
@@ -59,6 +60,7 @@ export interface SqlWorkspaceProps {
   actions?: ReactNode;
   /** The parsed JSON of the last EXPLAIN. */
   plan?: unknown;
+  planOutdated?: Outdated | undefined;
   chart: (result: ResultSet) => ReactNode;
   view: ResultView;
   onViewChange: (view: ResultView) => void;
@@ -98,7 +100,16 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
   }, [schema.catalog]);
 
   const failure = execution.state === "failed" ? execution.error : undefined;
-  if (failure !== lastFailure) {
+  const [lastQuestion, setLastQuestion] = useState(props.questionId);
+  if (props.questionId !== lastQuestion) {
+    setLastQuestion(props.questionId);
+    // A new question gets its id when it is first saved, and stays the same.
+    if (lastQuestion !== undefined) {
+      setSent(undefined);
+      setMarked(undefined);
+      setProblems(undefined);
+    }
+  } else if (failure !== lastFailure) {
     setLastFailure(failure);
     setMarked(failure && { error: { ...(sent ?? { sql, from: 0 }), ...failure }, malformed: false });
   }
@@ -146,7 +157,8 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
         title={props.title}
         subtitle={props.subtitle}
         execution={execution}
-        outdated={props.outdated ?? false}
+        outdated={props.outdated}
+        planOutdated={props.planOutdated}
         runLabel={hasSelection ? "Run selection" : "Run"}
         onRun={runCurrent}
         onCancel={props.onCancel}

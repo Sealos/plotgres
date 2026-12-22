@@ -22,9 +22,11 @@ export interface ApiClient {
  * T is trusted, not checked: the server and this app are one binary.
  *
  * `onSignedOut` is the only place that reacts to an ended session. Wrong
- * credentials are also a 401, but with another code, and do not call it.
+ * credentials are also a 401, but with another code, and do not call it. It gets
+ * the time of performance.now() when the request was sent, because the person may
+ * have signed in again since.
  */
-export function createApiClient({ onSignedOut }: { onSignedOut: () => void }): ApiClient {
+export function createApiClient({ onSignedOut }: { onSignedOut: (sentAt: number) => void }): ApiClient {
   async function send(path: string, options: RequestOptions, accept: string): Promise<Response> {
     const { method = "GET", body, signal } = options;
     const headers: Record<string, string> = { Accept: accept };
@@ -32,6 +34,7 @@ export function createApiClient({ onSignedOut }: { onSignedOut: () => void }): A
       // Required even without a body: an HTML form of another site cannot send it.
       headers["Content-Type"] = "application/json";
     }
+    const sentAt = performance.now();
     let response: Response;
     try {
       response = await fetch(path, {
@@ -49,7 +52,7 @@ export function createApiClient({ onSignedOut }: { onSignedOut: () => void }): A
     if (!response.ok) {
       const error = await errorFromResponse(response, signal);
       if (error.code === "sign_in_required") {
-        onSignedOut();
+        onSignedOut(sentAt);
       }
       throw error;
     }

@@ -1,0 +1,228 @@
+package builder
+
+import (
+	"fmt"
+	"slices"
+	"strconv"
+
+	"github.com/Sealos/plotgres/internal/catalog"
+)
+
+// joinable reports whether PostgreSQL can compare the columns with =. Enums, arrays
+// and ranges have to be of the same type.
+func joinable(c *catalog.Catalog, left, right catalog.Column) bool {
+	l, r := columnType(c, left), columnType(c, right)
+	if !l.groupable() || l.category != r.category {
+		return false
+	}
+	switch l.category { //nolint:exhaustive // The others compare within their category.
+	case catalog.CategoryEnum, catalog.CategoryArray, catalog.CategoryRange:
+		return left.TypeOID == right.TypeOID && !l.domain
+	case catalog.CategoryTime:
+		return l.name == r.name
+	default:
+		return true
+	}
+}
+
+// collationsConflict reports whether PostgreSQL would refuse to compare the columns,
+// because each has its own collation. The default of the database gives way to another.
+func collationsConflict(left, right catalog.Column) bool {
+	return left.Collation != "" && right.Collation != "" && left.Collation != right.Collation
+}
+
+// matchesOne reports whether a value of from can be equal to only one value of the
+// unique column key. The operator that PostgreSQL chooses for two types, or for two
+// collations, can find values equal that are different for the key.
+func matchesOne(c *catalog.Catalog, from, key catalog.Column) bool {
+	// The key is unique in its own collation. A deterministic one compares bytes, so
+	// it finds no more values equal than any other.
+	if from.NondeterministicCollation && from.Collation != key.Collation {
+		return false
+	}
+	f, k := columnType(c, from), columnType(c, key)
+	switch k.category { //nolint:exhaustive // The others have one way to compare.
+	case catalog.CategoryNumber:
+		// Compared as double precision, which rounds large and long numbers.
+		return !f.isFloat() || k.name != "bigint" && k.name != typeNumeric
+	case catalog.CategoryText:
+		// Compared as character, which ignores spaces at the end.
+		return f.name != typeCharacter || k.name != typeVarchar
+	case catalog.CategoryTimestamp:
+		// When clocks go forward, two times without a zone are the same one with it.
+		return f.name != typeTimestamptz || k.name == typeTimestamptz
+	default:
+		return true
+	}
+}
+
+// isUnique reports whether at most one row of the table matches a row of from, when
+// each of the columns is equal to the one of fromColumns at the same position. The keys
+// of a table with children do not cover the rows of its children.
+func isUnique(c *catalog.Catalog, table *catalog.Table, columns []string, from *catalog.Table, fromColumns []string) bool {
+	if table.HasChildren {
+		return false
+	}
+	var fixed []string // Columns with at most one value.
+	for i, name := range columns {
+		key, _ := findColumn(table, name)
+		if other, ok := findColumn(from, fromColumns[i]); ok && matchesOne(c, other, key) {
+			fixed = append(fixed, name)
+		}
+	}
+	covered := func(key []string) bool {
+		return len(key) > 0 && !slices.ContainsFunc(key, func(c string) bool { return !slices.Contains(fixed, c) })
+	}
+	return covered(table.PrimaryKey) || slices.ContainsFunc(table.Unique, covered)
+}
+
+// JoinSuggestion is a join along a foreign key, ready to be added to the definition.
+type JoinSuggestion struct {
+	Join Join `json:"join"`
+	// ForeignKey is the name of the constraint.
+	ForeignKey string `json:"foreign_key"`
+	// MultipliesRows means that a row on the left can match several on the right, so
+	// that sums and counts of the tables already there would change.
+	MultipliesRows bool `json:"multiplies_rows,omitempty"`
+}
+
+// SuggestJoins follows the foreign keys of every table in the definition, first those
+// it has, then those that point to it. The joins are left joins, which keep every row,
+// and have aliases that are not used yet. A key along which the definition already joins
+// the table is left out, in both directions. There are none if no join can be added.
+func SuggestJoins(c *catalog.Catalog, d Definition) []JoinSuggestion {
+	if len(d.Joins) >= maxJoins {
+		return []JoinSuggestion{}
+	}
+	type use struct{ alias, schema, table string }
+	uses := []use{{d.Source.Alias, d.Source.Schema, d.Source.Table}}
+	for _, join := range d.Joins {
+		uses = append(uses, use{join.Alias, join.Schema, join.Table})
+	}
+	free := func(name string) string {
+		alias := name
+		for n := 2; slices.ContainsFunc(uses, func(u use) bool { return u.alias == alias }); n++ {
+			suffix := "_" + strconv.Itoa(n)
+			alias = cut(name, maxNameBytes-len(suffix)) + suffix
+		}
+		return alias
+	}
+
+	suggestions := []JoinSuggestion{}
+	suggest := func(left use, key catalog.ForeignKey, schema, table string, leftColumns, rightColumns []string) {
+		from, to := findTable(c, left.schema, left.table), findTable(c, schema, table)
+		if from == nil || to == nil || isJoined(d, left.alias, schema, table, leftColumns, rightColumns) {
+			return
+		}
+		for i := range leftColumns {
+			l, lok := findColumn(from, leftColumns[i])
+			r, rok := findColumn(to, rightColumns[i])
+			if !lok || !rok || !joinable(c, l, r) || collationsConflict(l, r) {
+				return
+			}
+		}
+		suggestions = append(suggestions, JoinSuggestion{
+			Join: Join{
+				Type: JoinLeft, LeftAlias: left.alias, Alias: free(table), Schema: schema, Table: table,
+				LeftColumns: slices.Clone(leftColumns), RightColumns: slices.Clone(rightColumns),
+			},
+			ForeignKey:     key.Name,
+			MultipliesRows: !isUnique(c, to, rightColumns, from, leftColumns),
+		})
+	}
+	for _, left := range uses {
+		if table := findTable(c, left.schema, left.table); table != nil {
+			for _, key := range table.ForeignKeys {
+				suggest(left, key, key.References.Schema, key.References.Table, key.Columns, key.References.Columns)
+			}
+		}
+		for i := range c.Schemas {
+			for j := range c.Schemas[i].Tables {
+				table := &c.Schemas[i].Tables[j]
+				for _, key := range table.ForeignKeys {
+					if key.References.Schema == left.schema && key.References.Table == left.table {
+						suggest(left, key, c.Schemas[i].Name, table.Name, key.References.Columns, key.Columns)
+					}
+				}
+			}
+		}
+	}
+	return suggestions
+}
+
+// isJoined reports whether a join already connects this use of a table to a use of the
+// other one by the same pairs of columns.
+func isJoined(d Definition, alias, schema, table string, columns, otherColumns []string) bool {
+	samePairs := func(left, right []string) bool {
+		if len(left) != len(columns) || len(right) != len(columns) {
+			return false
+		}
+		for i := range columns { // The columns of a key are all different.
+			at := slices.Index(left, columns[i])
+			if at < 0 || right[at] != otherColumns[i] {
+				return false
+			}
+		}
+		return true
+	}
+	tables := map[string][2]string{d.Source.Alias: {d.Source.Schema, d.Source.Table}}
+	for _, join := range d.Joins {
+		tables[join.Alias] = [2]string{join.Schema, join.Table}
+	}
+	other := [2]string{schema, table}
+	return slices.ContainsFunc(d.Joins, func(join Join) bool {
+		return join.LeftAlias == alias && tables[join.Alias] == other && samePairs(join.LeftColumns, join.RightColumns) ||
+			join.Alias == alias && tables[join.LeftAlias] == other && samePairs(join.RightColumns, join.LeftColumns)
+	})
+}
+
+// warnings finds sums, averages and counts that a join can change. The joins form a
+// tree. Rows of a table repeat if, on a way from it to another table, one row can
+// match several. The smallest, largest and distinct values stay the same.
+func (b *compiler) warnings() []Warning {
+	var warnings []Warning
+	for i, c := range b.definition.Columns {
+		if c.Aggregate != Count && c.Aggregate != Sum && c.Aggregate != Average {
+			continue
+		}
+		start := c.Alias
+		if start == "" {
+			start = b.definition.Source.Alias // Counting rows means those of the source.
+		}
+		if other := b.multipliedBy(start, ""); other != "" {
+			warnings = append(warnings, Warning{
+				Part: fmt.Sprintf("columns[%d]", i),
+				Message: fmt.Sprintf("Rows of %s can count more than once, because several rows of %s can match each of them.",
+					start, other),
+			})
+		}
+	}
+	return warnings
+}
+
+// multipliedBy returns an alias whose rows can repeat those of start, or nothing. The
+// walk does not go back to where it came from.
+func (b *compiler) multipliedBy(start, from string) string {
+	step := func(next string, columns, startColumns []string) string {
+		if next == from {
+			return ""
+		}
+		if !isUnique(b.catalog, b.relations[next].table, columns, b.relations[start].table, startColumns) {
+			return next
+		}
+		return b.multipliedBy(next, start)
+	}
+	if join := b.relations[start].join; join != nil {
+		if found := step(join.LeftAlias, join.LeftColumns, join.RightColumns); found != "" {
+			return found
+		}
+	}
+	for _, join := range b.definition.Joins {
+		if join.LeftAlias == start {
+			if found := step(join.Alias, join.RightColumns, join.LeftColumns); found != "" {
+				return found
+			}
+		}
+	}
+	return ""
+}

@@ -1,17 +1,19 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router";
 
 import { describeError, toApiError } from "../api/failures";
 import type { ConnectionSummary, Question } from "../api/types";
 import { DeleteDialog } from "../app/DeleteDialog";
+import { settle, useLatest, usePageNavigate } from "../app/late";
 import { useSchema } from "../connections/useSchema";
 import type { ResultSet } from "../results/resultSet";
+import { type Answer, answerFor, type Asked, outdatedBy } from "../runs/answer";
 import type { RunRequest } from "../runs/run";
 import { useExport } from "../runs/useExport";
 import { useRun } from "../runs/useRun";
-import { readDraft, writeDraft } from "../session/drafts";
+import { dropDraft, readDraft, writeDraft } from "../session/drafts";
 import { useSession } from "../session/session";
-import { areSent, declarationsFor, type ParameterInput, resolveParameters } from "../sql/parameters";
+import { useKeepDraft } from "../session/useKeepDraft";
+import { declarationsFor, type ParameterInput, resolveParameters } from "../sql/parameters";
 import { Badge, IconButton, Menu, MenuItem, useToast } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 import type { Execution } from "../workspace/execution";
@@ -46,7 +48,7 @@ function resultOf(execution: Execution): ResultSet | undefined {
 /** The workspace of a question whose SQL this person may write. */
 export function SqlQuestion({ connections, question, connectionId, continues = newDraftName, onCreated }: SqlQuestionProps) {
   const { api, user } = useSession();
-  const navigate = useNavigate();
+  const navigate = usePageNavigate();
   const toast = useToast();
   const [saved, setSaved] = useState(question);
   const [restored] = useState(() => parseDraft(readDraft(user.id, question?.id ?? continues)));
@@ -54,36 +56,46 @@ export function SqlQuestion({ connections, question, connectionId, continues = n
     if (question !== undefined) {
       return restored ?? toDraft(question);
     }
-    const wanted = connectionId ?? restored?.connectionId;
-    const known = connections.find(({ id }) => id === wanted) ?? connections[0];
-    return { ...(restored ?? emptyDraft), connectionId: known?.id ?? "" };
+    const known = connections.find(({ id }) => id === connectionId)?.id;
+    // Not another one in place of that for which the SQL was written.
+    const written = restored?.connectionId === "" ? undefined : restored?.connectionId;
+    return { ...(restored ?? emptyDraft), connectionId: known ?? written ?? connections[0]?.id ?? "" };
   });
   const change = (changes: Partial<Draft>) => { setDraft((current) => ({ ...current, ...changes })); };
 
   const [values, setValues] = useState<ParameterInput>({});
   const [view, setView] = useState<ResultView>(draft.showAs);
-  const [plan, setPlan] = useState<unknown>();
+  const [plan, setPlan] = useState<{ plan: unknown; about: Asked }>();
   const [dialog, setDialog] = useState<"save" | "copy" | "history" | "delete">();
   /** What could not be saved, because someone else saved a newer version. */
   const [conflict, setConflict] = useState<Draft>();
   const [saving, setSaving] = useState(false);
-  const { execution, start, cancel, reset } = useRun();
+  const { answer, start, cancel, reset } = useRun();
+  const writing = useLatest();
   const { exporting, start: startExport } = useExport();
-  const schema = useSchema(draft.connectionId === "" ? undefined : draft.connectionId);
+  /** Undefined if it was deleted, or this person may not write SQL on it any more. */
+  const connection = connections.find(({ id }) => id === draft.connectionId);
+  const schema = useSchema(connection?.id);
 
   const title = draft.name === "" ? "New question" : draft.name;
   usePageTitle(title);
 
   const changed = useMemo(() => isChanged(draft, saved), [draft, saved]);
   const draftName = saved?.id ?? continues;
-  useEffect(() => {
-    writeDraft(user.id, draftName, changed ? draft : undefined);
-  }, [user.id, draftName, changed, draft]);
-  useEffect(() => {
-    if (restored !== undefined) {
-      toast("success", "Your unsaved changes are back.");
+  useKeepDraft(draftName, changed ? draft : undefined);
+  const [welcome] = useState(() => {
+    if (restored === undefined) {
+      return undefined;
     }
-  }, [restored, toast]);
+    return connection === undefined
+      ? "Your unsaved changes are back. Their connection was deleted, or you may not write SQL on it any more, so choose another one."
+      : "Your unsaved changes are back.";
+  });
+  useEffect(() => {
+    if (welcome !== undefined) {
+      toast("success", welcome);
+    }
+  }, [welcome, toast]);
 
   const requestFor = (action: "run" | "export", { sql, values }: SqlRequest, sent = sql): RunRequest => ({
     path: `/api/connections/${draft.connectionId}/${action}`,
@@ -92,45 +104,77 @@ export function SqlQuestion({ connections, question, connectionId, continues = n
 
   // A saved question shows its answer at once. Unsaved SQL waits for its author.
   const [answering, setAnswering] = useState(restored === undefined ? question : undefined);
-  const answer = useMemo(() => {
+  const first = useMemo(() => {
     if (answering?.sql === undefined) {
       return undefined;
     }
     const { sql, connection } = answering;
     const { declarations } = toDraft(answering);
     const resolved = resolveParameters(declarationsFor(sql, declarations), {});
-    return resolved.ok ? { connection, body: { sql, parameters: toParameters(sql, declarations), values: resolved.values } } : undefined;
+    if (!resolved.ok) {
+      return undefined;
+    }
+    const { values } = resolved;
+    return {
+      request: { path: `/api/connections/${connection.id}/run`, body: { sql, parameters: toParameters(sql, declarations), values } },
+      about: { connectionId: connection.id, query: sql, values },
+    };
   }, [answering]);
   useEffect(() => {
-    if (answer !== undefined) {
-      void start({ path: `/api/connections/${answer.connection.id}/run`, body: answer.body });
+    if (first !== undefined) {
+      void start(first.request, first.about);
     }
-  }, [answer, start]);
-  /** What the rows on the screen are the answer to. */
-  const [ran, setRan] = useState<Pick<SqlRequest, "sql" | "values">>();
-  const shown = ran ?? answer?.body;
+  }, [first, start]);
+
+  // The rows and the plan stay while the screen changes, so what they are about is compared with it.
+  const asking = {
+    connectionId: draft.connectionId,
+    query: draft.sql,
+    declarations: declarationsFor(draft.sql, draft.declarations),
+    values,
+  };
+  const aboutOf = (request: SqlRequest): Asked => ({ connectionId: draft.connectionId, query: draft.sql, values: request.values });
+  const { execution, outdated } = answerFor(answer, asking);
+  const planOutdated = plan && outdatedBy(plan.about, asking);
 
   const result = resultOf(execution);
   const suggestion = result && suggestChart(result.columns);
 
+  /** Calls `action` if the connection can be used. */
+  const onConnection = (action: () => void) => {
+    if (connection === undefined) {
+      toast("error", "The connection of this SQL was deleted, or you may not write SQL on it any more. Choose another connection first.");
+    } else {
+      action();
+    }
+  };
+
   /** Writes the draft, as a new question or over the saved one. Throws what the server answers. */
   async function write(next: Draft, id: string | undefined) {
-    const stored = await api.request<Question>(id === undefined ? "/api/questions" : `/api/questions/${id}`, {
-      method: id === undefined ? "POST" : "PUT",
-      body: toQuestionInput(next, saved?.visualization),
-    });
-    setSaved(stored);
-    // What was written meanwhile stays, as a change of the new version.
-    change({
-      name: stored.name,
-      description: stored.description,
-      showAs: next.showAs,
-      chart: next.chart,
-      version: stored.version,
-    });
-    setDialog(undefined);
-    setConflict(undefined);
+    const signal = writing.begin();
+    setSaving(true);
+    let stored: Question;
+    try {
+      stored = await api.request<Question>(id === undefined ? "/api/questions" : `/api/questions/${id}`, {
+        method: id === undefined ? "POST" : "PUT",
+        body: toQuestionInput(next, saved?.visualization),
+      });
+    } finally {
+      setSaving(false);
+    }
     toast("success", `${stored.name} was saved.`);
+    if (signal.aborted) {
+      // The person left. What they wrote after this was sent is still unsaved.
+      dropDraft(user.id, draftName, draft);
+      return;
+    }
+    setSaved(stored);
+    // What was changed meanwhile stays, as a change of the new version.
+    setDraft((current) => ({
+      ...settle(current, draft, { name: stored.name, description: stored.description, showAs: next.showAs, chart: next.chart }),
+      version: stored.version,
+    }));
+    setConflict(undefined);
     if (id === undefined) {
       writeDraft(user.id, draftName, undefined);
       if (saved === undefined) {
@@ -140,24 +184,23 @@ export function SqlQuestion({ connections, question, connectionId, continues = n
     }
   }
 
-  /** Saves over the known version. Returns false if someone else saved a newer one. */
+  /** Saves over the known version. Returns whether the dialog with the name is done. */
   async function saveOver(next: Draft, id: string) {
-    setSaving(true);
     try {
       await write(next, id);
+      return true;
     } catch (error) {
       const { code, status } = toApiError(error);
       if (code === "version_conflict") {
-        setDialog(undefined);
         // Also what was just written in the dialog, for people who go on editing.
-        change({ name: next.name, description: next.description, showAs: next.showAs, chart: next.chart });
+        const { name, description, showAs, chart } = next;
+        setDraft((current) => settle(current, draft, { name, description, showAs, chart }));
         setConflict(next);
-      } else {
-        const advice = status === 404 ? ' "Save as a new question" keeps your work.' : "";
-        toast("error", `The question was not saved. ${describeError(error)}${advice}`);
+        return true;
       }
-    } finally {
-      setSaving(false);
+      const advice = status === 404 ? ' "Save as a new question" keeps your work.' : "";
+      toast("error", `The question was not saved. ${describeError(error)}${advice}`);
+      return false;
     }
   }
 
@@ -171,6 +214,7 @@ export function SqlQuestion({ connections, question, connectionId, continues = n
     }
   }
 
+  /** Shows a version without what this person changed. */
   function show(newest: Question) {
     setSaved(newest);
     setDraft(toDraft(newest));
@@ -179,7 +223,6 @@ export function SqlQuestion({ connections, question, connectionId, continues = n
     // It runs with its defaults, unless it needs a value first.
     reset();
     setValues({});
-    setRan(undefined);
     setAnswering(newest);
   }
 
@@ -203,9 +246,11 @@ export function SqlQuestion({ connections, question, connectionId, continues = n
             <select
               aria-label="Connection"
               className={styles.connection}
-              value={draft.connectionId}
+              value={connection?.id ?? ""}
+              aria-invalid={connection === undefined}
               onChange={(event) => { change({ connectionId: event.target.value }); }}
             >
+              {connection === undefined && <option value="" disabled>Choose a connection</option>}
               {connections.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
             </select>
             {changed && <Badge tone="accent">Not saved</Badge>}
@@ -219,33 +264,38 @@ export function SqlQuestion({ connections, question, connectionId, continues = n
         values={values}
         onValuesChange={setValues}
         execution={execution}
-        outdated={shown !== undefined && !areSent(declarationsFor(shown.sql, draft.declarations), values, shown.values)}
+        outdated={outdated}
         onRun={(request) => {
-          setRan(request);
-          setPlan(undefined);
-          if (view === "plan") {
-            setView(draft.showAs);
-          }
-          void start(requestFor("run", request));
-        }}
-        onCancel={cancel}
-        onSave={save}
-        saving={saving}
-        onExplain={(request, analyze) => {
-          // The result stays: a plan is about it, not instead of it.
-          const before: Execution = execution.state === "succeeded" ? execution : { state: "idle" };
-          setPlan(undefined);
-          void start(requestFor("run", request, explainSql(request.sql, analyze)), (outcome) => {
-            const explained = readExplain(outcome, analyze);
-            if ("failure" in explained) {
-              return explained.failure;
+          onConnection(() => {
+            setPlan(undefined);
+            if (view === "plan") {
+              setView(draft.showAs);
             }
-            setPlan(explained.plan);
-            setView("plan");
-            return before;
+            void start(requestFor("run", request), aboutOf(request));
           });
         }}
-        plan={plan}
+        onCancel={cancel}
+        onSave={() => { onConnection(save); }}
+        saving={saving}
+        onExplain={(request, analyze) => {
+          onConnection(() => {
+            // The result stays: a plan is about it, not instead of it.
+            const before: Answer = answer.execution.state === "succeeded" ? answer : { execution: { state: "idle" } };
+            const about = aboutOf(request);
+            setPlan(undefined);
+            void start(requestFor("run", request, explainSql(request.sql, analyze)), about, (outcome) => {
+              const explained = readExplain(outcome, analyze);
+              if ("failure" in explained) {
+                return { execution: explained.failure, about };
+              }
+              setPlan({ plan: explained.plan, about });
+              setView("plan");
+              return before;
+            });
+          });
+        }}
+        plan={planOutdated === "connection" ? undefined : plan?.plan}
+        planOutdated={planOutdated}
         view={view}
         onViewChange={setView}
         chart={(rows) => (
@@ -262,12 +312,12 @@ export function SqlQuestion({ connections, question, connectionId, continues = n
               icon="download"
               label="Export as CSV"
               pending={exporting}
-              onClick={() => { runWhole((request) => { void startExport(requestFor("export", request)); }); }}
+              onClick={() => { onConnection(() => { runWhole((request) => { void startExport(requestFor("export", request)); }); }); }}
             />
             <IconButton icon="history" label="Your recent queries" onClick={() => { setDialog("history"); }} />
             <Menu label="Question" trigger={(props) => <IconButton {...props} icon="more" label="More for this question" />}>
-              {saved !== undefined && <MenuItem onSelect={() => { setDialog("save"); }}>Name and description</MenuItem>}
-              {saved !== undefined && <MenuItem onSelect={() => { setDialog("copy"); }}>Save as a new question</MenuItem>}
+              {saved !== undefined && <MenuItem onSelect={() => { onConnection(() => { setDialog("save"); }); }}>Name and description</MenuItem>}
+              {saved !== undefined && <MenuItem onSelect={() => { onConnection(() => { setDialog("copy"); }); }}>Save as a new question</MenuItem>}
               {changed && (
                 <MenuItem
                   onSelect={() => {
@@ -293,14 +343,15 @@ export function SqlQuestion({ connections, question, connectionId, continues = n
         draft={dialog === "copy" ? { ...draft, name: `${draft.name} (copy)` } : draft}
         shownAs={saved === undefined && view === "chart" && suggestion !== undefined ? "chart" : draft.showAs}
         chart={draft.chart ?? suggestion}
+        saving={saving}
         onClose={() => { setDialog(undefined); }}
         onSave={async (next) => {
           const id = dialog === "copy" ? undefined : saved?.id;
           if (id === undefined) {
             await write({ ...next, version: undefined }, undefined);
-          } else {
-            await saveOver(next, id);
+            return true;
           }
+          return saveOver(next, id);
         }}
       />
       <ConflictDialog

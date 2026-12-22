@@ -11,7 +11,7 @@ import { rebase, toDashboardInput, toEdited } from "./cards";
 import { DashboardEditor } from "./DashboardEditor";
 import { DashboardView } from "./DashboardView";
 import { useAutoRefresh } from "./useAutoRefresh";
-import { parallelCards, useCardRuns } from "./useCardRuns";
+import { askedBy, parallelCards, useCardRuns } from "./useCardRuns";
 
 const session = testSession();
 const Signed = ({ children }: { children: ReactNode }) => <SessionContext value={session}>{children}</SessionContext>;
@@ -22,6 +22,7 @@ afterEach(() => {
 });
 
 const place = { x: 0, y: 0, width: 6, height: 4 };
+const about = askedBy(testQuestion());
 const ready: Card = { ...place, id: "a", kind: "question", status: "ready", title: "", question: testQuestion() };
 const text: Card = { ...place, id: "t", y: 4, kind: "text", status: "ready", title: "", body: "Only <b>paid</b> orders" };
 const hidden: Card = { ...place, id: "h", x: 6, kind: "question", status: "no_access" };
@@ -32,7 +33,7 @@ describe("running cards", () => {
     const waiting: ((response: Response) => void)[] = [];
     vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => { waiting.push(resolve); })));
     const { result } = renderHook(() => useCardRuns(), { wrapper: Signed });
-    const jobs = Array.from({ length: 7 }, (_, index) => ({ key: String(index), path: `/${String(index)}`, body: {} }));
+    const jobs = Array.from({ length: 7 }, (_, index) => ({ key: String(index), path: `/${String(index)}`, body: {}, about }));
     act(() => { result.current.start(jobs); });
     expect(waiting).toHaveLength(parallelCards);
     expect(result.current.running).toBe(true);
@@ -53,7 +54,7 @@ describe("running cards", () => {
   it("keeps the last answer while it refreshes", async () => {
     vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(ndjson([columnsLine(["n", "integer"]), ["1"], lastLine]))));
     const { result } = renderHook(() => useCardRuns(), { wrapper: Signed });
-    const job = { key: "a", path: "/a", body: {} };
+    const job = { key: "a", path: "/a", body: {}, about };
     act(() => { result.current.start([job]); });
     expect(result.current.runs.get("a")).toMatchObject({ refreshing: true, execution: { state: "running" } });
     await waitFor(() => { expect(result.current.running).toBe(false); });
@@ -86,7 +87,7 @@ it("refreshes again after each refresh, but not while it runs or nobody looks", 
 });
 
 it("shows every card, also what cannot be shown", () => {
-  const runs = new Map([["a", { refreshing: false, execution: { state: "failed" as const, error: { message: "division by zero" } } }]]);
+  const runs = new Map([["a", { about, refreshing: false, execution: { state: "failed" as const, error: { message: "division by zero" } } }]]);
   render(<MemoryRouter><DashboardView cards={[deleted, text, hidden, ready]} runs={runs} /></MemoryRouter>);
   // In reading order, whatever the order of the answer.
   expect(screen.getAllByRole("region").map((card) => card.getAttribute("aria-label"))).toEqual(["Orders", "No access", "Text", "Question deleted"]);
@@ -130,7 +131,12 @@ describe("editing a dashboard", () => {
   const press = (name: string) => { fireEvent.click(screen.getByRole("button", { name })); };
 
   it("asks before it is left only if something would be lost", () => {
-    const element = <DashboardEditor dashboard={dashboard} runs={new Map()} onRun={vi.fn()} onSaved={vi.fn()} onClose={vi.fn()} />;
+    const element = (
+      <DashboardEditor
+        dashboard={dashboard} newest={dashboard} runs={new Map()}
+        onRun={vi.fn()} onStop={vi.fn()} onSaved={vi.fn()} onGone={vi.fn()} onClose={vi.fn()}
+      />
+    );
     render(<ToastProvider><Signed><RouterProvider router={createMemoryRouter([{ path: "*", element }])} /></Signed></ToastProvider>);
     const rename = (name: string) => {
       press("Name and refresh");

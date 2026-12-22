@@ -2,9 +2,10 @@ import { type ReactNode, useEffect, useMemo, useState } from "react";
 
 import type { Question } from "../api/types";
 import { ParameterInputs } from "../editor/Parameters";
+import { answerFor } from "../runs/answer";
 import { useExport } from "../runs/useExport";
 import { useRun } from "../runs/useRun";
-import { areSent, type ParameterInput, resolveParameters } from "../sql/parameters";
+import { type ParameterInput, resolveParameters } from "../sql/parameters";
 import { IconButton } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 import { QuestionWorkspace, type ResultView } from "../workspace/QuestionWorkspace";
@@ -15,35 +16,40 @@ import { toChartSpec } from "./visualization";
 /** The answer of a question, for people who may run it but not see or change its SQL. */
 export function QuestionView({ question, notice }: { question: Question; /** Above the answer. */ notice?: ReactNode }) {
   usePageTitle(question.name);
-  const { execution, start, cancel } = useRun();
+  const { answer, start, cancel } = useRun();
   const { exporting, start: startExport } = useExport();
   const declarations = useMemo(() => question.parameters.map(toDeclaration), [question]);
   const [values, setValues] = useState<ParameterInput>({});
   const [problems, setProblems] = useState<Readonly<Record<string, string>>>();
-  /** The last run, to whose values the rows belong. The first one has the defaults. */
+  const source = { connectionId: question.connection.id, query: question.version };
+  /** The last run. The first one has the defaults. */
   const [asked, setAsked] = useState(() => {
     const defaults = resolveParameters(declarations, {});
-    return defaults.ok ? { values: defaults.values } : undefined;
+    return defaults.ok ? { ...source, values: defaults.values } : undefined;
   });
+  // Only on this screen: nothing here is saved.
+  const [chart, setChart] = useState(() => toChartSpec(question.visualization));
   const [loaded, setLoaded] = useState(question);
   if (loaded !== question) {
     // It was loaded again, for example after signing in again, so it also runs again.
     setLoaded(question);
+    if (loaded.version !== question.version) {
+      setChart(toChartSpec(question.visualization));
+    }
     const resolved = resolveParameters(declarations, values);
     if (resolved.ok) {
-      setAsked({ values: resolved.values });
+      setAsked({ ...source, values: resolved.values });
     }
   }
-  // Only on this screen: nothing here is saved.
-  const [chart, setChart] = useState(() => toChartSpec(question.visualization));
   const [view, setView] = useState<ResultView>(chart === undefined ? "table" : "chart");
   const path = `/api/questions/${question.id}`;
 
   useEffect(() => {
     if (asked !== undefined) {
-      void start({ path: `${path}/run`, body: asked });
+      void start({ path: `${path}/run`, body: { values: asked.values } }, asked);
     }
   }, [asked, path, start]);
+  const { execution, outdated } = answerFor(answer, { ...source, declarations, values });
 
   const withValues = (send: (body: { values: Readonly<Record<string, string | null>> }) => void) => {
     const resolved = resolveParameters(declarations, values);
@@ -52,14 +58,14 @@ export function QuestionView({ question, notice }: { question: Question; /** Abo
       send({ values: resolved.values });
     }
   };
-  const run = () => { withValues(setAsked); };
+  const run = () => { withValues((body) => { setAsked({ ...source, ...body }); }); };
 
   return (
     <QuestionWorkspace
       title={question.name}
       subtitle={question.connection.name}
       execution={execution}
-      outdated={asked !== undefined && !areSent(declarations, values, asked.values)}
+      outdated={outdated}
       onRun={run}
       onCancel={cancel}
       view={view}

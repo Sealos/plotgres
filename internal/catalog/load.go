@@ -83,12 +83,15 @@ LEFT JOIN pg_description rd ON rd.objoid = r.oid
 CROSS JOIN LATERAL (
 	SELECT array_agg(a.attnum), array_agg(a.attname::text),
 		array_agg(a.type), array_agg(a.atttypid),
-		array_agg(a.attnotnull), array_agg(a.comment)
+		array_agg(a.attnotnull), array_agg(a.collation), array_agg(a.nondeterministic), array_agg(a.comment)
 	FROM (
 		SELECT a.attnum, a.attname, a.atttypid, a.attnotnull,
 			format_type(a.atttypid, a.atttypmod) AS type,
+			CASE WHEN co.collprovider <> 'd' THEN co.oid::regcollation::text ELSE '' END AS collation,
+			coalesce(NOT co.collisdeterministic, false) AS nondeterministic,
 			coalesce(left(ad.description, 1000), '') AS comment
 		FROM pg_attribute a
+		LEFT JOIN pg_collation co ON co.oid = a.attcollation
 		LEFT JOIN pg_description ad ON ad.objoid = a.attrelid
 			AND ad.classoid = 'pg_class'::regclass AND ad.objsubid = a.attnum
 		WHERE a.attrelid = r.oid AND a.attnum > 0 AND NOT a.attisdropped
@@ -261,8 +264,8 @@ func (l *loader) reserve(bytes, limit int) bool {
 // Approximate sizes of the structs, with their share of allocation overhead.
 const (
 	tableBytes  = 256
-	columnBytes = 80
-	typeBytes   = 128
+	columnBytes = 96
+	typeBytes   = 192
 	keyBytes    = 256
 	stringBytes = 16
 )
@@ -281,15 +284,15 @@ func (l *loader) relations(ctx context.Context) error {
 		oid                                        uint32
 		estimate                                   *int64
 		positions                                  []int16
-		names, types, comments                     []string
+		names, types, collations, comments         []string
 		typeOIDs                                   []uint32
-		notNull                                    []bool
+		notNull, nondeterministic                  []bool
 		hasChildren                                bool
 	)
 	limit := l.limit / 4 * 3
 	err := readCatalog(ctx, l.conn, relationsSQL, []any{
 		&schema, &schemaComment, &oid, &name, &kind, &comment, &hasChildren, &estimate,
-		&positions, &names, &types, &typeOIDs, &notNull, &comments,
+		&positions, &names, &types, &typeOIDs, &notNull, &collations, &nondeterministic, &comments,
 	}, func() error {
 		if l.catalog.Truncated {
 			return nil
@@ -311,6 +314,9 @@ func (l *loader) relations(ctx context.Context) error {
 			if _, known := l.strings[names[i]]; !known {
 				bytes += len(names[i])
 			}
+			if _, known := l.strings[collations[i]]; !known {
+				bytes += len(collations[i])
+			}
 			if _, known := l.catalog.Types[typeOIDs[i]]; !known {
 				bytes += typeBytes
 			}
@@ -327,6 +333,9 @@ func (l *loader) relations(ctx context.Context) error {
 				TypeOID:  typeOIDs[i],
 				Nullable: !notNull[i],
 				Comment:  comments[i],
+
+				Collation:                 l.intern(collations[i]),
+				NondeterministicCollation: nondeterministic[i],
 			}
 			l.catalog.Types[typeOIDs[i]] = Type{}
 		}

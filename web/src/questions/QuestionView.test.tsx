@@ -54,3 +54,12 @@ it("marks rows that belong to other values than those on the screen", async () =
   expect(screen.getByText(old)).toBeDefined();
   expect(sent(route)).toHaveLength(1);
 });
+
+it("marks rows of an earlier version that cannot run again yet", async () => {
+  start();
+  const { rerender } = render(page(question()));
+  await screen.findByText(/^1 row in/);
+  const [most] = question().parameters;
+  rerender(page({ ...question(), version: 4, parameters: most === undefined ? [] : [{ ...most, default_value: null }] }));
+  expect(screen.getByText("Rows of an earlier query")).toBeDefined();
+});

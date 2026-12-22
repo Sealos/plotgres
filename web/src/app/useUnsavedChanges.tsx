@@ -6,9 +6,9 @@ import { ConfirmDialog } from "../ui";
 
 /**
  * Asks before leaving a page with changes. Show `dialog` on the page, and call `leave`
- * before navigating away after saving them.
+ * before navigating away after saving them. `onDiscard` is called when the person gives them up.
  */
-export function useUnsavedChanges(changed: boolean) {
+export function useUnsavedChanges(changed: boolean, onDiscard?: () => void) {
   const leaving = useRef(false);
   const blocker = useBlocker(
     useCallback(
@@ -39,7 +39,10 @@ export function useUnsavedChanges(changed: boolean) {
         title="Leave without saving?"
         confirmLabel="Discard changes"
         onCancel={() => { blocker.reset?.(); }}
-        onConfirm={() => { blocker.proceed?.(); }}
+        onConfirm={() => {
+          onDiscard?.();
+          blocker.proceed?.();
+        }}
       >
         <p>Your changes on this page are not saved.</p>
       </ConfirmDialog>

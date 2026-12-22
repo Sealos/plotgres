@@ -1,0 +1,15 @@
+apiVersion: v2
+name: plotgres
+description: Simply PostgreSQL analytics. One container that uses your existing PostgreSQL.
+type: application
+# Both follow the version of Plotgres and are set by release-please.
+version: 0.0.0 # x-release-please-version
+appVersion: "0.0.0" # x-release-please-version
+# The pause before a pod stops needs a feature that is on by default since 1.30.
+kubeVersion: ">=1.30.0-0"
+home: https://github.com/Sealos/plotgres
+sources:
+  - https://github.com/Sealos/plotgres
+keywords: [postgresql, analytics, business-intelligence, dashboards, sql]
+annotations:
+  artifacthub.io/license: LicenseRef-Apache-2.0-with-Commons-Clause

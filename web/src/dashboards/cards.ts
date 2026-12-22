@@ -53,7 +53,7 @@ export function toDashboardInput(details: DashboardDetails, cards: readonly Edit
  * The cards to save over a newer version of the dashboard. Those that someone else
  * removed are added again, except the ones whose content this person cannot see.
  */
-export function rebase(cards: readonly EditedCard[], newest: Dashboard): readonly EditedCard[] {
+export function rebase(cards: readonly EditedCard[], newest: Pick<Dashboard, "cards">): readonly EditedCard[] {
   const known = new Set(newest.cards.map(({ id }) => id));
   return cards.flatMap((card) => {
     if (card.id === undefined || known.has(card.id)) {

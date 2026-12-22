@@ -6,6 +6,10 @@ Plotgres is a lightweight, self-hosted business intelligence platform for teams 
 
 **Status:** early development. Progress is tracked in [issue #1](https://github.com/Sealos/plotgres/issues/1).
 
+The website has an introduction and the documentation: <https://sealos.github.io/plotgres/>. To try Plotgres, see [docs/installation.md](docs/installation.md).
+
+To install it on Kubernetes, see [docs/kubernetes.md](docs/kubernetes.md).
+
 To work on it, see [docs/development.md](docs/development.md).
 
 ## Licence

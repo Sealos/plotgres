@@ -1,10 +1,10 @@
 import { useState } from "react";
-import { useNavigate } from "react-router";
 
 import { toFormErrors } from "../api/failures";
 import type { Dashboard } from "../api/types";
+import { useLatest, usePageNavigate } from "../app/late";
 import { useSession } from "../session/session";
-import { Button, Dialog, Form, type FormErrors, requireFields, Select, TextArea, TextField, textOf } from "../ui";
+import { Button, Dialog, Form, type FormErrors, FormFields, requireFields, Select, TextArea, TextField, textOf, useToast } from "../ui";
 
 export interface DashboardDetails {
   name: string;
@@ -15,16 +15,27 @@ export interface DashboardDetails {
 /** Creates an empty dashboard and opens it for editing. */
 export function DashboardDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { api } = useSession();
-  const navigate = useNavigate();
+  const navigate = usePageNavigate();
+  const toast = useToast();
+  const creation = useLatest();
   return (
     <DashboardDetailsDialog
       open={open}
       title="New dashboard"
       confirmLabel="Create dashboard"
       details={{ name: "", description: "", refresh_seconds: null }}
-      onClose={onClose}
+      onClose={() => {
+        creation.stop();
+        onClose();
+      }}
       onSubmit={async (details) => {
-        const { id } = await api.request<Dashboard>("/api/dashboards", { method: "POST", body: { ...details, cards: [] } });
+        const signal = creation.begin();
+        const { id, name } = await api.request<Dashboard>("/api/dashboards", { method: "POST", body: { ...details, cards: [] } });
+        if (signal.aborted) {
+          // The dialog was closed meanwhile, so the person does something else now.
+          toast("success", `${name} was created.`);
+          return;
+        }
         onClose();
         await navigate(`/dashboards/${id}/edit`);
       }}
@@ -93,15 +104,17 @@ function DetailsForm({ details, confirmLabel, onSubmit, onClose }: Omit<DetailsD
       validate={(values) => requireFields(values, { name: "Give the dashboard a name, for example Sales." })}
       onSubmit={(values) => { void submit(values); }}
     >
-      <TextField name="name" label="Name" autoComplete="off" defaultValue={details.name} data-autofocus />
-      <TextArea name="description" label="Description" optional rows={2} defaultValue={details.description} />
-      <Select
-        name="refresh"
-        label="Refresh automatically"
-        defaultValue={String(current ?? 0)}
-        options={[{ value: "0", label: "Never" }, ...options.map(({ seconds, label }) => ({ value: String(seconds), label }))]}
-        hint="While somebody looks at it. Each refresh runs every query again."
-      />
+      <FormFields saving={pending}>
+        <TextField name="name" label="Name" autoComplete="off" defaultValue={details.name} data-autofocus />
+        <TextArea name="description" label="Description" optional rows={2} defaultValue={details.description} />
+        <Select
+          name="refresh"
+          label="Refresh automatically"
+          defaultValue={String(current ?? 0)}
+          options={[{ value: "0", label: "Never" }, ...options.map(({ seconds, label }) => ({ value: String(seconds), label }))]}
+          hint="While somebody looks at it. Each refresh runs every query again."
+        />
+      </FormFields>
       <div>
         <Button type="submit" variant="primary" pending={pending}>{confirmLabel}</Button>{" "}
         <Button variant="quiet" onClick={onClose}>Cancel</Button>
