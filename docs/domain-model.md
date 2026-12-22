@@ -63,7 +63,7 @@ All tables live in the `plotgres` schema of the metadata database. Primary keys 
 | `dashboard_filters` | dashboard_id, position, name, label, type, default_value |
 | `filter_mappings` | filter_id, card_id, parameter_name |
 | `share_links` | dashboard_id, token_hash, created_by, expires_at, revoked_at |
-| `executions` | user_id or share_link_id, connection_id, question_id, sql, status, sqlstate, row_count, duration, started_at |
+| `executions` | user_id or share_link_id, connection_id, question_id, kind, sql, status, sqlstate, row_count, duration, started_at |
 | `audit_events` | actor_id, action, target_type, target_id, target_name, ip_address, occurred_at |
 | `instance_settings` | one row: public_links_enabled, retention periods, setup_token_hash |
 
@@ -93,8 +93,9 @@ The effective access level of a user on a connection is the grant if there is on
 | Browse the schema, preview rows, run and save builder questions, see the SQL generated from them | editor with `explore` |
 | Write, run, explain and save SQL; see the SQL of a SQL question; convert a builder question to SQL | editor with `sql` |
 | Delete a question | editor with the level needed to edit it |
-| Create, arrange and delete dashboards | editor |
-| Add a question to a dashboard, or map a filter to it | editor with `view` on the question's connection |
+| Create, rename and delete dashboards; arrange, retitle and remove cards; edit text cards | editor |
+| Add a question to a dashboard | editor with `view` on the question's connection |
+| Add, change, map or delete a filter | editor with `view` on the connection of every card the filter is or becomes mapped to |
 | Open a dashboard | any user |
 | See a dashboard's cards | `view` on each card's connection; other cards show "no access" |
 | Create a share link | editor with `view` on every connection of the dashboard, when public links are enabled |
@@ -105,12 +106,12 @@ Further rules:
 
 - Resources a user cannot access answer `404`, the same as missing ones. `403` is used only when the user can see a resource but not perform the operation.
 - Editing a question needs the level for its kind on both its current and its new connection. Any such editor may edit it, not only its author.
-- History shows the SQL of an execution only if the user could see that SQL now. Otherwise the entry shows the question's name.
+- History shows the SQL of an execution only if the user's current level allows it for that execution's `kind`: `explore` for builder runs, `sql` for SQL runs. The question's name is shown only with `view`. Otherwise the entry shows just its time, duration and outcome.
 - Every request through a share link checks that public links are enabled, the link is active, and its creator is still an active editor or administrator. Turning the setting off therefore stops existing links.
 - A share link runs with its creator's current access. If the creator loses access to a connection, its cards stop working.
 - Changing what a shared dashboard shows requires access to the data involved, so nobody can use another person's link to publish data they cannot see. The editor shows when a dashboard is public.
 - Cards on a connection that exposes the user's identity are never shown through a share link, because there is no user whose rows they could show.
-- Identical concurrent queries are merged only for the same user, so row-level security cannot leak rows between users.
+- Identical concurrent queries, with the same parameter values, are merged only for the same user or the same share link, so row-level security cannot leak rows between users.
 
 ## MVP acceptance
 

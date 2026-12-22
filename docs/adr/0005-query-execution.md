@@ -8,11 +8,11 @@ Users run arbitrary SQL. Results may be huge, queries may run forever, and SQL t
 
 ## Decision
 
-- Use the extended query protocol, which accepts one statement per request. Parameters are always bound, with explicit types.
+- Use the extended query protocol, which accepts one statement per request. Parameters are always bound. Their declared type validates the input, but PostgreSQL infers the type it binds: declaring `text` makes a comparison with a `uuid` column fail, and `numeric` prevents the use of an `int8` index.
 - Use unnamed statements through pgx's low-level `pgconn` interface. The default pgx mode caches named statements, which `DISCARD ALL` removes on the server, so the next run would fail.
 - Run inside `BEGIN READ ONLY` with `statement_timeout`, `lock_timeout` and `idle_in_transaction_session_timeout`, then roll back and `DISCARD ALL` before reuse. A connection that cannot be reset is closed.
 - Stream rows to the browser as they arrive, up to the row and byte limits. The result says when it was truncated.
-- Cancel with PostgreSQL's own cancel protocol, on request and when the client disconnects. The query context must be cancelled before the rows are closed, because closing them first reads the rest of the result.
+- Cancel with PostgreSQL's own cancel protocol, on request and when the client disconnects. A merged query is cancelled only when its last reader leaves. The query context must be cancelled before the rows are closed, because closing them first reads the rest of the result.
 - Bound concurrent queries per connection, per user and per dashboard, so opening a large dashboard does not flood the database. Extra requests wait briefly, then fail with a clear message.
 - Set `application_name` to identify Plotgres and the execution, so a database administrator can trace a query in `pg_stat_activity` back to its history entry.
 - Set `DateStyle`, `IntervalStyle`, `bytea_output`, `extra_float_digits` and `client_encoding` for each transaction, because servers and roles can change them and they alter text results. The time zone is a connection setting shown to the user.
@@ -29,5 +29,5 @@ Plotgres does not parse SQL to decide whether it is allowed.
 ## Consequences
 
 - Read-only transactions do not stop every side effect: functions that reach outside the transaction can still act. The database role is the real boundary, so Plotgres recommends a read-only role.
-- A role that is not a superuser can still run shell commands on the database server inside a read-only transaction, if it belongs to `pg_execute_server_program`. This was confirmed on PostgreSQL 18. Testing a connection therefore warns when the role can write, is a superuser, or belongs to `pg_execute_server_program`, `pg_write_server_files` or `pg_read_server_files`.
+- A role that is not a superuser can still run shell commands on the database server inside a read-only transaction, if it belongs to `pg_execute_server_program`. This was confirmed on PostgreSQL 18. Testing a connection therefore warns when the role, or any role it can switch to, can write, is a superuser, or belongs to `pg_execute_server_program`, `pg_write_server_files` or `pg_read_server_files`.
 - Paging through a large table means another query. Export covers full results.

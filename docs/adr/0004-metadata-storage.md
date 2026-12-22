@@ -22,4 +22,6 @@ Definitions use typed columns and child tables, not JSON.
 - One backup covers everything except the encryption key.
 - Downgrading requires restoring a backup.
 - The metadata role needs to own its schema. Data connections should use a different, read-only role.
-- A data role that can read the metadata schema would expose password hashes to anyone who writes SQL. `pg_read_all_data` and superuser include that access. Plotgres refuses to save a connection whose role can read a Plotgres metadata schema.
+- A data role that can read the metadata schema would expose password hashes to anyone who writes SQL. `pg_read_all_data` and superuser include that access. Plotgres refuses to use a connection whose role can read a Plotgres metadata schema.
+- That check runs whenever a pooled connection is opened, not only on save, because grants change. It covers table and column privileges, for the role itself and for every role it can switch to with `SET ROLE`. A single `SELECT` can switch roles and read a table through `query_to_xml`, so checking only the current role is not enough.
+- When the data connection is on the same server as the metadata, compared by system identifier, membership in `pg_execute_server_program`, `pg_read_server_files` or `pg_write_server_files` is also refused, because it reaches the metadata through the file system.
