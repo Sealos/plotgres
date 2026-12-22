@@ -53,6 +53,11 @@ SQL contains `{{name}}`. Strings, quoted identifiers, dollar quoting and comment
 - The body of `/api/connections/{id}/run` is `{"sql", "parameters", "values"}`. For a saved question or a card it is `{"values"}`, or `{}`.
 
 ## Result stream
+- A value is sent to PostgreSQL once for each place that uses it, so there are limits, also when a question is saved:
+  - 100 parameters and 1,000 places in the SQL, otherwise 422 `invalid_placeholder`;
+  - 1,000,000 bytes for the values of all places together, otherwise 422 `parameter_values_too_large`;
+  - 50,000 bytes for all default values together, otherwise 422 `invalid_parameters`.
+
 
 The `run` routes answer with `application/x-ndjson`: one JSON value in each line.
 

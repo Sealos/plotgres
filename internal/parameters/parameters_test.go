@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -218,5 +219,65 @@ func TestBind(t *testing.T) {
 		if _, err := template.Bind(declared, test.values); code(err) != test.want {
 			t.Errorf("%s: %v, want %s", name, err, test.want)
 		}
+	}
+}
+
+// One value can be used in many places, and is sent once for each of them.
+func TestSizeIsLimited(t *testing.T) {
+	places := func(count int) string { return "SELECT '' IN (" + strings.Repeat("{{a}},", count-1) + "{{a}})" }
+	allocated := func(f func()) uint64 {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		f()
+		runtime.ReadMemStats(&after)
+		return after.TotalAlloc - before.TotalAlloc
+	}
+	used := allocated(func() {
+		if _, err := Parse(places(16_000)); code(err) != "invalid_placeholder" || !strings.Contains(err.Error(), "1000 places") {
+			t.Errorf("too many places: %v", err)
+		}
+	})
+	if used > 1<<20 {
+		t.Errorf("refusing the places took %d bytes", used)
+	}
+
+	template, err := Parse(places(maxPlaces))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fits, tooLong := strings.Repeat("x", maxBoundBytes/maxPlaces), strings.Repeat("x", maxBoundBytes/maxPlaces+1)
+	declared := []Parameter{{Name: "a", Type: Text}}
+	if _, err := template.Bind(declared, Values{"a": &fits}); err != nil {
+		t.Errorf("the largest value: %v", err)
+	}
+	used = allocated(func() {
+		if _, err := template.Bind(declared, Values{"a": &tooLong}); code(err) != "parameter_values_too_large" || !strings.Contains(err.Error(), "1000000 bytes") {
+			t.Errorf("too large a value: %v", err)
+		}
+	})
+	if used > 64<<10 {
+		t.Errorf("refusing the value took %d bytes", used)
+	}
+
+	// A question that cannot run with its own defaults is not saved.
+	declared[0].DefaultValue = &fits
+	if err := template.Check(declared); err != nil {
+		t.Errorf("the largest default: %v", err)
+	}
+	declared[0].DefaultValue = &tooLong
+	if err := template.Check(declared); code(err) != "parameter_values_too_large" {
+		t.Errorf("too large a default: %v", err)
+	}
+	long := strings.Repeat("x", maxValueLength)
+	declared = nil
+	for _, name := range []string{"a", "b", "c", "d", "e"} {
+		declared = append(declared, Parameter{Name: name, Type: Text, DefaultValue: &long})
+	}
+	if err := (Template{}).Check(declared); err != nil {
+		t.Errorf("the largest defaults: %v", err)
+	}
+	declared = append(declared, Parameter{Name: "f", Type: Text, DefaultValue: text("x")})
+	if err := (Template{}).Check(declared); code(err) != "invalid_parameters" || !strings.Contains(err.Error(), "50000 bytes") {
+		t.Errorf("too many defaults: %v", err)
 	}
 }

@@ -103,7 +103,7 @@ func (t Template) Check(declared []Parameter) error {
 	if len(declared) > maxCount {
 		return server.Invalid("invalid_parameters", fmt.Sprintf("There can be at most %d parameters.", maxCount))
 	}
-	names := map[string]bool{}
+	names, defaults, defaultBytes := map[string]bool{}, Values{}, 0
 	for _, p := range declared {
 		switch _, known := expected[p.Type]; {
 		case len(p.Name) > maxNameLength || !validName.MatchString(p.Name):
@@ -121,6 +121,8 @@ func (t Template) Check(declared []Parameter) error {
 			if err := p.checkValue(*p.DefaultValue); err != nil {
 				return err
 			}
+			defaults[p.Name] = p.DefaultValue
+			defaultBytes += len(*p.DefaultValue)
 		}
 	}
 	for _, name := range t.Names {
@@ -128,7 +130,10 @@ func (t Template) Check(declared []Parameter) error {
 			return server.Invalid("undeclared_parameter", fmt.Sprintf("The SQL uses {{%s}}, which is not declared as a parameter.", name))
 		}
 	}
-	return nil
+	if defaultBytes > maxDefaultBytes {
+		return server.Invalid("invalid_parameters", fmt.Sprintf("The default values of all parameters can have at most %d bytes together.", maxDefaultBytes))
+	}
+	return t.checkSize(defaults)
 }
 
 // Bind returns the statements to try, in this order. The template must have been
@@ -161,6 +166,9 @@ func (t Template) Bind(declared []Parameter, values Values) ([]Statement, error)
 			unknown := strings.ToValidUTF8(name[:min(len(name), maxNameLength)], "")
 			return nil, server.Invalid("unknown_parameter", fmt.Sprintf("There is no parameter named %q.", unknown))
 		}
+	}
+	if err := t.checkSize(resolved); err != nil {
+		return nil, err
 	}
 	statements := []Statement{t.statement(resolved, false)}
 	if len(t.places) > len(t.Names) {
