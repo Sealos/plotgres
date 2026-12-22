@@ -36,6 +36,11 @@ it("setup refuses a short password before asking the server", () => {
   expect(onSubmit).toHaveBeenCalledOnce();
 });
 
+it("setup promises nothing about other users, whom no screen can add yet", () => {
+  render(<SetupScreen onSubmit={vi.fn()} />);
+  expect(screen.queryByText(/other users/)).toBeNull();
+});
+
 describe("connection form", () => {
   const stored: ConnectionValues = {
     name: "Shop",
@@ -123,6 +128,24 @@ describe("connection form", () => {
     // null keeps it. An empty text would remove it.
     expect(onTest).toHaveBeenCalledWith({ ...stored, password: null });
     expect(onSave.mock.calls).toMatchObject([[{ password: null }], [{ password: "another" }]]);
+  });
+
+  it("removes the stored password only on request, whatever was typed before", () => {
+    const { onTest, onSave } = setUp({ editing: "with-password" });
+    type("Password", "another");
+    fireEvent.click(screen.getByLabelText("Remove the stored password"));
+    expect(screen.getByLabelText<HTMLInputElement>("Password").disabled).toBe(true);
+    // Nothing is sent elsewhere, so it is not needed again.
+    type("Host", "elsewhere.internal");
+    press("Test connection");
+    press("Save connection");
+    expect(onTest).toHaveBeenCalledWith({ ...stored, host: "elsewhere.internal", password: "" });
+    expect(onSave).toHaveBeenCalledWith({ ...stored, host: "elsewhere.internal", password: "" });
+  });
+
+  it("offers to remove a password only if one is stored", () => {
+    setUp({ editing: "without-password" });
+    expect(screen.queryByLabelText("Remove the stored password")).toBeNull();
   });
 
   it("does not ask for a password that was never stored", () => {
