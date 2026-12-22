@@ -15,6 +15,7 @@ import {
   newColumn,
   removeColumns,
   type TimeBucket,
+  usesOf,
   type WindowFunction,
 } from "./definition";
 import { columnGroups, fieldKey, fieldOf } from "./fields";
@@ -29,10 +30,28 @@ const isCalculated = ({ aggregate }: Column) => aggregate !== "";
 const those = (columns: readonly Column[], accepts: (column: Column) => boolean) =>
   columns.map((column, index) => ({ column, index })).filter(({ column }) => accepts(column));
 
+/** Cannot be the key of a column, whose name is never empty. */
+const allKey = (alias: string) => fieldKey({ alias, column: "" });
+
 /** The columns of a list of rows. */
 export function ColumnsSection() {
-  const { definition, onChange, tables, setOpen } = useBuilding();
+  const { definition, onChange, tables, setOpen, problems } = useBuilding();
   const { columns } = definition;
+  const selected = new Set(columns.map(fieldKey));
+  const groups = columnGroups(definition, tables).map((group) => {
+    const all = allKey(group.label);
+    if (group.options.every(({ key }) => selected.has(key))) {
+      selected.add(all);
+    }
+    return { ...group, options: [{ key: all, label: "All columns" }, ...group.options] };
+  });
+  const toggleAll = (alias: string) => {
+    const without = { ...definition, columns: columns.filter((column) => column.alias !== alias || column.json_path.length > 0), sorts: [] };
+    const added = selected.has(allKey(alias)) ? [] : (tables.table(alias)?.columns ?? []).map(({ name }) => newColumn({ alias, column: name }));
+    onChange(added.slice(0, maxColumns - without.columns.length).reduce(addColumn, without));
+  };
+  // They are at columns that are not shown.
+  const isWrong = problems.some(({ part }) => part.startsWith("columns["));
   // Several values can be inside of one column, so those are not chosen by it alone.
   const plain = (column: Column, key: string) => column.json_path.length === 0 && fieldKey(column) === key;
   return (
@@ -40,19 +59,22 @@ export function ColumnsSection() {
       section="columns"
       title="Columns"
       add="Choose columns"
-      groups={columnGroups(definition, tables)}
+      groups={groups}
       empty="There is no column."
-      selected={new Set(columns.map(fieldKey))}
+      selected={selected}
       onAdd={(key) => {
         setOpen(undefined);
-        if (columns.some((column) => plain(column, key))) {
+        const alias = usesOf(definition).find((use) => allKey(use.alias) === key)?.alias;
+        if (alias !== undefined) {
+          toggleAll(alias);
+        } else if (columns.some((column) => plain(column, key))) {
           onChange(removeColumns(definition, (column) => plain(column, key), tables));
         } else if (columns.length < maxColumns) {
           onChange(addColumn(definition, newColumn(fieldOf(key))));
         }
       }}
     >
-      <details className={styles.columns}>
+      <details className={styles.columns} open={isWrong || undefined}>
         <summary>{`${String(columns.length)} ${columns.length === 1 ? "column" : "columns"}${columns.length === maxColumns ? ", which is the most" : ""}`}</summary>
         <ColumnItems section="columns" accepts={isListed} />
       </details>

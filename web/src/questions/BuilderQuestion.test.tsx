@@ -108,14 +108,14 @@ it("shows the answer of a saved question at once, and once", async () => {
 
 it("waits for a value before it asks, and then follows what is chosen", async () => {
   server.routes[compile] = (body) =>
-    definitionOf(body).filters?.[0]?.operands?.length === 0 ? wrong("filters[0].operands", "The filter must have at least one value.") : works();
+    definitionOf(body).filters?.[0]?.operands?.length === 0 ? wrong("filters[0].operands", "The filter needs at least one value.") : works();
   open(built());
   await settled();
   await pick("Add a filter", /^state/);
   // Nothing is wrong yet: the person has just begun.
   expect(await screen.findByText("Enter a value to apply this filter.")).toBeDefined();
   await waitFor(() => { expect(server.sent(compile)).toHaveLength(2); });
-  expect(screen.queryByText(/must have at least one value/)).toBeNull();
+  expect(screen.queryByText(/needs at least one value/)).toBeNull();
   expect(ran()).toHaveLength(1);
   expect(screen.getByText("Rows of an earlier query")).toBeDefined();
 

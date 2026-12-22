@@ -570,15 +570,15 @@ func (b *compiler) checkOperands(part string, f Filter, option OperatorOption, t
 		}
 	case OneOperand:
 		if count != 1 {
-			wrong = "must be one value"
+			wrong = "needs one value"
 		}
 	case TwoOperands:
 		if count != 2 {
-			wrong = "must be two values"
+			wrong = "needs two values"
 		}
 	case AnyOperands:
 		if count == 0 {
-			wrong = "must have at least one value"
+			wrong = "needs at least one value"
 		}
 	}
 	if wrong != "" {

@@ -112,32 +112,30 @@ export function BuilderQuestion(props: QuestionEditorProps) {
   const result = resultOf(execution);
   const suggestion: NamedChartSpec | undefined = result && suggestChart(result.columns);
 
-  /** Calls `action` if the question can be asked, otherwise shows why not. */
+  /** Calls `action` if the question works as far as it is known, otherwise says why not. */
+  const whenWhole = (action: () => void) => {
+    if (definition === undefined) {
+      toast("error", "Choose a table first.");
+    } else if (compiling.isCurrent && compiled?.sql === null) {
+      toast("error", `The question is not complete. ${compiled.problems[0]?.message ?? ""}`);
+    } else {
+      action();
+    }
+  };
+  /** The same, with the values of the parameters. */
   const whenComplete = (action: (resolved: Asked["values"]) => void) => {
     onConnection(() => {
-      if (definition === undefined) {
-        toast("error", "Choose a table first.");
-        return;
-      }
-      if (compiling.isCurrent && compiled?.sql === null) {
-        toast("error", `The question is not complete. ${compiled.problems[0]?.message ?? ""}`);
-        return;
-      }
-      const resolved = resolveParameters(used, values);
-      setProblems(resolved.ok ? undefined : resolved.problems);
-      if (resolved.ok) {
-        action(resolved.values);
-      }
+      whenWhole(() => {
+        const resolved = resolveParameters(used, values);
+        setProblems(resolved.ok ? undefined : resolved.problems);
+        if (resolved.ok) {
+          action(resolved.values);
+        }
+      });
     });
   };
   const runAgain = () => { whenComplete(run); };
-  const save = () => {
-    if (definition === undefined) {
-      toast("error", "Choose a table first.");
-    } else {
-      editing.save();
-    }
-  };
+  const save = () => { whenWhole(editing.save); };
 
   /** Shows a version without what this person changed. */
   function show(newest: Question) {
