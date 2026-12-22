@@ -6,6 +6,7 @@ import (
 	"net"
 	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -287,6 +288,74 @@ func TestSilentServerDoesNotDelayClosing(t *testing.T) {
 	}
 	if m.pools.open != 0 || len(m.limits.used) != 0 {
 		t.Errorf("left: %d open, %v slots", m.pools.open, m.limits.used)
+	}
+}
+
+// lateServer answers one statement only once it is told to cancel it.
+func lateServer(t *testing.T, part string, row ...string) Connection {
+	t.Helper()
+	canceled := make(chan struct{})
+	var once sync.Once
+	return hostileServer(t, func(sql string, send func(...string) error) bool {
+		if sql == onCancel {
+			once.Do(func() { close(canceled) })
+		}
+		if !strings.Contains(sql, part) {
+			return false
+		}
+		select {
+		case <-canceled:
+		case <-t.Context().Done():
+			return false
+		}
+		if row == nil {
+			return false
+		}
+		_ = send(row...)
+		return true
+	})
+}
+
+// The deadline of the reset passes just as its last statement succeeds.
+func TestSessionIsNotReusedAfterALateReset(t *testing.T) {
+	t.Parallel()
+	m := hostileManager(t)
+	c, err := m.pools.get(t.Context(), lateServer(t, "setseed"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	usable := c.reset()
+	if !c.canceled.Load() {
+		t.Error("no cancel request was sent, so this proves nothing")
+	}
+	if usable {
+		t.Error("a session with a cancel request on its way is reused")
+	}
+	m.pools.put(c, false)
+}
+
+func TestSlowSetupIsATimeout(t *testing.T) {
+	t.Parallel()
+	for name, connection := range map[string]Connection{
+		"access check, finished": lateServer(t, "ROLLBACK"),
+		"settings, stopped":      lateServer(t, "'statement_timeout'", obeyed),
+		"settings, finished":     lateServer(t, "'statement_timeout'"),
+		"statement, stopped":     lateServer(t, onPrepare, obeyed),
+		"statement, finished":    lateServer(t, onPrepare),
+		"type names, stopped":    lateServer(t, "format_type", obeyed),
+		"type names, finished":   lateServer(t, "format_type"),
+		"type names, by a server": hostileServer(t, func(sql string, send func(...string) error) bool {
+			return strings.Contains(sql, "format_type") && send(obeyed) == nil
+		}),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m := hostileManager(t)
+			_, err := m.Execute(t.Context(), Request{ID: "1", Principal: "x", SQL: "SELECT 1", Connection: connection}, nothing{})
+			if failure := new(pgdial.Error); !errors.As(err, &failure) || failure.Category != pgdial.TimedOut {
+				t.Errorf("error = %v (%v)", err, errors.Unwrap(err))
+			}
+		})
 	}
 }
 

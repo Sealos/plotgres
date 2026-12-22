@@ -337,6 +337,9 @@ func (p *pools) connect(ctx context.Context, target pgdial.Target, exposesIdenti
 	err = inspect(ctx, pg, func(ctx context.Context, in inspector) error {
 		return in.refusal(ctx, exposesIdentity, p.metadataSystem)
 	})
+	if err == nil && canceled.Load() {
+		err = ctx.Err() // The request is on its way and would stop the first query.
+	}
 	if err != nil {
 		return nil, accessError(err)
 	}

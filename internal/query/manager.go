@@ -461,6 +461,9 @@ func classifySetup(ctx context.Context, err error) error {
 	setup := new(setupError)
 	server := new(pgconn.PgError)
 	if ctx.Err() == nil && errors.As(err, &setup) && errors.As(err, &server) && !pgdial.Fatal(server) {
+		if server.Code == queryCanceled { // By a timeout of the server.
+			return pgdial.NewError(pgdial.TimedOut, err)
+		}
 		return pgdial.NewError(pgdial.Rejected, err)
 	}
 	return classify(ctx, err)
