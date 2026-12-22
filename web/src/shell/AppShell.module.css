@@ -242,8 +242,13 @@
     padding: 0;
   }
 
-  .header svg {
-    display: none;
+  /* Only the mark fits. The name stays for screen readers. */
+  .home > span > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 
   .create {
@@ -323,8 +328,11 @@
       padding-left: var(--space-4);
     }
 
-    .header svg {
-      display: block;
+    .home > span > span {
+      position: static;
+      width: auto;
+      height: auto;
+      clip-path: none;
     }
 
     .create {

@@ -1,14 +1,17 @@
 import styles from "./Logo.module.css";
 
-/** A P drawn as a plot: its stem is the y axis, its bowl the curve. */
-export function Logo({ size = 24 }: { size?: number }) {
+/** A chart as the top layer of a database. The same drawing as public/icon.svg. */
+export function Logo({ size = 26 }: { size?: number }) {
   return (
     <span className={styles.logo}>
-      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" strokeWidth="2.25" aria-hidden="true">
-        <path d="M7 1.5v21M1.5 18h21M7 4h6.5a5 5 0 0 1 0 10H7" stroke="currentColor" />
-        <circle cx="18.5" cy="9" r="2.75" className={styles.point} />
+      <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
+        <rect width="64" height="64" rx="14" className={styles.tile} />
+        <g className={styles.drawing} strokeWidth="4" strokeLinejoin="round">
+          <path d="M11 29 23 14l9 9 9-12 12 18-21 9z" />
+          <path d="m11 40 21 9.2L53 40v4.7l-21 9.1-21-9.1z" />
+        </g>
       </svg>
-      Plotgres
+      <span>Plotgres</span>
     </span>
   );
 }

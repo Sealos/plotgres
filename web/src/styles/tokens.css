@@ -33,9 +33,6 @@
   --color-link: light-dark(#6b5200, #fbe38e);
   --color-emphasis: light-dark(#2b2618, #fbe38e);
 
-  /* The logo keeps its own colour. */
-  --color-logo-point: light-dark(#a86400, #efae45);
-
   /* Never without an icon or a text. Warnings are orange, to differ from the accent. */
   --color-success: light-dark(#1d6b38, #74cf93);
   --color-success-soft: light-dark(#e2f1e6, #1c3424);

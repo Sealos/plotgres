@@ -8,6 +8,15 @@
   line-height: 1;
 }
 
-.point {
-  fill: var(--color-logo-point);
+.logo > svg {
+  flex: none;
+}
+
+.tile {
+  fill: var(--color-accent);
+}
+
+.drawing {
+  fill: var(--color-on-accent);
+  stroke: var(--color-on-accent);
 }
