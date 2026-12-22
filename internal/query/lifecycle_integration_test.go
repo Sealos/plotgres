@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -208,9 +207,10 @@ func TestCancelByIdentifier(t *testing.T) {
 	}
 }
 
-// lateProxy forwards connections to the test server. It accepts cancel requests
-// at once, as a connection pooler may, but delivers them later.
-func (d *database) lateProxy(delay time.Duration) (port uint16, delivered *atomic.Int32) {
+// heldCancels forwards connections to the test server. It accepts cancel requests
+// at once, as a connection pooler may, but hands them to the test, which delivers
+// them by calling them. They return once the server has acted on the request.
+func (d *database) heldCancels() (port uint16, requests <-chan func()) {
 	d.t.Helper()
 	server := net.JoinHostPort(d.conn.Target.Host, fmt.Sprint(d.conn.Target.Port))
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -218,7 +218,7 @@ func (d *database) lateProxy(delay time.Duration) (port uint16, delivered *atomi
 		d.t.Fatal(err)
 	}
 	d.t.Cleanup(func() { _ = listener.Close() })
-	delivered = new(atomic.Int32)
+	held := make(chan func(), 10)
 	forward := func(client net.Conn) {
 		defer func() { _ = client.Close() }()
 		start := make([]byte, 8)
@@ -227,14 +227,21 @@ func (d *database) lateProxy(delay time.Duration) (port uint16, delivered *atomi
 		}
 		if binary.BigEndian.Uint32(start[4:]) == 80877102 { // CancelRequest
 			rest := make([]byte, binary.BigEndian.Uint32(start)-8)
-			_, _ = io.ReadFull(client, rest)
-			_ = client.Close()
-			time.Sleep(delay)
-			if upstream, err := net.Dial("tcp", server); err == nil {
-				_, _ = upstream.Write(append(start, rest...))
+			if _, err := io.ReadFull(client, rest); err != nil {
+				return
+			}
+			held <- func() {
+				d.t.Helper()
+				upstream, err := net.Dial("tcp", server)
+				if err != nil {
+					d.t.Fatal(err)
+				}
+				defer func() { _ = upstream.Close() }()
+				if _, err := upstream.Write(append(start, rest...)); err != nil {
+					d.t.Fatal(err)
+				}
+				// The server closes the connection after it signalled the session.
 				_, _ = io.Copy(io.Discard, upstream)
-				_ = upstream.Close()
-				delivered.Add(1)
 			}
 			return
 		}
@@ -256,43 +263,84 @@ func (d *database) lateProxy(delay time.Duration) (port uint16, delivered *atomi
 			go forward(client)
 		}
 	}()
-	return uint16(listener.Addr().(*net.TCPAddr).Port), delivered
+	return uint16(listener.Addr().(*net.TCPAddr).Port), held
+}
+
+// blockedBy is an expression that waits, without a limit, until the
+// administrator's session releases an advisory lock.
+func blockedBy(lock int) string {
+	return fmt.Sprintf("set_config('lock_timeout', '0', true) || pg_advisory_xact_lock(%d)::text", lock)
+}
+
+// awaitBlocked waits until the execution waits for such a lock.
+func (d *database) awaitBlocked(id string, done <-chan error) {
+	d.t.Helper()
+	blocked := "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE wait_event = 'advisory' AND application_name = 'plotgres " + id + "')"
+	for deadline := time.Now().Add(20 * time.Second); d.scalar(blocked) != "t"; {
+		select {
+		case err := <-done:
+			d.t.Fatalf("the query ended before its lock was released: %v", err)
+		case <-time.After(10 * time.Millisecond):
+		}
+		if time.Now().After(deadline) {
+			d.t.Fatal("the query does not wait for its lock")
+		}
+	}
 }
 
 // A cancel request arrives while the next query runs. The first query either
 // ended by itself just after it was cancelled, or was cut at the row limit.
 func TestLateCancelDoesNotHitTheNextQuery(t *testing.T) {
 	t.Parallel()
-	d := newDatabase(t)
-	port, delivered := d.lateProxy(700 * time.Millisecond)
-	d.conn.Target.Host, d.conn.Target.Port = "127.0.0.1", port
-	for name, first := range map[string]func(m *Manager, r Request){
-		"cancelled": func(m *Manager, r Request) {
-			r.SQL = "SELECT pg_sleep(0.4)"
+	const firstLock, nextLock = 1, 2
+	for name, first := range map[string]func(t *testing.T, d *database, m *Manager) (done <-chan error){
+		"cancelled": func(t *testing.T, d *database, m *Manager) <-chan error {
+			r := unlimited(d.request("SELECT " + blockedBy(firstLock)))
 			done := background(t.Context(), m, r, new(table))
-			d.awaitActive(r.ID)
+			d.awaitBlocked(r.ID, done)
 			if !m.Cancel(r.ID) {
 				t.Error("nothing was cancelled")
 			}
-			_ = wait(t, done)
+			return done
 		},
-		"truncated": func(m *Manager, r Request) {
-			r.SQL, r.Connection.RowLimit = "SELECT generate_series(1, 200000)", 10
-			if _, summary, err := execute(t, m, r); err != nil || summary.Truncation != TruncatedRows {
+		"truncated": func(t *testing.T, d *database, m *Manager) <-chan error {
+			// It cannot end before it is cut, because its last row waits.
+			r := unlimited(d.request("SELECT i, CASE i WHEN 10000 THEN " + blockedBy(firstLock) + " END FROM generate_series(1, 10000) i"))
+			r.Connection.RowLimit = 10
+			_, summary, err := execute(t, m, r)
+			if err != nil || summary.Truncation != TruncatedRows {
 				t.Errorf("%+v, %v", summary, err)
 			}
+			done := make(chan error, 1)
+			done <- err
+			return done
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			delivered.Store(0)
+			d := newDatabase(t)
+			port, cancels := d.heldCancels()
+			d.conn.Target.Host, d.conn.Target.Port = "127.0.0.1", port
 			m := newManager(t, nil)
 			value(t, m, d.request("SELECT 1"))
-			first(m, d.request(""))
-			if _, _, err := execute(t, m, d.request("SELECT pg_sleep(2)")); err != nil {
-				t.Errorf("the next query: %v", err)
+			d.exec(fmt.Sprintf("SELECT pg_advisory_lock(%d), pg_advisory_lock(%d)", firstLock, nextLock))
+
+			done := first(t, d, m)
+			var deliver func()
+			select {
+			case deliver = <-cancels:
+			case <-time.After(30 * time.Second):
+				t.Fatal("no cancel request was sent")
 			}
-			if delivered.Load() != 1 {
-				t.Errorf("%d cancel requests arrived, so this proves nothing", delivered.Load())
+			d.exec(fmt.Sprintf("SELECT pg_advisory_unlock(%d)", firstLock))
+			_ = wait(t, done)
+
+			next := unlimited(d.request("SELECT " + blockedBy(nextLock)))
+			nextDone := background(t.Context(), m, next, new(table))
+			d.awaitBlocked(next.ID, nextDone)
+			deliver()
+			d.exec(fmt.Sprintf("SELECT pg_advisory_unlock(%d)", nextLock))
+			if err := wait(t, nextDone); err != nil {
+				t.Errorf("the next query: %v", err)
 			}
 		})
 	}
