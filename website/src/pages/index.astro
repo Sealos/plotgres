@@ -16,8 +16,8 @@ const issue = (number: number) => `${repository}/issues/${number}`;
 
 const audience = [
   ["Developers", "Write SQL with parameters and suggestions, read the query plan, and keep the result as a chart. Run one container next to the database you already have."],
-  ["Analysts", "Save questions, arrange them on a dashboard, and let it refresh by itself. Export a result as CSV. You need SQL for a new question."],
-  ["People who do not write SQL", "Open the dashboards and questions of others, enter other values, and see the answer of this moment. A form to ask new questions without SQL is planned."],
+  ["Analysts", "Save questions, arrange them on a dashboard, and let it refresh by itself. Export a result as CSV. Ask with SQL or without it."],
+  ["People who do not write SQL", "Open the dashboards and questions of others, enter other values, and see the answer of this moment. Or choose a table, then filter and summarize it. Plotgres writes the SQL."],
 ];
 
 const design = [
@@ -154,6 +154,7 @@ const start = example("installation.md", "docker compose up");
         <h3>Ask</h3>
         <ul>
           <li>Connect PostgreSQL databases, with a test that warns about roles that can do too much.</li>
+          <li>Build questions from tables, with filters, groups and joins, without SQL.</li>
           <li>Write SQL with suggestions, parameters and formatting. Cancel a query that takes too long.</li>
           <li>Read query plans, find earlier queries, and export results as CSV.</li>
         </ul>
@@ -169,7 +170,6 @@ const start = example("installation.md", "docker compose up");
       <div>
         <h3>Missing</h3>
         <ul>
-          <li>A <a href={issue(12)}>visual query builder</a>: today you need SQL for a new question.</li>
           <li>Grouping, legend and labels <a href={issue(13)}>of charts</a>, and filters <a href={issue(14)}>of dashboards</a>.</li>
           <li>Links for people without an account, email, schedules and alerts.</li>
           <li>Cleaning up the history of queries, which only grows.</li>

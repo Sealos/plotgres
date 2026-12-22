@@ -28,11 +28,26 @@ On a Mac, use ⌘ in place of Ctrl, except for the list of suggestions.
 
 A query is one SQL statement. Plotgres runs it in a read-only transaction, in which PostgreSQL refuses `INSERT`, `UPDATE`, `DELETE` and `CREATE TABLE`. Some functions have effects outside of a transaction, so this is not a full protection. What the role of the connection may do is [the real limit](security.md#a-read-only-role-for-your-data).
 
-SQL and changes to a dashboard that you did not save stay in the browser tab, also after a reload. Values in the fields of parameters do not. All of it is gone when you close the tab, or sign out in it. **Other tabs keep theirs**, so on a computer that you share, close them too.
+Questions and changes to a dashboard that you did not save stay in the browser tab, also after a reload. Values in the fields of parameters do not. All of it is gone when you close the tab, or sign out in it. **Other tabs keep theirs**, so on a computer that you share, close them too.
+
+## Questions without SQL
+
+**Create**, then **Question**, asks for a table and shows its first 1,000 rows. The panel on the left changes the question, from top to bottom, and the answer follows:
+
+- **Table** adds others. Those that a foreign key connects come first. If it says that rows are repeated, counts and sums of the first table can be too high: the place where this happens has a warning.
+- **Filter** keeps the rows that fit. Without a value it does nothing yet.
+- **Summarize** counts and calculates, and **For each** says for what: each country, or each month. A sum can also be shown as a running total, as the change since the period before, or as a percentage. The first calculation replaces the list of rows.
+- **Ask for this value each time**, in a filter, makes a field of it. If the field is empty and has no default, the filter is left out.
+
+If an answer takes more than four seconds, later changes wait until you press **Run**. Ctrl+Enter runs and Ctrl+S saves, as in the SQL editor.
+
+The tab **SQL** shows what Plotgres asks the database. With the level SQL, **Continue in SQL** opens it as a new question, and the first one stays as it is.
+
+If a table or a column was renamed or removed, the question says which one is missing. An editor can open it and choose another.
 
 ## Parameters
 
-Write `{{name}}` where a value goes, without quotes. A field for it appears below the editor. **Parameters**, above the editor, sets its label, type and default. A new parameter is a text and optional.
+In SQL, write `{{name}}` where a value goes, without quotes. A field for it appears below the editor. **Parameters**, above the editor, sets its label, type and default. A new parameter is a text and optional.
 
 - **A parameter is a value.** It cannot be a table, a column or a part of a name. `orders_{{year}}` does not work.
 - **It does nothing inside quotes.** Write `now() - {{days}} * interval '1 day'`, not `interval '{{days}} days'`. To search in a text, write `name ILIKE '%' || {{word}} || '%'`.
@@ -86,8 +101,8 @@ The plan is a table. Each step stands above the steps whose rows it uses. **Own 
 
 ## Your recent queries
 
-The button with the clock lists what you ran, newest first, with the result and the time of each query. Choose one to put its SQL back into the editor. It replaces what is there.
+The button with the clock lists what you ran, newest first, with the result and the time of each query. Choose one to put its SQL back into the editor. It replaces what is there. From a question that is built, it opens as a new one.
 
-- You see only your own queries. Those on a connection where you may not write SQL any more are not in the list.
+- You see only your own queries. Those whose SQL you may not see any more are not in the list.
 - The history has the SQL, but neither the results nor the values of parameters.
 - **It is never cleaned up.** It grows in the database of Plotgres. Do not write secrets into a query.
