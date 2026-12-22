@@ -13,7 +13,7 @@ Two settings are required: the address of its database and the encryption key. I
 | `PLOTGRES_ENCRYPTION_KEY_FILE` | none | Path of a file that contains the key. Set this or the variable above, not both |
 | `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS` | none | Comma-separated keys that can still decrypt, after you [replaced the encryption key](security.md#the-encryption-key) |
 | `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS_FILE` | none | Path of a file that contains them. Set this or the variable above, not both |
-| `PLOTGRES_ALLOWED_HOSTS` | every host | Comma-separated host names, addresses and networks that Plotgres may connect to, for example `db.example.com, 10.0.0.0/8`. Link-local and cloud metadata addresses are refused even if listed |
+| `PLOTGRES_ALLOWED_HOSTS` | every host | Comma-separated host names, addresses and networks that Plotgres may connect to, for example `db.example.com, 10.0.0.0/8`. `0.0.0.0`, link-local and cloud metadata addresses are refused even if listed. See [allowed hosts](#allowed-hosts) |
 | `PLOTGRES_PUBLIC_URL` | none | Address where people open Plotgres, for example `https://plotgres.example.com` |
 | `PLOTGRES_TRUSTED_PROXIES` | none | Comma-separated addresses or networks of your reverse proxies, for example `10.0.0.5, 172.30.0.0/24` |
 | `PLOTGRES_LISTEN_ADDRESS` | `:8080` | Address and port to listen on inside the container |
@@ -65,6 +65,17 @@ Plotgres assumes that people open it with HTTPS. Then `PLOTGRES_PUBLIC_URL` is o
 - **A reverse proxy changes the `Host` header.** Without the setting, Plotgres can take requests of its own page for requests of another site and refuse them. Current browsers send another header that prevents this. Older ones do not.
 
 The address must not have a path. Plotgres cannot run below a path such as `https://example.com/plotgres`.
+
+## Allowed hosts
+
+Without `PLOTGRES_ALLOWED_HOSTS`, administrators can connect every database that Plotgres can reach. With it, only those that the setting lists: exact host names, addresses, and networks such as `10.0.0.0/8`. A listed name is trusted whatever address it leads to.
+
+Two kinds of addresses are special:
+
+- `0.0.0.0`, link-local and multicast addresses, and those where cloud providers keep credentials, are always refused.
+- Other addresses that start with `0.` have to be listed. OrbStack gives such an address to `host.docker.internal`, which leads to your own computer. To connect a database there, set `PLOTGRES_ALLOWED_HOSTS=host.docker.internal`, and add your other databases, separated by commas. A network counts only if it is within `0.0.0.0/8`, so `0.0.0.0/0` is not enough.
+
+If an address is refused, the message tells administrators which one it is and what helps.
 
 ## Trusted proxies
 

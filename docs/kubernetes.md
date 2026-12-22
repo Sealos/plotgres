@@ -118,7 +118,7 @@ Each setting of Plotgres has a value. Those you leave empty are not passed on, s
 | `previousEncryptionKeys.file` | `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS_FILE` | none | Path of a file with those keys |
 | `settings.publicUrl` | `PLOTGRES_PUBLIC_URL` | none | Address where people open Plotgres |
 | `settings.trustedProxies` | `PLOTGRES_TRUSTED_PROXIES` | none | Addresses or networks whose `X-Forwarded-For` is believed |
-| `settings.allowedHosts` | `PLOTGRES_ALLOWED_HOSTS` | every host | Host names, addresses and networks that connections may go to |
+| `settings.allowedHosts` | `PLOTGRES_ALLOWED_HOSTS` | every host | Host names, addresses and networks that connections may go to. [Some addresses](configuration.md#allowed-hosts) have to be listed or are always refused |
 | `settings.exportMaxRows` | `PLOTGRES_EXPORT_MAX_ROWS` | 1000000 | Rows in one CSV export |
 | `settings.exportMaxMegabytes` | `PLOTGRES_EXPORT_MAX_MEGABYTES` | 1000 | Size of one CSV export |
 | `settings.logLevel` | `PLOTGRES_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |

@@ -5,7 +5,6 @@ package pgdial
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net"
 	"net/netip"
 	"slices"
@@ -32,7 +31,8 @@ type Dialer struct {
 }
 
 // NewDialer restricts destinations to exact host names and to networks. Without
-// either, it allows every address except those that are always refused.
+// either, it allows every address except those that are always refused and those
+// in 0.0.0.0/8, which have to be listed.
 func NewDialer(names []string, networks []netip.Prefix) *Dialer {
 	d := &Dialer{
 		networks: networks,
@@ -54,17 +54,22 @@ func normalizeHost(host string) string { return strings.ToLower(strings.TrimSuff
 
 // check returns an error unless address may be contacted for host.
 func (d *Dialer) check(host string, address netip.Addr) error {
-	if refused(address) {
-		return &Error{Category: NotAllowed, err: fmt.Errorf("address %s is always refused", address)}
-	}
-	if len(d.names) == 0 && len(d.networks) == 0 || slices.Contains(d.names, normalizeHost(host)) {
-		return nil
+	if kind := alwaysRefused(address); kind != "" {
+		return &Error{Category: NotAllowed, err: &refusal{host: host, address: address, always: kind}}
 	}
 	address = address.WithZone("").Unmap()
-	if slices.ContainsFunc(d.networks, func(n netip.Prefix) bool { return n.Contains(address) }) {
+	reserved := thisNetwork.Contains(address)
+	unrestricted := len(d.names) == 0 && len(d.networks) == 0
+	if unrestricted && !reserved || slices.Contains(d.names, normalizeHost(host)) {
 		return nil
 	}
-	return &Error{Category: NotAllowed, err: fmt.Errorf("address %s is not in the list of allowed hosts", address)}
+	if slices.ContainsFunc(d.networks, func(n netip.Prefix) bool {
+		// Whoever lists 0.0.0.0/0 means every ordinary address, not these.
+		return n.Contains(address) && (!reserved || n.Bits() >= thisNetwork.Bits())
+	}) {
+		return nil
+	}
+	return &Error{Category: NotAllowed, err: &refusal{host: host, address: address, reserved: reserved, listed: !unrestricted}}
 }
 
 // resolve returns the addresses of host. One bad address refuses them all,

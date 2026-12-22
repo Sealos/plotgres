@@ -40,7 +40,7 @@ const tlsHints: Record<TlsMode, string> = {
 export const accessLevels: readonly { value: AccessLevel; label: string }[] = [
   { value: "none", label: "None: only users with a grant" },
   { value: "view", label: "View: open and run saved questions" },
-  { value: "explore", label: "Explore: also browse tables and build questions" },
+  { value: "explore", label: "Explore: also browse tables" },
   { value: "sql", label: "SQL: also write their own queries" },
 ];
 
@@ -255,8 +255,7 @@ export function ConnectionForm({
               defaultChecked={initial.exposeUserIdentity}
               hint={
                 <>
-                  For row-level security. Policies can read the user from <code>plotgres.user</code>. Cards on this
-                  connection are then hidden in share links.
+                  For row-level security. Policies can read the user from <code>plotgres.user</code>.
                 </>
               }
             />

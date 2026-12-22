@@ -32,6 +32,16 @@ func inUse(questions int) error {
 	return &server.APIError{Status: http.StatusConflict, Code: "connection_in_use", Message: message}
 }
 
+// FailureFor is Failure for the person who asks. Administrators also learn why
+// an address is refused, which others must not: it reveals what a name leads to.
+func FailureFor(user server.User, err error) *server.APIError {
+	known := Failure(err)
+	if dial := new(pgdial.Error); known != nil && user.Role == server.RoleAdministrator && errors.As(err, &dial) {
+		known.Message = sentence(dial.Detail())
+	}
+	return known
+}
+
 // Failure explains why a connection could not be used. It returns nil for other
 // errors.
 func Failure(err error) *server.APIError {

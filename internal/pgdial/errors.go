@@ -3,7 +3,9 @@ package pgdial
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
+	"net/netip"
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -59,6 +61,44 @@ func (e *Error) Error() string { return messages[e.Category] }
 
 // Unwrap returns the cause.
 func (e *Error) Unwrap() error { return e.err }
+
+// Detail is Error for administrators. It also says why an address is refused and
+// what helps, which reveals the address that a name leads to.
+func (e *Error) Detail() string {
+	if why := new(refusal); errors.As(e.err, &why) {
+		return e.Error() + ": " + why.Error()
+	}
+	return e.Error()
+}
+
+// refusal says which address is refused and why.
+type refusal struct {
+	host    string
+	address netip.Addr
+	// always is the kind of an address that no setting allows. Any other has to be
+	// listed, because it is reserved or because there is a list.
+	always           string
+	reserved, listed bool
+}
+
+func (r *refusal) Error() string {
+	subject, destination := r.host+" leads to "+r.address.String()+", which is", r.host+" or "+r.address.String()
+	if _, err := netip.ParseAddr(r.host); err == nil {
+		subject, destination = r.address.String()+" is", r.address.String()
+	}
+	if r.always != "" {
+		return fmt.Sprintf("%s %s. No setting allows it, so enter another host", subject, r.always)
+	}
+	reason := "not in the list PLOTGRES_ALLOWED_HOSTS"
+	if r.reserved {
+		reason = fmt.Sprintf("in the reserved network %s", thisNetwork)
+	}
+	if r.listed {
+		return fmt.Sprintf("%s %s. To allow it, add %s to PLOTGRES_ALLOWED_HOSTS", subject, reason, destination)
+	}
+	return fmt.Sprintf("%s %s. To allow it, set PLOTGRES_ALLOWED_HOSTS to %s. "+
+		"Plotgres then connects only to what this setting lists, so list your other databases too", subject, reason, destination)
+}
 
 // Categorize turns an error from pgconn.ConnectConfig into an Error.
 func Categorize(err error) *Error {
