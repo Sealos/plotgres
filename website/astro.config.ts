@@ -40,6 +40,7 @@ export default defineConfig({
           borderColor: "var(--color-border)",
           codeBackground: "var(--color-sunken)",
           codeFontFamily: "var(--font-mono)",
+          frames: { frameBoxShadowCssValue: "none" },
         },
       },
       head: [
