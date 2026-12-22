@@ -1,0 +1,11 @@
+.end {
+  color: var(--color-text-muted);
+}
+
+.end:not(:empty) {
+  margin-top: var(--space-3);
+}
+
+.end:focus {
+  outline: none;
+}

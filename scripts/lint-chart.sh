@@ -92,6 +92,7 @@ refuses 'a probe that Kubernetes refuses' 'successThreshold' "${minimal[@]}" --s
 refuses 'an unknown field of a network rule' 'namespaceselector' "${minimal[@]}" --set 'networkPolicy.enabled=true,networkPolicy.ingressFrom[0].namespaceselector.a=b'
 refuses 'a misspelled setting' 'publicURL' "${minimal[@]}" --set settings.publicURL=https://plotgres.example.com
 refuses 'an unknown value' 'autoscaling' "${minimal[@]}" --set autoscaling.enabled=true
+refuses 'a history of no days' 'historyDays' "${minimal[@]}" --set settings.historyDays=0
 refuses 'an unknown log level' 'logLevel' "${minimal[@]}" --set settings.logLevel=verbose
 refuses 'a setting in extraEnv' 'Use the value settings.logLevel instead' "${minimal[@]}" --set 'extraEnv[0].name=PLOTGRES_LOG_LEVEL,extraEnv[0].value=debug'
 refuses 'a variable twice in extraEnv' 'contains A twice' "${minimal[@]}" --set 'extraEnv[0].name=A,extraEnv[1].name=A'
@@ -104,6 +105,7 @@ contains 'encodes the database user and name' \
 contains 'puts brackets around IPv6 addresses' '@[fd00::1]:5432/' "${minimal[@]}" --set database.url=,database.host=fd00::1
 contains 'quotes the names of Secrets' 'key: "1"' "${minimal[@]}" --set database.url=,database.existingSecret.name=a --set-string database.existingSecret.key=1
 contains 'writes large numbers in full' '"2000000"' "${full[@]}"
+contains 'writes a large history in full' '"3000000"' "${full[@]}"
 contains 'the port follows the listen address' 'containerPort: 9000' "${full[@]}"
 contains 'pins the image by digest' 'plotgres:1.2.3@sha256:0123' "${full[@]}"
 

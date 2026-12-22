@@ -22,6 +22,9 @@ const (
 	WarnReadFiles      WarningCode = "read_server_files"
 	WarnWriteFiles     WarningCode = "write_server_files"
 	WarnWrite          WarningCode = "write"
+	// WarnReadAll means that nothing is hidden from the role, also no table that is
+	// created later. A superuser has its own warning.
+	WarnReadAll WarningCode = "read_all_data"
 	// WarnReplication means that the role can read every change to the database
 	// by logical decoding, and create replication slots that fill its disk.
 	WarnReplication WarningCode = "replication"
@@ -159,11 +162,12 @@ var (
 		firstRole(memberOf("pg_read_server_files")+" OR "+runsFileFunctions) + ", " +
 		firstRole(memberOf("pg_write_server_files")) + ", " +
 		firstRole("r.rolsuper OR "+memberOf("pg_write_all_data")+" OR "+writesTables) + ", " +
+		firstRole("NOT r.rolsuper AND "+memberOf("pg_read_all_data")) + ", " +
 		firstRole("r.rolsuper OR r.rolreplication") + ", " +
 		firstRole(ownsUnforcedTables)
 
 	// In the order of the columns of warningSQL.
-	warningCodes = []WarningCode{WarnSuperuser, WarnExecuteProgram, WarnReadFiles, WarnWriteFiles, WarnWrite, WarnReplication, WarnRLSOwner}
+	warningCodes = []WarningCode{WarnSuperuser, WarnExecuteProgram, WarnReadFiles, WarnWriteFiles, WarnWrite, WarnReadAll, WarnReplication, WarnRLSOwner}
 )
 
 // inspector examines one open connection inside a read-only transaction.

@@ -23,6 +23,9 @@ settings:
   allowedHosts: [db.example.com, 10.1.0.0/16]
   exportMaxRows: 2000000
   exportMaxMegabytes: 500
+  historyDays: 30
+  historyMaxRows: 3000000
+  auditDays: 730
   logLevel: debug
   listenAddress: ":9000"
 extraEnv:

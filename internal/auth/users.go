@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/mail"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -17,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/Sealos/plotgres/internal/audit"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
 )
@@ -202,12 +204,20 @@ func (s *Service) createUser(w http.ResponseWriter, r *http.Request) {
 			passwordHash = &hash
 		}
 		return s.asAdministrator(r, func(tx pgx.Tx, _ []string) error {
-			if created.userBody, err = insertUser(ctx, tx, account, passwordHash); err != nil || passwordHash != nil {
+			if created.userBody, err = insertUser(ctx, tx, account, passwordHash); err != nil {
+				return err
+			}
+			role := string(created.Role)
+			err := recordOn(ctx, tx, audit.UserCreated, created.ID, created.Name, audit.Change{Field: "role", New: &role})
+			if err != nil || passwordHash != nil {
 				return err
 			}
 			link, err := createPasswordLink(ctx, tx, created.ID)
+			if err != nil {
+				return err
+			}
 			created.PasswordLink = &link
-			return err
+			return recordOn(ctx, tx, audit.PasswordLinkCreated, created.ID, created.Name)
 		})
 	}()
 	if err != nil {
@@ -282,14 +292,12 @@ func (s *Service) changeUser(r *http.Request, change userChange) (user userBody,
 		if change.endsAdministrator() && len(administrators) == 1 && administrators[0] == id {
 			return errLastAdministrator
 		}
-		var (
-			email string
-			role  server.Role
-		)
-		if err := tx.QueryRow(ctx, "SELECT email, role FROM plotgres.users WHERE id = $1 FOR UPDATE", id).Scan(&email, &role); err != nil {
+		rows, _ := tx.Query(ctx, "SELECT "+userColumns+" FROM plotgres.users WHERE id = $1 FOR UPDATE", id)
+		before, err := pgx.CollectExactlyOneRow(rows, scanUser)
+		if err != nil {
 			return notFoundOr(err, "lock user")
 		}
-		rows, _ := tx.Query(ctx, `
+		rows, _ = tx.Query(ctx, `
 			UPDATE plotgres.users
 			SET name = coalesce($2, name), role = coalesce($3, role), active = coalesce($4, active), email = coalesce($5, email)
 			WHERE id = $1
@@ -297,16 +305,48 @@ func (s *Service) changeUser(r *http.Request, change userChange) (user userBody,
 		if user, err = pgx.CollectExactlyOneRow(rows, scanUser); err != nil {
 			return emailTakenOr(err, "update user")
 		}
+		if changes := changesOf(before, user); len(changes) > 0 {
+			if err := recordOn(ctx, tx, audit.UserChanged, id, user.Name, changes...); err != nil {
+				return err
+			}
+		}
 		if change.deactivates() {
 			return revokeAccess(ctx, tx, id)
 		}
 		// Whoever has the link got it for the address and the role of that time.
-		if user.Email != email || user.Role != role {
+		if user.Email != before.Email || user.Role != before.Role {
 			return deletePasswordLink(ctx, tx, id)
 		}
 		return nil
 	})
 	return user, err
+}
+
+// changesOf has the values only of what decides what the user may do.
+func changesOf(before, after userBody) []audit.Change {
+	var changes []audit.Change
+	if before.Name != after.Name {
+		changes = append(changes, audit.Change{Field: "name"})
+	}
+	if before.Email != after.Email {
+		changes = append(changes, audit.Change{Field: "email"})
+	}
+	if before.Role != after.Role {
+		changes = append(changes, audit.Changed("role", string(before.Role), string(after.Role)))
+	}
+	if before.Active != after.Active {
+		changes = append(changes, audit.Changed("active", strconv.FormatBool(before.Active), strconv.FormatBool(after.Active)))
+	}
+	return changes
+}
+
+// recordOn records what the current user did to a user, who can be the same.
+func recordOn(ctx context.Context, tx pgx.Tx, action audit.Action, id, name string, changes ...audit.Change) error {
+	event := audit.Event{Action: action, Actor: audit.CurrentUser(ctx), Changes: changes}
+	if event.Actor.ID != id {
+		event.Target = audit.User(id, name)
+	}
+	return audit.Record(ctx, tx, event)
 }
 
 func (s *Service) setUserPassword(w http.ResponseWriter, r *http.Request) {
@@ -338,14 +378,15 @@ func (s *Service) replacePassword(r *http.Request, id, password string) error {
 		return err
 	}
 	return s.asAdministrator(r, func(tx pgx.Tx, _ []string) error {
-		tag, err := tx.Exec(ctx, "UPDATE plotgres.users SET password_hash = $2 WHERE id = $1", id, passwordHash)
+		var name string
+		err := tx.QueryRow(ctx, "UPDATE plotgres.users SET password_hash = $2 WHERE id = $1 RETURNING name", id, passwordHash).Scan(&name)
 		if err != nil {
-			return fmt.Errorf("set password: %w", err)
+			return notFoundOr(err, "set password")
 		}
-		if tag.RowsAffected() == 0 {
-			return errUserNotFound
+		if err := revokeAccess(ctx, tx, id); err != nil {
+			return err
 		}
-		return revokeAccess(ctx, tx, id)
+		return recordOn(ctx, tx, audit.PasswordSet, id, name)
 	})
 }
 
@@ -363,10 +404,15 @@ func (s *Service) endUserSessions(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r, errUserNotFound)
 	if err == nil {
 		err = s.asAdministrator(r, func(tx pgx.Tx, _ []string) error {
-			if err := lockUser(ctx, tx, id); err != nil {
+			var name string
+			if err := tx.QueryRow(ctx, "SELECT name FROM plotgres.users WHERE id = $1 FOR UPDATE", id).Scan(&name); err != nil {
+				return notFoundOr(err, "lock user")
+			}
+			_, valid, err := deleteSessions(ctx, tx, "user_id = $1", id)
+			if err != nil || valid == 0 {
 				return err
 			}
-			return revokeSessions(ctx, tx, id)
+			return recordOn(ctx, tx, audit.SessionsEnded, id, name)
 		})
 	}
 	if err != nil {

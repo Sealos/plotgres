@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Sealos/plotgres/internal/audit"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
 )
@@ -110,7 +111,7 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request) {
 					return fmt.Errorf("replace session: %w", err)
 				}
 			}
-			return nil
+			return audit.Record(ctx, tx, audit.Event{Action: audit.SignedIn, Actor: &audit.Named{ID: user.ID, Name: user.Name}})
 		})
 	}
 	attempt.outcome(ctx, err)
@@ -121,6 +122,7 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request) {
 				attrs = append(attrs, slog.String("user_id", user.ID))
 			}
 			s.warn(r, "sign-in failed", attrs...)
+			s.recordFailedSignIn(r, user)
 		}
 		s.fail(w, r, err)
 		return
@@ -130,10 +132,28 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request) {
 	server.WriteJSON(w, http.StatusOK, user)
 }
 
+// recordFailedSignIn does the same work whether the account exists or not. The email
+// that was tried is left out: people also type their password there.
+func (s *Service) recordFailedSignIn(r *http.Request, user accountBody) {
+	// Whoever hangs up early must not go unnoticed.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), recordTimeout)
+	defer cancel()
+	err := store.InTx(ctx, s.db, func(tx pgx.Tx) error {
+		event := audit.Event{Action: audit.SignInFailed}
+		if user.ID != "" {
+			event.Target = audit.User(user.ID, user.Name)
+		}
+		return audit.Record(ctx, tx, event)
+	})
+	if err != nil {
+		s.warn(r, "a failed sign-in could not be recorded", slog.Any("error", err))
+	}
+}
+
 // checkCredentials returns errInvalidCredentials for an unknown account, one
 // without a password, a wrong password and an inactive user alike, after the same
 // work. The user is returned
-// even then if it exists, for the log only.
+// even then if it exists, for the log and the audit events only.
 func (s *Service) checkCredentials(ctx context.Context, email, password string) (user accountBody, passwordHash string, err error) {
 	var (
 		active bool
@@ -163,19 +183,27 @@ func (s *Service) checkCredentials(ctx context.Context, email, password string) 
 	return user, *stored, nil
 }
 
+// signOut always removes the cookie. A session that had already expired does not end by it.
 func (s *Service) signOut(w http.ResponseWriter, r *http.Request) {
 	if cookie, err := r.Cookie(s.cookieName()); err == nil {
-		var userID string
-		err := store.InTx(r.Context(), s.db, func(tx pgx.Tx) error {
-			return tx.QueryRow(r.Context(), "DELETE FROM plotgres.sessions WHERE token_hash = $1 RETURNING user_id", hashToken(cookie.Value)).
-				Scan(&userID)
+		ctx, user, valid := r.Context(), audit.Named{}, false
+		err := store.InTx(ctx, s.db, func(tx pgx.Tx) error {
+			err := tx.QueryRow(ctx, `
+				DELETE FROM plotgres.sessions s USING plotgres.users u
+				WHERE s.token_hash = $1 AND u.id = s.user_id
+				RETURNING u.id, u.name, s.expires_at > now() AND s.last_seen_at > now() - $2::interval`,
+				hashToken(cookie.Value), sessionIdleTime).Scan(&user.ID, &user.Name, &valid)
+			if err != nil || !valid {
+				return err
+			}
+			return audit.Record(ctx, tx, audit.Event{Action: audit.SignedOut, Actor: &user})
 		})
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			s.fail(w, r, fmt.Errorf("delete session: %w", err))
 			return
 		}
-		if err == nil {
-			s.info(r, "signed out", slog.String("user_id", userID))
+		if err == nil && valid {
+			s.info(r, "signed out", slog.String("user_id", user.ID))
 		}
 	}
 	s.clearSession(w)
@@ -223,8 +251,10 @@ func (s *Service) changePassword(w http.ResponseWriter, r *http.Request) {
 			if err := revokeSessions(ctx, tx, user.ID); err != nil {
 				return err
 			}
-			session, err = createSession(ctx, tx, user.ID, newHash)
-			return err
+			if session, err = createSession(ctx, tx, user.ID, newHash); err != nil {
+				return err
+			}
+			return audit.Record(ctx, tx, audit.Event{Action: audit.PasswordChanged, Actor: audit.CurrentUser(ctx)})
 		})
 		return session, err
 	}()

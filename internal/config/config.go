@@ -23,6 +23,9 @@ import (
 const (
 	defaultListenAddress = ":8080"
 	encryptionKeySize    = 32
+	// maxDays is 100 years, for people who want to keep everything. PostgreSQL cannot
+	// go back much further than a few thousand.
+	maxDays = 36_500
 )
 
 // Config is a complete, validated configuration.
@@ -44,7 +47,11 @@ type Config struct {
 	// connection are for results on the screen.
 	ExportRows      int
 	ExportMegabytes int
-	LogLevel        slog.Level
+	// HistoryDays, HistoryRows and AuditDays are how long records are kept.
+	HistoryDays int
+	HistoryRows int
+	AuditDays   int
+	LogLevel    slog.Level
 }
 
 // Load reads the configuration through getenv. The returned error lists every
@@ -52,7 +59,7 @@ type Config struct {
 func Load(getenv func(string) string) (Config, error) {
 	var (
 		cfg  Config
-		errs [10]error
+		errs [13]error
 	)
 	cfg.DatabaseURL, errs[0] = databaseURL(getenv)
 	cfg.EncryptionKey, errs[1] = encryptionKey(getenv)
@@ -62,8 +69,11 @@ func Load(getenv func(string) string) (Config, error) {
 	cfg.PublicOrigin, errs[5] = publicOrigin(getenv)
 	cfg.PreviousEncryptionKeys, errs[6] = previousEncryptionKeys(getenv)
 	cfg.AllowedHosts, cfg.AllowedNetworks, errs[7] = allowedHosts(getenv)
-	cfg.ExportRows, errs[8] = positiveNumber(getenv, "PLOTGRES_EXPORT_MAX_ROWS", 1_000_000)
-	cfg.ExportMegabytes, errs[9] = positiveNumber(getenv, "PLOTGRES_EXPORT_MAX_MEGABYTES", 1000)
+	cfg.ExportRows, errs[8] = positiveNumber(getenv, "PLOTGRES_EXPORT_MAX_ROWS", 1_000_000, math.MaxInt32)
+	cfg.ExportMegabytes, errs[9] = positiveNumber(getenv, "PLOTGRES_EXPORT_MAX_MEGABYTES", 1000, math.MaxInt32)
+	cfg.HistoryDays, errs[10] = positiveNumber(getenv, "PLOTGRES_HISTORY_DAYS", 90, maxDays)
+	cfg.HistoryRows, errs[11] = positiveNumber(getenv, "PLOTGRES_HISTORY_MAX_ROWS", 500_000, math.MaxInt32)
+	cfg.AuditDays, errs[12] = positiveNumber(getenv, "PLOTGRES_AUDIT_DAYS", 365, maxDays)
 
 	if err := errors.Join(errs[:]...); err != nil {
 		return Config{}, err
@@ -269,15 +279,15 @@ func allowedHosts(getenv func(string) string) (names []string, networks []netip.
 	return names, networks, nil
 }
 
-func positiveNumber(getenv func(string) string, name string, fallback int) (int, error) {
+func positiveNumber(getenv func(string) string, name string, fallback, most int) (int, error) {
 	value := getenv(name)
 	if value == "" {
 		return fallback, nil
 	}
-	// The bound keeps a number of megabytes from overflowing as bytes.
+	// The bound of 32 bits keeps a number of megabytes from overflowing as bytes.
 	number, err := strconv.ParseInt(value, 10, 32)
-	if err != nil || number < 1 {
-		return 0, fmt.Errorf("%s must be a whole number from 1 to %d, got %q", name, math.MaxInt32, value)
+	if err != nil || number < 1 || number > int64(most) {
+		return 0, fmt.Errorf("%s must be a whole number from 1 to %d, got %q", name, most, value)
 	}
 	return int(number), nil
 }

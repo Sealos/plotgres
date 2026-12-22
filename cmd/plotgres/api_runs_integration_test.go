@@ -494,12 +494,17 @@ func TestHistory(t *testing.T) {
 	if len(seen) != 120 {
 		t.Errorf("the pages have %d executions, want 120", len(seen))
 	}
-	// An execution of someone else looks like one that does not exist.
+	// A page starts after the time that the cursor has, whoever has an execution then.
 	other := scan[string](t, a.metadata, `INSERT INTO plotgres.executions (id, user_id, kind, sql, started_at)
-		VALUES (gen_random_uuid(), $1, 'sql', 'SELECT 1', now() + interval '1 hour') RETURNING id::text`, a.admin.id)
-	page := editor.send("GET", "/api/executions?before="+other, nil).want(http.StatusOK).decode()
-	if found := page["executions"].([]any); len(found) != 0 {
-		t.Errorf("%d executions before the one of someone else", len(found))
+		VALUES (gen_random_uuid(), $1, 'sql', 'SELECT 1', now() - interval '3 hours') RETURNING id::text`, a.admin.id)
+	page := editor.send("GET", "/api/executions?before=2100-01-01T00:00:00Z_"+other, nil).want(http.StatusOK).decode()
+	for _, found := range page["executions"].([]any) {
+		if found.(object)["user"].(object)["id"] != editor.id {
+			t.Errorf("the editor sees %v", found)
+		}
+	}
+	for _, cursor := range []string{other, "x_" + other, "2100-01-01T00:00:00Z_x", "_"} {
+		editor.send("GET", "/api/executions?before="+cursor, nil).wantError(http.StatusUnprocessableEntity, "invalid_before")
 	}
 }
 

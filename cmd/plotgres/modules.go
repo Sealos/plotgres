@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/Sealos/plotgres/internal/audit"
 	"github.com/Sealos/plotgres/internal/auth"
 	"github.com/Sealos/plotgres/internal/catalog"
 	"github.com/Sealos/plotgres/internal/config"
@@ -14,6 +15,7 @@ import (
 	"github.com/Sealos/plotgres/internal/pgdial"
 	"github.com/Sealos/plotgres/internal/query"
 	"github.com/Sealos/plotgres/internal/questions"
+	"github.com/Sealos/plotgres/internal/retention"
 	"github.com/Sealos/plotgres/internal/runs"
 	"github.com/Sealos/plotgres/internal/secret"
 	"github.com/Sealos/plotgres/internal/server"
@@ -30,6 +32,8 @@ type modules struct {
 	dashboards     *dashboards.Service
 	runs           *runs.Service
 	catalog        *catalog.Service
+	audit          *audit.Service
+	retention      *retention.Job
 }
 
 func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (*modules, error) {
@@ -51,6 +55,9 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 		connections:    connections.New(db, logger, keys, queries, authentication.CheckOwnSession),
 		questions:      questions.New(db, logger),
 		dashboards:     dashboards.New(db, logger),
+		audit:          audit.New(db, logger),
+		retention: retention.New(db, logger,
+			append(audit.Retention(cfg.AuditDays), runs.Retention(cfg.HistoryDays, cfg.HistoryRows))...),
 	}
 	m.runs = runs.New(db, logger, m.connections, queries, runs.ExportLimits{
 		Rows: int64(cfg.ExportRows), Bytes: int64(cfg.ExportMegabytes) * bytesPerMegabyte,
@@ -61,7 +68,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 
 func (m *modules) routes() []server.Route {
 	return slices.Concat(m.authentication.Routes(), m.connections.Routes(), m.questions.Routes(), m.dashboards.Routes(), m.runs.Routes(),
-		m.catalog.Routes())
+		m.catalog.Routes(), m.audit.Routes())
 }
 
 // background does the regular work of the modules until ctx ends.
@@ -69,6 +76,7 @@ func (m *modules) background(ctx context.Context) {
 	var wg sync.WaitGroup
 	wg.Go(func() { m.authentication.CleanUp(ctx) })
 	wg.Go(func() { m.runs.Watch(ctx) })
+	wg.Go(func() { m.retention.Run(ctx) })
 	wg.Wait()
 }
 

@@ -19,6 +19,9 @@ Two settings are required: the address of its database and the encryption key. I
 | `PLOTGRES_LISTEN_ADDRESS` | `:8080` | Address and port to listen on inside the container |
 | `PLOTGRES_EXPORT_MAX_ROWS` | 1000000 | Rows in one CSV export |
 | `PLOTGRES_EXPORT_MAX_MEGABYTES` | 1000 | Size of the data in one CSV export |
+| `PLOTGRES_HISTORY_DAYS` | 90 | Days that the [history of queries](#history-and-audit-log) is kept |
+| `PLOTGRES_HISTORY_MAX_ROWS` | 500000 | Queries that the history has at most. The oldest are deleted first |
+| `PLOTGRES_AUDIT_DAYS` | 365 | Days that the [audit log](#history-and-audit-log) is kept |
 | `PLOTGRES_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 
 These are all the settings of the server. The limits of queries are not here: an administrator sets them for each connection, in Plotgres.
@@ -134,6 +137,15 @@ If an address is refused, the message tells administrators why and what helps.
 
 Set `PLOTGRES_TRUSTED_PROXIES` when a reverse proxy is in front of Plotgres, and only then. [Behind a reverse proxy](reverse-proxy.md) explains why and shows a complete example.
 
+## History and audit log
+
+Plotgres stores every query that somebody runs, and what people do: who signed in, who changed users, access or connections, who started an export or deleted something. Administrators see both under **Activity**. Old entries are deleted once an hour, also after Plotgres was stopped for a while.
+
+- **The history** is kept for 90 days, and has at most 500,000 queries. A dashboard with 10 cards that refreshes every minute for 8 hours a day writes 4,800 a day, so it reaches both limits at about the same time. 500,000 queries of 400 characters take about 400 MB in the database of Plotgres. Whichever limit is stricter counts. Very long queries take more space, so lower the number if they are common.
+- **The audit log** is kept for a year, because people often ask only months later who changed something. It has no limit on its size, except that only the newest 100,000 failed sign-ins stay: strangers can cause those.
+- To keep days practically for ever, set 36500, which is 100 years. 0 is refused.
+- PostgreSQL uses the space of deleted entries for new ones. It does not give it back to the disk by itself.
+
 ## Logs
 
-Plotgres writes its log to standard error, one JSON object on each line. Only the reason why it could not start is plain text. Docker collects it: `docker compose logs plotgres`. The log has no passwords, query strings or session tokens. The [setup token](installation.md#create-the-administrator) is the exception: while there is no user, it is printed at each start, at every log level.
+Plotgres writes its log to standard error, one JSON object on each line. Only the reason why it could not start is plain text. Docker collects it: `docker compose logs plotgres`. Entries about a request have its `request_id`. An error on the screen shows the same one, so you can find what happened. The log has no passwords, session tokens or query strings, and no SQL, parameters or results of queries. If a connection fails, it can have the host, the database and the name of the database user. The [setup token](installation.md#create-the-administrator) is the exception: while there is no user, it is printed at each start, at every log level.

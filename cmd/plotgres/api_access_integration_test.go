@@ -18,7 +18,7 @@ import (
 type scene struct {
 	connection, question, dashboard, card string
 	other                                 *person
-	execution, session                    string // of the other person, the first one running
+	execution, session                    string // of the other person
 }
 
 type request struct {
@@ -102,7 +102,8 @@ var policies = map[string]policy{
 	"POST /api/dashboards/{id}/cards/{card_id}/run": {server.SignedIn, access.View, 200, at("/api/dashboards/{dashboard}/cards/{card}/run", object{})},
 	"GET /api/executions":                           {server.SignedIn, "", 200, at("/api/executions", nil)},
 	"GET /api/executions/all":                       {server.Administrator, "", 200, at("/api/executions/all", nil)},
-	// Someone else's: see also TestCancel.
+	"GET /api/audit-events":                         {server.Administrator, "", 200, at("/api/audit-events", nil)},
+	// One that has ended, because who may cancel depends on whose it is: see TestCancel.
 	"POST /api/executions/{id}/cancel": {server.SignedIn, "", 404, at("/api/executions/{execution}/cancel", nil)},
 }
 
@@ -208,8 +209,8 @@ func (a *api) scene() scene {
 	s.question = a.question(s.connection, "SELECT 1")
 	dashboard := a.dashboard(cardFor(s.question))
 	s.dashboard, s.card = dashboard["id"].(string), cardsOf(dashboard)[0]["id"].(string)
-	s.execution = scan[string](a.t, a.metadata, `INSERT INTO plotgres.executions (id, user_id, connection_id, kind, sql)
-		VALUES (gen_random_uuid(), $1, $2, 'sql', 'SELECT 1') RETURNING id::text`, s.other.id, s.connection)
+	s.execution = scan[string](a.t, a.metadata, `INSERT INTO plotgres.executions (id, user_id, connection_id, kind, sql, status)
+		VALUES (gen_random_uuid(), $1, $2, 'sql', 'SELECT 1', 'interrupted') RETURNING id::text`, s.other.id, s.connection)
 	s.session = scan[string](a.t, a.metadata, "SELECT id::text FROM plotgres.sessions WHERE user_id = $1", s.other.id)
 	return s
 }

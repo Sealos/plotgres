@@ -57,6 +57,18 @@ a test there fails if one is missing. Secret values are only referenced.
 - name: PLOTGRES_EXPORT_MAX_MEGABYTES
   value: {{ int64 . | quote }}
 {{- end }}
+{{- with .historyDays }}
+- name: PLOTGRES_HISTORY_DAYS
+  value: {{ int64 . | quote }}
+{{- end }}
+{{- with .historyMaxRows }}
+- name: PLOTGRES_HISTORY_MAX_ROWS
+  value: {{ int64 . | quote }}
+{{- end }}
+{{- with .auditDays }}
+- name: PLOTGRES_AUDIT_DAYS
+  value: {{ int64 . | quote }}
+{{- end }}
 {{- with .logLevel }}
 - name: PLOTGRES_LOG_LEVEL
   value: {{ . | quote }}
@@ -84,6 +96,9 @@ PLOTGRES_TRUSTED_PROXIES: settings.trustedProxies
 PLOTGRES_ALLOWED_HOSTS: settings.allowedHosts
 PLOTGRES_EXPORT_MAX_ROWS: settings.exportMaxRows
 PLOTGRES_EXPORT_MAX_MEGABYTES: settings.exportMaxMegabytes
+PLOTGRES_HISTORY_DAYS: settings.historyDays
+PLOTGRES_HISTORY_MAX_ROWS: settings.historyMaxRows
+PLOTGRES_AUDIT_DAYS: settings.auditDays
 PLOTGRES_LOG_LEVEL: settings.logLevel
 PLOTGRES_LISTEN_ADDRESS: settings.listenAddress
 {{- end }}

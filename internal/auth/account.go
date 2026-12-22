@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Sealos/plotgres/internal/audit"
 	"github.com/Sealos/plotgres/internal/server"
 )
 
@@ -37,12 +38,19 @@ func (s *Service) updateAccount(w http.ResponseWriter, r *http.Request) {
 	err := checkName(name)
 	if err == nil {
 		err = s.asOneself(r, func(tx pgx.Tx) error {
+			var before string
+			if err := tx.QueryRow(ctx, "SELECT name FROM plotgres.users WHERE id = $1", user.ID).Scan(&before); err != nil {
+				return notFoundOr(err, "find account")
+			}
 			err := tx.QueryRow(ctx, "UPDATE plotgres.users SET name = $2 WHERE id = $1 RETURNING email, name, role", user.ID, name).
 				Scan(&user.Email, &user.Name, &user.Role)
 			if err != nil {
 				return notFoundOr(err, "update account")
 			}
-			return nil
+			if before == name {
+				return nil
+			}
+			return recordOn(ctx, tx, audit.UserChanged, user.ID, name, audit.Change{Field: "name"})
 		})
 	}
 	if err != nil {
@@ -83,14 +91,17 @@ func (s *Service) endOwnSession(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r, errSessionNotFound)
 	if err == nil {
 		err = s.asOneself(r, func(tx pgx.Tx) error {
-			tag, err := tx.Exec(ctx, "DELETE FROM plotgres.sessions WHERE id = $1 AND user_id = $2", id, user.ID)
+			deleted, valid, err := deleteSessions(ctx, tx, "id = $1 AND user_id = $2", id, user.ID)
 			if err != nil {
-				return fmt.Errorf("end session: %w", err)
+				return err
 			}
-			if tag.RowsAffected() == 0 {
+			if deleted == 0 {
 				return errSessionNotFound
 			}
-			return nil
+			if valid == 0 {
+				return nil
+			}
+			return recordOn(ctx, tx, audit.SessionsEnded, user.ID, user.Name)
 		})
 	}
 	if err != nil {
@@ -105,10 +116,11 @@ func (s *Service) endOwnSession(w http.ResponseWriter, r *http.Request) {
 func (s *Service) endOtherSessions(w http.ResponseWriter, r *http.Request) {
 	ctx, user := r.Context(), server.CurrentUser(r.Context())
 	err := s.asOneself(r, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "DELETE FROM plotgres.sessions WHERE user_id = $1 AND token_hash <> $2", user.ID, s.sessionHash(r)); err != nil {
-			return fmt.Errorf("end other sessions: %w", err)
+		_, valid, err := deleteSessions(ctx, tx, "user_id = $1 AND token_hash <> $2", user.ID, s.sessionHash(r))
+		if err != nil || valid == 0 {
+			return err
 		}
-		return nil
+		return recordOn(ctx, tx, audit.SessionsEnded, user.ID, user.Name)
 	})
 	if err != nil {
 		s.fail(w, r, err)

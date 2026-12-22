@@ -32,7 +32,7 @@ type errorDetail struct {
 // WriteError sends the error shape shared by every endpoint. Clients match on
 // code; message is for people and must not contain internal details.
 func WriteError(w http.ResponseWriter, r *http.Request, status int, code, message string) {
-	WriteJSON(w, status, errorBody{errorDetail{code, message, requestID(r.Context())}})
+	WriteJSON(w, status, errorBody{errorDetail{code, message, RequestID(r.Context())}})
 }
 
 // APIError is an expected failure and how to answer it.

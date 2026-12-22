@@ -41,23 +41,27 @@ func TestConstraintsKeepInvalidStatesOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	for sql, want := range map[string]string{
-		"UPDATE plotgres.connections SET password_ciphertext = 'x'":   "23514",
-		"UPDATE plotgres.connections SET ca_certificate = 'x'":        "23514",
-		"UPDATE plotgres.connections SET tls_mode = 'prefer'":         "23514",
-		"UPDATE plotgres.connections SET default_access = 'all'":      "23514",
-		"DELETE FROM plotgres.connections":                            "23001 23503", // restrict_violation from PostgreSQL 18
-		"UPDATE plotgres.questions SET sql = NULL":                    "23514",
-		"UPDATE plotgres.questions SET name = ' '":                    "23514",
-		"UPDATE plotgres.visualizations SET x_column = 'x'":           "23514",
-		"UPDATE plotgres.visualizations SET type = 'line'":            "23514",
-		"UPDATE plotgres.visualizations SET stacked = true":           "23514",
-		"UPDATE plotgres.cards SET width = 7":                         "23514",
-		"UPDATE plotgres.cards SET kind = 'text', body = 'x'":         "23514",
-		"UPDATE plotgres.cards SET body = 'x'":                        "23514",
-		"UPDATE plotgres.cards SET kind = 'text', question_id = NULL": "23514",
-		"UPDATE plotgres.executions SET status = 'succeeded'":         "23514",
-		"UPDATE plotgres.executions SET row_count = 1":                "23514",
-		"UPDATE plotgres.executions SET sqlstate = '42601'":           "23514",
+		"UPDATE plotgres.connections SET password_ciphertext = 'x'":                                            "23514",
+		"UPDATE plotgres.connections SET ca_certificate = 'x'":                                                 "23514",
+		"UPDATE plotgres.connections SET tls_mode = 'prefer'":                                                  "23514",
+		"UPDATE plotgres.connections SET default_access = 'all'":                                               "23514",
+		"DELETE FROM plotgres.connections":                                                                     "23001 23503", // restrict_violation from PostgreSQL 18
+		"UPDATE plotgres.questions SET sql = NULL":                                                             "23514",
+		"UPDATE plotgres.questions SET name = ' '":                                                             "23514",
+		"UPDATE plotgres.visualizations SET x_column = 'x'":                                                    "23514",
+		"UPDATE plotgres.visualizations SET type = 'line'":                                                     "23514",
+		"UPDATE plotgres.visualizations SET stacked = true":                                                    "23514",
+		"UPDATE plotgres.cards SET width = 7":                                                                  "23514",
+		"UPDATE plotgres.cards SET kind = 'text', body = 'x'":                                                  "23514",
+		"UPDATE plotgres.cards SET body = 'x'":                                                                 "23514",
+		"UPDATE plotgres.cards SET kind = 'text', question_id = NULL":                                          "23514",
+		"UPDATE plotgres.executions SET status = 'succeeded'":                                                  "23514",
+		"UPDATE plotgres.executions SET row_count = 1":                                                         "23514",
+		"UPDATE plotgres.executions SET sqlstate = '42601'":                                                    "23514",
+		"INSERT INTO plotgres.audit_events (action) VALUES ('')":                                               "23514",
+		"INSERT INTO plotgres.audit_events (action, actor_name) VALUES ('signed_in', 'A')":                     "23514",
+		"INSERT INTO plotgres.audit_events (action, target_name) VALUES ('user_changed', 'A')":                 "23514",
+		"INSERT INTO plotgres.audit_events (action, connection_id) VALUES ('user_changed', gen_random_uuid())": "23514",
 	} {
 		_, err := pool.Exec(t.Context(), sql)
 		code := ""

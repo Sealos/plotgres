@@ -15,6 +15,10 @@
   overflow-wrap: break-word;
 }
 
+.list time {
+  white-space: nowrap;
+}
+
 .list tr:last-child > * {
   border-bottom: 0;
 }

@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/config"
@@ -36,16 +37,20 @@ type object = map[string]any
 // api is the whole program behind a real HTTP server, with one database for its
 // metadata and another that people query.
 type api struct {
-	t        *testing.T
-	modules  *modules
-	url      string
-	handler  http.Handler
-	logs     *lockedBuffer
-	metadata *pgx.Conn
-	data     *pgx.Conn // a superuser
-	reader   string    // the role of the connections
-	settings object    // of a connection to data
-	admin    *person
+	t       *testing.T
+	modules *modules
+	pool    *pgxpool.Pool // the one that modules use
+	url     string
+	handler http.Handler
+	config  config.Config
+	// metadataURL is what another instance needs too.
+	metadataURL string
+	logs        *lockedBuffer
+	metadata    *pgx.Conn
+	data        *pgx.Conn // a superuser
+	reader      string    // the role of the connections
+	settings    object    // of a connection to data
+	admin       *person
 }
 
 func newAPI(t *testing.T, change ...func(*config.Config)) *api {
@@ -53,34 +58,12 @@ func newAPI(t *testing.T, change ...func(*config.Config)) *api {
 	metadataURL, dataURL := testdb.New(t), testdb.New(t)
 	a := &api{t: t, logs: &lockedBuffer{}, metadata: connect(t, metadataURL), data: connect(t, dataURL)}
 
-	cfg := config.Config{EncryptionKey: config.NewSecret(make([]byte, 32)), ExportRows: 1000, ExportMegabytes: 10}
+	cfg := config.Config{EncryptionKey: config.NewSecret(make([]byte, 32)), ExportRows: 1000, ExportMegabytes: 10, HistoryDays: 90, HistoryRows: 1000, AuditDays: 365}
 	for _, f := range change {
 		f(&cfg)
 	}
-	metadata, err := store.Open(t.Context(), testdb.WithParameters(t, metadataURL, url.Values{"connect_timeout": {"60"}}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(metadata.Close)
-	if err := metadata.Migrate(t.Context(), slog.New(slog.DiscardHandler)); err != nil {
-		t.Fatal(err)
-	}
-	logger := slog.New(slog.NewJSONHandler(a.logs, nil))
-	if a.modules, err = newModules(cfg, metadata, logger); err != nil {
-		t.Fatal(err)
-	}
-	srv, err := server.New(server.Options{Logger: logger, Authenticate: a.modules.authentication.Authenticate, Routes: a.modules.routes()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	a.handler = srv.Handler()
-	web := httptest.NewServer(a.handler)
-	t.Cleanup(func() {
-		a.modules.close()
-		web.CloseClientConnections()
-		web.Close()
-	})
-	a.url = web.URL
+	a.config, a.metadataURL = cfg, metadataURL
+	a.serve()
 
 	a.reader = "test_reader_" + strings.ToLower(rand.Text())
 	a.execData("CREATE ROLE " + a.reader + " LOGIN PASSWORD '" + readerPassword + "'")
@@ -100,6 +83,53 @@ func newAPI(t *testing.T, change ...func(*config.Config)) *api {
 	}
 	a.admin = a.person("Admin", server.RoleAdministrator)
 	return a
+}
+
+// serve starts an instance on the metadata of a.
+func (a *api) serve() {
+	t := a.t
+	t.Helper()
+	metadata, err := store.Open(t.Context(), testdb.WithParameters(t, a.metadataURL, url.Values{"connect_timeout": {"60"}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(metadata.Close)
+	if err := metadata.Migrate(t.Context(), slog.New(slog.DiscardHandler)); err != nil {
+		t.Fatal(err)
+	}
+	a.pool = metadata.Pool()
+	logger := slog.New(slog.NewJSONHandler(a.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	if a.modules, err = newModules(a.config, metadata, logger); err != nil {
+		t.Fatal(err)
+	}
+	srv, err := server.New(server.Options{Logger: logger, TrustedProxies: a.config.TrustedProxies, Authenticate: a.modules.authentication.Authenticate, Routes: a.modules.routes()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.handler = srv.Handler()
+	web := httptest.NewServer(a.handler)
+	t.Cleanup(func() {
+		a.modules.close()
+		web.CloseClientConnections()
+		web.Close()
+	})
+	a.url = web.URL
+}
+
+// another starts a second instance with the same metadata.
+func (a *api) another() *api {
+	a.t.Helper()
+	b := *a
+	b.logs = &lockedBuffer{}
+	b.serve()
+	return &b
+}
+
+// at returns the same person at another instance.
+func (p *person) at(a *api) *person {
+	moved := *p
+	moved.a = a
+	return &moved
 }
 
 func connect(t *testing.T, databaseURL string) *pgx.Conn {
@@ -152,6 +182,8 @@ type person struct {
 	cookie string
 	// meant is the user that requests name as their sender, if any.
 	meant string
+	// address is where the proxy says that they are, if any.
+	address string
 }
 
 // person creates a user and a session without the cost of hashing passwords.
@@ -192,6 +224,9 @@ func (p *person) start(ctx context.Context, method, path string, body any) incom
 	}
 	if p.meant != "" {
 		r.Header.Set("Plotgres-User-Id", p.meant)
+	}
+	if p.address != "" {
+		r.Header.Set("X-Forwarded-For", p.address)
 	}
 	response, err := http.DefaultClient.Do(r)
 	if err != nil {
