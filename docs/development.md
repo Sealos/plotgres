@@ -248,4 +248,4 @@ Published versions never change. GitHub locks the tag and the files of a release
 
 If a version has no images or no chart, start CI for its tag: `gh workflow run ci.yml --ref v1.2.3`.
 
-The repository needs these settings: releases are immutable, GitHub Actions may create pull requests, and squash commits take the title of the pull request. Without the second there is no release pull request; without the third, a pull request with a single commit takes the title of that commit and can be missing from the changelog.
+The repository needs these settings: releases are immutable, GitHub Actions may create pull requests, and squash commits take the title of the pull request. Without the second there is no release pull request; without the third, a pull request with a single commit takes the title of that commit and can be missing from the changelog. After the first release, make the package `charts/plotgres` public in its settings on GitHub: new packages are private, and nobody else could install the chart.
