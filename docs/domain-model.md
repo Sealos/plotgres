@@ -70,6 +70,7 @@ All tables live in the `plotgres` schema of the metadata database. Primary keys 
 Rules that the schema alone does not express:
 
 - A `jsonb` path yields text, so `json_type` records the type to cast it to before filtering or aggregating.
+- Window functions need no extra columns: they are ordered by the question's time bucket and partitioned by its other groups.
 - An execution belongs to a user or to a share link, never both. Runs from a link can be traced to that link.
 - Parameter values are not stored in `executions`, because they may be personal data.
 - Query results are never stored. Every view runs the query, so there is no saved result to protect.
@@ -106,10 +107,12 @@ Further rules:
 
 - Resources a user cannot access answer `404`, the same as missing ones. `403` is used only when the user can see a resource but not perform the operation.
 - Editing a question needs the level for its kind on both its current and its new connection. Any such editor may edit it, not only its author.
+- The schema browser and the query builder do not offer `pg_catalog`, `information_schema` or other system schemas, because `pg_stat_activity` would reveal other people's SQL to someone with only `explore`.
 - History shows the SQL of an execution only if the user's current level allows it for that execution's `kind`: `explore` for builder runs, `sql` for SQL runs. The question's name is shown only with `view`. Otherwise the entry shows just its time, duration and outcome.
 - Every request through a share link checks that public links are enabled, the link is active, and its creator is still an active editor or administrator. Turning the setting off therefore stops existing links.
 - A share link runs with its creator's current access. If the creator loses access to a connection, its cards stop working.
-- Changing what a shared dashboard shows requires access to the data involved, so nobody can use another person's link to publish data they cannot see. The editor shows when a dashboard is public.
+- A request through a share link can set only the dashboard's filters. Every other parameter keeps its default.
+- Changing what a shared dashboard shows requires access to the data involved, so nobody can use another person's link to publish data they cannot see. The editor shows when a dashboard is public, and each change to a public dashboard is an audit event. Content added by someone who later loses access stays until it is removed or the link's creator loses access.
 - Cards on a connection that exposes the user's identity are never shown through a share link, because there is no user whose rows they could show.
 - Identical concurrent queries, with the same parameter values, are merged only for the same user or the same share link, so row-level security cannot leak rows between users.
 

@@ -8,11 +8,11 @@ Database passwords must be recoverable to open connections. A leaked metadata ba
 
 ## Decision
 
-Encrypt passwords with AES-256-GCM, a random nonce for each value, and the connection identifier as associated data, so a ciphertext cannot be moved to another connection. The 32-byte key comes from `PLOTGRES_ENCRYPTION_KEY` or `PLOTGRES_ENCRYPTION_KEY_FILE`. The server refuses to start without a valid key; it never generates one silently or stores one in the database.
+Encrypt passwords with AES-256-GCM, a random nonce for each value, and the connection's identifier, host, port, user and TLS settings as associated data. Someone who can write to the metadata database therefore cannot move a password to another connection, or redirect it to their own server: decryption fails. The 32-byte key comes from `PLOTGRES_ENCRYPTION_KEY` or `PLOTGRES_ENCRYPTION_KEY_FILE`. The server refuses to start without a valid key; it never generates one silently or stores one in the database.
 
 Each ciphertext records a key identifier. A list of previous keys can be supplied for decryption, which allows rotation.
 
-The API never returns a password. Changing the host, port or TLS settings requires entering it again.
+The API never returns a password. Changing any of those bound fields, or testing a connection with different ones, requires entering it again.
 
 ## Alternatives
 
