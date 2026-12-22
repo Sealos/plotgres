@@ -238,6 +238,28 @@ describe("another account in another tab", () => {
     expect(created).toEqual([]);
   });
 
+  it("finds no message of the person before, also not one that arrives late", async () => {
+    let signedIn = ada;
+    const { routes } = start("/account", "editor", {
+      "GET /api/account": () => Response.json(signedIn),
+      "PATCH /api/account": () => Response.json(ada),
+    });
+    const save = async () => { fireEvent.click(await screen.findByRole("button", { name: "Save name" })); };
+    await save();
+    expect(await screen.findAllByText("Your name was saved.")).not.toHaveLength(0);
+    const late = hold(routes, "PATCH /api/account");
+    await waitFor(async () => {
+      await save();
+      expect(late.waiting).toHaveLength(1);
+    });
+    signedIn = bob;
+    fireEvent.focus(window);
+    expect(await screen.findByRole("button", { name: /Bob/ })).toBeDefined();
+    expect(screen.queryAllByText("Your name was saved.")).toHaveLength(0);
+    await late.answer(0, Response.json(ada));
+    expect(screen.queryAllByText("Your name was saved.")).toHaveLength(0);
+  });
+
   it("is noticed by the next request, without coming back to the tab", async () => {
     let signedIn = ada;
     const { routes, router } = start("/questions", "editor", { "GET /api/account": () => Response.json(signedIn) });
@@ -250,6 +272,15 @@ describe("another account in another tab", () => {
     expect(await screen.findByRole("button", { name: /Bob/ })).toBeDefined();
     expect(await screen.findByText("No dashboards yet")).toBeDefined();
   });
+});
+
+it("says so when signing out failed", async () => {
+  start("/questions", "editor", {
+    "DELETE /api/session": () => Response.json({ error: { code: "busy", message: "Try again." } }, { status: 503 }),
+  });
+  fireEvent.click(await screen.findByRole("button", { name: /Ada/ }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
+  expect(await screen.findByText("You are still signed in. Try again.")).toBeDefined();
 });
 
 describe("a schema that is read again", () => {

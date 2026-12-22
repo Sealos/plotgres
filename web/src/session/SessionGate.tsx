@@ -10,7 +10,7 @@ import { useLatest } from "../app/late";
 import { isLowerRole } from "../shell/navigation";
 import { SetupScreen } from "../screens/SetupScreen";
 import { SignInForm, SignInScreen, type SignInValues } from "../screens/SignInScreen";
-import { Button, Dialog, ErrorState, type FormErrors, LoadingState, useToast } from "../ui";
+import { Button, Dialog, ErrorState, type FormErrors, LoadingState, ToastProvider } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 import { clearDrafts } from "./drafts";
 import { type Session, SessionContext } from "./session";
@@ -42,7 +42,6 @@ export function SessionGate({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<Status>({ state: "loading" });
   const [attempt, setAttempt] = useState(0);
   const navigate = useNavigate();
-  const toast = useToast();
   /** Whatever tells more about the session than a check that still runs stops it. */
   const checks = useLatest();
   const [clock] = useState(createSessionClock);
@@ -144,8 +143,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
       if (toApiError(error).code === "other_user") {
         return; // This tab shows them now.
       }
-      toast("error", `You are still signed in. ${toApiError(error).message}`);
-      return;
+      throw error;
     }
     clearDrafts();
     checks.stop();
@@ -153,7 +151,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
     flushSync(() => { setStatus({ state: "signed-out" }); });
     // The next person starts at the beginning, not where this one was.
     await navigate("/", { replace: true });
-  }, [api, checks, navigate, toast]);
+  }, [api, checks, navigate]);
 
   const userChanged = useCallback(({ id, email, name, role }: Account) => {
     if (id !== userId) {
@@ -226,8 +224,9 @@ export function SessionGate({ children }: { children: ReactNode }) {
     case "signed-in":
       return (
         <SessionContext value={session}>
-          {/* Another user must not find what the previous one left on the screen. */}
-          <div key={status.user.id} style={{ display: "contents" }}>{children}</div>
+          {/* Another user must not find what the previous one left on the screen, nor a message
+              about it that arrives late. */}
+          <div key={status.user.id} style={{ display: "contents" }}><ToastProvider>{children}</ToastProvider></div>
           <Dialog open={status.ended} title="Your session has ended" dismissible={false} onClose={() => undefined}>
             <p>Sign in again to continue. Nothing on this page was lost.</p>
             <SignInAgain email={status.user.email} onSubmit={(values) => authenticate("/api/session", values)} />

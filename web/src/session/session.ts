@@ -10,6 +10,7 @@ export interface Session {
   renewals: number;
   /** While the user has to sign in again, nothing works. */
   ended: boolean;
+  /** Fails if the session goes on. */
   signOut: () => Promise<void>;
   /** Shows everywhere what the server answered to a change of a user, if it is the signed-in one. */
   userChanged: (user: Account) => void;
