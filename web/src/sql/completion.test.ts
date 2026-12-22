@@ -1,13 +1,25 @@
 import { describe, expect, it } from "vitest";
 
 import { hugeCatalog, shop } from "../test/catalog";
+import type { Catalog } from "./catalog";
 import { suggest, type SuggestionKind } from "./completion";
 
 /** Suggestions where the text has a "|". */
-function at(text: string, ...kinds: SuggestionKind[]): string[] | undefined {
+const inCatalog = (catalog: Catalog) => (text: string, ...kinds: SuggestionKind[]): string[] | undefined => {
   const position = text.indexOf("|");
-  const found = suggest(text.replace("|", ""), position, shop, ["since", "status"]);
+  const found = suggest(text.replace("|", ""), position, catalog, ["since", "status"]);
   return found?.items.filter(({ kind }) => kinds.length === 0 || kinds.includes(kind)).map(({ label }) => label);
+};
+const at = inCatalog(shop);
+
+/** The text after accepting a suggestion where it has a "|". */
+function accept(text: string, label: string): string | undefined {
+  const position = text.indexOf("|");
+  const sql = text.replace("|", "");
+  const found = suggest(sql, position, shop);
+  return found?.items.some((item) => item.label === label) === true
+    ? sql.slice(0, found.from) + label + sql.slice(found.to)
+    : undefined;
 }
 
 describe("tables", () => {
@@ -45,6 +57,33 @@ describe("tables", () => {
       "order_lines on order_lines.order_id = o.id",
     ]);
   });
+});
+
+describe("tables whose name another schema has", () => {
+  const archive = { name: "archive", tables: shop.schemas[0]?.tables.filter(({ name }) => name === "orders") ?? [] };
+  const both = inCatalog({ ...shop, schemas: [...shop.schemas, archive] });
+
+  it("keep their schema", () => {
+    expect(both("select * from |", "table")).toEqual([
+      "customers", "public.orders", "order_lines", "daily_orders", '"Stock".bins', '"Stock".moves', "archive.orders",
+    ]);
+  });
+
+  it("keep it in a join as well", () => {
+    expect(both("select * from customers c join |", "join")).toEqual([
+      "public.orders on orders.customer_id = c.id",
+      "archive.orders on orders.customer_id = c.id",
+    ]);
+  });
+});
+
+it.each([
+  "select * from orders o cross join |",
+  "select * from orders o natural join |",
+  "select * from orders o natural left outer join |",
+])("offers no condition in %j, which cannot have one", (text) => {
+  expect(at(text, "join")).toEqual([]);
+  expect(at(text, "table")).toContain("customers");
 });
 
 describe("columns", () => {
@@ -94,6 +133,69 @@ describe("columns", () => {
     ]);
   });
 
+  it("of an outer query get it where an inner table has the same column", () => {
+    expect(at("select * from customers c where exists (select 1 from orders o where |)", "column")).toEqual([
+      "id", "customer_id", "total", '"Order Date"', "c.id", "name", "country",
+    ]);
+    // The nearest query has the name, however many are around it.
+    expect(
+      at("select * from customers c where exists (select 1 from orders o where exists (select 1 from order_lines l where |))", "column"),
+    ).toEqual(["order_id", "line", "product_id", "quantity", "c.id", "name", "country", "o.id", "customer_id", "total", '"Order Date"']);
+  });
+
+  it("of an outer query always get it where the inner columns are unknown", () => {
+    expect(at("select * from customers c where exists (select 1 from elsewhere where |)", "column")).toEqual([
+      "c.id", "c.name", "c.country",
+    ]);
+  });
+
+  it("of an outer query are left out where an inner table has the name of theirs", () => {
+    const text = "select * from orders where exists (select 1 from customers orders where |)";
+    expect(at(text, "column")).toEqual(["id", "name", "country"]);
+    expect(at(text, "source")).toEqual(["orders"]);
+  });
+
+  it.each([
+    ["select * from orders o join customers c on | join order_lines l on true", ["o", "c"]],
+    ["select * from orders o join customers c on (o.id = |) join order_lines l on true", ["o", "c"]],
+    ["select * from orders o join customers c on exists (select |) join order_lines l on true", ["o", "c"]],
+    ["select * from order_lines l, orders o join customers c on |", ["o", "c"]],
+    ["select * from order_lines l join (orders o join customers c on |) on true", ["o", "c"]],
+    ["update order_lines l set line = 1 from orders o join customers c on |", ["o", "c"]],
+    ["delete from order_lines l using orders o join customers c on |", ["o", "c"]],
+    ["select * from orders o, lateral (select |) x, customers c", ["o"]],
+    ["select * from orders o join customers c on true where |", ["o", "c"]],
+    ["select distinct on (|) * from orders o", ["o"]],
+  ])("come only from tables that %j can use there", (text, sources) => {
+    expect(at(text, "source")).toEqual(sources);
+  });
+
+  it("of a table that is joined later do not follow its alias yet", () => {
+    expect(at("select * from orders o join customers c on l.| join order_lines l on true")).toBeUndefined();
+  });
+
+  it.each([
+    "update orders o set |",
+    "update orders o set total = 1, |",
+    "update orders o set tot|al = 1 from customers c",
+    "update orders set (id, |) = (1, 2)",
+    "insert into orders (id) values (1) on conflict (|) do nothing",
+    "insert into orders (id) values (1) on conflict (id, |) do nothing",
+    "insert into orders (id) values (1) on conflict (id) do update set |",
+    "insert into orders (id) values (1) on conflict (id) do update set total = excluded.total, |",
+  ])("are plain and all there is at the target of %j", (text) => {
+    expect(at(text)).toEqual(orders);
+  });
+
+  it("do not follow a table at the target of an assignment", () => {
+    expect(at("update orders o set o.|")).toBeUndefined();
+  });
+
+  it("come from every table in an assigned value", () => {
+    expect(at("update orders o set total = | from customers c", "source")).toEqual(["o", "c"]);
+    expect(at("insert into orders (id) values (1) on conflict (id) do update set total = |", "source")).toEqual(["orders", "excluded"]);
+  });
+
   it("are completed inside of quotes", () => {
     const text = 'select "Ord" from orders';
     const found = suggest(text, text.indexOf('" from'), shop);
@@ -141,6 +243,14 @@ describe("join conditions", () => {
     ]);
   });
 
+  it("use the names that an alias list gives to the columns", () => {
+    expect(at("select * from orders o (order_id, buyer) join customers c (number) on |", "join")).toEqual(["c.number = o.buyer"]);
+    expect(at("select * from orders o (order_id, buyer) join |", "join")).toEqual([
+      "customers on customers.id = o.buyer",
+      "order_lines on order_lines.order_id = o.order_id",
+    ]);
+  });
+
   it("belong to the join around the cursor", () => {
     expect(at("select * from orders o join customers c on | join order_lines l on true", "join")).toEqual([
       "c.id = o.customer_id",
@@ -168,6 +278,32 @@ it.each(["select '|'", "select 'ord|", "-- fr|", "select $$ | $$", "select /* | 
     expect(at(text)).toBeUndefined();
   },
 );
+
+describe("in the middle of a name", () => {
+  it.each([
+    ["select cust|omer_i from orders", "customer_id", "select customer_id from orders"],
+    ["select o.cust|omer_id from orders o", "customer_id", "select o.customer_id from orders o"],
+    ["select * from cust|omers c", "customers", "select * from customers c"],
+    ['select "Ord|er Date" from orders', '"Order Date"', 'select "Order Date" from orders'],
+    ["select coal|(1)", "coalesce", "select coalesce(1)"],
+  ])("replaces its end in %j", (text, label, result) => {
+    expect(accept(text, label)).toBe(result);
+  });
+
+  it("keeps what follows a quote that is not closed", () => {
+    expect(accept('select "Ord| from orders', '"Order Date"')).toBeUndefined();
+    expect(accept('select * from "Sto| where a = "b"', '"Stock"')).toBe('select * from "Stock" where a = "b"');
+  });
+});
+
+it("suggests the other parameters of the text, but not the one that is being written", () => {
+  const names = (text: string, ...declared: string[]) =>
+    suggest(text.replace("|", ""), text.indexOf("|"), undefined, declared)?.items.map(({ label }) => label);
+  expect(names("select {{status}}, {{st|}}")).toEqual(["status}}"]);
+  expect(names("select {{st|}}")).toBeUndefined();
+  expect(names("select {{st|}}, {{st}}")).toEqual(["st}}"]);
+  expect(names("select {{st|}}, {{status}}", "status", "since")).toEqual(["status}}", "since}}"]);
+});
 
 it("suggests the declared parameters between braces", () => {
   expect(at("select {{|")).toEqual(["since}}", "status}}"]);

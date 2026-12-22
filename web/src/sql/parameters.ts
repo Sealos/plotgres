@@ -26,6 +26,11 @@ export interface ParametersInText {
   malformed: readonly Token[];
 }
 
+export const usesIn = (tokens: readonly Token[]): readonly ParameterUse[] =>
+  tokens
+    .filter(({ kind }) => kind === "parameter")
+    .map(({ from, to, text }) => ({ name: text.slice(2, -2).trim(), from, to }));
+
 /** Every parameter in the text, by the grammar in parameterGrammar.ts. */
 export function findParameters(sql: string): ParametersInText {
   if (!sql.includes("{{")) {
@@ -33,9 +38,7 @@ export function findParameters(sql: string): ParametersInText {
   }
   const tokens = tokenize(sql);
   return {
-    uses: tokens
-      .filter(({ kind }) => kind === "parameter")
-      .map(({ from, to, text }) => ({ name: text.slice(2, -2).trim(), from, to })),
+    uses: usesIn(tokens),
     malformed: tokens.filter(({ kind }) => kind === "malformed-parameter"),
   };
 }

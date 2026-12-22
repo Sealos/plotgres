@@ -32,6 +32,7 @@ export interface NamedQuery {
 }
 
 export interface Scope {
+  /** Inside of FROM only those that PostgreSQL can already see there. */
   sources: readonly Source[];
   /** Of the queries around this one, which a subquery can refer to. */
   outer: readonly Source[];
@@ -423,6 +424,8 @@ export function scopeAt(tokens: readonly Token[], at: number, catalog: CatalogIn
     nodes: readonly Node[],
     around: Pick<Scope, "sources" | "outer" | "named">,
     beforeParenthesis: readonly Token[] | undefined,
+    /** Where the joins in parentheses start, which see nothing in front of them. */
+    joinsFrom = 0,
   ): Scope {
     let { sources, outer, named } = around;
     const { queries, rest } = reader.named(nodes, named);
@@ -445,7 +448,7 @@ export function scopeAt(tokens: readonly Token[], at: number, catalog: CatalogIn
           return visit(insert.query, { sources: [], outer: [], named }, undefined);
         }
         sources = reader.sources(insert.target, named);
-        if (after !== undefined && startOf(after) <= at && keywordOf(after) === "on") {
+        if (keywordOf(after) === "on" && insert.rest.some((node) => keywordOf(node) === "do" && startOf(node) < at)) {
           // The row that was in conflict.
           sources = [...sources, ...sources.map((source) => ({ ...source, name: "excluded" }))];
         }
@@ -456,33 +459,63 @@ export function scopeAt(tokens: readonly Token[], at: number, catalog: CatalogIn
     if (isGroup(group)) {
       const before = flat(part.slice(0, child));
       // A query in FROM does not see its neighbours, unless it is LATERAL.
-      const separate = isQuery(group.nodes) && expectsTable(before) && keywordOf(before.at(-1)) !== "lateral";
-      return visit(group.nodes, { sources: separate ? [] : sources, outer, named }, before);
+      const inFrom = expectsTable(before);
+      const joins = inFrom && !isQuery(group.nodes);
+      const separate = isQuery(group.nodes) && inFrom && keywordOf(before.at(-1)) !== "lateral";
+      return visit(
+        group.nodes,
+        { sources: separate ? [] : visibleSources(sources, before, joins ? at : group.open.from, joinsFrom), outer, named },
+        before,
+        joins ? group.open.from : 0,
+      );
     }
     let before = flat(part.filter((node) => startOf(node) < at));
     if (beforeParenthesis !== undefined && beforeParenthesis.length > 0 && !isQuery(nodes) && !expectsTable(beforeParenthesis)) {
       // As in "extract(year from …)", where FROM belongs to the function.
       before = before.filter((token) => keywordOf(token) !== "from");
     }
-    return { sources, outer, named, before, ...(beforeParenthesis !== undefined && { beforeParenthesis }) };
+    return { sources: visibleSources(sources, before, at, joinsFrom), outer, named, before, ...(beforeParenthesis !== undefined && { beforeParenthesis }) };
   }
 
   return visit(nest(tokens), { sources: [], outer: [], named: [] }, undefined);
 }
 
-/** The keyword that decides what can follow, or undefined at the start. */
-export function clauseOf(before: readonly Token[]): string | undefined {
-  for (let at = before.length - 1; at >= 0; at--) {
-    const word = keywordOf(before[at]);
-    if (word === undefined) {
-      continue;
-    }
-    if (word === "from" ? isFrom(before, at, word) : clauses.has(word)) {
-      return word;
-    }
+/** Tables see only those before them, and the condition of a join only those that it joins. */
+function visibleSources(sources: readonly Source[], before: readonly Token[], at: number, joinsFrom: number): readonly Source[] {
+  if (isJoinCondition(before)) {
+    const start = before.findLast(
+      (token, index) => token.text === "," || isFrom(before, index, keywordOf(token)) || isDeleteUsing(before, index),
+    );
+    return sources.filter(({ from }) => from >= Math.max(start?.to ?? 0, joinsFrom) && from < at);
   }
-  return undefined;
+  return ["from", "join", "using"].includes(clauseOf(before) ?? "") || expectsTable(before)
+    ? sources.filter(({ from }) => from < at)
+    : sources;
 }
+
+/** The USING of "delete from a using b", which is a list of tables. */
+const isDeleteUsing = (tokens: readonly Token[], at: number) =>
+  keywordOf(tokens[at]) === "using" && keywordOf(tokens[0]) === "delete" && tokens[at + 1]?.text !== "(";
+
+/** Behind the ON of a join, not that of DISTINCT ON or ON CONFLICT. */
+export function isJoinCondition(before: readonly Token[]): boolean {
+  const at = clauseAt(before);
+  return (
+    keywordOf(before[at]) === "on" &&
+    keywordOf(before[at - 1]) !== "distinct" &&
+    keywordOf(before[at + 1]) !== "conflict" &&
+    !before.slice(at).some(({ text }) => text === ",")
+  );
+}
+
+/** The keyword that decides what can follow, or undefined at the start. */
+export const clauseOf = (before: readonly Token[]) => keywordOf(before[clauseAt(before)]);
+
+const clauseAt = (before: readonly Token[]) =>
+  before.findLastIndex((token, at) => {
+    const word = keywordOf(token);
+    return word === "from" ? isFrom(before, at, word) : word !== undefined && clauses.has(word);
+  });
 const clauses = new Set([
   "select", "join", "on", "using", "where", "group", "having", "order", "limit", "offset", "fetch", "into", "update", "set", "values", "returning", "window", "with",
 ]);

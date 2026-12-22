@@ -1,6 +1,7 @@
 import { type Catalog, type CatalogIndex, estimate, indexCatalog, kindNames, type Link, type Relation } from "./catalog";
+import { usesIn } from "./parameters";
 import { quoteAlways, quoteName, quoteTable } from "./quoting";
-import { clauseOf, expectsTable, keywordOf, type Scope, scopeAt, type Source, type SourceColumn } from "./scope";
+import { clauseOf, expectsTable, isJoinCondition, keywordOf, type Scope, scopeAt, type Source, type SourceColumn } from "./scope";
 import { nameOf, type Token, tokenize } from "./tokens";
 import { afterTableKeywords, functions, keywords, statementKeywords } from "./vocabulary";
 
@@ -37,7 +38,10 @@ export interface Suggestions {
 
 const none: readonly Suggestion[] = [];
 
-/** What fits at an offset, or undefined where nothing does, such as inside of a string. */
+/**
+ * What fits at an offset, or undefined where nothing does, such as inside of a string.
+ * The parameters that the text already uses do not need to be in `parameters`.
+ */
 export function suggest(
   sql: string,
   at: number,
@@ -56,7 +60,10 @@ export function suggest(
   }
   const braces = /\{\{[ \t]*(\w*)$/.exec(sql.slice(Math.max(0, at - 80), at));
   if (braces !== null) {
-    return parameterSuggestions(sql, at, (braces[1] ?? "").length, parameters);
+    // Not the one at the cursor, whose name is not complete yet.
+    const used = usesIn(all).filter(({ from, to }) => at <= from || at >= to);
+    const names = new Set([...parameters, ...used.map(({ name }) => name)]);
+    return parameterSuggestions(sql, at, (braces[1] ?? "").length, [...names]);
   }
   if (last !== undefined && last.to >= at && last.kind.endsWith("parameter")) {
     return undefined;
@@ -71,24 +78,32 @@ export function suggest(
   // While a word is being written it is not part of the query yet: it would be an alias.
   const scope = scopeAt(tokens.filter((token) => token !== typed), from, index);
 
-  let items =
-    path.length > 0
-      ? membersOf(path, scope, index)
-      : [...wordsFor(scope, typed, isUpperCase(typed, tokens)), ...namesFor(scope, from, index)];
+  const target = targetColumns({ ...scope, before: withoutPath(scope.before) });
+  let items: readonly Suggestion[];
+  if (target !== undefined) {
+    items = path.length > 0 ? none : target.map((column) => columnSuggestion(column, 20));
+  } else if (path.length > 0) {
+    items = membersOf(path, scope, index);
+  } else {
+    items = [...wordsFor(scope, typed, isUpperCase(typed, tokens)), ...namesFor(scope, index)];
+  }
   if (typed?.kind === "quoted-name") {
     // Only names can follow a quote, and all of them get the quotes.
     items = items.flatMap((item) =>
       item.kind === "keyword" || item.kind === "function" || item.kind === "join" || item.label.includes(".")
         ? []
-        : [{ ...item, label: item.label.startsWith('"') ? item.label : quoteAlways(item.label) }],
+        : [{ ...item, label: item.label.includes('"') ? item.label : quoteAlways(item.label) }],
     );
   }
-  return items.length === 0 ? undefined : { from, to: typed?.kind === "quoted-name" ? typedNameEnd(sql, typed, at) : at, items };
+  return items.length === 0 ? undefined : { from, to: typed === undefined ? at : typedNameEnd(sql, all, typed, at), items };
 }
 
-/** Behind a quote that the editor closed by itself. */
-function typedNameEnd(sql: string, { from, to }: Token, at: number): number {
-  return sql[at] === '"' && to === at + 1 && from < at ? at + 1 : at;
+/** The end of the name around the cursor. */
+function typedNameEnd(sql: string, tokens: readonly Token[], typed: Token, at: number): number {
+  // While a quote is open, the next one seems to close it, and names after it seem to be between names.
+  const last = tokens.at(-1);
+  const open = last?.kind === "quoted-name" && (last.text.length === last.text.indexOf('"') + 1 || !last.text.endsWith('"'));
+  return typed.kind === "word" || !open ? typed.to : sql[at] === '"' ? at + 1 : at;
 }
 
 function parameterSuggestions(sql: string, at: number, typed: number, parameters: readonly string[]): Suggestions | undefined {
@@ -222,21 +237,33 @@ function wordsFor(scope: Scope, typed: Token | undefined, upperCase: boolean): r
   ];
 }
 
-function namesFor(scope: Scope, at: number, index: CatalogIndex | undefined): readonly Suggestion[] {
+/**
+ * Where only a column of the table that is changed can be, without the name of the
+ * table: what SET assigns to, and the columns of ON CONFLICT.
+ */
+function targetColumns({ before, beforeParenthesis = [], sources }: Scope): readonly SourceColumn[] | undefined {
+  const isAssigned = (tokens: readonly Token[]) =>
+    clauseOf(tokens) === "set" && (keywordOf(tokens.at(-1)) === "set" || tokens.at(-1)?.text === ",");
+  const isConflict = (tokens: readonly Token[]) =>
+    keywordOf(tokens.at(-1)) === "conflict" && keywordOf(tokens.at(-2)) === "on";
+  const inList =
+    (before.length === 0 || before.at(-1)?.text === ",") && (isAssigned(beforeParenthesis) || isConflict(beforeParenthesis));
+  return isAssigned(before) || inList ? sources[0]?.columns : undefined;
+}
+
+function namesFor(scope: Scope, index: CatalogIndex | undefined): readonly Suggestion[] {
   const { before, beforeParenthesis, sources, outer, named } = scope;
-  // In the condition of a join, those behind it do not count yet.
-  const joined = sources.filter((source) => source.from < at);
   if (keywordOf(before.at(-1)) === "as") {
     return none;
   }
   if (beforeParenthesis !== undefined) {
-    const listed = columnList(beforeParenthesis, joined);
+    const listed = columnList(beforeParenthesis, sources);
     if (listed !== undefined) {
       return listed.map((column) => columnSuggestion(column, 20));
     }
   }
   if (expectsTable(before) || startsInFrom(scope)) {
-    return tableNames({ ...scope, sources: joined }, index);
+    return tableNames(scope, index);
   }
   if (isAfterTable(before) || (before.length === 0 && beforeParenthesis === undefined)) {
     return none;
@@ -245,11 +272,13 @@ function namesFor(scope: Scope, at: number, index: CatalogIndex | undefined): re
     // FROM is not written yet. The tables show what there is to choose from.
     return [...named.map(({ name }) => sourceSuggestion(name)), ...tableOptions(index)];
   }
+  // A table hides those of the queries around it that have the same name.
+  const reachable = outer.filter(({ name }, at) => ![...sources, ...outer.slice(at + 1)].some((nearer) => nearer.name === name));
   return [
-    ...(clauseOf(before) === "on" ? joinConditions(joined) : none),
-    ...columnsOf(sources, 20),
-    ...columnsOf(outer, 10),
-    ...[...sources, ...outer].map(({ name, relation }) => sourceSuggestion(name, relation)),
+    ...(isJoinCondition(before) ? joinConditions(sources) : none),
+    ...columnsOf(sources, sources, 20),
+    ...columnsOf(reachable, [...sources, ...outer], 10),
+    ...[...sources, ...reachable].map(({ name, relation }) => sourceSuggestion(name, relation)),
   ];
 }
 
@@ -272,17 +301,22 @@ function columnList(beforeParenthesis: readonly Token[], sources: readonly Sourc
   return clause === "into" && nameOf(beforeParenthesis.at(-1)) !== undefined ? sources.at(-1)?.columns : undefined;
 }
 
-function columnsOf(sources: readonly Source[], boost: number): readonly Suggestion[] {
+/**
+ * The columns of `sources`, with the name of their table where another of `visible` has
+ * the same: it would be ambiguous, or silently mean the column of the inner query.
+ */
+function columnsOf(sources: readonly Source[], visible: readonly Source[], boost: number): readonly Suggestion[] {
   const counts = new Map<string, number>();
-  for (const { columns } of sources) {
+  for (const { columns } of visible) {
     for (const { name } of columns) {
       counts.set(name, (counts.get(name) ?? 0) + 1);
     }
   }
+  // An inner table whose columns are not known can have any of them.
+  const unknown = visible.some((source) => source.columns.length === 0 && !sources.includes(source));
   return sources.flatMap(({ name: source, columns }) =>
     columns.map((column) =>
-      // Without the name of its table such a column is ambiguous.
-      columnSuggestion(column, boost, (counts.get(column.name) ?? 0) > 1 ? `${quoteName(source)}.` : ""),
+      columnSuggestion(column, boost, unknown || (counts.get(column.name) ?? 0) > 1 ? `${quoteName(source)}.` : ""),
     ),
   );
 }
@@ -309,12 +343,13 @@ function tableNames({ before, sources, named }: Scope, index: CatalogIndex | und
   const joins: Suggestion[] = [];
   const related = new Set<string>();
   if (index !== undefined && keywordOf(before.at(-1)) === "join") {
+    const conditional = takesCondition(before);
     for (const source of sources) {
       for (const link of linksOf(source, index)) {
         const { schema, table } = link.relation;
         const label = quoteTable(schema, table.name, index);
         // A table that is already there needs an alias, which only its author can choose.
-        if (!sources.some(({ name }) => name === table.name)) {
+        if (conditional && !sources.some(({ name }) => name === table.name)) {
           const alias = quoteName(table.name);
           joins.push({ kind: "join", label: `${label} on ${condition(link, quoteName(source.name), alias)}`, detail: "foreign key", boost: 25 });
         }
@@ -329,8 +364,21 @@ function tableNames({ before, sources, named }: Scope, index: CatalogIndex | und
   ];
 }
 
-const linksOf = ({ relation }: Source, index: CatalogIndex | undefined): readonly Link[] =>
-  (relation && index?.links.get(relation.table)) ?? [];
+/** Not CROSS JOIN and NATURAL JOIN. */
+function takesCondition(before: readonly Token[]): boolean {
+  const type = before.slice(0, -1).findLast((token) => !["left", "right", "full", "inner", "outer"].includes(keywordOf(token) ?? ""));
+  return !["cross", "natural"].includes(keywordOf(type) ?? "");
+}
+
+/** The name that a query uses for a column of a table, which an alias list can change. */
+const nameIn = ({ relation, columns }: Source, column: string) =>
+  columns[relation?.table.columns.findIndex(({ name }) => name === column) ?? -1]?.name ?? column;
+
+const linksOf = (source: Source, { links }: CatalogIndex): readonly Link[] =>
+  ((source.relation && links.get(source.relation.table)) ?? []).map(({ relation, pairs }) => ({
+    relation,
+    pairs: pairs.map(({ from, to }) => ({ from: nameIn(source, from), to })),
+  }));
 
 const condition = ({ pairs }: Pick<Link, "pairs">, from: string, to: string) =>
   pairs.map((pair) => `${to}.${quoteName(pair.to)} = ${from}.${quoteName(pair.from)}`).join(" and ");
@@ -341,17 +389,21 @@ function joinConditions(sources: readonly Source[]): readonly Suggestion[] {
   if (joined?.relation === undefined) {
     return none;
   }
-  const { relation: target, name } = joined;
+  const { relation: target } = joined;
   return sources.slice(0, -1).flatMap((source) => {
     if (source.relation === undefined) {
       return [];
     }
     const conditions = [
-      ...foreignKeys(source.relation, target).map((pairs) => condition({ pairs }, quoteName(source.name), quoteName(name))),
-      ...foreignKeys(target, source.relation).map((pairs) =>
-        condition({ pairs: pairs.map(({ from, to }) => ({ from: to, to: from })) }, quoteName(source.name), quoteName(name)),
+      ...foreignKeys(source.relation, target),
+      ...foreignKeys(target, source.relation).map((pairs) => pairs.map(({ from, to }) => ({ from: to, to: from }))),
+    ].map((pairs) =>
+      condition(
+        { pairs: pairs.map(({ from, to }) => ({ from: nameIn(source, from), to: nameIn(joined, to) })) },
+        quoteName(source.name),
+        quoteName(joined.name),
       ),
-    ];
+    );
     return [...new Set(conditions)].map((label): Suggestion => ({ kind: "join", label, detail: "foreign key", boost: 40 }));
   });
 }
