@@ -1,0 +1,135 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { createMemoryRouter, RouterProvider } from "react-router";
+import { afterEach, expect, it, vi } from "vitest";
+
+import type { UserAccount } from "../api/types";
+import { routes } from "../routes";
+
+afterEach(cleanup);
+
+const ada = { id: "1", name: "Ada", email: "ada@example.com", role: "administrator" };
+const bo: UserAccount = {
+  id: "2", name: "Bo", email: "bo@example.com", role: "editor", active: true, has_password: true, last_sign_in_at: null,
+};
+const link = { token: "secret-token", expires_at: "2026-02-01T10:00:00Z" };
+
+/** Answers like the server, and records what is changed. */
+function openAt(path: string, answers: Record<string, unknown> = {}) {
+  const changes: [string, unknown][] = [];
+  const all: Record<string, unknown> = {
+    "GET /api/account": ada,
+    "GET /api/connections": { connections: [] },
+    "GET /api/users": { users: [{ ...ada, active: true, has_password: true, last_sign_in_at: null }, bo] },
+    ...answers,
+  };
+  vi.stubGlobal("fetch", vi.fn((address: string, { method = "GET", body }: RequestInit = {}) => {
+    const request = `${method} ${address}`;
+    if (method !== "GET") {
+      changes.push([request, body === undefined ? undefined : JSON.parse(body as string)]);
+    }
+    const answer = all[request];
+    return Promise.resolve(answer instanceof Response ? answer.clone() : answer === undefined ? new Response(null, { status: 204 }) : Response.json(answer));
+  }));
+  render(<RouterProvider router={createMemoryRouter(routes, { initialEntries: [path] })} />);
+  return changes;
+}
+const type = (label: string, value: string) => {
+  fireEvent.input(screen.getByLabelText(label), { target: { value } });
+};
+const press = (name: string) => { fireEvent.click(screen.getByRole("button", { name })); };
+
+it("adds a user and shows the link once, with the token where no server sees it", async () => {
+  const changes = openAt("/users", { "POST /api/users": { ...bo, id: "3", name: "Cy", password_link: link } });
+  await screen.findByRole("table", { name: "Users" });
+  press("Add user");
+  const dialog = within(screen.getByRole("dialog", { name: "Add a user" }));
+  type("Name", " Cy ");
+  type("Email", "cy@example.com");
+  fireEvent.click(dialog.getByRole("button", { name: "Add user" }));
+  const field = await screen.findByLabelText<HTMLInputElement>("Link");
+  expect(field.value).toBe(`${window.location.origin}/choose-password#secret-token`);
+  expect(changes).toEqual([["POST /api/users", { name: "Cy", email: "cy@example.com", role: "viewer" }]]);
+  press("Done");
+  expect(screen.queryByLabelText("Link")).toBeNull();
+});
+
+it("finds users by name, email and role", async () => {
+  openAt("/users");
+  await screen.findByRole("table", { name: "Users" });
+  type("Search users", "editor bo@");
+  expect(screen.getAllByRole("row")).toHaveLength(2);
+  type("Search users", "nobody");
+  expect(screen.getByText("Nobody found")).toBeDefined();
+});
+
+it("sends only what was changed, so that an old page takes nothing back", async () => {
+  const changes = openAt("/users/2", { "PATCH /api/users/2": { ...bo, name: "Bob" } });
+  await screen.findByRole("heading", { name: "Bo" });
+  type("Name", "Bob");
+  press("Save");
+  expect(await screen.findByRole("heading", { name: "Bob" })).toBeDefined();
+  expect(changes).toEqual([["PATCH /api/users/2", { name: "Bob" }]]);
+});
+
+it("offers no reset or deactivation of oneself", async () => {
+  openAt("/users/1");
+  await screen.findByRole("heading", { name: "Ada" });
+  expect(screen.getByRole("link", { name: "your account" })).toBeDefined();
+  expect(screen.queryByRole("button", { name: "Deactivate" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Reset password" })).toBeNull();
+});
+
+it("goes back to the default access, and makes exceptions", async () => {
+  const changes = openAt("/users/2/access", {
+    "GET /api/users/2/connections": {
+      connections: [
+        { id: "c1", name: "Shop", default_access: "view", grant: "sql", access: "sql" },
+        { id: "c2", name: "Bank", default_access: "none", grant: null, access: "none" },
+      ],
+    },
+  });
+  const choose = async (connection: string, level: string) => {
+    fireEvent.change(await screen.findByLabelText(`Access to ${connection}`), { target: { value: level } });
+    press(`Change the access to ${connection}`);
+  };
+  await choose("Shop", "default");
+  await waitFor(() => { expect(changes).toHaveLength(1); });
+  await waitFor(() => { expect(screen.getByRole("button", { name: "Change the access to Shop" }).ariaBusy).not.toBe("true"); });
+  await choose("Bank", "explore");
+  await waitFor(() => { expect(changes).toHaveLength(2); });
+  expect(changes).toEqual([
+    ["DELETE /api/connections/c1/grants/2", undefined],
+    ["PUT /api/connections/c2/grants/2", { access: "explore" }],
+  ]);
+});
+
+it("hides the pages from everyone else", async () => {
+  openAt("/users", { "GET /api/account": { ...ada, role: "editor" } });
+  expect(await screen.findByRole("heading", { name: "Page not found" })).toBeDefined();
+});
+
+it("chooses a password with a link", async () => {
+  const changes = openAt("/choose-password#secret-token", {
+    "POST /api/password-link/check": { name: "Bo", email: "bo@example.com" },
+  });
+  await screen.findByRole("heading", { name: "Choose a password" });
+  expect(screen.getByText("bo@example.com")).toBeDefined();
+  type("New password", "short");
+  press("Save password");
+  expect(screen.getByText("Use at least 12 characters.")).toBeDefined();
+  type("New password", "four unrelated words");
+  press("Save password");
+  expect(await screen.findByRole("heading", { name: "Your password is saved" })).toBeDefined();
+  expect(changes.at(-1)).toEqual(["POST /api/password-link", { token: "secret-token", password: "four unrelated words" }]);
+});
+
+it.each([
+  ["/choose-password", 0],
+  ["/choose-password#used", 1],
+])("explains that the link %s does not work", async (path, requests) => {
+  const changes = openAt(path, {
+    "POST /api/password-link/check": Response.json({ error: { code: "invalid_password_link", message: "No." } }, { status: 403 }),
+  });
+  expect(await screen.findByRole("heading", { name: "This link does not work" })).toBeDefined();
+  expect(changes).toHaveLength(requests);
+});

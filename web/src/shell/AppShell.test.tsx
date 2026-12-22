@@ -16,7 +16,7 @@ function show(role: Role) {
       <AppShell
         user={{ name: "Ada", email: "ada@example.com", role }}
         create={role === "viewer" ? [] : [{ label: "Question", onSelect: vi.fn() }]}
-        onChangePassword={vi.fn()}
+        onOpenAccount={vi.fn()}
         onSignOut={vi.fn()}
       >
         Content
@@ -29,7 +29,7 @@ function show(role: Role) {
 it.each<[Role, string[]]>([
   ["viewer", ["Dashboards", "Questions"]],
   ["editor", ["Dashboards", "Questions", "Connections"]],
-  ["administrator", ["Dashboards", "Questions", "Connections"]],
+  ["administrator", ["Dashboards", "Questions", "Connections", "Users"]],
 ])("shows a %s what the role can use", (role, labels) => {
   expect(show(role).map((link) => link.textContent)).toEqual(labels);
 });

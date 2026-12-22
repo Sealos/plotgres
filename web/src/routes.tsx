@@ -7,6 +7,7 @@ import { DashboardsPage } from "./dashboards/DashboardsPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { PlainLayout } from "./pages/PlainLayout";
 import { StatusPage } from "./pages/StatusPage";
+import { ChoosePasswordPage } from "./session/ChoosePasswordPage";
 import { QuestionsPage } from "./questions/QuestionsPage";
 
 // Constant at build time, so production builds contain neither the route nor the
@@ -29,6 +30,8 @@ export const routes: RouteObject[] = [
   ...gallery,
   // Needs no session, so that it also works when signing in does not.
   { path: "/status", element: <PlainLayout />, children: [{ index: true, element: <StatusPage /> }] },
+  // For people who cannot sign in yet, whoever is signed in at this browser.
+  { path: "/choose-password", element: <ChoosePasswordPage /> },
   {
     element: <Root />,
     errorElement: <LoadFailure />,
@@ -57,6 +60,18 @@ export const routes: RouteObject[] = [
           {
             path: "connections/:id/:section?",
             lazy: async () => ({ Component: (await import("./connections/ConnectionPage")).ConnectionPage }),
+          },
+          {
+            path: "users",
+            lazy: async () => ({ Component: (await import("./users/UsersPage")).UsersPage }),
+          },
+          {
+            path: "users/:id/:section?",
+            lazy: async () => ({ Component: (await import("./users/UserPage")).UserPage }),
+          },
+          {
+            path: "account",
+            lazy: async () => ({ Component: (await import("./account/AccountPage")).AccountPage }),
           },
           { path: "*", element: <NotFoundPage /> },
         ],

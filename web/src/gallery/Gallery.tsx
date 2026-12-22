@@ -117,8 +117,8 @@ function InShell({ layout = "page", children }: { layout?: "page" | "workspace";
               },
             }))
       }
-      onChangePassword={() => {
-        toast("success", "This would open the password form.");
+      onOpenAccount={() => {
+        toast("success", "This would open your account.");
       }}
       onSignOut={() => {
         toast("success", "This would sign you out.");

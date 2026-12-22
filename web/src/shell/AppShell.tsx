@@ -21,7 +21,7 @@ interface AppShellProps {
    * without margins, for panes that scroll by themselves. The navigation stays narrow.
    */
   layout?: "page" | "workspace";
-  onChangePassword: () => void;
+  onOpenAccount: () => void;
   onSignOut: () => void;
   children: ReactNode;
 }
@@ -35,7 +35,7 @@ export function AppShell({
   user,
   create,
   layout = "page",
-  onChangePassword,
+  onOpenAccount,
   onSignOut,
   children,
 }: AppShellProps) {
@@ -80,7 +80,7 @@ export function AppShell({
         </ul>
       </nav>
       <div className={styles.user}>
-        <UserMenu user={user} onChangePassword={onChangePassword} onSignOut={onSignOut} />
+        <UserMenu user={user} onOpenAccount={onOpenAccount} onSignOut={onSignOut} />
       </div>
       <main id="content" tabIndex={-1} className={styles.content}>
         {children}
@@ -95,7 +95,7 @@ const themes: readonly { value: ThemeChoice; label: string }[] = [
   { value: "dark", label: "Dark" },
 ];
 
-function UserMenu({ user, onChangePassword, onSignOut }: Pick<AppShellProps, "user" | "onChangePassword" | "onSignOut">) {
+function UserMenu({ user, onOpenAccount, onSignOut }: Pick<AppShellProps, "user" | "onOpenAccount" | "onSignOut">) {
   const choice = useThemeChoice();
   return (
     <Menu
@@ -128,7 +128,7 @@ function UserMenu({ user, onChangePassword, onSignOut }: Pick<AppShellProps, "us
           </MenuChoice>
         ))}
       </MenuGroup>
-      <MenuItem onSelect={onChangePassword}>Change password</MenuItem>
+      <MenuItem onSelect={onOpenAccount}>Your account</MenuItem>
       <MenuItem onSelect={onSignOut}>Sign out</MenuItem>
     </Menu>
   );

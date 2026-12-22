@@ -1,0 +1,85 @@
+import { useState } from "react";
+import { Link } from "react-router";
+
+import type { UserAccount } from "../api/types";
+import { useResource } from "../api/useResource";
+import { ResourceView } from "../app/ResourceView";
+import { SearchField } from "../app/SearchField";
+import { matches } from "../app/search";
+import { TimeAgo } from "../app/TimeAgo";
+import { NotFoundPage } from "../pages/NotFoundPage";
+import { useSession } from "../session/session";
+import { PageHeader } from "../shell/AppShell";
+import { roleNames } from "../shell/navigation";
+import { Button, EmptyState, ListTable } from "../ui";
+import { usePageTitle } from "../ui/usePageTitle";
+import { AddUserDialog } from "./AddUserDialog";
+import { type NewPasswordLink, PasswordLinkDialog } from "./PasswordLinkDialog";
+import { UserStatus } from "./users";
+import styles from "./users.module.css";
+
+export function UsersPage() {
+  const { user } = useSession();
+  return user.role === "administrator" ? <Users ownId={user.id} /> : <NotFoundPage />;
+}
+
+function Users({ ownId }: { ownId: string }) {
+  usePageTitle("Users");
+  const users = useResource<{ users: readonly UserAccount[] }>("/api/users");
+  const [search, setSearch] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [created, setCreated] = useState<NewPasswordLink>();
+
+  return (
+    <>
+      <PageHeader title="Users" actions={<Button icon="plus" onClick={() => { setAdding(true); }}>Add user</Button>} />
+      <ResourceView resource={users} loading="Loading the users" failed="The users could not be loaded">
+        {({ users: items }) => {
+          const found = items.filter(({ name, email, role }) => matches(search, name, email, roleNames[role]));
+          return (
+            <>
+              <SearchField label="Search users" value={search} onChange={setSearch} />
+              {found.length === 0 ? (
+                <EmptyState title="Nobody found">No user has these words in their name, email or role.</EmptyState>
+              ) : (
+                <ListTable
+                  label="Users"
+                  items={found}
+                  keyOf={({ id }) => id}
+                  columns={[
+                    {
+                      header: "Name",
+                      cell: ({ id, name, email }) => (
+                        <>
+                          <Link to={`/users/${id}`}>{name}</Link>{id === ownId && " (you)"}
+                          <span className={styles.email}>{email}</span>
+                        </>
+                      ),
+                    },
+                    { header: "Role", cell: ({ role }) => roleNames[role] },
+                    { header: "Status", cell: (user) => <UserStatus user={user} /> },
+                    {
+                      header: "Last sign-in",
+                      cell: ({ last_sign_in_at: time }) => (time === null ? "Never" : <TimeAgo time={time} />),
+                      wideOnly: true,
+                    },
+                  ]}
+                />
+              )}
+            </>
+          );
+        }}
+      </ResourceView>
+      <AddUserDialog
+        open={adding}
+        onClose={() => { setAdding(false); }}
+        onAdded={(link) => {
+          setAdding(false);
+          setCreated(link);
+          users.reload();
+        }}
+      />
+      <PasswordLinkDialog created={created} onClose={() => { setCreated(undefined); }} />
+    </>
+  );
+}

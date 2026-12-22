@@ -92,6 +92,11 @@ export function SessionGate({ children }: { children: ReactNode }) {
     await navigate("/", { replace: true });
   }, [api, navigate, toast]);
 
+  const userChanged = useCallback(({ id, email, name, role }: Account) => {
+    setStatus((current) =>
+      current.state === "signed-in" && current.user.id === id ? { ...current, user: { id, email, name, role } } : current);
+  }, []);
+
   const user = status.state === "signed-in" ? status.user : undefined;
   const renewals = status.state === "signed-in" ? status.renewals : 0;
   // All tabs share one session. Another tab may have signed out, or signed someone else
@@ -106,7 +111,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
           if (current.id !== user.id) {
             clearDrafts(current.id);
           }
-          if (current.id !== user.id || current.role !== user.role || current.name !== user.name) {
+          if (current.id !== user.id || current.role !== user.role || current.name !== user.name || current.email !== user.email) {
             setStatus((before) => (before.state === "signed-in" ? { ...before, user: current, ended: false } : before));
           }
         },
@@ -121,8 +126,8 @@ export function SessionGate({ children }: { children: ReactNode }) {
 
   const ended = status.state === "signed-in" && status.ended;
   const session = useMemo<Session | undefined>(
-    () => user && { user, api, renewals, ended, signOut },
-    [user, api, renewals, ended, signOut],
+    () => user && { user, api, renewals, ended, signOut, userChanged },
+    [user, api, renewals, ended, signOut, userChanged],
   );
 
   const authenticate = async (path: string, values: object) => {

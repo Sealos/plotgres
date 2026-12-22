@@ -4,7 +4,6 @@ import { Outlet, ScrollRestoration, useLocation, useMatches, useNavigate } from 
 import type { ConnectionSummary } from "../api/types";
 import { useResource } from "../api/useResource";
 import { DashboardDialog } from "../dashboards/DashboardDialog";
-import { ChangePasswordDialog } from "../session/ChangePasswordDialog";
 import { hasDrafts } from "../session/drafts";
 import { useSession } from "../session/session";
 import { hasUnsavedPage } from "../session/unsaved";
@@ -24,7 +23,7 @@ export function SignedInLayout() {
   const { pathname } = useLocation();
   const workspace = useMatches().some(({ handle }) => (handle as RouteHandle | undefined)?.layout === "workspace");
   const connections = useResource<{ connections: readonly ConnectionSummary[] }>("/api/connections");
-  const [dialog, setDialog] = useState<"password" | "dashboard" | "sign-out">();
+  const [dialog, setDialog] = useState<"dashboard" | "sign-out">();
   const close = () => { setDialog(undefined); };
 
   // Screen readers and the keyboard follow to the new page, as if it had loaded.
@@ -55,7 +54,7 @@ export function SignedInLayout() {
         user={user}
         create={create}
         layout={workspace ? "workspace" : "page"}
-        onChangePassword={() => { setDialog("password"); }}
+        onOpenAccount={() => { void navigate("/account"); }}
         onSignOut={() => {
           if (hasUnsavedPage() || hasDrafts()) {
             setDialog("sign-out");
@@ -69,7 +68,6 @@ export function SignedInLayout() {
         </ErrorBoundary>
       </AppShell>
       <ScrollRestoration />
-      <ChangePasswordDialog open={dialog === "password"} onClose={close} />
       <ConfirmDialog
         open={dialog === "sign-out"}
         danger

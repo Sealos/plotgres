@@ -36,7 +36,7 @@ export function SignInForm({ email, onSubmit, pending = false, errors }: SignInS
         name="password"
         label="Password"
         autoComplete="current-password"
-        hint="Forgot it? An administrator can set a new one."
+        hint="Forgot it? An administrator can give you a link to choose a new one."
         data-autofocus={email === undefined ? undefined : true}
       />
       <Button type="submit" variant="primary" pending={pending}>
