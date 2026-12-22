@@ -76,12 +76,17 @@ describe("readPlan", () => {
     expect(sorted[2]?.warnings).toHaveLength(1);
   });
 
+  it("reports a wrong estimate only where it starts", () => {
+    const found = steps(step("Sort", { ...run(5000, 2), Plans: [step("Index Scan", run(5000, 1))] }));
+    expect(found.map(({ warnings }) => warnings.length)).toEqual([0, 1]);
+  });
+
   it("warns about reading all of a large table", () => {
     const scan = step("Seq Scan", { "Relation Name": "events", Filter: "(kind = 1)" });
     expect(steps(scan)[0]?.warnings).toEqual([]);
     expect(steps(scan, () => 2_000_000)[0]?.warnings[0]?.message).toMatch(/Reads all of events, about 2,000,000 rows.*index/);
     const measured = step("Seq Scan", { "Relation Name": "events", ...run(10, 5), "Rows Removed by Filter": 300_000 });
-    expect(steps(measured)[0]?.warnings[0]?.message).toContain("about 300,010 rows");
+    expect(steps(measured)[0]?.warnings[0]?.message).toContain("about 300,000 rows");
   });
 
   it.each([null, "text", [], [{}], { Plan: 1 }])("refuses %j", (json) => {

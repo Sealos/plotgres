@@ -129,8 +129,8 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
           <SchemaBrowser
             {...schema}
             onInsert={(name) => {
-              editor.current?.insert(name);
               done();
+              editor.current?.insert(name);
             }}
           />
         )}

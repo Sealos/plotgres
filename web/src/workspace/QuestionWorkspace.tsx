@@ -1,4 +1,5 @@
 import { lazy, type ReactNode, Suspense, useEffect, useState, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
 
 import type { ResultSet } from "../results/resultSet";
 import { Button, cx, EmptyState, ErrorState, IconButton, LoadingState, Splitter, Tabs } from "../ui";
@@ -17,7 +18,7 @@ export interface QuestionWorkspaceProps {
   subtitle?: ReactNode;
   /**
    * The pane on the left. On phones it covers the rest, so call `done` when something
-   * was chosen in it and the editor should show again.
+   * was chosen in it, before moving the focus to the editor.
    */
   browser?: (done: () => void) => ReactNode;
   /** How the question is written: the SQL editor or the visual builder. */
@@ -136,7 +137,10 @@ export function QuestionWorkspace({
         {browserOpen && (
           <>
             <div className={styles.browser} style={{ width: sizes.browser }}>
-              {browser(() => { setCoversOnPhone(false); })}
+              {browser(() => {
+                // At once, because the caller may then move the focus to the editor.
+                flushSync(() => { setCoversOnPhone(false); });
+              })}
             </div>
             <div className={styles.browserSplitter}>
               <Splitter
@@ -152,7 +156,7 @@ export function QuestionWorkspace({
             </div>
           </>
         )}
-        <div className={styles.main}>
+        <div className={styles.main} inert={browserOpen && !wide}>
           <div className={styles.editor} style={{ height: `${String(sizes.editor)}%` }}>
             {editor}
           </div>

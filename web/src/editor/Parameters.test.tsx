@@ -25,8 +25,7 @@ describe("ParameterInputs", () => {
       );
     }
     render(<Example />);
-    expect(screen.getByLabelText("Ordered since")).toHaveProperty("type", "date");
-    expect(screen.getByText("Default: 2026-01-01")).toBeDefined();
+    expect(screen.getByLabelText("Ordered since (default 2026-01-01)")).toHaveProperty("type", "date");
     fireEvent.change(screen.getByLabelText("minimum (optional)"), { target: { value: "12345678901234567890.10" } });
     fireEvent.change(screen.getByLabelText("Paid"), { target: { value: "false" } });
     expect(onChange).toHaveBeenLastCalledWith({ minimum: "12345678901234567890.10", paid: "false" });

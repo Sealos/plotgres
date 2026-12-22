@@ -18,12 +18,17 @@ import type { SqlProblem } from "./SqlEditor";
 const parameterMark = Decoration.mark({ class: "cm-parameter" });
 
 function markParameters(state: EditorState): DecorationSet {
-  const { uses, malformed } = findParameters(state.doc.toString());
+  const sql = state.doc.toString();
+  const { uses, malformed } = findParameters(sql);
   return Decoration.set(
     [
       ...uses.map(({ from, to }) => parameterMark.range(from, to)),
       ...malformed.map((token) =>
-        Decoration.mark({ class: "cm-malformed", attributes: { title: malformedParameterMessage(token) } }).range(token.from, token.to),
+        Decoration.mark({ class: "cm-malformed", attributes: { title: malformedParameterMessage(token) } }).range(
+          token.from,
+          // All that was meant to be the parameter, not only its braces.
+          token.from + (/^\{\{[^{}\n]*\}\}/.exec(sql.slice(token.from))?.[0] ?? token.text).length,
+        ),
       ),
     ],
     true,
@@ -129,7 +134,9 @@ function apply(suggestion: Suggestion) {
   };
 }
 
-const asCompletion = (suggestion: Suggestion): Completion => ({
+const asCompletion = (suggestion: Suggestion, index: number): Completion => ({
+  // Equally good matches stay in their order, which for columns is that of the table.
+  sortText: String(index).padStart(6, "0"),
   label: suggestion.label,
   type: suggestion.kind,
   apply: apply(suggestion),

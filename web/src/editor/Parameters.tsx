@@ -61,14 +61,13 @@ function ValueField({ name, label, type, value, fallback = null, optional = fals
   return (
     <TextField
       {...common}
+      // Date fields cannot show a placeholder.
+      label={fallback !== null && (type === "date" || type === "timestamp") ? `${label} (default ${fallback.replace("T", " ")})` : label}
       type={inputTypes[type]}
       inputMode={type === "number" ? "decimal" : undefined}
-      step={type === "timestamp" ? 1 : undefined}
       autoComplete="off"
       value={value}
       placeholder={fallback ?? undefined}
-      // Date fields cannot show a placeholder.
-      hint={fallback !== null && value === "" && (type === "date" || type === "timestamp") ? `Default: ${fallback}` : undefined}
       onChange={(event) => { onChange(event.target.value); }}
     />
   );

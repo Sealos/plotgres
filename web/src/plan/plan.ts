@@ -147,7 +147,7 @@ function sequentialScan(node: Json, processes: number, tableRows: TableRows): Pl
   }
   return {
     kind: "sequential-scan",
-    message: `Reads all of ${table}, about ${formatCount(rows)} rows. ${
+    message: `Reads all of ${table}, about ${formatCount(Number(rows.toPrecision(3)))} rows. ${
       node.Filter === undefined
         ? "The query has no condition on this table that an index could use."
         : "If the filter keeps only few of them, an index on its columns can help."
@@ -165,8 +165,8 @@ export function readPlan(json: unknown, tableRows: TableRows = () => undefined):
   }
   const steps: PlanStep[] = [];
 
-  /** Returns the elapsed time of the step. `processes` is how many share its loops. */
-  function visit(node: Json, depth: number, processes: number, stopsEarly: boolean): number {
+  /** Returns the elapsed time, and whether the estimate is wrong. `processes` is how many share the loops. */
+  function visit(node: Json, depth: number, processes: number, stopsEarly: boolean): { time: number; wrong: boolean } {
     const loops = numberIn(node, "Actual Loops");
     const rows = numberIn(node, "Actual Rows");
     const perLoop = numberIn(node, "Actual Total Time");
@@ -189,12 +189,17 @@ export function readPlan(json: unknown, tableRows: TableRows = () => undefined):
     const below = launched === undefined ? processes : launched + 1;
     const stopsBelow = type === "Limit" || (stopsEarly && !blocking.has(type));
     const children = Array.isArray(node.Plans) ? node.Plans.filter(isObject) : [];
-    const timeBelow = children.reduce((sum, child) => sum + visit(child, depth + 1, below, stopsBelow), 0);
+    const visited = children.map((child) => visit(child, depth + 1, below, stopsBelow));
+    const timeBelow = visited.reduce((sum, child) => sum + child.time, 0);
 
-    const warnings = [
+    const wrong =
       rows === undefined || loops === undefined || loops === 0 || estimatedRows === undefined
         ? undefined
-        : misestimate(estimatedRows, rows, stopsEarly),
+        : misestimate(estimatedRows, rows, stopsEarly);
+
+    const warnings = [
+      // A wrong estimate spreads to the steps above. Only its origin is worth reading.
+      visited.some((child) => child.wrong) ? undefined : wrong,
       loops === 0 ? undefined : sequentialScan(node, processes, tableRows),
     ].filter((warning) => warning !== undefined);
     steps[at] = {
@@ -205,7 +210,7 @@ export function readPlan(json: unknown, tableRows: TableRows = () => undefined):
           actual: { rows, loops, ...(time !== undefined && { time, ownTime: Math.max(time - timeBelow, 0) }) },
         }),
     };
-    return time ?? 0;
+    return { time: time ?? 0, wrong: wrong !== undefined };
   }
 
   visit(root.Plan, 0, 1, false);

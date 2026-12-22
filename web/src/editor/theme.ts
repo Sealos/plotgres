@@ -5,7 +5,9 @@ import { tags } from "@lezer/highlight";
 // The variables change with the theme by themselves, so there is one set of rules.
 const highlighting = HighlightStyle.define([
   { tag: [tags.keyword, tags.bool, tags.null], color: "var(--syntax-keyword)" },
-  { tag: [tags.string, tags.special(tags.string)], color: "var(--syntax-string)" },
+  { tag: tags.string, color: "var(--syntax-string)" },
+  // Quoted names, which are not strings.
+  { tag: tags.special(tags.string), color: "var(--color-text)" },
   { tag: tags.number, color: "var(--syntax-number)" },
   { tag: [tags.typeName, tags.standard(tags.name)], color: "var(--syntax-type)" },
   { tag: tags.comment, color: "var(--color-text-muted)", fontStyle: "italic" },

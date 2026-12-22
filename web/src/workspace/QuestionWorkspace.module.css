@@ -67,6 +67,8 @@
 }
 
 .main {
+  /* The table layers its headings, which must stay below the browser on phones. */
+  isolation: isolate;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -91,13 +93,11 @@
 .result {
   flex: 1;
   min-height: 8rem;
-  padding-left: var(--space-1);
 }
 
 /* The pane is the frame. */
 .table {
   height: 100%;
-  margin-left: calc(-1 * var(--space-1));
 }
 
 .table > div {

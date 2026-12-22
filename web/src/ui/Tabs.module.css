@@ -56,6 +56,10 @@
   min-height: 0;
 }
 
+.fill > .bar {
+  padding-left: var(--space-2);
+}
+
 .fill > .panel {
   flex: 1;
   min-height: 0;
