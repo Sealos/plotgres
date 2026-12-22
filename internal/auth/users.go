@@ -408,12 +408,9 @@ func (s *Service) endUserSessions(w http.ResponseWriter, r *http.Request) {
 			if err := tx.QueryRow(ctx, "SELECT name FROM plotgres.users WHERE id = $1 FOR UPDATE", id).Scan(&name); err != nil {
 				return notFoundOr(err, "lock user")
 			}
-			tag, err := tx.Exec(ctx, "DELETE FROM plotgres.sessions WHERE user_id = $1", id)
-			if err != nil {
-				return fmt.Errorf("end sessions: %w", err)
-			}
-			if tag.RowsAffected() == 0 {
-				return nil
+			_, valid, err := deleteSessions(ctx, tx, "user_id = $1", id)
+			if err != nil || valid == 0 {
+				return err
 			}
 			return recordOn(ctx, tx, audit.SessionsEnded, id, name)
 		})

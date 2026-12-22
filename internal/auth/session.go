@@ -102,6 +102,19 @@ func revokeSessions(ctx context.Context, tx pgx.Tx, userID string) error {
 	return nil
 }
 
+// deleteSessions deletes the sessions that fit the condition. valid is how many of them
+// had not expired yet: only those end by it, the others are waiting for the cleanup.
+func deleteSessions(ctx context.Context, tx pgx.Tx, condition string, args ...any) (deleted, valid int, err error) {
+	err = tx.QueryRow(ctx, fmt.Sprintf(`
+		WITH deleted AS (DELETE FROM plotgres.sessions WHERE %s RETURNING expires_at, last_seen_at)
+		SELECT count(*), count(*) FILTER (WHERE expires_at > now() AND last_seen_at > now() - $%d::interval) FROM deleted`,
+		condition, len(args)+1), append(args, sessionIdleTime)...).Scan(&deleted, &valid)
+	if err != nil {
+		return 0, 0, fmt.Errorf("end sessions: %w", err)
+	}
+	return deleted, valid, nil
+}
+
 // sessionHash is what the request's own session is stored as.
 func (s *Service) sessionHash(r *http.Request) []byte {
 	cookie, err := r.Cookie(s.cookieName())

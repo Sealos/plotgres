@@ -91,12 +91,15 @@ func (s *Service) endOwnSession(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r, errSessionNotFound)
 	if err == nil {
 		err = s.asOneself(r, func(tx pgx.Tx) error {
-			tag, err := tx.Exec(ctx, "DELETE FROM plotgres.sessions WHERE id = $1 AND user_id = $2", id, user.ID)
+			deleted, valid, err := deleteSessions(ctx, tx, "id = $1 AND user_id = $2", id, user.ID)
 			if err != nil {
-				return fmt.Errorf("end session: %w", err)
+				return err
 			}
-			if tag.RowsAffected() == 0 {
+			if deleted == 0 {
 				return errSessionNotFound
+			}
+			if valid == 0 {
+				return nil
 			}
 			return recordOn(ctx, tx, audit.SessionsEnded, user.ID, user.Name)
 		})
@@ -113,12 +116,9 @@ func (s *Service) endOwnSession(w http.ResponseWriter, r *http.Request) {
 func (s *Service) endOtherSessions(w http.ResponseWriter, r *http.Request) {
 	ctx, user := r.Context(), server.CurrentUser(r.Context())
 	err := s.asOneself(r, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, "DELETE FROM plotgres.sessions WHERE user_id = $1 AND token_hash <> $2", user.ID, s.sessionHash(r))
-		if err != nil {
-			return fmt.Errorf("end other sessions: %w", err)
-		}
-		if tag.RowsAffected() == 0 {
-			return nil
+		_, valid, err := deleteSessions(ctx, tx, "user_id = $1 AND token_hash <> $2", user.ID, s.sessionHash(r))
+		if err != nil || valid == 0 {
+			return err
 		}
 		return recordOn(ctx, tx, audit.SessionsEnded, user.ID, user.Name)
 	})
