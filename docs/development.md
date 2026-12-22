@@ -147,6 +147,8 @@ Add the next numbered file to `internal/store/migrations`, for example `0003_cre
 
 Files that need PostgreSQL start with `//go:build integration`. Call `testdb.New(t)` to get the URL of an empty database that is dropped when the test ends. Such tests can use `t.Parallel()`. Tests of the API as a whole are in `cmd/plotgres/api_*_integration_test.go`: `newAPI(t)` starts everything behind a real HTTP server, with one database for the metadata and one to query.
 
+Tests of the web app wait for what they expect, with `findBy…` or `waitFor`, and never for a time: the limits in `vite.config.ts` and `test/setup.ts` only stop what hangs. Effects can run after what they belong to has appeared. That something is fast enough is measured with `test/growth.ts`, which counts only the processor time of the test.
+
 ## End-to-end tests
 
 New screens and endpoints come with end-to-end tests. They run the production image with a real PostgreSQL, in Chrome, and nothing in Plotgres is mocked. CI runs them on every pull request. `make check` does not, so run `make e2e` too before pushing.
@@ -206,8 +208,8 @@ Never use `now()` or `random()` there. Changing existing data can break tests th
 ## Web app
 
 - `SessionGate` shows the setup or the sign-in in place of the page, without another address. When a session ends, it asks for the password in a dialog, so the page behind it keeps its state. Pages get the user and the API client from `useSession`.
-- Load something with `useResource` and show it with `ResourceView`, which has the loading and error states. There is no cache and no state library: what the server says is loaded again when a page opens.
-- `/questions/new` and `/questions/:id` keep unsaved SQL in the session storage of the tab, see `session/drafts.ts`. It is removed on saving, on discarding and on signing out. Other forms ask before they are left with `useUnsavedChanges`.
+- Load something with `useResource` and show it with `ResourceView`, which has the loading and error states. There is no cache and no state library: what the server says is loaded again when a page opens. It is also loaded again when the role changes, and after a change to a lower one the old answer is not shown meanwhile.
+- `/questions/new` and `/questions/:id` keep unsaved SQL in the session storage of the tab, see `session/drafts.ts`. It is removed on saving, on discarding and on signing out. If the question was deleted or may not be changed any more, `UnsavedSql` offers it as a new question. Other forms ask before they are left with `useUnsavedChanges`.
 - Hide what the role or the access level does not allow, but only as a courtesy: the server decides.
 - Cancelling a query closes its connection, which works with any number of instances. `runs/run.ts` reads every result.
 - Pages that need the editor, charts or the grid are loaded with `lazy` in `routes.tsx`. The lists and the sign-in are part of the first load.
