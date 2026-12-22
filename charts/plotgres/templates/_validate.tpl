@@ -55,7 +55,8 @@ What the schema cannot check, or could only report by printing a secret value.
 {{- end }}
 {{- end }}
 
-{{- with .Values.smtp }}
+{{- $smtp := include "plotgres.smtp" . | fromYaml }}
+{{- with $smtp }}
 {{- if .host }}
 {{- if not (regexMatch "^([A-Za-z0-9._-]+|[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*)$" .host) }}
 {{- fail "\n\nsmtp.host must be only a host name or address. The port goes into smtp.port, and the user into smtp.username." }}
@@ -81,8 +82,6 @@ What the schema cannot check, or could only report by printing a secret value.
 {{- end }}
 {{- end }}
 
-{{- /* An upgrade with --reuse-values from a version without email has no smtp. */}}
-{{- $smtp := .Values.smtp | default dict }}
 {{- range $path, $file := dict "encryptionKey.file" .Values.encryptionKey.file "previousEncryptionKeys.file" .Values.previousEncryptionKeys.file "smtp.passwordFile" $smtp.passwordFile }}
 {{- /* A key can begin with a slash too, but always ends with an equals sign. */}}
 {{- if and $file (not (regexMatch "^/[^=,\\s]+$" $file)) }}
@@ -108,7 +107,7 @@ What the schema cannot check, or could only report by printing a secret value.
   "database.passwordSecret" (list .Values.database.passwordSecret "password")
   "encryptionKey.existingSecret" (list .Values.encryptionKey.existingSecret "PLOTGRES_ENCRYPTION_KEY")
   "previousEncryptionKeys.existingSecret" (list .Values.previousEncryptionKeys.existingSecret "PLOTGRES_PREVIOUS_ENCRYPTION_KEYS")
-  "smtp.passwordSecret" (list ($smtp.passwordSecret | default (dict "name" "" "key" "PLOTGRES_SMTP_PASSWORD")) "PLOTGRES_SMTP_PASSWORD")
+  "smtp.passwordSecret" (list $smtp.passwordSecret "PLOTGRES_SMTP_PASSWORD")
 }}
 {{- $secret := index $given 0 }}
 {{- if and (not $secret.name) (ne $secret.key (index $given 1)) }}

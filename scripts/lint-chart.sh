@@ -115,6 +115,21 @@ refuses 'an SMTP password without encryption' 'without encryption' "${mail[@]}" 
 refuses 'an unknown TLS mode of SMTP' 'smtp' "${mail[@]}" --set smtp.tls=prefer
 contains 'puts the SMTP password into the Secret' "PLOTGRES_SMTP_PASSWORD: $(printf hunter2 | base64)" "${mail[@]}" --set smtp.username=plotgres,smtp.password=hunter2
 
+# An upgrade with --reuse-values renders the new templates with the values of the old
+# chart, so what is new is missing. A map that somebody then sets has only what they set.
+old="$work/old"
+cp -R "$chart" "$old"
+cp "$(dirname "$0")/testdata/chart-0.1.0-values.yaml" "$old/values.yaml"
+new=$chart
+chart=$old
+contains 'upgrades from 0.1.0 with --reuse-values' 'kind: Deployment' "${minimal[@]}"
+contains 'then takes an SMTP server without a password' 'name: PLOTGRES_SMTP_FROM' "${mail[@]}"
+contains 'then takes an SMTP password' "PLOTGRES_SMTP_PASSWORD: $(printf hunter2 | base64)" "${mail[@]}" --set smtp.username=plotgres,smtp.password=hunter2
+contains 'then takes a Secret by its name' 'key: "PLOTGRES_SMTP_PASSWORD"' "${mail[@]}" --set smtp.username=plotgres,smtp.passwordSecret.name=mine
+refuses 'then an SMTP user without a password' 'belong together' "${mail[@]}" --set smtp.username=plotgres
+refuses 'then a sender without a host' 'without smtp.host' "${minimal[@]}" --set smtp.from=plotgres@example.com
+chart=$new
+
 contains 'encodes the database user and name' \
   'postgres://plot%20gres%40example@postgres.example.com:5433/plot%2Fgres?sslmode=verify-full&sslrootcert=%2Fetc%2Fplotgres%2Fdatabase-ca%2Fca.crt' "${full[@]}"
 contains 'puts brackets around IPv6 addresses' '@[fd00::1]:5432/' "${minimal[@]}" --set database.url=,database.host=fd00::1

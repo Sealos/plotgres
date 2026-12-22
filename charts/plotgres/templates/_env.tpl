@@ -78,7 +78,7 @@ a test there fails if one is missing. Secret values are only referenced.
   value: {{ . | quote }}
 {{- end }}
 {{- end }}
-{{- with .Values.smtp }}
+{{- with include "plotgres.smtp" . | fromYaml }}
 {{- with .host }}
 - name: PLOTGRES_SMTP_HOST
   value: {{ . | quote }}
