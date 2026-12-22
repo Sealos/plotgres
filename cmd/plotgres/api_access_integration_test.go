@@ -1,0 +1,260 @@
+//go:build integration
+
+package main
+
+import (
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/server"
+)
+
+// scene is what a request can refer to. Each request gets its own.
+type scene struct {
+	connection, question, dashboard, card string
+	version                               int
+	other                                 *person
+	execution                             string // of the other person, running
+}
+
+type request struct {
+	path string
+	body any
+}
+
+// policy says who may use a route, independently of the code.
+type policy struct {
+	role  server.Access
+	level access.Level // needed on the connection, or empty if none is involved
+	// allowed is the status for whoever is allowed. The bodies are chosen so that
+	// it differs from a refusal.
+	allowed int
+	request func(*api, scene) request
+}
+
+func at(path string, body any) func(*api, scene) request {
+	return func(_ *api, s scene) request {
+		return request{strings.NewReplacer("{connection}", s.connection, "{question}", s.question, "{dashboard}", s.dashboard,
+			"{card}", s.card, "{user}", s.other.id, "{execution}", s.execution).Replace(path), body}
+	}
+}
+
+var policies = map[string]policy{
+	"GET /api/setup":                   {server.Public, "", 200, at("/api/setup", nil)},
+	"POST /api/setup":                  {server.Public, "", 409, at("/api/setup", object{})},
+	"POST /api/session":                {server.Public, "", 401, at("/api/session", object{})},
+	"DELETE /api/session":              {server.Public, "", 204, at("/api/session", nil)},
+	"GET /api/account":                 {server.SignedIn, "", 200, at("/api/account", nil)},
+	"PUT /api/account/password":        {server.SignedIn, "", 422, at("/api/account/password", object{})},
+	"GET /api/users":                   {server.Administrator, "", 200, at("/api/users", nil)},
+	"POST /api/users":                  {server.Administrator, "", 422, at("/api/users", object{})},
+	"PATCH /api/users/{id}":            {server.Administrator, "", 422, at("/api/users/{user}", object{"role": "king"})},
+	"PUT /api/users/{id}/password":     {server.Administrator, "", 422, at("/api/users/{user}/password", object{})},
+	"GET /api/connections":             {server.SignedIn, "", 200, at("/api/connections", nil)},
+	"GET /api/connections/{id}":        {server.SignedIn, access.View, 200, at("/api/connections/{connection}", nil)},
+	"POST /api/connections":            {server.Administrator, "", 201, func(a *api, _ scene) request { return request{"/api/connections", a.settings} }},
+	"POST /api/connections/test":       {server.Administrator, "", 200, func(a *api, _ scene) request { return request{"/api/connections/test", a.settings} }},
+	"DELETE /api/connections/{id}":     {server.Administrator, "", 409, at("/api/connections/{connection}", nil)},
+	"GET /api/connections/{id}/grants": {server.Administrator, "", 200, at("/api/connections/{connection}/grants", nil)},
+	"PUT /api/connections/{id}": {server.Administrator, "", 200, func(a *api, s scene) request {
+		return request{"/api/connections/" + s.connection, a.settings}
+	}},
+	"POST /api/connections/{id}/test":               {server.Administrator, "", 200, at("/api/connections/{connection}/test", object{})},
+	"PUT /api/connections/{id}/grants/{user_id}":    {server.Administrator, "", 204, at("/api/connections/{connection}/grants/{user}", object{"access": "view"})},
+	"DELETE /api/connections/{id}/grants/{user_id}": {server.Administrator, "", 204, at("/api/connections/{connection}/grants/{user}", nil)},
+	"POST /api/connections/{id}/run":                {server.Editor, access.SQL, 200, at("/api/connections/{connection}/run", object{"sql": "SELECT 1"})},
+	"POST /api/connections/{id}/export":             {server.Editor, access.SQL, 200, at("/api/connections/{connection}/export", object{"sql": "SELECT 1"})},
+	"GET /api/questions":                            {server.SignedIn, "", 200, at("/api/questions", nil)},
+	"GET /api/questions/{id}":                       {server.SignedIn, access.View, 200, at("/api/questions/{question}", nil)},
+	"DELETE /api/questions/{id}":                    {server.Editor, access.SQL, 204, at("/api/questions/{question}", nil)},
+	"POST /api/questions/{id}/run":                  {server.SignedIn, access.View, 200, at("/api/questions/{question}/run", object{})},
+	"POST /api/questions/{id}/export":               {server.SignedIn, access.View, 200, at("/api/questions/{question}/export", object{})},
+	"POST /api/questions":                           {server.Editor, access.SQL, 201, func(_ *api, s scene) request { return request{"/api/questions", questionOn(s.connection, "SELECT 1")} }},
+	"PUT /api/questions/{id}": {server.Editor, access.SQL, 200, func(_ *api, s scene) request {
+		return request{"/api/questions/" + s.question, questionOn(s.connection, "SELECT 1", "version", 1)}
+	}},
+	"GET /api/dashboards":      {server.SignedIn, "", 200, at("/api/dashboards", nil)},
+	"GET /api/dashboards/{id}": {server.SignedIn, "", 200, at("/api/dashboards/{dashboard}", nil)},
+	// Adding a question needs access to its data.
+	"POST /api/dashboards": {server.Editor, access.View, 201, func(_ *api, s scene) request {
+		return request{"/api/dashboards", object{"name": "New", "cards": []object{cardFor(s.question)}}}
+	}},
+	"PUT /api/dashboards/{id}": {server.Editor, access.View, 200, func(_ *api, s scene) request {
+		return request{"/api/dashboards/" + s.dashboard, object{"name": "New", "version": 1, "cards": []object{cardFor(s.question)}}}
+	}},
+	"DELETE /api/dashboards/{id}":                   {server.Editor, "", 204, at("/api/dashboards/{dashboard}", nil)},
+	"POST /api/dashboards/{id}/cards/{card_id}/run": {server.SignedIn, access.View, 200, at("/api/dashboards/{dashboard}/cards/{card}/run", object{})},
+	"GET /api/executions":                           {server.SignedIn, "", 200, at("/api/executions", nil)},
+	"GET /api/executions/all":                       {server.Administrator, "", 200, at("/api/executions/all", nil)},
+	// Someone else's: see also TestCancel.
+	"POST /api/executions/{id}/cancel": {server.SignedIn, "", 404, at("/api/executions/{execution}/cancel", nil)},
+}
+
+// want is the status that a person must get.
+func (p policy) want(role server.Role, level access.Level) int {
+	rank := map[server.Role]server.Access{"": server.Public, server.RoleViewer: server.SignedIn, server.RoleEditor: server.Editor, server.RoleAdministrator: server.Administrator}
+	switch {
+	case p.role == server.Public:
+		return p.allowed
+	case role == "":
+		return http.StatusUnauthorized
+	case rank[role] < p.role:
+		return http.StatusForbidden
+	case p.level == "" || level.Allows(p.level):
+		return p.allowed
+	case level == access.None:
+		return http.StatusNotFound
+	}
+	return http.StatusForbidden
+}
+
+func TestEveryRouteForEveryone(t *testing.T) {
+	a := newAPI(t)
+	routes := map[string]bool{}
+	for _, route := range a.modules.routes() {
+		name := route.Method + " " + route.Path
+		routes[name] = true
+		if p, ok := policies[name]; !ok {
+			t.Errorf("%s is not in the table of this test", name)
+		} else if p.role != route.Access {
+			t.Errorf("%s declares access %d, want %d", name, route.Access, p.role)
+		}
+	}
+	people := []struct {
+		name string
+		role server.Role
+		// grant is empty for the default of the connection, which is none.
+		grant, level access.Level
+	}{
+		{"nobody", "", "", access.None},
+		{"administrator", server.RoleAdministrator, "", access.SQL},
+		{"administrator with a grant of none", server.RoleAdministrator, access.None, access.SQL},
+		{"editor", server.RoleEditor, "", access.None},
+		{"editor with view", server.RoleEditor, access.View, access.View},
+		{"editor with explore", server.RoleEditor, access.Explore, access.Explore},
+		{"editor with sql", server.RoleEditor, access.SQL, access.SQL},
+		{"viewer", server.RoleViewer, "", access.None},
+		{"viewer with view", server.RoleViewer, access.View, access.View},
+		{"viewer with sql", server.RoleViewer, access.SQL, access.View},
+	}
+	for name, p := range policies {
+		if !routes[name] {
+			t.Errorf("%s does not exist", name)
+			continue
+		}
+		method, _, _ := strings.Cut(name, " ")
+		t.Run(name, func(t *testing.T) {
+			for _, person := range people {
+				s := a.scene()
+				who := a.nobody()
+				if person.role != "" {
+					who = a.person("Someone", person.role)
+				}
+				if person.grant != "" {
+					a.grant(s.connection, who, person.grant)
+				}
+				request := p.request(a, s)
+				got := who.send(method, request.path, request.body)
+				if want := p.want(person.role, person.level); got.status != want {
+					t.Errorf("%s gets %d, want %d: %s", person.name, got.status, want, got.body)
+				}
+				// A stream reports failures after its status.
+				if got.status == http.StatusOK && strings.HasSuffix(request.path, "/run") && !strings.Contains(got.body, `"row_count":1,`) {
+					t.Errorf("%s: %s", person.name, got.body)
+				}
+			}
+		})
+	}
+}
+
+func (a *api) nobody() *person { return &person{a: a} }
+
+func (a *api) scene() scene {
+	a.t.Helper()
+	s := scene{connection: a.connection(), other: a.person("Other", server.RoleEditor)}
+	a.grant(s.connection, s.other, access.SQL)
+	s.question = a.question(s.connection, "SELECT 1")
+	dashboard := a.dashboard(cardFor(s.question))
+	s.dashboard, s.card = dashboard["id"].(string), cardsOf(dashboard)[0]["id"].(string)
+	s.execution = scan[string](a.t, a.metadata, `INSERT INTO plotgres.executions (id, user_id, connection_id, kind, sql)
+		VALUES (gen_random_uuid(), $1, $2, 'sql', 'SELECT 1') RETURNING id::text`, s.other.id, s.connection)
+	return s
+}
+
+// What is missing and what is hidden must not be distinguishable.
+func TestHiddenLooksMissing(t *testing.T) {
+	a := newAPI(t)
+	s := a.scene()
+	editor := a.person("Editor", server.RoleEditor)
+	const missing = "00000000-0000-4000-8000-000000000000"
+	strip := func(r answer) string {
+		failure := r.decode()["error"].(object)
+		delete(failure, "request_id")
+		return http.StatusText(r.status) + failure["code"].(string) + failure["message"].(string)
+	}
+	for _, test := range []struct{ method, path, hidden string }{
+		{"GET", "/api/connections/ID", s.connection},
+		{"POST", "/api/connections/ID/run", s.connection},
+		{"GET", "/api/questions/ID", s.question},
+		{"PUT", "/api/questions/ID", s.question},
+		{"DELETE", "/api/questions/ID", s.question},
+		{"POST", "/api/questions/ID/run", s.question},
+		{"POST", "/api/dashboards/" + s.dashboard + "/cards/ID/run", s.card},
+	} {
+		send := func(id string) answer {
+			var body any = object{}
+			if strings.HasSuffix(test.path, "ID/run") && strings.Contains(test.path, "connections") {
+				body = object{"sql": "SELECT 1"}
+			} else if test.method == "PUT" {
+				body = questionOn(s.connection, "SELECT 1", "version", 1)
+			}
+			return editor.send(test.method, strings.Replace(test.path, "ID", id, 1), body).want(http.StatusNotFound)
+		}
+		if hidden, missing := strip(send(test.hidden)), strip(send(missing)); hidden != missing {
+			t.Errorf("%s %s: hidden %q, missing %q", test.method, test.path, hidden, missing)
+		}
+		if malformed := strip(send("x")); malformed != strip(send(missing)) {
+			t.Errorf("%s %s: malformed %q", test.method, test.path, malformed)
+		}
+	}
+	// Without a level the lists do not contain it either.
+	for path, key := range map[string]string{"/api/connections": "connections", "/api/questions": "questions"} {
+		if got := editor.send("GET", path, nil).decode()[key].([]any); len(got) != 0 {
+			t.Errorf("%s = %v", path, got)
+		}
+	}
+}
+
+func TestGrantsApplyToTheNextRequest(t *testing.T) {
+	a := newAPI(t)
+	connection := a.connection()
+	editor := a.person("Editor", server.RoleEditor)
+	a.grant(connection, editor, access.SQL)
+
+	running := editor.start(t.Context(), "POST", "/api/connections/"+connection+"/run", object{"sql": "SELECT pg_sleep(1.5)"})
+	a.awaitActive(1)
+	a.grant(connection, editor, access.View)
+	editor.send("POST", "/api/connections/"+connection+"/run", object{"sql": "SELECT 1"}).wantError(http.StatusForbidden, "forbidden")
+	a.admin.send("DELETE", "/api/connections/"+connection+"/grants/"+editor.id, nil).want(http.StatusNoContent)
+	editor.send("POST", "/api/connections/"+connection+"/run", object{"sql": "SELECT 1"}).wantError(http.StatusNotFound, "not_found")
+	// What was allowed when it started still ends normally, but is not shown again.
+	if r := parse(t, readAll(t, running)); r.failure() != nil || len(r.rows) != 1 {
+		t.Errorf("the running query: %v", r.last)
+	}
+	entry := editor.history("/api/executions")[0]
+	if entry["status"] != "succeeded" || entry["sql"] != nil || entry["connection"] != nil || entry["row_count"] != nil || entry["duration_ms"] == nil {
+		t.Errorf("history = %v", entry)
+	}
+
+	a.admin.send("PUT", "/api/connections/"+connection, with(a.settings, "default_access", "sql")).want(http.StatusOK)
+	editor.run(connection, "SELECT 1")
+	if entry := editor.history("/api/executions")[1]; entry["sql"] != "SELECT pg_sleep(1.5)" {
+		t.Errorf("history = %v", entry)
+	}
+	if _, err := a.metadata.Exec(t.Context(), "UPDATE plotgres.users SET role = 'viewer' WHERE id = $1", editor.id); err != nil {
+		t.Fatal(err)
+	}
+	editor.send("POST", "/api/connections/"+connection+"/run", object{"sql": "SELECT 1"}).wantError(http.StatusForbidden, "forbidden")
+}
