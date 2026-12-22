@@ -123,40 +123,39 @@ func daySQL(expression string, f Filter) []any {
 	}
 }
 
-// matchSQL looks for a text inside another, ignoring case. A parameter cannot be a
-// pattern, because its special characters would have to be escaped in the SQL.
-// ILIKE compares lower case as well, so both ways find the same. PostgreSQL refuses
-// some of them for a column whose collation is not deterministic.
+// matchSQL looks for a text inside another, ignoring case. A parameter is compared with
+// the same operator as a fixed value, which takes lower case from the collation of the
+// column for both sides. PostgreSQL refuses it if that is not deterministic.
 func matchSQL(expression string, t valueType, f Filter) []any {
 	if t.name != typeText && t.name != typeVarchar {
 		expression += "::text" // Without it, the padding of character(n) is part of the value.
 	}
+	anyStart, anyEnd := f.Operator != StartsWith, f.Operator != EndsWith
+	var pattern []any
 	if f.Parameter != "" {
-		value := operand{parameter: f.Parameter}
-		switch f.Operator { //nolint:exhaustive // The default is Contains.
-		case StartsWith:
-			return []any{"starts_with(lower(", expression, "), lower(", value, "))"}
-		case EndsWith:
-			return []any{"right(lower(", expression, "), length(lower(", value, "))) = lower(", value, ")"}
-		case NotContains:
-			return []any{"(strpos(lower(", expression, "), lower(", value, ")) = 0 OR ", expression, " IS NULL)"}
-		default:
-			return []any{"strpos(lower(", expression, "), lower(", value, ")) > 0"}
+		// Not the usual backslash, which would need more escaping in a literal.
+		pattern = []any{"replace(replace(replace(", operand{parameter: f.Parameter}, ", '!', '!!'), '%', '!%'), '_', '!_')"}
+		if anyStart {
+			pattern = append([]any{"'%' || "}, pattern...)
 		}
+		if anyEnd {
+			pattern = append(pattern, " || '%'")
+		}
+		pattern = append(pattern, " ESCAPE '!'")
+	} else {
+		text := likeEscaper.Replace(f.Operands[0])
+		if anyStart {
+			text = "%" + text
+		}
+		if anyEnd {
+			text += "%"
+		}
+		pattern = []any{operand{value: text, literal: quoteLiteral(text)}}
 	}
-
-	pattern := likeEscaper.Replace(f.Operands[0])
-	if f.Operator != StartsWith {
-		pattern = "%" + pattern
-	}
-	if f.Operator != EndsWith {
-		pattern += "%"
-	}
-	value := operand{value: pattern, literal: quoteLiteral(pattern)}
 	if f.Operator == NotContains {
-		return []any{"(", expression, " NOT ILIKE ", value, " OR ", expression, " IS NULL)"}
+		return append(append([]any{"(", expression, " NOT ILIKE "}, pattern...), " OR ", expression, " IS NULL)")
 	}
-	return []any{expression, " ILIKE ", value}
+	return append([]any{expression, " ILIKE "}, pattern...)
 }
 
 // includesSQL looks for a value in an array or a range. IS NOT TRUE also covers an

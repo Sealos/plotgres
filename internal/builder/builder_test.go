@@ -152,7 +152,7 @@ LIMIT 100`
   AND o.created_at < '2026-02-01'
   AND o.created_at >= {{from}}::date
   AND c.name ILIKE E'%50\\%\\_\\\\ O''Neil%'
-  AND strpos(lower(c.name), lower({{search}})) > 0`+tail)
+  AND c.name ILIKE '%' || replace(replace(replace({{search}}, '!', '!!'), '%', '!%'), '_', '!_') || '%' ESCAPE '!'`+tail)
 
 	statement, err := query.Bind(map[string]string{"from": "2026-01-01"})
 	if err != nil {

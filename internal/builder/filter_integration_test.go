@@ -3,6 +3,7 @@
 package builder
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -83,6 +84,63 @@ func TestTextFilters(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// TestTextFiltersWithCollations has columns whose lower case is not that of the
+// database. A fixed value and a parameter must find the same rows.
+func TestTextFiltersWithCollations(t *testing.T) {
+	t.Parallel()
+	conn, c := database(t, `
+		CREATE DOMAIN turkish AS text COLLATE "tr-x-icu";
+		CREATE TABLE facts (id integer PRIMARY KEY, tr text COLLATE "tr-x-icu", el varchar(20) COLLATE "el-x-icu",
+			ascii text COLLATE "C", domain turkish, code char(5) COLLATE "tr-x-icu")`)
+	words := []string{"I", "ı", "İ", "i", "DIŞ", "dış", "diş", "É", "é", "ΟΔΟΣ", "οδος", "οδοσ", "Σ", `0%_\!`, "!", `\`}
+	for i, word := range words {
+		if _, err := conn.Exec(t.Context(), "INSERT INTO facts SELECT $1, w, w, w, w, w FROM (SELECT $2::text) w(w)", i, word); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, column := range []string{"tr", "el", "ascii", "domain", "code"} {
+		for _, operator := range []Operator{Contains, NotContains, StartsWith, EndsWith} {
+			for _, word := range words {
+				d := Definition{
+					Source: Source{"facts", "public", "facts"}, Columns: []Column{{Field: field("facts", "id")}}, Sorts: []Sort{{}},
+					Filters: []Filter{{Field: field("facts", column), Operator: operator, Operands: []string{word}}},
+				}
+				fixed := flat(answer(t, conn, c, d, nil))
+				d.Filters[0].Operands, d.Filters[0].Parameter = nil, "p"
+				d.Parameters = []Parameter{{"p", ParameterText}}
+				equal(t, column+" "+string(operator)+" "+word, flat(answer(t, conn, c, d, map[string]string{"p": word})), fixed)
+				if column == "tr" && operator == Contains && word == "I" {
+					equal(t, "Turkish I", fixed, "0, 1, 4, 5")
+				}
+			}
+		}
+	}
+}
+
+// TestIntervalsLikePostgreSQL compares which durations are accepted.
+func TestIntervalsLikePostgreSQL(t *testing.T) {
+	t.Parallel()
+	conn, _ := database(t, "")
+	units := []string{"second", "seconds", "minute", "minutes", "hour", "hours", "day", "days", "week", "weeks", "month", "months", "year", "years"}
+	interval := valueType{category: catalog.CategoryInterval, name: "interval"}
+	for _, first := range units {
+		for _, second := range units {
+			for _, format := range []string{"1 %s 2 %s", "1.5 %s -2.5 %s"} {
+				value := fmt.Sprintf(format, first, second)
+				_, err := run(t, conn, "SELECT $1::interval", []string{value})
+				accepted := interval.check(value) == nil
+				if accepted != (err == nil) {
+					t.Errorf("%q: accepted = %v, PostgreSQL: %v", value, accepted, err)
+				}
+			}
+		}
+	}
+	for _, value := range []string{"1 year 2 months 3 weeks 4 days 5 hours 6 minutes 7.5 seconds", "1 day 2 hours 3 days"} {
+		_, err := run(t, conn, "SELECT $1::interval", []string{value})
+		equal(t, value, interval.check(value) == nil, err == nil)
 	}
 }
 
