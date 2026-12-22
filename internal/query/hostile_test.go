@@ -359,6 +359,41 @@ func TestSlowSetupIsATimeout(t *testing.T) {
 	}
 }
 
+// callbacks is a consumer that accepts everything.
+type callbacks struct{ onColumns, onRow func() }
+
+func (c callbacks) Columns(context.Context, []Column) error { c.onColumns(); return nil }
+func (c callbacks) Row(context.Context, [][]byte) error     { c.onRow(); return nil }
+
+// Whoever cancels is told that it worked, so the execution must not succeed.
+func TestCancelAfterTheLastRowIsReported(t *testing.T) {
+	for name, rows := range map[string]int{"empty": 0, "one row": 1, "truncated": 11} {
+		t.Run(name, func(t *testing.T) {
+			connection := hostileServer(t, func(sql string, send func(...string) error) bool {
+				if sql != "SELECT 1" {
+					return false
+				}
+				for range rows {
+					_ = send("1")
+				}
+				return true
+			})
+			m := hostileManager(t)
+			seen := 0
+			cancel := func() {
+				if seen == min(rows, int(connection.RowLimit)) && !m.Cancel("1") {
+					t.Error("nothing to cancel")
+				}
+				seen++
+			}
+			_, err := m.Execute(t.Context(), Request{ID: "1", Principal: "x", SQL: "SELECT 1", Connection: connection}, callbacks{cancel, cancel})
+			if !errors.Is(err, ErrCanceled) {
+				t.Errorf("error = %v", err)
+			}
+		})
+	}
+}
+
 func TestLowerLimitClosesIdleSessions(t *testing.T) {
 	var m *Manager
 	var during atomic.Int32
