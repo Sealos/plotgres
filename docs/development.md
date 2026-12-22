@@ -240,7 +240,11 @@ The public website, <https://sealos.github.io/plotgres/>, is built from `website
 
 `make site-dev` shows the website at http://localhost:5200/plotgres/ and follows your changes. Only its search needs a full build. Every pull request runs `make site-check`, because renaming any file can break a link. A push to `master` that changes the website or what it shows publishes it.
 
-To take the screenshots again after the interface changed, run `make dev`, then `node scripts/images.ts` in `website`. It needs Google Chrome.
+The screenshots of the website and the guides are in `docs/images`. To take them again after the interface changed, [install](installation.md) a new Plotgres with Compose, create the [example database](getting-started.md#the-example), and do not create the administrator. Then run this in `website`, with the token from the log. It needs Google Chrome:
+
+```sh
+SETUP_TOKEN=<token> node scripts/images.ts http://localhost:8080
+```
 
 ## Screenshots in pull requests
 

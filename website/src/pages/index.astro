@@ -1,10 +1,10 @@
 ---
 import { Code } from "astro-expressive-code/components";
 
-import chartsDark from "../assets/charts-dark.webp";
-import chartsLight from "../assets/charts-light.webp";
-import tableDark from "../assets/table-dark.webp";
-import tableLight from "../assets/table-light.webp";
+import dashboardDark from "../../../docs/images/dashboard-dark.webp";
+import dashboardLight from "../../../docs/images/dashboard-light.webp";
+import questionDark from "../../../docs/images/question-dark.webp";
+import questionLight from "../../../docs/images/question-light.webp";
 import Screenshot from "../components/Screenshot.astro";
 import Stack from "../components/Stack.astro";
 import { example } from "../examples.ts";
@@ -15,40 +15,35 @@ const page = (path: string) => `${base}${path}/`;
 const issue = (number: number) => `${repository}/issues/${number}`;
 
 const audience = [
-  ["Developers", "Write SQL with parameters, read the query plan, and keep the result as a chart. Run one container next to the database you already have."],
-  ["Analysts", "Save questions, arrange them on a dashboard, and filter the whole dashboard at once. Share it with a link that you can take back."],
-  ["People who do not write SQL", "Choose a table, then filter and group it in a form. Plotgres writes the SQL. You get a table and a chart."],
+  ["Developers", "Write SQL with parameters and suggestions, read the query plan, and keep the result as a chart. Run one container next to the database you already have."],
+  ["Analysts", "Save questions, arrange them on a dashboard, and let it refresh by itself. Export a result as CSV. You need SQL for a new question."],
+  ["People who do not write SQL", "Open the dashboards and questions of others, enter other values, and see the answer of this moment. A form to ask new questions without SQL is planned."],
 ];
 
 const design = [
   {
     name: "One container",
-    state: "Today",
     text: "The server, its API and the web app are one program in one image. It runs without a shell and as a user without privileges.",
     link: ["Installation", page("installation")],
   },
   {
     name: "Only PostgreSQL",
-    state: "Today",
     text: "Version 14 and later. There is no layer for other databases, and none is planned. This leaves room for what PostgreSQL does best: its own types, its query plans, its way to cancel a query.",
-    link: ["How queries will run", page("adr/0005-query-execution")],
+    link: ["How queries run", page("adr/0005-query-execution")],
   },
   {
     name: "No Redis, no message broker",
-    state: "Today",
-    text: "Users, sessions and settings live in one PostgreSQL schema. One backup covers everything except the encryption key.",
+    text: "Users, connections, questions and dashboards live in one PostgreSQL schema. One backup covers everything except the encryption key.",
     link: ["Metadata storage", page("adr/0004-metadata-storage")],
   },
   {
     name: "Read-only by default",
-    state: "Planned",
-    text: "Every query will run in a read-only transaction that is rolled back. The role that you give to Plotgres remains the real limit, and the documentation shows how to create one.",
+    text: "Every query runs in a read-only transaction that is rolled back. The role that you give to Plotgres remains the real limit, and the documentation shows how to create one.",
     link: ["A read-only role", `${page("security")}#a-read-only-role-for-your-data`],
   },
   {
     name: "Small images",
-    state: "Today",
-    text: "The download is 5.7 MB for amd64 and 5.3 MB for arm64. Measured in the registry on 22 December 2026, for the image named edge.",
+    text: "The download is about 7 MB, for amd64 and for arm64. It contains the server and the web app.",
     link: ["Container images", `${page("development")}#container-images`],
   },
 ];
@@ -61,7 +56,8 @@ const milestones = [
   ["M4", "Administer"],
   ["M5", "Ship"],
 ];
-const current = "M1";
+const done = 2;
+const current = "M2";
 
 const secrets = example("installation.md", "test -e .env");
 const compose = example("installation.md", "services:");
@@ -78,8 +74,8 @@ const start = example("installation.md", "docker compose up");
         PostgreSQL database.
       </p>
       <p class="honest">
-        <strong>It is in early development.</strong> You can install the server today, but queries, charts and dashboards are
-        not in it yet. <a href="#status">See what works</a>.
+        <strong>This is an early version, without a release.</strong> Use it to try Plotgres, not for work that matters.
+        <a href="#status">See what works and what is missing</a>.
       </p>
       <p class="actions">
         <a class="button" href="#try">Try the early version</a>
@@ -90,38 +86,38 @@ const start = example("installation.md", "docker compose up");
   </section>
 
   <section aria-labelledby="interface">
-    <h2 id="interface">The interface so far</h2>
+    <h2 id="interface">From a query to a dashboard</h2>
     <p>
-      These are real screenshots of parts that are built, with made-up data. They are not connected to a database yet, so you
-      find them in the source code and not in the published image.
+      These are screenshots of Plotgres with invented data of a small shop. <a href={page("getting-started")}>Getting started</a>
+      uses the same data, so you can do this yourself.
     </p>
     <figure>
       <Screenshot
-        light={chartsLight}
-        dark={chartsDark}
-        alt="Four charts in Plotgres: orders per day as lines, the same as stacked areas, orders by product as a pie, and price and cost by weight as dots. Each has a legend and a button to show it as a table."
+        light={dashboardLight}
+        dark={dashboardDark}
+        alt="A dashboard in Plotgres with four cards: orders per month as a line, revenue by category as stacked bars, revenue by country as a pie, and the latest orders as a table."
         sizes="(width < 76rem) 88vw, 65rem"
-        crop={{ ratio: "515 / 740", position: "25%" }}
+        crop={{ ratio: "522 / 780", position: "26%" }}
       />
-      <figcaption>Charts. Each one can also be shown as a table, and says when values are missing.</figcaption>
+      <figcaption>A dashboard. It asks the database again each time you open it. Each chart can also be shown as a table.</figcaption>
     </figure>
-    <figure class="narrow">
+    <figure>
       <Screenshot
-        light={tableLight}
-        dark={tableDark}
-        alt="A results table in Plotgres with recent orders. The header shows the PostgreSQL type of each column, such as bigint, numeric and timestamp with time zone. A missing total is marked NULL."
-        sizes="50rem"
-        crop={{ ratio: "1", position: "23%" }}
+        light={questionLight}
+        dark={questionDark}
+        alt="A question in Plotgres. The tables of the database are on the left, the SQL with a parameter for the first day is above, and a line chart of orders per month is below."
+        sizes="(width < 76rem) 88vw, 65rem"
+        crop={{ ratio: "522 / 700", position: "46%" }}
       />
       <figcaption>
-        Results. Columns keep their PostgreSQL types, large numbers are not rounded, and NULL does not look like an empty text.
+        A question. The parameter in the SQL becomes a field, so that others can change the date without seeing the SQL.
       </figcaption>
     </figure>
   </section>
 
   <section aria-labelledby="audience">
     <h2 id="audience">Who it is for</h2>
-    <p>One tool for the whole team. This is what the first full version is planned to do for you.</p>
+    <p>One tool for the whole team. An administrator decides what each person may do with each database.</p>
     <dl class="rows">
       {
         audience.map(([who, what]) => (
@@ -139,12 +135,9 @@ const start = example("installation.md", "docker compose up");
     <p>Each of these is a decision with a reason, and the reasons are public.</p>
     <dl class="rows">
       {
-        design.map(({ name, state, text, link: [label, href] }) => (
+        design.map(({ name, text, link: [label, href] }) => (
           <div>
-            <dt>
-              {name}
-              <span class:list={["state", { planned: state === "Planned" }]}>{state}</span>
-            </dt>
+            <dt>{name}</dt>
             <dd>
               {text} <a href={href}>{label}</a>
             </dd>
@@ -158,43 +151,44 @@ const start = example("installation.md", "docker compose up");
     <h2 id="status">What works today</h2>
     <div class="columns">
       <div>
-        <h3>In the image</h3>
+        <h3>Ask</h3>
         <ul>
-          <li>The server starts, creates its tables and updates them.</li>
-          <li>The first administrator is created with a one-time token.</li>
-          <li>Users with three roles, sign-in, sessions, and protection against guessed passwords. You use them through the HTTP API.</li>
-          <li>A web page that shows the status of the server.</li>
+          <li>Connect PostgreSQL databases, with a test that warns about roles that can do too much.</li>
+          <li>Write SQL with suggestions, parameters and formatting. Cancel a query that takes too long.</li>
+          <li>Read query plans, find earlier queries, and export results as CSV.</li>
         </ul>
       </div>
       <div>
-        <h3>Built, not connected yet</h3>
+        <h3>Show and share</h3>
         <ul>
-          <li>Running and cancelling queries, with limits for time and size.</li>
-          <li>Reading the tables, columns and keys of a database.</li>
-          <li>Charts and the results table.</li>
-          <li>The screens to sign in, to set up Plotgres and to add a database.</li>
+          <li>Lines, areas, bars, pies and dots, in light and dark.</li>
+          <li>Dashboards with charts, tables and texts, which can refresh by themselves and work on a phone.</li>
+          <li>Users with three roles, and an access level for each person and database.</li>
         </ul>
       </div>
       <div>
-        <h3>Next</h3>
+        <h3>Missing</h3>
         <ul>
-          <li><a href={issue(7)}>Connect a PostgreSQL database</a></li>
-          <li><a href={issue(9)}>Save a chart to a dashboard, in the browser</a></li>
+          <li>A <a href={issue(12)}>visual query builder</a>: today you need SQL for a new question.</li>
+          <li>Grouping, legend and labels <a href={issue(13)}>of charts</a>, and filters <a href={issue(14)}>of dashboards</a>.</li>
+          <li>Links for people without an account, email, schedules and alerts.</li>
+          <li>Cleaning up the history of queries, which only grows.</li>
         </ul>
       </div>
     </div>
     <ol class="milestones" aria-label="Milestones">
       {
-        milestones.map(([number, name]) => (
+        milestones.map(([number, name], index) => (
           <li aria-current={number === current ? "step" : undefined}>
             <span class="number">{number}</span>
             <span>{name}</span>
+            {index < done && <span>Done</span>}
             {number === current && <span class="now">We are here</span>}
           </li>
         ))
       }
     </ol>
-    <p>The <a href={page("roadmap")}>roadmap</a> says when each milestone is done. There are no dates.</p>
+    <p>The <a href={page("roadmap")}>roadmap</a> says what is missing and when each milestone is done. There are no dates.</p>
   </section>
 
   <section aria-labelledby="try">
@@ -218,8 +212,9 @@ const start = example("installation.md", "docker compose up");
       </li>
     </ol>
     <p>
-      Then open <code>http://localhost:8080</code>, which shows that the server is ready. The documentation explains how to
-      <a href={`${page("installation")}#create-the-administrator`}>create the administrator</a>, how to
+      Then open <code>http://localhost:8080</code> and
+      <a href={`${page("installation")}#create-the-administrator`}>create the administrator</a> with the token from the log.
+      <a href={page("getting-started")}>Getting started</a> leads from there to a first dashboard. The documentation also explains how to
       <a href={`${page("installation")}#with-a-postgresql-you-already-have`}>use a PostgreSQL that you already have</a>, and how
       to <a href={`${page("installation")}#remove`}>remove everything</a>.
     </p>
@@ -299,11 +294,6 @@ const start = example("installation.md", "docker compose up");
     font-size: 0.9375rem;
   }
 
-  .narrow {
-    max-width: 50rem;
-    margin-top: var(--space-6);
-  }
-
   .rows {
     margin-top: var(--space-5);
     border-bottom: 1px solid var(--color-border);
@@ -325,18 +315,6 @@ const start = example("installation.md", "docker compose up");
   .rows dd {
     max-width: 62ch;
     margin: 0;
-  }
-
-  .state {
-    display: block;
-    color: var(--color-success);
-    font-size: 0.875rem;
-    font-weight: 500;
-    letter-spacing: 0;
-  }
-
-  .planned {
-    color: var(--color-text-muted);
   }
 
   @media (width >= 48rem) {
