@@ -155,6 +155,25 @@ jobs:
           path: e2e/test-results
           retention-days: 7
 
+  # Uses the Helm, kind and kubectl of the runner image.
+  chart:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make lint-chart
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build the image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          tags: plotgres:ci
+          cache-from: type=gha,scope=image-amd64
+      - run: scripts/test-chart.sh plotgres:ci
+
   # Publishes only what passed every check. The images have no tag until both
   # architectures are there, so nobody gets half a version.
   push-image:
@@ -162,7 +181,7 @@ jobs:
     if: >-
       github.repository == 'Sealos/plotgres' && github.event_name != 'pull_request' &&
       (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v'))
-    needs: [lint, unit, integration, web, image, e2e]
+    needs: [lint, unit, integration, web, image, e2e, chart]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     permissions:
@@ -282,3 +301,51 @@ jobs:
             --annotation "index:org.opencontainers.image.description=Simply PostgreSQL analytics" \
             "$image@$AMD64" "$image@$ARM64"
           docker buildx imagetools inspect "${tags[0]}"
+
+  # Runs after the images, so that a published chart can always be installed.
+  publish-chart:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Package the chart
+        id: package
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          cp LICENSE charts/plotgres/
+          helm package charts/plotgres --destination "$RUNNER_TEMP"
+          # Fails if release-please did not set both versions to the one of the tag.
+          helm show chart "$RUNNER_TEMP/plotgres-$version.tgz" | grep --line-regexp "appVersion: \"\?$version\"\?"
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+      # A published version never changes, as for the images.
+      - id: published
+        shell: bash
+        env:
+          VERSION: ${{ steps.package.outputs.version }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          token=$(curl --fail --silent --show-error --user "$GITHUB_ACTOR:$TOKEN" \
+            "https://ghcr.io/token?scope=repository:sealos/charts/plotgres:pull" | jq --exit-status --raw-output .token)
+          status=$(curl --silent --show-error --head --output /dev/null --write-out '%{http_code}' \
+            --header "Authorization: Bearer $token" --header 'Accept: application/vnd.oci.image.manifest.v1+json' \
+            "https://ghcr.io/v2/sealos/charts/plotgres/manifests/$VERSION")
+          case $status in
+            404) echo "already=false" >>"$GITHUB_OUTPUT" ;;
+            200) echo "already=true" >>"$GITHUB_OUTPUT"; echo "::notice::Chart $VERSION is already published and stays as it is." ;;
+            *) echo "::error::The registry answered $status for chart $VERSION."; exit 1 ;;
+          esac
+      - name: Push the chart
+        if: steps.published.outputs.already != 'true'
+        env:
+          VERSION: ${{ steps.package.outputs.version }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$TOKEN"
+          helm push "$RUNNER_TEMP/plotgres-$VERSION.tgz" oci://ghcr.io/sealos/charts
