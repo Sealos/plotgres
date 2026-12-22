@@ -72,7 +72,10 @@ type Request struct {
 	// caller must keep the two kinds apart, for example with a prefix.
 	Principal string
 	Dashboard string // empty if the query does not belong to one
-	SQL       string
+	// Background is for work that nobody waits for. It gets a slot only after
+	// everyone else who waits, and at most half of those of the connection.
+	Background bool
+	SQL        string
 	// Parameters are the values of $1, $2 and so on in PostgreSQL's text format.
 	// PostgreSQL infers their types. nil is NULL.
 	Parameters []*string
@@ -325,7 +328,7 @@ func (m *Manager) Check(ctx context.Context, c Connection) (Report, error) {
 	if c.ID != "" {
 		demands = append(demands, demand{limitKey{LimitConnection, c.ID}, most})
 	}
-	release, err := m.limits.acquire(ctx, m.options.Wait, demands)
+	release, err := m.limits.acquire(ctx, m.options.Wait, demands, false)
 	if err != nil {
 		return Report{}, waitError(ctx, err)
 	}
@@ -446,7 +449,12 @@ func (e *Execution) Run(ctx context.Context, r Request, consumer Consumer) (Summ
 	if r.Dashboard != "" {
 		demands = append(demands, demand{limitKey{LimitDashboard, r.Dashboard}, m.options.MaxPerDashboard})
 	}
-	release, err := m.limits.acquire(ctx, m.options.Wait, demands)
+	if r.Background {
+		demands = append(demands,
+			demand{limitKey{LimitBackground, r.Connection.ID}, max(1, r.Connection.MaxConnections/2)},
+			demand{limitKey{LimitBackground, ""}, max(1, m.options.MaxTotal/2)})
+	}
+	release, err := m.limits.acquire(ctx, m.options.Wait, demands, r.Background)
 	if err != nil {
 		err = waitError(ctx, err)
 		cancel(nil)

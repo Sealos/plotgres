@@ -16,6 +16,9 @@ const (
 	LimitConnection Limit = "connection"
 	LimitPrincipal  Limit = "principal"
 	LimitDashboard  Limit = "dashboard"
+	// LimitBackground is what background work may use of the slots of a connection,
+	// and of all of them together.
+	LimitBackground Limit = "background"
 )
 
 type limitKey struct {
@@ -38,15 +41,18 @@ type limiter struct {
 }
 
 type waiter struct {
-	demands  []demand
-	admitted chan struct{}
+	demands []demand
+	// background waits until nobody else could use the slot.
+	background bool
+	admitted   chan struct{}
 }
 
 func newLimiter() *limiter { return &limiter{used: make(map[limitKey]int)} }
 
 // acquire waits for a slot, at most for wait. Every successful call must be
-// followed by one call of release.
-func (l *limiter) acquire(ctx context.Context, wait time.Duration, demands []demand) (release func(), err error) {
+// followed by one call of release. If background is true, everyone else who waits
+// goes first.
+func (l *limiter) acquire(ctx context.Context, wait time.Duration, demands []demand, background bool) (release func(), err error) {
 	release = func() { l.release(demands) }
 	l.mu.Lock()
 	if _, full := l.blocking(demands); !full {
@@ -54,7 +60,7 @@ func (l *limiter) acquire(ctx context.Context, wait time.Duration, demands []dem
 		l.mu.Unlock()
 		return release, nil
 	}
-	w := &waiter{demands, make(chan struct{})}
+	w := &waiter{demands, background, make(chan struct{})}
 	l.waiting = append(l.waiting, w)
 	l.mu.Unlock()
 
@@ -107,19 +113,25 @@ func (l *limiter) take(demands []demand) {
 	}
 }
 
-// giveBack also admits those that fit now, in order of arrival.
+// giveBack also admits those that fit now, in order of arrival, and background work
+// after everyone else.
 func (l *limiter) giveBack(demands []demand) {
 	for _, d := range demands {
 		if l.used[d.limitKey]--; l.used[d.limitKey] == 0 {
 			delete(l.used, d.limitKey)
 		}
 	}
-	l.waiting = slices.DeleteFunc(l.waiting, func(w *waiter) bool {
-		if _, full := l.blocking(w.demands); full {
-			return false
-		}
-		l.take(w.demands)
-		close(w.admitted)
-		return true
-	})
+	for _, background := range []bool{false, true} {
+		l.waiting = slices.DeleteFunc(l.waiting, func(w *waiter) bool {
+			if w.background != background {
+				return false
+			}
+			if _, full := l.blocking(w.demands); full {
+				return false
+			}
+			l.take(w.demands)
+			close(w.admitted)
+			return true
+		})
+	}
 }

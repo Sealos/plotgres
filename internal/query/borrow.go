@@ -32,7 +32,7 @@ func (m *Manager) Borrow(ctx context.Context, c Connection, use func(context.Con
 	release, err := m.limits.acquire(ctx, m.options.Wait, []demand{
 		{limitKey{LimitConnection, c.ID}, c.MaxConnections},
 		{limitKey{LimitTotal, ""}, m.options.MaxTotal},
-	})
+	}, false)
 	if err != nil {
 		return waitError(ctx, err)
 	}
