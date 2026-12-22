@@ -1,0 +1,52 @@
+import { createContext, use } from "react";
+
+import type { DashboardSummary, QuestionSummary, VisualizationType } from "../api/types";
+import { type Resource, useResource } from "../api/useResource";
+import type { IconName } from "../ui";
+
+export type LibraryKind = "dashboards" | "questions";
+
+export interface Library {
+  dashboards: Resource<{ dashboards: readonly DashboardSummary[] }>;
+  questions: Resource<{ questions: readonly QuestionSummary[] }>;
+}
+
+/** The lists of dashboards and questions, which the shell shows beside every page. */
+export const LibraryContext = createContext<Library | undefined>(undefined);
+
+export const useLibrary = () => use(LibraryContext);
+
+/** The list of the shell, or one of its own for a page that is shown without it. */
+export function useDashboards() {
+  const library = useLibrary();
+  const own = useResource<{ dashboards: readonly DashboardSummary[] }>(library === undefined ? "/api/dashboards" : undefined);
+  return library?.dashboards ?? own;
+}
+
+export function useQuestions() {
+  const library = useLibrary();
+  const own = useResource<{ questions: readonly QuestionSummary[] }>(library === undefined ? "/api/questions" : undefined);
+  return library?.questions ?? own;
+}
+
+export const visualizationIcons: Record<VisualizationType, IconName> = {
+  table: "table",
+  line: "chart-line",
+  area: "chart-area",
+  bar: "chart-bar",
+  pie: "chart-pie",
+  scatter: "chart-scatter",
+};
+
+/** What the lists can be narrowed to, in the address: { type: "bar" }. */
+export const facetNames = ["author", "connection", "type"] as const;
+export type Facets = Partial<Record<(typeof facetNames)[number], string>>;
+
+export function readFacets(search: URLSearchParams): Facets {
+  return Object.fromEntries(facetNames.flatMap((name) => (search.has(name) ? [[name, search.get(name)]] : [])));
+}
+
+export const fits = (item: DashboardSummary | QuestionSummary, { author, connection, type }: Facets) =>
+  (author === undefined || item.created_by.id === author) &&
+  (connection === undefined || ("connection" in item && item.connection.id === connection)) &&
+  (type === undefined || ("visualization_type" in item && item.visualization_type === type));

@@ -1,6 +1,7 @@
 .grid {
   display: grid;
   gap: var(--gap);
+  margin: calc(-1 * var(--page-x)) calc(-1 * var(--page-x)) 0;
 }
 
 .place {
@@ -11,7 +12,7 @@
 @media (width < 48rem) {
   .place {
     height: calc(var(--height) * (var(--row) + var(--gap)) - var(--gap));
-    min-height: 16rem;
+    min-height: 15rem;
     max-height: 75dvh;
   }
 
@@ -19,6 +20,12 @@
     height: auto;
     min-height: 0;
     max-height: none;
+  }
+
+  /* As high as their figures. */
+  .place[data-kind="question"]:has([data-figures]) {
+    height: auto;
+    min-height: 0;
   }
 }
 

@@ -7,18 +7,31 @@
   color-scheme: light dark;
 
   /* Surfaces, from the page to what floats above it */
-  --color-background: light-dark(#f7f7f5, #161512);
-  --color-sunken: light-dark(#fafaf8, #1b1a16);
-  --color-surface: light-dark(#ffffff, #211f1b);
-  --color-raised: light-dark(#ffffff, #2a2823);
-  --color-hover: light-dark(#eeedea, #322f29);
+  --color-background: light-dark(#ffffff, #1a1917);
+  --color-sunken: light-dark(#f7f7f5, #151412);
+  --color-surface: light-dark(#ffffff, #1a1917);
+  --color-raised: light-dark(#ffffff, #262420);
+  --color-hover: light-dark(#eeede9, #2b2924);
+
+  /* The strip of open tabs lies behind what is open */
+  --color-strip: light-dark(#efeeea, #100f0d);
+
+  /* The rail is ink in both themes, so that the yellow of the mark stands out */
+  --color-rail: light-dark(#211f1a, #0b0a09);
+  --color-rail-hover: light-dark(#38352d, #25231f);
+  --color-rail-text: light-dark(#b9b4a8, #a9a59a);
+  --color-on-rail: light-dark(#ffffff, #f0ede6);
+
+  /* Fills of buttons that are not the main one: seen without a border around them */
+  --color-control: light-dark(#eeede9, #2b2924);
+  --color-control-hover: light-dark(#e3e1db, #37342e);
 
   /* Hairlines separate; control borders must be visible on their own */
-  --color-border: light-dark(#dfddd7, #38352e);
-  --color-control-border: light-dark(#827d72, #837e73);
+  --color-border: light-dark(#e6e4df, #2f2d28);
+  --color-control-border: light-dark(#8a857a, #7d786d);
 
-  --color-text: light-dark(#211f1a, #efece4);
-  --color-text-muted: light-dark(#625e55, #b0aba0);
+  --color-text: light-dark(#1d1b17, #f0ede6);
+  --color-text-muted: light-dark(#66625a, #a9a59a);
 
   /*
    * Pastel yellow fills what you act on and marks where you are, always with ink on
@@ -28,6 +41,7 @@
   --color-accent: light-dark(#fbe38e, #fbe38e);
   --color-accent-hover: light-dark(#f6d768, #fdeeb5);
   --color-accent-edge: light-dark(#8f6f0a, #fbe38e);
+  --color-accent-line: light-dark(#dcbd52, #fbe38e);
   --color-accent-soft: light-dark(#fcf0bf, #3f3920);
   --color-on-accent: light-dark(#2b2618, #2b2618);
   --color-link: light-dark(#6b5200, #fbe38e);
@@ -47,14 +61,14 @@
 
   /* Chart series, always assigned in this order: neighbours stay distinct with
      colour vision deficiency because of it. */
-  --chart-1: light-dark(#c67c07, #d2840b);
-  --chart-2: light-dark(#05959b, #05adb4);
-  --chart-3: light-dark(#6137a6, #7f59cb);
-  --chart-4: light-dark(#016819, #1b7e2a);
-  --chart-5: light-dark(#ba367c, #d24e91);
-  --chart-6: light-dark(#676402, #767308);
-  --chart-7: light-dark(#0850ab, #2a6cc9);
-  --chart-8: light-dark(#a2080c, #c83b32);
+  --chart-1: light-dark(#2458c5, #5b8def);
+  --chart-2: light-dark(#c67c07, #d2840b);
+  --chart-3: light-dark(#05959b, #05adb4);
+  --chart-4: light-dark(#6137a6, #7f59cb);
+  --chart-5: light-dark(#016819, #1b7e2a);
+  --chart-6: light-dark(#ba367c, #d24e91);
+  --chart-7: light-dark(#676402, #767308);
+  --chart-8: light-dark(#3b7ea8, #5aa3cf);
   --chart-other: light-dark(#827d72, #837e73);
 
   /* SQL. Comments have the muted colour, names and operators that of the text. */
@@ -73,20 +87,30 @@
 
   --font-sans: system-ui, sans-serif;
   --font-mono: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace;
-  --text-small: 0.75rem;
-  --text-label: 0.8125rem;
-  --text-body: 0.875rem;
-  --text-heading: 1rem;
-  --text-title: 1.375rem;
+  --text-small: 0.6875rem;
+  --text-label: 0.75rem;
+  --text-body: 0.8125rem;
+  --text-heading: 0.875rem;
+  --text-title: 0.9375rem;
   --text-control: var(--text-body);
 
-  --control-height: 2rem;
+  --control-height: 1.75rem;
 
-  /* Things you operate are tighter than things that hold them */
-  --radius-control: 3px;
-  --radius-panel: 6px;
+  /* What stays in place: the rail, the strip of tabs and the bar of a page */
+  --rail: 3rem;
+  --strip: 2.25rem;
+  --bar: 2.75rem;
+  --page-x: 1rem;
 
-  --shadow-popover: 0 0 0 1px var(--color-border), 0 6px 20px -6px rgb(33 29 18 / 28%);
+  /* Quick enough to feel like an answer. base.css shortens them for reduced motion. */
+  --quick: 120ms ease-out;
+  --smooth: 180ms cubic-bezier(0.2, 0, 0, 1);
+
+  /* Sharp corners: only what you operate loses its point */
+  --radius-control: 2px;
+  --radius-panel: 0;
+
+  --shadow-popover: 0 0 0 1px var(--color-border), 0 6px 20px -6px rgb(33 29 18 / 24%);
   --shadow-dialog: 0 0 0 1px var(--color-border), 0 24px 56px -16px rgb(33 29 18 / 45%);
 }
 
@@ -101,7 +125,11 @@
 /* Fingers need bigger targets, and iOS zooms into fields with smaller text. */
 @media (pointer: coarse) {
   :root {
-    --control-height: 2.75rem;
+    --control-height: 2.5rem;
     --text-control: 1rem;
+    --text-small: 0.75rem;
+    --text-label: 0.8125rem;
+    --text-body: 0.875rem;
+    --text-title: 1.125rem;
   }
 }

@@ -23,15 +23,17 @@ export interface NavigationItem {
   label: string;
   path: string;
   icon: IconName;
+  /** Pressed after G, it leads there. */
+  letter: string;
 }
 
 const items: readonly (NavigationItem & { roles: readonly Role[] })[] = [
-  { label: "Dashboards", path: "/dashboards", icon: "dashboards", roles: ["administrator", "editor", "viewer"] },
-  { label: "Questions", path: "/questions", icon: "questions", roles: ["administrator", "editor", "viewer"] },
+  { label: "Dashboards", path: "/dashboards", icon: "dashboards", letter: "D", roles: ["administrator", "editor", "viewer"] },
+  { label: "Questions", path: "/questions", icon: "questions", letter: "Q", roles: ["administrator", "editor", "viewer"] },
   // Editors browse the schema of the connections they may explore.
-  { label: "Connections", path: "/connections", icon: "connections", roles: ["administrator", "editor"] },
-  { label: "Users", path: "/users", icon: "users", roles: ["administrator"] },
-  { label: "Activity", path: "/activity", icon: "history", roles: ["administrator"] },
+  { label: "Connections", path: "/connections", icon: "connections", letter: "C", roles: ["administrator", "editor"] },
+  { label: "Users", path: "/users", icon: "users", letter: "U", roles: ["administrator"] },
+  { label: "Activity", path: "/activity", icon: "history", letter: "A", roles: ["administrator"] },
 ];
 
 /** Only hides what a role cannot use. The server decides what it may do. */

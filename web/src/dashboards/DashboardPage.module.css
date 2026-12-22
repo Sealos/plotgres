@@ -1,6 +1,13 @@
 .updated {
   align-self: center;
+  margin-right: var(--space-1);
   color: var(--color-text-muted);
   font-size: var(--text-label);
   font-variant-numeric: tabular-nums;
+}
+
+@media (width < 48rem) {
+  .updated {
+    margin-right: auto;
+  }
 }

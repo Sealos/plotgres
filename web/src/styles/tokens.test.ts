@@ -66,6 +66,10 @@ describe.each<Theme>(["light", "dark"])("%s theme", (theme) => {
     ...["text", "text-muted", "link", "danger", "success", "warning"].flatMap((text) =>
       [...onSurfaces, "hover", "accent-soft"].map((surface): [string, string] => [text, surface]),
     ),
+    ["rail-text", "rail"],
+    ["rail-text", "rail-hover"],
+    ["text", "control-hover"],
+    ["text-muted", "control"],
     ["on-accent", "accent"],
     ["on-accent", "accent-hover"],
     ["on-danger", "danger"],
@@ -95,9 +99,9 @@ describe.each<Theme>(["light", "dark"])("%s theme", (theme) => {
 
   // The ring is drawn inside the item, on its background.
   it("shows the focus on the current navigation item", () => {
-    const rule = /\.item\[aria-current="page"\]:focus-visible \{[^}]*outline-color: var\(--([\w-]+)\)/.exec(shell);
+    const rule = /\.item:focus-visible \{[^}]*outline-color: var\(--([\w-]+)\)/.exec(shell);
     const ring = token(rule?.[1] ?? "color-emphasis", theme);
-    expect(contrast(ring, token("color-accent", theme))).toBeGreaterThanOrEqual(3);
+    expect(contrast(ring, token("color-rail-hover", theme))).toBeGreaterThanOrEqual(3);
   });
 
   it("does not let a warning look like the accent", () => {

@@ -1,0 +1,123 @@
+import { type KeyboardEvent, useId, useRef, useState } from "react";
+import { useNavigate } from "react-router";
+
+import { type Library, visualizationIcons } from "../app/library";
+import { matches } from "../app/search";
+import { Dialog, Icon, type IconName } from "../ui";
+import type { CreateAction } from "./AppShell";
+import styles from "./GoTo.module.css";
+import { type NavigationItem } from "./navigation";
+
+interface GoToProps {
+  open: boolean;
+  onClose: () => void;
+  library: Library;
+  create: readonly CreateAction[];
+  pages: readonly NavigationItem[];
+}
+
+/** Finds everything that can be opened or created, by its name. */
+export function GoTo({ open, onClose, ...props }: GoToProps) {
+  return (
+    <Dialog bare open={open} title="Go to" onClose={onClose}>
+      <Finder {...props} onClose={onClose} />
+    </Dialog>
+  );
+}
+
+interface Choice {
+  key: string;
+  icon: IconName;
+  name: string;
+  detail: string;
+  onChoose: () => void;
+}
+
+function Finder({ onClose, library, create, pages }: Omit<GoToProps, "open">) {
+  const id = useId();
+  const navigate = useNavigate();
+  const [text, setText] = useState("");
+  const [active, setActive] = useState(0);
+  const list = useRef<HTMLUListElement>(null);
+  const to = (path: string) => () => { void navigate(path); };
+
+  const choices: readonly Choice[] = [
+    ...(library.dashboards.data?.dashboards ?? []).map((item): Choice => ({
+      key: item.id, icon: "dashboards", name: item.name, detail: "Dashboard", onChoose: to(`/dashboards/${item.id}`),
+    })),
+    ...(library.questions.data?.questions ?? []).map((item): Choice => ({
+      key: item.id,
+      icon: visualizationIcons[item.visualization_type],
+      name: item.name,
+      detail: `Question on ${item.connection.name}`,
+      onChoose: to(`/questions/${item.id}`),
+    })),
+    ...create.map(({ label, onSelect }): Choice => ({
+      key: `create ${label}`, icon: "plus", name: `New ${label.charAt(0).toLowerCase()}${label.slice(1)}`, detail: "Create", onChoose: onSelect,
+    })),
+    ...pages.map(({ label, path, icon }): Choice => ({ key: path, icon, name: label, detail: "Page", onChoose: to(path) })),
+  ].filter(({ name, detail }) => matches(text, name, detail)).slice(0, 60);
+  const at = Math.min(active, choices.length - 1);
+
+  const choose = (choice: Choice | undefined) => {
+    if (choice !== undefined) {
+      onClose();
+      choice.onChoose();
+    }
+  };
+  function onKeyDown(event: KeyboardEvent) {
+    const next = { ArrowDown: (at + 1) % choices.length, ArrowUp: at <= 0 ? choices.length - 1 : at - 1 }[event.key];
+    if (next !== undefined && choices.length > 0) {
+      event.preventDefault();
+      setActive(next);
+      list.current?.children[next]?.scrollIntoView({ block: "nearest" });
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      choose(choices[at]);
+    }
+  }
+
+  return (
+    <div>
+      <label className={styles.search}>
+        <Icon name="search" />
+        <span className="visually-hidden">Go to</span>
+        <input
+          type="text"
+          role="combobox"
+          aria-expanded="true"
+          aria-controls={`${id}-list`}
+          aria-activedescendant={choices.length > 0 ? `${id}-${String(at)}` : undefined}
+          placeholder="Find a dashboard, a question or a page"
+          autoComplete="off"
+          spellCheck={false}
+          data-autofocus
+          value={text}
+          onKeyDown={onKeyDown}
+          onChange={(event) => {
+            setText(event.target.value);
+            setActive(0);
+          }}
+        />
+      </label>
+      {choices.length === 0 && <p className={styles.none}>Nothing has these words in its name.</p>}
+      <ul ref={list} id={`${id}-list`} role="listbox" aria-label="Found" className={styles.list}>
+        {choices.map((choice, index) => (
+          <li
+            key={choice.key}
+            id={`${id}-${String(index)}`}
+            role="option"
+            aria-selected={index === at}
+            className={styles.option}
+            onPointerMove={() => { setActive(index); }}
+            onClick={() => { choose(choice); }}
+          >
+            <Icon name={choice.icon} />
+            <span className={styles.name}>{choice.name}</span>
+            <span className={styles.detail}>{choice.detail}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}

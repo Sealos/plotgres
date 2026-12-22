@@ -6,6 +6,7 @@ import { toChartSpec } from "../questions/visualization";
 import { ErrorBoundary, LoadingState } from "../ui";
 import { Answer } from "../workspace/QuestionWorkspace";
 import styles from "./CardFrame.module.css";
+import { Figures, isFigures } from "./Figures";
 import { type CardRun, newestQuestion, runFor } from "./useCardRuns";
 
 const ResultsTable = lazy(async () => ({ default: (await import("../results/ResultsTable")).ResultsTable }));
@@ -82,13 +83,16 @@ function Content({ card, run }: Pick<CardFrameProps, "card" | "run">) {
 function QuestionContent({ question, title, run }: { question: Question; title: string; run: CardRun | undefined }) {
   const spec = useMemo(() => toChartSpec(question.visualization), [question]);
   if (run === undefined) {
-    return <LoadingState>Waiting to run</LoadingState>;
+    return <LoadingState shape={spec === undefined ? "rows" : "bars"}>Waiting to run</LoadingState>;
   }
   return (
     <Answer
       execution={run.execution}
+      shape={spec === undefined ? "rows" : "bars"}
       draw={(result) =>
-        spec === undefined ? (
+        spec === undefined && isFigures(result) ? (
+          <Figures result={result} />
+        ) : spec === undefined ? (
           <Suspense fallback={<LoadingState>Loading the table</LoadingState>}>
             <div className={styles.table}>
               <ResultsTable result={result} label={title} />

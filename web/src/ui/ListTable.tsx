@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 
 import { cx } from "./cx";
 import styles from "./ListTable.module.css";
@@ -6,6 +6,8 @@ import styles from "./ListTable.module.css";
 export interface ListColumn<Item> {
   header: string;
   cell: (item: Item) => ReactNode;
+  /** Only for screen readers, where the cells explain themselves. */
+  headerHidden?: boolean;
   /** Left out on phones, for details that also appear where the row leads. */
   wideOnly?: boolean;
 }
@@ -17,21 +19,34 @@ interface ListTableProps<Item> {
   keyOf: (item: Item) => string;
   /** The first column identifies the row, so it usually holds its link. */
   columns: readonly ListColumn<Item>[];
+  /** Goes from one side of the page to the other, right below its bar. */
+  edge?: boolean;
+}
+
+/** The up and down arrows go from line to line. */
+function moveBetweenRows(event: KeyboardEvent<HTMLElement>) {
+  const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+  const links = [...event.currentTarget.querySelectorAll<HTMLElement>("tbody th a")];
+  const current = links.indexOf(event.target as HTMLElement);
+  if (step !== undefined && current >= 0) {
+    event.preventDefault();
+    links[current + step]?.focus();
+  }
 }
 
 /**
  * A compact list of things to open, such as questions or connections, one line each.
  * For the rows of a query use ResultsTable.
  */
-export function ListTable<Item>({ label, items, keyOf, columns }: ListTableProps<Item>) {
+export function ListTable<Item>({ label, items, keyOf, columns, edge = false }: ListTableProps<Item>) {
   const [first, ...others] = columns;
   return (
-    <table className={styles.list} aria-label={label}>
+    <table className={cx(styles.list, edge && styles.edge)} aria-label={label} onKeyDown={moveBetweenRows}>
       <thead>
         <tr>
-          {columns.map(({ header, wideOnly }) => (
+          {columns.map(({ header, headerHidden, wideOnly }) => (
             <th key={header} scope="col" className={cx(wideOnly === true && styles.wideOnly)}>
-              {header}
+              {headerHidden === true ? <span className="visually-hidden">{header}</span> : header}
             </th>
           ))}
         </tr>

@@ -11,6 +11,7 @@ import { NotFoundPage } from "../pages/NotFoundPage";
 import { dropDraft, readDraft } from "../session/drafts";
 import { useSession } from "../session/session";
 import { PageHeader } from "../shell/AppShell";
+import { useShortcuts } from "../shell/shortcuts";
 import { Button, EmptyState, IconButton, LoadingState, Menu, MenuItem } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 import type { DashboardEditorProps } from "./DashboardEditor";
@@ -119,6 +120,11 @@ function OpenDashboard({
     refresh: resource.reload,
   });
 
+  useShortcuts({
+    r: editing || refreshing ? undefined : resource.reload,
+    e: editing || !canEdit ? undefined : () => { void navigate(`${path}/edit`); },
+  });
+
   if (editing) {
     if (!canEdit) {
       return (
@@ -153,10 +159,10 @@ function OpenDashboard({
             <span className={styles.updated}>
               {refreshing ? "Refreshing" : finishedAt !== undefined && `Updated ${clock.format(finishedAt)}`}
             </span>
-            <Button icon="refresh" pending={refreshing} onClick={resource.reload}>Refresh</Button>
+            <Button variant="quiet" icon="refresh" keys="R" pending={refreshing} onClick={resource.reload}>Refresh</Button>
             {canEdit && (
               <>
-                <LinkButton to={`${path}/edit`}>Edit</LinkButton>
+                <LinkButton to={`${path}/edit`} keys="E">Edit</LinkButton>
                 <Menu
                   label="Dashboard"
                   trigger={(props) => <IconButton {...props} icon="more" label="More for this dashboard" />}

@@ -9,8 +9,9 @@ import { ResourceView } from "../app/ResourceView";
 import { canEdit, newQuestionNames, newQuestionPath } from "../connections/access";
 import { useSession } from "../session/session";
 import { isLowerRole } from "../shell/navigation";
-import { EmptyState, LoadingState } from "../ui";
+import { EmptyState } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
+import { WorkspaceSkeleton } from "../workspace/WorkspaceSkeleton";
 import { newKindOf } from "./draft";
 import { QuestionView } from "./QuestionView";
 import { UnsavedQuestion } from "./UnsavedQuestion";
@@ -26,7 +27,7 @@ const usable = (connections: readonly ConnectionSummary[], kind: QuestionKind) =
 /** The screen that changes a question of a kind, which only the people who need it load. */
 function QuestionEditor({ kind, ...props }: QuestionEditorProps & { kind: QuestionKind }) {
   return (
-    <Suspense fallback={<LoadingState>Loading the question</LoadingState>}>
+    <Suspense fallback={<WorkspaceSkeleton />}>
       {kind === "sql" ? <SqlQuestion {...props} /> : <BuilderQuestion {...props} />}
     </Suspense>
   );
@@ -67,7 +68,7 @@ export function QuestionPage() {
   return isNew ? (
     <NewQuestion key={shown.screen} kind={newKind ?? createdKind ?? "sql"} onCreated={setCreated} />
   ) : (
-    <ResourceView resource={question} loading="Loading the question" failed="The question could not be loaded" back={back} missing={<UnsavedQuestion key={id} name={id} />}>
+    <ResourceView resource={question} loading="Loading the question" skeleton={<WorkspaceSkeleton />} failed="The question could not be loaded" back={back} missing={<UnsavedQuestion key={id} name={id} />}>
       {(data) => <SavedQuestion key={shown.screen} question={data} onNewer={question.reload} onCreated={setCreated} />}
     </ResourceView>
   );
@@ -84,7 +85,7 @@ function NewQuestion({ kind, onCreated }: { kind: QuestionKind; onCreated: (ques
   const [search] = useSearchParams();
   usePageTitle("New question");
   return (
-    <ResourceView resource={connections} loading="Loading the connections" failed="The connections could not be loaded">
+    <ResourceView resource={connections} loading="Loading the connections" skeleton={<WorkspaceSkeleton />} failed="The connections could not be loaded">
       {({ connections: items }) =>
         usable(items, kind).length === 0 ? (
           <>
@@ -131,7 +132,7 @@ function SavedQuestion({ question, onNewer, onCreated }: { question: Question; o
     return <QuestionView question={question} onNewer={onNewer} notice={<UnsavedQuestion name={question.id} />} />;
   }
   return (
-    <ResourceView resource={connections} loading="Loading the connections" failed="The connections could not be loaded">
+    <ResourceView resource={connections} loading="Loading the connections" skeleton={<WorkspaceSkeleton />} failed="The connections could not be loaded">
       {({ connections: items }) => <QuestionEditor kind={kind} connections={withOwn(usable(items, kind))} question={question} onCreated={onCreated} />}
     </ResourceView>
   );

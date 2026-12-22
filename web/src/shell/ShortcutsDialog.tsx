@@ -1,0 +1,27 @@
+import { Dialog, nameKeys } from "../ui";
+import kbd from "../ui/Kbd.module.css";
+import styles from "./ShortcutsDialog.module.css";
+import { shortcuts } from "./shortcuts";
+
+/** Everything that the keyboard can do. */
+export function ShortcutsDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  return (
+    <Dialog open={open} wide title="Keyboard" onClose={onClose}>
+      <div className={styles.groups}>
+        {shortcuts.map(({ title, keys }) => (
+          <section key={title} className={styles.group}>
+            <h3>{title}</h3>
+            <dl>
+              {keys.map(([key, does]) => (
+                <div key={key}>
+                  <dt><kbd className={kbd.keys}>{nameKeys(key)}</kbd></dt>
+                  <dd>{does}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        ))}
+      </div>
+    </Dialog>
+  );
+}

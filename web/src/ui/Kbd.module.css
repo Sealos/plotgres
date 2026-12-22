@@ -1,0 +1,21 @@
+.keys {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.125rem;
+  height: 1.125rem;
+  padding: 0 0.25rem;
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, currentcolor 11%, transparent);
+  font: 550 var(--text-small) / 1 var(--font-sans);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+/* Nobody presses keys there. */
+@media (hover: none) {
+  .keys {
+    display: none;
+  }
+}

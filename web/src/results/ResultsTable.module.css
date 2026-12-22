@@ -3,8 +3,6 @@
   flex-direction: column;
   min-height: 0;
   height: 100%;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-panel);
   background: var(--color-surface);
   overflow: hidden;
 }
@@ -26,7 +24,7 @@
   z-index: 2;
   top: 0;
   min-width: 100%;
-  border-bottom: 1px solid var(--color-control-border);
+  border-bottom: 1px solid var(--color-border);
   background: var(--color-sunken);
 }
 
@@ -36,19 +34,19 @@
   z-index: 1;
   left: 0;
   height: 100%;
-  border-right: 1px solid var(--color-control-border);
-  background: var(--color-sunken);
+  background: var(--color-surface);
 }
 
 .corner {
-  height: calc(46px - 1px);
+  height: calc(30px - 1px);
+  background: var(--color-sunken);
 }
 
 .gutter {
   padding-right: var(--space-2);
   color: var(--color-text-muted);
   font-size: var(--text-small);
-  line-height: 29px;
+  line-height: 27px;
   text-align: right;
   cursor: default;
 }
@@ -78,27 +76,28 @@
   line-height: 1.35;
 }
 
-.name,
-.type {
+.name {
   overflow: hidden;
+  color: var(--color-text-muted);
+  font-weight: 600;
   text-overflow: ellipsis;
 }
 
-.name {
-  font-weight: 650;
+.heading:hover .name {
+  color: var(--color-text);
 }
 
 .type {
-  color: var(--color-text-muted);
-  font-size: var(--text-small);
+  padding-inline: var(--space-1);
 }
 
 .cell {
-  line-height: 29px;
+  line-height: 27px;
 }
 
-.row:hover {
-  background: var(--color-sunken);
+.row:hover,
+.row:hover .gutter {
+  background: var(--color-hover);
 }
 
 .right {
@@ -136,12 +135,16 @@
   position: absolute;
   inset: 0 0 0 auto;
   width: 9px;
-  border-right: 1px solid var(--color-border);
+  border-right: 1px solid transparent;
   cursor: col-resize;
   touch-action: none;
 }
 
-.handle:hover {
+.header:hover .handle {
+  border-right-color: var(--color-border);
+}
+
+.header .handle:hover {
   border-right: 3px solid var(--color-emphasis);
 }
 
@@ -161,9 +164,10 @@
   flex: none;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1) var(--space-3);
+  gap: 0 var(--space-1);
+  min-height: 1.75rem;
   margin-top: auto;
-  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
+  padding: 0 var(--space-1) 0 var(--space-3);
   border-top: 1px solid var(--color-border);
   color: var(--color-text-muted);
   font-size: var(--text-label);
@@ -171,6 +175,8 @@
 }
 
 .footer button {
+  min-height: 1.5rem;
+  padding: 0 var(--space-2);
   font-size: var(--text-label);
 }
 

@@ -1,7 +1,7 @@
 import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { ResultSet } from "../results/resultSet";
-import { Badge, Button, EmptyState, ErrorBoundary, LoadingState } from "../ui";
+import { Badge, cx, EmptyState, ErrorBoundary, IconButton, LoadingState } from "../ui";
 import styles from "./Chart.module.css";
 import { type ChartSpec, type ColorSlot, isBlank, percentage, prepareChart } from "./model";
 import { labelledRadius } from "./pieLabels";
@@ -15,9 +15,6 @@ interface Entry {
   color: ColorSlot | "other";
 }
 const noEntries: readonly Entry[] = [];
-
-/** The buttons below a chart without a legend, with the gap above them. */
-const captionHeight = 40;
 
 interface ChartProps {
   result: ResultSet;
@@ -62,7 +59,7 @@ export function Chart({ result, spec, label }: ChartProps) {
   }, []);
   const pie = !asTable && prepared.state === "ready" && prepared.chart.type === "pie" ? prepared.chart : undefined;
   // The names stand beside the pie, or in the legend, which also brings back hidden slices.
-  const radius = pie && hidden.size === 0 ? labelledRadius(pie, size.width, size.height - captionHeight) : undefined;
+  const radius = pie && hidden.size === 0 ? labelledRadius(pie, size.width, size.height) : undefined;
   const total = pie?.slices.reduce((sum, { key, value }) => (hidden.has(key) ? sum : sum + value), 0) ?? 0;
   const shareOf = (key: string) => {
     const slice = hidden.has(key) ? undefined : pie?.slices.find((other) => other.key === key);
@@ -89,7 +86,7 @@ export function Chart({ result, spec, label }: ChartProps) {
   return (
     <figure ref={figure} className={styles.chart} aria-label={label}>
       <div className={styles.plot}>
-        <Suspense fallback={<LoadingState>{asTable ? "Loading the table" : "Drawing the chart"}</LoadingState>}>
+        <Suspense fallback={<LoadingState shape={asTable ? "rows" : "bars"}>{asTable ? "Loading the table" : "Drawing the chart"}</LoadingState>}>
           <ErrorBoundary
             key={asTable ? "table" : "chart"}
             title={asTable ? "The table cannot be shown" : "The chart cannot be shown"}
@@ -134,17 +131,13 @@ export function Chart({ result, spec, label }: ChartProps) {
           <p>Every visible slice is zero, so there is nothing to draw.</p>
         )}
         {!asTable && prepared.state === "ready" && prepared.notes.map((note) => <p key={note}>{note}</p>)}
-        <Button
-          variant="quiet"
-          icon={asTable ? "chart" : "table"}
-          className={styles.toggle}
-          onClick={() => {
-            setAsTable(!asTable);
-          }}
-        >
-          {asTable ? "Show as chart" : "Show as table"}
-        </Button>
       </figcaption>
+      <IconButton
+        icon={asTable ? "chart" : "table"}
+        label={asTable ? "Show as chart" : "Show as table"}
+        className={cx(styles.toggle)}
+        onClick={() => { setAsTable(!asTable); }}
+      />
     </figure>
   );
 }

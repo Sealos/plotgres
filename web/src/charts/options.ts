@@ -2,7 +2,7 @@ import type { BarSeriesOption, LineSeriesOption, PieSeriesOption, ScatterSeriesO
 import type { GridComponentOption, TooltipComponentOption } from "echarts/components";
 import type { ComposeOption } from "echarts/core";
 
-import type { ResultSet } from "../results/resultSet";
+import { groupDigits, type ResultSet } from "../results/resultSet";
 import { type ColorSlot, isBlank, percentage, type PieChart, type Series, type SeriesChart } from "./model";
 import { edgeDistance, labelFont, line, pieShare } from "./pieLabels";
 import { buildTooltip } from "./tooltip";
@@ -87,7 +87,7 @@ function seriesIdOf(params: unknown): unknown {
 function baseOption(colors: ChartColors, animate: boolean) {
   return {
     animation: animate,
-    animationDuration: 250,
+    animationDuration: 200,
     textStyle: { fontFamily: colors.font, color: colors.text },
   };
 }
@@ -102,7 +102,19 @@ const tooltipBox = {
   transitionDuration: 0,
 };
 
-const axisText = (colors: ChartColors) => ({ color: colors.muted, fontSize: 12, hideOverlap: true });
+const axisText = (colors: ChartColors) => ({ color: colors.muted, fontSize: 11, hideOverlap: true });
+
+/** What the crosshair says at the edge of the chart, in ink on the axis. */
+const pointerLabel = (colors: ChartColors) => ({
+  show: true,
+  backgroundColor: colors.text,
+  color: colors.surface,
+  fontSize: 11,
+  padding: [3, 5],
+  borderRadius: 2,
+  shadowBlur: 0,
+  margin: 4,
+});
 
 /** Dates that need no neighbour to be understood. */
 const timeLabels = {
@@ -121,7 +133,12 @@ function categoryLabelSize(labels: SeriesChart["x"], width: number) {
   const band = (width - 70) / labels.length;
   // The start of a name says something, but dates often differ only at their end.
   const dates = labels.every((label) => /^\d{4}-\d\d-\d\d/.test(String(label)));
-  return band >= (dates ? 76 : 44) ? { interval: 0, width: band - 6 } : { width: 110 };
+  if (dates || band < 18) {
+    return band >= (dates ? 76 : 44) ? { interval: 0, width: band - 6 } : { width: 110 };
+  }
+  // Turned, a name keeps its end, which cutting would take.
+  const longest = labels.reduce<number>((most, label) => Math.max(most, String(label).length), 0) * 6;
+  return longest <= band - 4 ? { interval: 0, width: band - 4 } : { interval: 0, rotate: 35, width: 96 };
 }
 
 function horizontalAxis(
@@ -131,8 +148,13 @@ function horizontalAxis(
 ): NonNullable<ChartOption["xAxis"]> {
   const common = {
     axisLine: { show: true, onZero: false, lineStyle: { color: colors.axis } },
-    axisTick: { show: true, lineStyle: { color: colors.axis } },
+    axisTick: { show: type !== "bar", length: 4, lineStyle: { color: colors.axis } },
     splitLine: { show: false },
+    axisPointer: {
+      ...(type === "bar" ? { type: "shadow" as const, shadowStyle: { color: colors.axis, opacity: 0.12 } } : {}),
+      // The box says it in full.
+      label: { show: false },
+    },
   };
   const axisLabel = axisText(colors);
   switch (xAxis) {
@@ -166,6 +188,8 @@ export function seriesOption(
   const many = x.length > manyPoints;
   // Lengths and areas must start at zero to be compared. Positions need not.
   const fromZero = type === "bar" || type === "area";
+  // One line says where it ends. More would write over each other.
+  const last = !many && series.length === 1 && (type === "line" || type === "area") && series[0]?.numbers.at(-1) != null;
   const { label, ...interval } = numberAxis(
     series.flatMap(({ numbers }) => numbers.filter((number) => number !== null)),
     fromZero,
@@ -175,7 +199,7 @@ export function seriesOption(
     ...baseOption(colors, animate && !many),
     // Positions are clock times, see parseTime.
     useUTC: true,
-    grid: { top: 16, right: 20, bottom: 8, left: 8, outerBoundsMode: "same", outerBoundsContain: "axisLabel" },
+    grid: { top: 12, right: last ? 52 : 12, bottom: 4, left: 4, outerBoundsMode: "same", outerBoundsContain: "axisLabel" },
     xAxis: horizontalAxis(chart, colors, width),
     yAxis: {
       type: "value",
@@ -185,14 +209,18 @@ export function seriesOption(
       axisTick: { show: false },
       splitLine: { lineStyle: { color: colors.line } },
       axisLabel: { ...axisText(colors), formatter: label },
+      axisPointer: { label: { ...pointerLabel(colors), formatter: ({ value }: { value: unknown }) => label(Number(value)) } },
     },
     tooltip: {
       ...tooltipBox,
       trigger: type === "scatter" ? "item" : "axis",
       axisPointer:
-        type === "bar"
-          ? { type: "shadow", shadowStyle: { color: colors.axis, opacity: 0.14 } }
-          : { type: "line", lineStyle: { color: colors.axis, type: "solid" } },
+        {
+          type: "cross",
+          animation: false,
+          lineStyle: { color: colors.muted, type: "solid", width: 1 },
+          crossStyle: { color: colors.muted, type: [3, 3], width: 1 },
+        },
       formatter: (params: unknown) => {
         const index = indexOf(params);
         const row = index === undefined ? undefined : rows[index];
@@ -208,18 +236,18 @@ export function seriesOption(
             .map((item) => ({
               color: colors.series[item.color],
               label: item.label,
-              value: result.value(row, item.column),
+              value: groupDigits(result.value(row, item.column) ?? "NULL"),
             })),
         );
       },
     },
-    series: series.flatMap((item) => drawSeries(chart, item, colors, many)),
+    series: series.flatMap((item) => drawSeries(chart, item, colors, many, last ? label : undefined)),
   };
 }
 
 const seriesId = (item: Series) => `series ${item.key}`;
 
-function drawSeries(chart: SeriesChart, item: Series, colors: ChartColors, many: boolean): AnySeries[] {
+function drawSeries(chart: SeriesChart, item: Series, colors: ChartColors, many: boolean, sayLast?: (value: number) => string): AnySeries[] {
   const { type, x, xAxis, stacked } = chart;
   const color = colors.series[item.color];
   // Text on the canvas is not HTML, so labels are safe here.
@@ -248,18 +276,16 @@ function drawSeries(chart: SeriesChart, item: Series, colors: ChartColors, many:
         {
           ...base,
           type: "bar",
-          barMaxWidth: 32,
-          barGap: "8%",
+          barMaxWidth: 56,
+          barCategoryGap: "28%",
+          barGap: "6%",
           ...(stacked ? { stack: "all" } : {}),
           large: many,
           largeThreshold: manyPoints,
           itemStyle: { color, ...(stacked && !many ? { borderColor: colors.surface, borderWidth: 1 } : {}) },
           data: many
             ? points
-            : item.numbers.map((value) => ({
-                value,
-                itemStyle: { borderRadius: stacked ? 0 : (value ?? 0) < 0 ? [0, 0, 3, 3] : [3, 3, 0, 0] },
-              })),
+            : [...item.numbers],
         },
       ];
     case "line":
@@ -270,7 +296,20 @@ function drawSeries(chart: SeriesChart, item: Series, colors: ChartColors, many:
         showSymbol: false,
         symbol: "circle",
         symbolSize: 8,
-        lineStyle: { color, width: 2 },
+        lineStyle: { color, width: 1.75 },
+        emphasis: { disabled: false, lineStyle: { width: 1.75 }, itemStyle: { color, borderColor: colors.surface, borderWidth: 2 } },
+        ...(sayLast === undefined
+          ? {}
+          : {
+              endLabel: {
+                show: true,
+                distance: 6,
+                color: colors.text,
+                fontSize: 12,
+                fontWeight: 650,
+                formatter: () => sayLast(item.numbers.at(-1) ?? 0),
+              },
+            }),
         ...(type === "area" ? { areaStyle: { color, opacity: stacked ? 0.45 : 0.14 } } : {}),
         ...(stacked ? { stack: "all" } : {}),
         // Keeps the peaks when there are more points than pixels. Series of a
@@ -326,7 +365,7 @@ export function pieOption(
         return slice === undefined
           ? ""
           : buildTooltip(slice.label, [
-              { color: colors.series[slice.color], label: share(slice.value), value: slice.text },
+              { color: colors.series[slice.color], label: share(slice.value), value: groupDigits(slice.text) },
             ]);
       },
     },

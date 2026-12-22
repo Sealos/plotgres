@@ -1,11 +1,13 @@
-import { lazy, type ReactNode, Suspense, useEffect, useState, useSyncExternalStore } from "react";
+import { lazy, type ReactNode, Suspense, use, useEffect, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 
 import type { ResultSet } from "../results/resultSet";
 import type { Outdated } from "../runs/answer";
+import { useShortcuts } from "../shell/shortcuts";
 import { Badge, Button, cx, EmptyState, ErrorState, IconButton, LoadingState, Splitter, Tabs } from "../ui";
 import { type Execution, formatDuration, type QueryError, rowsText } from "./execution";
 import styles from "./QuestionWorkspace.module.css";
+import { WorkspaceListContext } from "./listContext";
 import { defaultSizes, usePaneSizes } from "./usePaneSizes";
 
 const ResultsTable = lazy(async () => ({ default: (await import("../results/ResultsTable")).ResultsTable }));
@@ -103,11 +105,17 @@ export function QuestionWorkspace({
   errorAction,
 }: QuestionWorkspaceProps) {
   const [sizes, setSizes] = usePaneSizes();
+  const list = use(WorkspaceListContext);
+  // A question that still has to be asked starts with what asks it.
+  const [side, setSide] = useState(browserFirst ? "own" : sizes.pane);
   const pane = sidePanes[browserKind];
   // On a phone the pane covers the answer, so it starts open only if there is none.
   const wide = useSyncExternalStore(subscribe, () => wideScreen.matches);
   const [coversOnPhone, setCoversOnPhone] = useState(browserFirst);
-  const browserOpen = browser !== undefined && (wide ? sizes[pane.open] : coversOnPhone);
+  /** The list of questions, which phones have on a page of its own. */
+  const hasList = list !== undefined && wide;
+  const showsList = hasList && (browser === undefined || side === "list");
+  const browserOpen = (browser !== undefined || hasList) && (wide ? sizes[pane.open] : coversOnPhone);
   const setBrowserOpen = (open: boolean) => {
     if (wide) {
       setSizes({ [pane.open]: open });
@@ -116,20 +124,27 @@ export function QuestionWorkspace({
     }
   };
 
+  useShortcuts({
+    t: () => { onViewChange("table"); },
+    v: () => { onViewChange("chart"); },
+    b: browser === undefined && !hasList ? undefined : () => { setBrowserOpen(!browserOpen); },
+  });
+
   const running = execution.state === "running";
   const shown = (view === "plan" && plan === undefined) || (view === "sql" && sql === undefined) ? "table" : view;
-  const answer = (draw: (result: ResultSet) => ReactNode) => (
-    <Answer execution={execution} idle={idle} errorAction={errorAction} draw={draw} />
+  const answer = (draw: (result: ResultSet) => ReactNode, shape: "rows" | "bars" = "rows") => (
+    <Answer shape={shape} execution={execution} idle={idle} errorAction={errorAction} draw={draw} />
   );
 
   return (
     <div className={styles.workspace}>
       <header className={styles.toolbar}>
-        {browser !== undefined && (
+        {(browser !== undefined || hasList) && (
           wide || browserKind === "browser" ? (
             <IconButton
               icon="panel"
-              label={`${browserOpen ? "Hide" : "Show"} the ${pane.name}`}
+              label={`${browserOpen ? "Hide" : "Show"} the ${browser === undefined ? "questions" : pane.name}`}
+              keys="B"
               aria-expanded={browserOpen}
               onClick={() => { setBrowserOpen(!browserOpen); }}
             />
@@ -146,10 +161,11 @@ export function QuestionWorkspace({
         </div>
         <div className={styles.actions}>
           {actions}
-          {onSave !== undefined && <Button pending={saving} onClick={onSave}>Save</Button>}
+          {onSave !== undefined && <Button variant="secondary" keys={editor === undefined ? undefined : "Mod+S"} pending={saving} onClick={onSave}>Save</Button>}
           {/* One button, so that the focus stays while it changes. */}
           <Button
             variant={running ? "secondary" : "primary"}
+            keys={running || editor === undefined ? undefined : "Mod+Enter"}
             icon={running ? "stop" : "play"}
             className={cx(styles.run)}
             aria-disabled={running && execution.cancelling === true}
@@ -171,10 +187,32 @@ export function QuestionWorkspace({
         {browserOpen && (
           <>
             <div className={styles.browser} style={{ width: sizes[browserKind] }}>
-              {browser(() => {
-                // At once, because the caller may then move the focus to the editor.
-                flushSync(() => { setCoversOnPhone(false); });
-              })}
+              {hasList && browser !== undefined && (
+                <div role="tablist" aria-label="Side" className={styles.choice}>
+                  {([["list", "Questions"], ["own", browserKind === "browser" ? "Schema" : "Builder"]] as const).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      role="tab"
+                      aria-selected={showsList === (id === "list")}
+                      onClick={() => {
+                        setSide(id);
+                        setSizes({ pane: id });
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <div className={styles.browserContent}>
+                {showsList
+                  ? list
+                  : browser?.(() => {
+                    // At once, because the caller may then move the focus to the editor.
+                    flushSync(() => { setCoversOnPhone(false); });
+                  })}
+              </div>
             </div>
             <div className={styles.browserSplitter}>
               <Splitter
@@ -232,7 +270,7 @@ export function QuestionWorkspace({
                 {
                   id: "chart",
                   label: "Chart",
-                  content: answer((result) => <div className={styles.chart}>{chart(result)}</div>),
+                  content: answer((result) => <div className={styles.chart}>{chart(result)}</div>, "bars"),
                 },
                 ...(plan === undefined ? [] : [{ id: "plan" as const, label: "Plan", content: plan }]),
                 ...(sql === undefined ? [] : [{ id: "sql" as const, label: "SQL", content: sql }]),
@@ -253,18 +291,21 @@ export function Answer({
   execution,
   idle = <EmptyState title="No result yet">Run the query to see its rows here.</EmptyState>,
   errorAction,
+  shape = "rows",
   draw,
 }: {
   execution: Execution;
   idle?: ReactNode;
   errorAction?: ReactNode;
+  /** Of its outline while it is awaited. */
+  shape?: "rows" | "bars";
   draw: (result: ResultSet) => ReactNode;
 }) {
   switch (execution.state) {
     case "idle":
       return idle;
     case "running":
-      return execution.result === undefined ? <LoadingState>Running the query</LoadingState> : draw(execution.result);
+      return execution.result === undefined ? <LoadingState shape={shape}>Running the query</LoadingState> : draw(execution.result);
     case "succeeded":
       return draw(execution.result);
     case "cancelled":

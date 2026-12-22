@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from "react";
-import { Outlet, ScrollRestoration, useLocation, useMatches, useNavigate } from "react-router";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Outlet, ScrollRestoration, useLocation, useMatches, useNavigate, useSearchParams } from "react-router";
 
 import { toApiError } from "../api/failures";
-import type { ConnectionSummary } from "../api/types";
+import type { ConnectionSummary, DashboardSummary, QuestionSummary } from "../api/types";
 import { useResource } from "../api/useResource";
 import { canEdit, newQuestionPath } from "../connections/access";
 import { DashboardDialog } from "../dashboards/DashboardDialog";
@@ -10,13 +10,31 @@ import { hasDrafts } from "../session/drafts";
 import { useSession } from "../session/session";
 import { hasUnsavedPage } from "../session/unsaved";
 import { AppShell, type CreateAction } from "../shell/AppShell";
-import { ConfirmDialog, ErrorBoundary, useToast } from "../ui";
+import { GoTo } from "../shell/GoTo";
+import { navigationFor } from "../shell/navigation";
+import { tabOf } from "../shell/openTabs";
+import { focusSearch, useShortcuts } from "../shell/shortcuts";
+import { ShortcutsDialog } from "../shell/ShortcutsDialog";
+import { SideFilters, SideList } from "../shell/SideList";
+import { Strip } from "../shell/Strip";
+import { ConfirmDialog, ErrorBoundary, IconButton, useToast } from "../ui";
+import { WorkspaceListContext } from "../workspace/listContext";
 import { ConnectionsContext } from "./connections";
+import { type Library, LibraryContext, readFacets } from "./library";
 
 /** What a route can say about itself in `handle`. */
 export interface RouteHandle {
   layout: "workspace";
 }
+
+const sideKey = "plotgres.side";
+const readSide = () => {
+  try {
+    return localStorage.getItem(sideKey) !== "hidden";
+  } catch {
+    return true;
+  }
+};
 
 /** The shell around every screen of a signed-in person. */
 export function SignedInLayout() {
@@ -26,11 +44,38 @@ export function SignedInLayout() {
   const { pathname } = useLocation();
   const workspace = useMatches().some(({ handle }) => (handle as RouteHandle | undefined)?.layout === "workspace");
   const connections = useResource<{ connections: readonly ConnectionSummary[] }>("/api/connections");
-  const [dialog, setDialog] = useState<"dashboard" | "sign-out">();
+  const dashboards = useResource<{ dashboards: readonly DashboardSummary[] }>("/api/dashboards");
+  const questions = useResource<{ questions: readonly QuestionSummary[] }>("/api/questions");
+  const library = { dashboards, questions } satisfies Library;
+  const [search] = useSearchParams();
+  const [sideShown, setSideShown] = useState(readSide);
+  const [dialog, setDialog] = useState<"dashboard" | "sign-out" | "go-to" | "shortcuts">();
   const close = () => { setDialog(undefined); };
   const leave = () => {
     signOut().catch((error: unknown) => { toast("error", `You are still signed in. ${toApiError(error).message}`); });
   };
+
+  // The names and what exists can have changed since the last page.
+  const { reload: reloadDashboards } = dashboards;
+  const { reload: reloadQuestions } = questions;
+  const listed = useRef(pathname);
+  useEffect(() => {
+    if (listed.current !== pathname) {
+      listed.current = pathname;
+      reloadDashboards();
+      reloadQuestions();
+    }
+  }, [pathname, reloadDashboards, reloadQuestions]);
+
+  const toggleSide = useCallback(() => {
+    const next = !sideShown;
+    setSideShown(next);
+    try {
+      localStorage.setItem(sideKey, next ? "shown" : "hidden");
+    } catch {
+      // Storage is blocked: it lasts until the page is closed.
+    }
+  }, [sideShown]);
 
   // Screen readers and the keyboard follow to the new page, as if it had loaded.
   const shown = useRef(pathname);
@@ -56,12 +101,63 @@ export function SignedInLayout() {
     }
   }
 
+  const open = tabOf(pathname);
+  const canCreate = user.role !== "viewer";
+  const isList = pathname === "/dashboards" || pathname === "/questions";
+  const newDashboard = canCreate && <IconButton icon="plus" label="New dashboard" onClick={() => { setDialog("dashboard"); }} />;
+  let side;
+  if (isList) {
+    side = pathname === "/dashboards" ? (
+      <SideFilters kind="dashboards" items={dashboards.data?.dashboards} facets={readFacets(search)} />
+    ) : (
+      <SideFilters kind="questions" items={questions.data?.questions} facets={readFacets(search)} />
+    );
+  } else if (open?.kind === "dashboards") {
+    side = <SideList kind="dashboards" items={dashboards.data?.dashboards} current={open.id} action={newDashboard} />;
+  }
+  // A question has its own pane, which holds the list too.
+  const workspaceList = useMemo(
+    () => <SideList kind="questions" heading={false} items={questions.data?.questions} current={open?.id} />,
+    [questions.data, open?.id],
+  );
+
+  useShortcuts({
+    "mod+k": () => { setDialog("go-to"); },
+    "/": focusSearch,
+    "?": () => { setDialog("shortcuts"); },
+    c: () => { document.querySelector<HTMLElement>("[data-create]")?.click(); },
+    b: side === undefined ? undefined : toggleSide,
+  });
+
   return (
     <ConnectionsContext value={connections}>
+      <LibraryContext value={library}>
+      <WorkspaceListContext value={workspaceList}>
       <AppShell
         user={user}
         create={create}
         layout={workspace ? "workspace" : "page"}
+        side={sideShown ? side : undefined}
+        strip={
+          <Strip
+            library={library}
+            userId={user.id}
+            onGoTo={() => { setDialog("go-to"); }}
+            start={
+              side !== undefined && (
+                <IconButton
+                  icon="panel"
+                  label={sideShown ? "Hide the list" : "Show the list"}
+                  keys="B"
+                  aria-expanded={sideShown}
+                  onClick={toggleSide}
+                />
+              )
+            }
+          />
+        }
+        onGoTo={() => { setDialog("go-to"); }}
+        onShowShortcuts={() => { setDialog("shortcuts"); }}
         onOpenAccount={() => { void navigate("/account"); }}
         onSignOut={() => {
           if (hasUnsavedPage() || hasDrafts()) {
@@ -75,6 +171,10 @@ export function SignedInLayout() {
           <Outlet />
         </ErrorBoundary>
       </AppShell>
+      </WorkspaceListContext>
+      </LibraryContext>
+      <GoTo open={dialog === "go-to"} onClose={close} library={library} create={create} pages={navigationFor(user.role)} />
+      <ShortcutsDialog open={dialog === "shortcuts"} onClose={close} />
       <ScrollRestoration />
       <ConfirmDialog
         open={dialog === "sign-out"}

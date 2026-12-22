@@ -50,5 +50,27 @@
   justify-content: end;
   gap: var(--space-2);
   padding: var(--space-3) var(--space-5);
-  border-top: 1px solid var(--color-border);
+  background: var(--color-sunken);
+}
+
+/* For what brings its own heading, such as a field to search. */
+.bare {
+  margin-top: 12vh;
+}
+
+.bare .body {
+  padding: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dialog[open] {
+    transition:
+      opacity var(--smooth),
+      translate var(--smooth);
+
+    @starting-style {
+      opacity: 0;
+      translate: 0 -0.375rem;
+    }
+  }
 }

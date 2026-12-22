@@ -16,8 +16,8 @@ import { type CellRange, copyText, rangeToText } from "./clipboard";
 import styles from "./ResultsTable.module.css";
 import { displayText, isRightAligned, type ResultColumn, type ResultSet, type Value } from "./resultSet";
 
-const rowHeight = 30;
-const headerHeight = 46;
+const rowHeight = 28;
+const headerHeight = 30;
 const minColumnWidth = 48;
 const headerRow = -1;
 /** Longer values are cut in the grid and shown whole in the detail view. */
@@ -56,12 +56,12 @@ const count = (n: number, noun: string) => `${n.toLocaleString("en")} ${noun}${n
 
 /** Wide enough for the longest text among the first rows. */
 function fittingWidth(result: ResultSet, column: number, sample: number, maxWidth: number): number {
-  const { name = "", type = "" } = result.columns[column] ?? {};
-  let longest = Math.max(name.length * 1.08, type.length * 0.9, 4);
+  const { name = "" } = result.columns[column] ?? {};
+  let longest = Math.max(name.length * 1.05, 4);
   for (let row = 0; row < Math.min(sample, result.rowCount); row++) {
     longest = Math.max(longest, result.value(row, column)?.length ?? 0);
   }
-  return clamp(Math.ceil(longest * 7.8) + 26, 72, maxWidth);
+  return clamp(Math.ceil(longest * 7.2) + 26, 64, maxWidth);
 }
 
 /** Keeps the active cell in the page while it is scrolled away, and with it the focus. */
@@ -112,7 +112,21 @@ function Grid({ result, label }: ResultsTableProps) {
     setFitted(fit);
   }
   const [resized, setResized] = useState<ReadonlyMap<number, number>>(new Map());
-  const widthOf = (column: number) => resized.get(column) ?? fitted.widths[column] ?? 120;
+  // Few columns share what is left of the width, so that they do not stand together at one side.
+  const [room, setRoom] = useState(0);
+  useLayoutEffect(() => {
+    const element = scroller.current;
+    if (element === null) {
+      return;
+    }
+    const observer = new ResizeObserver(() => { setRoom(element.clientWidth); });
+    observer.observe(element);
+    return () => { observer.disconnect(); };
+  }, []);
+  const gutterWidth = Math.max(String(rowCount).length * 7 + 20, 40);
+  // Not too far apart, or a line is hard to follow.
+  const stretch = Math.min(Math.max((room - gutterWidth) / fitted.widths.reduce((sum, width) => sum + width, 0), 1), 2.2);
+  const widthOf = (column: number) => resized.get(column) ?? Math.floor((fitted.widths[column] ?? 120) * stretch);
 
   const [position, setActive] = useState<Position>({ row: rowCount > 0 ? 0 : headerRow, column: 0 });
   const [anchorPosition, setAnchor] = useState<Position>({ row: 0, column: 0 });
@@ -132,8 +146,6 @@ function Grid({ result, label }: ResultsTableProps) {
     setIntent(next);
     setNotice("");
   };
-
-  const gutterWidth = Math.max(String(rowCount).length * 8 + 20, 44);
 
   // The React Compiler, which this rule prepares for, is not in use.
   // eslint-disable-next-line react-hooks/incompatible-library
@@ -160,7 +172,7 @@ function Grid({ result, label }: ResultsTableProps) {
   // The virtualizer keeps the sizes it has seen until it is told to look again.
   useLayoutEffect(() => {
     cells.measure();
-  }, [cells, resized, fitted]);
+  }, [cells, resized, fitted, stretch]);
 
   useLayoutEffect(() => {
     if (focusActive.current) {
@@ -474,14 +486,14 @@ function Grid({ result, label }: ResultsTableProps) {
         <span role="status" className={styles.notice}>
           {notice !== "" ? notice : intent !== undefined && selection !== undefined && describe(intent, selection)}
         </span>
-        <Button variant="quiet" icon="expand" disabled={active.row === headerRow || !used} onClick={() => {
-          setDetail(active);
-        }}>
-          Open cell
-        </Button>
-        <Button variant="quiet" icon="copy" disabled={selected === undefined} onClick={copy}>
-          Copy
-        </Button>
+        {used && <code className={styles.type}>{columns[active.column]?.type}</code>}
+        {/* They act on what is selected, so they come with it. */}
+        {selected !== undefined && (
+          <>
+            {active.row !== headerRow && <Button variant="quiet" keys="Enter" onClick={() => { setDetail(active); }}>Open cell</Button>}
+            <Button variant="quiet" keys="Mod+C" onClick={copy}>Copy</Button>
+          </>
+        )}
       </div>
       <p id={`${id}-help`} hidden>
         Use the arrow keys to move, with Shift to select. Enter opens a cell. On a column heading, Enter
@@ -566,12 +578,12 @@ function HeaderCell({ id, column, index, start, width, tabStop, marked, onResize
       tabIndex={tabStop ? 0 : -1}
       data-row={headerRow}
       data-column={index}
-      title={name}
+      title={`${name}\n${type}`}
       className={cx(styles.heading, isRightAligned(type) && styles.right, tabStop && marked && styles.active)}
       style={{ left: start, width }}
     >
       <span className={styles.name}>{name === "" ? `Column ${String(index + 1)}` : name}</span>
-      <span className={styles.type}>{type}</span>
+      <span className="visually-hidden">{type}</span>
       {/* Alt and the arrow keys do the same. */}
       <span
         aria-hidden="true"

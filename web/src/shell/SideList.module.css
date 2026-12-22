@@ -1,0 +1,142 @@
+.side {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--color-sunken);
+}
+
+.head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--bar);
+  padding: 0 var(--space-2) 0 var(--space-3);
+}
+
+.head h2 {
+  flex: 1;
+  font-size: var(--text-body);
+}
+
+.count {
+  margin-left: var(--space-2);
+  color: var(--color-text-muted);
+  font-weight: 450;
+  font-variant-numeric: tabular-nums;
+}
+
+.search {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  height: 1.875rem;
+  margin: 0 var(--space-2) var(--space-2);
+  padding: 0 0.25rem 0 var(--space-2);
+  border-radius: var(--radius-control);
+  background: var(--color-control);
+  color: var(--color-text-muted);
+}
+
+.search:focus-within {
+  outline: 2px solid var(--color-emphasis);
+  background: var(--color-surface);
+}
+
+.search input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--color-text);
+}
+
+.search input::placeholder {
+  color: var(--color-text-muted);
+}
+
+.search:focus-within kbd {
+  visibility: hidden;
+}
+
+.scroller {
+  flex: 1;
+  min-height: 0;
+  padding-bottom: var(--space-3);
+  overflow: auto;
+}
+
+.scroller ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.scroller a {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 1.75rem;
+  padding: 0 var(--space-3);
+  color: var(--color-text);
+  text-decoration: none;
+  transition: background-color var(--quick);
+}
+
+.scroller a > svg {
+  color: var(--color-text-muted);
+}
+
+.scroller a:hover {
+  background: var(--color-hover);
+}
+
+.scroller a:focus-visible {
+  outline-offset: -2px;
+}
+
+.scroller a[aria-current] {
+  background: var(--color-accent-soft);
+  font-weight: 600;
+}
+
+.scroller a[aria-current] > svg {
+  color: inherit;
+}
+
+.scroller a[aria-current]::before {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 2px;
+  background: var(--color-accent-edge);
+  content: "";
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scroller h3 {
+  padding: var(--space-4) var(--space-3) var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--text-small);
+  font-weight: 550;
+}
+
+.scroller .count {
+  font-size: var(--text-small);
+}
+
+.none {
+  padding: var(--space-2) var(--space-3);
+  color: var(--color-text-muted);
+}

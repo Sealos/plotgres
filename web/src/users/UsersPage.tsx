@@ -32,18 +32,20 @@ function Users({ ownId }: { ownId: string }) {
 
   return (
     <>
-      <PageHeader title="Users" actions={<Button icon="plus" onClick={() => { setAdding(true); }}>Add user</Button>} />
+      <PageHeader title="Users" actions={<Button icon="plus" onClick={() => { setAdding(true); }}>Add user</Button>}>
+        {users.data !== undefined && <SearchField label="Search users" value={search} onChange={setSearch} />}
+      </PageHeader>
       <ResourceView resource={users} loading="Loading the users" failed="The users could not be loaded" back={startPage}>
         {({ users: items }) => {
           const found = items.filter(({ name, email, role }) => matches(search, name, email, roleNames[role]));
           return (
             <>
-              <SearchField label="Search users" value={search} onChange={setSearch} />
               {found.length === 0 ? (
                 <EmptyState title="Nobody found">No user has these words in their name, email or role.</EmptyState>
               ) : (
                 <ListTable
                   label="Users"
+                  edge
                   items={found}
                   keyOf={({ id }) => id}
                   columns={[

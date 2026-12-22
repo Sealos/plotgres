@@ -3,7 +3,8 @@ import { useId, useMemo } from "react";
 import { Chart } from "../charts/Chart";
 import type { ChartType } from "../charts/model";
 import { isNumeric, type ResultSet } from "../results/resultSet";
-import { Checkbox, EmptyState, Select } from "../ui";
+import { visualizationIcons } from "../app/library";
+import { Checkbox, EmptyState, Icon, Select } from "../ui";
 import styles from "./ChartPane.module.css";
 import { canStack, type NamedChartSpec, namedColumns, suggestChart } from "./visualization";
 
@@ -48,16 +49,22 @@ export function ChartPane({ result, label, chart, onChange }: ChartPaneProps) {
   return (
     <div className={styles.pane}>
       <form className={styles.settings} aria-label="Chart settings" onSubmit={(event) => { event.preventDefault(); }}>
-        <Select
-          name="chart-type"
-          label="Chart"
-          value={spec.type}
-          options={chartTypes}
-          onChange={(event) => {
-            const type = event.target.value as ChartType;
-            change({ type, stacked: spec.stacked === true && canStack(type) });
-          }}
-        />
+        <fieldset className={styles.types}>
+          <legend className={styles.heading}>Chart</legend>
+          {chartTypes.map(({ value: type, label: name }) => (
+            <label key={type} title={name}>
+              <input
+                type="radio"
+                name={`${id}-type`}
+                className="visually-hidden"
+                checked={spec.type === type}
+                onChange={() => { change({ type, stacked: spec.stacked === true && canStack(type) }); }}
+              />
+              <Icon name={visualizationIcons[type]} />
+              <span>{name}</span>
+            </label>
+          ))}
+        </fieldset>
         <Select
           name="chart-x"
           label={slices ? "Slices" : "Horizontal axis"}

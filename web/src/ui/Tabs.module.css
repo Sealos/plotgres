@@ -8,23 +8,26 @@
 .tabs {
   display: flex;
   flex: none;
-  gap: var(--space-4);
+  gap: var(--space-1);
   max-width: 100%;
   overflow-x: auto;
   /* Keeps focus outlines inside the scrolling area. */
-  padding: 3px 3px 0;
+  padding: 0;
 }
 
 .tab {
   flex: none;
   min-height: var(--control-height);
-  padding: 0 var(--space-1);
+  padding: 0 var(--space-3);
   border: 0;
-  border-bottom: 3px solid transparent;
+  border-bottom: 2px solid transparent;
   background: none;
   color: var(--color-text-muted);
   font-weight: 550;
   cursor: pointer;
+  transition:
+    border-color var(--quick),
+    color var(--quick);
 }
 
 .tab:hover {
@@ -38,6 +41,7 @@
 .tab[aria-selected="true"] {
   border-bottom-color: var(--color-emphasis);
   color: var(--color-text);
+  font-weight: 650;
 }
 
 .panel {
@@ -57,11 +61,17 @@
 }
 
 .fill > .bar {
-  padding-left: var(--space-2);
+  flex: none;
+  min-height: 2.125rem;
+  padding-left: var(--space-1);
 }
 
 .fill > .panel {
   flex: 1;
   min-height: 0;
   padding: 0;
+}
+
+.fill > .bar .tab {
+  min-height: 2.125rem;
 }

@@ -2,7 +2,7 @@ import type { PieChart } from "./model";
 import { percentage } from "./model";
 
 /* In pixels. ECharts draws the text at the edge, and a line from there to the slice. */
-export const labelFont = 12;
+export const labelFont = 11;
 /** The part of the line that leaves the slice, and the shortest part that is level. */
 export const line = { length: 10, length2: 6 };
 export const edgeDistance = 2;

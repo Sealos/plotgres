@@ -89,7 +89,7 @@ export function ConnectionsPage() {
                 : "An administrator has to give you access to a database first."}
             </EmptyState>
           ) : (
-            <ListTable label="Connections" items={items} keyOf={({ id }) => id} columns={columns} />
+            <ListTable label="Connections" items={items} keyOf={({ id }) => id} columns={columns} edge />
           )
         }
       </ResourceView>

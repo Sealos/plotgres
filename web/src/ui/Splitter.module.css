@@ -2,7 +2,8 @@
   position: relative;
   z-index: 1;
   flex: none;
-  background: var(--color-control-border);
+  background: var(--color-border);
+  transition: background-color var(--quick);
   touch-action: none;
 }
 

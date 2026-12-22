@@ -1,12 +1,13 @@
 import { useState } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 
 import type { QuestionKind, QuestionSummary } from "../api/types";
-import { useResource } from "../api/useResource";
 import { useConnections } from "../app/connections";
 import { DeleteDialog } from "../app/DeleteDialog";
+import { fits, readFacets, useQuestions, visualizationIcons } from "../app/library";
 import { LinkButton } from "../app/LinkButton";
 import { ResourceView } from "../app/ResourceView";
+import { RowName } from "../app/RowName";
 import { SearchField } from "../app/SearchField";
 import { matches } from "../app/search";
 import { TimeAgo } from "../app/TimeAgo";
@@ -14,7 +15,7 @@ import { canEdit, newQuestionPath } from "../connections/access";
 import { writeDraft } from "../session/drafts";
 import { useSession } from "../session/session";
 import { PageHeader } from "../shell/AppShell";
-import { Badge, EmptyState, IconButton, type ListColumn, ListTable, Menu, MenuItem } from "../ui";
+import { EmptyState, IconButton, type ListColumn, ListTable, Menu, MenuItem } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 import { UnlistedQuestions } from "./UnsavedQuestion";
 import { visualizationNames } from "./visualization";
@@ -22,7 +23,9 @@ import { visualizationNames } from "./visualization";
 export function QuestionsPage() {
   usePageTitle("Questions");
   const { user } = useSession();
-  const questions = useResource<{ questions: readonly QuestionSummary[] }>("/api/questions");
+  const questions = useQuestions();
+  const [params] = useSearchParams();
+  const facets = readFacets(params);
   const { data: connections } = useConnections();
   const [search, setSearch] = useState("");
   const [deleting, setDeleting] = useState<QuestionSummary>();
@@ -31,8 +34,9 @@ export function QuestionsPage() {
   const canCreate = can("builder");
 
   const columns: ListColumn<QuestionSummary>[] = [
-    { header: "Name", cell: ({ id, name }) => <Link to={`/questions/${id}`}>{name}</Link> },
-    { header: "Shown as", cell: ({ visualization_type }) => <Badge>{visualizationNames[visualization_type]}</Badge>, wideOnly: true },
+    { header: "Name", cell: ({ id, name, visualization_type }) => <Link to={`/questions/${id}`}><RowName icon={visualizationIcons[visualization_type]}>{name}</RowName></Link> },
+    { header: "Description", cell: ({ description }) => description, wideOnly: true },
+    { header: "Shown as", cell: ({ visualization_type }) => visualizationNames[visualization_type], wideOnly: true },
     { header: "Connection", cell: ({ connection }) => connection.name },
     { header: "Author", cell: ({ created_by }) => created_by.name, wideOnly: true },
     { header: "Last change", cell: ({ updated_at }) => <TimeAgo time={updated_at} />, wideOnly: true },
@@ -40,6 +44,7 @@ export function QuestionsPage() {
   if (canCreate) {
     columns.push({
       header: "Actions",
+      headerHidden: true,
       cell: (question) =>
         canEdit(question.kind, question.access) && (
           <Menu
@@ -60,11 +65,15 @@ export function QuestionsPage() {
           canCreate && (
             <>
               {can("sql") && <LinkButton to={newQuestionPath("sql")}>Write SQL</LinkButton>}
-              <LinkButton to={newQuestionPath("builder")} icon="plus">New question</LinkButton>
+              <LinkButton to={newQuestionPath("builder")} variant="primary" icon="plus">New question</LinkButton>
             </>
           )
         }
-      />
+      >
+        {questions.data !== undefined && questions.data.questions.length > 0 && (
+          <SearchField label="Search questions" value={search} onChange={setSearch} />
+        )}
+      </PageHeader>
       {questions.data !== undefined && <UnlistedQuestions listed={questions.data.questions} />}
       <ResourceView resource={questions} loading="Loading the questions" failed="The questions could not be loaded">
         {({ questions: items }) => {
@@ -80,14 +89,13 @@ export function QuestionsPage() {
               </EmptyState>
             );
           }
-          const found = items.filter(({ name, description, connection }) => matches(search, name, description, connection.name));
+          const found = items.filter((item) => fits(item, facets) && matches(search, item.name, item.description, item.connection.name));
           return (
             <>
-              <SearchField label="Search questions" value={search} onChange={setSearch} />
               {found.length === 0 ? (
-                <EmptyState title="Nothing found">No question has these words in its name or description.</EmptyState>
+                <EmptyState title="Nothing found">No question fits the search and the filters.</EmptyState>
               ) : (
-                <ListTable label="Questions" items={found} keyOf={({ id }) => id} columns={columns} />
+                <ListTable label="Questions" items={found} keyOf={({ id }) => id} columns={columns} edge />
               )}
             </>
           );

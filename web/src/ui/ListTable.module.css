@@ -1,34 +1,49 @@
 .list {
   width: 100%;
   border-collapse: collapse;
-  background: var(--color-surface);
-  box-shadow: 0 0 0 1px var(--color-border);
+}
+
+/* From one side of the page to the other. */
+.edge {
+  width: calc(100% + 2 * var(--page-x));
+  margin: calc(-1 * var(--page-x)) calc(-1 * var(--page-x)) 0;
 }
 
 .list th,
 .list td {
-  height: 2.25rem;
-  padding: var(--space-1) var(--space-3);
+  height: 2.125rem;
+  padding: 0.25rem var(--space-3);
   border-bottom: 1px solid var(--color-border);
   color: var(--color-text-muted);
   text-align: left;
   overflow-wrap: break-word;
 }
 
-.list time {
-  white-space: nowrap;
+.edge th:first-child {
+  padding-left: var(--page-x);
 }
 
-.list tr:last-child > * {
-  border-bottom: 0;
+.edge :is(th, td):last-child {
+  padding-right: var(--page-x);
+}
+
+.list time {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .list thead th {
-  height: 2rem;
-  border-bottom: 1px solid var(--color-control-border);
+  height: 1.75rem;
   background: var(--color-sunken);
   font-size: var(--text-small);
   font-weight: 550;
+}
+
+.edge thead th {
+  position: sticky;
+  z-index: 1;
+  top: calc(var(--strip) + var(--bar));
+  box-shadow: inset 0 -1px var(--color-border);
 }
 
 .list tbody th {
@@ -36,22 +51,51 @@
   font-weight: 550;
 }
 
+.list tbody tr {
+  position: relative;
+  transition: background-color var(--quick);
+}
+
 .list tbody th a {
   color: inherit;
   text-decoration: none;
+  outline: none;
 }
 
-.list tbody th a:hover {
-  color: var(--color-link);
-  text-decoration: underline;
+/* The whole line leads there. */
+.list tbody th a::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+
+.list tbody th a:focus-visible::after {
+  outline: 2px solid var(--color-emphasis);
+  outline-offset: -2px;
+}
+
+.list td :is(a, button, select) {
+  position: relative;
+  z-index: 1;
 }
 
 .list tbody tr:hover {
   background: var(--color-hover);
 }
 
+.list td:last-child > :has(> [aria-haspopup="menu"]) {
+  opacity: var(--tools);
+  transition: opacity var(--quick);
+}
+
+.list tr:hover,
+.list tr:focus-within,
+.list tr:has([aria-expanded="true"]) {
+  --tools: 1;
+}
+
 @media (pointer: coarse) {
-  .list tbody th {
+  .list tbody :is(th, td) {
     height: 2.75rem;
   }
 }
@@ -59,5 +103,9 @@
 @media (width < 48rem) {
   .wideOnly {
     display: none;
+  }
+
+  .edge thead th {
+    position: static;
   }
 }

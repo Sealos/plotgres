@@ -3,11 +3,14 @@ import type { ComponentProps } from "react";
 import styles from "./Button.module.css";
 import { cx } from "./cx";
 import { Icon, type IconName } from "./Icon";
+import { Kbd } from "./Kbd";
 import { Tooltip } from "./Tooltip";
 
 export interface ButtonProps extends ComponentProps<"button"> {
   variant?: "primary" | "secondary" | "quiet" | "danger";
   icon?: IconName;
+  /** The keys that do the same, shown in the button. */
+  keys?: string | undefined;
   /** Shows that the action is running and ignores presses, but keeps the focus. */
   pending?: boolean;
 }
@@ -18,6 +21,7 @@ export const buttonClass = (variant: NonNullable<ButtonProps["variant"]>) => cx(
 export function Button({
   variant = "secondary",
   icon,
+  keys,
   pending = false,
   className,
   onClick,
@@ -45,6 +49,7 @@ export function Button({
         icon !== undefined && <Icon name={icon} />
       )}
       {children}
+      {keys !== undefined && <Kbd keys={keys} />}
     </button>
   );
 }
@@ -55,9 +60,9 @@ export interface IconButtonProps extends Omit<ButtonProps, "children" | "aria-la
   label: string;
 }
 
-export function IconButton({ label, variant = "quiet", className, ...props }: IconButtonProps) {
+export function IconButton({ label, variant = "quiet", keys, className, ...props }: IconButtonProps) {
   return (
-    <Tooltip text={label} repeatsLabel>
+    <Tooltip text={label} keys={keys} repeatsLabel>
       {() => (
         <Button {...props} variant={variant} aria-label={label} className={cx(styles.icon, className)} />
       )}

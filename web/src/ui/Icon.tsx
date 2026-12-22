@@ -2,6 +2,11 @@
 const paths = {
   administration: "M2 4.5h6M12 4.5h2M2 11.5h2M8 11.5h6M10 2.5v4M6 9.5v4",
   chart: "M2.5 2v11.5H14M5 10.5l3-4 2.5 2L14 4",
+  "chart-area": "M2 13.5V9.5l3.500-4 3 2.5L14 3v10.5z",
+  "chart-bar": "M2 13.5h12M4 13.5V8M8 13.5V3.5M12 13.5V6",
+  "chart-line": "M2 11.500 5.500 6.5l3 3L14 3.500",
+  "chart-pie": "M8 2a6 6 0 1 0 6 6H8zM11 1.900A6 6 0 0 1 14.1 5H11z",
+  "chart-scatter": "M3.5 11.500h.01M6 7.500h.01M9 9.500h.01M10 4.500h.01M13 6h.01M12.500 12h.01",
   check: "m3 8.5 3.5 3.5L13 4.5",
   "chevron-down": "m4 6 4 4 4-4",
   "chevron-right": "m6 4 4 4-4 4",
@@ -17,6 +22,7 @@ const paths = {
   format: "M2.5 3.5h11M5.5 6.75h8M5.5 10h5.5M2.5 13.25h8",
   history: "M2.75 8A5.25 5.25 0 1 0 4.3 4.3L2.75 5.75M2.75 2.25v3.5h3.5M8 5v3l2 1.5",
   insert: "M2 8h8M7 5l3 3-3 3M13.5 3v10",
+  keyboard: "M1.500 4h13v8h-13zM4 6.500h.01M6.700 6.500h.01M9.300 6.500h.01M12 6.500h.01M5 9.500h6",
   key: "M5 5.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5M7.5 8H14v2.5M11 8v2",
   link: "M6.5 9.5l3-3M7.25 4.75 8.5 3.5a2.8 2.8 0 0 1 4 4l-1.25 1.25M8.75 11.25 7.5 12.5a2.8 2.8 0 0 1-4-4l1.25-1.25",
   "materialized-view": "M2 2.5h12v11H2zM4.5 8S5.75 6 8 6s3.5 2 3.5 2-1.25 2-3.5 2-3.5-2-3.5-2",
@@ -49,7 +55,7 @@ export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
       viewBox="0 0 16 16"
       fill="none"
       stroke="currentColor"
-      strokeWidth={name === "more" ? 2.5 : 1.5}
+      strokeWidth={name === "more" || name === "chart-scatter" ? 2.5 : 1.5}
       strokeLinecap="round"
       strokeLinejoin="round"
       style={{ flex: "none" }}

@@ -1,0 +1,128 @@
+import { type ReactNode, useEffect, useRef } from "react";
+import { Link, useLocation, useNavigate } from "react-router";
+
+import { type Library, visualizationIcons } from "../app/library";
+import { cx, Icon, type IconName, Kbd } from "../ui";
+import { isSame, type OpenTab, pathOf, tabOf, useOpenTabs } from "./openTabs";
+import { useShortcuts } from "./shortcuts";
+import styles from "./Strip.module.css";
+
+/** The names of the pages that are not a saved dashboard or question. */
+const pages: readonly [RegExp, string, IconName][] = [
+  [/^\/dashboards$/, "All dashboards", "dashboards"],
+  [/^\/questions$/, "All questions", "questions"],
+  [/^\/questions\/(new|build)/, "New question", "plus"],
+  [/^\/connections/, "Connections", "connections"],
+  [/^\/users/, "Users", "users"],
+  [/^\/activity/, "Activity", "history"],
+  [/^\/account/, "Your account", "user"],
+];
+
+interface StripProps {
+  library: Library;
+  userId: string;
+  onGoTo: () => void;
+  /** Before the tabs. */
+  start?: ReactNode;
+}
+
+/** What is open, and the way to everything else. */
+export function Strip({ library, userId, onGoTo, start }: StripProps) {
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const { tabs, close: forget } = useOpenTabs(userId, pathname);
+  const current = tabOf(pathname);
+  const list = useRef<HTMLUListElement>(null);
+  const dashboards = library.dashboards.data?.dashboards;
+  const questions = library.questions.data?.questions;
+
+  const shown = tabs.flatMap((tab) => {
+    const items: readonly { id: string; name: string }[] | undefined = tab.kind === "dashboards" ? dashboards : questions;
+    const item = items?.find(({ id }) => id === tab.id);
+    // One that was deleted or taken away leaves with it.
+    if (items !== undefined && item === undefined && !isSame(tab, current)) {
+      return [];
+    }
+    const question = tab.kind === "questions" ? questions?.find(({ id }) => id === tab.id) : undefined;
+    const icon: IconName = tab.kind === "dashboards" ? "dashboards" : question === undefined ? "questions" : visualizationIcons[question.visualization_type];
+    return [{ tab, icon, name: item?.name ?? "" }];
+  });
+  const page = current === undefined ? pages.find(([pattern]) => pattern.test(pathname)) : undefined;
+
+  const at = shown.findIndex(({ tab }) => isSame(tab, current));
+  const go = (index: number) => {
+    const next = shown[index];
+    if (next !== undefined && index !== at) {
+      void navigate(pathOf(next.tab));
+    }
+  };
+  const close = (tab: OpenTab) => {
+    const index = shown.findIndex((other) => isSame(other.tab, tab));
+    forget(tab);
+    if (index === at) {
+      const next = shown[index + 1] ?? shown[index - 1];
+      void navigate(next === undefined ? `/${tab.kind}` : pathOf(next.tab));
+    }
+  };
+  useShortcuts({
+    ...Object.fromEntries(shown.slice(0, 9).map((_, index) => [String(index + 1), () => { go(index); }])),
+    "[": () => { go(at <= 0 ? shown.length - 1 : at - 1); },
+    "]": () => { go((at + 1) % shown.length); },
+    w: () => {
+      if (current !== undefined) {
+        close(current);
+      }
+    },
+  });
+
+  useEffect(() => {
+    list.current?.querySelector('[data-current="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [pathname, shown.length]);
+
+  return (
+    <div className={styles.strip}>
+      {start !== undefined && start !== false && <div className={styles.start}>{start}</div>}
+      <nav aria-label="Open" style={{ display: "contents" }}>
+        <ul ref={list} className={styles.tabs}>
+          {shown.map(({ tab, icon, name }, index) => (
+            <li
+              key={pathOf(tab)}
+              className={styles.tab}
+              data-current={index === at}
+              onAuxClick={(event) => {
+                if (event.button === 1) {
+                  event.preventDefault();
+                  close(tab);
+                }
+              }}
+            >
+              <Link to={pathOf(tab)} title={name} aria-current={index === at ? "page" : undefined}>
+                <Icon name={icon} size={14} />
+                <span className={styles.name}>{name}</span>
+              </Link>
+              <span className={styles.end}>
+                {index < 9 && <span aria-hidden="true" className={styles.number}>{index + 1}</span>}
+                <button type="button" aria-label={`Close ${name}`} className={styles.close} onClick={() => { close(tab); }}>
+                  <Icon name="close" size={12} />
+                </button>
+              </span>
+            </li>
+          ))}
+          {page !== undefined && (
+            <li className={cx(styles.tab)} data-current="true">
+              <Link to={pathname} aria-current="page">
+                <Icon name={page[2]} size={14} />
+                <span className={styles.name}>{page[1]}</span>
+              </Link>
+            </li>
+          )}
+        </ul>
+      </nav>
+      <button type="button" className={styles.goto} onClick={onGoTo}>
+        <Icon name="search" size={14} />
+        <span>Go to</span>
+        <Kbd keys="Mod+K" />
+      </button>
+    </div>
+  );
+}

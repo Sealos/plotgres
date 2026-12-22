@@ -1,13 +1,14 @@
 import { useState } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 
 import type { DashboardSummary } from "../api/types";
-import { useResource } from "../api/useResource";
 import { useConnections } from "../app/connections";
 import { DeleteDialog } from "../app/DeleteDialog";
+import { fits, readFacets, useDashboards } from "../app/library";
 import { LinkButton } from "../app/LinkButton";
 import { ResourceView } from "../app/ResourceView";
 import { matches } from "../app/search";
+import { RowName } from "../app/RowName";
 import { SearchField } from "../app/SearchField";
 import { TimeAgo } from "../app/TimeAgo";
 import { writeDraft } from "../session/drafts";
@@ -23,7 +24,9 @@ export function DashboardsPage() {
   usePageTitle("Dashboards");
   const { user } = useSession();
   const { data: connections } = useConnections();
-  const dashboards = useResource<{ dashboards: readonly DashboardSummary[] }>("/api/dashboards");
+  const dashboards = useDashboards();
+  const [params] = useSearchParams();
+  const facets = readFacets(params);
   const [search, setSearch] = useState("");
   const [creating, setCreating] = useState(false);
   const [deleting, setDeleting] = useState<DashboardSummary>();
@@ -31,7 +34,7 @@ export function DashboardsPage() {
   const needsConnection = user.role === "administrator" && connections?.connections.length === 0;
 
   const columns: ListColumn<DashboardSummary>[] = [
-    { header: "Name", cell: ({ id, name }) => <Link to={`/dashboards/${id}`}>{name}</Link> },
+    { header: "Name", cell: ({ id, name }) => <Link to={`/dashboards/${id}`}><RowName icon="dashboards">{name}</RowName></Link> },
     { header: "Description", cell: ({ description }) => description, wideOnly: true },
     { header: "Author", cell: ({ created_by }) => created_by.name, wideOnly: true },
     { header: "Last change", cell: ({ updated_at }) => <TimeAgo time={updated_at} /> },
@@ -39,6 +42,7 @@ export function DashboardsPage() {
   if (canEdit) {
     columns.push({
       header: "Actions",
+      headerHidden: true,
       cell: (dashboard) => (
         <Menu
           label={`Actions for ${dashboard.name}`}
@@ -50,15 +54,19 @@ export function DashboardsPage() {
     });
   }
 
-  const create = (variant: "primary" | "secondary", label: string) => (
-    <Button variant={variant} {...(variant === "secondary" ? { icon: "plus" as const } : {})} onClick={() => { setCreating(true); }}>
+  const create = (label: string) => (
+    <Button variant="primary" icon="plus" onClick={() => { setCreating(true); }}>
       {label}
     </Button>
   );
 
   return (
     <>
-      <PageHeader title="Dashboards" actions={canEdit && create("secondary", "New dashboard")} />
+      <PageHeader title="Dashboards" actions={canEdit && create("New dashboard")}>
+        {dashboards.data !== undefined && dashboards.data.dashboards.length > 0 && (
+          <SearchField label="Search dashboards" value={search} onChange={setSearch} />
+        )}
+      </PageHeader>
       {dashboards.data !== undefined && <UnlistedDashboards listed={dashboards.data.dashboards} />}
       <ResourceView resource={dashboards} loading="Loading the dashboards" failed="The dashboards could not be loaded">
         {({ dashboards: items }) => {
@@ -71,21 +79,20 @@ export function DashboardsPage() {
                 Connect a PostgreSQL database, ask a question about it, and put the answer on a dashboard.
               </EmptyState>
             ) : (
-              <EmptyState title="No dashboards yet" action={canEdit && create("primary", "Create a dashboard")}>
+              <EmptyState title="No dashboards yet" action={canEdit && create("Create a dashboard")}>
                 {canEdit
                   ? "A dashboard shows the answers of several questions together, with the data of this moment."
                   : "Nobody has made a dashboard yet. Until then, look at the questions."}
               </EmptyState>
             );
           }
-          const found = items.filter(({ name, description }) => matches(search, name, description));
+          const found = items.filter((item) => fits(item, facets) && matches(search, item.name, item.description));
           return (
             <>
-              <SearchField label="Search dashboards" value={search} onChange={setSearch} />
               {found.length === 0 ? (
-                <EmptyState title="Nothing found">No dashboard has these words in its name or description.</EmptyState>
+                <EmptyState title="Nothing found">No dashboard fits the search and the filters.</EmptyState>
               ) : (
-                <ListTable label="Dashboards" items={found} keyOf={({ id }) => id} columns={columns} />
+                <ListTable label="Dashboards" items={found} keyOf={({ id }) => id} columns={columns} edge />
               )}
             </>
           );
