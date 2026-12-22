@@ -118,7 +118,7 @@ Plotgres sends no email. You give each person a link yourself.
 
 The link starts with the address in your browser. If that is `http://localhost:8080`, it works only on your own machine. Put Plotgres [behind a reverse proxy](reverse-proxy.md) before you invite others.
 
-The new person can sign in now, but sees no data. Open the user, then **Access**, and choose a level for the connection:
+The new person can sign in now. An administrator can use every connection at once. Anyone else sees no data yet, because the default access level of the connection is **None**. Open the user, then **Access**, and choose a level for the connection:
 
 ![The access of a user in Plotgres. For each connection, the page shows the level that applies and lets an administrator choose another one.](images/access.webp)
 

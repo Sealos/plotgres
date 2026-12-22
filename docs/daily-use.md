@@ -28,7 +28,7 @@ On a Mac, use ⌘ in place of Ctrl, except for the list of suggestions.
 
 A query is one SQL statement. Plotgres runs it in a read-only transaction, in which PostgreSQL refuses `INSERT`, `UPDATE`, `DELETE` and `CREATE TABLE`. Some functions have effects outside of a transaction, so this is not a full protection. What the role of the connection may do is [the real limit](security.md#a-read-only-role-for-your-data).
 
-SQL and changes to a dashboard that you did not save stay in the browser tab, also after a reload. Values in the fields of parameters do not. All of it is gone when you close the tab or sign out.
+SQL and changes to a dashboard that you did not save stay in the browser tab, also after a reload. Values in the fields of parameters do not. All of it is gone when you close the tab, or sign out in it. **Other tabs keep theirs**, so on a computer that you share, close them too.
 
 ## Parameters
 
@@ -48,7 +48,7 @@ Write `{{name}}` where a value goes, without quotes. A field for it appears belo
 
 ## Results and their limits
 
-A result ends at 10,000 rows or 50 MB, unless an administrator changed the connection. Then the number of rows starts with "First", and the table says that more rows exist. A chart is then drawn from an incomplete result too. A query is stopped after 60 seconds, which an administrator can change too.
+A result ends at 10,000 rows or 50 MB, unless an administrator changed the connection. Then the number of rows starts with "First", and the table says that more rows exist. A chart is then drawn from an incomplete result too. A query is stopped after 60 seconds, which an administrator can change too. A single row of more than 4 MB also ends the result, and an export, before that row. No setting changes that.
 
 If a badge says "Rows of an earlier query" or "Rows of earlier values", you changed something after the last run. Run again.
 

@@ -24,7 +24,7 @@ openssl rand -base64 32
 
 Plotgres reads your data and never changes it: each query runs in a read-only transaction that is rolled back. That is a second line of defence, not the first. A function in the database can have effects outside of a transaction. **What the role may do in PostgreSQL is the real limit.**
 
-So prepare a role with as few privileges as possible, before you connect the database to Plotgres. Everyone who may write SQL on the connection can read everything that this role can read. Connect to the database that you want to explore, as an administrator or as the owner of its tables and schemas. Replace the names and the password:
+So prepare a role with as few privileges as possible, before you connect the database to Plotgres. Everyone who may write SQL on the connection can read everything that this role can read. Connect to the database that you want to explore, as an administrator. The owner of the tables and schemas can run everything except the first command, which needs a superuser or a role with `CREATEROLE`. Replace the names and the password:
 
 ```sql
 CREATE ROLE plotgres_reader LOGIN PASSWORD 'change-me' CONNECTION LIMIT 10;
@@ -151,6 +151,7 @@ An administrator opens **Connections**, then **New connection**, and enters the 
 - Plotgres refuses a role that could read its own data, such as the hashes of passwords:
   - in the database that holds the tables of Plotgres, every role that can read them. This includes `pg_read_all_data`.
   - in every database of the same server, a superuser, and a role that can reach the files or programs of the server. On another server, Plotgres only warns about these.
+- With **Tell the database who runs a query**, Plotgres also refuses every role that row-level security does not apply to: superusers and roles with `BYPASSRLS` or `REPLICATION`, on any server.
 - **Default access level** starts at **None**, so that only administrators can use the connection. Give access to each person, or choose a level for everybody.
 - **Limits** protect the database: the time, the rows and the size of one query, and the number of connections.
 - The password is never shown again. If you change the host, the port, the user or the encryption, you have to enter it again, so that an administrator who does not know it cannot send it to another server.
