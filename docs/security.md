@@ -164,7 +164,7 @@ An administrator adds users. With a [default role for a sign-in provider](sign-i
 
 - **A link works once and for 24 hours.** It is shown once. Whoever has it can take the account, so send it in a way that only this person can read. If someone else used it first, it does not work for the right person: then reset the password at once.
 - A newer link, a deactivation, and a change of the email or the role end the link before.
-- **Reset password** is for someone who forgot it. The old password stops working and all sessions of the person end at once, not only when the new link is used. Check that the request really comes from this person.
+- **Reset password** is for someone who forgot it. The old password stops working and all sessions of the person end at once, not only when the new link is used. Check that the request really comes from this person. Leave **Also disconnect them** on if someone else may have known the password: that person can have connected a [sign-in provider](sign-in.md) of their own.
 - **Deactivate** a person who leaves. They are signed out at once. What they made stays, and so does their access, for when you activate them again. If their email address is given to someone else, [change the email of the old account](sign-in.md#when-an-email-address-gets-a-new-owner).
 - Everyone can change their own password and end their own sessions, in their account.
 

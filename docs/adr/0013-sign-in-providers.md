@@ -16,17 +16,19 @@ Organizations want to sign in with the accounts that they have at Google, at Mic
 
 **Connecting to an existing account** happens in two ways:
 
-- By email, if the provider verified it and the operator listed its domain. The list is the explicit statement that the provider may vouch for these addresses. This works once for each account, and for all providers together: the first connection, a disconnection and a deactivation end it. An address can be given to someone else later, and nobody can tell from outside. An administrator can allow it once more.
+- By email, if the provider verified it and the operator listed its domain. The list is the explicit statement that the provider may vouch for these addresses. This works once for each account, and for all providers together: the first connection, a disconnection and a deactivation end it. An address can be given to someone else later, and nobody can tell from outside. An administrator can allow it once more, for the email that they see. The same holds for everyone who was deactivated before this was added, as far as the audit log knows.
 - By the person, who is signed in and enters their password again. Without the password, a stolen session could add a way in that stays.
 
 An address with other letters than ASCII never connects or creates an account. In lower case, some letters become those of another address.
 
 **New people** get an account with the default role if the provider verified their email. For Google and other providers, that needs the list of domains. For Microsoft, the tenant is enough.
 
+**Resetting a password** also disconnects the providers, unless the administrator decides otherwise. Whoever knew the old password can have connected a provider of their own, which would outlast the reset.
+
 **What counts as verified:**
 
 - Any provider: `email_verified`, and a domain in the list. If the token does not say whether the email is verified, UserInfo is asked.
-- Google: also `hd`, the organization of the account. Anyone can make a private account with the address of a company. Google does not document whether `hd` is the primary domain or that of the person when an organization has several, so the guide says to list all.
+- Google: also `hd`, the organization of the account, and the domain of the email, which can be another one of the organization. Someone who is connected already needs only `hd`. Anyone can make a private account with the address of a company. Google does not document whether `hd` is the primary domain or that of the person when an organization has several, so the guide says to list all.
 - Microsoft: only `xms_edov`. `email` can be any text. [Microsoft documents](https://learn.microsoft.com/en-us/entra/identity-platform/optional-claims-reference) that `xms_edov` is true for a domain that the tenant verified, and also for personal accounts, accounts of Google and one-time codes, which is how guests sign in. So it proves the address, but not that the person belongs to the organization. That is what the list of domains is for. Without one, a tenant only brings new people. Accounts of the tenant for personal accounts never count.
 
 **Who can still sign in** is asked in one place, with the current settings: a password if passwords are on, or an identity whose issuer is configured and whose domain is in its list. The domain of the last sign-in is stored for this. If it is not known and there is a list, the person does not count.

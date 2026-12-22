@@ -25,7 +25,7 @@ Nobody becomes an administrator in this way. An administrator can change the rol
 
 **The email connects an account once.** From then on, Plotgres knows the person by the identifier that the provider gave them, and not by the email. So the name and the email in Plotgres stay as they are if they change at the provider.
 
-**Everyone else** connects their account themselves: they sign in with their password, open their account, and choose **Connect**. The same is true after someone chose **Disconnect**. For a person who has no password, an administrator opens them under **Users** and chooses **Allow connecting by email**. Then the email connects the account once more.
+**Everyone else** connects their account themselves: they sign in with their password, open their account, and choose **Connect**. The same is true after someone chose **Disconnect**. For a person who has no password, or to add a second provider, an administrator opens them under **Users** and chooses **Allow connecting by email**. Then the email connects the account once more. The button is there only if a provider that they are not connected to has the domain of their email in its list.
 
 ### When an email address gets a new owner
 
@@ -61,7 +61,9 @@ Listing a domain means that you trust the provider for it. Whoever administers t
    PLOTGRES_GOOGLE_DEFAULT_ROLE=viewer
    ```
 
-`PLOTGRES_GOOGLE_ALLOWED_DOMAINS` is the domain of your Google Workspace. Plotgres compares it with the organization that Google names for the account, not with the email: anyone can make a private Google account with an address of your domain. Google names one domain for each account. It does not document which one that is for people of a secondary domain, so if your Workspace has several domains, list each one, and try it with a person of each.
+`PLOTGRES_GOOGLE_ALLOWED_DOMAINS` is the domain of your Google Workspace. Plotgres compares it with the organization that Google names for the account, not with the email: anyone can make a private Google account with an address of your domain. The domain of the email must be in the list as well, before it creates an account or connects someone to one.
+
+Google names one domain for each account. It does not document which one that is for people of a secondary domain, so if your Workspace has several domains, list each one, and try it with a person of each.
 
 Without this setting, every Google account can be connected, also private ones, but only by its owner in their account.
 
@@ -143,6 +145,7 @@ PLOTGRES_OIDC_DEFAULT_ROLE=viewer
 ```
 
 - **The issuer** is the address that the provider calls itself, to the last slash. It is the `issuer` in the document at that address with `/.well-known/openid-configuration` at the end. For Keycloak it is `https://<host>/realms/<realm>`, and for Okta `https://<name>.okta.com`.
+- **Do not change the issuer without preparing it**, also not by renaming the realm or moving the provider to another host. Plotgres knows people by the issuer, so it takes them for new ones, and the email does not connect them again. Turn passwords on first and check that an administrator can sign in with one. After the change, people connect the provider again in their account, or an administrator allows it by email.
 - **The name** is on the button, after "Sign in with".
 - **Client authentication** at the provider must be `client_secret_basic`, which is often called "Basic" and is usually the default. Plotgres uses `client_secret_post` only if the provider supports nothing else of the two.
 - **The domains** are compared with the email of the person, whose claim `email_verified` must be true, in the ID token or in the answer of UserInfo. A subdomain is another domain. In Keycloak, the email of a user is verified only after they confirmed it, or when an administrator turned on **Email verified**. If people can change their own email at the provider, it must verify the new one.
@@ -178,7 +181,11 @@ For example because the provider is down or its secret expired. Whoever can chan
 
    With `docker run`, write `docker exec plotgres` in place of `docker compose exec plotgres`, and with Kubernetes `kubectl --namespace plotgres exec deployment/plotgres --`.
 
-The command prints a link that works once and for 24 hours. The old password stops working, and that administrator is signed out everywhere. It works only for active administrators, and the audit log has it.
+The command prints a link that works once and for 24 hours. The old password stops working, and that administrator is signed out everywhere. It also disconnects their providers and names them, because someone else can have connected them. They can connect them again afterwards. It works only for active administrators, and the audit log has it.
+
+## Sessions go on when settings change
+
+If you remove a provider, a domain or a tenant, or turn off passwords, nobody new gets in that way. Whoever is signed in stays so, for up to 30 days. To end that at once, open the person under **Users** and choose **End all sessions**.
 
 ## What happens when someone leaves
 
@@ -194,7 +201,7 @@ The page says what the person can do. The log of Plotgres says the rest, in the 
 |---|---|
 | The provider shows an error about the redirect address | It is not registered exactly as Plotgres sends it. Compare it with the one under **Users**, then **Sign-in** |
 | "This sign-in did not start in this browser" | More than 10 minutes passed, cookies are blocked, or the page was opened at another address than `PLOTGRES_PUBLIC_URL` |
-| "No account in Plotgres is connected to you" | There is no `DEFAULT_ROLE` and nobody added this email, or the provider did not verify the email |
+| "No account in Plotgres is connected to you" | There is no `DEFAULT_ROLE` and nobody added this email, the provider did not verify the email, or its domain is not in the list for Google |
 | "This account cannot be used here" | The account is not in the domains or tenants of the settings, or the provider does not say that its email is verified. The log says which |
 | "Your account in Plotgres is connected to someone else" | The person was created again at the provider, or the address belongs to someone else now. If it is the same person, an administrator disconnects the old one, and the person connects again [as described above](#who-can-sign-in). If not, see [When an email address gets a new owner](#when-an-email-address-gets-a-new-owner) |
 | "There is an account in Plotgres with your email, but it is not connected to you" | The email alone does not open this account: it was connected or deactivated before, or there is no list of domains for Microsoft |
