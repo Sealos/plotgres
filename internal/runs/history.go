@@ -309,17 +309,19 @@ func (h *history) runningIDs() []string {
 	return slices.Collect(maps.Keys(h.running))
 }
 
-// maxStoredSQL bounds the space that the SQL of the history takes on the disk. Ordinary
+// storedSQLPerRow is how many bytes the SQL of an execution can have on average. Ordinary
 // queries reach the limit of rows first.
-const maxStoredSQL = 1_000_000_000
+const storedSQLPerRow = 2000
 
-// Retention returns how long the history is kept: this many days, and at most this many
-// executions.
-func Retention(days, rows int) retention.Rule {
-	return retention.Rule{
-		Name: "executions", Table: "plotgres.executions", Time: "started_at", Except: "status = 'running'", Days: days, Rows: rows,
-		Bytes: maxStoredSQL, Size: "pg_column_size(sql)",
-	}
+// Retention returns how long the history is kept: this many days, at most this many
+// executions, and SQL in proportion to them. The last one has a rule of its own, because
+// it reads much more and can fail without the others.
+func Retention(days, rows int) []retention.Rule {
+	rule := retention.Rule{Name: "executions", Table: "plotgres.executions", Time: "started_at", Except: "status = 'running'"}
+	bytes := rule
+	rule.Days, rule.Rows = days, rows
+	bytes.Name, bytes.Bytes, bytes.Size = "long executions", int64(rows)*storedSQLPerRow, "pg_column_size(sql)"
+	return []retention.Rule{rule, bytes}
 }
 
 // entry is an execution in the history. The fields that can be nil are hidden

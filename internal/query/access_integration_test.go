@@ -269,15 +269,15 @@ func TestServerProgramsNeedPermission(t *testing.T) {
 		setup   []string
 		refused func(version int) bool
 	}{
-		"nothing":            {nil, never},
-		"read files":         {[]string{"GRANT pg_read_server_files TO %r"}, never},
-		"write tables":       {[]string{"GRANT pg_write_all_data TO %r"}, never},
-		"superuser":          {[]string{"ALTER ROLE %r SUPERUSER"}, always},
-		"program":            {[]string{"GRANT pg_execute_server_program TO %r"}, always},
-		"program by role":    {[]string{"ALTER ROLE %r NOINHERIT", "GRANT pg_execute_server_program TO %m", "GRANT %m TO %r"}, always},
-		"write files":        {[]string{"GRANT pg_write_server_files TO %r"}, always},
-		"file function":      {[]string{"GRANT EXECUTE ON FUNCTION lo_export(oid, text) TO %r"}, always},
-		"create role":        {[]string{"ALTER ROLE %r CREATEROLE"}, func(version int) bool { return version < 160000 }},
+		"nothing":             {nil, never},
+		"read files":          {[]string{"GRANT pg_read_server_files TO %r"}, never},
+		"write tables":        {[]string{"GRANT pg_write_all_data TO %r"}, never},
+		"superuser":           {[]string{"ALTER ROLE %r SUPERUSER"}, always},
+		"program":             {[]string{"GRANT pg_execute_server_program TO %r"}, always},
+		"program by role":     {[]string{"ALTER ROLE %r NOINHERIT", "GRANT pg_execute_server_program TO %m", "GRANT %m TO %r"}, always},
+		"write files":         {[]string{"GRANT pg_write_server_files TO %r"}, always},
+		"file function":       {[]string{"GRANT EXECUTE ON FUNCTION lo_export(oid, text) TO %r"}, always},
+		"create role":         {[]string{"ALTER ROLE %r CREATEROLE"}, func(version int) bool { return version < 160000 }},
 		"create role by role": {[]string{"ALTER ROLE %m CREATEROLE", "GRANT %m TO %r"}, func(version int) bool { return version < 160000 }},
 	} {
 		t.Run(name, func(t *testing.T) {

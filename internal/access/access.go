@@ -162,7 +162,7 @@ func Ended(ctx context.Context, db DB, uses map[string]Use) ([]string, error) {
 		keys, sessions, connections = append(keys, key), append(sessions, use.SessionID), append(connections, use.ConnectionID)
 	}
 	rows, _ := db.Query(ctx, `
-		SELECT use.key, coalesce(u.role, ''), coalesce(c.default_access, 'none'), g.access
+		SELECT use.key, coalesce(u.role, ''), c.default_access, g.access
 		FROM unnest($1::text[], $2::uuid[], $3::uuid[]) AS use (key, session_id, connection_id)
 		LEFT JOIN plotgres.sessions s ON s.id = use.session_id
 		LEFT JOIN plotgres.users u ON u.id = s.user_id AND u.active
@@ -172,11 +172,11 @@ func Ended(ctx context.Context, db DB, uses map[string]Use) ([]string, error) {
 		ended     []string
 		key       string
 		role      server.Role
-		byDefault Level
+		byDefault *Level // nil if the connection is gone
 		grant     *Level
 	)
 	_, err := pgx.ForEachRow(rows, []any{&key, &role, &byDefault, &grant}, func() error {
-		if !Effective(role, byDefault, grant).Allows(uses[key].Needed) {
+		if byDefault == nil || !Effective(role, *byDefault, grant).Allows(uses[key].Needed) {
 			ended = append(ended, key)
 		}
 		return nil

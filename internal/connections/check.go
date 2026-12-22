@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/pgdial"
@@ -37,7 +39,9 @@ type probe struct {
 }
 
 // place is what a test can learn something about.
-func (c settings) place() string { return net.JoinHostPort(strings.ToLower(c.Host), strconv.Itoa(c.Port)) }
+func (c settings) place() string {
+	return net.JoinHostPort(strings.ToLower(c.Host), strconv.Itoa(c.Port))
+}
 
 func newTestLimiter() *testLimiter {
 	return &testLimiter{now: time.Now, recent: map[string][]probe{}}
@@ -115,6 +119,11 @@ type warningBody struct {
 
 func (s *Service) test(w http.ResponseWriter, r *http.Request, id string, in *input, password config.Secret) {
 	ctx := r.Context()
+	// The body can have arrived long after the session was checked.
+	if err := s.asAdministrator(r, func(pgx.Tx) error { return nil }); err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	if !s.tests.allow(server.CurrentUser(ctx).ID, in.place()) {
 		s.fail(w, r, errTooManyTests)
 		return

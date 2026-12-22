@@ -24,12 +24,12 @@ const (
 	TLS            Category = "tls"
 	Authentication Category = "authentication"
 	// ClearText means that the server wanted the password itself, see TLSMode.authentication.
-	ClearText  Category = "clear_text_password"
-	NoDatabase Category = "no_database"
-	TooMany        Category = "too_many_connections"
-	Unavailable    Category = "unavailable"
-	Lost           Category = "connection_lost"
-	Rejected       Category = "rejected"
+	ClearText   Category = "clear_text_password"
+	NoDatabase  Category = "no_database"
+	TooMany     Category = "too_many_connections"
+	Unavailable Category = "unavailable"
+	Lost        Category = "connection_lost"
+	Rejected    Category = "rejected"
 	// Unchecked means that Plotgres could not find out what the user may do.
 	Unchecked Category = "access_check_failed"
 )
@@ -43,12 +43,12 @@ var messages = map[Category]string{
 	Authentication: "the server refused the user or password",
 	ClearText: "the server does not ask for the password with SCRAM or MD5. Plotgres sends a password in clear text " +
 		"only if the TLS mode is verify-full or verify-ca, because otherwise someone could pretend to be the server to get it",
-	NoDatabase:     "the database does not exist, or the user may not connect to it",
-	TooMany:        "the server has no free connections for this user",
-	Unavailable:    "the server is starting, stopping or recovering",
-	Lost:           "the connection to the server was lost",
-	Rejected:       "the server did not accept the connection",
-	Unchecked:      "the privileges of the user cannot be checked",
+	NoDatabase:  "the database does not exist, or the user may not connect to it",
+	TooMany:     "the server has no free connections for this user",
+	Unavailable: "the server is starting, stopping or recovering",
+	Lost:        "the connection to the server was lost",
+	Rejected:    "the server did not accept the connection",
+	Unchecked:   "the privileges of the user cannot be checked",
 }
 
 // Error is a failure to open or keep a connection. Its text is safe to show;

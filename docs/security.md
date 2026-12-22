@@ -198,7 +198,7 @@ A superuser, and a role that can run programs or write files on the database ser
 
 If you cannot use another role, turn on **Allow a user that can control the database server** for this connection. The test still warns. This does not help on the server that has the data of Plotgres: there, these roles are always refused.
 
-**If you update from version 0.1.0**, this is on for the connections that you already have, so that they keep working. Turn it off in each of them and press **Test connection**. If Plotgres then refuses the role, [make a better one](#a-read-only-role-for-your-data).
+**If you update from version 0.1.0**, this is on for the connections that you already have, so that they keep working. There is one exception: on the server that has the data of Plotgres, a role that may run `lo_export`, or that has `CREATEROLE` on PostgreSQL 14 and 15, is refused now. Turn it off in each of them and press **Test connection**. If Plotgres then refuses the role, [make a better one](#a-read-only-role-for-your-data).
 
 `COPY` is refused for every role, before it reaches the database.
 
@@ -261,7 +261,7 @@ Every editor can change and delete every dashboard. With the level SQL, an edito
 
 Plotgres records each query: who ran it, when, the SQL and the outcome, but not the result or the values of parameters. People who write SQL find their own queries in the editor. Administrators see those of everybody under **Activity**, and can cancel the ones that run.
 
-The audit log, also under **Activity**, says who signed in or failed to, who changed users, connections and access, and who started an export or deleted something, with the time and the address. Of a changed connection it names the fields that changed, with the old and the new value only for the default access. It never has a password. An administrator of PostgreSQL can change it, so copy it elsewhere if you need proof against them.
+The audit log, also under **Activity**, says who signed in or failed to, who changed users, connections and access, and who started an export or deleted something, with the time and the address. Of a changed connection it names the fields that changed, with the old and the new value only for the default access and for allowing a user that can control the server. It never has a password. An administrator of PostgreSQL can change it, so copy it elsewhere if you need proof against them.
 
 These are not in the audit log: a new or changed question or dashboard, and a query that someone cancelled. The history shows that a query was cancelled, and the server log says by whom.
 

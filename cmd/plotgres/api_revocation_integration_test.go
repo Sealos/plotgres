@@ -42,7 +42,9 @@ func TestWhatRunsEndsWithTheAccess(t *testing.T) {
 		person     *person
 		connection string
 	}
-	sql := func(s scenery) (string, any) { return "/api/connections/" + s.connection + "/run", object{"sql": endless} }
+	sql := func(s scenery) (string, any) {
+		return "/api/connections/" + s.connection + "/run", object{"sql": endless}
+	}
 	export := func(s scenery) (string, any) {
 		return "/api/questions/" + a.question(s.connection, "SELECT pg_sleep(0.05) FROM generate_series(1, 1000)") + "/export", object{}
 	}
@@ -67,10 +69,10 @@ func TestWhatRunsEndsWithTheAccess(t *testing.T) {
 		change    func(scenery)
 		continues bool
 	}{
-		"deactivated":        {sql, change(object{"active": false}), false},
-		"deactivated export": {export, change(object{"active": false}), false},
-		"deactivated card":   {card, change(object{"active": false}), false},
-		"lower role":         {sql, change(object{"role": "viewer"}), false},
+		"deactivated":                 {sql, change(object{"active": false}), false},
+		"deactivated export":          {export, change(object{"active": false}), false},
+		"deactivated card":            {card, change(object{"active": false}), false},
+		"lower role":                  {sql, change(object{"role": "viewer"}), false},
 		"a role that is still enough": {question, change(object{"role": "viewer"}), true},
 		"sessions ended": {question, func(s scenery) {
 			admin.send("DELETE", "/api/users/"+s.person.id+"/sessions", nil).want(http.StatusNoContent)
@@ -133,6 +135,22 @@ func TestWhatRunsEndsWithTheAccess(t *testing.T) {
 			}
 			a.awaitActive(0)
 			a.await("the outcome", func() bool { return status() == "canceled" })
+		})
+	}
+
+	// Also for an administrator, who needs no grant.
+	for _, role := range []server.Role{server.RoleEditor, server.RoleAdministrator} {
+		t.Run("connection deleted, "+string(role), func(t *testing.T) {
+			s := scenery{a.person("Person", role), a.connection()}
+			a.grant(s.connection, s.person, access.SQL)
+			path, body := sql(s)
+			response := s.person.start(t.Context(), "POST", path, body)
+			a.awaitActive(1)
+			admin.send("DELETE", "/api/connections/"+s.connection, nil).want(http.StatusNoContent)
+			if r := parse(t, readAll(t, response)); r.failure()["code"] != "query_canceled" {
+				t.Errorf("the result ends with %v", r.last)
+			}
+			a.awaitActive(0)
 		})
 	}
 
@@ -244,6 +262,22 @@ func TestLateBodiesDoNothing(t *testing.T) {
 			}
 			if after := scan[string](t, a.metadata, state); after != before {
 				t.Errorf("%s, %s: changed %q to %q", name, how, before, after)
+			}
+		}
+	}
+
+	// A test signs in at the data server, with the stored password.
+	for _, path := range []string{"/api/connections/test", "/api/connections/" + connection + "/test"} {
+		for how, end := range map[string]struct {
+			sql    string
+			status int
+		}{
+			"deactivated": {"UPDATE plotgres.users SET active = false WHERE id = $1", http.StatusForbidden},
+			"signed out":  {"DELETE FROM plotgres.sessions WHERE user_id = $1", http.StatusUnauthorized},
+		} {
+			person := a.person("Person", server.RoleAdministrator)
+			if got := person.sendLate("POST", path, a.settings, func() { a.exec(end.sql, person.id) }); got.status != end.status {
+				t.Errorf("%s, %s: status %d, want %d: %s", path, how, got.status, end.status, got.body)
 			}
 		}
 	}
