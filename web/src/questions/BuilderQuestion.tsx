@@ -68,6 +68,8 @@ export function BuilderQuestion(props: QuestionEditorProps) {
   const [isDirect, setDirect] = useState(true);
   /** The definition that was sent last, so that each one is sent only once without being asked. */
   const sent = useRef<string>(undefined);
+  // Leaving cancels what was sent, so coming back sends it again.
+  useEffect(() => () => { sent.current = undefined; }, []);
 
   const requestFor = (action: "run" | "export", resolved: Asked["values"]): RunRequest => ({
     path: `/api/connections/${connectionId}/builder/${action}`,

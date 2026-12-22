@@ -114,7 +114,7 @@ export function toQuestionInput(draft: Draft, before: Visualization = tableVisua
     name: draft.name,
     description: draft.description,
     kind: draft.kind,
-    ...(draft.kind === "sql" ? { sql: draft.sql } : draft.definition === undefined ? {} : { definition: draft.definition }),
+    ...(draft.kind === "sql" ? { sql: draft.sql } : draft.definition === undefined ? {} : { definition: fromSent(draft.definition) }),
     parameters: parametersToSend(draft),
     visualization: toVisualization(draft.showAs === "chart" ? draft.chart : undefined, before),
     ...(draft.version === undefined ? {} : { version: draft.version }),

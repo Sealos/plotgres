@@ -83,7 +83,6 @@ export function BuilderPanel(props: BuilderPanelProps) {
       <footer className={styles.footer}>
         <span>{catalog !== undefined && "Something is missing?"}</span>
         <IconButton icon="refresh" label="Read the tables again" pending={schema.loading ?? false} onClick={schema.onRefresh} />
-        {definition !== undefined && <Button variant="primary" className={styles.done} onClick={onDone}>Show the answer</Button>}
       </footer>
     </section>
   );
@@ -107,6 +106,7 @@ function Parts(props: BuilderPanelProps & { definition: Definition }) {
     problems: isCompiled ? compiled.problems : [],
     warnings: isCompiled ? compiled.warnings : [],
     multiplyingJoins: compiled.multiplying_joins,
+    names: isCompiled ? compiled.columns : [],
     declarations,
     onDeclarationsChange,
     open,

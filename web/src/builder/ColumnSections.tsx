@@ -1,4 +1,4 @@
-import { Icon, IconButton, Select, TextField } from "../ui";
+import { Button, Icon, IconButton, Select, TextField } from "../ui";
 import styles from "./BuilderPanel.module.css";
 import { noticesAt, optionsOf } from "./choices";
 import { useBuilding } from "./context";
@@ -148,7 +148,7 @@ function ColumnItems({ section, accepts }: { section: "columns" | "summaries" | 
 }
 
 function ColumnItem({ section, column, index }: { section: "columns" | "summaries" | "groups"; column: Column; index: number }) {
-  const { definition, onChange, tables, choices, setOpen } = useBuilding();
+  const { definition, onChange, tables, choices, setOpen, warnings, names } = useBuilding();
   const category = tables.category(column);
   const options = optionsOf(choices, tables, column);
   const words = columnName(column, definition, category);
@@ -166,6 +166,11 @@ function ColumnItem({ section, column, index }: { section: "columns" | "summarie
   const calculation = options?.aggregates.find(({ aggregate }) => aggregate === column.aggregate);
   const comparisons = calculation?.window_functions ?? [];
   const buckets = options?.time_buckets ?? [];
+  /** The key of the table whose rows are counted, if a join repeats them. */
+  const [key, ...otherKeys] = tables.table(definition.source.alias)?.primary_key ?? [];
+  const canCountOnce =
+    column.aggregate === "count" && column.column === "" && column.window_function === "" && otherKeys.length === 0 &&
+    noticesAt(warnings, `columns[${String(index)}]`).length > 0;
   // A JSON document has no order. A value inside of it has.
   const needsPath = section === "groups" && options?.sortable !== true && options?.json_path === true;
   return (
@@ -175,6 +180,13 @@ function ColumnItem({ section, column, index }: { section: "columns" | "summarie
       name={words}
       text={<span className={styles.words}>{words}{column.label !== "" && <span className={styles.muted}>{` as ${column.label}`}</span>}</span>}
       waitsFor={needsPath ? "Choose a value inside of it." : undefined}
+      remedy={
+        canCountOnce && key !== undefined && (
+          <Button onClick={() => { change({ alias: definition.source.alias, column: key, aggregate: "count_distinct" }); }}>
+            {`Count each row of ${definition.source.alias} once`}
+          </Button>
+        )
+      }
       onRemove={() => { onChange(removeColumns(definition, (_, at) => at === index, tables)); }}
       onMove={{ up: move(-1), down: move(1) }}
     >
@@ -232,7 +244,7 @@ function ColumnItem({ section, column, index }: { section: "columns" | "summarie
         label="Heading"
         optional
         autoComplete="off"
-        placeholder={words}
+        placeholder={column.label === "" ? names[index] : undefined}
         value={column.label}
         onChange={(event) => { change({ label: event.target.value }); }}
       />

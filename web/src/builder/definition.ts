@@ -83,18 +83,22 @@ export const maxColumns = 50;
 export const firstRows = 1000;
 
 export const emptyField: Field = { alias: "", column: "", json_path: [], json_type: "" };
+const emptyFilter: Filter = { ...emptyField, operator: "is_not_empty", operands: [], parameter: "" };
 const emptyColumn: Column = { ...emptyField, time_bucket: "", aggregate: "", window_function: "", label: "" };
 
+/* Both have their parts in one order, whatever that of the changes is, because definitions are compared as text. */
 export const newColumn = (changes: Partial<Column>): Column => ({ ...emptyColumn, ...changes });
+export const newFilter = (changes: Partial<Filter> & Pick<Filter, "operator">): Filter => ({ ...emptyFilter, ...changes });
+
+/** The same for a whole definition, which can also be one of the API. */
 
 export function fromSent({ source, joins = [], columns = [], filters = [], sorts = [], row_limit = 0 }: SentDefinition): Definition {
   return {
     source: { alias: source.alias, schema: source.schema, table: source.table },
-    // In one order of the names, because definitions are compared as text.
     joins: joins.map(({ alias, schema, table, type, left_alias, left_columns, right_columns }) =>
       ({ alias, schema, table, type, left_alias, left_columns, right_columns })),
-    columns: columns.map(newColumn),
-    filters: filters.map((filter) => ({ ...emptyField, operands: [], parameter: "", ...filter })),
+    columns: columns.map((column) => newColumn(column)),
+    filters: filters.map((filter) => newFilter(filter)),
     sorts: sorts.map(({ column, descending = false }) => ({ column, descending })),
     row_limit,
   };

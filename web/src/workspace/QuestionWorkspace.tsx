@@ -126,12 +126,19 @@ export function QuestionWorkspace({
     <div className={styles.workspace}>
       <header className={styles.toolbar}>
         {browser !== undefined && (
-          <IconButton
-            icon="panel"
-            label={`${browserOpen ? "Hide" : "Show"} the ${pane.name}`}
-            aria-expanded={browserOpen}
-            onClick={() => { setBrowserOpen(!browserOpen); }}
-          />
+          wide || browserKind === "browser" ? (
+            <IconButton
+              icon="panel"
+              label={`${browserOpen ? "Hide" : "Show"} the ${pane.name}`}
+              aria-expanded={browserOpen}
+              onClick={() => { setBrowserOpen(!browserOpen); }}
+            />
+          ) : (
+            // A phone shows one of the two, so this is how a question is changed there.
+            <Button icon={browserOpen ? "table" : "administration"} onClick={() => { setBrowserOpen(!browserOpen); }}>
+              {browserOpen ? "Answer" : "Change"}
+            </Button>
+          )
         )}
         <div className={styles.title}>
           <h1 title={title}>{title}</h1>
@@ -148,6 +155,7 @@ export function QuestionWorkspace({
             aria-disabled={running && execution.cancelling === true}
             onClick={(event) => {
               if (!running) {
+                setCoversOnPhone(false);
                 onRun();
               } else if (event.detail < 2 && execution.cancelling !== true) {
                 // The second press of a double click on Run is not a wish to cancel.

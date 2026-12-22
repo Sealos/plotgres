@@ -5,7 +5,7 @@ import { Checkbox, Select } from "../ui";
 import styles from "./BuilderPanel.module.css";
 import { type OperatorOption, optionsOf, parameterTypes } from "./choices";
 import { useBuilding } from "./context";
-import { changeFilter, type Field, type Filter, type Operator, parameterName } from "./definition";
+import { changeFilter, type Field, type Filter, newFilter, type Operator, parameterName } from "./definition";
 import { columnGroups, fieldOf } from "./fields";
 import { FieldSettings } from "./FieldSettings";
 import { Item, Section } from "./Item";
@@ -44,7 +44,7 @@ export function FilterSection() {
         const field = fieldOf(key);
         const category = tables.category(field);
         const operator = firstOperator(category, optionsOf(choices, tables, field)?.operators ?? []);
-        onChange({ ...definition, filters: [...filters, { ...field, operator, operands: category === "boolean" ? ["true"] : [], parameter: "" }] });
+        onChange({ ...definition, filters: [...filters, newFilter({ ...field, operator, operands: category === "boolean" ? ["true"] : [] })] });
         setOpen(`filters[${String(filters.length)}]`, true);
       }}
     >

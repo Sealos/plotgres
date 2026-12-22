@@ -17,6 +17,8 @@ interface ItemProps {
   note?: ReactNode;
   /** It still needs something from the person, which is not a mistake yet. */
   waitsFor?: string | undefined;
+  /** Below its warnings, a button that corrects them. */
+  remedy?: ReactNode;
   onRemove: () => void;
   /** Moves it among the others. Absent where the order does not matter or cannot change. */
   onMove?: { up: (() => void) | undefined; down: (() => void) | undefined } | undefined;
@@ -25,7 +27,7 @@ interface ItemProps {
 }
 
 /** One part of the question on a line. Pressing it opens its settings below. */
-export function Item({ section, part, text, name, note, waitsFor, onRemove, onMove, children }: ItemProps) {
+export function Item({ section, part, text, name, note, waitsFor, remedy, onRemove, onMove, children }: ItemProps) {
   const { open, setOpen, wantsFocus, focusSection, problems, warnings } = useBuilding();
   const id = useId();
   const settings = useRef<HTMLDivElement>(null);
@@ -70,6 +72,7 @@ export function Item({ section, part, text, name, note, waitsFor, onRemove, onMo
       {waitsFor !== undefined && <p className={styles.waits}>{waitsFor}</p>}
       {wrong.map((message) => <p key={message} className={styles.problem}><Icon name="error" size={14} />{message}</p>)}
       {doubtful.map(({ message }) => <p key={message} className={styles.warning}><Icon name="warning" size={14} />{message}</p>)}
+      {remedy !== undefined && remedy !== false && <div className={styles.remedy}>{remedy}</div>}
       {isOpen && (
         <div ref={settings} id={`${id}-settings`} role="group" aria-label={`Settings of ${name}`} className={styles.settings}>
           {children}

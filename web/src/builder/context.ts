@@ -16,6 +16,8 @@ export interface Building {
   problems: readonly Notice[];
   warnings: readonly Notice[];
   multiplyingJoins: readonly number[];
+  /** The names of the columns of the result, if they are known. */
+  names: readonly string[];
   declarations: readonly ParameterDeclaration[];
   onDeclarationsChange: (declarations: readonly ParameterDeclaration[]) => void;
   /** The part whose settings are open, such as filters[2]. */

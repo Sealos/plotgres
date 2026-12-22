@@ -220,14 +220,31 @@ button.start {
   font-size: var(--text-label);
 }
 
+.remedy {
+  padding: 0 var(--space-2) var(--space-2);
+}
+
+.remedy button {
+  min-height: 1.75rem;
+  font-size: var(--text-label);
+}
+
 .limit {
   display: flex;
-  align-items: end;
+  align-items: center;
   margin-top: var(--space-2);
 }
 
+/* On one line, because it is there all the time. */
 .limit > :first-child {
   flex: 1;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--space-3);
+}
+
+.limit > :first-child > :nth-child(n + 3) {
+  grid-column: 1 / -1;
 }
 
 .footer {
@@ -239,18 +256,6 @@ button.start {
   border-top: 1px solid var(--color-border);
   color: var(--color-text-muted);
   font-size: var(--text-label);
-}
-
-.done {
-  display: none;
-}
-
-/* The panel covers the answer there. */
-@media (width < 48rem) {
-  .done {
-    display: inline-flex;
-    margin-left: auto;
-  }
 }
 
 @media (pointer: coarse) {

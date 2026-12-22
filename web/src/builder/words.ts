@@ -35,11 +35,12 @@ const operatorNames: Record<Operator, string> = {
   is_not_empty: "has a value",
 };
 
+/** A day is meant as a whole, so a time of day has other words. */
 const timeOperatorNames: Partial<Record<Operator, string>> = {
   less: "is before",
-  less_or_equal: "is until",
+  less_or_equal: "is on or before",
   greater: "is after",
-  greater_or_equal: "is from",
+  greater_or_equal: "is on or after",
 };
 
 export const operatorName = (operator: Operator, category: TypeCategory) =>
