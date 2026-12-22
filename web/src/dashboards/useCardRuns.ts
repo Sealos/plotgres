@@ -6,11 +6,18 @@ import type { Execution } from "../workspace/execution";
 import { type Asked, outdatedBy, ranFrom } from "../runs/answer";
 import { type Outcome, type RunRequest, run } from "../runs/run";
 
-/**
- * One person can run three queries at once on a connection with the usual five places.
- * More would wait there, and fail if the others are slow.
- */
+/** One person can run three queries at once on a connection with the usual five places. */
 export const parallelCards = 3;
+
+/**
+ * How often a card is tried again if it waited too long for other queries of the same
+ * person. This happens on a connection with fewer places, or if other tabs run queries.
+ * The server lets each try wait for some seconds.
+ */
+export const maxRetries = 5;
+
+const ownLimits: readonly (string | undefined)[] = ["principal", "principal_connection"];
+const waitedForOwn = (execution: Execution) => execution.state === "failed" && ownLimits.includes(execution.error.limit);
 
 export interface CardJob extends RunRequest {
   /** Identifies the card. */
@@ -46,7 +53,7 @@ export function useCardRuns() {
   const [runs, setRuns] = useState<ReadonlyMap<string, CardRun>>(new Map());
   /** When the last answer arrived. */
   const [finishedAt, setFinishedAt] = useState<number>();
-  const work = useRef({ queue: [] as (CardJob & { controller: AbortController })[], active: 0 });
+  const work = useRef({ queue: [] as (CardJob & { controller: AbortController; retries: number })[], active: 0 });
   const latest = useRef(new Map<string, AbortController>());
 
   useEffect(() => {
@@ -91,7 +98,7 @@ export function useCardRuns() {
         latest.current.get(job.key)?.abort();
         const controller = new AbortController();
         latest.current.set(job.key, controller);
-        queue.push({ ...job, controller });
+        queue.push({ ...job, controller, retries: maxRetries });
       }
       const startedAt = performance.now();
       setRuns((before) => {
@@ -110,7 +117,13 @@ export function useCardRuns() {
         work.current.active++;
         void runCard(job, job.controller.signal).then((answer) => {
           work.current.active--;
-          if (latest.current.get(job.key) === job.controller) {
+          const isLatest = latest.current.get(job.key) === job.controller;
+          if (isLatest && job.retries > 0 && waitedForOwn(answer.execution)) {
+            queue.unshift({ ...job, retries: job.retries - 1 });
+            if (work.current.active > 0) {
+              return; // The next one of them that ends makes room, and starts it.
+            }
+          } else if (isLatest) {
             setRuns((before) => new Map(before).set(job.key, { ...answer, refreshing: false }));
             setFinishedAt(Date.now());
           }
