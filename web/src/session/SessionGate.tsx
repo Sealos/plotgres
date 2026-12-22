@@ -7,6 +7,7 @@ import { type ApiError } from "../api/errors";
 import { toApiError, toFormErrors } from "../api/failures";
 import type { Account } from "../api/types";
 import { useLatest } from "../app/late";
+import { isLowerRole } from "../shell/navigation";
 import { SetupScreen } from "../screens/SetupScreen";
 import { SignInForm, SignInScreen, type SignInValues } from "../screens/SignInScreen";
 import { Button, Dialog, ErrorState, type FormErrors, LoadingState, useToast } from "../ui";
@@ -106,8 +107,14 @@ export function SessionGate({ children }: { children: ReactNode }) {
   }, [api, checks, navigate, toast]);
 
   const userChanged = useCallback(({ id, email, name, role }: Account) => {
-    setStatus((current) =>
-      current.state === "signed-in" && current.user.id === id ? { ...current, user: { id, email, name, role } } : current);
+    setStatus((current) => {
+      if (current.state !== "signed-in" || current.user.id !== id) {
+        return current;
+      }
+      // The answer can be older than a check that found a lower role. Nobody can raise their own.
+      const known = isLowerRole(current.user.role, role) ? current.user.role : role;
+      return { ...current, user: { id, email, name, role: known } };
+    });
   }, []);
 
   const user = status.state === "signed-in" ? status.user : undefined;

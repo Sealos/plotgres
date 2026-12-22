@@ -1,5 +1,7 @@
+import { useEffect } from "react";
 import { Link } from "react-router";
 
+import type { ApiError } from "../api/errors";
 import type { AccessLevel, UserAccount, UserConnection } from "../api/types";
 import { useResource } from "../api/useResource";
 import { ResourceView } from "../app/ResourceView";
@@ -10,9 +12,16 @@ import { Badge, EmptyState, type ListColumn, ListTable } from "../ui";
 import styles from "./users.module.css";
 
 /** What a user may do with each connection, and whether that is its default. */
-export function UserAccess({ user }: { user: UserAccount }) {
+export function UserAccess({ user, onRefused }: { user: UserAccount; onRefused: (error: ApiError) => void }) {
   const connections = useResource<{ connections: readonly UserConnection[] }>(`/api/users/${user.id}/connections`);
   const { pending, region, change } = useGrantChange(connections.reload);
+  // Then nothing else about the user may stay on the page either.
+  const { error } = connections;
+  useEffect(() => {
+    if (error?.status === 403) {
+      onRefused(error);
+    }
+  }, [error, onRefused]);
   const administrator = user.role === "administrator";
 
   const columns: ListColumn<UserConnection>[] = [
@@ -28,7 +37,6 @@ export function UserAccess({ user }: { user: UserAccount }) {
         header: "Change",
         cell: ({ id, name, default_access, grant }) => (
           <LevelField<AccessLevel | "default">
-            key={grant ?? "default"}
             label={`access to ${name}`}
             value={grant ?? "default"}
             options={[
