@@ -45,6 +45,7 @@ export function ProviderSection({ signIn, onChanged }: { signIn: OwnSignIn; onCh
   return (
     <PageSection
       ref={region}
+      id="providers"
       title="Other ways to sign in"
       description={canChange ? "Connect an account that you have elsewhere, to sign in without your password." : "You sign in through these. An administrator can change that."}
     >

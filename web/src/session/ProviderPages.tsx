@@ -8,7 +8,7 @@ import { EntryLayout } from "../screens/EntryLayout";
 import { LoadingState } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 import { startedAt } from "./goTo";
-import { ProviderLinks } from "./ProviderLinks";
+import { ProviderLinks, ProvidersFailed } from "./ProviderLinks";
 import { anyone, useSignInMethods } from "./useSignInMethods";
 
 /** Runs something once, also where React runs effects twice, because an answer of a provider works once. */
@@ -32,14 +32,15 @@ export function ProviderStartPage() {
   usePageTitle("Sign in");
   const { provider = "" } = useParams();
   const [search] = useSearchParams();
-  const methods = useSignInMethods();
+  const { methods, retry } = useSignInMethods();
   if (methods === undefined) {
     return <main><LoadingState>Loading the provider</LoadingState></main>;
   }
   const found = methods.providers.filter(({ id }) => id === provider);
   return (
-    <EntryLayout title="Sign in" description={found.length === 0 ? "This provider is not set up here, or it could not be loaded." : undefined}>
+    <EntryLayout title="Sign in" description={found.length === 0 && retry === undefined ? "This provider is not set up here." : undefined}>
       <ProviderLinks providers={found} returnTo={search.get("return_to") ?? "/"} alternative={false} />
+      <ProvidersFailed retry={retry} />
       <p style={{ marginTop: "var(--space-4)" }}><LinkButton to="/" variant="quiet">Open Plotgres</LinkButton></p>
     </EntryLayout>
   );

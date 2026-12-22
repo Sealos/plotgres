@@ -36,7 +36,7 @@ function AddUserForm({ onClose, onAdded, onRefused }: Omit<AddUserDialogProps, "
   const attempt = useLatest();
   const [pending, setPending] = useState(false);
   const [errors, setErrors] = useState<FormErrors>();
-  const passwords = useSignInMethods()?.password !== false;
+  const passwords = useSignInMethods().methods?.password !== false;
 
   async function add(values: FormData) {
     const signal = attempt.begin();

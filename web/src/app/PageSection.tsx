@@ -7,14 +7,16 @@ interface PageSectionProps {
   description?: ReactNode;
   /** Can receive the focus when the button that had it goes away. */
   ref?: Ref<HTMLElement>;
+  /** For links to it. */
+  id?: string;
   children: ReactNode;
 }
 
 /** One of several things that a page is about, with its title beside it if there is room. */
-export function PageSection({ title, description, ref, children }: PageSectionProps) {
+export function PageSection({ title, description, ref, id: anchor, children }: PageSectionProps) {
   const id = useId();
   return (
-    <section ref={ref} tabIndex={-1} aria-labelledby={id} className={styles.section}>
+    <section ref={ref} id={anchor} tabIndex={-1} aria-labelledby={id} className={styles.section}>
       <div>
         <h2 id={id}>{title}</h2>
         {description !== undefined && <p className={styles.description}>{description}</p>}

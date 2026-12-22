@@ -13,7 +13,7 @@ import { passwordOnly, SignInForm, SignInScreen, type SignInValues } from "../sc
 import { Button, Dialog, ErrorState, type FormErrors, LoadingState, ToastProvider } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 import { announceSignOut, clearDrafts, endSession, noticeSignOut, seeSession, signOutKey } from "./drafts";
-import { ProviderLinks } from "./ProviderLinks";
+import { ProviderLinks, ProvidersFailed } from "./ProviderLinks";
 import { type Session, SessionContext } from "./session";
 import { useSignInMethods } from "./useSignInMethods";
 
@@ -337,18 +337,20 @@ type SignIn = (values: SignInValues) => Promise<void>;
 function SignInPage({ onSubmit }: { onSubmit: SignIn }) {
   usePageTitle("Sign in");
   const { pathname, search, hash } = useLocation();
-  return <SignInScreen methods={useSignInMethods()} returnTo={pathname + search + hash} {...useAttempt(onSubmit, toFormErrors)} />;
+  return <SignInScreen {...useSignInMethods()} returnTo={pathname + search + hash} {...useAttempt(onSubmit, toFormErrors)} />;
 }
 
 function SignInAgain({ email, onSubmit }: { email: string; onSubmit: SignIn }) {
   const attempt = useAttempt(onSubmit, toFormErrors);
   // The form is there at once, because the dialog moves the focus to it.
-  const { password, providers } = useSignInMethods() ?? passwordOnly;
+  const { methods, retry } = useSignInMethods();
+  const { password, providers } = methods ?? passwordOnly;
   return (
     <>
       {password && <SignInForm email={email} {...attempt} />}
       {/* In another tab, because leaving this one would lose what is not saved. */}
       <ProviderLinks providers={providers} returnTo="/" alternative={password} newTab />
+      <ProvidersFailed retry={retry} />
     </>
   );
 }

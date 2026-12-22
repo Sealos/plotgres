@@ -3,7 +3,7 @@ import { Link } from "react-router";
 
 import { describeError } from "../api/failures";
 import type { SignInProvider } from "../api/types";
-import { Icon } from "../ui";
+import { Button, Icon } from "../ui";
 import { goTo, rememberStart } from "./goTo";
 import styles from "./ProviderLinks.module.css";
 import { anyone } from "./useSignInMethods";
@@ -58,6 +58,16 @@ export function ProviderLinks({ providers, returnTo, alternative, newTab = false
       })}
       {error !== undefined && <p role="alert" className={styles.error}>{error}</p>}
       {newTab && <p className={styles.hint}>A provider opens in a new tab. Come back to this one afterwards.</p>}
+    </div>
+  );
+}
+
+/** In place of the providers. Someone who has no password would not know what to do. */
+export function ProvidersFailed({ retry }: { retry: (() => void) | undefined }) {
+  return retry !== undefined && (
+    <div role="alert" className={styles.providers}>
+      <p>Other ways to sign in could not be loaded.</p>
+      <div><Button onClick={retry}>Try again</Button></div>
     </div>
   );
 }

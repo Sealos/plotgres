@@ -28,7 +28,7 @@ export function UsersPage() {
 function Users({ ownId }: { ownId: string }) {
   usePageTitle("Users");
   const users = useResource<{ users: readonly UserAccount[] }>("/api/users");
-  const passwords = useSignInMethods()?.password;
+  const passwords = useSignInMethods().methods?.password;
   const [search, setSearch] = useState("");
   const [adding, setAdding] = useState(false);
   const [created, setCreated] = useState<NewPasswordLink>();

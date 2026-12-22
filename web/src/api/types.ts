@@ -22,10 +22,12 @@ export interface UserAccount extends Account {
   last_sign_in_at: string | null;
   /** Whether they can sign in through an identity provider with the current settings. */
   has_identity: boolean;
-  /** Also those of providers that the settings do not let in any more. */
-  identity_count: number;
+  /** Names to show, also of providers that the settings do not let in any more. */
+  connected_providers: readonly string[];
   /** Whether the next sign-in through a provider that has their email may connect itself. */
   connect_by_email: boolean;
+  /** Whether allowing that would do anything. */
+  can_allow_email: boolean;
 }
 
 export interface SignInProvider {

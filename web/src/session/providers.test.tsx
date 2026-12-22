@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { beforeEach, expect, it, vi } from "vitest";
 
@@ -75,8 +75,14 @@ it("shows only the providers if passwords are turned off", async () => {
 });
 
 it("shows the form for a password if the ways to sign in cannot be loaded", async () => {
-  open("/", { "GET /api/sign-in": () => Response.json({}, { status: 500 }) });
-  expect(await screen.findByLabelText("Email")).toBeDefined();
+  const { routes: answers } = open("/", { "GET /api/sign-in": () => Response.json({}, { status: 500 }) });
+  const email = await screen.findByLabelText<HTMLInputElement>("Email");
+  fireEvent.input(email, { target: { value: "ada@example.com" } });
+  answers["GET /api/sign-in"] = () => Response.json({ password: true, providers: [google] });
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await screen.findByRole("button", { name: "Sign in with Google" });
+  expect(screen.queryByText(/could not be loaded/)).toBeNull();
+  expect(email.isConnected && email.value).toBe("ada@example.com");
 });
 
 it("sends the answer of a provider once, and goes on", async () => {
@@ -151,7 +157,7 @@ it("offers nothing that is connected already", async () => {
 
 const cy = {
   id: "u2", name: "Cy", email: "cy@example.com", role: "editor", active: true, has_password: false, last_sign_in_at: null,
-  has_identity: false, identity_count: 1, connect_by_email: false,
+  has_identity: false, connected_providers: ["https://old.example"], connect_by_email: false, can_allow_email: true,
 };
 
 it("shows administrators what connects a user to a provider that is not set up any more, and lets the email connect again", async () => {
@@ -162,15 +168,63 @@ it("shows administrators what connects a user to a provider that is not set up a
     "GET /api/users": () => Response.json({ users: [user] }),
     "GET /api/users/u2/identities": () => Response.json({ identities: [{ ...identity, provider: null, issuer: "https://old.example" }] }),
     "PATCH /api/users/u2": () => {
-      user = { ...cy, connect_by_email: true };
+      user = { ...cy, connect_by_email: true, can_allow_email: false };
       return Response.json(user);
     },
   });
   expect(await screen.findByRole("button", { name: "Disconnect https://old.example" })).toBeDefined();
+  // Their sessions go on, although they cannot sign in again.
+  expect(screen.getByRole("button", { name: "End all sessions" })).toBeDefined();
   fireEvent.click(await screen.findByRole("button", { name: "Allow connecting by email" }));
   fireEvent.click(screen.getByRole("button", { name: "Allow" }));
-  await waitFor(() => { expect(sent("PATCH /api/users/u2")).toEqual([{ connect_by_email: true }]); });
+  await waitFor(() => { expect(sent("PATCH /api/users/u2")).toEqual([{ allow_email: "cy@example.com" }]); });
   await waitFor(() => { expect(screen.queryByRole("button", { name: "Allow connecting by email" })).toBeNull(); });
+});
+
+it("disconnects the providers with a reset of the password, unless told otherwise", async () => {
+  const { sent } = open("/users/u2", {
+    "GET /api/account": () => Response.json(ada),
+    "GET /api/users": () => Response.json({ users: [{ ...cy, has_password: true, has_identity: true, connected_providers: ["Google"], can_allow_email: false }] }),
+    "GET /api/users/u2/identities": () => Response.json({ identities: [identity] }),
+    "POST /api/users/u2/password-link": () => Response.json({ token: "T", expires_at: "2026-02-01T10:00:00Z" }, { status: 201 }),
+  });
+  for (const disconnect of [true, false]) {
+    fireEvent.click(await screen.findByRole("button", { name: "Reset password" }));
+    const dialog = within(screen.getByRole("alertdialog"));
+    expect(dialog.getByText(/They can also sign in through Google/)).toBeDefined();
+    const box = dialog.getByLabelText<HTMLInputElement>("Also disconnect them");
+    expect(box.checked).toBe(true);
+    if (!disconnect) {
+      fireEvent.click(box);
+    }
+    fireEvent.click(dialog.getByRole("button", { name: "Reset password" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Done" }));
+  }
+  expect(sent("POST /api/users/u2/password-link")).toEqual([
+    { has_password: true, disconnect_providers: true }, { has_password: true, disconnect_providers: false },
+  ]);
+});
+
+it("names what still opens an account after its password was changed", async () => {
+  open("/account", { ...own(true, [identity], false), "PUT /api/account/password": () => new Response(null, { status: 204 }) });
+  await screen.findByRole("table", { name: "Connected accounts" });
+  expect(screen.queryByText(/can still be opened through/)).toBeNull();
+  fireEvent.input(screen.getByLabelText("Current password"), { target: { value: "the old password" } });
+  fireEvent.input(screen.getByLabelText("New password"), { target: { value: "a better password" } });
+  fireEvent.click(screen.getByRole("button", { name: "Change password" }));
+  expect((await screen.findByText(/can still be opened through/)).textContent).toContain("Google");
+  const link = screen.getByRole("link", { name: "Disconnect what you do not know" });
+  expect(document.querySelector(link.getAttribute("href") ?? "")?.textContent).toContain("Other ways to sign in");
+});
+
+it("does not say that someone can sign in when they cannot", async () => {
+  open("/users/u2", {
+    "GET /api/account": () => Response.json(ada),
+    "GET /api/users": () => Response.json({ users: [{ ...cy, active: false, connected_providers: [], can_allow_email: false }] }),
+    "PATCH /api/users/u2": () => Response.json({ ...cy, connected_providers: [] }),
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Activate" }));
+  expect(await screen.findByText("Cy was activated, but cannot sign in yet.")).toBeDefined();
 });
 
 it("does not let someone without a password lock themselves out", async () => {

@@ -11,7 +11,7 @@ afterEach(cleanup);
 const ada = { id: "1", name: "Ada", email: "ada@example.com", role: "administrator" };
 const bo: UserAccount = {
   id: "2", name: "Bo", email: "bo@example.com", role: "editor", active: true, has_password: true, last_sign_in_at: null, has_identity: false,
-  identity_count: 0, connect_by_email: true,
+  connected_providers: [], connect_by_email: true, can_allow_email: false,
 };
 const link = { token: "secret-token", expires_at: "2026-02-01T10:00:00Z" };
 const refuse = (status: number, code: string, message: string) => () => Response.json({ error: { code, message } }, { status });
