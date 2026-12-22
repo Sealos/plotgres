@@ -92,6 +92,9 @@ func withLogging(logger *slog.Logger, trustedProxies []netip.Prefix, writeTimeou
 
 func requestLevel(pattern string, status int) slog.Level {
 	switch {
+	case pattern == startingRoute:
+		// Expected, and probes repeat it for as long as a migration takes.
+		return slog.LevelDebug
 	case status >= http.StatusInternalServerError:
 		return slog.LevelError
 	case pattern == healthPattern || pattern == readyPattern:
