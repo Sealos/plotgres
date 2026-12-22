@@ -45,7 +45,7 @@ func TestLoadDefaults(t *testing.T) {
 func TestLoadOverrides(t *testing.T) {
 	cfg, err := Load(env(map[string]string{
 		"PLOTGRES_LISTEN_ADDRESS":  "127.0.0.1:9000",
-		"PLOTGRES_TRUSTED_PROXIES": "10.1.2.3/8, 192.0.2.7,2001:db8::/32",
+		"PLOTGRES_TRUSTED_PROXIES": "10.1.2.3/8, 192.0.2.7,2001:db8::/32, ::ffff:198.51.100.7, ::ffff:172.16.0.0/108",
 		"PLOTGRES_LOG_LEVEL":       "debug",
 	}))
 	if err != nil {
@@ -55,6 +55,8 @@ func TestLoadOverrides(t *testing.T) {
 		netip.MustParsePrefix("10.0.0.0/8"),
 		netip.MustParsePrefix("192.0.2.7/32"),
 		netip.MustParsePrefix("2001:db8::/32"),
+		netip.MustParsePrefix("198.51.100.7/32"),
+		netip.MustParsePrefix("172.16.0.0/12"),
 	}
 	if !slices.Equal(cfg.TrustedProxies, want) {
 		t.Errorf("TrustedProxies = %v", cfg.TrustedProxies)
@@ -96,6 +98,7 @@ func TestLoadRejects(t *testing.T) {
 		"address no port":          {map[string]string{"PLOTGRES_LISTEN_ADDRESS": "localhost"}, "PLOTGRES_LISTEN_ADDRESS"},
 		"address port zero":        {map[string]string{"PLOTGRES_LISTEN_ADDRESS": ":0"}, "1 to 65535"},
 		"bad proxy":                {map[string]string{"PLOTGRES_TRUSTED_PROXIES": "10.0.0.0/8,proxy"}, `"proxy"`},
+		"proxy wider than IPv4":    {map[string]string{"PLOTGRES_TRUSTED_PROXIES": "::ffff:10.0.0.0/90"}, "PLOTGRES_TRUSTED_PROXIES"},
 		"bad level":                {map[string]string{"PLOTGRES_LOG_LEVEL": "verbose"}, "PLOTGRES_LOG_LEVEL"},
 	}
 	for name, test := range tests {

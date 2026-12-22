@@ -338,6 +338,30 @@ func TestSlowBodiesTimeOut(t *testing.T) {
 	}
 }
 
+func TestTooLargeBodiesCloseTheConnection(t *testing.T) {
+	t.Parallel()
+	url := serveOn(t, time.Minute, time.Minute, Route{Method: "POST", Path: "/api/x", Access: Public,
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if _, err := io.Copy(io.Discard, r.Body); err != nil {
+				WriteError(w, r, http.StatusRequestEntityTooLarge, "body_too_large", "The request is too large.")
+			}
+		})})
+	// A reader of unknown type has no length, so only reading finds the limit.
+	body := io.LimitReader(neverEnding{}, maxBodySize+1)
+	response, err := http.Post(url+"/api/x", "application/json", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	if response.StatusCode != http.StatusRequestEntityTooLarge || !response.Close {
+		t.Errorf("status = %d, closes the connection = %t", response.StatusCode, response.Close)
+	}
+}
+
+type neverEnding struct{}
+
+func (neverEnding) Read(p []byte) (int, error) { return len(p), nil }
+
 func TestShutdownFinishesRequestsInProgress(t *testing.T) {
 	t.Parallel()
 	started, release := make(chan struct{}), make(chan struct{})
