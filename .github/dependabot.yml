@@ -23,12 +23,12 @@ updates:
       go: { patterns: ["*"] }
 
   - package-ecosystem: npm
-    directory: /web
+    directories: [/web, /e2e]
     schedule: { interval: weekly }
-    # At least the minimumReleaseAge in web/pnpm-workspace.yaml.
+    # At least the minimumReleaseAge in the pnpm-workspace.yaml files.
     cooldown: { default-days: 3 }
     groups:
-      web: { patterns: ["*"] }
+      npm: { patterns: ["*"] }
     ignore:
       # typescript-eslint does not support TypeScript 7 yet.
       - dependency-name: typescript
