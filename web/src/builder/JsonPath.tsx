@@ -69,11 +69,14 @@ export function JsonPath({ field, onChange }: { field: Field; onChange: (changes
   const keys = isKnown ? found.keys : [];
 
   const add = (key: string) => {
-    if (key !== "") {
-      const seen = keys.find((known) => known.key === key);
-      setLast(seen);
-      onChange({ json_path: [...path, key], json_type: guessType(seen ?? { types: [] }) });
-      setTyped("");
+    const seen = keys.find((known) => known.key === key);
+    setLast(seen);
+    onChange({ json_path: [...path, key], json_type: guessType(seen ?? { types: [] }) });
+    setTyped("");
+  };
+  const addTyped = () => {
+    if (typed !== "") {
+      add(typed);
     }
   };
 
@@ -102,7 +105,7 @@ export function JsonPath({ field, onChange }: { field: Field; onChange: (changes
           label="Search the values inside"
           groups={[{
             label: path.at(-1) ?? field.column,
-            options: keys.map((key) => ({ key: key.key, label: key.key, detail: isObject(key) ? "has values inside" : key.types.join(", ") })),
+            options: keys.map((key) => ({ key: key.key, label: key.key === "" ? "(no name)" : key.key, detail: isObject(key) ? "has values inside" : key.types.join(", ") })),
           }]}
           empty=""
           onChoose={add}
@@ -124,11 +127,11 @@ export function JsonPath({ field, onChange }: { field: Field; onChange: (changes
             onKeyDown={(event) => {
               if (event.key === "Enter" && !event.ctrlKey && !event.metaKey) {
                 event.preventDefault();
-                add(typed);
+                addTyped();
               }
             }}
           />
-          <Button onClick={() => { add(typed); }}>Use</Button>
+          <Button onClick={addTyped}>Use</Button>
         </div>
       )}
       {type !== "" && (

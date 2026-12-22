@@ -55,6 +55,14 @@ it("shows every value that the server accepts, also what a field for times canno
   expect([field().type, field().value]).toEqual(["datetime-local", "2026-01-31T10:00"]);
 });
 
+it("shows a time that a field for times cannot", () => {
+  for (const [value, type] of [["08:30", "time"], ["08:30:15", "time"], ["08:30+02", "text"], ["24:00", "text"], ["8:30", "text"], ["", "time"]] as const) {
+    const { unmount } = render(<Operands name="at" category="time" values={[]} count="one" operands={[value]} onChange={vi.fn()} />);
+    expect([field().type, field().value]).toEqual([type, value]);
+    unmount();
+  }
+});
+
 it("shows a day and a moment beside each other", () => {
   open(["2026-01-31T10:00", "2026-02-01"], "two");
   expect([field("From").type, field("To").type, field("To").value]).toEqual(["datetime-local", "date", "2026-02-01"]);

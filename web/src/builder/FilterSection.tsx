@@ -157,7 +157,7 @@ function ParameterSettings({ filter, option, change }: { filter: Filter; option:
     const name = parameterName(filter.json_path.at(-1) ?? filter.column, new Set(declarations.map((known) => known.name)));
     // The value so far is the default, so the answer stays the same.
     const [value = ""] = filter.operands;
-    const fitting = value.includes("T") && types.includes("timestamp") ? "timestamp" : type;
+    const fitting = /[T ]\d/.test(value) && types.includes("timestamp") ? "timestamp" : type;
     onDeclarationsChange([
       ...declarations,
       { name, label: filter.json_path.at(-1) ?? filter.column, type: fitting, defaultValue: value === "" ? null : value, required: false },

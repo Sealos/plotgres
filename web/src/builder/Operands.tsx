@@ -25,6 +25,9 @@ const hasTime = (value: string) => /[T ]\d/.test(value);
 /** What a field for a date and a time can show. The server also accepts a time zone and shorter fractions of a second. */
 const isLocalTime = (value: string) => /^\d{4}-\d\d-\d\d[T ]\d\d:\d\d(:\d\d(\.\d{1,3})?)?$/.test(value);
 
+/** The same for a field for a time. */
+const isClockTime = (value: string) => /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d{1,3})?)?$/.test(value);
+
 /** The day it is for the person, and not in UTC. */
 function today(): string {
   const now = new Date();
@@ -65,7 +68,7 @@ function Value({ label, category, asksTime = false, values, value, onChange }: V
     <TextField
       name="value"
       label={label}
-      type={category === "date" || (category === "timestamp" && !withTime) ? "date" : withTime ? timeType : category === "time" ? "time" : "text"}
+      type={category === "date" || (category === "timestamp" && !withTime) ? "date" : withTime ? timeType : category === "time" && (value === "" || isClockTime(value)) ? "time" : "text"}
       inputMode={category === "number" ? "decimal" : undefined}
       autoComplete="off"
       placeholder={examples[category]}
