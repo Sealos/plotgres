@@ -8,6 +8,9 @@ export const roleOptions: readonly { value: Role; label: string }[] = [
   { value: "administrator", label: "Administrator: everything, on every connection" },
 ];
 
+/** Where someone can go who may not see users any more. */
+export const startPage = { to: "/", label: "Go to the start page" };
+
 /** The fields of a user, by the code of the error about them. */
 export const userErrorFields = { invalid_name: "name", invalid_email: "email", email_taken: "email", invalid_role: "role" };
 

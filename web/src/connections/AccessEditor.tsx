@@ -4,7 +4,7 @@ import type { AccessLevel, ConnectionDetails, Grant, UserAccount } from "../api/
 import { useResource } from "../api/useResource";
 import { ResourceView } from "../app/ResourceView";
 import { roleNames } from "../shell/navigation";
-import { Button, EmptyState, ListTable, Select, textOf } from "../ui";
+import { Button, EmptyState, FormFields, ListTable, Select, textOf } from "../ui";
 import { accessNames, levelsFor } from "./access";
 import styles from "./AccessEditor.module.css";
 import { LevelField } from "./LevelField";
@@ -19,9 +19,12 @@ export function AccessEditor({ connection }: { connection: ConnectionDetails }) 
 
   async function change(userId: string, name: string, access: AccessLevel | undefined) {
     const success = access === undefined ? `${name} has the default access again.` : `${name} now has the access ${accessNames[access]}.`;
-    if (await changeGrant(connection.id, userId, access, success)) {
-      setChosen("");
+    const saved = await changeGrant(connection.id, userId, access, success);
+    if (saved) {
+      // Someone else can be chosen by now.
+      setChosen((current) => (current === userId ? "" : current));
     }
+    return saved;
   }
 
   return (
@@ -64,7 +67,9 @@ export function AccessEditor({ connection }: { connection: ConnectionDetails }) 
                       })),
                     ]}
                   />
-                  <Select key={selected?.role} name="access" label="Access" defaultValue="view" options={levelsFor(selected?.role)} />
+                  <FormFields saving={pending}>
+                    <Select key={selected?.role} name="access" label="Access" defaultValue="view" options={levelsFor(selected?.role)} />
+                  </FormFields>
                   <Button type="submit" pending={pending} aria-disabled={selected === undefined}>Give access</Button>
                 </form>
               )}
@@ -82,12 +87,11 @@ export function AccessEditor({ connection }: { connection: ConnectionDetails }) 
                       header: "Access",
                       cell: ({ user_id, name, role, access }) => (
                         <LevelField
-                          key={access}
                           label={`access of ${name}`}
                           value={access}
                           options={levelsFor(role, access)}
                           pending={pending}
-                          onChange={(chosen) => { void change(user_id, name, chosen); }}
+                          onChange={(chosen) => change(user_id, name, chosen)}
                         />
                       ),
                     },

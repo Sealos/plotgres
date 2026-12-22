@@ -134,10 +134,7 @@ func (s *Service) changeGrant(w http.ResponseWriter, r *http.Request, event stri
 		userID, err = access.PathID(r, "user_id")
 	}
 	if err == nil {
-		err = store.InTx(r.Context(), s.db, func(tx pgx.Tx) error {
-			if err := access.RequireAdministrator(r.Context(), tx, server.CurrentUser(r.Context())); err != nil {
-				return err
-			}
+		err = s.asAdministrator(r, func(tx pgx.Tx) error {
 			return change(r.Context(), tx, connectionID, userID)
 		})
 	}

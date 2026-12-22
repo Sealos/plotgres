@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router";
 
 import type { Dashboard } from "../api/types";
@@ -8,7 +8,7 @@ import { usePageNavigate } from "../app/late";
 import { LinkButton } from "../app/LinkButton";
 import { ResourceView } from "../app/ResourceView";
 import { NotFoundPage } from "../pages/NotFoundPage";
-import { readDraft, writeDraft } from "../session/drafts";
+import { dropDraft, readDraft } from "../session/drafts";
 import { useSession } from "../session/session";
 import { PageHeader } from "../shell/AppShell";
 import { Button, EmptyState, IconButton, LoadingState, Menu, MenuItem } from "../ui";
@@ -18,7 +18,7 @@ import styles from "./DashboardPage.module.css";
 import { DashboardView } from "./DashboardView";
 import { dashboardDraftName, parseDashboardDraft } from "./draft";
 import { UnsavedDashboard } from "./UnsavedDashboard";
-import { askedBy, type CardJob, useCardRuns } from "./useCardRuns";
+import { type CardJob, useCardRuns } from "./useCardRuns";
 import { useAutoRefresh } from "./useAutoRefresh";
 
 const DashboardEditor = lazy(async () => ({ default: (await import("./DashboardEditor")).DashboardEditor }));
@@ -76,12 +76,9 @@ const jobsOf = ({ id, cards }: Dashboard): CardJob[] =>
     .sort((a, b) => a.y - b.y || a.x - b.x)
     .flatMap(({ id: key, status, question }) =>
       status === "ready" && question !== undefined
-        ? [{ key, path: `/api/dashboards/${id}/cards/${key}/run`, body: {}, about: askedBy(question) }]
+        ? [{ key, path: `/api/dashboards/${id}/cards/${key}/run`, body: {}, question }]
         : [],
     );
-
-/** Whether a run is about something that is not on the saved dashboard. */
-const isNotOn = ({ cards }: Dashboard) => (key: string) => !cards.some(({ id }) => id === key);
 
 const clock = new Intl.DateTimeFormat("en", { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
 
@@ -100,16 +97,20 @@ function OpenDashboard({
   const [deleting, setDeleting] = useState(false);
   const canEdit = user.role !== "viewer";
   const path = `/dashboards/${dashboard.id}`;
+  const draftName = dashboardDraftName(dashboard.id);
+  /** What was unsaved when somebody confirmed the deletion. */
+  const deleted = deleting ? readDraft(user.id, draftName) : undefined;
 
   // Each time the dashboard arrives, also after a refresh, so that cards that others
   // added or whose questions changed are right.
-  useEffect(() => { start(jobsOf(dashboard)); }, [dashboard, start]);
-  // Such as those that were added and then discarded.
+  const jobs = useMemo(() => jobsOf(dashboard), [dashboard]);
+  useEffect(() => { start(jobs); }, [jobs, start]);
+  // Such as those that were added and then discarded, or that this person may not see any more.
   useEffect(() => {
     if (!editing) {
-      stop(isNotOn(dashboard));
+      stop((key) => !jobs.some((job) => job.key === key));
     }
-  }, [dashboard, editing, stop]);
+  }, [jobs, editing, stop]);
 
   const refreshing = running || resource.loading;
   useAutoRefresh({
@@ -123,7 +124,7 @@ function OpenDashboard({
       return (
         <>
           <NotFoundPage />
-          <UnsavedDashboard id={dashboard.id} />
+          <UnsavedDashboard key={dashboard.version} id={dashboard.id} />
         </>
       );
     }
@@ -134,10 +135,7 @@ function OpenDashboard({
           runs={runs}
           onRun={start}
           onStop={stop}
-          onSaved={(saved) => {
-            stop(isNotOn(saved));
-            resource.replace(saved);
-          }}
+          onSaved={resource.replace}
           onGone={resource.reload}
           onClose={() => navigate(path)}
         />
@@ -170,7 +168,7 @@ function OpenDashboard({
           </>
         }
       />
-      {!canEdit && <UnsavedDashboard id={dashboard.id} />}
+      {!canEdit && <UnsavedDashboard key={dashboard.version} id={dashboard.id} />}
       {dashboard.cards.length === 0 ? (
         <EmptyState
           title="This dashboard is empty"
@@ -186,8 +184,13 @@ function OpenDashboard({
         item={deleting ? { path: `/api/dashboards/${dashboard.id}`, name: dashboard.name } : undefined}
         onClose={() => { setDeleting(false); }}
         onDeleted={() => {
-          writeDraft(user.id, dashboardDraftName(dashboard.id), undefined);
-          void navigate("/dashboards", { replace: true });
+          dropDraft(user.id, draftName, deleted);
+          if (readDraft(user.id, draftName) === null) {
+            void navigate("/dashboards", { replace: true });
+          } else {
+            // The person went on to edit it, which the page then offers as a new one.
+            resource.reload();
+          }
         }}
       >
         <p>Its questions stay. The arrangement and its texts are lost, which cannot be undone.</p>

@@ -31,6 +31,8 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `GET /api/executions` (one's own), `POST /api/executions/{id}/cancel` | any | |
 | `GET /api/executions/all` | administrator | |
 
+The header `Plotgres-User-Id` can name the user for whom a request is sent. If the session belongs to someone else, because all tabs of a browser share one, the answer is 409 `other_user` and nothing is done. The web app always sends it, except to sign in and to ask who is signed in.
+
 A `PUT` replaces the whole resource. Questions and dashboards send back the `version` that was edited, and get 409 `version_conflict` if someone else saved in the meantime.
 
 ## Users
@@ -48,7 +50,7 @@ A `PUT` replaces the whole resource. Questions and dashboards send back the `ver
 - `GET /api/users/{id}/connections` lists every connection with its `default_access`, the user's `grant` (null if the default applies) and the resulting `access`. The routes for grants below change it.
 - `PATCH /api/account` changes only the `name`. The email is what people sign in with, and what row-level security sees, so only administrators change it.
 - `DELETE /api/account/sessions` ends all of one's own sessions except the one that asks.
-- A change is refused with 401 or 403 if the session, or the role of the administrator, ended while the request was in progress.
+- A change, also of a connection or a grant, is refused with 401 or 403 if the session, or the role of the administrator, ended while the request was in progress.
 
 ## Connections
 
@@ -98,9 +100,10 @@ The `run` routes answer with `application/x-ndjson`: one JSON value in each line
 {"row_count":2,"duration_ms":12.4,"truncated":false}
 ```
 
-1. The first line describes the columns, with types as PostgreSQL names them. Names can repeat. A query that fails before it has a row does not have this line.
-2. An array is a row. Each value is PostgreSQL's text, or `null`.
-3. The last line is an object with `row_count`. If it is missing, the connection was lost and the result is incomplete.
+1. For a saved question or a card, the first line says what runs: `{"connection_id":"5b1e…","question_version":3}`. It can be newer than what the client loaded. It is sent before the query starts, so it is also there if the query fails. SQL that is not saved does not have it.
+2. The next line describes the columns, with types as PostgreSQL names them. Names can repeat. A query that fails before it has a row does not have this line.
+3. An array is a row. Each value is PostgreSQL's text, or `null`.
+4. The last line is an object with `row_count`. If it is missing, the connection was lost and the result is incomplete.
    - `truncated` is true if rows are missing at the end. `truncation_reason` is then `row_limit`, `byte_limit` or `row_too_large`.
    - `error` is there if the query failed, also after some rows. It has a `code` and a `message`. For an error of PostgreSQL, the code is `sql_error`, and `sqlstate` is there too. Without `sql` access the `message` is a general one, because those of PostgreSQL quote the query. With it, there can also be `detail`, `hint` and `position`, which counts characters (Unicode code points, not UTF-16 units) of the SQL as it was written, from 1. Texts of PostgreSQL that are longer than 10,000 bytes are cut and end with `…`.
 

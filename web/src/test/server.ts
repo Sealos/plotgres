@@ -1,6 +1,6 @@
 import { vi } from "vitest";
 
-export type Handler = (body: unknown) => Response | Promise<Response>;
+export type Handler = (body: unknown, headers: Headers) => Response | Promise<Response>;
 
 const notFound = () => Response.json({ error: { code: "not_found", message: "Nothing here." } }, { status: 404 });
 export const signInRequired = () =>
@@ -12,11 +12,11 @@ export const signInRequired = () =>
  */
 export function serve(routes: Record<string, Handler>) {
   const requests: { route: string; body: unknown }[] = [];
-  vi.stubGlobal("fetch", vi.fn(async (path: string, { method = "GET", body }: RequestInit = {}) => {
+  vi.stubGlobal("fetch", vi.fn(async (path: string, { method = "GET", body, headers }: RequestInit = {}) => {
     const route = `${method} ${path}`;
     const parsed: unknown = typeof body === "string" ? JSON.parse(body) : undefined;
     requests.push({ route, body: parsed });
-    return (await routes[route]?.(parsed)) ?? notFound();
+    return (await routes[route]?.(parsed, new Headers(headers))) ?? notFound();
   }));
   return {
     routes,

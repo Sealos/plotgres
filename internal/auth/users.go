@@ -150,7 +150,7 @@ func (s *Service) asAdministrator(r *http.Request, change func(tx pgx.Tx, admini
 		if !slices.Contains(administrators, actor) {
 			return server.ErrRoleTooLow
 		}
-		if err := s.checkOwnSession(tx, r); err != nil {
+		if err := s.CheckOwnSession(tx, r); err != nil {
 			return err
 		}
 		return change(tx, administrators)

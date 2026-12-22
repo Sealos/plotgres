@@ -251,6 +251,22 @@ describe("while a question is saved", () => {
     expect(screen.queryByText("Not saved")).toBeNull();
   });
 
+  it("a chart that is changed is still shown after saving it as a table", async () => {
+    keep({ showAs: "chart", chart: { type: "line", x: "day", series: [{ column: "n" }] } });
+    routes["POST /api/connections/c1/run"] = () => ndjson([columnsLine(["day", "date"], ["n", "integer"]), ["2026-01-01", "1"], lastLine]);
+    open(testQuestion());
+    press("Run");
+    await screen.findByText(/^1 row in/);
+    choose("Name and description");
+    fireEvent.change(screen.getByLabelText("Show it as"), { target: { value: "table" } });
+    press("Save question");
+    press("Cancel");
+    fireEvent.change(await screen.findByRole("combobox", { name: "Chart" }), { target: { value: "bar" } });
+    await arrive();
+    press("Save");
+    expect(sent("PUT /api/questions/q1")).toMatchObject([{ visualization: { type: "table" } }, { visualization: { type: "bar" } }]);
+  });
+
   it("the person can leave, and is neither called back nor told of unsaved changes later", async () => {
     const { router, unmount } = open(testQuestion());
     press("Save");
@@ -276,4 +292,28 @@ it("does not call a person back to a new question that they left while it was sa
   });
   expect(onCreated).not.toHaveBeenCalled();
   expect(router.state.location.pathname).toBe("/questions/x");
+});
+
+it("keeps the chosen connection of a new question in the address, for a reload", async () => {
+  sessionStorage.setItem(`${draftKey}new`, JSON.stringify({ sql: "select 2" }));
+  const { router } = open();
+  changeConnection();
+  await waitFor(() => { expect(router.state.location.search).toBe("?connection=c2"); });
+});
+
+it("keeps what was written after a deletion was confirmed", async () => {
+  keep({});
+  let answer: (response: Response) => void = () => undefined;
+  routes["DELETE /api/questions/q1"] = () => new Promise((resolve) => { answer = resolve; });
+  const { router } = open(testQuestion());
+  choose("Delete");
+  press("Delete question");
+  press("Cancel");
+  changeConnection();
+  await act(async () => {
+    answer(new Response(null, { status: 204 }));
+    await new Promise((resolve) => setTimeout(resolve));
+  });
+  expect(router.state.location.pathname).toBe("/questions/x");
+  expect(JSON.parse(sessionStorage.getItem(`${draftKey}q1`) ?? "null")).toMatchObject({ sql: "select 2 as n", connectionId: "c2" });
 });

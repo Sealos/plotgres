@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useSession } from "../session/session";
-import type { Answer, Asked } from "./answer";
+import { type Answer, type Asked, ranFrom } from "./answer";
 import { type Outcome, run, type RunRequest } from "./run";
 
 const nothing: Answer = { execution: { state: "idle" } };
@@ -18,22 +18,31 @@ export function useRun() {
    * can turn the outcome into another answer, such as that before the run.
    */
   const start = useCallback(
-    async (request: RunRequest, about: Asked, finish: (outcome: Outcome) => Answer = (execution) => ({ execution, about })) => {
+    async (request: RunRequest, asked: Asked, finish?: (outcome: Outcome) => Answer) => {
+      let about = asked;
       running.current?.abort();
       const controller = new AbortController();
       running.current = controller;
       const startedAt = performance.now();
       setAnswer({ execution: { state: "running", startedAt }, about });
-      const outcome = await run(api, request, controller.signal, (result) => {
-        if (running.current === controller) {
-          setAnswer({ execution: { state: "running", startedAt, result }, about });
-        }
+      const outcome = await run(api, request, controller.signal, {
+        onSource: (source) => {
+          about = ranFrom(asked, source);
+          if (running.current === controller) {
+            setAnswer({ execution: { state: "running", startedAt }, about });
+          }
+        },
+        onProgress: (result) => {
+          if (running.current === controller) {
+            setAnswer({ execution: { state: "running", startedAt, result }, about });
+          }
+        },
       });
       if (running.current !== controller) {
         return undefined;
       }
       running.current = undefined;
-      setAnswer(finish(outcome));
+      setAnswer(finish?.(outcome) ?? { execution: outcome, about });
       return outcome;
     },
     [api],

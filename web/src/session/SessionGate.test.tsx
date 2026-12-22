@@ -39,7 +39,7 @@ function start(path: string, role: Role, more: Record<string, Handler> = {}) {
     "GET /api/questions": signedIn(() => ({ questions: state.questions.map((question) => summary(questionFor(question) as Question)) })),
     "GET /api/questions/q1": () => {
       const [question] = state.questions;
-      return question === undefined ? missing() : signedIn(() => questionFor(question))(undefined);
+      return question === undefined ? missing() : signedIn(() => questionFor(question))(undefined, new Headers());
     },
     "GET /api/dashboards": signedIn(() => ({ dashboards: [] })),
     "POST /api/connections/c1/run": () => ndjson([columnsLine(["n", "integer"]), ["1"], lastLine]),
@@ -110,9 +110,9 @@ describe("when the role changes", () => {
     state.role = "editor";
     let loaded = false;
     const load = routes["GET /api/questions/q1"];
-    routes["GET /api/questions/q1"] = (body) => {
+    routes["GET /api/questions/q1"] = (body, headers) => {
       loaded = true;
-      return load?.(body) ?? Response.error();
+      return load?.(body, headers) ?? Response.error();
     };
     await comeBack(() => { expect(loaded).toBe(true); });
     await screen.findByText("Not saved");
@@ -178,6 +178,77 @@ describe("answers about the session that arrive late", () => {
       await new Promise((resolve) => setTimeout(resolve));
     });
     expect(screen.queryByRole("dialog", ended)).toBeNull();
+  });
+});
+
+describe("another account in another tab", () => {
+  const bob = { id: "u2", name: "Bob", email: "bob@example.com", role: "editor" };
+
+  it("is found although an old request says that nobody is signed in", async () => {
+    const { routes, router } = start("/questions", "editor", { "POST /api/session": () => Response.json(ada) });
+    await screen.findByRole("link", { name: "Orders" });
+    const dashboards = hold(routes, "GET /api/dashboards");
+    await router.navigate("/dashboards");
+    await waitFor(() => { expect(dashboards.waiting).toHaveLength(1); });
+    const old = dashboards.waiting[0];
+    routes["GET /api/account"] = signInRequired;
+    fireEvent.focus(window);
+    await screen.findByRole("dialog", ended);
+    fireEvent.input(screen.getByLabelText("Password"), { target: { value: "made-up password" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => { expect(screen.queryByRole("dialog", ended)).toBeNull(); });
+
+    const account = hold(routes, "GET /api/account");
+    fireEvent.focus(window);
+    await waitFor(() => { expect(account.waiting).toHaveLength(1); });
+    await act(async () => {
+      old?.(signInRequired());
+      await new Promise((resolve) => setTimeout(resolve));
+    });
+    await account.answer(0, Response.json(bob));
+    expect(await screen.findByRole("button", { name: /Bob/ })).toBeDefined();
+  });
+
+  it("gets nothing that was started before, and is shown", async () => {
+    let signedIn = ada;
+    const otherUser = () => Response.json({ error: { code: "other_user", message: "Someone else has signed in." } }, { status: 409 });
+    const created: string[] = [];
+    const details = { name: "Mine", description: "", refresh_seconds: null };
+    sessionStorage.setItem("plotgres.draft.u1.dashboard.gone", JSON.stringify({ details, cards: [], version: 1 }));
+    const { routes } = start("/dashboards", "editor", {
+      "GET /api/account": () => Response.json(signedIn),
+      "POST /api/dashboards": (_, headers) => {
+        // The server allows a request without the header.
+        if ((headers.get("Plotgres-User-Id") ?? signedIn.id) !== signedIn.id) {
+          return otherUser();
+        }
+        created.push(signedIn.name);
+        return Response.json({ id: "d2", name: "Mine", cards: [] }, { status: 201 });
+      },
+    });
+    const offer = await screen.findByRole("button", { name: "Save as a new dashboard" });
+    const questions = hold(routes, "GET /api/questions");
+    fireEvent.click(offer);
+    await waitFor(() => { expect(questions.waiting).toHaveLength(1); });
+    signedIn = bob;
+    // Also if this tab knows it before the request goes on.
+    fireEvent.focus(window);
+    expect(await screen.findByRole("button", { name: /Bob/ })).toBeDefined();
+    await questions.answer(0, Response.json({ questions: [] }));
+    expect(created).toEqual([]);
+  });
+
+  it("is noticed by the next request, without coming back to the tab", async () => {
+    let signedIn = ada;
+    const { routes, router } = start("/questions", "editor", { "GET /api/account": () => Response.json(signedIn) });
+    await screen.findByRole("link", { name: "Orders" });
+    signedIn = bob;
+    routes["GET /api/dashboards"] = (_, headers) => headers.get("Plotgres-User-Id") === "u2"
+      ? Response.json({ dashboards: [] })
+      : Response.json({ error: { code: "other_user", message: "Someone else has signed in." } }, { status: 409 });
+    await router.navigate("/dashboards");
+    expect(await screen.findByRole("button", { name: /Bob/ })).toBeDefined();
+    expect(await screen.findByText("No dashboards yet")).toBeDefined();
   });
 });
 

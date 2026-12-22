@@ -33,7 +33,7 @@ describe("running cards", () => {
     const waiting: ((response: Response) => void)[] = [];
     vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => { waiting.push(resolve); })));
     const { result } = renderHook(() => useCardRuns(), { wrapper: Signed });
-    const jobs = Array.from({ length: 7 }, (_, index) => ({ key: String(index), path: `/${String(index)}`, body: {}, about }));
+    const jobs = Array.from({ length: 7 }, (_, index) => ({ key: String(index), path: `/${String(index)}`, body: {}, question: testQuestion() }));
     act(() => { result.current.start(jobs); });
     expect(waiting).toHaveLength(parallelCards);
     expect(result.current.running).toBe(true);
@@ -54,7 +54,7 @@ describe("running cards", () => {
   it("keeps the last answer while it refreshes", async () => {
     vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(ndjson([columnsLine(["n", "integer"]), ["1"], lastLine]))));
     const { result } = renderHook(() => useCardRuns(), { wrapper: Signed });
-    const job = { key: "a", path: "/a", body: {}, about };
+    const job = { key: "a", path: "/a", body: {}, question: testQuestion() };
     act(() => { result.current.start([job]); });
     expect(result.current.runs.get("a")).toMatchObject({ refreshing: true, execution: { state: "running" } });
     await waitFor(() => { expect(result.current.running).toBe(false); });
@@ -87,7 +87,7 @@ it("refreshes again after each refresh, but not while it runs or nobody looks", 
 });
 
 it("shows every card, also what cannot be shown", () => {
-  const runs = new Map([["a", { about, refreshing: false, execution: { state: "failed" as const, error: { message: "division by zero" } } }]]);
+  const runs = new Map([["a", { about, question: testQuestion(), refreshing: false, execution: { state: "failed" as const, error: { message: "division by zero" } } }]]);
   render(<MemoryRouter><DashboardView cards={[deleted, text, hidden, ready]} runs={runs} /></MemoryRouter>);
   // In reading order, whatever the order of the answer.
   expect(screen.getAllByRole("region").map((card) => card.getAttribute("aria-label"))).toEqual(["Orders", "No access", "Text", "Question deleted"]);

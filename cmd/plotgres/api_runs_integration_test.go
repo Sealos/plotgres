@@ -357,9 +357,24 @@ func TestRunSavedQuestionAndCard(t *testing.T) {
 		viewer.send("POST", path, object{"values": object{"n": nil}}).wantError(http.StatusUnprocessableEntity, "parameter_required")
 		viewer.send("POST", path, object{"values": object{"x": "1"}}).wantError(http.StatusUnprocessableEntity, "unknown_parameter")
 	}
+	if r := a.admin.run(id, "SELECT 1"); r.source != nil {
+		t.Errorf("SQL that is not saved has the source %v", r.source)
+	}
 	entry := viewer.history("/api/executions")[0]
 	if entry["question"].(object)["name"] != "Doubled" || entry["connection"].(object)["name"] != "Shop" || entry["sql"] != nil {
 		t.Errorf("history = %v", entry)
+	}
+	// The answer names what ran, whatever the client knew, and also if it failed.
+	moved := a.connection()
+	a.grant(moved, viewer, access.View)
+	for i, sql := range []string{"SELECT 1 FROM generate_series(1, 2)", "SELECT 1 / 0"} {
+		a.admin.send("PUT", "/api/questions/"+question, questionOn(moved, sql, "version", i+1)).want(http.StatusOK)
+		for _, path := range []string{"/api/questions/" + question + "/run", card} {
+			r := parse(t, viewer.send("POST", path, object{}).want(http.StatusOK).body)
+			if r.source["connection_id"] != moved || r.source["question_version"] != float64(i+2) {
+				t.Errorf("%s: the source of version %d is %v", path, i+2, r.source)
+			}
+		}
 	}
 	// A card belongs to its dashboard only.
 	other := a.dashboard()

@@ -72,6 +72,7 @@ func (s *Service) Close() {
 type job struct {
 	connectionID string
 	questionID   *string
+	version      int // of the question
 	dashboardID  string
 	name         string // of the exported file
 	kind         questions.Kind
@@ -176,7 +177,7 @@ func (s *Service) saved(r *http.Request, values parameters.Values, find func(pgx
 		return job{}, false, err
 	}
 	j := job{
-		connectionID: q.Connection.ID, questionID: &q.ID, name: q.Name, kind: q.Kind, sql: *q.SQL,
+		connectionID: q.Connection.ID, questionID: &q.ID, version: q.Version, name: q.Name, kind: q.Kind, sql: *q.SQL,
 		showSQL: level.Allows(q.Kind.Editing()),
 	}
 	template, err := parameters.Parse(j.sql)
@@ -200,7 +201,7 @@ type output interface {
 func (s *Service) stream(w http.ResponseWriter, r *http.Request, j job) {
 	b := newBatches(w)
 	defer b.end() // Also after a panic, nothing may be sent once this returns.
-	s.run(w, r, j, b, &ndjson{w: w, batches: b}, nil)
+	s.run(w, r, j, b, &ndjson{w: w, batches: b, job: j}, nil)
 }
 
 func (s *Service) exportCSV(w http.ResponseWriter, r *http.Request, j job) {

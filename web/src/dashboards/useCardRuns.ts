@@ -3,8 +3,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Question } from "../api/types";
 import { useSession } from "../session/session";
 import type { Execution } from "../workspace/execution";
-import { type Asked, outdatedBy } from "../runs/answer";
-import { type RunRequest, run } from "../runs/run";
+import { type Asked, outdatedBy, ranFrom } from "../runs/answer";
+import { type Outcome, type RunRequest, run } from "../runs/run";
 
 /**
  * Browsers open six connections to a server, and Plotgres runs six queries of a
@@ -15,19 +15,26 @@ export const parallelCards = 4;
 export interface CardJob extends RunRequest {
   /** Identifies the card. */
   key: string;
-  about: Asked;
+  /** As this page knows it. */
+  question: Question;
 }
 
 /** The last answer, which stays while the card is refreshed. */
 export interface CardRun {
   execution: Execution;
   about: Asked;
+  /** The one that ran, loaded again if it was newer than what the page knew. */
+  question: Question;
   refreshing: boolean;
 }
 
 /** What a card asks: its question with the default values. */
 export const askedBy = ({ connection, version }: Pick<Question, "connection" | "version">): Asked =>
   ({ connectionId: connection.id, query: version, values: {} });
+
+/** The question that a card shows: its own, or that of its answer if it is newer. */
+export const newestQuestion = (question: Question, run: CardRun | undefined): Question =>
+  run?.question.id === question.id && run.question.version > question.version ? run.question : question;
 
 /** A run without its answer, if that is about another version of the question or another connection. */
 export const runFor = (run: CardRun | undefined, question: Question): CardRun | undefined =>
@@ -54,6 +61,23 @@ export function useCardRuns() {
     };
   }, []);
 
+  /** Runs a card. The rows count only together with the question that they answer. */
+  const runCard = useCallback(async ({ question, path, body }: CardJob, signal: AbortSignal): Promise<Omit<CardRun, "refreshing">> => {
+    const asked = askedBy(question);
+    let about = asked;
+    const execution = await run(api, { path, body }, signal, { onSource: (source) => { about = ranFrom(asked, source); } });
+    if (about.query === asked.query || signal.aborted) {
+      return { execution, about, question };
+    }
+    const changed: Outcome = { state: "failed", error: { message: "The question of this card was changed just now. Refresh to see its answer." } };
+    try {
+      const newer = await api.request<Question>(`/api/questions/${question.id}`, { signal });
+      return newer.version === about.query ? { execution, about, question: newer } : { execution: changed, about: askedBy(newer), question: newer };
+    } catch {
+      return { execution: changed, about: asked, question };
+    }
+  }, [api]);
+
   const start = useCallback(
     (jobs: readonly CardJob[]) => {
       const { queue } = work.current;
@@ -72,8 +96,8 @@ export function useCardRuns() {
       const startedAt = performance.now();
       setRuns((before) => {
         const next = new Map(before);
-        for (const { key, about } of jobs) {
-          next.set(key, { ...(before.get(key) ?? { execution: { state: "running", startedAt }, about }), refreshing: true });
+        for (const { key, question } of jobs) {
+          next.set(key, { ...(before.get(key) ?? { execution: { state: "running", startedAt }, about: askedBy(question), question }), refreshing: true });
         }
         return next;
       });
@@ -84,10 +108,10 @@ export function useCardRuns() {
           return;
         }
         work.current.active++;
-        void run(api, job, job.controller.signal).then((execution) => {
+        void runCard(job, job.controller.signal).then((answer) => {
           work.current.active--;
           if (latest.current.get(job.key) === job.controller) {
-            setRuns((before) => new Map(before).set(job.key, { execution, about: job.about, refreshing: false }));
+            setRuns((before) => new Map(before).set(job.key, { ...answer, refreshing: false }));
             setFinishedAt(Date.now());
           }
           runNext();
@@ -96,7 +120,7 @@ export function useCardRuns() {
       };
       runNext();
     },
-    [api],
+    [runCard],
   );
 
   /** Ends the runs of cards that are not shown any more, and forgets their answers. */

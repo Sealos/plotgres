@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { describeError, toFormErrors } from "../api/failures";
 import type { Account, OwnSession } from "../api/types";
 import { useResource } from "../api/useResource";
+import { holdFocus, settle } from "../app/late";
 import { PageSection } from "../app/PageSection";
 import { ResourceView } from "../app/ResourceView";
 import { exactTime } from "../app/time";
@@ -41,10 +42,14 @@ function NameForm() {
   const [pending, setPending] = useState(false);
   const [errors, setErrors] = useState<FormErrors>();
 
-  async function save(name: string) {
+  const [values, setValues] = useState({ name: user.name });
+
+  async function save() {
     setPending(true);
     try {
-      userChanged(await api.request<Account>("/api/account", { method: "PATCH", body: { name } }));
+      const saved = await api.request<Account>("/api/account", { method: "PATCH", body: { name: values.name.trim() } });
+      userChanged(saved);
+      setValues((current) => settle(current, values, { name: saved.name }));
       setErrors(undefined);
       toast("success", "Your name was saved.");
     } catch (error) {
@@ -58,13 +63,14 @@ function NameForm() {
       pending={pending}
       errors={errors}
       validate={(values) => requireFields(values, { name: "Enter your name." })}
-      onSubmit={(values) => { void save(textOf(values, "name").trim()); }}
+      onSubmit={() => { void save(); }}
     >
       <TextField
         name="name"
         label="Your name"
         autoComplete="name"
-        defaultValue={user.name}
+        value={values.name}
+        onChange={({ target }) => { setValues({ name: target.value }); }}
         hint="An administrator can change your email and your role."
       />
       <div><Button type="submit" pending={pending}>Save name</Button></div>
@@ -77,20 +83,18 @@ function PasswordForm({ onChanged }: { onChanged: () => void }) {
   const toast = useToast();
   const [pending, setPending] = useState(false);
   const [errors, setErrors] = useState<FormErrors>();
-  const [current, setCurrent] = useState("");
-  const [next, setNext] = useState("");
+  const [values, setValues] = useState({ current: "", next: "" });
 
   async function change() {
     setPending(true);
     try {
       await api.request("/api/account/password", {
         method: "PUT",
-        body: { current_password: current, new_password: next },
+        body: { current_password: values.current, new_password: values.next },
       });
       setErrors(undefined);
       // Empty again, except for what was typed meanwhile.
-      setCurrent((typed) => (typed === current ? "" : typed));
-      setNext((typed) => (typed === next ? "" : typed));
+      setValues((current) => settle(current, values, { current: "", next: "" }));
       toast("success", "Password changed. Other browsers were signed out.");
       onChanged();
     } catch (error) {
@@ -116,15 +120,15 @@ function PasswordForm({ onChanged }: { onChanged: () => void }) {
         name="current"
         label="Current password"
         autoComplete="current-password"
-        value={current}
-        onChange={({ target }) => { setCurrent(target.value); }}
+        value={values.current}
+        onChange={({ target }) => { setValues((typed) => ({ ...typed, current: target.value })); }}
       />
       <PasswordField
         name="new"
         label="New password"
         autoComplete="new-password"
-        value={next}
-        onChange={({ target }) => { setNext(target.value); }}
+        value={values.next}
+        onChange={({ target }) => { setValues((typed) => ({ ...typed, next: target.value })); }}
         hint={`At least ${String(minPasswordLength)} characters.`}
       />
       <div><Button type="submit" pending={pending}>Change password</Button></div>
@@ -139,6 +143,7 @@ function Sessions({ sessions }: { sessions: ReturnType<typeof useResource<{ sess
   const region = useRef<HTMLElement>(null);
 
   async function end(path: string, success: string) {
+    const moveFocus = holdFocus();
     setPending(true);
     try {
       await api.request(path, { method: "DELETE" });
@@ -149,7 +154,7 @@ function Sessions({ sessions }: { sessions: ReturnType<typeof useResource<{ sess
     setPending(false);
     sessions.reload();
     // The button that was pressed goes away.
-    region.current?.focus();
+    moveFocus(region.current);
   }
 
   return (

@@ -5,13 +5,13 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { Card, Dashboard, Question } from "../api/types";
 import { routes as pages } from "../routes";
 import { clearDrafts, draftNames } from "../session/drafts";
-import { columnsLine, lastLine, ndjson, testQuestion } from "../test/api";
-import { type Handler, serve } from "../test/server";
+import { columnsLine, lastLine, ndjson, sourceLine, testQuestion } from "../test/api";
+import { type Handler, serve, signInRequired } from "../test/server";
 
 const place = { x: 0, y: 0, width: 6, height: 4 };
 const text: Card = { ...place, id: "t", kind: "text", status: "ready", title: "Note", body: "Paid orders" };
 const asking = (question: Question): Card => ({ ...place, y: 4, id: "a", kind: "question", status: "ready", title: "", question });
-const rows = (value: string) => ndjson([columnsLine(["n", "integer"]), [value], lastLine]);
+const rows = (value: string, version = 3) => ndjson([sourceLine(version), columnsLine(["n", "integer"]), [value], lastLine]);
 const missing = () => Response.json({ error: { code: "not_found", message: "Nothing here." } }, { status: 404 });
 const settled = () => act(async () => { await new Promise((resolve) => setTimeout(resolve)); });
 
@@ -74,8 +74,56 @@ describe("answers of cards", () => {
     expect(within(card).queryByRole("grid")).toBeNull();
     await settled();
     expect(within(card).queryByRole("grid")).toBeNull();
-    answer(rows("3"));
+    answer(rows("3", 4));
     expect(await within(card).findByRole("grid")).toBeDefined();
+  });
+
+  const january = asking(testQuestion({ name: "January" }));
+  const february = testQuestion({ name: "February", version: 4 });
+
+  it("come with the name of the version that ran, also in a restored draft", async () => {
+    const routes = {
+      "POST /api/dashboards/d1/cards/a/run": () => rows("2", 4),
+      "GET /api/questions/q1": () => Response.json(february),
+    };
+    const first = start("/dashboards/d1", routes, [january, text]);
+    expect(await within(await first.findByRole("region", { name: "February" })).findByRole("grid")).toBeDefined();
+    expect(screen.getByRole("link", { name: "February" })).toBeDefined();
+    await first.router.navigate("/dashboards/d1/edit");
+    await rename("Mine");
+    first.unmount();
+    start("/dashboards/d1/edit", routes, [asking(february), text]);
+    expect(await screen.findByRole("button", { name: "Move February" })).toBeDefined();
+    expect(screen.queryByText("January")).toBeNull();
+  });
+
+  it("are not shown if the version that ran cannot be loaded", async () => {
+    start("/dashboards/d1", {
+      "POST /api/dashboards/d1/cards/a/run": () => rows("2", 4),
+      "GET /api/questions/q1": () => Response.json({ error: { code: "internal_error", message: "No." } }, { status: 500 }),
+    }, [january]);
+    expect(await screen.findByText(/The question of this card was changed just now/)).toBeDefined();
+    expect(screen.queryByRole("grid")).toBeNull();
+  });
+
+  it("are not waited for once this person may not see the card any more", async () => {
+    const { state, dashboard, routes } = start("/dashboards/d1", {}, [january]);
+    await screen.findByRole("grid");
+    routes["POST /api/dashboards/d1/cards/a/run"] = () => new Promise(() => undefined);
+    state.dashboard = { ...dashboard, cards: [{ ...place, y: 4, id: "a", kind: "question", status: "no_access" }] };
+    const hidden = state.dashboard;
+    routes["GET /api/dashboards/d1"] = () => Response.json(dashboard);
+    // The card runs, and then a sign-in in another tab loads the dashboard again.
+    press("Refresh");
+    await settled();
+    routes["GET /api/dashboards/d1"] = () => Response.json(hidden);
+    routes["GET /api/account"] = signInRequired;
+    fireEvent.focus(window);
+    await screen.findByRole("dialog", { name: "Your session has ended" });
+    routes["GET /api/account"] = () => Response.json({ id: "u1", name: "Ada", email: "ada@example.com", role: "editor" });
+    fireEvent.focus(window);
+    await screen.findByRole("region", { name: "No access" });
+    await waitFor(() => { expect(screen.getByRole("button", { name: "Refresh" }).getAttribute("aria-busy")).toBeNull(); });
   });
 
   it("are not waited for once their card was discarded", async () => {
@@ -230,6 +278,7 @@ describe("unsaved changes of a dashboard", () => {
     first.unmount();
     start("/dashboards/d1/edit", {
       "GET /api/questions/q1": () => Response.json(testQuestion({ name: "Orders today", version: 4 })),
+      "POST /api/questions/q1/run": () => rows("7", 4),
       "GET /api/questions/q8": () => Response.json(testQuestion({ id: "q8", name: "Removed" })),
       "POST /api/questions/q8/run": () => rows("8"),
     });
@@ -248,9 +297,39 @@ describe("unsaved changes of a dashboard", () => {
       fireEvent.focus(window);
       expect(screen.getByRole("region", mine)).toBeDefined();
     });
+    state.dashboard = { ...dashboard, name: "Mine", version: 2 };
+    answer(Response.json(state.dashboard));
+    await waitFor(() => { expect(screen.queryByRole("region", mine)).toBeNull(); });
+    expect(draftNames("u1")).toEqual([]);
+  });
+
+  it("survive the deletion that this person confirmed before", async () => {
+    let answer: (response: Response) => void = () => undefined;
+    const { state, router } = start("/dashboards/d1", { "DELETE /api/dashboards/d1": () => new Promise((resolve) => { answer = resolve; }) });
+    fireEvent.click(await screen.findByRole("button", { name: "More for this dashboard" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+    press("Delete dashboard");
+    press("Cancel");
+    await router.navigate("/dashboards/d1/edit");
+    await rename("Mine");
+    state.dashboard = undefined;
+    answer(new Response(null, { status: 204 }));
+    expect(await screen.findByRole("region", mine)).toBeDefined();
+  });
+
+  it("keep their previews when an earlier save arrives", async () => {
+    let answer: (response: Response) => void = () => undefined;
+    const { dashboard, router } = start("/dashboards/d1/edit", { "PUT /api/dashboards/d1": () => new Promise((resolve) => { answer = resolve; }) });
+    await rename("Mine");
+    press("Save");
+    void router.navigate("/dashboards/d1");
+    fireEvent.click(await screen.findByRole("button", { name: "Discard changes" }));
+    fireEvent.click(await screen.findByRole("link", { name: "Edit" }));
+    await addQuestion();
+    await screen.findByRole("grid");
     answer(Response.json({ ...dashboard, name: "Mine", version: 2 }));
     await settled();
-    expect(draftNames("u1")).toEqual([]);
+    expect(screen.getByRole("grid")).toBeDefined();
   });
 
   it("do not call a person back who left while it was saved", async () => {

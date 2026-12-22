@@ -1,8 +1,8 @@
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import type { Question } from "../api/types";
 import { ParameterInputs } from "../editor/Parameters";
-import { answerFor } from "../runs/answer";
+import { answerFor, outdatedBy } from "../runs/answer";
 import { useExport } from "../runs/useExport";
 import { useRun } from "../runs/useRun";
 import { type ParameterInput, resolveParameters } from "../sql/parameters";
@@ -13,8 +13,20 @@ import { ChartPane } from "./ChartPane";
 import { toDeclaration } from "./draft";
 import { toChartSpec } from "./visualization";
 
+const parameterRefusals = new Set(["unknown_parameter", "parameter_required", "invalid_parameter_value"]);
+
 /** The answer of a question, for people who may run it but not see or change its SQL. */
-export function QuestionView({ question, notice }: { question: Question; /** Above the answer. */ notice?: ReactNode }) {
+export function QuestionView({
+  question,
+  onNewer,
+  notice,
+}: {
+  question: Question;
+  /** Called when a newer version ran than this one, to load it. */
+  onNewer: () => void;
+  /** Above the answer. */
+  notice?: ReactNode;
+}) {
   usePageTitle(question.name);
   const { answer, start, cancel } = useRun();
   const { exporting, start: startExport } = useExport();
@@ -29,19 +41,26 @@ export function QuestionView({ question, notice }: { question: Question; /** Abo
   });
   // Only on this screen: nothing here is saved.
   const [chart, setChart] = useState(() => toChartSpec(question.visualization));
+  const [view, setView] = useState<ResultView>(chart === undefined ? "table" : "chart");
   const [loaded, setLoaded] = useState(question);
   if (loaded !== question) {
     // It was loaded again, for example after signing in again, so it also runs again.
     setLoaded(question);
     if (loaded.version !== question.version) {
-      setChart(toChartSpec(question.visualization));
+      const next = toChartSpec(question.visualization);
+      setChart(next);
+      if ((next === undefined) !== (toChartSpec(loaded.visualization) === undefined)) {
+        setView(next === undefined ? "table" : "chart");
+      }
     }
     const resolved = resolveParameters(declarations, values);
-    if (resolved.ok) {
+    // Unless it was loaded because its answer is already here, whatever was typed meanwhile.
+    const answered =
+      loaded.version !== question.version && answer.about !== undefined && outdatedBy(answer.about, source) === undefined;
+    if (resolved.ok && !answered) {
       setAsked({ ...source, values: resolved.values });
     }
   }
-  const [view, setView] = useState<ResultView>(chart === undefined ? "table" : "chart");
   const path = `/api/questions/${question.id}`;
 
   useEffect(() => {
@@ -49,6 +68,21 @@ export function QuestionView({ question, notice }: { question: Question; /** Abo
       void start({ path: `${path}/run`, body: { values: asked.values } }, asked);
     }
   }, [asked, path, start]);
+  const ran = answer.about?.query;
+  const isNewer = typeof ran === "number" && ran > question.version;
+  // This page only sends values that its version takes, so another one has other parameters.
+  const refusal = answer.execution.state === "failed" ? answer.execution.error.refusal : undefined;
+  const hasOtherParameters = refusal !== undefined && parameterRefusals.has(refusal);
+  /** The version that was loaded again for its parameters, which happens once. */
+  const reloaded = useRef<number>(undefined);
+  useEffect(() => {
+    if (isNewer) {
+      onNewer();
+    } else if (hasOtherParameters && reloaded.current !== question.version) {
+      reloaded.current = question.version;
+      onNewer();
+    }
+  }, [isNewer, ran, hasOtherParameters, question.version, onNewer]);
   const { execution, outdated } = answerFor(answer, { ...source, declarations, values });
 
   const withValues = (send: (body: { values: Readonly<Record<string, string | null>> }) => void) => {

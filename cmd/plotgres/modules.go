@@ -45,9 +45,10 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 		return nil, err
 	}
 	db := metadata.Pool()
+	authentication := auth.New(db, logger, cfg.PublicOrigin)
 	m := &modules{
-		authentication: auth.New(db, logger, cfg.PublicOrigin),
-		connections:    connections.New(db, logger, keys, queries),
+		authentication: authentication,
+		connections:    connections.New(db, logger, keys, queries, authentication.CheckOwnSession),
 		questions:      questions.New(db, logger),
 		dashboards:     dashboards.New(db, logger),
 	}

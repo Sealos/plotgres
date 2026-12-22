@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
-import { useLocation, useNavigate } from "react-router";
+import { useLocation } from "react-router";
 
 import { createApiClient } from "../api/client";
 import type { ApiError } from "../api/errors";
 import { isAborted } from "../api/errors";
 import { describeError, toApiError, toFormErrors } from "../api/failures";
+import { useLatest, usePageNavigate } from "../app/late";
 import { LinkButton } from "../app/LinkButton";
 import { EntryLayout } from "../screens/EntryLayout";
 import { minPasswordLength, passwordProblem } from "../screens/passwords";
-import { Button, ErrorState, Form, type FormErrors, LoadingState, PasswordField, textOf } from "../ui";
+import { Button, ErrorState, Form, type FormErrors, FormFields, LoadingState, PasswordField, textOf } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 
 interface Owner {
@@ -33,7 +34,8 @@ export function ChoosePasswordPage() {
 }
 
 function ChoosePassword({ token }: { token: string }) {
-  const navigate = useNavigate();
+  const navigate = usePageNavigate();
+  const checks = useLatest();
   const api = useMemo(() => createApiClient({ onSignedOut: () => undefined }), []);
   const [status, setStatus] = useState<Status>(token === "" ? { state: "invalid" } : { state: "checking" });
   const [attempt, setAttempt] = useState(0);
@@ -44,17 +46,21 @@ function ChoosePassword({ token }: { token: string }) {
     if (token === "") {
       return;
     }
-    const controller = new AbortController();
-    api.request<Owner>("/api/password-link/check", { method: "POST", body: { token }, signal: controller.signal }).then(
-      (owner) => { setStatus({ state: "valid", owner }); },
+    const signal = checks.begin();
+    api.request<Owner>("/api/password-link/check", { method: "POST", body: { token }, signal }).then(
+      (owner) => {
+        if (!signal.aborted) {
+          setStatus({ state: "valid", owner });
+        }
+      },
       (error: unknown) => {
-        if (!isAborted(error, controller.signal)) {
+        if (!isAborted(error, signal)) {
           setStatus(isInvalid(error) ? { state: "invalid" } : { state: "unknown", error: toApiError(error) });
         }
       },
     );
-    return () => { controller.abort(); };
-  }, [api, token, attempt]);
+    return checks.stop;
+  }, [api, checks, token, attempt]);
 
   async function choose(owner: Owner, password: string) {
     setPending(true);
@@ -133,12 +139,14 @@ function ChoosePassword({ token }: { token: string }) {
           >
             {/* Tells password managers which account it is. */}
             <input type="text" autoComplete="username" value={owner.email} readOnly hidden />
-            <PasswordField
-              name="password"
-              label="New password"
-              autoComplete="new-password"
-              hint={`At least ${String(minPasswordLength)} characters. A few unrelated words work well.`}
-            />
+            <FormFields saving={pending}>
+              <PasswordField
+                name="password"
+                label="New password"
+                autoComplete="new-password"
+                hint={`At least ${String(minPasswordLength)} characters. A few unrelated words work well.`}
+              />
+            </FormFields>
             <Button type="submit" variant="primary" pending={pending}>Save password</Button>
           </Form>
         </EntryLayout>

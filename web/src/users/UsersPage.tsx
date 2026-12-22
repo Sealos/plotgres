@@ -15,7 +15,7 @@ import { Button, EmptyState, ListTable } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 import { AddUserDialog } from "./AddUserDialog";
 import { type NewPasswordLink, PasswordLinkDialog } from "./PasswordLinkDialog";
-import { UserStatus } from "./users";
+import { startPage, UserStatus } from "./users";
 import styles from "./users.module.css";
 
 export function UsersPage() {
@@ -33,7 +33,7 @@ function Users({ ownId }: { ownId: string }) {
   return (
     <>
       <PageHeader title="Users" actions={<Button icon="plus" onClick={() => { setAdding(true); }}>Add user</Button>} />
-      <ResourceView resource={users} loading="Loading the users" failed="The users could not be loaded">
+      <ResourceView resource={users} loading="Loading the users" failed="The users could not be loaded" back={startPage}>
         {({ users: items }) => {
           const found = items.filter(({ name, email, role }) => matches(search, name, email, roleNames[role]));
           return (
@@ -75,10 +75,13 @@ function Users({ ownId }: { ownId: string }) {
         open={adding}
         onClose={() => { setAdding(false); }}
         onAdded={(link) => {
-          setAdding(false);
-          setCreated(link);
+          if (link !== undefined) {
+            setAdding(false);
+            setCreated(link);
+          }
           users.reload();
         }}
+        onRefused={users.fail}
       />
       <PasswordLinkDialog created={created} onClose={() => { setCreated(undefined); }} />
     </>
