@@ -58,7 +58,8 @@ func (c *Compiler) MayRebuild(connectionID, sql string) bool {
 	return !tried
 }
 
-// NotRebuilt notes that PostgreSQL also refused the SQL that a new schema gave.
+// NotRebuilt notes that reading the schema again did not help: PostgreSQL also refused the
+// SQL that it gave, or there was none.
 func (c *Compiler) NotRebuilt(connectionID, sql string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

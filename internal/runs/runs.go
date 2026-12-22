@@ -320,6 +320,9 @@ func (s *Service) run(w http.ResponseWriter, r *http.Request, j job, b *batches,
 		// The schema in memory was older than the change that PostgreSQL noticed.
 		if next, buildErr := j.rebuild(); buildErr != nil {
 			err = buildErr
+			if ctx.Err() == nil {
+				s.compiler.NotRebuilt(j.connectionID, j.sql)
+			}
 		} else {
 			statement, summary, err = tryStatements(ctx, execution, request, []parameters.Statement{next.Statement}, out)
 			if isOutdated(err) {
