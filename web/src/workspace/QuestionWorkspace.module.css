@@ -13,45 +13,47 @@
   gap: var(--space-2);
   min-height: var(--bar);
   padding: 0.25rem var(--space-3) 0.25rem var(--space-1);
-  border-bottom: 1px solid var(--color-border);
-  background: var(--color-background);
 }
 
 .title {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: var(--space-3);
+  flex: 1 1 0 !important;
   min-width: 0;
-  white-space: nowrap;
-}
-
-/* Without the button for the schema. */
-.title:first-child {
-  padding-left: var(--space-3);
 }
 
 .title h1 {
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.title > span {
+/* In the line of tabs, the tab is the title that is seen. */
+@media (width >= 48rem) {
+  .title:not(.toolbar > *) h1 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+}
+
+.subtitle {
   flex: none;
   color: var(--color-text-muted);
-  font-size: var(--text-label);
-}
-
-.actions {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: var(--space-1);
 }
 
 .run {
-  min-width: 6.5rem;
-  margin-left: 0.125rem;
+  flex: none;
+  min-width: 5.5rem;
+}
+
+/* What the shell shows beside the page. */
+.column {
+  display: flex;
+  height: 100%;
+}
+
+.column .browser {
+  max-width: none;
 }
 
 .panes {
@@ -75,24 +77,31 @@
   min-height: 0;
 }
 
+/* As high as the line of tabs beside it. */
 .choice {
   display: flex;
   flex: none;
+  align-items: center;
   gap: 2px;
-  margin: var(--space-2);
-  padding: 2px;
-  border-radius: var(--radius-control);
-  background: var(--color-strip);
+  height: var(--bar);
+  padding: 0 var(--space-2);
+}
+
+.heading {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: var(--bar);
+  padding: 0 var(--space-4);
 }
 
 .choice button {
   flex: 1;
-  height: 1.5rem;
+  height: var(--control-height);
   border: 0;
   border-radius: var(--radius-control);
   background: none;
   color: var(--color-text-muted);
-  font-size: var(--text-label);
   font-weight: 550;
   cursor: pointer;
   transition:
@@ -105,9 +114,8 @@
 }
 
 .choice button[aria-selected="true"] {
-  background: var(--color-raised);
+  background: var(--color-control);
   color: var(--color-text);
-  font-weight: 650;
 }
 
 .browserSplitter {
@@ -125,8 +133,32 @@
 }
 
 .editor {
+  display: flex;
   flex: 0 1 auto;
-  min-height: 4rem;
+  flex-direction: column;
+  min-height: 7rem;
+}
+
+.text {
+  flex: 1;
+  min-height: 0;
+}
+
+/* The seam between a query and its answer. */
+.runBar {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3) 0.625rem;
+}
+
+.tools {
+  display: flex;
+  gap: 2px;
+  margin-left: var(--space-1);
 }
 
 .parameters {
@@ -134,7 +166,6 @@
   max-height: 40%;
   padding: var(--space-2) var(--space-3);
   border-bottom: 1px solid var(--color-border);
-  background: var(--color-sunken);
   overflow: auto;
 }
 
@@ -162,8 +193,28 @@
   padding: 0;
 }
 
+.about {
+  display: flex;
+  align-items: center;
+  justify-content: end;
+  gap: var(--space-2);
+  min-width: 0;
+  padding-right: var(--space-2);
+}
+
+/* Rows of the run before, until the new ones are there. */
+.earlier {
+  height: 100%;
+  animation: dim 200ms 150ms forwards;
+}
+
+@keyframes dim {
+  to {
+    opacity: 0.45;
+  }
+}
+
 .status {
-  padding-right: var(--space-3);
   overflow: hidden;
   color: var(--color-text-muted);
   font-size: var(--text-label);
@@ -180,7 +231,6 @@
 
 .outlinedPane {
   flex: none;
-  border-right: 1px solid var(--color-border);
   background: var(--color-sunken);
 }
 
@@ -195,26 +245,14 @@
     flex-wrap: wrap;
   }
 
-  .actions {
-    flex: 1 1 100%;
-    flex-wrap: wrap;
-    justify-content: end;
-    padding-left: var(--space-1);
-  }
-
-  /* All of them in one line, still as high as a finger needs. */
-  .actions button[aria-label] {
-    width: 2.125rem;
-  }
-
-  .run {
-    flex: 1;
-    min-width: 4.5rem;
+  .runBar {
+    overflow-x: auto;
+    scrollbar-width: none;
   }
 
   .browser {
     position: absolute;
-    z-index: 2;
+    z-index: 4;
     inset: 0;
     width: auto !important;
     max-width: none;

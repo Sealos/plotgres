@@ -32,13 +32,30 @@
 }
 
 .option {
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--space-3);
   min-height: 2rem;
   padding: 0 var(--space-3);
+  border-radius: var(--radius-control);
   color: var(--color-text);
   cursor: pointer;
+}
+
+/* The name of the group that begins here, which is no option. */
+.option[data-group] {
+  margin-top: 1.75rem;
+}
+
+.option[data-group]::before {
+  position: absolute;
+  bottom: 100%;
+  left: var(--space-3);
+  color: var(--color-text-muted);
+  font-size: var(--text-small);
+  line-height: 1.625rem;
+  content: attr(data-group);
 }
 
 .option > svg {

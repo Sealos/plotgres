@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import type { Question } from "../api/types";
 import { DeleteDialog } from "../app/DeleteDialog";
 import { usePageNavigate } from "../app/late";
-import { Badge, IconButton, Menu, MenuItem } from "../ui";
+import { Icon, IconButton, Menu, MenuItem } from "../ui";
 import type { ResultView } from "../workspace/QuestionWorkspace";
 import { ConflictDialog } from "./ConflictDialog";
 import type { Draft } from "./draft";
@@ -12,9 +12,9 @@ import styles from "./QuestionControls.module.css";
 import type { QuestionDraft } from "./useQuestionDraft";
 import type { NamedChartSpec } from "./visualization";
 
-/** Which database is asked, and whether something is not saved. */
+/** Which database is asked. */
 export function QuestionSubtitle<D extends Draft>({ editing, onChange }: { editing: QuestionDraft<D>; onChange: (id: string) => void }) {
-  const { connection, connections, changed } = editing;
+  const { connection, connections } = editing;
   return (
     <span className={styles.subtitle}>
       <select
@@ -27,7 +27,7 @@ export function QuestionSubtitle<D extends Draft>({ editing, onChange }: { editi
         {connection === undefined && <option value="" disabled>Choose a connection</option>}
         {connections.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
       </select>
-      {changed && <Badge tone="accent">Not saved</Badge>}
+      <Icon name="chevron-down" size={12} />
     </span>
   );
 }

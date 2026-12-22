@@ -1,6 +1,6 @@
 import { Link, type LinkProps } from "react-router";
 
-import { buttonClass, Icon, type IconName, Kbd } from "../ui";
+import { buttonClass, Hint, Icon, type IconName } from "../ui";
 
 /** Goes somewhere, and looks like a button. */
 export function LinkButton({
@@ -14,7 +14,7 @@ export function LinkButton({
     <Link {...props} className={buttonClass(variant)}>
       {icon !== undefined && <Icon name={icon} />}
       {children}
-      {keys !== undefined && <Kbd keys={keys} />}
+      {keys !== undefined && <Hint keys={keys} />}
     </Link>
   );
 }

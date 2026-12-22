@@ -1,10 +1,9 @@
-import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 
 import type { ResultSet } from "../results/resultSet";
 import { Badge, cx, EmptyState, ErrorBoundary, IconButton, LoadingState } from "../ui";
 import styles from "./Chart.module.css";
 import { type ChartSpec, type ColorSlot, isBlank, percentage, prepareChart } from "./model";
-import { labelledRadius } from "./pieLabels";
 
 const ChartCanvas = lazy(() => import("./ChartCanvas"));
 const ResultsTable = lazy(async () => ({ default: (await import("../results/ResultsTable")).ResultsTable }));
@@ -44,22 +43,7 @@ export function Chart({ result, spec, label }: ChartProps) {
     [entries, switchedOff],
   );
 
-  // Measured with everything around the drawing. Otherwise the legend, which takes a part of
-  // the height, would decide about itself.
-  const figure = useRef<HTMLElement>(null);
-  const [size, setSize] = useState({ width: 0, height: 0 });
-  useLayoutEffect(() => {
-    const element = figure.current;
-    if (element === null) {
-      return;
-    }
-    const observer = new ResizeObserver(() => { setSize({ width: element.clientWidth, height: element.clientHeight }); });
-    observer.observe(element);
-    return () => { observer.disconnect(); };
-  }, []);
   const pie = !asTable && prepared.state === "ready" && prepared.chart.type === "pie" ? prepared.chart : undefined;
-  // The names stand beside the pie, or in the legend, which also brings back hidden slices.
-  const radius = pie && hidden.size === 0 ? labelledRadius(pie, size.width, size.height) : undefined;
   const total = pie?.slices.reduce((sum, { key, value }) => (hidden.has(key) ? sum : sum + value), 0) ?? 0;
   const shareOf = (key: string) => {
     const slice = hidden.has(key) ? undefined : pie?.slices.find((other) => other.key === key);
@@ -78,13 +62,40 @@ export function Chart({ result, spec, label }: ChartProps) {
   } else if (prepared.state === "incompatible") {
     content = <EmptyState title="This chart does not fit the result">{prepared.reason}</EmptyState>;
   } else {
-    content = <ChartCanvas chart={prepared.chart} result={result} hidden={hidden} radius={radius} />;
+    content = <ChartCanvas chart={prepared.chart} result={result} hidden={hidden} />;
   }
 
   const visible = entries.filter(({ key }) => !hidden.has(key)).length;
 
   return (
-    <figure ref={figure} className={styles.chart} aria-label={label}>
+    <figure className={styles.chart} data-pie={pie !== undefined || undefined} aria-label={label}>
+      {/* A single series is named by the title of the question. */}
+      {(pie !== undefined || entries.length > 1) && (
+        <ul className={styles.legend} aria-label="Series">
+          {entries.map(({ key, label: name, color }, index) => (
+            <li key={index}>
+              <button
+                type="button"
+                aria-pressed={!hidden.has(key)}
+                // Hiding the last one would leave an empty chart.
+                aria-disabled={visible === 1 && !hidden.has(key)}
+                title={name}
+                onClick={() => {
+                  const next = new Set(hidden);
+                  if (!next.delete(key) && visible > 1) {
+                    next.add(key);
+                  }
+                  setSwitchedOff(next);
+                }}
+              >
+                <span className={styles.key} data-line={spec.type === "line" || undefined} style={{ background: `var(--chart-${String(color)})` }} />
+                <span className={styles.entry}>{name}</span>
+                {pie !== undefined && <span className={styles.share}>{shareOf(key)}</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       <div className={styles.plot}>
         <Suspense fallback={<LoadingState shape={asTable ? "rows" : "bars"}>{asTable ? "Loading the table" : "Drawing the chart"}</LoadingState>}>
           <ErrorBoundary
@@ -97,33 +108,6 @@ export function Chart({ result, spec, label }: ChartProps) {
         </Suspense>
       </div>
       <figcaption className={styles.caption}>
-        {/* A single series is named by the title of the question. */}
-        {(pie === undefined ? entries.length > 1 : radius === undefined) && (
-          <ul className={styles.legend} aria-label="Series">
-            {entries.map(({ key, label: name, color }, index) => (
-              <li key={index}>
-                <button
-                  type="button"
-                  aria-pressed={!hidden.has(key)}
-                  // Hiding the last one would leave an empty chart.
-                  aria-disabled={visible === 1 && !hidden.has(key)}
-                  title={name}
-                  onClick={() => {
-                    const next = new Set(hidden);
-                    if (!next.delete(key) && visible > 1) {
-                      next.add(key);
-                    }
-                    setSwitchedOff(next);
-                  }}
-                >
-                  <span className={styles.key} style={{ background: `var(--chart-${String(color)})` }} />
-                  <span className={styles.entry}>{name}</span>
-                  {pie !== undefined && <span className={styles.share}>{shareOf(key)}</span>}
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
         {!asTable && result.truncated && (
           <Badge tone="warning">Drawn from the first {result.rowCount.toLocaleString("en")} rows, more exist</Badge>
         )}

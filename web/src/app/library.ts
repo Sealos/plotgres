@@ -46,6 +46,14 @@ export function readFacets(search: URLSearchParams): Facets {
   return Object.fromEntries(facetNames.flatMap((name) => (search.has(name) ? [[name, search.get(name)]] : [])));
 }
 
+/** Whether something can be chosen: what is the same for all items narrows nothing. */
+export const hasChoice = (items: readonly (DashboardSummary | QuestionSummary)[]) =>
+  [
+    items.map(({ created_by }) => created_by.id),
+    items.map((item) => ("connection" in item ? item.connection.id : "")),
+    items.map((item) => ("visualization_type" in item ? item.visualization_type : "")),
+  ].some((values) => new Set(values).size > 1);
+
 export const fits = (item: DashboardSummary | QuestionSummary, { author, connection, type }: Facets) =>
   (author === undefined || item.created_by.id === author) &&
   (connection === undefined || ("connection" in item && item.connection.id === connection)) &&

@@ -36,6 +36,40 @@ export function useShortcuts(actions: Readonly<Record<string, (() => void) | und
   }, []);
 }
 
+/** How long the key for commands is held before the hints appear. Longer than a shortcut takes. */
+const holding = 450;
+
+/** While the key for commands is held, every button shows its keys. */
+export function useHints() {
+  useEffect(() => {
+    const root = document.documentElement;
+    let timer: number | undefined;
+    const hide = () => {
+      window.clearTimeout(timer);
+      delete root.dataset.hints;
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.repeat) {
+        return;
+      }
+      hide();
+      if (event.key === "Meta" || event.key === "Control") {
+        timer = window.setTimeout(() => { root.dataset.hints = ""; }, holding);
+      }
+    };
+    document.addEventListener("keydown", onKeyDown, { capture: true });
+    document.addEventListener("keyup", hide, { capture: true });
+    // Its release would go to the other window.
+    window.addEventListener("blur", hide);
+    return () => {
+      hide();
+      document.removeEventListener("keydown", onKeyDown, { capture: true });
+      document.removeEventListener("keyup", hide, { capture: true });
+      window.removeEventListener("blur", hide);
+    };
+  }, []);
+}
+
 /** The first field on the page that narrows a list. */
 export function focusSearch() {
   [...document.querySelectorAll<HTMLInputElement>("[data-search]")].find((field) => field.checkVisibility())?.select();
@@ -51,6 +85,7 @@ export const shortcuts: readonly { title: string; keys: readonly (readonly [keys
       ["C", "Create something"],
       ["G", "Then the letter in the rail: go to that page"],
       ["?", "Show this list"],
+      ["Mod", "Hold it to see the keys of every button"],
     ],
   },
   {

@@ -12,7 +12,7 @@ import { dropDraft, readDraft } from "../session/drafts";
 import { useSession } from "../session/session";
 import { PageHeader } from "../shell/AppShell";
 import { useShortcuts } from "../shell/shortcuts";
-import { Button, EmptyState, IconButton, LoadingState, Menu, MenuItem } from "../ui";
+import { Button, EmptyState, IconButton, LoadingState, Menu, MenuItem, useWide } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 import type { DashboardEditorProps } from "./DashboardEditor";
 import styles from "./DashboardPage.module.css";
@@ -94,6 +94,7 @@ function OpenDashboard({
 }) {
   const { user } = useSession();
   const navigate = usePageNavigate();
+  const wide = useWide();
   const { runs, start, stop, running, finishedAt } = useCardRuns();
   const [deleting, setDeleting] = useState(false);
   const canEdit = user.role !== "viewer";
@@ -154,19 +155,27 @@ function OpenDashboard({
       <PageHeader
         title={dashboard.name}
         {...(dashboard.description === "" ? {} : { description: dashboard.description })}
+        compact
+        status={
+          <span className={styles.updated}>
+            {refreshing ? "Refreshing" : finishedAt !== undefined && `Updated ${clock.format(finishedAt)}`}
+          </span>
+        }
         actions={
           <>
-            <span className={styles.updated}>
-              {refreshing ? "Refreshing" : finishedAt !== undefined && `Updated ${clock.format(finishedAt)}`}
-            </span>
-            <Button variant="quiet" icon="refresh" keys="R" pending={refreshing} onClick={resource.reload}>Refresh</Button>
+            {wide ? (
+              <Button variant="quiet" keys="R" pending={refreshing} onClick={resource.reload}>Refresh</Button>
+            ) : (
+              <IconButton icon="refresh" label="Refresh" pending={refreshing} onClick={resource.reload} />
+            )}
             {canEdit && (
               <>
-                <LinkButton to={`${path}/edit`} keys="E">Edit</LinkButton>
+                {wide && <LinkButton to={`${path}/edit`} keys="E">Edit</LinkButton>}
                 <Menu
                   label="Dashboard"
                   trigger={(props) => <IconButton {...props} icon="more" label="More for this dashboard" />}
                 >
+                  {!wide && <MenuItem onSelect={() => { void navigate(`${path}/edit`); }}>Edit</MenuItem>}
                   <MenuItem danger onSelect={() => { setDeleting(true); }}>Delete</MenuItem>
                 </Menu>
               </>

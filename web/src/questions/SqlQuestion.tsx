@@ -7,7 +7,7 @@ import type { RunRequest } from "../runs/run";
 import { useExport } from "../runs/useExport";
 import { useRun } from "../runs/useRun";
 import { declarationsFor, type ParameterInput, resolveParameters } from "../sql/parameters";
-import { IconButton, useToast } from "../ui";
+import { Button, useToast } from "../ui";
 import { resultOf } from "../workspace/execution";
 import type { ResultView } from "../workspace/QuestionWorkspace";
 import { type SqlRequest, SqlWorkspace } from "../workspace/SqlWorkspace";
@@ -155,17 +155,17 @@ export function SqlQuestion(props: QuestionEditorProps) {
             onChange={(chart) => { change({ chart, showAs: "chart" }); }}
           />
         )}
-        actions={
-          <>
-            <IconButton
-              icon="download"
-              label="Export as CSV"
-              pending={exporting}
-              onClick={() => { onConnection(() => { runWhole((request) => { void startExport(requestFor("export", request)); }); }); }}
-            />
-            <IconButton icon="history" label="Your recent queries" onClick={() => { setDialog("history"); }} />
-            <QuestionMenu editing={editing} />
-          </>
+        changed={changed}
+        actions={<QuestionMenu editing={editing} />}
+        tools={<Button variant="quiet" onClick={() => { setDialog("history"); }}>Recent queries</Button>}
+        resultActions={
+          <Button
+            variant="quiet"
+            pending={exporting}
+            onClick={() => { onConnection(() => { runWhole((request) => { void startExport(requestFor("export", request)); }); }); }}
+          >
+            Export as CSV
+          </Button>
         }
       />
       <QuestionDialogs editing={editing} view={view} suggestion={suggestion} onLoad={show} />

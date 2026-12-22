@@ -1,16 +1,16 @@
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, type Ref, useEffect, useRef } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 
 import { type Library, visualizationIcons } from "../app/library";
-import { cx, Icon, type IconName, Kbd } from "../ui";
+import { cx, Icon, type IconName } from "../ui";
 import { isSame, type OpenTab, pathOf, tabOf, useOpenTabs } from "./openTabs";
 import { useShortcuts } from "./shortcuts";
 import styles from "./Strip.module.css";
 
 /** The names of the pages that are not a saved dashboard or question. */
 const pages: readonly [RegExp, string, IconName][] = [
-  [/^\/dashboards$/, "All dashboards", "dashboards"],
-  [/^\/questions$/, "All questions", "questions"],
+  [/^\/dashboards$/, "Dashboards", "dashboards"],
+  [/^\/questions$/, "Questions", "questions"],
   [/^\/questions\/(new|build)/, "New question", "plus"],
   [/^\/connections/, "Connections", "connections"],
   [/^\/users/, "Users", "users"],
@@ -21,13 +21,15 @@ const pages: readonly [RegExp, string, IconName][] = [
 interface StripProps {
   library: Library;
   userId: string;
-  onGoTo: () => void;
-  /** Before the tabs. */
+  /** Before the tabs, where a page can add something. */
   start?: ReactNode;
+  startRef?: Ref<HTMLDivElement>;
+  /** What the open page calls itself. */
+  title?: string | undefined;
 }
 
-/** What is open, and the way to everything else. */
-export function Strip({ library, userId, onGoTo, start }: StripProps) {
+/** What is open. The current tab is the title of the page below it. */
+export function Strip({ library, userId, start, startRef, title }: StripProps) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const { tabs, close: forget } = useOpenTabs(userId, pathname);
@@ -45,7 +47,7 @@ export function Strip({ library, userId, onGoTo, start }: StripProps) {
     }
     const question = tab.kind === "questions" ? questions?.find(({ id }) => id === tab.id) : undefined;
     const icon: IconName = tab.kind === "dashboards" ? "dashboards" : question === undefined ? "questions" : visualizationIcons[question.visualization_type];
-    return [{ tab, icon, name: item?.name ?? "" }];
+    return [{ tab, icon, name: (isSame(tab, current) ? title : undefined) ?? item?.name ?? (items === undefined || title !== undefined ? "" : "Not found") }];
   });
   const page = current === undefined ? pages.find(([pattern]) => pattern.test(pathname)) : undefined;
 
@@ -75,13 +77,22 @@ export function Strip({ library, userId, onGoTo, start }: StripProps) {
     },
   });
 
+  // Also when the buttons of the page take a part of the width.
   useEffect(() => {
-    list.current?.querySelector('[data-current="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const element = list.current;
+    if (element === null) {
+      return undefined;
+    }
+    const reveal = () => { element.querySelector('[data-current="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" }); };
+    reveal();
+    const observer = new ResizeObserver(reveal);
+    observer.observe(element);
+    return () => { observer.disconnect(); };
   }, [pathname, shown.length]);
 
   return (
     <div className={styles.strip}>
-      {start !== undefined && start !== false && <div className={styles.start}>{start}</div>}
+      <div ref={startRef} className={styles.start}>{start}</div>
       <nav aria-label="Open" style={{ display: "contents" }}>
         <ul ref={list} className={styles.tabs}>
           {shown.map(({ tab, icon, name }, index) => (
@@ -112,17 +123,12 @@ export function Strip({ library, userId, onGoTo, start }: StripProps) {
             <li className={cx(styles.tab)} data-current="true">
               <Link to={pathname} aria-current="page">
                 <Icon name={page[2]} size={14} />
-                <span className={styles.name}>{page[1]}</span>
+                <span className={styles.name}>{title ?? page[1]}</span>
               </Link>
             </li>
           )}
         </ul>
       </nav>
-      <button type="button" className={styles.goto} onClick={onGoTo}>
-        <Icon name="search" size={14} />
-        <span>Go to</span>
-        <Kbd keys="Mod+K" />
-      </button>
     </div>
   );
 }

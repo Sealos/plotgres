@@ -1,8 +1,8 @@
 .help {
   max-width: none;
-  margin: calc(-1 * var(--page-x)) calc(-1 * var(--page-x)) 0;
-  padding: 0.375rem var(--page-x);
-  border-bottom: 1px solid var(--color-border);
+  margin: var(--space-2) 0;
+  padding: 0.375rem var(--space-3);
+  border-radius: var(--radius-control);
   background: var(--color-accent-soft);
   color: var(--color-text);
   font-size: var(--text-label);
@@ -14,7 +14,7 @@
 
 /* A narrow screen shows part of the grid, because its places are those of a wide one. */
 .scroller {
-  margin-inline: calc(-1 * var(--page-x));
+  margin-inline: calc(var(--page-x) / -2);
   padding-bottom: 0.5rem;
   overflow-x: auto;
 }

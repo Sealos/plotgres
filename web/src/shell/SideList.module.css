@@ -12,12 +12,12 @@
   align-items: center;
   gap: var(--space-2);
   height: var(--bar);
-  padding: 0 var(--space-2) 0 var(--space-3);
+  padding: 0 var(--space-2) 0 var(--space-4);
 }
 
 .head h2 {
   flex: 1;
-  font-size: var(--text-body);
+  font-size: var(--text-heading);
 }
 
 .count {
@@ -32,8 +32,8 @@
   flex: none;
   align-items: center;
   gap: var(--space-2);
-  height: 1.875rem;
-  margin: 0 var(--space-2) var(--space-2);
+  height: var(--control-height);
+  margin: var(--space-1) var(--space-2) var(--space-2);
   padding: 0 0.25rem 0 var(--space-2);
   border-radius: var(--radius-control);
   background: var(--color-control);
@@ -59,8 +59,18 @@
   color: var(--color-text-muted);
 }
 
-.search:focus-within kbd {
-  visibility: hidden;
+.search kbd {
+  opacity: 0;
+  transition: opacity var(--quick);
+}
+
+.search:hover:not(:focus-within) kbd,
+:root[data-hints] .search kbd {
+  opacity: 1;
+}
+
+.head + .scroller {
+  padding-top: var(--space-1);
 }
 
 .scroller {
@@ -71,8 +81,10 @@
 }
 
 .scroller ul {
+  display: grid;
+  gap: 1px;
   margin: 0;
-  padding: 0;
+  padding: 0 var(--space-2);
   list-style: none;
 }
 
@@ -82,7 +94,8 @@
   align-items: center;
   gap: var(--space-2);
   min-height: 1.75rem;
-  padding: 0 var(--space-3);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-control);
   color: var(--color-text);
   text-decoration: none;
   transition: background-color var(--quick);
@@ -109,12 +122,8 @@
   color: inherit;
 }
 
-.scroller a[aria-current]::before {
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 2px;
-  background: var(--color-accent-edge);
-  content: "";
+.scroller a:active {
+  background: var(--color-control-hover);
 }
 
 .name {
@@ -126,7 +135,7 @@
 }
 
 .scroller h3 {
-  padding: var(--space-4) var(--space-3) var(--space-1);
+  padding: var(--space-5) var(--space-4) var(--space-1);
   color: var(--color-text-muted);
   font-size: var(--text-small);
   font-weight: 550;
@@ -137,6 +146,6 @@
 }
 
 .none {
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-4);
   color: var(--color-text-muted);
 }

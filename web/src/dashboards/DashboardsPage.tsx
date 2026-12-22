@@ -6,6 +6,7 @@ import { useConnections } from "../app/connections";
 import { DeleteDialog } from "../app/DeleteDialog";
 import { fits, readFacets, useDashboards } from "../app/library";
 import { LinkButton } from "../app/LinkButton";
+import { groupByRecent, readRecent } from "../app/recent";
 import { ResourceView } from "../app/ResourceView";
 import { matches } from "../app/search";
 import { RowName } from "../app/RowName";
@@ -33,11 +34,17 @@ export function DashboardsPage() {
   const canEdit = user.role !== "viewer";
   const needsConnection = user.role === "administrator" && connections?.connections.length === 0;
 
+  const [recent] = useState(() => readRecent(user.id));
+  const hasAuthors = new Set(dashboards.data?.dashboards.map(({ created_by }) => created_by.id)).size > 1;
+
   const columns: ListColumn<DashboardSummary>[] = [
-    { header: "Name", cell: ({ id, name }) => <Link to={`/dashboards/${id}`}><RowName icon="dashboards">{name}</RowName></Link> },
-    { header: "Description", cell: ({ description }) => description, wideOnly: true },
-    { header: "Author", cell: ({ created_by }) => created_by.name, wideOnly: true },
-    { header: "Last change", cell: ({ updated_at }) => <TimeAgo time={updated_at} /> },
+    {
+      header: "Name",
+      cell: ({ id, name, description }) => <RowName icon="dashboards" detail={description}><Link to={`/dashboards/${id}`}>{name}</Link></RowName>,
+    },
+    // What is the same for all of them tells nothing.
+    ...(hasAuthors ? [{ header: "Author", cell: ({ created_by }: DashboardSummary) => created_by.name, wideOnly: true }] : []),
+    { header: "Last change", cell: ({ updated_at }) => <TimeAgo time={updated_at} />, wideOnly: true },
   ];
   if (canEdit) {
     columns.push({
@@ -92,7 +99,7 @@ export function DashboardsPage() {
               {found.length === 0 ? (
                 <EmptyState title="Nothing found">No dashboard fits the search and the filters.</EmptyState>
               ) : (
-                <ListTable label="Dashboards" items={found} keyOf={({ id }) => id} columns={columns} edge />
+                <ListTable label="Dashboards" items={found} groups={groupByRecent(found, "dashboards", recent)} keyOf={({ id }) => id} columns={columns} edge />
               )}
             </>
           );

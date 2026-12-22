@@ -5,7 +5,7 @@
   gap: var(--space-2);
   min-height: var(--control-height);
   padding: 0 var(--space-3);
-  border: 1px solid transparent;
+  border: 0;
   border-radius: var(--radius-control);
   font-size: var(--text-body);
   font-weight: 550;
@@ -16,7 +16,6 @@
   cursor: pointer;
   transition:
     background-color var(--quick),
-    border-color var(--quick),
     color var(--quick),
     opacity var(--quick),
     scale var(--quick);
@@ -33,7 +32,6 @@
 }
 
 .primary {
-  border-color: var(--color-accent-line);
   font-weight: 650;
   background: var(--color-accent);
   color: var(--color-on-accent);
@@ -49,6 +47,7 @@
 }
 
 .quiet {
+  font-weight: 500;
   background: transparent;
   color: var(--color-text-muted);
 }
@@ -61,6 +60,11 @@
 .quiet[aria-expanded="true"] {
   background: var(--color-hover);
   color: var(--color-text);
+}
+
+/* Pressed is darker than pointed at. */
+.quiet:active:not(:disabled, [aria-disabled="true"]) {
+  background: var(--color-control-hover);
 }
 
 .danger {

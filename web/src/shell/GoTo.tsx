@@ -1,7 +1,8 @@
 import { type KeyboardEvent, useId, useRef, useState } from "react";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 
 import { type Library, visualizationIcons } from "../app/library";
+import { readRecent, recentKey } from "../app/recent";
 import { matches } from "../app/search";
 import { Dialog, Icon, type IconName } from "../ui";
 import type { CreateAction } from "./AppShell";
@@ -11,6 +12,7 @@ import { type NavigationItem } from "./navigation";
 interface GoToProps {
   open: boolean;
   onClose: () => void;
+  userId: string;
   library: Library;
   create: readonly CreateAction[];
   pages: readonly NavigationItem[];
@@ -33,20 +35,23 @@ interface Choice {
   onChoose: () => void;
 }
 
-function Finder({ onClose, library, create, pages }: Omit<GoToProps, "open">) {
+function Finder({ onClose, userId, library, create, pages }: Omit<GoToProps, "open">) {
   const id = useId();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const [text, setText] = useState("");
   const [active, setActive] = useState(0);
   const list = useRef<HTMLUListElement>(null);
+  const [recent] = useState(() => readRecent(userId));
   const to = (path: string) => () => { void navigate(path); };
 
-  const choices: readonly Choice[] = [
+  const place = ({ key }: Choice) => recent.indexOf(key);
+  const found: readonly Choice[] = [
     ...(library.dashboards.data?.dashboards ?? []).map((item): Choice => ({
-      key: item.id, icon: "dashboards", name: item.name, detail: "Dashboard", onChoose: to(`/dashboards/${item.id}`),
+      key: recentKey("dashboards", item.id), icon: "dashboards", name: item.name, detail: "Dashboard", onChoose: to(`/dashboards/${item.id}`),
     })),
     ...(library.questions.data?.questions ?? []).map((item): Choice => ({
-      key: item.id,
+      key: recentKey("questions", item.id),
       icon: visualizationIcons[item.visualization_type],
       name: item.name,
       detail: `Question on ${item.connection.name}`,
@@ -56,7 +61,10 @@ function Finder({ onClose, library, create, pages }: Omit<GoToProps, "open">) {
       key: `create ${label}`, icon: "plus", name: `New ${label.charAt(0).toLowerCase()}${label.slice(1)}`, detail: "Create", onChoose: onSelect,
     })),
     ...pages.map(({ label, path, icon }): Choice => ({ key: path, icon, name: label, detail: "Page", onChoose: to(path) })),
-  ].filter(({ name, detail }) => matches(text, name, detail)).slice(0, 60);
+  ].filter(({ name, detail }) => matches(text, name, detail));
+  /** What was opened last comes first, also among what fits the text. Without this page, so that Enter goes back to the one before. */
+  const opened = found.filter((choice) => place(choice) >= 0 && `/${choice.key}` !== pathname).sort((a, b) => place(a) - place(b)).slice(0, text === "" ? 5 : 60);
+  const choices = [...opened, ...found.filter((choice) => !opened.includes(choice))].slice(0, 60);
   const at = Math.min(active, choices.length - 1);
 
   const choose = (choice: Choice | undefined) => {
@@ -109,6 +117,7 @@ function Finder({ onClose, library, create, pages }: Omit<GoToProps, "open">) {
             role="option"
             aria-selected={index === at}
             className={styles.option}
+            data-group={text !== "" || opened.length === 0 ? undefined : index === 0 ? "Opened last" : index === opened.length ? "Everything" : undefined}
             onPointerMove={() => { setActive(index); }}
             onClick={() => { choose(choice); }}
           >

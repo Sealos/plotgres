@@ -11,8 +11,8 @@ import styles from "./SideList.module.css";
 type Item = DashboardSummary | QuestionSummary;
 
 const words = {
-  dashboards: { title: "Dashboards", search: "Search dashboards", all: "All dashboards" },
-  questions: { title: "Questions", search: "Search questions", all: "All questions" },
+  dashboards: { title: "Dashboards", search: "Search dashboards", all: "All" },
+  questions: { title: "Questions", search: "Search questions", all: "All" },
 } as const;
 
 const iconOf = (item: Item): IconName => ("visualization_type" in item ? visualizationIcons[item.visualization_type] : "dashboards");
@@ -118,7 +118,7 @@ export function SideFilters({ kind, items, facets }: Pick<SideListProps, "kind" 
   return (
     <div className={styles.side}>
       <div className={styles.head}>
-        <h2>Filter</h2>
+        <h2>{words[kind].title}</h2>
       </div>
       <nav aria-label="Filters" className={styles.scroller}>
         {items === undefined ? (
@@ -134,7 +134,8 @@ export function SideFilters({ kind, items, facets }: Pick<SideListProps, "kind" 
                 </Link>
               </li>
             </ul>
-            {groups.filter(({ values }) => values.length > 0).map(({ name, title, values }) => (
+            {/* One author of everything is nothing to choose. */}
+            {groups.filter(({ name, values }) => values.length > 1 || (facets[name] !== undefined && values.length > 0)).map(({ name, title, values }) => (
               <section key={name}>
                 <h3>{title}</h3>
                 <ul>

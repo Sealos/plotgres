@@ -49,11 +49,14 @@ interface CardFrameProps {
 export function CardFrame({ card, run: last, heading, actions }: CardFrameProps) {
   const run = card.question && runFor(last, card.question);
   const title = titleOf(card);
+  const description = card.status === "ready" ? card.question?.description : undefined;
   return (
-    <section className={styles.card} aria-label={nameOf(card)} aria-busy={last?.refreshing === true}>
+    <section className={styles.card} data-kind={card.kind} aria-label={nameOf(card)} aria-busy={last?.refreshing === true}>
       {(title !== "" || actions !== undefined) && (
         <header className={styles.header}>
           <h2 title={title}>{heading ?? title}</h2>
+          {/* What its author wrote about it, such as what it leaves out. */}
+          {description !== undefined && description !== "" && <p title={description}>{description}</p>}
           {actions}
         </header>
       )}
@@ -95,7 +98,7 @@ function QuestionContent({ question, title, run }: { question: Question; title: 
         ) : spec === undefined ? (
           <Suspense fallback={<LoadingState>Loading the table</LoadingState>}>
             <div className={styles.table}>
-              <ResultsTable result={result} label={title} />
+              <ResultsTable result={result} label={title} bare />
             </div>
           </Suspense>
         ) : (

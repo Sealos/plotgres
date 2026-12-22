@@ -20,8 +20,10 @@
   outline-offset: 0;
 }
 
+/* The surfaces beside it already differ. */
 .vertical {
   width: 1px;
+  background: transparent;
   cursor: col-resize;
 }
 

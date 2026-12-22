@@ -85,3 +85,18 @@ export function displayText(value: string, type: string): string {
 /** "1234567.80" as "1,234,567.80". It stays the text of PostgreSQL, so no digit is lost. */
 export const groupDigits = (text: string) =>
   text.replace(/^(-?)(\d+)(?=\.|$)/, (_, sign: string, whole: string) => sign + whole.replace(/\B(?=(\d{3})+$)/g, ","));
+
+/** Numbers that name something, such as an order or a year, are no amounts. */
+export const isReference = (name: string) => /(^|_)(id|year|number|no|code|zip)$/i.test(name) || /[a-z]Id$/.test(name);
+
+/** Groups digits from five on, as charts do. Four digits are often years. */
+export const groupLarge = (text: string) => (/^-?\d{5}/.test(text) ? groupDigits(text) : text);
+
+const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "2026-06-22" as "22 Jun 2026", or as "Jun 2026" if `ofMonth`. Any other text stays as it is. */
+export function readableDate(text: string, ofMonth = false): string {
+  const [, year, month, day] = /^(\d{4})-(\d\d)-(\d\d)(?: 00:00:00(?:[+-][\d:]+)?)?$/.exec(text) ?? [];
+  const name = months[Number(month) - 1];
+  return year === undefined || day === undefined || name === undefined ? text : `${ofMonth ? "" : `${String(Number(day))} `}${name} ${year}`;
+}

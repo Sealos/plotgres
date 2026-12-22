@@ -1,10 +1,11 @@
-import { lazy, type ReactNode, Suspense, use, useEffect, useState, useSyncExternalStore } from "react";
-import { flushSync } from "react-dom";
+import { lazy, type ReactNode, Suspense, use, useEffect, useState } from "react";
+import { createPortal, flushSync } from "react-dom";
 
 import type { ResultSet } from "../results/resultSet";
 import type { Outdated } from "../runs/answer";
+import { useFrame } from "../shell/frame";
 import { useShortcuts } from "../shell/shortcuts";
-import { Badge, Button, cx, EmptyState, ErrorState, IconButton, LoadingState, Splitter, Tabs } from "../ui";
+import { Badge, Button, cx, EmptyState, ErrorState, IconButton, LoadingState, Splitter, Tabs, useWide } from "../ui";
 import { type Execution, formatDuration, type QueryError, rowsText } from "./execution";
 import styles from "./QuestionWorkspace.module.css";
 import { WorkspaceListContext } from "./listContext";
@@ -38,8 +39,14 @@ export interface QuestionWorkspaceProps {
   editor?: ReactNode;
   /** Between the editor and the result, for the values of parameters. */
   parameters?: ReactNode;
-  /** Buttons that belong to the editor, before Save and Run. */
+  /** Buttons for the question as a whole, after Save. */
   actions?: ReactNode;
+  /** Buttons that act on what asks the question. They stand beside Run. */
+  tools?: ReactNode;
+  /** Buttons that act on the rows. */
+  resultActions?: ReactNode;
+  /** Whether something is not saved. */
+  changed?: boolean;
 
   execution: Execution;
   /** If the rows belong to something else than what is on the screen now. */
@@ -67,14 +74,6 @@ export interface QuestionWorkspaceProps {
   errorAction?: ReactNode;
 }
 
-const wideScreen = window.matchMedia("(width >= 48rem)");
-function subscribe(listener: () => void) {
-  wideScreen.addEventListener("change", listener);
-  return () => {
-    wideScreen.removeEventListener("change", listener);
-  };
-}
-
 /**
  * The screen for one question: how it is asked above, and its answer below. It fills
  * the "workspace" layout of the shell. The sizes of its parts are remembered.
@@ -88,6 +87,9 @@ export function QuestionWorkspace({
   editor,
   parameters,
   actions,
+  tools,
+  resultActions,
+  changed = false,
   execution,
   outdated,
   runLabel = "Run",
@@ -110,7 +112,7 @@ export function QuestionWorkspace({
   const [side, setSide] = useState(browserFirst ? "own" : sizes.pane);
   const pane = sidePanes[browserKind];
   // On a phone the pane covers the answer, so it starts open only if there is none.
-  const wide = useSyncExternalStore(subscribe, () => wideScreen.matches);
+  const wide = useWide();
   const [coversOnPhone, setCoversOnPhone] = useState(browserFirst);
   /** The list of questions, which phones have on a page of its own. */
   const hasList = list !== undefined && wide;
@@ -124,6 +126,8 @@ export function QuestionWorkspace({
     }
   };
 
+  const frame = useFrame(title);
+
   useShortcuts({
     t: () => { onViewChange("table"); },
     v: () => { onViewChange("chart"); },
@@ -133,106 +137,142 @@ export function QuestionWorkspace({
   const running = execution.state === "running";
   const shown = (view === "plan" && plan === undefined) || (view === "sql" && sql === undefined) ? "table" : view;
   const answer = (draw: (result: ResultSet) => ReactNode, shape: "rows" | "bars" = "rows") => (
-    <Answer shape={shape} execution={execution} idle={idle} errorAction={errorAction} draw={draw} />
+    <Answer steady shape={shape} execution={execution} idle={idle} errorAction={errorAction} draw={draw} />
+  );
+
+  const toggle = (browser !== undefined || hasList) && (
+    wide || browserKind === "browser" ? (
+      <IconButton
+        icon="panel"
+        label={`${browserOpen ? "Hide" : "Show"} the ${browser === undefined ? "questions" : pane.name}`}
+        keys="B"
+        aria-expanded={browserOpen}
+        onClick={() => { setBrowserOpen(!browserOpen); }}
+      />
+    ) : (
+      // A phone shows one of the two, so this is how a question is changed there.
+      <Button icon={browserOpen ? "table" : "administration"} onClick={() => { setBrowserOpen(!browserOpen); }}>
+        {browserOpen ? "Answer" : "Change"}
+      </Button>
+    )
+  );
+  // One button, so that the focus stays while it changes.
+  const run = (
+    <Button
+      variant={running ? "secondary" : "primary"}
+      keys={running ? undefined : "Mod+Enter"}
+      icon={running ? "stop" : "play"}
+      className={cx(styles.run)}
+      aria-disabled={running && execution.cancelling === true}
+      onClick={(event) => {
+        if (!running) {
+          setCoversOnPhone(false);
+          onRun();
+        } else if (event.detail < 2 && execution.cancelling !== true) {
+          // The second press of a double click on Run is not a wish to cancel.
+          onCancel();
+        }
+      }}
+    >
+      {running ? (execution.cancelling === true ? "Cancelling" : "Cancel") : runLabel}
+    </Button>
+  );
+  const hasEditor = editor !== undefined;
+  /** What is about the question as a whole. It ends the line of tabs. */
+  const own = (
+    <>
+      <div className={styles.title}>
+        <h1 title={title}>{title}</h1>
+      </div>
+      {!hasEditor && wide && subtitle !== undefined && <span className={styles.subtitle}>{subtitle}</span>}
+      {changed && <Badge tone="accent">Not saved</Badge>}
+      {!hasEditor && wide && tools}
+      {onSave !== undefined && <Button keys="Mod+S" pending={saving} onClick={onSave}>Save</Button>}
+      {actions}
+      {!hasEditor && wide && run}
+    </>
+  );
+  const sidePane = browserOpen && (
+    <>
+      <div className={styles.browser} style={{ width: sizes[browserKind] }}>
+        {hasList && browser === undefined && <h2 className={styles.heading}>Questions</h2>}
+        {hasList && browser !== undefined && (
+          <div role="tablist" aria-label="Side" className={styles.choice}>
+            {([["list", "Questions"], ["own", browserKind === "browser" ? "Schema" : "Builder"]] as const).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={showsList === (id === "list")}
+                onClick={() => {
+                  setSide(id);
+                  setSizes({ pane: id });
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+        <div className={styles.browserContent}>
+          {showsList
+            ? list
+            : browser?.(() => {
+              // At once, because the caller may then move the focus to the editor.
+              flushSync(() => { setCoversOnPhone(false); });
+            })}
+        </div>
+      </div>
+      <div className={styles.browserSplitter}>
+        <Splitter
+          label={`Width of the ${pane.name}`}
+          orientation="vertical"
+          value={sizes[browserKind]}
+          min={pane.min}
+          max={pane.max}
+          step={20}
+          onChange={(width) => { setSizes({ [browserKind]: width }); }}
+          onReset={() => { setSizes({ [browserKind]: defaultSizes[browserKind] }); }}
+        />
+      </div>
+    </>
   );
 
   return (
     <div className={styles.workspace}>
-      <header className={styles.toolbar}>
-        {(browser !== undefined || hasList) && (
-          wide || browserKind === "browser" ? (
-            <IconButton
-              icon="panel"
-              label={`${browserOpen ? "Hide" : "Show"} the ${browser === undefined ? "questions" : pane.name}`}
-              keys="B"
-              aria-expanded={browserOpen}
-              onClick={() => { setBrowserOpen(!browserOpen); }}
-            />
-          ) : (
-            // A phone shows one of the two, so this is how a question is changed there.
-            <Button icon={browserOpen ? "table" : "administration"} onClick={() => { setBrowserOpen(!browserOpen); }}>
-              {browserOpen ? "Answer" : "Change"}
-            </Button>
-          )
-        )}
-        <div className={styles.title}>
-          <h1 title={title}>{title}</h1>
-          {subtitle !== undefined && <span>{subtitle}</span>}
+      {/* Without the shell, everything stands above the question. */}
+      {frame === undefined ? (
+        <header className={styles.toolbar}>
+          {toggle}
+          {own}
+        </header>
+      ) : (
+        <>
+          {frame.start !== null && (hasEditor || wide) && createPortal(toggle, frame.start)}
+          {frame.end !== null && createPortal(own, frame.end)}
+        </>
+      )}
+      {!hasEditor && !wide && (
+        <div className={styles.runBar}>
+          {run}
+          {frame !== undefined && toggle}
+          {subtitle}
+          {tools}
         </div>
-        <div className={styles.actions}>
-          {actions}
-          {onSave !== undefined && <Button variant="secondary" keys={editor === undefined ? undefined : "Mod+S"} pending={saving} onClick={onSave}>Save</Button>}
-          {/* One button, so that the focus stays while it changes. */}
-          <Button
-            variant={running ? "secondary" : "primary"}
-            keys={running || editor === undefined ? undefined : "Mod+Enter"}
-            icon={running ? "stop" : "play"}
-            className={cx(styles.run)}
-            aria-disabled={running && execution.cancelling === true}
-            onClick={(event) => {
-              if (!running) {
-                setCoversOnPhone(false);
-                onRun();
-              } else if (event.detail < 2 && execution.cancelling !== true) {
-                // The second press of a double click on Run is not a wish to cancel.
-                onCancel();
-              }
-            }}
-          >
-            {running ? (execution.cancelling === true ? "Cancelling" : "Cancel") : runLabel}
-          </Button>
-        </div>
-      </header>
+      )}
       <div className={styles.panes}>
-        {browserOpen && (
-          <>
-            <div className={styles.browser} style={{ width: sizes[browserKind] }}>
-              {hasList && browser !== undefined && (
-                <div role="tablist" aria-label="Side" className={styles.choice}>
-                  {([["list", "Questions"], ["own", browserKind === "browser" ? "Schema" : "Builder"]] as const).map(([id, label]) => (
-                    <button
-                      key={id}
-                      type="button"
-                      role="tab"
-                      aria-selected={showsList === (id === "list")}
-                      onClick={() => {
-                        setSide(id);
-                        setSizes({ pane: id });
-                      }}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              )}
-              <div className={styles.browserContent}>
-                {showsList
-                  ? list
-                  : browser?.(() => {
-                    // At once, because the caller may then move the focus to the editor.
-                    flushSync(() => { setCoversOnPhone(false); });
-                  })}
-              </div>
-            </div>
-            <div className={styles.browserSplitter}>
-              <Splitter
-                label={`Width of the ${pane.name}`}
-                orientation="vertical"
-                value={sizes[browserKind]}
-                min={pane.min}
-                max={pane.max}
-                step={20}
-                onChange={(width) => { setSizes({ [browserKind]: width }); }}
-                onReset={() => { setSizes({ [browserKind]: defaultSizes[browserKind] }); }}
-              />
-            </div>
-          </>
-        )}
+        {/* In the column of the shell, which goes from top to bottom. A phone has none. */}
+        {wide && frame !== undefined ? frame.side !== null && createPortal(<div className={styles.column}>{sidePane}</div>, frame.side) : sidePane}
         <div className={styles.main} inert={browserOpen && !wide}>
           {editor !== undefined && (
             <>
               <div className={styles.editor} style={{ height: `${String(sizes.editor)}%` }}>
-                {editor}
+                <div className={styles.text}>{editor}</div>
+                <div className={styles.runBar}>
+                  {run}
+                  {subtitle}
+                  <div className={styles.tools}>{tools}</div>
+                </div>
               </div>
               <Splitter
                 label="Height of the editor"
@@ -254,7 +294,12 @@ export function QuestionWorkspace({
               label="Result"
               selected={shown}
               onSelect={onViewChange}
-              aside={<Status execution={execution} note={shown === "plan" ? noteOf("Plan", planOutdated) : "result" in execution && noteOf("Rows", outdated)} />}
+              aside={
+                <div className={styles.about}>
+                  <Status execution={execution} note={shown === "plan" ? noteOf("Plan", planOutdated) : "result" in execution && noteOf("Rows", outdated)} />
+                  {execution.state !== "idle" && resultActions}
+                </div>
+              }
               tabs={[
                 {
                   id: "table",
@@ -292,6 +337,7 @@ export function Answer({
   idle = <EmptyState title="No result yet">Run the query to see its rows here.</EmptyState>,
   errorAction,
   shape = "rows",
+  steady = false,
   draw,
 }: {
   execution: Execution;
@@ -299,13 +345,27 @@ export function Answer({
   errorAction?: ReactNode;
   /** Of its outline while it is awaited. */
   shape?: "rows" | "bars";
+  /** Keeps the earlier rows, dimmed, while the same place waits for new ones. */
+  steady?: boolean;
   draw: (result: ResultSet) => ReactNode;
 }) {
+  const [earlier, setEarlier] = useState<ResultSet>();
+  const next = execution.state === "succeeded" ? execution.result : execution.state === "running" ? earlier : undefined;
+  if (next !== earlier) {
+    setEarlier(next);
+  }
   switch (execution.state) {
     case "idle":
       return idle;
     case "running":
-      return execution.result === undefined ? <LoadingState shape={shape}>Running the query</LoadingState> : draw(execution.result);
+      if (execution.result === undefined) {
+        return steady && earlier !== undefined ? (
+          <div className={styles.earlier} inert>{draw(earlier)}</div>
+        ) : (
+          <LoadingState shape={shape}>Running the query</LoadingState>
+        );
+      }
+      return draw(execution.result);
     case "succeeded":
       return draw(execution.result);
     case "cancelled":

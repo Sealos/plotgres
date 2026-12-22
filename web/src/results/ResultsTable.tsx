@@ -14,7 +14,7 @@ import { Badge, Button, cx, ErrorBoundary } from "../ui";
 import { CellDetail } from "./CellDetail";
 import { type CellRange, copyText, rangeToText } from "./clipboard";
 import styles from "./ResultsTable.module.css";
-import { displayText, isRightAligned, type ResultColumn, type ResultSet, type Value } from "./resultSet";
+import { displayText, groupLarge, isNumeric, isReference, isRightAligned, type ResultColumn, type ResultSet, type Value } from "./resultSet";
 
 const rowHeight = 28;
 const headerHeight = 30;
@@ -33,6 +33,8 @@ interface ResultsTableProps {
   result: ResultSet;
   /** Names the table for screen readers. */
   label: string;
+  /** Without the numbers of the rows and without a ground of its own, for a card. */
+  bare?: boolean;
 }
 
 /**
@@ -61,7 +63,8 @@ function fittingWidth(result: ResultSet, column: number, sample: number, maxWidt
   for (let row = 0; row < Math.min(sample, result.rowCount); row++) {
     longest = Math.max(longest, result.value(row, column)?.length ?? 0);
   }
-  return clamp(Math.ceil(longest * 7.2) + 26, 64, maxWidth);
+  const commas = isNumeric(result.columns[column]?.type ?? "") ? longest / 6 : 0;
+  return clamp(Math.ceil((longest + commas) * 7.2) + 26, 64, maxWidth);
 }
 
 /** Keeps the active cell in the page while it is scrolled away, and with it the focus. */
@@ -86,24 +89,25 @@ function including(index: number) {
  * The snapshots of one ResultBuilder share their columns, so the position and the
  * widths survive while rows arrive. Other columns are another result: it starts anew.
  */
-export function ResultsTable({ result, label }: ResultsTableProps) {
+export function ResultsTable({ result, label, bare = false }: ResultsTableProps) {
   const [shown, setShown] = useState({ columns: result.columns, key: 0 });
   if (shown.columns !== result.columns) {
     setShown({ columns: result.columns, key: shown.key + 1 });
   }
   return (
     <ErrorBoundary title="The table cannot be shown" resetKey={result}>
-      <Grid key={shown.key} result={result} label={label} />
+      <Grid key={shown.key} result={result} label={label} bare={bare} />
     </ErrorBoundary>
   );
 }
 
-function Grid({ result, label }: ResultsTableProps) {
+function Grid({ result, label, bare = false }: ResultsTableProps) {
   const { columns, rowCount } = result;
   const id = useId();
   const scroller = useRef<HTMLDivElement>(null);
   const fit = () => ({
     toRows: rowCount > 0,
+    amounts: columns.map(({ name, type }) => isNumeric(type) && !isReference(name)),
     widths: columns.map((_, column) => fittingWidth(result, column, 100, 360)),
   });
   const [fitted, setFitted] = useState(fit);
@@ -123,7 +127,7 @@ function Grid({ result, label }: ResultsTableProps) {
     observer.observe(element);
     return () => { observer.disconnect(); };
   }, []);
-  const gutterWidth = Math.max(String(rowCount).length * 7 + 20, 40);
+  const gutterWidth = bare ? 0 : Math.max(String(rowCount).length * 7 + 20, 40);
   // Not too far apart, or a line is hard to follow.
   const stretch = Math.min(Math.max((room - gutterWidth) / fitted.widths.reduce((sum, width) => sum + width, 0), 1), 2.2);
   const widthOf = (column: number) => resized.get(column) ?? Math.floor((fitted.widths[column] ?? 120) * stretch);
@@ -371,7 +375,7 @@ function Grid({ result, label }: ResultsTableProps) {
     column <= selected.right;
 
   return (
-    <div className={styles.frame}>
+    <div className={cx(styles.frame, bare && styles.bare)}>
       <div
         ref={scroller}
         role="grid"
@@ -406,9 +410,11 @@ function Grid({ result, label }: ResultsTableProps) {
       >
         <div role="rowgroup" className={styles.header} style={{ width, height: headerHeight }}>
           <div role="row" aria-rowindex={1}>
-            <div role="columnheader" aria-colindex={1} className={styles.corner} style={{ width: gutterWidth }}>
-              <span className="visually-hidden">Row</span>
-            </div>
+            {!bare && (
+              <div role="columnheader" aria-colindex={1} className={styles.corner} style={{ width: gutterWidth }}>
+                <span className="visually-hidden">Row</span>
+              </div>
+            )}
             {visibleColumns.map(({ index, start, size }) => {
               const column = columns[index];
               return (
@@ -443,16 +449,18 @@ function Grid({ result, label }: ResultsTableProps) {
               className={styles.row}
               style={{ width, height: rowHeight, top: start }}
             >
-              <div
-                role="rowheader"
-                aria-colindex={1}
-                data-row={row}
-                data-column={-1}
-                className={styles.gutter}
-                style={{ width: gutterWidth }}
-              >
-                {row + 1}
-              </div>
+              {!bare && (
+                <div
+                  role="rowheader"
+                  aria-colindex={1}
+                  data-row={row}
+                  data-column={-1}
+                  className={styles.gutter}
+                  style={{ width: gutterWidth }}
+                >
+                  {row + 1}
+                </div>
+              )}
               {visibleColumns.map(({ index: column, start: left, size }) => {
                 const type = columns[column]?.type ?? "";
                 const isActive = active.row === row && active.column === column;
@@ -469,7 +477,7 @@ function Grid({ result, label }: ResultsTableProps) {
                     className={cx(styles.cell, isRightAligned(type) && styles.right, isActive && used && styles.active)}
                     style={{ left, width: size }}
                   >
-                    <CellText value={result.value(row, column)} type={type} />
+                    <CellText value={result.value(row, column)} type={type} isAmount={fitted.amounts[column] ?? false} />
                   </div>
                 );
               })}
@@ -523,7 +531,7 @@ function describe(intent: Selection, { top, bottom, left, right }: CellRange): s
   return `Selected ${count(bottom - top + 1, "row")} by ${count(right - left + 1, "column")}`;
 }
 
-function CellText({ value, type }: { value: Value; type: string }) {
+function CellText({ value, type, isAmount }: { value: Value; type: string; isAmount: boolean }) {
   if (value === null) {
     return (
       <span className={styles.null}>
@@ -540,7 +548,7 @@ function CellText({ value, type }: { value: Value; type: string }) {
       </span>
     );
   }
-  const text = displayText(value, type);
+  const text = isAmount ? groupLarge(value) : displayText(value, type);
   const shown = (text.length > maxCellText ? `${text.slice(0, maxCellText)}…` : text).replace(/\r\n|\r|\n/g, "↵");
   if (text.trim() === "") {
     return (

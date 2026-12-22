@@ -2,7 +2,6 @@
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  border-bottom: 1px solid var(--color-border);
 }
 
 .tabs {
@@ -44,6 +43,10 @@
   font-weight: 650;
 }
 
+.bar {
+  padding-top: var(--space-2);
+}
+
 .panel {
   padding-top: var(--space-4);
 }
@@ -63,7 +66,7 @@
 .fill > .bar {
   flex: none;
   min-height: 2.125rem;
-  padding-left: var(--space-1);
+  padding: 0 0 0 var(--space-1);
 }
 
 .fill > .panel {

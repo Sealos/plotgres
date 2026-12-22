@@ -6,28 +6,28 @@
 :root {
   color-scheme: light dark;
 
-  /* Surfaces, from the page to what floats above it */
-  --color-background: light-dark(#ffffff, #1a1917);
-  --color-sunken: light-dark(#f7f7f5, #151412);
-  --color-surface: light-dark(#ffffff, #1a1917);
-  --color-raised: light-dark(#ffffff, #262420);
-  --color-hover: light-dark(#eeede9, #2b2924);
-
-  /* The strip of open tabs lies behind what is open */
-  --color-strip: light-dark(#efeeea, #100f0d);
+  /*
+   * The frame of the shell is sunken: the list and the line of tabs. The page lies on it as
+   * a sheet, and menus and dialogs float above. They differ without lines between them.
+   */
+  --color-background: light-dark(#ffffff, #1e1c19);
+  --color-sunken: light-dark(#f3f2ee, #131210);
+  --color-surface: light-dark(#ffffff, #1e1c19);
+  --color-raised: light-dark(#ffffff, #2a2723);
+  --color-hover: light-dark(#eae8e2, #2c2924);
 
   /* The rail is ink in both themes, so that the yellow of the mark stands out */
-  --color-rail: light-dark(#211f1a, #0b0a09);
+  --color-rail: light-dark(#211f1a, #0a0908);
   --color-rail-hover: light-dark(#38352d, #25231f);
   --color-rail-text: light-dark(#b9b4a8, #a9a59a);
   --color-on-rail: light-dark(#ffffff, #f0ede6);
 
   /* Fills of buttons that are not the main one: seen without a border around them */
-  --color-control: light-dark(#eeede9, #2b2924);
-  --color-control-hover: light-dark(#e3e1db, #37342e);
+  --color-control: light-dark(#e8e6df, #322f29);
+  --color-control-hover: light-dark(#dcd9d0, #3e3a33);
 
   /* Hairlines separate; control borders must be visible on their own */
-  --color-border: light-dark(#e6e4df, #2f2d28);
+  --color-border: light-dark(#e4e2dc, #38342e);
   --color-control-border: light-dark(#8a857a, #7d786d);
 
   --color-text: light-dark(#1d1b17, #f0ede6);
@@ -61,7 +61,7 @@
 
   /* Chart series, always assigned in this order: neighbours stay distinct with
      colour vision deficiency because of it. */
-  --chart-1: light-dark(#2458c5, #5b8def);
+  --chart-1: light-dark(#3a6fe0, #6b99f2);
   --chart-2: light-dark(#c67c07, #d2840b);
   --chart-3: light-dark(#05959b, #05adb4);
   --chart-4: light-dark(#6137a6, #7f59cb);
@@ -96,19 +96,19 @@
 
   --control-height: 1.75rem;
 
-  /* What stays in place: the rail, the strip of tabs and the bar of a page */
+  /* What stays in place: the rail, the list beside the page and the line of tabs above it */
   --rail: 3rem;
-  --strip: 2.25rem;
+  --side: 15rem;
   --bar: 2.75rem;
-  --page-x: 1rem;
+  --page-x: 1.25rem;
 
   /* Quick enough to feel like an answer. base.css shortens them for reduced motion. */
   --quick: 120ms ease-out;
   --smooth: 180ms cubic-bezier(0.2, 0, 0, 1);
 
-  /* Sharp corners: only what you operate loses its point */
-  --radius-control: 2px;
-  --radius-panel: 0;
+  /* Small corners. The sheet and what floats have the larger one. */
+  --radius-control: 4px;
+  --radius-panel: 6px;
 
   --shadow-popover: 0 0 0 1px var(--color-border), 0 6px 20px -6px rgb(33 29 18 / 24%);
   --shadow-dialog: 0 0 0 1px var(--color-border), 0 24px 56px -16px rgb(33 29 18 / 45%);
@@ -130,6 +130,6 @@
     --text-small: 0.75rem;
     --text-label: 0.8125rem;
     --text-body: 0.875rem;
-    --text-title: 1.125rem;
+    --text-title: 1.0625rem;
   }
 }

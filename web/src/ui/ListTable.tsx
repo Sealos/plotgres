@@ -16,6 +16,8 @@ interface ListTableProps<Item> {
   /** Names the list for screen readers. */
   label: string;
   items: readonly Item[];
+  /** The same items, split into named groups. */
+  groups?: readonly { title: string; items: readonly Item[] }[] | undefined;
   keyOf: (item: Item) => string;
   /** The first column identifies the row, so it usually holds its link. */
   columns: readonly ListColumn<Item>[];
@@ -38,7 +40,7 @@ function moveBetweenRows(event: KeyboardEvent<HTMLElement>) {
  * A compact list of things to open, such as questions or connections, one line each.
  * For the rows of a query use ResultsTable.
  */
-export function ListTable<Item>({ label, items, keyOf, columns, edge = false }: ListTableProps<Item>) {
+export function ListTable<Item>({ label, items, groups, keyOf, columns, edge = false }: ListTableProps<Item>) {
   const [first, ...others] = columns;
   return (
     <table className={cx(styles.list, edge && styles.edge)} aria-label={label} onKeyDown={moveBetweenRows}>
@@ -51,18 +53,25 @@ export function ListTable<Item>({ label, items, keyOf, columns, edge = false }: 
           ))}
         </tr>
       </thead>
-      <tbody>
-        {items.map((item) => (
-          <tr key={keyOf(item)}>
-            <th scope="row">{first?.cell(item)}</th>
-            {others.map(({ header, cell, wideOnly }) => (
-              <td key={header} className={cx(wideOnly === true && styles.wideOnly)}>
-                {cell(item)}
-              </td>
-            ))}
-          </tr>
-        ))}
-      </tbody>
+      {(groups ?? [{ title: "", items }]).map((group) => (
+        <tbody key={group.title}>
+          {group.title !== "" && (
+            <tr className={styles.group}>
+              <th scope="rowgroup" colSpan={columns.length}>{group.title}</th>
+            </tr>
+          )}
+          {group.items.map((item) => (
+            <tr key={keyOf(item)}>
+              <th scope="row">{first?.cell(item)}</th>
+              {others.map(({ header, cell, wideOnly }) => (
+                <td key={header} className={cx(wideOnly === true && styles.wideOnly)}>
+                  {cell(item)}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      ))}
     </table>
   );
 }

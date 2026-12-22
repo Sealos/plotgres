@@ -2,9 +2,8 @@ import type { BarSeriesOption, LineSeriesOption, PieSeriesOption, ScatterSeriesO
 import type { GridComponentOption, TooltipComponentOption } from "echarts/components";
 import type { ComposeOption } from "echarts/core";
 
-import { groupDigits, type ResultSet } from "../results/resultSet";
+import { groupDigits, readableDate, type ResultSet } from "../results/resultSet";
 import { type ColorSlot, isBlank, percentage, type PieChart, type Series, type SeriesChart } from "./model";
-import { edgeDistance, labelFont, line, pieShare } from "./pieLabels";
 import { buildTooltip } from "./tooltip";
 
 type AnySeries = LineSeriesOption | BarSeriesOption | ScatterSeriesOption | PieSeriesOption;
@@ -58,6 +57,12 @@ export function numberAxis(numbers: readonly number[], fromZero: boolean) {
   };
 }
 
+const short = new Intl.NumberFormat("en", { notation: "compact", maximumSignificantDigits: 3 });
+const whole = new Intl.NumberFormat("en", { maximumFractionDigits: 2, useGrouping: false });
+
+/** A value beside its mark: "801K". The box over it has all digits. */
+export const shortValue = (value: number) => (Math.abs(value) >= 10_000 ? short : whole).format(value);
+
 /**
  * Stands for the points that share a pixel. It ignores gaps, which "lttb" keeps:
  * with a gap in every pixel, the whole line would disappear.
@@ -104,18 +109,6 @@ const tooltipBox = {
 
 const axisText = (colors: ChartColors) => ({ color: colors.muted, fontSize: 11, hideOverlap: true });
 
-/** What the crosshair says at the edge of the chart, in ink on the axis. */
-const pointerLabel = (colors: ChartColors) => ({
-  show: true,
-  backgroundColor: colors.text,
-  color: colors.surface,
-  fontSize: 11,
-  padding: [3, 5],
-  borderRadius: 2,
-  shadowBlur: 0,
-  margin: 4,
-});
-
 /** Dates that need no neighbour to be understood. */
 const timeLabels = {
   year: "{yyyy}",
@@ -127,34 +120,67 @@ const timeLabels = {
   millisecond: "{HH}:{mm}:{ss}.{SSS}",
 };
 
-/** Room for every name, if that leaves enough to read. Otherwise some are left out. */
-function categoryLabelSize(labels: SeriesChart["x"], width: number) {
-  // The labels of the vertical axis and the margins take the rest.
-  const band = (width - 70) / labels.length;
-  // The start of a name says something, but dates often differ only at their end.
-  const dates = labels.every((label) => /^\d{4}-\d\d-\d\d/.test(String(label)));
-  if (dates || band < 18) {
-    return band >= (dates ? 76 : 44) ? { interval: 0, width: band - 6 } : { width: 110 };
+const isoDate = /^(\d{4})-(\d\d)-(\d\d)$/;
+
+/**
+ * Dates as the names of bars, written as the axis of a line writes them: "Nov", "Dec", "2026", "Feb".
+ * undefined for names that are not dates.
+ */
+export function dateNames(names: SeriesChart["x"]): { axis: readonly string[]; ofMonth: boolean } | undefined {
+  const dates = names.map((name) => isoDate.exec(String(name)));
+  if (dates.length === 0 || dates.includes(null)) {
+    return undefined;
   }
-  // Turned, a name keeps its end, which cutting would take.
-  const longest = labels.reduce<number>((most, label) => Math.max(most, String(label).length), 0) * 6;
-  return longest <= band - 4 ? { interval: 0, width: band - 4 } : { interval: 0, rotate: 35, width: 96 };
+  const ofYear = dates.every((date) => date?.[2] === "01" && date[3] === "01");
+  const ofMonth = dates.every((date) => date?.[3] === "01");
+  const axis = names.map((name, index) => {
+    const [day = "", month = "", year = ""] = readableDate(String(name)).split(" ");
+    if (ofYear || (ofMonth && dates[index]?.[2] === "01")) {
+      return year;
+    }
+    return ofMonth ? month : `${day} ${month}`;
+  });
+  return { axis, ofMonth };
+}
+
+/** Pixels of a name in the font of the axis, rather too many than too few. */
+const nameWidth = (names: SeriesChart["x"]) => names.reduce<number>((most, name) => Math.max(most, String(name).length), 0) * 6.2;
+const longestName = 140;
+/** The least height of a bar that lies, with the space around it. */
+const lyingBar = 19;
+
+/** Whether bars lie, because their names do not fit below them. Names are never turned. */
+export function isLying({ type, xAxis, x }: SeriesChart, width: number, height: number): boolean {
+  return (
+    type === "bar" &&
+    xAxis === "category" &&
+    dateNames(x) === undefined &&
+    nameWidth(x) > (width - 60) / x.length - 6 &&
+    x.length * lyingBar <= height - 24
+  );
+}
+
+/** Every name if there is room for it. Otherwise some are left out, and long ones are cut. */
+function namesBelow(names: SeriesChart["x"], width: number) {
+  const band = (width - 60) / names.length;
+  const dates = dateNames(names);
+  if (dates !== undefined) {
+    return { formatter: (_: string, index: number) => dates.axis[index] ?? "", ...(band >= 38 ? { interval: 0 } : {}) };
+  }
+  return band >= 44 || nameWidth(names) <= band - 6 ? { interval: 0, width: band - 6 } : { width: 110 };
 }
 
 function horizontalAxis(
   { type, xAxis, x }: SeriesChart,
   colors: ChartColors,
   width: number,
-): NonNullable<ChartOption["xAxis"]> {
+): Exclude<NonNullable<ChartOption["xAxis"]>, readonly unknown[]> {
   const common = {
     axisLine: { show: true, onZero: false, lineStyle: { color: colors.axis } },
     axisTick: { show: type !== "bar", length: 4, lineStyle: { color: colors.axis } },
     splitLine: { show: false },
-    axisPointer: {
-      ...(type === "bar" ? { type: "shadow" as const, shadowStyle: { color: colors.axis, opacity: 0.12 } } : {}),
-      // The box says it in full.
-      label: { show: false },
-    },
+    // The box says it in full.
+    axisPointer: { label: { show: false } },
   };
   const axisLabel = axisText(colors);
   switch (xAxis) {
@@ -164,7 +190,7 @@ function horizontalAxis(
         type: "category",
         data: [...x],
         boundaryGap: type === "bar",
-        axisLabel: { ...axisLabel, ...categoryLabelSize(x, width), overflow: "truncate" },
+        axisLabel: { ...axisLabel, ...namesBelow(x, width), overflow: "truncate" },
       };
     case "number": {
       const { label, ...interval } = numberAxis(x.map(Number), false);
@@ -182,8 +208,9 @@ export function seriesOption(
   colors: ChartColors,
   width: number,
   animate: boolean,
+  height = 300,
 ): ChartOption {
-  const { type, x, rows } = chart;
+  const { type, xAxis, x, rows } = chart;
   const series = chart.series.filter((item) => !hidden.has(item.key));
   const many = x.length > manyPoints;
   // Lengths and areas must start at zero to be compared. Positions need not.
@@ -195,59 +222,92 @@ export function seriesOption(
     fromZero,
   );
 
+  const lies = isLying(chart, width, height);
+  /** A single series that lies says its values at the end of the bars, in place of an axis. */
+  const saysValues = lies && series.length === 1 && series[0]?.numbers.every((number) => number === null || number >= 0) === true;
+  const midnight = / 00:00:00([+-][\d:]+)?$/;
+  /** Also those of a line, so that months are called the same in every box. */
+  const dates = many || (xAxis !== "time" && xAxis !== "category")
+    ? undefined
+    : dateNames(rows.map((row) => (result.value(row, chart.xColumn) ?? "").replace(midnight, "")));
+  const dateOf = (row: number | undefined) => readableDate((row === undefined ? null : result.value(row, chart.xColumn)) ?? "", dates?.ofMonth);
+  const isOverTime = type !== "scatter" && (xAxis === "time" || dates !== undefined);
+  const names = horizontalAxis(chart, colors, width);
+  const values: NonNullable<ChartOption["yAxis"]> = {
+    type: "value",
+    ...interval,
+    scale: !fromZero,
+    splitNumber: Math.min(Math.max(Math.floor((lies ? width / 2 : height) / 48), 2), 5),
+    axisLine: { show: false },
+    axisTick: { show: false },
+    splitLine: { show: !saysValues, lineStyle: { color: colors.line } },
+    axisLabel: { ...axisText(colors), show: !saysValues, formatter: label },
+    axisPointer: { show: false },
+  };
+
   return {
     ...baseOption(colors, animate && !many),
     // Positions are clock times, see parseTime.
     useUTC: true,
-    grid: { top: 12, right: last ? 52 : 12, bottom: 4, left: 4, outerBoundsMode: "same", outerBoundsContain: "axisLabel" },
-    xAxis: horizontalAxis(chart, colors, width),
-    yAxis: {
-      type: "value",
-      ...interval,
-      scale: !fromZero,
-      axisLine: { show: false },
-      axisTick: { show: false },
-      splitLine: { lineStyle: { color: colors.line } },
-      axisLabel: { ...axisText(colors), formatter: label },
-      axisPointer: { label: { ...pointerLabel(colors), formatter: ({ value }: { value: unknown }) => label(Number(value)) } },
-    },
+    grid: { top: 12, right: last || saysValues ? 46 : 12, bottom: 4, left: 4, outerBoundsMode: "same", outerBoundsContain: "axisLabel" },
+    ...(lies
+      ? {
+          xAxis: values,
+          yAxis: {
+            ...names,
+            // The first one is at the top, as in the table.
+            inverse: true,
+            axisLine: { show: false },
+            axisLabel: { ...axisText(colors), color: colors.text, fontSize: 12, interval: 0, width: Math.min(longestName, width * 0.4), overflow: "truncate" },
+          },
+        }
+      : { xAxis: names, yAxis: values }) as Pick<ChartOption, "xAxis" | "yAxis">,
     tooltip: {
       ...tooltipBox,
       trigger: type === "scatter" ? "item" : "axis",
       axisPointer:
-        {
-          type: "cross",
-          animation: false,
-          lineStyle: { color: colors.muted, type: "solid", width: 1 },
-          crossStyle: { color: colors.muted, type: [3, 3], width: 1 },
-        },
+        type === "bar"
+          ? { type: "shadow", animation: false, shadowStyle: { color: colors.axis, opacity: 0.12 } }
+          : { type: "line", animation: false, lineStyle: { color: colors.muted, type: "solid", width: 1 } },
       formatter: (params: unknown) => {
         const index = indexOf(params);
         const row = index === undefined ? undefined : rows[index];
-        if (row === undefined) {
+        if (index === undefined || row === undefined) {
           return "";
         }
         // A point of a scatter chart stands for one series, a position on an axis for all.
         const id = type === "scatter" ? seriesIdOf(params) : undefined;
+        const shown = series
+          .filter((item) => id === undefined || id === seriesId(item))
+          .map((item) => ({
+            color: colors.series[item.color],
+            label: item.label,
+            value: groupDigits(result.value(row, item.column) ?? "NULL"),
+            change: isOverTime ? changeOf(item.numbers[index - 1], item.numbers[index]) : undefined,
+          }));
         return buildTooltip(
-          `${chart.xLabel}: ${result.value(row, chart.xColumn) ?? "NULL"}`,
-          series
-            .filter((item) => id === undefined || id === seriesId(item))
-            .map((item) => ({
-              color: colors.series[item.color],
-              label: item.label,
-              value: groupDigits(result.value(row, item.column) ?? "NULL"),
-            })),
+          isOverTime ? dateOf(row) : `${chart.xLabel}: ${result.value(row, chart.xColumn) ?? "NULL"}`,
+          shown,
+          shown.some(({ change }) => change !== undefined) ? `Change from ${dateOf(rows[index - 1])}` : undefined,
         );
       },
     },
-    series: series.flatMap((item) => drawSeries(chart, item, colors, many, last ? label : undefined)),
+    series: series.flatMap((item) => drawSeries(chart, item, colors, many, lies, last || saysValues ? shortValue : undefined)),
   };
+}
+
+/** "+5.2%", or undefined where a share says nothing: from zero, or from below it. */
+export function changeOf(from: number | null | undefined, to: number | null | undefined): string | undefined {
+  if (from == null || to == null || from <= 0) {
+    return undefined;
+  }
+  const share = Math.round((to / from - 1) * 1000) / 10;
+  return `${share > 0 ? "+" : share < 0 ? "\u2212" : ""}${Math.abs(share).toLocaleString("en")}%`;
 }
 
 const seriesId = (item: Series) => `series ${item.key}`;
 
-function drawSeries(chart: SeriesChart, item: Series, colors: ChartColors, many: boolean, sayLast?: (value: number) => string): AnySeries[] {
+function drawSeries(chart: SeriesChart, item: Series, colors: ChartColors, many: boolean, lies: boolean, sayValue?: (value: number) => string): AnySeries[] {
   const { type, x, xAxis, stacked } = chart;
   const color = colors.series[item.color];
   // Text on the canvas is not HTML, so labels are safe here.
@@ -276,13 +336,27 @@ function drawSeries(chart: SeriesChart, item: Series, colors: ChartColors, many:
         {
           ...base,
           type: "bar",
-          barMaxWidth: 56,
-          barCategoryGap: "28%",
+          barMaxWidth: 40,
+          barCategoryGap: "32%",
           barGap: "6%",
           ...(stacked ? { stack: "all" } : {}),
           large: many,
           largeThreshold: manyPoints,
-          itemStyle: { color, ...(stacked && !many ? { borderColor: colors.surface, borderWidth: 1 } : {}) },
+          itemStyle: { color, ...(stacked && !many ? { borderColor: colors.surface, borderWidth: 1 } : { borderRadius: lies ? [0, 2, 2, 0] : [2, 2, 0, 0] }) },
+          ...(sayValue === undefined
+            ? {}
+            : {
+                label: {
+                  show: true,
+                  position: "right",
+                  color: colors.text,
+                  fontSize: 12,
+                  formatter: ({ dataIndex }: { dataIndex: number }) => {
+                    const value = item.numbers[dataIndex];
+                    return value == null ? "" : sayValue(value);
+                  },
+                },
+              }),
           data: many
             ? points
             : [...item.numbers],
@@ -298,7 +372,7 @@ function drawSeries(chart: SeriesChart, item: Series, colors: ChartColors, many:
         symbolSize: 8,
         lineStyle: { color, width: 1.75 },
         emphasis: { disabled: false, lineStyle: { width: 1.75 }, itemStyle: { color, borderColor: colors.surface, borderWidth: 2 } },
-        ...(sayLast === undefined
+        ...(sayValue === undefined
           ? {}
           : {
               endLabel: {
@@ -306,11 +380,11 @@ function drawSeries(chart: SeriesChart, item: Series, colors: ChartColors, many:
                 distance: 6,
                 color: colors.text,
                 fontSize: 12,
-                fontWeight: 650,
-                formatter: () => sayLast(item.numbers.at(-1) ?? 0),
+                fontWeight: 600,
+                formatter: () => sayValue(item.numbers.at(-1) ?? 0),
               },
             }),
-        ...(type === "area" ? { areaStyle: { color, opacity: stacked ? 0.45 : 0.14 } } : {}),
+        ...(type === "area" ? { areaStyle: { color, opacity: stacked ? 0.45 : 0.1 } } : {}),
         ...(stacked ? { stack: "all" } : {}),
         // Keeps the peaks when there are more points than pixels. Series of a
         // stack must keep the same points, and "lttb" breaks lines with NULLs.
@@ -344,13 +418,12 @@ function drawSeries(chart: SeriesChart, item: Series, colors: ChartColors, many:
   }
 }
 
-/** `radius` is that of a pie with labels, see labelledRadius. Without it there are none. */
+/** A pie without names: those stand beside it, see Chart. */
 export function pieOption(
   chart: PieChart,
   hidden: ReadonlySet<string>,
   colors: ChartColors,
   animate: boolean,
-  radius?: number,
 ): ChartOption {
   const slices = chart.slices.filter(({ key }) => !hidden.has(key));
   const total = slices.reduce((sum, slice) => sum + slice.value, 0);
@@ -372,23 +445,11 @@ export function pieOption(
     series: [
       {
         type: "pie",
-        radius: [0, radius ?? `${String(pieShare * 100)}%`],
+        radius: "94%",
         startAngle: 90,
         itemStyle: { borderColor: colors.surface, borderWidth: 2 },
-        label: {
-          show: radius !== undefined,
-          color: colors.text,
-          fontSize: labelFont,
-          // Not a template string: a name may contain its placeholders.
-          formatter: ({ dataIndex }: { dataIndex: number }) => {
-            const slice = slices[dataIndex];
-            return slice === undefined ? "" : `${slice.label}\n${share(slice.value)}`;
-          },
-          alignTo: "edge",
-          edgeDistance,
-          overflow: "truncate",
-        },
-        labelLine: { ...line, show: radius !== undefined, lineStyle: { color: colors.axis } },
+        label: { show: false },
+        labelLine: { show: false },
         // Slices that are all zero would each get the same part of a full circle.
         // Without any, ECharts draws the empty circle.
         emptyCircleStyle: { color: "transparent", borderColor: colors.axis, borderWidth: 1 },

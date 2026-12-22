@@ -6,7 +6,7 @@ import { answerFor, outdatedBy } from "../runs/answer";
 import { useExport } from "../runs/useExport";
 import { useRun } from "../runs/useRun";
 import { type ParameterInput, resolveParameters } from "../sql/parameters";
-import { IconButton } from "../ui";
+import { Button } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 import { QuestionWorkspace, type ResultView } from "../workspace/QuestionWorkspace";
 import { ChartPane } from "./ChartPane";
@@ -110,13 +110,14 @@ export function QuestionView({
       view={view}
       onViewChange={setView}
       chart={(result) => <ChartPane result={result} label={question.name} chart={chart} onChange={setChart} />}
-      actions={
-        <IconButton
-          icon="download"
-          label="Export as CSV"
+      resultActions={
+        <Button
+          variant="quiet"
           pending={exporting}
           onClick={() => { withValues((body) => { void startExport({ path: `${path}/export`, body }); }); }}
-        />
+        >
+          Export as CSV
+        </Button>
       }
       parameters={
         <>

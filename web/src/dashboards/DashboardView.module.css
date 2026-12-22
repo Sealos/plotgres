@@ -1,7 +1,13 @@
 .grid {
   display: grid;
   gap: var(--gap);
-  margin: calc(-1 * var(--page-x)) calc(-1 * var(--page-x)) 0;
+  /* The space between two cards is inside of them, see CardFrame. */
+  margin: 0 calc(var(--page-x) / -2);
+}
+
+/* The line above the first cards belongs to the description. */
+p + .grid {
+  margin-top: -0.5rem;
 }
 
 .place {

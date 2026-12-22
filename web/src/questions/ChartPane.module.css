@@ -12,7 +12,6 @@
   min-height: 0;
   padding: var(--space-3);
   border-left: 1px solid var(--color-border);
-  background: var(--color-sunken);
   overflow: auto;
 }
 
@@ -70,6 +69,7 @@
 }
 
 .chart {
+  container-type: inline-size;
   grid-row: 1;
   min-width: 0;
   min-height: 0;

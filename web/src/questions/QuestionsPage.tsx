@@ -6,6 +6,7 @@ import { useConnections } from "../app/connections";
 import { DeleteDialog } from "../app/DeleteDialog";
 import { fits, readFacets, useQuestions, visualizationIcons } from "../app/library";
 import { LinkButton } from "../app/LinkButton";
+import { groupByRecent, readRecent } from "../app/recent";
 import { ResourceView } from "../app/ResourceView";
 import { RowName } from "../app/RowName";
 import { SearchField } from "../app/SearchField";
@@ -33,12 +34,21 @@ export function QuestionsPage() {
   // Who may write SQL may also build.
   const canCreate = can("builder");
 
+  const [recent] = useState(() => readRecent(user.id));
+  const all = questions.data?.questions ?? [];
+  const differs = (idOf: (question: QuestionSummary) => string) => new Set(all.map(idOf)).size > 1;
+
   const columns: ListColumn<QuestionSummary>[] = [
-    { header: "Name", cell: ({ id, name, visualization_type }) => <Link to={`/questions/${id}`}><RowName icon={visualizationIcons[visualization_type]}>{name}</RowName></Link> },
-    { header: "Description", cell: ({ description }) => description, wideOnly: true },
+    {
+      header: "Name",
+      cell: ({ id, name, description, visualization_type }) => (
+        <RowName icon={visualizationIcons[visualization_type]} detail={description}><Link to={`/questions/${id}`}>{name}</Link></RowName>
+      ),
+    },
     { header: "Shown as", cell: ({ visualization_type }) => visualizationNames[visualization_type], wideOnly: true },
-    { header: "Connection", cell: ({ connection }) => connection.name },
-    { header: "Author", cell: ({ created_by }) => created_by.name, wideOnly: true },
+    // What is the same for all of them tells nothing.
+    ...(differs(({ connection }) => connection.id) ? [{ header: "Connection", cell: ({ connection }: QuestionSummary) => connection.name }] : []),
+    ...(differs(({ created_by }) => created_by.id) ? [{ header: "Author", cell: ({ created_by }: QuestionSummary) => created_by.name, wideOnly: true }] : []),
     { header: "Last change", cell: ({ updated_at }) => <TimeAgo time={updated_at} />, wideOnly: true },
   ];
   if (canCreate) {
@@ -95,7 +105,7 @@ export function QuestionsPage() {
               {found.length === 0 ? (
                 <EmptyState title="Nothing found">No question fits the search and the filters.</EmptyState>
               ) : (
-                <ListTable label="Questions" items={found} keyOf={({ id }) => id} columns={columns} edge />
+                <ListTable label="Questions" items={found} groups={groupByRecent(found, "questions", recent)} keyOf={({ id }) => id} columns={columns} edge />
               )}
             </>
           );

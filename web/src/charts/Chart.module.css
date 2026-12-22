@@ -14,7 +14,42 @@
 
 .plot {
   flex: 1;
+  min-width: 0;
   min-height: 0;
+}
+
+/* The names and shares of the slices are a list beside it, largest first. */
+.chart[data-pie] {
+  display: grid;
+  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) fit-content(55%);
+  align-items: center;
+  gap: var(--space-1) var(--space-4);
+}
+
+.chart[data-pie] .plot {
+  grid-area: 1 / 1;
+  height: 100%;
+}
+
+.chart[data-pie] .legend {
+  grid-area: 1 / 2;
+  flex-direction: column;
+  max-height: 100%;
+  overflow: auto;
+}
+
+.chart[data-pie] .legend button {
+  width: 100%;
+}
+
+.chart[data-pie] .entry {
+  flex: 1;
+  color: var(--color-text);
+  text-align: left;
+}
+
+.chart[data-pie] .caption {
+  grid-area: 2 / 1 / auto / span 2;
 }
 
 .canvas {
@@ -111,11 +146,19 @@
   flex: none;
   width: 0.625rem;
   height: 0.625rem;
+  border-radius: 2px;
+}
+
+.key[data-line] {
+  width: 0.75rem;
+  height: 0.1875rem;
+  border-radius: 1px;
 }
 
 .tooltip {
   display: grid;
-  gap: 0.1875rem;
+  grid-template-columns: auto minmax(3rem, 1fr) auto auto;
+  gap: 0.1875rem var(--space-2);
   max-width: 20rem;
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-control);
@@ -127,16 +170,35 @@
   white-space: normal;
 }
 
+.tooltipTitle,
+.tooltipNote {
+  grid-column: 1 / -1;
+}
+
 .tooltipTitle {
-  padding-bottom: var(--space-1);
+  padding-bottom: 0.125rem;
+  font-weight: 600;
+}
+
+.tooltipNote,
+.tooltipChange {
   color: var(--color-text-muted);
+}
+
+.tooltipNote {
+  font-size: var(--text-small);
+}
+
+.tooltipChange {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 
 .tooltipRow {
   display: grid;
-  grid-template-columns: auto minmax(3rem, auto) minmax(0, 1fr);
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
   align-items: center;
-  gap: var(--space-2);
 }
 
 .tooltipRow .key {
@@ -146,4 +208,29 @@
 .tooltipRow strong {
   font-variant-numeric: tabular-nums;
   text-align: right;
+}
+
+/* No room beside a pie: its names go below. */
+@container (width < 15rem) {
+  .chart[data-pie] {
+    grid-template: minmax(0, 1fr) auto auto / minmax(0, 1fr);
+  }
+
+  .chart[data-pie] .legend {
+    display: grid;
+    grid-area: 2 / 1;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 var(--space-3);
+    margin: 0;
+  }
+
+  .chart[data-pie] .legend button {
+    gap: var(--space-1);
+    min-height: 1.25rem;
+    padding: 0;
+  }
+
+  .chart[data-pie] .caption {
+    grid-area: 3 / 1;
+  }
 }

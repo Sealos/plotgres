@@ -17,7 +17,7 @@ import { useRun } from "../runs/useRun";
 import { readDraft, writeDraft } from "../session/drafts";
 import { useSession } from "../session/session";
 import { type ParameterInput, resolveParameters } from "../sql/parameters";
-import { EmptyState, IconButton, MenuItem, useToast } from "../ui";
+import { Button, EmptyState, MenuItem, useToast } from "../ui";
 import { resultOf } from "../workspace/execution";
 import { QuestionWorkspace, type ResultView } from "../workspace/QuestionWorkspace";
 import { ChartPane } from "./ChartPane";
@@ -317,19 +317,21 @@ export function BuilderQuestion(props: QuestionEditorProps) {
             />
           )
         }
+        changed={editing.changed}
         actions={
-          <>
-            <IconButton
-              icon="download"
-              label="Export as CSV"
-              pending={exporting}
-              onClick={() => { whenComplete((resolved) => { void startExport(requestFor("export", resolved)); }); }}
-            />
-            <IconButton icon="history" label="Your recent queries" onClick={() => { setDialog("history"); }} />
-            <QuestionMenu editing={editing}>
-              {definition !== undefined && <MenuItem onSelect={() => { setView("sql"); }}>Show the SQL</MenuItem>}
-            </QuestionMenu>
-          </>
+          <QuestionMenu editing={editing}>
+            {definition !== undefined && <MenuItem onSelect={() => { setView("sql"); }}>Show the SQL</MenuItem>}
+            <MenuItem onSelect={() => { setDialog("history"); }}>Recent queries</MenuItem>
+          </QuestionMenu>
+        }
+        resultActions={
+          <Button
+            variant="quiet"
+            pending={exporting}
+            onClick={() => { whenComplete((resolved) => { void startExport(requestFor("export", resolved)); }); }}
+          >
+            Export as CSV
+          </Button>
         }
       />
       <QuestionDialogs editing={editing} view={view} suggestion={suggestion} onLoad={show} />

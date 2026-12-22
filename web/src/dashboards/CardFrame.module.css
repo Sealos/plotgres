@@ -1,11 +1,23 @@
 .card {
+  --card-x: calc(var(--page-x) / 2);
+
   position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
   min-height: 0;
   background: var(--color-surface);
-  box-shadow: 0 0 0 1px var(--color-border);
+}
+
+/*
+ * No frame: space holds a card together, and one line above its title says how far it goes.
+ */
+.card::before {
+  position: absolute;
+  inset: 0 var(--card-x) auto;
+  height: 1px;
+  background: var(--color-border);
+  content: "";
 }
 
 /* Its tools appear where they are needed, see base.css. */
@@ -17,20 +29,63 @@
 .header {
   display: flex;
   flex: none;
-  align-items: center;
-  gap: var(--space-1);
+  align-items: baseline;
+  gap: var(--space-2);
   min-height: 2.25rem;
-  padding: 0.25rem var(--space-1) 0 var(--space-4);
+  padding: 0.625rem var(--card-x) 0;
 }
 
 .header h2 {
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   font-size: var(--text-body);
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* It gives way to the title, and to the buttons that appear. */
+.header p {
+  max-width: none;
+  flex: 1 1000 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A few letters of it say nothing: then it goes to a second line, which is not shown. */
+.header:not(:has(button)) {
+  flex-wrap: wrap;
+  height: 2.25rem;
+  overflow: hidden;
+}
+
+.header:not(:has(button)) p {
+  flex-basis: 5rem;
+}
+
+.header button {
+  align-self: center;
+}
+
+/* Without a description, the buttons still stand at the end. */
+.header h2:not(:has(+ p)) {
+  flex-grow: 1;
+}
+
+/* Room for the button that changes a chart into a table. */
+@media (hover: none) {
+  .card:has(.chart) .header {
+    padding-right: calc(var(--card-x) + var(--control-height));
+  }
+}
+
+.card:is(:hover, :focus-within):has(.chart) .header {
+  padding-right: calc(var(--card-x) + var(--control-height));
 }
 
 .header h2 a {
@@ -61,7 +116,7 @@
 
 .note,
 .text {
-  padding: 0 var(--space-4) var(--space-3);
+  padding: 0.25rem var(--card-x) var(--space-3);
 }
 
 .note {
@@ -85,14 +140,14 @@
   height: 100%;
 }
 
-/* The card is the frame. */
-.table > div {
-  border-width: 1px 0 0;
-  border-radius: 0;
+/* What is under the pointer is a little wider than the text. */
+.table {
+  padding: 0 calc(var(--card-x) - 0.5rem) var(--space-2);
 }
 
 .chart {
-  padding: 0 var(--space-4) var(--space-2);
+  container-type: inline-size;
+  padding: 0.25rem var(--card-x) var(--space-3);
 }
 
 /* The old answer stays readable below it. */
@@ -120,7 +175,7 @@
 
 /* Beside the title, which is above the chart. */
 .header + .content .chart {
-  --toggle-top: -2rem;
+  --toggle-top: calc(-1.1875rem - var(--control-height) / 2);
 }
 
 .header + .content:has(.chart) {
