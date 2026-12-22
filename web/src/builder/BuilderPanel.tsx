@@ -26,8 +26,8 @@ interface BuilderPanelProps {
   choices: Choices | undefined;
   /** About this definition, or about one before it. */
   compiled: Compiled | undefined;
-  /** Whether it is about this one, so that its problems belong here. */
-  isCompiled: boolean;
+  /** Whether the places in it are those of this one. */
+  fits: boolean;
   /** Why the server could not look at the definition. */
   failure: { error: ApiError; onRetry: () => void } | undefined;
   /** Something about the answer that the person should know, such as that it waits for Run. */
@@ -89,7 +89,7 @@ export function BuilderPanel(props: BuilderPanelProps) {
 }
 
 function Parts(props: BuilderPanelProps & { definition: Definition }) {
-  const { connectionId, schema, definition, onChange, declarations, onDeclarationsChange, choices, isCompiled, failure, note } = props;
+  const { connectionId, schema, definition, onChange, declarations, onDeclarationsChange, choices, fits, failure, note } = props;
   const id = useId();
   const compiled = props.compiled ?? nothing;
   const tables = useMemo(() => tablesOf(schema.catalog, definition), [schema.catalog, definition]);
@@ -103,10 +103,10 @@ function Parts(props: BuilderPanelProps & { definition: Definition }) {
     tables,
     choices,
     // Positions change, so notices about another definition could be at the wrong part.
-    problems: isCompiled ? compiled.problems : [],
-    warnings: isCompiled ? compiled.warnings : [],
-    multiplyingJoins: compiled.multiplying_joins,
-    names: isCompiled ? compiled.columns : [],
+    problems: fits ? compiled.problems : [],
+    warnings: fits ? compiled.warnings : [],
+    multiplyingJoins: fits ? compiled.multiplying_joins : [],
+    names: fits ? compiled.columns : [],
     declarations,
     onDeclarationsChange,
     open,

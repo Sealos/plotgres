@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import { resultFromColumns } from "../results/resultSet";
 import { testQuestion } from "../test/api";
-import { isChanged, parseDraft, toQuestionInput, toSqlDraft } from "./draft";
+import { isChanged, parseDraft, toBuilderDraft, toQuestionInput, toSqlDraft } from "./draft";
 import { explainSql, readExplain, withoutExplain } from "./explain";
-import { suggestChart, tableVisualization, toChartSpec, toVisualization } from "./visualization";
+import { type NamedChartSpec, renameInChart, suggestChart, tableVisualization, toChartSpec, toVisualization } from "./visualization";
 
 const columns = (...all: [string, string][]) => all.map(([name, type]) => ({ name, type }));
 
@@ -93,5 +93,43 @@ describe("the plan", () => {
     const prefix = explainSql("", false).length;
     expect(failure(prefix + 5)).toEqual({ failure: { state: "failed", error: { message: "no", position: 5 } } });
     expect(failure(3)).toEqual({ failure: { state: "failed", error: { message: "no" } } });
+  });
+});
+
+it("lets a chart follow columns that got another name", () => {
+  const spec: NamedChartSpec = { type: "line", x: "at_month", series: [{ column: "count" }] };
+  expect(renameInChart(spec, ["at_month", "count"], ["at_year", "count"])).toEqual({ ...spec, x: "at_year" });
+  // Moved, not renamed.
+  expect(renameInChart(spec, ["at_month", "count"], ["count", "at_month"])).toBe(spec);
+  // Something was added, so places say nothing.
+  expect(renameInChart(spec, ["at_month", "count"], ["at_year", "state", "count"])).toBe(spec);
+});
+
+describe("a draft that is built", () => {
+  const question = testQuestion({
+    kind: "builder",
+    definition: {
+      source: { alias: "orders", schema: "public", table: "orders" },
+      columns: [{ aggregate: "count" }],
+      filters: [{ alias: "orders", column: "day", operator: "equals", parameter: "day" }],
+    },
+    parameters: [{ name: "day", label: "Day", type: "date", default_value: null, required: false }],
+  });
+  const draft = toBuilderDraft(question);
+
+  it("is sent without SQL, and only with the parameters that filters use", () => {
+    expect(isChanged(draft, question)).toBe(false);
+    const input = toQuestionInput(draft);
+    expect("sql" in input).toBe(false);
+    expect(input).toMatchObject({ kind: "builder", parameters: [{ name: "day" }] });
+    const without = { ...draft, definition: draft.definition && { ...draft.definition, filters: [] } };
+    expect(toQuestionInput(without).parameters).toEqual([]);
+    expect(isChanged(without, question)).toBe(true);
+  });
+
+  it("is read from the storage only if it is whole", () => {
+    expect(parseDraft(JSON.parse(JSON.stringify(draft)))).toEqual(draft);
+    expect(parseDraft({ ...draft, definition: { source: {} } })).toBeUndefined();
+    expect(parseDraft({ sql: "select 1" })?.kind).toBe("sql");
   });
 });

@@ -21,11 +21,15 @@ interface Question {
 interface Answered<T> {
   about: Question;
   data?: T | undefined;
+  /** What the data is about. It can be older than an error. */
+  answeredBody?: string | undefined;
   error?: ApiError;
 }
 
 interface Asked<T> {
   data: T | undefined;
+  /** What `data` is about, as JSON. */
+  body: string | undefined;
   /** Whether the answer is about what is on the screen now. */
   isCurrent: boolean;
   error: ApiError | undefined;
@@ -54,12 +58,16 @@ function useAsked<T>(question: Question | undefined, wait: number): Asked<T> {
       api.request<T>(path, { method: "POST", body: JSON.parse(body) as unknown, signal }).then(
         (data) => {
           if (!signal.aborted) {
-            setAnswered({ about, data });
+            setAnswered({ about, data, answeredBody: body });
           }
         },
         (error: unknown) => {
           if (!isAborted(error, signal)) {
-            setAnswered((before) => ({ about, data: before?.about.path === path ? before.data : undefined, error: toApiError(error) }));
+            setAnswered((before) => ({
+              ...(before?.about.path === path ? { data: before.data, answeredBody: before.answeredBody } : {}),
+              about,
+              error: toApiError(error),
+            }));
           }
         },
       );
@@ -72,6 +80,7 @@ function useAsked<T>(question: Question | undefined, wait: number): Asked<T> {
   const isCurrent = answered !== undefined && question !== undefined && isSame(answered.about, question);
   return {
     data: answered?.about.path === path ? answered?.data : undefined,
+    body: answered?.answeredBody,
     isCurrent: isCurrent && answered.error === undefined,
     error: isCurrent ? answered.error : undefined,
     retry: () => { setAttempt((count) => count + 1); },
@@ -84,6 +93,10 @@ function questionFor(connectionId: string | undefined, what: "compile" | "choice
     : { path: `/api/connections/${connectionId}/builder/${what}`, body: JSON.stringify(body), loadedAt };
 }
 
+/** Whether the parts of two definitions have the same places, so that a notice about one is at the right place in the other. */
+const haveSamePlaces = (a: Definition, b: Definition) =>
+  (["joins", "columns", "filters", "sorts"] as const).every((name) => a[name].length === b[name].length);
+
 /** The SQL of a definition, or what is wrong with it. */
 export function useCompiled(
   connectionId: string | undefined,
@@ -91,7 +104,14 @@ export function useCompiled(
   parameters: readonly Parameter[],
   loadedAt: string | undefined,
 ) {
-  return useAsked<Compiled>(questionFor(connectionId, "compile", definition && { definition, parameters }, loadedAt), pause);
+  const asked = useAsked<Compiled>(questionFor(connectionId, "compile", definition && { definition, parameters }, loadedAt), pause);
+  const { body } = asked;
+  const about = useMemo(() => (body === undefined ? undefined : (JSON.parse(body) as { definition: Definition }).definition), [body]);
+  return {
+    ...asked,
+    /** Whether its notices can stay on the screen until there are new ones, so that nothing jumps while typing. */
+    fits: asked.isCurrent || (about !== undefined && definition !== undefined && haveSamePlaces(about, definition)),
+  };
 }
 
 /** What can be added to a definition, which depends only on its tables. */

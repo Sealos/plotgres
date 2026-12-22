@@ -197,7 +197,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
             }}
             choices={choices.data}
             compiled={compiled}
-            isCompiled={compiling.isCurrent}
+            fits={compiling.fits}
             failure={compiling.error && { error: compiling.error, onRetry: compiling.retry }}
             note={isWaiting ? "The last answer took a while, so changes wait until you press Run." : undefined}
             onDone={done}
