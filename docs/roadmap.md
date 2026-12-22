@@ -1,0 +1,20 @@
+# Roadmap
+
+Each milestone ends with something that can be demonstrated and tested on its own. Work is tracked in [#1](https://github.com/Sealos/plotgres/issues/1).
+
+| Milestone | Issues | Done when |
+|---|---|---|
+| **M0 Foundations** | [#2](https://github.com/Sealos/plotgres/issues/2), [#3](https://github.com/Sealos/plotgres/issues/3), [#4](https://github.com/Sealos/plotgres/issues/4), [#5](https://github.com/Sealos/plotgres/issues/5) | The stack is chosen from measurements. The container starts, migrates its database and serves the web app. CI is green. |
+| **M1 Vertical slice** | [#6](https://github.com/Sealos/plotgres/issues/6), [#7](https://github.com/Sealos/plotgres/issues/7), [#8](https://github.com/Sealos/plotgres/issues/8), [#9](https://github.com/Sealos/plotgres/issues/9) | A browser test signs in, connects a database, runs and cancels SQL, charts the result and sees it on a dashboard. |
+| **M2 Explore** | [#10](https://github.com/Sealos/plotgres/issues/10), [#11](https://github.com/Sealos/plotgres/issues/11), [#12](https://github.com/Sealos/plotgres/issues/12) | A person who does not know SQL answers a grouped, joined question. A person who does has autocomplete, parameters, export and plans. |
+| **M3 Visualize** | [#13](https://github.com/Sealos/plotgres/issues/13), [#14](https://github.com/Sealos/plotgres/issues/14), [#15](https://github.com/Sealos/plotgres/issues/15) | A filtered, auto-refreshing dashboard with every chart type works on a phone and through a revocable public link. |
+| **M4 Administer** | [#16](https://github.com/Sealos/plotgres/issues/16), [#17](https://github.com/Sealos/plotgres/issues/17), [#18](https://github.com/Sealos/plotgres/issues/18) | Every route is tested against every role and access level. Administrators can see what happened and what is running. |
+| **M5 Ship** | [#19](https://github.com/Sealos/plotgres/issues/19), [#20](https://github.com/Sealos/plotgres/issues/20), [#21](https://github.com/Sealos/plotgres/issues/21), [#22](https://github.com/Sealos/plotgres/issues/22) | Benchmarks are published, the security review is closed and a stranger can install Plotgres from the documentation. |
+
+## Order of work
+
+The permission rules in the [domain model](domain-model.md) are enforced from the first endpoint in M1. Issue #16 completes them with grants, screens and the exhaustive route test; it does not add security afterwards.
+
+M1 is built in order: authentication, connections, query execution, then the interface. From M2, the issues of a milestone can be built in parallel, because each owns its own backend module and screens.
+
+Memory is measured from M1, so a regression is found when it appears and not in M5.
