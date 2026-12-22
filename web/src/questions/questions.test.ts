@@ -130,6 +130,9 @@ describe("a draft that is built", () => {
   it("is read from the storage only if it is whole", () => {
     expect(parseDraft(JSON.parse(JSON.stringify(draft)))).toEqual(draft);
     expect(parseDraft({ ...draft, definition: { source: {} } })).toBeUndefined();
+    expect(parseDraft({ ...draft, definition: { ...draft.definition, columns: [null] } })).toBeUndefined();
+    const older = { ...draft.definition, columns: [{ aggregate: "count" }] };
+    expect(parseDraft({ ...draft, definition: older })).toEqual(draft);
     expect(parseDraft({ sql: "select 1" })?.kind).toBe("sql");
   });
 });

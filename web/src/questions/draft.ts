@@ -146,5 +146,9 @@ export function parseDraft(stored: unknown): Draft | undefined {
   const draft: Draft = isBuilder ? { ...emptyBuilderDraft, ...stored } : { ...emptyDraft, ...stored };
   const texts = [draft.connectionId, draft.name, draft.description, draft.kind === "sql" ? draft.sql : ""];
   const valid = draft.kind === "sql" || draft.definition === undefined || isDefinition(draft.definition);
-  return valid && texts.every((text) => typeof text === "string") && Array.isArray(draft.declarations) ? draft : undefined;
+  if (!valid || !texts.every((text) => typeof text === "string") || !Array.isArray(draft.declarations)) {
+    return undefined;
+  }
+  // An older version may not have had every part.
+  return draft.kind === "builder" && draft.definition !== undefined ? { ...draft, definition: fromSent(draft.definition) } : draft;
 }

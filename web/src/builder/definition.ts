@@ -104,16 +104,17 @@ export function fromSent({ source, joins = [], columns = [], filters = [], sorts
   };
 }
 
-/** Whether something has the shape of a definition. It can come from the storage of the browser. */
-export function isDefinition(value: unknown): value is Definition {
+/** Whether something has the shape of a definition, in which what is empty can be missing. It can come from the storage of the browser. */
+export function isDefinition(value: unknown): value is SentDefinition {
   if (typeof value !== "object" || value === null) {
     return false;
   }
-  const { source, joins, columns, filters, sorts, row_limit } = value as Partial<Definition>;
+  const { source, joins, columns, filters, sorts, row_limit } = value as Partial<SentDefinition>;
   return (
     typeof source?.alias === "string" &&
     typeof source.table === "string" &&
-    [joins, columns, filters, sorts].every(Array.isArray) &&
+    [joins, columns, filters, sorts].every((parts: unknown) =>
+      Array.isArray(parts) && parts.every((part) => typeof part === "object" && part !== null)) &&
     typeof row_limit === "number"
   );
 }
