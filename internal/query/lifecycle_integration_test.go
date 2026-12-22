@@ -450,14 +450,10 @@ func TestNobodyTakesAWholeConnection(t *testing.T) {
 			r, _ := start("a")
 			d.awaitActive(r.ID)
 		}
-		want := LimitPrincipalConnection
-		if most == own {
-			want = LimitConnection
-		}
 		_, done := start("a")
 		var busy *BusyError
-		if err := wait(t, done); !errors.As(err, &busy) || busy.Limit != want {
-			t.Errorf("query %d of %d: %v, want the limit %s", own+1, most, err, want)
+		if err := wait(t, done); !errors.As(err, &busy) || busy.Limit != LimitPrincipalConnection {
+			t.Errorf("query %d of %d: %v", own+1, most, err)
 		}
 		if most > own {
 			r, _ := start("b")

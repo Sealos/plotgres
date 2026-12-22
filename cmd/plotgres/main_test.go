@@ -1,11 +1,16 @@
 package main
 
 import (
+	"context"
 	"io"
+	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/Sealos/plotgres/internal/server"
 )
 
 func TestInvalidConfigurationStopsStartup(t *testing.T) {
@@ -63,4 +68,53 @@ func TestLocalAddress(t *testing.T) {
 			t.Errorf("localAddress(%q) = %q, want %q", listen, got, want)
 		}
 	}
+}
+
+// Requests still run while the server stops, so what ends them has to work until then.
+func TestBackgroundWorkOutlivesTheLastRequest(t *testing.T) {
+	started, finish := make(chan struct{}), make(chan struct{})
+	srv, err := server.New(server.Options{Logger: slog.New(slog.DiscardHandler), Routes: []server.Route{{
+		Method: http.MethodGet, Path: "/api/slow", Access: server.Public, Handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+			close(started)
+			<-finish
+		}),
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	background, stopped := make(chan context.Context, 1), make(chan error, 1)
+	go func() {
+		stopped <- serveWhileStarting(ctx, srv, listener, func(context.Context) error { return nil }, func(ctx context.Context) { background <- ctx })
+	}()
+	answered := make(chan error, 1)
+	go func() {
+		r, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+listener.Addr().String()+"/api/slow", nil)
+		if err == nil {
+			var response *http.Response
+			if response, err = http.DefaultClient.Do(r); err == nil {
+				err = response.Body.Close()
+			}
+		}
+		answered <- err
+	}()
+	<-started
+	working := <-background
+	stop()
+	if working.Err() != nil {
+		t.Error("the background work stopped before the request")
+	}
+	close(finish)
+	if err := <-answered; err != nil {
+		t.Error(err)
+	}
+	if err := <-stopped; err != nil {
+		t.Error(err)
+	}
+	<-working.Done()
 }

@@ -315,9 +315,12 @@ func (s *Service) compileInput(r *http.Request, in input) error {
 	if in.Kind != KindBuilder {
 		return nil
 	}
-	if err := access.Require(r.Context(), s.db, server.CurrentUser(r.Context()), in.ConnectionID, in.Kind.Editing()); err != nil {
-		return err
-	}
+	return s.recheck.Read(r, s.db, in.ConnectionID, in.Kind.Editing(), func(r *http.Request, _ access.Level) error {
+		return s.compileBuilt(r, in)
+	})
+}
+
+func (s *Service) compileBuilt(r *http.Request, in input) error {
 	if asksTheSame, err := s.asksTheSame(r, in); err != nil || asksTheSame {
 		return err
 	}

@@ -22,12 +22,14 @@ type Service struct {
 	logger      *slog.Logger
 	connections *connections.Service
 	queries     *engine.Manager
+	recheck     access.Recheck
 	cache       *Cache
 }
 
 // New returns a Service with an empty cache.
-func New(db *pgxpool.Pool, logger *slog.Logger, connections *connections.Service, queries *engine.Manager) *Service {
-	return &Service{db, logger, connections, queries, NewCache()}
+func New(db *pgxpool.Pool, logger *slog.Logger, connections *connections.Service, queries *engine.Manager,
+	recheck access.Recheck) *Service {
+	return &Service{db, logger, connections, queries, recheck, NewCache()}
 }
 
 // Routes returns the endpoints of this package.
@@ -50,16 +52,16 @@ func (s *Service) handler(read func(*Cache, context.Context, string, LoadFunc) (
 	})
 }
 
-func (s *Service) read(r *http.Request, read func(*Cache, context.Context, string, LoadFunc) (*Catalog, error)) (*Catalog, error) {
-	ctx, user := r.Context(), server.CurrentUser(r.Context())
+func (s *Service) read(r *http.Request, read func(*Cache, context.Context, string, LoadFunc) (*Catalog, error)) (catalog *Catalog, err error) {
 	id, err := access.PathID(r, "id")
 	if err != nil {
 		return nil, err
 	}
-	if err := access.Require(ctx, s.db, user, id, access.Explore); err != nil {
-		return nil, err
-	}
-	return s.load(r, id, read)
+	err = s.recheck.Read(r, s.db, id, access.Explore, func(r *http.Request, _ access.Level) (err error) {
+		catalog, err = s.load(r, id, read)
+		return err
+	})
+	return catalog, err
 }
 
 // Load returns what the role of a connection can read, from memory if it is known. The
@@ -94,54 +96,58 @@ func (s *Service) load(r *http.Request, id string, read func(*Cache, context.Con
 
 // jsonKeys lists the keys inside a jsonb column, so that people can choose one.
 func (s *Service) jsonKeys(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Schema string   `json:"schema"`
-		Table  string   `json:"table"`
-		Column string   `json:"column"`
-		Path   []string `json:"path"`
-	}
+	var in jsonPlace
 	if !server.ReadJSON(w, r, &in) {
 		return
 	}
-	keys, err := func() (keys *JSONKeys, err error) {
-		ctx := r.Context()
-		id, err := access.PathID(r, "id")
-		if err != nil {
-			return nil, err
-		}
-		user := server.CurrentUser(ctx)
-		if err := access.Require(ctx, s.db, user, id, access.Explore); err != nil {
-			return nil, err
-		}
-		if err := checkJSONPath(in.Path); err != nil {
-			return nil, err
-		}
-		connection, err := s.connections.Load(ctx, id)
-		if err != nil {
-			return nil, err
-		}
-		err = s.queries.Borrow(ctx, connection, func(ctx context.Context, pg *pgconn.PgConn) (err error) {
-			asUser := func(ctx context.Context, pg *pgconn.PgConn) error {
-				return connection.ApplySettings(ctx, pg, user.Email)
-			}
-			keys, err = LoadJSONKeys(ctx, pg, asUser, in.Schema, in.Table, in.Column, in.Path)
+	var keys *JSONKeys
+	id, err := access.PathID(r, "id")
+	if err == nil {
+		err = s.recheck.Read(r, s.db, id, access.Explore, func(r *http.Request, _ access.Level) (err error) {
+			keys, err = s.keysAt(r, id, in)
 			return err
 		})
-		switch {
-		case errors.Is(err, ErrNotFound), errors.Is(err, ErrNotJSONB):
-			return nil, server.Invalid("no_json_keys", "The database has no such column with keys, or the connection cannot read it.")
-		case errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil:
-			return nil, server.Invalid("query_timed_out", "Looking for the keys took too long.")
-		case err != nil:
-			return nil, s.explain(r, id, err)
-		}
-		return keys, nil
-	}()
+	}
 	if err != nil {
 		server.WriteFailure(w, r, s.logger, err)
 		return
 	}
 	server.WriteJSON(w, http.StatusOK, keys)
+}
+
+// jsonPlace is where someone looks for keys.
+type jsonPlace struct {
+	Schema string   `json:"schema"`
+	Table  string   `json:"table"`
+	Column string   `json:"column"`
+	Path   []string `json:"path"`
+}
+
+func (s *Service) keysAt(r *http.Request, id string, in jsonPlace) (keys *JSONKeys, err error) {
+	ctx, user := r.Context(), server.CurrentUser(r.Context())
+	if err := checkJSONPath(in.Path); err != nil {
+		return nil, err
+	}
+	connection, err := s.connections.Load(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	err = s.queries.Borrow(ctx, connection, func(ctx context.Context, pg *pgconn.PgConn) (err error) {
+		asUser := func(ctx context.Context, pg *pgconn.PgConn) error {
+			return connection.ApplySettings(ctx, pg, user.Email)
+		}
+		keys, err = LoadJSONKeys(ctx, pg, asUser, in.Schema, in.Table, in.Column, in.Path)
+		return err
+	})
+	switch {
+	case errors.Is(err, ErrNotFound), errors.Is(err, ErrNotJSONB):
+		return nil, server.Invalid("no_json_keys", "The database has no such column with keys, or the connection cannot read it.")
+	case errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil:
+		return nil, server.Invalid("query_timed_out", "Looking for the keys took too long.")
+	case err != nil:
+		return nil, s.explain(r, id, err)
+	}
+	return keys, nil
 }
 
 const maxJSONPath = 10

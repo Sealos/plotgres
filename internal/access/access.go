@@ -6,15 +6,19 @@ package access
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Sealos/plotgres/internal/server"
+	"github.com/Sealos/plotgres/internal/store"
 )
 
 // Level is what a user may do with a connection. Each one includes those before.
@@ -142,11 +146,71 @@ func RequireAdministrator(ctx context.Context, tx pgx.Tx, user server.User) erro
 	return nil
 }
 
+// ValidSession is the condition for a row s of plotgres.sessions that is valid now. A
+// session ends after 7 days without use, and at the time that it got when it started. It
+// can stay in the table for a while after that, so whoever looks for one needs this.
+const ValidSession = "(s.expires_at > now() AND s.last_seen_at > now() - interval '7 days')"
+
 // Recheck checks, in the transaction of a change, that the user may still send this
 // request: its body can arrive long after the session was checked, and a transaction
 // can wait. It locks the user, so whoever takes the access away comes before or after the
 // change. The context is that of the request, with the user as they are now.
 type Recheck func(tx pgx.Tx, r *http.Request) (ctx context.Context, sessionID string, err error)
+
+// reviewInterval is how long it can take until Recheck.Read notices that the access ended.
+const reviewInterval = time.Second
+
+var errEnded = errors.New("the access ended")
+
+// Read runs read for a person who has the level that is needed on a connection. If they
+// lose it, or their session, it cancels the context of the request that read gets, and
+// returns why. The user in that request, and the level, are those of now, because the
+// body can have arrived long after the session was checked.
+func (c Recheck) Read(r *http.Request, db *pgxpool.Pool, connectionID string, needed Level, read func(*http.Request, Level) error) error {
+	use := Use{ConnectionID: connectionID, Needed: needed}
+	check := func() (ctx context.Context, level Level, err error) {
+		err = store.InTx(r.Context(), db, func(tx pgx.Tx) (err error) {
+			if ctx, use.SessionID, err = c(tx, r); err != nil {
+				return err
+			}
+			if level, err = On(ctx, tx, server.CurrentUser(ctx), connectionID); err != nil {
+				return err
+			}
+			return level.Check(needed)
+		})
+		return ctx, level, err
+	}
+	ctx, level, err := check()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	go func(use Use) {
+		ticker := time.NewTicker(reviewInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+			case <-ctx.Done():
+				return
+			}
+			// While it cannot be known, reading goes on until its own time limit.
+			if ended, err := Ended(ctx, db, map[string]Use{"": use}); err == nil && len(ended) > 0 {
+				cancel(errEnded)
+				return
+			}
+		}
+	}(use)
+	err = read(r.WithContext(ctx), level)
+	if !errors.Is(context.Cause(ctx), errEnded) {
+		return err
+	}
+	if _, _, err := check(); err != nil {
+		return err
+	}
+	return ErrForbidden // They have it again, but what was read is gone.
+}
 
 // Use is something on a connection that takes longer than the request to start it.
 type Use struct {
@@ -154,7 +218,7 @@ type Use struct {
 	Needed                  Level
 }
 
-// Ended returns the keys of the uses that would be refused now: the session or the
+// Ended returns the keys of the uses that would be refused now: the session ended, the
 // connection is gone, the user is not active any more, or their level is too low.
 func Ended(ctx context.Context, db DB, uses map[string]Use) ([]string, error) {
 	var keys, sessions, connections []string
@@ -164,7 +228,7 @@ func Ended(ctx context.Context, db DB, uses map[string]Use) ([]string, error) {
 	rows, _ := db.Query(ctx, `
 		SELECT use.key, coalesce(u.role, ''), c.default_access, g.access
 		FROM unnest($1::text[], $2::uuid[], $3::uuid[]) AS use (key, session_id, connection_id)
-		LEFT JOIN plotgres.sessions s ON s.id = use.session_id
+		LEFT JOIN plotgres.sessions s ON s.id = use.session_id AND `+ValidSession+`
 		LEFT JOIN plotgres.users u ON u.id = s.user_id AND u.active
 		LEFT JOIN plotgres.connections c ON c.id = use.connection_id
 		LEFT JOIN plotgres.connection_grants g ON g.connection_id = c.id AND g.user_id = u.id`, keys, sessions, connections)

@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/audit"
 	"github.com/Sealos/plotgres/internal/server"
 )
@@ -71,11 +72,11 @@ type sessionBody struct {
 
 func (s *Service) listOwnSessions(w http.ResponseWriter, r *http.Request) {
 	rows, _ := s.db.Query(r.Context(), `
-		SELECT id, created_at, last_seen_at, token_hash = $2 AS current
-		FROM plotgres.sessions
-		WHERE user_id = $1 AND expires_at > now() AND last_seen_at > now() - $3::interval
-		ORDER BY current DESC, last_seen_at DESC, id`,
-		server.CurrentUser(r.Context()).ID, s.sessionHash(r), sessionIdleTime)
+		SELECT s.id, s.created_at, s.last_seen_at, s.token_hash = $2 AS current
+		FROM plotgres.sessions s
+		WHERE s.user_id = $1 AND `+access.ValidSession+`
+		ORDER BY current DESC, s.last_seen_at DESC, s.id`,
+		server.CurrentUser(r.Context()).ID, s.sessionHash(r))
 	sessions, err := pgx.CollectRows(rows, pgx.RowToStructByPos[sessionBody])
 	if err != nil {
 		s.fail(w, r, fmt.Errorf("list sessions: %w", err))

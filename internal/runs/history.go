@@ -109,13 +109,14 @@ func newHistory(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck) *
 	return &history{db: db, logger: logger, recheck: recheck, running: map[string]access.Use{}}
 }
 
-// start records an execution before it runs, if the user may still run it. The user is
-// returned as they are now. Each execution must be finished.
-func (h *history) start(r *http.Request, j job) (id string, user server.User, err error) {
+// start records an execution before it runs, if the user may still run it. It returns the
+// request with the user as they are now, and their level on the connection. Each execution
+// must be finished.
+func (h *history) start(r *http.Request, j job) (id string, current *http.Request, level access.Level, err error) {
 	h.mu.Lock()
 	if h.closed {
 		h.mu.Unlock()
-		return "", user, connections.Failure(query.ErrClosed)
+		return "", nil, access.None, connections.Failure(query.ErrClosed)
 	}
 	h.inFlight.Add(1)
 	h.mu.Unlock()
@@ -126,8 +127,12 @@ func (h *history) start(r *http.Request, j job) (id string, user server.User, er
 		if ctx, use.SessionID, err = h.recheck(tx, r); err != nil {
 			return err
 		}
-		user = server.CurrentUser(ctx)
-		if err := access.Require(ctx, tx, user, j.connectionID, use.Needed); err != nil {
+		current = r.WithContext(ctx)
+		user := server.CurrentUser(ctx)
+		if level, err = access.On(ctx, tx, user, j.connectionID); err != nil {
+			return err
+		}
+		if err := level.Check(use.Needed); err != nil {
 			return err
 		}
 		err = tx.QueryRow(ctx, `
@@ -142,14 +147,14 @@ func (h *history) start(r *http.Request, j job) (id string, user server.User, er
 	if err != nil {
 		h.inFlight.Done()
 		if deleted := new(pgconn.PgError); errors.As(err, &deleted) && deleted.Code == "23503" { // foreign_key_violation
-			return "", user, access.ErrNotFound
+			return "", nil, access.None, access.ErrNotFound
 		}
-		return "", user, fmt.Errorf("record execution: %w", err)
+		return "", nil, access.None, fmt.Errorf("record execution: %w", err)
 	}
 	h.mu.Lock()
 	h.running[id] = use
 	h.mu.Unlock()
-	return id, user, nil
+	return id, current, level, nil
 }
 
 // recordExport stores the event before any data leaves, so it is also there for an

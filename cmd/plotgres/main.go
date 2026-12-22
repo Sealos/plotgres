@@ -97,15 +97,21 @@ func serve(ctx context.Context, getenv func(string) string, logs io.Writer) erro
 
 // serveWhileStarting answers health checks during long migrations, so that an
 // orchestrator does not kill the server halfway. A failed start ends it. After a
-// successful one, background runs until the server stops.
+// successful one, background runs until the last request has ended, because it also ends
+// what somebody may not run any more.
 func serveWhileStarting(ctx context.Context, srv *server.Server, listener net.Listener,
 	start func(context.Context) error, background func(context.Context)) error {
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
+	working, finish := context.WithCancel(context.WithoutCancel(ctx))
+	defer finish()
 
 	startup := make(chan error, 1)
 	go func() {
 		err := start(ctx)
+		if err == nil {
+			defer background(working)
+		}
 		if ctx.Err() != nil {
 			// The server is stopping anyway, which is not a failure of the start.
 			err = nil
@@ -114,10 +120,10 @@ func serveWhileStarting(ctx context.Context, srv *server.Server, listener net.Li
 			stop()
 		}
 		startup <- err
-		background(ctx)
 	}()
 
 	served := srv.Serve(ctx, listener)
 	stop()
+	finish()
 	return errors.Join(<-startup, served)
 }

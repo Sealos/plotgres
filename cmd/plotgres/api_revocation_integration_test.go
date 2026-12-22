@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,6 +17,12 @@ import (
 )
 
 const endless = "SELECT pg_sleep(60)"
+
+// The two ways in which a session ends by itself. It stays in the table until the next cleanup.
+const (
+	expire  = "UPDATE plotgres.sessions SET created_at = now() - interval '30 days', expires_at = now() WHERE user_id = $1"
+	neglect = "UPDATE plotgres.sessions SET last_seen_at = now() - interval '7 days' WHERE user_id = $1"
+)
 
 // again gives a person one more session.
 func (p *person) again(token string) *person {
@@ -35,6 +42,7 @@ func TestWhatRunsEndsWithTheAccess(t *testing.T) {
 	b := a.another()
 	a.work()
 	b.work()
+	a.execData("CREATE VIEW endless AS SELECT 1 AS n FROM pg_sleep(60); GRANT SELECT ON endless TO " + a.reader)
 	admin := a.admin.at(b)
 	const password = "a long enough password"
 
@@ -55,6 +63,17 @@ func TestWhatRunsEndsWithTheAccess(t *testing.T) {
 		dashboard := a.dashboard(cardFor(a.question(s.connection, endless)))
 		return "/api/dashboards/" + dashboard["id"].(string) + "/cards/" + cardsOf(dashboard)[0]["id"].(string) + "/run", object{}
 	}
+	built := func(s scenery) (string, any) {
+		view := object{"alias": "endless", "schema": "public", "table": "endless"}
+		return "/api/connections/" + s.connection + "/builder/run", object{"definition": object{"source": view, "columns": []object{{"aggregate": "count"}}}}
+	}
+	changePassword := func(p *person) {
+		// The test has no password of the person, only one that it can give to someone else.
+		donor := a.person("Donor", server.RoleViewer)
+		admin.send("PUT", "/api/users/"+donor.id+"/password", object{"password": password}).want(http.StatusNoContent)
+		a.exec("UPDATE plotgres.users SET password_hash = (SELECT password_hash FROM plotgres.users WHERE id = $2) WHERE id = $1", p.id, donor.id)
+		p.at(b).send("PUT", "/api/account/password", object{"current_password": password, "new_password": password + "!"}).want(http.StatusNoContent)
+	}
 	grant := func(level access.Level) func(scenery) {
 		return func(s scenery) {
 			admin.send("PUT", "/api/connections/"+s.connection+"/grants/"+s.person.id, object{"access": level}).want(http.StatusNoContent)
@@ -73,6 +92,10 @@ func TestWhatRunsEndsWithTheAccess(t *testing.T) {
 		"deactivated export":          {export, change(object{"active": false}), false},
 		"deactivated card":            {card, change(object{"active": false}), false},
 		"lower role":                  {sql, change(object{"role": "viewer"}), false},
+		"deactivated builder":         {built, change(object{"active": false}), false},
+		"lower role in the builder":   {built, change(object{"role": "viewer"}), false},
+		"session expired":             {sql, func(s scenery) { a.exec(expire, s.person.id) }, false},
+		"session not used":            {export, func(s scenery) { a.exec(neglect, s.person.id) }, false},
 		"a role that is still enough": {question, change(object{"role": "viewer"}), true},
 		"sessions ended": {question, func(s scenery) {
 			admin.send("DELETE", "/api/users/"+s.person.id+"/sessions", nil).want(http.StatusNoContent)
@@ -83,13 +106,9 @@ func TestWhatRunsEndsWithTheAccess(t *testing.T) {
 		"password set": {card, func(s scenery) {
 			admin.send("PUT", "/api/users/"+s.person.id+"/password", object{"password": password}).want(http.StatusNoContent)
 		}, false},
-		"password changed": {sql, func(s scenery) {
-			// Without ending the session that runs the query.
-			donor := a.person("Donor", server.RoleViewer)
-			admin.send("PUT", "/api/users/"+donor.id+"/password", object{"password": password}).want(http.StatusNoContent)
-			a.exec("UPDATE plotgres.users SET password_hash = (SELECT password_hash FROM plotgres.users WHERE id = $2) WHERE id = $1", s.person.id, donor.id)
-			s.person.at(b).send("PUT", "/api/account/password", object{"current_password": password, "new_password": password + "!"}).want(http.StatusNoContent)
-		}, false},
+		// The browser that changes it stays signed in, with everything that its tabs do.
+		"password changed":           {sql, func(s scenery) { changePassword(s.person) }, true},
+		"password changed elsewhere": {sql, func(s scenery) { changePassword(s.person.again("elsewhere " + s.person.id)) }, false},
 		"signed out": {sql, func(s scenery) {
 			s.person.at(b).send("DELETE", "/api/session", nil).want(http.StatusNoContent)
 		}, false},
@@ -217,7 +236,10 @@ func TestLateBodiesDoNothing(t *testing.T) {
 	t.Parallel()
 	a := newAPI(t)
 	connection := a.connection()
+	a.createItems()
 	question := a.question(connection, "SELECT 1")
+	builder := "/api/connections/" + connection + "/builder/"
+	built := a.admin.send("POST", "/api/questions", builtOn(connection, countItems)).want(http.StatusCreated).id()
 	dashboard := a.dashboard(cardFor(question))
 	dashboardID, card := dashboard["id"].(string), cardsOf(dashboard)[0]["id"].(string)
 	const state = `SELECT concat_ws(' ', (SELECT count(*) FROM plotgres.executions), (SELECT string_agg(name, ',') FROM plotgres.questions),
@@ -236,6 +258,14 @@ func TestLateBodiesDoNothing(t *testing.T) {
 		"run a card":       {"POST", "/api/dashboards/" + dashboardID + "/cards/" + card + "/run", object{}, true, true},
 		"create question":  {"POST", "/api/questions", questionOn(connection, "SELECT 2", "name", "New"), false, true},
 		"change question":  {"PUT", "/api/questions/" + question, questionOn(connection, "SELECT 2", "name", "New", "version", 1), false, true},
+		"compile":          {"POST", builder + "compile", object{"definition": countItems}, false, true},
+		"choices":          {"POST", builder + "choices", object{"definition": countItems}, false, true},
+		"keys":             {"POST", builder + "json-keys", object{"schema": "public", "table": "items", "column": "details"}, false, true},
+		"run the builder":  {"POST", builder + "run", object{"definition": countItems}, false, true},
+		"export from it":   {"POST", builder + "export", object{"definition": countItems}, false, true},
+		"run a built one":  {"POST", "/api/questions/" + built + "/run", object{}, true, true},
+		"create a built":   {"POST", "/api/questions", builtOn(connection, countItems), false, true},
+		"change a built":   {"PUT", "/api/questions/" + built, builtOn(connection, countItems, "name", "New", "version", 1), false, true},
 		"create dashboard": {"POST", "/api/dashboards", object{"name": "New", "cards": []object{}}, false, false},
 		"change dashboard": {"PUT", "/api/dashboards/" + dashboardID, object{"name": "New", "version": 1, "cards": []object{}}, false, false},
 	}
@@ -247,6 +277,8 @@ func TestLateBodiesDoNothing(t *testing.T) {
 		}{
 			"deactivated": {"UPDATE plotgres.users SET active = false WHERE id = $1", http.StatusUnauthorized, false},
 			"signed out":  {"DELETE FROM plotgres.sessions WHERE user_id = $1", http.StatusUnauthorized, false},
+			"expired":     {expire, http.StatusUnauthorized, false},
+			"not used":    {neglect, http.StatusUnauthorized, false},
 			"lower role":  {"UPDATE plotgres.users SET role = 'viewer' WHERE id = $1", http.StatusForbidden, request.viewer},
 			"no access":   {"UPDATE plotgres.connection_grants SET access = 'none' WHERE user_id = $1", http.StatusNotFound, !request.data},
 		} {
@@ -320,4 +352,161 @@ func TestDeletionsAfterTheAccessEnded(t *testing.T) {
 	if left := scan[int](t, a.metadata, "SELECT (SELECT count(*) FROM plotgres.questions) + (SELECT count(*) FROM plotgres.dashboards)"); left != 2 {
 		t.Errorf("%d of 2 are left", left)
 	}
+}
+
+// What the builder reads for someone is not a query of theirs in the history, but it ends
+// with their access too.
+func TestReadingForTheBuilderEndsWithTheAccess(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.createItems()
+	a.execData("CREATE VIEW slow AS SELECT '{\"a\": 1}'::jsonb AS details FROM pg_sleep(4); GRANT SELECT ON slow TO " + a.reader)
+	other := connectLike(t, a.data)
+	for name, request := range map[string]struct {
+		method, path string
+		body         any
+		locks        bool // whether something keeps the schema from being read
+	}{
+		"keys":    {"POST", "/builder/json-keys", object{"schema": "public", "table": "slow", "column": "details"}, false},
+		"compile": {"POST", "/builder/compile", object{"definition": countItems}, true},
+		"choices": {"POST", "/builder/choices", object{"definition": countItems}, true},
+		"run":     {"POST", "/builder/run", object{"definition": countItems}, true},
+		"schema":  {"GET", "/schema", nil, true},
+		"refresh": {"POST", "/schema/refresh", object{}, true},
+	} {
+		for how, end := range map[string]struct {
+			sql    string
+			status int
+		}{
+			"signed out": {"DELETE FROM plotgres.sessions WHERE user_id = $1", http.StatusUnauthorized},
+			"no access":  {"UPDATE plotgres.connection_grants SET access = 'none' WHERE user_id = $1", http.StatusNotFound},
+		} {
+			person, connection := a.person("Person", server.RoleEditor), a.connection()
+			a.grant(connection, person, access.SQL)
+			tx, err := other.Begin(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if request.locks {
+				if _, err := tx.Exec(t.Context(), "LOCK TABLE pg_catalog.pg_description IN ACCESS EXCLUSIVE MODE"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			done := make(chan answer, 1)
+			go func() { done <- person.send(request.method, "/api/connections/"+connection+request.path, request.body) }()
+			a.awaitActive(1)
+			a.exec(end.sql, person.id)
+			select {
+			case got := <-done:
+				if got.status != end.status {
+					t.Errorf("%s, %s: status %d, want %d: %s", name, how, got.status, end.status, got.body)
+				}
+				_ = tx.Rollback(t.Context())
+			case <-time.After(10 * time.Second):
+				_ = tx.Rollback(t.Context())
+				t.Errorf("%s, %s: it went on, and then answered with %d", name, how, (<-done).status)
+			}
+			a.awaitActive(0)
+		}
+	}
+}
+
+// Who may see what an error says is decided when the query starts, and not when the
+// request was accepted.
+func TestErrorsAreForTheRoleOfNow(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.createItems()
+	connection, refused := a.connection(), a.connection("host", "169.254.169.254")
+	failing := a.question(connection, "SELECT 'secret'::integer")
+	broken := a.admin.send("POST", "/api/questions", builtOn(connection, object{"source": items, "columns": []object{column("items", "price")}})).
+		want(http.StatusCreated).id()
+	unreachable := a.question(refused, "SELECT 1")
+	a.execData("ALTER TABLE items RENAME COLUMN price TO other")
+	a.admin.send("POST", "/api/connections/"+connection+"/schema/refresh", object{}).want(http.StatusOK)
+
+	for name, test := range map[string]struct {
+		question string
+		role     server.Role
+		hidden   string
+	}{
+		"SQL":        {failing, server.RoleEditor, "secret"},
+		"definition": {broken, server.RoleEditor, "price"},
+		"address":    {unreachable, server.RoleAdministrator, "link-local"},
+	} {
+		person := a.person("Person", test.role)
+		a.grant(connection, person, access.SQL)
+		a.grant(refused, person, access.SQL)
+		path := "/api/questions/" + test.question + "/run"
+		if got := person.send("POST", path, object{}).body; !strings.Contains(got, test.hidden) {
+			t.Fatalf("%s: before, the answer is %s", name, got)
+		}
+		got := person.sendLate("POST", path, object{}, func() { a.exec("UPDATE plotgres.users SET role = 'viewer' WHERE id = $1", person.id) })
+		if strings.Contains(got.body, test.hidden) || !strings.Contains(got.body, `"error"`) {
+			t.Errorf("%s: a viewer gets %s", name, got.body)
+		}
+	}
+}
+
+// The settings can change while the body of a test arrives.
+func TestLateTestsUseTheNewSettings(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	path := "/api/connections/" + a.connection()
+	a.admin.sendLate("POST", path+"/test", object{}, func() {
+		a.admin.send("PUT", path, with(a.settings, "database", "does_not_exist")).want(http.StatusOK)
+	}).wantError(http.StatusUnprocessableEntity, "data_server_no_database")
+}
+
+// A built question whose schema changed reads it again while it runs, which can take long.
+func TestReadingTheSchemaAgainEndsWithTheAccess(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.work()
+	a.createItems()
+	connection, person := a.connection(), a.person("Person", server.RoleEditor)
+	a.grant(connection, person, access.SQL)
+	path, body := "/api/connections/"+connection+"/builder/run", object{"definition": object{"source": items, "columns": []object{column("items", "price")}}}
+	if r := person.runAt(path, body); r.failure() != nil {
+		t.Fatal(r.last)
+	}
+	a.execData("ALTER TABLE items RENAME COLUMN price TO other")
+	tx, err := connectLike(t, a.data).Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(t.Context(), "LOCK TABLE pg_catalog.pg_description IN ACCESS EXCLUSIVE MODE"); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan answer, 1)
+	go func() { done <- person.send("POST", path, body) }()
+	a.awaitActive(1)
+	a.exec("DELETE FROM plotgres.sessions WHERE user_id = $1", person.id)
+	select {
+	case got := <-done:
+		if r := parse(t, got.want(http.StatusOK).body); r.failure()["code"] != "query_canceled" {
+			t.Errorf("the result ends with %v", r.last)
+		}
+	case <-time.After(10 * time.Second):
+		t.Error("it went on")
+	}
+	_ = tx.Rollback(t.Context())
+	a.awaitActive(0)
+}
+
+// Whoever waits too long for their own queries is told so, because it is worth another try.
+func TestTheLimitThatWasReached(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	connection := a.connection("max_connections", 1)
+	first := a.admin.start(t.Context(), "POST", "/api/connections/"+connection+"/run", object{"sql": endless})
+	a.awaitActive(1)
+	if failure := a.admin.run(connection, "SELECT 1").failure(); failure["code"] != "too_many_queries" || failure["limit"] != "principal_connection" {
+		t.Errorf("the person who has the only place gets %v", failure)
+	}
+	other := a.person("Admin", server.RoleAdministrator)
+	if failure := other.run(connection, "SELECT 1").failure(); failure["code"] != "too_many_queries" || failure["limit"] != "connection" {
+		t.Errorf("someone else gets %v", failure)
+	}
+	_ = first.Body.Close()
 }

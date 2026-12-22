@@ -36,6 +36,7 @@ type Service struct {
 	logger      *slog.Logger
 	connections *connections.Service
 	queries     *query.Manager
+	recheck     access.Recheck
 	compiler    *questions.Compiler
 	history     *history
 	export      ExportLimits
@@ -44,7 +45,7 @@ type Service struct {
 // New returns a Service that must be closed before queries and db.
 func New(db *pgxpool.Pool, logger *slog.Logger, connections *connections.Service, queries *query.Manager,
 	recheck access.Recheck, compiler *questions.Compiler, export ExportLimits) *Service {
-	return &Service{db, logger, connections, queries, compiler, newHistory(db, logger, recheck), export}
+	return &Service{db, logger, connections, queries, recheck, compiler, newHistory(db, logger, recheck), export}
 }
 
 // Routes returns the endpoints of this package.
@@ -88,14 +89,15 @@ type job struct {
 	name         string // of the exported file
 	kind         questions.Kind
 	sql          string
-	// showSQL is whether the user may see the SQL, and so errors that quote it.
+	// showSQL is whether the user may see the SQL, and so errors that quote it. When the
+	// execution starts, it becomes what is true then.
 	showSQL bool
 	// statements are the forms of the query that PostgreSQL gets, see
 	// parameters.Template.Bind. There is at least one.
 	statements []parameters.Statement
 	// rebuild makes the statement of a built question again, with what the role of the
-	// connection can read now. It is nil for SQL that a person wrote.
-	rebuild func() (questions.Built, error)
+	// connection can read now. It is nil for SQL that a person wrote. showSQL is that of the job.
+	rebuild func(r *http.Request, showSQL bool) (questions.Built, error)
 	// export is whether the result becomes a file.
 	export bool
 }
@@ -161,37 +163,40 @@ func (s *Service) adHocBuilder(w http.ResponseWriter, r *http.Request) (job, boo
 	if !server.ReadJSON(w, r, &in) {
 		return job{}, false, nil
 	}
-	id, err := questions.ExploreForBuilder(r, s.db)
+	id, err := access.PathID(r, "id")
 	if err != nil {
 		return job{}, false, err
 	}
-	if err := questions.CheckDefinition(in.Definition, in.Parameters); err != nil {
-		return job{}, false, err
-	}
 	j := job{connectionID: id, name: "result", kind: questions.KindBuilder, showSQL: true}
-	err = s.build(r, &j, *in.Definition, in.Parameters, in.Values)
+	err = s.recheck.Read(r, s.db, id, j.needed(), func(r *http.Request, _ access.Level) error {
+		if err := questions.CheckDefinition(in.Definition, in.Parameters); err != nil {
+			return err
+		}
+		return s.build(r, &j, *in.Definition, in.Parameters, in.Values)
+	})
 	return j, err == nil, err
 }
 
 // build gives a job the SQL of a definition.
 func (s *Service) build(r *http.Request, j *job, d builder.Definition, declared []parameters.Parameter, values parameters.Values) error {
-	build := func(renew bool) (questions.Built, error) {
-		built, err := s.compiler.Build(r, j.connectionID, d, declared, values, renew)
+	connectionID, kind := j.connectionID, j.kind
+	build := func(r *http.Request, showSQL, renew bool) (questions.Built, error) {
+		built, err := s.compiler.Build(r, connectionID, d, declared, values, renew)
 		if problems := new(questions.Problems); errors.As(err, problems) {
 			level := access.View
-			if j.showSQL {
-				level = j.kind.Editing()
+			if showSQL {
+				level = kind.Editing()
 			}
 			return built, problems.APIError(level)
 		}
 		return built, err
 	}
-	built, err := build(false)
+	built, err := build(r, j.showSQL, false)
 	if err != nil {
 		return err
 	}
 	j.sql, j.statements = built.SQL, []parameters.Statement{built.Statement}
-	j.rebuild = func() (questions.Built, error) { return build(true) }
+	j.rebuild = func(r *http.Request, showSQL bool) (questions.Built, error) { return build(r, showSQL, true) }
 	return nil
 }
 
@@ -249,7 +254,10 @@ func (s *Service) saved(r *http.Request, values parameters.Values, find func(pgx
 		showSQL: level.Allows(q.Kind.Editing()),
 	}
 	if q.Kind == questions.KindBuilder {
-		err := s.build(r, &j, *q.Definition, q.Parameters, values)
+		err := s.recheck.Read(r, s.db, j.connectionID, j.needed(), func(r *http.Request, level access.Level) error {
+			j.showSQL = level.Allows(j.kind.Editing())
+			return s.build(r, &j, *q.Definition, q.Parameters, values)
+		})
 		return j, err == nil, err
 	}
 	j.sql = *q.SQL
@@ -285,8 +293,7 @@ func (s *Service) exportCSV(w http.ResponseWriter, r *http.Request, j job) {
 }
 
 func (s *Service) run(w http.ResponseWriter, r *http.Request, j job, b *batches, out output) {
-	ctx := r.Context()
-	connection, err := s.connections.Load(ctx, j.connectionID)
+	connection, err := s.connections.Load(r.Context(), j.connectionID)
 	if err != nil {
 		server.WriteFailure(w, r, s.logger, err)
 		return
@@ -294,17 +301,20 @@ func (s *Service) run(w http.ResponseWriter, r *http.Request, j job, b *batches,
 	if j.export {
 		connection.RowLimit, connection.ByteLimit = s.export.Rows, s.export.Bytes
 	}
-	id, user, err := s.history.start(r, j)
+	id, current, level, err := s.history.start(r, j)
 	if err != nil {
 		server.WriteFailure(w, r, s.logger, err)
 		return
 	}
+	// From here on, what the person may see is what they may see now.
+	r, j.showSQL = current, level.Allows(j.kind.Editing())
+	user := server.CurrentUser(r.Context())
 	// Unless it is replaced below, this is what a panic leaves in the history.
 	result := outcome{status: statusCanceled}
 	defer func() { s.history.finish(id, result) }()
 
 	// Before anyone gets the identifier, so that a cancellation is never too early.
-	ctx, execution, err := s.queries.Begin(ctx, id, principal(user.ID))
+	ctx, execution, err := s.queries.Begin(r.Context(), id, principal(user.ID))
 	if err != nil {
 		result = outcomeOf(query.Summary{}, err)
 		if known := connections.Failure(err); known != nil {
@@ -326,9 +336,11 @@ func (s *Service) run(w http.ResponseWriter, r *http.Request, j job, b *batches,
 	statement, summary, err := tryStatements(ctx, execution, request, j.statements, out)
 	if j.rebuild != nil && isOutdated(err) && s.compiler.MayRebuild(j.connectionID, j.sql) {
 		// The schema in memory was older than the change that PostgreSQL noticed.
-		if next, buildErr := j.rebuild(); buildErr != nil {
+		if next, buildErr := j.rebuild(r.WithContext(ctx), j.showSQL); ctx.Err() != nil {
+			err = nil // End says how it was cancelled.
+		} else if buildErr != nil {
 			err = buildErr
-			if ctx.Err() == nil && !questions.IsPassing(buildErr) {
+			if !questions.IsPassing(buildErr) {
 				s.compiler.NotRebuilt(j.connectionID, j.sql)
 			}
 		} else {
@@ -340,7 +352,7 @@ func (s *Service) run(w http.ResponseWriter, r *http.Request, j job, b *batches,
 	} else if j.rebuild != nil && isFailedCast(err) && s.compiler.MayRebuild(j.connectionID, failedCast) {
 		// Usually only the value is wrong, and not the schema. So this happens once for all
 		// questions of the connection, and the error stays if it does not help.
-		next, buildErr := j.rebuild()
+		next, buildErr := j.rebuild(r.WithContext(ctx), j.showSQL)
 		helped := buildErr == nil && next.SQL != j.sql
 		// If some rows were delivered, only the next run can use the new schema.
 		if helped && summary.Rows == 0 {
@@ -349,6 +361,9 @@ func (s *Service) run(w http.ResponseWriter, r *http.Request, j job, b *batches,
 		}
 		if !helped && ctx.Err() == nil && !questions.IsPassing(buildErr) {
 			s.compiler.NotRebuilt(j.connectionID, failedCast)
+		}
+		if ctx.Err() != nil {
+			err = nil
 		}
 	}
 	err = execution.End(ctx, err)
@@ -464,6 +479,8 @@ type failure struct {
 	Hint      string `json:"hint,omitempty"`
 	// Position counts characters of the SQL as the user wrote it, from 1.
 	Position int `json:"position,omitempty"`
+	// Limit is the one that was reached if the query waited too long for others.
+	Limit query.Limit `json:"limit,omitempty"`
 }
 
 // explain describes the error of an execution, and logs what the client is not
@@ -499,6 +516,9 @@ func (s *Service) explain(r *http.Request, j job, statement parameters.Statement
 	}
 	if known := connections.FailureFor(server.CurrentUser(r.Context()), err); known != nil {
 		f := &failure{status: known.Status, Code: known.Code, Message: known.Message}
+		if busy := new(query.BusyError); errors.As(err, &busy) {
+			f.Limit = busy.Limit
+		}
 		if cause := errors.Unwrap(err); cause != nil {
 			return log(slog.LevelWarn, "data server failed", cause, f)
 		}

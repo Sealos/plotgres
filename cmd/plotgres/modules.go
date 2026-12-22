@@ -58,7 +58,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 		retention: retention.New(db, logger,
 			append(audit.Retention(cfg.AuditDays), runs.Retention(cfg.HistoryDays, cfg.HistoryRows)...)...),
 	}
-	m.catalog = catalog.New(db, logger, m.connections, queries)
+	m.catalog = catalog.New(db, logger, m.connections, queries, authentication.Recheck)
 	m.questions = questions.New(db, logger, authentication.Recheck, m.catalog)
 	m.runs = runs.New(db, logger, m.connections, queries, authentication.Recheck, m.questions.Compiler(), runs.ExportLimits{
 		Rows: int64(cfg.ExportRows), Bytes: int64(cfg.ExportMegabytes) * bytesPerMegabyte,

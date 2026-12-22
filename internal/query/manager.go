@@ -445,9 +445,10 @@ func (e *Execution) Run(ctx context.Context, r Request, consumer Consumer) (Summ
 	ctx, cancel := context.WithCancelCause(ctx)
 
 	demands := []demand{
-		{limitKey{LimitConnection, r.Connection.ID}, r.Connection.MaxConnections},
-		// About half, so that nobody can keep all others out.
+		// About half, so that nobody can keep all others out. It comes first, because the
+		// error names the first limit that is reached: this one ends with their own queries.
 		{limitKey{LimitPrincipalConnection, r.Connection.ID + " " + r.Principal}, (r.Connection.MaxConnections + 1) / 2},
+		{limitKey{LimitConnection, r.Connection.ID}, r.Connection.MaxConnections},
 		{limitKey{LimitPrincipal, r.Principal}, m.options.MaxPerPrincipal},
 		{limitKey{LimitTotal, ""}, m.options.MaxTotal},
 	}
