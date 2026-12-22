@@ -268,10 +268,12 @@ scripts/publish-screenshots.sh <pull request> <folder>
 
 ## Updates of dependencies
 
-Dependabot proposes updates every week: Go modules, npm packages, images and GitHub Actions. A version must be at least 3 days old.
+Dependabot proposes updates every week: Go modules, npm packages, images and GitHub Actions. A version must be at least 3 days old, unless it closes a known security hole.
 
-- **Minor and patch versions** are merged by themselves once every required check has passed.
+- **Minor and patch versions** are merged by themselves once every required check has passed. This includes steps such as 0.4 to 0.5.
 - **Major versions** come one by one and wait for a maintainer.
+- **GitHub Actions** wait for a maintainer too, because GitHub does not let a workflow change workflows.
+- If somebody adds a commit to an update, it also waits.
 
 This changes `master` and the image `edge`, never a release: a maintainer decides when to publish a version. GitHub starts no other workflow after such a merge, so `edge` and the release pull request follow with the next change that a person merges.
 
