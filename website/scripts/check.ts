@@ -242,12 +242,12 @@ for (const example of examples) {
 }
 
 // Compose files are the examples with services. Each override is checked on top of
-// the file that it extends, with the variables that the installation creates.
+// the file that it extends, with the variables that the installation writes to .env.
 const composeFiles = examples.filter(({ language, code }) => /^ya?ml$/.test(language) && /^services:/m.test(code));
 const main = composeFiles.filter(({ file }) => file === "compose.yaml");
 const variables = Object.fromEntries(
   examples
-    .filter(({ document, language }) => document === "installation.md" && language === "sh")
+    .filter(({ document, language, code }) => document === "installation.md" && language === "sh" && /> \.env\b/.test(code))
     .flatMap(({ code }) => [...code.matchAll(/^([A-Z_]+)=/gm)].map(([, name]) => [name!, "example"])),
 );
 if (main.length !== 1) {
@@ -268,7 +268,8 @@ if (main.length !== 1) {
         encoding: "utf8",
         env: { PATH: process.env.PATH, HOME: process.env.HOME, ...variables },
       });
-      if (status !== 0) {
+      // Compose only warns about a variable that is not set, and uses an empty value.
+      if (status !== 0 || /variable is not set/i.test(stderr)) {
         problems.push(`docs/${document}: Docker Compose refuses ${file}: ${error?.message ?? stderr.trim()}`);
       }
     } finally {
