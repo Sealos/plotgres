@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { renderMermaidSVG } from "beautiful-mermaid";
 import type { MdastPluginDefinition } from "satteri";
 
-import { base, docsRoot, repositoryRoot, sourceUrl } from "./site.ts";
+import { base, docsRoot, repositoryRoot, sourceUrl, unpublished } from "./site.ts";
 
 /** The title of a document is its first line, "# Title", as on GitHub. */
 const titleLine = /^# (.+)\n/;
@@ -56,8 +56,9 @@ function resolve(url: string, documentUrl: URL): string {
     throw new Error(`${document} links to ${url}, which does not exist`);
   }
   const hash = fragment === undefined ? "" : `#${fragment}`;
-  return target.startsWith(docsRoot) && target.endsWith(".md")
-    ? `${base}${target.slice(docsRoot.length, -".md".length)}/${hash}`
+  const slug = target.slice(docsRoot.length, -".md".length);
+  return target.startsWith(docsRoot) && target.endsWith(".md") && !unpublished.includes(slug)
+    ? `${base}${slug}/${hash}`
     : sourceUrl(target.slice(repositoryRoot.length)).replace("/blob/", statSync(target).isDirectory() ? "/tree/" : "/blob/") + hash;
 }
 

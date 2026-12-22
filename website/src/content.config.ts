@@ -3,10 +3,11 @@ import { defineCollection } from "astro:content";
 import { glob, type Loader } from "astro/loaders";
 
 import { describe } from "./markdown.ts";
+import { unpublished } from "./site.ts";
 
 const files = glob({
   base: "../docs",
-  pattern: "**/*.md",
+  pattern: ["**/*.md", ...unpublished.map((slug) => `!${slug}.md`)],
   generateId: ({ entry }) => entry.replace(/\.md$/, ""),
 });
 
