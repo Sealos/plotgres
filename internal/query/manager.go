@@ -43,6 +43,9 @@ type Connection struct {
 	TimeZone         string
 	// ExposeUserIdentity makes IdentitySetting available to the statement.
 	ExposeUserIdentity bool
+	// AllowServerPrograms accepts a role that can run programs or write files on the
+	// database server.
+	AllowServerPrograms bool
 }
 
 func (c Connection) validate() error {
@@ -309,7 +312,7 @@ func (m *Manager) forget(id string, e *execution) {
 // Check opens a new session for c and describes the server. It returns a
 // *RefusedError if Plotgres would refuse to run queries there, and ErrTimeZone if
 // the server does not know the time zone. Of c it uses only the target, the time
-// zone, ExposeUserIdentity and, if the connection is saved, its ID and
+// zone, ExposeUserIdentity, AllowServerPrograms and, if the connection is saved, its ID and
 // MaxConnections, within which the session counts.
 func (m *Manager) Check(ctx context.Context, c Connection) (Report, error) {
 	ctx, cancel := context.WithCancelCause(ctx)
@@ -336,7 +339,7 @@ func (m *Manager) Check(ctx context.Context, c Connection) (Report, error) {
 	}
 	defer leave()
 
-	session, err := m.pools.connect(ctx, c.Target, c.ExposeUserIdentity)
+	session, err := m.pools.connect(ctx, c)
 	if err != nil {
 		return Report{}, classifySetup(ctx, err)
 	}
@@ -431,6 +434,9 @@ func (e *Execution) Run(ctx context.Context, r Request, consumer Consumer) (Summ
 	r.ID, r.Principal = e.id, e.registered.principal
 	if err := r.validate(); err != nil {
 		return Summary{}, err
+	}
+	if isCopy(r.SQL) {
+		return Summary{}, ErrCopy
 	}
 	if ctx.Err() != nil {
 		return Summary{}, classify(ctx, ctx.Err())

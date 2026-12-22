@@ -396,9 +396,9 @@ func TestAuditEvents(t *testing.T) {
 	step([]string{"Admin connection_changed connection=Shop row_limit"}, do(admin, "PUT", path, with(a.settings, "row_limit", 7, "password", nil), http.StatusOK))
 	step(nil, do(admin, "PUT", path, with(a.settings, "row_limit", 7, "password", nil), http.StatusOK))
 	step(nil, do(admin, "PUT", path, with(a.settings, "host", "elsewhere", "password", nil), http.StatusUnprocessableEntity))
-	step([]string{"Admin connection_changed connection=Store name host row_limit default_access:none>view password"},
-		do(admin, "PUT", path, with(a.settings, "name", "Store", "host", "elsewhere.example.com", "default_access", "view"), http.StatusOK))
-	step([]string{"Admin connection_changed connection=Shop name host default_access:view>none password"}, do(admin, "PUT", path, a.settings, http.StatusOK))
+	step([]string{"Admin connection_changed connection=Store name host row_limit default_access:none>view allow_server_programs:false>true password"},
+		do(admin, "PUT", path, with(a.settings, "name", "Store", "host", "elsewhere.example.com", "default_access", "view", "allow_server_programs", true), http.StatusOK))
+	step([]string{"Admin connection_changed connection=Shop name host default_access:view>none allow_server_programs:true>false password"}, do(admin, "PUT", path, a.settings, http.StatusOK))
 
 	question := a.question(connection, "SELECT 1", "name", "Orders")
 	dashboard := a.dashboard()["id"].(string)

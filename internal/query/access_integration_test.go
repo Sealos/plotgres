@@ -191,6 +191,7 @@ func TestServerFilesNextToMetadata(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			d := newDatabase(t)
 			d.exec(strings.NewReplacer("%d", d.name, "%r", d.reader).Replace(grant))
+			d.conn.AllowServerPrograms = true // It makes no difference there.
 			system := d.scalar("SELECT system_identifier::text FROM pg_control_system()")
 			for server, test := range map[string]struct {
 				identify func(context.Context) (string, error)
@@ -234,6 +235,8 @@ func TestWarnings(t *testing.T) {
 		"superuser":          {[]string{"ALTER ROLE %r SUPERUSER"}, false, []WarningCode{WarnExecuteProgram, WarnReadFiles, WarnReplication, WarnSuperuser, WarnWrite, WarnWriteFiles}},
 		"owner":              {[]string{"ALTER TABLE protected OWNER TO %m", "GRANT %m TO %r"}, true, []WarningCode{WarnRLSOwner, WarnWrite}},
 		"replication":        {[]string{"ALTER ROLE %r REPLICATION"}, false, []WarningCode{WarnReplication}},
+		"monitor":            {[]string{"GRANT pg_monitor TO %r"}, false, []WarningCode{WarnReadStatements}},
+		"all statistics":     {[]string{"ALTER ROLE %r NOINHERIT", "GRANT pg_read_all_stats TO %m", "GRANT %m TO %r"}, false, []WarningCode{WarnReadStatements}},
 		"forced owner":       {[]string{"ALTER TABLE protected OWNER TO %m", "GRANT %m TO %r", "ALTER TABLE protected FORCE ROW LEVEL SECURITY"}, true, []WarningCode{WarnWrite}},
 		"owner, no identity": {[]string{"ALTER TABLE protected OWNER TO %m", "GRANT %m TO %r"}, false, []WarningCode{WarnWrite}},
 	} {
@@ -244,6 +247,7 @@ func TestWarnings(t *testing.T) {
 			for _, sql := range test.setup {
 				d.exec(strings.NewReplacer("%r", d.reader, "%m", middle).Replace(sql))
 			}
+			d.conn.AllowServerPrograms = true
 			report, err := d.check(newManager(t, nil), test.identity)
 			if err != nil {
 				t.Fatal(err)
@@ -255,6 +259,95 @@ func TestWarnings(t *testing.T) {
 				t.Errorf("version %q, want %q", report.ServerVersion, want)
 			}
 			d.await("the end of the session", "SELECT NOT EXISTS (SELECT FROM pg_stat_activity WHERE usename = '"+d.reader+"')")
+		})
+	}
+}
+
+func TestServerProgramsNeedPermission(t *testing.T) {
+	t.Parallel()
+	for name, test := range map[string]struct {
+		setup   []string
+		refused func(version int) bool
+	}{
+		"nothing":            {nil, never},
+		"read files":         {[]string{"GRANT pg_read_server_files TO %r"}, never},
+		"write tables":       {[]string{"GRANT pg_write_all_data TO %r"}, never},
+		"superuser":          {[]string{"ALTER ROLE %r SUPERUSER"}, always},
+		"program":            {[]string{"GRANT pg_execute_server_program TO %r"}, always},
+		"program by role":    {[]string{"ALTER ROLE %r NOINHERIT", "GRANT pg_execute_server_program TO %m", "GRANT %m TO %r"}, always},
+		"write files":        {[]string{"GRANT pg_write_server_files TO %r"}, always},
+		"file function":      {[]string{"GRANT EXECUTE ON FUNCTION lo_export(oid, text) TO %r"}, always},
+		"create role":        {[]string{"ALTER ROLE %r CREATEROLE"}, func(version int) bool { return version < 160000 }},
+		"create role by role": {[]string{"ALTER ROLE %m CREATEROLE", "GRANT %m TO %r"}, func(version int) bool { return version < 160000 }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newDatabase(t)
+			middle := d.role("middle", "")
+			for _, sql := range test.setup {
+				d.exec(strings.NewReplacer("%r", d.reader, "%m", middle).Replace(sql))
+			}
+			want := RefusalReason("")
+			if test.refused(d.version()) {
+				want = RefusedServerPrograms
+			}
+			m := newManager(t, nil)
+			_, checkErr := d.check(m, false)
+			_, _, executeErr := execute(t, m, d.request("SELECT 1"))
+			if refusal(checkErr) != want || refusal(executeErr) != want || want == "" && errors.Join(checkErr, executeErr) != nil {
+				t.Errorf("Check: %v, Execute: %v, want %q", checkErr, executeErr, want)
+			}
+			d.conn.AllowServerPrograms = true
+			value(t, m, d.request("SELECT 1"))
+			// Taking the permission back counts at once, also for sessions that are open.
+			d.conn.AllowServerPrograms = false
+			if _, _, err := execute(t, m, d.request("SELECT 1")); refusal(err) != want {
+				t.Errorf("after the permission ended: %v, want %q", err, want)
+			}
+		})
+	}
+}
+
+func always(int) bool { return true }
+func never(int) bool  { return false }
+
+// A function can show the metadata to a role that cannot read it. Only its text could tell
+// whether it does, so this is a warning.
+func TestFunctionsNextToMetadata(t *testing.T) {
+	t.Parallel()
+	const create = "CREATE FUNCTION public.peek() RETURNS text LANGUAGE sql %s AS 'SELECT password_hash FROM plotgres.users'"
+	for name, test := range map[string]struct {
+		setup    []string
+		metadata bool
+		warned   bool
+	}{
+		"definer":            {[]string{fmt.Sprintf(create, "SECURITY DEFINER")}, true, true},
+		"invoker":            {[]string{fmt.Sprintf(create, "SECURITY INVOKER")}, true, false},
+		"not for this role":  {[]string{fmt.Sprintf(create, "SECURITY DEFINER"), "REVOKE EXECUTE ON FUNCTION public.peek() FROM PUBLIC"}, true, false},
+		"owner without it":   {[]string{fmt.Sprintf(create, "SECURITY DEFINER"), "ALTER FUNCTION public.peek() OWNER TO %m"}, true, false},
+		"owner with a grant": {[]string{fmt.Sprintf(create, "SECURITY DEFINER"), "ALTER FUNCTION public.peek() OWNER TO %m", "GRANT SELECT ON plotgres.users TO %m"}, true, true},
+		"trigger":            {[]string{"CREATE FUNCTION public.peek() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS 'BEGIN RETURN NULL; END'"}, true, false},
+		"another database":   {[]string{"CREATE FUNCTION public.peek() RETURNS integer LANGUAGE sql SECURITY DEFINER AS 'SELECT 1'"}, false, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newDatabase(t)
+			middle := d.role("middle", "")
+			if test.metadata {
+				d.createMetadata()
+			}
+			for _, sql := range test.setup {
+				d.exec(strings.ReplaceAll(sql, "%m", middle))
+			}
+			report, err := d.check(newManager(t, nil), false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var want []WarningCode
+			if test.warned {
+				want = []WarningCode{WarnMetadataFunctions}
+			}
+			if got := codes(report); !slices.Equal(got, want) {
+				t.Errorf("warnings %v, want %v", got, want)
+			}
 		})
 	}
 }
@@ -274,6 +367,7 @@ func TestIdentityNeedsRowSecurity(t *testing.T) {
 				d.exec(strings.NewReplacer("%r", d.reader, "%m", middle).Replace(sql))
 			}
 			m := newManager(t, nil)
+			d.conn.AllowServerPrograms = true
 			value(t, m, d.request("SELECT 1"))
 			r := d.request("SELECT 1")
 			r.Connection.ExposeUserIdentity, r.UserIdentity = true, "alice"

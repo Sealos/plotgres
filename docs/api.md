@@ -152,7 +152,7 @@ Old entries are deleted, see [Configuration](configuration.md#history-and-audit-
 
 - `actor` is null if nobody was signed in. `target` is null if it is the actor, and also after a failed sign-in with an unknown email. The email itself is not recorded.
 - `connection` is the one that is involved if it is not the target, for example that of an exported question.
-- `changes` names the fields. The values are there only for `role`, `active`, `access` and `default_access`.
+- `changes` names the fields. The values are there only for `role`, `active`, `access`, `default_access` and `allow_server_programs`.
 - Names are as they were at that time, and what they belong to can be gone.
 - `user_id` finds what a user did and what was done to them. `kind` is `sign_in`, `user`, `access`, `connection`, `export` or `deletion`. `from` and `to` are times such as `2026-01-31T00:00:00Z`, and `to` itself is not included.
 - `internal/audit/audit.go` lists the actions. A change that changes nothing has no event.

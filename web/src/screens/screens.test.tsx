@@ -64,6 +64,7 @@ describe("connection form", () => {
     byteLimitMegabytes: 50,
     timeZone: "UTC",
     exposeUserIdentity: false,
+    allowServerPrograms: false,
   };
 
   function setUp(props: { editing?: "with-password" | "without-password"; test?: ConnectionTest; initial?: ConnectionValues } = {}) {
@@ -180,6 +181,15 @@ describe("connection form", () => {
     type("Host", "elsewhere.internal");
     press("Save connection");
     expect(onSave).toHaveBeenCalledOnce();
+  });
+
+  it("allows a user that can control the server only on request", () => {
+    const { onTest, onSave } = setUp();
+    press("Test connection");
+    fireEvent.click(screen.getByLabelText("Allow a user that can control the database server"));
+    press("Save connection");
+    expect(onTest).toHaveBeenCalledWith(stored);
+    expect(onSave).toHaveBeenCalledWith({ ...stored, allowServerPrograms: true });
   });
 
   it("shows warnings, and says when the test is out of date", () => {

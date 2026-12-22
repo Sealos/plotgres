@@ -52,7 +52,7 @@ All tables live in the `plotgres` schema of the metadata database. Primary keys 
 | `users` | email (unique, case-insensitive), name, password_hash (null until one is chosen), role, active, last_sign_in_at |
 | `sessions` | token_hash, user_id, expires_at, last_seen_at |
 | `password_links` | user_id (one link each), token_hash, expires_at |
-| `connections` | name, host, port, database, username, password_ciphertext, key_id, tls_mode, ca_certificate, max_connections, statement_timeout_seconds, row_limit, byte_limit_megabytes, time_zone, default_access, expose_user_identity |
+| `connections` | name, host, port, database, username, password_ciphertext, key_id, tls_mode, ca_certificate, max_connections, statement_timeout_seconds, row_limit, byte_limit_megabytes, time_zone, default_access, expose_user_identity, allow_server_programs |
 | `connection_grants` | connection_id, user_id, access |
 | `questions` | connection_id, name, description, kind (`sql` or `builder`), sql, version, created_by |
 | `question_parameters` | question_id, position, name, label, type, default_value, required |

@@ -89,6 +89,7 @@ function readValues(values: FormData, initial: ConnectionValues, isNew: boolean)
     byteLimitMegabytes: number("byteLimitMegabytes"),
     timeZone: text("timeZone"),
     exposeUserIdentity: values.has("exposeUserIdentity"),
+    allowServerPrograms: values.has("allowServerPrograms"),
   };
 }
 
@@ -212,6 +213,12 @@ export function ConnectionForm({
                 hint="For a database that lets this user in without one."
               />
             )}
+            <Checkbox
+              name="allowServerPrograms"
+              label="Allow a user that can control the database server"
+              defaultChecked={initial.allowServerPrograms}
+              hint="Otherwise Plotgres refuses superusers, and users that can run programs or write files on that server. Everyone who may write SQL here could do the same."
+            />
           </Section>
 
           <Section title="Encryption" description="How Plotgres and the database protect what they send each other.">

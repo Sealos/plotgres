@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -84,15 +85,19 @@ type settings struct {
 	TimeZone                string         `json:"time_zone"`
 	DefaultAccess           access.Level   `json:"default_access"`
 	ExposeUserIdentity      bool           `json:"expose_user_identity"`
+	// AllowServerPrograms accepts a role that can take over the database server.
+	AllowServerPrograms bool `json:"allow_server_programs"`
 }
 
 const settingsColumns = `host, port, database, username, tls_mode, ca_certificate, max_connections,
-	statement_timeout_seconds, row_limit, byte_limit_megabytes, time_zone, default_access, expose_user_identity`
+	statement_timeout_seconds, row_limit, byte_limit_megabytes, time_zone, default_access, expose_user_identity,
+	allow_server_programs`
 
 // fields are in the order of settingsColumns.
 func (c *settings) fields() []any {
 	return []any{&c.Host, &c.Port, &c.Database, &c.Username, &c.TLSMode, &c.CACertificate, &c.MaxConnections,
-		&c.StatementTimeoutSeconds, &c.RowLimit, &c.ByteLimitMegabytes, &c.TimeZone, &c.DefaultAccess, &c.ExposeUserIdentity}
+		&c.StatementTimeoutSeconds, &c.RowLimit, &c.ByteLimitMegabytes, &c.TimeZone, &c.DefaultAccess, &c.ExposeUserIdentity,
+		&c.AllowServerPrograms}
 }
 
 // input is a connection as an administrator sends it.
@@ -162,14 +167,15 @@ func (c settings) target(password config.Secret) pgdial.Target {
 
 func (c settings) connection(id string, password config.Secret) query.Connection {
 	return query.Connection{
-		ID:                 id,
-		Target:             c.target(password),
-		MaxConnections:     c.MaxConnections,
-		StatementTimeout:   time.Duration(c.StatementTimeoutSeconds) * time.Second,
-		RowLimit:           int64(c.RowLimit),
-		ByteLimit:          int64(c.ByteLimitMegabytes) * bytesPerMegabyte,
-		TimeZone:           c.TimeZone,
-		ExposeUserIdentity: c.ExposeUserIdentity,
+		ID:                  id,
+		Target:              c.target(password),
+		MaxConnections:      c.MaxConnections,
+		StatementTimeout:    time.Duration(c.StatementTimeoutSeconds) * time.Second,
+		RowLimit:            int64(c.RowLimit),
+		ByteLimit:           int64(c.ByteLimitMegabytes) * bytesPerMegabyte,
+		TimeZone:            c.TimeZone,
+		ExposeUserIdentity:  c.ExposeUserIdentity,
+		AllowServerPrograms: c.AllowServerPrograms,
 	}
 }
 
@@ -381,12 +387,17 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) {
 		c := record{ID: id, Name: in.Name, settings: in.settings}
 		s.setPassword(&c, in.Password)
 		err := s.write(ctx, tx, c, &created, `INSERT INTO plotgres.connections (id, name, password_ciphertext, key_id, `+settingsColumns+`)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)`)
 		if err != nil {
 			return err
 		}
 		everyone := string(created.DefaultAccess)
-		return recordEvent(ctx, tx, audit.ConnectionCreated, created, audit.Change{Field: "default_access", New: &everyone})
+		changes := []audit.Change{{Field: "default_access", New: &everyone}}
+		if created.AllowServerPrograms {
+			allowed := strconv.FormatBool(true)
+			changes = append(changes, audit.Change{Field: "allow_server_programs", New: &allowed})
+		}
+		return recordEvent(ctx, tx, audit.ConnectionCreated, created, changes...)
 	})
 	if err != nil {
 		s.fail(w, r, fmt.Errorf("create connection: %w", err))
@@ -454,7 +465,7 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request) {
 			}
 			err = s.write(ctx, tx, c, &updated, `UPDATE plotgres.connections
 				SET (name, password_ciphertext, key_id, updated_at, `+settingsColumns+`)
-					= ($2, $3, $4, now(), $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+					= ($2, $3, $4, now(), $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
 				WHERE id = $1`)
 			if err != nil {
 				return fmt.Errorf("update connection: %w", err)
@@ -482,9 +493,9 @@ func recordEvent(ctx context.Context, tx pgx.Tx, action audit.Action, c record, 
 	})
 }
 
-// changesOf names the fields that changed. Of the values it has only the access of
-// everyone without a grant: the others say where the data is, and the password must
-// never be recorded.
+// changesOf names the fields that changed. Of the values it has only those that decide
+// what people may do: the others say where the data is, and the password must never be
+// recorded.
 func changesOf(before, after record, password *string) []audit.Change {
 	var changes []audit.Change
 	if before.Name != after.Name {
@@ -496,6 +507,8 @@ func changesOf(before, after record, password *string) []audit.Change {
 		case reflect.DeepEqual(old[i], current[i]):
 		case field == "default_access":
 			changes = append(changes, audit.Changed(field, string(before.DefaultAccess), string(after.DefaultAccess)))
+		case field == "allow_server_programs":
+			changes = append(changes, audit.Changed(field, strconv.FormatBool(before.AllowServerPrograms), strconv.FormatBool(after.AllowServerPrograms)))
 		default:
 			changes = append(changes, audit.Change{Field: field})
 		}

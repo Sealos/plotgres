@@ -18,7 +18,8 @@ var (
 	// ErrTimedOut means that the execution reached its statement timeout. A
 	// *SQLError can match it too.
 	ErrTimedOut = errors.New("the query took longer than the connection allows")
-	// ErrCopy means that the statement was COPY, whose output is not a result.
+	// ErrCopy means that the statement is COPY, whose output is not a result. It was not
+	// sent to the server.
 	ErrCopy = errors.New("COPY is not supported; use a SELECT statement")
 	// ErrClosed means that the manager is shutting down.
 	ErrClosed = errors.New("the server is shutting down")

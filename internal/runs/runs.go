@@ -383,7 +383,7 @@ func (s *Service) explain(r *http.Request, j job, statement parameters.Statement
 	case errors.Is(err, query.ErrCanceled), errors.As(err, new(*query.ConsumerError)):
 		return simple("query_canceled", "The query was cancelled.")
 	case errors.Is(err, query.ErrCopy):
-		return simple("copy_not_supported", "COPY is not supported. Use a SELECT statement.")
+		return simple("copy_not_supported", "COPY is not supported, so it was not sent to the database. Use a SELECT statement.")
 	}
 	if errors.As(err, new(*query.RefusedError)) && server.CurrentUser(r.Context()).Role != server.RoleAdministrator {
 		// The reason names the database user, which only administrators may know.

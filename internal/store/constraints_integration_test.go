@@ -20,8 +20,8 @@ func TestConstraintsKeepInvalidStatesOut(t *testing.T) {
 		INSERT INTO plotgres.users (id, email, name, role, password_hash)
 			VALUES ('00000000-0000-0000-0000-000000000001', 'a@example.com', 'A', 'editor', '$argon2id$');
 		INSERT INTO plotgres.connections (id, name, host, port, database, username, tls_mode, max_connections, statement_timeout_seconds,
-				row_limit, byte_limit_megabytes, time_zone, default_access, expose_user_identity)
-			VALUES ('00000000-0000-0000-0000-000000000002', 'C', 'db', 5432, 'd', 'u', 'disable', 1, 1, 1, 1, 'UTC', 'none', false);
+				row_limit, byte_limit_megabytes, time_zone, default_access, expose_user_identity, allow_server_programs)
+			VALUES ('00000000-0000-0000-0000-000000000002', 'C', 'db', 5432, 'd', 'u', 'disable', 1, 1, 1, 1, 'UTC', 'none', false, false);
 		INSERT INTO plotgres.questions (id, connection_id, name, kind, sql, created_by)
 			VALUES ('00000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000002', 'Q', 'sql', 'SELECT 1', '00000000-0000-0000-0000-000000000001');
 		INSERT INTO plotgres.dashboards (id, name, created_by)

@@ -17,6 +17,8 @@ export interface ConnectionValues {
   byteLimitMegabytes: number;
   timeZone: string;
   exposeUserIdentity: boolean;
+  /** Accepts a database user that can take over the database server. */
+  allowServerPrograms: boolean;
 }
 
 /** What the database role can do that a role for reporting should not. */
@@ -28,6 +30,8 @@ export type WarningCode =
   | "write"
   | "read_all_data"
   | "replication"
+  | "read_all_stats"
+  | "metadata_functions"
   | "row_security_owner";
 
 export interface ConnectionWarning {
@@ -52,6 +56,10 @@ const warningTexts: Record<WarningCode, (role: string) => string> = {
   read_all_data: (role) => `${role} can read every table, also those that are created later.`,
   replication: (role) =>
     `${role} can replicate. It can read every change to the database, whatever its other rights, and keep the server from freeing disk space.`,
+  read_all_stats: (role) =>
+    `${role} sees the queries that everyone runs on this server, with the values in them.`,
+  metadata_functions: (role) =>
+    `${role} can call functions that run as someone who can read the data of Plotgres. Check what they show, or use another database.`,
   row_security_owner: (role) => `${role} owns tables that do not force row-level security, so their policies do not apply to it.`,
 };
 
@@ -85,6 +93,7 @@ export const newConnection: ConnectionValues = {
   byteLimitMegabytes: 50,
   timeZone: "UTC",
   exposeUserIdentity: false,
+  allowServerPrograms: false,
 };
 
 export function toConnectionInput(values: ConnectionValues): ConnectionInput {
@@ -104,6 +113,7 @@ export function toConnectionInput(values: ConnectionValues): ConnectionInput {
     time_zone: values.timeZone,
     default_access: values.defaultAccess,
     expose_user_identity: values.exposeUserIdentity,
+    allow_server_programs: values.allowServerPrograms,
   };
 }
 
@@ -124,6 +134,7 @@ export function toConnectionValues(connection: ConnectionDetails): ConnectionVal
     byteLimitMegabytes: connection.byte_limit_megabytes,
     timeZone: connection.time_zone,
     exposeUserIdentity: connection.expose_user_identity,
+    allowServerPrograms: connection.allow_server_programs,
   };
 }
 

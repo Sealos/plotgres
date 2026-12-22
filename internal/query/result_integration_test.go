@@ -272,9 +272,6 @@ func TestLongMessagesAreNotRows(t *testing.T) {
 			t.Errorf("%s: %+v, %v", name, summary, err)
 		}
 	}
-	if _, _, err := execute(t, m, d.request("COPY (SELECT repeat('x', 2000000)) TO STDOUT")); !errors.Is(err, ErrCopy) {
-		t.Errorf("COPY: %v", err)
-	}
 	if got := value(t, m, d.request("SELECT 1")); got != "1" {
 		t.Errorf("the next query gives %q", got)
 	}
