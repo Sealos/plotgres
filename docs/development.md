@@ -291,6 +291,8 @@ Pull requests are squashed, and their title becomes the commit on `master`. It s
 
 Write titles for the people who read the changelog. After each merge, release-please updates a pull request that contains the next version and its changelog. It also sets the version of the Helm chart, which is always that of Plotgres. Merging that pull request creates the git tag and the GitHub release, and CI publishes the images and then the chart, to `oci://ghcr.io/sealos/charts/plotgres`. Its checks wait until a maintainer approves them on GitHub, because a workflow created it.
 
+CI also writes the sizes of the images into the notes of the release. `scripts/publish-image-sizes.sh v1.2.3` does the same by hand.
+
 Published versions never change. GitHub locks the tag and the files of a release, though not its notes, and CI refuses to replace an image or chart that has a version number. To correct a release, publish the next one. Only `latest`, `edge` and tags such as `1.2` move, always forward. To pin an image for good, use its digest.
 
 If a version has no images or no chart, start CI for its tag: `gh workflow run ci.yml --ref v1.2.3`.
