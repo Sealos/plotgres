@@ -383,7 +383,8 @@ describe("signing out in another tab", () => {
     localStorage.setItem("plotgres.sign-out", `${String(askedAt)}.5`);
     act(tellThisTab);
     expect(sessionStorage.getItem("plotgres.draft.any")).toBe("newer");
-    expect(screen.getByRole("textbox", { name: /^SQL of/ })).toBeDefined();
+    // The page of another person loads anew.
+    expect(await screen.findByRole("textbox", { name: /^SQL of/ })).toBeDefined();
   });
 
   it("is noticed by a tab that is loaded again, and only once", async () => {
