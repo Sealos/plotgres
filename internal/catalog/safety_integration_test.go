@@ -286,8 +286,13 @@ func TestKeysMatchColumnsWhileTheSchemaChanges(t *testing.T) {
 			ALTER TABLE t ADD CONSTRAINT key PRIMARY KEY (id);
 			COMMIT`)
 		exec(t, conn, begin)
+		loaded := 0
 		for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); {
 			c, err := Load(t.Context(), conn.PgConn())
+			if begin != "" && errors.Is(err, errChanged) {
+				// Without one snapshot for all statements, it may give up but not be wrong.
+				continue
+			}
 			if err != nil {
 				t.Errorf("%q: %v", begin, err)
 				break
@@ -296,8 +301,12 @@ func TestKeysMatchColumnsWhileTheSchemaChanges(t *testing.T) {
 				t.Errorf("%q: primary key = %v, want [id]", begin, key)
 				break
 			}
+			loaded++
 		}
 		stop()
+		if loaded == 0 {
+			t.Errorf("%q: the catalog was never loaded", begin)
+		}
 		if begin != "" {
 			exec(t, conn, "ROLLBACK")
 		}
