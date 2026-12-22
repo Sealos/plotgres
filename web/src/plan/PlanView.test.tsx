@@ -177,15 +177,55 @@ describe("readPlan", () => {
     ["the inner side of an anti join", (scan: object) => step("Nested Loop", { ...run(9, 9), "Join Type": "Anti", Plans: [step("Index Scan", run(9, 1)), step("Materialize", { ...run(9, 1), Plans: [scan] })] })],
     ["the inner side of a join with at most one match", (scan: object) => step("Nested Loop", { ...run(9, 9), "Inner Unique": true, Plans: [step("Index Scan", run(9, 1)), scan] })],
     ["a semi join that merges", (scan: object) => step("Merge Join", { ...run(9, 9), "Join Type": "Semi", Plans: [step("Index Scan", run(9, 1)), scan] })],
-    ["EXISTS", (scan: object) => step("Index Scan", { ...run(9, 9), Filter: "(SubPlan 1)", Plans: [{ ...scan, "Parent Relationship": "SubPlan", "Subplan Name": "SubPlan 1" }] })],
-    ["EXISTS that runs once", (scan: object) => step("Result", { ...run(9, 9), "One-Time Filter": "$0", Plans: [{ ...scan, "Parent Relationship": "InitPlan", "Subplan Name": "InitPlan 1 (returns $0)" }] })],
+    ["EXISTS", (scan: object) => step("Index Scan", { ...run(9, 9), Filter: "((id < 0) OR EXISTS(SubPlan 1))", Plans: [{ ...scan, "Subplan Name": "SubPlan 1" }] })],
+    ["ANY", (scan: object) => step("Index Scan", { ...run(9, 9), Filter: "(ANY (s.id = (SubPlan 1).col1))", Plans: [{ ...scan, "Subplan Name": "SubPlan 1" }] })],
+    ["ALL", (scan: object) => step("Index Scan", { ...run(9, 9), Filter: "(ALL (s.id > (SubPlan 1).col1))", Plans: [{ ...scan, "Subplan Name": "SubPlan 1" }] })],
+    // Before PostgreSQL 17, and if it runs once, only its missing output shows what it is.
+    ["EXISTS without its name", (scan: object) => step("Index Scan", { ...run(9, 9), Output: ["id"], Filter: "(SubPlan 1)", Plans: [{ ...scan, "Subplan Name": "SubPlan 1" }] })],
+    ["EXISTS that runs once", (scan: object) => step("Result", { ...run(9, 9), Output: ["$0"], Plans: [{ ...scan, "Subplan Name": "InitPlan 1 (returns $0)" }] })],
   ])("expects %s to stop early", (_, around) => {
     const scan = step("Seq Scan", { "Relation Name": "events", Schema: "public", "Plan Rows": 2_000_000 });
     const warnings = (plan: unknown) => steps(plan, () => 2_000_000).flatMap((each) => each.warnings);
     expect(warnings(around(scan))).toEqual([]);
     expect(warnings(around({ ...scan, ...run(1, 1) }))).toEqual([]);
     // But not if it was measured to read a lot.
-    expect(warnings(around({ ...scan, ...run(1, 1), "Rows Removed by Filter": 400_000 }))[0]?.message).toContain("about 400,000 rows");
+    const [warning] = warnings(around({ ...scan, ...run(1, 1), "Rows Removed by Filter": 400_000 }));
+    expect(warning?.message).toMatch(/^Reads about 400,000 rows of events\./);
+  });
+
+  describe("a subquery that may read everything", () => {
+    const plain = step("Seq Scan", { "Relation Name": "events", Schema: "public", Output: ["name"] });
+    const scan = { ...plain, "Subplan Name": "SubPlan 1" };
+    const messages = (subquery: object, output = "(SubPlan 1)") =>
+      steps(step("Index Scan", { ...run(20, 9), Output: [output], Plans: [subquery] }), () => 2_000_000).flatMap(({ warnings }) =>
+        warnings.map(({ message }) => message),
+      );
+
+    it("has a warning that is also true if it stops early", () => {
+      expect(messages(scan)).toEqual([expect.stringMatching(/^May read all of events, about 2,000,000 rows\./)]);
+      expect(messages({ ...scan, "Subplan Name": "InitPlan 1" }, "(InitPlan 1).col1")).toHaveLength(1);
+    });
+
+    it("says how often it was measured to read a lot", () => {
+      expect(messages({ ...scan, ...run(1, 1, 20), "Rows Removed by Filter": 149_999 })).toEqual([
+        expect.stringMatching(/^Reads about 150,000 rows of events in each of 20 runs\./),
+      ]);
+    });
+
+    it("has no warning about returning few rows, which can be all that was asked for", () => {
+      expect(messages({ ...scan, "Plan Rows": 5000, ...run(1, 1) })).toEqual([]);
+    });
+
+    it("reads everything for an array or below a sort, and not below a limit", () => {
+      expect(messages(scan, "ARRAY(SubPlan 1)")).toEqual([expect.stringMatching(/^Reads all of events/)]);
+      const above = (type: string) => step(type, { Output: ["name"], "Subplan Name": "SubPlan 1", Plans: [plain] });
+      expect(messages(above("Sort"))).toEqual([expect.stringMatching(/^Reads all of events/)]);
+      expect(messages(above("Limit"))).toEqual([]);
+    });
+
+    it("is not taken for EXISTS if its first step never shows its output", () => {
+      expect(messages(step("Append", { "Subplan Name": "SubPlan 1", Plans: [plain] }))).toHaveLength(1);
+    });
   });
 
   it("expects the outer side of a semi join, a join that hashes and a hashed subquery to read everything", () => {

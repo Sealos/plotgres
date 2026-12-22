@@ -111,7 +111,13 @@ function detailsOf(node: Json): string[] {
   return name === undefined ? details : [name, ...details];
 }
 
-function misestimate(estimated: number, actual: number, stopsEarly: boolean): PlanWarning | undefined {
+/**
+ * How much of its rows a step is asked for. Below LIMIT or EXISTS it is only a part. The
+ * plan does not always tell what a subquery is for, and then everything is only possible.
+ */
+type Reading = "all" | "maybe all" | "part";
+
+function misestimate(estimated: number, actual: number, reads: Reading): PlanWarning | undefined {
   const factor = Math.max(estimated, 1) / Math.max(actual, 1);
   if (Math.abs(estimated - actual) < misestimateRows) {
     return undefined;
@@ -123,7 +129,7 @@ function misestimate(estimated: number, actual: number, stopsEarly: boolean): Pl
     };
   }
   // A step that is stopped early has not returned everything.
-  return factor >= misestimateFactor && !stopsEarly
+  return factor >= misestimateFactor && reads === "all"
     ? {
         kind: "misestimate",
         message: `${formatCount(Math.round(factor))} times fewer rows than estimated. ANALYZE of the table updates its statistics.`,
@@ -134,7 +140,7 @@ function misestimate(estimated: number, actual: number, stopsEarly: boolean): Pl
 /** The estimate of the catalog for a whole table, if it is known. The plan has the schema only with VERBOSE. */
 export type TableRows = (schema: string, table: string) => number | undefined;
 
-function sequentialScan(node: Json, processes: number, stopsEarly: boolean, tableRows: TableRows): PlanWarning | undefined {
+function sequentialScan(node: Json, processes: number, reads: Reading, tableRows: TableRows): PlanWarning | undefined {
   const table = textIn(node, "Relation Name");
   if (textIn(node, "Node Type") !== "Seq Scan" || table === undefined) {
     return undefined;
@@ -147,13 +153,19 @@ function sequentialScan(node: Json, processes: number, stopsEarly: boolean, tabl
   const schema = textIn(node, "Schema");
   const whole = Math.max((schema === undefined ? undefined : tableRows(schema, table)) ?? 0, numberIn(node, "Plan Rows") ?? 0);
   // What was measured is certain. Otherwise, a step that stops early may read only a little.
-  const rows = read ?? (stopsEarly ? 0 : whole);
+  const rows = read ?? (reads === "part" ? 0 : whole);
   if (rows < largeTable) {
     return undefined;
   }
+  const count = `about ${formatCount(Number(rows.toPrecision(3)))} rows`;
+  const runs = loops > processes ? ` in each of ${formatCount(loops)} runs` : "";
+  let fact = `Reads all of ${table}, ${count}${runs}.`;
+  if (reads !== "all") {
+    fact = read === undefined ? `May read all of ${table}, ${count}.` : `Reads ${count} of ${table}${runs}.`;
+  }
   return {
     kind: "sequential-scan",
-    message: `Reads all of ${table}, about ${formatCount(Number(rows.toPrecision(3)))} rows. ${
+    message: `${fact} ${
       node.Filter === undefined
         ? "The query has no condition on this table that an index could use."
         : "If the filter keeps only few of them, an index on its columns can help."
@@ -238,14 +250,26 @@ function sharesNamedQuery(root: Json): boolean {
   return visit(root);
 }
 
+/** Steps that never show their output, not even with VERBOSE. */
+const withoutOutput = new Set(["Append", "Merge Append", "Recursive Union", "ModifyTable"]);
+
+/** How much a subquery is asked for. `verbose` is whether the plan shows the output of steps. */
+function readingOfSubquery(node: Json, child: Json, name: string, verbose: boolean): Reading {
+  const uses = (text: string) => mentions(node, (expression) => expression.includes(text));
+  // All rows are put into a hash table or an array.
+  if (uses(`hashed ${name})`) || uses(`ARRAY(${name})`)) {
+    return "all";
+  }
+  // PostgreSQL 17 and later show EXISTS, ANY and ALL, which end with the first row that decides them.
+  const isCompared = mentions(node, (text) => text.includes(`(${name}).col`) && /\((?:ANY|ALL) \(/.test(text));
+  // In every version, only the query of EXISTS returns no columns.
+  const isExists = uses(`EXISTS(${name})`) || (verbose && child.Output === undefined && !withoutOutput.has(textIn(child, "Node Type") ?? ""));
+  return isExists || (isCompared && name.startsWith("SubPlan ")) ? "part" : "maybe all";
+}
+
 /** Whether a step may stop reading one of those below it before that has returned everything. */
 function stopsReading(node: Json, child: Json): boolean {
   const type = textIn(node, "Node Type");
-  const subquery = textIn(child, "Subplan Name")?.replace(/ \(returns .*$/, "");
-  if (subquery !== undefined && namedQuery(child) === undefined) {
-    // EXISTS, IN and ANY need only the first match, unless all rows are put into a hash table.
-    return !mentions(node, (text) => text.includes(`hashed ${subquery})`));
-  }
   if (type === "Nested Loop") {
     const inner = childrenOf(node).filter((other) => textIn(other, "Subplan Name") === undefined)[1];
     const join = textIn(node, "Join Type");
@@ -254,6 +278,20 @@ function stopsReading(node: Json, child: Json): boolean {
   // Merging ends when one side does.
   return type === "Limit" || type === "Merge Join";
 }
+
+/** What a step reads of one of those below it. `reads` is what is read of the step itself. */
+function readingOf(node: Json, child: Json, reads: Reading, verbose: boolean): Reading {
+  const subquery = textIn(child, "Subplan Name")?.replace(/ \(returns .*$/, "");
+  if (subquery !== undefined && namedQuery(child) === undefined) {
+    return readingOfSubquery(node, child, subquery, verbose);
+  }
+  if (stopsReading(node, child)) {
+    return "part";
+  }
+  return isBlocking(node) ? "all" : reads;
+}
+
+const showsOutput = (node: Json): boolean => node.Output !== undefined || childrenOf(node).some(showsOutput);
 
 /** Accepts the parsed JSON, or undefined is returned if it is not a plan. */
 export function readPlan(json: unknown, tableRows: TableRows = () => undefined): Plan | undefined {
@@ -267,9 +305,10 @@ export function readPlan(json: unknown, tableRows: TableRows = () => undefined):
   /** The time of subqueries by the step that ran them. */
   const subqueryTimes = new Map<Json, number>();
   let approximate = sharesNamedQuery(root.Plan);
+  const verbose = showsOutput(root.Plan);
 
   /** Returns the elapsed time, and whether the estimate is wrong. `processes` is how many share the loops. */
-  function visit(node: Json, depth: number, processes: number, stopsEarly: boolean): { time: number; wrong: boolean } {
+  function visit(node: Json, depth: number, processes: number, reads: Reading): { time: number; wrong: boolean } {
     const loops = numberIn(node, "Actual Loops");
     const rows = numberIn(node, "Actual Rows");
     const estimatedRows = numberIn(node, "Plan Rows");
@@ -300,7 +339,7 @@ export function readPlan(json: unknown, tableRows: TableRows = () => undefined):
       }
     }
     const visited = children.map((child) =>
-      visit(child, depth + 1, isInitPlan(child) ? 1 : below, stopsReading(node, child) || (stopsEarly && !isBlocking(node))),
+      visit(child, depth + 1, isInitPlan(child) ? 1 : below, readingOf(node, child, reads, verbose)),
     );
     // Queries in WITH and subqueries that run once are counted in the steps that need them.
     let timeBelow = (subqueryTimes.get(node) ?? 0) + visited.reduce(
@@ -324,12 +363,12 @@ export function readPlan(json: unknown, tableRows: TableRows = () => undefined):
     const wrong =
       rows === undefined || loops === undefined || loops === 0 || estimatedRows === undefined || type === "BitmapAnd" || type === "BitmapOr"
         ? undefined
-        : misestimate(estimatedRows, rows, stopsEarly);
+        : misestimate(estimatedRows, rows, reads);
 
     const warnings = [
       // A wrong estimate spreads to the steps above. Only its origin is worth reading.
       visited.some((child) => child.wrong) ? undefined : wrong,
-      loops === 0 ? undefined : sequentialScan(node, processes, stopsEarly, tableRows),
+      loops === 0 ? undefined : sequentialScan(node, processes, reads, tableRows),
     ].filter((warning) => warning !== undefined);
     steps[at] = {
       ...step,
@@ -342,7 +381,7 @@ export function readPlan(json: unknown, tableRows: TableRows = () => undefined):
     return { time: time ?? 0, wrong: wrong !== undefined };
   }
 
-  visit(root.Plan, 0, 1, false);
+  visit(root.Plan, 0, 1, "all");
   return {
     measured: steps.some(({ actual }) => actual !== undefined),
     approximate,
