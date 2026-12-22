@@ -21,14 +21,26 @@ interface OperandsProps {
 
 const examples: Partial<Record<TypeCategory, string>> = { interval: "3 days", network: "10.0.0.0/8", time: "08:30" };
 
-interface ValueProps extends Pick<OperandsProps, "category" | "values" | "exactTime"> {
+const hasTime = (value: string) => /[T ]\d/.test(value);
+/** What a field for a date and a time can show. The server also accepts a time zone and shorter fractions of a second. */
+const isLocalTime = (value: string) => /^\d{4}-\d\d-\d\d[T ]\d\d:\d\d(:\d\d(\.\d{1,3})?)?$/.test(value);
+
+/** The day it is for the person, and not in UTC. */
+function today(): string {
+  const now = new Date();
+  return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, "0")).join("-");
+}
+
+interface ValueProps extends Pick<OperandsProps, "category" | "values"> {
+  /** Whether a date and a time are asked, while there is no value that says so. */
+  asksTime?: boolean;
   label: string;
   value: string;
   onChange: (value: string) => void;
 }
 
 /** One value in the form that suits the type of the column. */
-function Value({ label, category, exactTime = false, values, value, onChange }: ValueProps) {
+function Value({ label, category, asksTime = false, values, value, onChange }: ValueProps) {
   if (category === "boolean" || (category === "enum" && values.length > 0)) {
     const options = category === "boolean"
       ? [{ value: "true", label: "True" }, { value: "false", label: "False" }]
@@ -46,16 +58,18 @@ function Value({ label, category, exactTime = false, values, value, onChange }: 
       />
     );
   }
-  const withTime = category === "timestamp" && (exactTime || value.includes("T"));
+  const withTime = category === "timestamp" && (value === "" ? asksTime : hasTime(value));
+  // Any other value stays readable as a text.
+  const timeType = value === "" || isLocalTime(value) ? "datetime-local" : "text";
   return (
     <TextField
       name="value"
       label={label}
-      type={category === "date" || (category === "timestamp" && !withTime) ? "date" : withTime ? "datetime-local" : category === "time" ? "time" : "text"}
+      type={category === "date" || (category === "timestamp" && !withTime) ? "date" : withTime ? timeType : category === "time" ? "time" : "text"}
       inputMode={category === "number" ? "decimal" : undefined}
       autoComplete="off"
       placeholder={examples[category]}
-      value={value}
+      value={withTime && timeType === "datetime-local" ? value.replace(" ", "T") : value}
       onChange={(event) => { onChange(event.target.value); }}
       data-autofocus
     />
@@ -69,6 +83,9 @@ const present = (values: readonly string[]) => (values.every((value) => value ==
 export function Operands(props: OperandsProps) {
   const { category, exactTime = false, values, count, operands, onChange } = props;
   const [first = "", second = ""] = operands;
+  // An empty value does not say what is asked for, so it is remembered.
+  const [wantsTime, setWantsTime] = useState(() => operands.some(hasTime));
+  const withTime = wantsTime || operands.some(hasTime);
   if (count === "none") {
     return null;
   }
@@ -79,12 +96,12 @@ export function Operands(props: OperandsProps) {
     <Checkbox
       name="with-time"
       label="With the time of day"
-      checked={operands.some((value) => value.includes("T"))}
+      checked={withTime}
       onChange={(event) => {
         const { checked } = event.target;
-        const today = new Date().toISOString().slice(0, 10);
+        setWantsTime(checked);
         const all = count === "two" ? [first, second] : [first];
-        onChange(all.map((value) => (checked ? `${value === "" ? today : value.slice(0, 10)}T00:00` : value.slice(0, 10))));
+        onChange(all.map((value) => (checked ? `${value === "" ? today() : value.slice(0, 10)}T00:00` : value.slice(0, 10))));
       }}
     />
   );
@@ -92,8 +109,8 @@ export function Operands(props: OperandsProps) {
     return (
       <>
         <div className={styles.pair}>
-          <Value label="From" category={category} values={values} value={first} onChange={(value) => { onChange(present([value, second])); }} />
-          <Value label="To" category={category} values={values} value={second} onChange={(value) => { onChange(present([first, value])); }} />
+          <Value label="From" category={category} asksTime={withTime} values={values} value={first} onChange={(value) => { onChange(present([value, second])); }} />
+          <Value label="To" category={category} asksTime={withTime} values={values} value={second} onChange={(value) => { onChange(present([first, value])); }} />
         </div>
         {clock}
       </>
@@ -101,7 +118,7 @@ export function Operands(props: OperandsProps) {
   }
   return (
     <>
-      <Value label="Value" category={category} exactTime={exactTime} values={values} value={first} onChange={(value) => { onChange(present([value])); }} />
+      <Value label="Value" category={category} asksTime={exactTime || withTime} values={values} value={first} onChange={(value) => { onChange(present([value])); }} />
       {clock}
     </>
   );
