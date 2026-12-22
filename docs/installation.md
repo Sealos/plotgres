@@ -153,44 +153,61 @@ The image has its own health check, which `docker ps` shows. If Plotgres does no
 
 ## Back up
 
-A backup has everything that Plotgres stores, except the encryption key. It contains the hashes of passwords, so nobody else may read it. The commands below write to the folder `plotgres-backups` in your home folder. Each backup is a new file that only you can read. It gets its final name only when it is complete, so a failure never replaces an earlier backup. You can run them while Plotgres is in use.
+Everything that Plotgres stores is in one schema of its database, called `plotgres`. Only the encryption key is somewhere else. Keep a copy of the key too, but [in another place than the backups](security.md#the-encryption-key).
 
-If you installed Plotgres with Compose, run this in the folder of `compose.yaml`:
+A backup contains the hashes of passwords, so nobody else may read it. Copy it to another machine. You can make one while Plotgres is in use.
 
-```sh
-(
-  umask 077
-  file=~/plotgres-backups/plotgres-$(date +%Y-%m-%dT%H%M%S).sql
-  mkdir -p ~/plotgres-backups &&
-    docker compose exec -T postgres pg_dump -U plotgres --schema=plotgres plotgres > "$file.part" &&
-    tail -n 5 "$file.part" | grep -q 'database dump complete' &&
-    mv "$file.part" "$file" && echo "The backup is $file" ||
-    { echo 'THE BACKUP FAILED. Do not update.'; false; }
-)
-```
+### With Compose
 
-If you used `docker run`, run this in the folder of `plotgres.env`:
+Run this in the folder of `compose.yaml`. Each backup is a new file, in a folder that only you can open:
 
 ```sh
-(
-  umask 077
-  file=~/plotgres-backups/plotgres-$(date +%Y-%m-%dT%H%M%S).sql
-  mkdir -p ~/plotgres-backups &&
-    docker run --rm --env-file plotgres.env --env PGSSLROOTCERT=system postgres:18-alpine \
-      sh -c 'exec pg_dump --schema=plotgres "$DATABASE_URL"' > "$file.part" &&
-    tail -n 5 "$file.part" | grep -q 'database dump complete' &&
-    mv "$file.part" "$file" && echo "The backup is $file" ||
-    { echo 'THE BACKUP FAILED. Do not update.'; false; }
-)
+mkdir -p ~/plotgres-backups && chmod 700 ~/plotgres-backups
+file=~/plotgres-backups/plotgres-$(date +%Y-%m-%d-%H%M%S).sql
+docker compose exec -T postgres pg_dump -U plotgres --schema plotgres --no-owner --no-privileges plotgres > "$file"
 ```
 
-- `PGSSLROOTCERT=system` lets `pg_dump` check the certificate with the public authorities, as Plotgres does. Leave out `--env PGSSLROOTCERT=system` if your address has another `sslmode` than `verify-full`, or an `sslrootcert`. For a private authority, mount its certificate as you do for Plotgres.
-- If you started Plotgres with `--network` or `--add-host`, add the same option here.
-- The version of the `postgres` image must not be older than your server.
+Check that it is complete:
 
-A file that ends in `.part` is what a failed backup left. Delete it.
+```sh
+grep '^-- PostgreSQL database dump complete' "$file" && echo "$file"
+```
 
-Copy the backups to another machine. Keep a copy of the encryption key too, but [in another place](security.md#the-encryption-key).
+This must print that line and the name of the file. If it prints nothing, the backup failed: delete the file.
+
+### With your own PostgreSQL
+
+If you already back up this database, that is enough. Restore it with the same tool, while Plotgres is stopped. The rest of this part is for you if you have no such backup, or want one of Plotgres alone.
+
+Use `pg_dump` and `psql` in the same major version as your server, because a file from a newer one may not work on it. **For PostgreSQL 14 and 15, use version 16.** Older tools cannot check a certificate with the public authorities.
+
+This opens a shell that has both. Replace `18` with your version:
+
+```sh
+mkdir -p ~/plotgres-backups && chmod 700 ~/plotgres-backups
+docker run --rm --interactive --tty --user "$(id -u):$(id -g)" \
+  --volume ~/plotgres-backups:/backups --workdir /backups \
+  --env PGSSLMODE=verify-full --env PGSSLROOTCERT=system \
+  postgres:18-alpine sh
+```
+
+If your `DATABASE_URL` has another `sslmode`, write that one, and leave out `PGSSLROOTCERT`. If you started Plotgres with `--network` or `--add-host`, add the same option here.
+
+In this shell, make the backup. Replace the host, the role and the database. `pg_dump` asks for the password:
+
+```sh
+file=plotgres-$(date +%Y-%m-%d-%H%M%S).sql
+pg_dump --host db.example.com --username plotgres --dbname plotgres \
+  --schema plotgres --no-owner --no-privileges --file "$file"
+```
+
+Then check that it is complete:
+
+```sh
+grep '^-- PostgreSQL database dump complete' "$file" && echo "$file"
+```
+
+This must print that line and the name of the file, which is in `plotgres-backups` in your home folder. If it does not, the backup failed: delete the file. `exit` leaves the shell.
 
 ## Update
 
@@ -211,9 +228,11 @@ docker image inspect --format '{{index .RepoDigests 0}}' "$(docker inspect --for
 
 Keep the answer with the backup. It starts with `ghcr.io/sealos/plotgres@sha256:` and always means this exact version, while `edge` moves.
 
-**2. [Make a backup](#back-up).** Go on only if it says "The backup is", and the name of the file.
+**2. [Make a backup](#back-up)**, and check that it is complete.
 
-**3. Update.** With Compose:
+**3. Update.** If you went back to an older version before, first write `ghcr.io/sealos/plotgres:edge` again instead of `ghcr.io/sealos/plotgres@sha256:...`. Otherwise nothing is updated.
+
+With Compose:
 
 ```sh
 docker compose pull && docker compose up --detach --wait
@@ -227,45 +246,72 @@ docker pull ghcr.io/sealos/plotgres:edge && docker rm --force plotgres
 
 ## Restore a backup
 
-This replaces everything in Plotgres with the state of the backup: users, passwords and sessions too. Someone whom you deactivated since then is active again.
+This brings back the state of the backup: users, passwords and sessions too. Someone whom you deactivated since then is active again.
 
-The commands do not delete the present data. They rename its schema to `plotgres_before_restore`. If anything fails, the database stays as it was.
+The present data is not deleted. Its schema gets the name `plotgres_before_restore`. If the restore fails, nothing in the database changes.
 
-- **To go back to an older version**, first replace `ghcr.io/sealos/plotgres:edge` in `compose.yaml` or in the `docker run` command with the version that you noted. An older version does not start with the tables of a newer one.
-- **On a new machine**, first [install Plotgres](#with-a-new-postgresql) with the encryption key from the old one, and start it once.
+On a new machine, first [install Plotgres](#with-a-new-postgresql) with the encryption key from the old one, and start it once.
 
-With Compose, replace the name of the file:
+### With Compose
+
+Choose the file, and check that it is complete. Go on only if this prints a line:
+
+```sh
+file=~/plotgres-backups/plotgres-2026-01-31-120000.sql
+grep '^-- PostgreSQL database dump complete' "$file"
+```
+
+Stop Plotgres and restore:
 
 ```sh
 docker compose stop plotgres &&
-  docker compose exec -T postgres psql -U plotgres --no-psqlrc --quiet --single-transaction --set ON_ERROR_STOP=1 \
-    --command 'ALTER SCHEMA plotgres RENAME TO plotgres_before_restore' --file - \
-    < ~/plotgres-backups/plotgres-2026-01-31T120000.sql &&
-  docker compose up --detach --wait
+  docker compose exec -T postgres psql -U plotgres --quiet --single-transaction --set ON_ERROR_STOP=1 \
+    --command 'ALTER SCHEMA plotgres RENAME TO plotgres_before_restore' --file - < "$file"
 ```
 
-With `docker run`, the same notes apply as for the backup. If Plotgres shares the database with another application, its role may not create a schema. Then an administrator must run `GRANT CREATE ON DATABASE shop TO plotgres` before, with the name of your database, and can revoke it afterwards:
+If this shows no error and you want to go back to an older version, now replace the image of Plotgres in `compose.yaml` with the version that you noted. If there was an error, change nothing. In both cases, start Plotgres again with `docker compose up --detach --wait`.
+
+### With your own PostgreSQL
+
+If Plotgres shares the database with another application, its role may not create a schema. An administrator must first allow it, with the names of your database and role: `GRANT CREATE ON DATABASE shop TO plotgres`.
+
+Open [the shell with `psql`](#with-your-own-postgresql). Choose the file, and check that it is complete. Go on only if this prints a line:
 
 ```sh
-docker stop plotgres &&
-  docker run --rm --interactive --env-file plotgres.env --env PGSSLROOTCERT=system postgres:18-alpine \
-    sh -c 'exec psql "$DATABASE_URL" --no-psqlrc --quiet --single-transaction --set ON_ERROR_STOP=1 \
-      --command "ALTER SCHEMA plotgres RENAME TO plotgres_before_restore" --file -' \
-    < ~/plotgres-backups/plotgres-2026-01-31T120000.sql &&
-  docker rm plotgres
+file=plotgres-2026-01-31-120000.sql
+grep '^-- PostgreSQL database dump complete' "$file"
 ```
 
-Then run your `docker run` command again.
+In another terminal, stop Plotgres with `docker stop plotgres`. Then restore, in the shell with `psql`. Use the role from `DATABASE_URL`, because it becomes the owner of the tables:
 
-If a command fails, Plotgres stays stopped. Read the error, and start it again with `docker compose up --detach` or `docker start plotgres`. If the error says that `plotgres_before_restore` already exists, it is left from an earlier restore.
+```sh
+psql --host db.example.com --username plotgres --dbname plotgres \
+  --no-psqlrc --quiet --single-transaction --set ON_ERROR_STOP=1 \
+  --command 'ALTER SCHEMA plotgres RENAME TO plotgres_before_restore' --file "$file"
+```
 
-Sign in and check that everything is there. Only then delete the renamed data. This cannot be undone:
+If there was an error, start the old container again with `docker start plotgres`. If there was none, that is enough too, unless you want to go back to an older version. In that case remove the container with `docker rm plotgres`, and run your `docker run` command with the version that you noted instead of `ghcr.io/sealos/plotgres:edge`.
+
+### Check it, then clean up
+
+Sign in and check that everything is there. **Until then, never delete `plotgres_before_restore`.** It can be the only good copy of your data. You need `psql` for the rest. With Compose, `docker compose exec postgres psql -U plotgres` opens it.
+
+If everything is there, delete the old data. This cannot be undone:
 
 ```sql
 DROP SCHEMA plotgres_before_restore CASCADE;
 ```
 
-With Compose, `docker compose exec postgres psql -U plotgres` opens a prompt where you can run it.
+If something is wrong, or if a restore says that `plotgres_before_restore` already exists and you never checked the earlier one, go back to the data from before. Stop Plotgres, then rename both schemas:
+
+```sql
+BEGIN;
+ALTER SCHEMA plotgres RENAME TO plotgres_bad_restore;
+ALTER SCHEMA plotgres_before_restore RENAME TO plotgres;
+COMMIT;
+```
+
+Start Plotgres with the version that it had before the restore. You can then try again with another backup.
 
 ## Remove
 
@@ -283,10 +329,25 @@ With `docker run`:
 docker rm --force plotgres
 ```
 
-This keeps the data in your PostgreSQL. To delete it as well, an administrator can run one of these. That cannot be undone:
+This keeps the data in your PostgreSQL. An administrator can delete it as well. That cannot be undone.
 
-- If Plotgres has a database of its own: `DROP DATABASE plotgres`, then `DROP ROLE plotgres`.
-- If it shares a database: **never drop the database**. Connect to it and run `DROP SCHEMA plotgres CASCADE`, then `DROP ROLE plotgres`.
+If Plotgres has a database of its own:
+
+```sql
+DROP DATABASE plotgres;
+DROP ROLE plotgres;
+```
+
+If it shares a database, **do not drop the database**. Connect to it, and replace `shop` with its name:
+
+```sql
+DROP SCHEMA IF EXISTS plotgres_before_restore CASCADE;
+DROP SCHEMA plotgres CASCADE;
+REVOKE CREATE ON DATABASE shop FROM plotgres;
+DROP ROLE plotgres;
+```
+
+If PostgreSQL then says that other objects depend on the role, look at them before you delete anything.
 
 Keep the encryption key for as long as you keep a backup.
 

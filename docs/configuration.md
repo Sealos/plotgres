@@ -59,7 +59,7 @@ The key will protect the passwords of the databases that you connect. [Security]
 
 Plotgres assumes that people open it with HTTPS. Then `PLOTGRES_PUBLIC_URL` is optional. You need it in two cases:
 
-- **You use plain HTTP**, for example `http://localhost:8080` for a test. [When you add a proxy](reverse-proxy.md), change it to the `https://` address: with an `http://` address the session cookie is not protected. Without the setting, signing in fails with an explanation, because browsers do not send a protected cookie over plain HTTP.
+- **You use plain HTTP**, for example `http://localhost:8080` for a test. Without the setting, signing in fails with an explanation, because browsers do not send a protected cookie over plain HTTP. [When you add a proxy](reverse-proxy.md), change it to the `https://` address: with an `http://` address the session cookie is not protected.
 - **A reverse proxy changes the `Host` header.** Without the setting, Plotgres can take requests of its own page for requests of another site and refuse them. Current browsers send another header that prevents this. Older ones do not.
 
 The address must not have a path. Plotgres cannot run below a path such as `https://example.com/plotgres`.
