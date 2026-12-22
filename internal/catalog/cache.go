@@ -10,6 +10,10 @@ const maxCacheBytes = 48 << 20
 
 // LoadFunc loads the catalog of one connection, usually by borrowing a database
 // session and calling Load. Its context is cancelled when nobody waits any more.
+//
+// It must look up the settings of the connection when it runs, not when it is
+// created. Otherwise a caller that was waiting during Forget could cache what the
+// previous role can read.
 type LoadFunc func(ctx context.Context) (*Catalog, error)
 
 // Cache keeps one catalog per connection until it is refreshed or forgotten, or
@@ -62,8 +66,8 @@ func (c *Cache) Refresh(ctx context.Context, connectionID string, load LoadFunc)
 	return c.get(ctx, connectionID, load, c.clock)
 }
 
-// Forget drops the catalog of a connection. Call it when the connection is deleted
-// or its settings change, since another role can read other tables. The result of
+// Forget drops the catalog of a connection. Call it after the connection was deleted
+// or its settings changed, since another role can read other tables. The result of
 // a load in progress is not kept.
 func (c *Cache) Forget(connectionID string) {
 	c.mu.Lock()

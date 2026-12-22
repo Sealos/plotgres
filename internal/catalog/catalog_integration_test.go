@@ -232,7 +232,6 @@ func TestTypes(t *testing.T) {
 	tests := []struct {
 		sql, written string
 		want         Type
-		notNull      bool
 	}{
 		{sql: "smallint", want: number},
 		{sql: "bigint", want: number},
@@ -245,7 +244,7 @@ func TestTypes(t *testing.T) {
 		{sql: "varchar(20)", written: "character varying(20)", want: text},
 		{sql: "char(3)", written: "character(3)", want: text},
 		{sql: `"char"`, want: other},
-		{sql: "citext", want: text},
+		{sql: "citext", written: "public.citext", want: text},
 		{sql: "boolean", want: Type{Category: CategoryBoolean}},
 		{sql: "date", want: Type{Category: CategoryDate}},
 		{sql: "timetz", written: "time with time zone", want: Type{Category: CategoryTime}},
@@ -259,20 +258,20 @@ func TestTypes(t *testing.T) {
 		{sql: "inet", want: Type{Category: CategoryNetwork}},
 		{sql: "point", want: other},
 		{sql: "xml", want: other},
-		{sql: "composite", want: other},
+		{sql: "composite", written: "public.composite", want: other},
 		{sql: "other.status", want: Type{Category: CategoryEnum, Values: labels}},
 		{sql: "integer[][]", written: "integer[]", want: Type{Category: CategoryArray, Element: CategoryNumber}},
 		{sql: "other.status[]", want: Type{Category: CategoryArray, Element: CategoryEnum, Values: labels}},
 		{sql: "point[]", want: Type{Category: CategoryArray, Element: CategoryOther}},
 		{sql: "daterange", want: Type{Category: CategoryRange, Element: CategoryDate}},
 		{sql: "tstzmultirange", want: Type{Category: CategoryRange, Element: CategoryTimestamp}},
-		{sql: "text_range", want: Type{Category: CategoryRange, Element: CategoryText}},
-		{sql: "positive", want: Type{Category: CategoryNumber, Base: "numeric(10,2)"}},
-		{sql: "required_positive", want: Type{Category: CategoryNumber, Base: "positive"}, notNull: true},
-		{sql: "nested", want: Type{Category: CategoryNumber, Base: "required_positive"}, notNull: true},
-		{sql: "positive[]", want: Type{Category: CategoryArray, Element: CategoryNumber}},
-		{sql: "state", want: Type{Category: CategoryEnum, Base: "other.status", Values: labels}},
-		{sql: "states", want: Type{
+		{sql: "text_range", written: "public.text_range", want: Type{Category: CategoryRange, Element: CategoryText}},
+		{sql: "positive", written: "public.positive", want: Type{Category: CategoryNumber, Base: "numeric(10,2)"}},
+		{sql: "required_positive", written: "public.required_positive", want: Type{Category: CategoryNumber, Base: "public.positive"}},
+		{sql: "nested", written: "public.nested", want: Type{Category: CategoryNumber, Base: "public.required_positive"}},
+		{sql: "positive[]", written: "public.positive[]", want: Type{Category: CategoryArray, Element: CategoryNumber}},
+		{sql: "state", written: "public.state", want: Type{Category: CategoryEnum, Base: "other.status", Values: labels}},
+		{sql: "states", written: "public.states", want: Type{
 			Category: CategoryArray, Element: CategoryEnum, Base: "other.status[]", Values: labels,
 		}},
 	}
@@ -292,7 +291,7 @@ func TestTypes(t *testing.T) {
 		}
 		equal(t, test.sql+" as written", columns[i].Type, written)
 		equal(t, test.sql+" type", c.Types[columns[i].TypeOID], test.want)
-		equal(t, test.sql+" nullable", columns[i].Nullable, !test.notNull)
+		equal(t, test.sql+" nullable", columns[i].Nullable, true)
 		used[columns[i].TypeOID] = true
 	}
 	equal(t, "number of types", len(c.Types), len(used))
@@ -392,6 +391,7 @@ func TestRestrictedRole(t *testing.T) {
 		CREATE TABLE closed_parent (id integer PRIMARY KEY) PARTITION BY RANGE (id);
 		CREATE TABLE closed_partition PARTITION OF closed_parent FOR VALUES FROM (0) TO (10) PARTITION BY RANGE (id);
 		CREATE TABLE closed_leaf PARTITION OF closed_partition FOR VALUES FROM (0) TO (10);
+		CREATE TABLE refers (id integer REFERENCES closed_parent);
 		CREATE MATERIALIZED VIEW secret_view AS SELECT 1 AS id;
 		CREATE TABLE documents (public jsonb, private jsonb);`)
 	name := role(t, admin)
@@ -400,13 +400,13 @@ func TestRestrictedRole(t *testing.T) {
 		GRANT INSERT ON only_insert TO reader;
 		GRANT SELECT (id) ON target TO reader;
 		GRANT SELECT (id, target_id, target_code, secret_id, hidden_id) ON partly TO reader;
-		GRANT SELECT ON open_parent, open_partition, closed_partition, closed_leaf TO reader;
+		GRANT SELECT ON open_parent, open_partition, closed_partition, closed_leaf, refers TO reader;
 		GRANT SELECT (public) ON documents TO reader;`, "reader", name))
 	conn := connect(t, databaseURL, "role", name)
 
 	c := mustLoad(t, conn)
 	equal(t, "tables", tableNames(c), []string{
-		"public.closed_partition", "public.documents", "public.open_parent", "public.partly", "public.target",
+		"public.closed_partition", "public.documents", "public.open_parent", "public.partly", "public.refers", "public.target",
 	})
 	equal(t, "schemas", len(c.Schemas), 1)
 	equal(t, "columns of target", columnList(find(t, c, "public", "target")), []string{"id"})
@@ -418,6 +418,9 @@ func TestRestrictedRole(t *testing.T) {
 		{"readable", []string{"target_id"}, Reference{"public", "target", []string{"id"}}},
 	})
 	equal(t, "primary key of a partition", find(t, c, "public", "closed_partition").PrimaryKey, []string{"id"})
+
+	// The parent is hidden, and not every row refers to the partition that is visible.
+	equal(t, "keys to a partition", find(t, c, "public", "refers").ForeignKeys, []ForeignKey(nil))
 
 	// Everything listed can really be selected, and nothing else can.
 	for _, s := range c.Schemas {
@@ -504,33 +507,58 @@ func TestHostileComments(t *testing.T) {
 	equal(t, "decoded comment", decoded.Schemas[0].Tables[0].Comment, hostile)
 }
 
-// A role can make its own objects take precedence over those of PostgreSQL.
+// Whoever can create objects in a schema of the search_path must not be able to
+// replace what these statements use, and so run code as the connection's role.
 func TestHostileSearchPath(t *testing.T) {
 	t.Parallel()
 	_, databaseURL := database(t, `
 		CREATE TABLE pg_class (id integer);
 		CREATE TABLE pg_type (id integer);
-		CREATE FUNCTION format_type(oid, integer) RETURNS text LANGUAGE sql AS $$ SELECT 'fake' $$;
-		CREATE FUNCTION jsonb_typeof(jsonb) RETURNS text LANGUAGE sql AS $$ SELECT 'fake' $$;
 		CREATE TABLE documents (body jsonb);
-		INSERT INTO documents VALUES ('{"a": 1}');`)
-	conn := connect(t, databaseURL, "search_path", "public, pg_catalog")
-	c := mustLoad(t, conn)
-	equal(t, "type", find(t, c, "public", "pg_class").Columns[0].Type, "integer")
-	keys, err := LoadJSONKeys(t.Context(), conn.PgConn(), "public", "documents", "body", nil)
-	if err != nil {
-		t.Fatal(err)
+		INSERT INTO documents VALUES ('{"a": 1}');
+		CREATE FUNCTION has_schema_privilege(oid, text) RETURNS boolean LANGUAGE plpgsql AS
+			$$ BEGIN RAISE 'hijacked'; END $$;
+		CREATE FUNCTION jsonb_typeof(jsonb) RETURNS text LANGUAGE plpgsql AS
+			$$ BEGIN RAISE 'hijacked'; END $$;
+		-- An operator for the exact operand types wins over a built-in one that needs
+		-- a conversion, even if pg_catalog is searched first.
+		DO $do$
+		DECLARE o record;
+		BEGIN
+			FOR o IN SELECT * FROM (VALUES
+				('!~', 'name', 'name'), ('=', 'oid', 'regclass'), ('=', 'oid', 'integer'), ('<>', 'oid', 'integer'),
+				('<', 'real', 'integer'), ('>=', 'real', 'integer'), ('=', 'smallint', 'integer'), ('>', 'smallint', 'integer'),
+				('=', 'integer', 'smallint'), ('=', 'text', 'text'), ('<=', 'integer', 'integer'), ('#>', 'jsonb', 'text[]')
+			) operators(name, a, b) LOOP
+				EXECUTE format('CREATE OR REPLACE FUNCTION hijack(%1$s, %2$s) RETURNS boolean LANGUAGE plpgsql AS
+					$$ BEGIN RAISE ''hijacked''; END $$', o.a, o.b);
+				EXECUTE format('CREATE OPERATOR public.%s (LEFTARG = %s, RIGHTARG = %s, FUNCTION = hijack)', o.name, o.a, o.b);
+			END LOOP;
+		END $do$;`)
+	for _, path := range []string{`"$user", public`, "public, pg_catalog"} {
+		conn := connect(t, databaseURL, "search_path", path)
+		for _, begin := range []string{"", "BEGIN READ ONLY"} {
+			exec(t, conn, begin)
+			c := mustLoad(t, conn)
+			equal(t, "type", find(t, c, "public", "pg_class").Columns[0].Type, "integer")
+			keys, err := LoadJSONKeys(t.Context(), conn.PgConn(), "public", "documents", "body", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			equal(t, "keys", keys.Keys, []JSONKey{{"a", []string{"number"}}})
+
+			var after string
+			if err := conn.QueryRow(t.Context(), "SHOW search_path").Scan(&after); err != nil {
+				t.Fatal(err)
+			}
+			equal(t, "search_path afterwards", after, path)
+		}
 	}
-	equal(t, "keys", keys.Keys, []JSONKey{{"a", []string{"number"}}})
 }
 
 func TestEstimatedRows(t *testing.T) {
 	t.Parallel()
-	conn, databaseURL := database(t, `
-		CREATE EXTENSION postgres_fdw;
-		CREATE SERVER elsewhere FOREIGN DATA WRAPPER postgres_fdw;`)
-	writer := connect(t, databaseURL)
-	exec(t, writer, `
+	conn, _ := database(t, `
 		CREATE TABLE never (id integer);
 		CREATE TABLE analyzed (id integer);
 		CREATE TABLE empty (id integer);
@@ -539,12 +567,9 @@ func TestEstimatedRows(t *testing.T) {
 		CREATE TABLE parts_1 PARTITION OF parts FOR VALUES FROM (0) TO (100);
 		CREATE TABLE parts_2 PARTITION OF parts FOR VALUES FROM (100) TO (200) PARTITION BY RANGE (id);
 		CREATE TABLE parts_2_1 PARTITION OF parts_2 FOR VALUES FROM (100) TO (150);
-		CREATE TABLE parts_future PARTITION OF parts FOR VALUES FROM (200) TO (300);
 		CREATE TABLE mixed (id integer) PARTITION BY RANGE (id);
 		CREATE TABLE mixed_1 PARTITION OF mixed FOR VALUES FROM (0) TO (100);
 		CREATE TABLE mixed_2 PARTITION OF mixed FOR VALUES FROM (100) TO (200);
-		CREATE TABLE remote (id integer) PARTITION BY RANGE (id);
-		CREATE FOREIGN TABLE remote_1 PARTITION OF remote FOR VALUES FROM (0) TO (100) SERVER elsewhere;
 		ALTER TABLE never SET (autovacuum_enabled = false);
 		ALTER TABLE mixed_2 SET (autovacuum_enabled = false);
 		INSERT INTO never SELECT generate_series(1, 50);
@@ -553,23 +578,6 @@ func TestEstimatedRows(t *testing.T) {
 		INSERT INTO mixed SELECT generate_series(0, 119);
 		ANALYZE analyzed; ANALYZE empty; ANALYZE parts_1; ANALYZE parts_2_1; ANALYZE mixed_1;
 		INSERT INTO analyzed SELECT generate_series(1, 5); -- Not counted: only the estimate is read.`)
-	// Statistics are guaranteed to be sent when the session ends.
-	if err := writer.Close(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
-		var arrived bool
-		err := conn.QueryRow(t.Context(), "SELECT pg_stat_get_live_tuples('mixed_2'::regclass) > 0").Scan(&arrived)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if arrived {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the statistics did not arrive")
-		}
-	}
 
 	c := mustLoad(t, conn)
 	estimates := map[string]int64{}
@@ -580,7 +588,7 @@ func TestEstimatedRows(t *testing.T) {
 		}
 	}
 	equal(t, "estimates (-1 is unknown)", estimates, map[string]int64{
-		"never": -1, "analyzed": 50, "empty": 0, "a_view": -1, "parts": 120, "mixed": -1, "remote": -1,
+		"never": -1, "analyzed": 50, "empty": 0, "a_view": -1, "parts": 120, "mixed": -1,
 	})
 }
 

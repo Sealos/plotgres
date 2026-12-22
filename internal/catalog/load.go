@@ -16,20 +16,19 @@ import (
 const maxCatalogBytes = 16 << 20
 
 // usableSchemas selects the schemas n that the catalog may show. PostgreSQL
-// reserves the prefix pg_ for itself. Every name in these statements is qualified,
-// because a role can put its own schemas before pg_catalog in its search_path.
+// reserves the prefix pg_ for itself.
 const usableSchemas = `
 	n.nspname !~ '^pg_' AND n.nspname NOT IN ('information_schema', 'plotgres')
-	AND pg_catalog.has_schema_privilege(n.oid, 'USAGE')`
+	AND has_schema_privilege(n.oid, 'USAGE')`
 
 // readableRelations selects from pg_class c what the catalog may show. The
 // privilege functions return null, not an error, for an object that was dropped.
 const readableRelations = `
 	c.relkind IN ('r', 'p', 'v', 'm', 'f')
-	AND pg_catalog.has_any_column_privilege(c.oid, 'SELECT')
+	AND has_any_column_privilege(c.oid, 'SELECT')
 	AND NOT EXISTS (
-		SELECT FROM pg_catalog.pg_depend d
-		WHERE d.classid = 'pg_catalog.pg_class'::pg_catalog.regclass AND d.objid = c.oid AND d.deptype = 'e'
+		SELECT FROM pg_depend d
+		WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e'
 	)`
 
 // relationsSQL returns one row per relation with its columns as arrays, so that
@@ -40,59 +39,58 @@ const readableRelations = `
 // none of the tables above it.
 //
 // PostgreSQL rarely analyzes a partitioned table itself, so its estimate is the
-// sum of its partitions. It is unknown if a partition that has rows was never
-// analyzed. The statistics system answers that without locking the partition,
-// which pg_relation_size would do.
+// sum of its partitions. It is unknown if one of them was never analyzed, even if
+// that one is empty: asking for its size would wait for locks, and the statistics
+// system says zero after a crash and on standby servers.
 const relationsSQL = `
 WITH RECURSIVE tree(root, oid) AS (
 	SELECT c.oid, c.oid
-	FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+	FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 	WHERE c.relkind = 'p' AND ` + readableRelations + ` AND ` + usableSchemas + `
 	UNION ALL
-	SELECT tree.root, i.inhrelid FROM tree JOIN pg_catalog.pg_inherits i ON i.inhparent = tree.oid
+	SELECT tree.root, i.inhrelid FROM tree JOIN pg_inherits i ON i.inhparent = tree.oid
 ), partitioned AS (
 	SELECT tree.root, CASE
-		WHEN pg_catalog.bool_or(leaf.reltuples < 0
-			AND (leaf.relkind = 'f' OR pg_catalog.pg_stat_get_live_tuples(leaf.oid) > 0)) THEN NULL
-		ELSE coalesce(pg_catalog.sum(leaf.reltuples::double precision) FILTER (WHERE leaf.reltuples >= 0), 0)
+		WHEN bool_or(leaf.reltuples < 0) THEN NULL
+		ELSE sum(leaf.reltuples::double precision)
 	END AS estimate
-	FROM tree JOIN pg_catalog.pg_class leaf ON leaf.oid = tree.oid AND leaf.relkind <> 'p'
+	FROM tree JOIN pg_class leaf ON leaf.oid = tree.oid AND leaf.relkind <> 'p'
 	GROUP BY tree.root
 )
-SELECT n.nspname::text, coalesce(pg_catalog.left(nd.description, 1000), ''),
+SELECT n.nspname::text, coalesce(left(nd.description, 1000), ''),
 	coalesce(r.oid, 0), coalesce(r.relname::text, ''), coalesce(r.relkind::text, ''),
-	coalesce(pg_catalog.left(rd.description, 1000), ''),
+	coalesce(left(rd.description, 1000), ''),
 	CASE
 		WHEN r.relkind IN ('r', 'm', 'f') AND r.reltuples >= 0 THEN r.reltuples::bigint
 		WHEN r.relkind = 'p' THEN partitioned.estimate::bigint
 	END,
 	columns.*
-FROM pg_catalog.pg_namespace n
-LEFT JOIN pg_catalog.pg_description nd ON nd.objoid = n.oid
-	AND nd.classoid = 'pg_catalog.pg_namespace'::pg_catalog.regclass AND nd.objsubid = 0
+FROM pg_namespace n
+LEFT JOIN pg_description nd ON nd.objoid = n.oid
+	AND nd.classoid = 'pg_namespace'::regclass AND nd.objsubid = 0
 LEFT JOIN (
 	SELECT c.oid, c.relnamespace, c.relname, c.relkind, c.reltuples,
-		pg_catalog.has_table_privilege(c.oid, 'SELECT') AS every_column
-	FROM pg_catalog.pg_class c
+		has_table_privilege(c.oid, 'SELECT') AS every_column
+	FROM pg_class c
 	WHERE ` + readableRelations + `
 		AND NOT EXISTS (SELECT FROM tree WHERE tree.oid = c.oid AND tree.oid <> tree.root)
 ) r ON r.relnamespace = n.oid
 LEFT JOIN partitioned ON partitioned.root = r.oid
-LEFT JOIN pg_catalog.pg_description rd ON rd.objoid = r.oid
-	AND rd.classoid = 'pg_catalog.pg_class'::pg_catalog.regclass AND rd.objsubid = 0
+LEFT JOIN pg_description rd ON rd.objoid = r.oid
+	AND rd.classoid = 'pg_class'::regclass AND rd.objsubid = 0
 CROSS JOIN LATERAL (
-	SELECT pg_catalog.array_agg(a.attnum), pg_catalog.array_agg(a.attname::text),
-		pg_catalog.array_agg(a.type), pg_catalog.array_agg(a.atttypid),
-		pg_catalog.array_agg(a.attnotnull), pg_catalog.array_agg(a.comment)
+	SELECT array_agg(a.attnum), array_agg(a.attname::text),
+		array_agg(a.type), array_agg(a.atttypid),
+		array_agg(a.attnotnull), array_agg(a.comment)
 	FROM (
 		SELECT a.attnum, a.attname, a.atttypid, a.attnotnull,
-			pg_catalog.format_type(a.atttypid, a.atttypmod) AS type,
-			coalesce(pg_catalog.left(ad.description, 1000), '') AS comment
-		FROM pg_catalog.pg_attribute a
-		LEFT JOIN pg_catalog.pg_description ad ON ad.objoid = a.attrelid
-			AND ad.classoid = 'pg_catalog.pg_class'::pg_catalog.regclass AND ad.objsubid = a.attnum
+			format_type(a.atttypid, a.atttypmod) AS type,
+			coalesce(left(ad.description, 1000), '') AS comment
+		FROM pg_attribute a
+		LEFT JOIN pg_description ad ON ad.objoid = a.attrelid
+			AND ad.classoid = 'pg_class'::regclass AND ad.objsubid = a.attnum
 		WHERE a.attrelid = r.oid AND a.attnum > 0 AND NOT a.attisdropped
-			AND (r.every_column OR pg_catalog.has_column_privilege(r.oid, a.attnum, 'SELECT'))
+			AND (r.every_column OR has_column_privilege(r.oid, a.attnum, 'SELECT'))
 		ORDER BY a.attnum
 	) a
 ) columns
@@ -100,18 +98,25 @@ WHERE ` + usableSchemas + `
 ORDER BY n.nspname, r.relname`
 
 // constraintsSQL also returns NOT NULL constraints that existing rows may break,
-// which PostgreSQL 18 allows. Foreign keys over periods (also 18) compare by
-// overlap, so they cannot be offered as joins; the column that marks them does not
-// exist in older versions.
+// which PostgreSQL 18 allows.
+//
+// It leaves out two kinds of foreign keys that would make wrong joins. Those over
+// periods (also 18) compare by overlap; the column that marks them does not exist
+// in older versions. And a key to a partitioned table has an internal copy for each
+// partition, although not every row refers to that partition.
 const constraintsSQL = `
 SELECT con.conrelid, con.contype::text, con.conname::text, con.conkey,
 	con.confrelid, coalesce(con.confkey, '{}')
-FROM pg_catalog.pg_constraint con
-WHERE con.conrelid = ANY ($1::pg_catalog.oid[]) AND (
+FROM pg_constraint con
+WHERE con.conrelid = ANY ($1::oid[]) AND (
 	con.contype IN ('p', 'u')
 	OR con.contype = 'n' AND NOT con.convalidated
-	OR con.contype = 'f' AND con.confrelid = ANY ($1::pg_catalog.oid[])
-		AND pg_catalog.to_jsonb(con) ->> 'conperiod' IS DISTINCT FROM 'true'
+	OR con.contype = 'f' AND con.confrelid = ANY ($1::oid[])
+		AND to_jsonb(con) ->> 'conperiod' IS DISTINCT FROM 'true'
+		AND NOT EXISTS (
+			SELECT FROM pg_constraint original
+			WHERE original.oid = con.conparentid AND original.conrelid = con.conrelid
+		)
 )
 ORDER BY con.conrelid, con.conname`
 
@@ -190,10 +195,6 @@ var kinds = map[string]Kind{
 }
 
 func (l *loader) relations(ctx context.Context) error {
-	rows, err := query(ctx, l.conn, relationsSQL)
-	if err != nil {
-		return err
-	}
 	var (
 		schema, schemaComment, name, kind, comment string
 		oid                                        uint32
@@ -203,7 +204,7 @@ func (l *loader) relations(ctx context.Context) error {
 		typeOIDs                                   []uint32
 		notNull                                    []bool
 	)
-	_, err = pgx.ForEachRow(rows, []any{
+	_, err := readCatalog(ctx, l.conn, relationsSQL, []any{
 		&schema, &schemaComment, &oid, &name, &kind, &comment, &estimate,
 		&positions, &names, &types, &typeOIDs, &notNull, &comments,
 	}, func() error {
@@ -263,7 +264,6 @@ func (l *loader) types(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	notNull := map[uint32]bool{}
 	for oid := range l.catalog.Types {
 		resolved := set.resolve(oid)
 		bytes := 0
@@ -274,28 +274,17 @@ func (l *loader) types(ctx context.Context) error {
 			resolved.Values = nil
 		}
 		l.catalog.Types[oid] = resolved
-		notNull[oid] = set.notNull(oid)
-	}
-	for _, at := range l.locations {
-		columns := l.table(at).Columns
-		for i := range columns {
-			columns[i].Nullable = columns[i].Nullable && !notNull[columns[i].TypeOID]
-		}
 	}
 	return nil
 }
 
 func (l *loader) constraints(ctx context.Context) error {
-	rows, err := query(ctx, l.conn, constraintsSQL, slices.Collect(maps.Keys(l.locations)))
-	if err != nil {
-		return err
-	}
 	var (
 		oid, targetOID       uint32
 		kind, name           string
 		positions, targetKey []int16
 	)
-	_, err = pgx.ForEachRow(rows, []any{&oid, &kind, &name, &positions, &targetOID, &targetKey}, func() error {
+	_, err := readCatalog(ctx, l.conn, constraintsSQL, []any{&oid, &kind, &name, &positions, &targetOID, &targetKey}, func() error {
 		table := l.table(l.locations[oid])
 		if kind == "n" {
 			for i := range table.Columns {
@@ -328,7 +317,7 @@ func (l *loader) constraints(ctx context.Context) error {
 			}
 		}
 		return nil
-	})
+	}, slices.Collect(maps.Keys(l.locations)))
 	if err != nil {
 		return fmt.Errorf("read keys: %w", err)
 	}
@@ -349,9 +338,51 @@ func columnNames(table *Table, positions []int16) ([]string, bool) {
 	return names, true
 }
 
-// query runs a statement without naming it, as docs/adr/0005 requires.
-func query(ctx context.Context, conn *pgconn.PgConn, sql string, args ...any) (pgx.Rows, error) {
+// Every statement on the system catalogs runs between these two, in one round trip.
+// Otherwise a role that may create objects in a schema of the search_path could
+// define an operator such as !~ (name, name), which PostgreSQL would prefer to its
+// own !~ (name, text) and run with our privileges. The settings are local to the
+// transaction, or to these statements if there is none. The path is restored because
+// later statements of the same transaction may read views that depend on it.
+const (
+	secureSearchPath = `SELECT
+		pg_catalog.set_config('plotgres.search_path', pg_catalog.current_setting('search_path'), true),
+		pg_catalog.set_config('search_path', 'pg_catalog, pg_temp', true)`
+	restoreSearchPath = `SELECT
+		pg_catalog.set_config('search_path', pg_catalog.current_setting('plotgres.search_path'), true)`
+)
+
+// readCatalog runs a statement on the system catalogs, calls fn after scanning each
+// row into targets, and returns the number of rows. It names no statement, as
+// docs/adr/0005 requires.
+func readCatalog(
+	ctx context.Context, conn *pgconn.PgConn, sql string, targets []any, fn func() error, args ...any,
+) (int64, error) {
 	types := pgtype.NewMap()
+	values, err := encode(types, args)
+	if err != nil {
+		return 0, err
+	}
+	batch := &pgconn.Batch{}
+	batch.ExecParams(secureSearchPath, nil, nil, nil, nil)
+	batch.ExecParams(sql, values, nil, nil, []int16{pgx.BinaryFormatCode})
+	batch.ExecParams(restoreSearchPath, nil, nil, nil, nil)
+
+	results := conn.ExecBatch(ctx, batch)
+	var tag pgconn.CommandTag
+	if results.NextResult() {
+		_, err = results.ResultReader().Close()
+	}
+	if err == nil && results.NextResult() {
+		tag, err = pgx.ForEachRow(pgx.RowsFromResultReader(types, results.ResultReader()), targets, fn)
+	}
+	if closeErr := results.Close(); err == nil {
+		err = closeErr
+	}
+	return tag.RowsAffected(), err
+}
+
+func encode(types *pgtype.Map, args []any) ([][]byte, error) {
 	values := make([][]byte, len(args))
 	for i, arg := range args {
 		oid := uint32(pgtype.TextOID)
@@ -367,6 +398,5 @@ func query(ctx context.Context, conn *pgconn.PgConn, sql string, args ...any) (p
 		}
 		values[i] = value
 	}
-	result := conn.ExecParams(ctx, sql, values, nil, nil, []int16{pgx.BinaryFormatCode})
-	return pgx.RowsFromResultReader(types, result), nil
+	return values, nil
 }

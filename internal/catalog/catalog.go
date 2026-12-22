@@ -22,7 +22,7 @@
 //	      "columns": [{
 //	        "name": "total",
 //	        "position": 3,                    has gaps where columns were dropped
-//	        "type": "numeric(10,2)",
+//	        "type": "numeric(10,2)",          with its schema, unless built in
 //	        "type_oid": 1700,                 key in "types"
 //	        "nullable": true,                 optional
 //	        "comment": "..."                  optional

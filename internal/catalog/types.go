@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -33,7 +32,8 @@ const (
 )
 
 // Type describes a column type. A domain has the category, element and values of
-// the type under it.
+// the type under it. A NOT NULL of the domain is not reported anywhere, because its
+// columns can still contain nulls, for example in a view with an outer join.
 type Type struct {
 	Category Category `json:"category"`
 	Base     string   `json:"base,omitempty"`
@@ -74,34 +74,33 @@ const firstUserOID = 16384
 // types such as point have a typelem without being arrays.
 const typesSQL = `
 WITH RECURSIVE used(oid) AS (
-	SELECT pg_catalog.unnest($1::pg_catalog.oid[])
+	SELECT unnest($1::oid[])
 	UNION
 	SELECT part.oid
 	FROM used
-	JOIN pg_catalog.pg_type t ON t.oid = used.oid
-	LEFT JOIN pg_catalog.pg_range r ON t.oid IN (r.rngtypid, r.rngmultitypid)
+	JOIN pg_type t ON t.oid = used.oid
+	LEFT JOIN pg_range r ON t.oid IN (r.rngtypid, r.rngmultitypid)
 	CROSS JOIN LATERAL (VALUES
 		(t.typbasetype), (CASE WHEN t.typcategory = 'A' THEN t.typelem END), (r.rngsubtype)
 	) part(oid)
 	WHERE part.oid <> 0
 )
-SELECT t.oid, t.typtype::text, t.typcategory::text, t.typnotnull, t.typbasetype,
-	CASE WHEN t.typbasetype <> 0 THEN pg_catalog.format_type(t.typbasetype, t.typtypmod) ELSE '' END,
+SELECT t.oid, t.typtype::text, t.typcategory::text, t.typbasetype,
+	CASE WHEN t.typbasetype <> 0 THEN format_type(t.typbasetype, t.typtypmod) ELSE '' END,
 	coalesce(CASE WHEN t.typcategory = 'A' THEN t.typelem ELSE r.rngsubtype END, 0),
 	ARRAY(
-		SELECT e.enumlabel::text FROM pg_catalog.pg_enum e
+		SELECT e.enumlabel::text FROM pg_enum e
 		WHERE e.enumtypid = t.oid ORDER BY e.enumsortorder
 	)
 FROM used
-JOIN pg_catalog.pg_type t ON t.oid = used.oid
-LEFT JOIN pg_catalog.pg_range r ON t.oid IN (r.rngtypid, r.rngmultitypid)`
+JOIN pg_type t ON t.oid = used.oid
+LEFT JOIN pg_range r ON t.oid IN (r.rngtypid, r.rngmultitypid)`
 
 // rawType is a row of typesSQL.
 type rawType struct {
 	oid      uint32
 	kind     string
 	category string
-	notNull  bool
 	base     uint32
 	baseName string
 	element  uint32
@@ -111,19 +110,14 @@ type rawType struct {
 type typeSet map[uint32]rawType
 
 func loadTypes(ctx context.Context, conn *pgconn.PgConn, oids []uint32) (typeSet, error) {
-	rows, err := query(ctx, conn, typesSQL, oids)
-	if err != nil {
-		return nil, err
-	}
 	set := make(typeSet)
 	var t rawType
-	_, err = pgx.ForEachRow(rows,
-		[]any{&t.oid, &t.kind, &t.category, &t.notNull, &t.base, &t.baseName, &t.element, &t.labels},
+	_, err := readCatalog(ctx, conn, typesSQL,
+		[]any{&t.oid, &t.kind, &t.category, &t.base, &t.baseName, &t.element, &t.labels},
 		func() error {
 			set[t.oid] = t
-			t.labels = nil // Otherwise the next row could reuse the array.
 			return nil
-		})
+		}, oids)
 	if err != nil {
 		return nil, fmt.Errorf("read types: %w", err)
 	}
@@ -156,16 +150,4 @@ func (s typeSet) resolve(oid uint32) Type {
 		return Type{Category: CategoryText}
 	}
 	return Type{Category: CategoryOther}
-}
-
-// notNull reports whether a domain, or one under it, refuses nulls.
-func (s typeSet) notNull(oid uint32) bool {
-	for oid != 0 {
-		t := s[oid]
-		if t.notNull {
-			return true
-		}
-		oid = t.base
-	}
-	return false
 }
