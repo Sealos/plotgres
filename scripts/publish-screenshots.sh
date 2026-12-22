@@ -22,9 +22,11 @@ if [[ ! -d $folder ]]; then
 	exit 2
 fi
 repository=$(gh repo view --json nameWithOwner --jq .nameWithOwner)
-cd "$folder"
+# With CDPATH set, cd could enter another folder of the same name.
+unset CDPATH
+cd -- "$folder"
 
-list() { find . -maxdepth 1 -type f ! -name '.*' | sed 's|^./||' | LC_ALL=C sort; }
+list() { find -L . -maxdepth 1 -type f ! -name '.*' | sed 's|^./||' | LC_ALL=C sort; }
 
 # Links in the page cannot contain spaces or most punctuation.
 if unusable=$(list | grep '[^A-Za-z0-9._-]'); then
@@ -66,6 +68,10 @@ while IFS= read -r file; do
 	mp4 | mov | webm)
 		attachments+=(--attach "$file")
 		printf '\n## %s\n\n![](%s)\n' "$(title "$base")" "$file" >>"$page"
+		;;
+	*)
+		echo "$file is not a supported image or video. Extensions must be lower case." >&2
+		exit 2
 		;;
 	esac
 done < <(list)
