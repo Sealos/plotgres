@@ -1,0 +1,55 @@
+.pane {
+  display: grid;
+  grid-template-columns: 12rem minmax(0, 1fr);
+  gap: var(--space-4);
+  height: 100%;
+  min-height: 0;
+}
+
+.settings {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+  min-height: 0;
+  padding: 2px var(--space-3) 2px 2px;
+  border-right: 1px solid var(--color-border);
+  overflow: auto;
+}
+
+.series {
+  display: grid;
+  gap: var(--space-1);
+  overflow-wrap: anywhere;
+}
+
+.heading {
+  font-size: var(--text-label);
+  font-weight: 600;
+}
+
+.chart {
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Phones: the settings above, in one line that scrolls. */
+@media (width < 48rem) {
+  .pane {
+    grid-template: auto minmax(14rem, 1fr) / minmax(0, 1fr);
+    gap: var(--space-2);
+  }
+
+  .settings {
+    grid-auto-columns: minmax(8rem, max-content);
+    grid-auto-flow: column;
+    padding: 2px 2px var(--space-2);
+    border-right: 0;
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .series {
+    align-content: start;
+    max-height: 7rem;
+    overflow: auto;
+  }
+}

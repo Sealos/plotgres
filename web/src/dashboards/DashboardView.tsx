@@ -1,0 +1,38 @@
+import type { CSSProperties } from "react";
+import { Link } from "react-router";
+
+import type { Card } from "../api/types";
+import { CardFrame, titleOf } from "./CardFrame";
+import styles from "./DashboardView.module.css";
+import { gap, gridColumns, rowHeight } from "./grid";
+import type { CardRun } from "./useCardRuns";
+
+interface DashboardViewProps {
+  cards: readonly Card[];
+  runs: ReadonlyMap<string, CardRun>;
+}
+
+const gridStyle = { "--columns": gridColumns, "--row": `${String(rowHeight)}px`, "--gap": `${String(gap)}px` } as CSSProperties;
+
+/** The cards at their places. On phones one below the other, in reading order. */
+export function DashboardView({ cards, runs }: DashboardViewProps) {
+  const inOrder = [...cards].sort((a, b) => a.y - b.y || a.x - b.x);
+  return (
+    <div className={styles.grid} style={gridStyle}>
+      {inOrder.map((card) => (
+        <div
+          key={card.id}
+          className={styles.place}
+          data-kind={card.kind}
+          style={{ "--x": card.x + 1, "--y": card.y + 1, "--width": card.width, "--height": card.height } as CSSProperties}
+        >
+          <CardFrame
+            card={card}
+            run={runs.get(card.id)}
+            heading={card.question !== undefined && <Link to={`/questions/${card.question.id}`}>{titleOf(card)}</Link>}
+          />
+        </div>
+      ))}
+    </div>
+  );
+}

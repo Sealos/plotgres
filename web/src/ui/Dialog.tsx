@@ -13,6 +13,8 @@ interface DialogProps {
   onClose: () => void;
   title: string;
   wide?: boolean;
+  /** False if only the content can close it. Then there is no close button and Escape does nothing. */
+  dismissible?: boolean;
   role?: "dialog" | "alertdialog";
   /** Buttons, the main one last. */
   actions?: ReactNode;
@@ -24,7 +26,7 @@ interface DialogProps {
  * The first control gets the focus, unless another has `data-autofocus`.
  * Content is unmounted while closed, so it starts fresh each time.
  */
-export function Dialog({ open, onClose, title, wide = false, role = "dialog", actions, children }: DialogProps) {
+export function Dialog({ open, onClose, title, wide = false, dismissible = true, role = "dialog", actions, children }: DialogProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
 
@@ -54,13 +56,19 @@ export function Dialog({ open, onClose, title, wide = false, role = "dialog", ac
         // The event of a file input inside also gets here.
         if (event.target === event.currentTarget) {
           event.preventDefault();
-          onClose();
+          if (dismissible) {
+            onClose();
+          }
         }
       }}
       onClose={(event) => {
         // Browsers may close it without asking when Escape is pressed twice.
         if (open && event.target === event.currentTarget && !event.currentTarget.open) {
-          onClose();
+          if (dismissible) {
+            onClose();
+          } else {
+            event.currentTarget.showModal();
+          }
         }
       }}
     >
@@ -68,7 +76,7 @@ export function Dialog({ open, onClose, title, wide = false, role = "dialog", ac
         <>
           <header className={styles.header}>
             <h2 id={titleId}>{title}</h2>
-            <IconButton icon="close" label="Close" onClick={onClose} />
+            {dismissible && <IconButton icon="close" label="Close" onClick={onClose} />}
           </header>
           <div className={styles.body}>{children}</div>
           {actions !== undefined && <footer className={styles.actions}>{actions}</footer>}

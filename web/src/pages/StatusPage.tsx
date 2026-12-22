@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 import { fetchReadiness, type Readiness } from "../readiness";
 import { Badge, Button } from "../ui";
+import { usePageTitle } from "../ui/usePageTitle";
 import styles from "./StatusPage.module.css";
 
 interface Message {
@@ -23,6 +24,7 @@ const messages: Record<Readiness | "checking", Message> = {
 };
 
 export function StatusPage() {
+  usePageTitle("Server status");
   const [status, setStatus] = useState<Readiness | "checking">("checking");
   const [attempt, setAttempt] = useState(0);
 

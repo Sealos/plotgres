@@ -25,7 +25,6 @@ const items: readonly (NavigationItem & { roles: readonly Role[] })[] = [
   { label: "Questions", path: "/questions", icon: "questions", roles: ["administrator", "editor", "viewer"] },
   // Editors browse the schema of the connections they may explore.
   { label: "Connections", path: "/connections", icon: "connections", roles: ["administrator", "editor"] },
-  { label: "Administration", path: "/administration", icon: "administration", roles: ["administrator"] },
 ];
 
 /** Only hides what a role cannot use. The server decides what it may do. */

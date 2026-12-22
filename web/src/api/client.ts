@@ -13,10 +13,12 @@ export interface ApiClient {
   request<T>(path: string, options?: RequestOptions): Promise<T>;
   /** Yields the values of an NDJSON body in batches, as they arrive. */
   stream<T>(path: string, options?: RequestOptions): AsyncGenerator<T[]>;
+  /** Resolves with a file and the name that the server gave it, once all of it has arrived. */
+  download(path: string, options?: RequestOptions): Promise<{ file: Blob; name: string }>;
 }
 
 /**
- * Both methods throw an ApiError, or the reason of the signal if it cancels them.
+ * All methods throw an ApiError, or the reason of the signal if it cancels them.
  * T is trusted, not checked: the server and this app are one binary.
  *
  * `onSignedOut` is the only place that reacts to an ended session. Wrong
@@ -78,5 +80,28 @@ export function createApiClient({ onSignedOut }: { onSignedOut: () => void }): A
         yield* readLines(response.body, options.signal) as AsyncGenerator<T[]>;
       }
     },
+    async download(path: string, options: RequestOptions = {}) {
+      const response = await send(path, options, "*/*");
+      try {
+        return { file: await response.blob(), name: fileName(response.headers.get("Content-Disposition")) };
+      } catch (cause) {
+        if (isAborted(cause, options.signal)) {
+          throw cause;
+        }
+        // The server cuts the connection when an export fails, so that no file looks complete.
+        throw new ApiError("connection_lost", "The file did not arrive completely. The query may have failed.", { cause });
+      }
+    },
   };
+}
+
+/** Reads `attachment; filename=a.csv` and `filename*=UTF-8''a.csv`, which has any character. */
+function fileName(disposition: string | null): string {
+  const [, encoded] = /filename\*=UTF-8''([^;]+)/i.exec(disposition ?? "") ?? [];
+  const [, plain] = /filename="?([^";]+)"?/i.exec(disposition ?? "") ?? [];
+  try {
+    return encoded === undefined ? (plain ?? "download") : decodeURIComponent(encoded);
+  } catch {
+    return "download";
+  }
 }

@@ -1,0 +1,178 @@
+/* What the API sends and accepts. docs/api.md describes it. */
+import type { ParameterType } from "../sql/parameters";
+import type { Role } from "../shell/navigation";
+
+export type AccessLevel = "none" | "view" | "explore" | "sql";
+export type TlsMode = "verify-full" | "verify-ca" | "require" | "disable";
+
+export interface Account {
+  id: string;
+  email: string;
+  name: string;
+  role: Role;
+}
+
+export interface UserAccount extends Account {
+  active: boolean;
+}
+
+export interface Named {
+  id: string;
+  name: string;
+}
+
+/** What everyone who may use a connection sees. */
+export interface ConnectionSummary extends Named {
+  access: AccessLevel;
+}
+
+/** What an administrator chooses. */
+export interface ConnectionSettings {
+  host: string;
+  port: number;
+  database: string;
+  username: string;
+  tls_mode: TlsMode;
+  ca_certificate: string;
+  max_connections: number;
+  statement_timeout_seconds: number;
+  row_limit: number;
+  byte_limit_megabytes: number;
+  time_zone: string;
+  default_access: AccessLevel;
+  expose_user_identity: boolean;
+}
+
+export interface ConnectionInput extends ConnectionSettings {
+  name: string;
+  /** null keeps the stored one, and an empty text removes it. */
+  password: string | null;
+}
+
+/** For administrators only. */
+export interface ConnectionDetails extends ConnectionSummary, ConnectionSettings {
+  has_password: boolean;
+}
+
+export interface Grant {
+  user_id: string;
+  name: string;
+  email: string;
+  role: Role;
+  access: AccessLevel;
+}
+
+export interface Parameter {
+  name: string;
+  label: string;
+  type: ParameterType;
+  default_value: string | null;
+  required: boolean;
+}
+
+export type VisualizationType = "table" | "line" | "area" | "bar" | "pie" | "scatter";
+
+export interface Visualization {
+  type: VisualizationType;
+  x_column: string | null;
+  group_column: string | null;
+  stacked: boolean;
+  show_legend: boolean;
+  show_labels: boolean;
+  series: readonly { column: string; label: string; color: number | null }[];
+}
+
+export interface QuestionSummary extends Named {
+  connection: Named;
+  access: AccessLevel;
+  description: string;
+  visualization_type: VisualizationType;
+  created_by: Named;
+  updated_at: string;
+}
+
+export interface Question extends Named {
+  connection: Named;
+  access: AccessLevel;
+  description: string;
+  kind: "sql";
+  /** Absent for people who may not see it. */
+  sql?: string;
+  parameters: readonly Parameter[];
+  visualization: Visualization;
+  version: number;
+  created_by: Named;
+  updated_at: string;
+}
+
+export interface QuestionInput {
+  connection_id: string;
+  name: string;
+  description: string;
+  kind: "sql";
+  sql: string;
+  parameters: readonly Parameter[];
+  visualization: Visualization;
+  /** The one that was edited. A new question has none. */
+  version?: number;
+}
+
+export interface DashboardSummary extends Named {
+  description: string;
+  refresh_seconds: number | null;
+  version: number;
+  created_by: Named;
+  updated_at: string;
+}
+
+/** On a grid of 12 columns. */
+export interface Place {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface Card extends Place {
+  id: string;
+  kind: "question" | "text";
+  /** Unless it is ready, the card has only its kind and its place. */
+  status: "ready" | "no_access" | "question_deleted";
+  title?: string;
+  body?: string;
+  question?: Question;
+}
+
+export interface Dashboard extends DashboardSummary {
+  cards: readonly Card[];
+}
+
+export type CardInput = Place &
+  (
+    | { id: string; title?: string; body?: string }
+    | { kind: "question"; question_id: string; title: string }
+    | { kind: "text"; body: string; title: string }
+  );
+
+export interface DashboardInput {
+  name: string;
+  description: string;
+  refresh_seconds: number | null;
+  cards: readonly CardInput[];
+  version?: number;
+}
+
+export type ExecutionStatus = "running" | "succeeded" | "failed" | "canceled" | "timed_out" | "interrupted";
+
+/** What the current access of the user does not allow is null. */
+export interface HistoryEntry {
+  id: string;
+  status: ExecutionStatus;
+  sqlstate: string | null;
+  started_at: string;
+  duration_ms: number | null;
+  row_count: number | null;
+  connection: Named | null;
+  question: Named | null;
+  sql: string | null;
+}

@@ -1,0 +1,196 @@
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router";
+
+import { createApiClient } from "../api/client";
+import { type ApiError } from "../api/errors";
+import { toApiError, toFormErrors } from "../api/failures";
+import type { Account } from "../api/types";
+import { SetupScreen } from "../screens/SetupScreen";
+import { SignInForm, SignInScreen, type SignInValues } from "../screens/SignInScreen";
+import { Button, Dialog, ErrorState, type FormErrors, LoadingState, useToast } from "../ui";
+import { usePageTitle } from "../ui/usePageTitle";
+import { clearDrafts } from "./drafts";
+import { type Session, SessionContext } from "./session";
+
+type Status =
+  | { state: "loading" }
+  | { state: "unknown"; error: ApiError }
+  | { state: "setup" }
+  | { state: "signed-out" }
+  /** `ended` while the user has to sign in again. What they were doing stays behind the form. */
+  | { state: "signed-in"; user: Account; renewals: number; ended: boolean };
+
+/**
+ * Shows its content to signed-in people, and what others need first: the setup or the
+ * sign-in. The address does not change, so everyone gets to where they wanted to go.
+ */
+export function SessionGate({ children }: { children: ReactNode }) {
+  const [status, setStatus] = useState<Status>({ state: "loading" });
+  const [attempt, setAttempt] = useState(0);
+  const navigate = useNavigate();
+  const toast = useToast();
+
+  const api = useMemo(
+    () =>
+      createApiClient({
+        onSignedOut: () => {
+          setStatus((current) => (current.state === "signed-in" ? { ...current, ended: true } : current));
+        },
+      }),
+    [],
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const options = { signal: controller.signal };
+    const find = async (): Promise<Status> => {
+      try {
+        return { state: "signed-in", user: await api.request<Account>("/api/account", options), renewals: 0, ended: false };
+      } catch (error) {
+        controller.signal.throwIfAborted();
+        if (toApiError(error).code !== "sign_in_required") {
+          throw error;
+        }
+      }
+      const { needed } = await api.request<{ needed: boolean }>("/api/setup", options);
+      return { state: needed ? "setup" : "signed-out" };
+    };
+    find().then(setStatus, (error: unknown) => {
+      if (!controller.signal.aborted) {
+        setStatus({ state: "unknown", error: toApiError(error) });
+      }
+    });
+    return () => { controller.abort(); };
+  }, [api, attempt]);
+
+  const signIn = useCallback((user: Account) => {
+    // Unsaved SQL can contain what another person should not see.
+    clearDrafts(user.id);
+    setStatus((current) => ({
+      state: "signed-in",
+      user,
+      renewals: current.state === "signed-in" ? current.renewals + 1 : 0,
+      ended: false,
+    }));
+  }, []);
+
+  const signOut = useCallback(async () => {
+    try {
+      await api.request("/api/session", { method: "DELETE" });
+    } catch (error) {
+      toast("error", `You are still signed in. ${toApiError(error).message}`);
+      return;
+    }
+    clearDrafts();
+    setStatus({ state: "signed-out" });
+    // The next person starts at the beginning, not where this one was.
+    await navigate("/", { replace: true });
+  }, [api, navigate, toast]);
+
+  const user = status.state === "signed-in" ? status.user : undefined;
+  const renewals = status.state === "signed-in" ? status.renewals : 0;
+  const ended = status.state === "signed-in" && status.ended;
+  const session = useMemo<Session | undefined>(
+    () => user && { user, api, renewals, ended, signOut },
+    [user, api, renewals, ended, signOut],
+  );
+
+  const authenticate = async (path: string, values: object) => {
+    signIn(await api.request<Account>(path, { method: "POST", body: values }));
+  };
+
+  switch (status.state) {
+    case "loading":
+      return <main><LoadingState>Opening Plotgres</LoadingState></main>;
+    case "unknown":
+      return (
+        <main>
+          <ErrorState
+            title="Plotgres cannot be opened"
+            requestId={status.error.requestId}
+            action={
+              <Button
+                onClick={() => {
+                  setStatus({ state: "loading" });
+                  setAttempt(attempt + 1);
+                }}
+              >
+                Try again
+              </Button>
+            }
+          >
+            {status.error.message}
+          </ErrorState>
+        </main>
+      );
+    case "setup":
+      return (
+        <SetupPage
+          onSubmit={(values) => authenticate("/api/setup", values)}
+          onAlreadyDone={() => { setStatus({ state: "signed-out" }); }}
+        />
+      );
+    case "signed-out":
+      return <SignInPage onSubmit={(values) => authenticate("/api/session", values)} />;
+    case "signed-in":
+      return (
+        <SessionContext value={session}>
+          {/* Another user must not find what the previous one left on the screen. */}
+          <div key={status.user.id} style={{ display: "contents" }}>{children}</div>
+          <Dialog open={status.ended} title="Your session has ended" dismissible={false} onClose={() => undefined}>
+            <p>Sign in again to continue. Nothing on this page was lost.</p>
+            <SignInAgain email={status.user.email} onSubmit={(values) => authenticate("/api/session", values)} />
+          </Dialog>
+        </SessionContext>
+      );
+  }
+}
+
+/** Runs one attempt at a time and keeps its errors. */
+function useAttempt<Values>(submit: (values: Values) => Promise<void>, toErrors: (error: unknown) => FormErrors) {
+  const [pending, setPending] = useState(false);
+  const [errors, setErrors] = useState<FormErrors>();
+  return {
+    pending,
+    errors,
+    onSubmit: (values: Values) => {
+      setPending(true);
+      submit(values)
+        .catch((error: unknown) => { setErrors(toErrors(error)); })
+        .finally(() => { setPending(false); });
+    },
+  };
+}
+
+function SetupPage({
+  onSubmit,
+  onAlreadyDone,
+}: {
+  onSubmit: (values: object) => Promise<void>;
+  onAlreadyDone: () => void;
+}) {
+  usePageTitle("Set up");
+  const attempt = useAttempt(onSubmit, (error) => {
+    if (toApiError(error).code === "setup_complete") {
+      onAlreadyDone();
+    }
+    return toFormErrors(error, {
+      invalid_setup_token: "token",
+      invalid_name: "name",
+      invalid_email: "email",
+      invalid_password: "password",
+    });
+  });
+  return <SetupScreen {...attempt} />;
+}
+
+type SignIn = (values: SignInValues) => Promise<void>;
+
+function SignInPage({ onSubmit }: { onSubmit: SignIn }) {
+  usePageTitle("Sign in");
+  return <SignInScreen {...useAttempt(onSubmit, toFormErrors)} />;
+}
+
+function SignInAgain({ email, onSubmit }: { email: string; onSubmit: SignIn }) {
+  return <SignInForm email={email} {...useAttempt(onSubmit, toFormErrors)} />;
+}

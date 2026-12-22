@@ -1,6 +1,6 @@
 import { type Token, tokenize } from "./tokens";
 
-export type ParameterType = "text" | "number" | "boolean" | "date" | "timestamp";
+export type ParameterType = "text" | "integer" | "number" | "boolean" | "date" | "timestamp" | "uuid";
 
 /** How a question describes one of its parameters. */
 export interface ParameterDeclaration {
@@ -88,6 +88,7 @@ function isDate(text: string): boolean {
 
 const formats: Record<ParameterType, { accepts: (text: string) => boolean; message: string }> = {
   text: { accepts: () => true, message: "" },
+  integer: { accepts: (text) => /^[+-]?\d+$/.test(text), message: "Enter a whole number." },
   number: {
     accepts: (text) => /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d{1,4})?$/.test(text),
     message: "Enter a number, with a point for decimals.",
@@ -98,6 +99,10 @@ const formats: Record<ParameterType, { accepts: (text: string) => boolean; messa
     accepts: (text) =>
       isDate(text.slice(0, 10)) && /^.{10}[T ]([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d{1,6})?)?$/.test(text),
     message: "Enter a date and a time such as 2026-01-31 18:00.",
+  },
+  uuid: {
+    accepts: (text) => /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(text),
+    message: "Enter a UUID such as 0f3c2a4e-5b7d-4c1a-9e8f-1a2b3c4d5e6f.",
   },
 };
 

@@ -1,10 +1,10 @@
 import { lazy, type ReactNode, Suspense, useEffect, useMemo, useState } from "react";
-import { Link, Route, Routes, useLocation, useNavigate, useSearchParams } from "react-router";
+import { Link, Route, Routes, useNavigate, useSearchParams } from "react-router";
 
 import { Chart } from "../charts/Chart";
 import type { ChartSpec } from "../charts/model";
 import type { ResultSet } from "../results/resultSet";
-import type { ConnectionTest, ConnectionValues } from "../screens/connection";
+import { type ConnectionTest, type ConnectionValues, newConnection } from "../screens/connection";
 import { ConnectionForm } from "../screens/ConnectionForm";
 import { SetupScreen } from "../screens/SetupScreen";
 import { SignInScreen } from "../screens/SignInScreen";
@@ -42,28 +42,14 @@ import { EditorPage, ParametersPage, PlanPage, SchemaPage, SqlWorkspacePage } fr
 
 const ResultsTable = lazy(async () => ({ default: (await import("../results/ResultsTable")).ResultsTable }));
 
-/** What stands in for the screens of the main navigation. */
-const standIns: Record<string, ReactNode> = {
-  "/dashboards": <ChartsPage />,
-  "/questions": <QuestionsPage />,
-  "/connections": <ConnectionPage />,
-};
-
 /** Every component with test data. Not part of production builds, see routes.tsx. */
 export function Gallery() {
-  const standIn = standIns[useLocation().pathname];
-  if (standIn !== undefined) {
-    return (
-      <ToastProvider>
-        <InShell>{standIn}</InShell>
-      </ToastProvider>
-    );
-  }
   return (
     <ToastProvider>
       <Routes>
         <Route index element={<Contents />} />
         <Route path="components" element={<InShell><Components /></InShell>} />
+        <Route path="list" element={<InShell><QuestionsPage /></InShell>} />
         <Route path="table" element={<InShell><TablePage /></InShell>} />
         <Route path="workspace" element={<InShell layout="workspace"><Workspace /></InShell>} />
         <Route path="charts" element={<InShell><ChartsPage /></InShell>} />
@@ -82,6 +68,7 @@ export function Gallery() {
 
 const pages = [
   ["components", "Components"],
+  ["list", "List"],
   ["table", "Results table"],
   ["workspace", "Full-size layout"],
   ["charts", "Charts"],
@@ -388,24 +375,6 @@ function ChartsPage() {
     </>
   );
 }
-
-const newConnection: ConnectionValues = {
-  name: "",
-  host: "",
-  port: 5432,
-  database: "",
-  username: "",
-  password: "",
-  tlsMode: "verify-full",
-  caCertificate: "",
-  defaultAccess: "none",
-  maxConnections: 5,
-  statementTimeoutSeconds: 60,
-  rowLimit: 10_000,
-  byteLimitMegabytes: 50,
-  timeZone: "UTC",
-  exposeUserIdentity: false,
-};
 
 /** Hosts that contain "bad" fail, users that contain "admin" cause warnings. */
 function ConnectionPage() {

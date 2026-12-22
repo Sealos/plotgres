@@ -1,4 +1,4 @@
-export { Button, type ButtonProps, IconButton, type IconButtonProps } from "./Button";
+export { Button, buttonClass, type ButtonProps, IconButton, type IconButtonProps } from "./Button";
 export { ConfirmDialog, Dialog } from "./Dialog";
 export { ErrorBoundary } from "./ErrorBoundary";
 export { cx } from "./cx";

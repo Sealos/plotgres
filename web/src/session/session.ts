@@ -1,0 +1,25 @@
+import { createContext, use } from "react";
+
+import type { ApiClient } from "../api/client";
+import type { Account } from "../api/types";
+
+export interface Session {
+  user: Account;
+  api: ApiClient;
+  /** Grows each time the user signs in again after the session ended, when failed requests are worth repeating. */
+  renewals: number;
+  /** While the user has to sign in again, nothing works. */
+  ended: boolean;
+  signOut: () => Promise<void>;
+}
+
+export const SessionContext = createContext<Session | undefined>(undefined);
+
+/** The signed-in user. Every screen inside the shell has one. */
+export function useSession(): Session {
+  const session = use(SessionContext);
+  if (session === undefined) {
+    throw new Error("useSession needs a signed-in user");
+  }
+  return session;
+}

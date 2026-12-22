@@ -21,8 +21,8 @@ export interface QuestionWorkspaceProps {
    * was chosen in it, before moving the focus to the editor.
    */
   browser?: (done: () => void) => ReactNode;
-  /** How the question is written: the SQL editor or the visual builder. */
-  editor: ReactNode;
+  /** How the question is written: the SQL editor or the visual builder. Absent for people who only see the answer. */
+  editor?: ReactNode;
   /** Between the editor and the result, for the values of parameters. */
   parameters?: ReactNode;
   /** Buttons that belong to the editor, before Save and Run. */
@@ -157,20 +157,24 @@ export function QuestionWorkspace({
           </>
         )}
         <div className={styles.main} inert={browserOpen && !wide}>
-          <div className={styles.editor} style={{ height: `${String(sizes.editor)}%` }}>
-            {editor}
-          </div>
-          <Splitter
-            label="Height of the editor"
-            orientation="horizontal"
-            value={sizes.editor}
-            min={15}
-            max={80}
-            step={5}
-            onChange={(height) => { setSizes({ editor: height }); }}
-            onReset={() => { setSizes({ editor: defaultSizes.editor }); }}
-            unitsPerPixel={(separator) => 100 / Math.max(separator.parentElement?.clientHeight ?? 0, 1)}
-          />
+          {editor !== undefined && (
+            <>
+              <div className={styles.editor} style={{ height: `${String(sizes.editor)}%` }}>
+                {editor}
+              </div>
+              <Splitter
+                label="Height of the editor"
+                orientation="horizontal"
+                value={sizes.editor}
+                min={15}
+                max={80}
+                step={5}
+                onChange={(height) => { setSizes({ editor: height }); }}
+                onReset={() => { setSizes({ editor: defaultSizes.editor }); }}
+                unitsPerPixel={(separator) => 100 / Math.max(separator.parentElement?.clientHeight ?? 0, 1)}
+              />
+            </>
+          )}
           {parameters !== undefined && <div className={styles.parameters}>{parameters}</div>}
           <section aria-label="Result" className={styles.result}>
             <Tabs
@@ -206,13 +210,14 @@ export function QuestionWorkspace({
   );
 }
 
-function Answer({
+/** The result, or what there is instead of one. */
+export function Answer({
   execution,
   errorAction,
   draw,
 }: {
   execution: Execution;
-  errorAction: ReactNode;
+  errorAction?: ReactNode;
   draw: (result: ResultSet) => ReactNode;
 }) {
   switch (execution.state) {

@@ -24,9 +24,11 @@ interface ParameterInputsProps {
 const inputTypes: Record<Exclude<ParameterType, "boolean">, string> = {
   text: "text",
   // Not "number", which rounds and changes with the mouse wheel.
+  integer: "text",
   number: "text",
   date: "date",
   timestamp: "datetime-local",
+  uuid: "text",
 };
 
 interface ValueFieldProps {
@@ -64,7 +66,7 @@ function ValueField({ name, label, type, value, fallback = null, optional = fals
       // Date fields cannot show a placeholder.
       label={fallback !== null && (type === "date" || type === "timestamp") ? `${label} (default ${fallback.replace("T", " ")})` : label}
       type={inputTypes[type]}
-      inputMode={type === "number" ? "decimal" : undefined}
+      inputMode={type === "number" ? "decimal" : type === "integer" ? "numeric" : undefined}
       autoComplete="off"
       value={value}
       placeholder={fallback ?? undefined}
@@ -110,10 +112,12 @@ export function ParameterInputs({ parameters, values, onChange, problems, onSubm
 
 const typeOptions: readonly { value: ParameterType; label: string }[] = [
   { value: "text", label: "Text" },
+  { value: "integer", label: "Whole number" },
   { value: "number", label: "Number" },
   { value: "boolean", label: "True or false" },
   { value: "date", label: "Date" },
   { value: "timestamp", label: "Date and time" },
+  { value: "uuid", label: "UUID" },
 ];
 
 interface ParameterPanelProps {

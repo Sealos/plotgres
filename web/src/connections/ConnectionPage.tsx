@@ -1,0 +1,93 @@
+import { useNavigate, useParams } from "react-router";
+
+import type { ConnectionDetails, ConnectionSummary } from "../api/types";
+import { useResource } from "../api/useResource";
+import { LinkButton } from "../app/LinkButton";
+import { ResourceView } from "../app/ResourceView";
+import { NotFoundPage } from "../pages/NotFoundPage";
+import { SchemaBrowser } from "../schema/SchemaBrowser";
+import { useSession } from "../session/session";
+import { PageHeader } from "../shell/AppShell";
+import { EmptyState, Tabs } from "../ui";
+import { usePageTitle } from "../ui/usePageTitle";
+import { newQuestionPath } from "./access";
+import { AccessEditor } from "./AccessEditor";
+import { ConnectionEditor } from "./ConnectionEditor";
+import styles from "./ConnectionPage.module.css";
+import { useSchema } from "./useSchema";
+
+const sections = ["settings", "access", "schema"] as const;
+type Section = (typeof sections)[number];
+
+const back = { to: "/connections", label: "Go to the connections" };
+
+export function NewConnectionPage() {
+  usePageTitle("New connection");
+  const { user } = useSession();
+  if (user.role !== "administrator") {
+    return <NotFoundPage />;
+  }
+  return (
+    <>
+      <PageHeader title="New connection" description="Connect a PostgreSQL database that Plotgres can query." />
+      <ConnectionEditor />
+    </>
+  );
+}
+
+/** Settings, access and schema for administrators, only the schema for others. */
+export function ConnectionPage() {
+  const { id = "", section = "" } = useParams();
+  const connection = useResource<ConnectionSummary>(`/api/connections/${encodeURIComponent(id)}`);
+  usePageTitle(connection.data?.name ?? "Connection");
+  if (section !== "" && !sections.some((known) => known === section)) {
+    return <NotFoundPage />;
+  }
+  return (
+    <ResourceView
+      resource={connection}
+      loading="Loading the connection"
+      failed="The connection could not be loaded"
+      back={back}
+    >
+      {(data) => <Connection key={data.id} connection={data} section={section === "" ? "settings" : (section as Section)} />}
+    </ResourceView>
+  );
+}
+
+function Connection({ connection, section }: { connection: ConnectionSummary; section: Section }) {
+  const { user } = useSession();
+  const navigate = useNavigate();
+  const { id, name, access } = connection;
+  return (
+    <>
+      <PageHeader
+        title={name}
+        actions={access === "sql" && <LinkButton to={newQuestionPath(id)} icon="plus">New question</LinkButton>}
+      />
+      {user.role === "administrator" ? (
+        <Tabs
+          label="Connection"
+          selected={section}
+          onSelect={(next) => { void navigate(next === "settings" ? `/connections/${id}` : `/connections/${id}/${next}`); }}
+          tabs={[
+            { id: "settings", label: "Settings", content: <ConnectionEditor connection={connection as ConnectionDetails} /> },
+            { id: "access", label: "Access", content: <AccessEditor connection={connection as ConnectionDetails} /> },
+            { id: "schema", label: "Schema", content: <Schema connectionId={id} /> },
+          ]}
+        />
+      ) : access === "view" ? (
+        <EmptyState title="You can use the questions of this connection">
+          Seeing its tables needs more access. An administrator can give it to you.
+        </EmptyState>
+      ) : (
+        <Schema connectionId={id} />
+      )}
+    </>
+  );
+}
+
+function Schema({ connectionId }: { connectionId: string }) {
+  const schema = useSchema(connectionId);
+  return <div className={styles.schema}><SchemaBrowser {...schema} /></div>;
+}

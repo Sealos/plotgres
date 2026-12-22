@@ -1,5 +1,4 @@
-export type TlsMode = "verify-full" | "verify-ca" | "require" | "disable";
-export type AccessLevel = "none" | "view" | "explore" | "sql";
+import type { AccessLevel, ConnectionDetails, ConnectionInput, TlsMode } from "../api/types";
 
 export interface ConnectionValues {
   name: string;
@@ -7,8 +6,8 @@ export interface ConnectionValues {
   port: number;
   database: string;
   username: string;
-  /** Empty while editing means: keep the stored one. */
-  password: string;
+  /** null keeps the stored one. Empty means that there is none. */
+  password: string | null;
   tlsMode: TlsMode;
   caCertificate: string;
   defaultAccess: AccessLevel;
@@ -27,6 +26,7 @@ export type WarningCode =
   | "read_server_files"
   | "write_server_files"
   | "write"
+  | "replication"
   | "row_security_owner";
 
 export interface ConnectionWarning {
@@ -48,6 +48,8 @@ const warningTexts: Record<WarningCode, (role: string) => string> = {
   write_server_files: (role) => `${role} can write files on the database server.`,
   write: (role) =>
     `${role} can change data. Plotgres runs queries in read-only transactions, but some functions work around that.`,
+  replication: (role) =>
+    `${role} can replicate. It can read every change to the database, whatever its other rights, and keep the server from freeing disk space.`,
   row_security_owner: (role) => `${role} owns tables that do not force row-level security, so their policies do not apply to it.`,
 };
 
@@ -64,3 +66,78 @@ export function needsPasswordAgain(before: ConnectionValues, after: ConnectionVa
     (field) => before[field] !== after[field],
   );
 }
+
+export const newConnection: ConnectionValues = {
+  name: "",
+  host: "",
+  port: 5432,
+  database: "",
+  username: "",
+  password: "",
+  tlsMode: "verify-full",
+  caCertificate: "",
+  defaultAccess: "none",
+  maxConnections: 5,
+  statementTimeoutSeconds: 60,
+  rowLimit: 10_000,
+  byteLimitMegabytes: 50,
+  timeZone: "UTC",
+  exposeUserIdentity: false,
+};
+
+export function toConnectionInput(values: ConnectionValues): ConnectionInput {
+  return {
+    name: values.name,
+    host: values.host,
+    port: values.port,
+    database: values.database,
+    username: values.username,
+    password: values.password,
+    tls_mode: values.tlsMode,
+    ca_certificate: values.caCertificate,
+    max_connections: values.maxConnections,
+    statement_timeout_seconds: values.statementTimeoutSeconds,
+    row_limit: values.rowLimit,
+    byte_limit_megabytes: values.byteLimitMegabytes,
+    time_zone: values.timeZone,
+    default_access: values.defaultAccess,
+    expose_user_identity: values.exposeUserIdentity,
+  };
+}
+
+export function toConnectionValues(connection: ConnectionDetails): ConnectionValues {
+  return {
+    name: connection.name,
+    host: connection.host,
+    port: connection.port,
+    database: connection.database,
+    username: connection.username,
+    password: null,
+    tlsMode: connection.tls_mode,
+    caCertificate: connection.ca_certificate,
+    defaultAccess: connection.default_access,
+    maxConnections: connection.max_connections,
+    statementTimeoutSeconds: connection.statement_timeout_seconds,
+    rowLimit: connection.row_limit,
+    byteLimitMegabytes: connection.byte_limit_megabytes,
+    timeZone: connection.time_zone,
+    exposeUserIdentity: connection.expose_user_identity,
+  };
+}
+
+/** The field that each error of the server is about. */
+export const connectionErrorFields: Readonly<Record<string, string>> = {
+  invalid_name: "name",
+  invalid_port: "port",
+  invalid_database: "database",
+  invalid_username: "username",
+  invalid_password: "password",
+  password_required: "password",
+  password_unreadable: "password",
+  invalid_ca_certificate: "caCertificate",
+  invalid_max_connections: "maxConnections",
+  invalid_statement_timeout_seconds: "statementTimeoutSeconds",
+  invalid_row_limit: "rowLimit",
+  invalid_byte_limit_megabytes: "byteLimitMegabytes",
+  invalid_time_zone: "timeZone",
+};

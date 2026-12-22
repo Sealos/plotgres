@@ -51,6 +51,8 @@ export interface SqlWorkspaceProps {
    * schema of each table. Without it, the sizes of the tables are not known.
    */
   onExplain?: ((request: SqlRequest, analyze: boolean) => void) | undefined;
+  /** More buttons for the question as a whole, after those of the editor. */
+  actions?: ReactNode;
   /** The parsed JSON of the last EXPLAIN. */
   plan?: unknown;
   chart: (result: ResultSet) => ReactNode;
@@ -182,6 +184,7 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
                 </MenuItem>
               </Menu>
             )}
+            {props.actions}
           </>
         }
         editor={

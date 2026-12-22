@@ -15,6 +15,9 @@ register([LineChart, BarChart, PieSeries, ScatterChart, GridComponent, TooltipCo
 /** Lets the browser turn the variables into colours for the theme of `parent`. */
 function readColors(parent: HTMLElement): ChartColors {
   const probe = document.createElement("span");
+  // With reduced motion, base.css gives every element a very short transition instead of
+  // none. The colour would then still be the one before, for every variable.
+  probe.style.setProperty("transition", "none", "important");
   parent.append(probe);
   const read = (variable: string) => {
     probe.style.color = `var(${variable})`;

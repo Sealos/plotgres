@@ -13,13 +13,12 @@ import {
   TextField,
   textOf,
 } from "../ui";
+import type { AccessLevel, TlsMode } from "../api/types";
 import {
-  type AccessLevel,
   type ConnectionTest,
   type ConnectionValues,
   describeWarning,
   needsPasswordAgain,
-  type TlsMode,
 } from "./connection";
 import styles from "./ConnectionForm.module.css";
 
@@ -37,7 +36,7 @@ const tlsHints: Record<TlsMode, string> = {
   disable: "The password and all data can be read on the way. Only for a network you trust.",
 };
 
-const accessLevels: readonly { value: AccessLevel; label: string }[] = [
+export const accessLevels: readonly { value: AccessLevel; label: string }[] = [
   { value: "none", label: "None: only users with a grant" },
   { value: "view", label: "View: open and run saved questions" },
   { value: "explore", label: "Explore: also browse tables and build questions" },
@@ -62,19 +61,21 @@ type NumberField = keyof typeof numbers;
 /** Browsers change line endings in a textarea, and people paste blank lines around it. */
 const withoutLayout = (certificate: string) => certificate.replace(/\r\n?/g, "\n").trim();
 
-function readValues(values: FormData, initial: ConnectionValues): ConnectionValues {
+function readValues(values: FormData, initial: ConnectionValues, passwordStored: boolean): ConnectionValues {
   const text = (name: keyof ConnectionValues) => textOf(values, name).trim();
   const number = (name: NumberField) => Number(text(name));
   // The options of the select elements are the only possible values.
   const tlsMode = text("tlsMode") as TlsMode;
   const certificate = usesCertificate(tlsMode) ? withoutLayout(textOf(values, "caCertificate")) : "";
+  const password = textOf(values, "password");
   return {
     name: text("name"),
     host: text("host"),
     port: number("port"),
     database: text("database"),
     username: text("username"),
-    password: textOf(values, "password"),
+    // An empty text would remove the stored one.
+    password: password === "" && passwordStored ? null : password,
     tlsMode,
     // The stored text if it is the same: the server compares it with the one that
     // the password is bound to.
@@ -97,7 +98,7 @@ function findProblems(form: FormData, initial: ConnectionValues, passwordStored:
     username: "Enter the database user.",
     timeZone: "Enter a time zone, for example UTC or Europe/Rome.",
   });
-  const values = readValues(form, initial);
+  const values = readValues(form, initial, passwordStored);
   for (const [name, { min, max }] of Object.entries(numbers)) {
     const value = values[name as NumberField];
     if (!Number.isInteger(value) || value < min || value > max) {
@@ -107,7 +108,7 @@ function findProblems(form: FormData, initial: ConnectionValues, passwordStored:
   if (problems.host === undefined && /[/:@\s]/.test(values.host) && !ipv6.test(values.host)) {
     problems.host = "Enter only the host, without a port, user or postgres:// in front.";
   }
-  if (passwordStored && values.password === "" && needsPasswordAgain(initial, values)) {
+  if (values.password === null && needsPasswordAgain(initial, values)) {
     problems.password = "Enter the password again, because you changed where or how it is sent.";
   }
   return problems;
@@ -141,6 +142,7 @@ export function ConnectionForm({
 }: ConnectionFormProps) {
   const [tlsMode, setTlsMode] = useState(initial.tlsMode);
   const [changedSinceTest, setChangedSinceTest] = useState(false);
+  const passwordStored = editing === "with-password";
   const testing = test?.state === "running";
   const outcome = useRef<HTMLDivElement>(null);
 
@@ -171,9 +173,9 @@ export function ConnectionForm({
         className={styles.form}
         pending={saving || testing}
         errors={errors}
-        validate={(values) => findProblems(values, initial, editing === "with-password")}
+        validate={(values) => findProblems(values, initial, passwordStored)}
         onSubmit={(form) => {
-          const values = readValues(form, initial);
+          const values = readValues(form, initial, passwordStored);
           if (textOf(form, "action") === "test") {
             setChangedSinceTest(false);
             onTest(values);
@@ -194,7 +196,7 @@ export function ConnectionForm({
             name="password"
             label="Password"
             autoComplete="new-password"
-            {...(editing === "with-password" ? { hint: "Leave it empty to keep the current one." } : { optional: true })}
+            {...(passwordStored ? { hint: "Leave it empty to keep the current one." } : { optional: true })}
           />
         </Section>
 
