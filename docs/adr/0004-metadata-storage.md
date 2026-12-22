@@ -22,3 +22,4 @@ Definitions use typed columns and child tables, not JSON.
 - One backup covers everything except the encryption key.
 - Downgrading requires restoring a backup.
 - The metadata role needs to own its schema. Data connections should use a different, read-only role.
+- A data role that can read the metadata schema would expose password hashes to anyone who writes SQL. `pg_read_all_data` and superuser include that access. Plotgres refuses to save a connection whose role can read a Plotgres metadata schema.

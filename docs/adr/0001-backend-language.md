@@ -33,5 +33,5 @@ Both languages meet the memory targets with a wide margin, so memory does not de
 ## Consequences
 
 - Memory depends on how the code buffers. Every feature that handles results must stream, and memory is measured from M1.
-- Setting a high memory limit with garbage collection off used less CPU but raised peak memory to 70 MiB, so Plotgres keeps the default collector.
+- Setting a 64 MiB memory limit with periodic garbage collection off used less CPU but raised peak memory to 70 MiB, so Plotgres keeps the default collector.
 - The binary is built without cgo.
