@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -57,6 +58,9 @@ func openApp(t *testing.T, databaseURL, publicOrigin string) *app {
 	t.Helper()
 	logs := &safeBuffer{}
 	logger := slog.New(slog.NewJSONHandler(logs, nil))
+	// These tests create many databases at once, which can keep a busy machine
+	// from answering within the default time.
+	databaseURL = testdb.WithParameters(t, databaseURL, url.Values{"connect_timeout": {"60"}})
 	metadata, err := store.Open(t.Context(), databaseURL)
 	if err != nil {
 		t.Fatal(err)
