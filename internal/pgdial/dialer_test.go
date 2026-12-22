@@ -190,12 +190,12 @@ func TestRefusalsSayWhatHelps(t *testing.T) {
 		"always, by a gateway": {nil, "64:ff9b::a9fe:a9fe", "", "64:ff9b::a9fe:a9fe is an address that can stand for 169.254.169.254, " +
 			"a link-local address, where cloud providers keep credentials. No setting allows it, so enter another host"},
 		"reserved": {nil, "host.docker.internal", "0.250.250.254", "host.docker.internal leads to 0.250.250.254, which is in the reserved network 0.0.0.0/8. " +
-			"To allow it, set PLOTGRES_ALLOWED_HOSTS to host.docker.internal or 0.250.250.254. " +
+			"To allow it, set PLOTGRES_ALLOWED_HOSTS to host.docker.internal. " +
 			"Plotgres then connects only to what this setting lists, so list your other databases too"},
 		"reserved, with a list": {[]string{"db"}, "0.250.250.254", "", "0.250.250.254 is in the reserved network 0.0.0.0/8. " +
 			"To allow it, add 0.250.250.254 to PLOTGRES_ALLOWED_HOSTS"},
 		"unlisted": {[]string{"db"}, "other", "10.0.0.5", "other leads to 10.0.0.5, which is not in the list PLOTGRES_ALLOWED_HOSTS. " +
-			"To allow it, add other or 10.0.0.5 to PLOTGRES_ALLOWED_HOSTS"},
+			"To allow it, add other to PLOTGRES_ALLOWED_HOSTS"},
 	}
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {

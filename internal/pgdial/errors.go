@@ -82,7 +82,8 @@ type refusal struct {
 }
 
 func (r *refusal) Error() string {
-	subject, destination := r.host+" leads to "+r.address.String()+", which is", r.host+" or "+r.address.String()
+	// The name, because it can lead to more addresses than this one.
+	subject, destination := r.host+" leads to "+r.address.String()+", which is", r.host
 	if _, err := netip.ParseAddr(r.host); err == nil {
 		subject, destination = r.address.String()+" is", r.address.String()
 	}
