@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"net/http"
 	"net/netip"
@@ -13,6 +14,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/config"
@@ -144,7 +147,7 @@ func TestHistoryFilters(t *testing.T) {
 			t.Errorf("%s gives %v, want %s", query, got, want)
 		}
 	}
-	for query, code := range map[string]string{"status=king": "invalid_status", "order=up": "invalid_order"} {
+	for query, code := range map[string]string{"status=king": "invalid_status", "order=up": "invalid_order", "order=oldest": "invalid_order", "order=oldest&status=failed": "invalid_order"} {
 		a.admin.send("GET", "/api/executions/all?"+query, nil).wantError(http.StatusUnprocessableEntity, code)
 	}
 	a.admin.send("GET", "/api/executions/all?user_id=x", nil).wantError(http.StatusNotFound, "not_found")
@@ -171,6 +174,116 @@ func TestHistoryFilters(t *testing.T) {
 	if len(seen) != 120 || pages != 2 {
 		t.Errorf("%d executions in %d more pages", len(seen), pages)
 	}
+}
+
+func TestEveryRunningQueryIsListed(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	connection := a.connection()
+	editor := a.person("Editor", server.RoleEditor)
+	insert := func(who *person, count int, sql, before string) {
+		a.exec(`INSERT INTO plotgres.executions (id, user_id, connection_id, kind, sql, started_at)
+			SELECT gen_random_uuid(), $1, $2, 'sql', i || $3::text, now() - $4::interval - i * interval '1 second' FROM generate_series(1, $5) i`,
+			who.id, connection, sql, before, count)
+	}
+	insert(a.admin, 1, " short", "2 days")
+	// 40 MB together, in characters of two bytes.
+	insert(editor, 200, " "+strings.Repeat("é", 100_000), "1 day")
+	a.exec(`INSERT INTO plotgres.executions (id, user_id, kind, sql, status) VALUES (gen_random_uuid(), $1, 'sql', 'ended', 'interrupted')`, a.admin.id)
+
+	got := a.admin.send("GET", "/api/executions/all?status=running&order=oldest", nil).want(http.StatusOK)
+	if len(got.body) > 2_000_000 {
+		t.Errorf("the answer has %d bytes", len(got.body))
+	}
+	page := got.decode()
+	entries := page["executions"].([]any)
+	if len(entries) != 201 || page["next_before"] != nil {
+		t.Fatalf("%d entries, and then %v", len(entries), page["next_before"])
+	}
+	for i, each := range entries {
+		e := each.(object)
+		sql, length := []rune(e["sql"].(string)), 10_000
+		if i == 0 {
+			if string(sql) != "1 short" || e["sql_cut"] != false {
+				t.Errorf("the oldest one is %v", e)
+			}
+			continue
+		}
+		if i > 51 { // After 1 MB.
+			length = 200
+		}
+		// The higher the number, the older it is.
+		if !strings.HasPrefix(string(sql), fmt.Sprintf("%d é", 201-i)) || len(sql) != length || e["sql_cut"] != true {
+			t.Fatalf("entry %d has %d characters and starts with %.10s", i, len(sql), string(sql))
+		}
+	}
+	if own := a.admin.history("/api/executions/all?status=running&order=oldest&user_id=" + a.admin.id); len(own) != 1 {
+		t.Errorf("%d entries of one person", len(own))
+	}
+	editor.send("GET", "/api/executions/all?status=running&order=oldest", nil).wantError(http.StatusForbidden, "forbidden")
+}
+
+// PostgreSQL may use one plan of a prepared statement for all values. This looks at that
+// plan of the statements that were really sent, whichever it would use now.
+func TestListsFindWhatIsRareWithAnIndex(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	common, rare := a.connection(), a.connection()
+	a.exec(`INSERT INTO plotgres.executions (id, user_id, connection_id, kind, sql, status, started_at)
+		SELECT gen_random_uuid(), $1, CASE WHEN i > 19990 THEN $3::uuid ELSE $2 END, 'sql', 'SELECT 1',
+			CASE WHEN i % 9000 = 0 THEN 'running' ELSE 'interrupted' END, now() - i * interval '1 minute'
+		FROM generate_series(1, 20000) i`, a.admin.id, common, rare)
+	a.exec(`INSERT INTO plotgres.audit_events (action, occurred_at)
+		SELECT CASE WHEN i > 19990 THEN 'question_deleted' ELSE 'signed_out' END, now() - i * interval '1 minute' FROM generate_series(1, 20000) i`)
+	a.exec("ANALYZE plotgres.executions, plotgres.audit_events")
+
+	for _, test := range []struct{ path, table, index string }{
+		{"/api/executions/all?status=running&order=oldest", "executions", "executions_running_idx"},
+		{"/api/executions/all?status=running&order=oldest&user_id=" + a.admin.id, "executions", "executions_running_idx"},
+		{"/api/executions/all?status=running", "executions", "executions_running_idx"},
+		{"/api/executions/all?connection_id=" + rare, "executions", "executions_connection_id_idx"},
+		{"/api/audit-events?kind=deletion", "audit_events", "audit_events_action_idx"},
+	} {
+		// So that only the statement of this request is left.
+		a.pool.Reset()
+		a.admin.send("GET", test.path, nil).want(http.StatusOK)
+		plans := a.plans("FROM plotgres." + test.table + " e")
+		if len(plans) != 1 {
+			t.Fatalf("%s: %d statements", test.path, len(plans))
+		}
+		if !strings.Contains(plans[0], test.index) {
+			t.Errorf("%s does not use %s:\n%s", test.path, test.index, plans[0])
+		}
+	}
+}
+
+// plans returns the generic plans of the prepared statements that have this text.
+func (a *api) plans(text string) (plans []string) {
+	a.t.Helper()
+	ctx := a.t.Context()
+	for _, conn := range a.pool.AcquireAllIdle(ctx) {
+		func() {
+			defer conn.Release()
+			query := func(sql string, args ...any) []string {
+				a.t.Helper()
+				rows, _ := conn.Query(ctx, sql, args...)
+				lines, err := pgx.CollectRows(rows, pgx.RowTo[string])
+				if err != nil {
+					a.t.Fatalf("%s: %v", sql, err)
+				}
+				return lines
+			}
+			statements := query(`SELECT quote_ident(name) || CASE WHEN cardinality(parameter_types) > 0
+					THEN '(' || array_to_string(array_fill('NULL'::text, ARRAY[cardinality(parameter_types)]), ', ') || ')' ELSE '' END
+				FROM pg_prepared_statements WHERE strpos(statement, $1) > 0 AND strpos(statement, 'pg_prepared_statements') = 0`, text)
+			query("SELECT set_config('plan_cache_mode', 'force_generic_plan', false)")
+			for _, statement := range statements {
+				plans = append(plans, strings.Join(query("EXPLAIN EXECUTE "+statement), "\n"))
+			}
+			query("SELECT set_config('plan_cache_mode', 'auto', false)")
+		}()
+	}
+	return plans
 }
 
 func (p *person) events(query string) []object {
@@ -311,6 +424,27 @@ func TestAuditEvents(t *testing.T) {
 	})
 	step([]string{"Admin sessions_ended user=Bob"}, do(admin, "DELETE", user+"/sessions", nil, http.StatusNoContent))
 	step(nil, do(admin, "DELETE", user+"/sessions", nil, http.StatusNoContent))
+	// Sessions that had expired before do not end by it.
+	for _, expired := range []string{"last_seen_at = now() - interval '8 days'", "created_at = now() - interval '30 days', expires_at = now()"} {
+		current := person
+		step([]string{"Bob signed_in", "Bob signed_in", "Bob signed_in"}, func() {
+			for range 3 {
+				current, _ = a.signIn(email, password, "2001:db8::1")
+			}
+		})
+		hash := sha256.Sum256([]byte(current.cookie))
+		a.exec("UPDATE plotgres.sessions SET "+expired+" WHERE user_id = $1 AND token_hash <> $2", id, hash[:])
+		one := scan[string](t, a.metadata, "SELECT id::text FROM plotgres.sessions WHERE user_id = $1 AND token_hash <> $2 LIMIT 1", id, hash[:])
+		step(nil, do(current, "DELETE", "/api/account/sessions/"+one, nil, http.StatusNoContent))
+		step(nil, do(current, "DELETE", "/api/account/sessions", nil, http.StatusNoContent))
+		if n := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.sessions WHERE user_id = $1", id); n != 1 {
+			t.Errorf("%d sessions are left", n)
+		}
+		step([]string{"Bob signed_in"}, func() { a.signIn(email, password, "2001:db8::1") })
+		step([]string{"Bob sessions_ended"}, do(current, "DELETE", "/api/account/sessions", nil, http.StatusNoContent))
+		a.exec("UPDATE plotgres.sessions SET "+expired+" WHERE user_id = $1", id)
+		step(nil, do(admin, "DELETE", user+"/sessions", nil, http.StatusNoContent))
+	}
 	step([]string{"Admin password_reset user=Bob"}, do(admin, "POST", user+"/password-link", object{"has_password": true}, http.StatusCreated))
 	step([]string{"Admin user_changed user=Bob email active:true>false"},
 		do(admin, "PATCH", user, object{"active": false, "email": "other@example.com"}, http.StatusOK))
@@ -331,8 +465,8 @@ func TestAuditEvents(t *testing.T) {
 	}
 	// Nobody has to be signed in to fail, but the event is about Bo.
 	for query, want := range map[string]int{
-		"?kind=sign_in": 6, "?kind=access": 3, "?kind=export": 2, "?kind=deletion": 3, "?kind=connection": 5,
-		"?kind=export&user_id=" + id: 2, "?kind=export&user_id=" + admin.id: 0, "?user_id=" + id: 21,
+		"?kind=sign_in": 16, "?kind=access": 3, "?kind=export": 2, "?kind=deletion": 3, "?kind=connection": 5,
+		"?kind=export&user_id=" + id: 2, "?kind=export&user_id=" + admin.id: 0, "?user_id=" + id: 31,
 		"?kind=user&from=" + url.QueryEscape(time.Now().Add(time.Hour).Format(time.RFC3339)): 0,
 		"?to=" + url.QueryEscape(time.Now().Add(-time.Hour).Format(time.RFC3339)):            0,
 		"?to=" + url.QueryEscape(time.Now().Add(time.Hour).Format(time.RFC3339)):             len(all),
@@ -380,6 +514,33 @@ func TestAuditEvents(t *testing.T) {
 	}
 	if len(seen) != 120 {
 		t.Errorf("the pages have %d events", len(seen))
+	}
+}
+
+func TestEventsOfOneChangeKeepTheirOrder(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	const people = 40 // Two events each, so there are two pages.
+	var want []string
+	for i := range people {
+		name := fmt.Sprintf("P%d", i)
+		a.admin.send("POST", "/api/users", object{"email": name + "@example.com", "name": name, "role": "viewer"}).want(http.StatusCreated)
+		want = append(want, "Admin user_created user="+name+" role:>viewer", "Admin password_link_created user="+name)
+	}
+	slices.Reverse(want)
+	var got []string
+	for path := "/api/audit-events"; ; {
+		page := a.admin.send("GET", path, nil).want(http.StatusOK).decode()
+		for _, event := range page["events"].([]any) {
+			got = append(got, describe(event.(object)))
+		}
+		if page["next_before"] == nil {
+			break
+		}
+		path = "/api/audit-events?before=" + page["next_before"].(string)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("events:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
 

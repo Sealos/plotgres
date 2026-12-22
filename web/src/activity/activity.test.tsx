@@ -16,7 +16,7 @@ const event = (changes: Partial<AuditEvent> = {}): AuditEvent => ({
 });
 const entry = (changes: Partial<HistoryEntry> = {}): HistoryEntry => ({
   id: "x1", user: bo, status: "running", sqlstate: null, started_at: "2026-01-31T12:00:00Z", duration_ms: null, row_count: null,
-  connection: { id: "c1", name: "Shop" }, question: null, sql: "select 1",
+  connection: { id: "c1", name: "Shop" }, question: null, sql: "select 1", sql_cut: false,
   ...changes,
 });
 const executions = (entries: readonly HistoryEntry[], next_before: string | null = null) => () => Response.json({ executions: entries, next_before });
@@ -66,6 +66,12 @@ describe("the words for events", () => {
     expect(startOfDay("2026-01-31")).toBe(new Date(2026, 0, 31).toISOString());
     expect(startOfDay("2026-01-31", 1)).toBe(new Date(2026, 1, 1).toISOString());
     expect(startOfDay("")).toBeUndefined();
+    expect(startOfDay("0026-01-31")).toMatch(/^0026-0[12]-/);
+  });
+
+  it.each(["9999-12-31", "10000-01-01", "275759-12-31"])("keep %s within what the server can read", (day) => {
+    // The hour depends on where the test runs.
+    expect(startOfDay(day, 1)).toMatch(/^9999-12-31T/);
   });
 });
 
@@ -161,7 +167,7 @@ describe("the queries of everybody", () => {
 });
 
 describe("running queries", () => {
-  const list = "GET /api/executions/all?status=running";
+  const list = "GET /api/executions/all?status=running&order=oldest";
 
   it("cancels one, and leaves no button to do it twice", async () => {
     const { sent, routes: answers } = openAt("/activity", {
@@ -195,6 +201,17 @@ describe("running queries", () => {
     expect(document.activeElement?.textContent).toContain("Nothing is running");
   });
 
+  it("shows every one, and says when the SQL is only the beginning", async () => {
+    const many = Array.from({ length: 120 }, (_, index) => entry({ id: `x${String(index)}`, sql: `select ${String(index)}`, sql_cut: index === 0 }));
+    openAt("/activity", { [list]: executions(many) });
+    fireEvent.click(await screen.findByRole("button", { name: "select 0" }));
+    expect(screen.getByText("This is only the beginning of the SQL.")).toBeDefined();
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Query" })).getByRole("button", { name: "Close" }));
+    fireEvent.click(screen.getByRole("button", { name: "select 119" }));
+    expect(screen.queryByText("This is only the beginning of the SQL.")).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Cancel the query of Bo" })).toHaveLength(120);
+  });
+
   it("keeps the button if it did not work", async () => {
     openAt("/activity", { [list]: executions([entry()]), "POST /api/executions/x1/cancel": refused(503, "busy") });
     fireEvent.click(await screen.findByRole("button", { name: "Cancel the query of Bo" }));
@@ -206,5 +223,5 @@ describe("running queries", () => {
 it("is only for administrators", async () => {
   const { sent } = openAt("/activity", {}, "editor");
   expect(await screen.findByRole("heading", { name: "Page not found" })).toBeDefined();
-  expect(sent("GET /api/executions/all?status=running")).toEqual([]);
+  expect(sent("GET /api/executions/all?status=running&order=oldest")).toEqual([]);
 });

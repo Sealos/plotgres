@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/config"
@@ -38,6 +39,7 @@ type object = map[string]any
 type api struct {
 	t       *testing.T
 	modules *modules
+	pool    *pgxpool.Pool // the one that modules use
 	url     string
 	handler http.Handler
 	config  config.Config
@@ -95,6 +97,7 @@ func (a *api) serve() {
 	if err := metadata.Migrate(t.Context(), slog.New(slog.DiscardHandler)); err != nil {
 		t.Fatal(err)
 	}
+	a.pool = metadata.Pool()
 	logger := slog.New(slog.NewJSONHandler(a.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	if a.modules, err = newModules(a.config, metadata, logger); err != nil {
 		t.Fatal(err)
