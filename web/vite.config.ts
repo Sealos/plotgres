@@ -53,7 +53,10 @@ export default defineConfig({
   },
   test: {
     environment: "jsdom",
+    setupFiles: ["src/test/setup.ts"],
     include: ["src/**/*.test.{ts,tsx}"],
+    // Style sheets are empty in tests, except where their text is what is tested.
+    css: { include: /\?raw$/ },
     restoreMocks: true,
     unstubGlobals: true,
   },

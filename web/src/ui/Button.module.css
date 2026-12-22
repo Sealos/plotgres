@@ -1,0 +1,75 @@
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: var(--control-height);
+  padding: 0 var(--space-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  font-size: var(--text-body);
+  font-weight: 550;
+  line-height: 1.2;
+  text-align: center;
+  cursor: pointer;
+}
+
+.button:disabled,
+.button[aria-disabled="true"] {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.primary {
+  border-color: var(--color-accent-edge);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+.primary:hover:not(:disabled, [aria-disabled="true"]) {
+  background: var(--color-accent-hover);
+}
+
+.secondary {
+  border-color: var(--color-control-border);
+  background: var(--color-surface);
+}
+
+.quiet {
+  background: transparent;
+  color: var(--color-text);
+}
+
+.secondary:hover:not(:disabled, [aria-disabled="true"]),
+.quiet:hover:not(:disabled, [aria-disabled="true"]) {
+  background: var(--color-hover);
+}
+
+.danger {
+  background: var(--color-danger);
+  color: var(--color-on-danger);
+}
+
+.danger:hover:not(:disabled, [aria-disabled="true"]) {
+  background: var(--color-danger-hover);
+}
+
+.icon {
+  width: var(--control-height);
+  padding: 0;
+}
+
+.working {
+  width: 0.75rem;
+  height: 0.75rem;
+  border: 2px solid currentcolor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: turn 800ms linear infinite;
+}
+
+@keyframes turn {
+  to {
+    rotate: 1turn;
+  }
+}

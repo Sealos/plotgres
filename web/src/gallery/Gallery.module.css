@@ -1,0 +1,53 @@
+.example {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-5) 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.form {
+  width: min(24rem, 100%);
+}
+
+.full {
+  width: 100%;
+}
+
+.table {
+  height: calc(100dvh - 15rem);
+  min-height: 20rem;
+  margin-top: var(--space-4);
+}
+
+.charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(26rem, 100%), 1fr));
+  gap: var(--space-4);
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  height: 23rem;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-panel);
+  background: var(--color-surface);
+}
+
+.card > figure {
+  flex: 1;
+}
+
+.workspace {
+  height: 100%;
+}
