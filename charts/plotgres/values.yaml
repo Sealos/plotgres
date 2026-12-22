@@ -225,11 +225,13 @@ networkPolicy:
   ingressFrom: []
   # - namespaceSelector:
   #     matchLabels: { kubernetes.io/metadata.name: ingress-nginx }
-  # Where Plotgres can connect to, as egress rules. DNS is added. Include its own
-  # database and those you analyse. Empty: everywhere.
+  # Where Plotgres can connect to, as egress rules. DNS on port 53 is added. If the
+  # DNS pods of your cluster listen on another port, as on OpenShift with 5353, add it
+  # here. Include Plotgres's own database and those you analyse. Empty: everywhere.
   egress: []
   # - to: [{ ipBlock: { cidr: 10.0.0.0/8 } }]
   #   ports: [{ port: 5432 }]
+  # - ports: [{ port: 5353, protocol: UDP }, { port: 5353, protocol: TCP }]
 
 # -- Other objects ---------------------------------------------------------------
 # Plotgres does not use the Kubernetes API, so its pods get no token.
