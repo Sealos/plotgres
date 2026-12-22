@@ -184,7 +184,7 @@ func randomDefinition(r *rand.Rand, c *catalog.Catalog) (Definition, map[string]
 			join.LeftColumns, join.RightColumns = []string{"id"}, []string{"id"}
 			for range 20 { // Look for another pair that fits.
 				l, r := pick(r, left.Columns), pick(r, right.Columns)
-				if joinable(c, l, r) {
+				if joinable(c, l, r) && !collationsConflict(l, r) {
 					join.LeftColumns, join.RightColumns = append(join.LeftColumns, l.Name), append(join.RightColumns, r.Name)
 					break
 				}

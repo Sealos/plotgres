@@ -334,6 +334,8 @@ func (b *compiler) joinColumns(part string, join *Join, left, right *catalog.Tab
 		}
 		if lok && rok && !joinable(b.catalog, l, r) {
 			b.fail(fmt.Sprintf("%s.right_columns[%d]", part, i), "has the type %s, which cannot be compared with %s", r.Type, l.Type)
+		} else if lok && rok && collationsConflict(l, r) {
+			b.fail(fmt.Sprintf("%s.right_columns[%d]", part, i), "has the collation %s, which cannot be compared with %s", r.Collation, l.Collation)
 		}
 		pairs = append(pairs, quoteIdentifier(join.LeftAlias)+"."+quoteIdentifier(join.LeftColumns[i])+
 			" = "+quoteIdentifier(join.Alias)+"."+quoteIdentifier(join.RightColumns[i]))

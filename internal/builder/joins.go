@@ -25,14 +25,53 @@ func joinable(c *catalog.Catalog, left, right catalog.Column) bool {
 	}
 }
 
-// isUnique reports whether at most one row of the table has given values in the
-// columns. The keys of a table with children do not cover the rows of its children.
-func isUnique(table *catalog.Table, columns []string) bool {
+// collationsConflict reports whether PostgreSQL would refuse to compare the columns,
+// because each has its own collation. The default of the database gives way to another.
+func collationsConflict(left, right catalog.Column) bool {
+	return left.Collation != "" && right.Collation != "" && left.Collation != right.Collation
+}
+
+// matchesOne reports whether a value of from can be equal to only one value of the
+// unique column key. The operator that PostgreSQL chooses for two types, or for two
+// collations, can find values equal that are different for the key.
+func matchesOne(c *catalog.Catalog, from, key catalog.Column) bool {
+	// The key is unique in its own collation. A deterministic one compares bytes, so
+	// it finds no more values equal than any other.
+	if from.NondeterministicCollation && from.Collation != key.Collation {
+		return false
+	}
+	f, k := columnType(c, from), columnType(c, key)
+	switch k.category { //nolint:exhaustive // The others have one way to compare.
+	case catalog.CategoryNumber:
+		// Compared as double precision, which rounds large and long numbers.
+		return !f.isFloat() || k.name != "bigint" && k.name != typeNumeric
+	case catalog.CategoryText:
+		// Compared as character, which ignores spaces at the end.
+		return f.name != typeCharacter || k.name != typeVarchar
+	case catalog.CategoryTimestamp:
+		// When clocks go forward, two times without a zone are the same one with it.
+		return f.name != typeTimestamptz || k.name == typeTimestamptz
+	default:
+		return true
+	}
+}
+
+// isUnique reports whether at most one row of the table matches a row of from, when
+// each of the columns is equal to the one of fromColumns at the same position. The keys
+// of a table with children do not cover the rows of its children.
+func isUnique(c *catalog.Catalog, table *catalog.Table, columns []string, from *catalog.Table, fromColumns []string) bool {
 	if table.HasChildren {
 		return false
 	}
+	var fixed []string // Columns with at most one value.
+	for i, name := range columns {
+		key, _ := findColumn(table, name)
+		if other, ok := findColumn(from, fromColumns[i]); ok && matchesOne(c, other, key) {
+			fixed = append(fixed, name)
+		}
+	}
 	covered := func(key []string) bool {
-		return len(key) > 0 && !slices.ContainsFunc(key, func(c string) bool { return !slices.Contains(columns, c) })
+		return len(key) > 0 && !slices.ContainsFunc(key, func(c string) bool { return !slices.Contains(fixed, c) })
 	}
 	return covered(table.PrimaryKey) || slices.ContainsFunc(table.Unique, covered)
 }
@@ -78,7 +117,7 @@ func SuggestJoins(c *catalog.Catalog, d Definition) []JoinSuggestion {
 		for i := range leftColumns {
 			l, lok := findColumn(from, leftColumns[i])
 			r, rok := findColumn(to, rightColumns[i])
-			if !lok || !rok || !joinable(c, l, r) {
+			if !lok || !rok || !joinable(c, l, r) || collationsConflict(l, r) {
 				return
 			}
 		}
@@ -88,7 +127,7 @@ func SuggestJoins(c *catalog.Catalog, d Definition) []JoinSuggestion {
 				LeftColumns: slices.Clone(leftColumns), RightColumns: slices.Clone(rightColumns),
 			},
 			ForeignKey:     key.Name,
-			MultipliesRows: !isUnique(to, rightColumns),
+			MultipliesRows: !isUnique(c, to, rightColumns, from, leftColumns),
 		})
 	}
 	for _, left := range uses {
@@ -164,23 +203,23 @@ func (b *compiler) warnings() []Warning {
 // multipliedBy returns an alias whose rows can repeat those of start, or nothing. The
 // walk does not go back to where it came from.
 func (b *compiler) multipliedBy(start, from string) string {
-	step := func(next string, columns []string) string {
+	step := func(next string, columns, startColumns []string) string {
 		if next == from {
 			return ""
 		}
-		if !isUnique(b.relations[next].table, columns) {
+		if !isUnique(b.catalog, b.relations[next].table, columns, b.relations[start].table, startColumns) {
 			return next
 		}
 		return b.multipliedBy(next, start)
 	}
 	if join := b.relations[start].join; join != nil {
-		if found := step(join.LeftAlias, join.LeftColumns); found != "" {
+		if found := step(join.LeftAlias, join.LeftColumns, join.RightColumns); found != "" {
 			return found
 		}
 	}
 	for _, join := range b.definition.Joins {
 		if join.LeftAlias == start {
-			if found := step(join.Alias, join.RightColumns); found != "" {
+			if found := step(join.Alias, join.RightColumns, join.LeftColumns); found != "" {
 				return found
 			}
 		}
