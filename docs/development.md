@@ -8,7 +8,7 @@ You need Docker, Make, Node 24 and [pnpm](https://pnpm.io/installation). Go is o
 make dev
 ```
 
-This starts PostgreSQL, the server and the web app. Open http://localhost:5173. Changes to the web app appear at once; restart the command after changing Go code. The Vite server forwards `/api`, `/healthz` and `/readyz` to the Go server on port 8080.
+This starts PostgreSQL, the server and the web app. Open http://localhost:5173. The server log shows the token that creates the first administrator. Changes to the web app appear at once; restart the command after changing Go code. The Vite server forwards `/api`, `/healthz` and `/readyz` to the Go server on port 8080.
 
 ## Commands
 
@@ -21,6 +21,8 @@ This starts PostgreSQL, the server and the web app. Open http://localhost:5173. 
 | `make test-unit` | Go tests that need no database |
 | `make test-integration` | All Go tests, including those that use PostgreSQL |
 | `make build` | Builds `bin/plotgres` with the web app inside |
+| `make e2e-up` | Runs Plotgres with sample data and accounts. See [end-to-end tests](#end-to-end-tests) |
+| `make e2e` | Runs the browser tests in a new environment |
 | `make smoke-test` | Builds the container image and tests it against a fresh PostgreSQL |
 | `make db-down` | Stops the development PostgreSQL and keeps its data |
 | `make clean` | Removes build output and every development container, volume and cache |
@@ -34,7 +36,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `PLOTGRES_DEV_PORT` | 8080 | Host port of the server |
 | `PLOTGRES_DEV_WEB_PORT` | 5173 | Port of the web app |
 | `PLOTGRES_DEV_DB_PORT` | 54329 | Host port of PostgreSQL |
-| `DOCKER_PREFIX` | `plotgres-dev` | Prefix of containers and volumes. Change it, and the three ports, to run two checkouts side by side |
+| `DOCKER_PREFIX` | `plotgres-dev` | Prefix of containers and volumes: lower-case letters, digits, hyphens and underscores, but not `_e2e` at the end. Change it, and the three ports, to run two checkouts side by side |
 | `JOBS` | 4 | Parallel jobs of `make check` |
 
 ## Layout
@@ -42,10 +44,13 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | Path | Contents |
 |---|---|
 | `cmd/plotgres` | The program: reads the configuration, connects the packages, runs the server or the health check |
+| `internal/auth` | Setup, sign-in, sessions and users |
 | `internal/config` | Environment variables and their validation |
 | `internal/store` | Metadata database: connection pool and migrations |
+| `internal/catalog` | What a connection's role can read: tables, columns, types, keys, and the cache of it |
 | `internal/server` | HTTP: routes, access policies, middleware, web app files |
 | `internal/testdb` | A database for each integration test |
+| `e2e` | End-to-end tests and the sample database |
 | `web` | React app, and the Go package that embeds its build |
 | `web/src/ui` | Core components: buttons, fields, dialogs, menus, states |
 | `web/src/shell` | Navigation, user menu and page header |
@@ -63,6 +68,7 @@ Each product area gets its own package under `internal`, for example `internal/c
 | `PLOTGRES_ENCRYPTION_KEY` or `PLOTGRES_ENCRYPTION_KEY_FILE` | required | 32 bytes in base64, or a file that contains them. Create with `openssl rand -base64 32` |
 | `PLOTGRES_LISTEN_ADDRESS` | `:8080` | Address and port to listen on |
 | `PLOTGRES_TRUSTED_PROXIES` | none | Comma-separated addresses or networks whose `X-Forwarded-For` header is believed |
+| `PLOTGRES_PUBLIC_URL` | none | Address where people open Plotgres, for example `https://plotgres.example.com`. Required to use plain `http://`, and behind a proxy that changes the `Host` header |
 | `PLOTGRES_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 
 Hold secrets in `config.Secret`, which prints as `[redacted]`.
@@ -80,17 +86,38 @@ server.Route{
 }
 ```
 
-- `Access` is required: `Public`, `SignedIn`, `Editor` or `Administrator`. The server refuses to start if a route has none, so the integration tests fail too. Until authentication exists, every policy except `Public` answers 401.
+- `Access` is required: `Public`, `SignedIn`, `Editor` or `Administrator`. The server refuses to start if a route has none, so the integration tests fail too. Without a session they answer 401, and with a role that is too low 403.
 - A role is only the first check. Handlers still check the access level on the connection, as described in the [domain model](domain-model.md#permissions).
+- `server.CurrentUser(r.Context())` is the user who sent the request. It panics on a `Public` route, which has no user.
+- Use `store.InTx` for transactions. It works the same whatever isolation level the database defaults to.
+- `GET` handlers must not change anything. Every other method is refused with 403 when it comes from another site, and with 415 unless its content type is `application/json`, even without a body.
+- Read the body with `server.ReadJSON`, and answer errors with `server.WriteFailure`. Return a `server.APIError` for expected ones. For any other, it logs the cause and hides it from the client. Start other log entries with `server.RequestAttrs`.
 - Answer with `server.WriteJSON` and `server.WriteError`, so that all errors look the same: `{"error": {"code", "message", "request_id"}}`.
 - During startup, routes under `/api` answer 503 until the migrations finish, so handlers can rely on the schema. Known paths called with another method answer 405.
-- Request bodies are limited to 1 MiB and 30 seconds. A response can last as long as it needs, but each write must finish within 30 seconds. Flush streams with `http.NewResponseController`.
+- Request bodies are limited to 1 MiB, or 16 KiB on `Public` routes, and 30 seconds. The server keeps at most 2,000 connections open. To accept another, it closes the one that has been idle longest. If all have a request in progress, new ones wait. A response can last as long as it needs, but each write must finish within 30 seconds. Flush streams with `http.NewResponseController`.
 - A request that was cut off is logged as `request aborted`, without a status.
 - Logs contain the route pattern, not the path, because paths can contain secrets such as share tokens. Do not log query strings, bodies or credentials.
 
+## Users and sessions
+
+[ADR 7](adr/0007-authentication.md) has the reasons. What it leaves open is set in `internal/auth`:
+
+- A session ends after 7 days without use, and 30 days after signing in. Changing a role applies to the next request.
+- At most 2 passwords are hashed at once, in each instance. Others wait up to 20 seconds, then get 503.
+- After 20 failed attempts from one address (one /64 network for IPv6), further ones are refused with 429 for a time that doubles from 1 second to 1 minute. One address can have 100 attempts in progress, or one after too many failures. In total, 1,000 can be in progress; more get 503. Many fresh addresses together can still fill that limit, so nobody can sign in until their attempts end. People who are signed in are not affected. After 5 failures on one account, from anywhere, attempts on it are not refused but wait first, from half a second to 8 seconds. Failures are forgotten after 15 minutes without an attempt. Each instance counts separately, in memory. An attacker with very many addresses can still guess in parallel and keep the hashing busy, because stopping that would also lock people out.
+- Behind a reverse proxy, set `PLOTGRES_TRUSTED_PROXIES`. Otherwise everyone shares the proxy's address, and one attacker can block sign-in for all.
+- Events such as failed sign-ins are in the server log. They identify users by id, and never contain the email that was tried.
+
+To call the API with curl, sign in and send the cookie back. curl sends no `Origin`, so it is not taken for another site:
+
+```sh
+curl -c cookies -H 'Content-Type: application/json' -d '{"email": "...", "password": "..."}' localhost:8080/api/session
+curl -b cookies localhost:8080/api/account
+```
+
 ## Add a migration
 
-Add the next numbered file to `internal/store/migrations`, for example `0002_create_users.sql`.
+Add the next numbered file to `internal/store/migrations`, for example `0003_create_connections.sql`.
 
 - Each file runs in its own transaction, so it must not contain `BEGIN`, `COMMIT` or statements that cannot run in a transaction, such as `CREATE INDEX CONCURRENTLY`.
 - A migration has no time limit, except that it fails after waiting 60 seconds for a table lock.
@@ -101,6 +128,61 @@ Add the next numbered file to `internal/store/migrations`, for example `0002_cre
 ## Tests
 
 Files that need PostgreSQL start with `//go:build integration`. Call `testdb.New(t)` to get the URL of an empty database that is dropped when the test ends. Such tests can use `t.Parallel()`.
+
+## End-to-end tests
+
+New screens and endpoints come with end-to-end tests. They run the production image with a real PostgreSQL, in Chrome, and nothing in Plotgres is mocked. CI runs them on every pull request. `make check` does not, so run `make e2e` too before pushing.
+
+| Command | What it does |
+|---|---|
+| `make e2e-up` | Builds and starts everything from nothing, then prints the address, one account per role and the logins of the sample database. Ctrl-C removes everything |
+| `make e2e-up DEV=1` | The same, with the web app from Vite, so that changes to it appear at once. Restart after changing Go code. Other values of `DEV` do nothing |
+| `make e2e` | Starts a new environment, runs the tests in it and removes it |
+| `make e2e-ui` | The same, in the interactive test runner. It also takes `DEV=1` |
+| `make e2e-test` | Runs the tests against a running `make e2e-up`. Give both the same variables |
+| `make e2e-down` | Removes the containers of an environment that was killed before it could clean up. A Vite server started with `DEV=1` must be stopped by hand |
+
+`ARGS` goes to Playwright: `make e2e ARGS='tests/session.spec.ts --headed'`. The tests use the installed Google Chrome, and Playwright's own Chromium when `CI` is set.
+
+To run several environments at the same time, give each its own `DOCKER_PREFIX` and ports: `E2E_PORT` (8090), `E2E_DB_PORT` (54339) and, with `DEV=1`, `E2E_WEB_PORT` (5183). `E2E_IMAGE` runs an existing image instead of building one.
+
+### Results
+
+`e2e/test-results/<DOCKER_PREFIX>` has the results of the last run. For each failed test, `failures` has a trace, a screenshot and the server log from that time. `report` is the same as a web page. In CI, the artifact `e2e` has them if a test failed, even if it passed when repeated. A test that passes only when repeated is reported as flaky: find the cause.
+
+### Add a test
+
+```ts
+import { expect, screenshot, test } from "../fixtures.ts";
+
+test.describe("as a viewer", () => {
+  test.use({ role: "viewer" }); // page and request are signed in. Leave it out to be signed out.
+
+  test("the start page shows the status", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.getByRole("status")).toContainText("Ready");
+    await screenshot(page, "status");
+  });
+});
+```
+
+- Tests run in parallel, in any order, on one server. Create what the test changes, with a unique name, and do not rely on lists being empty.
+- Tests of the same role share a session. A test that signs out or changes a password starts its own with `signIn`.
+- Select by role, label or text, and wait with `expect(...)`. Lint refuses CSS selectors and fixed waits.
+- Console errors, uncaught exceptions and violations of the content security policy fail the test. If one is part of the test, use `browserErrors.expect(/status of 401/)`.
+- `screenshot(page, name)` saves a light and a dark version in `e2e/test-results/<DOCKER_PREFIX>/screenshots`, which can be given to `scripts/publish-screenshots.sh`.
+- After 20 failed sign-ins from one address the server refuses more for a while. A test that fails to sign in on purpose sends an `X-Forwarded-For` header with a random address, as in `session.spec.ts`.
+
+### Sample database
+
+`e2e/sample/shop.sql` creates `shop`, a fictional shop with data from July 2024 to June 2026. It is the same on every run, so tests can compare exact values, but "the last 30 days" is empty. Plotgres reaches it at host `postgres`, with or without TLS. `reader` can only read, `writer` can also write, and neither can read `salaries`.
+
+- `customers`, `products`, `orders` and `order_lines` are linked by foreign keys. `customers.referred_by` points to its own table, and `warehouse.returns` has a composite key.
+- `events` has 500,000 rows, with a `session_id` too large for a JavaScript number. All events of a session have the same customer, or none.
+- `monthly_sales` is a materialized view, and `"Kundenwünsche 2025"` has names that need quotes.
+- Some `orders.note` contain HTML, line breaks or a spreadsheet formula.
+
+Never use `now()` or `random()` there. Changing existing data can break tests that compare values.
 
 ## Web app
 

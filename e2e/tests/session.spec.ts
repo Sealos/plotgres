@@ -1,0 +1,61 @@
+import { randomInt, randomUUID } from "node:crypto";
+
+import type { Page } from "@playwright/test";
+
+import { accounts } from "../environment.ts";
+import { expect, test } from "../fixtures.ts";
+
+// Sent by the page itself, so that the browser applies its rules for cookies and origins.
+function send(page: Page, method: string, path: string, data?: unknown) {
+  return page.evaluate(
+    async ([method, path, body]) => {
+      const response = await fetch(path, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        ...(body === undefined ? {} : { body }),
+      });
+      return response.status;
+    },
+    [method, path, data === undefined ? undefined : JSON.stringify(data)] as const,
+  );
+}
+
+test("a person signs in and out", async ({ page, browserErrors }) => {
+  browserErrors.expect(/status of 401/);
+  const { email, name, password } = accounts.viewer;
+  await page.goto("/");
+  expect(await send(page, "GET", "/api/account")).toBe(401);
+
+  expect(await send(page, "POST", "/api/session", { email, password })).toBe(200);
+  expect(await send(page, "GET", "/api/account")).toBe(200);
+  await page.reload();
+  expect(await (await page.request.get("/api/account")).json()).toMatchObject({ email, name, role: "viewer" });
+
+  const cookies = await page.context().cookies();
+  expect(await send(page, "DELETE", "/api/session")).toBe(204);
+  expect(await page.context().cookies()).toEqual([]);
+  // The session itself has ended, not only the cookie.
+  await page.context().addCookies(cookies);
+  expect(await send(page, "GET", "/api/account")).toBe(401);
+});
+
+test.describe("a failed sign-in", () => {
+  test.use({ role: "administrator" });
+
+  test("does not tell whether the account exists", async ({ request }) => {
+    const known = `${randomUUID()}@example.com`;
+    const user = { email: known, name: "New user", role: "viewer", password: "made-up password" };
+    expect((await request.post("/api/users", { data: user })).status()).toBe(201);
+
+    // The server refuses an address after many failures, so each run has its own.
+    const headers = { "X-Forwarded-For": `198.18.${String(randomInt(256))}.${String(randomInt(256))}` };
+    const answers = [];
+    for (const email of [known, `${randomUUID()}@example.com`]) {
+      const response = await request.post("/api/session", { headers, data: { email, password: "wrong" } });
+      const { error } = (await response.json()) as { error: { code: string; message: string } };
+      answers.push({ status: response.status(), code: error.code, message: error.message });
+    }
+    expect(answers[0]).toMatchObject({ status: 401, code: "invalid_credentials" });
+    expect(answers[1]).toEqual(answers[0]);
+  });
+});

@@ -4,6 +4,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -11,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -66,11 +68,17 @@ func TestServerLifecycle(t *testing.T) {
 // start runs the server until ctx ends, and returns once it listens.
 func start(ctx context.Context, t *testing.T, databaseURL string) (status func(path string) int, stopped <-chan error) {
 	t.Helper()
+	return startLogging(ctx, t, databaseURL, io.Discard)
+}
+
+// startLogging also copies the log to sink.
+func startLogging(ctx context.Context, t *testing.T, databaseURL string, sink io.Writer) (status func(path string) int, stopped <-chan error) {
+	t.Helper()
 	logs, logWriter := io.Pipe()
 	result := make(chan error, 1)
 	getenv := environment(t, databaseURL)
 	go func() {
-		err := run(ctx, nil, getenv, logWriter)
+		err := run(ctx, nil, getenv, io.MultiWriter(sink, logWriter))
 		_ = logWriter.Close()
 		result <- err
 	}()
@@ -149,6 +157,84 @@ func TestServerAnswersWhileMigrating(t *testing.T) {
 	if err := <-stopped; err != nil {
 		t.Errorf("shutdown: %v", err)
 	}
+}
+
+func TestReadyOnlyOnceTheSetupTokenIsLogged(t *testing.T) {
+	databaseURL := testdb.New(t)
+	// Migrates, then stops.
+	ctx, stop := context.WithCancel(t.Context())
+	status, stopped := start(ctx, t, databaseURL)
+	awaitReady(t, status)
+	stop()
+	if err := <-stopped; err != nil {
+		t.Fatal(err)
+	}
+
+	conn, err := pgx.Connect(t.Context(), databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(context.Background()) }()
+	tx, err := conn.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(t.Context(), "SELECT FROM plotgres.instance_settings FOR UPDATE"); err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop = context.WithCancel(t.Context())
+	defer stop()
+	logs := &lockedBuffer{}
+	status, stopped = startLogging(ctx, t, databaseURL, logs)
+	// The migrations are done once the server waits for the settings.
+	const waiting = `SELECT EXISTS (SELECT FROM pg_stat_activity WHERE datname = current_database()
+		AND wait_event_type = 'Lock' AND query LIKE '%instance_settings%')`
+	for blocked, deadline := false, time.Now().Add(30*time.Second); !blocked; time.Sleep(10 * time.Millisecond) {
+		// The transaction sees one snapshot of the activity unless it is cleared.
+		if _, err := tx.Exec(t.Context(), "SELECT pg_stat_clear_snapshot()"); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.QueryRow(t.Context(), waiting).Scan(&blocked); err != nil {
+			t.Fatal(err)
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the server did not prepare the setup")
+		}
+	}
+	if got := status("/readyz"); got != http.StatusServiceUnavailable {
+		t.Errorf("/readyz = %d before the setup token exists", got)
+	}
+	if strings.Contains(logs.String(), "setup_token") {
+		t.Error("the token was logged before it was stored")
+	}
+	if err := tx.Rollback(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	awaitReady(t, status)
+	if !strings.Contains(logs.String(), `"setup_token":"`) {
+		t.Error("ready without a setup token in the log")
+	}
+	stop()
+	if err := <-stopped; err != nil {
+		t.Errorf("shutdown: %v", err)
+	}
+}
+
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }
 
 func TestStoppingWhileMigratingIsNotAFailure(t *testing.T) {
