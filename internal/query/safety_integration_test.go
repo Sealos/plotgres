@@ -211,6 +211,9 @@ func TestStatementTimeout(t *testing.T) {
 	t.Parallel()
 	d := newDatabase(t)
 	m := newManager(t, nil)
+	// It also applies to each statement that prepares the execution, so it must be
+	// long enough for those on a busy machine.
+	const timeout = time.Second
 	for _, sql := range []string{
 		"SELECT pg_sleep(60)",
 		// The timer of the running statement must not be affected.
@@ -218,9 +221,10 @@ func TestStatementTimeout(t *testing.T) {
 		"DO $$ BEGIN SET statement_timeout = 0; PERFORM pg_sleep(60); END $$",
 	} {
 		r := d.request(sql)
-		r.Connection.StatementTimeout = 300 * time.Millisecond
+		r.Connection.StatementTimeout = timeout
 		_, summary, err := execute(t, m, r)
-		if !errors.Is(err, ErrTimedOut) || sqlState(err) != "57014" || summary.Duration > 5*time.Second {
+		// Later than this, Plotgres would have stopped the statement, not PostgreSQL.
+		if !errors.Is(err, ErrTimedOut) || sqlState(err) != "57014" || summary.Duration >= timeout+deadlineGrace {
 			t.Errorf("%s: %v after %s", sql, err, summary.Duration)
 		}
 		d.awaitNoneActive()

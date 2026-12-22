@@ -370,14 +370,15 @@ func TestSlowConnectTakesNothingFromTheQuery(t *testing.T) {
 	t.Parallel()
 	d := newDatabase(t)
 	d.exec("GRANT pg_read_server_files TO " + d.reader) // So that the check asks for the metadata system.
+	r := d.request("SELECT 1")
+	r.Connection.StatementTimeout = 2 * time.Second
 	m := newManager(t, func(o *Options) {
 		o.MetadataSystem = func(context.Context) (string, error) {
-			time.Sleep(deadlineGrace + time.Second)
+			// All the time that the query may take.
+			time.Sleep(r.Connection.StatementTimeout + deadlineGrace)
 			return "another server", nil
 		}
 	})
-	r := d.request("SELECT pg_sleep(0.5)")
-	r.Connection.StatementTimeout = time.Second
 	if _, _, err := execute(t, m, r); err != nil {
 		t.Errorf("error = %v", err)
 	}
@@ -424,13 +425,8 @@ func TestLimitsOnConcurrency(t *testing.T) {
 	_ = wait(t, firstDone)
 	fifth := d.request("SELECT 1")
 	fifth.Principal, fifth.Connection.ID = "c", "three"
-	var err error
-	for range 50 { // The slot is free once the session is reset.
-		if _, _, err = execute(t, m, fifth); err == nil {
-			break
-		}
-	}
-	if err != nil {
+	awaitSlots(t, m, 3) // The slot is free once the session is reset.
+	if _, _, err := execute(t, m, fifth); err != nil {
 		t.Errorf("after a slot became free: %v", err)
 	}
 }
@@ -638,9 +634,9 @@ func TestCheckCountsItsSession(t *testing.T) {
 	other := d.request("SELECT 1")
 	other.Connection.ID = "other"
 	value(t, m, other)
-	d.awaitNoneActive()
+	awaitSlots(t, m, 0)
 	value(t, m, d.request("SELECT 1"))
-	d.awaitNoneActive()
+	awaitSlots(t, m, 0)
 
 	open, used = nil, nil
 	if _, err := m.Check(t.Context(), d.conn); err != nil {
@@ -657,7 +653,7 @@ func TestCheckCountsItsSession(t *testing.T) {
 	third := d.request("SELECT 1")
 	third.Connection.ID = "third"
 	value(t, m, third)
-	d.awaitNoneActive()
+	awaitSlots(t, m, 0)
 	open = nil // Three sessions are idle, which is the total.
 	if _, err := m.Check(t.Context(), Connection{Target: d.conn.Target}); err != nil || !slices.Equal(open, []int{3}) {
 		t.Errorf("during the check of a new connection: %v open, %v", open, err)
@@ -714,7 +710,8 @@ func TestCloseEndsEverything(t *testing.T) {
 	d.await("a query", "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE state = 'active' AND application_name IN ('plotgres "+running.ID+"', 'plotgres "+queued.ID+"'))")
 	started := time.Now()
 	m.Close()
-	if elapsed := time.Since(started); elapsed > 3*time.Second {
+	// After this time, a server that ignored the cancel request would be given up.
+	if elapsed := time.Since(started); elapsed >= cancelTimeout {
 		t.Errorf("closing took %s", elapsed)
 	}
 	errs := []error{wait(t, done[0]), wait(t, done[1])}
