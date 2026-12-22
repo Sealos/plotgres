@@ -101,7 +101,7 @@ func TestLoadPreviousEncryptionKeys(t *testing.T) {
 }
 
 func TestLoadAllowedHosts(t *testing.T) {
-	cfg, err := Load(env(map[string]string{"PLOTGRES_ALLOWED_HOSTS": "db.internal, 10.1.2.3/8,::ffff:192.0.2.7,2001:db8::/32,db_2"}))
+	cfg, err := Load(env(map[string]string{"PLOTGRES_ALLOWED_HOSTS": "db.internal., 10.1.2.3/8,::ffff:192.0.2.7,2001:db8::/32,db_2"}))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -108,7 +108,7 @@ func (d *Dialer) Config(target Target) (*pgconn.Config, error) {
 		"sslcert='' sslkey='' sslrootcert='' sslcertmode=disable sslnegotiation=postgres connect_timeout=1 " +
 		"target_session_attrs=any min_protocol_version=3.0 max_protocol_version=3.0 channel_binding=prefer require_auth=''")
 	if err != nil {
-		return nil, errors.New("the environment of the server has PostgreSQL client settings that cannot be read, such as PGSERVICE; remove them")
+		return nil, InvalidError("the environment of the server has PostgreSQL client settings that cannot be read, such as PGSERVICE; remove them")
 	}
 	parsed.Host = target.Host
 	parsed.Port = target.Port

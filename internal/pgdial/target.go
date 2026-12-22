@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
-	"errors"
 	"net"
 	"net/netip"
 	"regexp"
@@ -50,22 +49,28 @@ func (t Target) Equal(other Target) bool {
 
 var hostName = regexp.MustCompile(`^[A-Za-z0-9_]([A-Za-z0-9_.-]*[A-Za-z0-9_])?\.?$`)
 
-// Validate returns an error that can be shown to the person who entered t.
+// InvalidError says what is wrong with the settings of a Target. It can be shown
+// to the person who entered them.
+type InvalidError string
+
+func (e InvalidError) Error() string { return string(e) }
+
+// Validate returns an InvalidError unless a connection to t can be tried.
 func (t Target) Validate() error {
 	address, err := netip.ParseAddr(t.Host)
 	switch {
 	case err == nil && address.Zone() != "":
-		return errors.New("the host cannot have an IPv6 zone")
+		return InvalidError("the host cannot have an IPv6 zone")
 	case err != nil && (len(t.Host) > 253 || !hostName.MatchString(t.Host)):
-		return errors.New("the host must be a host name or an IP address, without a port")
+		return InvalidError("the host must be a host name or an IP address, without a port")
 	case t.Port == 0:
-		return errors.New("the port must be from 1 to 65535")
+		return InvalidError("the port must be from 1 to 65535")
 	case t.Database == "":
-		return errors.New("the database is required")
+		return InvalidError("the database is required")
 	case t.Username == "":
-		return errors.New("the user is required")
+		return InvalidError("the user is required")
 	case strings.Contains(t.Database+t.Username+string(t.Password.Reveal()), "\x00"):
-		return errors.New("the database, user and password cannot contain a null character")
+		return InvalidError("the database, user and password cannot contain a null character")
 	}
 	_, err = t.tlsConfig()
 	return err
@@ -76,11 +81,11 @@ func (t Target) tlsConfig() (*tls.Config, error) {
 	case TLSDisable, TLSRequire:
 		// Ignoring the certificate would suggest a verification that does not happen.
 		if t.CACertificate != "" {
-			return nil, errors.New("a CA certificate needs the TLS mode verify-ca or verify-full")
+			return nil, InvalidError("a CA certificate needs the TLS mode verify-ca or verify-full")
 		}
 	case TLSVerifyCA, TLSVerifyFull:
 	default:
-		return nil, errors.New("the TLS mode must be disable, require, verify-ca or verify-full")
+		return nil, InvalidError("the TLS mode must be disable, require, verify-ca or verify-full")
 	}
 	if t.TLSMode == TLSDisable {
 		return nil, nil
@@ -90,7 +95,7 @@ func (t Target) tlsConfig() (*tls.Config, error) {
 	if t.CACertificate != "" {
 		cfg.RootCAs = x509.NewCertPool()
 		if !cfg.RootCAs.AppendCertsFromPEM([]byte(t.CACertificate)) {
-			return nil, errors.New("the CA certificate must be in PEM form")
+			return nil, InvalidError("the CA certificate must be in PEM form")
 		}
 	}
 	switch t.TLSMode {

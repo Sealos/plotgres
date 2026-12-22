@@ -198,7 +198,8 @@ func allowedHosts(getenv func(string) string) (names []string, networks []netip.
 		return nil, nil, nil
 	}
 	for item := range strings.SplitSeq(value, ",") {
-		item = strings.TrimSpace(item)
+		// The dot at the end of an absolute name makes no difference.
+		item = strings.TrimSuffix(strings.TrimSpace(item), ".")
 		network, ok := parseNetwork(item)
 		switch {
 		case ok:

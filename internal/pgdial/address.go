@@ -3,6 +3,7 @@ package pgdial
 import (
 	"encoding/binary"
 	"net/netip"
+	"slices"
 )
 
 // refusedNetworks can never hold a database, but do hold services that trust
@@ -30,17 +31,29 @@ func parsePrefixes(values ...string) []netip.Prefix {
 // refused reports whether address, or an IPv4 address it stands for, is one that
 // no configuration can allow.
 func refused(address netip.Addr) bool {
-	for _, form := range append(embeddedIPv4(address), address.WithZone("").Unmap()) {
-		for _, network := range refusedNetworks {
-			if network.Contains(form) {
-				return true
-			}
+	if inRefusedNetwork(address.WithZone("").Unmap()) {
+		return true
+	}
+	// With several possible places for the address, those that hold no address
+	// give 0.0.0.x. That counts only if no place holds one.
+	forms := embeddedIPv4(address)
+	empty := 0
+	for _, form := range forms {
+		if thisNetwork.Contains(form) {
+			empty++
+		} else if inRefusedNetwork(form) {
+			return true
 		}
 	}
-	return false
+	return empty > 0 && empty == len(forms)
+}
+
+func inRefusedNetwork(address netip.Addr) bool {
+	return slices.ContainsFunc(refusedNetworks, func(n netip.Prefix) bool { return n.Contains(address) })
 }
 
 var (
+	thisNetwork    = netip.MustParsePrefix("0.0.0.0/8")
 	ipv4Compatible = netip.MustParsePrefix("::/96")
 	nat64          = netip.MustParsePrefix("64:ff9b::/96")
 	nat64Local     = netip.MustParsePrefix("64:ff9b:1::/48")
