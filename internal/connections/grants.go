@@ -138,6 +138,9 @@ func (s *Service) changeGrant(w http.ResponseWriter, r *http.Request, event stri
 			if err := access.RequireAdministrator(r.Context(), tx, server.CurrentUser(r.Context())); err != nil {
 				return err
 			}
+			if err := s.checkSession(tx, r); err != nil {
+				return err
+			}
 			return change(r.Context(), tx, connectionID, userID)
 		})
 	}

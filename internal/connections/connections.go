@@ -38,11 +38,15 @@ type Service struct {
 	keys    *secret.Keyring
 	queries *query.Manager
 	tests   *testLimiter
+	// checkSession refuses a request whose session ended after it was accepted, once
+	// the transaction has locked its user.
+	checkSession func(tx pgx.Tx, r *http.Request) error
 }
 
 // New returns a Service. It tells queries when a connection changes.
-func New(db *pgxpool.Pool, logger *slog.Logger, keys *secret.Keyring, queries *query.Manager) *Service {
-	return &Service{db: db, logger: logger, keys: keys, queries: queries, tests: newTestLimiter()}
+func New(db *pgxpool.Pool, logger *slog.Logger, keys *secret.Keyring, queries *query.Manager,
+	checkSession func(tx pgx.Tx, r *http.Request) error) *Service {
+	return &Service{db: db, logger: logger, keys: keys, queries: queries, tests: newTestLimiter(), checkSession: checkSession}
 }
 
 // Routes returns the endpoints of this package.

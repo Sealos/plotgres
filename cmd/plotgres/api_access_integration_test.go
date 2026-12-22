@@ -316,20 +316,34 @@ func TestConnectionsOfAUser(t *testing.T) {
 	}
 }
 
-// A request that was accepted before its administrator lost the role must not
-// change who may use a connection afterwards.
-func TestAccessChangesOfADemotedAdministrator(t *testing.T) {
+// A request that was accepted before its administrator lost the role or the session
+// must not change who may use a connection afterwards.
+func TestAccessChangesOfAFormerAdministrator(t *testing.T) {
 	t.Parallel()
 	a := newAPI(t)
 	other := connectLike(t, a.metadata)
-	for _, method := range []string{http.MethodPut, http.MethodDelete} {
+	const demote = "UPDATE plotgres.users SET role = 'viewer' WHERE id = $1"
+	// As whoever ends sessions does, with the user locked first.
+	const endSessions = `WITH locked AS MATERIALIZED (SELECT id FROM plotgres.users WHERE id = $1 FOR UPDATE)
+		DELETE FROM plotgres.sessions WHERE user_id IN (SELECT id FROM locked)`
+	for _, test := range []struct {
+		method, end string
+		status      int
+		code        string
+	}{
+		{http.MethodPut, demote, http.StatusForbidden, "forbidden"},
+		{http.MethodDelete, demote, http.StatusForbidden, "forbidden"},
+		{http.MethodPut, endSessions, http.StatusUnauthorized, "sign_in_required"},
+		{http.MethodDelete, endSessions, http.StatusUnauthorized, "sign_in_required"},
+	} {
+		method := test.method
 		connection, former, user := a.connection(), a.person("Former", server.RoleAdministrator), a.person("User", server.RoleEditor)
 		a.grant(connection, user, access.View)
 		tx, err := other.Begin(t.Context())
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := tx.Exec(t.Context(), "UPDATE plotgres.users SET role = 'viewer' WHERE id = $1", former.id); err != nil {
+		if _, err := tx.Exec(t.Context(), test.end, former.id); err != nil {
 			t.Fatal(err)
 		}
 		done := make(chan answer, 1)
@@ -343,7 +357,7 @@ func TestAccessChangesOfADemotedAdministrator(t *testing.T) {
 		if err := tx.Commit(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		(<-done).wantError(http.StatusForbidden, "forbidden")
+		(<-done).wantError(test.status, test.code)
 		level := scan[string](t, a.metadata, "SELECT access FROM plotgres.connection_grants WHERE user_id = $1", user.id)
 		if level != "view" {
 			t.Errorf("%s changed the access to %s", method, level)
