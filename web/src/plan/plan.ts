@@ -279,10 +279,31 @@ function stopsReading(node: Json, child: Json): boolean {
   return type === "Limit" || type === "Merge Join";
 }
 
+/**
+ * How much is read of a query in WITH. It is listed below the top step of the query
+ * around it, but computed as far as the steps that read it ask for.
+ */
+function readingOfNamed(name: string, top: Json, reads: Reading, verbose: boolean): Reading {
+  const readers = (node: Json, own: Reading): readonly Reading[] =>
+    textIn(node, "Node Type") === "CTE Scan" && textIn(node, "CTE Name") === name
+      ? [own]
+      : childrenOf(node).flatMap((child) => (readsNamed(child, name) ? readers(child, readingOf(node, child, own, verbose)) : []));
+  const found = readers(top, reads);
+  return found.includes("all") ? "all" : found.length === 0 || found.includes("maybe all") ? "maybe all" : "part";
+}
+
+const readsNamed = (node: Json, name: string): boolean =>
+  (textIn(node, "Node Type") === "CTE Scan" && textIn(node, "CTE Name") === name) ||
+  childrenOf(node).some((child) => readsNamed(child, name));
+
 /** What a step reads of one of those below it. `reads` is what is read of the step itself. */
 function readingOf(node: Json, child: Json, reads: Reading, verbose: boolean): Reading {
+  const named = namedQuery(child);
+  if (named !== undefined) {
+    return readingOfNamed(named, node, reads, verbose);
+  }
   const subquery = textIn(child, "Subplan Name")?.replace(/ \(returns .*$/, "");
-  if (subquery !== undefined && namedQuery(child) === undefined) {
+  if (subquery !== undefined) {
     return readingOfSubquery(node, child, subquery, verbose);
   }
   if (stopsReading(node, child)) {
