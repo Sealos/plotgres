@@ -92,10 +92,13 @@ export const categoryNames: Record<TypeCategory, string> = {
   other: "other",
 };
 
+/** A key inside of JSON can be an empty text. */
+export const keyName = (key: string) => (key === "" ? "(empty)" : key);
+
 /** The value, and its table if the question has several. */
 export function fieldName({ alias, column, json_path }: Field, definition: Pick<Definition, "joins">): string {
   const table = definition.joins.length > 0 ? `${alias}.` : "";
-  return [`${table}${column}`, ...json_path].join(" › ");
+  return [`${table}${column}`, ...json_path.map(keyName)].join(" › ");
 }
 
 export function columnName(column: Column, definition: Pick<Definition, "joins">, category: TypeCategory): string {

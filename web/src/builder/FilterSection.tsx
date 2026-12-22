@@ -10,7 +10,7 @@ import { columnGroups, fieldOf } from "./fields";
 import { FieldSettings } from "./FieldSettings";
 import { Item, Section } from "./Item";
 import { Operands } from "./Operands";
-import { fieldName, filterName, filterValue, operatorName } from "./words";
+import { fieldName, filterName, filterValue, keyName, operatorName } from "./words";
 
 const firstOperators: Partial<Record<TypeCategory, Operator>> = {
   text: "contains",
@@ -160,7 +160,7 @@ function ParameterSettings({ filter, option, change }: { filter: Filter; option:
     const fitting = /[T ]\d/.test(value) && types.includes("timestamp") ? "timestamp" : type;
     onDeclarationsChange([
       ...declarations,
-      { name, label: filter.json_path.at(-1) ?? filter.column, type: fitting, defaultValue: value === "" ? null : value, required: false },
+      { name, label: keyName(filter.json_path.at(-1) ?? filter.column), type: fitting, defaultValue: value === "" ? null : value, required: false },
     ]);
     change({ parameter: name, operands: [] });
   };
