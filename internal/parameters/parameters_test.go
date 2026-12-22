@@ -232,13 +232,16 @@ func TestSizeIsLimited(t *testing.T) {
 		runtime.ReadMemStats(&after)
 		return after.TotalAlloc - before.TotalAlloc
 	}
-	used := allocated(func() {
-		if _, err := Parse(places(16_000)); code(err) != "invalid_placeholder" || !strings.Contains(err.Error(), "1000 places") {
-			t.Errorf("too many places: %v", err)
-		}
-	})
-	if used > 1<<20 {
-		t.Errorf("refusing the places took %d bytes", used)
+	refuse := func(sql string) uint64 {
+		return allocated(func() {
+			if _, err := Parse(sql); code(err) != "invalid_placeholder" || !strings.Contains(err.Error(), "1000 places") {
+				t.Errorf("too many places: %v", err)
+			}
+		})
+	}
+	// Compared and not absolute, because the race detector makes Go use more memory.
+	if few, many := refuse(places(maxPlaces+1)), refuse(places(16_000)); many > 3*few {
+		t.Errorf("refusing 16000 places took %d bytes, and %d places %d", many, maxPlaces+1, few)
 	}
 
 	template, err := Parse(places(maxPlaces))
@@ -250,7 +253,7 @@ func TestSizeIsLimited(t *testing.T) {
 	if _, err := template.Bind(declared, Values{"a": &fits}); err != nil {
 		t.Errorf("the largest value: %v", err)
 	}
-	used = allocated(func() {
+	used := allocated(func() {
 		if _, err := template.Bind(declared, Values{"a": &tooLong}); code(err) != "parameter_values_too_large" || !strings.Contains(err.Error(), "1000000 bytes") {
 			t.Errorf("too large a value: %v", err)
 		}
