@@ -1,8 +1,8 @@
 // Package catalog describes what a PostgreSQL role can read: schemas, tables,
 // columns, types and the keys that connect them.
 //
-// Load reads the whole description from pg_catalog in three statements. It never
-// counts, samples or locks tables. LoadMaterializedView and LoadJSONKeys answer
+// Load reads the whole description from pg_catalog in three statements and one
+// snapshot. It never counts, samples or locks tables. LoadMaterializedView and LoadJSONKeys answer
 // about one object and run on request. Cache keeps one Catalog per connection.
 //
 // A Catalog encodes to the JSON the API returns. Fields marked optional are left
@@ -27,8 +27,9 @@
 //	        "nullable": true,                 optional
 //	        "comment": "..."                  optional
 //	      }],
+//	      "has_children": true,               optional: see Table
 //	      "primary_key": ["id"],              optional
-//	      "unique": [["code", "region"]],     optional
+//	      "unique": [["code", "region"]],     optional; nulls can repeat
 //	      "foreign_keys": [{                  optional
 //	        "name": "orders_customer_fkey",
 //	        "columns": ["customer_id"],
@@ -95,11 +96,16 @@ type Schema struct {
 
 // Table is anything that can be selected from. EstimatedRows is the planner's
 // estimate, or nil when PostgreSQL has none.
+//
+// HasChildren means that other tables inherit from this one. Selecting from it also
+// returns their rows, for which its keys do not hold: a value of the primary key can
+// appear more than once, and a join along a foreign key to it can multiply rows.
 type Table struct {
 	Name          string       `json:"name"`
 	Kind          Kind         `json:"kind"`
 	Comment       string       `json:"comment,omitempty"`
 	EstimatedRows *int64       `json:"estimated_rows,omitempty"`
+	HasChildren   bool         `json:"has_children,omitempty"`
 	Columns       []Column     `json:"columns"`
 	PrimaryKey    []string     `json:"primary_key,omitempty"`
 	Unique        [][]string   `json:"unique,omitempty"`

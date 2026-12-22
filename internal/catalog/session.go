@@ -1,0 +1,94 @@
+package catalog
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
+)
+
+const (
+	// catalogSettings protects statements on the system catalogs. Otherwise a role
+	// that may create objects in a schema of the search_path could define an operator
+	// such as !~ (name, name), which PostgreSQL would prefer to its own !~ (name, text)
+	// and run with our privileges.
+	catalogSettings = "SET LOCAL search_path = pg_catalog, pg_temp"
+
+	// dataSettings limits each statement to five seconds, unless the limit is already
+	// lower. The search_path stays, because functions in a view can depend on it.
+	dataSettings = `
+		SELECT pg_catalog.set_config('statement_timeout', '5000', true)
+		FROM pg_catalog.pg_settings
+		WHERE name OPERATOR(pg_catalog.=) 'statement_timeout' AND (
+			setting::pg_catalog.int8 OPERATOR(pg_catalog.=) 0::pg_catalog.int8
+			OR setting::pg_catalog.int8 OPERATOR(pg_catalog.>) 5000::pg_catalog.int8
+		)`
+)
+
+// readOnly runs fn where nothing can be written, with settings that end with it.
+// Reading a view or a table with row-level security runs functions that other
+// database users chose, with the privileges of the connection's role.
+//
+// In a transaction of the caller it uses a savepoint: rolling back to it restores
+// every setting, and the transaction survives an error. PostgreSQL does not allow
+// going back to read-write inside a savepoint. Without a transaction it uses its
+// own, with one snapshot for all statements.
+func readOnly(ctx context.Context, conn *pgconn.PgConn, settings string, fn func() error) (err error) {
+	begin, end := "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY", "ROLLBACK"
+	if conn.TxStatus() != 'I' {
+		begin = "SAVEPOINT plotgres_catalog; SET LOCAL transaction_read_only = on"
+		end = "ROLLBACK TO SAVEPOINT plotgres_catalog; RELEASE SAVEPOINT plotgres_catalog"
+	}
+	defer func() {
+		if conn.IsClosed() {
+			return
+		}
+		// Also when the caller has given up: the transaction must not stay open.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if _, endErr := conn.Exec(ctx, end).ReadAll(); endErr != nil && err == nil {
+			err = fmt.Errorf("end the read-only transaction: %w", endErr)
+		}
+	}()
+	if _, err := conn.Exec(ctx, begin+"; "+settings).ReadAll(); err != nil {
+		return fmt.Errorf("begin a read-only transaction: %w", err)
+	}
+	return fn()
+}
+
+// readCatalog runs a statement and calls fn after scanning each row into targets.
+func readCatalog(
+	ctx context.Context, conn *pgconn.PgConn, sql string, targets []any, fn func() error, args ...any,
+) error {
+	rows, err := query(ctx, conn, sql, args...)
+	if err != nil {
+		return err
+	}
+	_, err = pgx.ForEachRow(rows, targets, fn)
+	return err
+}
+
+// query runs a statement without naming it, as docs/adr/0005 requires.
+func query(ctx context.Context, conn *pgconn.PgConn, sql string, args ...any) (pgx.Rows, error) {
+	types := pgtype.NewMap()
+	values := make([][]byte, len(args))
+	for i, arg := range args {
+		oid := uint32(pgtype.TextOID)
+		switch arg.(type) {
+		case []uint32:
+			oid = pgtype.OIDArrayOID
+		case []string:
+			oid = pgtype.TextArrayOID
+		}
+		value, err := types.Encode(oid, pgx.TextFormatCode, arg, nil)
+		if err != nil {
+			return nil, fmt.Errorf("encode a query argument: %w", err)
+		}
+		values[i] = value
+	}
+	result := conn.ExecParams(ctx, sql, values, nil, nil, []int16{pgx.BinaryFormatCode})
+	return pgx.RowsFromResultReader(types, result), nil
+}

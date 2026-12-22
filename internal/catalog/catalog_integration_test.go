@@ -592,60 +592,26 @@ func TestEstimatedRows(t *testing.T) {
 	})
 }
 
-// Objects can disappear between and during the statements of a load.
-func TestObjectsDroppedDuringLoading(t *testing.T) {
+// In a transaction of the caller, each statement of a load can see a newer state.
+func TestObjectsDroppedBetweenStatements(t *testing.T) {
 	t.Parallel()
 	conn, databaseURL := database(t, "CREATE TABLE stays (id integer PRIMARY KEY);")
 
-	// Between the statements, deterministically.
+	other := connect(t, databaseURL)
 	exec(t, conn, `
 		CREATE TYPE mood AS ENUM ('good');
 		CREATE TABLE goes (id mood PRIMARY KEY, stays_id integer REFERENCES stays);`)
-	l := loader{
-		conn: conn.PgConn(), limit: maxCatalogBytes, catalog: &Catalog{Types: map[uint32]Type{}},
-		locations: map[uint32]location{}, strings: map[string]string{},
-	}
+	exec(t, conn, "BEGIN; SET LOCAL search_path = pg_catalog")
+	l := newLoader(conn.PgConn(), maxCatalogBytes)
 	if err := l.relations(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	exec(t, conn, "DROP TABLE goes; DROP TYPE mood")
+	exec(t, other, "DROP TABLE public.goes; DROP TYPE public.mood")
 	if err := errors.Join(l.types(t.Context()), l.constraints(t.Context())); err != nil {
 		t.Fatal(err)
 	}
 	goes := find(t, l.catalog, "public", "goes")
 	equal(t, "category of a dropped type", l.catalog.Types[goes.Columns[0].TypeOID].Category, CategoryOther)
-
-	// During them, by chance.
-	ctx, cancel := context.WithTimeout(t.Context(), 1500*time.Millisecond)
-	defer cancel()
-	churned := make(chan error, 1)
-	churn := connect(t, databaseURL)
-	go func() {
-		for ctx.Err() == nil {
-			_, err := churn.PgConn().Exec(context.WithoutCancel(ctx), `
-				CREATE TYPE mood AS ENUM ('good');
-				CREATE TABLE parent (id mood PRIMARY KEY, n integer) PARTITION BY LIST (id);
-				CREATE TABLE child PARTITION OF parent FOR VALUES IN ('good');
-				CREATE MATERIALIZED VIEW view AS SELECT * FROM parent;
-				ALTER TABLE parent DROP COLUMN n CASCADE;
-				DROP TABLE parent CASCADE; DROP TYPE mood;`).ReadAll()
-			if err != nil {
-				churned <- err
-				return
-			}
-		}
-		churned <- nil
-	}()
-	for ctx.Err() == nil {
-		find(t, mustLoad(t, conn), "public", "stays")
-		_, err := LoadMaterializedView(t.Context(), conn.PgConn(), "public", "view")
-		if err != nil && !errors.Is(err, ErrNotFound) {
-			t.Fatal(err)
-		}
-	}
-	if err := <-churned; err != nil {
-		t.Fatal(err)
-	}
 }
 
 // A long ALTER TABLE must not make the schema browser hang.
@@ -685,21 +651,21 @@ func TestTruncation(t *testing.T) {
 		CREATE SCHEMA z;
 		COMMENT ON TABLE a IS '`+strings.Repeat("x", 1000)+`'; -- Smaller tables after it must not fill the gap.`)
 	full := mustLoad(t, conn)
-	for limit := 0; limit < full.size; limit += 20 {
+	for limit := 0; limit < 2*full.size; limit += 20 {
 		c, err := load(t.Context(), conn.PgConn(), limit)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !c.Truncated || c.size > limit {
+		if limit < full.size && !c.Truncated || c.size > limit {
 			t.Fatalf("limit %d: truncated = %v, size = %d", limit, c.Truncated, c.size)
 		}
 		if names := tableNames(c); !slices.Equal(names, tableNames(full)[:len(names)]) {
 			t.Fatalf("limit %d: tables = %v", limit, names)
 		}
 	}
-	exact, err := load(t.Context(), conn.PgConn(), full.size)
-	if err != nil || exact.Truncated {
-		t.Errorf("at the exact limit: truncated, error = %v", err)
+	enough, err := load(t.Context(), conn.PgConn(), 2*full.size)
+	if err != nil || enough.Truncated {
+		t.Errorf("with enough space: truncated, error = %v", err)
 	}
 }
 
@@ -797,31 +763,52 @@ func TestJSONKeys(t *testing.T) {
 
 func TestJSONKeysTimeLimit(t *testing.T) {
 	t.Parallel()
-	admin, databaseURL := database(t, `
-		CREATE VIEW slow AS SELECT jsonb_build_object('a', pg_sleep(60)::text) AS body;`)
-	conn := connect(t, databaseURL, "application_name", "slow keys")
-	start := time.Now()
-	_, err := LoadJSONKeys(t.Context(), conn.PgConn(), "public", "slow", "body", nil)
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Errorf("error = %v, want DeadlineExceeded", err)
+	_, databaseURL := database(t, `
+		CREATE FUNCTION stubborn() RETURNS text LANGUAGE plpgsql AS $$
+			BEGIN PERFORM pg_sleep(60); RETURN '';
+			EXCEPTION WHEN query_canceled THEN PERFORM pg_sleep(60); RETURN ''; END $$;
+		CREATE VIEW slow AS SELECT jsonb_build_object('a', pg_sleep(60)::text) AS body;
+		CREATE VIEW catches_the_limit AS SELECT jsonb_build_object('a', stubborn()) AS body;`)
+	tests := []struct {
+		view, timeout string
+		most          time.Duration
+		usable        bool
+	}{
+		{"slow", "0", 2 * jsonKeysTime, true},
+		{"slow", "100ms", jsonKeysTime / 2, true}, // A lower limit of the role stays.
+		{"catches_the_limit", "0", 3 * jsonKeysTime, false},
 	}
-	if elapsed := time.Since(start); elapsed > 2*jsonKeysTime {
-		t.Errorf("gave up after %v", elapsed)
-	}
-	// PostgreSQL stops working on it too.
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
-		var running bool
-		err := admin.QueryRow(t.Context(), `SELECT EXISTS (SELECT FROM pg_stat_activity
-			WHERE datname = current_database() AND application_name = 'slow keys')`).Scan(&running)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !running {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the statement is still running")
-		}
+	for _, test := range tests {
+		t.Run(test.view+" "+test.timeout, func(t *testing.T) {
+			t.Parallel()
+			name := test.view + test.timeout
+			conn := connect(t, databaseURL, "application_name", name, "statement_timeout", test.timeout)
+			admin := connect(t, databaseURL)
+			start := time.Now()
+			_, err := LoadJSONKeys(t.Context(), conn.PgConn(), "public", test.view, "body", nil)
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("error = %v, want DeadlineExceeded", err)
+			}
+			if elapsed := time.Since(start); elapsed > test.most {
+				t.Errorf("gave up after %v", elapsed)
+			}
+			equal(t, "connection still usable", !conn.IsClosed(), test.usable)
+			// PostgreSQL stops working on it too.
+			for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+				var running bool
+				err := admin.QueryRow(t.Context(), `SELECT EXISTS (SELECT FROM pg_stat_activity
+					WHERE application_name = $1 AND datname = current_database() AND state = 'active')`, name).Scan(&running)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !running {
+					return
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("the statement is still running")
+				}
+			}
+		})
 	}
 }
 

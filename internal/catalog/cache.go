@@ -6,7 +6,12 @@ import (
 	"sync"
 )
 
-const maxCacheBytes = 48 << 20
+const (
+	maxCacheBytes = 48 << 20
+	// entryBytes is what even an empty catalog costs, set high enough to also keep
+	// the number of entries, which store walks through, below 1,000.
+	entryBytes = 64 << 10
+)
 
 // LoadFunc loads the catalog of one connection, usually by borrowing a database
 // session and calling Load. Its context is cancelled when nobody waits any more.
@@ -160,7 +165,7 @@ func (c *Cache) store(id string, added *entry) {
 	for {
 		total, oldest, found := 0, "", false
 		for other, e := range c.entries {
-			total += e.catalog.size
+			total += entryBytes + e.catalog.size
 			if other != id && (!found || e.used < c.entries[oldest].used) {
 				oldest, found = other, true
 			}

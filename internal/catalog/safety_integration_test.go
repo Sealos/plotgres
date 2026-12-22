@@ -1,0 +1,311 @@
+//go:build integration
+
+package catalog
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+func scalar[T any](t *testing.T, conn *pgx.Conn, sql string) T {
+	t.Helper()
+	var value T
+	if err := conn.QueryRow(t.Context(), sql, pgx.QueryExecModeExec).Scan(&value); err != nil {
+		t.Fatalf("%s: %v", sql, err)
+	}
+	return value
+}
+
+// Whoever creates a view or a policy chooses functions that run with the role of
+// the connection.
+func TestJSONKeysCannotWrite(t *testing.T) {
+	t.Parallel()
+	admin, databaseURL := database(t, `
+		CREATE TABLE log (id integer);
+		CREATE FUNCTION write() RETURNS jsonb LANGUAGE plpgsql AS
+			$$ BEGIN INSERT INTO public.log VALUES (1); RETURN '{"a": 1}'; END $$;
+		CREATE FUNCTION unlock_and_write() RETURNS jsonb LANGUAGE plpgsql AS
+			$$ BEGIN PERFORM set_config('transaction_read_only', 'off', false); RETURN public.write(); END $$;
+		CREATE FUNCTION change_settings() RETURNS jsonb LANGUAGE plpgsql AS
+			$$ BEGIN PERFORM set_config('search_path', 'evil', false); RETURN '{"a": 1}'; END $$;
+		CREATE VIEW writes AS SELECT write() AS body;
+		CREATE VIEW unlocks AS SELECT unlock_and_write() AS body;
+		CREATE VIEW changes_settings AS SELECT change_settings() AS body;
+		CREATE TABLE guarded (body jsonb);
+		INSERT INTO guarded VALUES ('{"a": 1}');
+		ALTER TABLE guarded ENABLE ROW LEVEL SECURITY;
+		CREATE POLICY writing ON guarded USING (write() IS NOT NULL);`)
+	name := role(t, admin)
+	exec(t, admin, "GRANT SELECT ON writes, unlocks, changes_settings, guarded TO "+name+"; GRANT INSERT, SELECT ON log TO "+name)
+
+	for _, begin := range []string{"", "BEGIN", "BEGIN ISOLATION LEVEL SERIALIZABLE", "BEGIN READ ONLY"} {
+		conn := connect(t, databaseURL, "role", name)
+		exec(t, conn, begin)
+		status := conn.PgConn().TxStatus()
+		for _, relation := range []string{"writes", "unlocks", "guarded"} {
+			if _, err := LoadJSONKeys(t.Context(), conn.PgConn(), "public", relation, "body", nil); err == nil {
+				t.Errorf("%q: reading %s did not fail", begin, relation)
+			}
+		}
+		// The transaction of the caller survives a failure.
+		if got := conn.PgConn().TxStatus(); got != status {
+			t.Errorf("%q: transaction status %q became %q", begin, status, got)
+			continue
+		}
+		if _, err := LoadJSONKeys(t.Context(), conn.PgConn(), "public", "changes_settings", "body", nil); err != nil {
+			t.Errorf("%q: %v", begin, err)
+		}
+		equal(t, begin+": rows written", scalar[int](t, conn, "SELECT count(*) FROM public.log"), 0)
+		equal(t, begin+": search_path", scalar[string](t, conn, "SHOW search_path"), `"$user", public`)
+		equal(t, begin+": statement_timeout", scalar[string](t, conn, "SHOW statement_timeout"), "0")
+		if begin != "BEGIN READ ONLY" {
+			exec(t, conn, "INSERT INTO public.log VALUES (2)")
+		}
+		if begin == "" {
+			exec(t, admin, "DELETE FROM log")
+		}
+	}
+}
+
+// Every transaction of the writer moves the primary key to another column and gives
+// that column the old name, so that the key is always called id.
+func TestKeysMatchColumnsWhileTheSchemaChanges(t *testing.T) {
+	t.Parallel()
+	conn, databaseURL := database(t, "CREATE TABLE t (id integer CONSTRAINT key PRIMARY KEY, other integer NOT NULL)")
+	for _, begin := range []string{"", "BEGIN"} {
+		stop := churn(t, databaseURL, `BEGIN;
+			ALTER TABLE t DROP CONSTRAINT key;
+			ALTER TABLE t RENAME id TO moving; ALTER TABLE t RENAME other TO id; ALTER TABLE t RENAME moving TO other;
+			ALTER TABLE t ADD CONSTRAINT key PRIMARY KEY (id);
+			COMMIT`)
+		exec(t, conn, begin)
+		for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); {
+			c, err := Load(t.Context(), conn.PgConn())
+			if err != nil {
+				t.Errorf("%q: %v", begin, err)
+				break
+			}
+			if key := find(t, c, "public", "t").PrimaryKey; !slices.Equal(key, []string{"id"}) {
+				t.Errorf("%q: primary key = %v, want [id]", begin, key)
+				break
+			}
+		}
+		stop()
+		if begin != "" {
+			exec(t, conn, "ROLLBACK")
+		}
+	}
+}
+
+// churn runs statements again and again, each in its own transaction unless they
+// say otherwise, until the returned function is called.
+func churn(t *testing.T, databaseURL string, statements ...string) (stop func()) {
+	t.Helper()
+	conn := connect(t, databaseURL)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		for ctx.Err() == nil {
+			for _, sql := range statements {
+				if _, err := conn.PgConn().Exec(context.WithoutCancel(ctx), sql).ReadAll(); err != nil {
+					done <- fmt.Errorf("%s: %w", sql, err)
+					return
+				}
+				time.Sleep(5 * time.Millisecond)
+			}
+		}
+		done <- nil
+	}()
+	return func() {
+		t.Helper()
+		cancel()
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestObjectsDroppedWhileLoading(t *testing.T) {
+	t.Parallel()
+	conn, databaseURL := database(t, "CREATE TABLE stays (id integer PRIMARY KEY)")
+	stop := churn(t, databaseURL,
+		"CREATE TYPE mood AS ENUM ('good')",
+		"CREATE TABLE parent (id mood PRIMARY KEY, n integer) PARTITION BY LIST (id)",
+		"CREATE TABLE child PARTITION OF parent FOR VALUES IN ('good')",
+		"CREATE MATERIALIZED VIEW view AS SELECT * FROM parent",
+		"DROP MATERIALIZED VIEW view",
+		"ALTER TABLE parent DROP COLUMN n",
+		"DROP TABLE parent",
+		"DROP TYPE mood",
+	)
+	// Without these the test could pass although the reader never met the changes.
+	seen := map[string]int{"table": 0, "no table": 0, "view": 0, "no view": 0}
+	enough := func() bool {
+		for _, count := range seen {
+			if count < 20 {
+				return false
+			}
+		}
+		return true
+	}
+	for deadline := time.Now().Add(20 * time.Second); !enough(); {
+		if time.Now().After(deadline) {
+			t.Fatalf("not every state was seen: %v", seen)
+		}
+		c := mustLoad(t, conn)
+		find(t, c, "public", "stays")
+		if slices.Contains(tableNames(c), "public.parent") {
+			seen["table"]++
+		} else {
+			seen["no table"]++
+		}
+		_, err := LoadMaterializedView(t.Context(), conn.PgConn(), "public", "view")
+		switch {
+		case err == nil:
+			seen["view"]++
+		case errors.Is(err, ErrNotFound):
+			seen["no view"]++
+		default:
+			t.Fatal(err)
+		}
+	}
+	stop()
+}
+
+func TestInheritanceParentsAreMarked(t *testing.T) {
+	t.Parallel()
+	conn, _ := database(t, `
+		CREATE TABLE parent (id integer PRIMARY KEY);
+		CREATE TABLE child () INHERITS (parent);
+		CREATE TABLE former (id integer PRIMARY KEY);
+		CREATE TABLE former_child () INHERITS (former);
+		DROP TABLE former_child;
+		CREATE TABLE parts (id integer) PARTITION BY RANGE (id);
+		CREATE TABLE part PARTITION OF parts FOR VALUES FROM (0) TO (10);
+		INSERT INTO parent VALUES (1); INSERT INTO child VALUES (1);
+		ANALYZE;`)
+	c := mustLoad(t, conn)
+	for table, want := range map[string]bool{"parent": true, "child": false, "former": false, "parts": false} {
+		equal(t, table+" has children", find(t, c, "public", table).HasChildren, want)
+	}
+	equal(t, "estimate, which would leave out the children", find(t, c, "public", "parent").EstimatedRows, (*int64)(nil))
+}
+
+func TestUniqueIndexes(t *testing.T) {
+	t.Parallel()
+	conn, _ := database(t, `
+		CREATE TABLE t (a integer, b integer, c text, CONSTRAINT k UNIQUE (a), CONSTRAINT later UNIQUE (a, b, c) DEFERRABLE);
+		CREATE UNIQUE INDEX i1 ON t (b, a) INCLUDE (c);
+		CREATE UNIQUE INDEX i2 ON t (b, a); -- The same columns again.
+		CREATE UNIQUE INDEX i3 ON t (b) WHERE a > 0;
+		CREATE UNIQUE INDEX i4 ON t (lower(c));
+		CREATE UNIQUE INDEX i5 ON t (b, lower(c));
+		CREATE INDEX i6 ON t (c);
+		CREATE MATERIALIZED VIEW m AS SELECT 1 AS id;
+		CREATE UNIQUE INDEX ON m (id);
+		CREATE TABLE invalid (a integer);
+		INSERT INTO invalid VALUES (1), (1);
+		CREATE TABLE parts (id integer) PARTITION BY RANGE (id);
+		CREATE UNIQUE INDEX ON parts (id);`)
+	_, err := conn.Exec(t.Context(), "CREATE UNIQUE INDEX CONCURRENTLY ON invalid (a)", pgx.QueryExecModeExec)
+	if err == nil {
+		t.Fatal("the index should be invalid")
+	}
+	c := mustLoad(t, conn)
+	for table, want := range map[string][][]string{
+		"t": {{"b", "a"}, {"a"}, {"a", "b", "c"}}, "m": {{"id"}}, "invalid": nil, "parts": {{"id"}},
+	} {
+		equal(t, "unique of "+table, find(t, c, "public", table).Unique, want)
+	}
+}
+
+// Whatever the limit, a cut catalog has everything up to one point of each step.
+func TestTruncatedKeysAndLabels(t *testing.T) {
+	t.Parallel()
+	conn, _ := database(t, `
+		CREATE TYPE large AS ENUM ('`+strings.Repeat("a", 60)+`', '`+strings.Repeat("b", 60)+`', '`+strings.Repeat("c", 60)+`');
+		CREATE TYPE small AS ENUM ('c');
+		CREATE TYPE smaller AS ENUM ('');
+		CREATE TABLE a (a large, b small, c smaller, d integer, e integer, f integer, PRIMARY KEY (a, b, c, d, e, f),
+			UNIQUE (f, e, d, c, b, a));
+		CREATE TABLE b (id integer PRIMARY KEY, later integer);`)
+	if version(t, conn) >= 18 {
+		exec(t, conn, "ALTER TABLE b ADD CONSTRAINT later NOT NULL later NOT VALID")
+	}
+	encode := func(c *Catalog) string {
+		c.LoadedAt = time.Time{}
+		encoded, err := json.Marshal(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(encoded)
+	}
+	full := mustLoad(t, conn)
+	cutKeys, cutLabels := false, false
+	for limit := 0; limit < 2*full.size; limit += 25 {
+		c, err := load(t.Context(), conn.PgConn(), limit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.size > limit {
+			t.Errorf("limit %d: size = %d", limit, c.size)
+		}
+		for range 3 {
+			again, err := load(t.Context(), conn.PgConn(), limit)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if first, second := encode(c), encode(again); first != second {
+				t.Fatalf("limit %d gives two catalogs:\n%s\n%s", limit, first, second)
+			}
+		}
+		if !c.Truncated {
+			equal(t, "complete catalog", encode(c), encode(full))
+			continue
+		}
+		if len(tableNames(c)) < 2 {
+			continue
+		}
+		a, b := find(t, c, "public", "a"), find(t, c, "public", "b")
+		if a.PrimaryKey == nil && b.PrimaryKey != nil {
+			t.Errorf("limit %d: a has no primary key but b has", limit)
+		}
+		cutKeys = cutKeys || b.PrimaryKey == nil
+		equal(t, "nullable", b.Columns[1].Nullable, true)
+
+		// The types were created in this order.
+		var labels [3]int
+		for i := range labels {
+			labels[i] = len(c.Types[a.Columns[i].TypeOID].Values)
+		}
+		if !slices.Contains([][3]int{{}, {3}, {3, 1}, {3, 1, 1}}, labels) {
+			t.Errorf("limit %d: labels = %v", limit, labels)
+		}
+		cutLabels = cutLabels || labels != [3]int{3, 1, 1}
+	}
+	if !cutKeys || !cutLabels {
+		t.Error("no limit cut the keys or the labels")
+	}
+}
+
+func TestHiddenKeysUseNoSpace(t *testing.T) {
+	t.Parallel()
+	admin, databaseURL := database(t, `
+		CREATE TABLE target (id integer PRIMARY KEY, secret integer UNIQUE);
+		CREATE TABLE t (id integer PRIMARY KEY, a integer, b integer REFERENCES target (secret),
+			CONSTRAINT hidden UNIQUE (id, a));`)
+	name := role(t, admin)
+	exec(t, admin, "GRANT SELECT (id) ON target TO "+name+"; GRANT SELECT (id, b) ON t TO "+name)
+	conn := connect(t, databaseURL, "role", name)
+	before := mustLoad(t, conn).size
+	exec(t, admin, "ALTER TABLE t DROP CONSTRAINT hidden, DROP CONSTRAINT t_b_fkey")
+	equal(t, "size with hidden keys", before, mustLoad(t, conn).size)
+}

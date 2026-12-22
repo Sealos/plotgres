@@ -3,6 +3,7 @@ package catalog
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -82,7 +83,7 @@ func TestCacheCancellation(t *testing.T) {
 		wg.Go(func() {
 			_, _ = c.Get(abandoned, "b", func(ctx context.Context) (*Catalog, error) {
 				<-ctx.Done()
-				time.Sleep(time.Second) // Slow to notice.
+				time.Sleep(time.Minute) // Slow to notice, so it ends after the next load.
 				close(stopped)
 				return &Catalog{}, nil
 			})
@@ -91,9 +92,9 @@ func TestCacheCancellation(t *testing.T) {
 		leave()
 		wg.Wait()
 		runs.Store(0)
-		wg.Go(func() { mustGet(t, c, "b", result(want, &runs), want) })
+		mustGet(t, c, "b", result(want, &runs), want)
 		<-stopped
-		wg.Wait()
+		synctest.Wait()
 		mustGet(t, c, "b", unexpected(t), want)
 	})
 }
@@ -160,16 +161,18 @@ func TestCacheForget(t *testing.T) {
 		wg.Go(func() { mustGet(t, c, "a", result(old, &runs), old) })
 		synctest.Wait()
 		c.Forget("a")
-		wg.Go(func() { mustGet(t, c, "a", result(current, &runs), current) })
 		wg.Wait()
-		mustGet(t, c, "a", unexpected(t), current)
+		mustGet(t, c, "a", result(current, &runs), current)
+		if runs.Load() != 3 {
+			t.Errorf("%d loads, want 3", runs.Load())
+		}
 	})
 }
 
 func TestCacheEvictsLeastRecentlyUsed(t *testing.T) {
 	t.Parallel()
 	c := NewCache()
-	c.limit = 100
+	c.limit = 100 + 2*entryBytes
 	add := func(id string, size int) *Catalog {
 		catalog := &Catalog{size: size}
 		mustGet(t, c, id, func(context.Context) (*Catalog, error) { return catalog, nil }, catalog)
@@ -184,5 +187,17 @@ func TestCacheEvictsLeastRecentlyUsed(t *testing.T) {
 	add("b", 40) // Loads again, because it was evicted.
 	if len(c.entries) != 2 {
 		t.Errorf("%d catalogs cached, want 2", len(c.entries))
+	}
+}
+
+func TestCacheLimitsEmptyCatalogs(t *testing.T) {
+	t.Parallel()
+	c := NewCache()
+	for i := range 5000 {
+		empty := &Catalog{}
+		mustGet(t, c, strconv.Itoa(i), func(context.Context) (*Catalog, error) { return empty, nil }, empty)
+	}
+	if len(c.entries) > 1000 {
+		t.Errorf("%d empty catalogs cached", len(c.entries))
 	}
 }

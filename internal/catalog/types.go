@@ -71,7 +71,8 @@ var builtinCategories = map[uint32]Category{
 const firstUserOID = 16384
 
 // typesSQL also returns the types that the requested ones are made of. Fixed-size
-// types such as point have a typelem without being arrays.
+// types such as point have a typelem without being arrays. An enum has one row per
+// label, so that a huge one need not fit in memory.
 const typesSQL = `
 WITH RECURSIVE used(oid) AS (
 	SELECT unnest($1::oid[])
@@ -88,15 +89,14 @@ WITH RECURSIVE used(oid) AS (
 SELECT t.oid, t.typtype::text, t.typcategory::text, t.typbasetype,
 	CASE WHEN t.typbasetype <> 0 THEN format_type(t.typbasetype, t.typtypmod) ELSE '' END,
 	coalesce(CASE WHEN t.typcategory = 'A' THEN t.typelem ELSE r.rngsubtype END, 0),
-	ARRAY(
-		SELECT e.enumlabel::text FROM pg_enum e
-		WHERE e.enumtypid = t.oid ORDER BY e.enumsortorder
-	)
+	e.enumlabel::text
 FROM used
 JOIN pg_type t ON t.oid = used.oid
-LEFT JOIN pg_range r ON t.oid IN (r.rngtypid, r.rngmultitypid)`
+LEFT JOIN pg_range r ON t.oid IN (r.rngtypid, r.rngmultitypid)
+LEFT JOIN pg_enum e ON e.enumtypid = t.oid
+ORDER BY t.oid, e.enumsortorder`
 
-// rawType is a row of typesSQL.
+// rawType is a type as typesSQL reads it.
 type rawType struct {
 	oid      uint32
 	kind     string
@@ -107,15 +107,39 @@ type rawType struct {
 	labels   []string
 }
 
-type typeSet map[uint32]rawType
+type typeSet struct {
+	types      map[uint32]rawType
+	labelBytes int
+	truncated  bool
+}
 
-func loadTypes(ctx context.Context, conn *pgconn.PgConn, oids []uint32) (typeSet, error) {
-	set := make(typeSet)
-	var t rawType
-	_, err := readCatalog(ctx, conn, typesSQL,
-		[]any{&t.oid, &t.kind, &t.category, &t.base, &t.baseName, &t.element, &t.labels},
+// loadTypes keeps labels of enums up to a total size. An enum that does not fit,
+// and those after it, have none, because a part would look like all of them.
+func loadTypes(ctx context.Context, conn *pgconn.PgConn, oids []uint32, maxLabelBytes int) (*typeSet, error) {
+	set := &typeSet{types: map[uint32]rawType{}}
+	var row rawType
+	var label *string
+	var enumBytes int
+	err := readCatalog(ctx, conn, typesSQL,
+		[]any{&row.oid, &row.kind, &row.category, &row.base, &row.baseName, &row.element, &label},
 		func() error {
-			set[t.oid] = t
+			t, known := set.types[row.oid]
+			if !known {
+				t, enumBytes = row, 0
+			}
+			if label != nil && !set.truncated {
+				bytes := stringBytes + len(*label)
+				if set.labelBytes+bytes > maxLabelBytes {
+					set.truncated = true
+					set.labelBytes -= enumBytes
+					t.labels = nil
+				} else {
+					set.labelBytes += bytes
+					enumBytes += bytes
+					t.labels = append(t.labels, *label)
+				}
+			}
+			set.types[row.oid] = t
 			return nil
 		}, oids)
 	if err != nil {
@@ -125,8 +149,8 @@ func loadTypes(ctx context.Context, conn *pgconn.PgConn, oids []uint32) (typeSet
 }
 
 // resolve describes a type. One that was dropped in the meantime is "other".
-func (s typeSet) resolve(oid uint32) Type {
-	t := s[oid]
+func (s *typeSet) resolve(oid uint32) Type {
+	t := s.types[oid]
 	switch {
 	case t.base != 0:
 		resolved := s.resolve(t.base)

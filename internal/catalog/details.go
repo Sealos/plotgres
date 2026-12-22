@@ -9,7 +9,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgtype"
 )
 
 // Limits of LoadJSONKeys. The rows are the first ones PostgreSQL finds, so the
@@ -44,7 +43,19 @@ func LoadMaterializedView(ctx context.Context, conn *pgconn.PgConn, schema, name
 	var size *int64
 	var definition *string
 	var view MaterializedView
-	if err := readOne(ctx, conn, materializedViewSQL, []any{&size, &view.Populated, &definition}, schema, name); err != nil {
+	read := func() error {
+		return readOne(ctx, conn, materializedViewSQL, []any{&size, &view.Populated, &definition}, schema, name)
+	}
+	err := readOnly(ctx, conn, catalogSettings, read)
+	// PostgreSQL reports an internal error if the view is dropped while it is being
+	// described. Looking again then finds nothing, or a new view with that name.
+	for range 3 {
+		if sqlState(err) != internalError {
+			break
+		}
+		err = readOnly(ctx, conn, catalogSettings, read)
+	}
+	if err != nil {
 		return nil, fmt.Errorf("read the materialized view: %w", err)
 	}
 	if size == nil || definition == nil {
@@ -91,38 +102,39 @@ LIMIT $2::pg_catalog.int8`
 
 // LoadJSONKeys reads up to 1,000 rows to find the keys of the objects at path,
 // which is empty for the top level. Unlike Load it reads data, so call it only when
-// a user asks. After five seconds it gives up with context.DeadlineExceeded, which
-// closes the connection, as any cancelled context does.
+// a user asks. After five seconds it returns context.DeadlineExceeded.
+//
+// It can run functions that other database users put in a view or a policy. They
+// cannot write, whether or not the caller has a transaction.
 func LoadJSONKeys(ctx context.Context, conn *pgconn.PgConn, schema, table, column string, path []string) (*JSONKeys, error) {
-	ctx, cancel := context.WithTimeout(ctx, jsonKeysTime)
-	defer cancel()
-
-	var oid uint32
-	if err := readOne(ctx, conn, columnTypeSQL, []any{&oid}, schema, table, column); err != nil {
-		return nil, fmt.Errorf("find the jsonb column: %w", err)
-	}
-	types, err := loadTypes(ctx, conn, []uint32{oid})
+	err := readOnly(ctx, conn, catalogSettings, func() error {
+		return requireJSONB(ctx, conn, schema, table, column)
+	})
 	if err != nil {
-		return nil, err
-	}
-	if types.resolve(oid).Category != CategoryJSONB {
-		return nil, ErrNotJSONB
+		return nil, fmt.Errorf("find the jsonb column: %w", err)
 	}
 
 	if path == nil {
 		path = []string{} // nil would be sent as null.
 	}
 	sql := fmt.Sprintf(jsonKeysSQL, pgx.Identifier{column}.Sanitize(), pgx.Identifier{schema, table}.Sanitize())
-	codec := pgtype.NewMap()
-	values, err := encode(codec, []any{path, strconv.Itoa(maxJSONKeys + 1)})
-	if err != nil {
-		return nil, err
-	}
-	rows := pgx.RowsFromResultReader(codec,
-		conn.ExecParams(ctx, sql, values, nil, nil, []int16{pgx.BinaryFormatCode}))
 	result := &JSONKeys{}
-	result.Keys, err = pgx.CollectRows(rows, pgx.RowToStructByPos[JSONKey])
+	// PostgreSQL stops the statement first, which keeps the connection usable. But a
+	// function can catch that.
+	limited, cancel := context.WithTimeout(ctx, jsonKeysTime+2*time.Second)
+	defer cancel()
+	err = readOnly(limited, conn, dataSettings, func() error {
+		rows, err := query(limited, conn, sql, path, strconv.Itoa(maxJSONKeys+1))
+		if err != nil {
+			return err
+		}
+		result.Keys, err = pgx.CollectRows(rows, pgx.RowToStructByPos[JSONKey])
+		return err
+	})
 	if err != nil {
+		if sqlState(err) == queryCanceled && ctx.Err() == nil {
+			err = context.DeadlineExceeded
+		}
 		return nil, fmt.Errorf("read jsonb keys: %w", err)
 	}
 	if len(result.Keys) > maxJSONKeys {
@@ -131,9 +143,38 @@ func LoadJSONKeys(ctx context.Context, conn *pgconn.PgConn, schema, table, colum
 	return result, nil
 }
 
+const (
+	queryCanceled = "57014" // Also when a statement reaches its time limit.
+	internalError = "XX000"
+)
+
+func sqlState(err error) string {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return pgErr.Code
+	}
+	return ""
+}
+
+func requireJSONB(ctx context.Context, conn *pgconn.PgConn, schema, table, column string) error {
+	var oid uint32
+	if err := readOne(ctx, conn, columnTypeSQL, []any{&oid}, schema, table, column); err != nil {
+		return err
+	}
+	types, err := loadTypes(ctx, conn, []uint32{oid}, 0)
+	if err != nil {
+		return err
+	}
+	if types.resolve(oid).Category != CategoryJSONB {
+		return ErrNotJSONB
+	}
+	return nil
+}
+
 func readOne(ctx context.Context, conn *pgconn.PgConn, sql string, targets []any, args ...any) error {
-	found, err := readCatalog(ctx, conn, sql, targets, func() error { return nil }, args...)
-	if err == nil && found == 0 {
+	found := false
+	err := readCatalog(ctx, conn, sql, targets, func() error { found = true; return nil }, args...)
+	if err == nil && !found {
 		return ErrNotFound
 	}
 	return err

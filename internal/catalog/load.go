@@ -2,17 +2,16 @@ package catalog
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgtype"
 )
 
-// maxCatalogBytes is about six times what 1,000 tables with 20,000 columns need.
+// maxCatalogBytes leaves room for about five times what 1,000 tables with 20,000 columns take.
 const maxCatalogBytes = 16 << 20
 
 // usableSchemas selects the schemas n that the catalog may show. PostgreSQL
@@ -41,7 +40,8 @@ const readableRelations = `
 // PostgreSQL rarely analyzes a partitioned table itself, so its estimate is the
 // sum of its partitions. It is unknown if one of them was never analyzed, even if
 // that one is empty: asking for its size would wait for locks, and the statistics
-// system says zero after a crash and on standby servers.
+// system says zero after a crash and on standby servers. The estimate of a table
+// with inheritance children leaves out their rows, so it is not used.
 const relationsSQL = `
 WITH RECURSIVE tree(root, oid) AS (
 	SELECT c.oid, c.oid
@@ -59,8 +59,9 @@ WITH RECURSIVE tree(root, oid) AS (
 )
 SELECT n.nspname::text, coalesce(left(nd.description, 1000), ''),
 	coalesce(r.oid, 0), coalesce(r.relname::text, ''), coalesce(r.relkind::text, ''),
-	coalesce(left(rd.description, 1000), ''),
+	coalesce(left(rd.description, 1000), ''), coalesce(r.has_children, false),
 	CASE
+		WHEN r.has_children THEN NULL
 		WHEN r.relkind IN ('r', 'm', 'f') AND r.reltuples >= 0 THEN r.reltuples::bigint
 		WHEN r.relkind = 'p' THEN partitioned.estimate::bigint
 	END,
@@ -70,7 +71,8 @@ LEFT JOIN pg_description nd ON nd.objoid = n.oid
 	AND nd.classoid = 'pg_namespace'::regclass AND nd.objsubid = 0
 LEFT JOIN (
 	SELECT c.oid, c.relnamespace, c.relname, c.relkind, c.reltuples,
-		has_table_privilege(c.oid, 'SELECT') AS every_column
+		has_table_privilege(c.oid, 'SELECT') AS every_column,
+		c.relkind <> 'p' AND EXISTS (SELECT FROM pg_inherits i WHERE i.inhparent = c.oid) AS has_children
 	FROM pg_class c
 	WHERE ` + readableRelations + `
 		AND NOT EXISTS (SELECT FROM tree WHERE tree.oid = c.oid AND tree.oid <> tree.root)
@@ -104,47 +106,104 @@ ORDER BY n.nspname, r.relname`
 // periods (also 18) compare by overlap; the column that marks them does not exist
 // in older versions. And a key to a partitioned table has an internal copy for each
 // partition, although not every row refers to that partition.
-const constraintsSQL = `
-SELECT con.conrelid, con.contype::text, con.conname::text, con.conkey,
-	con.confrelid, coalesce(con.confkey, '{}')
-FROM pg_constraint con
-WHERE con.conrelid = ANY ($1::oid[]) AND (
-	con.contype IN ('p', 'u')
-	OR con.contype = 'n' AND NOT con.convalidated
-	OR con.contype = 'f' AND con.confrelid = ANY ($1::oid[])
-		AND to_jsonb(con) ->> 'conperiod' IS DISTINCT FROM 'true'
+//
+// Unique indexes without a constraint count as unique keys if they cover whole rows
+// and plain columns. NULLS NOT DISTINCT is not reported: comparing with = never
+// matches nulls, so it makes no difference to a join.
+//
+// The names let the loader notice columns that were renamed since it read them.
+var constraintsSQL = `
+WITH keys AS (
+	SELECT con.conrelid AS relation, con.contype::text AS kind, con.conname AS name, con.conkey AS columns,
+		con.confrelid AS target, con.confkey AS target_columns
+	FROM pg_constraint con
+	WHERE con.conrelid = ANY ($1::oid[]) AND (
+		con.contype IN ('p', 'u')
+		OR con.contype = 'n' AND NOT con.convalidated
+		OR con.contype = 'f' AND con.confrelid = ANY ($1::oid[])
+			AND to_jsonb(con) ->> 'conperiod' IS DISTINCT FROM 'true'
+			AND NOT EXISTS (
+				SELECT FROM pg_constraint original
+				WHERE original.oid = con.conparentid AND original.conrelid = con.conrelid
+			)
+	)
+	UNION ALL
+	SELECT i.indrelid, 'u', c.relname, (i.indkey::int2[])[0:i.indnkeyatts - 1], 0, NULL
+	FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+	WHERE i.indrelid = ANY ($1::oid[]) AND i.indisunique AND i.indisvalid AND i.indimmediate
+		AND i.indpred IS NULL AND i.indexprs IS NULL
 		AND NOT EXISTS (
-			SELECT FROM pg_constraint original
-			WHERE original.oid = con.conparentid AND original.conrelid = con.conrelid
+			SELECT FROM pg_constraint con WHERE con.conrelid = i.indrelid AND con.conindid = i.indexrelid
 		)
 )
-ORDER BY con.conrelid, con.conname`
+SELECT relation, kind, name::text, columns, ` + namesOf("relation", "columns") + `,
+	target, coalesce(target_columns, '{}'), ` + namesOf("target", "target_columns") + `
+FROM keys
+ORDER BY relation, name`
+
+func namesOf(relation, columns string) string {
+	return `ARRAY(
+		SELECT a.attname::text
+		FROM unnest(keys.` + columns + `) WITH ORDINALITY k(position, n)
+		JOIN pg_attribute a ON a.attrelid = keys.` + relation + ` AND a.attnum = k.position
+		ORDER BY k.n
+	)`
+}
 
 // Load reads what the role of the connection can read. A catalog above about
 // 16 MiB is cut and marked as truncated. Views are listed if the role can select
 // from them, although PostgreSQL may still refuse a view whose own access to the
 // tables below it is missing.
 //
-// It uses unnamed statements, so the connection may be inside a transaction and
-// may be reset afterwards.
+// The connection may be inside a transaction, which is left as it was. Otherwise Load
+// uses its own, so that everything comes from one snapshot.
 func Load(ctx context.Context, conn *pgconn.PgConn) (*Catalog, error) {
 	return load(ctx, conn, maxCatalogBytes)
 }
 
-func load(ctx context.Context, conn *pgconn.PgConn, limit int) (*Catalog, error) {
-	l := loader{
+// errChanged can only happen in a transaction of the caller where every statement
+// sees a new snapshot.
+var errChanged = errors.New("the schema keeps changing")
+
+func load(ctx context.Context, conn *pgconn.PgConn, limit int) (catalog *Catalog, err error) {
+	err = readOnly(ctx, conn, catalogSettings, func() error {
+		for range 5 {
+			l := newLoader(conn, limit)
+			catalog = l.catalog
+			err := l.run(ctx)
+			if !errors.Is(err, errChanged) {
+				return err
+			}
+		}
+		return errChanged
+	})
+	if err != nil {
+		return nil, fmt.Errorf("load the catalog: %w", err)
+	}
+	return catalog, nil
+}
+
+func newLoader(conn *pgconn.PgConn, limit int) *loader {
+	return &loader{
 		conn:      conn,
 		limit:     limit,
 		catalog:   &Catalog{LoadedAt: time.Now().UTC(), Schemas: []Schema{}, Types: map[uint32]Type{}},
 		locations: map[uint32]location{},
 		strings:   map[string]string{},
 	}
-	for _, step := range []func(context.Context) error{l.relations, l.types, l.constraints} {
-		if err := step(ctx); err != nil {
-			return nil, fmt.Errorf("load the catalog: %w", err)
-		}
+}
+
+// run stops each step at the first thing that does not fit: a cut at one place is
+// easier to understand than gaps. Tables leave a quarter of the space to their keys
+// and to the labels of enums.
+func (l *loader) run(ctx context.Context) error {
+	if err := l.relations(ctx); err != nil {
+		return err
 	}
-	return l.catalog, nil
+	if err := l.constraints(ctx); err != nil {
+		return err
+	}
+	return l.types(ctx)
 }
 
 type loader struct {
@@ -169,9 +228,10 @@ func (l *loader) intern(s string) string {
 	return s
 }
 
-// reserve reports whether the catalog may grow, and marks it truncated if not.
-func (l *loader) reserve(bytes int) bool {
-	if l.catalog.size+bytes > l.limit {
+// reserve reports whether the catalog may grow up to limit, and marks it truncated
+// if not.
+func (l *loader) reserve(bytes, limit int) bool {
+	if l.catalog.size+bytes > limit {
 		l.catalog.Truncated = true
 		return false
 	}
@@ -183,6 +243,8 @@ func (l *loader) reserve(bytes int) bool {
 const (
 	tableBytes  = 256
 	columnBytes = 80
+	typeBytes   = 128
+	keyBytes    = 256
 	stringBytes = 16
 )
 
@@ -203,19 +265,19 @@ func (l *loader) relations(ctx context.Context) error {
 		names, types, comments                     []string
 		typeOIDs                                   []uint32
 		notNull                                    []bool
+		hasChildren                                bool
 	)
-	_, err := readCatalog(ctx, l.conn, relationsSQL, []any{
-		&schema, &schemaComment, &oid, &name, &kind, &comment, &estimate,
+	limit := l.limit / 4 * 3
+	err := readCatalog(ctx, l.conn, relationsSQL, []any{
+		&schema, &schemaComment, &oid, &name, &kind, &comment, &hasChildren, &estimate,
 		&positions, &names, &types, &typeOIDs, &notNull, &comments,
 	}, func() error {
-		// Once something did not fit, skip the rest: a cut at one place is easier
-		// to understand than gaps.
 		if l.catalog.Truncated {
 			return nil
 		}
 		schemas := &l.catalog.Schemas
 		if len(*schemas) == 0 || (*schemas)[len(*schemas)-1].Name != schema {
-			if !l.reserve(tableBytes + len(schema) + len(schemaComment)) {
+			if !l.reserve(tableBytes+len(schema)+len(schemaComment), limit) {
 				return nil
 			}
 			*schemas = append(*schemas, Schema{Name: schema, Comment: schemaComment, Tables: []Table{}})
@@ -230,8 +292,11 @@ func (l *loader) relations(ctx context.Context) error {
 			if _, known := l.strings[names[i]]; !known {
 				bytes += len(names[i])
 			}
+			if _, known := l.catalog.Types[typeOIDs[i]]; !known {
+				bytes += typeBytes
+			}
 		}
-		if !l.reserve(bytes) {
+		if !l.reserve(bytes, limit) {
 			return nil
 		}
 		columns := make([]Column, len(names))
@@ -250,6 +315,7 @@ func (l *loader) relations(ctx context.Context) error {
 		l.locations[oid] = location{len(*schemas) - 1, len(current.Tables)}
 		current.Tables = append(current.Tables, Table{
 			Name: name, Kind: kinds[kind], Comment: comment, EstimatedRows: estimate, Columns: columns,
+			HasChildren: hasChildren,
 		})
 		return nil
 	})
@@ -260,31 +326,29 @@ func (l *loader) relations(ctx context.Context) error {
 }
 
 func (l *loader) types(ctx context.Context) error {
-	set, err := loadTypes(ctx, l.conn, slices.Collect(maps.Keys(l.catalog.Types)))
+	set, err := loadTypes(ctx, l.conn, slices.Collect(maps.Keys(l.catalog.Types)), l.limit-l.catalog.size)
 	if err != nil {
 		return err
 	}
+	l.catalog.size += set.labelBytes
+	l.catalog.Truncated = l.catalog.Truncated || set.truncated
 	for oid := range l.catalog.Types {
-		resolved := set.resolve(oid)
-		bytes := 0
-		for _, value := range resolved.Values {
-			bytes += stringBytes + len(value)
-		}
-		if !l.reserve(bytes) {
-			resolved.Values = nil
-		}
-		l.catalog.Types[oid] = resolved
+		l.catalog.Types[oid] = set.resolve(oid)
 	}
 	return nil
 }
 
 func (l *loader) constraints(ctx context.Context) error {
 	var (
-		oid, targetOID       uint32
-		kind, name           string
-		positions, targetKey []int16
+		oid, targetOID             uint32
+		kind, name                 string
+		positions, targetPositions []int16
+		names, targetNames         []string
+		full, changed              bool
 	)
-	_, err := readCatalog(ctx, l.conn, constraintsSQL, []any{&oid, &kind, &name, &positions, &targetOID, &targetKey}, func() error {
+	err := readCatalog(ctx, l.conn, constraintsSQL, []any{
+		&oid, &kind, &name, &positions, &names, &targetOID, &targetPositions, &targetNames,
+	}, func() error {
 		table := l.table(l.locations[oid])
 		if kind == "n" {
 			for i := range table.Columns {
@@ -294,8 +358,29 @@ func (l *loader) constraints(ctx context.Context) error {
 			}
 			return nil
 		}
-		columns, readable := columnNames(table, positions)
-		if !readable || !l.reserve(tableBytes+len(name)+2*stringBytes*len(columns)) {
+		if full {
+			return nil
+		}
+
+		// A key with a column that the role cannot read is not reported.
+		columns, ok := columnsOf(table, positions, names, &changed)
+		if !ok || kind == "u" && slices.ContainsFunc(table.Unique, func(known []string) bool {
+			return slices.Equal(known, columns)
+		}) {
+			return nil
+		}
+		var reference Reference
+		if kind == "f" {
+			at := l.locations[targetOID]
+			target := l.table(at)
+			referenced, ok := columnsOf(target, targetPositions, targetNames, &changed)
+			if !ok {
+				return nil
+			}
+			reference = Reference{Schema: l.catalog.Schemas[at.schema].Name, Table: target.Name, Columns: referenced}
+		}
+		if !l.reserve(keyBytes+len(name)+stringBytes*(len(columns)+len(reference.Columns)), l.limit) {
+			full = true
 			return nil
 		}
 		switch kind {
@@ -304,99 +389,38 @@ func (l *loader) constraints(ctx context.Context) error {
 		case "u":
 			table.Unique = append(table.Unique, columns)
 		case "f":
-			at := l.locations[targetOID]
-			target := l.table(at)
-			if referenced, readable := columnNames(target, targetKey); readable {
-				table.ForeignKeys = append(table.ForeignKeys, ForeignKey{
-					Name:    name,
-					Columns: columns,
-					References: Reference{
-						Schema: l.catalog.Schemas[at.schema].Name, Table: target.Name, Columns: referenced,
-					},
-				})
-			}
+			table.ForeignKeys = append(table.ForeignKeys, ForeignKey{Name: name, Columns: columns, References: reference})
 		}
 		return nil
 	}, slices.Collect(maps.Keys(l.locations)))
 	if err != nil {
 		return fmt.Errorf("read keys: %w", err)
 	}
+	if changed {
+		return errChanged
+	}
 	return nil
 }
 
-// columnNames reports false if one of the columns is not in the catalog.
-func columnNames(table *Table, positions []int16) ([]string, bool) {
-	names := make([]string, len(positions))
+// columnsOf returns the columns of a key, or false if one of them is not in the catalog.
+// It sets changed if one has another name than when the tables were read.
+func columnsOf(table *Table, positions []int16, names []string, changed *bool) ([]string, bool) {
+	if len(names) != len(positions) {
+		*changed = true
+		return nil, false
+	}
+	columns := make([]string, len(positions))
 	for i, position := range positions {
 		at, found := slices.BinarySearchFunc(table.Columns, position,
 			func(c Column, position int16) int { return int(c.Position) - int(position) })
 		if !found {
 			return nil, false
 		}
-		names[i] = table.Columns[at].Name
-	}
-	return names, true
-}
-
-// Every statement on the system catalogs runs between these two, in one round trip.
-// Otherwise a role that may create objects in a schema of the search_path could
-// define an operator such as !~ (name, name), which PostgreSQL would prefer to its
-// own !~ (name, text) and run with our privileges. The settings are local to the
-// transaction, or to these statements if there is none. The path is restored because
-// later statements of the same transaction may read views that depend on it.
-const (
-	secureSearchPath = `SELECT
-		pg_catalog.set_config('plotgres.search_path', pg_catalog.current_setting('search_path'), true),
-		pg_catalog.set_config('search_path', 'pg_catalog, pg_temp', true)`
-	restoreSearchPath = `SELECT
-		pg_catalog.set_config('search_path', pg_catalog.current_setting('plotgres.search_path'), true)`
-)
-
-// readCatalog runs a statement on the system catalogs, calls fn after scanning each
-// row into targets, and returns the number of rows. It names no statement, as
-// docs/adr/0005 requires.
-func readCatalog(
-	ctx context.Context, conn *pgconn.PgConn, sql string, targets []any, fn func() error, args ...any,
-) (int64, error) {
-	types := pgtype.NewMap()
-	values, err := encode(types, args)
-	if err != nil {
-		return 0, err
-	}
-	batch := &pgconn.Batch{}
-	batch.ExecParams(secureSearchPath, nil, nil, nil, nil)
-	batch.ExecParams(sql, values, nil, nil, []int16{pgx.BinaryFormatCode})
-	batch.ExecParams(restoreSearchPath, nil, nil, nil, nil)
-
-	results := conn.ExecBatch(ctx, batch)
-	var tag pgconn.CommandTag
-	if results.NextResult() {
-		_, err = results.ResultReader().Close()
-	}
-	if err == nil && results.NextResult() {
-		tag, err = pgx.ForEachRow(pgx.RowsFromResultReader(types, results.ResultReader()), targets, fn)
-	}
-	if closeErr := results.Close(); err == nil {
-		err = closeErr
-	}
-	return tag.RowsAffected(), err
-}
-
-func encode(types *pgtype.Map, args []any) ([][]byte, error) {
-	values := make([][]byte, len(args))
-	for i, arg := range args {
-		oid := uint32(pgtype.TextOID)
-		switch arg.(type) {
-		case []uint32:
-			oid = pgtype.OIDArrayOID
-		case []string:
-			oid = pgtype.TextArrayOID
+		columns[i] = table.Columns[at].Name
+		if columns[i] != names[i] {
+			*changed = true
+			return nil, false
 		}
-		value, err := types.Encode(oid, pgx.TextFormatCode, arg, nil)
-		if err != nil {
-			return nil, fmt.Errorf("encode a query argument: %w", err)
-		}
-		values[i] = value
 	}
-	return values, nil
+	return columns, true
 }
