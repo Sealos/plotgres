@@ -106,9 +106,23 @@ Files that need PostgreSQL start with `//go:build integration`. Call `testdb.New
 
 - Colours, spacing and type come from the variables in `web/src/styles/tokens.css`. Each colour has a light and a dark value. The browser follows the system setting unless the user chose a theme. `tokens.test.ts` checks contrast and that chart colours can be told apart with colour vision deficiency.
 - `make dev` serves a gallery of all components with test data at `/gallery`. Production builds do not contain it. To check the compiled and compressed result under the real content security policy, run `pnpm build:gallery` in `web`, then build the binary with `go build -tags webapp ./cmd/plotgres` without another `make build`.
+- `AppShell` has two layouts: `page` for lists and forms, `workspace` for screens made of panes, which get the full height and width. Lists of things to open use `ListTable`, one line each.
 - Charts and the results table are large, so import `charts/Chart` freely, but load `results/ResultsTable` with `lazy`.
 - Values from a database are untrusted text. Never build HTML from them, and do not convert numbers: use PostgreSQL's text except to place a mark in a chart.
 - One API client, created with `createApiClient`, reacts to an ended session. Requests outside it would miss that.
 - The content security policy forbids inline scripts and every other origin. Inline styles are allowed because the chart and editor libraries need them.
 - Production files are compressed during the build. The binary contains the web app only when compiled with `-tags webapp`, so Go tests do not need a web build.
 - pnpm refuses package versions younger than three days.
+
+## Screenshots in pull requests
+
+A pull request that changes what people see shows it in its Artifacts tab. Put the images or short videos in a folder outside the repository, then run:
+
+```sh
+gh extension install github/gh-pr-artifact # Once.
+scripts/publish-screenshots.sh <pull request> <folder>
+```
+
+- Name pairs `sign-in-before.png` and `sign-in-after.png`, or `sign-in-light.png` and `sign-in-dark.png`, to show them side by side.
+- Running it again replaces the artifact, so publish again after changing the interface.
+- The repository is public. Use only made-up data, and check every image for real names, addresses and hosts first.
