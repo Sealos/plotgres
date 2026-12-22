@@ -1,0 +1,38 @@
+name: Automatic updates
+
+# Merges small updates from Dependabot once every required check has passed.
+# Releases stay a decision of a person.
+on: pull_request
+
+permissions: {}
+
+jobs:
+  merge:
+    if: github.repository == 'Sealos/plotgres' && github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      # For a group, this is the biggest step of all its updates.
+      - id: update
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+      - name: Merge when the checks have passed
+        if: contains(fromJSON('["version-update:semver-minor", "version-update:semver-patch"]'), steps.update.outputs.update-type)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # Without required checks, GitHub would merge at once.
+          required=$(gh api "repos/$GH_REPO/rules/branches/master" \
+            --jq '[.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context]')
+          for check in lint unit web e2e "integration (PostgreSQL 14)" "integration (PostgreSQL 18)" "image (amd64)" "image (arm64)"; do
+            if ! jq --exit-status --arg check "$check" 'index($check) != null' <<<"$required" >/dev/null; then
+              echo "::error::The rules of master do not require the check $check, so nothing is merged."
+              exit 1
+            fi
+          done
+          gh pr merge "$NUMBER" --auto --squash --match-head-commit "$HEAD"
