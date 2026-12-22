@@ -192,7 +192,12 @@ func withRecovery(logger *slog.Logger, next http.Handler) http.Handler {
 	})
 }
 
-func withSecurityHeaders(next http.Handler) http.Handler {
+// strictTransportSecurity makes browsers use only HTTPS for this host for a year. Other
+// hosts of the domain are not Plotgres's business.
+const strictTransportSecurity = "max-age=31536000"
+
+func withSecurityHeaders(publicOrigin string, next http.Handler) http.Handler {
+	https := strings.HasPrefix(publicOrigin, "https://")
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("Content-Security-Policy", contentSecurityPolicy)
@@ -201,6 +206,9 @@ func withSecurityHeaders(next http.Handler) http.Handler {
 		h.Set("Permissions-Policy", "camera=(), geolocation=(), microphone=()")
 		h.Set("Referrer-Policy", "same-origin")
 		h.Set("X-Content-Type-Options", "nosniff")
+		if https {
+			h.Set("Strict-Transport-Security", strictTransportSecurity)
+		}
 		next.ServeHTTP(w, r)
 	})
 }
