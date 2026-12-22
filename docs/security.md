@@ -16,7 +16,7 @@ openssl rand -base64 32
 
 - If you lose the key, you have to enter the password of every connection again. Everything else survives.
 - Do not commit the key to a Git repository, also not to a private one.
-- To replace the key, set the new one, and move the old one to `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS`. A stored password gets the new key when its connection is saved again. Keep the old key until you saved every connection.
+- To replace the key, set the new one, and move the old one to `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS`, which you have to [add as a setting](configuration.md#add-or-change-a-setting). A stored password gets the new key when its connection is saved again. Keep the old key until you saved every connection.
 
 [ADR 6](adr/0006-credential-encryption.md) describes the encryption.
 
@@ -36,7 +36,7 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO plotgres_rea
 
 - The last line lets the role read tables that you create later. It applies only to tables created by the role that runs it. Repeat it for every role that creates tables. For more schemas, repeat the last three lines.
 - If PostgreSQL warns that "no privileges were granted", the command did nothing. The owner of the object or a superuser must run it.
-- Do not use `pg_read_all_data` or a superuser. They can read far more than you want to show, and also the tables of Plotgres itself, if those are on the same server. There, Plotgres refuses such a role. Elsewhere it only warns about a superuser.
+- Do not use `pg_read_all_data` or a superuser. They can read far more than you want to show. [Plotgres refuses or warns about](#enter-it-in-plotgres) only some of these roles.
 - Do not use the role from `DATABASE_URL`. It owns the data of Plotgres.
 
 ### Hide a table or a column
@@ -147,7 +147,10 @@ Some things remain that the query does not show. The role can change its own pas
 An administrator opens **Connections**, then **New connection**, and enters the host, the database and this role.
 
 - **TLS mode** starts at `verify-full`, which encrypts the connection and checks the certificate and the host. If your own authority or your cloud provider's signed the certificate, paste the certificate of that authority. With `require`, the connection is encrypted, but someone could pretend to be your server. With `disable`, the password and the data can be read on the way.
-- **Test connection** signs in and warns if the role is a superuser, can change data, can replicate, or can reach the files or programs of the server. It does not find everything that [the query above](#check-what-the-role-can-do) finds.
+- **Test connection** signs in and warns if the role is a superuser, can change data, can replicate, or can reach the files or programs of the server. It does not warn about `pg_read_all_data`, and does not find everything that [the query above](#check-what-the-role-can-do) finds.
+- Plotgres refuses a role that could read its own data, such as the hashes of passwords:
+  - in the database that holds the tables of Plotgres, every role that can read them. This includes `pg_read_all_data`.
+  - in every database of the same server, a superuser, and a role that can reach the files or programs of the server. On another server, Plotgres only warns about these.
 - **Default access level** starts at **None**, so that only administrators can use the connection. Give access to each person, or choose a level for everybody.
 - **Limits** protect the database: the time, the rows and the size of one query, and the number of connections.
 - The password is never shown again. If you change the host, the port, the user or the encryption, you have to enter it again, so that an administrator who does not know it cannot send it to another server.

@@ -26,7 +26,7 @@ On a Mac, use ⌘ in place of Ctrl, except for the list of suggestions.
 | Ctrl+A | Select everything |
 | Ctrl+C | Copy the selected cells, ready to paste into a spreadsheet |
 
-A query is one SQL statement. It can only read: PostgreSQL refuses `INSERT`, `UPDATE`, `DELETE` and `CREATE TABLE`.
+A query is one SQL statement. Plotgres runs it in a read-only transaction, in which PostgreSQL refuses `INSERT`, `UPDATE`, `DELETE` and `CREATE TABLE`. Some functions have effects outside of a transaction, so this is not a full protection. What the role of the connection may do is [the real limit](security.md#a-read-only-role-for-your-data).
 
 SQL and changes to a dashboard that you did not save stay in the browser tab, also after a reload. Values in the fields of parameters do not. All of it is gone when you close the tab or sign out.
 

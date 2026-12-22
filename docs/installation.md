@@ -107,7 +107,7 @@ docker run --detach --name plotgres --restart unless-stopped \
 Then [create the administrator](#create-the-administrator).
 
 - `sslmode=verify-full` encrypts the connection and checks the certificate of the server. Use `sslmode=disable` only on a network that you trust, such as a private Docker network. See [the database address](configuration.md#the-database-address).
-- Inside a container, `localhost` is the container itself. If PostgreSQL runs on the same machine, use the host `host.docker.internal`. On Linux, also add `--add-host host.docker.internal:host-gateway` to the command, and let PostgreSQL accept connections from Docker's network.
+- Inside a container, `localhost` is the container itself. If PostgreSQL runs on the same machine, see [a database on the same machine](configuration.md#a-database-on-the-same-machine).
 
 ## Create the administrator
 
