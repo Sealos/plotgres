@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
 import { isAborted } from "../api/errors";
 import { describeError, toApiError } from "../api/failures";
@@ -35,7 +35,8 @@ export function PagedView<P extends Page, Item>({ path, itemsOf, more, children,
   const loads = useLatest();
   const end = useRef<HTMLDivElement>(null);
   const { data } = first;
-  useEffect(() => loads.stop, [loads, data]);
+  // Before the new page can be seen: later, this would also stop what a quick click on it started.
+  useLayoutEffect(() => loads.stop, [loads, data]);
 
   async function load(after: P, before: string) {
     const moveFocus = holdFocus();

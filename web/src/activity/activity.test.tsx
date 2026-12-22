@@ -120,6 +120,23 @@ describe("the audit log", () => {
     expect(screen.queryByText("Signed out")).toBeNull();
   });
 
+  it("follows a click in the moment in which the button appears", async () => {
+    openAt("/activity/audit", {
+      "GET /api/audit-events": events([event({ id: "e2" })], "e2"),
+      "GET /api/audit-events?before=e2": events([event({ id: "e1", action: "signed_out" })]),
+    });
+    // Before React runs the effects of what it just showed.
+    const observer = new MutationObserver(() => {
+      const more = screen.queryByRole("button", { name: "Show older ones" });
+      if (more !== null) {
+        observer.disconnect();
+        more.click();
+      }
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    expect(await screen.findByText("Signed out", undefined, { timeout: 3000 })).toBeDefined();
+  });
+
   it("starts again when the first page is loaded again, and keeps the focus at the end", async () => {
     const answers = {
       "GET /api/audit-events": events([event({ id: "e2" })], "e2"),
