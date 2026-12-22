@@ -116,3 +116,15 @@ scripts/publish-screenshots.sh <pull request> <folder>
 - Name pairs `sign-in-before.png` and `sign-in-after.png`, or `sign-in-light.png` and `sign-in-dark.png`, to show them side by side.
 - Running it again replaces the artifact, so publish again after changing the interface.
 - The repository is public. Use only made-up data, and check every image for real names, addresses and hosts first.
+
+## Container images
+
+CI publishes images for amd64 and arm64 to `ghcr.io/sealos/plotgres`, after every other check has passed.
+
+| Tag | Contents |
+|---|---|
+| `latest`, `1.2.3`, `1.2` | Releases. Pushing the git tag `v1.2.3` publishes them; a tag such as `v1.2.3-rc.1` publishes only its own version. |
+| `edge` | The newest commit on `master`. It may be broken or change its database schema in ways that need a fresh database. |
+| `sha-<commit>` | One commit on `master`. Commits that follow each other quickly may be skipped. |
+
+Each image comes with a list of its contents and a record of how it was built.
