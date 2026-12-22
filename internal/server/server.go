@@ -21,8 +21,8 @@ const (
 	writeTimeout  = 30 * time.Second
 	idleTimeout   = 2 * time.Minute
 	maxHeaderSize = 64 << 10
-	// shutdownTimeout is below the 10 seconds Docker waits before killing.
-	shutdownTimeout = 8 * time.Second
+	// gracePeriod is below the 10 seconds Docker waits before killing.
+	gracePeriod = 8 * time.Second
 )
 
 // Options are what the server needs from the rest of the program.
@@ -42,8 +42,9 @@ type Options struct {
 
 // Server serves the API and the web app.
 type Server struct {
-	http   *http.Server
-	logger *slog.Logger
+	http        *http.Server
+	logger      *slog.Logger
+	gracePeriod time.Duration
 }
 
 // New builds the server. It fails if any route is incomplete, in particular if
@@ -58,7 +59,8 @@ func newServer(options Options, readTimeout, writeTimeout time.Duration) (*Serve
 		return nil, err
 	}
 	return &Server{
-		logger: options.Logger,
+		logger:      options.Logger,
+		gracePeriod: gracePeriod,
 		http: &http.Server{
 			Handler:           handler,
 			ReadHeaderTimeout: headerTimeout,
@@ -105,8 +107,12 @@ func newHandler(options Options, writeTimeout time.Duration) (http.Handler, erro
 }
 
 // Serve accepts connections until ctx ends, then lets requests in progress
-// finish for a short time.
+// finish for a short time before cancelling their contexts.
 func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
+	requests, cancelRequests := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancelRequests()
+	s.http.BaseContext = func(net.Listener) context.Context { return requests }
+
 	failed := make(chan error, 1)
 	go func() { failed <- s.http.Serve(listener) }()
 
@@ -117,13 +123,15 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 	}
 
 	s.logger.Info("shutting down")
-	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
+	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.gracePeriod)
 	defer cancel()
 	if err := s.http.Shutdown(shutdownCtx); err != nil {
 		if !errors.Is(err, context.DeadlineExceeded) {
 			return fmt.Errorf("shut down: %w", err)
 		}
 		s.logger.Warn("requests still running were cut off")
+		// Closing the connection cancels a request only if its body was read.
+		cancelRequests()
 		_ = s.http.Close()
 	}
 	return nil

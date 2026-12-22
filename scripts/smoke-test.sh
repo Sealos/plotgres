@@ -26,11 +26,14 @@ check() { # check NAME ACTUAL EXPECTED
   fi
 }
 
-get() { # get PATH [CURL OPTIONS]: prints the status; leaves $work/headers and $work/body
-  local path=$1
+# get PATH [CURL OPTIONS]: prints the status, or the error of curl even if a
+# status was received; leaves $work/headers and $work/body
+get() {
+  local path=$1 result
   shift
-  curl --silent --max-time 10 --dump-header "$work/headers" --output "$work/body" \
-    --write-out '%{http_code}' "$@" "$url$path" || true
+  result=$(curl --silent --max-time 10 --dump-header "$work/headers" --output "$work/body" \
+    --write-out '%{http_code}' "$@" "$url$path") || result="curl error $?"
+  printf %s "$result"
 }
 
 header() {

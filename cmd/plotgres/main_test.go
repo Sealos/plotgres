@@ -24,10 +24,17 @@ func TestUnknownCommandShowsUsage(t *testing.T) {
 
 func TestHealthcheck(t *testing.T) {
 	status := http.StatusOK
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/healthz" {
+			t.Errorf("request = %s %s, want GET /healthz", r.Method, r.URL.Path)
+		}
+		w.WriteHeader(status)
+	}))
 	address := strings.TrimPrefix(server.URL, "http://")
 	check := func() error {
-		return run(t.Context(), []string{"healthcheck"}, func(string) string { return address }, io.Discard)
+		return run(t.Context(), []string{"healthcheck"}, func(name string) string {
+			return map[string]string{"PLOTGRES_LISTEN_ADDRESS": address}[name]
+		}, io.Discard)
 	}
 
 	if err := check(); err != nil {

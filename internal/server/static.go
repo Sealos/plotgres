@@ -19,6 +19,9 @@ const (
 	hashedAssets = "assets/"
 )
 
+// identity is the name of no encoding in Accept-Encoding.
+const identity = "identity"
+
 // encodings are in order of preference.
 var encodings = []struct{ name, suffix string }{{"br", ".br"}, {"gzip", ".gz"}}
 
@@ -47,7 +50,7 @@ type staticFiles struct {
 // without the web app.
 func newStaticFiles(files fs.FS) (http.Handler, error) {
 	if files == nil {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		return readOnly(func(w http.ResponseWriter, r *http.Request) {
 			WriteError(w, r, http.StatusNotFound, "web_app_missing", "This binary was built without the web app.")
 		}), nil
 	}
@@ -66,7 +69,17 @@ func newStaticFiles(files fs.FS) (http.Handler, error) {
 	if _, ok := s.assets[indexFile]; !ok {
 		return nil, fmt.Errorf("the web app has no %s", indexFile)
 	}
-	return s, nil
+	return readOnly(s.find), nil
+}
+
+func readOnly(next http.HandlerFunc) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			methodNotAllowed(w, r, http.MethodGet, http.MethodHead)
+			return
+		}
+		next(w, r)
+	})
 }
 
 func (s *staticFiles) describe(name string) (asset, error) {
@@ -108,11 +121,7 @@ func (s *staticFiles) variant(file, encoding string) (variant, error) {
 	return variant{file, encoding, `"` + hex.EncodeToString(hash.Sum(nil)[:16]) + `"`, size}, nil
 }
 
-func (s *staticFiles) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		methodNotAllowed(w, r, http.MethodGet, http.MethodHead)
-		return
-	}
+func (s *staticFiles) find(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimPrefix(r.URL.Path, "/")
 	a, ok := s.assets[name]
 	if !ok {
@@ -139,10 +148,15 @@ func (s *staticFiles) serve(w http.ResponseWriter, r *http.Request, a asset) {
 	}
 
 	h := w.Header()
+	if v.encoding == "" && !acceptsEncoding(r, identity) {
+		h.Set("Vary", "Accept-Encoding")
+		WriteError(w, r, http.StatusNotAcceptable, "encoding_not_acceptable", "This file is not available in an accepted encoding.")
+		return
+	}
 	h.Set("Cache-Control", a.cacheControl)
 	h.Set("ETag", v.etag)
 	h.Set("Vary", "Accept-Encoding")
-	if matchesETag(r.Header.Get("If-None-Match"), v.etag) {
+	if matchesETag(strings.Join(r.Header.Values("If-None-Match"), ","), v.etag) {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
@@ -163,20 +177,30 @@ func (s *staticFiles) serve(w http.ResponseWriter, r *http.Request, a asset) {
 	_, _ = io.Copy(w, f)
 }
 
+// acceptsEncoding reads Accept-Encoding. "*" stands for every encoding that is
+// not listed, and identity is accepted unless it is excluded.
 func acceptsEncoding(r *http.Request, encoding string) bool {
+	accepted := encoding == identity
 	for item := range strings.SplitSeq(strings.Join(r.Header.Values("Accept-Encoding"), ","), ",") {
-		name, parameters, _ := strings.Cut(item, ";")
-		if !strings.EqualFold(strings.TrimSpace(name), encoding) {
+		parts := strings.Split(item, ";")
+		name := strings.TrimSpace(parts[0])
+		listed := strings.EqualFold(name, encoding)
+		if !listed && name != "*" {
 			continue
 		}
-		quality, found := strings.CutPrefix(strings.TrimSpace(parameters), "q=")
-		if !found {
-			return true
+		accepted = true
+		for _, parameter := range parts[1:] {
+			key, value, _ := strings.Cut(parameter, "=")
+			if strings.EqualFold(strings.TrimSpace(key), "q") {
+				quality, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+				accepted = err == nil && quality > 0
+			}
 		}
-		q, err := strconv.ParseFloat(quality, 64)
-		return err == nil && q > 0
+		if listed {
+			return accepted
+		}
 	}
-	return false
+	return accepted
 }
 
 func matchesETag(header, etag string) bool {
