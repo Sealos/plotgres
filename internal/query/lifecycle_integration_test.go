@@ -570,7 +570,7 @@ func TestCheckCountsItsSession(t *testing.T) {
 	var m *Manager
 	var open, used []int
 	m = newManager(t, func(o *Options) {
-		o.MaxTotal, o.Wait = 2, 100*time.Millisecond
+		o.MaxTotal, o.Wait = 3, 100*time.Millisecond
 		o.MetadataSystem = func(context.Context) (string, error) {
 			m.pools.mu.Lock()
 			defer m.pools.mu.Unlock()
@@ -593,8 +593,12 @@ func TestCheckCountsItsSession(t *testing.T) {
 		t.Errorf("during the check: %v open, %v used", open, used)
 	}
 	value(t, m, d.request("SELECT 1"))
-	open = nil
-	if _, err := m.Check(t.Context(), Connection{Target: d.conn.Target}); err != nil || !slices.Equal(open, []int{2}) {
+	third := d.request("SELECT 1")
+	third.Connection.ID = "third"
+	value(t, m, third)
+	d.awaitNoneActive()
+	open = nil // Three sessions are idle, which is the total.
+	if _, err := m.Check(t.Context(), Connection{Target: d.conn.Target}); err != nil || !slices.Equal(open, []int{3}) {
 		t.Errorf("during the check of a new connection: %v open, %v", open, err)
 	}
 
