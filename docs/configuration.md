@@ -69,12 +69,13 @@ Inside a container, `localhost` is the container itself. For a PostgreSQL that r
 
   With `docker run`, add `--add-host host.docker.internal:host-gateway` to the command.
 
-  PostgreSQL must also accept connections from Docker: `listen_addresses` has to include the address of the Docker bridge, usually `172.17.0.1`, and `pg_hba.conf` needs a line for the network of the container, for example `host shop plotgres_reader 172.18.0.1/16 scram-sha-256`. This prints the network with Compose. With `docker run`, write `plotgres` instead of the part in quotes at the end:
+  PostgreSQL must also accept connections from Docker: `listen_addresses` has to include the address of the Docker bridge, usually `172.17.0.1`, and `pg_hba.conf` needs a line for the network of the container, for example `host shop plotgres_reader 172.18.0.0/16 scram-sha-256`. For the database in `DATABASE_URL`, write its own name and user. This prints the network with `docker run`, even before Plotgres runs:
 
   ```sh
-  docker inspect --format '{{range .NetworkSettings.Networks}}{{.Gateway}}/{{.IPPrefixLen}}{{end}}' \
-    "$(docker compose ps --quiet plotgres)"
+  docker network inspect --format '{{range .IPAM.Config}}{{println .Subnet}}{{end}}' bridge
   ```
+
+  With Compose, write the name of your folder and `_default` instead of `bridge`, for example `plotgres_default`. `docker network ls` lists all names.
 
   If there is a firewall, it must let the connection through.
 - **OrbStack** knows the name, but gives it an address that Plotgres connects to only if you list it. This is not needed for `DATABASE_URL`, only for the databases that you connect in Plotgres. [Add the setting](#add-or-change-a-setting) `PLOTGRES_ALLOWED_HOSTS` with the value `host.docker.internal`. From then on, Plotgres connects only to what is listed, so add your other databases too, separated by commas: `host.docker.internal, db.example.com`. The [example of the guide](getting-started.md#the-example) has the host `postgres`.
