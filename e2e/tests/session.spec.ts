@@ -102,6 +102,20 @@ test("a session that ends leads to the sign-in and back, without losing SQL", as
   expect(await page.evaluate(() => Object.keys(sessionStorage).filter((key) => key.startsWith("plotgres")))).toEqual([]);
 });
 
+test("nothing is saved as someone who signed in from another tab", async ({ page, library, browserErrors }) => {
+  browserErrors.expect(/status of 409/);
+  const [first, second] = [await library.user("editor"), await library.user("editor")];
+  await signIn(page.context().request, first);
+  const dashboard = await library.dashboard([{ body: "A text", title: "Note" }]);
+  await page.goto(`/dashboards/${dashboard.id}/edit`);
+  await page.getByRole("button", { name: "More for Note" }).click();
+  await page.getByRole("menuitem", { name: "Remove" }).click();
+  await signIn(page.context().request, second);
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("button", { name: second.name })).toBeVisible();
+  expect(await library.send("GET", `/api/dashboards/${dashboard.id}`)).toMatchObject({ version: 1, cards: [{ title: "Note" }] });
+});
+
 test("a tab follows a new role, and a new session of another tab, without losing SQL", async ({ page, library, browserErrors }) => {
   browserErrors.expect(/status of 40[13]/);
   const person = await library.user("editor");

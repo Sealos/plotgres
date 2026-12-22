@@ -17,6 +17,7 @@ const executionHeader = "Plotgres-Execution-Id"
 type ndjson struct {
 	w           http.ResponseWriter
 	batches     *batches
+	job         job
 	executionID string
 }
 
@@ -26,7 +27,8 @@ type columnBody struct {
 }
 
 // begin sends the status before the outcome is known, so that the client knows
-// the identifier while a slow query has no rows yet.
+// the identifier while a slow query has no rows yet. What a saved question was at that
+// moment follows at once, because it can be newer than what the client knows.
 func (o *ndjson) begin(executionID string) {
 	o.executionID = executionID
 	h := o.w.Header()
@@ -36,6 +38,14 @@ func (o *ndjson) begin(executionID string) {
 	h.Set("X-Accel-Buffering", "no")
 	h.Set(executionHeader, executionID)
 	o.w.WriteHeader(http.StatusOK)
+	if o.job.questionID != nil {
+		// Not through the batches, which send the first row at once only if it is the first.
+		source, _ := json.Marshal(struct {
+			ConnectionID string `json:"connection_id"`
+			Version      int    `json:"question_version"`
+		}{o.job.connectionID, o.job.version}) // It never fails.
+		_, _ = o.w.Write(append(source, '\n')) // If this does, so does the next one.
+	}
 	_ = o.batches.controller.Flush()
 }
 

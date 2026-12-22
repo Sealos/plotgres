@@ -48,15 +48,18 @@ export function useResource<T>(path: string | undefined): Resource<T> {
   /** What the screen waits for now. An answer to a change can be older. */
   const wanted = useRef({ path, attempt, role });
   useEffect(() => { wanted.current = { path, attempt, role }; }, [path, attempt, role]);
+  /** Whether nobody else has to ask now: the address and the role are still the same. */
   const isWanted = useCallback(() => wanted.current.path === path && wanted.current.role === role, [path, role]);
 
   const fail = useCallback((error: ApiError) => {
-    if (path !== undefined && isWanted()) {
+    if (path === undefined || !isWanted()) {
+      return;
+    }
+    if (wanted.current.attempt === attempt) {
       if (isTakenAway(error)) {
         // A request that still runs was allowed before, and would bring it back.
         loads.stop();
       }
-      const { attempt } = wanted.current;
       setAnswer((before) => ({
         path,
         attempt,
@@ -64,8 +67,12 @@ export function useResource<T>(path: string | undefined): Resource<T> {
         error,
         data: isShown(before, path, role) && !isTakenAway(error) ? before.data : undefined,
       }));
+    } else if (isTakenAway(error)) {
+      // Another attempt began since, and can have been allowed before. Only a new one tells how it is.
+      setAnswer(undefined);
+      setReloads((count) => count + 1);
     }
-  }, [loads, path, role, isWanted]);
+  }, [loads, path, attempt, role, isWanted]);
 
   useEffect(() => {
     if (path === undefined) {

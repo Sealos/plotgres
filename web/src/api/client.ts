@@ -17,6 +17,16 @@ export interface ApiClient {
   download(path: string, options?: RequestOptions): Promise<{ file: Blob; name: string }>;
 }
 
+interface ApiClientOptions {
+  /**
+   * For whom the requests are. The server refuses them once somebody else is signed in,
+   * so nothing that one person started is done as another. Each person has a client of their own.
+   */
+  userId?: string;
+  onSignedOut: (sentAt: number) => void;
+  onOtherUser?: () => void;
+}
+
 /**
  * All methods throw an ApiError, or the reason of the signal if it cancels them.
  * T is trusted, not checked: the server and this app are one binary.
@@ -26,10 +36,13 @@ export interface ApiClient {
  * the time of performance.now() when the request was sent, because the person may
  * have signed in again since.
  */
-export function createApiClient({ onSignedOut }: { onSignedOut: (sentAt: number) => void }): ApiClient {
+export function createApiClient({ userId, onSignedOut, onOtherUser }: ApiClientOptions): ApiClient {
   async function send(path: string, options: RequestOptions, accept: string): Promise<Response> {
     const { method = "GET", body, signal } = options;
     const headers: Record<string, string> = { Accept: accept };
+    if (userId !== undefined) {
+      headers["Plotgres-User-Id"] = userId;
+    }
     if (method !== "GET") {
       // Required even without a body: an HTML form of another site cannot send it.
       headers["Content-Type"] = "application/json";
@@ -53,6 +66,8 @@ export function createApiClient({ onSignedOut }: { onSignedOut: (sentAt: number)
       const error = await errorFromResponse(response, signal);
       if (error.code === "sign_in_required") {
         onSignedOut(sentAt);
+      } else if (error.code === "other_user") {
+        onOtherUser?.();
       }
       throw error;
     }

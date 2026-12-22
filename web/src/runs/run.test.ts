@@ -36,7 +36,7 @@ it("does not take a cut stream for a whole result", async () => {
 
 it("tells an answer without a stream", async () => {
   answer(() => Response.json({ error: { code: "parameter_required", message: "Enter a value for since.", request_id: "r1" } }, { status: 422 }));
-  expect(await start()).toEqual({ state: "failed", error: { message: "Enter a value for since.", requestId: "r1" } });
+  expect(await start()).toEqual({ state: "failed", error: { refusal: "parameter_required", message: "Enter a value for since.", requestId: "r1" } });
 });
 
 it("is cancelled by its signal and by the server", async () => {

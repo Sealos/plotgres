@@ -26,7 +26,8 @@ it("finishes when a change is answered after signing in again", async () => {
   act(() => { replace("changed"); });
   expect(result.current).toMatchObject({ data: "changed", loading: false });
   act(() => { fail(new ApiError("no", "It did not work.")); });
-  expect(result.current).toMatchObject({ data: "changed", loading: false, error: { code: "no" } });
+  // It is about the time before.
+  expect(result.current).toMatchObject({ data: "changed", loading: false, error: undefined });
 });
 
 it("does not go back to what was loaded before a change", async () => {
@@ -53,6 +54,24 @@ it("does not bring back what was taken away while it was loaded again", async ()
   routes["GET /thing"] = () => new Promise((resolve) => { answer = resolve; });
   act(() => { result.current.reload(); });
   act(() => { result.current.fail(new ApiError("forbidden", "No.", { status: 403 })); });
+  await act(async () => {
+    answer(Response.json("first"));
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+  });
+  expect(result.current).toMatchObject({ data: undefined, loading: false, error: { code: "forbidden" } });
+});
+
+it("asks anew if something was taken away after another attempt began", async () => {
+  const { routes } = serve({ "GET /thing": () => Response.json("first") });
+  const { result } = renderHook(() => useResource<string>("/thing"), { wrapper });
+  await waitFor(() => { expect(result.current.data).toBe("first"); });
+  const { fail } = result.current;
+  let answer: (response: Response) => void = () => undefined;
+  routes["GET /thing"] = () => new Promise((resolve) => { answer = resolve; });
+  act(() => { result.current.reload(); });
+  routes["GET /thing"] = () => Response.json({ error: { code: "forbidden", message: "No." } }, { status: 403 });
+  act(() => { fail(new ApiError("forbidden", "No.", { status: 403 })); });
+  expect(result.current.data).toBeUndefined();
   await act(async () => {
     answer(Response.json("first"));
     await new Promise((resolve) => { setTimeout(resolve, 20); });

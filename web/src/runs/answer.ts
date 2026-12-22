@@ -1,13 +1,18 @@
 import { areSent, type ParameterDeclaration, type ParameterInput } from "../sql/parameters";
 import type { Execution } from "../workspace/execution";
+import type { Source } from "./run";
 
 /** What was asked. Every answer carries it, because the screen can change before and after it arrives. */
 export interface Asked {
   connectionId: string;
-  /** All the SQL on the screen, also if only a part ran. The version for those who run a saved question. */
+  /** All the SQL on the screen, also if only a part ran. For a saved question, the version that the server ran. */
   query: string | number;
   values: Readonly<Record<string, string | null>>;
 }
+
+/** Corrects what was asked with what the server says that it ran. */
+export const ranFrom = (asked: Asked, { connection_id, question_version }: Source): Asked =>
+  ({ ...asked, connectionId: connection_id, query: question_version });
 
 /** The last run and what it is about. */
 export interface Answer {

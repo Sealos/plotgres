@@ -261,6 +261,20 @@ describe("one's own account", () => {
     expect(field.value).toBe("Ada C");
   });
 
+  it("keeps a new name if a check from before it is answered later", async () => {
+    const saving = later();
+    const checking = later();
+    const { routes } = openAt("/account", { ...listed, "PATCH /api/account": saving.handler });
+    await screen.findByLabelText("Your name");
+    type("Your name", "Ada B");
+    press("Save name");
+    routes["GET /api/account"] = checking.handler;
+    fireEvent.focus(window);
+    await saving.answer({ ...ada, name: "Ada B" });
+    await checking.answer(ada);
+    expect(screen.getByRole("button", { name: /Ada B$/ })).toBeDefined();
+  });
+
   it("leaves the focus in the password while a session ends", async () => {
     const ending = later();
     openAt("/account", { ...listed, "DELETE /api/account/sessions": ending.handler });
@@ -284,6 +298,24 @@ describe("the page to choose a password", () => {
     expect(field.closest("[inert]")).not.toBeNull();
     await saving.answer(refuse(503, "busy", "Try again.")());
     expect(field.closest("[inert]")).toBeNull();
+  });
+
+  it("names no user in its requests, because anyone can be signed in", async () => {
+    const named: (string | null)[] = [];
+    const note = (answer: () => Response): Handler => (_, headers) => {
+      named.push(headers.get("Plotgres-User-Id"));
+      return answer();
+    };
+    openAt("/choose-password#one", {
+      "POST /api/password-link/check": note(check["POST /api/password-link/check"]),
+      "POST /api/password-link": note(done),
+      "DELETE /api/session": note(done),
+    });
+    await screen.findByLabelText("New password");
+    type("New password", "four unrelated words");
+    press("Save password");
+    fireEvent.click(await screen.findByRole("button", { name: "Sign in" }));
+    await waitFor(() => { expect(named).toEqual([null, null, null]); });
   });
 
   it("does not call back someone who opened another link while signing out", async () => {
