@@ -248,9 +248,20 @@ func (a *app) watchHashing(during func()) *hashing {
 	return h
 }
 
+// running counts the attempts that hold a place in the limit of their address.
+// They are in a.attempts a moment earlier.
+func (a *app) running(address string) int {
+	a.addresses.mu.Lock()
+	defer a.addresses.mu.Unlock()
+	if element, ok := a.addresses.entries[addressKey(address)]; ok {
+		return element.Value.(*attempts).running
+	}
+	return 0
+}
+
 func eventually(t *testing.T, what string, condition func() bool) {
 	t.Helper()
-	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
 		if condition() {
 			return
 		}

@@ -317,7 +317,19 @@ func TestParallelSignInsStayWithinTheMemoryBound(t *testing.T) {
 	t.Parallel()
 	a := newApp(t)
 	a.administrator()
-	hashes := a.watchHashing(func() { time.Sleep(5 * time.Millisecond) })
+	// The first hashes wait for each other, so that they do run in parallel.
+	var started atomic.Int32
+	parallel := make(chan struct{})
+	hashes := a.watchHashing(func() {
+		if started.Add(1) == parallelHashes {
+			close(parallel)
+		}
+		select {
+		case <-parallel:
+		case <-time.After(10 * time.Second): // Then the peak is too low.
+		}
+		time.Sleep(5 * time.Millisecond)
+	})
 	var wg sync.WaitGroup
 	for i := range 50 {
 		email := adminEmail
@@ -423,18 +435,12 @@ func TestOverlappingCorrectSignInsAreNotThrottled(t *testing.T) {
 	a.addresses = newLimiter(20, time.Second, time.Minute)
 	resume := make(chan struct{})
 	a.watchHashing(func() { <-resume })
-	codes := make(chan int)
+	codes := make(chan int, 50)
 	for range 50 {
 		go func() { codes <- a.client().signIn(adminEmail, adminPassword).Code }()
 	}
-	// Refusals would come at once, while the others still wait.
-	select {
-	case code := <-codes:
-		t.Errorf("status = %d", code)
-		close(resume)
-		return
-	case <-time.After(300 * time.Millisecond):
-	}
+	// None has finished until then, so an answer is a refusal, reported below.
+	eventually(t, "every attempt is in progress or refused", func() bool { return a.running(a.client().address)+len(codes) >= 50 })
 	close(resume)
 	for range 50 {
 		if code := <-codes; code != http.StatusOK {
