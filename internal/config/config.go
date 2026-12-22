@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -23,11 +24,17 @@ const (
 
 // Config is a complete, validated configuration.
 type Config struct {
-	DatabaseURL    Secret
-	EncryptionKey  Secret
-	ListenAddress  string
-	TrustedProxies []netip.Prefix
-	LogLevel       slog.Level
+	DatabaseURL   Secret
+	EncryptionKey Secret
+	// PreviousEncryptionKeys only decrypt, so that the key can be replaced.
+	PreviousEncryptionKeys []Secret
+	// AllowedHosts and AllowedNetworks restrict where connections can go. If both
+	// are empty, there is no restriction.
+	AllowedHosts    []string
+	AllowedNetworks []netip.Prefix
+	ListenAddress   string
+	TrustedProxies  []netip.Prefix
+	LogLevel        slog.Level
 }
 
 // Load reads the configuration through getenv. The returned error lists every
@@ -35,13 +42,15 @@ type Config struct {
 func Load(getenv func(string) string) (Config, error) {
 	var (
 		cfg  Config
-		errs [5]error
+		errs [7]error
 	)
 	cfg.DatabaseURL, errs[0] = databaseURL(getenv)
 	cfg.EncryptionKey, errs[1] = encryptionKey(getenv)
 	cfg.ListenAddress, errs[2] = ListenAddress(getenv)
 	cfg.TrustedProxies, errs[3] = trustedProxies(getenv)
 	cfg.LogLevel, errs[4] = logLevel(getenv)
+	cfg.PreviousEncryptionKeys, errs[5] = previousEncryptionKeys(getenv)
+	cfg.AllowedHosts, cfg.AllowedNetworks, errs[6] = allowedHosts(getenv)
 
 	if err := errors.Join(errs[:]...); err != nil {
 		return Config{}, err
@@ -82,13 +91,41 @@ func databaseURL(getenv func(string) string) (Secret, error) {
 }
 
 func encryptionKey(getenv func(string) string) (Secret, error) {
-	name := "PLOTGRES_ENCRYPTION_KEY"
-	encoded := getenv(name)
-	if path := getenv("PLOTGRES_ENCRYPTION_KEY_FILE"); path != "" {
-		if encoded != "" {
-			return Secret{}, errors.New("set either PLOTGRES_ENCRYPTION_KEY or PLOTGRES_ENCRYPTION_KEY_FILE, not both")
+	name, encoded, err := valueOrFile(getenv, "PLOTGRES_ENCRYPTION_KEY")
+	if err != nil {
+		return Secret{}, err
+	}
+	if name == "" {
+		return Secret{}, errors.New("PLOTGRES_ENCRYPTION_KEY or PLOTGRES_ENCRYPTION_KEY_FILE is required; create a key with: openssl rand -base64 32")
+	}
+	return decodeKey(name, encoded)
+}
+
+func previousEncryptionKeys(getenv func(string) string) ([]Secret, error) {
+	name, encoded, err := valueOrFile(getenv, "PLOTGRES_PREVIOUS_ENCRYPTION_KEYS")
+	if err != nil || name == "" {
+		return nil, err
+	}
+	var keys []Secret
+	for item := range strings.SplitSeq(encoded, ",") {
+		key, err := decodeKey("each key in "+name, item)
+		if err != nil {
+			return nil, err
 		}
-		name = "PLOTGRES_ENCRYPTION_KEY_FILE"
+		keys = append(keys, key)
+	}
+	return keys, nil
+}
+
+// valueOrFile returns the variable called name, or the content of the file that
+// the variable name_FILE points to, and which of the two was set.
+func valueOrFile(getenv func(string) string, name string) (source, value string, err error) {
+	value = getenv(name)
+	fileVariable := name + "_FILE"
+	if path := getenv(fileVariable); path != "" {
+		if value != "" {
+			return "", "", fmt.Errorf("set either %s or %s, not both", name, fileVariable)
+		}
 		content, err := os.ReadFile(path) //nolint:gosec // The operator chooses the path.
 		if err != nil {
 			// The path is left out in case it is the key itself, set in the wrong variable.
@@ -96,13 +133,17 @@ func encryptionKey(getenv func(string) string) (Secret, error) {
 			if errors.As(err, &pathErr) {
 				err = pathErr.Err
 			}
-			return Secret{}, fmt.Errorf("the file named by PLOTGRES_ENCRYPTION_KEY_FILE cannot be read: %w", err)
+			return "", "", fmt.Errorf("the file named by %s cannot be read: %w", fileVariable, err)
 		}
-		encoded = string(content)
-	} else if encoded == "" {
-		return Secret{}, errors.New("PLOTGRES_ENCRYPTION_KEY or PLOTGRES_ENCRYPTION_KEY_FILE is required; create a key with: openssl rand -base64 32")
+		return fileVariable, string(content), nil
 	}
+	if value == "" {
+		return "", "", nil
+	}
+	return name, value, nil
+}
 
+func decodeKey(name, encoded string) (Secret, error) {
 	key, err := base64.StdEncoding.DecodeString(strings.TrimSpace(encoded))
 	if err != nil || len(key) != encryptionKeySize {
 		return Secret{}, fmt.Errorf("%s must be %d bytes encoded as base64; create a key with: openssl rand -base64 32", name, encryptionKeySize)
@@ -118,17 +159,51 @@ func trustedProxies(getenv func(string) string) ([]netip.Prefix, error) {
 	var prefixes []netip.Prefix
 	for item := range strings.SplitSeq(value, ",") {
 		item = strings.TrimSpace(item)
-		prefix, err := netip.ParsePrefix(item)
-		if err != nil {
-			address, addressErr := netip.ParseAddr(item)
-			if addressErr != nil || address.Zone() != "" {
-				return nil, fmt.Errorf("PLOTGRES_TRUSTED_PROXIES must be a comma-separated list of addresses or networks such as 10.0.0.0/8, got %q", item)
-			}
-			prefix = netip.PrefixFrom(address, address.BitLen())
+		prefix, ok := parseNetwork(item)
+		if !ok {
+			return nil, fmt.Errorf("PLOTGRES_TRUSTED_PROXIES must be a comma-separated list of addresses or networks such as 10.0.0.0/8, got %q", item)
 		}
-		prefixes = append(prefixes, prefix.Masked())
+		prefixes = append(prefixes, prefix)
 	}
 	return prefixes, nil
+}
+
+// parseNetwork accepts a network, or an address as a network of one.
+func parseNetwork(value string) (netip.Prefix, bool) {
+	if prefix, err := netip.ParsePrefix(value); err == nil {
+		return prefix.Masked(), true
+	}
+	address, err := netip.ParseAddr(value)
+	if err != nil || address.Zone() != "" {
+		return netip.Prefix{}, false
+	}
+	return netip.PrefixFrom(address, address.BitLen()), true
+}
+
+// The last label needs a letter, so that a mistyped address is not taken for a name.
+var hostName = regexp.MustCompile(`^([A-Za-z0-9_-]+\.)*[A-Za-z0-9_-]*[A-Za-z_][A-Za-z0-9_-]*$`)
+
+func allowedHosts(getenv func(string) string) (names []string, networks []netip.Prefix, err error) {
+	value := getenv("PLOTGRES_ALLOWED_HOSTS")
+	if value == "" {
+		return nil, nil, nil
+	}
+	for item := range strings.SplitSeq(value, ",") {
+		item = strings.TrimSpace(item)
+		network, ok := parseNetwork(item)
+		switch {
+		case ok && network.Addr().Is4In6():
+			return nil, nil, fmt.Errorf("PLOTGRES_ALLOWED_HOSTS must give IPv4 networks in IPv4 form, got %q", item)
+		case ok:
+			networks = append(networks, network)
+		case hostName.MatchString(item):
+			names = append(names, item)
+		default:
+			// An empty list is an error too, because it would allow every host.
+			return nil, nil, fmt.Errorf("PLOTGRES_ALLOWED_HOSTS must be a comma-separated list of host names, addresses or networks such as 10.0.0.0/8, got %q", item)
+		}
+	}
+	return names, networks, nil
 }
 
 func logLevel(getenv func(string) string) (slog.Level, error) {
