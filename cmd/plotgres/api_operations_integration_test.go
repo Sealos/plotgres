@@ -443,6 +443,14 @@ func TestAuditEvents(t *testing.T) {
 		step([]string{"Bob signed_in"}, func() { a.signIn(email, password, "2001:db8::1") })
 		step([]string{"Bob sessions_ended"}, do(current, "DELETE", "/api/account/sessions", nil, http.StatusNoContent))
 		a.exec("UPDATE plotgres.sessions SET "+expired+" WHERE user_id = $1", id)
+		step(nil, func() {
+			got := current.send("DELETE", "/api/session", nil).want(http.StatusNoContent)
+			if cookies := (&http.Response{Header: got.header}).Cookies(); len(cookies) != 1 || cookies[0].MaxAge >= 0 {
+				t.Errorf("signing out sets the cookies %v", cookies)
+			}
+		})
+		step([]string{"Bob signed_in"}, func() { a.signIn(email, password, "2001:db8::1") })
+		a.exec("UPDATE plotgres.sessions SET "+expired+" WHERE user_id = $1", id)
 		step(nil, do(admin, "DELETE", user+"/sessions", nil, http.StatusNoContent))
 	}
 	step([]string{"Admin password_reset user=Bob"}, do(admin, "POST", user+"/password-link", object{"has_password": true}, http.StatusCreated))
@@ -465,8 +473,8 @@ func TestAuditEvents(t *testing.T) {
 	}
 	// Nobody has to be signed in to fail, but the event is about Bo.
 	for query, want := range map[string]int{
-		"?kind=sign_in": 16, "?kind=access": 3, "?kind=export": 2, "?kind=deletion": 3, "?kind=connection": 5,
-		"?kind=export&user_id=" + id: 2, "?kind=export&user_id=" + admin.id: 0, "?user_id=" + id: 31,
+		"?kind=sign_in": 18, "?kind=access": 3, "?kind=export": 2, "?kind=deletion": 3, "?kind=connection": 5,
+		"?kind=export&user_id=" + id: 2, "?kind=export&user_id=" + admin.id: 0, "?user_id=" + id: 33,
 		"?kind=user&from=" + url.QueryEscape(time.Now().Add(time.Hour).Format(time.RFC3339)): 0,
 		"?to=" + url.QueryEscape(time.Now().Add(-time.Hour).Format(time.RFC3339)):            0,
 		"?to=" + url.QueryEscape(time.Now().Add(time.Hour).Format(time.RFC3339)):             len(all),

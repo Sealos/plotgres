@@ -183,14 +183,17 @@ func (s *Service) checkCredentials(ctx context.Context, email, password string) 
 	return user, *stored, nil
 }
 
+// signOut always removes the cookie. A session that had already expired does not end by it.
 func (s *Service) signOut(w http.ResponseWriter, r *http.Request) {
 	if cookie, err := r.Cookie(s.cookieName()); err == nil {
-		ctx, user := r.Context(), audit.Named{}
+		ctx, user, valid := r.Context(), audit.Named{}, false
 		err := store.InTx(ctx, s.db, func(tx pgx.Tx) error {
 			err := tx.QueryRow(ctx, `
 				DELETE FROM plotgres.sessions s USING plotgres.users u
-				WHERE s.token_hash = $1 AND u.id = s.user_id RETURNING u.id, u.name`, hashToken(cookie.Value)).Scan(&user.ID, &user.Name)
-			if err != nil {
+				WHERE s.token_hash = $1 AND u.id = s.user_id
+				RETURNING u.id, u.name, s.expires_at > now() AND s.last_seen_at > now() - $2::interval`,
+				hashToken(cookie.Value), sessionIdleTime).Scan(&user.ID, &user.Name, &valid)
+			if err != nil || !valid {
 				return err
 			}
 			return audit.Record(ctx, tx, audit.Event{Action: audit.SignedOut, Actor: &user})
@@ -199,7 +202,7 @@ func (s *Service) signOut(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, r, fmt.Errorf("delete session: %w", err))
 			return
 		}
-		if err == nil {
+		if err == nil && valid {
 			s.info(r, "signed out", slog.String("user_id", user.ID))
 		}
 	}
