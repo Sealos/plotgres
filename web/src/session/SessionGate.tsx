@@ -12,7 +12,7 @@ import { SetupScreen } from "../screens/SetupScreen";
 import { SignInForm, SignInScreen, type SignInValues } from "../screens/SignInScreen";
 import { Button, Dialog, ErrorState, type FormErrors, LoadingState, ToastProvider } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
-import { announceSignOut, clearDrafts, noticeSignOut, rememberSignIn, signOutKey } from "./drafts";
+import { announceSignOut, clearDrafts, endSession, noticeSignOut, seeSession, signOutKey } from "./drafts";
 import { type Session, SessionContext } from "./session";
 
 type Status =
@@ -68,6 +68,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
     if (clock.isEarlier(sentAt) || followSignOut()) {
       return;
     }
+    endSession();
     checks.stop();
     setStatus((current) => (current.state === "signed-in" ? { ...current, ended: true } : current));
   }, [checks, clock, followSignOut]);
@@ -88,6 +89,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
           return;
         }
         clock.worksSince(sentAt);
+        seeSession(current.id);
         clearDrafts(current.id);
         setStatus((before) => {
           if (before.state !== "signed-in") {
@@ -130,6 +132,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
           return await find(); // The answer can be about the session that ended.
         }
         clock.worksSince(sentAt);
+        seeSession(user.id);
         // Someone else may have signed in from another tab.
         clearDrafts(user.id);
         return { state: "signed-in", user, renewals: 0, ended: false };
@@ -158,7 +161,8 @@ export function SessionGate({ children }: { children: ReactNode }) {
       flushSync(() => { setStatus({ state: "loading" }); });
       void navigate("/", { replace: true });
     }
-    rememberSignIn();
+    endSession();
+    seeSession(user.id);
     // Unsaved SQL can contain what another person should not see.
     clearDrafts(user.id);
     finding.stop();
@@ -207,22 +211,28 @@ export function SessionGate({ children }: { children: ReactNode }) {
   }, [checks, userId]);
 
   const renewals = status.state === "signed-in" ? status.renewals : 0;
+  const loading = status.state === "loading";
   useEffect(() => {
+    if (loading) {
+      return; // Finding out who is signed in notices a sign-out itself, and then starts again.
+    }
+    // Without a session there is no page to leave, but drafts can wait for their owner.
+    const [follow, onFocus] = userId === undefined ? [noticeSignOut, noticeSignOut] : [followSignOut, check];
     if (userId === undefined) {
-      return;
+      noticeSignOut(); // One that came while this tab was loading.
     }
     const onStorage = ({ key }: StorageEvent) => {
       if (key === signOutKey) {
-        followSignOut();
+        follow();
       }
     };
-    window.addEventListener("focus", check);
+    window.addEventListener("focus", onFocus);
     window.addEventListener("storage", onStorage);
     return () => {
-      window.removeEventListener("focus", check);
+      window.removeEventListener("focus", onFocus);
       window.removeEventListener("storage", onStorage);
     };
-  }, [userId, check, followSignOut]);
+  }, [loading, userId, check, followSignOut]);
 
   const ended = status.state === "signed-in" && status.ended;
   const session = useMemo<Session | undefined>(

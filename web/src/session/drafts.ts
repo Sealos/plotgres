@@ -100,15 +100,33 @@ export function clearDrafts(exceptUserId?: string) {
 
 /** All tabs share the last sign-out. Each one remembers which it knows, also while the browser has unloaded it. */
 export const signOutKey = "plotgres.sign-out";
-/** When someone last signed in while this tab was open. */
-const signInKey = "plotgres.sign-in";
+/**
+ * The session of this tab begins when the tab first sees that person signed in after nobody
+ * or somebody else, and a sign-out that was asked for before that removes nothing from it.
+ *
+ * This is that time and the person, or only the time once the session has ended.
+ */
+const sessionKey = "plotgres.session";
 
-/** What is written from now on is newer than every sign-out that was asked for before. */
-export function rememberSignIn() {
+const sessionOfTab = () => (sessionStorage.getItem(sessionKey) ?? "0").split(" ");
+
+/** Call it whenever the server says who is signed in, after noticing sign-outs. */
+export function seeSession(userId: string) {
   try {
-    sessionStorage.setItem(signInKey, String(Date.now()));
+    if (sessionOfTab()[1] !== userId) {
+      sessionStorage.setItem(sessionKey, `${String(Date.now())} ${userId}`);
+    }
   } catch {
     // Storage is blocked, and then no sign-out is noticed either.
+  }
+}
+
+/** The next session that this tab sees is a new one, also of the same person. */
+export function endSession() {
+  try {
+    sessionStorage.setItem(sessionKey, sessionOfTab()[0] ?? "0");
+  } catch {
+    // As above.
   }
 }
 
@@ -118,6 +136,7 @@ export function rememberSignIn() {
  */
 export function announceSignOut(askedAt: number) {
   clearDrafts();
+  endSession();
   try {
     const signOut = `${String(askedAt)}.${String(Math.random())}`;
     sessionStorage.setItem(signOutKey, signOut);
@@ -129,7 +148,7 @@ export function announceSignOut(askedAt: number) {
 
 /**
  * Forgets the drafts if someone signed out in another tab since the last call, and returns
- * whether that is so. A sign-out from before the last sign-in here has nothing to remove.
+ * whether that is so. One from before the session of this tab has nothing to remove.
  */
 export function noticeSignOut(): boolean {
   try {
@@ -137,11 +156,12 @@ export function noticeSignOut(): boolean {
     if (signOut === null || signOut === sessionStorage.getItem(signOutKey)) {
       return false;
     }
-    if (Number.parseFloat(signOut) < Number(sessionStorage.getItem(signInKey) ?? 0)) {
+    if (Number.parseFloat(signOut) < Number(sessionOfTab()[0])) {
       sessionStorage.setItem(signOutKey, signOut);
       return false;
     }
     clearDrafts();
+    endSession();
     sessionStorage.setItem(signOutKey, signOut);
     return true;
   } catch {

@@ -279,7 +279,7 @@ describe("another account in another tab", () => {
 });
 
 describe("signing out in another tab", () => {
-  const signOutElsewhere = () => { localStorage.setItem("plotgres.sign-out", "1"); };
+  const signOutElsewhere = () => { localStorage.setItem("plotgres.sign-out", `${String(Date.now())}.5`); };
   const tellThisTab = () => { fireEvent(window, new StorageEvent("storage", { key: "plotgres.sign-out" })); };
   const openUnsaved = async () => {
     keep("q1", "select 2 as mine");
@@ -355,6 +355,34 @@ describe("signing out in another tab", () => {
     localStorage.setItem("plotgres.sign-out", `${String(askedAt)}.5`);
     act(tellThisTab);
     expect(draft("new")?.sql).toBe("select 3");
+    expect(screen.getByRole("textbox", { name: /^SQL of/ })).toBeDefined();
+  });
+
+  it.each([
+    ["was opened since", undefined],
+    ["saw another person since", async ({ routes, comeBack }: ReturnType<typeof start>) => {
+      routes["GET /api/account"] = () => Response.json({ ...ada, id: "u2", name: "Bob" });
+      await comeBack(() => { expect(screen.getByRole("button", { name: /Bob/ })).toBeDefined(); });
+    }],
+    ["saw the session end and another one since", async ({ routes, comeBack }: ReturnType<typeof start>) => {
+      routes["GET /api/account"] = signInRequired;
+      await comeBack(() => { expect(screen.getByRole("dialog", ended)).toBeDefined(); });
+      routes["GET /api/account"] = () => Response.json(ada);
+      await comeBack(() => { expect(screen.queryByRole("dialog", ended)).toBeNull(); });
+    }],
+  ])("told late takes nothing from a tab that %s", async (_, meanwhile) => {
+    let askedAt = Date.now() - 1;
+    const page = start("/questions/q1", "editor");
+    await screen.findByRole("textbox", { name: /^SQL of/ });
+    if (meanwhile !== undefined) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      askedAt = Date.now() - 1; // While this tab already had a session.
+      await meanwhile(page);
+    }
+    sessionStorage.setItem("plotgres.draft.any", "newer");
+    localStorage.setItem("plotgres.sign-out", `${String(askedAt)}.5`);
+    act(tellThisTab);
+    expect(sessionStorage.getItem("plotgres.draft.any")).toBe("newer");
     expect(screen.getByRole("textbox", { name: /^SQL of/ })).toBeDefined();
   });
 

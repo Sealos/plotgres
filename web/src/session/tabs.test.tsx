@@ -197,6 +197,8 @@ it.each<[string, string, Record<string, string>]>([
   ["the same, and new work stays", "B in ada, B write x, expire, B focus, B sleep, A open, A in ada, A out, B in ada, B write y, B focus", { B: "ada: y" }],
   ["the same in the sign-in after loading again", "B in ada, B write x, expire, B reload, A open, A in ada, A out, B in ada", { B: "ada: " }],
   ["one of three signs out", "A in ada, B open, C open, A write x, B write y, C write z, C sleep, A out, A in ada, B in ada, B write w, C focus, B focus", { A: "ada: ", B: "ada: w", C: "ada: " }],
+  ["the sign-in is on the screen", "B in ada, B write x, expire, B reload, A open, A in ada, A out", { A: "sign-in", B: "sign-in" }],
+  ["the same with a tab that sleeps", "B in ada, B write x, expire, B reload, B sleep, A open, A in ada, A out, B focus", { B: "sign-in" }],
 
   // Another person.
   ["another person after a sign-out", "B in ada, B write x, B sleep, A open, A out, A in bob, B focus", { A: "bob: ", B: "bob: " }],
