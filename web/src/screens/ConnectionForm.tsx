@@ -44,11 +44,17 @@ const accessLevels: readonly { value: AccessLevel; label: string }[] = [
   { value: "sql", label: "SQL: also write their own queries" },
 ];
 
+/** Two colons at least, so that "db:5432" is not taken for one. */
+const ipv6 = /^[\da-f.]*:[\da-f.]*:[\da-f:.]*$/i;
+
+const usesCertificate = (mode: TlsMode) => mode === "verify-full" || mode === "verify-ca";
+
+// Browsers limit the height of a page, and with it the rows a table can scroll to.
 const numbers = {
   port: { label: "Port", min: 1, max: 65_535 },
   maxConnections: { label: "Open connections", min: 1, max: 100 },
   statementTimeoutSeconds: { label: "Time for one query, in seconds", min: 1, max: 86_400 },
-  rowLimit: { label: "Rows in one result", min: 1, max: 1_000_000 },
+  rowLimit: { label: "Rows in one result", min: 1, max: 500_000 },
   byteLimitMegabytes: { label: "Size of one result, in MB", min: 1, max: 1000 },
 } as const;
 type NumberField = keyof typeof numbers;
@@ -56,6 +62,8 @@ type NumberField = keyof typeof numbers;
 function readValues(values: FormData): ConnectionValues {
   const text = (name: keyof ConnectionValues) => textOf(values, name).trim();
   const number = (name: NumberField) => Number(text(name));
+  // The options of the select elements are the only possible values.
+  const tlsMode = text("tlsMode") as TlsMode;
   return {
     name: text("name"),
     host: text("host"),
@@ -63,9 +71,8 @@ function readValues(values: FormData): ConnectionValues {
     database: text("database"),
     username: text("username"),
     password: textOf(values, "password"),
-    // The options of the select elements are the only possible values.
-    tlsMode: text("tlsMode") as TlsMode,
-    caCertificate: text("caCertificate"),
+    tlsMode,
+    caCertificate: usesCertificate(tlsMode) ? text("caCertificate") : "",
     defaultAccess: text("defaultAccess") as AccessLevel,
     maxConnections: number("maxConnections"),
     statementTimeoutSeconds: number("statementTimeoutSeconds"),
@@ -91,7 +98,7 @@ function findProblems(form: FormData, initial: ConnectionValues, editing: boolea
       problems[name] = `Enter a whole number from ${min.toLocaleString("en")} to ${max.toLocaleString("en")}.`;
     }
   }
-  if (problems.host === undefined && /[/:@\s]/.test(values.host) && !/^[\da-f:.]+$/i.test(values.host)) {
+  if (problems.host === undefined && /[/:@\s]/.test(values.host) && !ipv6.test(values.host)) {
     problems.host = "Enter only the host, without a port, user or postgres:// in front.";
   }
   if (editing && values.password === "" && needsPasswordAgain(initial, values)) {
@@ -193,7 +200,8 @@ export function ConnectionForm({
               setTlsMode(event.target.value as TlsMode);
             }}
           />
-          {(tlsMode === "verify-full" || tlsMode === "verify-ca") && (
+          {/* Hidden, not removed: trying another mode must not lose the text. */}
+          <div hidden={!usesCertificate(tlsMode)}>
             <TextArea
               name="caCertificate"
               label="CA certificate"
@@ -205,7 +213,7 @@ export function ConnectionForm({
               placeholder="-----BEGIN CERTIFICATE-----"
               hint="Needed if your own authority, or your cloud provider's, signed the server's certificate."
             />
-          )}
+          </div>
         </Section>
 
         <Section title="Access" description="Administrators can always use every connection.">

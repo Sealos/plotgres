@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 import { Button, Dialog } from "../ui";
 import styles from "./CellDetail.module.css";
@@ -20,6 +20,11 @@ export function CellDetail({ result, row, column, onClose }: CellDetailProps) {
   const value = result.value(row, column);
   const isJson = type === "json" || type === "jsonb";
   const text = value === null ? "" : displayText(value, type);
+  // Values can have megabytes, and this renders again while rows arrive.
+  const { formatted, length } = useMemo(
+    () => ({ formatted: (isJson ? formatJson(text) : undefined) ?? text, length: Array.from(text).length }),
+    [isJson, text],
+  );
 
   return (
     <Dialog
@@ -55,7 +60,7 @@ export function CellDetail({ result, row, column, onClose }: CellDetailProps) {
     >
       <p className={styles.facts}>
         Row {(row + 1).toLocaleString("en")}, <code>{type}</code>
-        {value !== null && `, ${Array.from(text).length.toLocaleString("en")} characters`}
+        {value !== null && `, ${length.toLocaleString("en")} characters`}
       </p>
       {value === null ? (
         <p>
@@ -65,7 +70,7 @@ export function CellDetail({ result, row, column, onClose }: CellDetailProps) {
         <p>This is an empty text. It is a value with no characters, not NULL.</p>
       ) : (
         <pre className={styles.value} tabIndex={0} aria-label="Value">
-          {(isJson ? formatJson(text) : undefined) ?? text}
+          {formatted}
         </pre>
       )}
     </Dialog>

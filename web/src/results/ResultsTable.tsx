@@ -75,22 +75,47 @@ function including(index: number) {
  * once its rows are positioned. The aria-*index attributes tell screen readers
  * where the cells in the page belong.
  *
- * Give it a new `key` for the result of another query.
+ * The snapshots of one ResultBuilder share their columns, so the position and the
+ * widths survive while rows arrive. Other columns are another result: it starts anew.
  */
 export function ResultsTable({ result, label }: ResultsTableProps) {
+  const [shown, setShown] = useState({ columns: result.columns, key: 0 });
+  if (shown.columns !== result.columns) {
+    setShown({ columns: result.columns, key: shown.key + 1 });
+  }
+  return <Grid key={shown.key} result={result} label={label} />;
+}
+
+function Grid({ result, label }: ResultsTableProps) {
   const { columns, rowCount } = result;
   const id = useId();
   const scroller = useRef<HTMLDivElement>(null);
-  const [initialWidths] = useState(() => columns.map((_, column) => fittingWidth(result, column, 100, 360)));
+  const fit = () => ({
+    toRows: rowCount > 0,
+    widths: columns.map((_, column) => fittingWidth(result, column, 100, 360)),
+  });
+  const [fitted, setFitted] = useState(fit);
+  if (!fitted.toRows && rowCount > 0) {
+    // The columns were shown before the first rows arrived.
+    setFitted(fit);
+  }
   const [resized, setResized] = useState<ReadonlyMap<number, number>>(new Map());
-  const widthOf = (column: number) => resized.get(column) ?? initialWidths[column] ?? 120;
+  const widthOf = (column: number) => resized.get(column) ?? fitted.widths[column] ?? 120;
 
-  const [active, setActive] = useState<Position>({ row: rowCount > 0 ? 0 : headerRow, column: 0 });
+  const [position, setActive] = useState<Position>({ row: rowCount > 0 ? 0 : headerRow, column: 0 });
   const [anchor, setAnchor] = useState<Position>({ row: 0, column: 0 });
-  const [selection, setSelection] = useState<CellRange>();
+  const [range, setRange] = useState<CellRange>();
   const [detail, setDetail] = useState<Position>();
   const [notice, setNotice] = useState("");
   const focusActive = useRef(false);
+
+  // A newer view of the same result can have fewer rows.
+  const active = { row: Math.min(position.row, rowCount - 1), column: position.column };
+  const selection = range === undefined || range.bottom >= rowCount ? undefined : range;
+  const setSelection = (next: CellRange | undefined) => {
+    setRange(next);
+    setNotice("");
+  };
 
   const gutterWidth = Math.max(String(rowCount).length * 8 + 20, 44);
 
@@ -119,16 +144,16 @@ export function ResultsTable({ result, label }: ResultsTableProps) {
   // The virtualizer keeps the sizes it has seen until it is told to look again.
   useLayoutEffect(() => {
     cells.measure();
-  }, [cells, resized]);
+  }, [cells, resized, fitted]);
 
   useLayoutEffect(() => {
     if (focusActive.current) {
       focusActive.current = false;
       document
-        .getElementById(`${id}-${String(active.row)}-${String(active.column)}`)
+        .getElementById(`${id}-${String(position.row)}-${String(position.column)}`)
         ?.focus({ preventScroll: true });
     }
-  }, [id, active]);
+  }, [id, position]);
 
   function moveTo(target: Position, extend: boolean) {
     const next = {
@@ -143,7 +168,6 @@ export function ResultsTable({ result, label }: ResultsTableProps) {
     }
     focusActive.current = true;
     setActive(next);
-    setNotice("");
     if (next.row !== headerRow) {
       rows.scrollToIndex(next.row);
     }
@@ -272,29 +296,31 @@ export function ResultsTable({ result, label }: ResultsTableProps) {
   }
 
   function onMouseDown(event: MouseEvent) {
-    const position = positionOf(event);
-    if (position === undefined || event.button !== 0) {
+    const target = positionOf(event);
+    if (target === undefined || event.button !== 0) {
       return;
     }
-    if (position.row === headerRow) {
-      selectColumn(position.column, event.shiftKey);
-    } else if (position.column < 0) {
-      selectRow(position.row, event.shiftKey);
+    if (target.row === headerRow) {
+      selectColumn(target.column, event.shiftKey);
+    } else if (target.column < 0) {
+      // The number cannot hold the focus, and pressing it would take it from the grid.
+      event.preventDefault();
+      selectRow(target.row, event.shiftKey);
     } else {
-      moveTo(position, event.shiftKey);
+      moveTo(target, event.shiftKey);
     }
   }
 
   function onMouseMove(event: MouseEvent) {
-    const position = event.buttons === 1 ? positionOf(event) : undefined;
+    const target = event.buttons === 1 ? positionOf(event) : undefined;
     if (
-      position !== undefined &&
-      position.row !== headerRow &&
-      position.column >= 0 &&
+      target !== undefined &&
+      target.row !== headerRow &&
+      target.column >= 0 &&
       active.row !== headerRow &&
-      (position.row !== active.row || position.column !== active.column)
+      (target.row !== active.row || target.column !== active.column)
     ) {
-      moveTo(position, true);
+      moveTo(target, true);
     }
   }
 
@@ -322,9 +348,9 @@ export function ResultsTable({ result, label }: ResultsTableProps) {
         onMouseDown={onMouseDown}
         onMouseMove={onMouseMove}
         onDoubleClick={(event) => {
-          const position = positionOf(event);
-          if (position !== undefined && position.row !== headerRow && position.column >= 0) {
-            setDetail(position);
+          const target = positionOf(event);
+          if (target !== undefined && target.row !== headerRow && target.column >= 0) {
+            setDetail(target);
           }
         }}
       >
@@ -422,7 +448,7 @@ export function ResultsTable({ result, label }: ResultsTableProps) {
         Use the arrow keys to move, with Shift to select. Enter opens a cell. On a column heading, Enter
         selects the column, and Alt with the left or right arrow changes its width.
       </p>
-      {detail !== undefined && (
+      {detail !== undefined && detail.row < rowCount && (
         <CellDetail
           result={result}
           {...detail}
@@ -452,7 +478,16 @@ function CellText({ value, type }: { value: Value; type: string }) {
     );
   }
   const text = displayText(value, type);
-  return text.length > maxCellText ? `${text.slice(0, maxCellText)}…` : text;
+  const shown = (text.length > maxCellText ? `${text.slice(0, maxCellText)}…` : text).replace(/\r\n|\r|\n/g, "↵");
+  if (text.trim() === "") {
+    return (
+      <span className={styles.emptyText}>
+        <span aria-hidden="true">&apos;{shown}&apos;</span>
+        <span className="visually-hidden">only spaces</span>
+      </span>
+    );
+  }
+  return shown;
 }
 
 interface HeaderCellProps {

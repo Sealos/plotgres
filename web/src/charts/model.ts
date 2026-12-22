@@ -23,6 +23,8 @@ export interface ChartSpec {
 }
 
 export interface Series {
+  /** Stays the same when the result is refreshed. */
+  key: string;
   column: number;
   label: string;
   color: ColorSlot;
@@ -31,6 +33,8 @@ export interface Series {
 }
 
 export interface Slice {
+  /** Stays the same when the result is refreshed, unlike the rank of the slice. */
+  key: string;
   label: string;
   value: number;
   /** PostgreSQL's text, except for the sum in "Other". */
@@ -169,7 +173,7 @@ function prepareSeries(
     const column = result.columns.findIndex(({ name }) => name === item.column);
     const numbers = rows.map((row) => toNumber(result.value(row, column)));
     gaps += numbers.filter((number) => number === null).length;
-    return { column, label: item.label ?? item.column, color: item.color ?? colorSlots[index] ?? 1, numbers };
+    return { key: item.column, column, label: item.label ?? item.column, color: item.color ?? colorSlots[index] ?? 1, numbers };
   });
   if (series.every(({ numbers }) => numbers.every((number) => number === null))) {
     return { state: "incompatible", reason: "Every value to draw is NULL or not a finite number." };
@@ -223,11 +227,12 @@ function preparePie(result: ResultSet, spec: ChartSpec, xColumn: number): Prepar
   const most = parts.length > colorSlots.length ? colorSlots.length - 1 : parts.length;
   const slices: Slice[] = parts
     .slice(0, most)
-    .map((part, index) => ({ ...part, color: colorSlots[index] ?? "other" }));
+    .map((part, index) => ({ ...part, key: `slice ${part.label}`, color: colorSlots[index] ?? "other" }));
   const rest = parts.slice(most);
   if (rest.length > 0) {
     const value = rest.reduce((sum, part) => sum + part.value, 0);
     slices.push({
+      key: "other",
       label: `Other (${String(rest.length)})`,
       value,
       text: `about ${value.toLocaleString("en", { maximumSignificantDigits: 6 })}`,

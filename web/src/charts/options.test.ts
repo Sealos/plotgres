@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { daily } from "../gallery/data";
 import { type ResultSet, resultFromColumns } from "../results/resultSet";
 import { type ChartSpec, prepareChart, type SeriesChart } from "./model";
-import { type ChartColors, furthestFromMean, pieOption, seriesOption } from "./options";
+import { type ChartColors, furthestFromMean, numberAxis, pieOption, seriesOption } from "./options";
 
 const colors: ChartColors = {
   series: { 1: "red", 2: "blue", 3: "green", 4: "x", 5: "x", 6: "x", 7: "x", 8: "x", other: "gray" },
@@ -15,7 +15,7 @@ const colors: ChartColors = {
   font: "sans-serif",
 };
 
-function optionFor(result: ResultSet, spec: ChartSpec, hidden = new Set<number>()) {
+function optionFor(result: ResultSet, spec: ChartSpec, hidden = new Set<string>()) {
   const prepared = prepareChart(result, spec);
   if (prepared.state !== "ready") {
     throw new Error(`The chart is ${prepared.state}`);
@@ -55,7 +55,7 @@ describe("tooltips", () => {
 
   it("list every visible series, with NULL as a word", () => {
     const spec: ChartSpec = { type: "bar", x: "name", series: [{ column: attack }, { column: "other" }] };
-    const tooltip = tooltipOf(optionFor(result, spec, new Set([1])), [{ dataIndex: 0 }]);
+    const tooltip = tooltipOf(optionFor(result, spec, new Set([attack])), [{ dataIndex: 0 }]);
     expect([...tooltip.querySelectorAll("strong")].map((value) => value.textContent)).toEqual(["NULL"]);
   });
 });
@@ -83,7 +83,7 @@ it("keeps the colour of a series when another one is hidden", () => {
   const option = optionFor(
     daily(5),
     { type: "line", x: "day", series: [{ column: "Online" }, { column: "Partners" }] },
-    new Set([1]),
+    new Set(["Online"]),
   );
   expect(seriesOf(option)).toMatchObject([{ name: "Partners", itemStyle: { color: "blue" } }]);
 });
@@ -94,4 +94,12 @@ it("starts lengths at zero, but not positions", () => {
     return yAxis !== undefined && !Array.isArray(yAxis) && "scale" in yAxis && yAxis.scale;
   };
   expect([scale("bar"), scale("area"), scale("line")]).toEqual([false, false, true]);
+});
+
+it("labels ticks so that neighbours differ", () => {
+  const labels = (numbers: number[], ticks: number[]) => ticks.map(numberAxis(numbers, false).label);
+  expect(labels([0, 100_000], [0, 50_000])).toEqual(["0", "50K"]);
+  expect(labels([1_234_100, 1_234_450], [1_234_100, 1_234_200])).toEqual(["1,234,100", "1,234,200"]);
+  expect(labels([1000.001, 1000.004], [1000.001, 1000.002])).toEqual(["1000.001", "1000.002"]);
+  expect(labels([2020, 2022], [2020, 2021])).toEqual(["2020", "2021"]);
 });

@@ -72,6 +72,14 @@ describe("values that cannot be drawn", () => {
   });
 });
 
+it("identifies slices by name, because their rank changes", () => {
+  const keys = (values: string[]) => {
+    const { chart } = ready(pairs("text", ["A", "B"], values), { ...line, type: "pie" });
+    return chart.type === "pie" ? chart.slices.map(({ key }) => key) : [];
+  };
+  expect(keys(["5", "3"])).toEqual(keys(["5", "8"]).reverse());
+});
+
 it("adds up the smallest slices beyond the palette", () => {
   const { chart } = ready(products, { type: "pie", x: "product", series: [{ column: "orders" }] });
   expect(chart.type === "pie" && chart.slices.at(-1)).toMatchObject({ label: "Other (4)", value: 122, color: "other" });

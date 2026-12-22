@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { orders, wide } from "../gallery/data";
 import { ResultsTable } from "./ResultsTable";
-import { type ResultSet, resultFromColumns } from "./resultSet";
+import { ResultBuilder, type ResultSet, resultFromColumns } from "./resultSet";
 
 beforeEach(() => {
   // jsdom has no layout, and the virtualiser needs to know how much is visible.
@@ -127,6 +127,56 @@ it("shows values as text, and tells NULL, an empty text and the text NULL apart"
   ]);
   expect(cells[0]?.innerHTML).not.toBe(cells[4]?.innerHTML);
   expect(grid.querySelector("b")).toBeNull();
+});
+
+describe("changing results", () => {
+  const columns = [{ name: "id", type: "text" }];
+  const table = (result: ResultSet) => <ResultsTable result={result} label="Orders" />;
+  const tabStops = () => screen.getByRole("grid").querySelectorAll('[tabindex="0"]').length;
+  const goToEnd = () => {
+    fireEvent.keyDown(screen.getAllByRole("gridcell")[0] ?? document.body, { key: "End", ctrlKey: true });
+  };
+
+  it("fits the columns to the first rows that arrive", () => {
+    const builder = new ResultBuilder(columns);
+    const { rerender } = render(table(builder.snapshot()));
+    const width = () => parseInt(screen.getByRole("columnheader", { name: /^id/ }).style.width);
+    const before = width();
+    builder.append([["3f2504e0-4f89-11d3-9a0c-0305e82c3301"]]);
+    rerender(table(builder.snapshot()));
+    expect(width()).toBeGreaterThan(before);
+  });
+
+  it("stays reachable by keyboard when there are fewer rows or other columns", () => {
+    const { rerender } = render(table(resultFromColumns(columns, [["a", "b", "c"]])));
+    goToEnd();
+    rerender(table(resultFromColumns(columns, [["a"]])));
+    expect(tabStops()).toBe(1);
+    rerender(table(orders(100)));
+    goToEnd();
+    rerender(table(resultFromColumns([{ name: "other", type: "text" }], [["a"]])));
+    expect(tabStops()).toBe(1);
+  });
+});
+
+it("copies after a click on a row number, and then describes the next selection", async () => {
+  const writeText = vi.fn(() => Promise.resolve());
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  const { press } = show(resultFromColumns([{ name: "a", type: "text" }], [["x", "y"]]));
+  // False means that the default, which moves the focus away, was prevented.
+  expect(fireEvent.mouseDown(screen.getByRole("rowheader", { name: "2" }))).toBe(false);
+  press("c", { ctrlKey: true });
+  expect(await screen.findByText("Copied 1 cell")).toBeDefined();
+  expect(writeText).toHaveBeenCalledWith("y");
+  press("a", { ctrlKey: true });
+  expect(screen.getByText("Selected 2 rows by 1 column")).toBeDefined();
+});
+
+it("shows spaces, which can explain why a filter finds nothing", () => {
+  const { grid } = show(resultFromColumns([{ name: "a", type: "text" }], [["  a  b ", "   ", "a\nb"]]));
+  expect(within(grid).getAllByRole("gridcell").map((cell) => cell.textContent)).toEqual([
+    "  a  b ", "'   'only spaces", "a↵b",
+  ]);
 });
 
 it("says that a query returned nothing", () => {

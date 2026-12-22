@@ -73,6 +73,7 @@ describe("connection form", () => {
 
   it.each([
     ["Port", "70000", "Enter a whole number from 1 to 65,535."],
+    ["Host", "db:5432", "Enter only the host, without a port, user or postgres:// in front."],
     ["Host", "postgres://db/shop", "Enter only the host, without a port, user or postgres:// in front."],
   ])("explains a wrong %s", (label, value, message) => {
     const { onSave } = setUp();
@@ -80,6 +81,17 @@ describe("connection form", () => {
     press("Save connection");
     expect(screen.getByText(message)).toBeDefined();
     expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it("keeps the certificate while another TLS mode is tried, but sends it only if it is used", () => {
+    const { onSave } = setUp();
+    type(/^CA certificate/, "PEM");
+    const mode = screen.getByLabelText("TLS mode");
+    fireEvent.change(mode, { target: { value: "require" } });
+    press("Save connection");
+    fireEvent.change(mode, { target: { value: "verify-ca" } });
+    press("Save connection");
+    expect(onSave.mock.calls).toMatchObject([[{ caCertificate: "" }], [{ caCertificate: "PEM" }]]);
   });
 
   it("asks for the stored password again when it would go elsewhere", () => {

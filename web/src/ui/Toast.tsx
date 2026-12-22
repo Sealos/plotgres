@@ -28,7 +28,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     setToasts((current) => current.filter((toast) => toast.id !== id));
   }, []);
 
-  // Opening it again puts it above a dialog that was opened meanwhile.
+  // Opening it again puts it above a menu that was opened meanwhile.
   useEffect(() => {
     region.current?.togglePopover(false);
     region.current?.togglePopover(toasts.length > 0);

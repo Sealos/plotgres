@@ -46,7 +46,7 @@ function readColors(parent: HTMLElement): ChartColors {
 interface ChartCanvasProps {
   chart: SeriesChart | PieChart;
   result: ResultSet;
-  hidden: ReadonlySet<number>;
+  hidden: ReadonlySet<string>;
 }
 
 /** The part of a chart that needs ECharts. Only Chart.tsx imports it, lazily. */

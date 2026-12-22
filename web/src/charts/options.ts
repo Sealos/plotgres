@@ -26,11 +26,34 @@ const manyPoints = 2000;
 /** Shapes tell scatter series apart where colours alone may not. */
 const symbols = ["circle", "rect", "triangle", "diamond", "pin", "arrow", "roundRect", "emptyCircle"];
 
-const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 2 });
-const plain = new Intl.NumberFormat("en", { maximumSignificantDigits: 6 });
-
-function axisNumber(value: number): string {
-  return Math.abs(value) >= 10_000 ? compact.format(value) : plain.format(value);
+/**
+ * Labels for an axis over these numbers, short but never the same for two ticks:
+ * "50K" is fine from 0 to 100,000, but not from 50,010 to 50,020.
+ */
+export function numberAxis(numbers: readonly number[], fromZero: boolean) {
+  let min = fromZero ? 0 : Infinity;
+  let max = fromZero ? 0 : -Infinity;
+  for (const number of numbers) {
+    min = Math.min(min, number);
+    max = Math.max(max, number);
+  }
+  const largest = Math.max(Math.abs(min), Math.abs(max));
+  // ECharts aims for five ticks at round numbers. A tenth is a safe lower bound.
+  const step = (max - min || largest || 1) / 10;
+  const decimals = (unit: number) => Math.min(Math.max(Math.ceil(-Math.log10(step / unit)), 0), 20);
+  const unit = 1000 ** Math.floor(Math.log10(Math.max(largest, 1)) / 3);
+  const short = largest >= 10_000 && decimals(unit) <= 2;
+  const format = new Intl.NumberFormat("en", {
+    notation: short ? "compact" : "standard",
+    maximumFractionDigits: short ? 2 : decimals(1),
+    // Four digits are often years.
+    useGrouping: largest >= 10_000,
+  });
+  return {
+    // Half an order, or half a year, does not exist.
+    ...(numbers.every(Number.isInteger) ? { minInterval: 1 } : {}),
+    label: (value: number) => format.format(value),
+  };
 }
 
 /**
@@ -117,8 +140,10 @@ function horizontalAxis(
         boundaryGap: type === "bar",
         axisLabel: { ...axisLabel, ...categoryLabelSize(x.length, width), overflow: "truncate" },
       };
-    case "number":
-      return { ...common, type: "value", scale: true, axisLabel: { ...axisLabel, formatter: axisNumber } };
+    case "number": {
+      const { label, ...interval } = numberAxis(x.map(Number), false);
+      return { ...common, ...interval, type: "value", scale: true, axisLabel: { ...axisLabel, formatter: label } };
+    }
     case "time":
       return { ...common, type: "time", splitNumber: Math.max(Math.floor(width / 90), 2), axisLabel: { ...axisLabel, formatter: timeLabels } };
   }
@@ -127,14 +152,20 @@ function horizontalAxis(
 export function seriesOption(
   chart: SeriesChart,
   result: ResultSet,
-  hidden: ReadonlySet<number>,
+  hidden: ReadonlySet<string>,
   colors: ChartColors,
   width: number,
   animate: boolean,
 ): ChartOption {
   const { type, x, rows } = chart;
-  const series = chart.series.filter((item) => !hidden.has(item.column));
+  const series = chart.series.filter((item) => !hidden.has(item.key));
   const many = x.length > manyPoints;
+  // Lengths and areas must start at zero to be compared. Positions need not.
+  const fromZero = type === "bar" || type === "area";
+  const { label, ...interval } = numberAxis(
+    series.flatMap(({ numbers }) => numbers.filter((number) => number !== null)),
+    fromZero,
+  );
 
   return {
     ...baseOption(colors, animate && !many),
@@ -144,12 +175,12 @@ export function seriesOption(
     xAxis: horizontalAxis(chart, colors, width),
     yAxis: {
       type: "value",
-      // Lengths and areas must start at zero to be compared. Positions need not.
-      scale: type === "line" || type === "scatter",
+      ...interval,
+      scale: !fromZero,
       axisLine: { show: false },
       axisTick: { show: false },
       splitLine: { lineStyle: { color: colors.line } },
-      axisLabel: { ...axisText(colors), formatter: axisNumber },
+      axisLabel: { ...axisText(colors), formatter: label },
     },
     tooltip: {
       ...tooltipBox,
@@ -272,13 +303,13 @@ function drawSeries(chart: SeriesChart, item: Series, colors: ChartColors, many:
 
 export function pieOption(
   chart: PieChart,
-  hidden: ReadonlySet<number>,
+  hidden: ReadonlySet<string>,
   colors: ChartColors,
   animate: boolean,
 ): ChartOption {
-  const slices = chart.slices.filter((_, index) => !hidden.has(index));
+  const slices = chart.slices.filter(({ key }) => !hidden.has(key));
   const total = slices.reduce((sum, slice) => sum + slice.value, 0);
-  const share = (value: number) => `${plain.format(Math.round((value / total) * 1000) / 10)}%`;
+  const share = (value: number) => `${String(Math.round((value / total) * 1000) / 10)}%`;
   return {
     ...baseOption(colors, animate),
     tooltip: {

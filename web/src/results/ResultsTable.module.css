@@ -67,7 +67,8 @@
   padding: 0 var(--space-3);
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  /* Spaces are part of a value and can explain why a filter finds nothing. */
+  white-space: pre;
   cursor: default;
 }
 

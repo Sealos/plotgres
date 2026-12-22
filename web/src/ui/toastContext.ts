@@ -7,6 +7,7 @@ export const ToastContext = createContext<ShowToast | undefined>(undefined);
 /**
  * Reports the outcome of an action that leaves no other trace on the screen.
  * Successes disappear by themselves, errors stay until they are dismissed.
+ * An open dialog blocks everything outside it, so show its errors inside it.
  */
 export function useToast(): ShowToast {
   const show = use(ToastContext);

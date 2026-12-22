@@ -8,6 +8,13 @@ import { type ChartSpec, type ColorSlot, prepareChart } from "./model";
 const ChartCanvas = lazy(() => import("./ChartCanvas"));
 const ResultsTable = lazy(async () => ({ default: (await import("../results/ResultsTable")).ResultsTable }));
 
+interface Entry {
+  key: string;
+  label: string;
+  color: ColorSlot | "other";
+}
+const noEntries: readonly Entry[] = [];
+
 interface ChartProps {
   result: ResultSet;
   spec: ChartSpec;
@@ -21,8 +28,20 @@ interface ChartProps {
  */
 export function Chart({ result, spec, label }: ChartProps) {
   const [asTable, setAsTable] = useState(false);
-  const [hidden, setHidden] = useState<ReadonlySet<number>>(new Set());
+  const [switchedOff, setSwitchedOff] = useState<ReadonlySet<string>>(new Set());
   const prepared = useMemo(() => prepareChart(result, spec), [result, spec]);
+
+  const entries: readonly Entry[] =
+    asTable || prepared.state !== "ready"
+      ? noEntries
+      : prepared.chart.type === "pie"
+        ? prepared.chart.slices
+        : prepared.chart.series;
+  // Another result may have only what was switched off. Then everything shows.
+  const hidden = useMemo(
+    () => (entries.every(({ key }) => switchedOff.has(key)) ? new Set<string>() : switchedOff),
+    [entries, switchedOff],
+  );
 
   let content;
   if (asTable) {
@@ -39,12 +58,6 @@ export function Chart({ result, spec, label }: ChartProps) {
     content = <ChartCanvas chart={prepared.chart} result={result} hidden={hidden} />;
   }
 
-  const entries: { key: number; label: string; color: ColorSlot | "other" }[] =
-    asTable || prepared.state !== "ready"
-      ? []
-      : prepared.chart.type === "pie"
-        ? prepared.chart.slices.map((slice, index) => ({ key: index, label: slice.label, color: slice.color }))
-        : prepared.chart.series.map((series) => ({ key: series.column, label: series.label, color: series.color }));
   const visible = entries.filter(({ key }) => !hidden.has(key)).length;
 
   return (
@@ -58,8 +71,8 @@ export function Chart({ result, spec, label }: ChartProps) {
         {/* A single series is named by the title of the question. */}
         {entries.length > 1 && (
           <ul className={styles.legend} aria-label="Series">
-            {entries.map(({ key, label: name, color }) => (
-              <li key={key}>
+            {entries.map(({ key, label: name, color }, index) => (
+              <li key={index}>
                 <button
                   type="button"
                   aria-pressed={!hidden.has(key)}
@@ -71,7 +84,7 @@ export function Chart({ result, spec, label }: ChartProps) {
                     if (!next.delete(key) && visible > 1) {
                       next.add(key);
                     }
-                    setHidden(next);
+                    setSwitchedOff(next);
                   }}
                 >
                   <span className={styles.key} style={{ background: `var(--chart-${String(color)})` }} />

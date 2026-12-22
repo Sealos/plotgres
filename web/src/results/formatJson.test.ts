@@ -18,6 +18,11 @@ it("keeps empty objects and arrays on one line", () => {
   expect(formatJson("null")).toBe("null");
 });
 
+it("leaves very long values as they are", () => {
+  expect(formatJson(`"${"a".repeat(10_000_000)}"`)).toBeUndefined();
+  expect(formatJson(`["${"a".repeat(900_000)}"]`)).toContain("\n");
+});
+
 it("does not pretend that other text is JSON", () => {
   expect(formatJson('{"cut": "of')).toBeUndefined();
 });
