@@ -1,20 +1,9 @@
-import { useState } from "react";
-
-import { toApiError } from "../api/failures";
-import type { ExecutionStatus, HistoryEntry } from "../api/types";
-import { useResource } from "../api/useResource";
-import { ResourceView } from "../app/ResourceView";
-import { TimeAgo } from "../app/TimeAgo";
-import { useSession } from "../session/session";
-import { Badge, Button, Dialog, EmptyState, useToast } from "../ui";
-import { formatDuration } from "../workspace/execution";
+import type { HistoryEntry } from "../api/types";
+import { PagedView } from "../app/PagedView";
+import { type HistoryPage, RunFacts } from "../runs/history";
+import { Dialog, EmptyState } from "../ui";
 import { withoutExplain } from "./explain";
 import styles from "./HistoryDialog.module.css";
-
-interface Page {
-  executions: readonly HistoryEntry[];
-  next_before: string | null;
-}
 
 interface HistoryDialogProps {
   open: boolean;
@@ -23,15 +12,6 @@ interface HistoryDialogProps {
   /** Whether choosing one replaces SQL that is not saved. */
   replaces: boolean;
 }
-
-const statusNames: Record<ExecutionStatus, string> = {
-  running: "Running",
-  succeeded: "Succeeded",
-  failed: "Failed",
-  canceled: "Cancelled",
-  timed_out: "Timed out",
-  interrupted: "Interrupted",
-};
 
 /** The queries that this person ran, newest first, to continue with one of them. */
 export function HistoryDialog({ open, onClose, ...props }: HistoryDialogProps) {
@@ -43,65 +23,33 @@ export function HistoryDialog({ open, onClose, ...props }: HistoryDialogProps) {
 }
 
 function History({ onChoose, replaces }: Omit<HistoryDialogProps, "open" | "onClose">) {
-  const { api } = useSession();
-  const toast = useToast();
-  const newest = useResource<Page>("/api/executions");
-  const [older, setOlder] = useState<readonly Page[]>([]);
-  const [pending, setPending] = useState(false);
-
-  async function loadOlder(before: string) {
-    setPending(true);
-    try {
-      const page = await api.request<Page>(`/api/executions?before=${encodeURIComponent(before)}`);
-      setOlder((pages) => [...pages, page]);
-    } catch (error) {
-      toast("error", `Older queries could not be loaded. ${toApiError(error).message}`);
-    } finally {
-      setPending(false);
-    }
-  }
-
   return (
-    <ResourceView resource={newest} loading="Loading your queries" failed="Your queries could not be loaded">
-      {(first) => {
-        const pages = [first, ...older];
-        const entries = pages.flatMap(({ executions }) => executions).filter(({ sql }) => sql !== null);
-        const next = pages.at(-1)?.next_before ?? null;
-        return (
-          <>
-            {replaces && <p>Choosing one replaces the SQL in the editor, which is not saved.</p>}
-            {entries.length === 0 && next === null && <EmptyState title="No queries yet">What you run appears here.</EmptyState>}
-            <ul className={styles.list} aria-label="Queries">
-              {entries.map(({ id, sql, status, started_at, duration_ms, row_count, connection, question }) => {
-                const query = withoutExplain(sql ?? "");
-                return (
-                  <li key={id}>
-                    <button type="button" onClick={() => { onChoose({ sql: query.sql, connectionId: connection?.id }); }}>
-                      <code className={styles.sql}>{query.sql}</code>
-                      <span className={styles.facts}>
-                        <Badge tone={status === "succeeded" ? "success" : status === "running" || status === "canceled" ? "neutral" : "danger"}>
-                          {statusNames[status]}
-                        </Badge>
-                        {query.explained && <Badge>Plan</Badge>}
-                        <TimeAgo time={started_at} />
-                        {duration_ms !== null && <span>{formatDuration(duration_ms)}</span>}
-                        {row_count !== null && !query.explained && (
-                          <span>{`${row_count.toLocaleString("en")} ${row_count === 1 ? "row" : "rows"}`}</span>
-                        )}
-                        {connection !== null && <span>{connection.name}</span>}
-                        {question !== null && <span>{question.name}</span>}
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-            {next !== null && (
-              <div><Button pending={pending} onClick={() => { void loadOlder(next); }}>Show older ones</Button></div>
-            )}
-          </>
-        );
-      }}
-    </ResourceView>
+    <PagedView<HistoryPage, HistoryEntry>
+      path="/api/executions"
+      itemsOf={({ executions }) => executions.filter(({ sql }) => sql !== null)}
+      loading="Loading your queries"
+      failed="Your queries could not be loaded"
+      more="Show older ones"
+    >
+      {(entries, complete) => (
+        <>
+          {replaces && <p>Choosing one replaces the SQL in the editor, which is not saved.</p>}
+          {entries.length === 0 && complete && <EmptyState title="No queries yet">What you run appears here.</EmptyState>}
+          <ul className={styles.list} aria-label="Queries">
+            {entries.map((entry) => {
+              const query = withoutExplain(entry.sql ?? "");
+              return (
+                <li key={entry.id}>
+                  <button type="button" onClick={() => { onChoose({ sql: query.sql, connectionId: entry.connection?.id }); }}>
+                    <code className={styles.sql}>{query.sql}</code>
+                    <span className={styles.facts}><RunFacts entry={entry} explained={query.explained} /></span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+    </PagedView>
   );
 }

@@ -197,6 +197,8 @@ export type ExecutionStatus = "running" | "succeeded" | "failed" | "canceled" | 
 /** What the current access of the user does not allow is null. */
 export interface HistoryEntry {
   id: string;
+  /** Who ran it. */
+  user: Named;
   status: ExecutionStatus;
   sqlstate: string | null;
   started_at: string;
@@ -205,4 +207,21 @@ export interface HistoryEntry {
   connection: Named | null;
   question: Named | null;
   sql: string | null;
+}
+
+/** Something that a person did, for administrators only. Names are as they were at that time. */
+export interface AuditEvent {
+  id: string;
+  occurred_at: string;
+  /** See activity/audit.ts. */
+  action: string;
+  /** null if nobody was signed in. */
+  actor: Named | null;
+  /** null if it is the actor, or if there is none. */
+  target: (Named & { kind: string }) | null;
+  /** The one that is involved, if it is not the target. */
+  connection: Named | null;
+  /** The values are null, except for those that decide what someone may do. */
+  changes: readonly { field: string; old: string | null; new: string | null }[];
+  ip_address: string | null;
 }

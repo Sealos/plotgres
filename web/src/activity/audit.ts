@@ -1,0 +1,90 @@
+import type { AccessLevel, AuditEvent } from "../api/types";
+import { accessNames } from "../connections/access";
+import { type Role, roleNames } from "../shell/navigation";
+
+/** The groups of events that the server can filter by. */
+export const eventKinds = [
+  { value: "sign_in", label: "Signing in and out" },
+  { value: "user", label: "Users and passwords" },
+  { value: "access", label: "Access to connections" },
+  { value: "connection", label: "Connections" },
+  { value: "export", label: "Exports" },
+  { value: "deletion", label: "Deletions" },
+];
+
+/** What happened. `target` is undefined if someone did it to themselves. */
+const sentences: Record<string, (target: string | undefined, connection: string | undefined) => string> = {
+  signed_in: () => "Signed in",
+  sign_in_failed: (target) => (target === undefined ? "Failed sign-in with an unknown email" : `Failed sign-in as ${target}`),
+  signed_out: () => "Signed out",
+  sessions_ended: (target) => (target === undefined ? "Ended own sessions" : `Ended the sessions of ${target}`),
+  setup_completed: () => "Completed the setup",
+  user_created: (target) => `Added the user ${target ?? ""}`,
+  user_changed: (target) => (target === undefined ? "Changed the own account" : `Changed the user ${target}`),
+  password_changed: () => "Changed the own password",
+  password_set: (target) => `Set a password for ${target ?? ""}`,
+  password_link_created: (target) => `Made a password link for ${target ?? ""}`,
+  password_chosen: () => "Chose a password with a link",
+  access_granted: (target, connection) => `Set the access of ${target ?? ""} to ${connection ?? ""}`,
+  access_removed: (target, connection) => `Set the access of ${target ?? ""} to ${connection ?? ""} back to the default`,
+  connection_created: (target) => `Added the connection ${target ?? ""}`,
+  connection_changed: (target) => `Changed the connection ${target ?? ""}`,
+  connection_deleted: (target) => `Deleted the connection ${target ?? ""}`,
+  result_exported: (target, connection) =>
+    connection === undefined ? `Exported a query on ${target ?? ""}` : `Exported ${target ?? ""} from ${connection}`,
+  question_deleted: (target, connection) => `Deleted the question ${target ?? ""} on ${connection ?? ""}`,
+  dashboard_deleted: (target) => `Deleted the dashboard ${target ?? ""}`,
+};
+
+export function describeEvent({ action, target, connection }: AuditEvent): string {
+  const sentence = sentences[action];
+  // Another instance can already have a newer version, with events that this page does not know.
+  return sentence === undefined ? action.replaceAll("_", " ") : sentence(target?.name, connection?.name);
+}
+
+/** The names of the fields in the forms where they are changed. */
+const fieldNames: Record<string, string> = {
+  active: "Active",
+  access: "Access",
+  default_access: "Default access",
+  username: "Database user",
+  tls_mode: "TLS mode",
+  ca_certificate: "CA certificate",
+  statement_timeout_seconds: "Query time limit",
+  byte_limit_megabytes: "Size limit",
+  expose_user_identity: "Telling the database who runs a query",
+};
+
+const nameOfField = (field: string) => {
+  const words = field.replaceAll("_", " ");
+  return fieldNames[field] ?? words.charAt(0).toUpperCase() + words.slice(1);
+};
+
+function nameOfValue(field: string, value: string): string {
+  if (field === "active") {
+    return value === "true" ? "yes" : "no";
+  }
+  // Values of a newer version stay as they are.
+  const names: Record<string, string> = field === "role" ? (roleNames satisfies Record<Role, string>) : (accessNames satisfies Record<AccessLevel, string>);
+  return names[value] ?? value;
+}
+
+/** Such as "Role: from Viewer to Editor", or only "Host" if the values are not recorded. */
+export function describeChange({ field, old, new: current }: AuditEvent["changes"][number]): string {
+  const name = nameOfField(field);
+  if (old === null && current === null) {
+    return name;
+  }
+  if (old === null || current === null) {
+    // The level of a grant that did not exist before, or that is gone.
+    return old === null ? `${name}: ${nameOfValue(field, current ?? "")}` : `${name}: was ${nameOfValue(field, old)}`;
+  }
+  return `${name}: from ${nameOfValue(field, old)} to ${nameOfValue(field, current)}`;
+}
+
+/** The start of a day where the person is, as the server reads it. `days` later if given. */
+export function startOfDay(day: string, days = 0): string | undefined {
+  const [year = NaN, month = NaN, date = NaN] = day.split("-").map(Number);
+  const start = new Date(year, month - 1, date + days);
+  return Number.isNaN(start.getTime()) ? undefined : start.toISOString();
+}
