@@ -19,6 +19,9 @@ This document defines Plotgres vocabulary, metadata schema and permission rules.
 | **Filter** | A dashboard-wide input, mapped to parameters of its cards. |
 | **Share link** | A revocable secret URL that shows one dashboard without signing in. |
 | **Execution** | One run of a query. The history is a list of executions. |
+| **Schedule** | When a job runs, and the user whose access it has: its **owner**. |
+| **Job** | Work that Plotgres does on a schedule. There is no kind of job yet. |
+| **Scheduled run** | One time that a job ran, with all its attempts. |
 | **Audit event** | Something that a person did, such as signing in or changing a role. |
 | **Metadata database** | The PostgreSQL database where Plotgres stores all of the above. |
 
@@ -69,6 +72,8 @@ All tables live in the `plotgres` schema of the metadata database. Primary keys 
 | `filter_mappings` | filter_id, card_id, parameter_name |
 | `share_links` | dashboard_id, token_hash, created_by, expires_at, revoked_at |
 | `executions` | user_id or share_link_id, connection_id, question_id, kind, sql, status, sqlstate, row_count, duration_ms, started_at, last_seen_at, cancel_requested_at |
+| `schedules` | kind, owner_id, frequency (`interval`, `daily`, `weekly` or `monthly`), interval_minutes, time_of_day, weekdays, month_day, time_zone, next_run_at, due_at |
+| `schedule_runs` | schedule_id, owner_id, scheduled_for, status, attempt, started_at, ended_at, error |
 | `audit_events` | occurred_at, action, actor_id, actor_name, target_kind, target_id, target_name, connection_id, connection_name, ip_address |
 | `audit_event_changes` | event_id, position, field, old_value, new_value |
 | `instance_settings` | one row: public_links_enabled, setup_token_hash |
@@ -81,8 +86,10 @@ Rules that the schema alone does not express:
 - Parameter values are not stored in `executions`, because they may be personal data.
 - The instance that runs an execution renews its `last_seen_at`. An execution that nobody renews ends as `interrupted`, so a crash leaves none running.
 - An execution is cancelled by the instance that runs it. Others ask it with `cancel_requested_at`.
+- A schedule has at most one run that has not ended. `due_at` says when an instance has to look at it, and an instance that runs it keeps moving that time. See [ADR 11](adr/0011-scheduled-jobs.md).
+- A job has the access that the owner of its schedule has when it runs. Schedules of a deactivated user stand still.
 - Audit events refer to nothing with foreign keys, because they outlive it. They are stored in the transaction of the change.
-- Executions and audit events are deleted after a time that is [configured](configuration.md#history-and-audit-log).
+- Executions, scheduled runs and audit events are deleted after a time that is [configured](configuration.md#history-and-audit-log).
 - Query results are never stored. Every view runs the query, so there is no saved result to protect.
 - Questions and dashboards carry a `version`. Saving with an old version fails instead of overwriting someone else's edit.
 - Deleting a connection that still has questions is refused. Deleting a question that is on a dashboard leaves a card that says so, without its title.
@@ -111,7 +118,7 @@ The effective access level of a user on a connection is the grant if there is on
 | See a dashboard's cards | `view` on each card's connection; other cards show "no access" |
 | Create a share link | editor with `view` on every connection of the dashboard, when public links are enabled |
 | List and revoke a dashboard's share links | the link's creator, or an administrator |
-| Manage connections, users, grants and settings; see all history and audit events; cancel anyone's query | administrator |
+| Manage connections, users, grants and settings; see all history, schedules and audit events; change the owner of a schedule; cancel anyone's query | administrator |
 
 Further rules:
 

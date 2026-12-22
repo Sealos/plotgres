@@ -28,6 +28,7 @@ const sentences: Record<string, (target: string | undefined, connection: string 
   password_chosen: () => "Chose a password with a link",
   access_granted: (target, connection) => `Set the access of ${target ?? ""} to ${connection ?? ""}`,
   access_removed: (target, connection) => `Set the access of ${target ?? ""} to ${connection ?? ""} back to the default`,
+  schedule_reassigned: (target) => `Gave the schedule of ${target ?? ""} to someone else`,
   connection_created: (target) => `Added the connection ${target ?? ""}`,
   connection_changed: (target) => `Changed the connection ${target ?? ""}`,
   connection_deleted: (target) => `Deleted the connection ${target ?? ""}`,
@@ -62,6 +63,9 @@ const nameOfField = (field: string) => {
 };
 
 function nameOfValue(field: string, value: string): string {
+  if (field === "owner") {
+    return value; // A name, whatever it is.
+  }
   if (field === "active") {
     return value === "true" ? "yes" : "no";
   }

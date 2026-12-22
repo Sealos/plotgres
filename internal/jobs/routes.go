@@ -1,0 +1,282 @@
+package jobs
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"slices"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/audit"
+	"github.com/Sealos/plotgres/internal/server"
+	"github.com/Sealos/plotgres/internal/store"
+)
+
+const pageSize = 50
+
+var (
+	statuses = []string{"running", "waiting", "succeeded", "failed", "canceled"}
+
+	errInvalidOwner = server.Invalid("invalid_owner", "Choose a user who is active.")
+)
+
+// Routes returns the endpoints of this package.
+func (s *Service) Routes() []server.Route {
+	return []server.Route{
+		{Method: http.MethodGet, Path: "/api/schedules", Access: server.Administrator, Handler: http.HandlerFunc(s.listSchedules)},
+		{Method: http.MethodPut, Path: "/api/schedules/{id}/owner", Access: server.Administrator, Handler: http.HandlerFunc(s.reassign)},
+		{Method: http.MethodGet, Path: "/api/schedule-runs", Access: server.Administrator, Handler: http.HandlerFunc(s.listRuns)},
+	}
+}
+
+type ownerBody struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Active is false if the schedule stands still until it has another owner.
+	Active bool `json:"active"`
+}
+
+type runBody struct {
+	ID           string     `json:"id"`
+	Status       string     `json:"status"`
+	Attempt      int        `json:"attempt"`
+	ScheduledFor time.Time  `json:"scheduled_for"`
+	StartedAt    time.Time  `json:"started_at"`
+	EndedAt      *time.Time `json:"ended_at"`
+	Error        *string    `json:"error"`
+}
+
+type scheduleBody struct {
+	ID        string    `json:"id"`
+	Kind      string    `json:"kind"`
+	Title     string    `json:"title"`
+	Owner     ownerBody `json:"owner"`
+	Schedule  Schedule  `json:"schedule"`
+	NextRunAt time.Time `json:"next_run_at"`
+	// LastRun can still be running. It is nil before the first one.
+	LastRun *runBody `json:"last_run"`
+}
+
+// listSchedules answers with all of them, those that run next first.
+func (s *Service) listSchedules(w http.ResponseWriter, r *http.Request) {
+	schedules, err := s.schedules(r.Context())
+	if err != nil {
+		server.WriteFailure(w, r, s.logger, err)
+		return
+	}
+	server.WriteJSON(w, http.StatusOK, struct {
+		Schedules []scheduleBody `json:"schedules"`
+	}{schedules})
+}
+
+func (s *Service) schedules(ctx context.Context) ([]scheduleBody, error) {
+	rows, _ := s.db.Query(ctx, `
+		SELECT s.id::text, s.kind, u.id::text, u.name, u.active, s.next_run_at,
+			r.id::text, r.status, r.attempt, r.scheduled_for, r.started_at, r.ended_at, r.error, `+scheduleColumns+`
+		FROM plotgres.schedules s
+		JOIN plotgres.users u ON u.id = s.owner_id
+		LEFT JOIN LATERAL (
+			SELECT * FROM plotgres.schedule_runs WHERE schedule_id = s.id ORDER BY started_at DESC, id DESC LIMIT 1) r ON true
+		ORDER BY s.next_run_at, s.id`)
+	schedules, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (scheduleBody, error) {
+		var (
+			b                       scheduleBody
+			runID, status           *string
+			attempt                 *int
+			scheduledFor, startedAt *time.Time
+			run                     runBody
+		)
+		err := row.Scan(append([]any{&b.ID, &b.Kind, &b.Owner.ID, &b.Owner.Name, &b.Owner.Active, &b.NextRunAt,
+			&runID, &status, &attempt, &scheduledFor, &startedAt, &run.EndedAt, &run.Error}, b.Schedule.fields()...)...)
+		if err == nil && runID != nil {
+			run.ID, run.Status, run.Attempt, run.ScheduledFor, run.StartedAt = *runID, *status, *attempt, *scheduledFor, *startedAt
+			b.LastRun = &run
+		}
+		return b, err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list schedules: %w", err)
+	}
+	ids := map[string][]string{}
+	for _, b := range schedules {
+		ids[b.Kind] = append(ids[b.Kind], b.ID)
+	}
+	titles, err := s.titles(ctx, s.db, ids)
+	for i := range schedules {
+		schedules[i].Title = titles[schedules[i].ID]
+	}
+	return schedules, err
+}
+
+// titles asks each kind for those of its schedules. A kind of a newer version has none.
+func (s *Service) titles(ctx context.Context, db access.DB, ids map[string][]string) (map[string]string, error) {
+	all := map[string]string{}
+	for name, ids := range ids {
+		kind, known := s.kinds[name]
+		if !known {
+			continue
+		}
+		titles, err := kind.Titles(ctx, db, ids)
+		if err != nil {
+			return nil, fmt.Errorf("name the schedules of %s: %w", name, err)
+		}
+		for id, title := range titles {
+			all[id] = title
+		}
+	}
+	return all, nil
+}
+
+type historyBody struct {
+	runBody
+	ScheduleID string    `json:"schedule_id"`
+	Kind       string    `json:"kind"`
+	Title      string    `json:"title"`
+	Owner      ownerBody `json:"owner"` // of the last attempt
+}
+
+// listRuns answers with one page, newest first. It can be filtered by schedule_id and
+// status. The parameter before is the next_before of the previous page.
+func (s *Service) listRuns(w http.ResponseWriter, r *http.Request) {
+	runs, err := s.history(r)
+	if err != nil {
+		server.WriteFailure(w, r, s.logger, err)
+		return
+	}
+	var next *string // nil on the last page
+	if len(runs) > pageSize {
+		runs = runs[:pageSize]
+		last := runs[pageSize-1]
+		cursor := server.Cursor(last.StartedAt.UTC().Format(time.RFC3339Nano), last.ID)
+		next = &cursor
+	}
+	server.WriteJSON(w, http.StatusOK, struct {
+		Runs       []historyBody `json:"runs"`
+		NextBefore *string       `json:"next_before"`
+	}{runs, next})
+}
+
+func (s *Service) history(r *http.Request) ([]historyBody, error) {
+	condition, args := "true", []any{}
+	if value := r.URL.Query().Get("schedule_id"); value != "" {
+		id, err := access.ParseID(value)
+		if err != nil {
+			return nil, err
+		}
+		args = append(args, id)
+		condition += " AND r.schedule_id = $1"
+	}
+	if status := r.URL.Query().Get("status"); status != "" {
+		if !slices.Contains(statuses, status) {
+			return nil, server.Invalid("invalid_status", "There is no such status.")
+		}
+		// Not a parameter, because then the index of the failed ones could not be used.
+		condition += " AND r.status = '" + status + "'"
+	}
+	if value, last, found := server.ParseCursor(r); found {
+		at, timeErr := time.Parse(time.RFC3339Nano, value)
+		id, idErr := access.ParseID(last)
+		if timeErr != nil || idErr != nil {
+			return nil, server.ErrInvalidCursor
+		}
+		args = append(args, at, id)
+		condition += fmt.Sprintf(" AND (r.started_at, r.id) < ($%d, $%d)", len(args)-1, len(args))
+	}
+	rows, _ := s.db.Query(r.Context(), `
+		SELECT r.id::text, r.status, r.attempt, r.scheduled_for, r.started_at, r.ended_at, r.error, s.id::text, s.kind, u.id::text, u.name, u.active
+		FROM plotgres.schedule_runs r
+		JOIN plotgres.schedules s ON s.id = r.schedule_id
+		JOIN plotgres.users u ON u.id = r.owner_id
+		WHERE `+condition+`
+		ORDER BY r.started_at DESC, r.id DESC LIMIT `+fmt.Sprint(pageSize+1), args...)
+	runs, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (b historyBody, err error) {
+		err = row.Scan(&b.ID, &b.Status, &b.Attempt, &b.ScheduledFor, &b.StartedAt, &b.EndedAt, &b.Error,
+			&b.ScheduleID, &b.Kind, &b.Owner.ID, &b.Owner.Name, &b.Owner.Active)
+		return b, err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list the runs of schedules: %w", err)
+	}
+	ids := map[string][]string{}
+	for _, b := range runs {
+		if !slices.Contains(ids[b.Kind], b.ScheduleID) {
+			ids[b.Kind] = append(ids[b.Kind], b.ScheduleID)
+		}
+	}
+	titles, err := s.titles(r.Context(), s.db, ids)
+	for i := range runs {
+		runs[i].Title = titles[runs[i].ScheduleID]
+	}
+	return runs, err
+}
+
+// reassign gives a schedule to another owner, whose access counts from then on. If it
+// stood still, it runs soon.
+func (s *Service) reassign(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		OwnerID string `json:"owner_id"`
+	}
+	if !server.ReadJSON(w, r, &in) {
+		return
+	}
+	id, err := access.PathID(r, "id")
+	if err == nil {
+		err = store.InTx(r.Context(), s.db, func(tx pgx.Tx) error {
+			if err := access.RequireAdministrator(r.Context(), tx, server.CurrentUser(r.Context())); err != nil {
+				return err
+			}
+			if err := s.checkSession(tx, r); err != nil {
+				return err
+			}
+			return s.changeOwner(r.Context(), tx, id, in.OwnerID)
+		})
+	}
+	if err != nil {
+		server.WriteFailure(w, r, s.logger, err)
+		return
+	}
+	s.logger.LogAttrs(r.Context(), slog.LevelInfo, "schedule reassigned", append(server.RequestAttrs(r.Context()),
+		slog.String("actor_id", server.CurrentUser(r.Context()).ID), slog.String("schedule_id", id))...)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Service) changeOwner(ctx context.Context, tx pgx.Tx, id, ownerID string) error {
+	previous, err := lock(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	ownerID, err = access.ParseID(ownerID)
+	if err != nil {
+		return errInvalidOwner
+	}
+	if ownerID == previous {
+		return nil
+	}
+	var before, after, kind string
+	err = tx.QueryRow(ctx, "SELECT name FROM plotgres.users WHERE id = $1 AND active FOR SHARE", ownerID).Scan(&after)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return errInvalidOwner
+	}
+	if err != nil {
+		return fmt.Errorf("find the new owner: %w", err)
+	}
+	err = tx.QueryRow(ctx, `
+		UPDATE plotgres.schedules s SET owner_id = $2, updated_at = now()
+		FROM plotgres.users u WHERE s.id = $1 AND u.id = $3 RETURNING u.name, s.kind`, id, ownerID, previous).Scan(&before, &kind)
+	if err != nil {
+		return fmt.Errorf("change the owner of a schedule: %w", err)
+	}
+	titles, err := s.titles(ctx, tx, map[string][]string{kind: {id}})
+	if err != nil {
+		return err
+	}
+	return audit.Record(ctx, tx, audit.Event{
+		Action: audit.ScheduleReassigned, Actor: audit.CurrentUser(ctx), Target: audit.Schedule(id, titles[id]),
+		Changes: []audit.Change{audit.Changed("owner", before, after)},
+	})
+}

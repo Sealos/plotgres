@@ -31,7 +31,11 @@ func TestConstraintsKeepInvalidStatesOut(t *testing.T) {
 		INSERT INTO plotgres.visualizations (question_id, type, stacked, show_legend, show_labels)
 			VALUES ('00000000-0000-0000-0000-000000000003', 'table', false, false, false);
 		INSERT INTO plotgres.executions (id, user_id, kind, sql)
-			VALUES ('00000000-0000-0000-0000-000000000005', '00000000-0000-0000-0000-000000000001', 'sql', 'SELECT 1');`
+			VALUES ('00000000-0000-0000-0000-000000000005', '00000000-0000-0000-0000-000000000001', 'sql', 'SELECT 1');
+		INSERT INTO plotgres.schedules (id, kind, owner_id, frequency, time_of_day, weekdays, time_zone, next_run_at, due_at)
+			VALUES ('00000000-0000-0000-0000-000000000006', 'test', '00000000-0000-0000-0000-000000000001', 'weekly', '08:00', '{1,7}', 'UTC', now(), now());
+		INSERT INTO plotgres.schedule_runs (schedule_id, owner_id, scheduled_for)
+			VALUES ('00000000-0000-0000-0000-000000000006', '00000000-0000-0000-0000-000000000001', now());`
 	conn, err := pool.Acquire(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -62,6 +66,18 @@ func TestConstraintsKeepInvalidStatesOut(t *testing.T) {
 		"INSERT INTO plotgres.audit_events (action, actor_name) VALUES ('signed_in', 'A')":                     "23514",
 		"INSERT INTO plotgres.audit_events (action, target_name) VALUES ('user_changed', 'A')":                 "23514",
 		"INSERT INTO plotgres.audit_events (action, connection_id) VALUES ('user_changed', gen_random_uuid())": "23514",
+		"UPDATE plotgres.schedules SET kind = 'Test'":                                                          "23514",
+		"UPDATE plotgres.schedules SET frequency = 'daily'":                                                    "23514",
+		"UPDATE plotgres.schedules SET interval_minutes = 5":                                                   "23514",
+		"UPDATE plotgres.schedules SET month_day = 1":                                                          "23514",
+		"UPDATE plotgres.schedules SET time_zone = NULL":                                                       "23514",
+		"UPDATE plotgres.schedules SET time_of_day = '24:00'":                                                  "23514",
+		"UPDATE plotgres.schedules SET weekdays = '{}'":                                                        "23514",
+		"UPDATE plotgres.schedules SET weekdays = '{0}'":                                                       "23514",
+		"UPDATE plotgres.schedules SET weekdays = '{1,NULL}'":                                                  "23514",
+		"UPDATE plotgres.schedule_runs SET status = 'succeeded'":                                               "23514",
+		"UPDATE plotgres.schedule_runs SET ended_at = now()":                                                   "23514",
+		"INSERT INTO plotgres.schedule_runs (schedule_id, owner_id, scheduled_for) SELECT schedule_id, owner_id, now() FROM plotgres.schedule_runs": "23505",
 	} {
 		_, err := pool.Exec(t.Context(), sql)
 		code := ""
