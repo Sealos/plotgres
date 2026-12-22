@@ -226,7 +226,7 @@ INSERT INTO events
 SELECT
   id,
   9007199254740993 + id / 8,
-  CASE WHEN pg_temp.pick(id / 8, 'signed in', 5) > 1 THEN pg_temp.customer_at(occurred_at, id / 8, 'event customer') END,
+  CASE WHEN pg_temp.pick(id / 8, 'signed in', 5) > 1 THEN pg_temp.customer_at(started_at, id / 8, 'event customer') END,
   kind,
   occurred_at,
   CASE WHEN kind = 'page_view' THEN 200 + pg_temp.pick(id, 'duration', 60000) END,
@@ -239,7 +239,9 @@ CROSS JOIN LATERAL (SELECT
   pg_temp.moment((id - 1) / 500000.0),
   (ARRAY['page_view', 'page_view', 'page_view', 'page_view', 'page_view', 'page_view', 'search', 'search', 'add_to_cart', 'checkout'])
     [1 + pg_temp.pick(id, 'kind', 10)]
-) AS e (occurred_at, kind);
+) AS e (occurred_at, kind)
+-- The time of the first event of the session, so that all its events have the same customer.
+CROSS JOIN LATERAL (SELECT pg_temp.moment((greatest(id / 8 * 8, 1) - 1) / 500000.0)) AS s (started_at);
 -- Faster after loading.
 ALTER TABLE events ADD PRIMARY KEY (id), ADD FOREIGN KEY (customer_id) REFERENCES customers;
 CREATE INDEX ON events (occurred_at);

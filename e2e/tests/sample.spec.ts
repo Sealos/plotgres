@@ -21,6 +21,12 @@ test("the sample database has the data that other tests need", async () => {
   const value = async (sql: string) => (await client.query<{ value: unknown }>(sql)).rows[0]?.value;
 
   expect(await value("SELECT count(*)::int AS value FROM events")).toBe(500_000);
+  // All events of a session have the same customer, or none.
+  expect(
+    await value(`SELECT count(*)::int AS value FROM (
+      SELECT FROM events GROUP BY session_id HAVING min(coalesce(customer_id, 0)) <> max(coalesce(customer_id, 0))
+    ) AS mixed`),
+  ).toBe(0);
   // Depends on most of the data, and must never change between runs.
   expect(await value("SELECT sum(revenue) AS value FROM monthly_sales")).toBe("8956547.49");
   expect(await value("SELECT max(ordered_at)::date::text AS value FROM orders")).toBe("2026-06-30");
