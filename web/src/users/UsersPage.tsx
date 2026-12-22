@@ -49,14 +49,15 @@ function Users({ ownId }: { ownId: string }) {
                   columns={[
                     {
                       header: "Name",
-                      cell: ({ id, name, email }) => (
+                      cell: ({ id, name, email, role }) => (
                         <>
                           <Link to={`/users/${id}`}>{name}</Link>{id === ownId && " (you)"}
                           <span className={styles.email}>{email}</span>
+                          <span className={styles.phoneRole}>{roleNames[role]}</span>
                         </>
                       ),
                     },
-                    { header: "Role", cell: ({ role }) => roleNames[role] },
+                    { header: "Role", cell: ({ role }) => roleNames[role], wideOnly: true },
                     { header: "Status", cell: (user) => <UserStatus user={user} /> },
                     {
                       header: "Last sign-in",

@@ -34,6 +34,9 @@ export const accounts: Record<Role, Account> = {
 /** The people that an administrator adds after the setup. */
 export const newUsers = (["editor", "viewer"] as const).map((role) => ({ ...accounts[role], role }));
 
+/** Where Plotgres keeps its own data, for what only time could change otherwise. */
+export const metadata = { database: "plotgres", login: { user: "plotgres", password: "plotgres" } };
+
 /** The sample database, as Plotgres reaches it. Its content is in sample/shop.sql. */
 export const sample = {
   host: "postgres",

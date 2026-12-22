@@ -4,7 +4,7 @@ import { Badge } from "../ui";
 
 export const roleOptions: readonly { value: Role; label: string }[] = [
   { value: "viewer", label: "Viewer: open dashboards and questions" },
-  { value: "editor", label: "Editor: also create and change them" },
+  { value: "editor", label: "Editor: create and change dashboards and questions" },
   { value: "administrator", label: "Administrator: everything, on every connection" },
 ];
 

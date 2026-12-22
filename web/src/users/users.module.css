@@ -5,6 +5,19 @@
   overflow-wrap: anywhere;
 }
 
+/* Under the name, where the column of the table has no room. */
+.phoneRole {
+  display: block;
+  color: var(--color-text-muted);
+  font-weight: 400;
+}
+
+@media (width >= 48rem) {
+  .phoneRole {
+    display: none;
+  }
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;
