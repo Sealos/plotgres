@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import type { ApiError } from "../api/errors";
 import { describeError } from "../api/failures";
@@ -8,7 +8,7 @@ import { Button, ErrorState, Icon, IconButton, LoadingState } from "../ui";
 import styles from "./BuilderPanel.module.css";
 import type { Choices, Compiled } from "./choices";
 import { ColumnsSection, GroupSection, OrderSection, SummarySection } from "./ColumnSections";
-import { type Building, BuildingContext } from "./context";
+import { type Building, BuildingContext, type Focus } from "./context";
 import { type Definition, isSummary, startWith, tablesOf } from "./definition";
 import { tableGroups, tableOf } from "./fields";
 import { FilterSection } from "./FilterSection";
@@ -24,6 +24,8 @@ interface BuilderPanelProps {
   declarations: readonly ParameterDeclaration[];
   onDeclarationsChange: (declarations: readonly ParameterDeclaration[]) => void;
   choices: Choices | undefined;
+  /** Whether they are about these tables, and not about those before. */
+  areChoicesCurrent: boolean;
   /** About this definition, or about one before it. */
   compiled: Compiled | undefined;
   /** Whether the places in it are those of this one. */
@@ -36,7 +38,7 @@ interface BuilderPanelProps {
   onDone: () => void;
 }
 
-const nothing: Compiled = { problems: [], warnings: [], multiplying_joins: [], columns: [], sql: null };
+const nothing: Compiled = { problems: [], warnings: [], columns: [], sql: null };
 
 /** How a question is built: a table, and what is done with its rows, in the order in which it happens. */
 export function BuilderPanel(props: BuilderPanelProps) {
@@ -92,12 +94,12 @@ export function BuilderPanel(props: BuilderPanelProps) {
 }
 
 function Parts(props: BuilderPanelProps & { definition: Definition; takesFocus: boolean }) {
-  const { connectionId, schema, definition, onChange, declarations, onDeclarationsChange, choices, fits, failure, note } = props;
+  const { connectionId, schema, definition, onChange, declarations, onDeclarationsChange, choices, areChoicesCurrent, fits, failure, note } = props;
   const id = useId();
   const compiled = props.compiled ?? nothing;
   const tables = useMemo(() => tablesOf(schema.catalog, definition), [schema.catalog, definition]);
-  const [{ part: open, focus: wantsFocus }, setOpened] = useState<{ part: string | undefined; focus: boolean }>({ part: undefined, focus: false });
-  const setOpen = useCallback((part: string | undefined, focus = false) => { setOpened({ part, focus }); }, []);
+  const [{ part: open, focus: wantsFocus }, setOpened] = useState<{ part: string | undefined; focus: Focus }>({ part: undefined, focus: false });
+  const setOpen = useCallback((part: string | undefined, focus: Focus = false) => { setOpened({ part, focus }); }, []);
   const sectionId = useCallback((section: string) => `${id}-${section}`, [id]);
   const { takesFocus } = props;
   useEffect(() => {
@@ -105,6 +107,21 @@ function Parts(props: BuilderPanelProps & { definition: Definition; takesFocus: 
       document.getElementById(sectionId("filters"))?.focus();
     }
   }, [takesFocus, sectionId]);
+  // Some controls go away when they are used, such as the one that repairs a column. The
+  // focus then goes to what they belonged to, and not to the start of the page.
+  const focused = useRef<{ control: Element; item: Element | null; section: Element | null }>(undefined);
+  useEffect(() => {
+    const last = focused.current;
+    if (last !== undefined && !last.control.isConnected && document.activeElement === document.body) {
+      const place = [last.item, last.section].find((each) => each?.isConnected === true);
+      place?.querySelector("button")?.focus();
+    }
+  });
+  const waiting = definition.filters.flatMap(({ operands }, index) => (operands.length === 0 ? [`filters[${String(index)}].operands`] : []));
+  const said = [
+    ...(fits ? compiled.problems.filter(({ part }) => !waiting.includes(part)) : []),
+    ...(fits ? compiled.warnings : []),
+  ].map(({ message }) => message);
   const building: Building = {
     connectionId,
     definition,
@@ -114,7 +131,7 @@ function Parts(props: BuilderPanelProps & { definition: Definition; takesFocus: 
     // Positions change, so notices about another definition could be at the wrong part.
     problems: fits ? compiled.problems : [],
     warnings: fits ? compiled.warnings : [],
-    multiplyingJoins: fits ? compiled.multiplying_joins : [],
+    multiplyingJoins: areChoicesCurrent ? choices?.multiplying_joins : undefined,
     names: fits ? compiled.columns : [],
     declarations,
     onDeclarationsChange,
@@ -126,7 +143,14 @@ function Parts(props: BuilderPanelProps & { definition: Definition; takesFocus: 
   };
   return (
     <BuildingContext value={building}>
-      <div className={styles.parts}>
+      <div
+        className={styles.parts}
+        onFocus={({ target }) => {
+          focused.current = { control: target, item: target.closest("li"), section: target.closest("section") };
+        }}
+      >
+        {/* They appear a moment after a change, away from the focus. */}
+        <p role="status" className="visually-hidden">{[...new Set(said)].join(" ")}</p>
         {note !== undefined && <p role="status" className={styles.note}>{note}</p>}
         {failure !== undefined && (
           <div role="alert" className={styles.problem}>

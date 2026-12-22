@@ -32,11 +32,12 @@ export function Item({ section, part, text, name, note, waitsFor, remedy, onRemo
   const id = useId();
   const settings = useRef<HTMLDivElement>(null);
   const isOpen = open === part && children !== undefined;
-  const takesFocus = isOpen && wantsFocus;
+  const takesFocus = isOpen ? wantsFocus : false;
   useEffect(() => {
-    if (takesFocus) {
+    if (takesFocus !== false) {
       const all = settings.current;
-      (all?.querySelector<HTMLElement>("[data-autofocus]") ?? all?.querySelector<HTMLElement>("input, select, button"))?.focus();
+      const move = takesFocus === true ? undefined : all?.querySelector<HTMLElement>(`[data-move=${takesFocus}]`);
+      (move ?? all?.querySelector<HTMLElement>("[data-autofocus]") ?? all?.querySelector<HTMLElement>("input, select, button"))?.focus();
     }
   }, [takesFocus, part]);
   const wrong = waitsFor === undefined ? [...new Set(noticesAt(problems, part).map(({ message }) => message))] : [];
@@ -52,6 +53,7 @@ export function Item({ section, part, text, name, note, waitsFor, remedy, onRemo
             className={styles.text}
             aria-expanded={isOpen}
             aria-controls={isOpen ? `${id}-settings` : undefined}
+            aria-describedby={wrong.length + doubtful.length > 0 ? `${id}-notices` : undefined}
             onClick={() => { setOpen(isOpen ? undefined : part); }}
           >
             {text}
@@ -70,16 +72,18 @@ export function Item({ section, part, text, name, note, waitsFor, remedy, onRemo
       </div>
       {note !== undefined && <p className={styles.note}>{note}</p>}
       {waitsFor !== undefined && <p className={styles.waits}>{waitsFor}</p>}
+      <div id={`${id}-notices`}>
       {wrong.map((message) => <p key={message} className={styles.problem}><Icon name="error" size={14} />{message}</p>)}
       {doubtful.map(({ message }) => <p key={message} className={styles.warning}><Icon name="warning" size={14} />{message}</p>)}
+      </div>
       {remedy !== undefined && remedy !== false && <div className={styles.remedy}>{remedy}</div>}
       {isOpen && (
         <div ref={settings} id={`${id}-settings`} role="group" aria-label={`Settings of ${name}`} className={styles.settings}>
           {children}
           {onMove !== undefined && (onMove.up ?? onMove.down) !== undefined && (
             <div className={styles.moves}>
-              <Button variant="quiet" aria-disabled={onMove.up === undefined} onClick={onMove.up}>Move up</Button>
-              <Button variant="quiet" aria-disabled={onMove.down === undefined} onClick={onMove.down}>Move down</Button>
+              <Button variant="quiet" data-move="up" aria-disabled={onMove.up === undefined} onClick={onMove.up}>Move up</Button>
+              <Button variant="quiet" data-move="down" aria-disabled={onMove.down === undefined} onClick={onMove.down}>Move down</Button>
             </div>
           )}
         </div>
@@ -103,7 +107,7 @@ interface SectionProps {
 
 /** A heading with a button that adds to what is below it. */
 export function Section({ section, title, add, groups, empty, onAdd, selected, children }: SectionProps) {
-  const { sectionId } = useBuilding();
+  const { sectionId, choices } = useBuilding();
   const id = sectionId(section);
   return (
     <section aria-labelledby={`${id}-title`} className={styles.section}>
@@ -111,8 +115,9 @@ export function Section({ section, title, add, groups, empty, onAdd, selected, c
         <h2 id={`${id}-title`}>{title}</h2>
         <Picker
           label={add}
-          groups={groups}
-          empty={empty}
+          // What is possible with a column is known only from the server.
+          groups={choices === undefined ? [] : groups}
+          empty={choices === undefined ? "What can be added is not known yet." : empty}
           onChoose={onAdd}
           selected={selected}
           trigger={(props) => <Button {...props} id={id} variant="quiet" icon="plus">{add}</Button>}

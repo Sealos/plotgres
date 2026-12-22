@@ -1,4 +1,5 @@
 import { type ClipboardEvent, type KeyboardEvent, useId, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import type { TypeCategory } from "../sql/catalog";
 import { Checkbox, IconButton, Select, TextField } from "../ui";
@@ -143,6 +144,9 @@ function Several({ name, category, operands, onChange }: OperandsProps) {
     if (event.key === "Enter" && !event.ctrlKey && !event.metaKey) {
       event.preventDefault();
       add([typed]);
+    } else if ((event.ctrlKey || event.metaKey) && (event.key === "Enter" || event.key === "s")) {
+      // At once, because the keys run or save what is on the screen.
+      flushSync(() => { add([typed]); });
     } else if (event.key === "Backspace" && typed === "" && operands.length > 0) {
       onChange(operands.slice(0, -1));
     }

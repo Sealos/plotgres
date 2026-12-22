@@ -28,7 +28,7 @@ const catalog = {
     tables: [
       {
         name: "orders", kind: "table", primary_key: ["id"],
-        columns: [["id", "integer", 1], ["city", "text", 2], ["state", "state", 3]].map(([name, type, type_oid], index) => ({ name, type, type_oid, position: index + 1 })),
+        columns: [["id", "integer", 1], ["city", "text", 2], ["state", "state", 3], ["place", "text", 2]].map(([name, type, type_oid], index) => ({ name, type, type_oid, position: index + 1 })),
       },
       { name: "customers", kind: "table", columns: [] },
     ],
@@ -38,7 +38,7 @@ const catalog = {
 const compile = "POST /api/connections/c1/builder/compile";
 const run = "POST /api/connections/c1/builder/run";
 const works = (changes: object = {}) =>
-  Response.json({ problems: [], warnings: [], multiplying_joins: [], columns: ["n"], sql: "SELECT n", ...changes });
+  Response.json({ problems: [], warnings: [], columns: ["n"], sql: "SELECT n", ...changes });
 const wrong = (part: string, message: string) => works({ problems: [{ part, message }], columns: [], sql: null });
 const definitionOf = (body: unknown) => (body as { definition: SentDefinition }).definition;
 
@@ -48,7 +48,7 @@ beforeEach(() => {
   localStorage.clear();
   server = serve({
     "GET /api/connections/c1/schema": () => Response.json(catalog),
-    "POST /api/connections/c1/builder/choices": () => Response.json({ joins: [], types, json_types: {}, rows: [{ aggregate: "count", window_functions: [] }] }),
+    "POST /api/connections/c1/builder/choices": () => Response.json({ joins: [], multiplying_joins: [], types, json_types: {}, rows: [{ aggregate: "count", window_functions: [] }] }),
     [compile]: () => works(),
     [run]: () => ndjson([columnsLine(["n", "integer"]), ["1"], lastLine]),
   });
@@ -128,15 +128,104 @@ it("waits for a value before it asks, and then follows what is chosen", async ()
 
 it("shows a problem at the part it is about, and does not ask", async () => {
   server.routes[compile] = () => wrong("columns[0].column", 'The column "orders.gone" does not exist.');
-  server.routes[run] = () => Response.json({ error: { code: "invalid_definition", message: "It does not work." } }, { status: 422 });
+  let refuse: (response: Response) => void = () => undefined;
+  server.routes[run] = () => new Promise((resolve) => { refuse = resolve; });
   open(built({ columns: [{ alias: "orders", column: "gone", aggregate: "sum" }] }));
-  const problem = await screen.findByText('The column "orders.gone" does not exist.');
+  server.routes["POST /api/connections/c1/schema/refresh"] = () => Response.json({ ...catalog, loaded_at: "2" });
+  const problem = await screen.findByText('The column "orders.gone" does not exist.', { selector: "li p" });
+  refuse(Response.json({ error: { code: "invalid_definition", message: "It does not work." } }, { status: 422 }));
+  // The answer told that the database changed, so the tables are read again.
+  await waitFor(() => { expect(server.sent("POST /api/connections/c1/schema/refresh")).toHaveLength(1); });
+  await waitFor(() => { expect(server.sent(compile)).toHaveLength(2); });
   expect(within(problem.closest("li") ?? document.body).getByText("Sum of gone")).toBeDefined();
   press(/^Sum of gone/);
   fireEvent.change(screen.getByLabelText("Use another column"), { target: { value: "id" } });
-  await waitFor(() => { expect(server.sent(compile)).toHaveLength(2); });
-  expect(definitionOf(server.sent(compile)[1]).columns?.[0]).toMatchObject({ column: "id", aggregate: "sum" });
+  await waitFor(() => { expect(server.sent(compile)).toHaveLength(3); });
+  // Another try is still possible.
+  expect(screen.getByLabelText("Use another column")).toBeDefined();
+  expect(definitionOf(server.sent(compile)[2]).columns?.[0]).toMatchObject({ column: "id", aggregate: "sum" });
   expect(ran()).toHaveLength(1);
+});
+
+it("keeps the condition, the value and the parameter of a filter whose column is replaced", async () => {
+  open(testQuestion({
+    ...built({ filters: [
+      { alias: "orders", column: "town", operator: "equals", operands: ["Rome"] },
+      { alias: "orders", column: "town", operator: "equals", parameter: "town" },
+    ] }),
+    parameters: [{ name: "town", label: "Town", type: "text", default_value: "Rome", required: false }],
+  }));
+  await settled();
+  for (const name of [/^town is Rome/, /^town is \(asks for Town\)/]) {
+    press(name);
+    fireEvent.change(screen.getByLabelText("Use another column"), { target: { value: "place" } });
+  }
+  await waitFor(() => { expect(ran().at(-1)?.filters).toMatchObject([
+    { column: "place", operator: "equals", operands: ["Rome"] },
+    { column: "place", operator: "equals", parameter: "town" },
+  ]); });
+});
+
+it("says that a join repeats rows also while something else is wrong, and nothing while it does not know", async () => {
+  const join = { alias: "customers", schema: "public", table: "customers", type: "left", left_alias: "orders", left_columns: ["id"], right_columns: ["id"] } as const;
+  server.routes[compile] = () => wrong("filters[0].operands", "The filter needs one value.");
+  let answer: (response: Response) => void = () => undefined;
+  server.routes["POST /api/connections/c1/builder/choices"] = () => new Promise((resolve) => { answer = resolve; });
+  open(built({ joins: [join], filters: [{ alias: "orders", column: "city", operator: "equals" }] }));
+  await waitFor(() => { expect(server.sent(compile)).toHaveLength(1); });
+  expect(screen.queryByText(/one for each row|Several rows/)).toBeNull();
+  answer(Response.json({ joins: [], multiplying_joins: [0], types, json_types: {}, rows: [] }));
+  expect(await screen.findByText(/Several rows can match each row of orders/)).toBeDefined();
+});
+
+it("does not ask with the first letter of a required value", async () => {
+  open(testQuestion({
+    ...built({ filters: [{ alias: "orders", column: "city", operator: "equals", parameter: "city" }] }),
+    parameters: [{ name: "city", label: "City", type: "text", default_value: null, required: true }],
+  }));
+  const field = await screen.findByLabelText("City");
+  await waitFor(() => { expect(server.sent(compile)).toHaveLength(1); });
+  fireEvent.change(field, { target: { value: "R" } });
+  fireEvent.change(field, { target: { value: "Rome" } });
+  expect(ran()).toEqual([]);
+  press("Run");
+  await waitFor(() => { expect(server.sent(run)).toMatchObject([{ values: { city: "Rome" } }]); });
+});
+
+it("tells when it does not know what can be added, and tries again", async () => {
+  const { "POST /api/connections/c1/builder/choices": works = () => Response.json({}) } = server.routes;
+  server.routes["POST /api/connections/c1/builder/choices"] = () => Response.json({ error: { code: "busy", message: "Too busy." } }, { status: 503 });
+  open(built());
+  expect(await screen.findByText(/Too busy/)).toBeDefined();
+  press("Add a group");
+  expect(await screen.findByText("What can be added is not known yet.")).toBeDefined();
+  server.routes["POST /api/connections/c1/builder/choices"] = works;
+  press("Try again");
+  expect(await screen.findByRole("option", { name: /^city/ })).toBeDefined();
+});
+
+it("keeps the focus where a control goes away or moves", async () => {
+  open(built({ columns: [{ aggregate: "count" }, { alias: "orders", column: "id", aggregate: "sum" }], row_limit: 5 }));
+  await settled();
+  press(/^Sum of id/);
+  const up = screen.getByRole("button", { name: "Move up" });
+  up.focus();
+  fireEvent.click(up);
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Move up" }));
+  const limit = screen.getByRole("button", { name: "Remove the limit" });
+  limit.focus();
+  fireEvent.click(limit);
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add an order" }));
+});
+
+it("saves and runs with a value that is still being typed", async () => {
+  open(built({ filters: [{ alias: "orders", column: "city", operator: "in", operands: ["Rome"] }] }));
+  await settled();
+  press(/^city is any of Rome/);
+  const field = screen.getByLabelText("Values");
+  fireEvent.change(field, { target: { value: "Oslo" } });
+  fireEvent.keyDown(field, { key: "Enter", ctrlKey: true });
+  await waitFor(() => { expect(ran()[1]?.filters).toMatchObject([{ operands: ["Rome", "Oslo"] }]); });
 });
 
 it("does not take an answer about an earlier definition for one about this", async () => {

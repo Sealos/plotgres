@@ -92,14 +92,14 @@ export function TablesSection({ catalog }: { catalog: Catalog | undefined }) {
           {wrong.map(({ message }) => <p key={message} className={styles.problem}><Icon name="error" size={14} />{message}</p>)}
         </li>
         {joins.map((join, index) => (
-          <JoinItem key={join.alias} join={join} index={index} multiplies={multiplyingJoins.includes(index)} catalog={catalog} />
+          <JoinItem key={join.alias} join={join} index={index} multiplies={multiplyingJoins?.includes(index)} catalog={catalog} />
         ))}
       </ul>
     </Section>
   );
 }
 
-function JoinItem({ join, index, multiplies, catalog }: { join: Join; index: number; multiplies: boolean; catalog: Catalog | undefined }) {
+function JoinItem({ join, index, multiplies, catalog }: { join: Join; index: number; multiplies: boolean | undefined; catalog: Catalog | undefined }) {
   const { definition, onChange, tables } = useBuilding();
   const { alias, table, type, left_alias, left_columns, right_columns } = join;
   const change = (changes: Partial<Join>) => { onChange(changeJoin(definition, index, changes)); };
@@ -115,7 +115,7 @@ function JoinItem({ join, index, multiplies, catalog }: { join: Join; index: num
       text={<><Icon name="link" size={14} />{alias}{alias !== table && <small>{table}</small>}</>}
       waitsFor={isWaiting ? "Choose the columns that connect the two tables." : undefined}
       note={
-        isWaiting ? undefined : multiplies
+        isWaiting || right === undefined || multiplies === undefined ? undefined : multiplies
           ? `Several rows can match each row of ${left_alias}, which is then repeated.`
           : `${type === "inner" ? "Exactly" : "At most"} one for each row of ${left_alias}.`
       }

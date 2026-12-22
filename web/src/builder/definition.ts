@@ -224,6 +224,17 @@ export function removeColumns(definition: Definition, isRemoved: (column: Column
   return isSummary(definition) && !isSummary(next) ? listRows(next, tables) : next;
 }
 
+/** Lists every column of a table, or none. Those that are listed already stay as they are. */
+export function setAllColumns(definition: Definition, alias: string, tables: Tables, listed: boolean): Definition {
+  const isPlain = (column: Column) => column.alias === alias && column.json_path.length === 0;
+  if (!listed) {
+    return removeColumns(definition, isPlain, tables);
+  }
+  const present = new Set(definition.columns.filter(isPlain).map(({ column }) => column));
+  const missing = (tables.table(alias)?.columns ?? []).filter(({ name }) => !present.has(name));
+  return rowColumns(alias, missing).slice(0, maxColumns - definition.columns.length).reduce(addColumn, definition);
+}
+
 /** Moves a column one place among those of its kind: groups stay before calculations. */
 export function moveColumn(definition: Definition, at: number, step: -1 | 1): Definition {
   const to = at + step;

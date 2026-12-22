@@ -6,6 +6,9 @@ import type { Definition, Tables } from "./definition";
 
 export type SectionName = "joins" | "columns" | "filters" | "summaries" | "groups" | "sorts";
 
+/** Whether opening something moves the focus: to its first setting, or to a button that moves it. */
+export type Focus = boolean | "up" | "down";
+
 /** The question that the parts of the panel show and change. */
 export interface Building {
   connectionId: string;
@@ -15,17 +18,17 @@ export interface Building {
   choices: Choices | undefined;
   problems: readonly Notice[];
   warnings: readonly Notice[];
-  multiplyingJoins: readonly number[];
+  /** The positions of joins that can repeat rows, or undefined while that is not known. */
+  multiplyingJoins: readonly number[] | undefined;
   /** The names of the columns of the result, if they are known. */
   names: readonly string[];
   declarations: readonly ParameterDeclaration[];
   onDeclarationsChange: (declarations: readonly ParameterDeclaration[]) => void;
   /** The part whose settings are open, such as filters[2]. */
   open: string | undefined;
-  /** `focus` moves the focus to the first of the settings. */
-  setOpen: (part: string | undefined, focus?: boolean) => void;
+  setOpen: (part: string | undefined, focus?: Focus) => void;
   /** Whether what was just opened wants the focus. */
-  wantsFocus: boolean;
+  wantsFocus: Focus;
   /** Moves the focus to the button that adds to a section, after something in it is gone. */
   focusSection: (section: SectionName) => void;
   sectionId: (section: SectionName) => string;

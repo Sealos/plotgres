@@ -82,6 +82,10 @@ export function declarationsOf(draft: Draft): readonly ParameterDeclaration[] {
   return draft.declarations.filter(({ name }) => used.has(name));
 }
 
+/** The declarations for SQL of the history. A built question leaves out a filter without a value, and SQL cannot. */
+export const declarationsForPast = (sql: string, kind: QuestionKind | null, known: readonly ParameterDeclaration[]) =>
+  declarationsFor(sql, known).map((declaration) => (kind === "builder" ? { ...declaration, required: true } : declaration));
+
 export const parametersToSend = (draft: Draft): Parameter[] => declarationsOf(draft).map(fromDeclaration);
 
 function sharedOf(question: Question): DraftOfAnyKind {

@@ -33,6 +33,8 @@ export interface JoinSuggestion {
 
 export interface Choices {
   joins: readonly JoinSuggestion[];
+  /** The positions of the present joins that can repeat rows. */
+  multiplying_joins: readonly number[];
   /** By the `type_oid` of a column. */
   types: Readonly<Record<string, Options>>;
   json_types: Readonly<Record<JsonType, Options>>;
@@ -65,8 +67,6 @@ export interface Notice {
 export interface Compiled {
   problems: readonly Notice[];
   warnings: readonly Notice[];
-  /** The positions of joins that can repeat rows. */
-  multiplying_joins: readonly number[];
   /** The names of the columns of the result. */
   columns: readonly string[];
   sql: string | null;

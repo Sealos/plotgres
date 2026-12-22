@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { toApiError } from "../api/failures";
-import type { ExecutionStatus, HistoryEntry } from "../api/types";
+import type { ExecutionStatus, HistoryEntry, QuestionKind } from "../api/types";
 import { useResource } from "../api/useResource";
 import { ResourceView } from "../app/ResourceView";
 import { TimeAgo } from "../app/TimeAgo";
@@ -16,11 +16,19 @@ interface Page {
   next_before: string | null;
 }
 
+export interface PastQuery {
+  sql: string;
+  connectionId: string | undefined;
+  kind: QuestionKind | null;
+  /** The question that ran, if it was a saved one. */
+  questionId: string | undefined;
+}
+
 interface HistoryDialogProps {
   open: boolean;
   onClose: () => void;
   /** Absent for people who may not write SQL, and so can only look. */
-  onChoose: ((query: { sql: string; connectionId: string | undefined }) => void) | undefined;
+  onChoose: ((query: PastQuery) => void) | undefined;
   /** What choosing one does, if that is not what people expect. */
   explanation?: string | undefined;
 }
@@ -73,7 +81,7 @@ function History({ onChoose, explanation }: Omit<HistoryDialogProps, "open" | "o
             {explanation !== undefined && onChoose !== undefined && <p>{explanation}</p>}
             {entries.length === 0 && next === null && <EmptyState title="No queries yet">What you run appears here.</EmptyState>}
             <ul className={styles.list} aria-label="Queries">
-              {entries.map(({ id, sql, status, started_at, duration_ms, row_count, connection, question }) => {
+              {entries.map(({ id, sql, kind, status, started_at, duration_ms, row_count, connection, question }) => {
                 const query = withoutExplain(sql ?? "");
                 const entry = (
                     <>
@@ -98,7 +106,7 @@ function History({ onChoose, explanation }: Omit<HistoryDialogProps, "open" | "o
                     {onChoose === undefined ? (
                       <div>{entry}</div>
                     ) : (
-                      <button type="button" onClick={() => { onChoose({ sql: query.sql, connectionId: connection?.id }); }}>{entry}</button>
+                      <button type="button" onClick={() => { onChoose({ sql: query.sql, connectionId: connection?.id, kind, questionId: question?.id }); }}>{entry}</button>
                     )}
                   </li>
                 );

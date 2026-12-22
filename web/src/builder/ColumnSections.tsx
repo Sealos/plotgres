@@ -14,6 +14,7 @@ import {
   moveColumn,
   newColumn,
   removeColumns,
+  setAllColumns,
   type TimeBucket,
   usesOf,
   type WindowFunction,
@@ -45,11 +46,6 @@ export function ColumnsSection() {
     }
     return { ...group, options: [{ key: all, label: "All columns" }, ...group.options] };
   });
-  const toggleAll = (alias: string) => {
-    const without = { ...definition, columns: columns.filter((column) => column.alias !== alias || column.json_path.length > 0), sorts: [] };
-    const added = selected.has(allKey(alias)) ? [] : (tables.table(alias)?.columns ?? []).map(({ name }) => newColumn({ alias, column: name }));
-    onChange(added.slice(0, maxColumns - without.columns.length).reduce(addColumn, without));
-  };
   // They are at columns that are not shown.
   const isWrong = problems.some(({ part }) => part.startsWith("columns["));
   // Several values can be inside of one column, so those are not chosen by it alone.
@@ -66,7 +62,7 @@ export function ColumnsSection() {
         setOpen(undefined);
         const alias = usesOf(definition).find((use) => allKey(use.alias) === key)?.alias;
         if (alias !== undefined) {
-          toggleAll(alias);
+          onChange(setAllColumns(definition, alias, tables, !selected.has(key)));
         } else if (columns.some((column) => plain(column, key))) {
           onChange(removeColumns(definition, (column) => plain(column, key), tables));
         } else if (columns.length < maxColumns) {
@@ -182,7 +178,7 @@ function ColumnItem({ section, column, index }: { section: "columns" | "summarie
     }
     return () => {
       onChange(moveColumn(definition, index, step));
-      setOpen(`columns[${String(index + step)}]`);
+      setOpen(`columns[${String(index + step)}]`, step < 0 ? "up" : "down");
     };
   };
   const calculation = options?.aggregates.find(({ aggregate }) => aggregate === column.aggregate);

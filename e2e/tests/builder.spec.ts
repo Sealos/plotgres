@@ -261,7 +261,7 @@ test.describe("someone who may write SQL", () => {
 
       await page.reload();
       await expect(result(page).getByText('The column "visits.pages" does not exist, or the connection cannot read it.')).toBeVisible();
-      await page.getByRole("button", { name: "Read the tables again" }).click();
+      // Nobody has to know that the tables are read again.
       await expect(panel(page).getByText('The column "visits.pages" does not exist, or the connection cannot read it.')).toBeVisible();
       await page.getByRole("button", { name: /^Sum of pages/ }).click();
       await screenshot(page, "builder-missing-column");

@@ -12,7 +12,7 @@ import { resultOf } from "../workspace/execution";
 import type { ResultView } from "../workspace/QuestionWorkspace";
 import { type SqlRequest, SqlWorkspace } from "../workspace/SqlWorkspace";
 import { ChartPane } from "./ChartPane";
-import { emptyDraft, toParameters, toSqlDraft } from "./draft";
+import { declarationsForPast, emptyDraft, toParameters, toSqlDraft } from "./draft";
 import { explainSql, readExplain } from "./explain";
 import { HistoryDialog } from "./HistoryDialog";
 import { QuestionDialogs, QuestionMenu, QuestionSubtitle } from "./QuestionControls";
@@ -172,10 +172,11 @@ export function SqlQuestion(props: QuestionEditorProps) {
       <HistoryDialog
         open={dialog === "history"}
         onClose={() => { setDialog(undefined); }}
-        onChoose={({ sql, connectionId: ranOn }) => {
+        onChoose={({ sql, kind, connectionId: ranOn }) => {
           setDialog(undefined);
           const known = connections.some(({ id }) => id === ranOn);
-          change({ sql });
+          const past = kind === "builder" ? { declarations: declarationsForPast(sql, kind, draft.declarations) } : {};
+          change({ sql, ...past });
           if (known && ranOn !== undefined) {
             changeConnection(ranOn);
           }

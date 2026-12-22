@@ -103,10 +103,10 @@ export function JsonPath({ field, onChange }: { field: Field; onChange: (changes
           )}
         />
       )}
-      {isKnown && keys.length === 0 && (path.length === 0 || !wasSeen) && (
-        // Nothing is known about it, for example because no row has a value.
+      {isKnown && (keys.length > 0 || path.length === 0 || !wasSeen) && (
+        // Only some rows were looked at, so there can be others.
         <div className={styles.next}>
-          <label htmlFor={id}>Value inside</label>
+          <label htmlFor={id}>{keys.length > 0 ? "Or type its name" : "Value inside"}</label>
           <input
             id={id}
             autoComplete="off"

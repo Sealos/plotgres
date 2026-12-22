@@ -21,6 +21,7 @@ import {
   parameterName,
   removeColumns,
   removeJoin,
+  setAllColumns,
   startWith,
   tablesOf,
 } from "./definition";
@@ -83,6 +84,14 @@ describe("a question", () => {
     const grouped = addGroup(start, status);
     expect(moveColumn(grouped, 0, 1)).toBe(grouped);
     expect(moveColumn(grouped, 0, -1)).toBe(grouped);
+  });
+
+  it("lists all columns or none of a table without touching the others", () => {
+    const some = { ...start, columns: [newColumn({ alias: "orders", column: "total", label: "Total" })], sorts: [{ column: 0, descending: true }] };
+    const all = setAllColumns(some, "orders", tables(some), true);
+    expect(shape(all)).toEqual({ columns: ["total Total", "id", "customer_id", "status"], sorts: ["0 down"] });
+    const joined = addJoin(all, toCustomers, customers);
+    expect(shape(setAllColumns(joined, "customers", tables(joined), false))).toEqual(shape(all));
   });
 
   it("gets the columns of a joined table, and tells apart those with the same name", () => {

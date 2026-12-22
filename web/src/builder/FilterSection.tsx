@@ -70,7 +70,12 @@ function FilterItem({ filter, index }: { filter: Filter; index: number }) {
   const changeField = (changes: Partial<Field>) => {
     const next = { ...filter, ...changes };
     const possible = optionsOf(choices, tables, next)?.operators ?? [];
-    if (possible.some(({ operator }) => operator === next.operator) && tables.category(next) === category) {
+    const same = possible.find(({ operator }) => operator === next.operator);
+    // The type of a column that is gone is not known, and its replacement usually has the same.
+    const isRepair = tables.table(filter.alias) !== undefined && tables.column(filter) === undefined;
+    const type = declarations.find(({ name }) => name === filter.parameter)?.type;
+    const takes = type === undefined || same === undefined || parameterTypes(same, tables.column(next)?.type ?? "").includes(type);
+    if (same !== undefined && (isRepair ? takes : tables.category(next) === category)) {
       change(changes);
     } else {
       change({ ...changes, operator: firstOperator(tables.category(next), possible), operands: [], parameter: "" });

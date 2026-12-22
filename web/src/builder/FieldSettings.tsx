@@ -1,3 +1,5 @@
+import { useState } from "react";
+
 import { Select } from "../ui";
 import { useBuilding } from "./context";
 import type { Field } from "./definition";
@@ -14,10 +16,15 @@ export function FieldSettings({ field, onChange }: FieldSettingsProps) {
   const { tables } = useBuilding();
   const table = tables.table(field.alias);
   const isGone = field.column !== "" && table !== undefined && tables.column(field) === undefined;
+  // Another try stays possible as long as the settings are open.
+  const [isRepaired, setRepaired] = useState(isGone);
+  if (isGone && !isRepaired) {
+    setRepaired(true);
+  }
   const category = tables.category({ ...field, json_type: "", json_path: [] });
   return (
     <>
-      {isGone && (
+      {isRepaired && (
         <Select
           name="column"
           label="Use another column"

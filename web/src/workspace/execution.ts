@@ -8,6 +8,8 @@ export interface QueryError extends SqlProblem {
   /** The code of PostgreSQL, such as 42P01. */
   sqlState?: string;
   requestId?: string;
+  /** What the API calls it, also after the query started. */
+  code?: string;
   /** Of an answer that refused the query before it started. */
   refusal?: string;
 }

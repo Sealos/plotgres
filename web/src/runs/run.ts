@@ -40,8 +40,9 @@ const isRow = (line: Line): line is readonly Value[] => Array.isArray(line);
 /** How often the rows that arrived so far are shown. Drawing each batch would slow down the rest. */
 const progressInterval = 150;
 
-function readError({ message, sqlstate, detail, hint, position }: NonNullable<LastLine["error"]>): QueryError {
+function readError({ code, message, sqlstate, detail, hint, position }: NonNullable<LastLine["error"]>): QueryError {
   return {
+    code,
     message,
     ...(sqlstate === undefined ? {} : { sqlState: sqlstate }),
     ...(detail === undefined ? {} : { detail }),
@@ -100,6 +101,6 @@ export async function run(
       return { state: "cancelled", duration: performance.now() - startedAt };
     }
     const { code, message, requestId } = toApiError(failure);
-    return { state: "failed", error: { message, refusal: code, ...(requestId === undefined ? {} : { requestId }) } };
+    return { state: "failed", error: { code, message, refusal: code, ...(requestId === undefined ? {} : { requestId }) } };
   }
 }

@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { Question } from "../api/types";
 import { usePageNavigate } from "../app/late";
@@ -23,6 +23,7 @@ import { ChartPane } from "./ChartPane";
 import {
   type BuilderDraft,
   convertedDraftName,
+  declarationsForPast,
   declarationsOf,
   emptyBuilderDraft,
   emptyDraft,
@@ -62,6 +63,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
   const compiling = useCompiled(connection?.id, definition, parameters, loadedAt);
   const choices = useChoices(connection?.id, definition, loadedAt);
   const compiled = compiling.data;
+  const failure = compiling.error ?? choices.error;
   const text = textOf(definition);
 
   /** Whether changes ask the database at once. After a slow answer, or one that was cancelled, they wait for Run. */
@@ -75,9 +77,16 @@ export function BuilderQuestion(props: QuestionEditorProps) {
     path: `/api/connections/${connectionId}/builder/${action}`,
     body: { definition, parameters, values: resolved },
   });
+  // What happens later acts on what the screen has then: an answer arrives, or a key first
+  // completes what is typed.
+  const latest = useRef<Record<"runAgain" | "save" | "readTables", () => void>>(undefined);
   const run = (resolved: Asked["values"]) => {
     sent.current = `${connectionId} ${text}`;
     void start(requestFor("run", resolved), { connectionId, query: text, values: resolved }).then((outcome) => {
+      if (outcome?.state === "failed" && outcome.error.code === "invalid_definition") {
+        // The database changed since this page read its tables. With the new ones, the problem gets its place.
+        latest.current?.readTables();
+      }
       if (outcome !== undefined) {
         setDirect(outcome.state !== "cancelled" && (outcome.duration ?? 0) < slow);
       }
@@ -95,6 +104,9 @@ export function BuilderQuestion(props: QuestionEditorProps) {
     const resolved = resolveParameters(used, values);
     if (resolved.ok) {
       run(resolved.values);
+    } else {
+      // The person is still entering a value, so they also say when it is complete.
+      sent.current = `${connectionId} ${text}`;
     }
   });
 
@@ -147,6 +159,8 @@ export function BuilderQuestion(props: QuestionEditorProps) {
     setProblems(undefined);
   }
 
+  useLayoutEffect(() => { latest.current = { runAgain, save, readTables: schema.onRefresh }; });
+
   const mayWriteSql = connection !== undefined && canEdit("sql", connection.access);
   const continueInSql = (sql: string, on: string, settings: Partial<SqlDraft>) => {
     // Nothing that was continued before and not saved is lost.
@@ -167,11 +181,11 @@ export function BuilderQuestion(props: QuestionEditorProps) {
         if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && dialog === undefined) {
           if (event.key === "Enter" && execution.state !== "running") {
             event.preventDefault();
-            runAgain();
+            latest.current?.runAgain();
           } else if (event.key === "s") {
             event.preventDefault();
             if (!saving) {
-              save();
+              latest.current?.save();
             }
           }
         }
@@ -196,7 +210,16 @@ export function BuilderQuestion(props: QuestionEditorProps) {
             choices={choices.data}
             compiled={compiled}
             fits={compiling.fits}
-            failure={compiling.error && { error: compiling.error, onRetry: compiling.retry }}
+            areChoicesCurrent={choices.isCurrent}
+            failure={
+              failure && {
+                error: failure,
+                onRetry: () => {
+                  compiling.retry();
+                  choices.retry();
+                },
+              }
+            }
             note={isWaiting ? "The last answer took a while, so changes wait until you press Run." : undefined}
             onDone={done}
           />
@@ -225,6 +248,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
           definition === undefined ? undefined : (
             <SqlPreview
               sql={compiled?.sql ?? undefined}
+              isCurrent={compiling.isCurrent}
               hasParameters={parametersOf(definition).size > 0}
               onContinue={
                 mayWriteSql && compiling.isCurrent && compiled?.sql != null
@@ -278,11 +302,14 @@ export function BuilderQuestion(props: QuestionEditorProps) {
         onClose={() => { setDialog(undefined); }}
         onChoose={
           connections.some(({ access }) => canEdit("sql", access))
-            ? ({ sql, connectionId: ranOn }) => {
+            ? ({ sql, kind, connectionId: ranOn, questionId }) => {
                 setDialog(undefined);
                 const known = connections.find(({ id, access }) => id === ranOn && canEdit("sql", access)) ?? connections.find(({ access }) => canEdit("sql", access));
                 if (known !== undefined) {
-                  continueInSql(sql, known.id, { declarations });
+                  continueInSql(sql, known.id, {
+                    // Those of another question could have the same names and mean something else.
+                    declarations: declarationsForPast(sql, kind, questionId === undefined || questionId === editing.saved?.id ? declarations : []),
+                  });
                 }
               }
             : undefined
