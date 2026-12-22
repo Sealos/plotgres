@@ -255,6 +255,56 @@ func TestSilentServer(t *testing.T) {
 	}
 }
 
+func TestLowerLimitClosesIdleSessions(t *testing.T) {
+	var m *Manager
+	var during atomic.Int32
+	connection := hostileServer(t, func(sql string, _ func(...string) error) bool {
+		if strings.Contains(sql, "pg_write_all_data") { // Only a check asks this.
+			m.pools.mu.Lock()
+			during.Store(int32(m.pools.open))
+			m.pools.mu.Unlock()
+		}
+		return false
+	})
+	m = hostileManager(t)
+	take := func(most int) *conn {
+		t.Helper()
+		connection.MaxConnections = most
+		c, err := m.pools.get(t.Context(), connection, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	fill := func() []*conn { return []*conn{take(3), take(3), take(3)} }
+	giveBack := func(sessions ...*conn) {
+		for _, c := range sessions {
+			m.pools.put(c, true)
+		}
+	}
+
+	giveBack(fill()...)
+	connection.MaxConnections = 1
+	if _, err := m.Check(t.Context(), connection); err != nil || during.Load() != 1 {
+		t.Errorf("%d sessions during a check, %v", during.Load(), err)
+	}
+
+	giveBack(fill()...)
+	one := take(1)
+	if m.pools.open != 1 {
+		t.Errorf("%d sessions during a query", m.pools.open)
+	}
+	giveBack(one)
+
+	sessions := fill()
+	giveBack(sessions[0])
+	giveBack(take(2)) // Two are in use from before the change, so this one must go.
+	if m.pools.open != 2 {
+		t.Errorf("%d sessions after a query beside two that began with a higher limit", m.pools.open)
+	}
+	giveBack(sessions[1:]...)
+}
+
 func TestEndlessStatusIsRefused(t *testing.T) {
 	tracker := &messageTracker{source: endlessStatus{}}
 	buffer := make([]byte, 4096)

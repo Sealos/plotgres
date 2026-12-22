@@ -106,12 +106,14 @@ func (p *pools) get(ctx context.Context, c Connection, fresh bool) (*conn, error
 			discarded = append(discarded, found)
 			continue
 		}
+		discarded = append(discarded, p.takeExcess(current, current.max)...)
 		p.mu.Unlock()
 		p.close(discarded)
 		found.reused = true
 		return found, nil
 	}
 	p.open++
+	discarded = append(discarded, p.takeExcess(current, current.max)...)
 	if p.open-len(discarded) > p.max {
 		discarded = append(discarded, p.takeOldestIdle()...)
 	}
@@ -143,12 +145,12 @@ func (p *pools) reserve(id string, most int) (release func(), err error) {
 		p.mu.Unlock()
 		return nil, ErrClosed
 	}
-	var discarded []*conn
-	if own := p.byID[id]; own != nil && len(own.idle) > 0 && p.used[id]+len(own.idle) >= most {
-		discarded = p.takeOldest(own)
-	}
 	p.used[id]++
 	p.open++
+	var discarded []*conn
+	if own := p.byID[id]; own != nil {
+		discarded = p.takeExcess(own, most)
+	}
 	if p.open-len(discarded) > p.max {
 		discarded = append(discarded, p.takeOldestIdle()...)
 	}
@@ -171,7 +173,8 @@ func (p *pools) unuse(id string) {
 // put returns a connection after use. One that is not usable is closed.
 func (p *pools) put(c *conn, usable bool) {
 	p.mu.Lock()
-	keep := usable && !p.closed && !c.pool.retired && time.Since(c.opened) < p.maxLifetime && len(c.pool.idle) < c.pool.max
+	keep := usable && !p.closed && !c.pool.retired && time.Since(c.opened) < p.maxLifetime &&
+		p.used[c.pool.id]+len(c.pool.idle) <= c.pool.max // It still counts as used.
 	if keep {
 		c.idle = time.Now()
 		c.pool.idle = append(c.pool.idle, c)
@@ -221,6 +224,16 @@ func (p *pools) takeOldestIdle() []*conn {
 		return nil
 	}
 	return p.takeOldest(oldest)
+}
+
+// takeExcess takes idle connections until those of the record are at most most,
+// which can be fewer than when they were opened.
+func (p *pools) takeExcess(from *pool, most int) []*conn {
+	var taken []*conn
+	for len(from.idle) > 0 && p.used[from.id]+len(from.idle) > most {
+		taken = append(taken, p.takeOldest(from)...)
+	}
+	return taken
 }
 
 func (p *pools) takeOldest(from *pool) []*conn {
