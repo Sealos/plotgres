@@ -70,3 +70,17 @@ test("a connection with questions cannot be deleted", async ({ page, library, br
   await dialog.getByRole("button", { name: "Delete connection" }).click();
   await expect(page.getByRole("link", { name: connection.name, exact: true })).toBeHidden();
 });
+
+test("a stored password can be removed", async ({ page, library }) => {
+  const connection = await library.connection();
+  await page.goto(`/connections/${connection.id}`);
+  await page.getByLabel("Remove the stored password").check();
+  await expect(page.getByLabel("Password", { exact: true })).toBeDisabled();
+  await page.getByRole("button", { name: "Test connection" }).click();
+  await expect(page.getByText("The connection does not work")).toBeVisible();
+  await page.getByRole("button", { name: "Save connection" }).click();
+  await page.getByRole("link", { name: connection.name, exact: true }).click();
+  await expect(page.getByLabel("Name")).toHaveValue(connection.name);
+  await expect(page.getByLabel("Remove the stored password")).toBeHidden();
+  expect(await library.send("GET", `/api/connections/${connection.id}`)).toMatchObject({ has_password: false });
+});

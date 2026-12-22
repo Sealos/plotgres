@@ -159,6 +159,29 @@ test.describe("as a viewer", () => {
     await changes();
   });
 
+  test("a pie names its slices once, and nothing looks selected before it is used", async ({ page, library }) => {
+    const connection = await library.connection();
+    const pie = await library.question(connection, "select category, count(*) as products from products group by 1", {
+      name: unique("Categories"),
+      ...chart("pie", "category", "products"),
+    });
+    const table = await library.question(connection, "select id, name from products order by id", { name: unique("Products") });
+    const dashboard = await library.dashboard([
+      { question: pie, height: 5 },
+      { question: table, x: 6, height: 5 },
+      { question: pie, title: "Small", y: 5, width: 2, height: 5 },
+    ]);
+    await page.goto(`/dashboards/${dashboard.id}`);
+    await expect(card(page, pie.name).getByRole("img", { name: /^Pie chart/ })).toBeVisible();
+    await expect(card(page, pie.name).getByRole("list", { name: "Series" })).toBeHidden();
+    await expect(card(page, "Small").getByRole("list", { name: "Series" })).toBeVisible();
+    await expect(card(page, table.name).getByRole("gridcell").first()).toBeVisible();
+    await expect(page.getByRole("gridcell", { selected: true })).toHaveCount(0);
+    await screenshot(page, "dashboard-pie");
+    await card(page, table.name).getByRole("gridcell").first().click();
+    await expect(page.getByRole("gridcell", { selected: true })).toHaveCount(1);
+  });
+
   test("a phone shows the cards one below the other", async ({ page, library }) => {
     const question = await library.question(await library.connection(), "select id, name from products order by id");
     const dashboard = await library.dashboard([

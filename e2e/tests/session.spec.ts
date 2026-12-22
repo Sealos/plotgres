@@ -101,3 +101,40 @@ test("a session that ends leads to the sign-in and back, without losing SQL", as
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   expect(await page.evaluate(() => Object.keys(sessionStorage).filter((key) => key.startsWith("plotgres")))).toEqual([]);
 });
+
+test("a tab follows a new role, and a new session of another tab, without losing SQL", async ({ page, library, browserErrors }) => {
+  browserErrors.expect(/status of 40[13]/);
+  const person = await library.user("editor");
+  const connection = await library.connection({ default_access: "sql" });
+  const comeBack = () => page.evaluate(() => { window.dispatchEvent(new Event("focus")); });
+  const become = async (role: string) => {
+    await library.send("PATCH", `/api/users/${person.id}`, { role });
+    await comeBack();
+  };
+  await signIn(page.context().request, person);
+  await page.goto("/connections");
+  await page.getByRole("link", { name: connection.name, exact: true }).click();
+  await expect(page.getByRole("tree")).toBeVisible();
+  await become("administrator");
+  await expect(page.getByLabel("Host")).toHaveValue("postgres");
+
+  await page.goto(`/questions/new?connection=${connection.id}`);
+  const editor = page.getByRole("textbox", { name: "SQL of New question" });
+  await expect(editor).toBeFocused();
+  await page.keyboard.insertText("select 42 as answer");
+  await become("editor");
+  await expect(editor).toContainText("select 42 as answer");
+
+  await page.context().clearCookies();
+  await comeBack();
+  const dialog = page.getByRole("dialog", { name: "Your session has ended" });
+  await expect(dialog).toBeVisible();
+  await signIn(page.context().request, person);
+  await comeBack();
+  await expect(dialog).toBeHidden();
+  await expect(editor).toContainText("select 42 as answer");
+
+  await become("viewer");
+  await expect(editor).toBeHidden();
+  await expect(page.getByRole("region", { name: "Your unsaved SQL" })).toContainText("select 42 as answer");
+});
