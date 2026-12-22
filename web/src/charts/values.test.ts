@@ -1,0 +1,127 @@
+import { describe, expect, it } from "vitest";
+
+import { assignColors, type ColorSlot, colorSlots, alike } from "./colors";
+import { canonical, combineValues, compareNumbers, difference } from "./decimal";
+import { createFormat, type FormatSpec } from "./format";
+
+describe("combined values", () => {
+  it("are exact, also beyond the numbers of JavaScript", () => {
+    expect(combineValues(["9007199254740993", "1"], "sum")).toBe("9007199254740994");
+    expect(combineValues(["0.1", "0.2"], "sum")).toBe("0.3");
+    expect(combineValues(["-1.50", "0.5"], "sum")).toBe("-1.00");
+    expect(combineValues(["1e+20", "1", "5e-07"], "sum")).toBe("100000000000000000001.0000005");
+    expect(combineValues(["9007199254740993", "9007199254740992"], "max")).toBe("9007199254740993");
+    expect(difference("9007199254740993", "9007199254740992")).toBe("1");
+  });
+
+  it("leave out NULL like PostgreSQL, unless there is nothing else", () => {
+    expect(combineValues([null, "4", null, "2"], "average")).toBe("3");
+    expect(combineValues([null, "4"], "sum")).toBe("4");
+    expect(combineValues([null, null], "sum")).toBeNull();
+  });
+
+  it("round averages away from zero", () => {
+    expect(combineValues(["1", "1", "2"], "average")).toBe("1.3333");
+    expect(combineValues(["-1", "-1", "-3"], "average")).toBe("-1.6667");
+  });
+
+  it("know NaN and Infinity", () => {
+    expect(combineValues(["1", "NaN"], "sum")).toBe("NaN");
+    expect(combineValues(["1", "Infinity"], "average")).toBe("Infinity");
+    expect(combineValues(["-Infinity", "Infinity"], "sum")).toBe("NaN");
+    expect(combineValues(["1", "NaN", "Infinity"], "max")).toBe("NaN");
+    expect(combineValues(["1", "-Infinity"], "min")).toBe("-Infinity");
+  });
+
+  it("compare by value, not by text", () => {
+    expect(canonical("1.50")).toBe(canonical("1.5"));
+    expect(canonical("100")).toBe("100");
+    expect(["10", "9", "-1", "NaN"].sort(compareNumbers)).toEqual(["-1", "9", "10", "NaN"]);
+  });
+});
+
+describe("numbers", () => {
+  const write = (text: string, spec?: FormatSpec, language = "en") => createFormat(spec, language).number(text);
+
+  it("keep every digit, and follow the language", () => {
+    expect(write("12345678901234567890.10")).toBe("12,345,678,901,234,567,890.10");
+    expect(write("1234567.5", {}, "de")).toBe("1.234.567,5");
+    expect(write("2026")).toBe("2,026");
+    expect(write("NaN", { prefix: "€" })).toBe("NaN");
+    expect(write(`0.${"1".repeat(30)}`)).toBe(`0.${"1".repeat(30)}`);
+  });
+
+  it("follow the settings", () => {
+    expect(write("1234567.5", { numbers: "plain" })).toBe("1234567.5");
+    expect(write("1234567", { numbers: "compact" })).toBe("1.23M");
+    expect(write("0.12345", { numbers: "percent" })).toBe("12.35%");
+    expect(write("-1234.567", { decimals: 1, prefix: "€", suffix: " net" })).toBe("-€1,234.6 net");
+    // Rounded from the text: as a number this would be ...992.
+    expect(write("9007199254740993", { decimals: 0 })).toBe("9,007,199,254,740,993");
+    expect(write("-0.001", { decimals: 1 })).toBe("0.0");
+  });
+});
+
+describe("dates", () => {
+  const write = (text: string, dates?: FormatSpec["dates"], language = "en-GB", withTime = false) =>
+    createFormat(dates === undefined ? {} : { dates }, language).date(text, withTime);
+
+  it("follow the language, and never move to another day", () => {
+    expect(write("2026-01-31")).toBe("31 Jan 2026");
+    expect(write("2026-01-31", "long", "it")).toBe("31 gennaio 2026");
+    expect(write("2026-01-31", "short", "en-US")).toBe("01/31/2026");
+    expect(write("2026-01-31 00:00:00-11", "month")).toBe("Jan 2026");
+    expect(write("2026-01-31 23:30:00+02", "auto", "en-GB", true)).toBe("31 Jan 2026, 23:30");
+    expect(write("2026-01-31 23:30:05.25+02", "auto", "en-GB", true)).toBe("31 Jan 2026, 23:30:05.250");
+  });
+
+  it("stay as they are if nothing else can write them", () => {
+    expect(write("infinity", "long")).toBe("infinity");
+    expect(write("0044-03-15 BC", "long")).toBe("0044-03-15 BC");
+    expect(write("2026-01-31 23:30:00.123456+02", "iso", "en-GB", true)).toBe("2026-01-31 23:30:00.123456+02");
+  });
+
+  it("have ticks that say what is new", () => {
+    const format = createFormat({}, "en-GB");
+    expect([Date.UTC(2026, 0, 1), Date.UTC(2026, 1, 1), Date.UTC(2026, 1, 3), Date.UTC(2026, 1, 3, 9, 30)].map((clock) => format.timeTick(clock))).toEqual(["2026", "Feb", "3 Feb", "09:30"]);
+  });
+});
+
+describe("the colours of names", () => {
+  const channels = ["Online", "Partners", "Phone", "Store"];
+
+  it("do not depend on the order", () => {
+    const colorsOf = (names: string[]) => new Map(assignColors(names).map((slot, index) => [names[index], slot]));
+    expect(colorsOf([...channels].reverse())).toEqual(colorsOf(channels));
+  });
+
+  it("stay when others leave or come", () => {
+    const known = new Map<string, ColorSlot>();
+    const before = assignColors(channels, undefined, known);
+    expect(assignColors(["Store"], undefined, known)).toEqual([before[3]]);
+    expect(assignColors(["Fax", ...channels], undefined, known).slice(1)).toEqual(before);
+  });
+
+  it("leave a colour to the name for which it was chosen", () => {
+    const slots = assignColors(channels, new Map([["Phone", 1], ["Store", 1]]));
+    expect(slots.slice(2)).toEqual([1, 1]);
+    expect(slots.slice(0, 2)).not.toContain(1);
+  });
+
+  it("can be told apart with every colour vision: all of four, and neighbours of more", () => {
+    const lookAlike = (a?: ColorSlot, b?: ColorSlot) => alike.some((pair) => a !== undefined && b !== undefined && a !== b && pair.includes(a) && pair.includes(b));
+    for (let round = 0; round < 300; round++) {
+      const slots = assignColors(Array.from({ length: (round % 8) + 1 }, (_, index) => `name ${String(round * 7 + index)}`));
+      expect(new Set(slots).size).toBe(slots.length);
+      for (const [index, slot] of slots.entries()) {
+        const others = slots.length <= 4 ? slots.slice(index + 1) : [slots[index + 1]];
+        expect(others.some((other) => lookAlike(slot, other)), slots.join(" ")).toBe(false);
+      }
+    }
+  });
+
+  it("use the whole palette", () => {
+    const used = new Set(Array.from({ length: 200 }, (_, index) => assignColors([`name ${String(index)}`])[0]));
+    expect(used.size).toBe(colorSlots.length);
+  });
+});

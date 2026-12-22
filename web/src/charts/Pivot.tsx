@@ -1,0 +1,106 @@
+import { useMemo, useState } from "react";
+
+import type { Value } from "../results/resultSet";
+import { Button, cx } from "../ui";
+import type { PivotTable } from "./model";
+import styles from "./Pivot.module.css";
+
+/** Rows that are in the page at first, and that each press of the button adds. */
+const rowStep = 200;
+/** Columns of numbers. More of them cannot be compared, and make the page slow. */
+const mostColumns = 60;
+
+/** A table with the values of one column across. */
+export function Pivot({ chart, label }: { chart: PivotTable; label: string }) {
+  const { rows, columns, values, columnLabel, rowLabel, cell, totals, format } = chart;
+  const [shownRows, setShownRows] = useState(rowStep);
+  const shownColumns = columns.slice(0, Math.max(Math.floor(mostColumns / values.length), 1));
+  const missingColumns = columns.length - shownColumns.length;
+  const missingRows = rows.length - shownRows;
+
+  // The totals go through the whole result, so not again for each press of the button.
+  const footer = useMemo(
+    () =>
+      totals && {
+        columns: shownColumnsTotals(chart, Math.max(Math.floor(mostColumns / chart.values.length), 1)),
+        all: chart.values.map((_, value) => totals.ofAll(value)),
+      },
+    [chart, totals],
+  );
+
+  // One line of headings is enough if they would only repeat each other.
+  const names = values.length > 1 || columnLabel === undefined;
+  const lines = (columnLabel === undefined ? 0 : 1) + (names ? 1 : 0);
+  const write = (value: Value | undefined) =>
+    value === undefined ? null : value === null ? <span className={styles.null}>NULL</span> : format.number(value);
+  const totalOfRow = totals !== undefined && columnLabel !== undefined;
+
+  return (
+    <div className={styles.frame} role="region" aria-label={label} tabIndex={0}>
+      <table className={styles.table}>
+        <thead>
+          {columnLabel !== undefined && (
+            <tr>
+              <th scope="col" rowSpan={lines} className={styles.corner}>
+                {rowLabel}
+                <span className={styles.across}>by {columnLabel}</span>
+              </th>
+              {shownColumns.map(({ key, value, label: name }) => (
+                <th key={key} scope={names ? "colgroup" : "col"} colSpan={values.length} title={name} className={cx(value === null && styles.null)}>
+                  {name}
+                </th>
+              ))}
+              {totalOfRow && <th scope={names ? "colgroup" : "col"} colSpan={values.length} className={styles.total}>{totals.label}</th>}
+            </tr>
+          )}
+          {names && (
+            <tr className={cx(lines === 2 && styles.second)}>
+              {columnLabel === undefined && <th scope="col" className={styles.corner}>{rowLabel}</th>}
+              {shownColumns.flatMap(({ key }) => values.map((name, index) => <th key={`${String(index)} ${key}`} scope="col" title={name}>{name}</th>))}
+              {totalOfRow && values.map((name, index) => <th key={index} scope="col" title={name} className={styles.total}>{name}</th>)}
+            </tr>
+          )}
+        </thead>
+        <tbody>
+          {rows.slice(0, shownRows).map((row) => (
+            <tr key={row.key}>
+              <th scope="row" title={row.label} className={cx(row.value === null && styles.null)}>{row.label}</th>
+              {shownColumns.flatMap((column) => values.map((_, index) => <td key={`${String(index)} ${column.key}`}>{write(cell(row, column, index))}</td>))}
+              {totalOfRow && values.map((_, index) => <td key={index} className={styles.total}>{write(totals.ofRow(row, index))}</td>)}
+            </tr>
+          ))}
+        </tbody>
+        {totals !== undefined && footer !== undefined && (
+          <tfoot>
+            <tr>
+              <th scope="row">{totals.label}</th>
+              {footer.columns.map((value, index) => <td key={index}>{write(value)}</td>)}
+              {totalOfRow && footer.all.map((value, index) => <td key={index} className={styles.total}>{write(value)}</td>)}
+            </tr>
+          </tfoot>
+        )}
+      </table>
+      {(missingRows > 0 || missingColumns > 0) && (
+        <div className={styles.more}>
+          {missingRows > 0 && (
+            <>
+              <span>
+                Showing {shownRows.toLocaleString("en")} of {rows.length.toLocaleString("en")} rows.
+              </span>
+              <Button variant="quiet" onClick={() => { setShownRows(shownRows + rowStep); }}>Show more rows</Button>
+            </>
+          )}
+          {missingColumns > 0 && (
+            <span>
+              Showing the first {shownColumns.length.toLocaleString("en")} of {columns.length.toLocaleString("en")} columns.
+            </span>
+          )}
+          {totals !== undefined && <span>The totals include everything.</span>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const shownColumnsTotals = ({ columns, values, totals }: PivotTable, most: number): Value[] =>
+  columns.slice(0, most).flatMap((column) => values.map((_, value) => totals?.ofColumn(column, value) ?? null));

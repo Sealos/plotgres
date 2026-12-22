@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import type { Visualization } from "../api/types";
 import { resultFromColumns } from "../results/resultSet";
 import { testQuestion } from "../test/api";
 import { isChanged, parseDraft, toDraft, toQuestionInput } from "./draft";
@@ -10,7 +11,9 @@ const columns = (...all: [string, string][]) => all.map(([name, type]) => ({ nam
 
 describe("the suggested chart", () => {
   it.each([
-    ["lines over time", [["region", "text"], ["day", "date"], ["orders", "bigint"]], { type: "line", x: "day", series: [{ column: "orders" }] }],
+    ["lines over time", [["region", "text"], ["day", "date"], ["orders", "bigint"]], { type: "line", x: "day", group: "region", series: [{ column: "orders" }] }],
+    ["one line if another number says that rows are not for a pair", [["region", "text"], ["day", "date"], ["orders", "bigint"], ["costs", "numeric"]], { type: "line", x: "day", series: [{ column: "orders" }, { column: "costs" }] }],
+    ["a card for a number alone", [["count", "bigint"]], { type: "kpi", x: "", series: [{ column: "count" }] }],
     ["bars over names", [["region", "text"], ["revenue", "numeric"], ["costs", "numeric"]], { type: "bar", x: "region", series: [{ column: "revenue" }, { column: "costs" }] }],
     ["amounts rather than identifiers", [["name", "text"], ["customer_id", "integer"], ["total", "numeric"]], { type: "bar", x: "name", series: [{ column: "total" }] }],
     ["numbers over numbers", [["year", "integer"], ["orders", "bigint"]], { type: "bar", x: "year", series: [{ column: "orders" }] }],
@@ -21,23 +24,48 @@ describe("the suggested chart", () => {
   });
 });
 
-it("keeps what cannot be edited yet when a chart is saved again", () => {
-  const saved = {
+describe("a saved chart", () => {
+  const saved: Visualization = {
     type: "bar",
     x_column: "month",
     group_column: "channel",
+    compare_column: null,
+    combine: "sum",
     stacked: true,
     show_legend: false,
     show_labels: true,
+    show_totals: false,
+    x_title: "Month",
+    y_title: "Orders",
+    y_min: null,
+    y_max: 100,
+    number_style: "compact",
+    decimals: 1,
+    number_prefix: "€",
+    number_suffix: "",
+    date_style: "month",
     series: [{ column: "orders", label: "Orders", color: 3 }],
-  } as const;
-  expect(toVisualization(toChartSpec(saved), saved)).toEqual(saved);
-  expect(toVisualization({ type: "line", x: "month", stacked: true, series: [{ column: "n" }] }, tableVisualization)).toMatchObject({
-    type: "line",
-    // Lines cannot be stacked, and the server refuses it.
-    stacked: false,
-    group_column: null,
-    series: [{ column: "n", label: "", color: null }],
+  };
+
+  it.each<Partial<Visualization>>([
+    {},
+    { type: "kpi", x_column: null, group_column: null, compare_column: "before", combine: "none", stacked: false, x_title: "", y_title: "", y_max: null },
+    { type: "pivot", combine: "none", show_totals: true, stacked: false, x_title: "", y_title: "", y_max: null },
+    { ...tableVisualization, show_labels: true },
+  ])("is the same after it was opened, with %o", (changes) => {
+    const visualization = { ...saved, ...changes };
+    expect(toVisualization(toChartSpec(visualization), visualization)).toEqual(visualization);
+  });
+
+  it("leaves out what its type has no use for, because the server refuses it", () => {
+    const spec = toChartSpec(saved);
+    if (spec === undefined) {
+      throw new Error("There is no chart");
+    }
+    expect(toVisualization({ ...spec, type: "line" }, saved)).toMatchObject({ stacked: false, group_column: "channel", y_max: 100 });
+    expect(toVisualization({ ...spec, type: "pie" }, saved)).toMatchObject({ group_column: null, combine: "none", y_max: null, x_title: "" });
+    expect(toVisualization({ ...spec, type: "kpi" }, saved)).toMatchObject({ x_column: null, group_column: null });
+    expect(toVisualization({ type: "pivot", x: "a", series: [] }, saved)).toMatchObject({ combine: "sum", show_totals: true });
   });
 });
 

@@ -3,8 +3,11 @@ import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState } from "reac
 import type { ResultSet } from "../results/resultSet";
 import { Badge, Button, EmptyState, ErrorBoundary, LoadingState } from "../ui";
 import styles from "./Chart.module.css";
-import { type ChartSpec, type ColorSlot, isBlank, percentage, prepareChart } from "./model";
+import type { ColorSlot } from "./colors";
+import { Kpi } from "./Kpi";
+import { type ChartSpec, type Drawing, isBlank, percentage, prepareChart } from "./model";
 import { labelledRadius } from "./pieLabels";
+import { Pivot } from "./Pivot";
 
 const ChartCanvas = lazy(() => import("./ChartCanvas"));
 const ResultsTable = lazy(async () => ({ default: (await import("../results/ResultsTable")).ResultsTable }));
@@ -15,6 +18,8 @@ interface Entry {
   color: ColorSlot | "other";
 }
 const noEntries: readonly Entry[] = [];
+
+const wayBack: Partial<Record<ChartSpec["type"], string>> = { kpi: "KPI card", pivot: "pivot table" };
 
 /** The buttons below a chart without a legend, with the gap above them. */
 const captionHeight = 40;
@@ -33,14 +38,15 @@ interface ChartProps {
 export function Chart({ result, spec, label }: ChartProps) {
   const [asTable, setAsTable] = useState(false);
   const [switchedOff, setSwitchedOff] = useState<ReadonlySet<string>>(new Set());
-  const prepared = useMemo(() => prepareChart(result, spec), [result, spec]);
+  // What a filter leaves keeps its colour.
+  const [colors] = useState(() => new Map<string, ColorSlot>());
+  const prepared = useMemo(() => prepareChart(result, spec, colors), [result, spec, colors]);
+  const chart = prepared.state === "ready" ? prepared.chart : undefined;
+  /** What is on the canvas now. */
+  const drawing: Drawing | undefined = asTable || chart?.type === "kpi" || chart?.type === "pivot" ? undefined : chart;
 
   const entries: readonly Entry[] =
-    asTable || prepared.state !== "ready"
-      ? noEntries
-      : prepared.chart.type === "pie"
-        ? prepared.chart.slices
-        : prepared.chart.series;
+    drawing === undefined || spec.legend === false ? noEntries : drawing.type === "pie" ? drawing.slices : drawing.series;
   // Another result may have only what was switched off. Then everything shows.
   const hidden = useMemo(
     () => (entries.every(({ key }) => switchedOff.has(key)) ? new Set<string>() : switchedOff),
@@ -60,7 +66,7 @@ export function Chart({ result, spec, label }: ChartProps) {
     observer.observe(element);
     return () => { observer.disconnect(); };
   }, []);
-  const pie = !asTable && prepared.state === "ready" && prepared.chart.type === "pie" ? prepared.chart : undefined;
+  const pie = drawing?.type === "pie" ? drawing : undefined;
   // The names stand beside the pie, or in the legend, which also brings back hidden slices.
   const radius = pie && hidden.size === 0 ? labelledRadius(pie, size.width, size.height - captionHeight) : undefined;
   const total = pie?.slices.reduce((sum, { key, value }) => (hidden.has(key) ? sum : sum + value), 0) ?? 0;
@@ -80,8 +86,12 @@ export function Chart({ result, spec, label }: ChartProps) {
     );
   } else if (prepared.state === "incompatible") {
     content = <EmptyState title="This chart does not fit the result">{prepared.reason}</EmptyState>;
+  } else if (prepared.chart.type === "kpi") {
+    content = <Kpi chart={prepared.chart} />;
+  } else if (prepared.chart.type === "pivot") {
+    content = <Pivot chart={prepared.chart} label={label} />;
   } else {
-    content = <ChartCanvas chart={prepared.chart} result={result} hidden={hidden} radius={radius} />;
+    content = <ChartCanvas chart={prepared.chart} hidden={hidden} radius={radius} />;
   }
 
   const visible = entries.filter(({ key }) => !hidden.has(key)).length;
@@ -127,10 +137,10 @@ export function Chart({ result, spec, label }: ChartProps) {
             ))}
           </ul>
         )}
-        {!asTable && result.truncated && (
+        {!asTable && result.truncated && spec.type !== "kpi" && (
           <Badge tone="warning">Drawn from the first {result.rowCount.toLocaleString("en")} rows, more exist</Badge>
         )}
-        {!asTable && prepared.state === "ready" && isBlank(prepared.chart, hidden) && (
+        {drawing !== undefined && isBlank(drawing, hidden) && (
           <p>Every visible slice is zero, so there is nothing to draw.</p>
         )}
         {!asTable && prepared.state === "ready" && prepared.notes.map((note) => <p key={note}>{note}</p>)}
@@ -142,7 +152,7 @@ export function Chart({ result, spec, label }: ChartProps) {
             setAsTable(!asTable);
           }}
         >
-          {asTable ? "Show as chart" : "Show as table"}
+          {asTable ? `Show as ${wayBack[spec.type] ?? "chart"}` : "Show as table"}
         </Button>
       </figcaption>
     </figure>

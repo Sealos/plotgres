@@ -1,0 +1,113 @@
+.frame {
+  height: 100%;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  overflow: auto;
+}
+
+.frame:focus-visible {
+  outline-offset: -2px;
+}
+
+/* Lines of cells move with them only if the borders are not shared. */
+.table {
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--text-label);
+  font-variant-numeric: tabular-nums;
+}
+
+.table th,
+.table td {
+  height: 1.75rem;
+  padding: 0 var(--space-3);
+  border-right: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--color-border);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.table th {
+  max-width: 16rem;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+/* The headings stay while the numbers scroll. */
+.table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--color-sunken);
+}
+
+.table .second th {
+  top: 1.75rem;
+  color: var(--color-text-muted);
+  font-weight: 500;
+}
+
+.table tbody th,
+.table tfoot th,
+.table .corner {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  max-width: 14rem;
+  background: var(--color-sunken);
+  text-align: left;
+}
+
+.table .corner {
+  z-index: 2;
+}
+
+.across {
+  color: var(--color-text-muted);
+  font-weight: 400;
+}
+
+.across::before {
+  content: " ";
+}
+
+.table tbody tr:hover td {
+  background: var(--color-hover);
+}
+
+.table .total,
+.table tfoot td,
+.table tfoot th {
+  background: var(--color-sunken);
+  font-weight: 600;
+}
+
+.table tfoot td,
+.table tfoot th {
+  position: sticky;
+  bottom: 0;
+}
+
+.table tfoot th {
+  z-index: 2;
+}
+
+.table .null {
+  color: var(--color-text-muted);
+  font-weight: 400;
+}
+
+.more {
+  position: sticky;
+  left: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  width: fit-content;
+  padding: var(--space-1) var(--space-3);
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+}
