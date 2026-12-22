@@ -1,16 +1,7 @@
 locals {
-  # From the object where the module creates it, so that Terraform keeps the order.
-  namespace             = var.create_namespace ? kubernetes_namespace_v1.plotgres[0].metadata[0].name : var.namespace
+  # From the object that the module creates, so that Terraform keeps the order.
   database_url_secret   = var.database_url_secret != null ? var.database_url_secret : { name = kubernetes_secret_v1.database_url[0].metadata[0].name, key = "DATABASE_URL" }
   encryption_key_secret = var.encryption_key_secret != null ? var.encryption_key_secret : { name = kubernetes_secret_v1.encryption_key[0].metadata[0].name, key = "PLOTGRES_ENCRYPTION_KEY" }
-}
-
-resource "kubernetes_namespace_v1" "plotgres" {
-  count = var.create_namespace ? 1 : 0
-
-  metadata {
-    name = var.namespace
-  }
 }
 
 # One Secret for each value, so that a new database password never touches the key.
@@ -20,7 +11,7 @@ resource "kubernetes_secret_v1" "database_url" {
 
   metadata {
     name      = "plotgres-database-url"
-    namespace = local.namespace
+    namespace = var.namespace
   }
   data_wo          = { DATABASE_URL = var.database_url }
   data_wo_revision = var.database_url_revision
@@ -31,7 +22,7 @@ resource "kubernetes_secret_v1" "encryption_key" {
 
   metadata {
     name      = "plotgres-encryption-key"
-    namespace = local.namespace
+    namespace = var.namespace
   }
   data_wo          = { PLOTGRES_ENCRYPTION_KEY = var.encryption_key }
   data_wo_revision = var.encryption_key_revision
@@ -39,7 +30,7 @@ resource "kubernetes_secret_v1" "encryption_key" {
 
 resource "helm_release" "plotgres" {
   name      = "plotgres"
-  namespace = local.namespace
+  namespace = var.namespace
   chart     = var.chart
   version   = var.plotgres_version
   # Seconds. A new version may have to change the database before it is ready.

@@ -18,6 +18,11 @@ variable "database_url_secret" {
     key  = optional(string, "DATABASE_URL")
   })
   default = null
+
+  validation {
+    condition     = !contains(["plotgres-database-url", "plotgres-encryption-key"], try(var.database_url_secret.name, ""))
+    error_message = "The Secrets plotgres-database-url and plotgres-encryption-key belong to the module, which deletes them when you use one of your own. Copy the Secret to another name first."
+  }
 }
 
 variable "database_url" {
@@ -58,6 +63,11 @@ variable "encryption_key_secret" {
     key  = optional(string, "PLOTGRES_ENCRYPTION_KEY")
   })
   default = null
+
+  validation {
+    condition     = !contains(["plotgres-database-url", "plotgres-encryption-key"], try(var.encryption_key_secret.name, ""))
+    error_message = "The Secrets plotgres-database-url and plotgres-encryption-key belong to the module, which deletes them when you use one of your own. Copy the Secret to another name first."
+  }
 }
 
 variable "encryption_key" {
@@ -92,16 +102,9 @@ variable "encryption_key_revision" {
 # -- Installation ----------------------------------------------------------------
 
 variable "namespace" {
-  description = "Namespace of Plotgres. Changing it later deletes a namespace that the module created, with everything inside, and installs Plotgres again."
+  description = "Namespace of Plotgres. It must exist: the module neither creates nor deletes it."
   type        = string
   default     = "plotgres"
-  nullable    = false
-}
-
-variable "create_namespace" {
-  description = "Create the namespace, and delete it with everything inside on destroy. Set it to false if the namespace exists, for example because it has your Secrets. Changing it from true to false later deletes the namespace."
-  type        = bool
-  default     = true
   nullable    = false
 }
 

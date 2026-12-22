@@ -1,13 +1,12 @@
 # Terraform module for Plotgres
 
-Installs the [Helm chart of Plotgres](../charts/plotgres) in a Kubernetes cluster, with its namespace and Secrets.
+Installs the [Helm chart of Plotgres](../charts/plotgres) in a namespace of your Kubernetes cluster, and creates its Secrets if you do not have them.
 
 ```hcl
 module "plotgres" {
   source = "git::https://github.com/Sealos/plotgres.git//terraform?ref=v<version>"
 
   public_url            = "https://plotgres.example.com"
-  create_namespace      = false
   database_url_secret   = { name = "plotgres" }
   encryption_key_secret = { name = "plotgres" }
 }

@@ -1,4 +1,5 @@
 # Plotgres for a first look, at http://localhost:8080 through a port forward.
+# Create the namespace first: kubectl --context CONTEXT create namespace plotgres
 # The guide is docs/terraform.md in the repository.
 
 terraform {

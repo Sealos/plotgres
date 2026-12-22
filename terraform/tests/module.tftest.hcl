@@ -8,11 +8,7 @@ variables {
   encryption_key = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 }
 
-run "creates_the_namespace_and_the_secrets" {
-  assert {
-    condition     = kubernetes_namespace_v1.plotgres[0].metadata[0].name == "plotgres"
-    error_message = "The namespace is missing."
-  }
+run "creates_the_secrets" {
   assert {
     condition     = kubernetes_secret_v1.database_url[0].metadata[0].namespace == "plotgres" && kubernetes_secret_v1.encryption_key[0].metadata[0].namespace == "plotgres"
     error_message = "The Secrets are not in the namespace."
@@ -62,7 +58,6 @@ run "a_new_database_url_restarts_the_pods_and_keeps_the_key" {
 
 run "uses_existing_secrets" {
   variables {
-    create_namespace      = false
     namespace             = "analytics"
     database_url          = null
     database_url_secret   = { name = "postgres", key = "uri" }
@@ -70,7 +65,7 @@ run "uses_existing_secrets" {
     encryption_key_secret = { name = "keys" }
   }
   assert {
-    condition     = length(kubernetes_namespace_v1.plotgres) + length(kubernetes_secret_v1.database_url) + length(kubernetes_secret_v1.encryption_key) == 0
+    condition     = length(kubernetes_secret_v1.database_url) + length(kubernetes_secret_v1.encryption_key) == 0
     error_message = "The module creates objects that exist already."
   }
   assert {
@@ -127,6 +122,24 @@ run "refuses_a_second_public_url" {
     values = { settings = { publicUrl = "https://other.example.com" } }
   }
   expect_failures = [var.values]
+}
+
+run "refuses_its_own_secret_as_an_existing_one" {
+  command = plan
+  variables {
+    encryption_key        = null
+    encryption_key_secret = { name = "plotgres-encryption-key" }
+  }
+  expect_failures = [var.encryption_key_secret]
+}
+
+run "refuses_its_own_secret_as_an_existing_database_url" {
+  command = plan
+  variables {
+    database_url        = null
+    database_url_secret = { name = "plotgres-database-url" }
+  }
+  expect_failures = [var.database_url_secret]
 }
 
 run "refuses_no_encryption_key" {
