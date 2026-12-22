@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { daily, products, regions } from "../gallery/data";
 import { resultFromColumns, type Value } from "../results/resultSet";
-import { type ChartSpec, describeChart, parseTime, prepareChart, type SeriesChart } from "./model";
+import { type ChartSpec, describeChart, isBlank, parseTime, prepareChart, type SeriesChart } from "./model";
 
 function ready(...[result, spec]: Parameters<typeof prepareChart>) {
   const prepared = prepareChart(result, spec);
@@ -115,6 +115,17 @@ it("orders the repeated hour at the end of daylight saving time by instant", () 
   const shuffled = [3, 1, 2, 0].map((index) => times[index] ?? null);
   const { chart } = ready(pairs("timestamp with time zone", shuffled, ["4", "2", "3", "1"]), line);
   expect((chart as SeriesChart).series[0]?.numbers).toEqual([1, 2, 3, 4]);
+  // The clock went back, the line must not. Different instants never share a position,
+  // because a stack is added up by position.
+  const half = Date.UTC(2026, 9, 25, 2, 30);
+  expect((chart as SeriesChart).x).toEqual([half - 1_800_000, half, half + 1, half + 2]);
+});
+
+it("places points by clock time after the repeated hour, and equal instants together", () => {
+  const times = ["2026-10-25 02:30:00+02", "2026-10-25 02:00:00+01", "2026-10-25 02:00:00+01", "2026-10-25 03:00:00+01"];
+  const { chart } = ready(pairs("timestamp with time zone", times, ["1", "2", "3", "4"]), line);
+  const half = Date.UTC(2026, 9, 25, 2, 30);
+  expect((chart as SeriesChart).x).toEqual([half, half + 1, half + 1, half + 1_800_000]);
 });
 
 it("identifies slices by name, because their rank changes", () => {
@@ -138,10 +149,22 @@ it("describes only the slices that are visible", () => {
   expect(describeChart(chart, new Set([first ?? ""]))).toBe("Pie chart. B 60%, C 40%.");
 });
 
+it("says when only slices of zero are visible", () => {
+  const { chart } = ready(pairs("text", ["A", "B", "C"], ["5", "0", "0"]), { ...line, type: "pie" });
+  const first = chart.type === "pie" ? chart.slices[0]?.key : undefined;
+  expect(isBlank(chart, new Set())).toBe(false);
+  expect(isBlank(chart, new Set([first ?? ""]))).toBe(true);
+});
+
 it("says when numbers are too large to be drawn exactly", () => {
   const notes = (value: string) => ready(pairs("integer", ["1"], [value]), line).notes;
   expect(notes("9007199254740993")).toEqual([
     "1 value is too large to be drawn exactly. The tooltip and the table are exact.",
   ]);
   expect(notes("9007199254740992")).toEqual([]);
+  expect(notes("12345678901234567.00")).toHaveLength(1);
+  expect(notes("-9007199254740992.5")).toHaveLength(1);
+  expect(notes("9007199254740992.00")).toEqual([]);
+  // The difference is far smaller than a pixel.
+  expect(notes("0.1")).toEqual([]);
 });

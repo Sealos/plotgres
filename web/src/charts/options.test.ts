@@ -134,7 +134,7 @@ it("labels ticks so that neighbours differ", () => {
   expect(labels([2020, 2022], [2020, 2021])).toEqual(["2020", "2021"]);
 });
 
-it("shows 0% when only slices of nothing are visible", () => {
+it("draws an empty ring, not a full circle, when only slices of zero are visible", () => {
   const result = resultFromColumns(
     [
       { name: "name", type: "text" },
@@ -143,8 +143,8 @@ it("shows 0% when only slices of nothing are visible", () => {
     [["some", "none"], ["5", "0"]],
   );
   const spec: ChartSpec = { type: "pie", x: "name", series: [{ column: "n" }] };
-  const prepared = prepareChart(result, spec);
-  const some = prepared.state === "ready" && prepared.chart.type === "pie" ? prepared.chart.slices[0]?.key : undefined;
-  const tooltip = tooltipOf(optionFor(result, spec, new Set([some ?? ""])), { dataIndex: 0 });
-  expect(tooltip.textContent).toBe("none0%0");
+  expect(seriesOf(optionFor(result, spec))).toMatchObject([{ data: [{ value: 5 }, { value: 0 }] }]);
+  expect(seriesOf(optionFor(result, spec, new Set(["text some 1"])))).toMatchObject([
+    { data: [], emptyCircleStyle: { color: "transparent" } },
+  ]);
 });

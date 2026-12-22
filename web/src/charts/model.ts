@@ -95,8 +95,7 @@ interface PointInTime {
 /**
  * Milliseconds for "2026-01-31" or "2026-01-31 09:30:00.5+02". The axis
  * shows the clock time, the same as the text, whatever the time zone of the browser.
- * The instant is only for the order: a clock shows one hour twice when daylight saving
- * time ends. Years before 1 or after 9999 are not placed.
+ * The instant is only for the order, see withoutGoingBack. Years before 1 or after 9999 are not placed.
  */
 export function parseTime(text: string | null): PointInTime | null {
   const match = /^(\d{4})-(\d\d)-(\d\d)(?: (\d\d):(\d\d):(\d\d)(\.\d+)?(?:([+-])(\d\d)(?::(\d\d))?(?::(\d\d))?)?)?$/.exec(text ?? "");
@@ -112,6 +111,23 @@ export function parseTime(text: string | null): PointInTime | null {
   const [hours = 0, minutes = 0, seconds = 0] = offset.map((part: string | undefined) => Number(part ?? 0));
   const ahead = (hours * 3600 + minutes * 60 + seconds) * 1000;
   return { clock, instant: sign === "-" ? clock + ahead : clock - ahead };
+}
+
+/**
+ * The positions of points in order, made to never go back. A clock shows one hour twice when daylight
+ * saving time ends. The second time, points stay where the first ended until the clock
+ * has caught up, each a millisecond further because stacks are added up by position.
+ */
+function withoutGoingBack(sorted: readonly { position: number; order: number }[]): number[] {
+  let last = -Infinity;
+  let lastOrder = -Infinity;
+  return sorted.map(({ position, order }) => {
+    if (order !== lastOrder) {
+      last = position > last ? position : last + 1;
+      lastOrder = order;
+    }
+    return last;
+  });
 }
 
 /** Drops the time from timestamps that are all at midnight, as date_trunc makes them. */
@@ -132,11 +148,13 @@ function categoryLabels(texts: readonly (string | null)[], type: string): string
 
 /** Whether a number of a chart lost digits, so that close values share a position. */
 function isInexact(text: string | null): boolean {
-  if (text === null || !/^-?\d{16,}$/.test(text)) {
+  const [, whole, fraction = ""] = /^(-?\d{16,})(?:\.(\d+))?$/.exec(text ?? "") ?? [];
+  const number = Number(text);
+  // Below this limit only fractions are rounded, by less than anyone could see.
+  if (whole === undefined || !Number.isFinite(number) || Math.abs(number) <= Number.MAX_SAFE_INTEGER) {
     return false;
   }
-  const number = Number(text);
-  return Number.isFinite(number) && BigInt(number) !== BigInt(text);
+  return BigInt(number) !== BigInt(whole) || /[1-9]/.test(fraction);
 }
 
 /** Makes keys unique by counting repetitions: "a", "b", "a" become "a 1", "b 1", "a 2". */
@@ -233,7 +251,7 @@ function prepareSeries(result: ResultSet, spec: Located, type: SeriesChart["type
     // A line through unsorted points would run back and forth.
     placed.sort((a, b) => a.order - b.order);
     rows = placed.map(({ row }) => row);
-    x = placed.map(({ position }) => position);
+    x = withoutGoingBack(placed);
   }
 
   const shown = spec.series.slice(0, colorSlots.length);
@@ -324,6 +342,11 @@ function preparePie(result: ResultSet, spec: Located): PreparedChart {
 export function percentage(value: number, total: number, decimals: 0 | 1): string {
   const scale = 10 ** decimals;
   return `${String(total === 0 ? 0 : Math.round((value / total) * 100 * scale) / scale)}%`;
+}
+
+/** Whether only slices of zero are visible, so that a pie has nothing to draw. */
+export function isBlank(chart: SeriesChart | PieChart, hidden: ReadonlySet<string>): boolean {
+  return chart.type === "pie" && chart.slices.every(({ key, value }) => value === 0 || hidden.has(key));
 }
 
 /** What is visible of a chart, in one sentence, for people who cannot see it. */

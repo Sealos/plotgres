@@ -3,7 +3,7 @@ import { lazy, Suspense, useMemo, useState } from "react";
 import type { ResultSet } from "../results/resultSet";
 import { Badge, Button, EmptyState, ErrorBoundary, LoadingState } from "../ui";
 import styles from "./Chart.module.css";
-import { type ChartSpec, type ColorSlot, prepareChart } from "./model";
+import { type ChartSpec, type ColorSlot, isBlank, prepareChart } from "./model";
 
 const ChartCanvas = lazy(() => import("./ChartCanvas"));
 const ResultsTable = lazy(async () => ({ default: (await import("../results/ResultsTable")).ResultsTable }));
@@ -102,6 +102,9 @@ export function Chart({ result, spec, label }: ChartProps) {
         )}
         {!asTable && result.truncated && (
           <Badge tone="warning">Drawn from the first {result.rowCount.toLocaleString("en")} rows, more exist</Badge>
+        )}
+        {!asTable && prepared.state === "ready" && isBlank(prepared.chart, hidden) && (
+          <p>Every visible slice is zero, so there is nothing to draw.</p>
         )}
         {!asTable && prepared.state === "ready" && prepared.notes.map((note) => <p key={note}>{note}</p>)}
         <Button

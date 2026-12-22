@@ -3,7 +3,7 @@ import type { GridComponentOption, TooltipComponentOption } from "echarts/compon
 import type { ComposeOption } from "echarts/core";
 
 import type { ResultSet } from "../results/resultSet";
-import { type ColorSlot, percentage, type PieChart, type Series, type SeriesChart } from "./model";
+import { type ColorSlot, isBlank, percentage, type PieChart, type Series, type SeriesChart } from "./model";
 import { buildTooltip } from "./tooltip";
 
 type AnySeries = LineSeriesOption | BarSeriesOption | ScatterSeriesOption | PieSeriesOption;
@@ -343,11 +343,16 @@ export function pieOption(
           width: 110,
         },
         labelLine: { lineStyle: { color: colors.axis } },
-        data: slices.map((slice) => ({
-          name: slice.label,
-          value: slice.value,
-          itemStyle: { color: colors.series[slice.color] },
-        })),
+        // Slices that are all zero would each get the same part of a full circle.
+        // Without any, ECharts draws the empty circle.
+        emptyCircleStyle: { color: "transparent", borderColor: colors.axis, borderWidth: 1 },
+        data: isBlank(chart, hidden)
+          ? []
+          : slices.map((slice) => ({
+              name: slice.label,
+              value: slice.value,
+              itemStyle: { color: colors.series[slice.color] },
+            })),
       },
     ],
   };
