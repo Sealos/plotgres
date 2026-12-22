@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { growth, linear } from "../test/growth";
 import cases from "./parameter-cases.json";
 import {
   declarationsFor,
@@ -36,22 +37,23 @@ describe("the grammar of parameters", () => {
 });
 
 it("reads a string before a long comment without trying it in many ways", () => {
-  const start = performance.now();
-  for (const comment of ["-".repeat(5000), "-- ".repeat(5000)]) {
+  for (const dash of ["-", "-- "]) {
+    const comment = dash.repeat(5000);
     expect(findParameters(`select E'a' ${comment}\nfrom t {{a}}`).uses).toHaveLength(1);
     expect(findParameters(`select {{a}}, E'a' ${comment}`).uses).toHaveLength(1);
+    expect(growth((size) => () => findParameters(`select {{a}}, E'a' ${dash.repeat(size)}`))).toBeLessThan(linear);
   }
-  expect(performance.now() - start).toBeLessThan(500);
 });
 
 it.each(["+", "+-", "=", "@", "<+", "{", "{{", "{{ ", "{{a", "}}", "$", "$a", "$a ", "'", '"', '""', "\\", "E'a' ", "E'a'\n", "E'a'\n--", "/*", "*/", "-- \n", ".", "1.", "1e", "_", "é", " ", "\n", "(", "::"])(
-  "reads 100,000 characters of %j in a short time",
+  "reads many %j in a time that grows with their number",
   (part) => {
-    const sql = `select ${part.repeat(100_000 / part.length)}`;
-    const start = performance.now();
-    expect(tokenize(sql).at(-1)?.to ?? 0).toBeLessThanOrEqual(sql.length);
-    findParameters(`${sql} {{a}}`);
-    expect(performance.now() - start).toBeLessThan(1000);
+    expect(
+      growth((size) => {
+        const sql = `select ${part.repeat(size)}`;
+        return () => tokenize(sql);
+      }),
+    ).toBeLessThan(linear);
   },
 );
 
@@ -59,6 +61,8 @@ it("reads the signs at the end of an operator one by one, however many they are"
   const signs = (sql: string) => tokenize(sql).map(({ text }) => text);
   expect(signs("1*++2")).toEqual(["1", "*", "+", "+", "2"]);
   expect(signs("1 @-+ 2")).toEqual(["1", "@-+", "2"]);
+  expect(signs("+-+/* - */+")).toEqual(["+", "-", "+", "/* - */", "+"]);
+  expect(signs(`${"+".repeat(100)}@`)).toHaveLength(1);
   expect(signs("+".repeat(100))).toEqual(Array.from({ length: 100 }, () => "+"));
 });
 
@@ -112,14 +116,17 @@ describe("problemWithValue", () => {
 });
 
 it.each([
-  ["number", "1".repeat(100_000)],
-  ["number", `1.${"1".repeat(100_000)}`],
-  ["date", "1".repeat(100_000)],
-  ["timestamp", `2026-01-31 18:00:00.${"1".repeat(100_000)}`],
-] as const)("checks a long %s in a short time", (type, text) => {
-  const start = performance.now();
-  expect(problemWithValue(type, `${text}x`)).toBeTypeOf("string");
-  expect(performance.now() - start).toBeLessThan(200);
+  ["number", ""],
+  ["number", "1."],
+  ["date", ""],
+  ["timestamp", "2026-01-31 18:00:00."],
+] as const)("checks a long %s that starts with %j in a time that grows with its length", (type, start) => {
+  const text = (size: number) => `${start}${"1".repeat(size)}x`;
+  expect(problemWithValue(type, text(100))).toBeTypeOf("string");
+  expect(growth((size) => {
+    const long = text(size);
+    return () => problemWithValue(type, long);
+  })).toBeLessThan(linear);
 });
 
 describe("resolveParameters", () => {

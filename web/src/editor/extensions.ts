@@ -125,12 +125,13 @@ export function placeProblem(text: string, { message, position, from = 0, sql }:
 
 function apply(suggestion: Suggestion) {
   return (view: EditorView, completion: Completion, from: number, to: number) => {
-    const { label, call } = suggestion;
+    const { label, prefix = "", call } = suggestion;
+    const text = prefix + label;
     const parentheses = call !== undefined && view.state.sliceDoc(to, to + 1) !== "(" ? "()" : "";
     // A line break in a name can have another length in the text.
-    const cursor = from + view.state.toText(label).length + (parentheses === "" ? 0 : call === "arguments" ? 1 : 2);
+    const cursor = from + view.state.toText(text).length + (parentheses === "" ? 0 : call === "arguments" ? 1 : 2);
     view.dispatch({
-      changes: { from, to, insert: label + parentheses },
+      changes: { from, to, insert: text + parentheses },
       selection: { anchor: cursor },
       userEvent: "input.complete",
       annotations: pickedCompletion.of(completion),

@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { hugeCatalog, shop } from "../test/catalog";
+import { growth, linear } from "../test/growth";
 import { SchemaBrowser, type SchemaBrowserProps } from "./SchemaBrowser";
 import { visibleRows } from "./tree";
 
@@ -117,9 +118,10 @@ describe("SchemaBrowser", () => {
   });
 });
 
-it("searches 20,000 columns quickly", () => {
-  const catalog = hugeCatalog();
-  const start = performance.now();
-  expect(visibleRows(catalog, "column_1", new Map()).length).toBe(1 + 1000 * 12);
-  expect(performance.now() - start).toBeLessThan(200);
+it("searches 20,000 columns in a time that grows with their number", () => {
+  expect(visibleRows(hugeCatalog(), "column_1", new Map()).length).toBe(1 + 1000 * 12);
+  expect(growth((tables) => {
+    const catalog = hugeCatalog(tables);
+    return () => visibleRows(catalog, "column_1", new Map());
+  }, 100, 400)).toBeLessThan(linear);
 });

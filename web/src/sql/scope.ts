@@ -37,7 +37,7 @@ export interface Scope {
   /** Of the queries around this one, which a subquery can refer to. */
   outer: readonly Source[];
   named: readonly NamedQuery[];
-  /** The tokens before the cursor at its own level of parentheses. */
+  /** The tokens before the cursor at its own level of parentheses, without what is in brackets. */
   before: readonly Token[];
   /** The tokens before the parenthesis around the cursor, or undefined outside of any. */
   beforeParenthesis?: readonly Token[];
@@ -416,6 +416,21 @@ const startOf = (node: Node) => (isGroup(node) ? node.open.from : node.from);
 const flat = (nodes: readonly Node[]): readonly Token[] =>
   nodes.flatMap((node) => (isGroup(node) ? [node.open, ...(node.close === undefined ? [] : [node.close])] : [node]));
 
+/** Without the contents of [ and ], whose commas do not separate tables or assignments. */
+function withoutBrackets(tokens: readonly Token[]): readonly Token[] {
+  let depth = 0;
+  return tokens.filter(({ text }) => {
+    if (text === "]") {
+      depth = Math.max(depth - 1, 0);
+    }
+    const outside = depth === 0;
+    if (text === "[") {
+      depth++;
+    }
+    return outside;
+  });
+}
+
 /** What can be used at an offset. `tokens` are those of one statement, without comments. */
 export function scopeAt(tokens: readonly Token[], at: number, catalog: CatalogIndex | undefined): Scope {
   const reader = new Reader(catalog);
@@ -457,7 +472,7 @@ export function scopeAt(tokens: readonly Token[], at: number, catalog: CatalogIn
     const child = part.findIndex((node) => isGroup(node) && contains(node, at));
     const group = part[child];
     if (isGroup(group)) {
-      const before = flat(part.slice(0, child));
+      const before = withoutBrackets(flat(part.slice(0, child)));
       // A query in FROM does not see its neighbours, unless it is LATERAL.
       const inFrom = expectsTable(before);
       const joins = inFrom && !isQuery(group.nodes);
@@ -469,7 +484,7 @@ export function scopeAt(tokens: readonly Token[], at: number, catalog: CatalogIn
         joins ? group.open.from : 0,
       );
     }
-    let before = flat(part.filter((node) => startOf(node) < at));
+    let before = withoutBrackets(flat(part.filter((node) => startOf(node) < at)));
     if (beforeParenthesis !== undefined && beforeParenthesis.length > 0 && !isQuery(nodes) && !expectsTable(beforeParenthesis)) {
       // As in "extract(year from …)", where FROM belongs to the function.
       before = before.filter((token) => keywordOf(token) !== "from");

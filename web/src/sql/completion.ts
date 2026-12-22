@@ -1,6 +1,6 @@
 import { type Catalog, type CatalogIndex, estimate, indexCatalog, kindNames, type Link, type Relation } from "./catalog";
 import { usesIn } from "./parameters";
-import { quoteAlways, quoteName, quoteTable } from "./quoting";
+import { needsSchema, quoteAlways, quoteName } from "./quoting";
 import { clauseOf, expectsTable, isJoinCondition, keywordOf, type Scope, scopeAt, type Source, type SourceColumn } from "./scope";
 import { nameOf, type Token, tokenize } from "./tokens";
 import { afterTableKeywords, functions, keywords, statementKeywords } from "./vocabulary";
@@ -19,6 +19,8 @@ export interface Suggestion {
   kind: SuggestionKind;
   /** What is compared with the typed text, shown and inserted. */
   label: string;
+  /** Inserted in front of the label: the schema of a table, if it is needed. */
+  prefix?: string;
   /** Shown beside the label: a type, or what kind of table it is. */
   detail?: string;
   /** Explains the highlighted suggestion. */
@@ -90,9 +92,13 @@ export function suggest(
   if (typed?.kind === "quoted-name") {
     // Only names can follow a quote, and all of them get the quotes.
     items = items.flatMap((item) =>
-      item.kind === "keyword" || item.kind === "function" || item.kind === "join" || item.label.includes(".")
+      item.kind === "keyword" || item.kind === "function" || item.kind === "join" || (item.kind === "column" && item.label.includes("."))
         ? []
-        : [{ ...item, label: item.label.includes('"') ? item.label : quoteAlways(item.label) }],
+        : [{
+            ...item,
+            label: item.label.includes('"') ? item.label : quoteAlways(item.label),
+            ...(item.prefix !== undefined && !item.prefix.includes('"') && { prefix: `${quoteAlways(item.prefix.slice(0, -1))}.` }),
+          }],
     );
   }
   return items.length === 0 ? undefined : { from, to: typed === undefined ? at : typedNameEnd(sql, all, typed, at), items };
@@ -152,13 +158,19 @@ const columnSuggestion = ({ name, type, comment }: SourceColumn, boost: number, 
   ...(comment !== undefined && { info: comment }),
 });
 
-function tableSuggestion({ schema, table }: Relation, label: string, boost = 0): Suggestion {
+/** Found by its name alone, also if it is inserted with its schema. */
+function tableSuggestion({ schema, table }: Relation, withSchema: boolean): Suggestion {
   const rows = table.estimated_rows;
   return {
     kind: "table",
-    label,
-    boost: boost + (schema === "public" ? 5 : 0),
-    detail: rows === undefined ? kindNames[table.kind] : `${kindNames[table.kind]}, ${estimate(rows)} rows`,
+    label: quoteName(table.name),
+    ...(withSchema && { prefix: `${quoteName(schema)}.` }),
+    boost: schema === "public" ? 5 : 0,
+    detail: [
+      ...(withSchema ? [schema] : []),
+      kindNames[table.kind],
+      ...(rows === undefined ? [] : [`${estimate(rows)} rows`]),
+    ].join(", "),
     ...(table.comment !== undefined && { info: table.comment }),
   };
 }
@@ -180,7 +192,7 @@ function membersOf(path: readonly string[], scope: Scope, index: CatalogIndex | 
   const tables = index?.schemas.get(first);
   return tables === undefined
     ? none
-    : [...tables.values()].map((relation) => tableSuggestion(relation, quoteName(relation.table.name)));
+    : [...tables.values()].map((relation) => tableSuggestion(relation, false));
 }
 
 function withoutPath(before: readonly Token[]): readonly Token[] {
@@ -331,7 +343,7 @@ function tableOptions(index: CatalogIndex | undefined): readonly Suggestion[] {
   let options = tableOptionsOf.get(index);
   if (options === undefined) {
     options = [
-      ...index.relations.map((relation) => tableSuggestion(relation, quoteTable(relation.schema, relation.table.name, index))),
+      ...index.relations.map((relation) => tableSuggestion(relation, needsSchema(relation.schema, relation.table.name, index))),
       ...[...index.schemas.keys()].map((name): Suggestion => ({ kind: "schema", label: quoteName(name), detail: "schema" })),
     ];
     tableOptionsOf.set(index, options);
@@ -341,26 +353,36 @@ function tableOptions(index: CatalogIndex | undefined): readonly Suggestion[] {
 
 function tableNames({ before, sources, named }: Scope, index: CatalogIndex | undefined): readonly Suggestion[] {
   const joins: Suggestion[] = [];
-  const related = new Set<string>();
+  const related = new Set<Relation>();
   if (index !== undefined && keywordOf(before.at(-1)) === "join") {
     const conditional = takesCondition(before);
     for (const source of sources) {
       for (const link of linksOf(source, index)) {
         const { schema, table } = link.relation;
-        const label = quoteTable(schema, table.name, index);
         // A table that is already there needs an alias, which only its author can choose.
         if (conditional && !sources.some(({ name }) => name === table.name)) {
           const alias = quoteName(table.name);
-          joins.push({ kind: "join", label: `${label} on ${condition(link, quoteName(source.name), alias)}`, detail: "foreign key", boost: 25 });
+          const withSchema = needsSchema(schema, table.name, index);
+          joins.push({
+            kind: "join",
+            label: `${alias} on ${condition(link, quoteName(source.name), alias)}`,
+            ...(withSchema && { prefix: `${quoteName(schema)}.` }),
+            detail: withSchema ? `${schema}, foreign key` : "foreign key",
+            boost: 25,
+          });
         }
-        related.add(label);
+        related.add(link.relation);
       }
     }
   }
   return [
     ...joins,
     ...named.map(({ name }) => ({ ...sourceSuggestion(name), detail: "from WITH", boost: 30 })),
-    ...tableOptions(index).map((option) => (related.has(option.label) ? { ...option, boost: 28 } : option)),
+    // The tables come first, in the order of the relations.
+    ...tableOptions(index).map((option, at) => {
+      const relation = index?.relations[at];
+      return relation !== undefined && related.has(relation) ? { ...option, boost: 28 } : option;
+    }),
   ];
 }
 

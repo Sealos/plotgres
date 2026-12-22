@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { hugeCatalog, shop } from "../test/catalog";
+import { growth, linear } from "../test/growth";
 import type { Catalog } from "./catalog";
 import { suggest, type SuggestionKind } from "./completion";
 
@@ -8,18 +9,19 @@ import { suggest, type SuggestionKind } from "./completion";
 const inCatalog = (catalog: Catalog) => (text: string, ...kinds: SuggestionKind[]): string[] | undefined => {
   const position = text.indexOf("|");
   const found = suggest(text.replace("|", ""), position, catalog, ["since", "status"]);
-  return found?.items.filter(({ kind }) => kinds.length === 0 || kinds.includes(kind)).map(({ label }) => label);
+  return found?.items.filter(({ kind }) => kinds.length === 0 || kinds.includes(kind)).map(({ prefix = "", label }) => prefix + label);
 };
 const at = inCatalog(shop);
 
 /** The text after accepting a suggestion where it has a "|". */
-function accept(text: string, label: string): string | undefined {
+function accept(text: string, label: string, catalog = shop): string | undefined {
   const position = text.indexOf("|");
   const sql = text.replace("|", "");
-  const found = suggest(sql, position, shop);
-  return found?.items.some((item) => item.label === label) === true
-    ? sql.slice(0, found.from) + label + sql.slice(found.to)
-    : undefined;
+  const found = suggest(sql, position, catalog);
+  const item = found?.items.find((each) => each.label === label);
+  return found === undefined || item === undefined
+    ? undefined
+    : sql.slice(0, found.from) + (item.prefix ?? "") + label + sql.slice(found.to);
 }
 
 describe("tables", () => {
@@ -67,6 +69,22 @@ describe("tables whose name another schema has", () => {
     expect(both("select * from |", "table")).toEqual([
       "customers", "public.orders", "order_lines", "daily_orders", '"Stock".bins', '"Stock".moves', "archive.orders",
     ]);
+  });
+
+  it.each([
+    ["is cut", { ...shop, truncated: true }],
+    ["has it twice", { ...shop, schemas: [...shop.schemas, archive] }],
+  ])("are found by their name alone when the catalog %s", (_, catalog) => {
+    const found = suggest("select * from o", 15, catalog)?.items.find(({ kind, label }) => kind === "table" && label === "orders");
+    expect(found).toMatchObject({ prefix: "public.", detail: "public, table" });
+    expect(accept("select * from o|", "orders", catalog)).toBe("select * from public.orders");
+    expect(accept('select * from "ord|', '"orders"', catalog)).toBe('select * from "public"."orders"');
+    expect(accept('select * from "ord|"', '"orders"', catalog)).toBe('select * from "public"."orders"');
+  });
+
+  it("in a schema that needs quotes are found by their name as well", () => {
+    expect(accept("select * from b|", "bins")).toBe('select * from "Stock".bins');
+    expect(accept('select * from "b|', '"bins"')).toBe('select * from "Stock"."bins"');
   });
 
   it("keep it in a join as well", () => {
@@ -185,6 +203,27 @@ describe("columns", () => {
     "insert into orders (id) values (1) on conflict (id) do update set total = excluded.total, |",
   ])("are plain and all there is at the target of %j", (text) => {
     expect(at(text)).toEqual(orders);
+  });
+
+  it.each([
+    "update orders o set total = array[1, |",
+    "update orders o set total = array[[1, 2], [3, |]]",
+    "insert into orders (id) values (1) on conflict (id) do update set total = array['a', |",
+  ])("are not all there is in the array of %j", (text) => {
+    expect(at(text, "function")).toContain("coalesce");
+  });
+
+  it.each([
+    "select * from orders o join customers c on o.id = any (array[1, |]) join order_lines l on true",
+    "select * from orders o join customers c on array[o.id, |] = array[1] join order_lines l on true",
+    "select * from orders o join customers c on array[1, 2] = array[o.id] and | join order_lines l on true",
+  ])("are not cut off by the comma of an array in %j", (text) => {
+    expect(at(text, "source")).toEqual(["o", "c"]);
+    expect(at(text, "table")).toEqual([]);
+  });
+
+  it("follow the comma behind an array", () => {
+    expect(at("update orders o set total = array[1, 2], |")).toEqual(orders);
   });
 
   it("do not follow a table at the target of an assignment", () => {
@@ -315,15 +354,18 @@ it("works without a catalog", () => {
   expect(suggest("sel", 3)?.items.map(({ label }) => label)).toContain("select");
 });
 
-it("is fast with 1,000 tables and 20,000 columns", () => {
-  const catalog = hugeCatalog();
-  const text = "select * from table_1 a join table_2 b on a.column_1 = b.column_1 where ";
-  suggest(text, text.length, catalog);
-  const start = performance.now();
-  for (let run = 0; run < 20; run++) {
-    expect(suggest(text, text.length, catalog)?.items.length).toBeLessThan(400);
-    expect(suggest("select * from ", 14, catalog)?.items.length).toBeGreaterThan(1000);
-  }
-  // Far above what it takes, so that a busy machine does not fail the test.
-  expect((performance.now() - start) / 40).toBeLessThan(16);
+it("suggests from 1,000 tables and 20,000 columns in a time that grows with their number", () => {
+  const where = "select * from table_1 a join table_2 b on a.column_1 = b.column_1 where ";
+  expect(suggest(where, where.length, hugeCatalog())?.items.length).toBeLessThan(400);
+  expect(suggest("select * from ", 14, hugeCatalog())?.items.length).toBeGreaterThan(1000);
+  expect(growth((tables) => {
+    const catalog = hugeCatalog(tables);
+    return () => {
+      // Often, because one is too fast to be measured.
+      for (let run = 0; run < 20; run++) {
+        suggest(where, where.length, catalog);
+        suggest("select * from ", 14, catalog);
+      }
+    };
+  }, 100, 400)).toBeLessThan(linear);
 });

@@ -32,11 +32,15 @@ export function quoteName(name: string): string {
 }
 
 /**
- * How to write a table in a query. Which schemas are found without their name depends
- * on the search_path, so "public" is left out only if no other schema has the name.
+ * Whether a query must name the schema of a table. Which schemas are found without it
+ * depends on the search_path, so only "public" is left out, if no other has the name.
  */
-export function quoteTable(schema: string, table: string, { complete, inSeveral }: CatalogIndex): string {
+export function needsSchema(schema: string, table: string, { complete, inSeveral }: CatalogIndex): boolean {
   // PostgreSQL looks into pg_catalog first, whose names all start like this.
-  const unique = complete && !inSeveral.has(table) && !table.startsWith("pg_");
-  return schema === "public" && unique ? quoteName(table) : `${quoteName(schema)}.${quoteName(table)}`;
+  return schema !== "public" || !complete || inSeveral.has(table) || table.startsWith("pg_");
+}
+
+/** How to write a table in a query. */
+export function quoteTable(schema: string, table: string, index: CatalogIndex): string {
+  return needsSchema(schema, table, index) ? `${quoteName(schema)}.${quoteName(table)}` : quoteName(table);
 }

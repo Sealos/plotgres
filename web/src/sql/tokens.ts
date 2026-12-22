@@ -27,11 +27,7 @@ const word = /[A-Za-z_\u0080-\uffff][A-Za-z0-9_$\u0080-\uffff]*/y;
 const number = /(?:\d[\d_]*(?:\.(?!\.)[\d_]*)?|\.\d[\d_]*)(?:[eE][+-]?\d+)?/y;
 const positional = /\$\d+/y;
 const dollarQuote = /\$(?:[A-Za-z_\u0080-\uffff][A-Za-z0-9_\u0080-\uffff]*)?\$/y;
-/**
- * PostgreSQL refuses operators of 64 characters. Reading no more of a long row of signs,
- * each of which is an operator, keeps the time for all of them short.
- */
-const operator = /(?:(?!--|\/\*)[-+*/<>=~!@#%^&|`?]){1,64}/y;
+const operator = /(?:(?!--|\/\*)[-+*/<>=~!@#%^&|`?])+/y;
 /**
  * Whitespace with a line break, after which PostgreSQL continues a string. Each text
  * matches in one way only, otherwise long comments would take forever.
@@ -94,14 +90,17 @@ export function tokenize(sql: string): Token[] {
   let at = 0;
   while ((at = endOf(space, sql, at)) < sql.length) {
     const from = at;
-    const [kind, to] = next(sql, from);
+    const [kind, to, signsTo = to] = next(sql, from);
     tokens.push({ kind, from, to, text: sql.slice(from, to) });
-    at = to;
+    for (at = to; at < signsTo; at++) {
+      tokens.push({ kind, from: at, to: at + 1, text: sql.charAt(at) });
+    }
   }
   return tokens;
 }
 
-function next(sql: string, at: number): [TokenKind, number] {
+/** The kind and the end of a token. Behind an operator, single signs can follow until the third. */
+function next(sql: string, at: number): [TokenKind, number, number?] {
   switch (sql[at]) {
     case "'":
       return ["string", endOfString(sql, at + 1, false)];
@@ -157,16 +156,20 @@ function next(sql: string, at: number): [TokenKind, number] {
   if (numberEnd > at) {
     return ["number", numberEnd];
   }
-  const operatorEnd = endOfOperator(sql, at);
-  if (operatorEnd > at) {
-    return ["operator", operatorEnd];
+  const signsEnd = endOf(operator, sql, at);
+  if (signsEnd > at) {
+    return ["operator", endOfOperator(sql, at, signsEnd), signsEnd];
   }
   return ["punctuation", at + (sql.startsWith("::", at) ? 2 : 1)];
 }
 
-/** An operator of several characters ends with a sign only if it has unusual ones: "=-1" is "=" and "-1". */
-function endOfOperator(sql: string, at: number): number {
-  let end = endOf(operator, sql, at);
+/**
+ * An operator of several characters ends with a sign only if it has unusual ones: "=-1" is
+ * "=" and "-1". The signs that are cut off are operators of their own. Reading them again,
+ * each up to the end of a long row, would take forever.
+ */
+function endOfOperator(sql: string, at: number, signsEnd: number): number {
+  let end = signsEnd;
   if (!/[~!@#%^&|`?]/.test(sql.slice(at, end))) {
     while (end > at + 1 && /[-+]/.test(sql.charAt(end - 1))) {
       end--;
