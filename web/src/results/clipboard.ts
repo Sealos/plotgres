@@ -8,9 +8,7 @@ export interface CellRange {
   right: number;
 }
 
-function quote(text: string): string {
-  return /["\t\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
-}
+const quote = (text: string) => `"${text.replaceAll('"', '""')}"`;
 
 /** Types whose text PostgreSQL writes, so that it cannot be a formula. */
 function hasFixedForm(type: string): boolean {
@@ -20,15 +18,16 @@ function hasFixedForm(type: string): boolean {
 /**
  * A spreadsheet runs text that starts with one of these characters as a formula,
  * which can send the sheet elsewhere. An apostrophe in front makes it plain text.
- * The server's CSV export follows the same rule.
+ * A signed number is no formula. A CSV export of the server must follow the same rule.
  */
 function neutralise(text: string): string {
-  return /^[\t\r\n]*[=+\-@]/.test(text) ? `'${text}` : text;
+  const isNumber = /^[+-](\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(text);
+  return !isNumber && /^[\t\r\n]*[=+\-@]/.test(text) ? `'${text}` : text;
 }
 
 /**
  * The cells as tab-separated values, which spreadsheets accept. A single cell is
- * copied as it is. NULL becomes an empty cell.
+ * copied as it is, unless it would spread over several cells. NULL becomes an empty cell.
  */
 export function rangeToText(result: ResultSet, range: CellRange): string {
   const text = (row: number, column: number) => {
@@ -36,14 +35,16 @@ export function rangeToText(result: ResultSet, range: CellRange): string {
     return value === null ? "" : displayText(value, result.columns[column]?.type ?? "");
   };
   if (range.top === range.bottom && range.left === range.right) {
-    return text(range.top, range.left);
+    const single = text(range.top, range.left);
+    return /[\t\r\n]/.test(single) ? quote(single) : single;
   }
   const lines: string[] = [];
   for (let row = range.top; row <= range.bottom; row++) {
     const cells: string[] = [];
     for (let column = range.left; column <= range.right; column++) {
       const plain = text(row, column);
-      cells.push(quote(hasFixedForm(result.columns[column]?.type ?? "") ? plain : neutralise(plain)));
+      const safe = hasFixedForm(result.columns[column]?.type ?? "") ? plain : neutralise(plain);
+      cells.push(/["\t\r\n]/.test(safe) ? quote(safe) : safe);
     }
     lines.push(cells.join("\t"));
   }
