@@ -38,7 +38,8 @@ const allKey = (alias: string) => fieldKey({ alias, column: "" });
 export function ColumnsSection() {
   const { definition, onChange, tables, setOpen, problems } = useBuilding();
   const { columns } = definition;
-  const selected = new Set(columns.map(fieldKey));
+  // A value inside of a column is not the column.
+  const selected = new Set(columns.filter(({ json_path: path }) => path.length === 0).map(fieldKey));
   const groups = columnGroups(definition, tables).map((group) => {
     const all = allKey(group.label);
     if (group.options.every(({ key }) => selected.has(key))) {
@@ -184,8 +185,9 @@ function ColumnItem({ section, column, index }: { section: "columns" | "summarie
   const calculation = options?.aggregates.find(({ aggregate }) => aggregate === column.aggregate);
   const comparisons = calculation?.window_functions ?? [];
   const buckets = options?.time_buckets ?? [];
-  /** The key of the table whose rows are counted, if a join repeats them. */
-  const [key, ...otherKeys] = tables.table(definition.source.alias)?.primary_key ?? [];
+  /** The key of the table whose rows are counted, if a join repeats them. Rows of tables that inherit from it can have the same key. */
+  const source = tables.table(definition.source.alias);
+  const [key, ...otherKeys] = source?.has_children === true ? [] : (source?.primary_key ?? []);
   const canCountOnce =
     column.aggregate === "count" && column.column === "" && column.window_function === "" && otherKeys.length === 0 &&
     noticesAt(warnings, `columns[${String(index)}]`).length > 0;
@@ -213,12 +215,13 @@ function ColumnItem({ section, column, index }: { section: "columns" | "summarie
         onChange={(changes) => {
           const next = { ...column, ...changes };
           const possible = optionsOf(choices, tables, next);
+          const same = possible?.aggregates.find(({ aggregate }) => aggregate === column.aggregate);
+          const keepsComparison = possible === undefined || same?.window_functions?.some((each) => each === column.window_function) === true;
           change({
             ...changes,
             time_bucket: possible?.time_buckets?.find((bucket) => bucket === column.time_bucket) ?? "",
-            ...(column.aggregate !== "" && possible?.aggregates.every(({ aggregate }) => aggregate !== column.aggregate) === true
-              ? { aggregate: "count", window_function: "" }
-              : {}),
+            ...(column.aggregate !== "" && possible !== undefined && same === undefined ? { aggregate: "count" } : {}),
+            ...(keepsComparison ? {} : { window_function: "" }),
           });
         }}
       />
