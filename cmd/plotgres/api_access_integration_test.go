@@ -14,7 +14,6 @@ import (
 // scene is what a request can refer to. Each request gets its own.
 type scene struct {
 	connection, question, dashboard, card string
-	version                               int
 	other                                 *person
 	execution                             string // of the other person, running
 }
@@ -111,6 +110,7 @@ func (p policy) want(role server.Role, level access.Level) int {
 }
 
 func TestEveryRouteForEveryone(t *testing.T) {
+	t.Parallel()
 	a := newAPI(t)
 	routes := map[string]bool{}
 	for _, route := range a.modules.routes() {
@@ -185,6 +185,7 @@ func (a *api) scene() scene {
 
 // What is missing and what is hidden must not be distinguishable.
 func TestHiddenLooksMissing(t *testing.T) {
+	t.Parallel()
 	a := newAPI(t)
 	s := a.scene()
 	editor := a.person("Editor", server.RoleEditor)
@@ -228,6 +229,7 @@ func TestHiddenLooksMissing(t *testing.T) {
 }
 
 func TestGrantsApplyToTheNextRequest(t *testing.T) {
+	t.Parallel()
 	a := newAPI(t)
 	connection := a.connection()
 	editor := a.person("Editor", server.RoleEditor)

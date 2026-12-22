@@ -44,6 +44,11 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `cmd/plotgres` | The program: reads the configuration, connects the packages, runs the server or the health check |
 | `internal/auth` | Setup, sign-in, sessions and users |
 | `internal/config` | Environment variables and their validation |
+| `internal/access` | The access level of a user on a connection. Every handler that touches one asks it |
+| `internal/connections` | Stored connections, their tests and grants |
+| `internal/parameters` | `{{name}}` in SQL, and the validation of values |
+| `internal/questions`, `internal/dashboards` | Saved questions and dashboards |
+| `internal/runs` | Running queries over HTTP, CSV export and the history |
 | `internal/store` | Metadata database: connection pool and migrations |
 | `internal/server` | HTTP: routes, access policies, middleware, web app files |
 | `internal/secret` | Encryption of connection passwords |
@@ -57,7 +62,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `web/src/screens` | Whole screens, given data and callbacks as props |
 | `web/src/api` | API client, errors and NDJSON streams |
 
-Each product area gets its own package under `internal`, for example `internal/connections`. It may import `server` and `store`. They must not import it: `cmd/plotgres` connects them.
+Each product area gets its own package under `internal`, for example `internal/connections`. It may import `server`, `store` and the areas it builds on. They must not import it: `cmd/plotgres/modules.go` connects them.
 
 ## Server configuration
 
@@ -70,6 +75,8 @@ Each product area gets its own package under `internal`, for example `internal/c
 | `PLOTGRES_LISTEN_ADDRESS` | `:8080` | Address and port to listen on |
 | `PLOTGRES_TRUSTED_PROXIES` | none | Comma-separated addresses or networks whose `X-Forwarded-For` header is believed |
 | `PLOTGRES_PUBLIC_URL` | none | Address where people open Plotgres, for example `https://plotgres.example.com`. Required to use plain `http://`, and behind a proxy that changes the `Host` header |
+| `PLOTGRES_EXPORT_MAX_ROWS` | 1000000 | Rows in one CSV export |
+| `PLOTGRES_EXPORT_MAX_MEGABYTES` | 1000 | Size of the data in one CSV export |
 | `PLOTGRES_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 
 Hold secrets in `config.Secret`, which prints as `[redacted]`.
@@ -88,9 +95,10 @@ server.Route{
 ```
 
 - `Access` is required: `Public`, `SignedIn`, `Editor` or `Administrator`. The server refuses to start if a route has none, so the integration tests fail too. Without a session they answer 401, and with a role that is too low 403.
-- A role is only the first check. Handlers still check the access level on the connection, as described in the [domain model](domain-model.md#permissions).
+- A role is only the first check. Handlers still check the access level on the connection with `internal/access`, as described in the [domain model](domain-model.md#permissions).
+- Add the route to the table in `cmd/plotgres/api_access_integration_test.go`, which tests it for every role and level and fails if one is missing, and to [the API](api.md).
 - `server.CurrentUser(r.Context())` is the user who sent the request. It panics on a `Public` route, which has no user.
-- Use `store.InTx` for transactions. It works the same whatever isolation level the database defaults to.
+- Read something that is spread over tables with `store.InSnapshot`. Use `store.InTx` for changes. It works the same whatever isolation level the database defaults to.
 - `GET` handlers must not change anything. Every other method is refused with 403 when it comes from another site, and with 415 unless its content type is `application/json`, even without a body.
 - Read the body with `server.ReadJSON`, and answer errors with `server.WriteFailure`. Return a `server.APIError` for expected ones. For any other, it logs the cause and hides it from the client. Start other log entries with `server.RequestAttrs`.
 - Answer with `server.WriteJSON` and `server.WriteError`, so that all errors look the same: `{"error": {"code", "message", "request_id"}}`.
@@ -128,7 +136,7 @@ Add the next numbered file to `internal/store/migrations`, for example `0003_cre
 
 ## Tests
 
-Files that need PostgreSQL start with `//go:build integration`. Call `testdb.New(t)` to get the URL of an empty database that is dropped when the test ends. Such tests can use `t.Parallel()`.
+Files that need PostgreSQL start with `//go:build integration`. Call `testdb.New(t)` to get the URL of an empty database that is dropped when the test ends. Such tests can use `t.Parallel()`. Tests of the API as a whole are in `cmd/plotgres/api_*_integration_test.go`: `newAPI(t)` starts everything behind a real HTTP server, with one database for the metadata and one to query.
 
 ## Web app
 

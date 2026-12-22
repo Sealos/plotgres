@@ -164,8 +164,15 @@ func (a *api) person(name string, role server.Role) *person {
 	return p
 }
 
+// incoming is an answer that is still arriving. The end of the test closes it.
+type incoming struct {
+	StatusCode int
+	Header     http.Header
+	Body       io.ReadCloser
+}
+
 // start sends a request and returns when the status arrives.
-func (p *person) start(ctx context.Context, method, path string, body any) *http.Response {
+func (p *person) start(ctx context.Context, method, path string, body any) incoming {
 	p.a.t.Helper()
 	encoded, err := json.Marshal(body)
 	if err != nil {
@@ -184,7 +191,7 @@ func (p *person) start(ctx context.Context, method, path string, body any) *http
 		p.a.t.Fatal(err)
 	}
 	p.a.t.Cleanup(func() { _ = response.Body.Close() })
-	return response
+	return incoming{response.StatusCode, response.Header, response.Body}
 }
 
 type answer struct {
@@ -363,7 +370,7 @@ func (p *person) history(path string) []object {
 	return entries
 }
 
-func readAll(t *testing.T, response *http.Response) string {
+func readAll(t *testing.T, response incoming) string {
 	t.Helper()
 	content, err := io.ReadAll(response.Body)
 	if err != nil {

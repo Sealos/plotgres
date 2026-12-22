@@ -194,11 +194,15 @@ type output interface {
 }
 
 func (s *Service) stream(w http.ResponseWriter, r *http.Request, j job) {
-	s.run(w, r, j, &ndjson{w: w, batches: newBatches(w)}, nil)
+	b := newBatches(w)
+	defer b.end() // Also after a panic, nothing may be sent once this returns.
+	s.run(w, r, j, &ndjson{w: w, batches: b}, nil)
 }
 
 func (s *Service) exportCSV(w http.ResponseWriter, r *http.Request, j job) {
-	s.run(w, r, j, &csv{w: w, r: r, name: j.name, batches: newBatches(w)}, &s.export)
+	b := newBatches(w)
+	defer b.end()
+	s.run(w, r, j, &csv{w: w, r: r, name: j.name, batches: b}, &s.export)
 }
 
 func (s *Service) run(w http.ResponseWriter, r *http.Request, j job, out output, limits *ExportLimits) {
@@ -298,6 +302,11 @@ func (s *Service) explain(r *http.Request, j job, id string, err error) *failure
 		return simple("query_canceled", "The query was cancelled.")
 	case errors.Is(err, query.ErrCopy):
 		return simple("copy_not_supported", "COPY is not supported. Use a SELECT statement.")
+	}
+	if errors.As(err, new(*query.RefusedError)) && server.CurrentUser(r.Context()).Role != server.RoleAdministrator {
+		// The reason names the database user, which only administrators may know.
+		log(slog.LevelWarn, "connection refused", err)
+		return simple("connection_refused", "Plotgres refuses to use this connection because of what its database user can do. An administrator can test it to see why.")
 	}
 	if known := connections.Failure(err); known != nil {
 		if cause := errors.Unwrap(err); cause != nil {

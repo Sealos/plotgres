@@ -47,7 +47,7 @@ All tables live in the `plotgres` schema of the metadata database. Primary keys 
 |---|---|
 | `users` | email (unique, case-insensitive), name, password_hash, role, active |
 | `sessions` | token_hash, user_id, expires_at, last_seen_at |
-| `connections` | name, host, port, database, username, password_ciphertext, key_id, tls_mode, ca_certificate, max_connections, statement_timeout, row_limit, byte_limit, time_zone, default_access, expose_user_identity |
+| `connections` | name, host, port, database, username, password_ciphertext, key_id, tls_mode, ca_certificate, max_connections, statement_timeout_seconds, row_limit, byte_limit_megabytes, time_zone, default_access, expose_user_identity |
 | `connection_grants` | connection_id, user_id, access |
 | `questions` | connection_id, name, description, kind (`sql` or `builder`), sql, version, created_by |
 | `question_parameters` | question_id, position, name, label, type, default_value, required |
@@ -63,7 +63,7 @@ All tables live in the `plotgres` schema of the metadata database. Primary keys 
 | `dashboard_filters` | dashboard_id, position, name, label, type, default_value |
 | `filter_mappings` | filter_id, card_id, parameter_name |
 | `share_links` | dashboard_id, token_hash, created_by, expires_at, revoked_at |
-| `executions` | user_id or share_link_id, connection_id, question_id, kind, sql, status, sqlstate, row_count, duration, started_at |
+| `executions` | user_id or share_link_id, connection_id, question_id, kind, sql, status, sqlstate, row_count, duration_ms, started_at, last_seen_at |
 | `audit_events` | actor_id, action, target_type, target_id, target_name, ip_address, occurred_at |
 | `instance_settings` | one row: public_links_enabled, retention periods, setup_token_hash |
 
@@ -73,9 +73,10 @@ Rules that the schema alone does not express:
 - Window functions need no extra columns: they are ordered by the question's time bucket and partitioned by its other groups.
 - An execution belongs to a user or to a share link, never both. Runs from a link can be traced to that link.
 - Parameter values are not stored in `executions`, because they may be personal data.
+- The instance that runs an execution renews its `last_seen_at`. An execution that nobody renews ends as `interrupted`, so a crash leaves none running.
 - Query results are never stored. Every view runs the query, so there is no saved result to protect.
 - Questions and dashboards carry a `version`. Saving with an old version fails instead of overwriting someone else's edit.
-- Deleting a connection that still has questions is refused. Deleting a question that is on a dashboard leaves a card that says so.
+- Deleting a connection that still has questions is refused. Deleting a question that is on a dashboard leaves a card that says so, without its title.
 
 ## Permissions
 

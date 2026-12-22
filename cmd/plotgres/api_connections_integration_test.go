@@ -19,6 +19,7 @@ import (
 )
 
 func TestConnectionShowsOnlyWhatIsAllowed(t *testing.T) {
+	t.Parallel()
 	a := newAPI(t)
 	created := a.admin.send("POST", "/api/connections", with(a.settings, "name", " Shop ")).want(http.StatusCreated)
 	id := created.id()
@@ -60,6 +61,7 @@ func TestConnectionShowsOnlyWhatIsAllowed(t *testing.T) {
 }
 
 func TestPasswordRules(t *testing.T) {
+	t.Parallel()
 	a := newAPI(t)
 	keep := func(changes ...any) object { return with(with(a.settings, "password", nil), changes...) }
 	certificate := testCertificate
@@ -100,6 +102,7 @@ func TestPasswordRules(t *testing.T) {
 
 // Someone who can write to the metadata cannot send the password elsewhere.
 func TestRedirectedPasswordIsNotSent(t *testing.T) {
+	t.Parallel()
 	a := newAPI(t)
 	id := a.connection()
 	if _, err := a.metadata.Exec(t.Context(), "UPDATE plotgres.connections SET host = '127.0.0.2' WHERE id = $1", id); err != nil {
@@ -110,6 +113,7 @@ func TestRedirectedPasswordIsNotSent(t *testing.T) {
 }
 
 func TestSavingRenewsAnOldKey(t *testing.T) {
+	t.Parallel()
 	old := config.NewSecret(bytes.Repeat([]byte{1}, 32))
 	a := newAPI(t, func(c *config.Config) { c.PreviousEncryptionKeys = []config.Secret{old} })
 	id := a.connection()
@@ -133,6 +137,7 @@ func TestSavingRenewsAnOldKey(t *testing.T) {
 }
 
 func TestInvalidConnections(t *testing.T) {
+	t.Parallel()
 	a := newAPI(t)
 	for code, changes := range map[string][][]any{
 		"invalid_name":                      {{"name", " "}, {"name", "a\nb"}, {"name", strings.Repeat("a", 101)}, {"name", "a\x00"}},
@@ -163,6 +168,7 @@ func TestInvalidConnections(t *testing.T) {
 }
 
 func TestDeleteConnection(t *testing.T) {
+	t.Parallel()
 	a := newAPI(t)
 	id := a.connection()
 	question := a.question(id, "SELECT 1")
@@ -187,6 +193,7 @@ func TestDeleteConnection(t *testing.T) {
 }
 
 func TestChangedConnectionClosesItsPool(t *testing.T) {
+	t.Parallel()
 	a := newAPI(t)
 	id := a.connection()
 	before := a.admin.value(id, "SELECT pg_backend_pid()")
@@ -203,6 +210,7 @@ func TestChangedConnectionClosesItsPool(t *testing.T) {
 }
 
 func TestConnectionTests(t *testing.T) {
+	t.Parallel()
 	a := newAPI(t)
 	report := a.admin.send("POST", "/api/connections/test", a.settings).want(http.StatusOK).decode()
 	if report["server_version"] == "" || len(report["warnings"].([]any)) != 0 {
@@ -235,6 +243,7 @@ func TestConnectionTests(t *testing.T) {
 }
 
 func TestMetadataCannotBeQueried(t *testing.T) {
+	t.Parallel()
 	a := newAPI(t)
 	parsed, err := url.Parse(testdb.New(t))
 	if err != nil {
@@ -248,9 +257,15 @@ func TestMetadataCannotBeQueried(t *testing.T) {
 	if got := a.admin.run(id, "SELECT password_hash FROM plotgres.users").failure(); got["code"] != "refused_reads_metadata" {
 		t.Errorf("failure = %v", got)
 	}
+	editor := a.person("Editor", server.RoleEditor)
+	a.grant(id, editor, access.SQL)
+	if got := editor.run(id, "SELECT 1").failure(); got["code"] != "connection_refused" || strings.Contains(got["message"].(string), `"`) {
+		t.Errorf("the editor gets %v", got)
+	}
 }
 
 func TestGrantAdministration(t *testing.T) {
+	t.Parallel()
 	a := newAPI(t)
 	id := a.connection()
 	user := a.person("User", server.RoleEditor)
@@ -272,6 +287,7 @@ func TestGrantAdministration(t *testing.T) {
 }
 
 func TestUserIdentityForRowLevelSecurity(t *testing.T) {
+	t.Parallel()
 	a := newAPI(t)
 	exposed, hidden := a.connection("expose_user_identity", true), a.connection()
 	a.execData(`CREATE TABLE orders (owner text); ALTER TABLE orders ENABLE ROW LEVEL SECURITY;
