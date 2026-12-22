@@ -18,6 +18,7 @@ var (
 	errEmailTaken        = &server.APIError{Status: http.StatusConflict, Code: "email_taken", Message: "Another user has this email."}
 	errLastAdministrator = &server.APIError{Status: http.StatusConflict, Code: "last_administrator", Message: "This is the last active administrator. Make someone else an administrator first."}
 	errNotAdministrator  = &server.APIError{Status: http.StatusForbidden, Code: "forbidden", Message: "Your role does not allow this."}
+	errOwnPassword       = &server.APIError{Status: http.StatusForbidden, Code: "own_password", Message: "Change your own password at /api/account/password, which asks for the current one."}
 	errUserNotFound      = &server.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "There is no such user."}
 
 	errInvalidEmail    = &server.APIError{Status: http.StatusUnprocessableEntity, Code: "invalid_email", Message: "Enter a valid email address."}

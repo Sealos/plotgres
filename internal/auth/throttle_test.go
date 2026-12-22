@@ -44,20 +44,68 @@ func TestDelaysGrowUpToALimit(t *testing.T) {
 	})
 }
 
-func TestRefusedAttemptsDoNotExtendTheDelay(t *testing.T) {
+func TestAddressesAreRefusedDuringADelay(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		l := newLimiter(1, time.Second, time.Minute)
-		if _, _, ok := l.takeNow("a"); !ok {
-			t.Fatal("the first attempt was refused")
+		fail := func() {
+			t.Helper()
+			finish, _, ok := l.start("a", 10)
+			if !ok {
+				t.Fatal("refused without a delay")
+			}
+			finish(true)
 		}
+		fail()
 		for range 10 {
-			if _, wait, ok := l.takeNow("a"); ok || wait != time.Second {
-				t.Fatalf("takeNow = %v, %t", wait, ok)
+			if _, wait, ok := l.start("a", 10); ok || wait != time.Second {
+				t.Fatalf("start = %v, %t", wait, ok)
 			}
 		}
-		time.Sleep(time.Second)
-		if _, _, ok := l.takeNow("a"); !ok {
-			t.Error("refused after the delay")
+		time.Sleep(time.Second) // Refused attempts did not extend it.
+		fail()
+		if _, wait, _ := l.start("a", 10); wait != 2*time.Second {
+			t.Errorf("the second delay is %v", wait)
+		}
+
+		// After the delay, successes start no new one and do not end the penalty.
+		time.Sleep(2 * time.Second)
+		for range 10 {
+			finish, _, ok := l.start("a", 10)
+			if !ok {
+				t.Fatal("a successful attempt started a new delay")
+			}
+			finish(false)
+		}
+		fail()
+		if _, wait, _ := l.start("a", 10); wait != 4*time.Second {
+			t.Errorf("the third delay is %v", wait)
+		}
+	})
+}
+
+func TestParallelAttemptsFromOneAddress(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newLimiter(2, time.Second, time.Minute)
+		var finishes []func(bool)
+		for range 5 {
+			finish, _, ok := l.start("a", 5)
+			if !ok {
+				t.Fatal("attempts in progress counted as failures")
+			}
+			finishes = append(finishes, finish)
+		}
+		if _, _, ok := l.start("a", 5); ok {
+			t.Error("more attempts than allowed run in parallel")
+		}
+		for _, finish := range finishes {
+			finish(true)
+		}
+		time.Sleep(time.Minute)
+		if _, _, ok := l.start("a", 5); !ok {
+			t.Fatal("refused after the delay")
+		}
+		if _, _, ok := l.start("a", 5); ok {
+			t.Error("a burst followed the delay")
 		}
 	})
 }
@@ -65,28 +113,20 @@ func TestRefusedAttemptsDoNotExtendTheDelay(t *testing.T) {
 func TestRefundTakesBackOneAttempt(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		l := newLimiter(2, time.Second, time.Minute)
-		for range 10 {
-			attempt, _, ok := l.takeNow("a")
-			if !ok {
-				t.Fatal("successful attempts were throttled")
-			}
-			attempt.refund()
-		}
 		for range 3 {
-			_, _, _ = l.takeNow("a")
-			time.Sleep(2 * time.Second)
+			l.take("a")
 		}
-		// Three failures, whose delay has ended.
+		time.Sleep(10 * time.Second)
 		for range 10 {
-			attempt, _, ok := l.takeNow("a")
-			if !ok {
-				t.Fatal("a successful attempt started a new delay")
+			attempt, wait := l.take("a")
+			if wait != 0 {
+				t.Fatalf("a refunded attempt started a new delay of %v", wait)
 			}
 			attempt.refund()
 		}
-		_, _, _ = l.takeNow("a")
-		if _, retryAfter, ok := l.takeNow("a"); ok || retryAfter != 4*time.Second {
-			t.Errorf("successes reset the failures: %v, %t", retryAfter, ok)
+		l.take("a")
+		if got := wait(l, "a"); got != 4*time.Second {
+			t.Errorf("refunds changed the earlier failures: wait = %v", got)
 		}
 	})
 }

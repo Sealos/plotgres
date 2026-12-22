@@ -88,6 +88,15 @@ func checkPassword(password string) error {
 	return nil
 }
 
+// checkPasswordSize is for passwords that are compared, not set. A longer one
+// cannot be right, and would only take memory while it waits.
+func checkPasswordSize(password string) error {
+	if utf8.RuneCountInString(password) > maxPasswordLength {
+		return errInvalidPassword
+	}
+	return nil
+}
+
 func insertUser(ctx context.Context, tx pgx.Tx, a account, passwordHash string) (userBody, error) {
 	rows, _ := tx.Query(ctx, `
 		INSERT INTO plotgres.users (email, name, role, password_hash) VALUES ($1, $2, $3, $4)
@@ -248,6 +257,9 @@ func (s *Service) setUserPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, err := pathID(r)
+	if err == nil && id == server.CurrentUser(r.Context()).ID {
+		err = errOwnPassword
+	}
 	if err == nil {
 		err = checkPassword(input.Password)
 	}

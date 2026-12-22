@@ -27,6 +27,8 @@ type Service struct {
 	plainHTTP bool
 	addresses *limiter
 	accounts  *limiter
+	// attempts holds one element for each attempt in progress.
+	attempts chan struct{}
 }
 
 // New returns a Service. publicOrigin is server.Options.PublicOrigin.
@@ -39,6 +41,7 @@ func New(db *pgxpool.Pool, logger *slog.Logger, publicOrigin string) *Service {
 		// People behind one address share its budget, so it is the larger one.
 		addresses: newLimiter(20, time.Second, time.Minute),
 		accounts:  newLimiter(5, 500*time.Millisecond, 8*time.Second),
+		attempts:  make(chan struct{}, parallelAttempts),
 	}
 }
 
@@ -79,6 +82,10 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request) {
 		Password string `json:"password"`
 	}
 	if !server.ReadJSON(w, r, &input) {
+		return
+	}
+	if err := checkPasswordSize(input.Password); err != nil {
+		s.fail(w, r, err)
 		return
 	}
 	email := normalizeEmail(input.Email)
@@ -181,7 +188,7 @@ func (s *Service) changePassword(w http.ResponseWriter, r *http.Request) {
 	if !server.ReadJSON(w, r, &input) {
 		return
 	}
-	if err := checkPassword(input.NewPassword); err != nil {
+	if err := errors.Join(checkPassword(input.NewPassword), checkPasswordSize(input.CurrentPassword)); err != nil {
 		s.fail(w, r, err)
 		return
 	}

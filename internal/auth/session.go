@@ -132,7 +132,8 @@ func (s *Service) Authenticate(r *http.Request) (server.User, error) {
 			return err
 		})
 		if err != nil {
-			return server.User{}, fmt.Errorf("refresh session: %w", err)
+			// The session is valid, and the next request tries again.
+			s.warn(r, "session refresh failed", slog.Any("error", err))
 		}
 	}
 	return user, nil
