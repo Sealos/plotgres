@@ -12,7 +12,8 @@ Users run arbitrary SQL. Results may be huge, queries may run forever, and SQL t
 - Run inside `BEGIN READ ONLY` with `statement_timeout`, `lock_timeout` and `idle_in_transaction_session_timeout`, then roll back and `DISCARD ALL` before reuse. A connection that cannot be reset is closed.
 - Stream rows to the browser as they arrive, up to the row and byte limits. The result says when it was truncated.
 - Cancel with PostgreSQL's own cancel protocol, on request and when the client disconnects.
-- Bound concurrent queries per connection and per user. Extra requests wait briefly, then fail with a clear message.
+- Bound concurrent queries per connection, per user and per dashboard, so opening a large dashboard does not flood the database. Extra requests wait briefly, then fail with a clear message.
+- Set `application_name` to identify Plotgres and the execution, so a database administrator can trace a query in `pg_stat_activity` back to its history entry.
 - Send values as text when JavaScript would lose precision, along with their PostgreSQL type.
 
 Plotgres does not parse SQL to decide whether it is allowed.
