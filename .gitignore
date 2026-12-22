@@ -1,0 +1,11 @@
+.DS_Store
+.env
+.claude/
+node_modules/
+dist/
+target/
+/bin/
+/tmp/
+coverage/
+test-results/
+playwright-report/
