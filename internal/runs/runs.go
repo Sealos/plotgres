@@ -361,7 +361,7 @@ func (s *Service) explain(r *http.Request, j job, statement parameters.Statement
 		log(slog.LevelWarn, "connection refused", err)
 		return simple("connection_refused", "Plotgres refuses to use this connection because of what its database user can do. An administrator can test it to see why.")
 	}
-	if known := connections.Failure(err); known != nil {
+	if known := connections.FailureFor(server.CurrentUser(r.Context()), err); known != nil {
 		if cause := errors.Unwrap(err); cause != nil {
 			log(slog.LevelWarn, "data server failed", cause)
 		}

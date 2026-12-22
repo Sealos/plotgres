@@ -2,34 +2,42 @@ package pgdial
 
 import (
 	"encoding/binary"
+	"fmt"
 	"net/netip"
-	"slices"
+)
+
+// The kinds of addresses that are refused, for people.
+const (
+	unspecified = "an unspecified address, which means the machine itself"
+	linkLocal   = "a link-local address, where cloud providers keep credentials"
+	multicast   = "a multicast or broadcast address, which cannot be one database"
+	metadata    = "an address where a cloud provider keeps credentials or other services"
 )
 
 // refusedNetworks can never hold a database, but do hold services that trust
 // every caller on the machine, above all the credentials of cloud providers.
-var refusedNetworks = parsePrefixes(
-	"0.0.0.0/8", "::/128", // unspecified, which connects to this machine
-	"169.254.0.0/16", "fe80::/10", // link-local, including most metadata services
-	"224.0.0.0/4", "255.255.255.255/32", "ff00::/8", // multicast and broadcast
-	"100.100.100.200/32", // Alibaba Cloud metadata
-	"168.63.129.16/32",   // Azure platform services
-	"192.0.0.192/32",     // Oracle Cloud Classic metadata
-	"fd00:ec2::/32",      // AWS metadata and container credentials
-	"fd20:ce::254/128",   // Google Cloud metadata
-	"fd00:42::42/128",    // Scaleway metadata
-)
-
-func parsePrefixes(values ...string) []netip.Prefix {
-	prefixes := make([]netip.Prefix, len(values))
-	for i, value := range values {
-		prefixes[i] = netip.MustParsePrefix(value)
-	}
-	return prefixes
+var refusedNetworks = []struct {
+	netip.Prefix
+	kind string
+}{
+	// Linux connects to this machine for 0.0.0.0. See thisNetwork for the rest of 0.0.0.0/8.
+	{netip.MustParsePrefix("0.0.0.0/32"), unspecified},
+	{netip.MustParsePrefix("::/128"), unspecified},
+	{netip.MustParsePrefix("169.254.0.0/16"), linkLocal}, // most metadata services
+	{netip.MustParsePrefix("fe80::/10"), linkLocal},
+	{netip.MustParsePrefix("224.0.0.0/4"), multicast},
+	{netip.MustParsePrefix("255.255.255.255/32"), multicast},
+	{netip.MustParsePrefix("ff00::/8"), multicast},
+	{netip.MustParsePrefix("100.100.100.200/32"), metadata}, // Alibaba Cloud
+	{netip.MustParsePrefix("168.63.129.16/32"), metadata},   // Azure platform services
+	{netip.MustParsePrefix("192.0.0.192/32"), metadata},     // Oracle Cloud Classic
+	{netip.MustParsePrefix("fd00:ec2::/32"), metadata},      // AWS, also container credentials
+	{netip.MustParsePrefix("fd20:ce::254/128"), metadata},   // Google Cloud
+	{netip.MustParsePrefix("fd00:42::42/128"), metadata},    // Scaleway
 }
 
-// refused reports whether address, or an IPv4 address it stands for, is one that
-// no configuration can allow.
+// alwaysRefused returns the kind of address if it, or an IPv4 address it stands
+// for, is one that no configuration can allow. Otherwise it returns nothing.
 //
 // An address can stand for several IPv4 addresses, of which only the gateway
 // knows the right one. Then any that would be dangerous to reach refuses it:
@@ -38,28 +46,42 @@ func parsePrefixes(values ...string) []netip.Prefix {
 // hold a database prove only that the guess is wrong, so they refuse the address
 // if there is no better guess. Apart from multicast, that is 0.0.0.0/8: a place
 // that is not used holds zeros, so every address has such guesses.
-func refused(address netip.Addr) bool {
-	if inRefusedNetwork(address.WithZone("").Unmap()) {
-		return true
+func alwaysRefused(address netip.Addr) (kind string) {
+	if kind := refusedKind(address.WithZone("").Unmap()); kind != "" {
+		return kind
 	}
 	forms := embeddedIPv4(address)
 	useless := 0
 	for _, form := range forms {
+		kind := refusedKind(form)
 		switch {
 		case thisNetwork.Contains(form), form.IsMulticast(), form == broadcast:
 			useless++
-		case form.IsLoopback(), inRefusedNetwork(form):
-			return true
+		case form.IsLoopback():
+			return fmt.Sprintf("an address that can stand for %s, the gateway itself", form)
+		case kind != "":
+			return fmt.Sprintf("an address that can stand for %s, %s", form, kind)
 		}
 	}
-	return useless > 0 && useless == len(forms)
+	if useless > 0 && useless == len(forms) {
+		return "an address that stands for an IPv4 address which cannot be a database"
+	}
+	return ""
 }
 
-func inRefusedNetwork(address netip.Addr) bool {
-	return slices.ContainsFunc(refusedNetworks, func(n netip.Prefix) bool { return n.Contains(address) })
+func refusedKind(address netip.Addr) string {
+	for _, network := range refusedNetworks {
+		if network.Contains(address) {
+			return network.kind
+		}
+	}
+	return ""
 }
 
 var (
+	// thisNetwork is reserved, and only software on the same computer uses it. OrbStack
+	// gives such an address to host.docker.internal. Since version 5.3, Linux treats
+	// all of it as ordinary addresses, except 0.0.0.0.
 	thisNetwork    = netip.MustParsePrefix("0.0.0.0/8")
 	broadcast      = netip.MustParseAddr("255.255.255.255")
 	ipv4Compatible = netip.MustParsePrefix("::/96")

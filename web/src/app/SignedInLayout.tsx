@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Outlet, ScrollRestoration, useLocation, useMatches, useNavigate } from "react-router";
 
+import { toApiError } from "../api/failures";
 import type { ConnectionSummary } from "../api/types";
 import { useResource } from "../api/useResource";
 import { DashboardDialog } from "../dashboards/DashboardDialog";
@@ -8,7 +9,7 @@ import { hasDrafts } from "../session/drafts";
 import { useSession } from "../session/session";
 import { hasUnsavedPage } from "../session/unsaved";
 import { AppShell, type CreateAction } from "../shell/AppShell";
-import { ConfirmDialog, ErrorBoundary } from "../ui";
+import { ConfirmDialog, ErrorBoundary, useToast } from "../ui";
 import { ConnectionsContext } from "./connections";
 
 /** What a route can say about itself in `handle`. */
@@ -19,12 +20,16 @@ export interface RouteHandle {
 /** The shell around every screen of a signed-in person. */
 export function SignedInLayout() {
   const { user, signOut } = useSession();
+  const toast = useToast();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const workspace = useMatches().some(({ handle }) => (handle as RouteHandle | undefined)?.layout === "workspace");
   const connections = useResource<{ connections: readonly ConnectionSummary[] }>("/api/connections");
   const [dialog, setDialog] = useState<"dashboard" | "sign-out">();
   const close = () => { setDialog(undefined); };
+  const leave = () => {
+    signOut().catch((error: unknown) => { toast("error", `You are still signed in. ${toApiError(error).message}`); });
+  };
 
   // Screen readers and the keyboard follow to the new page, as if it had loaded.
   const shown = useRef(pathname);
@@ -59,7 +64,7 @@ export function SignedInLayout() {
           if (hasUnsavedPage() || hasDrafts()) {
             setDialog("sign-out");
           } else {
-            void signOut();
+            leave();
           }
         }}
       >
@@ -76,7 +81,7 @@ export function SignedInLayout() {
         onCancel={close}
         onConfirm={() => {
           close();
-          void signOut();
+          leave();
         }}
       >
         <p>Something you wrote or changed in this tab is not saved. Signing out discards it.</p>

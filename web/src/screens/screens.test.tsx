@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import type { ConnectionTest, ConnectionValues } from "./connection";
+import { type ConnectionTest, type ConnectionValues, newConnection } from "./connection";
 import { ConnectionForm } from "./ConnectionForm";
 import { SetupScreen } from "./SetupScreen";
 import { SignInScreen } from "./SignInScreen";
@@ -42,6 +42,12 @@ it("setup promises nothing about other users, whom no screen can add yet", () =>
 });
 
 describe("connection form", () => {
+  it("promises only what exists", () => {
+    render(<ConnectionForm initial={newConnection} onTest={vi.fn()} onSave={vi.fn()} onCancel={vi.fn()} />);
+    expect(screen.getByRole("option", { name: /^Explore/ }).textContent).toBe("Explore: also browse tables");
+    expect(document.body.textContent).not.toMatch(/share|build/i);
+  });
+
   const stored: ConnectionValues = {
     name: "Shop",
     host: "db.internal",

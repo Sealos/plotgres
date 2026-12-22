@@ -187,6 +187,7 @@ describe("Toasts", () => {
       <>
         <Button onClick={() => { toast("error", "First."); }}>First</Button>
         <Button onClick={() => { toast("error", "Second."); }}>Second</Button>
+        <Button onClick={() => { toast("success", "Saved."); }}>Save</Button>
         <Button onClick={() => { setOpen(true); }}>Open</Button>
         <Dialog open={open} onClose={() => { setOpen(false); }} title="Rename">
           <Button onClick={() => { toast("error", "Not renamed."); }}>Rename</Button>
@@ -250,6 +251,43 @@ describe("Toasts", () => {
     settle();
     expect(screen.getByRole("status")).toBe(region);
     expect(region.textContent).toBe("Renamed.");
+  });
+
+  const after = (milliseconds: number) => {
+    act(() => { vi.advanceTimersByTime(milliseconds); });
+  };
+  const toastOf = (text: string) => screen.queryAllByText(text).find((element) => element.closest("[popover]") !== null)?.parentElement;
+
+  it("do not stay longer because a dialog opens or closes", () => {
+    render(<ToastProvider><Example /></ToastProvider>);
+    press("Save");
+    after(4000);
+    press("Open");
+    after(1000);
+    press("Close");
+    after(900);
+    expect(toastOf("Saved.")).toBeDefined();
+    after(200);
+    expect(toastOf("Saved.")).toBeUndefined();
+  });
+
+  it("wait while the pointer or the focus is on them, and then go on", () => {
+    render(<ToastProvider><Example /></ToastProvider>);
+    press("Save");
+    after(5000);
+    const toast = toastOf("Saved.") ?? document.body;
+    fireEvent.pointerEnter(toast);
+    act(() => { within(toast).getByRole("button", { name: "Dismiss" }).focus(); });
+    after(60_000);
+    // The focus is still there.
+    fireEvent.pointerLeave(toast);
+    after(60_000);
+    expect(toastOf("Saved.")).toBeDefined();
+    act(() => { within(toast).getByRole("button", { name: "Dismiss" }).blur(); });
+    after(900);
+    expect(toastOf("Saved.")).toBeDefined();
+    after(200);
+    expect(toastOf("Saved.")).toBeUndefined();
   });
 
   it("are all announced when they arrive together, unless dismissed before", () => {
