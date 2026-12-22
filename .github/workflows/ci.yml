@@ -133,11 +133,20 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # A fix for an older version must not take over "latest".
+      - id: newest
+        run: |
+          newest=$(git ls-remote --tags --refs origin 'v*' | sed 's|.*refs/tags/||' |
+            { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -V | tail -n 1)
+          [[ $GITHUB_REF == "refs/tags/$newest" ]] && newest=true || newest=false
+          echo "release=$newest" >>"$GITHUB_OUTPUT"
       - id: metadata
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ghcr.io/sealos/plotgres
+          flavor: latest=false
           tags: |
+            type=raw,value=latest,enable=${{ steps.newest.outputs.release }}
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=edge,branch=master

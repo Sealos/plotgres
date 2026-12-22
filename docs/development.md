@@ -125,6 +125,6 @@ CI publishes images for amd64 and arm64 to `ghcr.io/sealos/plotgres`, after ever
 |---|---|
 | `latest`, `1.2.3`, `1.2` | Releases. Pushing the git tag `v1.2.3` publishes them; a tag such as `v1.2.3-rc.1` publishes only its own version. |
 | `edge` | The newest commit on `master`. It may be broken or change its database schema in ways that need a fresh database. |
-| `sha-<commit>` | One commit on `master`. |
+| `sha-<commit>` | One commit on `master`. Commits that follow each other quickly may be skipped. |
 
 Each image comes with a list of its contents and a record of how it was built.
