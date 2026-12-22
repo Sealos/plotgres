@@ -67,6 +67,16 @@ A `PUT` replaces the whole resource. Questions and dashboards send back the `ver
 
 `GET /api/connections/{id}/schema` describes the schemas, tables, columns and keys that the role of the connection can read. `internal/catalog/catalog.go` lists the fields. The first request reads them from the database, and later ones come from memory until `POST /api/connections/{id}/schema/refresh` reads them again. Both answer with the same body. Each instance has its own copy, so a refresh does not reach the others. Changed settings of the connection apply at once everywhere.
 
+## Visualizations
+
+The `visualization` of a question names columns of its result. Whether the result has them is only known after a run. What is left out has its default.
+
+- `type` is `table`, `line`, `area`, `bar`, `pie`, `scatter`, `kpi` or `pivot`. A table has no columns. Every other type needs `series`, a list of `{"column", "label", "color"}`, and all but `kpi` need `x_column`.
+- `group_column` splits the values. `combine` says what becomes of several rows for one place: `none`, `sum`, `average`, `min` or `max`.
+- `compare_column` is for `kpi`, `show_totals` for `pivot`, and `stacked` for `area` and `bar`.
+- `x_title`, `y_title`, `y_min` and `y_max` belong to the axes, `show_legend` and `show_labels` to what is drawn.
+- `number_style` is `auto`, `plain`, `compact` or `percent`, with `decimals` from 0 to 10, `number_prefix` and `number_suffix`. `date_style` is `auto`, `iso`, `short`, `long`, `month` or `year`.
+
 ## Dashboards
 
 `cards` has all cards, on a grid of 12 columns. A card with an `id` is an existing one, and what it leaves out, apart from its place, stays as it is. Its kind and its question cannot change, so `question_id` is refused. A card without one is new: `{"kind": "question", "question_id"}` or `{"kind": "text", "body"}`. Existing cards that are not in the list are removed.

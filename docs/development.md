@@ -228,7 +228,9 @@ Never use `now()` or `random()` there. Changing existing data can break tests th
 - `make dev` serves a gallery of all components with test data at `/gallery`. Production builds do not contain it. `/status` shows whether the server is ready, without signing in. To check the compiled and compressed result under the real content security policy, run `pnpm build:gallery` in `web`, then build the binary with `go build -tags webapp ./cmd/plotgres` without another `make build`.
 - `AppShell` has two layouts: `page` for lists and forms, `workspace` for screens made of panes, which get the full height and width. Lists of things to open use `ListTable`, one line each.
 - Charts and the results table are large, so import `charts/Chart` freely, but load `results/ResultsTable` with `lazy`.
-- Values from a database are untrusted text. Never build HTML from them, and do not convert numbers: use PostgreSQL's text except to place a mark in a chart.
+- Values from a database are untrusted text. Never build HTML from them, and do not convert numbers: use PostgreSQL's text except to place a mark in a chart. `charts/decimal.ts` adds them up exactly, and `charts/format.ts` writes them in the language of the browser.
+- Names decide the colours of a chart, see `charts/colors.ts`. Colours that look alike with colour vision deficiency are not given to neighbours, nor to any two of up to four series.
+- `charts/model.ts` decides what can be drawn. If a chart leaves out, combines or cannot place a value, it says so in a note.
 - One API client, created with `createApiClient`, reacts to an ended session. Requests outside it would miss that.
 - The content security policy forbids inline scripts and every other origin. Inline styles are allowed because the chart and editor libraries need them.
 - Production files are compressed during the build. The binary contains the web app only when compiled with `-tags webapp`, so Go tests do not need a web build.
