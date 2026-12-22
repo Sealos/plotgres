@@ -4,6 +4,7 @@ import type { ComposeOption } from "echarts/core";
 
 import type { ResultSet } from "../results/resultSet";
 import { type ColorSlot, isBlank, percentage, type PieChart, type Series, type SeriesChart } from "./model";
+import { edgeDistance, labelFont, line, pieShare } from "./pieLabels";
 import { buildTooltip } from "./tooltip";
 
 type AnySeries = LineSeriesOption | BarSeriesOption | ScatterSeriesOption | PieSeriesOption;
@@ -304,11 +305,13 @@ function drawSeries(chart: SeriesChart, item: Series, colors: ChartColors, many:
   }
 }
 
+/** `radius` is that of a pie with labels, see labelledRadius. Without it there are none. */
 export function pieOption(
   chart: PieChart,
   hidden: ReadonlySet<string>,
   colors: ChartColors,
   animate: boolean,
+  radius?: number,
 ): ChartOption {
   const slices = chart.slices.filter(({ key }) => !hidden.has(key));
   const total = slices.reduce((sum, slice) => sum + slice.value, 0);
@@ -330,23 +333,23 @@ export function pieOption(
     series: [
       {
         type: "pie",
-        radius: ["0%", "78%"],
+        radius: [0, radius ?? `${String(pieShare * 100)}%`],
         startAngle: 90,
         itemStyle: { borderColor: colors.surface, borderWidth: 2 },
         label: {
+          show: radius !== undefined,
           color: colors.text,
-          fontSize: 12,
+          fontSize: labelFont,
           // Not a template string: a name may contain its placeholders.
           formatter: ({ dataIndex }: { dataIndex: number }) => {
             const slice = slices[dataIndex];
             return slice === undefined ? "" : `${slice.label}\n${share(slice.value)}`;
           },
-          // At the sides, cut to the room that is there. Narrow cards have little of it.
           alignTo: "edge",
-          edgeDistance: 2,
+          edgeDistance,
           overflow: "truncate",
         },
-        labelLine: { lineStyle: { color: colors.axis } },
+        labelLine: { ...line, show: radius !== undefined, lineStyle: { color: colors.axis } },
         // Slices that are all zero would each get the same part of a full circle.
         // Without any, ECharts draws the empty circle.
         emptyCircleStyle: { color: "transparent", borderColor: colors.axis, borderWidth: 1 },

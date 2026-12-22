@@ -95,6 +95,10 @@
   overflow: auto;
 }
 
+.parameters:empty {
+  display: none;
+}
+
 .result {
   flex: 1;
   min-height: 8rem;

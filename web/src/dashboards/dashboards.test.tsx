@@ -1,12 +1,14 @@
-import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { MemoryRouter } from "react-router";
+import { createMemoryRouter, MemoryRouter, RouterProvider } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { Card, Dashboard } from "../api/types";
 import { SessionContext } from "../session/session";
 import { columnsLine, lastLine, ndjson, testQuestion, testSession } from "../test/api";
+import { ToastProvider } from "../ui";
 import { rebase, toDashboardInput, toEdited } from "./cards";
+import { DashboardEditor } from "./DashboardEditor";
 import { DashboardView } from "./DashboardView";
 import { useAutoRefresh } from "./useAutoRefresh";
 import { parallelCards, useCardRuns } from "./useCardRuns";
@@ -115,5 +117,31 @@ describe("saving a dashboard", () => {
       { ...place, kind: "question", question_id: "q1", title: "" },
       { ...place, y: 4, id: "t", title: "", body: "Only <b>paid</b> orders" },
     ]);
+  });
+});
+
+describe("editing a dashboard", () => {
+  const dashboard: Dashboard = {
+    id: "d1", name: "Sales", description: "", refresh_seconds: null, version: 1,
+    created_by: { id: "u1", name: "Ada" }, updated_at: "", cards: [text],
+  };
+  /** Browsers ask before the page is left if the event is prevented. */
+  const asks = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+  const press = (name: string) => { fireEvent.click(screen.getByRole("button", { name })); };
+
+  it("asks before it is left only if something would be lost", () => {
+    const element = <DashboardEditor dashboard={dashboard} runs={new Map()} onRun={vi.fn()} onSaved={vi.fn()} onClose={vi.fn()} />;
+    render(<ToastProvider><Signed><RouterProvider router={createMemoryRouter([{ path: "*", element }])} /></Signed></ToastProvider>);
+    const rename = (name: string) => {
+      press("Name and refresh");
+      fireEvent.input(screen.getByLabelText("Name"), { target: { value: name } });
+      press("Apply");
+    };
+    rename("Sales");
+    expect(asks()).toBe(false);
+    rename("Revenue");
+    expect(asks()).toBe(true);
+    rename("Sales");
+    expect(asks()).toBe(false);
   });
 });

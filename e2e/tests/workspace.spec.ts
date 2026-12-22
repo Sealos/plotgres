@@ -156,6 +156,27 @@ test("unsaved SQL survives a reload, and saving over someone else's version is a
   await expect(page.getByRole("link", { name: question.name, exact: true })).toBeHidden();
 });
 
+test("unsaved SQL of a question that someone deleted becomes a new question", async ({ page, library, browserErrors }) => {
+  browserErrors.expect(/status of 404/);
+  const question = await library.question(await library.connection(), "select 1 as first");
+  await page.goto(`/questions/${question.id}`);
+  await expect(page.getByText(/^1 row in/)).toBeVisible();
+  await write(page, "select 2 as mine");
+  await expect(page.getByText("Not saved")).toBeVisible();
+  await library.send("DELETE", `/api/questions/${question.id}`);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Not found" })).toBeVisible();
+  await screenshot(page, "question-deleted");
+  await page.getByRole("link", { name: "Questions", exact: true }).click();
+  await page.getByRole("region", { name: `Your unsaved SQL of ${question.name}` })
+    .getByRole("link", { name: "Continue as a new question" }).click();
+  await expect(editorOf(page)).toContainText("select 2 as mine");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("button", { name: "Save question" }).click();
+  await expect(page).toHaveURL(/\/questions\/[\da-f-]{36}$/);
+  expect(await page.evaluate(() => Object.keys(sessionStorage).filter((key) => key.startsWith("plotgres.draft")))).toEqual([]);
+});
+
 test.describe("with reduced motion", () => {
   test.use({ contextOptions: { reducedMotion: "reduce" } });
 

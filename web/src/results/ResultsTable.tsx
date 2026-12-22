@@ -119,6 +119,8 @@ function Grid({ result, label }: ResultsTableProps) {
   const [intent, setIntent] = useState<Selection>();
   const [detail, setDetail] = useState<Position>();
   const [notice, setNotice] = useState("");
+  // Until someone uses the table, nothing in it looks selected.
+  const [used, setUsed] = useState(false);
   const focusActive = useRef(false);
   const hasFocus = useRef(false);
 
@@ -220,7 +222,7 @@ function Grid({ result, label }: ResultsTableProps) {
 
   const selected: CellRange | undefined =
     selection ??
-    (active.row === headerRow
+    (active.row === headerRow || !used
       ? undefined
       : { top: active.row, bottom: active.row, left: active.column, right: active.column });
 
@@ -369,6 +371,7 @@ function Grid({ result, label }: ResultsTableProps) {
         className={styles.scroller}
         onFocus={(event) => {
           hasFocus.current = true;
+          setUsed(true);
           // Differs after rows disappeared. It must not go back when they return.
           const target = positionOf(event);
           if (target !== undefined && (target.row !== position.row || target.column !== position.column)) {
@@ -405,7 +408,8 @@ function Grid({ result, label }: ResultsTableProps) {
                     index={index}
                     start={start}
                     width={size}
-                    active={active.row === headerRow && active.column === index}
+                    tabStop={active.row === headerRow && active.column === index}
+                    marked={used}
                     onResize={(next) => {
                       resize(index, next);
                     }}
@@ -450,7 +454,7 @@ function Grid({ result, label }: ResultsTableProps) {
                     tabIndex={isActive ? 0 : -1}
                     data-row={row}
                     data-column={column}
-                    className={cx(styles.cell, isRightAligned(type) && styles.right, isActive && styles.active)}
+                    className={cx(styles.cell, isRightAligned(type) && styles.right, isActive && used && styles.active)}
                     style={{ left, width: size }}
                   >
                     <CellText value={result.value(row, column)} type={type} />
@@ -470,7 +474,7 @@ function Grid({ result, label }: ResultsTableProps) {
         <span role="status" className={styles.notice}>
           {notice !== "" ? notice : intent !== undefined && selection !== undefined && describe(intent, selection)}
         </span>
-        <Button variant="quiet" icon="expand" disabled={active.row === headerRow} onClick={() => {
+        <Button variant="quiet" icon="expand" disabled={active.row === headerRow || !used} onClick={() => {
           setDetail(active);
         }}>
           Open cell
@@ -543,12 +547,15 @@ interface HeaderCellProps {
   index: number;
   start: number;
   width: number;
-  active: boolean;
+  /** Whether it is the active cell, which Tab leads to. */
+  tabStop: boolean;
+  /** Whether the active cell is shown as such. */
+  marked: boolean;
   onResize: (width: number) => void;
   onFit: () => void;
 }
 
-function HeaderCell({ id, column, index, start, width, active, onResize, onFit }: HeaderCellProps) {
+function HeaderCell({ id, column, index, start, width, tabStop, marked, onResize, onFit }: HeaderCellProps) {
   const drag = useRef<{ x: number; width: number }>(undefined);
   const { name, type } = column;
   return (
@@ -556,11 +563,11 @@ function HeaderCell({ id, column, index, start, width, active, onResize, onFit }
       id={id}
       role="columnheader"
       aria-colindex={index + 2}
-      tabIndex={active ? 0 : -1}
+      tabIndex={tabStop ? 0 : -1}
       data-row={headerRow}
       data-column={index}
       title={name}
-      className={cx(styles.heading, isRightAligned(type) && styles.right, active && styles.active)}
+      className={cx(styles.heading, isRightAligned(type) && styles.right, tabStop && marked && styles.active)}
       style={{ left: start, width }}
     >
       <span className={styles.name}>{name === "" ? `Column ${String(index + 1)}` : name}</span>

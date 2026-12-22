@@ -57,6 +57,8 @@ export default defineConfig({
     include: ["src/**/*.test.{ts,tsx}"],
     // Style sheets are empty in tests, except where their text is what is tested.
     css: { include: /\?raw$/ },
+    // Only stops what hangs. Loading the editor alone can take seconds on a busy machine.
+    testTimeout: 60_000,
     restoreMocks: true,
     unstubGlobals: true,
   },

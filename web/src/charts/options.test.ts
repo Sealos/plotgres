@@ -5,6 +5,7 @@ import { daily } from "../gallery/data";
 import { type ResultSet, resultFromColumns } from "../results/resultSet";
 import { type ChartSpec, prepareChart, type SeriesChart } from "./model";
 import { type ChartColors, furthestFromMean, numberAxis, pieOption, seriesOption } from "./options";
+import { labelledRadius } from "./pieLabels";
 
 const colors: ChartColors = {
   series: { 1: "red", 2: "blue", 3: "green", 4: "x", 5: "x", 6: "x", 7: "x", 8: "x", other: "gray" },
@@ -22,7 +23,7 @@ function optionFor(result: ResultSet, spec: ChartSpec, hidden = new Set<string>(
     throw new Error(`The chart is ${prepared.state}`);
   }
   return prepared.chart.type === "pie"
-    ? pieOption(prepared.chart, hidden, colors, false)
+    ? pieOption(prepared.chart, hidden, colors, false, 100)
     : seriesOption(prepared.chart, result, hidden, colors, 400, false);
 }
 
@@ -163,4 +164,37 @@ it("leaves out dates that would be cut, but shortens names", () => {
   };
   expect(labelsOf(["2026-01-01", "2026-02-01", "2026-03-01", "2026-04-01", "2026-05-01", "2026-06-01"]).interval).toBeUndefined();
   expect(labelsOf(["Kitchen", "Storage", "Garden", "Furniture", "Lighting", "Office"]).interval).toBe(0);
+});
+
+describe("the names of slices", () => {
+  const pie = (names: readonly string[]) => {
+    const result = resultFromColumns([{ name: "name", type: "text" }, { name: "n", type: "integer" }], [names, names.map(() => "1")]);
+    const prepared = prepareChart(result, { type: "pie", x: "name", series: [{ column: "n" }] });
+    if (prepared.state !== "ready" || prepared.chart.type !== "pie") {
+      throw new Error("There is no pie");
+    }
+    return prepared.chart;
+  };
+  const categories = pie(["Kitchen", "Storage", "Garden", "Furniture", "Lighting", "Office", "Travel"]);
+
+  it("stand beside a pie that leaves enough room for the longest one", () => {
+    const radius = labelledRadius(categories, 380, 290) ?? 0;
+    expect(radius).toBeGreaterThan(90);
+    // Nothing is wider than what is left at the narrowest place.
+    expect(380 / 2 - radius).toBeGreaterThan(75);
+    expect(labelledRadius(categories, 1000, 400)).toBeCloseTo(156);
+  });
+
+  it("do not fit a narrow or a low card, or if one is long", () => {
+    expect(labelledRadius(categories, 200, 290)).toBeUndefined();
+    expect(labelledRadius(categories, 380, 100)).toBeUndefined();
+    expect(labelledRadius(pie(["Kitchen", "Everything that is needed to work in a garden"]), 380, 290)).toBeUndefined();
+    expect(labelledRadius(pie(["キッチンと食卓の道具", "b"]), 300, 290)).toBeUndefined();
+  });
+
+  it("are not drawn if they do not fit", () => {
+    const labelOf = (radius?: number) => seriesOf(pieOption(categories, new Set(), colors, false, radius))[0]?.label;
+    expect(labelOf(100)).toMatchObject({ show: true });
+    expect(labelOf()).toMatchObject({ show: false });
+  });
 });

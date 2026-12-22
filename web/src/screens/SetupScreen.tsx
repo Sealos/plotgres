@@ -20,7 +20,7 @@ export function SetupScreen({ onSubmit, pending = false, errors }: SetupScreenPr
   return (
     <EntryLayout
       title="Set up Plotgres"
-      description="Create the first administrator. You can add other users afterwards."
+      description="Create the first administrator, who connects databases to Plotgres."
     >
       <Form
         pending={pending}

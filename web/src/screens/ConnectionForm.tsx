@@ -74,8 +74,8 @@ function readValues(values: FormData, initial: ConnectionValues, passwordStored:
     port: number("port"),
     database: text("database"),
     username: text("username"),
-    // An empty text would remove the stored one.
-    password: password === "" && passwordStored ? null : password,
+    // An empty text removes the stored one, which must not happen by leaving the field empty.
+    password: values.has("removePassword") ? "" : password === "" && passwordStored ? null : password,
     tlsMode,
     // The stored text if it is the same: the server compares it with the one that
     // the password is bound to.
@@ -143,6 +143,7 @@ export function ConnectionForm({
   const [tlsMode, setTlsMode] = useState(initial.tlsMode);
   const [changedSinceTest, setChangedSinceTest] = useState(false);
   const passwordStored = editing === "with-password";
+  const [removesPassword, setRemovesPassword] = useState(false);
   const testing = test?.state === "running";
   const outcome = useRef<HTMLDivElement>(null);
 
@@ -196,8 +197,18 @@ export function ConnectionForm({
             name="password"
             label="Password"
             autoComplete="new-password"
+            disabled={removesPassword}
             {...(passwordStored ? { hint: "Leave it empty to keep the current one." } : { optional: true })}
           />
+          {passwordStored && (
+            <Checkbox
+              name="removePassword"
+              label="Remove the stored password"
+              checked={removesPassword}
+              onChange={(event) => { setRemovesPassword(event.target.checked); }}
+              hint="For a database that lets this user in without one."
+            />
+          )}
         </Section>
 
         <Section title="Encryption" description="How Plotgres and the database protect what they send each other.">

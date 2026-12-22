@@ -2,7 +2,7 @@ import { lazy, type ReactNode, Suspense, useEffect, useState, useSyncExternalSto
 import { flushSync } from "react-dom";
 
 import type { ResultSet } from "../results/resultSet";
-import { Button, cx, EmptyState, ErrorState, IconButton, LoadingState, Splitter, Tabs } from "../ui";
+import { Badge, Button, cx, EmptyState, ErrorState, IconButton, LoadingState, Splitter, Tabs } from "../ui";
 import { type Execution, formatDuration, type QueryError, rowsText } from "./execution";
 import styles from "./QuestionWorkspace.module.css";
 import { defaultSizes, usePaneSizes } from "./usePaneSizes";
@@ -29,6 +29,8 @@ export interface QuestionWorkspaceProps {
   actions?: ReactNode;
 
   execution: Execution;
+  /** The rows were asked for with other values than those that the parameters have now. */
+  outdated?: boolean;
   runLabel?: string;
   onRun: () => void;
   onCancel: () => void;
@@ -66,6 +68,7 @@ export function QuestionWorkspace({
   parameters,
   actions,
   execution,
+  outdated = false,
   runLabel = "Run",
   onRun,
   onCancel,
@@ -182,7 +185,7 @@ export function QuestionWorkspace({
               label="Result"
               selected={shown}
               onSelect={onViewChange}
-              aside={<Status execution={execution} />}
+              aside={<Status execution={execution} outdated={outdated} />}
               tabs={[
                 {
                   id: "table",
@@ -246,7 +249,7 @@ function Failure({ error, action }: { error: QueryError; action: ReactNode }) {
   );
 }
 
-function Status({ execution }: { execution: Execution }) {
+function Status({ execution, outdated }: { execution: Execution; outdated: boolean }) {
   let text = "";
   if (execution.state === "succeeded") {
     text = `${rowsText(execution.result)} in ${formatDuration(execution.duration)}`;
@@ -265,6 +268,7 @@ function Status({ execution }: { execution: Execution }) {
       )}
       <span role="status">
         {execution.state === "running" ? <span className="visually-hidden">Running the query</span> : text}
+        {outdated && "result" in execution && <> <Badge tone="warning">Rows of earlier values</Badge></>}
       </span>
     </div>
   );

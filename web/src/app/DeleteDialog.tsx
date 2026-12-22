@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 
 import { describeError } from "../api/failures";
 import { useSession } from "../session/session";
@@ -20,8 +20,12 @@ export function DeleteDialog({ item, kind, onClose, onDeleted, children }: Delet
   const toast = useToast();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
+  /** What the open dialog waits for. Closing it does not stop the server, but its answer is no longer about the dialog. */
+  const running = useRef<symbol>(undefined);
 
   const close = () => {
+    running.current = undefined;
+    setPending(false);
     setError(undefined);
     onClose();
   };
@@ -30,16 +34,22 @@ export function DeleteDialog({ item, kind, onClose, onDeleted, children }: Delet
     if (item === undefined) {
       return;
     }
+    const attempt = Symbol("deletion");
+    const isCurrent = () => running.current === attempt;
+    running.current = attempt;
     setPending(true);
     try {
       await api.request(item.path, { method: "DELETE" });
-      close();
+      if (isCurrent()) {
+        close();
+      }
       toast("success", `${item.name} was deleted.`);
       onDeleted();
     } catch (failure) {
-      setError(describeError(failure));
-    } finally {
-      setPending(false);
+      if (isCurrent()) {
+        setError(describeError(failure));
+        setPending(false);
+      }
     }
   }
 

@@ -111,9 +111,17 @@ export function SessionGate({ children }: { children: ReactNode }) {
           if (current.id !== user.id) {
             clearDrafts(current.id);
           }
-          if (current.id !== user.id || current.role !== user.role || current.name !== user.name || current.email !== user.email) {
-            setStatus((before) => (before.state === "signed-in" ? { ...before, user: current, ended: false } : before));
-          }
+          const same =
+            current.id === user.id && current.role === user.role && current.name === user.name && current.email === user.email;
+          setStatus((before) => {
+            // Another user object means that something newer is known, such as a name just saved.
+            if (before.state !== "signed-in" || before.user !== user || (same && !before.ended)) {
+              return before;
+            }
+            // Someone signed in again in another tab, so what failed is worth repeating here too.
+            const renewals = before.renewals + (before.ended ? 1 : 0);
+            return { ...before, user: same ? before.user : current, renewals, ended: false };
+          });
         },
         () => {
           // An ended session was reported to the client. Anything else will show when it matters.

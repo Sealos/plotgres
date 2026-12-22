@@ -18,6 +18,9 @@ export interface Draft {
   version?: number | undefined;
 }
 
+/** Under which the draft of a new question is kept. Others have the id of their question. */
+export const newDraftName = "new";
+
 export const emptyDraft: Draft = {
   connectionId: "",
   name: "",

@@ -35,6 +35,16 @@ export function hasDrafts(): boolean {
   }
 }
 
+/** The names of the drafts of a user. */
+export function draftNames(userId: string): string[] {
+  try {
+    const start = keyOf(userId, "");
+    return Object.keys(sessionStorage).filter((key) => key.startsWith(start)).map((key) => key.slice(start.length));
+  } catch {
+    return [];
+  }
+}
+
 /** Forgets every draft, except those of one user. */
 export function clearDrafts(exceptUserId?: string) {
   try {

@@ -140,3 +140,13 @@ export function resolveParameters(
     ? { ok: false, problems: Object.fromEntries(problems) }
     : { ok: true, values: Object.fromEntries(values) };
 }
+
+/** Whether these are the values that were sent before, for the parameters of that query. */
+export function areSent(
+  declarations: readonly ParameterDeclaration[],
+  input: ParameterInput,
+  sent: Readonly<Record<string, string | null>>,
+): boolean {
+  const resolved = resolveParameters(declarations, input);
+  return resolved.ok && Object.entries(resolved.values).every(([name, value]) => sent[name] === value);
+}

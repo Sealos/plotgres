@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router";
 
-import type { ConnectionDetails, ConnectionSummary } from "../api/types";
+import { type ConnectionSummary, hasDetails } from "../api/types";
 import { useConnections } from "../app/connections";
 import { DeleteDialog } from "../app/DeleteDialog";
 import { LinkButton } from "../app/LinkButton";
@@ -37,16 +37,14 @@ export function ConnectionsPage() {
         nameColumn,
         {
           header: "Database",
-          cell: (connection) => {
-            const { host, port, database } = connection as ConnectionDetails;
-            return <code>{`${host}:${String(port)}/${database}`}</code>;
-          },
+          cell: (connection) =>
+            hasDetails(connection) && <code>{`${connection.host}:${String(connection.port)}/${connection.database}`}</code>,
           wideOnly: true,
         },
-        { header: "User", cell: (connection) => <code>{(connection as ConnectionDetails).username}</code>, wideOnly: true },
+        { header: "User", cell: (connection) => hasDetails(connection) && <code>{connection.username}</code>, wideOnly: true },
         {
           header: "Default access",
-          cell: (connection) => <Badge>{accessNames[(connection as ConnectionDetails).default_access]}</Badge>,
+          cell: (connection) => hasDetails(connection) && <Badge>{accessNames[connection.default_access]}</Badge>,
           wideOnly: true,
         },
         writeColumn,

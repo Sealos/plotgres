@@ -55,6 +55,25 @@ func TestBorrowReplacesADeadSession(t *testing.T) {
 	}
 }
 
+func TestBorrowDoesNotStartAgainAfterTheTimeout(t *testing.T) {
+	t.Parallel()
+	d, m := newDatabase(t), newManager(t, nil)
+	// Only with a session that was idle could it be worth another attempt.
+	value(t, m, d.request("SELECT 1"))
+	d.conn.StatementTimeout = 100 * time.Millisecond
+	calls := 0
+	err := m.Borrow(t.Context(), d.conn, func(ctx context.Context, pg *pgconn.PgConn) error {
+		calls++
+		// The session is lost if the server does not even answer the cancel request.
+		<-ctx.Done()
+		_ = pg.Close(ctx)
+		return ctx.Err()
+	})
+	if !errors.Is(err, ErrTimedOut) || calls != 1 {
+		t.Errorf("%d calls, %v; want one that times out", calls, err)
+	}
+}
+
 func TestBorrowEnds(t *testing.T) {
 	t.Parallel()
 	d, m := newDatabase(t), newManager(t, func(o *Options) { o.Wait = 50 * time.Millisecond })

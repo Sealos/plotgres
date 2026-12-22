@@ -81,6 +81,9 @@ export interface ConnectionDetails extends ConnectionSummary, ConnectionSettings
   has_password: boolean;
 }
 
+/** Which of the two the server sent depends on the role it knew, not on the one that this page knows. */
+export const hasDetails = (connection: ConnectionSummary): connection is ConnectionDetails => "has_password" in connection;
+
 export interface Grant {
   user_id: string;
   name: string;

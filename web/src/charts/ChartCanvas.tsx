@@ -50,10 +50,12 @@ interface ChartCanvasProps {
   chart: SeriesChart | PieChart;
   result: ResultSet;
   hidden: ReadonlySet<string>;
+  /** Of a pie that has labels. */
+  radius?: number | undefined;
 }
 
 /** The part of a chart that needs ECharts. Only Chart.tsx imports it, lazily. */
-export default function ChartCanvas({ chart, result, hidden }: ChartCanvasProps) {
+export default function ChartCanvas({ chart, result, hidden, radius }: ChartCanvasProps) {
   const container = useRef<HTMLDivElement>(null);
   const instance = useRef<EChartsType>(undefined);
   const drawn = useRef<SeriesChart | PieChart>(undefined);
@@ -88,11 +90,11 @@ export default function ChartCanvas({ chart, result, hidden }: ChartCanvasProps)
     const animate = drawn.current !== chart && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const option =
       chart.type === "pie"
-        ? pieOption(chart, hidden, colors, animate)
+        ? pieOption(chart, hidden, colors, animate, radius)
         : seriesOption(chart, result, hidden, colors, width, animate);
     instance.current?.setOption(option, { notMerge: true });
     drawn.current = chart;
-  }, [chart, result, hidden, theme, width]);
+  }, [chart, result, hidden, radius, theme, width]);
 
   return <div ref={container} role="img" aria-label={describeChart(chart, hidden)} className={styles.canvas} />;
 }
