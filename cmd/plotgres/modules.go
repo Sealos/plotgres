@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/Sealos/plotgres/internal/auth"
+	"github.com/Sealos/plotgres/internal/catalog"
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/connections"
 	"github.com/Sealos/plotgres/internal/dashboards"
@@ -28,6 +29,7 @@ type modules struct {
 	questions      *questions.Service
 	dashboards     *dashboards.Service
 	runs           *runs.Service
+	catalog        *catalog.Service
 }
 
 func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (*modules, error) {
@@ -52,11 +54,13 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 	m.runs = runs.New(db, logger, m.connections, queries, runs.ExportLimits{
 		Rows: int64(cfg.ExportRows), Bytes: int64(cfg.ExportMegabytes) * bytesPerMegabyte,
 	})
+	m.catalog = catalog.New(db, logger, m.connections, queries)
 	return m, nil
 }
 
 func (m *modules) routes() []server.Route {
-	return slices.Concat(m.authentication.Routes(), m.connections.Routes(), m.questions.Routes(), m.dashboards.Routes(), m.runs.Routes())
+	return slices.Concat(m.authentication.Routes(), m.connections.Routes(), m.questions.Routes(), m.dashboards.Routes(), m.runs.Routes(),
+		m.catalog.Routes())
 }
 
 // background does the regular work of the modules until ctx ends.

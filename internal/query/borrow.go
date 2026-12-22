@@ -1,0 +1,77 @@
+package query
+
+import (
+	"context"
+	"crypto/rand"
+
+	"github.com/jackc/pgx/v5/pgconn"
+)
+
+// Borrow lends a session to Plotgres itself, for example to describe the
+// database. Unlike Execute it does not protect the session: use must send only
+// statements of Plotgres, never SQL that a person wrote, and end its own
+// transaction. It must only read, because it is called again if a session that
+// was idle turns out to be dead.
+//
+// The session counts within the limits of the connection. Its statement timeout
+// bounds the whole call. The error is one of those of Execute.
+func (m *Manager) Borrow(ctx context.Context, c Connection, use func(context.Context, *pgconn.PgConn) error) error {
+	if err := c.validate(); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	end, err := m.start("borrow "+rand.Text(), &execution{cancel: cancel})
+	if err != nil {
+		return err
+	}
+	defer end()
+	release, err := m.limits.acquire(ctx, m.options.Wait, []demand{
+		{limitKey{LimitConnection, c.ID}, c.MaxConnections},
+		{limitKey{LimitTotal, ""}, m.options.MaxTotal},
+	})
+	if err != nil {
+		return waitError(ctx, err)
+	}
+	defer release()
+
+	for fresh := false; ; fresh = true {
+		session, err := m.pools.get(ctx, c, fresh)
+		if err != nil {
+			return classifySetup(ctx, err)
+		}
+		dead, err := m.lend(ctx, c, session, use)
+		if err == nil || !session.reused || !dead || ctx.Err() != nil {
+			return err
+		}
+	}
+}
+
+// lend calls use with a session and returns the session to its pool. dead means
+// that the session was lost.
+func (m *Manager) lend(ctx context.Context, c Connection, session *conn, use func(context.Context, *pgconn.PgConn) error) (dead bool, err error) {
+	usable := false
+	// Also after a panic in use.
+	defer func() { m.pools.put(session, usable) }()
+	limited, stop := context.WithTimeoutCause(ctx, c.StatementTimeout, errDeadline)
+	defer stop()
+	settle := abandonLater(limited, session.pg)
+	settled := false
+	defer func() {
+		if !settled {
+			settle()
+		}
+	}()
+
+	session.input.statusBytes = 0
+	// An earlier query of this session can have left a lower limit.
+	session.pg.Frontend().SetMaxBodyLen(maxRowSize + messageOverhead)
+	if err = use(limited, session.pg); err != nil {
+		err = classify(limited, err)
+	}
+	dead = session.pg.IsClosed()
+	usable = session.reset()
+	settled = true
+	usable = settle() && usable
+	return dead, err
+}

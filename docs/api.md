@@ -13,6 +13,7 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `POST /api/connections/test`, `POST /api/connections/{id}/test` | administrator | |
 | `GET /api/connections/{id}/grants`, `PUT` and `DELETE /api/connections/{id}/grants/{user_id}` | administrator | |
 | `POST /api/connections/{id}/run`, `POST /api/connections/{id}/export` | editor | `sql` |
+| `GET /api/connections/{id}/schema`, `POST /api/connections/{id}/schema/refresh` | editor | `explore` |
 | `GET /api/questions`, `GET /api/questions/{id}` | any | `view` |
 | `POST /api/questions`, `PUT` and `DELETE /api/questions/{id}` | editor | `sql` |
 | `POST /api/questions/{id}/run`, `POST /api/questions/{id}/export` | any | `view` |
@@ -33,6 +34,10 @@ A `PUT` replaces the whole resource. Questions and dashboards send back the `ver
 - Each administrator can test 20 connections a minute.
 - Everyone else sees only `id`, `name` and `access`.
 - A changed grant or setting applies to the next request. Queries that were already accepted finish with the access they started with.
+
+## Schema
+
+`GET /api/connections/{id}/schema` describes the schemas, tables, columns and keys that the role of the connection can read. `internal/catalog/catalog.go` lists the fields. The first request reads them from the database, and later ones come from memory until `POST /api/connections/{id}/schema/refresh` reads them again. Both answer with the same body. Each instance has its own copy, so a refresh does not reach the others. Changed settings of the connection apply at once everywhere.
 
 ## Dashboards
 

@@ -65,6 +65,8 @@ var policies = map[string]policy{
 	"DELETE /api/connections/{id}/grants/{user_id}": {server.Administrator, "", 204, at("/api/connections/{connection}/grants/{user}", nil)},
 	"POST /api/connections/{id}/run":                {server.Editor, access.SQL, 200, at("/api/connections/{connection}/run", object{"sql": "SELECT 1"})},
 	"POST /api/connections/{id}/export":             {server.Editor, access.SQL, 200, at("/api/connections/{connection}/export", object{"sql": "SELECT 1"})},
+	"GET /api/connections/{id}/schema":              {server.Editor, access.Explore, 200, at("/api/connections/{connection}/schema", nil)},
+	"POST /api/connections/{id}/schema/refresh":     {server.Editor, access.Explore, 200, at("/api/connections/{connection}/schema/refresh", nil)},
 	"GET /api/questions":                            {server.SignedIn, "", 200, at("/api/questions", nil)},
 	"GET /api/questions/{id}":                       {server.SignedIn, access.View, 200, at("/api/questions/{question}", nil)},
 	"DELETE /api/questions/{id}":                    {server.Editor, access.SQL, 204, at("/api/questions/{question}", nil)},
@@ -198,6 +200,7 @@ func TestHiddenLooksMissing(t *testing.T) {
 	for _, test := range []struct{ method, path, hidden string }{
 		{"GET", "/api/connections/ID", s.connection},
 		{"POST", "/api/connections/ID/run", s.connection},
+		{"GET", "/api/connections/ID/schema", s.connection},
 		{"GET", "/api/questions/ID", s.question},
 		{"PUT", "/api/questions/ID", s.question},
 		{"DELETE", "/api/questions/ID", s.question},
