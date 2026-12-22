@@ -1,0 +1,150 @@
+// Package pgdial opens connections to the PostgreSQL servers that administrators
+// enter. It decides which addresses may be contacted and how TLS is verified.
+package pgdial
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"net/netip"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
+)
+
+const (
+	attemptTimeout  = 10 * time.Second
+	applicationName = "plotgres"
+	// maxMessageSize keeps a hostile server from filling the memory. Whoever runs
+	// queries sets their own limit.
+	maxMessageSize = 1 << 20
+)
+
+// Dialer applies the outbound policy.
+type Dialer struct {
+	names    []string
+	networks []netip.Prefix
+	lookup   func(ctx context.Context, host string) ([]netip.Addr, error)
+	dial     func(ctx context.Context, network, address string) (net.Conn, error)
+}
+
+// NewDialer restricts destinations to exact host names and to networks. Without
+// either, it allows every address except those that are always refused.
+func NewDialer(names []string, networks []netip.Prefix) *Dialer {
+	d := &Dialer{
+		networks: networks,
+		lookup: func(ctx context.Context, host string) ([]netip.Addr, error) {
+			return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+		},
+		dial: (&net.Dialer{KeepAliveConfig: net.KeepAliveConfig{
+			// Finds a server that vanished before the next user waits for it.
+			Enable: true, Idle: 15 * time.Second, Interval: 5 * time.Second, Count: 3,
+		}}).DialContext,
+	}
+	for _, name := range names {
+		d.names = append(d.names, normalizeHost(name))
+	}
+	return d
+}
+
+func normalizeHost(host string) string { return strings.ToLower(strings.TrimSuffix(host, ".")) }
+
+// check returns an error unless address may be contacted for host.
+func (d *Dialer) check(host string, address netip.Addr) error {
+	if refused(address) {
+		return &Error{Category: NotAllowed, err: fmt.Errorf("address %s is always refused", address)}
+	}
+	if len(d.names) == 0 && len(d.networks) == 0 || slices.Contains(d.names, normalizeHost(host)) {
+		return nil
+	}
+	address = address.WithZone("").Unmap()
+	if slices.ContainsFunc(d.networks, func(n netip.Prefix) bool { return n.Contains(address) }) {
+		return nil
+	}
+	return &Error{Category: NotAllowed, err: fmt.Errorf("address %s is not in the list of allowed hosts", address)}
+}
+
+// resolve returns the addresses of host. One bad address refuses them all,
+// because no sound name points to such an address.
+func (d *Dialer) resolve(ctx context.Context, host string) ([]string, error) {
+	addresses := make([]netip.Addr, 1)
+	var err error
+	if addresses[0], err = netip.ParseAddr(host); err != nil {
+		if addresses, err = d.lookup(ctx, host); err != nil {
+			return nil, &Error{Category: NameResolution, err: err}
+		}
+	}
+	checked := make([]string, len(addresses))
+	for i, address := range addresses {
+		if err := d.check(host, address); err != nil {
+			return nil, err
+		}
+		checked[i] = address.Unmap().String()
+	}
+	if len(checked) == 0 {
+		return nil, &Error{Category: NameResolution, err: errors.New("the name has no address")}
+	}
+	return checked, nil
+}
+
+// Config returns the settings for pgconn. pgconn also uses them to send cancel
+// requests, which therefore follow the same policy and TLS verification.
+func (d *Dialer) Config(target Target) (*pgconn.Config, error) {
+	if err := target.Validate(); err != nil {
+		return nil, err
+	}
+	tlsConfig, err := target.tlsConfig()
+	if err != nil {
+		return nil, err
+	}
+
+	// pgconn accepts only a configuration that its parser made, and the parser
+	// reads PG* variables and files in the home directory. Naming every setting
+	// keeps it from failing on them. Afterwards every field is replaced.
+	parsed, err := pgconn.ParseConfig("host=localhost port=5432 user=x password=x database=x sslmode=disable " +
+		"sslcert='' sslkey='' sslrootcert='' sslcertmode=disable sslnegotiation=postgres connect_timeout=1 " +
+		"target_session_attrs=any min_protocol_version=3.0 max_protocol_version=3.0 channel_binding=prefer require_auth=''")
+	if err != nil {
+		return nil, InvalidError("the environment of the server has PostgreSQL client settings that cannot be read, such as PGSERVICE; remove them")
+	}
+	parsed.Host = target.Host
+	parsed.Port = target.Port
+	parsed.Database = target.Database
+	parsed.User = target.Username
+	parsed.Password = string(target.Password.Reveal())
+	parsed.TLSConfig = tlsConfig
+	parsed.Fallbacks = nil
+	parsed.ConnectTimeout = attemptTimeout
+	parsed.MaxProtocolMessageBodyLen = maxMessageSize
+	parsed.KerberosSrvName = ""
+	parsed.KerberosSpn = ""
+	parsed.ValidateConnect = nil
+	// Only settings that connection poolers such as PgBouncer accept at startup.
+	parsed.RuntimeParams = map[string]string{"application_name": applicationName, "client_encoding": "UTF8"}
+
+	parsed.LookupFunc = d.resolve
+	parsed.DialFunc = func(ctx context.Context, network, address string) (net.Conn, error) {
+		// The address comes from resolve, or from an open connection when
+		// cancelling. Checking again means that no other path can lead here.
+		checked, err := netip.ParseAddrPort(address)
+		if err != nil {
+			return nil, &Error{Category: NotAllowed, err: errors.New("only checked addresses can be dialled")}
+		}
+		if err := d.check(target.Host, checked.Addr()); err != nil {
+			return nil, err
+		}
+		return d.dial(ctx, network, address)
+	}
+	parsed.AfterNetConnect = handshake
+	parsed.OnPgError = func(_ *pgconn.PgConn, err *pgconn.PgError) bool { return !Fatal(err) }
+	return parsed, nil
+}
+
+// Fatal reports whether the server ends the session after this error. pgconn's
+// own test uses the severity in the language of the server.
+func Fatal(err *pgconn.PgError) bool {
+	return err.SeverityUnlocalized == "FATAL" || err.SeverityUnlocalized == "PANIC"
+}

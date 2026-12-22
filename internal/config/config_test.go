@@ -104,31 +104,78 @@ func TestLoadEncryptionKeyFile(t *testing.T) {
 	}
 }
 
+func TestLoadPreviousEncryptionKeys(t *testing.T) {
+	other := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{8}, 32))
+	path := filepath.Join(t.TempDir(), "keys")
+	if err := os.WriteFile(path, []byte(testKey+",\n"+other+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, value := range map[string]string{
+		"PLOTGRES_PREVIOUS_ENCRYPTION_KEYS":      testKey + ", " + other,
+		"PLOTGRES_PREVIOUS_ENCRYPTION_KEYS_FILE": path,
+	} {
+		cfg, err := Load(env(map[string]string{name: value}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if keys := cfg.PreviousEncryptionKeys; len(keys) != 2 || keys[0].Reveal()[0] != 7 || keys[1].Reveal()[0] != 8 {
+			t.Errorf("%s gives %d keys", name, len(keys))
+		}
+	}
+}
+
+func TestLoadAllowedHosts(t *testing.T) {
+	cfg, err := Load(env(map[string]string{"PLOTGRES_ALLOWED_HOSTS": "db.internal., 10.1.2.3/8,::ffff:192.0.2.7,2001:db8::/32,db_2"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(cfg.AllowedHosts, []string{"db.internal", "db_2"}) {
+		t.Errorf("AllowedHosts = %v", cfg.AllowedHosts)
+	}
+	want := []netip.Prefix{
+		netip.MustParsePrefix("10.0.0.0/8"),
+		netip.MustParsePrefix("192.0.2.7/32"),
+		netip.MustParsePrefix("2001:db8::/32"),
+	}
+	if !slices.Equal(cfg.AllowedNetworks, want) {
+		t.Errorf("AllowedNetworks = %v", cfg.AllowedNetworks)
+	}
+}
+
 func TestLoadRejects(t *testing.T) {
 	tests := map[string]struct {
 		env  map[string]string
 		want string
 	}{
-		"missing database":         {map[string]string{"DATABASE_URL": ""}, "DATABASE_URL is required"},
-		"not a URL":                {map[string]string{"DATABASE_URL": "host=db password=hunter2"}, "must start with postgres://"},
-		"malformed URL":            {map[string]string{"DATABASE_URL": "postgres://u:hunter2%zz@db/x"}, "percent-encoded"},
-		"bad port in URL":          {map[string]string{"DATABASE_URL": "postgres://u:hunter2#1@db:x/y"}, "not a valid PostgreSQL URL"},
-		"missing key":              {map[string]string{"PLOTGRES_ENCRYPTION_KEY": ""}, "openssl rand -base64 32"},
-		"short key":                {map[string]string{"PLOTGRES_ENCRYPTION_KEY": "aHVudGVyMg=="}, "must be 32 bytes"},
-		"key not base64":           {map[string]string{"PLOTGRES_ENCRYPTION_KEY": "hunter2!"}, "must be 32 bytes"},
-		"key given twice":          {map[string]string{"PLOTGRES_ENCRYPTION_KEY_FILE": "/key"}, "not both"},
-		"unreadable key":           {map[string]string{"PLOTGRES_ENCRYPTION_KEY": "", "PLOTGRES_ENCRYPTION_KEY_FILE": "/does/not/exist"}, "cannot be read"},
-		"key in the file variable": {map[string]string{"PLOTGRES_ENCRYPTION_KEY": "", "PLOTGRES_ENCRYPTION_KEY_FILE": "hunter2"}, "cannot be read"},
-		"address no port":          {map[string]string{"PLOTGRES_LISTEN_ADDRESS": "localhost"}, "PLOTGRES_LISTEN_ADDRESS"},
-		"address port zero":        {map[string]string{"PLOTGRES_LISTEN_ADDRESS": ":0"}, "1 to 65535"},
-		"bad proxy":                {map[string]string{"PLOTGRES_TRUSTED_PROXIES": "10.0.0.0/8,proxy"}, `"proxy"`},
-		"public URL no scheme":     {map[string]string{"PLOTGRES_PUBLIC_URL": "plotgres.example"}, "PLOTGRES_PUBLIC_URL"},
-		"public URL bad scheme":    {map[string]string{"PLOTGRES_PUBLIC_URL": "ftp://plotgres.example"}, "PLOTGRES_PUBLIC_URL"},
-		"public URL with path":     {map[string]string{"PLOTGRES_PUBLIC_URL": "https://example.com/plotgres"}, "must not have a path"},
-		"public URL with password": {map[string]string{"PLOTGRES_PUBLIC_URL": "https://u:hunter2@example.com"}, "PLOTGRES_PUBLIC_URL"},
-		"public URL not ASCII":     {map[string]string{"PLOTGRES_PUBLIC_URL": "https://bücher.example"}, "xn--"},
-		"proxy wider than IPv4":    {map[string]string{"PLOTGRES_TRUSTED_PROXIES": "::ffff:10.0.0.0/90"}, "PLOTGRES_TRUSTED_PROXIES"},
-		"bad level":                {map[string]string{"PLOTGRES_LOG_LEVEL": "verbose"}, "PLOTGRES_LOG_LEVEL"},
+		"missing database":          {map[string]string{"DATABASE_URL": ""}, "DATABASE_URL is required"},
+		"not a URL":                 {map[string]string{"DATABASE_URL": "host=db password=hunter2"}, "must start with postgres://"},
+		"malformed URL":             {map[string]string{"DATABASE_URL": "postgres://u:hunter2%zz@db/x"}, "percent-encoded"},
+		"bad port in URL":           {map[string]string{"DATABASE_URL": "postgres://u:hunter2#1@db:x/y"}, "not a valid PostgreSQL URL"},
+		"missing key":               {map[string]string{"PLOTGRES_ENCRYPTION_KEY": ""}, "openssl rand -base64 32"},
+		"short key":                 {map[string]string{"PLOTGRES_ENCRYPTION_KEY": "aHVudGVyMg=="}, "must be 32 bytes"},
+		"key not base64":            {map[string]string{"PLOTGRES_ENCRYPTION_KEY": "hunter2!"}, "must be 32 bytes"},
+		"key given twice":           {map[string]string{"PLOTGRES_ENCRYPTION_KEY_FILE": "/key"}, "not both"},
+		"unreadable key":            {map[string]string{"PLOTGRES_ENCRYPTION_KEY": "", "PLOTGRES_ENCRYPTION_KEY_FILE": "/does/not/exist"}, "cannot be read"},
+		"key in the file variable":  {map[string]string{"PLOTGRES_ENCRYPTION_KEY": "", "PLOTGRES_ENCRYPTION_KEY_FILE": "hunter2"}, "cannot be read"},
+		"address no port":           {map[string]string{"PLOTGRES_LISTEN_ADDRESS": "localhost"}, "PLOTGRES_LISTEN_ADDRESS"},
+		"address port zero":         {map[string]string{"PLOTGRES_LISTEN_ADDRESS": ":0"}, "1 to 65535"},
+		"bad proxy":                 {map[string]string{"PLOTGRES_TRUSTED_PROXIES": "10.0.0.0/8,proxy"}, `"proxy"`},
+		"public URL no scheme":      {map[string]string{"PLOTGRES_PUBLIC_URL": "plotgres.example"}, "PLOTGRES_PUBLIC_URL"},
+		"public URL bad scheme":     {map[string]string{"PLOTGRES_PUBLIC_URL": "ftp://plotgres.example"}, "PLOTGRES_PUBLIC_URL"},
+		"public URL with path":      {map[string]string{"PLOTGRES_PUBLIC_URL": "https://example.com/plotgres"}, "must not have a path"},
+		"public URL with password":  {map[string]string{"PLOTGRES_PUBLIC_URL": "https://u:hunter2@example.com"}, "PLOTGRES_PUBLIC_URL"},
+		"public URL not ASCII":      {map[string]string{"PLOTGRES_PUBLIC_URL": "https://bücher.example"}, "xn--"},
+		"proxy wider than IPv4":     {map[string]string{"PLOTGRES_TRUSTED_PROXIES": "::ffff:10.0.0.0/90"}, "PLOTGRES_TRUSTED_PROXIES"},
+		"bad level":                 {map[string]string{"PLOTGRES_LOG_LEVEL": "verbose"}, "PLOTGRES_LOG_LEVEL"},
+		"bad previous key":          {map[string]string{"PLOTGRES_PREVIOUS_ENCRYPTION_KEYS": testKey + ",hunter2"}, "each key in PLOTGRES_PREVIOUS_ENCRYPTION_KEYS must be 32 bytes"},
+		"previous keys twice":       {map[string]string{"PLOTGRES_PREVIOUS_ENCRYPTION_KEYS": testKey, "PLOTGRES_PREVIOUS_ENCRYPTION_KEYS_FILE": "/key"}, "not both"},
+		"allowlist of nothing":      {map[string]string{"PLOTGRES_ALLOWED_HOSTS": " "}, "PLOTGRES_ALLOWED_HOSTS"},
+		"allowlist with a gap":      {map[string]string{"PLOTGRES_ALLOWED_HOSTS": "db.internal,"}, "PLOTGRES_ALLOWED_HOSTS"},
+		"allowlist with wildcard":   {map[string]string{"PLOTGRES_ALLOWED_HOSTS": "*.internal"}, `"*.internal"`},
+		"allowlist with port":       {map[string]string{"PLOTGRES_ALLOWED_HOSTS": "db:5432"}, `"db:5432"`},
+		"allowlist mistyped mask":   {map[string]string{"PLOTGRES_ALLOWED_HOSTS": "10.0.0.0/33"}, `"10.0.0.0/33"`},
+		"allowlist short address":   {map[string]string{"PLOTGRES_ALLOWED_HOSTS": "10.0.0"}, `"10.0.0"`},
+		"allowlist wider than IPv4": {map[string]string{"PLOTGRES_ALLOWED_HOSTS": "::ffff:10.0.0.0/90"}, "PLOTGRES_ALLOWED_HOSTS"},
 	}
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
