@@ -12,6 +12,8 @@ cd "$(dirname "$0")/.."
 
 : "${DOCKER_PREFIX:?}" "${E2E_PORT:?}" "${E2E_DB_PORT:?}" "${E2E_URL:?}"
 project=$DOCKER_PREFIX-e2e
+# Held while the environment exists, so that a second copy cannot take it over.
+lock=${TMPDIR:-/tmp}/$project.lock
 vite=
 
 compose() { docker compose --project-name "$project" --file compose.e2e.yaml "$@"; }
@@ -25,6 +27,7 @@ cleanup() {
   # Removes the image only if it was built here, not one from E2E_IMAGE.
   compose --progress quiet down --volumes --rmi local --timeout 5 &
   wait $!
+  rm -rf "$lock"
 }
 
 if [[ ${1:-} == --down ]]; then
@@ -32,7 +35,7 @@ if [[ ${1:-} == --down ]]; then
   exit
 fi
 
-if [[ -n $(compose ps --all --quiet) ]]; then
+if ! mkdir "$lock" 2>/dev/null; then
   echo "$project already exists. If it is not running any more, remove it with: make e2e-down DOCKER_PREFIX=$DOCKER_PREFIX" >&2
   exit 1
 fi
@@ -41,7 +44,8 @@ trap 'exit 130' INT
 trap 'exit 143' TERM HUP
 
 SAMPLE_TLS_PEM=$(openssl req -x509 -newkey rsa:2048 -nodes -days 7 -subj /CN=postgres \
-  -addext 'subjectAltName=DNS:postgres,DNS:localhost' -keyout /dev/stdout 2>/dev/null)
+  -addext 'subjectAltName=DNS:postgres,DNS:localhost' -keyout /dev/stdout 2>/dev/null) ||
+  { echo "openssl could not create a certificate" >&2; exit 1; }
 export SAMPLE_TLS_PEM
 
 if [[ -z ${E2E_IMAGE:-} ]]; then compose build server; fi
@@ -63,6 +67,10 @@ if [[ -z $token ]]; then
 fi
 
 if [[ -n ${E2E_DEV:-} ]]; then
+  if curl --silent --output /dev/null "$E2E_URL"; then
+    echo "Something else already answers at $E2E_URL" >&2
+    exit 1
+  fi
   (cd web && PLOTGRES_DEV_PORT=$E2E_PORT PLOTGRES_DEV_WEB_PORT=$E2E_WEB_PORT exec node_modules/.bin/vite) &
   vite=$!
   curl --silent --output /dev/null --retry 60 --retry-delay 1 --retry-connrefused "$E2E_URL"
@@ -75,7 +83,9 @@ if (($# > 0)); then
   "$@"
 else
   echo "Press Ctrl-C to stop and remove everything. The server log follows."
-  compose logs --follow --tail 0 --no-log-prefix server
+  # In the background, because bash handles signals only while it waits.
+  compose logs --follow --tail 0 --no-log-prefix server &
+  wait $!
   echo "The server stopped." >&2
   exit 1
 fi

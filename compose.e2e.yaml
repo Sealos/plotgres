@@ -4,8 +4,8 @@
 services:
   postgres:
     image: postgres:18-alpine
-    # The data does not have to survive a crash.
-    command: postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c max_wal_size=4GB
+    # The data does not have to survive a crash, and must come in the same order every time.
+    command: postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c max_wal_size=4GB -c synchronize_seqscans=off
     environment:
       POSTGRES_USER: plotgres
       POSTGRES_PASSWORD: plotgres
@@ -29,6 +29,8 @@ services:
       DATABASE_URL: postgres://plotgres:plotgres@postgres/plotgres?sslmode=disable
       PLOTGRES_ENCRYPTION_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
       PLOTGRES_PUBLIC_URL: ${E2E_URL}
+      # The private networks of Docker, so that tests can choose their address.
+      PLOTGRES_TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
     ports: ["127.0.0.1:${E2E_PORT}:8080"]
     read_only: true
     cap_drop: [ALL]

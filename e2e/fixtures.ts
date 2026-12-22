@@ -107,14 +107,14 @@ export const test = base.extend<Options & Fixtures, WorkerFixtures>({
 
   // Uses serverLog so that errors found here also save the log.
   browserErrors: async ({ serverLog: _ }, use) => {
-    const errors = new BrowserErrors();
-    await use(errors);
-    expect(errors.unexpected(), "errors in the browser").toEqual([]);
+    await use(new BrowserErrors());
   },
 
   context: async ({ context, browserErrors }, use) => {
     await browserErrors.watch(context);
     await use(context);
+    // Before the context closes, so that a failure here also keeps the trace.
+    expect(browserErrors.unexpected(), "errors in the browser").toEqual([]);
   },
 });
 
@@ -132,6 +132,7 @@ export async function screenshot(page: Page, name: string) {
   if (!/^[a-z0-9-]+$/.test(name)) {
     throw new Error(`Use only lowercase letters, digits and hyphens in the screenshot name "${name}"`);
   }
+  const dark = await page.evaluate(() => matchMedia("(prefers-color-scheme: dark)").matches);
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
     await page.screenshot({
@@ -140,5 +141,5 @@ export async function screenshot(page: Page, name: string) {
       animations: "disabled",
     });
   }
-  await page.emulateMedia({ colorScheme: null });
+  await page.emulateMedia({ colorScheme: dark ? "dark" : "light" });
 }

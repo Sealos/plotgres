@@ -96,6 +96,7 @@ db-down: ## Stop the development PostgreSQL, keeping its data
 .PHONY: clean
 clean: ## Remove build output and the development containers, data and caches
 	$(COMPOSE) down --volumes
+	scripts/e2e.sh --down
 	docker volume rm --force $(DOCKER_PREFIX)-go-mod $(DOCKER_PREFIX)-go-build $(DOCKER_PREFIX)-lint
 	rm -rf bin web/dist
 

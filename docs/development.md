@@ -133,7 +133,7 @@ New screens and endpoints come with end-to-end tests. They run the production im
 | `make e2e` | Starts a new environment, runs the tests in it and removes it |
 | `make e2e-ui` | The same, in the interactive test runner. It also takes `DEV=1` |
 | `make e2e-test` | Runs the tests against a running `make e2e-up`. Give both the same variables |
-| `make e2e-down` | Removes an environment that was killed before it could clean up |
+| `make e2e-down` | Removes the containers of an environment that was killed before it could clean up. A Vite server started with `DEV=1` must be stopped by hand |
 
 `ARGS` goes to Playwright: `make e2e ARGS='tests/session.spec.ts --headed'`. The tests use the installed Google Chrome, and Playwright's own Chromium when `CI` is set.
 
@@ -141,7 +141,7 @@ To run several environments at the same time, give each its own `DOCKER_PREFIX` 
 
 ### Results
 
-`e2e/test-results/<DOCKER_PREFIX>` has the results of the last run. For each failed test, `failures` has a trace, a screenshot and the server log from that time. `report` is the same as a web page. In CI, a failed job keeps them as the artifact `e2e`. A test that passes only when repeated is reported as flaky: find the cause.
+`e2e/test-results/<DOCKER_PREFIX>` has the results of the last run. For each failed test, `failures` has a trace, a screenshot and the server log from that time. `report` is the same as a web page. In CI, the artifact `e2e` has them if a test failed, even if it passed when repeated. A test that passes only when repeated is reported as flaky: find the cause.
 
 ### Add a test
 
@@ -164,7 +164,7 @@ test.describe("as a viewer", () => {
 - Select by role, label or text, and wait with `expect(...)`. Lint refuses CSS selectors and fixed waits.
 - Console errors, uncaught exceptions and violations of the content security policy fail the test. If one is part of the test, use `browserErrors.expect(/status of 401/)`.
 - `screenshot(page, name)` saves a light and a dark version in `e2e/test-results/<DOCKER_PREFIX>/screenshots`, which can be given to `scripts/publish-screenshots.sh`.
-- All tests share one address, so after 20 failed sign-ins the server refuses more for a while. Do not add many.
+- After 20 failed sign-ins from one address the server refuses more for a while. A test that fails to sign in on purpose sends an `X-Forwarded-For` header with a random address, as in `session.spec.ts`.
 
 ### Sample database
 

@@ -1,3 +1,5 @@
+import { randomInt, randomUUID } from "node:crypto";
+
 import type { Page } from "@playwright/test";
 
 import { accounts } from "../environment.ts";
@@ -37,13 +39,23 @@ test("a person signs in and out", async ({ page, browserErrors }) => {
   expect(await send(page, "GET", "/api/account")).toBe(401);
 });
 
-test("a wrong password and an unknown account get the same answer", async ({ request }) => {
-  const answers = [];
-  for (const email of [accounts.editor.email, "nobody@example.com"]) {
-    const response = await request.post("/api/session", { data: { email, password: "wrong" } });
-    const { error } = (await response.json()) as { error: { code: string; message: string } };
-    answers.push({ status: response.status(), code: error.code, message: error.message });
-  }
-  expect(answers[0]).toMatchObject({ status: 401, code: "invalid_credentials" });
-  expect(answers[1]).toEqual(answers[0]);
+test.describe("a failed sign-in", () => {
+  test.use({ role: "administrator" });
+
+  test("does not tell whether the account exists", async ({ request }) => {
+    const known = `${randomUUID()}@example.com`;
+    const user = { email: known, name: "New user", role: "viewer", password: "made-up password" };
+    expect((await request.post("/api/users", { data: user })).status()).toBe(201);
+
+    // The server refuses an address after many failures, so each run has its own.
+    const headers = { "X-Forwarded-For": `198.18.${String(randomInt(256))}.${String(randomInt(256))}` };
+    const answers = [];
+    for (const email of [known, `${randomUUID()}@example.com`]) {
+      const response = await request.post("/api/session", { headers, data: { email, password: "wrong" } });
+      const { error } = (await response.json()) as { error: { code: string; message: string } };
+      answers.push({ status: response.status(), code: error.code, message: error.message });
+    }
+    expect(answers[0]).toMatchObject({ status: 401, code: "invalid_credentials" });
+    expect(answers[1]).toEqual(answers[0]);
+  });
 });
