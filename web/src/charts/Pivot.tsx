@@ -44,7 +44,7 @@ export const Pivot = memo(function Pivot({ chart, label }: { chart: PivotTable; 
             <tr>
               <th scope="col" rowSpan={lines} className={styles.corner}>
                 {rowLabel}
-                <span className={styles.across}>by {columnLabel}</span>
+                <span className={styles.across}>{names ? "" : `${values[0] ?? ""} `}by {columnLabel}</span>
               </th>
               {shownColumns.map(({ key, value, label: name }) => (
                 <th key={key} scope={names ? "colgroup" : "col"} colSpan={values.length} title={name} className={cx(value === null && styles.null)}>

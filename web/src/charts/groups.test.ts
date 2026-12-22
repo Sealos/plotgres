@@ -74,7 +74,7 @@ describe("a grouped chart", () => {
 
   it("does not take close numbers for one position", () => {
     const { chart } = readySeriesChart(table([["9007199254740992", "a", "1"], ["9007199254740993", "a", "2"], ["1.0", "a", "3"], ["1.00", "b", "4"]], { xType: "numeric" }), { ...lines, type: "bar" });
-    expect(chart.x).toEqual(["1.0", "9007199254740992", "9007199254740993"]);
+    expect(chart.x).toEqual(["9007199254740992", "9007199254740993", "1.0"]);
   });
 });
 
@@ -87,9 +87,9 @@ it("waits for all rows before it combines them", () => {
   expect(prepareChart(some, { type: "line", x: "day", series: [{ column: "orders" }] }).state).toBe("ready");
 });
 
-it("puts dates in order, unless the query has them backwards", () => {
+it("keeps the order of the query for dates that it has only once", () => {
   const datesOf = (...days: string[]) => readySeriesChart(table(days.map((date, index) => [date, String(index), "1"] as const)), { ...lines, type: "bar" }).chart.x;
-  expect(datesOf("2026-01-01", "2026-01-03", "2026-01-02")).toEqual(["Jan 1, 2026", "Jan 2, 2026", "Jan 3, 2026"]);
+  expect(datesOf("2026-01-01", "2026-01-03", "2026-01-02")).toEqual(["Jan 1, 2026", "Jan 3, 2026", "Jan 2, 2026"]);
   expect(datesOf("2026-01-03", "2026-01-02", "2026-01-01")).toEqual(["Jan 3, 2026", "Jan 2, 2026", "Jan 1, 2026"]);
 });
 
@@ -132,6 +132,22 @@ describe("the order of positions", () => {
     expect(order("date", [["2026-03-01", "a"], ["2026-01-01", "a"], ["2026-02-01", "b"], ["2026-01-01", "b"]])).toBe("2026-03-01 2026-02-01 2026-01-01");
   });
 
+  it("is never that of the alphabet for words", () => {
+    expect(order("text", [["Monday", "A"], ["Tuesday", "A"], ["Friday", "B"]])).toBe("Monday Tuesday Friday");
+    expect(order("text", [["Monday", "A"], ["Tuesday", "A"], ["Monday", "B"], ["Friday", "B"]])).toBe("Monday Tuesday Friday");
+    expect(order("text", [["b", "1"], ["a", "1"], ["a", "2"], ["b", "2"]])).toBe("b a");
+  });
+
+  it("is that of the query for numbers if every group has the same", () => {
+    expect(order("integer", [["2025", "a"], ["2023", "a"], ["2024", "a"], ["2025", "b"], ["2024", "b"]])).toBe("2025 2023 2024");
+    expect(order("integer", [["2025", "a"], ["2023", "a"], ["2023", "b"], ["2025", "b"]])).toBe("2023 2025");
+  });
+
+  it("has NULL first if its group has nothing else", () => {
+    expect(order("date", [[null, "A"], ["2026-01-03", "B"], ["2026-01-02", "B"]])).toBe(" 2026-01-03 2026-01-02");
+    expect(order("date", [[null, "A"], ["2026-01-03", "B"], ["2026-01-01", "B"], ["2026-01-02", "C"], ["2026-01-01", "C"]])).toBe(" 2026-01-03 2026-01-02 2026-01-01");
+  });
+
   it("has NULL and the ends of time where the query has them", () => {
     const days = ["2026-03-01", "2026-02-01"];
     const down = (values: Value[]) => order("date", values.flatMap((value): [Value, string][] => [[value, "a"]]));
@@ -140,7 +156,9 @@ describe("the order of positions", () => {
     expect(down([null, ...days])).toBe(" 2026-03-01 2026-02-01");
     const all = ["-infinity", "0044-03-15 BC", "0001-01-01", "2026-01-01", "12026-01-01", "300000-01-01", "infinity"];
     const mixed = [3, 0, 6, 2, 5, 1, 4].map((index): [Value, string] => [all[index] ?? "", "a"]);
-    expect(order("date", mixed)).toBe(all.join(" "));
+    // The first one comes back later, so the query has no order.
+    expect(order("date", [...mixed, ...mixed.slice(0, 1)])).toBe(all.join(" "));
+    expect(order("date", mixed)).toBe(mixed.map(([value]) => value).join(" "));
   });
 });
 
@@ -161,6 +179,22 @@ describe("the others in a stack", () => {
     expect(chart.series.at(-1)?.numbers).toEqual([7]);
     expect(notes).toEqual(["2 values are NULL or not finite, and left out as gaps."]);
   });
+});
+
+it("ranks groups exactly", () => {
+  const amounts = [...Array.from({ length: 7 }, () => "2000000000000000"), "1000000000000000.01", "-1000000000000000.02"];
+  const { chart } = readySeriesChart(table(amounts.map((amount, index) => ["2026-01-01", `group ${String(index)}`, amount] as const)), lines);
+  expect(chart.series.at(-1)?.label).toBe("group 8");
+});
+
+it("does not count what ends at the limit, where fractions are not exact", () => {
+  const { chart } = ready(table([["2026-01-01", "a", "0.1"], ["2026-01-01", "b", "0.2"]]), { ...lines, type: "bar", stacked: true, yMax: 0.3 });
+  expect(outsideNotes(chart as Drawing, new Set())).toEqual([]);
+});
+
+it("does not say that a query returned nothing if its first row was too large", () => {
+  const prepared = prepareChart(table([], { truncated: true }), { type: "kpi", x: "", series: lines.series });
+  expect(prepared.state === "incompatible" && prepared.reason).toBe("The first row is too large to be loaded.");
 });
 
 it("says that finite numbers are too large to be drawn", () => {

@@ -45,7 +45,8 @@ export function numberAxis(numbers: readonly number[], fromZero: boolean, format
   const step = (max - min || largest || 1) / 10;
   return {
     // Half an order, or half a year, does not exist.
-    ...(numbers.every(Number.isInteger) ? { minInterval: 1 } : {}),
+    // And closer ticks than this would be the same number in JavaScript.
+    minInterval: Math.max(numbers.every(Number.isInteger) ? 1 : 0, largest * 2 ** -50),
     label: (value: number) => format.tick(value, step, largest),
   };
 }
@@ -99,27 +100,83 @@ const axisText = (colors: ChartColors) => ({ color: colors.muted, fontSize: 12, 
 const axisTitle = (name: string, colors: ChartColors, gap: number) =>
   name === "" ? {} : { name, nameLocation: "middle" as const, nameGap: gap, nameTextStyle: { color: colors.muted, fontSize: 12 } };
 
-/** Not more ticks than there are different labels. */
-const shortestStep: Partial<Record<Format["dates"], number>> = { month: 28 * 86_400_000, year: 365 * 86_400_000 };
+const day = 86_400_000;
 
 /**
- * The start of a name says something, but dates and numbers are wrong without their end.
- * Room for every name, if that leaves enough to read. Otherwise some are left out.
+ * The ticks of an axis with times where ECharts would choose others than the labels need: the start of
+ * each month or year if only these are written, and each day if there are only a few. The first one
+ * is where the axis starts, so that there is always a label. Undefined if ECharts chooses well.
+ */
+function timeTicks({ x, format: { dates }, areDays }: SeriesChart, most: number): number[] | undefined {
+  const [first, last] = [Number(x[0]), Number(x.at(-1))];
+  if (dates !== "month" && dates !== "year") {
+    const count = Math.floor((last - first) / day) + 1;
+    return areDays && count <= most ? Array.from({ length: count }, (_, index) => first + index * day) : undefined;
+  }
+  // Counted in months since the year 0.
+  const date = new Date(first);
+  const start = date.getUTCFullYear() * 12 + date.getUTCMonth();
+  const count = (last - first) / (30.4 * day);
+  const steps = [...(dates === "month" ? [1, 2, 3, 6] : []), ...[1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000].map((years) => years * 12)];
+  const step = steps.find((months) => count / months <= most) ?? 120_000;
+  const ticks: number[] = [];
+  for (let month = (Math.floor(start / step) + 1) * step; Date.UTC(2000, month - 24_000) <= last; month += step) {
+    ticks.push(Date.UTC(2000, month - 24_000));
+  }
+  // The first one has a name too, unless it would cover the next.
+  const [next] = ticks;
+  return next !== undefined && next - first < (0.8 * (last - first)) / most ? ticks : [first, ...ticks];
+}
+
+/** Cuts names at this width, in the middle or at the end. */
+function cutNames(names: readonly string[], width: number, inMiddle: boolean): string[] {
+  const room = width - textWidth("...");
+  return names.map((name) => {
+    if (textWidth(name) <= width) {
+      return name;
+    }
+    let [start, end] = ["", ""];
+    for (let index = 0; index < name.length; index++) {
+      const next: [string, string] = inMiddle && index % 2 === 1 ? [start, (name.at(-1 - end.length) ?? "") + end] : [start + (name[start.length] ?? ""), end];
+      if (textWidth(next.join("")) > room) {
+        break;
+      }
+      [start, end] = next;
+    }
+    return `${start}...${end}`;
+  });
+}
+
+/**
+ * How the names of categories are written. Names can be cut, but never so that two of them look the
+ * same. Dates and numbers are wrong without their end. Room for every name, if
+ * that leaves enough to read. Otherwise some are left out.
  */
 function categoryLabelSize(labels: SeriesChart["x"], width: number, keepWhole: boolean) {
   // The labels of the vertical axis and the margins take the rest.
   const band = (width - 70) / labels.length;
+  const names = labels.map(String);
+  const fits = (size: number) => names.every((name) => textWidth(name) <= size);
   if (keepWhole) {
-    return labels.every((label) => textWidth(String(label)) <= band - 6) ? { interval: 0 } : {};
+    return fits(band - 6) ? { interval: 0 } : {};
   }
-  return { ...(band >= 44 ? { interval: 0, width: band - 6 } : { width: 110 }), overflow: "truncate" as const };
+  const size = band >= 44 ? { interval: 0, width: band - 6 } : { width: 110 };
+  const count = new Set(names).size;
+  const cut = (inMiddle: boolean, at: number) => {
+    const shorter = cutNames(names, at, inMiddle);
+    return new Set(shorter).size === count ? { formatter: (_: string, index: number) => shorter[index] ?? "" } : undefined;
+  };
+  const all = size.interval === undefined ? {} : { interval: size.interval };
+  // An end alone says little in a narrow place.
+  const inPlace = cut(false, size.width) ?? (size.width >= 80 ? cut(true, size.width) : undefined);
+  if (inPlace !== undefined) {
+    return { ...all, ...inPlace };
+  }
+  return fits(180) ? {} : (cut(true, 180) ?? {});
 }
 
-function horizontalAxis(
-  { type, xAxis, x, titles, format, keepWhole }: SeriesChart,
-  colors: ChartColors,
-  width: number,
-): NonNullable<ChartOption["xAxis"]> {
+function horizontalAxis(chart: SeriesChart, colors: ChartColors, width: number): NonNullable<ChartOption["xAxis"]> {
+  const { type, xAxis, x, titles, format, keepWhole } = chart;
   const common = {
     axisLine: { show: true, onZero: false, lineStyle: { color: colors.axis } },
     axisTick: { show: true, lineStyle: { color: colors.axis } },
@@ -140,14 +197,19 @@ function horizontalAxis(
       const { label, ...interval } = numberAxis(x.map(Number), false, createFormat());
       return { ...common, ...interval, type: "value", scale: true, axisLabel: { ...axisLabel, formatter: label } };
     }
-    case "time":
+    case "time": {
+      const most = Math.max(Math.floor(width / 90), 2);
+      const customValues = timeTicks(chart, most);
+      const chosen = customValues && { customValues };
       return {
         ...common,
         type: "time",
-        splitNumber: Math.max(Math.floor(width / 90), 2),
-        minInterval: shortestStep[format.dates] ?? 0,
-        axisLabel: { ...axisLabel, formatter: (value: number, index: number) => format.timeTick(value, index === 0) },
+        axisTick: { ...common.axisTick, ...chosen },
+        splitNumber: most,
+        minInterval: chart.areDays ? day : 0,
+        axisLabel: { ...axisLabel, ...chosen, formatter: (value: number, index: number) => (chart.areDays && value % day !== 0 ? "" : format.timeTick(value, index === 0)) },
       };
+    }
   }
 }
 

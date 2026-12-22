@@ -57,6 +57,8 @@ export function draw(result: ResultSet, spec: ChartSpec, { width = 700, hidden =
   return {
     chart,
     notes: prepared.notes,
+    /** How many areas are filled. */
+    areas: [...page.querySelectorAll("path")].filter((path) => path.getAttribute("fill-opacity") === "0.45").length,
     /** From the bottom to the top. */
     vertical: ofAxes.filter(({ anchor }) => anchor === "end").sort((a, b) => b.y - a.y),
     /** From left to right. */
