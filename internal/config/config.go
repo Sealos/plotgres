@@ -9,9 +9,11 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -27,7 +29,10 @@ type Config struct {
 	EncryptionKey  Secret
 	ListenAddress  string
 	TrustedProxies []netip.Prefix
-	LogLevel       slog.Level
+	// PublicOrigin is where people open Plotgres, as browsers write it in the
+	// Origin header. It is empty if not configured.
+	PublicOrigin string
+	LogLevel     slog.Level
 }
 
 // Load reads the configuration through getenv. The returned error lists every
@@ -35,13 +40,14 @@ type Config struct {
 func Load(getenv func(string) string) (Config, error) {
 	var (
 		cfg  Config
-		errs [5]error
+		errs [6]error
 	)
 	cfg.DatabaseURL, errs[0] = databaseURL(getenv)
 	cfg.EncryptionKey, errs[1] = encryptionKey(getenv)
 	cfg.ListenAddress, errs[2] = ListenAddress(getenv)
 	cfg.TrustedProxies, errs[3] = trustedProxies(getenv)
 	cfg.LogLevel, errs[4] = logLevel(getenv)
+	cfg.PublicOrigin, errs[5] = publicOrigin(getenv)
 
 	if err := errors.Join(errs[:]...); err != nil {
 		return Config{}, err
@@ -129,6 +135,28 @@ func trustedProxies(getenv func(string) string) ([]netip.Prefix, error) {
 		prefixes = append(prefixes, prefix.Masked())
 	}
 	return prefixes, nil
+}
+
+func publicOrigin(getenv func(string) string) (string, error) {
+	value := getenv("PLOTGRES_PUBLIC_URL")
+	if value == "" {
+		return "", nil
+	}
+	parsed, err := url.Parse(value)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Hostname() == "" || parsed.User != nil {
+		// The value is left out because it could contain a password.
+		return "", errors.New("PLOTGRES_PUBLIC_URL must be an address such as https://plotgres.example.com")
+	}
+	if strings.Trim(parsed.Path, "/") != "" || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return "", errors.New("PLOTGRES_PUBLIC_URL must not have a path: Plotgres is served from the root of its address")
+	}
+	host := strings.ToLower(parsed.Host)
+	if strings.ContainsFunc(host, func(r rune) bool { return r > unicode.MaxASCII }) {
+		return "", errors.New("PLOTGRES_PUBLIC_URL must have an ASCII host; write an international name in its xn-- form")
+	}
+	// Browsers leave out the default port.
+	defaultPort := map[string]string{"http": ":80", "https": ":443"}[parsed.Scheme]
+	return parsed.Scheme + "://" + strings.TrimSuffix(strings.TrimSuffix(host, defaultPort), ":"), nil
 }
 
 func logLevel(getenv func(string) string) (slog.Level, error) {
