@@ -255,6 +255,41 @@ func TestSilentServer(t *testing.T) {
 	}
 }
 
+// A server may accept a cancel request and never close its connection. pgconn
+// waits 15 seconds for that.
+func TestSilentServerDoesNotDelayClosing(t *testing.T) {
+	t.Parallel()
+	running := make(chan struct{})
+	connection := hostileServer(t, func(sql string, _ func(...string) error) bool {
+		switch sql {
+		case "SELECT 1":
+			close(running)
+			<-t.Context().Done()
+		case onCancel:
+			<-t.Context().Done()
+		}
+		return false
+	})
+	m := hostileManager(t)
+	done := make(chan error, 1)
+	go func() {
+		_, err := m.Execute(context.WithoutCancel(t.Context()), Request{ID: "1", Principal: "x", SQL: "SELECT 1", Connection: connection}, nothing{})
+		done <- err
+	}()
+	<-running
+	started := time.Now()
+	m.Close()
+	if elapsed := time.Since(started); elapsed > cancelTimeout+closeTimeout+3*time.Second {
+		t.Errorf("closing took %s", elapsed)
+	}
+	if err := <-done; !errors.Is(err, ErrClosed) {
+		t.Errorf("error = %v", err)
+	}
+	if m.pools.open != 0 || len(m.limits.used) != 0 {
+		t.Errorf("left: %d open, %v slots", m.pools.open, m.limits.used)
+	}
+}
+
 func TestLowerLimitClosesIdleSessions(t *testing.T) {
 	var m *Manager
 	var during atomic.Int32

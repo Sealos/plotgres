@@ -297,13 +297,13 @@ func closeSession(pg *pgconn.PgConn) {
 	ctx, cancel := context.WithTimeout(context.Background(), closeTimeout)
 	defer cancel()
 	_ = pg.Close(ctx)
-	// After a failure pgconn is already closing it in the background. It would
-	// wait 15 seconds for a server that does not answer.
+	// After a failure pgconn is already closing it in the background. It can wait
+	// 15 seconds for an answer to its own cancel request, which has another socket.
+	// Nothing depends on that, so it is left to end by itself.
 	select {
 	case <-pg.CleanupDone():
 	case <-ctx.Done():
 		_ = pg.Conn().Close()
-		<-pg.CleanupDone()
 	}
 }
 
