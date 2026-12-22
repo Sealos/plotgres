@@ -18,5 +18,5 @@ const reading = (starts: (size: number) => number) => (size: number) => {
 
 it("tells a time that grows with the size from one that grows with its square", () => {
   expect(growth(reading(() => 100))).toBeLessThan(linear);
-  expect(growth(reading((size) => size), 100, 100)).toBeGreaterThan(linear);
+  expect(growth(reading((size) => size), 100)).toBeGreaterThan(linear);
 });

@@ -4,9 +4,7 @@ This page is for people who run Plotgres. It says what you have to do yourself, 
 
 ## The encryption key
 
-You will give Plotgres the passwords of your databases. It has to read them back to connect, so it cannot store them as hashes. It encrypts them with the key in `PLOTGRES_ENCRYPTION_KEY`. The key is never written to the database, so a copy of the database alone does not reveal the passwords.
-
-The image of today has no connections yet. It requires the key and checks it, but does not use it. Set a real key anyway, so that nothing changes later.
+You give Plotgres the passwords of your databases. It has to read them back to connect, so it cannot store them as hashes. It encrypts them with the key in `PLOTGRES_ENCRYPTION_KEY`. The key is never written to the database, so a copy of the database alone does not reveal the passwords.
 
 Create a key:
 
@@ -18,15 +16,15 @@ openssl rand -base64 32
 
 - If you lose the key, you have to enter the password of every connection again. Everything else survives.
 - Do not commit the key to a Git repository, also not to a private one.
-- To replace the key, set the new one, and move the old one to `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS`. A stored password gets the new key when its connection is saved again. Keep the old key until you saved every connection.
+- To replace the key, set the new one, and move the old one to `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS`, which you have to [add as a setting](configuration.md#add-or-change-a-setting). A stored password gets the new key when its connection is saved again. Keep the old key until you saved every connection.
 
 [ADR 6](adr/0006-credential-encryption.md) describes the encryption.
 
 ## A read-only role for your data
 
-Plotgres is designed to read your data and never change it: each query runs in a read-only transaction that is rolled back. That is a second line of defence, not the first. A function in the database can have effects outside of a transaction. **What the role may do in PostgreSQL is the real limit.**
+Plotgres reads your data and never changes it: each query runs in a read-only transaction that is rolled back. That is a second line of defence, not the first. A function in the database can have effects outside of a transaction. **What the role may do in PostgreSQL is the real limit.**
 
-So prepare a role with as few privileges as possible. There is no page for connecting a database in Plotgres yet, but the role is useful with every tool. Connect to the database that you want to explore, as an administrator or as the owner of its tables and schemas. Replace the names and the password:
+So prepare a role with as few privileges as possible, before you connect the database to Plotgres. Everyone who may write SQL on the connection can read everything that this role can read. Connect to the database that you want to explore, as an administrator. The owner of the tables and schemas can run everything except the first command, which needs a superuser or a role with `CREATEROLE`. Replace the names and the password:
 
 ```sql
 CREATE ROLE plotgres_reader LOGIN PASSWORD 'change-me' CONNECTION LIMIT 10;
@@ -38,7 +36,7 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO plotgres_rea
 
 - The last line lets the role read tables that you create later. It applies only to tables created by the role that runs it. Repeat it for every role that creates tables. For more schemas, repeat the last three lines.
 - If PostgreSQL warns that "no privileges were granted", the command did nothing. The owner of the object or a superuser must run it.
-- Do not use `pg_read_all_data` or a superuser. They can read far more than you want to show, and also the tables of Plotgres itself, if those are on the same server. There, Plotgres refuses such a role. Elsewhere it only warns about a superuser.
+- Do not use `pg_read_all_data` or a superuser. They can read far more than you want to show. [Plotgres refuses or warns about](#enter-it-in-plotgres) only some of these roles.
 - Do not use the role from `DATABASE_URL`. It owns the data of Plotgres.
 
 ### Hide a table or a column
@@ -144,16 +142,57 @@ A superuser can run all of them. If anyone else does, PostgreSQL may only warn t
 
 Some things remain that the query does not show. The role can change its own password, create large objects, and slow down the server with heavy queries. Functions of extensions such as `dblink` can reach other servers, so install such extensions only where you need them.
 
-## What Plotgres does today
+### Enter it in Plotgres
+
+An administrator opens **Connections**, then **New connection**, and enters the host, the database and this role.
+
+- **TLS mode** starts at `verify-full`, which encrypts the connection and checks the certificate and the host. If your own authority or your cloud provider's signed the certificate, paste the certificate of that authority. With `require`, the connection is encrypted, but someone could pretend to be your server. With `disable`, the password and the data can be read on the way.
+- **Test connection** signs in and warns if the role is a superuser, can change data, can replicate, or can reach the files or programs of the server. It does not warn about `pg_read_all_data`, and does not find everything that [the query above](#check-what-the-role-can-do) finds.
+- Plotgres refuses a role that could read its own data, such as the hashes of passwords:
+  - in the database that holds the tables of Plotgres, every role that can read them. This includes `pg_read_all_data`.
+  - in every database of the same server, a superuser, and a role that can reach the files or programs of the server. On another server, Plotgres only warns about these.
+- With **Tell the database who runs a query**, Plotgres also refuses every role that row-level security does not apply to: superusers and roles with `BYPASSRLS` or `REPLICATION`, on any server.
+- **Default access level** starts at **None**, so that only administrators can use the connection. Give access to each person, or choose a level for everybody.
+- **Limits** protect the database: the time, the rows and the size of one query, and the number of connections.
+- The password is never shown again. If you change the host, the port, the user or the encryption, you have to enter it again, so that an administrator who does not know it cannot send it to another server.
+
+By default, administrators can point Plotgres at almost every host that it can reach, also inside your network. Only addresses that cannot be a database, such as the metadata service of a cloud, are always refused. [`PLOTGRES_ALLOWED_HOSTS`](configuration.md#all-settings) limits this.
+
+## Users and passwords
+
+Only an administrator can add users. Plotgres sends no email, so it gives the administrator a link for each new person, who chooses a password with it. [Getting started](getting-started.md#invite-a-colleague) shows how.
+
+- **A link works once and for 24 hours.** It is shown once. Whoever has it can take the account, so send it in a way that only this person can read. If someone else used it first, it does not work for the right person: then reset the password at once.
+- A newer link, a deactivation, and a change of the email or the role end the link before.
+- **Reset password** is for someone who forgot it. The old password stops working and all sessions of the person end at once, not only when the new link is used. Check that the request really comes from this person.
+- **Deactivate** a person who leaves. They are signed out at once. What they made stays, and so does their access, for when you activate them again.
+- Everyone can change their own password and end their own sessions, in their account.
+
+**Create a second administrator, and check that they can sign in.** Nobody can reset their own password. If the only administrator forgets it, Plotgres has no way to set a new one. Plotgres refuses to deactivate the last administrator who has a password, or to take away their role.
+
+## What everyone who signs in can see
+
+- The names, descriptions and authors of **all dashboards**, and the texts and titles that were written on them. There are no private dashboards. Do not write anything secret there.
+- For a card whose data they may not see, only that it exists. It shows "No access", without its title.
+
+With the level View on a connection, a person also sees its name, and its saved questions with their results, and can export them. The SQL stays hidden, but the names of parameters and columns do not.
+
+Every editor can change and delete every dashboard. With the level SQL, an editor can change and delete every question of that connection, and read everything that the role of the connection can read.
+
+[The access levels](getting-started.md#roles-and-access-levels) are explained in Getting started.
+
+## What is recorded
+
+Plotgres records each query: who ran it, when, the SQL and the outcome, but not the result or the values of parameters. People who write SQL find their own queries in the editor. Administrators can get those of everybody through the [HTTP API](api.md#history), there is no page for it yet. **This history is never cleaned up.** Changes to users, connections and access are only in the log of the server, without names.
+
+## What Plotgres does
 
 - **Passwords** of users are stored as Argon2id hashes. They need at least 12 characters.
-- **Sessions** end after 7 days without use, and 30 days after signing in. An administrator can deactivate a user, which ends their sessions. The database holds only a hash of each session token.
+- **Sessions** end after 7 days without use, and 30 days after signing in. The database holds only a hash of each session token, and of each link to choose a password.
 - **Guessing passwords** gets slower after several failed attempts, for each address and for each account. No account is ever locked. An attacker with very many addresses can still keep sign-in busy. The limits are in [Development](development.md#users-and-sessions).
 - **The first administrator** needs a one-time token from the log.
 - **Requests from other sites** are refused, and the browser may load only files that come from Plotgres itself.
 - **The container** runs as an unprivileged user, has no shell, and works with a read-only file system.
-
-There is no email, so nobody can reset their own password if they forget it. An administrator sets a new one for them. **Create a second administrator**: if the only one forgets the password, Plotgres has no way to set a new one.
 
 ## Report a vulnerability
 

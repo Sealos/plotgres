@@ -61,7 +61,7 @@ docker compose down && docker compose up --detach --wait
 - The fixed addresses let Plotgres trust Caddy and nothing else. If one of the networks is in use on your machine, choose another private one, and change it everywhere in the file.
 - **Keep `enable_ipv6`.** Docker's default networks have only IPv4. Docker then passes on visitors who come over IPv6 with one address, that of its own gateway. One attacker could block signing in for all of them. If your server cannot use IPv6 at all, remove the three IPv6 addresses and `enable_ipv6`, and make sure that the name has no `AAAA` record.
 
-Now [check it](#check-it).
+Now [check it](#check-it). Then you can [invite colleagues](getting-started.md#invite-a-colleague). Open Plotgres at its `https://` address when you do, because the links that you give them start with the address in your browser.
 
 ## Other proxies
 
