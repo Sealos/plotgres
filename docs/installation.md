@@ -2,7 +2,9 @@
 
 Plotgres is one container. It needs one PostgreSQL database, version 14 or later, where it keeps its own data: users, connections, questions and dashboards. Nothing else has to be installed.
 
-> **An early version, without a release.** The image `edge` is built from the newest commit. It can break, and a new version can need an empty database. Use it to try Plotgres, not for work that matters. The [roadmap](roadmap.md#what-is-missing) says what is missing.
+> **Plotgres is young**, and its security review has not happened yet. [Make backups](#back-up). The [roadmap](roadmap.md#what-is-missing) says what is missing.
+
+The image `latest` is the newest [release](https://github.com/Sealos/plotgres/releases). It does not change on your machine until you [update](#update). To stay on one version, write its number instead, for example `0.1.0`.
 
 You need Docker with Compose, and `openssl` to create the secrets. The images are for amd64 and arm64.
 
@@ -25,7 +27,7 @@ Save this as `compose.yaml`:
 ```yaml
 services:
   plotgres:
-    image: ghcr.io/sealos/plotgres:edge
+    image: ghcr.io/sealos/plotgres:latest
     environment:
       DATABASE_URL: postgres://plotgres:${POSTGRES_PASSWORD:?}@postgres:5432/plotgres?sslmode=disable
       PLOTGRES_ENCRYPTION_KEY: ${PLOTGRES_ENCRYPTION_KEY:?}
@@ -101,7 +103,7 @@ Then start Plotgres:
 docker run --detach --name plotgres --restart unless-stopped \
   --env-file plotgres.env --publish 127.0.0.1:8080:8080 \
   --read-only --cap-drop ALL --security-opt no-new-privileges \
-  ghcr.io/sealos/plotgres:edge
+  ghcr.io/sealos/plotgres:latest
 ```
 
 Then [create the administrator](#create-the-administrator).
@@ -209,11 +211,11 @@ With `docker run`:
 docker image inspect --format '{{index .RepoDigests 0}}' "$(docker inspect --format '{{.Image}}' plotgres)"
 ```
 
-Keep the answer with the backup. It starts with `ghcr.io/sealos/plotgres@sha256:` and always means this exact version, while `edge` moves.
+Keep the answer with the backup. It starts with `ghcr.io/sealos/plotgres@sha256:` and always means this exact version, while `latest` moves to each release.
 
 **2. [Make a backup](#back-up)**, and check that it is complete.
 
-**3. Update.** If you went back to an older version before, first write the image from the installation again, instead of the one with `@sha256:`. Otherwise nothing is updated.
+**3. Update.** Read the [release notes](https://github.com/Sealos/plotgres/releases) first. If your image has a number or `@sha256:` instead of `latest`, write the new version there, or nothing is updated. With `docker run`, do so in both commands.
 
 With Compose:
 
@@ -224,7 +226,7 @@ docker compose pull && docker compose up --detach --wait
 With `docker run`, get the new image and remove the old container, which holds no data. Then run the same `docker run` command as [when you installed it](#with-a-postgresql-you-already-have):
 
 ```sh
-docker pull ghcr.io/sealos/plotgres:edge && docker rm --force plotgres
+docker pull ghcr.io/sealos/plotgres:latest && docker rm --force plotgres
 ```
 
 ## Restore a backup
