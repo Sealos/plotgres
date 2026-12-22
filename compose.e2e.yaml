@@ -1,0 +1,35 @@
+# The end-to-end environment. Start it with `make e2e-up`, which also creates
+# the accounts. Everything in it is disposable and every password is public, so
+# the ports accept only local connections.
+services:
+  postgres:
+    image: postgres:18-alpine
+    # The data does not have to survive a crash.
+    command: postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c max_wal_size=4GB
+    environment:
+      POSTGRES_USER: plotgres
+      POSTGRES_PASSWORD: plotgres
+      SAMPLE_TLS_PEM: ${SAMPLE_TLS_PEM:-}
+    ports: ["127.0.0.1:${E2E_DB_PORT}:5432"]
+    volumes: ["./e2e/sample:/docker-entrypoint-initdb.d:ro"]
+    tmpfs: ["/var/lib/postgresql"]
+    healthcheck:
+      # Over TCP, because PostgreSQL has only a socket while it loads the sample data.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "plotgres"]
+      interval: 1s
+      timeout: 5s
+      retries: 120
+
+  server:
+    build: .
+    # Without E2E_IMAGE, an image of this copy's own, removed at the end.
+    image: ${E2E_IMAGE:-}
+    depends_on: { postgres: { condition: service_healthy } }
+    environment:
+      DATABASE_URL: postgres://plotgres:plotgres@postgres/plotgres?sslmode=disable
+      PLOTGRES_ENCRYPTION_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+      PLOTGRES_PUBLIC_URL: ${E2E_URL}
+    ports: ["127.0.0.1:${E2E_PORT}:8080"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges"]
