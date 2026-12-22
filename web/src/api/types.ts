@@ -155,6 +155,26 @@ export interface DashboardSummary extends Named {
   updated_at: string;
 }
 
+/** An input for a whole dashboard. Its name is in the address of the page. */
+export interface Filter {
+  name: string;
+  label: string;
+  type: ParameterType;
+  default_value: string | null;
+}
+
+/** Without those that act only on cards which the user cannot see. */
+export interface DashboardFilter extends Filter {
+  /** It also acts on such a card, so this user cannot change it. */
+  locked: boolean;
+}
+
+/** Which filter gives a parameter of a card its value. */
+export interface FilterMapping {
+  parameter: string;
+  filter: string;
+}
+
 /** On a grid of 12 columns. */
 export interface Place {
   x: number;
@@ -171,16 +191,19 @@ export interface Card extends Place {
   title?: string;
   body?: string;
   question?: Question;
+  /** There if the question is. */
+  mappings?: readonly FilterMapping[];
 }
 
 export interface Dashboard extends DashboardSummary {
+  filters: readonly DashboardFilter[];
   cards: readonly Card[];
 }
 
 export type CardInput = Place &
   (
-    | { id: string; title?: string; body?: string }
-    | { kind: "question"; question_id: string; title: string }
+    | { id: string; title?: string; body?: string; mappings?: readonly FilterMapping[] }
+    | { kind: "question"; question_id: string; title: string; mappings?: readonly FilterMapping[] }
     | { kind: "text"; body: string; title: string }
   );
 
@@ -188,6 +211,8 @@ export interface DashboardInput {
   name: string;
   description: string;
   refresh_seconds: number | null;
+  /** They stay as they are if this is absent. */
+  filters?: readonly Filter[];
   cards: readonly CardInput[];
   version?: number;
 }

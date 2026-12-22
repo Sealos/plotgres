@@ -12,7 +12,7 @@ import { type DashboardDraft, dashboardDraftName, dashboardOfDraft, parseDashboa
 
 /** Everything that a person can have written on a dashboard. */
 const textOf = ({ details, cards }: DashboardDraft) =>
-  [details.name, details.description, ...cards.map(({ title = "", body = "" }) => [title, body].filter((text) => text !== "").join("\n"))]
+  [details.name, details.description, ...(details.filters ?? []).map(({ label }) => label), ...cards.map(({ title = "", body = "" }) => [title, body].filter((text) => text !== "").join("\n"))]
     .filter((text) => text !== "")
     .join("\n\n");
 

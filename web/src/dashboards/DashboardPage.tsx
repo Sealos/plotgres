@@ -1,5 +1,5 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
-import { useParams } from "react-router";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { useLocation, useParams, useSearchParams } from "react-router";
 
 import type { Dashboard } from "../api/types";
 import { type Resource, useResource } from "../api/useResource";
@@ -12,13 +12,16 @@ import { dropDraft, readDraft } from "../session/drafts";
 import { useSession } from "../session/session";
 import { PageHeader } from "../shell/AppShell";
 import { Button, EmptyState, IconButton, LoadingState, Menu, MenuItem } from "../ui";
+import type { ParameterInput } from "../sql/parameters";
 import { usePageTitle } from "../ui/usePageTitle";
 import type { DashboardEditorProps } from "./DashboardEditor";
 import styles from "./DashboardPage.module.css";
 import { DashboardView } from "./DashboardView";
 import { dashboardDraftName, parseDashboardDraft } from "./draft";
+import { FilterBar } from "./FilterBar";
+import { toFields, valuesFor, valuesIn, withValuesIn } from "./filters";
 import { UnsavedDashboard } from "./UnsavedDashboard";
-import { type CardJob, useCardRuns } from "./useCardRuns";
+import { type CardJob, sameValues, useCardRuns } from "./useCardRuns";
 import { useAutoRefresh } from "./useAutoRefresh";
 
 const DashboardEditor = lazy(async () => ({ default: (await import("./DashboardEditor")).DashboardEditor }));
@@ -71,14 +74,16 @@ function EditingSession({ dashboard, onSaved, ...props }: Omit<DashboardEditorPr
   );
 }
 
-const jobsOf = ({ id, cards }: Dashboard): CardJob[] =>
+const jobsOf = ({ id, cards }: Dashboard, values: ParameterInput): CardJob[] =>
   [...cards]
     .sort((a, b) => a.y - b.y || a.x - b.x)
-    .flatMap(({ id: key, status, question }) =>
-      status === "ready" && question !== undefined
-        ? [{ key, path: `/api/dashboards/${id}/cards/${key}/run`, body: {}, question }]
-        : [],
-    );
+    .flatMap(({ id: key, status, question, mappings }) => {
+      if (status !== "ready" || question === undefined) {
+        return [];
+      }
+      const filters = valuesFor(mappings, values);
+      return [{ key, path: `/api/dashboards/${id}/cards/${key}/run`, body: { filters }, values: filters, question }];
+    });
 
 const clock = new Intl.DateTimeFormat("en", { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
 
@@ -101,16 +106,44 @@ function OpenDashboard({
   /** What was unsaved when somebody confirmed the deletion. */
   const deleted = deleting ? readDraft(user.id, draftName) : undefined;
 
-  // Each time the dashboard arrives, also after a refresh, so that cards that others
-  // added or whose questions changed are right.
-  const jobs = useMemo(() => jobsOf(dashboard), [dashboard]);
-  useEffect(() => { start(jobs); }, [jobs, start]);
+  const { search } = useLocation();
+  const [address, setAddress] = useSearchParams();
+  const values = useMemo(() => valuesIn(new URLSearchParams(search), dashboard.filters), [search, dashboard]);
+  const fields = useMemo(() => toFields(dashboard.filters, dashboard.cards), [dashboard]);
+
+  const jobs = useMemo(() => jobsOf(dashboard, values), [dashboard, values]);
+  /** What ran last. */
+  const started = useRef<{ dashboard: Dashboard; jobs: readonly CardJob[] }>(undefined);
+  useEffect(() => () => { started.current = undefined; }, []);
+  useEffect(() => {
+    const last = started.current;
+    started.current = { dashboard, jobs };
+    // All of them each time the dashboard arrives, also after a refresh, so that cards that
+    // others added or whose questions changed are right. Otherwise those with other values.
+    const due = last?.dashboard === dashboard
+      ? jobs.filter(({ key, values: next }) => !sameValues(last.jobs.find((job) => job.key === key)?.values, next))
+      : jobs;
+    if (due.length > 0) {
+      start(due);
+    }
+  }, [dashboard, jobs, start]);
   // Such as those that were added and then discarded, or that this person may not see any more.
   useEffect(() => {
     if (!editing) {
       stop((key) => !jobs.some((job) => job.key === key));
     }
   }, [jobs, editing, stop]);
+
+  // Someone changed the filters since this page was loaded. Loading it again helps only once.
+  const hasOtherFilters = [...runs.values()].some(({ execution }) => execution.state === "failed" && execution.error.refusal === "unknown_filter");
+  const reloaded = useRef<number>(undefined);
+  const { reload } = resource;
+  useEffect(() => {
+    if (hasOtherFilters && !editing && reloaded.current !== dashboard.version) {
+      reloaded.current = dashboard.version;
+      reload();
+    }
+  }, [hasOtherFilters, editing, dashboard.version, reload]);
 
   const refreshing = running || resource.loading;
   useAutoRefresh({
@@ -137,7 +170,7 @@ function OpenDashboard({
           onStop={stop}
           onSaved={resource.replace}
           onGone={resource.reload}
-          onClose={() => navigate(path)}
+          onClose={() => navigate(path + search)}
         />
       </Suspense>
     );
@@ -156,7 +189,7 @@ function OpenDashboard({
             <Button icon="refresh" pending={refreshing} onClick={resource.reload}>Refresh</Button>
             {canEdit && (
               <>
-                <LinkButton to={`${path}/edit`}>Edit</LinkButton>
+                <LinkButton to={`${path}/edit${search}`}>Edit</LinkButton>
                 <Menu
                   label="Dashboard"
                   trigger={(props) => <IconButton {...props} icon="more" label="More for this dashboard" />}
@@ -172,12 +205,22 @@ function OpenDashboard({
       {dashboard.cards.length === 0 ? (
         <EmptyState
           title="This dashboard is empty"
-          action={canEdit && <LinkButton to={`${path}/edit`} variant="primary">Add cards</LinkButton>}
+          action={canEdit && <LinkButton to={`${path}/edit${search}`} variant="primary">Add cards</LinkButton>}
         >
           {canEdit ? "Add saved questions and texts, and arrange them." : "Nobody has added anything to it yet."}
         </EmptyState>
       ) : (
-        <DashboardView cards={dashboard.cards} runs={runs} />
+        <>
+          {fields.length > 0 && (
+            <FilterBar
+              filters={fields}
+              values={values}
+              // Not replaced, so that Back returns to the values before.
+              onApply={(next) => { setAddress(withValuesIn(address, dashboard.filters, next), { preventScrollReset: true }); }}
+            />
+          )}
+          <DashboardView cards={dashboard.cards} runs={runs} />
+        </>
       )}
       <DeleteDialog
         kind="dashboard"
