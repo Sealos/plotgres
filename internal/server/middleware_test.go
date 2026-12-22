@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -26,8 +27,12 @@ func TestSecurityHeadersAreOnEveryResponse(t *testing.T) {
 				t.Errorf("%s has no %s", target, name)
 			}
 		}
-		if policy := h.Get("Content-Security-Policy"); strings.Contains(policy, "unsafe") {
-			t.Errorf("weak policy: %s", policy)
+		// Every directive is listed, so that loosening one needs a decision here too.
+		want := "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+			"img-src 'self' data:; font-src 'self'; connect-src 'self'; " +
+			"base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+		if got := h.Get("Content-Security-Policy"); got != want {
+			t.Errorf("%s: Content-Security-Policy = %s, want %s", target, got, want)
 		}
 	}
 }
@@ -60,6 +65,62 @@ func TestRequestLogOmitsSecrets(t *testing.T) {
 			t.Errorf("%s = %v, want %v", name, entry[name], value)
 		}
 	}
+}
+
+func TestAbortedRequestsAreNotLoggedAsSuccessful(t *testing.T) {
+	handlers := map[string]http.HandlerFunc{
+		"panic after output": func(w http.ResponseWriter, r *http.Request) { ok(w, r); panic("late") },
+		"handler gives up":   func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) },
+		"client leaves": func(_ http.ResponseWriter, r *http.Request) {
+			r.Context().Value(cancelKey{}).(context.CancelFunc)()
+		},
+		"client leaves mid-stream": func(w http.ResponseWriter, r *http.Request) {
+			ok(w, r)
+			r.Context().Value(cancelKey{}).(context.CancelFunc)()
+		},
+	}
+	for name, handler := range handlers {
+		t.Run(name, func(t *testing.T) {
+			var logs bytes.Buffer
+			options := testOptions(Route{Method: "GET", Path: "/api/x", Access: Public, Handler: handler})
+			options.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
+			serveCancellable(t, testHandler(t, options))
+			if !strings.Contains(logs.String(), `"msg":"request aborted"`) || strings.Contains(logs.String(), `"status":200`) {
+				t.Errorf("unexpected log: %s", logs.String())
+			}
+		})
+	}
+}
+
+func TestClientLeavingAfterTheWholeResponseIsNotAnAbort(t *testing.T) {
+	var logs bytes.Buffer
+	options := testOptions(Route{Method: "GET", Path: "/api/x", Access: Public,
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Length", "2")
+			ok(w, r)
+			r.Context().Value(cancelKey{}).(context.CancelFunc)()
+		})})
+	options.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
+	serveCancellable(t, testHandler(t, options))
+	if !strings.Contains(logs.String(), `"status":200`) {
+		t.Errorf("unexpected log: %s", logs.String())
+	}
+}
+
+type cancelKey struct{}
+
+// serveCancellable sends a request whose handler can act as a leaving client.
+func serveCancellable(t *testing.T, handler http.Handler) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	defer func() {
+		if reason := recover(); reason != nil && reason != http.ErrAbortHandler { //nolint:errorlint // The exact value matters.
+			panic(reason)
+		}
+	}()
+	r := httptest.NewRequest("GET", "/api/x", nil).WithContext(context.WithValue(ctx, cancelKey{}, cancel))
+	handler.ServeHTTP(httptest.NewRecorder(), r)
 }
 
 func TestClientCannotChooseTheRequestID(t *testing.T) {
@@ -141,6 +202,9 @@ func TestClientIP(t *testing.T) {
 		"forged first entry":      {"10.0.0.1:1", []string{"192.0.2.66, 203.0.113.9"}, "203.0.113.9"},
 		"two proxies":             {"10.0.0.1:1", []string{"203.0.113.9", "10.0.0.2"}, "203.0.113.9"},
 		"proxy without header":    {"10.0.0.1:1", nil, "10.0.0.1"},
+		"hop with a port":         {"10.0.0.1:1", []string{"203.0.113.9:5000, 10.0.0.2:443"}, "203.0.113.9"},
+		"IPv6 hop with a port":    {"10.0.0.1:1", []string{"[2001:db8::1]:5000"}, "2001:db8::1"},
+		"mapped hop with a port":  {"10.0.0.1:1", []string{"203.0.113.9, [::ffff:10.0.0.2]:443"}, "203.0.113.9"},
 		"garbage from the client": {"10.0.0.1:1", []string{"nonsense"}, "10.0.0.1"},
 	}
 	for name, test := range tests {

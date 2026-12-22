@@ -8,7 +8,7 @@ You need Docker, Make, Node 24 and [pnpm](https://pnpm.io/installation). Go is o
 make dev
 ```
 
-This starts PostgreSQL, the server and the web app. Open http://localhost:5173. Changes to the web app appear at once; restart the command after changing Go code. The Vite server forwards `/api`, `/healthz` and `/readyz` to the Go server on port 8080.
+This starts PostgreSQL, the server and the web app. Open http://localhost:5173. The server log shows the token that creates the first administrator. Changes to the web app appear at once; restart the command after changing Go code. The Vite server forwards `/api`, `/healthz` and `/readyz` to the Go server on port 8080.
 
 ## Commands
 
@@ -25,6 +25,8 @@ This starts PostgreSQL, the server and the web app. Open http://localhost:5173. 
 | `make db-down` | Stops the development PostgreSQL and keeps its data |
 | `make clean` | Removes build output and every development container, volume and cache |
 
+`make dev` passes every `PLOTGRES_` variable of your shell to the server, except the listen address and the encryption key.
+
 Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 
 | Variable | Default | Meaning |
@@ -40,6 +42,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | Path | Contents |
 |---|---|
 | `cmd/plotgres` | The program: reads the configuration, connects the packages, runs the server or the health check |
+| `internal/auth` | Setup, sign-in, sessions and users |
 | `internal/config` | Environment variables and their validation |
 | `internal/store` | Metadata database: connection pool and migrations |
 | `internal/server` | HTTP: routes, access policies, middleware, web app files |
@@ -56,6 +59,7 @@ Each product area gets its own package under `internal`, for example `internal/c
 | `PLOTGRES_ENCRYPTION_KEY` or `PLOTGRES_ENCRYPTION_KEY_FILE` | required | 32 bytes in base64, or a file that contains them. Create with `openssl rand -base64 32` |
 | `PLOTGRES_LISTEN_ADDRESS` | `:8080` | Address and port to listen on |
 | `PLOTGRES_TRUSTED_PROXIES` | none | Comma-separated addresses or networks whose `X-Forwarded-For` header is believed |
+| `PLOTGRES_PUBLIC_URL` | none | Address where people open Plotgres, for example `https://plotgres.example.com`. Required to use plain `http://`, and behind a proxy that changes the `Host` header |
 | `PLOTGRES_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 
 Hold secrets in `config.Secret`, which prints as `[redacted]`.
@@ -73,17 +77,40 @@ server.Route{
 }
 ```
 
-- `Access` is required: `Public`, `SignedIn`, `Editor` or `Administrator`. The server refuses to start if a route has none, so the integration tests fail too. Until authentication exists, every policy except `Public` answers 401.
+- `Access` is required: `Public`, `SignedIn`, `Editor` or `Administrator`. The server refuses to start if a route has none, so the integration tests fail too. Without a session they answer 401, and with a role that is too low 403.
 - A role is only the first check. Handlers still check the access level on the connection, as described in the [domain model](domain-model.md#permissions).
+- `server.CurrentUser(r.Context())` is the user who sent the request. It panics on a `Public` route, which has no user.
+- `GET` handlers must not change anything. Every other method is refused with 403 when it comes from another site, and with 415 unless its content type is `application/json`, even without a body.
+- Read the body with `server.ReadJSON`, and report unexpected errors with `server.WriteFailure`, which logs the cause and hides it from the client. Start other log entries with `server.RequestAttrs`.
 - Answer with `server.WriteJSON` and `server.WriteError`, so that all errors look the same: `{"error": {"code", "message", "request_id"}}`.
+- During startup, routes under `/api` answer 503 until the migrations finish, so handlers can rely on the schema. Known paths called with another method answer 405.
 - Request bodies are limited to 1 MiB and 30 seconds. A response can last as long as it needs, but each write must finish within 30 seconds. Flush streams with `http.NewResponseController`.
+- A request that was cut off is logged as `request aborted`, without a status.
 - Logs contain the route pattern, not the path, because paths can contain secrets such as share tokens. Do not log query strings, bodies or credentials.
+
+## Users and sessions
+
+[ADR 7](adr/0007-authentication.md) has the reasons. What it leaves open is set in `internal/auth`:
+
+- A session ends after 7 days without use, and 30 days after signing in. Changing a role applies to the next request.
+- At most 2 passwords are hashed at once, in each instance. Others wait up to 20 seconds, then get 503.
+- After 20 failed attempts from one address (one /64 network for IPv6), further ones are refused with 429 for a time that doubles from 1 second to 1 minute. After 5 failures on one account, from anywhere, attempts on it are not refused but wait first, from half a second to 8 seconds. Failures are forgotten after 15 minutes without an attempt. Each instance counts separately, in memory.
+- Behind a reverse proxy, set `PLOTGRES_TRUSTED_PROXIES`. Otherwise everyone shares the proxy's address, and one attacker can block sign-in for all.
+- Events such as failed sign-ins are in the server log. They identify users by id, and never contain the email that was tried.
+
+To call the API with curl, sign in and send the cookie back. curl sends no `Origin`, so it is not taken for another site:
+
+```sh
+curl -c cookies -H 'Content-Type: application/json' -d '{"email": "...", "password": "..."}' localhost:8080/api/session
+curl -b cookies localhost:8080/api/account
+```
 
 ## Add a migration
 
 Add the next numbered file to `internal/store/migrations`, for example `0002_create_users.sql`.
 
 - Each file runs in its own transaction, so it must not contain `BEGIN`, `COMMIT` or statements that cannot run in a transaction, such as `CREATE INDEX CONCURRENTLY`.
+- A migration has no time limit, except that it fails after waiting 60 seconds for a table lock.
 - Name the schema explicitly: `plotgres.users`.
 - Never edit or renumber a migration that has been released. Its checksum is recorded, and the server refuses to start if it changed. Add a new one instead.
 - There are no down migrations. While developing, `make clean` gives you an empty database.
@@ -95,6 +122,6 @@ Files that need PostgreSQL start with `//go:build integration`. Call `testdb.New
 ## Web app
 
 - Colours, spacing and type come from the variables in `web/src/styles/tokens.css`. Each colour has a light and a dark value, and the browser chooses according to the system setting.
-- The content security policy forbids inline scripts and styles. React's `style` property works, but HTML with a `style` attribute or a `<style>` element does not.
+- The content security policy forbids inline scripts and every other origin. Inline styles are allowed because the chart and editor libraries need them.
 - Production files are compressed during the build. The binary contains the web app only when compiled with `-tags webapp`, so Go tests do not need a web build.
 - pnpm refuses package versions younger than three days.

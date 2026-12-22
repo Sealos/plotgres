@@ -57,11 +57,14 @@ func openApp(t *testing.T, databaseURL, publicOrigin string) *app {
 	t.Helper()
 	logs := &safeBuffer{}
 	logger := slog.New(slog.NewJSONHandler(logs, nil))
-	metadata, err := store.Open(t.Context(), databaseURL, slog.New(slog.DiscardHandler))
+	metadata, err := store.Open(t.Context(), databaseURL)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(metadata.Close)
+	if err := metadata.Migrate(t.Context(), slog.New(slog.DiscardHandler)); err != nil {
+		t.Fatal(err)
+	}
 
 	s := New(metadata.Pool(), logger, publicOrigin)
 	s.hasher.params = hashParams{memory: 64, time: 1, threads: 1}

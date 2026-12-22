@@ -13,6 +13,7 @@ export DOCKER_PREFIX
 export PLOTGRES_DEV_DB_PORT ?= 54329
 export PLOTGRES_DEV_PORT ?= 8080
 export PLOTGRES_DEV_WEB_PORT ?= 5173
+export PLOTGRES_PUBLIC_URL ?= http://localhost:$(PLOTGRES_DEV_WEB_PORT)
 COMPOSE := docker compose --project-name $(DOCKER_PREFIX) --file compose.dev.yaml
 
 # Use the host's Go if there is one, otherwise the official image. GO_DB can
@@ -31,8 +32,11 @@ DOCKER_GO = docker run --rm --name $(DOCKER_PREFIX)-$@ --init --env TINI_KILL_PR
 	--volume $(DOCKER_PREFIX)-go-build:/root/.cache/go-build \
 	--env CGO_ENABLED=0
 GO = $(DOCKER_GO) $(GO_IMAGE) go
-GO_DB = $(DOCKER_GO) --network $(DOCKER_PREFIX)_default --env DATABASE_URL --env PLOTGRES_ENCRYPTION_KEY \
-	--env PLOTGRES_LOG_LEVEL --env PLOTGRES_PUBLIC_URL --env PLOTGRES_TEST_DATABASE_URL $(GO_IMAGE) go
+# Every PLOTGRES_ variable of the caller, except the two whose values are only
+# valid on the host: the container has its own address and cannot see the file.
+SERVER_ENV = DATABASE_URL PLOTGRES_ENCRYPTION_KEY $(filter-out PLOTGRES_LISTEN_ADDRESS PLOTGRES_ENCRYPTION_KEY_FILE, \
+	$(filter PLOTGRES_%,$(.VARIABLES)))
+GO_DB = $(DOCKER_GO) --network $(DOCKER_PREFIX)_default $(addprefix --env ,$(sort $(SERVER_ENV))) $(GO_IMAGE) go
 GO_SERVER = $(subst $(GO_IMAGE),--publish 127.0.0.1:$(PLOTGRES_DEV_PORT):8080 $(GO_IMAGE),$(GO_DB))
 DEV_DB_HOST := postgres:5432
 endif
@@ -63,7 +67,6 @@ dev: db-up $(WEB_DEPS) ## Start PostgreSQL, the server and the web app
 dev-server: export DATABASE_URL = $(DEV_DATABASE_URL)
 # A fixed key is acceptable only because development data is disposable.
 dev-server: export PLOTGRES_ENCRYPTION_KEY = AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
-dev-server: export PLOTGRES_PUBLIC_URL ?= http://localhost:$(PLOTGRES_DEV_WEB_PORT)
 dev-server:
 	$(GO_SERVER) run ./cmd/plotgres
 

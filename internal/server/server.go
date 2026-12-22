@@ -37,6 +37,9 @@ type Options struct {
 	Authenticate func(*http.Request) (User, error)
 	// Ready reports whether the server can do useful work.
 	Ready func(context.Context) error
+	// Started reports whether the modules can be used. Until then their routes
+	// answer 503. Nil means from the beginning.
+	Started func() bool
 	// WebApp is the built web app, or nil if the binary does not contain it.
 	WebApp fs.FS
 	// Routes are the endpoints of the other modules.
@@ -81,14 +84,18 @@ func newHandler(options Options, writeTimeout time.Duration) (http.Handler, erro
 	if err != nil {
 		return nil, err
 	}
+	unknown, err := unknownAPI(options.Routes)
+	if err != nil {
+		return nil, err
+	}
 	routes := slices.Concat(options.Routes, []Route{
 		{http.MethodGet, "/healthz", Public, http.HandlerFunc(health)},
 		{http.MethodGet, "/readyz", Public, ready(options.Ready, options.Logger)},
 	})
 	mux, err := newMux(options, routes, []Route{
 		// Without these, unknown API paths would get the web app.
-		{"", "/api", Public, http.HandlerFunc(notFound)},
-		{"", "/api/", Public, http.HandlerFunc(notFound)},
+		{"", "/api", Public, unknown},
+		{"", "/api/", Public, unknown},
 		{"", "/", Public, webApp},
 	})
 	if err != nil {
@@ -99,6 +106,7 @@ func newHandler(options Options, writeTimeout time.Duration) (http.Handler, erro
 	if err != nil {
 		return nil, err
 	}
+	handler = withStartup(options.Started, handler)
 	handler = withBodyLimit(handler)
 	handler = withSecurityHeaders(handler)
 	handler = withRecovery(options.Logger, handler)

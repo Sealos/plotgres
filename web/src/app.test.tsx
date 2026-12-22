@@ -9,8 +9,9 @@ function renderAt(path: string) {
 }
 
 const ready = () => Promise.resolve(Response.json({ status: "ready" }));
-const databaseDown = () =>
-  Promise.resolve(Response.json({ error: { code: "database_unavailable" } }, { status: 503 }));
+const failure = (code: string) => () =>
+  Promise.resolve(Response.json({ error: { code } }, { status: 503 }));
+const databaseDown = failure("database_unavailable");
 
 afterEach(cleanup);
 
@@ -18,6 +19,7 @@ describe("status page", () => {
   it.each([
     ["Ready", ready],
     ["Not ready", databaseDown],
+    ["Starting", failure("starting")],
     ["Unreachable", () => Promise.resolve(new Response("Bad gateway", { status: 502 }))],
     ["Unreachable", () => Promise.resolve(new Response("Unavailable", { status: 503 }))],
     ["Unreachable", () => Promise.reject(new TypeError("Failed to fetch"))],

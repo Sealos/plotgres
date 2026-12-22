@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"strings"
 )
 
 // WriteJSON sends value as JSON. API responses describe live state, so they are
@@ -44,6 +45,11 @@ func WriteFailure(w http.ResponseWriter, r *http.Request, logger *slog.Logger, e
 
 func writeInternalError(w http.ResponseWriter, r *http.Request) {
 	WriteError(w, r, http.StatusInternalServerError, "internal_error", "Something went wrong. The server log has the details.")
+}
+
+func methodNotAllowed(w http.ResponseWriter, r *http.Request, allowed ...string) {
+	w.Header().Set("Allow", strings.Join(allowed, ", "))
+	WriteError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "This address does not accept that method.")
 }
 
 func notFound(w http.ResponseWriter, r *http.Request) {

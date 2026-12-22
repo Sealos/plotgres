@@ -53,23 +53,20 @@ func serve(ctx context.Context, getenv func(string) string, logs io.Writer) erro
 	}
 	logger := slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: cfg.LogLevel}))
 
-	metadata, err := store.Open(ctx, string(cfg.DatabaseURL.Reveal()), logger)
+	metadata, err := store.Open(ctx, string(cfg.DatabaseURL.Reveal()))
 	if err != nil {
 		return err
 	}
 	defer metadata.Close()
 
 	authentication := auth.New(metadata.Pool(), logger, cfg.PublicOrigin)
-	if err := authentication.PrepareSetup(ctx); err != nil {
-		return err
-	}
-
 	srv, err := server.New(server.Options{
 		Logger:         logger,
 		TrustedProxies: cfg.TrustedProxies,
 		PublicOrigin:   cfg.PublicOrigin,
 		Authenticate:   authentication.Authenticate,
 		Ready:          metadata.Ping,
+		Started:        metadata.Migrated,
 		WebApp:         web.Files(),
 		Routes:         authentication.Routes(),
 	})
@@ -80,7 +77,35 @@ func serve(ctx context.Context, getenv func(string) string, logs io.Writer) erro
 	if err != nil {
 		return fmt.Errorf("listen: %w", err)
 	}
-	go authentication.CleanUp(ctx)
 	logger.Info("listening", "address", listener.Addr().String())
-	return srv.Serve(ctx, listener)
+	return serveWhileMigrating(ctx, metadata, authentication, srv, listener, logger)
+}
+
+// serveWhileMigrating answers health checks during long migrations, so that an
+// orchestrator does not kill the server halfway. A failed migration ends it.
+func serveWhileMigrating(ctx context.Context, metadata *store.Store, authentication *auth.Service,
+	srv *server.Server, listener net.Listener, logger *slog.Logger) error {
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+
+	migration := make(chan error, 1)
+	go func() {
+		err := metadata.Migrate(ctx, logger)
+		if err == nil {
+			err = authentication.PrepareSetup(ctx)
+		}
+		if ctx.Err() != nil {
+			// The server is stopping anyway, which is not a failure of the startup.
+			err = nil
+		}
+		if err != nil {
+			stop()
+		}
+		migration <- err
+		authentication.CleanUp(ctx)
+	}()
+
+	served := srv.Serve(ctx, listener)
+	stop()
+	return errors.Join(<-migration, served)
 }

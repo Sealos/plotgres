@@ -1,4 +1,4 @@
-export type Readiness = "ready" | "database-unavailable" | "server-unreachable";
+export type Readiness = "ready" | "starting" | "database-unavailable" | "server-unreachable";
 
 export async function fetchReadiness(signal: AbortSignal): Promise<Readiness> {
   try {
@@ -6,10 +6,15 @@ export async function fetchReadiness(signal: AbortSignal): Promise<Readiness> {
     if (response.ok) {
       return "ready";
     }
-    // Other failures come from a proxy in front of a stopped server.
-    return response.status === 503 && (await errorCode(response)) === "database_unavailable"
-      ? "database-unavailable"
-      : "server-unreachable";
+    switch (await errorCode(response)) {
+      case "starting":
+        return "starting";
+      case "database_unavailable":
+        return "database-unavailable";
+      default:
+        // The answer comes from a proxy in front of a stopped server.
+        return "server-unreachable";
+    }
   } catch (error) {
     signal.throwIfAborted();
     if (error instanceof TypeError) {

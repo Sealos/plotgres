@@ -132,6 +132,13 @@ func trustedProxies(getenv func(string) string) ([]netip.Prefix, error) {
 			}
 			prefix = netip.PrefixFrom(address, address.BitLen())
 		}
+		// Requests are compared by their IPv4 address, so mapped forms would never match.
+		if prefix.Addr().Is4In6() {
+			if prefix.Bits() < 96 {
+				return nil, fmt.Errorf("PLOTGRES_TRUSTED_PROXIES has %q, which covers more than IPv4; write it as an IPv4 network", item)
+			}
+			prefix = netip.PrefixFrom(prefix.Addr().Unmap(), prefix.Bits()-96)
+		}
 		prefixes = append(prefixes, prefix.Masked())
 	}
 	return prefixes, nil

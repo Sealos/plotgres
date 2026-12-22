@@ -1,21 +1,21 @@
 name: CI
 
-# Pushes cover branches of this repository. Pull requests add only forks, whose
-# pushes do not run here, so that nothing runs twice.
+# Pull requests are tested as merged into their base, which catches conflicts git
+# cannot see, such as two branches that add the same migration number.
 on:
-  push:
   pull_request:
+  push:
+    branches: [main]
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   lint:
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -31,7 +31,6 @@ jobs:
       - run: go mod tidy -diff
 
   unit:
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -44,7 +43,6 @@ jobs:
       - run: make test-unit GOTESTFLAGS=-race
 
   integration:
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
     name: integration (PostgreSQL ${{ matrix.postgres }})
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -75,7 +73,6 @@ jobs:
       - run: go test -race -count=1 -tags integration ./...
 
   web:
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -93,7 +90,6 @@ jobs:
       - run: make -j4 --output-sync=target lint-web typecheck-web test-web build-web
 
   image:
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

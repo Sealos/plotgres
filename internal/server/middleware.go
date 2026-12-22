@@ -16,11 +16,15 @@ import (
 const (
 	maxBodySize = 1 << 20
 
-	// contentSecurityPolicy allows only same-origin files. The web build must not
-	// contain inline scripts or styles.
+	// contentSecurityPolicy allows only same-origin files, except for inline
+	// styles: ECharts tooltips use style attributes and CodeMirror adds a <style>
+	// element. Injected CSS could try to read the page and send it out through
+	// the URLs it loads, but img-src, font-src and connect-src, with default-src
+	// for the rest, leave it no other host to send to. Inline scripts stay
+	// forbidden.
 	contentSecurityPolicy = "default-src 'none'; " +
 		"script-src 'self'; " +
-		"style-src 'self'; " +
+		"style-src 'self' 'unsafe-inline'; " +
 		"img-src 'self' data:; " +
 		"font-src 'self'; " +
 		"connect-src 'self'; " +
@@ -71,25 +75,35 @@ func withLogging(logger *slog.Logger, trustedProxies []netip.Prefix, writeTimeou
 		start := time.Now()
 		r = r.WithContext(context.WithValue(r.Context(), clientIPKey, clientIP(r, trustedProxies)))
 		rw := &responseWriter{ResponseWriter: w, timeout: writeTimeout}
+		returned := false
 		defer func() {
 			// The server flushes buffered data after the handler returns.
 			rw.extendDeadline()
-			status := rw.status
-			if status == 0 {
-				status = http.StatusOK
+			level, message := slog.LevelWarn, "request aborted"
+			// Without a complete response there is no outcome to report, even if a
+			// status was sent.
+			outcome := slog.Attr{}
+			if returned && (r.Context().Err() == nil || rw.complete()) {
+				status := rw.status
+				if status == 0 {
+					status = http.StatusOK
+				}
+				level, message = requestLevel(r.Pattern, status), "request"
+				outcome = slog.Int("status", status)
 			}
-			logger.LogAttrs(r.Context(), requestLevel(r.Pattern, status), "request",
+			logger.LogAttrs(r.Context(), level, message,
+				outcome,
 				slog.String("request_id", requestID(r.Context())),
 				slog.String("method", r.Method),
 				// The mux sets Pattern on this same request while serving it.
 				slog.String("route", r.Pattern),
-				slog.Int("status", status),
 				slog.Int64("bytes", rw.bytes),
 				slog.Float64("duration_ms", float64(time.Since(start).Microseconds())/1000),
 				slog.String("client_ip", ClientIP(r.Context())),
 			)
 		}()
 		next.ServeHTTP(rw, r)
+		returned = true
 	})
 }
 
@@ -121,13 +135,23 @@ func clientIP(r *http.Request, trustedProxies []netip.Prefix) string {
 		if !trusted(address) {
 			break
 		}
-		next, err := netip.ParseAddr(strings.TrimSpace(hop))
-		if err != nil {
+		next, ok := parseHop(strings.TrimSpace(hop))
+		if !ok {
 			break
 		}
-		address = next.Unmap()
+		address = next
 	}
 	return address.String()
+}
+
+// parseHop accepts an address with or without a port, because some proxies
+// add one.
+func parseHop(hop string) (netip.Addr, bool) {
+	if address, err := netip.ParseAddr(hop); err == nil {
+		return address.Unmap(), true
+	}
+	withPort, err := netip.ParseAddrPort(hop)
+	return withPort.Addr().Unmap(), err == nil
 }
 
 // withRecovery turns a panic into a 500 response, or cuts the connection when
@@ -183,7 +207,13 @@ func withBodyLimit(next http.Handler) http.Handler {
 			writeBodyTooLarge(w, r)
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
+		// MaxBytesReader closes the connection after an oversized body, but only
+		// if it gets the server's own writer.
+		original := w
+		if rw, ok := w.(*responseWriter); ok {
+			original = rw.ResponseWriter
+		}
+		r.Body = http.MaxBytesReader(original, r.Body, maxBodySize)
 		next.ServeHTTP(w, r)
 	})
 }

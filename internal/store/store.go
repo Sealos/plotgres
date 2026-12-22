@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -18,11 +19,13 @@ const (
 
 // Store gives access to the metadata database.
 type Store struct {
-	pool *pgxpool.Pool
+	pool     *pgxpool.Pool
+	migrated atomic.Bool
 }
 
-// Open connects to the metadata database and applies pending migrations.
-func Open(ctx context.Context, databaseURL string, logger *slog.Logger) (*Store, error) {
+// Open prepares the connection pool. It does not connect yet: call Migrate
+// before using the store.
+func Open(ctx context.Context, databaseURL string) (*Store, error) {
 	cfg, err := pgxpool.ParseConfig(databaseURL)
 	if err != nil {
 		// The parser's own message can quote the URL.
@@ -39,16 +42,14 @@ func Open(ctx context.Context, databaseURL string, logger *slog.Logger) (*Store,
 	if err != nil {
 		return nil, fmt.Errorf("open the metadata database: %w", err)
 	}
-	if err := prepare(ctx, pool, logger); err != nil {
-		pool.Close()
-		return nil, err
-	}
 	return &Store{pool: pool}, nil
 }
 
-func prepare(ctx context.Context, pool *pgxpool.Pool, logger *slog.Logger) error {
+// Migrate brings the schema up to date, waiting for other instances that are
+// doing the same.
+func (s *Store) Migrate(ctx context.Context, logger *slog.Logger) error {
 	var version int
-	if err := pool.QueryRow(ctx, "SELECT current_setting('server_version_num')::integer").Scan(&version); err != nil {
+	if err := s.pool.QueryRow(ctx, "SELECT current_setting('server_version_num')::integer").Scan(&version); err != nil {
 		return fmt.Errorf("connect to the metadata database: %w", err)
 	}
 	if version < minimumVersion {
@@ -59,11 +60,18 @@ func prepare(ctx context.Context, pool *pgxpool.Pool, logger *slog.Logger) error
 	if err != nil {
 		return err
 	}
-	return migrate(ctx, pool, migrations, logger)
+	if err := migrate(ctx, s.pool, migrations, logger); err != nil {
+		return err
+	}
+	s.migrated.Store(true)
+	return nil
 }
 
 // Pool gives the packages that own tables access to them.
 func (s *Store) Pool() *pgxpool.Pool { return s.pool }
+
+// Migrated reports whether Migrate has finished.
+func (s *Store) Migrated() bool { return s.migrated.Load() }
 
 // Ping reports whether the metadata database answers.
 func (s *Store) Ping(ctx context.Context) error { return s.pool.Ping(ctx) }
