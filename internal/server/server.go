@@ -20,7 +20,7 @@ const (
 	readTimeout   = 30 * time.Second
 	writeTimeout  = 30 * time.Second
 	idleTimeout   = 2 * time.Minute
-	maxHeaderSize = 64 << 10
+	maxHeaderSize = 32 << 10
 	// gracePeriod is below the 10 seconds Docker waits before killing.
 	gracePeriod = 8 * time.Second
 )
@@ -29,6 +29,12 @@ const (
 type Options struct {
 	Logger         *slog.Logger
 	TrustedProxies []netip.Prefix
+	// PublicOrigin is where people open Plotgres, such as https://plotgres.example.
+	// If empty, it is unknown and assumed to use HTTPS.
+	PublicOrigin string
+	// Authenticate identifies who sent a request, or returns ErrNotSignedIn. If
+	// nil, nobody is ever signed in.
+	Authenticate func(*http.Request) (User, error)
 	// Ready reports whether the server can do useful work.
 	Ready func(context.Context) error
 	// Started reports whether the modules can be used. Until then their routes
@@ -45,6 +51,7 @@ type Server struct {
 	http        *http.Server
 	logger      *slog.Logger
 	gracePeriod time.Duration
+	connections int
 }
 
 // New builds the server. It fails if any route is incomplete, in particular if
@@ -61,6 +68,7 @@ func newServer(options Options, readTimeout, writeTimeout time.Duration) (*Serve
 	return &Server{
 		logger:      options.Logger,
 		gracePeriod: gracePeriod,
+		connections: maxConnections,
 		http: &http.Server{
 			Handler:           handler,
 			ReadHeaderTimeout: headerTimeout,
@@ -70,6 +78,7 @@ func newServer(options Options, readTimeout, writeTimeout time.Duration) (*Serve
 			// installs a writer that limits each write instead.
 			IdleTimeout:    idleTimeout,
 			MaxHeaderBytes: maxHeaderSize,
+			ConnState:      trackIdle,
 			ErrorLog:       slog.NewLogLogger(options.Logger.Handler(), slog.LevelWarn),
 		},
 	}, nil
@@ -87,24 +96,31 @@ func newHandler(options Options, writeTimeout time.Duration) (http.Handler, erro
 	routes := slices.Concat(options.Routes, []Route{
 		{http.MethodGet, "/healthz", Public, http.HandlerFunc(health)},
 		{http.MethodGet, "/readyz", Public, ready(options.Ready, options.Logger)},
+	})
+	mux, err := newMux(options, routes, []Route{
 		// Without these, unknown API paths would get the web app.
 		{"", "/api", Public, unknown},
 		{"", "/api/", Public, unknown},
 		{"", "/", Public, webApp},
 	})
-	mux, err := newMux(routes)
 	if err != nil {
 		return nil, err
 	}
 
-	var handler http.Handler = mux
+	handler, err := withOriginCheck(options.PublicOrigin, mux)
+	if err != nil {
+		return nil, err
+	}
 	handler = withStartup(options.Started, handler)
-	handler = withBodyLimit(handler)
+	handler = withBodyLimit(maxBodySize, handler)
 	handler = withSecurityHeaders(handler)
 	handler = withRecovery(options.Logger, handler)
 	handler = withLogging(options.Logger, options.TrustedProxies, writeTimeout, handler)
 	return withRequestID(handler), nil
 }
+
+// Handler returns what the server does with a request, for tests.
+func (s *Server) Handler() http.Handler { return s.http.Handler }
 
 // Serve accepts connections until ctx ends, then lets requests in progress
 // finish for a short time before cancelling their contexts.
@@ -114,7 +130,7 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 	s.http.BaseContext = func(net.Listener) context.Context { return requests }
 
 	failed := make(chan error, 1)
-	go func() { failed <- s.http.Serve(listener) }()
+	go func() { failed <- s.http.Serve(limitConnections(listener, s.connections)) }()
 
 	select {
 	case err := <-failed:

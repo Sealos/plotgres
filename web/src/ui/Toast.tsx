@@ -1,0 +1,151 @@
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+
+import { IconButton } from "./Button";
+import { cx } from "./cx";
+import { Icon } from "./Icon";
+import { useTopDialog } from "./openDialogs";
+import styles from "./Toast.module.css";
+import { type ShowToast, ToastContext } from "./toastContext";
+
+const duration = 6000;
+/** How long the regions must stay in place before a screen reader notices changes. */
+const settling = 100;
+
+interface Toast {
+  id: number;
+  tone: "success" | "error";
+  message: string;
+}
+
+export function ToastProvider({ children }: { children: ReactNode }) {
+  const [toasts, setToasts] = useState<readonly Toast[]>([]);
+  // The latest toasts only, so that dismissing one does not repeat another.
+  const [waiting, setWaiting] = useState<readonly Toast[]>([]);
+  const [announced, setAnnounced] = useState<readonly Toast[]>([]);
+  const nextId = useRef(0);
+  const region = useRef<HTMLDivElement>(null);
+  const dialog = useTopDialog();
+
+  const [host, setHost] = useState(dialog);
+  if (host !== dialog) {
+    // The regions move, and would be read again with what they contain.
+    setHost(dialog);
+    setAnnounced([]);
+  }
+  // A toast may be raised by what closes or opens a dialog. Screen readers ignore
+  // what a region contains when it arrives, so the text follows once it has moved.
+  useEffect(() => {
+    if (waiting.length === 0) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setAnnounced(waiting);
+      setWaiting([]);
+    }, settling);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [waiting, host]);
+
+  const show = useCallback<ShowToast>((tone, message) => {
+    nextId.current += 1;
+    const toast = { id: nextId.current, tone, message };
+    setToasts((current) => [...current, toast]);
+    setWaiting((current) => [...current, toast]);
+  }, []);
+  const dismiss = useCallback((id: number) => {
+    const others = (current: readonly Toast[]) => current.filter((toast) => toast.id !== id);
+    setToasts(others);
+    setWaiting(others);
+    setAnnounced(others);
+  }, []);
+
+  // Opening it again puts it above a menu that was opened meanwhile, but would take
+  // the focus from someone who is about to dismiss a toast.
+  useEffect(() => {
+    if (toasts.length > 0 && region.current?.contains(document.activeElement) === true) {
+      return;
+    }
+    region.current?.togglePopover(false);
+    region.current?.togglePopover(toasts.length > 0);
+  }, [toasts, host]);
+
+  const list = (tone: Toast["tone"]) =>
+    toasts
+      .filter((toast) => toast.tone === tone)
+      .map((toast) => <ToastMessage key={toast.id} toast={toast} onDismiss={dismiss} />);
+  // The key makes the same message count as a change when it is shown again.
+  const announcements = (tone: Toast["tone"]) =>
+    announced.filter((toast) => toast.tone === tone).map(({ id, message }) => <p key={id}>{message}</p>);
+
+  const regions = (
+    <>
+      <div ref={region} popover="manual" className={styles.region}>
+        {list("success")}
+        {list("error")}
+      </div>
+      {/* Always present and outside the popover: screen readers only announce
+          changes inside regions they already know. */}
+      <div className="visually-hidden" role="status">
+        {announcements("success")}
+      </div>
+      <div className="visually-hidden" role="alert">
+        {announcements("error")}
+      </div>
+    </>
+  );
+
+  return (
+    <ToastContext value={show}>
+      {children}
+      {/* A modal dialog blocks everything outside it, so toasts go inside. */}
+      {host === undefined ? regions : createPortal(regions, host)}
+    </ToastContext>
+  );
+}
+
+function ToastMessage({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number) => void }) {
+  const { id, tone, message } = toast;
+  const [held, setHeld] = useState(false);
+
+  useEffect(() => {
+    if (tone === "error" || held) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      onDismiss(id);
+    }, duration);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [id, tone, held, onDismiss]);
+
+  return (
+    <div
+      className={cx(styles.toast, styles[tone])}
+      onPointerEnter={() => {
+        setHeld(true);
+      }}
+      onPointerLeave={() => {
+        setHeld(false);
+      }}
+      onFocus={() => {
+        setHeld(true);
+      }}
+      onBlur={() => {
+        setHeld(false);
+      }}
+    >
+      <Icon name={tone === "success" ? "check" : "error"} />
+      <p>{message}</p>
+      <IconButton
+        icon="close"
+        label="Dismiss"
+        onClick={() => {
+          onDismiss(id);
+        }}
+      />
+    </div>
+  );
+}

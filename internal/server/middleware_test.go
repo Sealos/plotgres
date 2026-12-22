@@ -44,6 +44,7 @@ func TestRequestLogOmitsSecrets(t *testing.T) {
 	options.Logger = slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
 	r := httptest.NewRequest("POST", "/api/share/secret-path?q=secret-query", strings.NewReader("secret-body"))
+	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Authorization", "Bearer secret-header")
 	r.Header.Set("Cookie", "session=secret-cookie")
 	w := httptest.NewRecorder()
@@ -172,16 +173,19 @@ func TestBodyLimit(t *testing.T) {
 		read    int
 		readErr error
 	)
-	handler := testHandler(t, testOptions(Route{Method: "POST", Path: "/api/x", Access: Public,
+	options := testOptions(Route{Method: "POST", Path: "/api/x", Access: SignedIn,
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			calls++
 			body, err := io.ReadAll(r.Body)
 			read, readErr = len(body), err
 			w.WriteHeader(http.StatusAccepted)
-		})}))
+		})})
+	options.Authenticate = func(*http.Request) (User, error) { return User{Role: RoleViewer}, nil }
+	handler := testHandler(t, options)
 	send := func(size int, length int64) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("POST", "/api/x", bytes.NewReader(make([]byte, size)))
 		r.ContentLength = length
+		r.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)
 		return w
@@ -207,6 +211,32 @@ func TestHeadResponsesLogNoBytes(t *testing.T) {
 	request(testHandler(t, options), "HEAD", "/api/x")
 	if !strings.Contains(logs.String(), `"status":200`) || !strings.Contains(logs.String(), `"bytes":0`) {
 		t.Errorf("unexpected log: %s", logs.String())
+	}
+}
+
+func TestPublicRoutesAcceptOnlySmallBodies(t *testing.T) {
+	handler := testHandler(t, testOptions(Route{Method: "POST", Path: "/api/x", Access: Public,
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var body string
+			if ReadJSON(w, r, &body) {
+				w.WriteHeader(http.StatusAccepted)
+			}
+		})}))
+	for _, announced := range []bool{true, false} {
+		send := func(size int) *httptest.ResponseRecorder {
+			r := httptest.NewRequest("POST", "/api/x", strings.NewReader(`"`+strings.Repeat("x", size-2)+`"`))
+			if !announced {
+				r.ContentLength = -1
+			}
+			r.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, r)
+			return w
+		}
+		if w := send(maxPublicBodySize); w.Code != http.StatusAccepted {
+			t.Errorf("the largest body: status = %d", w.Code)
+		}
+		assertError(t, send(maxPublicBodySize+1), http.StatusRequestEntityTooLarge, "body_too_large")
 	}
 }
 
