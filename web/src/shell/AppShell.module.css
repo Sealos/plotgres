@@ -75,6 +75,11 @@
   font-weight: 650;
 }
 
+/* The ring is inside the item, where the usual colour can be that of the background. */
+.item[aria-current="page"]:focus-visible {
+  outline-color: var(--color-on-accent);
+}
+
 /* The tick of each item on the axis. */
 .item::after {
   position: absolute;

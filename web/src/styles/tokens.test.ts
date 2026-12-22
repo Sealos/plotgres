@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import shell from "../shell/AppShell.module.css?raw";
 import css from "./tokens.css?raw";
 
 type Theme = "light" | "dark";
@@ -84,6 +85,13 @@ describe.each<Theme>(["light", "dark"])("%s theme", (theme) => {
     for (const surface of onSurfaces) {
       expect(contrast(token(`color-${part}`, theme), token(`color-${surface}`, theme))).toBeGreaterThanOrEqual(3);
     }
+  });
+
+  // The ring is drawn inside the item, on its background.
+  it("shows the focus on the current navigation item", () => {
+    const rule = /\.item\[aria-current="page"\]:focus-visible \{[^}]*outline-color: var\(--([\w-]+)\)/.exec(shell);
+    const ring = token(rule?.[1] ?? "color-emphasis", theme);
+    expect(contrast(ring, token("color-accent", theme))).toBeGreaterThanOrEqual(3);
   });
 
   it("does not let a warning look like the accent", () => {
