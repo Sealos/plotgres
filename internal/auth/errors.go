@@ -7,31 +7,24 @@ import (
 	"github.com/Sealos/plotgres/internal/server"
 )
 
-// apiError is an expected failure and how to answer it.
-type apiError struct {
-	status        int
-	code, message string
-}
-
-func (e *apiError) Error() string { return e.message }
-
 var (
-	errInvalidCredentials = &apiError{http.StatusUnauthorized, "invalid_credentials", "The email or the password is wrong."}
-	errInvalidSetupToken  = &apiError{http.StatusForbidden, "invalid_setup_token", "The setup token is wrong. The newest one is in the server log."}
-	errWrongPassword      = &apiError{http.StatusForbidden, "wrong_password", "The current password is wrong."}
-	errTooManyAttempts    = &apiError{http.StatusTooManyRequests, "too_many_attempts", "Too many failed attempts. Wait a moment and try again."}
-	errBusy               = &apiError{http.StatusServiceUnavailable, "busy", "The server is busy. Try again in a moment."}
+	errInvalidCredentials = &server.APIError{Status: http.StatusUnauthorized, Code: "invalid_credentials", Message: "The email or the password is wrong."}
+	errInvalidSetupToken  = &server.APIError{Status: http.StatusForbidden, Code: "invalid_setup_token", Message: "The setup token is wrong. The newest one is in the server log."}
+	errWrongPassword      = &server.APIError{Status: http.StatusForbidden, Code: "wrong_password", Message: "The current password is wrong."}
+	errTooManyAttempts    = &server.APIError{Status: http.StatusTooManyRequests, Code: "too_many_attempts", Message: "Too many failed attempts. Wait a moment and try again."}
+	errBusy               = &server.APIError{Status: http.StatusServiceUnavailable, Code: "busy", Message: "The server is busy. Try again in a moment."}
 
-	errSetupComplete     = &apiError{http.StatusConflict, "setup_complete", "Plotgres is already set up. Sign in instead."}
-	errEmailTaken        = &apiError{http.StatusConflict, "email_taken", "Another user has this email."}
-	errLastAdministrator = &apiError{http.StatusConflict, "last_administrator", "This is the last active administrator. Make someone else an administrator first."}
-	errNotAdministrator  = &apiError{http.StatusForbidden, "forbidden", "Your role does not allow this."}
-	errUserNotFound      = &apiError{http.StatusNotFound, "not_found", "There is no such user."}
+	errSetupComplete     = &server.APIError{Status: http.StatusConflict, Code: "setup_complete", Message: "Plotgres is already set up. Sign in instead."}
+	errEmailTaken        = &server.APIError{Status: http.StatusConflict, Code: "email_taken", Message: "Another user has this email."}
+	errLastAdministrator = &server.APIError{Status: http.StatusConflict, Code: "last_administrator", Message: "This is the last active administrator. Make someone else an administrator first."}
+	errNotAdministrator  = &server.APIError{Status: http.StatusForbidden, Code: "forbidden", Message: "Your role does not allow this."}
+	errOwnPassword       = &server.APIError{Status: http.StatusForbidden, Code: "own_password", Message: "Change your own password at /api/account/password, which asks for the current one."}
+	errUserNotFound      = &server.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "There is no such user."}
 
-	errInvalidEmail    = &apiError{http.StatusUnprocessableEntity, "invalid_email", "Enter a valid email address."}
-	errInvalidName     = &apiError{http.StatusUnprocessableEntity, "invalid_name", "The name must have 1 to 100 characters."}
-	errInvalidRole     = &apiError{http.StatusUnprocessableEntity, "invalid_role", "The role must be administrator, editor or viewer."}
-	errInvalidPassword = &apiError{http.StatusUnprocessableEntity, "invalid_password", "The password must have 12 to 1000 characters."}
+	errInvalidEmail    = &server.APIError{Status: http.StatusUnprocessableEntity, Code: "invalid_email", Message: "Enter a valid email address."}
+	errInvalidName     = &server.APIError{Status: http.StatusUnprocessableEntity, Code: "invalid_name", Message: "The name must have 1 to 100 characters."}
+	errInvalidRole     = &server.APIError{Status: http.StatusUnprocessableEntity, Code: "invalid_role", Message: "The role must be administrator, editor or viewer."}
+	errInvalidPassword = &server.APIError{Status: http.StatusUnprocessableEntity, Code: "invalid_password", Message: "The password must have 12 to 1000 characters."}
 )
 
 // isRejection reports whether err means that a wrong secret was given.
@@ -40,10 +33,5 @@ func isRejection(err error) bool {
 }
 
 func (s *Service) fail(w http.ResponseWriter, r *http.Request, err error) {
-	var expected *apiError
-	if errors.As(err, &expected) {
-		server.WriteError(w, r, expected.status, expected.code, expected.message)
-		return
-	}
 	server.WriteFailure(w, r, s.logger, err)
 }

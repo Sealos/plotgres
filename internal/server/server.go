@@ -20,7 +20,7 @@ const (
 	readTimeout   = 30 * time.Second
 	writeTimeout  = 30 * time.Second
 	idleTimeout   = 2 * time.Minute
-	maxHeaderSize = 64 << 10
+	maxHeaderSize = 32 << 10
 	// gracePeriod is below the 10 seconds Docker waits before killing.
 	gracePeriod = 8 * time.Second
 )
@@ -51,6 +51,7 @@ type Server struct {
 	http        *http.Server
 	logger      *slog.Logger
 	gracePeriod time.Duration
+	connections int
 }
 
 // New builds the server. It fails if any route is incomplete, in particular if
@@ -67,6 +68,7 @@ func newServer(options Options, readTimeout, writeTimeout time.Duration) (*Serve
 	return &Server{
 		logger:      options.Logger,
 		gracePeriod: gracePeriod,
+		connections: maxConnections,
 		http: &http.Server{
 			Handler:           handler,
 			ReadHeaderTimeout: headerTimeout,
@@ -109,7 +111,7 @@ func newHandler(options Options, writeTimeout time.Duration) (http.Handler, erro
 		return nil, err
 	}
 	handler = withStartup(options.Started, handler)
-	handler = withBodyLimit(handler)
+	handler = withBodyLimit(maxBodySize, handler)
 	handler = withSecurityHeaders(handler)
 	handler = withRecovery(options.Logger, handler)
 	handler = withLogging(options.Logger, options.TrustedProxies, writeTimeout, handler)
@@ -127,7 +129,7 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 	s.http.BaseContext = func(net.Listener) context.Context { return requests }
 
 	failed := make(chan error, 1)
-	go func() { failed <- s.http.Serve(listener) }()
+	go func() { failed <- s.http.Serve(limitConnections(listener, s.connections)) }()
 
 	select {
 	case err := <-failed:

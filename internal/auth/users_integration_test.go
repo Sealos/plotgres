@@ -5,9 +5,12 @@ package auth
 import (
 	"log/slog"
 	"net/http"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/testdb"
@@ -244,8 +247,70 @@ func TestAdministratorsCannotRemoveEachOtherAtOnce(t *testing.T) {
 		if n := a.count("users WHERE role = 'administrator' AND active"); n != 1 {
 			t.Fatalf("round %d: %d administrators left, answers %v", round, n, codes)
 		}
+		// The second to remove itself is the last one. The second to remove the
+		// other is no longer an administrator, or no longer signed in.
+		refusals := []int{http.StatusForbidden, http.StatusUnauthorized}
+		if round%2 == 1 {
+			refusals = []int{http.StatusConflict}
+		}
+		slices.Sort(codes[:])
+		if codes[0] != http.StatusOK || !slices.Contains(refusals, codes[1]) {
+			t.Errorf("round %d: answers %v, want 200 and one of %v", round, codes, refusals)
+		}
 	}
 }
+
+// Otherwise a stolen session could replace the password without knowing it.
+func TestAdministratorsChangeTheirOwnPasswordAsEveryoneElse(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	admin := a.administrator()
+	id := admin.send("GET", "/api/account", nil).decode()["id"].(string)
+	for _, form := range []string{id, strings.ToUpper(id)} {
+		w := admin.send("PUT", "/api/users/"+form+"/password", object{"password": "a different password"})
+		w.wantError(http.StatusForbidden, "own_password")
+		if !strings.Contains(w.Body.String(), "/api/account/password") {
+			t.Errorf("the message does not name the other route: %s", w.Body)
+		}
+	}
+	a.client().signIn(adminEmail, adminPassword).want(http.StatusOK)
+}
+
+// Instances that start together must not log a replaced token last.
+func TestNewestLoggedSetupTokenIsValid(t *testing.T) {
+	t.Parallel()
+	databaseURL := testdb.New(t)
+	first, second := openApp(t, databaseURL, ""), openApp(t, databaseURL, "")
+	// The first instance is slow to log.
+	logs := &safeBuffer{}
+	first.logger = slog.New(slog.NewJSONHandler(writerFunc(func(p []byte) (int, error) {
+		time.Sleep(300 * time.Millisecond)
+		return logs.Write(p)
+	}), nil))
+	second.logger = slog.New(slog.NewJSONHandler(logs, nil))
+
+	var wg sync.WaitGroup
+	for i, a := range []*app{first, second} {
+		wg.Go(func() {
+			time.Sleep(time.Duration(i) * 100 * time.Millisecond)
+			if err := a.PrepareSetup(t.Context()); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	tokens := regexp.MustCompile(`"setup_token":"([^"]+)"`).FindAllStringSubmatch(logs.String(), -1)
+	if len(tokens) != 2 {
+		t.Fatalf("%d tokens in %s", len(tokens), logs)
+	}
+	if err := checkSetup(t.Context(), first.db, tokens[1][1]); err != nil {
+		t.Errorf("the newest token: %v", err)
+	}
+}
+
+type writerFunc func([]byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
 
 func TestAdministratorDemotedDuringARequest(t *testing.T) {
 	t.Parallel()

@@ -161,9 +161,29 @@ func publicOrigin(getenv func(string) string) (string, error) {
 	if strings.ContainsFunc(host, func(r rune) bool { return r > unicode.MaxASCII }) {
 		return "", errors.New("PLOTGRES_PUBLIC_URL must have an ASCII host; write an international name in its xn-- form")
 	}
+	if strings.Contains(parsed.Hostname(), ":") {
+		address, err := netip.ParseAddr(parsed.Hostname())
+		if err != nil || address.Zone() != "" {
+			return "", errors.New("PLOTGRES_PUBLIC_URL has an invalid IPv6 address")
+		}
+		host = "[" + browserIPv6(address) + "]"
+		if port := parsed.Port(); port != "" {
+			host += ":" + port
+		}
+	}
 	// Browsers leave out the default port.
 	defaultPort := map[string]string{"http": ":80", "https": ":443"}[parsed.Scheme]
 	return parsed.Scheme + "://" + strings.TrimSuffix(strings.TrimSuffix(host, defaultPort), ":"), nil
+}
+
+// browserIPv6 differs from address.String only in that browsers write no part
+// of an IPv4-mapped address in decimal.
+func browserIPv6(address netip.Addr) string {
+	if !address.Is4In6() {
+		return address.String()
+	}
+	b := address.As16()
+	return fmt.Sprintf("::ffff:%x:%x", uint16(b[12])<<8|uint16(b[13]), uint16(b[14])<<8|uint16(b[15]))
 }
 
 func logLevel(getenv func(string) string) (slog.Level, error) {

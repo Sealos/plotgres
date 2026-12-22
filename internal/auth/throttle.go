@@ -14,6 +14,14 @@ import (
 	"github.com/Sealos/plotgres/internal/server"
 )
 
+const (
+	// parallelAttempts is below the number of connections, so that waiting
+	// attempts cannot take all of them.
+	parallelAttempts = 1000
+	// parallelPerAddress lets many people behind one address sign in at once.
+	parallelPerAddress = 100
+)
+
 // limiter turns repeated failures into a delay that doubles from base to
 // longest. It remembers at most capacity keys and drops the least recently
 // used, so an attacker cannot make it grow.
@@ -32,6 +40,8 @@ type attempts struct {
 	key    string
 	failed int
 	last   time.Time
+	// running is used by start only.
+	running int
 }
 
 func newLimiter(free int, base, longest time.Duration) *limiter {
@@ -41,7 +51,36 @@ func newLimiter(free int, base, longest time.Duration) *limiter {
 	}
 }
 
-// reservation is an attempt whose outcome is not known yet.
+// start begins an attempt, or refuses it while a delay runs. Attempts in
+// progress are not failures, but they are limited too: to parallel at first, and
+// to one at a time after too many failures, so that a delay cannot be followed by
+// a burst. The caller passes the outcome to finish.
+func (l *limiter) start(key string, parallel int) (finish func(failed bool), retryAfter time.Duration, ok bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	a := l.find(key)
+	if wait := l.remaining(a); wait > 0 {
+		return nil, wait, false
+	}
+	if a.failed >= l.free {
+		parallel = 1
+	}
+	if a.running >= parallel {
+		return nil, time.Second, false
+	}
+	a.running++
+	return func(failed bool) {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		a.running--
+		if failed {
+			a.failed++
+			a.last = time.Now()
+		}
+	}, 0, true
+}
+
+// reservation is an attempt counted by take.
 type reservation struct {
 	limiter  *limiter
 	key      string
@@ -49,36 +88,21 @@ type reservation struct {
 	previous time.Time
 }
 
-// take counts an attempt and returns how long it must wait. It counts as failed
-// until refunded, so each of several parallel attempts makes the next one wait
-// longer. They do not wait for each other.
+// take counts an attempt as failed, until it is refunded, and returns how long
+// it must wait. The wait is measured from the previous attempt and never exceeds
+// longest, so it slows down guesses that follow each other. Guesses made at the
+// same time all wait about as long and then run together. That is intended: only
+// refusing attempts would prevent it, and that would lock the account.
 func (l *limiter) take(key string) (reservation, time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	a := l.find(key)
 	wait := l.remaining(a)
 	// The next delay starts when this one ends.
-	return l.reserve(a, time.Now().Add(wait)), wait
-}
-
-// takeNow is take for attempts that are refused instead of made to wait. A
-// refused attempt is not counted. While a delay runs, one attempt at most is in
-// progress, so parallel ones gain nothing.
-func (l *limiter) takeNow(key string) (_ reservation, retryAfter time.Duration, ok bool) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	a := l.find(key)
-	if wait := l.remaining(a); wait > 0 {
-		return reservation{}, wait, false
-	}
-	return l.reserve(a, time.Now()), 0, true
-}
-
-func (l *limiter) reserve(a *attempts, at time.Time) reservation {
-	r := reservation{l, a.key, at, a.last}
+	r := reservation{l, a.key, time.Now().Add(wait), a.last}
 	a.failed++
-	a.last = at
-	return r
+	a.last = r.at
+	return r, wait
 }
 
 // refund forgets an attempt that turned out not to be a failure, including the
@@ -140,7 +164,7 @@ func (l *limiter) remaining(a *attempts) time.Duration {
 // pass the outcome of the attempt to done.
 func (s *Service) throttle(w http.ResponseWriter, r *http.Request, email string) (done func(error), ok bool) {
 	ctx := r.Context()
-	address, ok := s.throttleAddress(w, r)
+	addressDone, ok := s.throttleAddress(w, r)
 	if !ok {
 		return nil, false
 	}
@@ -148,25 +172,42 @@ func (s *Service) throttle(w http.ResponseWriter, r *http.Request, email string)
 	digest := sha256.Sum256([]byte(email))
 	account, wait := s.accounts.take(string(digest[:]))
 	if err := sleep(ctx, wait); err != nil {
+		addressDone(err)
 		s.fail(w, r, err)
 		return nil, false
 	}
 	return func(err error) {
+		addressDone(err)
 		if !countsAsFailure(ctx, err) {
-			address.refund()
 			account.refund()
 		}
 	}, true
 }
 
-func (s *Service) throttleAddress(w http.ResponseWriter, r *http.Request) (reservation, bool) {
-	address, retryAfter, ok := s.addresses.takeNow(addressKey(server.ClientIP(r.Context())))
+// throttleAddress is throttle for secrets that belong to no account. It also
+// bounds the attempts in progress in total, because each keeps its request in
+// memory while it waits.
+func (s *Service) throttleAddress(w http.ResponseWriter, r *http.Request) (done func(error), ok bool) {
+	select {
+	case s.attempts <- struct{}{}:
+	default:
+		s.warn(r, "too many attempts in progress")
+		w.Header().Set("Retry-After", "1")
+		s.fail(w, r, errBusy)
+		return nil, false
+	}
+	finish, retryAfter, ok := s.addresses.start(addressKey(server.ClientIP(r.Context())), parallelPerAddress)
 	if !ok {
+		<-s.attempts
 		s.warn(r, "too many attempts")
 		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(retryAfter.Seconds()))))
 		s.fail(w, r, errTooManyAttempts)
+		return nil, false
 	}
-	return address, ok
+	return func(err error) {
+		<-s.attempts
+		finish(countsAsFailure(r.Context(), err))
+	}, true
 }
 
 // countsAsFailure includes abandoned attempts, because otherwise disconnecting

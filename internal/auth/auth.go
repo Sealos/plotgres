@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Sealos/plotgres/internal/server"
+	"github.com/Sealos/plotgres/internal/store"
 )
 
 // Service implements authentication on the metadata database.
@@ -26,6 +27,8 @@ type Service struct {
 	plainHTTP bool
 	addresses *limiter
 	accounts  *limiter
+	// attempts holds one element for each attempt in progress.
+	attempts chan struct{}
 }
 
 // New returns a Service. publicOrigin is server.Options.PublicOrigin.
@@ -38,6 +41,7 @@ func New(db *pgxpool.Pool, logger *slog.Logger, publicOrigin string) *Service {
 		// People behind one address share its budget, so it is the larger one.
 		addresses: newLimiter(20, time.Second, time.Minute),
 		accounts:  newLimiter(5, 500*time.Millisecond, 8*time.Second),
+		attempts:  make(chan struct{}, parallelAttempts),
 	}
 }
 
@@ -80,6 +84,10 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request) {
 	if !server.ReadJSON(w, r, &input) {
 		return
 	}
+	if err := checkPasswordSize(input.Password); err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	email := normalizeEmail(input.Email)
 	done, ok := s.throttle(w, r, email)
 	if !ok {
@@ -90,7 +98,7 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request) {
 	user, passwordHash, err := s.checkCredentials(ctx, email, input.Password)
 	var session string
 	if err == nil {
-		err = s.inTx(ctx, func(tx pgx.Tx) (err error) {
+		err = store.InTx(ctx, s.db, func(tx pgx.Tx) (err error) {
 			// First, because it locks the user. Revocations lock the user and then
 			// the sessions, and the opposite order could deadlock with them.
 			if session, err = createSession(ctx, tx, user.ID, passwordHash); err != nil {
@@ -154,7 +162,7 @@ func (s *Service) checkCredentials(ctx context.Context, email, password string) 
 func (s *Service) signOut(w http.ResponseWriter, r *http.Request) {
 	if cookie, err := r.Cookie(s.cookieName()); err == nil {
 		var userID string
-		err := s.inTx(r.Context(), func(tx pgx.Tx) error {
+		err := store.InTx(r.Context(), s.db, func(tx pgx.Tx) error {
 			return tx.QueryRow(r.Context(), "DELETE FROM plotgres.sessions WHERE token_hash = $1 RETURNING user_id", hashToken(cookie.Value)).
 				Scan(&userID)
 		})
@@ -180,7 +188,7 @@ func (s *Service) changePassword(w http.ResponseWriter, r *http.Request) {
 	if !server.ReadJSON(w, r, &input) {
 		return
 	}
-	if err := checkPassword(input.NewPassword); err != nil {
+	if err := errors.Join(checkPassword(input.NewPassword), checkPasswordSize(input.CurrentPassword)); err != nil {
 		s.fail(w, r, err)
 		return
 	}
@@ -199,7 +207,7 @@ func (s *Service) changePassword(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return "", err
 		}
-		err = s.inTx(ctx, func(tx pgx.Tx) error {
+		err = store.InTx(ctx, s.db, func(tx pgx.Tx) error {
 			tag, err := tx.Exec(ctx, "UPDATE plotgres.users SET password_hash = $3 WHERE id = $1 AND password_hash = $2", user.ID, oldHash, newHash)
 			if err != nil {
 				return fmt.Errorf("change password: %w", err)
@@ -232,12 +240,6 @@ func (s *Service) changePassword(w http.ResponseWriter, r *http.Request) {
 
 type querier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
-}
-
-// inTx overrides the database's defaults. The row locks here rely on each
-// statement seeing what was committed while the previous one waited.
-func (s *Service) inTx(ctx context.Context, f func(pgx.Tx) error) error {
-	return pgx.BeginTxFunc(ctx, s.db, pgx.TxOptions{IsoLevel: pgx.ReadCommitted, AccessMode: pgx.ReadWrite}, f)
 }
 
 func actor(r *http.Request) slog.Attr {

@@ -10,32 +10,34 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Sealos/plotgres/internal/server"
+	"github.com/Sealos/plotgres/internal/store"
 )
 
 // PrepareSetup logs a new setup token if there is no user yet. It replaces the
 // previous token, also for other instances.
 func (s *Service) PrepareSetup(ctx context.Context) error {
 	token := newToken()
-	needed := false
-	err := s.inTx(ctx, func(tx pgx.Tx) error {
+	err := store.InTx(ctx, s.db, func(tx pgx.Tx) error {
 		if err := lockSettings(ctx, tx); err != nil {
 			return err
 		}
-		var err error
-		if needed, err = setupNeeded(ctx, tx); err != nil || !needed {
+		if needed, err := setupNeeded(ctx, tx); err != nil || !needed {
 			return err
 		}
-		_, err = tx.Exec(ctx, "UPDATE plotgres.instance_settings SET setup_token_hash = $1", hashToken(token))
-		return err
-	})
-	if err != nil {
-		return fmt.Errorf("prepare the setup: %w", err)
-	}
-	if needed {
-		// Not an error, but no log level may hide it: the token is nowhere else.
+		if _, err := tx.Exec(ctx, "UPDATE plotgres.instance_settings SET setup_token_hash = $1", hashToken(token)); err != nil {
+			return err
+		}
+		// Logged before the lock is released. Otherwise another instance could log
+		// its newer token first, and the last line would hold an invalid one.
+		// This is not an error, but no log level may hide it: the token is nowhere
+		// else.
 		s.logger.LogAttrs(ctx, slog.LevelError,
 			"setup needed: open Plotgres and create the administrator with this token. It is valid until used or until the next start",
 			slog.String("setup_token", token))
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("prepare the setup: %w", err)
 	}
 	return nil
 }
@@ -92,14 +94,16 @@ func (s *Service) postSetup(w http.ResponseWriter, r *http.Request) {
 	if !server.ReadJSON(w, r, &input) {
 		return
 	}
-	address, ok := s.throttleAddress(w, r)
+	if err := checkPasswordSize(input.Password); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	done, ok := s.throttleAddress(w, r)
 	if !ok {
 		return
 	}
 	user, session, err := s.setUp(r.Context(), input)
-	if !countsAsFailure(r.Context(), err) {
-		address.refund()
-	}
+	done(err)
 	if err != nil {
 		if isRejection(err) {
 			s.warn(r, "setup refused: wrong token")
@@ -126,7 +130,7 @@ func (s *Service) setUp(ctx context.Context, input setupInput) (user userBody, s
 	if err != nil {
 		return userBody{}, "", err
 	}
-	err = s.inTx(ctx, func(tx pgx.Tx) error {
+	err = store.InTx(ctx, s.db, func(tx pgx.Tx) error {
 		if err := lockSettings(ctx, tx); err != nil {
 			return err
 		}

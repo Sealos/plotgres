@@ -15,6 +15,9 @@ import (
 
 const (
 	maxBodySize = 1 << 20
+	// maxPublicBodySize applies to Public routes, because anyone can send many
+	// such bodies at once. It is enough for a form.
+	maxPublicBodySize = 16 << 10
 
 	// contentSecurityPolicy allows only same-origin files, except for inline
 	// styles: ECharts tooltips use style attributes and CodeMirror adds a <style>
@@ -204,9 +207,9 @@ func writeBodyTooLarge(w http.ResponseWriter, r *http.Request) {
 	WriteError(w, r, http.StatusRequestEntityTooLarge, "body_too_large", "The request is too large.")
 }
 
-func withBodyLimit(next http.Handler) http.Handler {
+func withBodyLimit(limit int64, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.ContentLength > maxBodySize {
+		if r.ContentLength > limit {
 			writeBodyTooLarge(w, r)
 			return
 		}
@@ -216,7 +219,7 @@ func withBodyLimit(next http.Handler) http.Handler {
 		if rw, ok := w.(*responseWriter); ok {
 			original = rw.ResponseWriter
 		}
-		r.Body = http.MaxBytesReader(original, r.Body, maxBodySize)
+		r.Body = http.MaxBytesReader(original, r.Body, limit)
 		next.ServeHTTP(w, r)
 	})
 }

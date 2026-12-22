@@ -70,6 +70,9 @@ func newMux(options Options, routes, fallbacks []Route) (*http.ServeMux, error) 
 		handler := route.Handler
 		if changesState(route.Method) {
 			handler = requireJSON(handler)
+			if route.Access == Public {
+				handler = withBodyLimit(maxPublicBodySize, handler)
+			}
 		}
 		mux.Handle(route.pattern(), options.authorize(route.Access, handler))
 	}

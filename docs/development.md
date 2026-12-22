@@ -83,11 +83,12 @@ server.Route{
 - `Access` is required: `Public`, `SignedIn`, `Editor` or `Administrator`. The server refuses to start if a route has none, so the integration tests fail too. Without a session they answer 401, and with a role that is too low 403.
 - A role is only the first check. Handlers still check the access level on the connection, as described in the [domain model](domain-model.md#permissions).
 - `server.CurrentUser(r.Context())` is the user who sent the request. It panics on a `Public` route, which has no user.
+- Use `store.InTx` for transactions. It works the same whatever isolation level the database defaults to.
 - `GET` handlers must not change anything. Every other method is refused with 403 when it comes from another site, and with 415 unless its content type is `application/json`, even without a body.
-- Read the body with `server.ReadJSON`, and report unexpected errors with `server.WriteFailure`, which logs the cause and hides it from the client. Start other log entries with `server.RequestAttrs`.
+- Read the body with `server.ReadJSON`, and answer errors with `server.WriteFailure`. Return a `server.APIError` for expected ones. For any other, it logs the cause and hides it from the client. Start other log entries with `server.RequestAttrs`.
 - Answer with `server.WriteJSON` and `server.WriteError`, so that all errors look the same: `{"error": {"code", "message", "request_id"}}`.
 - During startup, routes under `/api` answer 503 until the migrations finish, so handlers can rely on the schema. Known paths called with another method answer 405.
-- Request bodies are limited to 1 MiB and 30 seconds. A response can last as long as it needs, but each write must finish within 30 seconds. Flush streams with `http.NewResponseController`.
+- Request bodies are limited to 1 MiB, or 16 KiB on `Public` routes, and 30 seconds. The server keeps at most 2,000 connections open; more have to wait. A response can last as long as it needs, but each write must finish within 30 seconds. Flush streams with `http.NewResponseController`.
 - A request that was cut off is logged as `request aborted`, without a status.
 - Logs contain the route pattern, not the path, because paths can contain secrets such as share tokens. Do not log query strings, bodies or credentials.
 
@@ -97,7 +98,7 @@ server.Route{
 
 - A session ends after 7 days without use, and 30 days after signing in. Changing a role applies to the next request.
 - At most 2 passwords are hashed at once, in each instance. Others wait up to 20 seconds, then get 503.
-- After 20 failed attempts from one address (one /64 network for IPv6), further ones are refused with 429 for a time that doubles from 1 second to 1 minute. After 5 failures on one account, from anywhere, attempts on it are not refused but wait first, from half a second to 8 seconds. Failures are forgotten after 15 minutes without an attempt. Each instance counts separately, in memory. An attacker with very many addresses can still guess in parallel and keep the hashing busy, because stopping that would also lock people out.
+- After 20 failed attempts from one address (one /64 network for IPv6), further ones are refused with 429 for a time that doubles from 1 second to 1 minute. One address can have 100 attempts in progress, or one after too many failures. In total, 1,000 can be in progress; more get 503. After 5 failures on one account, from anywhere, attempts on it are not refused but wait first, from half a second to 8 seconds. Failures are forgotten after 15 minutes without an attempt. Each instance counts separately, in memory. An attacker with very many addresses can still guess in parallel and keep the hashing busy, because stopping that would also lock people out.
 - Behind a reverse proxy, set `PLOTGRES_TRUSTED_PROXIES`. Otherwise everyone shares the proxy's address, and one attacker can block sign-in for all.
 - Events such as failed sign-ins are in the server log. They identify users by id, and never contain the email that was tried.
 
@@ -110,7 +111,7 @@ curl -b cookies localhost:8080/api/account
 
 ## Add a migration
 
-Add the next numbered file to `internal/store/migrations`, for example `0002_create_users.sql`.
+Add the next numbered file to `internal/store/migrations`, for example `0003_create_connections.sql`.
 
 - Each file runs in its own transaction, so it must not contain `BEGIN`, `COMMIT` or statements that cannot run in a transaction, such as `CREATE INDEX CONCURRENTLY`.
 - A migration has no time limit, except that it fails after waiting 60 seconds for a table lock.

@@ -77,6 +77,9 @@ func TestPublicOriginIsWrittenAsBrowsersDo(t *testing.T) {
 		"http://192.0.2.7:8080":          "http://192.0.2.7:8080",
 		"http://[2001:db8::1]:80":        "http://[2001:db8::1]",
 		"https://[2001:db8::1]:8443":     "https://[2001:db8::1]:8443",
+		"http://[2001:DB8:0:0:0:0:0:1]":  "http://[2001:db8::1]",
+		"https://[0:0:0:0:0:0:0:1]:8443": "https://[::1]:8443",
+		"http://[::ffff:192.0.2.7]":      "http://[::ffff:c000:207]",
 		"https://xn--bcher-kva.example/": "https://xn--bcher-kva.example",
 	}
 	for value, want := range tests {

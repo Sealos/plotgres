@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/Sealos/plotgres/internal/server"
+	"github.com/Sealos/plotgres/internal/store"
 )
 
 const (
@@ -87,6 +88,15 @@ func checkPassword(password string) error {
 	return nil
 }
 
+// checkPasswordSize is for passwords that are compared, not set. A longer one
+// cannot be right, and would only take memory while it waits.
+func checkPasswordSize(password string) error {
+	if utf8.RuneCountInString(password) > maxPasswordLength {
+		return errInvalidPassword
+	}
+	return nil
+}
+
 func insertUser(ctx context.Context, tx pgx.Tx, a account, passwordHash string) (userBody, error) {
 	rows, _ := tx.Query(ctx, `
 		INSERT INTO plotgres.users (email, name, role, password_hash) VALUES ($1, $2, $3, $4)
@@ -107,7 +117,7 @@ func insertUser(ctx context.Context, tx pgx.Tx, a account, passwordHash string) 
 // still one of them. administrators are their identifiers.
 func (s *Service) asAdministrator(ctx context.Context, change func(tx pgx.Tx, administrators []string) error) error {
 	actor := server.CurrentUser(ctx).ID
-	return s.inTx(ctx, func(tx pgx.Tx) error {
+	return store.InTx(ctx, s.db, func(tx pgx.Tx) error {
 		rows, _ := tx.Query(ctx, `
 			SELECT id FROM plotgres.users WHERE role = 'administrator' AND active ORDER BY id FOR UPDATE`)
 		administrators, err := pgx.CollectRows(rows, pgx.RowTo[string])
@@ -247,6 +257,9 @@ func (s *Service) setUserPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, err := pathID(r)
+	if err == nil && id == server.CurrentUser(r.Context()).ID {
+		err = errOwnPassword
+	}
 	if err == nil {
 		err = checkPassword(input.Password)
 	}

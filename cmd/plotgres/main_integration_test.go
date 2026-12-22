@@ -151,6 +151,48 @@ func TestServerAnswersWhileMigrating(t *testing.T) {
 	}
 }
 
+func TestReadyOnlyOnceTheSetupTokenIsLogged(t *testing.T) {
+	databaseURL := testdb.New(t)
+	// Migrates, then stops.
+	ctx, stop := context.WithCancel(t.Context())
+	status, stopped := start(ctx, t, databaseURL)
+	awaitReady(t, status)
+	stop()
+	if err := <-stopped; err != nil {
+		t.Fatal(err)
+	}
+
+	conn, err := pgx.Connect(t.Context(), databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(context.Background()) }()
+	tx, err := conn.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(t.Context(), "SELECT FROM plotgres.instance_settings FOR UPDATE"); err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop = context.WithCancel(t.Context())
+	defer stop()
+	status, stopped = start(ctx, t, databaseURL)
+	for range 30 {
+		if got := status("/readyz"); got != http.StatusServiceUnavailable {
+			t.Fatalf("/readyz = %d before the setup token exists", got)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := tx.Rollback(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	awaitReady(t, status)
+	stop()
+	if err := <-stopped; err != nil {
+		t.Errorf("shutdown: %v", err)
+	}
+}
+
 func TestStoppingWhileMigratingIsNotAFailure(t *testing.T) {
 	databaseURL := testdb.New(t)
 	defer holdMigrationLock(t, databaseURL)()

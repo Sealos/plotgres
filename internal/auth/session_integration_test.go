@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Sealos/plotgres/internal/server"
+	"github.com/Sealos/plotgres/internal/store"
 	"github.com/Sealos/plotgres/internal/testdb"
 )
 
@@ -158,6 +159,19 @@ func TestActivityKeepsASessionAlive(t *testing.T) {
 	for range 3 {
 		a.exec("UPDATE plotgres.sessions SET last_seen_at = last_seen_at - interval '5 days'")
 		c.send("GET", "/api/account", nil).want(http.StatusOK)
+	}
+}
+
+func TestFailedRefreshKeepsTheUserSignedIn(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	c := a.administrator()
+	a.exec("UPDATE plotgres.sessions SET last_seen_at = last_seen_at - interval '1 day'")
+	a.exec(`CREATE FUNCTION plotgres.fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'read-only'; END $$`)
+	a.exec("CREATE TRIGGER fail BEFORE UPDATE ON plotgres.sessions FOR EACH ROW EXECUTE FUNCTION plotgres.fail()")
+	c.send("GET", "/api/account", nil).want(http.StatusOK)
+	if !strings.Contains(a.logs.String(), "read-only") {
+		t.Error("the failure is not logged")
 	}
 }
 
@@ -348,20 +362,21 @@ func TestSignInThrottlingByAddress(t *testing.T) {
 	other.signIn(adminEmail, adminPassword).want(http.StatusOK)
 }
 
-func TestParallelGuessesCannotOutrunTheThrottle(t *testing.T) {
+func TestParallelGuessesAreLimited(t *testing.T) {
 	t.Parallel()
 	a := newApp(t)
 	a.administrator()
 	a.addresses = newLimiter(5, time.Hour, time.Hour)
-	hashes := a.watchHashing(nil)
+	hashes := a.watchHashing(func() { time.Sleep(10 * time.Millisecond) })
 	var wg sync.WaitGroup
-	for range 40 {
+	for range 3 * parallelPerAddress {
 		wg.Go(func() { a.client().signIn(adminEmail, "guess") })
 	}
 	wg.Wait()
-	if len(hashes.params) != 5 {
-		t.Errorf("%d guesses were checked, want 5", len(hashes.params))
+	if n := len(hashes.params); n < 5 || n > parallelPerAddress+5 {
+		t.Errorf("%d guesses were checked, want about %d at most", n, parallelPerAddress)
 	}
+	a.client().signIn(adminEmail, "guess").want(http.StatusTooManyRequests)
 }
 
 func TestAttacksOnAnAccountOnlySlowItsOwnerDown(t *testing.T) {
@@ -398,6 +413,58 @@ func TestAttacksOnAnAccountOnlySlowItsOwnerDown(t *testing.T) {
 	a.client().signIn("other@example.com", "guess").want(http.StatusUnauthorized)
 	if waited := time.Since(start); waited > longest/2 {
 		t.Errorf("another account waited %v", waited)
+	}
+}
+
+func TestOverlappingCorrectSignInsAreNotThrottled(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	a.administrator()
+	a.addresses = newLimiter(20, time.Second, time.Minute)
+	resume := make(chan struct{})
+	a.watchHashing(func() { <-resume })
+	codes := make(chan int)
+	for range 50 {
+		go func() { codes <- a.client().signIn(adminEmail, adminPassword).Code }()
+	}
+	// Refusals would come at once, while the others still wait.
+	select {
+	case code := <-codes:
+		t.Errorf("status = %d", code)
+		close(resume)
+		return
+	case <-time.After(300 * time.Millisecond):
+	}
+	close(resume)
+	for range 50 {
+		if code := <-codes; code != http.StatusOK {
+			t.Errorf("status = %d", code)
+		}
+	}
+}
+
+func TestAttemptsInProgressAreLimitedInTotal(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	a.administrator()
+	a.attempts = make(chan struct{}, 3)
+	resume := make(chan struct{})
+	a.watchHashing(func() { <-resume })
+	var wg sync.WaitGroup
+	for range 3 {
+		wg.Go(func() {
+			if code := a.client().signIn(adminEmail, adminPassword).Code; code != http.StatusOK {
+				t.Errorf("status = %d", code)
+			}
+		})
+	}
+	eventually(t, "the attempts are in progress", func() bool { return len(a.attempts) == 3 })
+	a.client().signIn(adminEmail, adminPassword).wantError(http.StatusServiceUnavailable, "busy")
+	close(resume)
+	wg.Wait()
+	a.client().signIn(adminEmail, adminPassword).want(http.StatusOK)
+	if len(a.attempts) != 0 {
+		t.Errorf("%d attempts were never released", len(a.attempts))
 	}
 }
 
@@ -498,7 +565,7 @@ func TestSignInDuringARevocation(t *testing.T) {
 				t.Fatal(err)
 			}
 			done := make(chan int, 1)
-			err := a.inTx(t.Context(), func(tx pgx.Tx) error {
+			err := store.InTx(t.Context(), a.db, func(tx pgx.Tx) error {
 				if _, err := createSession(t.Context(), tx, id, hash); err != nil {
 					return err
 				}
