@@ -6,6 +6,7 @@ import { createApiClient } from "../api/client";
 import { type ApiError } from "../api/errors";
 import { toApiError, toFormErrors } from "../api/failures";
 import type { Account } from "../api/types";
+import { useLatest } from "../app/late";
 import { SetupScreen } from "../screens/SetupScreen";
 import { SignInForm, SignInScreen, type SignInValues } from "../screens/SignInScreen";
 import { Button, Dialog, ErrorState, type FormErrors, LoadingState, useToast } from "../ui";
@@ -18,8 +19,11 @@ type Status =
   | { state: "unknown"; error: ApiError }
   | { state: "setup" }
   | { state: "signed-out" }
-  /** `ended` while the user has to sign in again. What they were doing stays behind the form. */
-  | { state: "signed-in"; user: Account; renewals: number; ended: boolean };
+  /**
+   * `ended` while the user has to sign in again. What they were doing stays behind the form.
+   * `since` is the time of performance.now() when they did. What failed before does not count.
+   */
+  | { state: "signed-in"; user: Account; renewals: number; ended: boolean; since: number };
 
 /**
  * Shows its content to signed-in people, and what others need first: the setup or the
@@ -30,26 +34,31 @@ export function SessionGate({ children }: { children: ReactNode }) {
   const [attempt, setAttempt] = useState(0);
   const navigate = useNavigate();
   const toast = useToast();
+  /** Whatever tells more about the session than a check that still runs stops it. */
+  const checks = useLatest();
 
   const api = useMemo(
     () =>
       createApiClient({
-        onSignedOut: () => {
-          setStatus((current) => (current.state === "signed-in" ? { ...current, ended: true } : current));
+        onSignedOut: (sentAt) => {
+          checks.stop();
+          setStatus((current) =>
+            current.state === "signed-in" && sentAt >= current.since ? { ...current, ended: true } : current);
         },
       }),
-    [],
+    [checks],
   );
 
   useEffect(() => {
     const controller = new AbortController();
     const options = { signal: controller.signal };
+    const since = performance.now();
     const find = async (): Promise<Status> => {
       try {
         const user = await api.request<Account>("/api/account", options);
         // Someone else may have signed in from another tab.
         clearDrafts(user.id);
-        return { state: "signed-in", user, renewals: 0, ended: false };
+        return { state: "signed-in", user, renewals: 0, ended: false, since };
       } catch (error) {
         controller.signal.throwIfAborted();
         if (toApiError(error).code !== "sign_in_required") {
@@ -70,13 +79,16 @@ export function SessionGate({ children }: { children: ReactNode }) {
   const signIn = useCallback((user: Account) => {
     // Unsaved SQL can contain what another person should not see.
     clearDrafts(user.id);
+    checks.stop();
+    const since = performance.now();
     setStatus((current) => ({
       state: "signed-in",
       user,
       renewals: current.state === "signed-in" ? current.renewals + 1 : 0,
       ended: false,
+      since,
     }));
-  }, []);
+  }, [checks]);
 
   const signOut = useCallback(async () => {
     try {
@@ -86,11 +98,12 @@ export function SessionGate({ children }: { children: ReactNode }) {
       return;
     }
     clearDrafts();
+    checks.stop();
     // At once, so that no page with unsaved changes can stop the navigation.
     flushSync(() => { setStatus({ state: "signed-out" }); });
     // The next person starts at the beginning, not where this one was.
     await navigate("/", { replace: true });
-  }, [api, navigate, toast]);
+  }, [api, checks, navigate, toast]);
 
   const user = status.state === "signed-in" ? status.user : undefined;
   const renewals = status.state === "signed-in" ? status.renewals : 0;
@@ -101,8 +114,13 @@ export function SessionGate({ children }: { children: ReactNode }) {
       return;
     }
     const check = () => {
-      api.request<Account>("/api/account").then(
+      const signal = checks.begin();
+      const since = performance.now();
+      api.request<Account>("/api/account", { signal }).then(
         (current) => {
+          if (signal.aborted) {
+            return;
+          }
           if (current.id !== user.id) {
             clearDrafts(current.id);
           }
@@ -113,7 +131,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
             }
             // Someone signed in again in another tab, so what failed is worth repeating here too.
             const renewals = before.renewals + (before.ended ? 1 : 0);
-            return { ...before, user: same ? before.user : current, renewals, ended: false };
+            return { ...before, user: same ? before.user : current, renewals, ended: false, since };
           });
         },
         () => {
@@ -123,7 +141,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
     };
     window.addEventListener("focus", check);
     return () => { window.removeEventListener("focus", check); };
-  }, [api, user]);
+  }, [api, checks, user]);
 
   const ended = status.state === "signed-in" && status.ended;
   const session = useMemo<Session | undefined>(

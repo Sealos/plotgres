@@ -67,9 +67,9 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `web/src/screens` | Whole screens, given data and callbacks as props |
 | `web/src/api` | API client, the types of its answers, errors and NDJSON streams |
 | `web/src/routes.tsx`, `web/src/app` | The addresses of the web app, and what its pages share |
-| `web/src/session` | Setup, sign-in, the signed-in user and unsaved SQL |
+| `web/src/session` | Setup, sign-in, the signed-in user and unsaved work |
 | `web/src/connections`, `web/src/questions`, `web/src/dashboards` | The pages of each area, connected to the API |
-| `web/src/runs` | Running a query and exporting it from the browser |
+| `web/src/runs` | Running a query and exporting it from the browser, and what an answer is about |
 
 Each product area gets its own package under `internal`, for example `internal/connections`. It may import `server`, `store` and the areas it builds on. They must not import it: `cmd/plotgres/modules.go` connects them.
 
@@ -209,8 +209,10 @@ Never use `now()` or `random()` there. Changing existing data can break tests th
 ## Web app
 
 - `SessionGate` shows the setup or the sign-in in place of the page, without another address. When a session ends, it asks for the password in a dialog, so the page behind it keeps its state. Pages get the user and the API client from `useSession`.
-- Load something with `useResource` and show it with `ResourceView`, which has the loading and error states. There is no cache and no state library: what the server says is loaded again when a page opens. It is also loaded again when the role changes, and after a change to a lower one the old answer is not shown meanwhile.
-- `/questions/new` and `/questions/:id` keep unsaved SQL in the session storage of the tab, see `session/drafts.ts`. It is removed on saving, on discarding and on signing out. If the question was deleted or may not be changed any more, `UnsavedSql` offers it as a new question. Other forms ask before they are left with `useUnsavedChanges`.
+- Load something with `useResource` and show it with `ResourceView`, which has the loading and error states. There is no cache and no state library: what the server says is loaded again when a page opens. It is also loaded again when the role changes, and after a change to a lower one the old answer is not shown meanwhile. An answer of 403 or 404 also removes it.
+- People go on working while a request runs. What an answer does when it arrives goes through `app/late.ts`: `useLatest` tells whether it still counts, `settle` keeps the fields that were changed meanwhile, and `usePageNavigate` does not move someone who already left. A form that is left after saving puts its fields in `FormFields`, which cannot be edited while it saves.
+- Every result of a query carries what it is about: the connection, the SQL or the version of the question, and the values. Only `runs/answer.ts` compares that with what is on the screen. Rows of earlier SQL or values are marked. Those of another connection, or of another version in a card, are not shown.
+- Unsaved SQL and unsaved changes of a dashboard stay in the session storage of the tab, see `useKeepDraft` and `session/drafts.ts`. They are removed on saving, on discarding and on signing out. If the question or the dashboard was deleted or may not be changed any more, `UnsavedSql` and `UnsavedDashboard` offer them as a new one. If the browser cannot store them, a message says so and they stay in memory until the tab is reloaded. Dashboards and other forms also ask before they are left with `useUnsavedChanges`.
 - Hide what the role or the access level does not allow, but only as a courtesy: the server decides.
 - Cancelling a query closes its connection, which works with any number of instances. `runs/run.ts` reads every result.
 - Pages that need the editor, charts or the grid are loaded with `lazy` in `routes.tsx`. The lists and the sign-in are part of the first load.

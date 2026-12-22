@@ -4,6 +4,7 @@ import { ParameterInputs, ParameterPanel } from "../editor/Parameters";
 import { SqlEditor, type SqlEditorHandle, type SqlProblem, type SqlRun } from "../editor/SqlEditor";
 import { PlanView } from "../plan/PlanView";
 import type { ResultSet } from "../results/resultSet";
+import type { Outdated } from "../runs/answer";
 import { SchemaBrowser, type SchemaBrowserProps } from "../schema/SchemaBrowser";
 import { indexCatalog } from "../sql/catalog";
 import {
@@ -45,7 +46,7 @@ export interface SqlWorkspaceProps {
   /** An error is marked when its object is new, in the SQL that was sent last unless it has its own. */
   execution: Execution;
   /** See QuestionWorkspace. */
-  outdated?: boolean;
+  outdated?: Outdated | undefined;
   onRun: (request: SqlRequest) => void;
   onCancel: () => void;
   onSave?: (() => void) | undefined;
@@ -59,6 +60,7 @@ export interface SqlWorkspaceProps {
   actions?: ReactNode;
   /** The parsed JSON of the last EXPLAIN. */
   plan?: unknown;
+  planOutdated?: Outdated | undefined;
   chart: (result: ResultSet) => ReactNode;
   view: ResultView;
   onViewChange: (view: ResultView) => void;
@@ -155,7 +157,8 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
         title={props.title}
         subtitle={props.subtitle}
         execution={execution}
-        outdated={props.outdated ?? false}
+        outdated={props.outdated}
+        planOutdated={props.planOutdated}
         runLabel={hasSelection ? "Run selection" : "Run"}
         onRun={runCurrent}
         onCancel={props.onCancel}

@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Question } from "../api/types";
 import { SessionContext } from "../session/session";
@@ -154,4 +154,114 @@ it("does not keep the rows of my version when the newer one cannot run without a
   press("Discard mine and load theirs");
   expect(await screen.findByText("No result yet")).toBeDefined();
   expect(screen.queryByText(/^1 row in/)).toBeNull();
+});
+
+const keep = (changes: object) => {
+  sessionStorage.setItem(`${draftKey}q1`, JSON.stringify({ connectionId: "c1", name: "Orders", description: "", sql: "select 2 as n", declarations: [], showAs: "table", version: 3, ...changes }));
+};
+const choose = (name: string) => {
+  press("More for this question");
+  fireEvent.click(screen.getByRole("menuitem", { name }));
+};
+
+it("marks rows and plans of SQL that is not in the editor any more", async () => {
+  keep({});
+  open(testQuestion());
+  press("Run");
+  await screen.findByText(/^1 row in/);
+  expect(screen.queryByText("Rows of an earlier query")).toBeNull();
+
+  const plan = [{ Plan: { "Node Type": "Result", "Startup Cost": 0, "Total Cost": 1, "Plan Rows": 1, "Plan Width": 4 } }];
+  routes["POST /api/connections/c1/run"] = () => ndjson([columnsLine(["QUERY PLAN", "json"]), [JSON.stringify(plan)], lastLine]);
+  press("Explain");
+  fireEvent.click(screen.getByRole("menuitem", { name: /^Explain ?Shows/ }));
+  expect(await screen.findByRole("tab", { name: "Plan" })).toBeDefined();
+  expect(screen.queryByText(/of an earlier query/)).toBeNull();
+
+  choose("Discard changes");
+  expect(screen.getByText("Plan of an earlier query")).toBeDefined();
+  fireEvent.click(screen.getByRole("tab", { name: "Table" }));
+  expect(screen.getByText("Rows of an earlier query")).toBeDefined();
+});
+
+it("does not show the rows of one connection under another", async () => {
+  open(testQuestion());
+  await screen.findByText(/^1 row in/);
+  routes["PUT /api/questions/q1"] = () => Response.json(testQuestion({ version: 4, connection: { id: "c2", name: "Support" } }));
+  changeConnection();
+  expect(screen.getByText("No result yet")).toBeDefined();
+  press("Save");
+  await waitFor(() => { expect(screen.queryByText("Not saved")).toBeNull(); });
+  expect(screen.queryByText(/^1 row in/)).toBeNull();
+  fireEvent.change(screen.getByLabelText("Connection"), { target: { value: "c1" } });
+  expect(screen.getByText(/^1 row in/)).toBeDefined();
+});
+
+it("asks for another connection if that of a draft is gone, and sends nothing until then", async () => {
+  keep({ connectionId: "gone" });
+  routes["PUT /api/questions/q1"] = () => Response.json(testQuestion({ sql: "select 2 as n", version: 4 }));
+  open(testQuestion());
+  const select = screen.getByLabelText<HTMLSelectElement>("Connection");
+  expect(select.selectedOptions[0]?.text).toBe("Choose a connection");
+  press("Run");
+  press("Save");
+  expect((await screen.findAllByText(/Choose another connection first/)).length).toBeGreaterThan(0);
+  expect(requests).toEqual([]);
+  // Also if it is the only one, or the first.
+  fireEvent.change(select, { target: { value: "c1" } });
+  press("Save");
+  await waitFor(() => { expect(sent("PUT /api/questions/q1")).toMatchObject([{ connection_id: "c1", sql: "select 2 as n" }]); });
+});
+
+describe("while a question is saved", () => {
+  let answer: (response: Response) => void;
+  beforeEach(() => {
+    keep({});
+    routes["PUT /api/questions/q1"] = () => new Promise((resolve) => { answer = resolve; });
+  });
+  const saved = () => Response.json(testQuestion({ sql: "select 2 as n", version: 4 }));
+  const arrive = () => act(async () => {
+    answer(saved());
+    await new Promise((resolve) => setTimeout(resolve));
+  });
+
+  it("what is changed stays", async () => {
+    routes["POST /api/connections/c1/run"] = () => ndjson([columnsLine(["day", "date"], ["n", "integer"]), ["2026-01-01", "1"], lastLine]);
+    open(testQuestion());
+    press("Run");
+    await screen.findByText(/^1 row in/);
+    press("Save");
+    fireEvent.click(screen.getByRole("tab", { name: "Chart" }));
+    fireEvent.change(await screen.findByRole("combobox", { name: "Chart" }), { target: { value: "bar" } });
+    await arrive();
+    expect(screen.getByText("Not saved")).toBeDefined();
+    press("Save");
+    expect(sent("PUT /api/questions/q1")[1]).toMatchObject({ version: 4, visualization: { type: "bar" } });
+  });
+
+  it("the person can leave, and is neither called back nor told of unsaved changes later", async () => {
+    const { router, unmount } = open(testQuestion());
+    press("Save");
+    unmount();
+    await arrive();
+    expect(router.state.location.pathname).toBe("/questions/x");
+    expect(sessionStorage.length).toBe(0);
+  });
+});
+
+it("does not call a person back to a new question that they left while it was saved", async () => {
+  sessionStorage.setItem(`${draftKey}new`, JSON.stringify({ sql: "select 2" }));
+  let answer: (response: Response) => void = () => undefined;
+  routes["POST /api/questions"] = () => new Promise((resolve) => { answer = resolve; });
+  const { onCreated, router, unmount } = open();
+  press("Save");
+  fireEvent.input(screen.getByLabelText("Name"), { target: { value: "Two" } });
+  press("Save question");
+  unmount();
+  await act(async () => {
+    answer(Response.json(testQuestion({ id: "q9" }), { status: 201 }));
+    await new Promise((resolve) => setTimeout(resolve));
+  });
+  expect(onCreated).not.toHaveBeenCalled();
+  expect(router.state.location.pathname).toBe("/questions/x");
 });

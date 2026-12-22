@@ -1,0 +1,236 @@
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { createMemoryRouter, RouterProvider } from "react-router";
+import { beforeEach, describe, expect, it } from "vitest";
+
+import type { Card, Dashboard, Question } from "../api/types";
+import { routes as pages } from "../routes";
+import { clearDrafts, draftNames } from "../session/drafts";
+import { columnsLine, lastLine, ndjson, testQuestion } from "../test/api";
+import { type Handler, serve } from "../test/server";
+
+const place = { x: 0, y: 0, width: 6, height: 4 };
+const text: Card = { ...place, id: "t", kind: "text", status: "ready", title: "Note", body: "Paid orders" };
+const asking = (question: Question): Card => ({ ...place, y: 4, id: "a", kind: "question", status: "ready", title: "", question });
+const rows = (value: string) => ndjson([columnsLine(["n", "integer"]), [value], lastLine]);
+const missing = () => Response.json({ error: { code: "not_found", message: "Nothing here." } }, { status: 404 });
+const settled = () => act(async () => { await new Promise((resolve) => setTimeout(resolve)); });
+
+function start(path: string, more: Record<string, Handler> = {}, cards: readonly Card[] = [text]) {
+  const dashboard: Dashboard = {
+    id: "d1", name: "Sales", description: "", refresh_seconds: null, version: 1,
+    created_by: { id: "u1", name: "Ada" }, updated_at: "2026-01-31T12:00:00Z", cards,
+  };
+  const state: { role: string; dashboard: Dashboard | undefined } = { role: "editor", dashboard };
+  const server = serve({
+    "GET /api/account": () => Response.json({ id: "u1", name: "Ada", email: "ada@example.com", role: state.role }),
+    "GET /api/connections": () => Response.json({ connections: [{ id: "c1", name: "Shop", access: "sql" }] }),
+    "GET /api/questions": () => Response.json({ questions: [{ ...testQuestion(), visualization_type: "table" }] }),
+    "GET /api/questions/q1": () => Response.json(testQuestion()),
+    "GET /api/dashboards": () => Response.json({ dashboards: state.dashboard === undefined ? [] : [state.dashboard] }),
+    "GET /api/dashboards/d1": () => (state.dashboard === undefined ? missing() : Response.json(state.dashboard)),
+    "POST /api/dashboards/d1/cards/a/run": () => rows("1"),
+    "POST /api/questions/q1/run": () => rows("7"),
+    ...more,
+  });
+  const router = createMemoryRouter(pages, { initialEntries: [path] });
+  const page = render(<RouterProvider router={router} />);
+  return { state, dashboard, router, ...page, ...server };
+}
+
+const press = (name: string) => { fireEvent.click(screen.getByRole("button", { name })); };
+async function rename(name: string) {
+  fireEvent.click(await screen.findByRole("button", { name: "Name and refresh" }));
+  fireEvent.input(screen.getByLabelText("Name"), { target: { value: name } });
+  press("Apply");
+  await screen.findByRole("heading", { name });
+}
+async function addQuestion() {
+  fireEvent.click(await screen.findByRole("button", { name: "Add question" }));
+  fireEvent.click(await screen.findByRole("button", { name: /^Orders/ }));
+}
+const conflict = () => Response.json({ error: { code: "version_conflict", message: "Someone else changed it." } }, { status: 409 });
+
+beforeEach(() => { clearDrafts(); });
+
+describe("answers of cards", () => {
+  it("are not shown under another version of their question", async () => {
+    let answer: (response: Response) => void = () => undefined;
+    const { state, dashboard, routes } = start("/dashboards/d1", {}, [asking(testQuestion({ name: "January" }))]);
+    // The rows themselves need a real browser.
+    expect(await screen.findByRole("grid")).toBeDefined();
+    const run = () => new Promise<Response>((resolve) => { answer = resolve; });
+    routes["POST /api/dashboards/d1/cards/a/run"] = run;
+
+    // The same version keeps its rows until the new ones are there.
+    press("Refresh");
+    await settled();
+    expect(screen.getByRole("grid")).toBeDefined();
+    answer(rows("2"));
+    await waitFor(() => { expect(screen.getByRole("button", { name: "Refresh" }).getAttribute("aria-busy")).toBeNull(); });
+
+    state.dashboard = { ...dashboard, cards: [asking(testQuestion({ name: "February", version: 4 }))] };
+    press("Refresh");
+    const card = await screen.findByRole("region", { name: "February" });
+    expect(within(card).queryByRole("grid")).toBeNull();
+    await settled();
+    expect(within(card).queryByRole("grid")).toBeNull();
+    answer(rows("3"));
+    expect(await within(card).findByRole("grid")).toBeDefined();
+  });
+
+  it("are not waited for once their card was discarded", async () => {
+    const { routes } = start("/dashboards/d1/edit");
+    routes["POST /api/questions/q1/run"] = () => new Promise(() => undefined);
+    await addQuestion();
+    expect(await screen.findByText("Running the query")).toBeDefined();
+    fireEvent.click(within(screen.getByRole("main")).getByRole("button", { name: "Cancel" }));
+    press("Discard changes");
+    const refresh = await screen.findByRole("button", { name: "Refresh" });
+    await waitFor(() => { expect(refresh.getAttribute("aria-busy")).toBeNull(); });
+  });
+});
+
+describe("choices in the dialog about a newer version", () => {
+  const open = async () => {
+    let answer: (response: Response) => void = () => undefined;
+    const page = start("/dashboards/d1/edit", { "PUT /api/dashboards/d1": conflict });
+    await rename("Mine");
+    press("Save");
+    await screen.findByRole("alertdialog", { name: "Someone else saved a newer version" });
+    page.routes["GET /api/dashboards/d1"] = () => new Promise((resolve) => { answer = resolve; });
+    return { ...page, theirs: async () => {
+      answer(Response.json({ ...page.state.dashboard, name: "Theirs", version: 2 }));
+      await settled();
+    } };
+  };
+
+  it("do not count any more after going on with editing", async () => {
+    const { theirs, sent } = await open();
+    press("Discard mine and load theirs");
+    press("Keep editing");
+    await rename("Mine again");
+    await theirs();
+    expect(screen.getByRole("heading", { name: "Mine again" })).toBeDefined();
+
+    press("Save");
+    await screen.findByRole("alertdialog");
+    press("Replace theirs with mine");
+    press("Keep editing");
+    await theirs();
+    expect(sent("PUT /api/dashboards/d1")).toHaveLength(2);
+  });
+
+  it("load theirs otherwise", async () => {
+    const { theirs } = await open();
+    press("Discard mine and load theirs");
+    await theirs();
+    expect(await screen.findByRole("heading", { name: "Theirs" })).toBeDefined();
+    expect(draftNames("u1")).toEqual([]);
+  });
+});
+
+it.each(["/dashboards/d1", "/dashboards"])("deleting or creating one at %s does not move a person who does something else", async (path) => {
+  let answer: (response: Response) => void = () => undefined;
+  const later = () => new Promise<Response>((resolve) => { answer = resolve; });
+  const { router, dashboard } = start(path, { "DELETE /api/dashboards/d1": later, "POST /api/dashboards": later });
+  if (path === "/dashboards") {
+    fireEvent.click(await screen.findByRole("button", { name: "New dashboard" }));
+    fireEvent.input(screen.getByLabelText("Name"), { target: { value: "Costs" } });
+    press("Create dashboard");
+    press("Close");
+  } else {
+    fireEvent.click(await screen.findByRole("button", { name: "More for this dashboard" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+    press("Delete dashboard");
+  }
+  await router.navigate("/questions");
+  await screen.findByRole("heading", { name: "Questions" });
+  answer(path === "/dashboards" ? Response.json({ ...dashboard, id: "d2" }, { status: 201 }) : new Response(null, { status: 204 }));
+  await settled();
+  expect(router.state.location.pathname).toBe("/questions");
+});
+
+it("does not add a question after its dialog was closed", async () => {
+  let answer: (response: Response) => void = () => undefined;
+  start("/dashboards/d1/edit", { "GET /api/questions/q1": () => new Promise((resolve) => { answer = resolve; }) });
+  await addQuestion();
+  press("Close");
+  answer(Response.json(testQuestion()));
+  await settled();
+  expect(screen.queryByRole("region", { name: "Orders" })).toBeNull();
+});
+
+describe("unsaved changes of a dashboard", () => {
+  const mine = { name: "Your unsaved changes of Mine" };
+
+  it("can be saved as a new one after somebody deleted it", async () => {
+    const created = { id: "d2", name: "Mine", description: "", refresh_seconds: null, version: 1, cards: [], updated_at: "" };
+    const { state, router, sent } = start("/dashboards/d1/edit", {
+      "PUT /api/dashboards/d1": missing,
+      "POST /api/dashboards": () => Response.json(created, { status: 201 }),
+      "GET /api/dashboards/d2": () => Response.json(created),
+    }, [text, asking(testQuestion({ id: "q8", name: "Deleted" }))]);
+    await rename("Mine");
+    await addQuestion();
+    await screen.findByRole("region", { name: "Orders" });
+    state.dashboard = undefined;
+    press("Save");
+    const offer = await screen.findByRole("region", mine);
+    expect(offer.textContent).toContain("Paid orders");
+    fireEvent.click(within(offer).getByRole("button", { name: "Save as a new dashboard" }));
+    await waitFor(() => { expect(router.state.location.pathname).toBe("/dashboards/d2"); });
+    expect(sent("POST /api/dashboards")).toMatchObject([
+      { name: "Mine", cards: [{ kind: "text", title: "Note", body: "Paid orders" }, { kind: "question", question_id: "q1" }] },
+    ]);
+    expect(screen.getAllByText(/Without a card whose question is gone/).length).toBeGreaterThan(0);
+    expect(draftNames("u1")).toEqual([]);
+  });
+
+  it("can be copied by someone who may not edit any more, also from the list", async () => {
+    const { state, router } = start("/dashboards/d1/edit");
+    await rename("Mine");
+    state.role = "viewer";
+    await waitFor(() => {
+      fireEvent.focus(window);
+      expect(screen.getByRole("region", mine).textContent).toContain("Paid orders");
+    });
+    expect(screen.queryByRole("button", { name: "Save as a new dashboard" })).toBeNull();
+    await router.navigate("/dashboards");
+    await screen.findByRole("heading", { name: "Dashboards" });
+    const offer = await screen.findByRole("region", mine);
+    fireEvent.click(within(offer).getByRole("button", { name: "Discard it" }));
+    expect(screen.queryByRole("region", mine)).toBeNull();
+    expect(draftNames("u1")).toEqual([]);
+  });
+
+  it("survive a reload, with the answers of new cards, but not a decision to discard them", async () => {
+    const first = start("/dashboards/d1/edit");
+    await rename("Mine");
+    await addQuestion();
+    await screen.findByRole("region", { name: "Orders" });
+    expect(JSON.stringify(sessionStorage)).not.toContain("select 1");
+    first.unmount();
+
+    const { sent } = start("/dashboards/d1/edit");
+    expect(await screen.findByRole("heading", { name: "Mine" })).toBeDefined();
+    expect(await screen.findByRole("grid")).toBeDefined();
+    expect(sent("POST /api/questions/q1/run")).toHaveLength(1);
+    fireEvent.click(within(screen.getByRole("main")).getByRole("button", { name: "Cancel" }));
+    press("Discard changes");
+    expect(await screen.findByRole("heading", { name: "Sales" })).toBeDefined();
+    expect(draftNames("u1")).toEqual([]);
+  });
+
+  it("do not call a person back who left while it was saved", async () => {
+    let answer: (response: Response) => void = () => undefined;
+    const { state, router } = start("/dashboards/d1/edit", { "PUT /api/dashboards/d1": () => new Promise((resolve) => { answer = resolve; }) });
+    await rename("Mine");
+    press("Save");
+    void router.navigate("/questions");
+    fireEvent.click(await screen.findByRole("button", { name: "Discard changes" }));
+    await screen.findByRole("heading", { name: "Questions" });
+    answer(Response.json({ ...state.dashboard, name: "Mine", version: 2 }));
+    await settled();
+    expect(router.state.location.pathname).toBe("/questions");
+  });
+});

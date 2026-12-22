@@ -2,6 +2,7 @@ import { lazy, type ReactNode, Suspense, useEffect, useState, useSyncExternalSto
 import { flushSync } from "react-dom";
 
 import type { ResultSet } from "../results/resultSet";
+import type { Outdated } from "../runs/answer";
 import { Badge, Button, cx, EmptyState, ErrorState, IconButton, LoadingState, Splitter, Tabs } from "../ui";
 import { type Execution, formatDuration, type QueryError, rowsText } from "./execution";
 import styles from "./QuestionWorkspace.module.css";
@@ -29,8 +30,8 @@ export interface QuestionWorkspaceProps {
   actions?: ReactNode;
 
   execution: Execution;
-  /** The rows were asked for with other values than those that the parameters have now. */
-  outdated?: boolean;
+  /** If the rows belong to something else than what is on the screen now. */
+  outdated?: Outdated | undefined;
   runLabel?: string;
   onRun: () => void;
   onCancel: () => void;
@@ -42,6 +43,8 @@ export interface QuestionWorkspaceProps {
   chart: (result: ResultSet) => ReactNode;
   /** The plan of the query. The tab is absent without one. */
   plan?: ReactNode;
+  /** The same as `outdated`, for the plan. */
+  planOutdated?: Outdated | undefined;
   view: ResultView;
   onViewChange: (view: ResultView) => void;
   /** Shown with an error, such as a button that leads to its place. */
@@ -68,7 +71,7 @@ export function QuestionWorkspace({
   parameters,
   actions,
   execution,
-  outdated = false,
+  outdated,
   runLabel = "Run",
   onRun,
   onCancel,
@@ -76,6 +79,7 @@ export function QuestionWorkspace({
   saving = false,
   chart,
   plan,
+  planOutdated,
   view,
   onViewChange,
   errorAction,
@@ -185,7 +189,7 @@ export function QuestionWorkspace({
               label="Result"
               selected={shown}
               onSelect={onViewChange}
-              aside={<Status execution={execution} outdated={outdated} />}
+              aside={<Status execution={execution} note={shown === "plan" ? noteOf("Plan", planOutdated) : "result" in execution && noteOf("Rows", outdated)} />}
               tabs={[
                 {
                   id: "table",
@@ -212,6 +216,9 @@ export function QuestionWorkspace({
     </div>
   );
 }
+
+const earlier: Record<Outdated, string> = { values: "earlier values", query: "an earlier query", connection: "another connection" };
+const noteOf = (what: string, outdated: Outdated | undefined) => outdated && `${what} of ${earlier[outdated]}`;
 
 /** The result, or what there is instead of one. */
 export function Answer({
@@ -249,7 +256,7 @@ function Failure({ error, action }: { error: QueryError; action: ReactNode }) {
   );
 }
 
-function Status({ execution, outdated }: { execution: Execution; outdated: boolean }) {
+function Status({ execution, note }: { execution: Execution; note: string | false | undefined }) {
   let text = "";
   if (execution.state === "succeeded") {
     text = `${rowsText(execution.result)} in ${formatDuration(execution.duration)}`;
@@ -268,7 +275,7 @@ function Status({ execution, outdated }: { execution: Execution; outdated: boole
       )}
       <span role="status">
         {execution.state === "running" ? <span className="visually-hidden">Running the query</span> : text}
-        {outdated && "result" in execution && <> <Badge tone="warning">Rows of earlier values</Badge></>}
+        {typeof note === "string" && <> <Badge tone="warning">{note}</Badge></>}
       </span>
     </div>
   );

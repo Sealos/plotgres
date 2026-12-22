@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { isAborted } from "../api/errors";
-import { describeError } from "../api/failures";
+import { describeError, toApiError } from "../api/failures";
 import { useResource } from "../api/useResource";
+import { useLatest } from "../app/late";
 import { useSession } from "../session/session";
 import type { Catalog } from "../sql/catalog";
 
@@ -10,37 +11,37 @@ import type { Catalog } from "../sql/catalog";
 export function useSchema(connectionId: string | undefined) {
   const { api } = useSession();
   const path = connectionId === undefined ? undefined : `/api/connections/${connectionId}/schema`;
-  const { data, error, loading, reload, replace } = useResource<Catalog>(path);
-  const [refresh, setRefresh] = useState<{ path: string | undefined; pending: boolean; error?: string }>();
-  const running = useRef<AbortController>(undefined);
-  useEffect(() => () => { running.current?.abort(); }, [path]);
+  const { data, error, loading, reload, replace, fail } = useResource<Catalog>(path);
+  const [refresh, setRefresh] = useState<{ path: string | undefined }>();
+  const latest = useLatest();
+  useEffect(() => latest.stop, [latest, path]);
 
   async function readAgain() {
     if (data === undefined || path === undefined) {
       reload(); // There is nothing yet, so the server reads it anyway.
       return;
     }
-    running.current?.abort();
-    const controller = new AbortController();
-    running.current = controller;
-    setRefresh({ path, pending: true });
+    const signal = latest.begin();
+    const mine = { path };
+    setRefresh(mine);
     try {
-      replace(await api.request<Catalog>(`${path}/refresh`, { method: "POST", signal: controller.signal }));
-      setRefresh(undefined);
+      const catalog = await api.request<Catalog>(`${path}/refresh`, { method: "POST", signal });
+      if (!signal.aborted) {
+        replace(catalog);
+      }
     } catch (failure) {
-      if (!isAborted(failure, controller.signal)) {
-        setRefresh({ path, pending: false, error: describeError(failure) });
-      } else if (running.current === controller) {
-        setRefresh(undefined); // Another connection was chosen, and nothing replaced this.
+      if (!isAborted(failure, signal)) {
+        fail(toApiError(failure));
       }
     }
+    setRefresh((current) => (current === mine ? undefined : current));
   }
 
-  const current = refresh?.path === path ? refresh : undefined;
+  const refreshing = refresh !== undefined && refresh.path === path;
   return {
     catalog: data,
-    loading: loading || current?.pending === true,
-    error: current?.error ?? (error && describeError(error)),
+    loading: loading || refreshing,
+    error: refreshing || error === undefined ? undefined : describeError(error),
     onRefresh: () => { void readAgain(); },
   };
 }

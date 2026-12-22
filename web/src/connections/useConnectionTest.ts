@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 
 import { isAborted } from "../api/errors";
 import { describeError } from "../api/failures";
+import { useLatest } from "../app/late";
 import {
   type ConnectionTest,
   type ConnectionValues,
@@ -14,22 +15,21 @@ import { useSession } from "../session/session";
 export function useConnectionTest(id?: string) {
   const { api } = useSession();
   const [test, setTest] = useState<ConnectionTest>();
-  const running = useRef<AbortController>(undefined);
-  useEffect(() => () => { running.current?.abort(); }, []);
+  const latest = useLatest();
 
   async function start(values: ConnectionValues) {
-    running.current?.abort();
-    const controller = new AbortController();
-    running.current = controller;
+    const signal = latest.begin();
     setTest({ state: "running" });
     try {
       const report = await api.request<{ server_version: string; warnings: readonly ConnectionWarning[] }>(
         id === undefined ? "/api/connections/test" : `/api/connections/${id}/test`,
-        { method: "POST", body: toConnectionInput(values), signal: controller.signal },
+        { method: "POST", body: toConnectionInput(values), signal },
       );
-      setTest({ state: "succeeded", serverVersion: report.server_version, warnings: report.warnings });
+      if (!signal.aborted) {
+        setTest({ state: "succeeded", serverVersion: report.server_version, warnings: report.warnings });
+      }
     } catch (error) {
-      if (!isAborted(error, controller.signal)) {
+      if (!isAborted(error, signal)) {
         setTest({ state: "failed", message: describeError(error) });
       }
     }

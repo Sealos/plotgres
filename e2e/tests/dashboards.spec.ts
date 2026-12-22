@@ -108,6 +108,27 @@ test("signing in again while editing keeps the changes, even if someone else sav
   await expect(page.getByText("My text")).toBeVisible();
 });
 
+test("changes of a dashboard that someone deleted become a new one", async ({ page, library, browserErrors }) => {
+  browserErrors.expect(/status of 404/);
+  await signIn(page.context().request, await library.user("editor"));
+  const question = await library.question(await library.connection(), "select 7 as seven");
+  const dashboard = await library.dashboard([{ question, title: "Seven" }, { body: "A text", title: "Note", y: 4 }]);
+  await page.goto(`/dashboards/${dashboard.id}/edit`);
+  await page.getByRole("button", { name: "More for Note" }).click();
+  await page.getByRole("menuitem", { name: "Edit text" }).click();
+  await page.getByLabel("Text", { exact: true }).fill("My text");
+  await page.getByRole("button", { name: "Apply" }).click();
+  await library.send("DELETE", `/api/dashboards/${dashboard.id}`);
+  await page.getByRole("button", { name: "Save" }).click();
+  const offer = page.getByRole("region", { name: `Your unsaved changes of ${dashboard.name}` });
+  await expect(offer).toContainText("My text");
+  await screenshot(page, "dashboard-deleted");
+  await offer.getByRole("button", { name: "Save as a new dashboard" }).click();
+  await expect(card(page, "Seven").getByRole("gridcell", { name: "7" })).toBeVisible();
+  await expect(card(page, "Note")).toContainText("My text");
+  expect(page.url()).not.toContain(dashboard.id);
+});
+
 test.describe("as a viewer", () => {
   test.use({ role: "viewer" });
 

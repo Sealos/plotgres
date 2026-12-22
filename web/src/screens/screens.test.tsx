@@ -130,6 +130,27 @@ describe("connection form", () => {
     expect(onSave.mock.calls).toMatchObject([[{ password: null }], [{ password: "another" }]]);
   });
 
+  it("keeps a password that was stored elsewhere since the page was opened", () => {
+    const { onSave } = setUp({ editing: "without-password" });
+    type("Rows in one result", "500");
+    press("Save connection");
+    type(/^Password/, "another");
+    press("Save connection");
+    expect(onSave.mock.calls).toMatchObject([[{ password: null, rowLimit: 500 }], [{ password: "another" }]]);
+  });
+
+  it("cannot be edited while it is saved, and keeps the focus", () => {
+    const props = { initial: stored, onTest: vi.fn(), onSave: vi.fn(), onCancel: vi.fn() };
+    const { rerender } = render(<ConnectionForm {...props} />);
+    const name = screen.getByLabelText("Name");
+    name.focus();
+    rerender(<ConnectionForm {...props} saving />);
+    expect(name.closest("[inert]")).not.toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Save connection" }));
+    rerender(<ConnectionForm {...props} />);
+    expect(name.closest("[inert]")).toBeNull();
+  });
+
   it("removes the stored password only on request, whatever was typed before", () => {
     const { onTest, onSave } = setUp({ editing: "with-password" });
     type("Password", "another");

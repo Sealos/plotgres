@@ -114,6 +114,25 @@ test("parameters, the plan and the export belong to the same query", async ({ pa
   expect((await readFile(await download.path(), "utf8")).split("\r\n").map((line) => line.split(",")[0])).toEqual(["id", "1", "2", "3", ""]);
 });
 
+test("rows are marked or gone once the screen is about something else", async ({ page, library }) => {
+  const connection = await library.connection();
+  const other = await library.connection();
+  const question = await library.question(connection, "select 1 as first");
+  await page.goto(`/questions/${question.id}`);
+  await expect(page.getByRole("gridcell", { name: "1" })).toBeVisible();
+  await write(page, "select 2 as mine");
+  await expect(page.getByText("Rows of an earlier query")).toBeVisible();
+  await run(page);
+  await expect(page.getByRole("gridcell", { name: "2" })).toBeVisible();
+  await expect(page.getByText("Rows of an earlier query")).toBeHidden();
+  await page.getByRole("button", { name: "More for this question" }).click();
+  await page.getByRole("menuitem", { name: "Discard changes" }).click();
+  await expect(page.getByText("Rows of an earlier query")).toBeVisible();
+  await screenshot(page, "question-earlier-rows");
+  await page.getByLabel("Connection", { exact: true }).selectOption(other.name);
+  await expect(page.getByText("No result yet")).toBeVisible();
+});
+
 test("ANALYZE cannot change data, even if the role may", async ({ page, library }) => {
   await startOn(page, await library.connection({ username: sample.writer.user, password: sample.writer.password }));
   await write(page, "delete from orders");

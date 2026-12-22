@@ -6,7 +6,7 @@ import { toChartSpec } from "../questions/visualization";
 import { ErrorBoundary, LoadingState } from "../ui";
 import { Answer } from "../workspace/QuestionWorkspace";
 import styles from "./CardFrame.module.css";
-import type { CardRun } from "./useCardRuns";
+import { type CardRun, runFor } from "./useCardRuns";
 
 const ResultsTable = lazy(async () => ({ default: (await import("../results/ResultsTable")).ResultsTable }));
 
@@ -40,10 +40,11 @@ interface CardFrameProps {
 }
 
 /** A card with its content. What goes wrong stays inside. */
-export function CardFrame({ card, run, heading, actions }: CardFrameProps) {
+export function CardFrame({ card, run: last, heading, actions }: CardFrameProps) {
+  const run = card.question && runFor(last, card.question);
   const title = titleOf(card);
   return (
-    <section className={styles.card} aria-label={nameOf(card)} aria-busy={run?.refreshing === true}>
+    <section className={styles.card} aria-label={nameOf(card)} aria-busy={last?.refreshing === true}>
       {(title !== "" || actions !== undefined) && (
         <header className={styles.header}>
           <h2 title={title}>{heading ?? title}</h2>

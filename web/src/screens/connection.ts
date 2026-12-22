@@ -6,7 +6,7 @@ export interface ConnectionValues {
   port: number;
   database: string;
   username: string;
-  /** null keeps the stored one. Empty means that there is none. */
+  /** null keeps what is stored, also if that is none. An empty text removes it. */
   password: string | null;
   tlsMode: TlsMode;
   caCertificate: string;

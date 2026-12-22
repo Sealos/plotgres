@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 
+import { useLatest } from "../app/late";
 import { useSession } from "../session/session";
 import { isLowerRole, type Role } from "../shell/navigation";
 import { isAborted, type ApiError } from "./errors";
 import { toApiError } from "./failures";
 
 export interface Resource<T> {
-  /** Stays while it is loaded again, and if that fails. */
+  /** Stays while it is loaded again, and if that fails, unless it is gone or not allowed any more. */
   data: T | undefined;
   /** Why the last attempt failed. */
   error: ApiError | undefined;
@@ -14,6 +15,8 @@ export interface Resource<T> {
   reload: () => void;
   /** Shows what the server answered to a change, without asking again. */
   replace: (data: T) => void;
+  /** Shows that something else about it failed, such as reading it anew. */
+  fail: (error: ApiError) => void;
 }
 
 interface Answer<T> {
@@ -29,6 +32,9 @@ interface Answer<T> {
 const isShown = <T>(answer: Answer<T> | undefined, path: string | undefined, role: Role): answer is Answer<T> =>
   answer !== undefined && answer.path === path && !isLowerRole(role, answer.role);
 
+/** What was deleted or taken away must not stay on the screen. Other failures say nothing about it. */
+const isTakenAway = ({ status }: ApiError) => status === 403 || status === 404;
+
 /**
  * Loads what is at an address of the API. Without an address it waits. It loads again when
  * the role of the user changes. After a change to a lower one, it forgets what it had.
@@ -37,29 +43,40 @@ export function useResource<T>(path: string | undefined): Resource<T> {
   const { api, renewals, user: { role } } = useSession();
   const [reloads, setReloads] = useState(0);
   const [answer, setAnswer] = useState<Answer<T>>();
+  const loads = useLatest();
   const attempt = `${role} ${String(renewals)} ${String(reloads)}`;
+
+  const fail = useCallback((error: ApiError) => {
+    if (path !== undefined) {
+      setAnswer((before) => ({
+        path,
+        attempt,
+        role,
+        error,
+        data: isShown(before, path, role) && !isTakenAway(error) ? before.data : undefined,
+      }));
+    }
+  }, [path, attempt, role]);
 
   useEffect(() => {
     if (path === undefined) {
       return;
     }
-    const controller = new AbortController();
-    api.request<T>(path, { signal: controller.signal }).then(
-      (data) => { setAnswer({ path, attempt, role, data }); },
+    const signal = loads.begin();
+    api.request<T>(path, { signal }).then(
+      (data) => {
+        if (!signal.aborted) {
+          setAnswer({ path, attempt, role, data });
+        }
+      },
       (error: unknown) => {
-        if (!isAborted(error, controller.signal)) {
-          setAnswer((before) => ({
-            path,
-            attempt,
-            role,
-            error: toApiError(error),
-            data: isShown(before, path, role) ? before.data : undefined,
-          }));
+        if (!isAborted(error, signal)) {
+          fail(toApiError(error));
         }
       },
     );
-    return () => { controller.abort(); };
-  }, [api, path, attempt, role]);
+    return loads.stop;
+  }, [api, loads, path, attempt, role, fail]);
 
   const current = isShown(answer, path, role) ? answer : undefined;
   return {
@@ -69,8 +86,11 @@ export function useResource<T>(path: string | undefined): Resource<T> {
     reload: useCallback(() => { setReloads((count) => count + 1); }, []),
     replace: useCallback((data: T) => {
       if (path !== undefined) {
+        // A request that still runs was sent before the change, and can have the old state.
+        loads.stop();
         setAnswer({ path, attempt, role, data });
       }
-    }, [path, attempt, role]),
+    }, [loads, path, attempt, role]),
+    fail,
   };
 }
