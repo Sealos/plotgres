@@ -143,7 +143,7 @@ func TestParallelLimitIsNotReportedAsFailures(t *testing.T) {
 			}
 		})
 	}
-	eventually(t, "the attempts are in progress", func() bool { return len(a.attempts) == parallelPerAddress })
+	eventually(t, "the attempts are in progress", func() bool { return a.running(a.client().address) == parallelPerAddress })
 	w := a.client().signIn(adminEmail, adminPassword)
 	w.wantError(http.StatusTooManyRequests, "too_many_parallel_attempts")
 	if strings.Contains(w.Body.String(), "failed") {
