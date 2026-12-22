@@ -6,6 +6,7 @@ package testdb
 import (
 	"context"
 	"crypto/rand"
+	"maps"
 	"net/url"
 	"os"
 	"strings"
@@ -21,11 +22,33 @@ import (
 func New(t *testing.T) string {
 	t.Helper()
 	databaseURL := serverURL(t)
+	// These parameters would take precedence over the path.
+	query := databaseURL.Query()
+	query.Del("dbname")
+	query.Del("database")
+	databaseURL.RawQuery = encode(query)
 	databaseURL.Path = "/plotgres_test_" + strings.ToLower(rand.Text())
 	execOnServer(t, "CREATE DATABASE "+databaseURL.Path[1:])
 	t.Cleanup(func() { Drop(t, databaseURL.String()) })
 	return databaseURL.String()
 }
+
+// WithParameters sets connection parameters in the query of a database URL.
+func WithParameters(t *testing.T, databaseURL string, parameters url.Values) string {
+	t.Helper()
+	parsed, err := url.Parse(databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	query := parsed.Query()
+	maps.Copy(query, parameters)
+	parsed.RawQuery = encode(query)
+	return parsed.String()
+}
+
+// encode exists because PostgreSQL URLs, unlike web forms, do not read + as a
+// space.
+func encode(query url.Values) string { return strings.ReplaceAll(query.Encode(), "+", "%20") }
 
 // Drop removes a database made by New, closing its connections. Dropping it
 // again does nothing.
