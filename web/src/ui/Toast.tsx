@@ -9,6 +9,8 @@ import styles from "./Toast.module.css";
 import { type ShowToast, ToastContext } from "./toastContext";
 
 const duration = 6000;
+/** How long the regions must stay in place before a screen reader notices changes. */
+const settling = 100;
 
 interface Toast {
   id: number;
@@ -18,8 +20,9 @@ interface Toast {
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<readonly Toast[]>([]);
-  // Set only when a toast is added, so that dismissing one does not repeat another.
-  const [announced, setAnnounced] = useState<{ success?: Toast; error?: Toast }>({});
+  // The latest toasts only, so that dismissing one does not repeat another.
+  const [waiting, setWaiting] = useState<readonly Toast[]>([]);
+  const [announced, setAnnounced] = useState<readonly Toast[]>([]);
   const nextId = useRef(0);
   const region = useRef<HTMLDivElement>(null);
   const dialog = useTopDialog();
@@ -28,21 +31,34 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   if (host !== dialog) {
     // The regions move, and would be read again with what they contain.
     setHost(dialog);
-    setAnnounced({});
+    setAnnounced([]);
   }
+  // A toast may be raised by what closes or opens a dialog. Screen readers ignore
+  // what a region contains when it arrives, so the text follows once it has moved.
+  useEffect(() => {
+    if (waiting.length === 0) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setAnnounced(waiting);
+      setWaiting([]);
+    }, settling);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [waiting, host]);
 
   const show = useCallback<ShowToast>((tone, message) => {
     nextId.current += 1;
     const toast = { id: nextId.current, tone, message };
     setToasts((current) => [...current, toast]);
-    setAnnounced((current) => ({ ...current, [tone]: toast }));
+    setWaiting((current) => [...current, toast]);
   }, []);
   const dismiss = useCallback((id: number) => {
-    setToasts((current) => current.filter((toast) => toast.id !== id));
-    setAnnounced(({ success, error }) => ({
-      ...(success && success.id !== id && { success }),
-      ...(error && error.id !== id && { error }),
-    }));
+    const others = (current: readonly Toast[]) => current.filter((toast) => toast.id !== id);
+    setToasts(others);
+    setWaiting(others);
+    setAnnounced(others);
   }, []);
 
   // Opening it again puts it above a menu that was opened meanwhile, but would take
@@ -60,7 +76,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       .filter((toast) => toast.tone === tone)
       .map((toast) => <ToastMessage key={toast.id} toast={toast} onDismiss={dismiss} />);
   // The key makes the same message count as a change when it is shown again.
-  const announcement = (toast: Toast | undefined) => toast && <span key={toast.id}>{toast.message}</span>;
+  const announcements = (tone: Toast["tone"]) =>
+    announced.filter((toast) => toast.tone === tone).map(({ id, message }) => <p key={id}>{message}</p>);
 
   const regions = (
     <>
@@ -71,10 +88,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {/* Always present and outside the popover: screen readers only announce
           changes inside regions they already know. */}
       <div className="visually-hidden" role="status">
-        {announcement(announced.success)}
+        {announcements("success")}
       </div>
       <div className="visually-hidden" role="alert">
-        {announcement(announced.error)}
+        {announcements("error")}
       </div>
     </>
   );
