@@ -1,0 +1,131 @@
+// Package catalog describes what a PostgreSQL role can read: schemas, tables,
+// columns, types and the keys that connect them.
+//
+// Load reads the whole description from pg_catalog in three statements. It never
+// counts, samples or locks tables. LoadMaterializedView and LoadJSONKeys answer
+// about one object and run on request. Cache keeps one Catalog per connection.
+//
+// A Catalog encodes to the JSON the API returns. Fields marked optional are left
+// out when they are empty, false or unknown:
+//
+//	{
+//	  "loaded_at": "2026-01-31T12:00:00Z",
+//	  "truncated": true,                      optional: too large, so incomplete
+//	  "schemas": [{
+//	    "name": "public",
+//	    "comment": "...",                     optional
+//	    "tables": [{
+//	      "name": "orders",
+//	      "kind": "table",                    see Kind
+//	      "comment": "...",                   optional
+//	      "estimated_rows": 1200,             optional: unknown until analyzed
+//	      "columns": [{
+//	        "name": "total",
+//	        "position": 3,                    has gaps where columns were dropped
+//	        "type": "numeric(10,2)",
+//	        "type_oid": 1700,                 key in "types"
+//	        "nullable": true,                 optional
+//	        "comment": "..."                  optional
+//	      }],
+//	      "primary_key": ["id"],              optional
+//	      "unique": [["code", "region"]],     optional
+//	      "foreign_keys": [{                  optional
+//	        "name": "orders_customer_fkey",
+//	        "columns": ["customer_id"],
+//	        "references": {"schema": "public", "table": "customers", "columns": ["id"]}
+//	      }]
+//	    }]
+//	  }],
+//	  "types": {
+//	    "1700": {
+//	      "category": "number",               see Category
+//	      "base": "integer",                  optional: what a domain is made of
+//	      "element": "text",                  optional: category inside an array or range
+//	      "values": ["new", "paid"]           optional: labels of an enum
+//	    }
+//	  }
+//	}
+//
+// Names and comments come from the database and can contain anything, including
+// markup. A key is listed only when the role can read all of its columns, on both
+// sides of a foreign key. Partitions are left out when a table they belong to is
+// listed. So are system schemas, the schema of Plotgres itself, and tables and
+// views that belong to an extension: pg_stat_statements, for example, would show
+// other people's SQL.
+package catalog
+
+import (
+	"errors"
+	"time"
+)
+
+// ErrNotFound means that an object does not exist, or that the role cannot read it.
+var ErrNotFound = errors.New("not found in the database, or not readable by its role")
+
+// Kind says what a Table is.
+type Kind string
+
+// The kinds of Table.
+const (
+	KindTable            Kind = "table"
+	KindPartitionedTable Kind = "partitioned_table"
+	KindView             Kind = "view"
+	KindMaterializedView Kind = "materialized_view"
+	KindForeignTable     Kind = "foreign_table"
+)
+
+// Catalog is everything the role of a connection can read. It is shared between
+// callers of a Cache, so it must not be changed.
+type Catalog struct {
+	LoadedAt  time.Time       `json:"loaded_at"`
+	Truncated bool            `json:"truncated,omitempty"`
+	Schemas   []Schema        `json:"schemas"`
+	Types     map[uint32]Type `json:"types"`
+
+	// size is the approximate memory use in bytes.
+	size int
+}
+
+// Schema is a schema the role can use, even if it can read nothing inside.
+type Schema struct {
+	Name    string  `json:"name"`
+	Comment string  `json:"comment,omitempty"`
+	Tables  []Table `json:"tables"`
+}
+
+// Table is anything that can be selected from. EstimatedRows is the planner's
+// estimate, or nil when PostgreSQL has none.
+type Table struct {
+	Name          string       `json:"name"`
+	Kind          Kind         `json:"kind"`
+	Comment       string       `json:"comment,omitempty"`
+	EstimatedRows *int64       `json:"estimated_rows,omitempty"`
+	Columns       []Column     `json:"columns"`
+	PrimaryKey    []string     `json:"primary_key,omitempty"`
+	Unique        [][]string   `json:"unique,omitempty"`
+	ForeignKeys   []ForeignKey `json:"foreign_keys,omitempty"`
+}
+
+// Column is a readable column. TypeOID is its key in Catalog.Types.
+type Column struct {
+	Name     string `json:"name"`
+	Position int16  `json:"position"`
+	Type     string `json:"type"`
+	TypeOID  uint32 `json:"type_oid"`
+	Nullable bool   `json:"nullable,omitempty"`
+	Comment  string `json:"comment,omitempty"`
+}
+
+// ForeignKey pairs Columns with References.Columns, in order.
+type ForeignKey struct {
+	Name       string    `json:"name"`
+	Columns    []string  `json:"columns"`
+	References Reference `json:"references"`
+}
+
+// Reference is the target of a foreign key.
+type Reference struct {
+	Schema  string   `json:"schema"`
+	Table   string   `json:"table"`
+	Columns []string `json:"columns"`
+}

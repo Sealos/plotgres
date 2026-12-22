@@ -44,6 +44,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `cmd/plotgres` | The program: reads the configuration, connects the packages, runs the server or the health check |
 | `internal/config` | Environment variables and their validation |
 | `internal/store` | Metadata database: connection pool and migrations |
+| `internal/catalog` | What a connection's role can read: tables, columns, types, keys, and the cache of it |
 | `internal/server` | HTTP: routes, access policies, middleware, web app files |
 | `internal/testdb` | A database for each integration test |
 | `web` | React app, and the Go package that embeds its build |
