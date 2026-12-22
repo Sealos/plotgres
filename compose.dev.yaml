@@ -1,0 +1,20 @@
+# PostgreSQL for development and integration tests. Not for production.
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: plotgres
+      POSTGRES_PASSWORD: plotgres
+      POSTGRES_DB: plotgres
+    # Only local connections: the password is public.
+    ports: ["127.0.0.1:${PLOTGRES_DEV_DB_PORT:-54329}:5432"]
+    volumes: ["postgres:/var/lib/postgresql"]
+    healthcheck:
+      # Over TCP, because the temporary server of the first start has only a socket.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "plotgres"]
+      interval: 1s
+      timeout: 5s
+      retries: 60
+
+volumes:
+  postgres:
