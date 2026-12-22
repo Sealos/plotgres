@@ -2,7 +2,8 @@
 -- an event outlives what it is about: names are as they were at that time.
 CREATE TABLE plotgres.audit_events (
     id              uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
-    occurred_at     timestamptz NOT NULL DEFAULT now(),
+    -- Not now(), which is the same for all events of a transaction and would lose their order.
+    occurred_at     timestamptz NOT NULL DEFAULT clock_timestamp(),
     -- Not a list of values, so that a new kind of event needs no migration.
     action          text        NOT NULL CHECK (action ~ '^[a-z]+(_[a-z]+)*$'),
     -- Null if nobody was signed in, as in a failed sign-in.
