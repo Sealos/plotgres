@@ -167,6 +167,21 @@ func TestEveryRouteForEveryone(t *testing.T) {
 					t.Errorf("%s: %s", person.name, got.body)
 				}
 			}
+
+			// A request that names its user is done for nobody else, also where nobody is identified.
+			s := a.scene()
+			who, request := a.person("Someone", server.RoleAdministrator), p.request(a, s)
+			who.meant = s.other.id
+			who.send(method, request.path, request.body).wantError(http.StatusConflict, "other_user")
+			who.meant = who.id
+			if got := who.send(method, request.path, request.body); got.status != p.allowed {
+				t.Errorf("the named user gets %d, want %d: %s", got.status, p.allowed, got.body)
+			}
+			who = a.nobody()
+			who.meant = s.other.id
+			if got, want := who.send(method, request.path, request.body), p.want("", access.None); got.status != want {
+				t.Errorf("without a session the named user gets %d, want %d: %s", got.status, want, got.body)
+			}
 		})
 	}
 }

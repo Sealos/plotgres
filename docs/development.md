@@ -100,7 +100,7 @@ server.Route{
 }
 ```
 
-- `Access` is required: `Public`, `SignedIn`, `Editor` or `Administrator`. The server refuses to start if a route has none, so the integration tests fail too. Without a session they answer 401, and with a role that is too low 403.
+- `Access` is required: `Public`, `SignedIn`, `Editor` or `Administrator`. The server refuses to start if a route has none, so the integration tests fail too. Without a session they answer 401, and with a role that is too low 403. If the request [names another user](api.md#routes) than the one of the session, every route answers 409.
 - A role is only the first check. Handlers still check the access level on the connection with `internal/access`, as described in the [domain model](domain-model.md#permissions).
 - Add the route to the table in `cmd/plotgres/api_access_integration_test.go`, which tests it for every role and level and fails if one is missing, and to [the API](api.md).
 - `server.CurrentUser(r.Context())` is the user who sent the request. It panics on a `Public` route, which has no user.

@@ -58,21 +58,34 @@ func (a Access) permits(role Role) bool {
 	}
 }
 
+// userHeader names the user for whom a client sends a request. All tabs of a browser
+// share one session, so without it, something that one person started could be done as
+// the next one who signs in. Clients with one user, such as scripts, can leave it out.
+const userHeader = "Plotgres-User-Id"
+
 // authorize enforces a route's policy.
 func (o Options) authorize(access Access, next http.Handler) http.Handler {
-	if access == Public {
-		return next
-	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		meant := r.Header.Get(userHeader)
+		if access == Public && meant == "" {
+			next.ServeHTTP(w, r)
+			return
+		}
 		user, err := User{}, ErrNotSignedIn
 		if o.Authenticate != nil {
 			user, err = o.Authenticate(r)
 		}
 		switch {
+		case access == Public && errors.Is(err, ErrNotSignedIn):
+			next.ServeHTTP(w, r)
 		case errors.Is(err, ErrNotSignedIn):
 			WriteError(w, r, http.StatusUnauthorized, "sign_in_required", "Sign in to continue.")
 		case err != nil:
 			WriteFailure(w, r, o.Logger, err)
+		case meant != "" && meant != user.ID:
+			WriteError(w, r, http.StatusConflict, "other_user", "Someone else has signed in at this browser since.")
+		case access == Public:
+			next.ServeHTTP(w, r) // Nobody is identified there.
 		case !access.permits(user.Role):
 			o.Logger.LogAttrs(r.Context(), slog.LevelWarn, "access denied", append(RequestAttrs(r.Context()),
 				slog.String("user_id", user.ID), slog.String("route", r.Pattern))...)
