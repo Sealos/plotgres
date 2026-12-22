@@ -1,4 +1,4 @@
-import { existsSync, globSync } from "node:fs";
+import { globSync } from "node:fs";
 
 import { docsRoot, unpublished } from "./src/site.ts";
 
@@ -12,10 +12,6 @@ const pages = {
   contribute: ["roadmap", "development", "domain-model", "api"],
 };
 
-/** Pages that another change will add. They appear once their file exists. */
-const announced = ["kubernetes"];
-const available = (slug: string) => !announced.includes(slug) || existsSync(`${docsRoot}${slug}.md`);
-
 const listed = new Set(Object.values(pages).flat());
 const missing = slugs("**/*.md").filter((slug) => !listed.has(slug) && !unpublished.includes(slug));
 if (missing.length > 0) {
@@ -23,6 +19,6 @@ if (missing.length > 0) {
 }
 
 export const sidebar = [
-  { label: "Use Plotgres", items: pages.use.filter(available) },
+  { label: "Use Plotgres", items: pages.use },
   { label: "Develop", items: pages.contribute },
 ];

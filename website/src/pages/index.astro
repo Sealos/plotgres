@@ -15,13 +15,13 @@ const page = (path: string) => `${base}${path}/`;
 
 const uses = [
   ["Ask", "Write SQL with suggestions. Turn a date or a name into a field, so that others can change it without touching the SQL."],
-  ["Show", "Draw lines, bars, areas, pies or dots. Put charts, tables and notes on a dashboard that refreshes by itself and works on a phone."],
-  ["Share", "Invite your team. Choose for each person and each database: see results, explore, or write SQL."],
+  ["Show", "Draw lines, bars, areas, pies or dots. Put charts, tables and notes on a dashboard. It can refresh by itself, and works on a phone."],
+  ["Share", "Invite your team. Choose for each person and each database: nothing, only results, or also their own SQL."],
 ];
 
 const facts = [
   ["Runs as", "One container of about 7 MB, for Intel, AMD and ARM"],
-  ["Stores its data in", "A PostgreSQL database or schema that you give it. It creates and updates its own tables."],
+  ["Stores its data in", "A PostgreSQL database that you give it. It makes a schema called plotgres there, and creates and updates its own tables."],
   ["Reads from", "PostgreSQL 14 and later. No other databases."],
   ["Changes your data", "No, queries run in read-only mode. For full safety, connect with a database user that can only read."],
 ];
@@ -98,8 +98,7 @@ const start = example("installation.md", "docker compose up");
       }
     </dl>
     <p class="note">
-      Version 0.1 is the first release. You need SQL to ask a new question, and an independent security review is still to
-      come. <a href={`${page("roadmap")}#what-is-missing`}>See what is missing</a>.
+      Plotgres is young. You need SQL to ask a new question, and its security review has not happened yet. <a href={`${page("roadmap")}#what-is-missing`}>See what is missing</a>.
     </p>
   </section>
 
@@ -131,8 +130,9 @@ const start = example("installation.md", "docker compose up");
   <section aria-labelledby="licence">
     <h2 id="licence">Free to use, not to sell</h2>
     <p>
-      Use, copy and change Plotgres for free, also inside a company. You may not sell it, or a product or service that is
-      mostly Plotgres. The <a href={sourceUrl("LICENSE")}>licence</a> is the Apache License 2.0 with the Commons Clause.
+      Use, copy and change Plotgres for free, also inside a company. You may not sell it, or charge for a
+      product or service that is mostly Plotgres, such as hosting or support. The
+      <a href={sourceUrl("LICENSE")}>licence</a>, the Apache License 2.0 with the Commons Clause, has the exact terms.
     </p>
   </section>
 </Page>
