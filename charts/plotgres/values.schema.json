@@ -255,6 +255,33 @@
           "maximum": 2147483647,
           "description": "PLOTGRES_EXPORT_MAX_MEGABYTES"
         },
+        "historyDays": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 36500,
+          "description": "PLOTGRES_HISTORY_DAYS"
+        },
+        "historyMaxRows": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 2147483647,
+          "description": "PLOTGRES_HISTORY_MAX_ROWS"
+        },
+        "auditDays": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 36500,
+          "description": "PLOTGRES_AUDIT_DAYS"
+        },
         "logLevel": {
           "type": "string",
           "enum": [
