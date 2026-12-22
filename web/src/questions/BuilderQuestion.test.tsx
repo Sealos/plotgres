@@ -460,6 +460,52 @@ it("goes on drawing the rows of an earlier query after a heading changed", async
   await waitFor(() => { expect(server.sent(put)).toMatchObject([{ visualization: { ...chartOf("Orders"), type: "line" } }]); });
 });
 
+const twoSums = { columns: [{ alias: "orders", column: "city" }, { aggregate: "count", label: "A" }, { alias: "orders", column: "id", aggregate: "sum", label: "B" }] } as const;
+/** A is drawn. Then it is called C, and B is called A. */
+async function swapHeadings() {
+  server.routes[run] = () => ndjson([columnsLine(["city", "text"], ["A", "bigint"], ["B", "bigint"]), ["Rome", "1", "2"], lastLine]);
+  open({ ...built(twoSums), visualization: chartOf("A") });
+  await settled();
+  server.routes[compile] = never;
+  press(/^Number of rows/);
+  rename("C");
+  press(/^Sum of id/);
+  rename("A");
+}
+const drawn = () => ["A", "B"].filter((name) => screen.getByRole<HTMLInputElement>("checkbox", { name }).checked);
+
+it("draws the same column after the changes were given up", async () => {
+  await swapHeadings();
+  expect(drawn()).toEqual(["A"]);
+  await more("Discard changes");
+  await waitFor(() => { expect(screen.queryByText("Not saved")).toBeNull(); });
+  expect(drawn()).toEqual(["A"]);
+});
+
+it("draws the same column after the changes were undone by hand", async () => {
+  await swapHeadings();
+  rename("B");
+  press(/^Number of rows/);
+  rename("A");
+  expect(screen.queryByText("Not saved")).toBeNull();
+  expect(drawn()).toEqual(["A"]);
+});
+
+it("asks for another column after the only one that is drawn is gone and another got its heading", async () => {
+  server.routes[run] = (body) => {
+    const names = (definitionOf(body).columns ?? []).map(({ column, label }) => label ?? column ?? "");
+    return ndjson([columnsLine(...names.map((name): [string, string] => [name === "" ? "city" : name, name === "A" || name === "B" ? "bigint" : "text"])), ["Rome", "1", "2"].slice(0, names.length), lastLine]);
+  };
+  open({ ...built(twoSums), visualization: chartOf("A") });
+  await settled();
+  press(/^Remove Number of rows/);
+  press(/^Sum of id/);
+  rename("A");
+  await waitFor(() => { expect(ran().at(-1)?.columns).toHaveLength(2); });
+  expect(await screen.findByText("Choose at least one column with numbers to draw.")).toBeDefined();
+  expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "A" }).checked).toBe(false);
+});
+
 it("forgets the values of a question that was given up", async () => {
   open(undefined, "explore", { connectionId: "c1" });
   const ask = async () => {
@@ -554,8 +600,11 @@ it("goes into a key without a name", async () => {
   await settled();
   press(/^details has no value/);
   fireEvent.click(await screen.findByRole("button", { name: "Choose a value inside" }));
-  fireEvent.click(await screen.findByRole("option", { name: /^\(no name\)/ }));
+  fireEvent.click(await screen.findByRole("option", { name: /^\(empty\)/ }));
   await waitFor(() => { expect(definitionOf(server.sent(compile).at(-1)).filters).toMatchObject([{ json_path: [""] }]); });
+  expect(screen.getByText("details › (empty)", { selector: "p span" })).toBeDefined();
+  expect(screen.getByRole("button", { name: "Remove (empty)" })).toBeDefined();
+  expect(screen.getByRole("button", { name: /^details › \(empty\) contains/ })).toBeDefined();
 });
 
 it("tells apart tables of another schema, and a table under another name", async () => {

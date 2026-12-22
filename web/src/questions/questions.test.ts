@@ -135,6 +135,17 @@ describe("a chart whose columns change", () => {
     const refunds = { ...sum, alias: "refunds" };
     const spec = { ...chart("at_month"), series: [{ column: "sum_total", label: "Revenue" }, { column: "sum_total_2", label: "Refunds" }] };
     expect(follow(spec, [month, sum, refunds], [month, refunds]).series).toEqual([{ column: "sum_total", label: "Refunds" }]);
+    // Nothing of a chart goes over to another column that gets the name of one that is gone.
+    expect(follow(chart("at_month", "sum_total"), [month, sum, refunds], [month, refunds])).toEqual(chart("at_month"));
+    expect(follow(chart("at_month", "sum_total"), [month, sum], [month], [month, refunds])).toEqual(chart("at_month"));
+    const [id, other] = ["orders", "customers"].map((alias) => newColumn({ alias, column: "id" })) as [Column, Column];
+    const axis = follow(chart("id", "id_2"), [id, other], [other]);
+    expect(axis).toEqual(chart("", "id"));
+    expect(follow(chart("id", "count"), [id, count, sum], [count, sum], ...typed([count, sum], 1, "id"))).toEqual(chart("", "count"));
+    // The server says what is missing.
+    expect(toVisualization(axis, tableVisualization).x_column).toBeNull();
+    // Otherwise the name stays, so that people see what is missing.
+    expect(follow(chart("at_month", "sum_total"), [month, count, sum], [month, count])).toEqual(chart("at_month", "sum_total"));
     expect(follow(chart("at_month", "count", "count_2"), [month, count, count], [month, count]).series).toHaveLength(2);
     const [first, second] = [{ ...count, label: "count" }, count];
     expect(follow(chart("at_month", "count", "count_2"), [month, first, second], [month, second])).toEqual(chart("at_month", "count"));

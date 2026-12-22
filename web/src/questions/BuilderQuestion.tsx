@@ -35,7 +35,7 @@ import {
 import { HistoryDialog } from "./HistoryDialog";
 import { QuestionDialogs, QuestionMenu, QuestionSubtitle } from "./QuestionControls";
 import { type QuestionEditorProps, useQuestionDraft } from "./useQuestionDraft";
-import { followColumns, type NamedChartSpec, suggestChart } from "./visualization";
+import { followColumns, isWhole, type NamedChartSpec, suggestChart } from "./visualization";
 
 /** An answer that took longer is asked for only on request. In milliseconds. */
 const slow = 4000;
@@ -136,10 +136,11 @@ export function BuilderQuestion(props: QuestionEditorProps) {
   const columns = definition?.columns ?? noColumns;
   const about = answer.about?.query;
   const [since, setSince] = useState<{ about: typeof about; steps: readonly (readonly Column[])[] }>({ about, steps: [columns] });
-  if (since.about !== about) {
-    setSince({ about, steps: [typeof about === "string" ? columnsIn(about) : columns, columns] });
-  } else if (since.steps.at(-1) !== columns) {
-    setSince({ about, steps: [...since.steps, columns] });
+  if (since.about !== about || since.steps.at(-1) !== columns) {
+    const shown = typeof about === "string" ? columnsIn(about) : columns;
+    const before = since.about === about ? since.steps : [shown];
+    // Nothing is in between if the columns are those of the rows again, however that came about.
+    setSince({ about, steps: JSON.stringify(shown) === JSON.stringify(columns) ? [columns] : [...before, columns] });
   }
   const [toShown, toDraft] = useMemo(() => {
     const through = (steps: typeof since.steps) => (chart: NamedChartSpec | undefined) =>
@@ -147,7 +148,8 @@ export function BuilderQuestion(props: QuestionEditorProps) {
     return [through(since.steps.toReversed()), through(since.steps)];
   }, [since]);
   const shownChart = useMemo(() => toShown(draft.chart), [toShown, draft.chart]);
-  const suggestion = toDraft(result && suggestChart(result.columns));
+  const suggested = toDraft(result && suggestChart(result.columns));
+  const suggestion = suggested && isWhole(suggested) ? suggested : undefined;
 
   /** Calls `action` if the question works as far as it is known, otherwise says why not. */
   const whenWhole = (action: () => void) => {
