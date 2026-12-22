@@ -254,8 +254,7 @@ patch_keys() { kubectl --namespace plotgres patch secret keys --patch "{\"string
 lose_pod() { # lose_pod WHEN
   local pod
   pod=$(pods | head -n 1)
-  kubectl --namespace plotgres delete "$pod" --wait=false
-  wait_for_pods 2
+  kubectl --namespace plotgres delete "$pod" # Waits until it is gone.
   kubectl --namespace plotgres rollout status --timeout 2m deployment/plotgres
   check "ready without the lost pod, $1" "$(comm -12 <(echo "$pod") <(pods))$(request /readyz)" 200
 }
