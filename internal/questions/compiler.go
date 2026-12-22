@@ -1,6 +1,7 @@
 package questions
 
 import (
+	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -37,25 +38,26 @@ type Compiler struct {
 	catalogs Catalogs
 
 	mu sync.Mutex
-	// refused has when PostgreSQL last refused a statement that was made with a schema that
-	// had just been read, by connection and SQL.
-	refused map[string]time.Time
+	// useless has when reading the schema again last did not help, by connection and SQL. If
+	// reading itself failed, that is about the whole connection, and the SQL is empty.
+	useless map[string]time.Time
 }
 
 func newCompiler(catalogs Catalogs) *Compiler {
-	return &Compiler{catalogs: catalogs, refused: map[string]time.Time{}}
+	return &Compiler{catalogs: catalogs, useless: map[string]time.Time{}}
 }
 
 // MayRebuild reports whether it is worth reading the schema again, because PostgreSQL
 // refused this SQL. It is not if that did not help a moment ago, see NotRebuilt. Until
 // that is known everybody may try, because they all run what the older schema gave. The
-// catalogs share what is being read.
+// catalogs share what is being read. Without SQL it is about the connection.
 func (c *Compiler) MayRebuild(connectionID, sql string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	maps.DeleteFunc(c.refused, func(_ string, at time.Time) bool { return time.Since(at) > renewAfter })
-	_, tried := c.refused[refusedKey(connectionID, sql)]
-	return !tried
+	maps.DeleteFunc(c.useless, func(_ string, at time.Time) bool { return time.Since(at) > renewAfter })
+	_, failed := c.useless[uselessKey(connectionID, "")]
+	_, tried := c.useless[uselessKey(connectionID, sql)]
+	return !failed && !tried
 }
 
 // NotRebuilt notes that reading the schema again did not help: PostgreSQL also refused the
@@ -63,10 +65,10 @@ func (c *Compiler) MayRebuild(connectionID, sql string) bool {
 func (c *Compiler) NotRebuilt(connectionID, sql string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.refused[refusedKey(connectionID, sql)] = time.Now()
+	c.useless[uselessKey(connectionID, sql)] = time.Now()
 }
 
-func refusedKey(connectionID, sql string) string {
+func uselessKey(connectionID, sql string) string {
 	hash := sha256.Sum256([]byte(sql))
 	return connectionID + string(hash[:])
 }
@@ -104,11 +106,14 @@ func (c *Compiler) compile(r *http.Request, connectionID string, d builder.Defin
 	}
 	known, err := load(r, connectionID)
 	if err != nil {
+		if renew && !errors.Is(err, context.Canceled) {
+			c.NotRebuilt(connectionID, "")
+		}
 		return nil, err
 	}
 	query, err := builder.Compile(known, d)
 	var problems builder.Errors
-	if errors.As(err, &problems) && problems.Missing() && !renew && time.Since(known.LoadedAt) > renewAfter {
+	if errors.As(err, &problems) && problems.Missing() && !renew && time.Since(known.LoadedAt) > renewAfter && c.MayRebuild(connectionID, "") {
 		// It may have been created since.
 		return c.compile(r, connectionID, d, declared, true)
 	}

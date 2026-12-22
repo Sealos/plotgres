@@ -1,6 +1,7 @@
 package questions
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -16,11 +17,16 @@ import (
 type fakeCatalogs struct {
 	known, now *catalog.Catalog
 	renewals   int
+	// failing is what reading the schema again answers.
+	failing error
 }
 
 func (f *fakeCatalogs) Load(*http.Request, string) (*catalog.Catalog, error) { return f.known, nil }
 func (f *fakeCatalogs) Renew(*http.Request, string) (*catalog.Catalog, error) {
 	f.renewals++
+	if f.failing != nil {
+		return nil, f.failing
+	}
 	f.known = f.now
 	return f.now, nil
 }
@@ -85,5 +91,40 @@ func TestRefusedStatementRenewsOnce(t *testing.T) {
 	}
 	if !c.MayRebuild("a", "SELECT 2") || !c.MayRebuild("b", "SELECT 1") {
 		t.Error("another statement or connection was held back")
+	}
+}
+
+// A broken question on a dashboard asks again and again.
+func TestFailedRenewalIsNotRepeatedAtOnce(t *testing.T) {
+	t.Parallel()
+	count := func(table string) builder.Definition {
+		return builder.Definition{Source: builder.Source{Alias: "t", Schema: "public", Table: table}, Columns: []builder.Column{{Aggregate: builder.Count}}}
+	}
+	timedOut := errors.New("timed out")
+	catalogs := &fakeCatalogs{known: tables(time.Now().Add(-time.Hour), "old"), failing: timedOut}
+	c := newCompiler(catalogs)
+	if _, err := c.Compile(nil, "a", count("new"), nil); !errors.Is(err, timedOut) {
+		t.Fatalf("the first time: %v", err)
+	}
+	for _, table := range []string{"new", "other"} {
+		if _, err := c.Compile(nil, "a", count(table), nil); !errors.As(err, new(Problems)) {
+			t.Errorf("%s: %v", table, err)
+		}
+	}
+	if catalogs.renewals != 1 {
+		t.Errorf("the schema was read %d times", catalogs.renewals)
+	}
+	if c.MayRebuild("a", "SELECT 1") {
+		t.Error("a refused statement reads it again")
+	}
+	// It is about this connection, and not about somebody who left.
+	if _, err := c.Compile(nil, "b", count("new"), nil); !errors.Is(err, timedOut) {
+		t.Errorf("another connection: %v", err)
+	}
+	catalogs.failing = context.Canceled
+	for range 2 {
+		if _, err := c.Compile(nil, "c", count("new"), nil); !errors.Is(err, context.Canceled) {
+			t.Errorf("after somebody left: %v", err)
+		}
 	}
 }

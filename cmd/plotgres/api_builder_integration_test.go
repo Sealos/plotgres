@@ -304,10 +304,12 @@ func TestChangedTables(t *testing.T) {
 	if problems := compiled.decode()["problems"].([]any); len(problems) != 1 || problems[0].(object)["part"] != "columns[3].column" {
 		t.Errorf("compiled = %s", compiled.body)
 	}
-	editor.send("PUT", path, builtOn(id, definition, "parameters", []object{since}, "version", 1)).wantError(http.StatusUnprocessableEntity, "invalid_definition")
+	editor.send("PUT", path, builtOn(id, with(definition, "row_limit", 5), "parameters", []object{since}, "version", 1)).wantError(http.StatusUnprocessableEntity, "invalid_definition")
+	// A new name needs nothing of the database.
+	editor.send("PUT", path, builtOn(id, definition, "parameters", []object{since}, "version", 1, "name", "Renamed")).want(http.StatusOK)
 	columns := slices.Clone(definition["columns"].([]any))
 	columns[3] = with(columns[3].(object), "column", "amount")
-	editor.send("PUT", path, builtOn(id, with(definition, "columns", columns), "parameters", []object{since}, "version", 1)).want(http.StatusOK)
+	editor.send("PUT", path, builtOn(id, with(definition, "columns", columns), "parameters", []object{since}, "version", 2)).want(http.StatusOK)
 	if after := rowsOf(viewer.runAt(path+"/run", object{})); after != before {
 		t.Errorf("after the repair:\n%s\nwant\n%s", after, before)
 	}
@@ -468,6 +470,37 @@ func TestDateThatBecameATimestamp(t *testing.T) {
 	a.execData("ALTER TABLE visits ALTER at TYPE timestamptz; UPDATE visits SET at = at + interval '10 hours'")
 	if got := rowsOf(a.admin.runAt(run, object{})); got != "2" {
 		t.Errorf("as a timestamp: %s", got)
+	}
+}
+
+// It can also become a text. PostgreSQL then only notices when it reads a value that is no
+// date, after the query started.
+func TestDateThatBecameAText(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	id := a.connection()
+	a.execData("CREATE TABLE visits (id int, at date); INSERT INTO visits VALUES (1, '2026-01-30'), (2, '2026-01-31'); GRANT SELECT ON visits TO " + a.reader)
+	runOf := func(definition object) string {
+		return "/api/questions/" + a.admin.send("POST", "/api/questions", builtOn(id, definition)).want(http.StatusCreated).id() + "/run"
+	}
+	visits := object{"alias": "visits", "schema": "public", "table": "visits"}
+	on := column("visits", "at", "operator", "equals", "operands", []string{"2026-01-31"})
+	counted := runOf(object{"source": visits, "columns": []object{{"aggregate": "count"}}, "filters": []object{on}})
+	listed := runOf(object{"source": visits, "columns": []object{column("visits", "id")}, "filters": []object{on}})
+	a.execData("ALTER TABLE visits ALTER at TYPE text; INSERT INTO visits VALUES (3, 'TBD')")
+	// This one already gave a row, so it fails. But the next one knows the new type.
+	if got := a.admin.runAt(listed, object{}); got.failure() == nil || got.failure()["sqlstate"] != "22007" {
+		t.Fatalf("with a part of the rows: %v", got)
+	}
+	if got := a.admin.runAt(listed, object{}); got.failure() != nil || rowsOf(got) != "2" {
+		t.Errorf("afterwards: %v", got)
+	}
+	// Nothing was sent yet here, so nobody notices.
+	a.execData("ALTER TABLE visits ALTER at TYPE date USING CASE WHEN at <> 'TBD' THEN at::date END")
+	a.admin.send("POST", "/api/connections/"+id+"/schema/refresh", nil).want(http.StatusOK)
+	a.execData("ALTER TABLE visits ALTER at TYPE text; UPDATE visits SET at = 'TBD' WHERE at IS NULL")
+	if got := rowsOf(a.admin.runAt(counted, object{})); got != "1" {
+		t.Errorf("counted: %s", got)
 	}
 }
 
