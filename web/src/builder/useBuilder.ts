@@ -1,0 +1,101 @@
+import { useEffect, useMemo, useState } from "react";
+
+import { type ApiError, isAborted } from "../api/errors";
+import { toApiError } from "../api/failures";
+import type { Parameter } from "../api/types";
+import { useSession } from "../session/session";
+import type { Choices, Compiled } from "./choices";
+import type { Definition } from "./definition";
+
+/** Typing goes on for a moment, and only its end is worth asking about. */
+const pause = 250;
+
+interface Question {
+  path: string;
+  /** JSON, so that the same question is asked only once. */
+  body: string;
+  /** Of the schema that the screen knows. After a newer one, the answer can be another. */
+  loadedAt: string;
+}
+
+interface Answered<T> {
+  about: Question;
+  data?: T | undefined;
+  error?: ApiError;
+}
+
+interface Asked<T> {
+  data: T | undefined;
+  /** Whether the answer is about what is on the screen now. */
+  isCurrent: boolean;
+  error: ApiError | undefined;
+  retry: () => void;
+}
+
+const isSame = (a: Question, b: Question) => a.path === b.path && a.body === b.body && a.loadedAt === b.loadedAt;
+
+/**
+ * Asks about what is on the screen again whenever that changes. The last answer stays until
+ * the next one is there, unless it is about another connection.
+ */
+function useAsked<T>(question: Question | undefined, wait: number): Asked<T> {
+  const { api, renewals } = useSession();
+  const [answered, setAnswered] = useState<Answered<T>>();
+  const [attempt, setAttempt] = useState(0);
+  const { path, body, loadedAt } = question ?? {};
+  useEffect(() => {
+    if (path === undefined || body === undefined || loadedAt === undefined) {
+      return;
+    }
+    const about = { path, body, loadedAt };
+    const controller = new AbortController();
+    const { signal } = controller;
+    const timer = window.setTimeout(() => {
+      api.request<T>(path, { method: "POST", body: JSON.parse(body) as unknown, signal }).then(
+        (data) => {
+          if (!signal.aborted) {
+            setAnswered({ about, data });
+          }
+        },
+        (error: unknown) => {
+          if (!isAborted(error, signal)) {
+            setAnswered((before) => ({ about, data: before?.about.path === path ? before.data : undefined, error: toApiError(error) }));
+          }
+        },
+      );
+    }, wait);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [api, renewals, attempt, path, body, loadedAt, wait]);
+  const isCurrent = answered !== undefined && question !== undefined && isSame(answered.about, question);
+  return {
+    data: answered?.about.path === path ? answered?.data : undefined,
+    isCurrent: isCurrent && answered.error === undefined,
+    error: isCurrent ? answered.error : undefined,
+    retry: () => { setAttempt((count) => count + 1); },
+  };
+}
+
+function questionFor(connectionId: string | undefined, what: "compile" | "choices", body: object | undefined, loadedAt: string | undefined) {
+  return connectionId === undefined || body === undefined || loadedAt === undefined
+    ? undefined
+    : { path: `/api/connections/${connectionId}/builder/${what}`, body: JSON.stringify(body), loadedAt };
+}
+
+/** The SQL of a definition, or what is wrong with it. */
+export function useCompiled(
+  connectionId: string | undefined,
+  definition: Definition | undefined,
+  parameters: readonly Parameter[],
+  loadedAt: string | undefined,
+) {
+  return useAsked<Compiled>(questionFor(connectionId, "compile", definition && { definition, parameters }, loadedAt), pause);
+}
+
+/** What can be added to a definition, which depends only on its tables. */
+export function useChoices(connectionId: string | undefined, definition: Definition | undefined, loadedAt: string | undefined) {
+  const tables = useMemo(() => definition && { source: definition.source, joins: definition.joins, columns: [] }, [definition]);
+  return useAsked<Choices>(questionFor(connectionId, "choices", tables && { definition: tables }, loadedAt), 0);
+}

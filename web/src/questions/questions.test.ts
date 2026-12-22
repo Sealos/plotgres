@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { resultFromColumns } from "../results/resultSet";
 import { testQuestion } from "../test/api";
-import { isChanged, parseDraft, toDraft, toQuestionInput } from "./draft";
+import { isChanged, parseDraft, toQuestionInput, toSqlDraft } from "./draft";
 import { explainSql, readExplain, withoutExplain } from "./explain";
 import { suggestChart, tableVisualization, toChartSpec, toVisualization } from "./visualization";
 
@@ -48,7 +48,7 @@ describe("a draft", () => {
   });
 
   it("is unchanged until something that is saved differs", () => {
-    const draft = toDraft(question);
+    const draft = toSqlDraft(question);
     expect(isChanged(draft, question)).toBe(false);
     // Settings of a chart do not matter while it is shown as a table.
     expect(isChanged({ ...draft, chart: { type: "bar", x: "a", series: [{ column: "b" }] } }, question)).toBe(false);
@@ -59,7 +59,7 @@ describe("a draft", () => {
   });
 
   it("survives storage, and nonsense does not", () => {
-    const draft = toDraft(question);
+    const draft = toSqlDraft(question);
     const stored = JSON.parse(JSON.stringify(draft)) as unknown;
     expect(toQuestionInput(parseDraft(stored) ?? draft)).toEqual(toQuestionInput(draft));
     for (const nonsense of [null, 7, "text", { sql: 7 }, { declarations: {} }]) {
@@ -68,7 +68,7 @@ describe("a draft", () => {
   });
 
   it("declares only the parameters in its SQL", () => {
-    expect(toQuestionInput({ ...toDraft(question), sql: "select {{other}}" }).parameters).toEqual([
+    expect(toQuestionInput({ ...toSqlDraft(question), sql: "select {{other}}" }).parameters).toEqual([
       { name: "other", label: "", type: "text", default_value: null, required: false },
     ]);
   });

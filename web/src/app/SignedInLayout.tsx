@@ -3,6 +3,7 @@ import { Outlet, ScrollRestoration, useLocation, useMatches, useNavigate } from 
 
 import type { ConnectionSummary } from "../api/types";
 import { useResource } from "../api/useResource";
+import { canEdit, newQuestionPath } from "../connections/access";
 import { DashboardDialog } from "../dashboards/DashboardDialog";
 import { hasDrafts } from "../session/drafts";
 import { useSession } from "../session/session";
@@ -39,8 +40,10 @@ export function SignedInLayout() {
 
   const create: CreateAction[] = [];
   if (user.role !== "viewer") {
-    if (connections.data?.connections.some(({ access }) => access === "sql") === true) {
-      create.push({ label: "Question", onSelect: () => { void navigate("/questions/new"); } });
+    for (const [kind, label] of [["builder", "Question"], ["sql", "Question in SQL"]] as const) {
+      if (connections.data?.connections.some(({ access }) => canEdit(kind, access)) === true) {
+        create.push({ label, onSelect: () => { void navigate(newQuestionPath(kind)); } });
+      }
     }
     create.push({ label: "Dashboard", onSelect: () => { setDialog("dashboard"); } });
     if (user.role === "administrator") {

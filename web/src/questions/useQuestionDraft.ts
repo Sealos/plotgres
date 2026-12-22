@@ -1,0 +1,227 @@
+import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router";
+
+import { describeError, toApiError } from "../api/failures";
+import type { ConnectionSummary, Question } from "../api/types";
+import { settle, useLatest, usePageNavigate } from "../app/late";
+import { newQuestionNames } from "../connections/access";
+import { dropDraft, readDraft, writeDraft } from "../session/drafts";
+import { useSession } from "../session/session";
+import { useKeepDraft } from "../session/useKeepDraft";
+import { useToast } from "../ui";
+import { usePageTitle } from "../ui/usePageTitle";
+import { type Draft, isChanged, parseDraft, toQuestionInput } from "./draft";
+
+export interface QuestionEditorProps {
+  /** Those on which this person may make such a question. */
+  connections: readonly ConnectionSummary[];
+  /** The saved question. Absent for a new one. */
+  question?: Question;
+  /** Where a new question starts. */
+  connectionId?: string | undefined;
+  /** The unsaved work that a new question continues, by the name of its draft. */
+  continues?: string | undefined;
+  /** Called when a new question got its address, before going there. */
+  onCreated: (question: Question) => void;
+}
+
+export type QuestionDialogName = "save" | "copy" | "history" | "delete";
+
+/** Applies what was saved in the dialog. A chart that somebody changed meanwhile is also how they want to see it. */
+const settleDraft = <D extends Draft>(current: D, sent: D, { name, description, showAs, chart }: D): D =>
+  settle(current, sent, { name, description, ...(current.chart === sent.chart ? { showAs, chart } : {}) } as Partial<D>);
+
+/** What changes do to a question need, in the words of its kind. */
+const words = {
+  sql: { it: "this SQL", make: "write SQL" },
+  builder: { it: "this question", make: "build questions" },
+} as const;
+
+/**
+ * A question while a person changes it: what is saved, what is not, and saving it. It is the
+ * same for every kind. QuestionDialogs shows the dialogs that belong to it.
+ */
+export function useQuestionDraft<D extends Draft>(
+  { connections, question, connectionId, continues, onCreated }: QuestionEditorProps,
+  /** Of the kind of the question. */
+  empty: D,
+  read: (question: Question) => D,
+) {
+  const { api, user } = useSession();
+  const navigate = usePageNavigate();
+  const toast = useToast();
+  const { kind } = empty;
+  const newName = continues ?? newQuestionNames[kind];
+  const [saved, setSaved] = useState(question);
+  const [restored] = useState(() => {
+    const kept = parseDraft(readDraft(user.id, question?.id ?? newName));
+    return kept?.kind === kind ? (kept as D) : undefined;
+  });
+  const [draft, setDraft] = useState<D>(() => {
+    if (question !== undefined) {
+      return restored ?? read(question);
+    }
+    const known = connections.find(({ id }) => id === connectionId)?.id;
+    // Not another one in place of that for which it was written.
+    const written = restored?.connectionId === "" ? undefined : restored?.connectionId;
+    return { ...(restored ?? empty), connectionId: known ?? written ?? connections[0]?.id ?? "" };
+  });
+  const change = (changes: Partial<D>) => { setDraft((current) => ({ ...current, ...changes })); };
+  const [, setSearch] = useSearchParams();
+  const changeConnection = (id: string) => {
+    setDraft((current) => ({ ...current, connectionId: id }));
+    if (saved === undefined) {
+      // Otherwise a reload would go back to the connection in the address.
+      setSearch((search) => {
+        search.set("connection", id);
+        return search;
+      }, { replace: true });
+    }
+  };
+  const [dialog, setDialog] = useState<QuestionDialogName>();
+  /** What could not be saved, because someone else saved a newer version. */
+  const [conflict, setConflict] = useState<D>();
+  const [saving, setSaving] = useState(false);
+  const writing = useLatest();
+  /** Undefined if it was deleted, or this person may not make such a question on it any more. */
+  const connection = connections.find(({ id }) => id === draft.connectionId);
+
+  const title = draft.name === "" ? "New question" : draft.name;
+  usePageTitle(title);
+
+  const changed = useMemo(() => isChanged(draft, saved), [draft, saved]);
+  const draftName = saved?.id ?? newName;
+  useKeepDraft(draftName, changed ? draft : undefined);
+  const [welcome] = useState(() => {
+    if (restored === undefined) {
+      return undefined;
+    }
+    return connection === undefined
+      ? `Your unsaved changes are back. Their connection was deleted, or you may not ${words[kind].make} on it any more, so choose another one.`
+      : "Your unsaved changes are back.";
+  });
+  useEffect(() => {
+    if (welcome !== undefined) {
+      toast("success", welcome);
+    }
+  }, [welcome, toast]);
+
+  /** Calls `action` if the connection can be used. */
+  const onConnection = (action: () => void) => {
+    if (connection === undefined) {
+      const { it, make } = words[kind];
+      toast("error", `The connection of ${it} was deleted, or you may not ${make} on it any more. Choose another connection first.`);
+    } else {
+      action();
+    }
+  };
+
+  /** Writes the draft, as a new question or over the saved one. Throws what the server answers. */
+  async function write(next: D, id: string | undefined) {
+    const signal = writing.begin();
+    setSaving(true);
+    let stored: Question;
+    try {
+      stored = await api.request<Question>(id === undefined ? "/api/questions" : `/api/questions/${id}`, {
+        method: id === undefined ? "POST" : "PUT",
+        body: toQuestionInput(next, saved?.visualization),
+      });
+    } finally {
+      setSaving(false);
+    }
+    toast("success", `${stored.name} was saved.`);
+    if (signal.aborted) {
+      // The person left. What they wrote after this was sent is still unsaved.
+      dropDraft(user.id, draftName, draft);
+      return;
+    }
+    setSaved(stored);
+    // What was changed meanwhile stays, as a change of the new version.
+    setDraft((current) => ({
+      ...settleDraft(current, draft, { ...next, name: stored.name, description: stored.description }),
+      version: stored.version,
+    }));
+    setConflict(undefined);
+    if (id === undefined) {
+      writeDraft(user.id, draftName, undefined);
+      if (saved === undefined) {
+        onCreated(stored);
+      }
+      await navigate(`/questions/${stored.id}`, { replace: saved === undefined });
+    }
+  }
+
+  /** Saves over the known version. Returns whether the dialog with the name is done. */
+  async function saveOver(next: D, id: string) {
+    try {
+      await write(next, id);
+      return true;
+    } catch (error) {
+      const { code, status } = toApiError(error);
+      if (code === "version_conflict") {
+        // Also what was just written in the dialog, for people who go on editing.
+        setDraft((current) => settleDraft(current, draft, next));
+        setConflict(next);
+        return true;
+      }
+      const advice = status === 404 ? ' "Save as a new question" keeps your work.' : "";
+      toast("error", `The question was not saved. ${describeError(error)}${advice}`);
+      return false;
+    }
+  }
+
+  function save() {
+    if (saved === undefined) {
+      setDialog("save");
+    } else if (changed) {
+      void saveOver(draft, saved.id);
+    } else {
+      toast("success", "There is nothing new to save.");
+    }
+  }
+
+  return {
+    connections,
+    connection,
+    saved,
+    draft,
+    setDraft,
+    change,
+    changeConnection,
+    changed,
+    draftName,
+    /** Whether it started with unsaved work of this browser. */
+    wasRestored: restored !== undefined,
+    title,
+    onConnection,
+    dialog,
+    setDialog,
+    conflict,
+    setConflict,
+    saving,
+    write,
+    saveOver,
+    save: () => { onConnection(save); },
+    /** Gives up what is not saved. */
+    discard: () => {
+      setDraft((current) => (saved === undefined ? { ...empty, connectionId: current.connectionId } : read(saved)));
+    },
+    /** Shows a version without what this person changed. */
+    load: (newest: Question) => {
+      setConflict(undefined);
+      setSaved(newest);
+      setDraft(read(newest));
+    },
+    /** After the question was deleted. The draft is that of the moment when the person confirmed. */
+    leaveDeleted: () => {
+      dropDraft(user.id, draftName, draft);
+      if (readDraft(user.id, draftName) === null) {
+        void navigate("/questions", { replace: true });
+      } else {
+        toast("success", 'What you wrote meanwhile is still here. "Save as a new question" keeps it.');
+      }
+    },
+  };
+}
+
+export type QuestionDraft<D extends Draft> = ReturnType<typeof useQuestionDraft<D>>;

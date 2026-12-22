@@ -5,21 +5,20 @@ const storageKey = "plotgres.workspace";
 export interface PaneSizes {
   /** Pixels. */
   browser: number;
+  builder: number;
   /** Percent of the height. */
   editor: number;
   browserOpen: boolean;
+  builderOpen: boolean;
 }
-export const defaultSizes: PaneSizes = { browser: 260, editor: 42, browserOpen: true };
+export const defaultSizes: PaneSizes = { browser: 260, builder: 340, editor: 42, browserOpen: true, builderOpen: true };
 
 function read(): PaneSizes {
   try {
     const stored: unknown = JSON.parse(localStorage.getItem(storageKey) ?? "{}");
-    const { browser, editor, browserOpen } = (stored ?? {}) as Partial<Record<keyof PaneSizes, unknown>>;
-    return {
-      browser: typeof browser === "number" ? browser : defaultSizes.browser,
-      editor: typeof editor === "number" ? editor : defaultSizes.editor,
-      browserOpen: typeof browserOpen === "boolean" ? browserOpen : defaultSizes.browserOpen,
-    };
+    const known = Object.entries((stored ?? {}) as Partial<Record<keyof PaneSizes, unknown>>)
+      .filter(([name, value]) => Object.hasOwn(defaultSizes, name) && typeof value === typeof defaultSizes[name as keyof PaneSizes]);
+    return { ...defaultSizes, ...(Object.fromEntries(known) as Partial<PaneSizes>) };
   } catch {
     // Storage is blocked or holds something else.
     return defaultSizes;

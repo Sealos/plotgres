@@ -1,0 +1,87 @@
+/* What can be added to a definition, as the server says. See docs/api.md. */
+import type { ParameterType } from "../sql/parameters";
+import type { Aggregate, Field, JsonType, Join, Operator, Tables, TimeBucket, WindowFunction } from "./definition";
+
+export interface OperatorOption {
+  operator: Operator;
+  operands: "none" | "one" | "two" | "many";
+  /** Those that can give the value. */
+  parameter_types?: readonly ("text" | "number" | "boolean" | "date" | "timestamp")[];
+  /** Rows without a value match. */
+  keeps_empty?: boolean;
+}
+
+export interface AggregateOption {
+  aggregate: Aggregate;
+  window_functions?: readonly WindowFunction[];
+}
+
+export interface Options {
+  operators: readonly OperatorOption[];
+  aggregates: readonly AggregateOption[];
+  time_buckets?: readonly TimeBucket[];
+  /** It can also form groups. */
+  sortable?: boolean;
+  json_path?: boolean;
+}
+
+export interface JoinSuggestion {
+  join: Join;
+  foreign_key: string;
+  multiplies_rows?: boolean;
+}
+
+export interface Choices {
+  joins: readonly JoinSuggestion[];
+  /** By the `type_oid` of a column. */
+  types: Readonly<Record<string, Options>>;
+  json_types: Readonly<Record<JsonType, Options>>;
+  /** The calculations that need no column. */
+  rows: readonly AggregateOption[];
+}
+
+/** What can be done with a field, or undefined if that is not known, for example because it is gone. */
+export function optionsOf(choices: Choices | undefined, tables: Tables, field: Field): Options | undefined {
+  if (choices === undefined) {
+    return undefined;
+  }
+  if (field.column === "") {
+    return { operators: [], aggregates: choices.rows };
+  }
+  if (field.json_type !== "") {
+    return choices.json_types[field.json_type];
+  }
+  const column = tables.column(field);
+  return column && choices.types[String(column.type_oid)];
+}
+
+export interface Notice {
+  /** The path of what it is about, such as filters[2].operands[0]. */
+  part: string;
+  message: string;
+}
+
+/** A definition as the server understood it. Either it has problems, or SQL. */
+export interface Compiled {
+  problems: readonly Notice[];
+  warnings: readonly Notice[];
+  /** The positions of joins that can repeat rows. */
+  multiplying_joins: readonly number[];
+  /** The names of the columns of the result. */
+  columns: readonly string[];
+  sql: string | null;
+}
+
+/** Those about a part, or about something inside of it. */
+export const noticesAt = (notices: readonly Notice[], part: string) =>
+  notices.filter((notice) => notice.part === part || notice.part.startsWith(`${part}.`) || notice.part.startsWith(`${part}[`));
+
+/** What the parameter of a filter can be, in the types that people declare. The best one comes first. */
+export function parameterTypes(option: OperatorOption, columnType: string): readonly ParameterType[] {
+  return (option.parameter_types ?? []).flatMap((type): ParameterType[] => {
+    if (type === "number" && /^(smallint|integer|bigint)$/.test(columnType)) {
+      return ["integer"];
+    }
+    return type === "text" && columnType === "uuid" ? ["uuid"] : [type];
+  });
+}

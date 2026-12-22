@@ -1,4 +1,5 @@
 /* What the API sends and accepts. docs/api.md describes it. */
+import type { SentDefinition } from "../builder/definition";
 import type { ParameterType } from "../sql/parameters";
 import type { Role } from "../shell/navigation";
 
@@ -112,10 +113,14 @@ export interface Visualization {
   series: readonly { column: string; label: string; color: number | null }[];
 }
 
+/** Written in SQL, or built visually. */
+export type QuestionKind = "sql" | "builder";
+
 export interface QuestionSummary extends Named {
   connection: Named;
   access: AccessLevel;
   description: string;
+  kind: QuestionKind;
   visualization_type: VisualizationType;
   created_by: Named;
   updated_at: string;
@@ -125,9 +130,11 @@ export interface Question extends Named {
   connection: Named;
   access: AccessLevel;
   description: string;
-  kind: "sql";
-  /** Absent for people who may not see it. */
+  kind: QuestionKind;
+  /** Of a question that was written. Absent for people who may not see it. */
   sql?: string;
+  /** Of a question that was built. Absent for people who may not see it. */
+  definition?: SentDefinition;
   parameters: readonly Parameter[];
   visualization: Visualization;
   version: number;
@@ -139,8 +146,9 @@ export interface QuestionInput {
   connection_id: string;
   name: string;
   description: string;
-  kind: "sql";
-  sql: string;
+  kind: QuestionKind;
+  sql?: string;
+  definition?: SentDefinition;
   parameters: readonly Parameter[];
   visualization: Visualization;
   /** The one that was edited. A new question has none. */
@@ -202,6 +210,7 @@ export interface HistoryEntry {
   started_at: string;
   duration_ms: number | null;
   row_count: number | null;
+  kind: QuestionKind | null;
   connection: Named | null;
   question: Named | null;
   sql: string | null;

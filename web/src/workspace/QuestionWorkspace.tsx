@@ -10,7 +10,13 @@ import { defaultSizes, usePaneSizes } from "./usePaneSizes";
 
 const ResultsTable = lazy(async () => ({ default: (await import("../results/ResultsTable")).ResultsTable }));
 
-export type ResultView = "table" | "chart" | "plan";
+export type ResultView = "table" | "chart" | "plan" | "sql";
+
+/** The pane on the left: the schema beside an editor, or the builder in place of one. */
+const sidePanes = {
+  browser: { name: "schema", open: "browserOpen", min: 180, max: 560 },
+  builder: { name: "question", open: "builderOpen", min: 280, max: 640 },
+} as const;
 
 export interface QuestionWorkspaceProps {
   /** The name of the question. */
@@ -22,7 +28,11 @@ export interface QuestionWorkspaceProps {
    * was chosen in it, before moving the focus to the editor.
    */
   browser?: (done: () => void) => ReactNode;
-  /** How the question is written: the SQL editor or the visual builder. Absent for people who only see the answer. */
+  /** What that pane is, which has its own size. */
+  browserKind?: keyof typeof sidePanes;
+  /** Whether a phone shows that pane first, because there is no answer without it. */
+  browserFirst?: boolean;
+  /** The SQL editor. Absent for people who only see the answer, and for questions that are built. */
   editor?: ReactNode;
   /** Between the editor and the result, for the values of parameters. */
   parameters?: ReactNode;
@@ -45,6 +55,10 @@ export interface QuestionWorkspaceProps {
   plan?: ReactNode;
   /** The same as `outdated`, for the plan. */
   planOutdated?: Outdated | undefined;
+  /** The SQL of a question that is built. The tab is absent without it. */
+  sql?: ReactNode;
+  /** Shown before the first run. */
+  idle?: ReactNode;
   view: ResultView;
   onViewChange: (view: ResultView) => void;
   /** Shown with an error, such as a button that leads to its place. */
@@ -67,6 +81,8 @@ export function QuestionWorkspace({
   title,
   subtitle,
   browser,
+  browserKind = "browser",
+  browserFirst = false,
   editor,
   parameters,
   actions,
@@ -80,27 +96,30 @@ export function QuestionWorkspace({
   chart,
   plan,
   planOutdated,
+  sql,
+  idle,
   view,
   onViewChange,
   errorAction,
 }: QuestionWorkspaceProps) {
   const [sizes, setSizes] = usePaneSizes();
-  // On a phone the browser covers the query, so it never starts open there.
+  const pane = sidePanes[browserKind];
+  // On a phone the pane covers the answer, so it starts open only if there is none.
   const wide = useSyncExternalStore(subscribe, () => wideScreen.matches);
-  const [coversOnPhone, setCoversOnPhone] = useState(false);
-  const browserOpen = browser !== undefined && (wide ? sizes.browserOpen : coversOnPhone);
+  const [coversOnPhone, setCoversOnPhone] = useState(browserFirst);
+  const browserOpen = browser !== undefined && (wide ? sizes[pane.open] : coversOnPhone);
   const setBrowserOpen = (open: boolean) => {
     if (wide) {
-      setSizes({ browserOpen: open });
+      setSizes({ [pane.open]: open });
     } else {
       setCoversOnPhone(open);
     }
   };
 
   const running = execution.state === "running";
-  const shown = view === "plan" && plan === undefined ? "table" : view;
+  const shown = (view === "plan" && plan === undefined) || (view === "sql" && sql === undefined) ? "table" : view;
   const answer = (draw: (result: ResultSet) => ReactNode) => (
-    <Answer execution={execution} errorAction={errorAction} draw={draw} />
+    <Answer execution={execution} idle={idle} errorAction={errorAction} draw={draw} />
   );
 
   return (
@@ -109,7 +128,7 @@ export function QuestionWorkspace({
         {browser !== undefined && (
           <IconButton
             icon="panel"
-            label={browserOpen ? "Hide the schema" : "Show the schema"}
+            label={`${browserOpen ? "Hide" : "Show"} the ${pane.name}`}
             aria-expanded={browserOpen}
             onClick={() => { setBrowserOpen(!browserOpen); }}
           />
@@ -143,7 +162,7 @@ export function QuestionWorkspace({
       <div className={styles.panes}>
         {browserOpen && (
           <>
-            <div className={styles.browser} style={{ width: sizes.browser }}>
+            <div className={styles.browser} style={{ width: sizes[browserKind] }}>
               {browser(() => {
                 // At once, because the caller may then move the focus to the editor.
                 flushSync(() => { setCoversOnPhone(false); });
@@ -151,14 +170,14 @@ export function QuestionWorkspace({
             </div>
             <div className={styles.browserSplitter}>
               <Splitter
-                label="Width of the schema"
+                label={`Width of the ${pane.name}`}
                 orientation="vertical"
-                value={sizes.browser}
-                min={180}
-                max={560}
+                value={sizes[browserKind]}
+                min={pane.min}
+                max={pane.max}
                 step={20}
-                onChange={(width) => { setSizes({ browser: width }); }}
-                onReset={() => { setSizes({ browser: defaultSizes.browser }); }}
+                onChange={(width) => { setSizes({ [browserKind]: width }); }}
+                onReset={() => { setSizes({ [browserKind]: defaultSizes[browserKind] }); }}
               />
             </div>
           </>
@@ -208,6 +227,7 @@ export function QuestionWorkspace({
                   content: answer((result) => <div className={styles.chart}>{chart(result)}</div>),
                 },
                 ...(plan === undefined ? [] : [{ id: "plan" as const, label: "Plan", content: plan }]),
+                ...(sql === undefined ? [] : [{ id: "sql" as const, label: "SQL", content: sql }]),
               ]}
             />
           </section>
@@ -223,16 +243,18 @@ const noteOf = (what: string, outdated: Outdated | undefined) => outdated && `${
 /** The result, or what there is instead of one. */
 export function Answer({
   execution,
+  idle = <EmptyState title="No result yet">Run the query to see its rows here.</EmptyState>,
   errorAction,
   draw,
 }: {
   execution: Execution;
+  idle?: ReactNode;
   errorAction?: ReactNode;
   draw: (result: ResultSet) => ReactNode;
 }) {
   switch (execution.state) {
     case "idle":
-      return <EmptyState title="No result yet">Run the query to see its rows here.</EmptyState>;
+      return idle;
     case "running":
       return execution.result === undefined ? <LoadingState>Running the query</LoadingState> : draw(execution.result);
     case "succeeded":

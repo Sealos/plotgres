@@ -19,9 +19,10 @@ interface Page {
 interface HistoryDialogProps {
   open: boolean;
   onClose: () => void;
-  onChoose: (query: { sql: string; connectionId: string | undefined }) => void;
-  /** Whether choosing one replaces SQL that is not saved. */
-  replaces: boolean;
+  /** Absent for people who may not write SQL, and so can only look. */
+  onChoose: ((query: { sql: string; connectionId: string | undefined }) => void) | undefined;
+  /** What choosing one does, if that is not what people expect. */
+  explanation?: string | undefined;
 }
 
 const statusNames: Record<ExecutionStatus, string> = {
@@ -42,7 +43,7 @@ export function HistoryDialog({ open, onClose, ...props }: HistoryDialogProps) {
   );
 }
 
-function History({ onChoose, replaces }: Omit<HistoryDialogProps, "open" | "onClose">) {
+function History({ onChoose, explanation }: Omit<HistoryDialogProps, "open" | "onClose">) {
   const { api } = useSession();
   const toast = useToast();
   const newest = useResource<Page>("/api/executions");
@@ -69,14 +70,13 @@ function History({ onChoose, replaces }: Omit<HistoryDialogProps, "open" | "onCl
         const next = pages.at(-1)?.next_before ?? null;
         return (
           <>
-            {replaces && <p>Choosing one replaces the SQL in the editor, which is not saved.</p>}
+            {explanation !== undefined && onChoose !== undefined && <p>{explanation}</p>}
             {entries.length === 0 && next === null && <EmptyState title="No queries yet">What you run appears here.</EmptyState>}
             <ul className={styles.list} aria-label="Queries">
               {entries.map(({ id, sql, status, started_at, duration_ms, row_count, connection, question }) => {
                 const query = withoutExplain(sql ?? "");
-                return (
-                  <li key={id}>
-                    <button type="button" onClick={() => { onChoose({ sql: query.sql, connectionId: connection?.id }); }}>
+                const entry = (
+                    <>
                       <code className={styles.sql}>{query.sql}</code>
                       <span className={styles.facts}>
                         <Badge tone={status === "succeeded" ? "success" : status === "running" || status === "canceled" ? "neutral" : "danger"}>
@@ -91,7 +91,15 @@ function History({ onChoose, replaces }: Omit<HistoryDialogProps, "open" | "onCl
                         {connection !== null && <span>{connection.name}</span>}
                         {question !== null && <span>{question.name}</span>}
                       </span>
-                    </button>
+                    </>
+                );
+                return (
+                  <li key={id}>
+                    {onChoose === undefined ? (
+                      <div>{entry}</div>
+                    ) : (
+                      <button type="button" onClick={() => { onChoose({ sql: query.sql, connectionId: connection?.id }); }}>{entry}</button>
+                    )}
                   </li>
                 );
               })}

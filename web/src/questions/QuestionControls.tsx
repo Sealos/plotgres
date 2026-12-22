@@ -1,0 +1,102 @@
+import type { ReactNode } from "react";
+
+import type { Question } from "../api/types";
+import { DeleteDialog } from "../app/DeleteDialog";
+import { usePageNavigate } from "../app/late";
+import { Badge, IconButton, Menu, MenuItem } from "../ui";
+import type { ResultView } from "../workspace/QuestionWorkspace";
+import { ConflictDialog } from "./ConflictDialog";
+import type { Draft } from "./draft";
+import { QuestionDialog } from "./QuestionDialog";
+import styles from "./QuestionControls.module.css";
+import type { QuestionDraft } from "./useQuestionDraft";
+import type { NamedChartSpec } from "./visualization";
+
+/** Which database is asked, and whether something is not saved. */
+export function QuestionSubtitle<D extends Draft>({ editing, onChange }: { editing: QuestionDraft<D>; onChange: (id: string) => void }) {
+  const { connection, connections, changed } = editing;
+  return (
+    <span className={styles.subtitle}>
+      <select
+        aria-label="Connection"
+        className={styles.connection}
+        value={connection?.id ?? ""}
+        aria-invalid={connection === undefined}
+        onChange={(event) => { onChange(event.target.value); }}
+      >
+        {connection === undefined && <option value="" disabled>Choose a connection</option>}
+        {connections.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+      </select>
+      {changed && <Badge tone="accent">Not saved</Badge>}
+    </span>
+  );
+}
+
+/** What is done rarely with a question as a whole. */
+export function QuestionMenu<D extends Draft>({ editing, children }: { editing: QuestionDraft<D>; children?: ReactNode }) {
+  const { saved, changed, onConnection, setDialog, discard } = editing;
+  const navigate = usePageNavigate();
+  return (
+    <Menu label="Question" trigger={(props) => <IconButton {...props} icon="more" label="More for this question" />}>
+      {saved !== undefined && <MenuItem onSelect={() => { onConnection(() => { setDialog("save"); }); }}>Name and description</MenuItem>}
+      {saved !== undefined && <MenuItem onSelect={() => { onConnection(() => { setDialog("copy"); }); }}>Save as a new question</MenuItem>}
+      {children}
+      {changed && <MenuItem onSelect={discard}>{saved === undefined ? "Start again" : "Discard changes"}</MenuItem>}
+      <MenuItem onSelect={() => { void navigate("/questions"); }}>All questions</MenuItem>
+      {saved !== undefined && <MenuItem danger onSelect={() => { setDialog("delete"); }}>Delete</MenuItem>}
+    </Menu>
+  );
+}
+
+interface QuestionDialogsProps<D extends Draft> {
+  editing: QuestionDraft<D>;
+  /** What the person looks at. */
+  view: ResultView;
+  /** The chart for the last result, until somebody chooses one. */
+  suggestion: NamedChartSpec | undefined;
+  /** Called with a newer version of someone else, to show it. */
+  onLoad: (newest: Question) => void;
+}
+
+/** Saving, conflicts with other people and deleting. */
+export function QuestionDialogs<D extends Draft>({ editing, view, suggestion, onLoad }: QuestionDialogsProps<D>) {
+  const { saved, draft, dialog, setDialog, conflict, setConflict, saving, write, saveOver } = editing;
+  const close = () => { setDialog(undefined); };
+  return (
+    <>
+      <QuestionDialog
+        open={dialog === "save" || dialog === "copy"}
+        title={saved === undefined || dialog === "copy" ? "Save as a new question" : "Name and description"}
+        draft={dialog === "copy" ? { ...draft, name: `${draft.name} (copy)` } : draft}
+        shownAs={saved === undefined && view === "chart" && suggestion !== undefined ? "chart" : draft.showAs}
+        chart={draft.chart ?? suggestion}
+        saving={saving}
+        onClose={close}
+        onSave={async (next) => {
+          const id = dialog === "copy" ? undefined : saved?.id;
+          if (id === undefined) {
+            await write({ ...next, version: undefined }, undefined);
+            return true;
+          }
+          return saveOver(next, id);
+        }}
+      />
+      <ConflictDialog
+        questionId={saved?.id}
+        mine={conflict}
+        onClose={() => { setConflict(undefined); }}
+        onLoad={onLoad}
+        onOverwrite={(next) => write(next, saved?.id)}
+        onSaveCopy={(next) => write({ ...next, name: `${next.name} (copy)`, version: undefined }, undefined)}
+      />
+      <DeleteDialog
+        kind="question"
+        item={dialog === "delete" && saved !== undefined ? { path: `/api/questions/${saved.id}`, name: saved.name } : undefined}
+        onClose={close}
+        onDeleted={editing.leaveDeleted}
+      >
+        <p>Its cards on dashboards will say that the question is gone. This cannot be undone.</p>
+      </DeleteDialog>
+    </>
+  );
+}

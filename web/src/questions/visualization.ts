@@ -63,6 +63,21 @@ export function toVisualization(spec: NamedChartSpec | undefined, before: Visual
   };
 }
 
+/** The chart with the new names of columns that are the same, except for their name. */
+export function renameInChart(spec: NamedChartSpec, before: readonly string[], after: readonly string[]): NamedChartSpec {
+  if (before.length !== after.length) {
+    return spec; // Columns came or went, so their places say nothing.
+  }
+  const renamed = new Map(
+    before.map((name, index) => [name, after[index] ?? name] as const).filter(([from, to]) => !after.includes(from) && !before.includes(to)),
+  );
+  if (![spec.x, ...spec.series.map(({ column }) => column)].some((name) => renamed.has(name))) {
+    return spec;
+  }
+  const nameOf = (name: string) => renamed.get(name) ?? name;
+  return { ...spec, x: nameOf(spec.x), series: spec.series.map((series) => ({ ...series, column: nameOf(series.column) })) };
+}
+
 /** The columns that a chart can name. Those with the same name cannot be told apart. */
 export function namedColumns(columns: readonly ResultColumn[]): readonly ResultColumn[] {
   return columns.filter(({ name }) => name !== "" && columns.filter((other) => other.name === name).length === 1);

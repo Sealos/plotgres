@@ -21,6 +21,9 @@ export type Execution =
   | { state: "failed"; error: QueryError; duration?: number }
   | { state: "cancelled"; duration?: number };
 
+/** The rows that there are, also while more arrive. */
+export const resultOf = (execution: Execution): ResultSet | undefined => ("result" in execution ? execution.result : undefined);
+
 /** "0.31 s", "12.4 s" or "2 min 5 s". */
 export function formatDuration(milliseconds: number): string {
   if (milliseconds < 5) {

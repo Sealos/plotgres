@@ -1,0 +1,266 @@
+.panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--color-sunken);
+}
+
+.parts {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.tables {
+  flex: 1;
+  min-height: 0;
+}
+
+h2.start {
+  padding: var(--space-3) var(--space-3) var(--space-1);
+}
+
+.section {
+  padding: var(--space-1) var(--space-3) var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.section > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--control-height);
+}
+
+.section h2 {
+  font-size: var(--text-label);
+}
+
+.section > header button {
+  margin-right: calc(-1 * var(--space-2));
+  padding: 0 var(--space-2);
+  color: var(--color-link);
+  font-size: var(--text-label);
+}
+
+.items {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  min-width: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+}
+
+.openItem {
+  border-color: var(--color-accent-edge);
+}
+
+.wrong {
+  border-color: var(--color-danger);
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  min-height: 1.875rem;
+}
+
+.text {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: 1.875rem;
+  padding: 0.2rem var(--space-2);
+  border: 0;
+  background: none;
+  line-height: 1.35;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+button.text {
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+
+button.text:hover {
+  background: var(--color-hover);
+}
+
+button.text > :last-child {
+  margin-left: auto;
+  color: var(--color-text-muted);
+}
+
+.openItem button.text {
+  background: var(--color-accent-soft);
+}
+
+.text small,
+.muted {
+  color: var(--color-text-muted);
+}
+
+.words {
+  min-width: 0;
+}
+
+.line > button:not(.text) {
+  flex: none;
+  min-height: 1.75rem;
+  font-size: var(--text-label);
+}
+
+.line > :global(*) > button {
+  min-height: 1.75rem;
+}
+
+.note,
+.waits,
+.problem,
+.warning {
+  max-width: none;
+  padding: 0 var(--space-2) var(--space-1);
+  font-size: var(--text-label);
+  line-height: 1.4;
+}
+
+.note,
+.waits {
+  color: var(--color-text-muted);
+}
+
+.parts > .note {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-accent-soft);
+  color: var(--color-text);
+}
+
+.problem,
+.warning {
+  display: flex;
+  gap: var(--space-1);
+}
+
+.problem {
+  color: var(--color-danger);
+}
+
+.warning {
+  color: var(--color-warning);
+}
+
+.problem svg,
+.warning svg {
+  margin-top: 0.15rem;
+}
+
+.panel > .warning,
+.parts > .problem {
+  align-items: start;
+  padding: var(--space-2) var(--space-3);
+}
+
+.settings {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border-top: 1px solid var(--color-border);
+}
+
+.parameter {
+  display: grid;
+  gap: var(--space-2);
+  padding-left: var(--space-3);
+  border-left: 2px solid var(--color-accent-edge);
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  align-items: end;
+}
+
+.moves {
+  display: flex;
+  gap: var(--space-1);
+}
+
+button.start {
+  justify-self: start;
+}
+
+.columns > summary {
+  padding: var(--space-1) 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+  cursor: pointer;
+}
+
+.direction {
+  flex: none;
+  max-width: 50%;
+  min-height: 1.5rem;
+  margin-left: auto;
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  font-size: var(--text-label);
+}
+
+.limit {
+  display: flex;
+  align-items: end;
+  margin-top: var(--space-2);
+}
+
+.limit > :first-child {
+  flex: 1;
+}
+
+.footer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-3);
+  border-top: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+}
+
+.done {
+  display: none;
+}
+
+/* The panel covers the answer there. */
+@media (width < 48rem) {
+  .done {
+    display: inline-flex;
+    margin-left: auto;
+  }
+}
+
+@media (pointer: coarse) {
+  .text,
+  .line {
+    min-height: 2.75rem;
+  }
+
+  .direction {
+    min-height: 2.25rem;
+    font-size: var(--text-control);
+  }
+}

@@ -1,0 +1,195 @@
+import { type ClipboardEvent, type KeyboardEvent, useId, useRef, useState } from "react";
+
+import type { TypeCategory } from "../sql/catalog";
+import { Checkbox, IconButton, Select, TextField } from "../ui";
+import type { OperatorOption } from "./choices";
+import styles from "./Operands.module.css";
+
+interface OperandsProps {
+  /** Such as "status". */
+  name: string;
+  category: TypeCategory;
+  /** A day is not enough, because a range contains moments. */
+  exactTime?: boolean;
+  /** The choices of an enum. */
+  values: readonly string[];
+  count: OperatorOption["operands"];
+  operands: readonly string[];
+  onChange: (operands: readonly string[]) => void;
+}
+
+const examples: Partial<Record<TypeCategory, string>> = { interval: "3 days", network: "10.0.0.0/8", time: "08:30" };
+
+interface ValueProps extends Pick<OperandsProps, "category" | "values" | "exactTime"> {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+}
+
+/** One value in the form that suits the type of the column. */
+function Value({ label, category, exactTime = false, values, value, onChange }: ValueProps) {
+  if (category === "boolean" || (category === "enum" && values.length > 0)) {
+    const options = category === "boolean"
+      ? [{ value: "true", label: "True" }, { value: "false", label: "False" }]
+      : values.map((each) => ({ value: each, label: each }));
+    // What the type does not have any more stays visible, so that it can be replaced.
+    const known = value === "" || options.some((option) => option.value === value);
+    return (
+      <Select
+        name="value"
+        label={label}
+        value={value}
+        options={[...(value === "" ? [{ value: "", label: "Choose" }] : []), ...(known ? [] : [{ value, label: value }]), ...options]}
+        onChange={(event) => { onChange(event.target.value); }}
+        data-autofocus
+      />
+    );
+  }
+  const withTime = category === "timestamp" && (exactTime || value.includes("T"));
+  return (
+    <TextField
+      name="value"
+      label={label}
+      type={category === "date" || (category === "timestamp" && !withTime) ? "date" : withTime ? "datetime-local" : category === "time" ? "time" : "text"}
+      inputMode={category === "number" ? "decimal" : undefined}
+      autoComplete="off"
+      placeholder={examples[category]}
+      value={value}
+      onChange={(event) => { onChange(event.target.value); }}
+      data-autofocus
+    />
+  );
+}
+
+/** Nothing at all is not a value: an empty field waits for one. */
+const present = (values: readonly string[]) => (values.every((value) => value === "") ? [] : values);
+
+/** The values that a filter compares with. */
+export function Operands(props: OperandsProps) {
+  const { category, exactTime = false, values, count, operands, onChange } = props;
+  const [first = "", second = ""] = operands;
+  if (count === "none") {
+    return null;
+  }
+  if (count === "many") {
+    return category === "enum" && values.length > 0 ? <Choices {...props} /> : <Several {...props} />;
+  }
+  const clock = category === "timestamp" && !exactTime && (
+    <Checkbox
+      name="with-time"
+      label="With the time of day"
+      checked={operands.some((value) => value.includes("T"))}
+      onChange={(event) => {
+        const { checked } = event.target;
+        const today = new Date().toISOString().slice(0, 10);
+        const all = count === "two" ? [first, second] : [first];
+        onChange(all.map((value) => (checked ? `${value === "" ? today : value.slice(0, 10)}T00:00` : value.slice(0, 10))));
+      }}
+    />
+  );
+  if (count === "two") {
+    return (
+      <>
+        <div className={styles.pair}>
+          <Value label="From" category={category} values={values} value={first} onChange={(value) => { onChange(present([value, second])); }} />
+          <Value label="To" category={category} values={values} value={second} onChange={(value) => { onChange(present([first, value])); }} />
+        </div>
+        {clock}
+      </>
+    );
+  }
+  return (
+    <>
+      <Value label="Value" category={category} exactTime={exactTime} values={values} value={first} onChange={(value) => { onChange(present([value])); }} />
+      {clock}
+    </>
+  );
+}
+
+function Choices({ name, values, operands, onChange }: OperandsProps) {
+  const gone = operands.filter((value) => !values.includes(value));
+  return (
+    <fieldset className={styles.choices} aria-label={`Values of ${name}`}>
+      {[...gone, ...values].map((value, index) => (
+        <Checkbox
+          key={value}
+          name={`value-${String(index)}`}
+          label={value}
+          checked={operands.includes(value)}
+          onChange={(event) => {
+            const { checked } = event.target;
+            onChange([...gone, ...values].filter((each) => (each === value ? checked : operands.includes(each))));
+          }}
+          data-autofocus={index === 0 || undefined}
+        />
+      ))}
+    </fieldset>
+  );
+}
+
+/** A list of values. Enter adds what was typed, and so does leaving the field. */
+function Several({ name, category, operands, onChange }: OperandsProps) {
+  const id = useId();
+  const [typed, setTyped] = useState("");
+  const field = useRef<HTMLInputElement>(null);
+  const add = (texts: readonly string[]) => {
+    const added = [...new Set(texts.map((text) => text.trim()))].filter((text) => text !== "" && !operands.includes(text));
+    if (added.length > 0) {
+      onChange([...operands, ...added]);
+    }
+    setTyped("");
+  };
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === "Enter" && !event.ctrlKey && !event.metaKey) {
+      event.preventDefault();
+      add([typed]);
+    } else if (event.key === "Backspace" && typed === "" && operands.length > 0) {
+      onChange(operands.slice(0, -1));
+    }
+  };
+  const onPaste = (event: ClipboardEvent) => {
+    // A column of a spreadsheet. A comma can be part of a text.
+    const lines = event.clipboardData.getData("text").split(category === "number" ? /[\s,;]+/ : /[\n\t]+/);
+    if (lines.length > 1) {
+      event.preventDefault();
+      add(lines);
+    }
+  };
+  return (
+    <div className={styles.several}>
+      {operands.length > 0 && (
+        <ul aria-label={`Values of ${name}`}>
+          {operands.map((value) => (
+            <li key={value}>
+              <span title={value}>{value}</span>
+              <IconButton
+                icon="close"
+                label={`Remove ${value}`}
+                onClick={() => {
+                  onChange(operands.filter((other) => other !== value));
+                  field.current?.focus();
+                }}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+      <label htmlFor={id}>Values</label>
+      <input
+        ref={field}
+        id={id}
+        type={category === "date" ? "date" : "text"}
+        autoComplete="off"
+        placeholder={operands.length === 0 ? "Type one and press Enter" : "Another one"}
+        aria-describedby={`${id}-hint`}
+        value={typed}
+        onChange={(event) => { setTyped(event.target.value); }}
+        onKeyDown={onKeyDown}
+        onPaste={onPaste}
+        onBlur={() => { add([typed]); }}
+        data-autofocus
+      />
+      <small id={`${id}-hint`}>Enter adds a value. You can paste a list with one in each line.</small>
+    </div>
+  );
+}

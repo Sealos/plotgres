@@ -1,0 +1,294 @@
+import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
+
+import type { Question } from "../api/types";
+import { usePageNavigate } from "../app/late";
+import { BuilderPanel } from "../builder/BuilderPanel";
+import { type Definition, parametersOf } from "../builder/definition";
+import { SqlPreview } from "../builder/SqlPreview";
+import { useChoices, useCompiled } from "../builder/useBuilder";
+import { canEdit, newQuestionPath } from "../connections/access";
+import { useSchema } from "../connections/useSchema";
+import { ParameterInputs } from "../editor/Parameters";
+import { answerFor, type Asked } from "../runs/answer";
+import type { RunRequest } from "../runs/run";
+import { useExport } from "../runs/useExport";
+import { useRun } from "../runs/useRun";
+import { readDraft, writeDraft } from "../session/drafts";
+import { useSession } from "../session/session";
+import { type ParameterInput, resolveParameters } from "../sql/parameters";
+import { EmptyState, IconButton, MenuItem, useToast } from "../ui";
+import { resultOf } from "../workspace/execution";
+import { QuestionWorkspace, type ResultView } from "../workspace/QuestionWorkspace";
+import { ChartPane } from "./ChartPane";
+import {
+  type BuilderDraft,
+  convertedDraftName,
+  declarationsOf,
+  emptyBuilderDraft,
+  emptyDraft,
+  parametersToSend,
+  type SqlDraft,
+  toBuilderDraft,
+} from "./draft";
+import { HistoryDialog } from "./HistoryDialog";
+import { QuestionDialogs, QuestionMenu, QuestionSubtitle } from "./QuestionControls";
+import { type QuestionEditorProps, useQuestionDraft } from "./useQuestionDraft";
+import { type NamedChartSpec, renameInChart, suggestChart } from "./visualization";
+
+/** An answer that took longer is asked for only on request. In milliseconds. */
+const slow = 4000;
+
+/** The text of a definition, which tells whether an answer is about it. */
+const textOf = (definition: Definition | undefined) => (definition === undefined ? "" : JSON.stringify(definition));
+
+/** The workspace of a question that this person may build. Its answer follows what they change. */
+export function BuilderQuestion(props: QuestionEditorProps) {
+  const { user } = useSession();
+  const toast = useToast();
+  const navigate = usePageNavigate();
+  const editing = useQuestionDraft<BuilderDraft>(props, emptyBuilderDraft, toBuilderDraft);
+  const { draft, change, changeConnection, connection, connections, title, onConnection, dialog, setDialog, saving, draftName } = editing;
+  const { connectionId, definition, declarations } = draft;
+
+  const [values, setValues] = useState<ParameterInput>({});
+  const [problems, setProblems] = useState<Readonly<Record<string, string>>>();
+  const [view, setView] = useState<ResultView>(draft.showAs);
+  const { answer, start, cancel, reset } = useRun();
+  const { exporting, start: startExport } = useExport();
+  const schema = useSchema(connection?.id);
+  const loadedAt = schema.catalog?.loaded_at;
+  const used = useMemo(() => declarationsOf(draft), [draft]);
+  const parameters = useMemo(() => parametersToSend(draft), [draft]);
+  const compiling = useCompiled(connection?.id, definition, parameters, loadedAt);
+  const choices = useChoices(connection?.id, definition, loadedAt);
+  const compiled = compiling.data;
+  const text = textOf(definition);
+
+  /** Whether changes ask the database at once. After a slow answer, or one that was cancelled, they wait for Run. */
+  const [isDirect, setDirect] = useState(true);
+  /** The definition that was sent last, so that each one is sent only once without being asked. */
+  const sent = useRef<string>(undefined);
+
+  const requestFor = (action: "run" | "export", resolved: Asked["values"]): RunRequest => ({
+    path: `/api/connections/${connectionId}/builder/${action}`,
+    body: { definition, parameters, values: resolved },
+  });
+  const run = (resolved: Asked["values"]) => {
+    sent.current = `${connectionId} ${text}`;
+    void start(requestFor("run", resolved), { connectionId, query: text, values: resolved }).then((outcome) => {
+      if (outcome !== undefined) {
+        setDirect(outcome.state !== "cancelled" && (outcome.duration ?? 0) < slow);
+      }
+    });
+  };
+
+  // A saved question shows its answer at once. Everything else is sent when it is known to work.
+  const isReady = compiling.isCurrent && compiled?.sql != null;
+  const isFirst = answer.about === undefined && !editing.wasRestored && editing.saved !== undefined && !editing.changed;
+  const shouldRun = definition !== undefined && connection !== undefined && (isFirst || (isReady && isDirect));
+  useEffect(() => {
+    if (!shouldRun || sent.current === `${connectionId} ${text}`) {
+      return;
+    }
+    const resolved = resolveParameters(used, values);
+    if (resolved.ok) {
+      run(resolved.values);
+    }
+  });
+
+  // The name of a column follows what it is, and the chart that somebody chose follows the name.
+  const [named, setNamed] = useState(compiled?.columns);
+  if (compiling.isCurrent && compiled !== undefined && compiled.sql !== null && named !== compiled.columns) {
+    setNamed(compiled.columns);
+    const chart = draft.chart && named && renameInChart(draft.chart, named, compiled.columns);
+    if (chart !== undefined && chart !== draft.chart) {
+      change({ chart });
+    }
+  }
+
+  const { execution, outdated } = answerFor(answer, { connectionId, query: text, declarations: used, values });
+  const result = resultOf(execution);
+  const suggestion: NamedChartSpec | undefined = result && suggestChart(result.columns);
+
+  /** Calls `action` if the question can be asked, otherwise shows why not. */
+  const whenComplete = (action: (resolved: Asked["values"]) => void) => {
+    onConnection(() => {
+      if (definition === undefined) {
+        toast("error", "Choose a table first.");
+        return;
+      }
+      if (compiling.isCurrent && compiled?.sql === null) {
+        toast("error", `The question is not complete. ${compiled.problems[0]?.message ?? ""}`);
+        return;
+      }
+      const resolved = resolveParameters(used, values);
+      setProblems(resolved.ok ? undefined : resolved.problems);
+      if (resolved.ok) {
+        action(resolved.values);
+      }
+    });
+  };
+  const runAgain = () => { whenComplete(run); };
+  const save = () => {
+    if (definition === undefined) {
+      toast("error", "Choose a table first.");
+    } else {
+      editing.save();
+    }
+  };
+
+  /** Shows a version without what this person changed. */
+  function show(newest: Question) {
+    editing.load(newest);
+    setView(toBuilderDraft(newest).showAs);
+    reset();
+    sent.current = undefined;
+    setValues({});
+    setProblems(undefined);
+  }
+
+  const mayWriteSql = connection !== undefined && canEdit("sql", connection.access);
+  const continueInSql = (sql: string, on: string, settings: Partial<SqlDraft>) => {
+    // Nothing that was continued before and not saved is lost.
+    let name = convertedDraftName(draftName);
+    while (readDraft(user.id, name) !== null) {
+      name += "+";
+    }
+    writeDraft(user.id, name, { ...emptyDraft, connectionId: on, ...settings, sql } satisfies SqlDraft);
+    void navigate(`${newQuestionPath("sql", on)}&draft=${encodeURIComponent(name)}`);
+  };
+
+  const isWaiting = !isDirect && isReady && outdated === "query" && execution.state !== "running";
+  return (
+    <div
+      style={{ display: "contents" }}
+      onKeyDown={(event: KeyboardEvent) => {
+        // The same as in the SQL editor.
+        if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && dialog === undefined) {
+          if (event.key === "Enter" && execution.state !== "running") {
+            event.preventDefault();
+            runAgain();
+          } else if (event.key === "s") {
+            event.preventDefault();
+            if (!saving) {
+              save();
+            }
+          }
+        }
+      }}
+    >
+      <QuestionWorkspace
+        title={title}
+        subtitle={<QuestionSubtitle editing={editing} onChange={changeConnection} />}
+        browserKind="builder"
+        browserFirst={definition === undefined}
+        browser={(done) => (
+          <BuilderPanel
+            connectionId={connectionId}
+            schema={schema}
+            definition={definition}
+            onChange={(next) => { change({ definition: next }); }}
+            declarations={declarations}
+            onDeclarationsChange={(next) => {
+              setProblems(undefined);
+              change({ declarations: next });
+            }}
+            choices={choices.data}
+            compiled={compiled}
+            isCompiled={compiling.isCurrent}
+            failure={compiling.error && { error: compiling.error, onRetry: compiling.retry }}
+            note={isWaiting ? "The last answer took a while, so changes wait until you press Run." : undefined}
+            onDone={done}
+          />
+        )}
+        execution={execution}
+        outdated={outdated}
+        idle={
+          definition === undefined ? (
+            <EmptyState title="Ask a question">Choose a table. Its rows appear here, and then you can filter and summarize them.</EmptyState>
+          ) : (
+            <EmptyState title="No answer yet">
+              {compiled?.sql === null ? "The question has a problem. It is marked where it is." : "Press Run to see the answer."}
+            </EmptyState>
+          )
+        }
+        onRun={runAgain}
+        onCancel={cancel}
+        onSave={save}
+        saving={saving}
+        view={view}
+        onViewChange={setView}
+        chart={(rows) => (
+          <ChartPane result={rows} label={title} chart={draft.chart} onChange={(chart) => { change({ chart, showAs: "chart" }); }} />
+        )}
+        sql={
+          definition === undefined ? undefined : (
+            <SqlPreview
+              sql={compiled?.sql ?? undefined}
+              hasParameters={parametersOf(definition).size > 0}
+              onContinue={
+                mayWriteSql && compiling.isCurrent && compiled?.sql != null
+                  ? () => {
+                      continueInSql(compiled.sql ?? "", connectionId, {
+                        // SQL cannot leave out a filter, so an answer without a value would be another one.
+                        declarations: used.map((declaration) => ({ ...declaration, required: true })),
+                        name: draft.name === "" ? "" : `${draft.name} (SQL)`,
+                        description: draft.description,
+                        showAs: draft.showAs,
+                        chart: draft.chart,
+                      });
+                    }
+                  : undefined
+              }
+            />
+          )
+        }
+        parameters={
+          used.length === 0 ? undefined : (
+            <ParameterInputs
+              parameters={used}
+              values={values}
+              problems={problems}
+              onChange={(next) => {
+                setProblems(undefined);
+                setValues(next);
+              }}
+              onSubmit={runAgain}
+            />
+          )
+        }
+        actions={
+          <>
+            <IconButton
+              icon="download"
+              label="Export as CSV"
+              pending={exporting}
+              onClick={() => { whenComplete((resolved) => { void startExport(requestFor("export", resolved)); }); }}
+            />
+            <IconButton icon="history" label="Your recent queries" onClick={() => { setDialog("history"); }} />
+            <QuestionMenu editing={editing}>
+              {definition !== undefined && <MenuItem onSelect={() => { setView("sql"); }}>Show the SQL</MenuItem>}
+            </QuestionMenu>
+          </>
+        }
+      />
+      <QuestionDialogs editing={editing} view={view} suggestion={suggestion} onLoad={show} />
+      <HistoryDialog
+        open={dialog === "history"}
+        onClose={() => { setDialog(undefined); }}
+        onChoose={
+          connections.some(({ access }) => canEdit("sql", access))
+            ? ({ sql, connectionId: ranOn }) => {
+                setDialog(undefined);
+                const known = connections.find(({ id, access }) => id === ranOn && canEdit("sql", access)) ?? connections.find(({ access }) => canEdit("sql", access));
+                if (known !== undefined) {
+                  continueInSql(sql, known.id, { declarations });
+                }
+              }
+            : undefined
+        }
+        explanation="Choosing one opens its SQL as a new question."
+      />
+    </div>
+  );
+}

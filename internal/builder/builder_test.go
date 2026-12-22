@@ -561,7 +561,7 @@ func TestExplain(t *testing.T) {
 		t.Fatalf("Compile: %v", err)
 	}
 	equal(t, "explanation", problems.Explain(), `The column "orders.gone" does not exist, or the connection cannot read it. `+
-		"Column 1: The comparison needs exactly one column with a time bucket. "+
+		"Column 1: The comparison needs exactly one date that forms groups, such as by month. "+
 		"Filter 1: The value must be a number, such as 12.5, that the type can hold. There are more problems.")
 	d.Columns, d.Filters = d.Columns[:0], nil
 	_, err = Compile(shop(), d)
