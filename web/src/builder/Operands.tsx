@@ -101,7 +101,7 @@ export function Operands(props: OperandsProps) {
         const { checked } = event.target;
         setWantsTime(checked);
         const all = count === "two" ? [first, second] : [first];
-        onChange(all.map((value) => (checked ? `${value === "" ? today() : value.slice(0, 10)}T00:00` : value.slice(0, 10))));
+        onChange(present(all.map((value) => (checked ? `${value === "" ? today() : value.slice(0, 10)}T00:00` : value.slice(0, 10)))));
       }}
     />
   );

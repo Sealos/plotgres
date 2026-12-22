@@ -38,6 +38,11 @@ it("keeps asking for the time when a value is cleared", () => {
   fireEvent.click(withTime());
   expect(seen.operands).toEqual(["2026-02-01"]);
   expect(field().type).toBe("date");
+  // Without a value, the filter goes on waiting for one.
+  fireEvent.click(withTime());
+  enter("");
+  fireEvent.click(withTime());
+  expect(seen.operands).toEqual([]);
 });
 
 it("shows every value that the server accepts, also what a field for times cannot", () => {

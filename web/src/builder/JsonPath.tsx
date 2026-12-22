@@ -27,6 +27,7 @@ function guessType({ types }: Pick<Key, "types">): JsonType {
   return seen.length === 1 && (seen[0] === "number" || seen[0] === "boolean") ? seen[0] : "text";
 }
 
+const isNull = ({ types }: Pick<Key, "types">) => types.every((type) => type === "null");
 const isObject = ({ types }: Pick<Key, "types">) => types.includes("object");
 const isList = ({ types }: Pick<Key, "types">) => types.includes("array");
 
@@ -77,7 +78,7 @@ export function JsonPath({ field, onChange }: { field: Field; onChange: (changes
   };
 
   // Only some rows were looked at, so there can be keys that are not known. Nothing is inside of a number or a text.
-  const canGoOn = keys.length > 0 || last === undefined || isObject(last) || isList(last);
+  const canGoOn = keys.length > 0 || last === undefined || isNull(last) || isObject(last) || isList(last);
   const nextLabel = keys.length > 0 ? "Or type its name" : last !== undefined && isList(last) ? "Position in the list, from 0" : "Value inside";
 
   return (
