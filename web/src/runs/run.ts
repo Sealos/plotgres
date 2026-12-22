@@ -99,7 +99,7 @@ export async function run(
     if (isAborted(failure, signal)) {
       return { state: "cancelled", duration: performance.now() - startedAt };
     }
-    const { message, requestId } = toApiError(failure);
-    return { state: "failed", error: { message, ...(requestId === undefined ? {} : { requestId }) } };
+    const { code, message, requestId } = toApiError(failure);
+    return { state: "failed", error: { message, refusal: code, ...(requestId === undefined ? {} : { requestId }) } };
   }
 }
