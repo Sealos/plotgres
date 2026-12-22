@@ -57,6 +57,12 @@
   --chart-8: light-dark(#a2080c, #c83b32);
   --chart-other: light-dark(#827d72, #837e73);
 
+  /* SQL. Comments have the muted colour, names and operators that of the text. */
+  --syntax-keyword: light-dark(#6137a6, #bda4f5);
+  --syntax-string: light-dark(#1d6b38, #8fd3a5);
+  --syntax-number: light-dark(#0850ab, #8fbcf7);
+  --syntax-type: light-dark(#04676b, #63c9ce);
+
   --space-1: 0.25rem;
   --space-2: 0.5rem;
   --space-3: 0.75rem;

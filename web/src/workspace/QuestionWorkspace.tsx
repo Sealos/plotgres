@@ -1,0 +1,281 @@
+import { lazy, type ReactNode, Suspense, useEffect, useState, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
+
+import type { ResultSet } from "../results/resultSet";
+import { Button, cx, EmptyState, ErrorState, IconButton, LoadingState, Splitter, Tabs } from "../ui";
+import { type Execution, formatDuration, type QueryError, rowsText } from "./execution";
+import styles from "./QuestionWorkspace.module.css";
+import { defaultSizes, usePaneSizes } from "./usePaneSizes";
+
+const ResultsTable = lazy(async () => ({ default: (await import("../results/ResultsTable")).ResultsTable }));
+
+export type ResultView = "table" | "chart" | "plan";
+
+export interface QuestionWorkspaceProps {
+  /** The name of the question. */
+  title: string;
+  /** Such as the connection it asks. */
+  subtitle?: ReactNode;
+  /**
+   * The pane on the left. On phones it covers the rest, so call `done` when something
+   * was chosen in it, before moving the focus to the editor.
+   */
+  browser?: (done: () => void) => ReactNode;
+  /** How the question is written: the SQL editor or the visual builder. */
+  editor: ReactNode;
+  /** Between the editor and the result, for the values of parameters. */
+  parameters?: ReactNode;
+  /** Buttons that belong to the editor, before Save and Run. */
+  actions?: ReactNode;
+
+  execution: Execution;
+  runLabel?: string;
+  onRun: () => void;
+  onCancel: () => void;
+  /** Absent for people who may not save. */
+  onSave?: (() => void) | undefined;
+  saving?: boolean;
+
+  /** Draws the result, and can hold the settings of the chart. */
+  chart: (result: ResultSet) => ReactNode;
+  /** The plan of the query. The tab is absent without one. */
+  plan?: ReactNode;
+  view: ResultView;
+  onViewChange: (view: ResultView) => void;
+  /** Shown with an error, such as a button that leads to its place. */
+  errorAction?: ReactNode;
+}
+
+const wideScreen = window.matchMedia("(width >= 48rem)");
+function subscribe(listener: () => void) {
+  wideScreen.addEventListener("change", listener);
+  return () => {
+    wideScreen.removeEventListener("change", listener);
+  };
+}
+
+/**
+ * The screen for one question: how it is asked above, and its answer below. It fills
+ * the "workspace" layout of the shell. The sizes of its parts are remembered.
+ */
+export function QuestionWorkspace({
+  title,
+  subtitle,
+  browser,
+  editor,
+  parameters,
+  actions,
+  execution,
+  runLabel = "Run",
+  onRun,
+  onCancel,
+  onSave,
+  saving = false,
+  chart,
+  plan,
+  view,
+  onViewChange,
+  errorAction,
+}: QuestionWorkspaceProps) {
+  const [sizes, setSizes] = usePaneSizes();
+  // On a phone the browser covers the query, so it never starts open there.
+  const wide = useSyncExternalStore(subscribe, () => wideScreen.matches);
+  const [coversOnPhone, setCoversOnPhone] = useState(false);
+  const browserOpen = browser !== undefined && (wide ? sizes.browserOpen : coversOnPhone);
+  const setBrowserOpen = (open: boolean) => {
+    if (wide) {
+      setSizes({ browserOpen: open });
+    } else {
+      setCoversOnPhone(open);
+    }
+  };
+
+  const running = execution.state === "running";
+  const shown = view === "plan" && plan === undefined ? "table" : view;
+  const answer = (draw: (result: ResultSet) => ReactNode) => (
+    <Answer execution={execution} errorAction={errorAction} draw={draw} />
+  );
+
+  return (
+    <div className={styles.workspace}>
+      <header className={styles.toolbar}>
+        {browser !== undefined && (
+          <IconButton
+            icon="panel"
+            label={browserOpen ? "Hide the schema" : "Show the schema"}
+            aria-expanded={browserOpen}
+            onClick={() => { setBrowserOpen(!browserOpen); }}
+          />
+        )}
+        <div className={styles.title}>
+          <h1 title={title}>{title}</h1>
+          {subtitle !== undefined && <span>{subtitle}</span>}
+        </div>
+        <div className={styles.actions}>
+          {actions}
+          {onSave !== undefined && <Button pending={saving} onClick={onSave}>Save</Button>}
+          {/* One button, so that the focus stays while it changes. */}
+          <Button
+            variant={running ? "secondary" : "primary"}
+            icon={running ? "stop" : "play"}
+            className={cx(styles.run)}
+            aria-disabled={running && execution.cancelling === true}
+            onClick={(event) => {
+              if (!running) {
+                onRun();
+              } else if (event.detail < 2 && execution.cancelling !== true) {
+                // The second press of a double click on Run is not a wish to cancel.
+                onCancel();
+              }
+            }}
+          >
+            {running ? (execution.cancelling === true ? "Cancelling" : "Cancel") : runLabel}
+          </Button>
+        </div>
+      </header>
+      <div className={styles.panes}>
+        {browserOpen && (
+          <>
+            <div className={styles.browser} style={{ width: sizes.browser }}>
+              {browser(() => {
+                // At once, because the caller may then move the focus to the editor.
+                flushSync(() => { setCoversOnPhone(false); });
+              })}
+            </div>
+            <div className={styles.browserSplitter}>
+              <Splitter
+                label="Width of the schema"
+                orientation="vertical"
+                value={sizes.browser}
+                min={180}
+                max={560}
+                step={20}
+                onChange={(width) => { setSizes({ browser: width }); }}
+                onReset={() => { setSizes({ browser: defaultSizes.browser }); }}
+              />
+            </div>
+          </>
+        )}
+        <div className={styles.main} inert={browserOpen && !wide}>
+          <div className={styles.editor} style={{ height: `${String(sizes.editor)}%` }}>
+            {editor}
+          </div>
+          <Splitter
+            label="Height of the editor"
+            orientation="horizontal"
+            value={sizes.editor}
+            min={15}
+            max={80}
+            step={5}
+            onChange={(height) => { setSizes({ editor: height }); }}
+            onReset={() => { setSizes({ editor: defaultSizes.editor }); }}
+            unitsPerPixel={(separator) => 100 / Math.max(separator.parentElement?.clientHeight ?? 0, 1)}
+          />
+          {parameters !== undefined && <div className={styles.parameters}>{parameters}</div>}
+          <section aria-label="Result" className={styles.result}>
+            <Tabs
+              fill
+              label="Result"
+              selected={shown}
+              onSelect={onViewChange}
+              aside={<Status execution={execution} />}
+              tabs={[
+                {
+                  id: "table",
+                  label: "Table",
+                  content: answer((result) => (
+                    <Suspense fallback={<LoadingState>Loading the table</LoadingState>}>
+                      <div className={styles.table}>
+                        <ResultsTable result={result} label={`Result of ${title}`} />
+                      </div>
+                    </Suspense>
+                  )),
+                },
+                {
+                  id: "chart",
+                  label: "Chart",
+                  content: answer((result) => <div className={styles.chart}>{chart(result)}</div>),
+                },
+                ...(plan === undefined ? [] : [{ id: "plan" as const, label: "Plan", content: plan }]),
+              ]}
+            />
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Answer({
+  execution,
+  errorAction,
+  draw,
+}: {
+  execution: Execution;
+  errorAction: ReactNode;
+  draw: (result: ResultSet) => ReactNode;
+}) {
+  switch (execution.state) {
+    case "idle":
+      return <EmptyState title="No result yet">Run the query to see its rows here.</EmptyState>;
+    case "running":
+      return execution.result === undefined ? <LoadingState>Running the query</LoadingState> : draw(execution.result);
+    case "succeeded":
+      return draw(execution.result);
+    case "cancelled":
+      return <EmptyState title="Cancelled">The query was stopped before it finished.</EmptyState>;
+    case "failed":
+      return <Failure error={execution.error} action={errorAction} />;
+  }
+}
+
+function Failure({ error, action }: { error: QueryError; action: ReactNode }) {
+  const { message, detail, hint, sqlState, requestId } = error;
+  return (
+    <ErrorState title="The query failed" action={action} requestId={requestId}>
+      <span className={styles.message}>{message}</span>
+      {detail !== undefined && <span className={styles.message}>{detail}</span>}
+      {hint !== undefined && <span className={styles.message}>Hint: {hint}</span>}
+      {sqlState !== undefined && <span className={styles.message}>PostgreSQL error {sqlState}</span>}
+    </ErrorState>
+  );
+}
+
+function Status({ execution }: { execution: Execution }) {
+  let text = "";
+  if (execution.state === "succeeded") {
+    text = `${rowsText(execution.result)} in ${formatDuration(execution.duration)}`;
+  } else if (execution.state === "failed" && execution.duration !== undefined) {
+    text = `Failed after ${formatDuration(execution.duration)}`;
+  } else if (execution.state === "cancelled" && execution.duration !== undefined) {
+    text = `Cancelled after ${formatDuration(execution.duration)}`;
+  }
+  return (
+    <div className={styles.status}>
+      {execution.state === "running" && (
+        <>
+          {execution.result !== undefined && `${rowsText(execution.result)}, `}
+          <Elapsed key={execution.startedAt} startedAt={execution.startedAt} />
+        </>
+      )}
+      <span role="status">
+        {execution.state === "running" ? <span className="visually-hidden">Running the query</span> : text}
+      </span>
+    </div>
+  );
+}
+
+/** Counts up. Not announced, because it never stops changing. */
+function Elapsed({ startedAt }: { startedAt: number }) {
+  const [elapsed, setElapsed] = useState(0);
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setElapsed(performance.now() - startedAt);
+    }, 100);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [startedAt]);
+  // Tenths are enough while it moves.
+  return <span aria-hidden="true">running for {elapsed < 60_000 ? `${(elapsed / 1000).toFixed(1)} s` : formatDuration(elapsed)}</span>;
+}

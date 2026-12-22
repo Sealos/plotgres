@@ -1,5 +1,6 @@
 import { type KeyboardEvent, type ReactNode, useId, useRef } from "react";
 
+import { cx } from "./cx";
 import styles from "./Tabs.module.css";
 
 export interface Tab<Id extends string> {
@@ -13,10 +14,14 @@ interface TabsProps<Id extends string> {
   tabs: readonly Tab<Id>[];
   selected: Id;
   onSelect: (id: Id) => void;
+  /** Takes the height of the container, for a panel that scrolls by itself. */
+  fill?: boolean;
+  /** Shown in the line of the tabs, at its end. */
+  aside?: ReactNode;
 }
 
 /** Arrow keys, Home and End move between tabs. Only the selected panel is mounted. */
-export function Tabs<Id extends string>({ label, tabs, selected, onSelect }: TabsProps<Id>) {
+export function Tabs<Id extends string>({ label, tabs, selected, onSelect, fill = false, aside }: TabsProps<Id>) {
   const prefix = useId();
   const list = useRef<HTMLDivElement>(null);
 
@@ -36,26 +41,29 @@ export function Tabs<Id extends string>({ label, tabs, selected, onSelect }: Tab
   }
 
   return (
-    <div>
-      <div ref={list} role="tablist" aria-label={label} className={styles.tabs} onKeyDown={onKeyDown}>
-        {tabs.map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            role="tab"
-            id={`${prefix}-tab-${tab.id}`}
-            data-tab={tab.id}
-            aria-selected={tab.id === selected}
-            aria-controls={tab.id === selected ? `${prefix}-panel-${tab.id}` : undefined}
-            tabIndex={tab.id === selected ? 0 : -1}
-            className={styles.tab}
-            onClick={() => {
-              onSelect(tab.id);
-            }}
-          >
-            {tab.label}
-          </button>
-        ))}
+    <div className={cx(fill && styles.fill)}>
+      <div className={styles.bar}>
+        <div ref={list} role="tablist" aria-label={label} className={styles.tabs} onKeyDown={onKeyDown}>
+          {tabs.map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              id={`${prefix}-tab-${tab.id}`}
+              data-tab={tab.id}
+              aria-selected={tab.id === selected}
+              aria-controls={tab.id === selected ? `${prefix}-panel-${tab.id}` : undefined}
+              tabIndex={tab.id === selected ? 0 : -1}
+              className={styles.tab}
+              onClick={() => {
+                onSelect(tab.id);
+              }}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+        {aside !== undefined && <div className={styles.aside}>{aside}</div>}
       </div>
       {tabs.map(
         (tab) =>

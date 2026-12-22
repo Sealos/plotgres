@@ -1,5 +1,8 @@
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { afterEach } from "vitest";
+
+// Parts that load on first use can take more than the default of a second on a busy machine.
+configure({ asyncUtilTimeout: 4000 });
 
 /*
  * What components use and jsdom lacks. These are only the parts that tests need:
@@ -75,6 +78,9 @@ Element.prototype.scrollTo = function (this: Element, options?: ScrollToOptions 
     this.dispatchEvent(new Event("scroll"));
   }
 };
+
+// The editor measures its text.
+Range.prototype.getClientRects = () => document.createElement("div").getClientRects();
 
 Element.prototype.scrollIntoView = () => {
   // Nothing has a position here.

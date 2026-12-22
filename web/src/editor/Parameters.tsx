@@ -1,0 +1,189 @@
+import { useId } from "react";
+
+import {
+  labelOf,
+  type ParameterDeclaration,
+  type ParameterInput,
+  type ParameterType,
+  problemWithValue,
+} from "../sql/parameters";
+import { Checkbox, Select, TextField } from "../ui";
+import styles from "./Parameters.module.css";
+
+interface ParameterInputsProps {
+  parameters: readonly ParameterDeclaration[];
+  /** What was entered so far, by name. */
+  values: ParameterInput;
+  onChange: (values: ParameterInput) => void;
+  /** Messages by name, from resolveParameters. */
+  problems?: Readonly<Record<string, string>> | undefined;
+  /** Enter in a field. */
+  onSubmit: () => void;
+}
+
+const inputTypes: Record<Exclude<ParameterType, "boolean">, string> = {
+  text: "text",
+  // Not "number", which rounds and changes with the mouse wheel.
+  number: "text",
+  date: "date",
+  timestamp: "datetime-local",
+};
+
+interface ValueFieldProps {
+  name: string;
+  label: string;
+  type: ParameterType;
+  value: string;
+  /** Used if the field is empty. */
+  fallback?: string | null;
+  optional?: boolean;
+  error?: string | undefined;
+  onChange: (value: string) => void;
+}
+
+/** One value in the form that suits its type. */
+function ValueField({ name, label, type, value, fallback = null, optional = false, error, onChange }: ValueFieldProps) {
+  const common = { name, label, optional, error };
+  if (type === "boolean") {
+    return (
+      <Select
+        {...common}
+        value={value}
+        onChange={(event) => { onChange(event.target.value); }}
+        options={[
+          { value: "", label: fallback === null ? "No value" : `Default: ${fallback}` },
+          { value: "true", label: "True" },
+          { value: "false", label: "False" },
+        ]}
+      />
+    );
+  }
+  return (
+    <TextField
+      {...common}
+      // Date fields cannot show a placeholder.
+      label={fallback !== null && (type === "date" || type === "timestamp") ? `${label} (default ${fallback.replace("T", " ")})` : label}
+      type={inputTypes[type]}
+      inputMode={type === "number" ? "decimal" : undefined}
+      autoComplete="off"
+      value={value}
+      placeholder={fallback ?? undefined}
+      onChange={(event) => { onChange(event.target.value); }}
+    />
+  );
+}
+
+/** One field for the value of each parameter, in a line. Enter submits. */
+export function ParameterInputs({ parameters, values, onChange, problems, onSubmit }: ParameterInputsProps) {
+  return (
+    <form
+      noValidate
+      aria-label="Parameters"
+      className={styles.inputs}
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSubmit();
+      }}
+    >
+      {parameters.map((parameter) => {
+        const { name, type, defaultValue, required } = parameter;
+        return (
+          <ValueField
+            // Another type of field starts anew.
+            key={`${name} ${type}`}
+            name={name}
+            label={labelOf(parameter)}
+            type={type}
+            value={Object.hasOwn(values, name) ? (values[name] ?? "") : ""}
+            fallback={defaultValue}
+            optional={!required && defaultValue === null}
+            error={problems !== undefined && Object.hasOwn(problems, name) ? problems[name] : undefined}
+            onChange={(value) => { onChange({ ...values, [name]: value }); }}
+          />
+        );
+      })}
+      {/* Browsers submit on Enter only if there is a button, or a single field. */}
+      <button type="submit" hidden />
+    </form>
+  );
+}
+
+const typeOptions: readonly { value: ParameterType; label: string }[] = [
+  { value: "text", label: "Text" },
+  { value: "number", label: "Number" },
+  { value: "boolean", label: "True or false" },
+  { value: "date", label: "Date" },
+  { value: "timestamp", label: "Date and time" },
+];
+
+interface ParameterPanelProps {
+  /** From declarationsFor, so that there is one for each parameter in the SQL. */
+  parameters: readonly ParameterDeclaration[];
+  onChange: (changed: ParameterDeclaration) => void;
+}
+
+/** Declares the label, type, default and necessity of each parameter. */
+export function ParameterPanel({ parameters, onChange }: ParameterPanelProps) {
+  const id = useId();
+  if (parameters.length === 0) {
+    return (
+      <p>
+        Write <code>{"{{name}}"}</code> in the query where a value goes, without quotes. It then appears here.
+      </p>
+    );
+  }
+  return (
+    <div className={styles.panel}>
+      {parameters.map((parameter, index) => {
+        const { name, label, type, defaultValue, required } = parameter;
+        const change = (changes: Partial<ParameterDeclaration>) => {
+          onChange({ ...parameter, ...changes });
+        };
+        return (
+          <section key={name} aria-labelledby={`${id}-${String(index)}`} className={styles.declaration}>
+            <h3 id={`${id}-${String(index)}`}>
+              <code>{`{{${name}}}`}</code>
+            </h3>
+            <TextField
+              name={`${name}-label`}
+              label="Label"
+              optional
+              placeholder={name}
+              value={label}
+              onChange={(event) => { change({ label: event.target.value }); }}
+            />
+            <Select
+              name={`${name}-type`}
+              label="Type"
+              options={typeOptions}
+              value={type}
+              onChange={(event) => {
+                const next = event.target.value as ParameterType;
+                // A default that another type cannot read would stop every run.
+                const keeps = defaultValue === null || problemWithValue(next, defaultValue) === undefined;
+                change({ type: next, defaultValue: keeps ? defaultValue : null });
+              }}
+            />
+            <ValueField
+              key={type}
+              name={`${name}-default`}
+              label="Default"
+              optional
+              type={type}
+              value={defaultValue ?? ""}
+              error={problemWithValue(type, defaultValue ?? "")}
+              onChange={(value) => { change({ defaultValue: value === "" ? null : value }); }}
+            />
+            <Checkbox
+              name={`${name}-required`}
+              label="Required"
+              hint={required ? "Does not run without a value." : "Without a value it is NULL."}
+              checked={required}
+              onChange={(event) => { change({ required: event.target.checked }); }}
+            />
+          </section>
+        );
+      })}
+    </div>
+  );
+}

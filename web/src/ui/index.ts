@@ -8,6 +8,7 @@ export { Icon, type IconName } from "./Icon";
 export { type ListColumn, ListTable } from "./ListTable";
 export { Menu, MenuChoice, MenuGroup, MenuItem } from "./Menu";
 export { Badge, EmptyState, ErrorState, LoadingState } from "./states";
+export { Splitter } from "./Splitter";
 export { Tabs } from "./Tabs";
 export { ToastProvider } from "./Toast";
 export { useToast } from "./toastContext";
