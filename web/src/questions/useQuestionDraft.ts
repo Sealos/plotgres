@@ -58,18 +58,21 @@ export function useQuestionDraft<D extends Draft>(
     return kept?.kind === kind ? (kept as D) : undefined;
   });
   const [draft, setDraft] = useState<D>(() => {
+    // From now on it is unsaved work like any other.
+    const start = restored && { ...restored, isJustMade: undefined };
     if (question !== undefined) {
-      return restored ?? read(question);
+      return start ?? read(question);
     }
     const known = connections.find(({ id }) => id === connectionId)?.id;
     // Not another one in place of that for which it was written.
     const written = restored?.connectionId === "" ? undefined : restored?.connectionId;
-    return { ...(restored ?? empty), connectionId: known ?? written ?? connections[0]?.id ?? "" };
+    const chosen = known ?? written ?? connections[0]?.id ?? "";
+    return { ...(start ?? empty), connectionId: chosen, ...(written !== undefined && chosen !== written ? { isMoved: true } : {}) };
   });
   const change = (changes: Partial<D>) => { setDraft((current) => ({ ...current, ...changes })); };
   const [, setSearch] = useSearchParams();
   const changeConnection = (id: string) => {
-    setDraft((current) => ({ ...current, connectionId: id }));
+    setDraft((current) => ({ ...current, connectionId: id, isMoved: undefined }));
     if (saved === undefined) {
       // Otherwise a reload would go back to the connection in the address.
       setSearch((search) => {
@@ -93,12 +96,14 @@ export function useQuestionDraft<D extends Draft>(
   const draftName = saved?.id ?? newName;
   useKeepDraft(draftName, changed ? draft : undefined);
   const [welcome] = useState(() => {
-    if (restored === undefined) {
+    if (restored === undefined || restored.isJustMade === true) {
       return undefined;
     }
-    return connection === undefined
-      ? `Your unsaved changes are back. Their connection was deleted, or you may not ${words[kind].make} on it any more, so choose another one.`
-      : "Your unsaved changes are back.";
+    const back = "Your unsaved changes are back.";
+    if (connection === undefined) {
+      return `${back} Their connection was deleted, or you may not ${words[kind].make} on it any more, so choose another one.`;
+    }
+    return draft.isMoved === true ? `${back} They were made on another connection, so nothing runs until you press Run.` : back;
   });
   useEffect(() => {
     if (welcome !== undefined) {

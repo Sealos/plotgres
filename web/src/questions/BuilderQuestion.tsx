@@ -1,6 +1,7 @@
 import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import type { Question } from "../api/types";
+import { describeError } from "../api/failures";
+import type { Parameter, Question } from "../api/types";
 import { usePageNavigate } from "../app/late";
 import { BuilderPanel } from "../builder/BuilderPanel";
 import { type Definition, parametersOf } from "../builder/definition";
@@ -39,8 +40,9 @@ import { type NamedChartSpec, renameInChart, suggestChart } from "./visualizatio
 /** An answer that took longer is asked for only on request. In milliseconds. */
 const slow = 4000;
 
-/** The text of a definition, which tells whether an answer is about it. */
-const textOf = (definition: Definition | undefined) => (definition === undefined ? "" : JSON.stringify(definition));
+/** The text of a definition with its parameters, which tells whether an answer is about it. Their labels change nothing. */
+const textOf = (definition: Definition | undefined, parameters: readonly Parameter[]) =>
+  definition === undefined ? "" : JSON.stringify([definition, parameters.map((parameter) => ({ ...parameter, label: "" }))]);
 
 /** The workspace of a question that this person may build. Its answer follows what they change. */
 export function BuilderQuestion(props: QuestionEditorProps) {
@@ -65,12 +67,14 @@ export function BuilderQuestion(props: QuestionEditorProps) {
   const choices = useChoices(connection?.id, definition, loadedAt);
   const compiled = compiling.data;
   const failure = compiling.error ?? choices.error;
-  const text = textOf(definition);
+  const text = textOf(definition, parameters);
 
   /** Whether changes ask the database at once. After a slow answer, or one that was cancelled, they wait for Run. */
   const [isDirect, setDirect] = useState(true);
   /** The definition that was sent last, so that each one is sent only once without being asked. */
   const sent = useRef<string>(undefined);
+  /** Since when queries run without an answer. A change replaces the one before it. */
+  const busySince = useRef(0);
   // Leaving cancels what was sent, so coming back sends it again.
   useEffect(() => () => { sent.current = undefined; }, []);
 
@@ -83,6 +87,12 @@ export function BuilderQuestion(props: QuestionEditorProps) {
   const latest = useRef<Record<"runAgain" | "save" | "readTables", () => void>>(undefined);
   const run = (resolved: Asked["values"]) => {
     sent.current = `${connectionId} ${text}`;
+    if (answer.execution.state !== "running") {
+      busySince.current = performance.now();
+    }
+    if (draft.isMoved === true) {
+      change({ isMoved: undefined });
+    }
     void start(requestFor("run", resolved), { connectionId, query: text, values: resolved }).then((outcome) => {
       if (outcome?.state === "failed" && outcome.error.code === "invalid_definition") {
         // The database changed since this page read its tables. With the new ones, the problem gets its place.
@@ -97,10 +107,13 @@ export function BuilderQuestion(props: QuestionEditorProps) {
   // A saved question shows its answer at once. Everything else is sent when it is known to work.
   const isReady = compiling.isCurrent && compiled?.sql != null;
   const isFirst = answer.about === undefined && !editing.wasRestored && editing.saved !== undefined && !editing.changed;
-  const shouldRun = definition !== undefined && connection !== undefined && (isFirst || (isReady && isDirect));
+  const shouldRun = definition !== undefined && connection !== undefined && draft.isMoved !== true && (isFirst || (isReady && isDirect));
   useEffect(() => {
     if (!shouldRun || sent.current === `${connectionId} ${text}`) {
       return;
+    }
+    if (answer.execution.state === "running" && answer.about?.connectionId === connectionId && performance.now() - busySince.current >= slow) {
+      return; // Its end tells whether changes go on asking at once. Starting anew each time would only keep the database busy.
     }
     const resolved = resolveParameters(used, values);
     if (resolved.ok) {
@@ -148,7 +161,19 @@ export function BuilderQuestion(props: QuestionEditorProps) {
     });
   };
   const runAgain = () => { whenComplete(run); };
-  const save = () => { whenWhole(editing.save); };
+  // The chart gets the new names of columns from the check of the definition, so saving waits for it.
+  const wantsSave = useRef(false);
+  const unchecked = compiling.error === undefined ? (schema.catalog === undefined ? schema.error : undefined) : describeError(compiling.error);
+  const isChecking = definition !== undefined && connection !== undefined && !compiling.isCurrent && unchecked === undefined;
+  const save = () => {
+    if (isChecking) {
+      wantsSave.current = true;
+    } else if (definition !== undefined && connection !== undefined && unchecked !== undefined) {
+      toast("error", `The question was not saved, because it could not be checked. ${unchecked}`);
+    } else {
+      whenWhole(editing.save);
+    }
+  };
 
   /** Shows a version without what this person changed. */
   function show(newest: Question) {
@@ -162,6 +187,12 @@ export function BuilderQuestion(props: QuestionEditorProps) {
   }
 
   useLayoutEffect(() => { latest.current = { runAgain, save, readTables: schema.onRefresh }; });
+  useEffect(() => {
+    if (wantsSave.current && !isChecking) {
+      wantsSave.current = false;
+      latest.current?.save();
+    }
+  }, [isChecking]);
 
   const mayWriteSql = connection !== undefined && canEdit("sql", connection.access);
   const continueInSql = (sql: string, on: string, settings: Partial<SqlDraft>) => {
@@ -170,7 +201,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
     while (readDraft(user.id, name) !== null) {
       name += "+";
     }
-    writeDraft(user.id, name, { ...emptyDraft, connectionId: on, ...settings, sql } satisfies SqlDraft);
+    writeDraft(user.id, name, { ...emptyDraft, connectionId: on, ...settings, sql, isJustMade: true } satisfies SqlDraft);
     void navigate(`${newQuestionPath("sql", on)}&draft=${encodeURIComponent(name)}`);
   };
 

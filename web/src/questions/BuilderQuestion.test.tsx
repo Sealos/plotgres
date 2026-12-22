@@ -3,12 +3,16 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import type { AccessLevel, Question } from "../api/types";
+import type { Choices } from "../builder/choices";
 import type { SentDefinition } from "../builder/definition";
 import { SessionContext } from "../session/session";
 import { columnsLine, lastLine, ndjson, testQuestion, testSession } from "../test/api";
 import { serve } from "../test/server";
 import { ToastProvider } from "../ui";
 import { BuilderQuestion } from "./BuilderQuestion";
+import { toBuilderDraft } from "./draft";
+import type { QuestionEditorProps } from "./useQuestionDraft";
+import { tableVisualization } from "./visualization";
 
 const operators = [
   { operator: "equals", operands: "one", parameter_types: ["text"] },
@@ -20,6 +24,11 @@ const types = {
   1: { operators: [{ operator: "equals", operands: "one", parameter_types: ["number"] }], aggregates: [{ aggregate: "count" }, { aggregate: "sum", window_functions: ["running_total"] }], sortable: true },
   2: { operators, aggregates: [{ aggregate: "count" }], sortable: true },
   3: { operators: [{ operator: "in", operands: "many" }], aggregates: [{ aggregate: "count" }], sortable: true },
+  4: { operators: [{ operator: "is_empty", operands: "none" }], aggregates: [{ aggregate: "count" }], json_path: true },
+};
+const jsonTypes = {
+  text: { operators, aggregates: [{ aggregate: "count" }, { aggregate: "minimum" }], sortable: true },
+  number: { operators: [], aggregates: [{ aggregate: "count" }, { aggregate: "minimum", window_functions: ["change"] }], sortable: true },
 };
 const catalog = {
   loaded_at: "1",
@@ -28,13 +37,16 @@ const catalog = {
     tables: [
       {
         name: "orders", kind: "table", primary_key: ["id"],
-        columns: [["id", "integer", 1], ["city", "text", 2], ["state", "state", 3], ["place", "text", 2]].map(([name, type, type_oid], index) => ({ name, type, type_oid, position: index + 1 })),
+        columns: [["id", "integer", 1], ["city", "text", 2], ["state", "state", 3], ["place", "text", 2], ["details", "jsonb", 4]].map(([name, type, type_oid], index) => ({ name, type, type_oid, position: index + 1 })),
       },
       { name: "customers", kind: "table", columns: [] },
     ],
   }],
-  types: { 1: { category: "number" }, 2: { category: "text" }, 3: { category: "enum", values: ["new", "paid"] } },
+  types: { 1: { category: "number" }, 2: { category: "text" }, 3: { category: "enum", values: ["new", "paid"] }, 4: { category: "jsonb" } },
 };
+const chooses = (changes: Partial<Choices> = {}) =>
+  Response.json({ joins: [], multiplying_joins: [], types, json_types: jsonTypes, rows: [{ aggregate: "count", window_functions: [] }], ...changes });
+const choose = "POST /api/connections/c1/builder/choices";
 const compile = "POST /api/connections/c1/builder/compile";
 const run = "POST /api/connections/c1/builder/run";
 const works = (changes: object = {}) =>
@@ -48,23 +60,26 @@ beforeEach(() => {
   localStorage.clear();
   server = serve({
     "GET /api/connections/c1/schema": () => Response.json(catalog),
-    "POST /api/connections/c1/builder/choices": () => Response.json({ joins: [], multiplying_joins: [], types, json_types: {}, rows: [{ aggregate: "count", window_functions: [] }] }),
+    "POST /api/connections/c1/builder/choices": () => chooses(),
     [compile]: () => works(),
     [run]: () => ndjson([columnsLine(["n", "integer"]), ["1"], lastLine]),
   });
 });
-afterEach(() => { vi.unstubAllGlobals(); });
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
-function open(question?: Question, access: AccessLevel = "explore") {
+function open(question?: Question, access: AccessLevel = "explore", props: Partial<QuestionEditorProps> = {}) {
   const connections = [{ id: "c1", name: "Shop", access }];
-  const element = <BuilderQuestion connections={connections} {...(question === undefined ? {} : { question })} onCreated={vi.fn()} />;
+  const element = <BuilderQuestion connections={connections} {...(question === undefined ? {} : { question })} onCreated={vi.fn()} {...props} />;
   const router = createMemoryRouter([{ path: "*", element }], { initialEntries: ["/questions/x"] });
-  render(
+  const { unmount } = render(
     <ToastProvider>
       <SessionContext value={testSession()}><RouterProvider router={router} /></SessionContext>
     </ToastProvider>,
   );
-  return router;
+  return Object.assign(router, { unmount });
 }
 
 const built = (changes: Partial<SentDefinition> = {}) =>
@@ -312,4 +327,198 @@ it("saves with Ctrl+S, and tells what the server refuses", async () => {
   fireEvent.keyDown(screen.getByRole("button", { name: "Add a group" }), { key: "s", ctrlKey: true });
   expect(await screen.findAllByText(/The question was not saved. Filter 1: The value must be a date./)).not.toHaveLength(0);
   expect(server.sent("PUT /api/questions/q1")).toMatchObject([{ kind: "builder", version: 3, definition: { columns: [{ column: "city" }, { aggregate: "count" }] } }]);
+});
+
+/** What a toast says, not its announcement. */
+const toast = (text: RegExp | string) => screen.findByText(text, { selector: "div:not(.visually-hidden) > p" });
+
+it("does not ask another connection than the one that unsaved work was made on, also after a reload", async () => {
+  const props = { connections: [{ id: "c1", name: "Shop", access: "explore" as const }, { id: "c2", name: "Staging", access: "explore" as const }], connectionId: "c1" };
+  const made = toBuilderDraft(built({ filters: [{ alias: "orders", column: "city", operator: "equals", operands: ["Rome"] }] }));
+  sessionStorage.setItem("plotgres.draft.u1.build", JSON.stringify({ ...made, version: undefined, connectionId: "c2" }));
+  server.routes[compile] = () => works({ warnings: [{ part: "columns[0]", message: "Now it is known to work." }] });
+  for (let visit = 0; visit < 2; visit++) {
+    const { unmount } = open(undefined, "explore", props);
+    expect(await toast("Your unsaved changes are back. They were made on another connection, so nothing runs until you press Run.")).toBeDefined();
+    await screen.findByText("Now it is known to work.", { selector: "li p" });
+    expect(screen.getByText("Press Run to see the answer.")).toBeDefined();
+    expect(ran()).toEqual([]);
+    if (visit === 0) {
+      unmount();
+    }
+  }
+  press("Run");
+  await waitFor(() => { expect(ran()).toHaveLength(1); });
+  // From here on the answer follows again.
+  await pick("Add a group", /^city/);
+  await waitFor(() => { expect(ran()).toHaveLength(2); });
+});
+
+it("asks at once with unsaved work of the same connection", async () => {
+  sessionStorage.setItem("plotgres.draft.u1.build", JSON.stringify({ ...toBuilderDraft(built()), version: undefined }));
+  open(undefined, "explore", { connectionId: "c1" });
+  expect(await toast("Your unsaved changes are back.")).toBeDefined();
+  await waitFor(() => { expect(ran()).toHaveLength(1); });
+});
+
+const chartOf = (column: string) => ({ ...tableVisualization, type: "bar" as const, x_column: "city", series: [{ column, label: "", color: null }] });
+const byCity = { columns: [{ alias: "orders", column: "city" }, { aggregate: "count", label: "Sales" }] } as const;
+const namesOf = (body: unknown) => ["city", definitionOf(body).columns?.[1]?.label ?? ""];
+
+it("saves the chart with a heading that was changed just before", async () => {
+  server.routes[compile] = (body) => works({ columns: namesOf(body) });
+  server.routes["PUT /api/questions/q1"] = () => Response.json({ ...built(byCity), version: 4 });
+  open({ ...built(byCity), visualization: chartOf("Sales") });
+  await settled();
+  press(/^Number of rows/);
+  const heading = screen.getByLabelText("Heading (optional)");
+  fireEvent.change(heading, { target: { value: "Orders" } });
+  fireEvent.keyDown(heading, { key: "s", ctrlKey: true });
+  await waitFor(() => { expect(server.sent("PUT /api/questions/q1")).toHaveLength(1); });
+  expect(server.sent("PUT /api/questions/q1")).toMatchObject([{ definition: { columns: [{}, { label: "Orders" }] }, visualization: { series: [{ column: "Orders" }] } }]);
+});
+
+it("does not save what could not be checked, and says so", async () => {
+  server.routes[compile] = (body) => works({ columns: namesOf(body) });
+  open({ ...built(byCity), visualization: chartOf("Sales") });
+  await settled();
+  server.routes[compile] = () => Response.json({ error: { code: "busy", message: "Too busy." } }, { status: 503 });
+  press(/^Number of rows/);
+  const heading = screen.getByLabelText("Heading (optional)");
+  fireEvent.change(heading, { target: { value: "Orders" } });
+  fireEvent.keyDown(heading, { key: "s", ctrlKey: true });
+  expect(await toast(/^The question was not saved, because it could not be checked\. .*Too busy/)).toBeDefined();
+  expect(server.sent("PUT /api/questions/q1")).toEqual([]);
+});
+
+it("offers what belongs together only if that is about the tables of now", async () => {
+  const join = { alias: "customers", schema: "public", table: "customers", type: "left", left_alias: "orders", left_columns: ["id"], right_columns: ["id"] } as const;
+  server.routes[choose] = () => chooses({ joins: [{ join, foreign_key: "fk", multiplies_rows: true }] });
+  open(built());
+  await settled();
+  press("Add a table");
+  const suggestion = await screen.findByRole("option", { name: /can be several for each row of orders/ });
+  let answer: (response: Response) => void = () => undefined;
+  server.routes[choose] = () => new Promise((resolve) => { answer = resolve; });
+  fireEvent.click(suggestion);
+  await waitFor(() => { expect(server.sent(choose)).toHaveLength(2); });
+  press("Add a table");
+  expect(await screen.findAllByRole("option", { name: /^customers/ })).toHaveLength(1);
+  expect(screen.queryByRole("option", { name: /for each row of orders/ })).toBeNull();
+  answer(chooses({ joins: [{ join: { ...join, alias: "customers_2" }, foreign_key: "fk", multiplies_rows: true }] }));
+  expect(await screen.findByRole("option", { name: /for each row of orders/ })).toBeDefined();
+});
+
+it("offers to count each row once only where the key belongs to one row", async () => {
+  const warned = () => works({ warnings: [{ part: "columns[0]", message: "Rows can count more than once." }] });
+  server.routes[compile] = warned;
+  const { unmount } = open(built());
+  expect(await screen.findByRole("button", { name: "Count each row of orders once" })).toBeDefined();
+  unmount();
+  // Rows of a table that inherits from this one can have the same key.
+  const [schema] = catalog.schemas;
+  const inherited = { ...catalog, schemas: [{ ...schema, tables: schema?.tables.map((table) => ({ ...table, has_children: true })) }] };
+  server.routes["GET /api/connections/c1/schema"] = () => Response.json(inherited);
+  open(built());
+  expect(await screen.findByText("Rows can count more than once.", { selector: "li p" })).toBeDefined();
+  expect(screen.queryByRole("button", { name: /^Count each row/ })).toBeNull();
+});
+
+const inside = { alias: "orders", column: "details", json_path: ["size"], json_type: "number" } as const;
+const keys = "POST /api/connections/c1/builder/json-keys";
+
+it("takes away a comparison that another type does not have", async () => {
+  server.routes[keys] = () => Response.json({ keys: [] });
+  open(built({ columns: [{ ...inside, aggregate: "minimum", window_function: "change" }] }));
+  await settled();
+  press(/^Smallest of details › size, change/);
+  fireEvent.change(screen.getByLabelText("Read it as"), { target: { value: "text" } });
+  await waitFor(() => { expect(ran()).toHaveLength(2); });
+  expect(ran()[1]?.columns).toMatchObject([{ json_type: "text", aggregate: "minimum", window_function: "" }]);
+});
+
+it("goes further into JSON where something can be inside, also if no key is known there", async () => {
+  server.routes[keys] = (body) =>
+    Response.json({ keys: (body as { path: string[] }).path.length > 0 ? [] : [{ key: "lines", types: ["array"] }, { key: "size", types: ["number", "null"] }] });
+  open(built({ filters: [{ alias: "orders", column: "details", operator: "is_empty" }] }));
+  await settled();
+  press(/^details has no value/);
+  fireEvent.click(await screen.findByRole("button", { name: "Choose a value inside" }));
+  fireEvent.click(await screen.findByRole("option", { name: /^size/ }));
+  await waitFor(() => { expect(server.sent(keys)).toHaveLength(2); });
+  await screen.findByText("details › size", { selector: "p span" });
+  expect(screen.queryByPlaceholderText("Name of the value")).toBeNull();
+  press("Remove size");
+  fireEvent.click(await screen.findByRole("button", { name: "Choose a value inside" }));
+  fireEvent.click(await screen.findByRole("option", { name: /^lines/ }));
+  const field = await screen.findByLabelText("Position in the list, from 0");
+  fireEvent.change(field, { target: { value: "0" } });
+  press("Use");
+  expect(await screen.findByText("details › lines › 0", { selector: "p span" })).toBeDefined();
+  // Nothing is known about this one, so it can have values inside too.
+  fireEvent.change(await screen.findByLabelText("Value inside"), { target: { value: "sku" } });
+  press("Use");
+  await waitFor(() => { expect(definitionOf(server.sent(compile).at(-1)).filters).toMatchObject([{ json_path: ["lines", "0", "sku"] }]); });
+});
+
+it("lets people continue a path that was saved", async () => {
+  server.routes[keys] = () => Response.json({ keys: [] });
+  open(built({ filters: [{ alias: "orders", column: "details", json_path: ["lines"], json_type: "text", operator: "is_empty" }] }));
+  await settled();
+  press(/^details › lines has no value/);
+  expect(await screen.findByLabelText("Value inside")).toBeDefined();
+});
+
+it("does not show a JSON column as chosen because of a value inside of it", async () => {
+  open(built({ columns: [inside] }));
+  await settled();
+  press("Choose columns");
+  const option = await screen.findByRole("option", { name: /^details/ });
+  expect(option.getAttribute("aria-selected")).toBe("false");
+  fireEvent.click(option);
+  await waitFor(() => { expect(ran().at(-1)?.columns).toMatchObject([{ json_path: ["size"] }, { column: "details", json_path: [] }]); });
+  expect(screen.getByRole("option", { name: /^details/ }).getAttribute("aria-selected")).toBe("true");
+});
+
+const asksForCity = () => testQuestion({
+  ...built({ filters: [{ alias: "orders", column: "city", operator: "equals", parameter: "city" }] }),
+  parameters: [{ name: "city", label: "City", type: "text", default_value: "Rome", required: false }],
+});
+
+it("asks again when the default of a parameter changes, and not for its label", async () => {
+  open(asksForCity());
+  await settled();
+  press(/^city is \(asks for City\)/);
+  fireEvent.change(screen.getByLabelText("Label (optional)"), { target: { value: "Town" } });
+  await waitFor(() => { expect(server.sent(compile)).toHaveLength(2); });
+  fireEvent.change(screen.getByLabelText(/^Default/), { target: { value: "Oslo" } });
+  await waitFor(() => { expect(server.sent(run)).toHaveLength(2); });
+  expect(server.sent(run)[1]).toMatchObject({ parameters: [{ label: "Town", default_value: "Oslo" }], values: { city: "Oslo" } });
+});
+
+it("lets a slow query end instead of starting another one with each change", async () => {
+  let now = 1000;
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  const answers: ((response: Response) => void)[] = [];
+  server.routes[run] = () => new Promise((resolve) => { answers.push(resolve); });
+  const known = (text: string) => screen.findByText(text, { selector: "li p" });
+  server.routes[compile] = (body) => works({ warnings: [{ part: "columns[0]", message: `${String(definitionOf(body).columns?.length)} are known.` }] });
+  open(built());
+  await known("1 are known.");
+  expect(ran()).toHaveLength(1);
+  // It is not slow yet, so the change replaces it.
+  now += 3000;
+  await pick("Add a group", /^city/);
+  await waitFor(() => { expect(ran()).toHaveLength(2); });
+  // The two together already took too long.
+  now += 3000;
+  await pick("Add a group", /^state/);
+  await known("3 are known.");
+  expect(ran()).toHaveLength(2);
+  await act(async () => {
+    answers[1]?.(ndjson([columnsLine(["n", "integer"]), ["1"], { ...lastLine, duration_ms: 9000 }]));
+    await Promise.resolve();
+  });
+  expect(await screen.findByText(/changes wait until you press Run/)).toBeDefined();
+  expect(ran()).toHaveLength(2);
 });

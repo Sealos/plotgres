@@ -16,6 +16,10 @@ interface DraftOfAnyKind {
   chart?: NamedChartSpec | undefined;
   /** The version that was changed. */
   version?: number | undefined;
+  /** It was made on another connection, and nobody asked this one yet. */
+  isMoved?: boolean | undefined;
+  /** It was made for the page that opens now, so nothing comes back. */
+  isJustMade?: boolean | undefined;
 }
 
 export interface SqlDraft extends DraftOfAnyKind {
