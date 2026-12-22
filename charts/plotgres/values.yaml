@@ -1,0 +1,262 @@
+# Every value of the chart. Those left empty are not passed to Plotgres, so its
+# own default applies. The guide is docs/kubernetes.md in the repository.
+
+# -- Database of Plotgres itself -------------------------------------------------
+# PostgreSQL 14 or later. Use exactly one of url, existingSecret and host.
+database:
+  # DATABASE_URL, for example postgres://user:password@host:5432/plotgres?sslmode=verify-full
+  # The chart stores it in a Secret.
+  url: ""
+  # A Secret of yours that contains the whole address.
+  existingSecret:
+    name: ""
+    key: DATABASE_URL
+
+  # Or separate fields, used only with host. Special characters need no encoding.
+  host: ""
+  port: 5432
+  name: plotgres
+  user: plotgres
+  # disable, allow, prefer, require, verify-ca or verify-full. Plotgres defaults to
+  # prefer, which does not check who the server is. Use verify-full if you can.
+  sslMode: ""
+  # Path in the container of the certificate authority, see extraVolumes. Needs
+  # sslMode verify-full or verify-ca, because other modes do not check it.
+  sslRootCert: ""
+  # The chart stores it in a Secret. Leave it empty to use passwordSecret.
+  password: ""
+  passwordSecret:
+    name: ""
+    key: password
+
+# -- Encryption key --------------------------------------------------------------
+# Encrypts the passwords of the databases you connect. Required, and never
+# generated: without it, those passwords cannot be read again. Create one with
+#   openssl rand -base64 32
+# and keep a copy outside the cluster. Use exactly one of the three.
+encryptionKey:
+  # PLOTGRES_ENCRYPTION_KEY. The chart stores it in a Secret.
+  value: ""
+  # A Secret of yours that contains the key.
+  existingSecret:
+    name: ""
+    key: PLOTGRES_ENCRYPTION_KEY
+  # PLOTGRES_ENCRYPTION_KEY_FILE: path in the container of a file with the key, for
+  # example from a secret store that mounts files, see extraVolumes.
+  file: ""
+
+# Keys that can still decrypt after the encryption key was replaced. Optional, use
+# at most one of the three.
+previousEncryptionKeys:
+  # PLOTGRES_PREVIOUS_ENCRYPTION_KEYS. The chart stores them in a Secret.
+  values: []
+  # A Secret of yours. Separate several keys with commas.
+  existingSecret:
+    name: ""
+    key: PLOTGRES_PREVIOUS_ENCRYPTION_KEYS
+  # PLOTGRES_PREVIOUS_ENCRYPTION_KEYS_FILE: path in the container.
+  file: ""
+
+# -- Other settings of Plotgres --------------------------------------------------
+settings:
+  # PLOTGRES_PUBLIC_URL: where people open Plotgres, for example
+  # https://plotgres.example.com. Required to use plain http://, and behind a proxy
+  # that changes the Host header.
+  publicUrl: ""
+  # PLOTGRES_TRUSTED_PROXIES: addresses or networks whose X-Forwarded-For header is
+  # believed. Set it behind an ingress. Otherwise everyone seems to have the
+  # address of the ingress, and one attacker can block sign-in for all.
+  trustedProxies: []
+  # PLOTGRES_ALLOWED_HOSTS: exact host names, addresses and networks that
+  # connections may go to. Default: every host.
+  allowedHosts: []
+  # PLOTGRES_EXPORT_MAX_ROWS: rows in one CSV export. Default: 1000000.
+  exportMaxRows: null
+  # PLOTGRES_EXPORT_MAX_MEGABYTES: size of one CSV export. Default: 1000.
+  exportMaxMegabytes: null
+  # PLOTGRES_LOG_LEVEL: debug, info, warn or error. Default: info.
+  logLevel: ""
+  # PLOTGRES_LISTEN_ADDRESS: port in the container, as ":8080", which is the default,
+  # "0.0.0.0:8080" or "[::]:8080".
+  # The ports and checks of the chart follow it.
+  listenAddress: ""
+
+# Any other environment variable, as in a pod: value, or valueFrom with a
+# secretKeyRef or configMapKeyRef. Settings listed above are refused here.
+extraEnv: []
+# - name: GOMEMLIMIT
+#   value: 200MiB
+# - name: PGSSLCERT
+#   valueFrom: { configMapKeyRef: { name: my-config, key: path } }
+
+# Every key of a Secret or ConfigMap as a variable. The settings above and extraEnv
+# win, if they are set. Do not put settings listed above into them.
+extraEnvFrom: []
+# - secretRef: { name: my-secret }
+
+# -- Image -----------------------------------------------------------------------
+image:
+  repository: ghcr.io/sealos/plotgres
+  # Default: the version of the chart.
+  tag: ""
+  # For example sha256:0123... It wins over the tag.
+  digest: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+# - name: my-registry
+
+# -- Deployment ------------------------------------------------------------------
+# There is no autoscaling: PostgreSQL does the heavy work, so more pods do not make
+# queries faster, and each pod opens its own connections and counts failed
+# sign-ins separately. Use 2 to survive the loss of a node.
+replicaCount: 1
+
+# A new pod must be ready before an old one stops.
+strategy:
+  type: RollingUpdate
+  rollingUpdate:
+    maxSurge: 1
+    maxUnavailable: 0
+# After this time without progress, for example during a very long migration,
+# Kubernetes reports the rollout as failed. It does not stop it.
+progressDeadlineSeconds: 600
+
+# Idle, Plotgres needs less than 100 MB, and for a small team less than 256 MB.
+# Many people signing in at once were measured at about 130 MB.
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    cpu: "1"
+    memory: 256Mi
+
+# A stopping pod first waits, while Kubernetes stops sending it requests. Plotgres
+# then gives requests in progress 8 seconds. The grace period must cover both.
+preStopSleepSeconds: 5
+terminationGracePeriodSeconds: 30
+
+# Only the timing can be changed. /healthz answers during migrations, however long
+# they take, and /readyz only after them and while PostgreSQL answers.
+startupProbe:
+  periodSeconds: 2
+  timeoutSeconds: 5
+  failureThreshold: 60
+livenessProbe:
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 6
+readinessProbe:
+  periodSeconds: 5
+  timeoutSeconds: 5
+  failureThreshold: 3
+
+podSecurityContext:
+  runAsNonRoot: true
+  seccompProfile:
+    type: RuntimeDefault
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]
+
+# For example the certificate authority of PostgreSQL, or files with keys.
+extraVolumes: []
+# - name: database-ca
+#   configMap: { name: database-ca }
+extraVolumeMounts: []
+# - name: database-ca
+#   mountPath: /etc/plotgres/database-ca
+#   readOnly: true
+
+# Containers in the same pod, for example a proxy to a cloud database.
+initContainers: []
+extraContainers: []
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+# Without a labelSelector, a constraint applies to the pods of this release.
+topologySpreadConstraints: []
+# - maxSkew: 1
+#   topologyKey: topology.kubernetes.io/zone
+#   whenUnsatisfiable: ScheduleAnyway
+priorityClassName: ""
+
+# -- Network ---------------------------------------------------------------------
+service:
+  # ClusterIP, NodePort or LoadBalancer.
+  type: ClusterIP
+  port: 80
+  # Only for NodePort and LoadBalancer. Default: chosen by Kubernetes.
+  nodePort: null
+  # Cluster or Local, only for NodePort and LoadBalancer. Local keeps the address
+  # of the client, which the sign-in limits need.
+  externalTrafficPolicy: ""
+  annotations: {}
+
+# Plotgres is served from the root of its address, so there are no paths to set.
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts: []
+  # - plotgres.example.com
+  tls: []
+  # - secretName: plotgres-tls
+  #   hosts: [plotgres.example.com]
+
+# Gateway API. The cluster needs its resource definitions and a Gateway.
+httpRoute:
+  enabled: false
+  annotations: {}
+  parentRefs: []
+  # - name: my-gateway
+  #   namespace: gateways
+  hostnames: []
+  # - plotgres.example.com
+  # For example { request: 10m } for long queries, if the gateway supports it.
+  timeouts: {}
+
+networkPolicy:
+  enabled: false
+  # Who can reach Plotgres, as in the "from" field of a NetworkPolicy. Empty: everyone.
+  ingressFrom: []
+  # - namespaceSelector:
+  #     matchLabels: { kubernetes.io/metadata.name: ingress-nginx }
+  # Where Plotgres can connect to, as egress rules. DNS on port 53 is added. If the
+  # DNS pods of your cluster listen on another port, as on OpenShift with 5353, add it
+  # here. Include Plotgres's own database and those you analyse. Empty: everywhere.
+  egress: []
+  # - to: [{ ipBlock: { cidr: 10.0.0.0/8 } }]
+  #   ports: [{ port: 5432 }]
+  # - ports: [{ port: 5353, protocol: UDP }, { port: 5353, protocol: TCP }]
+
+# -- Other objects ---------------------------------------------------------------
+# Plotgres does not use the Kubernetes API, so its pods get no token.
+serviceAccount:
+  create: true
+  # Default: the full name of the release, or "default" if create is false.
+  name: ""
+  annotations: {}
+
+podDisruptionBudget:
+  enabled: false
+  # A number or a percentage. If minAvailable is set, maxUnavailable is ignored.
+  maxUnavailable: 1
+  minAvailable: null
+
+# Complete objects to install with the chart. They can contain templates, such as
+# {{ .Release.Name }}.
+extraObjects: []
+
+# -- Names, labels and annotations -----------------------------------------------
+nameOverride: ""
+fullnameOverride: ""
+# Labels and annotations that the chart itself sets cannot be changed.
+# For every object of the chart, and the pods.
+commonLabels: {}
+deploymentAnnotations: {}
+podAnnotations: {}
+podLabels: {}

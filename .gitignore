@@ -3,6 +3,7 @@
 .claude/
 node_modules/
 dist/
+.astro/
 target/
 /bin/
 /tmp/

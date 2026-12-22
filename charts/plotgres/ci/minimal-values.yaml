@@ -1,0 +1,5 @@
+# Only what is required, with both secrets created by the chart.
+database:
+  url: postgres://plotgres:made-up@postgres:5432/plotgres?sslmode=disable
+encryptionKey:
+  value: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
