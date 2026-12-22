@@ -35,7 +35,7 @@ incomplete=
 # have broken it must not be merged. This needs the last two commits, see changes.sh.
 must_work=$strict
 if [[ ${GITHUB_EVENT_NAME:-} == pull_request ]] &&
-	! git diff --quiet HEAD^1 HEAD -- scripts/scan.sh .github/scanner Makefile go.mod '*/package.json'; then
+	! git diff --quiet HEAD^1 HEAD -- scripts/scan.sh .github/scanner Makefile go.mod '*/package.json' '*/pnpm-*.yaml' .github/workflows/ci.yml; then
 	must_work=1
 fi
 
@@ -107,8 +107,9 @@ scan_image() {
 		| @tsv' "$work/image.json" >"$work/found"
 }
 
-# A mistake in the list must not hide anything, or accept it for ever.
-if grep --invert-match --extended-regexp '^(#.*|[^ #]+ [0-9]{4}-[0-9]{2}-[0-9]{2} .*[^ ].*)?$' "$accepted"; then
+# A mistake in the list must not hide anything, or accept it for ever. Of two lines
+# for the same ID, the later date counts.
+if grep --invert-match --extended-regexp '^(#.*|[^[:space:]#]+ [0-9]{4}-(0[1-9]|1[0-2])-[0-3][0-9] .*[^[:space:]].*)?$' "$accepted"; then
 	message error "Write each line of $accepted as: ID YYYY-MM-DD reason"
 	exit 1
 fi
@@ -125,7 +126,7 @@ esac
 # takes their place. @tsv has escaped line breaks, so an advisory cannot write lines of
 # its own.
 while IFS=$'\037' read -r matters fix description; do
-	read -r until reason < <(awk -v id="${description%% *}" '$1 == id { $1 = ""; print; exit }' "$accepted") || true
+	read -r until reason < <(awk -v id="${description%% *}" '$1 == id && $2 > until { until = $2; $1 = ""; line = $0 } END { print line }' "$accepted") || true
 	if [[ -n $until && ! $today > $until ]]; then
 		message warning "$description (accepted until $until: $reason)"
 	elif [[ -z $fix ]]; then
