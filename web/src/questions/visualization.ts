@@ -76,15 +76,10 @@ export function followColumns<S extends NamedChartSpec | undefined>(spec: S, bef
   if ([spec.x, ...spec.series.map(({ column }) => column)].every((name) => nameOf(name) === name)) {
     return spec;
   }
-  const series = new Map<string, NamedChartSpec["series"][number]>();
-  for (const each of spec.series) {
-    const column = nameOf(each.column);
-    // Another column can have the name of one that is gone.
-    if (!series.has(column)) {
-      series.set(column, { ...each, column });
-    }
-  }
-  return { ...spec, x: nameOf(spec.x), series: [...series.values()] };
+  // Another column can have got the name of one that is gone, and then only that one is meant.
+  const got = new Set([...renamed].filter(([name, next]) => name !== next).map(([, next]) => next));
+  const series = spec.series.filter(({ column }) => nameOf(column) !== column || !got.has(column));
+  return { ...spec, x: nameOf(spec.x), series: (series.length > 0 ? series : spec.series).map((each) => ({ ...each, column: nameOf(each.column) })) };
 }
 
 /** The columns that a chart can name. Those with the same name cannot be told apart. */

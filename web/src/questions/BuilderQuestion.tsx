@@ -3,7 +3,7 @@ import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import type { Parameter, Question } from "../api/types";
 import { usePageNavigate } from "../app/late";
 import { BuilderPanel } from "../builder/BuilderPanel";
-import { type Definition, parametersOf } from "../builder/definition";
+import { type Column, type Definition, parametersOf } from "../builder/definition";
 import { SqlPreview } from "../builder/SqlPreview";
 import { useChoices, useCompiled } from "../builder/useBuilder";
 import { canEdit, newQuestionPath } from "../connections/access";
@@ -44,8 +44,10 @@ const slow = 4000;
 const textOf = (definition: Definition | undefined, parameters: readonly Parameter[]) =>
   definition === undefined ? "" : JSON.stringify([definition, parameters.map((parameter) => ({ ...parameter, label: "" }))]);
 
+const noColumns: readonly Column[] = [];
+
 /** The columns of a definition whose text this is. */
-const columnsIn = (text: string) => (JSON.parse(text) as [Definition])[0].columns;
+const columnsIn = (text: string) => (text === "" ? noColumns : (JSON.parse(text) as [Definition])[0].columns);
 
 /** The workspace of a question that this person may build. Its answer follows what they change. */
 export function BuilderQuestion(props: QuestionEditorProps) {
@@ -130,16 +132,20 @@ export function BuilderQuestion(props: QuestionEditorProps) {
   const { execution, outdated } = answerFor(answer, { connectionId, query: text, declarations: used, values });
   const result = resultOf(execution);
   // The rows can be those of an earlier definition, whose columns had other names. The chart
-  // of the draft has the names of now, so it is translated where the two meet.
-  const columns = definition?.columns;
+  // of the draft has the names of now, so it goes through the changes in between.
+  const columns = definition?.columns ?? noColumns;
   const about = answer.about?.query;
+  const [since, setSince] = useState<{ about: typeof about; steps: readonly (readonly Column[])[] }>({ about, steps: [columns] });
+  if (since.about !== about) {
+    setSince({ about, steps: [typeof about === "string" ? columnsIn(about) : columns, columns] });
+  } else if (since.steps.at(-1) !== columns) {
+    setSince({ about, steps: [...since.steps, columns] });
+  }
   const [toShown, toDraft] = useMemo(() => {
-    const [now = [], shown = now] = [columns, typeof about === "string" ? columnsIn(about) : undefined];
-    return [
-      (chart: NamedChartSpec | undefined) => followColumns(chart, now, shown),
-      (chart: NamedChartSpec | undefined) => followColumns(chart, shown, now),
-    ];
-  }, [columns, about]);
+    const through = (steps: typeof since.steps) => (chart: NamedChartSpec | undefined) =>
+      steps.reduce((now, step, index) => followColumns(now, steps[index - 1] ?? step, step), chart);
+    return [through(since.steps.toReversed()), through(since.steps)];
+  }, [since]);
   const shownChart = useMemo(() => toShown(draft.chart), [toShown, draft.chart]);
   const suggestion = toDraft(result && suggestChart(result.columns));
 
@@ -210,7 +216,9 @@ export function BuilderQuestion(props: QuestionEditorProps) {
             latest.current?.runAgain();
           } else if (event.key === "s") {
             event.preventDefault();
-            if (!saving) {
+            if (saving) {
+              toast("error", "An earlier save is still running. Save again when it is done.");
+            } else {
               latest.current?.save();
             }
           }

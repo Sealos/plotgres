@@ -360,7 +360,7 @@ func (s *Service) asksTheSame(r *http.Request, in input) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	next, err := json.Marshal([]any{in.ConnectionID, in.Definition, in.Parameters})
+	next, err := json.Marshal([]any{in.ConnectionID, in.Definition, append([]parameters.Parameter{}, in.Parameters...)})
 	return bytes.Equal(saved, next), err
 }
 

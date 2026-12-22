@@ -125,7 +125,16 @@ describe("a chart whose columns change", () => {
     expect(follow(chart("at_month", "Sales", "sum_total"), ...typed(named, 2, "Sales in euros"))).toEqual(chart("at_month", "Sales", "Sales in euros"));
   });
 
+  it("takes columns that replaced all others for new ones", () => {
+    const rows = ["id", "total"].map((column) => newColumn({ alias: "orders", column }));
+    expect(follow(chart("id", "total"), rows, [month, count])).toEqual(chart("id", "total"));
+  });
+
   it("draws nothing twice after a column is gone", () => {
+    // The one that stays keeps what belongs to it.
+    const refunds = { ...sum, alias: "refunds" };
+    const spec = { ...chart("at_month"), series: [{ column: "sum_total", label: "Revenue" }, { column: "sum_total_2", label: "Refunds" }] };
+    expect(follow(spec, [month, sum, refunds], [month, refunds]).series).toEqual([{ column: "sum_total", label: "Refunds" }]);
     expect(follow(chart("at_month", "count", "count_2"), [month, count, count], [month, count]).series).toHaveLength(2);
     const [first, second] = [{ ...count, label: "count" }, count];
     expect(follow(chart("at_month", "count", "count_2"), [month, first, second], [month, second])).toEqual(chart("at_month", "count"));

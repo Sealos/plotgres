@@ -316,26 +316,29 @@ func (s *Service) run(w http.ResponseWriter, r *http.Request, j job, b *batches,
 		UserIdentity: user.Email,
 	}
 	statement, summary, err := tryStatements(ctx, execution, request, j.statements, out)
-	if j.rebuild != nil && (isOutdated(err) || isFailedCast(err)) && s.compiler.MayRebuild(j.connectionID, j.sql) {
+	if j.rebuild != nil && isOutdated(err) && s.compiler.MayRebuild(j.connectionID, j.sql) {
 		// The schema in memory was older than the change that PostgreSQL noticed.
-		next, buildErr := j.rebuild()
-		switch {
-		case buildErr != nil:
-			if isOutdated(err) {
-				err = buildErr
-			}
+		if next, buildErr := j.rebuild(); buildErr != nil {
+			err = buildErr
 			if ctx.Err() == nil {
 				s.compiler.NotRebuilt(j.connectionID, j.sql)
 			}
-		case isFailedCast(err) && next.SQL == j.sql:
-			s.compiler.NotRebuilt(j.connectionID, j.sql) // The value is wrong, and not the schema.
-		case summary.Rows > 0:
-			// Some rows were delivered, so only the next run can use it.
-		default:
+		} else {
 			statement, summary, err = tryStatements(ctx, execution, request, []parameters.Statement{next.Statement}, out)
 			if isOutdated(err) {
 				s.compiler.NotRebuilt(j.connectionID, next.SQL)
 			}
+		}
+	} else if j.rebuild != nil && isFailedCast(err) && s.compiler.MayRebuild(j.connectionID, failedCast) {
+		// Usually only the value is wrong, and not the schema. So this happens once for all
+		// questions of the connection, and the error stays if it does not help.
+		next, buildErr := j.rebuild()
+		if ctx.Err() == nil {
+			s.compiler.NotRebuilt(j.connectionID, failedCast)
+		}
+		// If some rows were delivered, only the next run can use the new schema.
+		if buildErr == nil && next.SQL != j.sql && summary.Rows == 0 {
+			statement, summary, err = tryStatements(ctx, execution, request, []parameters.Statement{next.Statement}, out)
 		}
 	}
 	err = execution.End(ctx, err)
@@ -391,6 +394,9 @@ func isOutdated(err error) bool {
 	// insufficient_privilege. The other is invalid_schema_name.
 	return sql != nil && (strings.HasPrefix(sql.SQLState, "42") || sql.SQLState == "3F000")
 }
+
+// failedCast stands for every statement in which a cast failed, see questions.Compiler.
+const failedCast = "failed cast"
 
 // isFailedCast reports whether a value was no date while the query ran. A filter casts a
 // column of dates, which can have become a text. PostgreSQL accepts such a cast until it

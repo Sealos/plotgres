@@ -307,6 +307,14 @@ func TestChangedTables(t *testing.T) {
 	editor.send("PUT", path, builtOn(id, with(definition, "row_limit", 5), "parameters", []object{since}, "version", 1)).wantError(http.StatusUnprocessableEntity, "invalid_definition")
 	// A new name needs nothing of the database.
 	editor.send("PUT", path, builtOn(id, definition, "parameters", []object{since}, "version", 1, "name", "Renamed")).want(http.StatusOK)
+	plain := "/api/questions/" + editor.send("POST", "/api/questions", builtOn(id, countItems)).want(http.StatusCreated).id()
+	a.execData("ALTER TABLE items RENAME TO things")
+	editor.send("POST", "/api/connections/"+id+"/schema/refresh", nil).want(http.StatusOK)
+	renamed := builtOn(id, countItems, "version", 1, "name", "Renamed")
+	delete(renamed, "parameters")
+	editor.send("PUT", plain, renamed).want(http.StatusOK)
+	a.execData("ALTER TABLE things RENAME TO items")
+	editor.send("POST", "/api/connections/"+id+"/schema/refresh", nil).want(http.StatusOK)
 	columns := slices.Clone(definition["columns"].([]any))
 	columns[3] = with(columns[3].(object), "column", "amount")
 	editor.send("PUT", path, builtOn(id, with(definition, "columns", columns), "parameters", []object{since}, "version", 2)).want(http.StatusOK)
@@ -480,13 +488,15 @@ func TestDateThatBecameAText(t *testing.T) {
 	a := newAPI(t)
 	id := a.connection()
 	a.execData("CREATE TABLE visits (id int, at date); INSERT INTO visits VALUES (1, '2026-01-30'), (2, '2026-01-31'); GRANT SELECT ON visits TO " + a.reader)
-	runOf := func(definition object) string {
+	// Each connection has its own schema in memory.
+	other := a.connection()
+	runOf := func(id string, definition object) string {
 		return "/api/questions/" + a.admin.send("POST", "/api/questions", builtOn(id, definition)).want(http.StatusCreated).id() + "/run"
 	}
 	visits := object{"alias": "visits", "schema": "public", "table": "visits"}
 	on := column("visits", "at", "operator", "equals", "operands", []string{"2026-01-31"})
-	counted := runOf(object{"source": visits, "columns": []object{{"aggregate": "count"}}, "filters": []object{on}})
-	listed := runOf(object{"source": visits, "columns": []object{column("visits", "id")}, "filters": []object{on}})
+	counted := runOf(other, object{"source": visits, "columns": []object{{"aggregate": "count"}}, "filters": []object{on}})
+	listed := runOf(id, object{"source": visits, "columns": []object{column("visits", "id")}, "filters": []object{on}})
 	a.execData("ALTER TABLE visits ALTER at TYPE text; INSERT INTO visits VALUES (3, 'TBD')")
 	// This one already gave a row, so it fails. But the next one knows the new type.
 	if got := a.admin.runAt(listed, object{}); got.failure() == nil || got.failure()["sqlstate"] != "22007" {
@@ -496,9 +506,6 @@ func TestDateThatBecameAText(t *testing.T) {
 		t.Errorf("afterwards: %v", got)
 	}
 	// Nothing was sent yet here, so nobody notices.
-	a.execData("ALTER TABLE visits ALTER at TYPE date USING CASE WHEN at <> 'TBD' THEN at::date END")
-	a.admin.send("POST", "/api/connections/"+id+"/schema/refresh", nil).want(http.StatusOK)
-	a.execData("ALTER TABLE visits ALTER at TYPE text; UPDATE visits SET at = 'TBD' WHERE at IS NULL")
 	if got := rowsOf(a.admin.runAt(counted, object{})); got != "1" {
 		t.Errorf("counted: %s", got)
 	}

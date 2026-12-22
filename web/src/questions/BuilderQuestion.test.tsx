@@ -385,8 +385,9 @@ it("saves what is on the screen in the moment when somebody saves, also while it
   open(charted());
   fireEvent.click(await screen.findByRole("button", { name: /^Number of rows/ }));
   fireEvent.keyDown(rename("Orders"), { key: "s", ctrlKey: true });
-  rename("Orders of today");
   await waitFor(() => { expect(server.sent(put)).toHaveLength(1); });
+  fireEvent.keyDown(rename("Orders of today"), { key: "s", ctrlKey: true });
+  expect(await toast(/An earlier save is still running/)).toBeDefined();
   const saved = { definition: { columns: [{ alias: "orders", column: "city" }, { aggregate: "count" as const, label: "Orders" }] }, visualization: chartOf("Orders") };
   expect(server.sent(put)).toMatchObject([saved]);
   answer(Response.json({ ...charted(), ...built(saved.definition), visualization: saved.visualization, version: 4 }));
@@ -450,6 +451,9 @@ it("goes on drawing the rows of an earlier query after a heading changed", async
   expect(await screen.findByText("Rows of an earlier query")).toBeDefined();
   expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "Sales" }).checked).toBe(true);
   expect(screen.queryByRole("checkbox", { name: "Orders" })).toBeNull();
+  // Also after another change.
+  await pick("Add a group", /^state/);
+  expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "Sales" }).checked).toBe(true);
   // What is chosen for these rows is meant for the columns of now.
   fireEvent.change(screen.getByRole("combobox", { name: "Chart" }), { target: { value: "line" } });
   press("Save");

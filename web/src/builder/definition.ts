@@ -318,8 +318,8 @@ export function columnNames(columns: readonly Column[]): readonly string[] {
 
 /**
  * The place that each column has after a change, or -1. Those that are still the same are
- * found wherever they are. Another one at the same place is what the column became, unless
- * columns came or went.
+ * found wherever they are. If exactly one is another now, at the same place, it is what the
+ * column became. More than one were replaced.
  */
 export function newPlaces(before: readonly Column[], after: readonly Column[]): readonly number[] {
   if (before === after) {
@@ -337,7 +337,7 @@ export function newPlaces(before: readonly Column[], after: readonly Column[]): 
     });
   };
   fill((index) => [...free].find((at) => to[at] === from[index]));
-  if (from.length === to.length) {
+  if (from.length === to.length && free.size === 1) {
     fill((index) => index);
   }
   return places;
