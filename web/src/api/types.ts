@@ -12,8 +12,35 @@ export interface Account {
   role: Role;
 }
 
+/** For administrators only. */
 export interface UserAccount extends Account {
   active: boolean;
+  /** False until the person has chosen one with a link. */
+  has_password: boolean;
+  /** null if none is recorded, which does not mean that there was none: see docs/api.md. */
+  last_sign_in_at: string | null;
+}
+
+/** Shown once. With the token, a person chooses a password. */
+export interface PasswordLink {
+  token: string;
+  expires_at: string;
+}
+
+/** What a user may do with a connection, and why. */
+export interface UserConnection extends Named {
+  default_access: AccessLevel;
+  /** null if the default applies. */
+  grant: AccessLevel | null;
+  access: AccessLevel;
+}
+
+export interface OwnSession {
+  id: string;
+  created_at: string;
+  last_seen_at: string;
+  /** The one of this browser. */
+  current: boolean;
 }
 
 export interface Named {

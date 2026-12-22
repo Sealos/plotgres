@@ -52,6 +52,48 @@ func (s *Service) listGrants(w http.ResponseWriter, r *http.Request) {
 	}{grants})
 }
 
+// userConnection is what a user may do with a connection, and why.
+type userConnection struct {
+	ID      string       `json:"id"`
+	Name    string       `json:"name"`
+	Default access.Level `json:"default_access"`
+	// Grant is null if the default applies.
+	Grant  *access.Level `json:"grant"`
+	Access access.Level  `json:"access"`
+}
+
+func (s *Service) listOfUser(w http.ResponseWriter, r *http.Request) {
+	ctx, found := r.Context(), []userConnection{}
+	id, err := access.PathID(r, "id")
+	if err == nil {
+		err = store.InSnapshot(ctx, s.db, func(tx pgx.Tx) error {
+			var role server.Role
+			if err := tx.QueryRow(ctx, "SELECT role FROM plotgres.users WHERE id = $1", id).Scan(&role); err != nil {
+				return notFoundOr(err, "find user")
+			}
+			rows, _ := tx.Query(ctx, `
+				SELECT c.id, c.name, c.default_access, g.access
+				FROM plotgres.connections c
+				LEFT JOIN plotgres.connection_grants g ON g.connection_id = c.id AND g.user_id = $1
+				ORDER BY lower(c.name), c.id`, id)
+			var c userConnection
+			_, err := pgx.ForEachRow(rows, []any{&c.ID, &c.Name, &c.Default, &c.Grant}, func() error {
+				c.Access = access.Effective(role, c.Default, c.Grant)
+				found = append(found, c)
+				return nil
+			})
+			return err
+		})
+	}
+	if err != nil {
+		s.fail(w, r, fmt.Errorf("list the connections of a user: %w", err))
+		return
+	}
+	server.WriteJSON(w, http.StatusOK, struct {
+		Connections []userConnection `json:"connections"`
+	}{found})
+}
+
 func (s *Service) setGrant(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Access access.Level `json:"access"`
@@ -92,7 +134,9 @@ func (s *Service) changeGrant(w http.ResponseWriter, r *http.Request, event stri
 		userID, err = access.PathID(r, "user_id")
 	}
 	if err == nil {
-		err = store.InTx(r.Context(), s.db, func(tx pgx.Tx) error { return change(r.Context(), tx, connectionID, userID) })
+		err = s.asAdministrator(r, func(tx pgx.Tx) error {
+			return change(r.Context(), tx, connectionID, userID)
+		})
 	}
 	if err != nil {
 		s.fail(w, r, fmt.Errorf("change grant: %w", err))

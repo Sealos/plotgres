@@ -56,24 +56,23 @@ func (s *Service) Routes() []server.Route {
 		{Method: http.MethodDelete, Path: "/api/session", Access: server.Public, Handler: http.HandlerFunc(s.signOut)},
 
 		{Method: http.MethodGet, Path: "/api/account", Access: server.SignedIn, Handler: http.HandlerFunc(s.getAccount)},
+		{Method: http.MethodPatch, Path: "/api/account", Access: server.SignedIn, Handler: http.HandlerFunc(s.updateAccount)},
 		{Method: http.MethodPut, Path: "/api/account/password", Access: server.SignedIn, Handler: http.HandlerFunc(s.changePassword)},
+		{Method: http.MethodGet, Path: "/api/account/sessions", Access: server.SignedIn, Handler: http.HandlerFunc(s.listOwnSessions)},
+		{Method: http.MethodDelete, Path: "/api/account/sessions", Access: server.SignedIn, Handler: http.HandlerFunc(s.endOtherSessions)},
+		{Method: http.MethodDelete, Path: "/api/account/sessions/{id}", Access: server.SignedIn, Handler: http.HandlerFunc(s.endOwnSession)},
+
+		// Public, because the token in the body is what identifies the person.
+		{Method: http.MethodPost, Path: "/api/password-link/check", Access: server.Public, Handler: http.HandlerFunc(s.checkPasswordLink)},
+		{Method: http.MethodPost, Path: "/api/password-link", Access: server.Public, Handler: http.HandlerFunc(s.choosePassword)},
 
 		{Method: http.MethodGet, Path: "/api/users", Access: server.Administrator, Handler: http.HandlerFunc(s.listUsers)},
 		{Method: http.MethodPost, Path: "/api/users", Access: server.Administrator, Handler: http.HandlerFunc(s.createUser)},
 		{Method: http.MethodPatch, Path: "/api/users/{id}", Access: server.Administrator, Handler: http.HandlerFunc(s.updateUser)},
 		{Method: http.MethodPut, Path: "/api/users/{id}/password", Access: server.Administrator, Handler: http.HandlerFunc(s.setUserPassword)},
+		{Method: http.MethodPost, Path: "/api/users/{id}/password-link", Access: server.Administrator, Handler: http.HandlerFunc(s.resetPassword)},
+		{Method: http.MethodDelete, Path: "/api/users/{id}/sessions", Access: server.Administrator, Handler: http.HandlerFunc(s.endUserSessions)},
 	}
-}
-
-type accountBody struct {
-	ID    string      `json:"id"`
-	Email string      `json:"email"`
-	Name  string      `json:"name"`
-	Role  server.Role `json:"role"`
-}
-
-func (s *Service) getAccount(w http.ResponseWriter, r *http.Request) {
-	server.WriteJSON(w, http.StatusOK, accountBody(server.CurrentUser(r.Context())))
 }
 
 func (s *Service) signIn(w http.ResponseWriter, r *http.Request) {
@@ -131,33 +130,37 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request) {
 	server.WriteJSON(w, http.StatusOK, user)
 }
 
-// checkCredentials returns errInvalidCredentials for an unknown account, a wrong
-// password and an inactive user alike, after the same work. The user is returned
+// checkCredentials returns errInvalidCredentials for an unknown account, one
+// without a password, a wrong password and an inactive user alike, after the same
+// work. The user is returned
 // even then if it exists, for the log only.
 func (s *Service) checkCredentials(ctx context.Context, email, password string) (user accountBody, passwordHash string, err error) {
-	var active bool
+	var (
+		active bool
+		stored *string
+	)
 	err = pgx.ErrNoRows
 	if validEmail(email) {
 		err = s.db.QueryRow(ctx, "SELECT id, email, name, role, active, password_hash FROM plotgres.users WHERE email = $1", email).
-			Scan(&user.ID, &user.Email, &user.Name, &user.Role, &active, &passwordHash)
+			Scan(&user.ID, &user.Email, &user.Name, &user.Role, &active, &stored)
 	}
-	if errors.Is(err, pgx.ErrNoRows) {
-		if err := s.hasher.verifyNothing(ctx, password); err != nil {
-			return accountBody{}, "", err
-		}
-		return accountBody{}, "", errInvalidCredentials
-	}
-	if err != nil {
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return accountBody{}, "", fmt.Errorf("find user: %w", err)
 	}
-	valid, err := s.hasher.verify(ctx, password, passwordHash)
+	if stored == nil {
+		if err := s.hasher.verifyNothing(ctx, password); err != nil {
+			return user, "", err
+		}
+		return user, "", errInvalidCredentials
+	}
+	valid, err := s.hasher.verify(ctx, password, *stored)
 	if err != nil {
 		return user, "", err
 	}
 	if !valid || !active {
 		return user, "", errInvalidCredentials
 	}
-	return user, passwordHash, nil
+	return user, *stored, nil
 }
 
 func (s *Service) signOut(w http.ResponseWriter, r *http.Request) {
@@ -209,7 +212,7 @@ func (s *Service) changePassword(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return "", err
 		}
-		err = store.InTx(ctx, s.db, func(tx pgx.Tx) error {
+		err = s.asOneself(r, func(tx pgx.Tx) error {
 			tag, err := tx.Exec(ctx, "UPDATE plotgres.users SET password_hash = $3 WHERE id = $1 AND password_hash = $2", user.ID, oldHash, newHash)
 			if err != nil {
 				return fmt.Errorf("change password: %w", err)

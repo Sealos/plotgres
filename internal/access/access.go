@@ -45,9 +45,9 @@ var (
 	ErrForbidden = &server.APIError{Status: http.StatusForbidden, Code: "forbidden", Message: "Your access to this connection does not allow this."}
 )
 
-// effective applies the rules of the domain model: administrators can do
+// Effective applies the rules of the domain model: administrators can do
 // everything, a grant overrides the default, and the role is the upper limit.
-func effective(role server.Role, byDefault Level, grant *Level) Level {
+func Effective(role server.Role, byDefault Level, grant *Level) Level {
 	level := byDefault
 	if grant != nil {
 		level = *grant
@@ -116,13 +116,29 @@ func levels(ctx context.Context, db DB, user server.User, only *string) (Levels,
 		grant     *Level
 	)
 	_, err := pgx.ForEachRow(rows, []any{&id, &byDefault, &grant}, func() error {
-		found[id] = effective(user.Role, byDefault, grant)
+		found[id] = Effective(user.Role, byDefault, grant)
 		return nil
 	})
 	if err != nil {
 		return nil, fmt.Errorf("read access levels: %w", err)
 	}
 	return found, nil
+}
+
+// RequireAdministrator checks, in the transaction of a change, that the user still
+// is an administrator who can sign in. The lock makes a change of that wait.
+func RequireAdministrator(ctx context.Context, tx pgx.Tx, user server.User) error {
+	tag, err := tx.Exec(ctx, `
+		SELECT FROM plotgres.users
+		WHERE id = $1 AND role = 'administrator' AND active AND password_hash IS NOT NULL
+		FOR SHARE`, user.ID)
+	if err != nil {
+		return fmt.Errorf("check administrator: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return server.ErrRoleTooLow
+	}
+	return nil
 }
 
 // Require returns ErrNotFound if the user may not know about the connection, and

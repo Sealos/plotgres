@@ -52,8 +52,14 @@ export function useResource<T>(path: string | undefined): Resource<T> {
   const isWanted = useCallback(() => wanted.current.path === path && wanted.current.role === role, [path, role]);
 
   const fail = useCallback((error: ApiError) => {
-    // After another attempt began, that one tells how it is.
-    if (path !== undefined && isWanted() && wanted.current.attempt === attempt) {
+    if (path === undefined || !isWanted()) {
+      return;
+    }
+    if (wanted.current.attempt === attempt) {
+      if (isTakenAway(error)) {
+        // A request that still runs was allowed before, and would bring it back.
+        loads.stop();
+      }
       setAnswer((before) => ({
         path,
         attempt,
@@ -61,8 +67,12 @@ export function useResource<T>(path: string | undefined): Resource<T> {
         error,
         data: isShown(before, path, role) && !isTakenAway(error) ? before.data : undefined,
       }));
+    } else if (isTakenAway(error)) {
+      // Another attempt began since, and can have been allowed before. Only a new one tells how it is.
+      setAnswer(undefined);
+      setReloads((count) => count + 1);
     }
-  }, [path, attempt, role, isWanted]);
+  }, [loads, path, attempt, role, isWanted]);
 
   useEffect(() => {
     if (path === undefined) {

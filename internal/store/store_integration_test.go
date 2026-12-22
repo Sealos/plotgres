@@ -245,3 +245,35 @@ func TestPingFailsWhenDatabaseIsGone(t *testing.T) {
 		t.Error("Ping succeeded without a database")
 	}
 }
+
+func TestLastSignInComesFromExistingSessions(t *testing.T) {
+	t.Parallel()
+	pool := newPool(t)
+	logger := slog.New(slog.DiscardHandler)
+	migrations, err := loadMigrations(embeddedMigrations)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := migrate(t.Context(), pool, migrations[:6], logger); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(), `
+		WITH people AS (
+			INSERT INTO plotgres.users (email, name, role, password_hash)
+			VALUES ('a@example.com', 'A', 'viewer', '$argon2id$'), ('b@example.com', 'B', 'viewer', '$argon2id$')
+			RETURNING id, name)
+		INSERT INTO plotgres.sessions (token_hash, user_id, created_at, expires_at)
+		SELECT sha256(day::text::bytea), id, day, '2027-01-01'
+		FROM people, unnest(ARRAY['2026-01-02', '2026-01-03', '2026-01-01']::timestamptz[]) AS day WHERE name = 'A'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrate(t.Context(), pool, migrations, logger); err != nil {
+		t.Fatal(err)
+	}
+	if !scalar[bool](t, pool, "SELECT last_sign_in_at = '2026-01-03'::timestamptz FROM plotgres.users WHERE name = 'A'") {
+		t.Error("the newest session was not taken over")
+	}
+	if !scalar[bool](t, pool, "SELECT last_sign_in_at IS NULL FROM plotgres.users WHERE name = 'B'") {
+		t.Error("a sign-in was made up")
+	}
+}

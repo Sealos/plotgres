@@ -74,6 +74,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `web/src/routes.tsx`, `web/src/app` | The addresses of the web app, and what its pages share |
 | `web/src/session` | Setup, sign-in, the signed-in user and unsaved work |
 | `web/src/connections`, `web/src/questions`, `web/src/dashboards` | The pages of each area, connected to the API |
+| `web/src/users`, `web/src/account` | The administration of users, and what everyone changes about themselves |
 | `web/src/runs` | Running a query and exporting it from the browser, and what an answer is about |
 | `website` | Public website. Its documentation is this folder, `docs` |
 
@@ -119,6 +120,7 @@ server.Route{
 [ADR 7](adr/0007-authentication.md) has the reasons. What it leaves open is set in `internal/auth`:
 
 - A session ends after 7 days without use, and 30 days after signing in. Changing a role applies to the next request.
+- A link to choose a password works for 24 hours.
 - At most 2 passwords are hashed at once, in each instance. Others wait up to 20 seconds, then get 503.
 - After 20 failed attempts from one address (one /64 network for IPv6), further ones are refused with 429 for a time that doubles from 1 second to 1 minute. One address can have 100 attempts in progress, or one after too many failures. In total, 1,000 can be in progress; more get 503. Many fresh addresses together can still fill that limit, so nobody can sign in until their attempts end. People who are signed in are not affected. After 5 failures on one account, from anywhere, attempts on it are not refused but wait first, from half a second to 8 seconds. Failures are forgotten after 15 minutes without an attempt. Each instance counts separately, in memory. An attacker with very many addresses can still guess in parallel and keep the hashing busy, because stopping that would also lock people out.
 - Behind a reverse proxy, set `PLOTGRES_TRUSTED_PROXIES`. Otherwise everyone shares the proxy's address, and one attacker can block sign-in for all.
@@ -206,8 +208,9 @@ Never use `now()` or `random()` there. Changing existing data can break tests th
 ## Web app
 
 - `SessionGate` shows the setup or the sign-in in place of the page, without another address. When a session ends, it asks for the password in a dialog, so the page behind it keeps its state. Pages get the user and the API client from `useSession`. The client belongs to that user: once someone else signs in at the same browser, the server refuses its requests and the page changes to the new user.
-- Load something with `useResource` and show it with `ResourceView`, which has the loading and error states. There is no cache and no state library: what the server says is loaded again when a page opens. It is also loaded again when the role changes, and after a change to a lower one the old answer is not shown meanwhile. An answer of 403 or 404 also removes it.
-- People go on working while a request runs. What an answer does when it arrives goes through `app/late.ts`: `useLatest` tells whether it still counts, `settle` keeps the fields that were changed meanwhile, and `usePageNavigate` does not move someone who already left. A form that is left after saving puts its fields in `FormFields`, which cannot be edited while it saves.
+- `/choose-password` is outside of `SessionGate`, because a link to choose a password must work whoever is signed in at that browser. Its requests name no user.
+- Load something with `useResource` and show it with `ResourceView`, which has the loading and error states. There is no cache and no state library: what the server says is loaded again when a page opens. It is also loaded again when the role changes, and after a change to a lower one the old answer is not shown meanwhile. An answer of 403 or 404 also removes it. If a change is refused like that, pass the error to `fail`, so that nothing about a person stays on the screen of someone who may not see it any more.
+- People go on working while a request runs. What an answer does when it arrives goes through `app/late.ts`: `useLatest` tells whether it still counts, `settle` keeps the fields that were changed meanwhile, `holdFocus` does not take the focus from someone who went on, and `usePageNavigate` does not move someone who already left. A form that is left after saving puts its fields in `FormFields`, which cannot be edited while it saves.
 - Every result of a query carries what it is about: the connection, the SQL or the version of the question, and the values. For a saved question the server says which version ran. If it is newer than what the page has, the page loads the question again and shows the rows with it. Only `runs/answer.ts` compares that with what is on the screen. Rows of earlier SQL or values are marked. Those of another connection, or of another version in a card, are not shown.
 - Unsaved SQL and unsaved changes of a dashboard stay in the session storage of the tab, see `useKeepDraft` and `session/drafts.ts`. They are removed on saving, on discarding and on signing out. If the question or the dashboard was deleted or may not be changed any more, `UnsavedSql` and `UnsavedDashboard` offer them as a new one. If the browser cannot store them, a message says so and they stay in memory until the tab is reloaded. Dashboards and other forms also ask before they are left with `useUnsavedChanges`.
 - Hide what the role or the access level does not allow, but only as a courtesy: the server decides.

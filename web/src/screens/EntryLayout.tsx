@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 
 import { Logo } from "../shell/Logo";
 import styles from "./EntryLayout.module.css";
@@ -6,18 +6,26 @@ import styles from "./EntryLayout.module.css";
 interface EntryLayoutProps {
   title: string;
   description?: ReactNode;
+  /** Moves the focus to the title, when this replaces what had it. */
+  focusTitle?: boolean;
   children: ReactNode;
 }
 
 /** The frame of screens before signing in: the content stands where two axes meet. */
-export function EntryLayout({ title, description, children }: EntryLayoutProps) {
+export function EntryLayout({ title, description, focusTitle = false, children }: EntryLayoutProps) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (focusTitle) {
+      heading.current?.focus();
+    }
+  }, [focusTitle, title]);
   return (
     <div className={styles.page}>
       <header className={styles.header}>
         <Logo size={28} />
       </header>
       <main className={styles.main}>
-        <h1>{title}</h1>
+        <h1 ref={heading} tabIndex={focusTitle ? -1 : undefined}>{title}</h1>
         {description !== undefined && <p className={styles.description}>{description}</p>}
         {children}
       </main>

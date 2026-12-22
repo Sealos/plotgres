@@ -1,0 +1,35 @@
+.email {
+  display: block;
+  color: var(--color-text-muted);
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+/* Under the name, where the column of the table has no room. */
+.phoneRole {
+  display: block;
+  color: var(--color-text-muted);
+  font-weight: 400;
+}
+
+@media (width >= 48rem) {
+  .phoneRole {
+    display: none;
+  }
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.access {
+  display: grid;
+  gap: var(--space-4);
+  max-width: 60rem;
+}
+
+.access:focus {
+  outline: none;
+}

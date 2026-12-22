@@ -118,11 +118,15 @@ func TestManageUsers(t *testing.T) {
 		t.Fatalf("users = %v", users)
 	}
 	listed := users[1].(object)
-	if listed["id"] != id || listed["email"] != "user@example.com" || listed["role"] != "viewer" || listed["active"] != true || len(listed) != 6 {
+	if listed["id"] != id || listed["email"] != "user@example.com" || listed["role"] != "viewer" || listed["active"] != true || len(listed) != 8 ||
+		listed["has_password"] != true || listed["last_sign_in_at"] != nil {
 		t.Errorf("user = %v", listed)
 	}
 
 	user := a.signedIn("user@example.com", passwordOf("User@Example.com"))
+	if listed := admin.send("GET", "/api/users", nil).decode()["users"].([]any)[1].(object); listed["last_sign_in_at"] == nil {
+		t.Errorf("no sign-in is recorded: %v", listed)
+	}
 	user.send("GET", "/api/test/editor", nil).want(http.StatusForbidden)
 	admin.send("PATCH", path, object{"role": "editor"}).want(http.StatusOK)
 	user.send("GET", "/api/test/editor", nil).want(http.StatusNoContent)
@@ -131,6 +135,15 @@ func TestManageUsers(t *testing.T) {
 	if changed["name"] != "New name" || changed["role"] != "editor" || changed["active"] != true {
 		t.Errorf("changed = %v", changed)
 	}
+
+	admin.send("PATCH", path, object{"email": " Other@Example.com "}).want(http.StatusOK)
+	a.client().signIn("user@example.com", passwordOf("User@Example.com")).want(http.StatusUnauthorized)
+	a.client().signIn("other@example.com", passwordOf("User@Example.com")).want(http.StatusOK)
+	admin.send("PATCH", path, object{"email": "user@example.com"}).want(http.StatusOK)
+
+	admin.send("DELETE", path+"/sessions", nil).want(http.StatusNoContent)
+	user.send("GET", "/api/account", nil).want(http.StatusUnauthorized)
+	user.signIn("user@example.com", passwordOf("User@Example.com")).want(http.StatusOK)
 
 	admin.send("PUT", path+"/password", object{"password": "set by the administrator"}).want(http.StatusNoContent)
 	user.send("GET", "/api/account", nil).want(http.StatusUnauthorized)
@@ -178,7 +191,11 @@ func TestInvalidUserChanges(t *testing.T) {
 		{"POST", "/api/users", valid("admin", true), http.StatusBadRequest, "invalid_json"},
 		{"PATCH", "/api/users/" + id, object{"role": "owner"}, invalid, "invalid_role"},
 		{"PATCH", "/api/users/" + id, object{"name": ""}, invalid, "invalid_name"},
-		{"PATCH", "/api/users/" + id, object{"email": "x@example.com"}, http.StatusBadRequest, "invalid_json"},
+		{"PATCH", "/api/users/" + id, object{"email": "x"}, invalid, "invalid_email"},
+		{"PATCH", "/api/users/" + id, object{"email": strings.ToUpper(adminEmail)}, http.StatusConflict, "email_taken"},
+		{"PATCH", "/api/users/" + id, object{"password": adminPassword}, http.StatusBadRequest, "invalid_json"},
+		{"DELETE", "/api/users/00000000-0000-0000-0000-000000000000/sessions", nil, http.StatusNotFound, "not_found"},
+		{"POST", "/api/users/00000000-0000-0000-0000-000000000000/password-link", object{"has_password": true}, http.StatusNotFound, "not_found"},
 		{"PUT", "/api/users/" + id + "/password", object{"password": "short"}, invalid, "invalid_password"},
 		{"PATCH", "/api/users/00000000-0000-0000-0000-000000000000", object{"name": "x"}, http.StatusNotFound, "not_found"},
 		{"PATCH", "/api/users/nonsense", object{"name": "x"}, http.StatusNotFound, "not_found"},
@@ -266,6 +283,7 @@ func TestAdministratorsChangeTheirOwnPasswordAsEveryoneElse(t *testing.T) {
 	admin := a.administrator()
 	id := admin.send("GET", "/api/account", nil).decode()["id"].(string)
 	for _, form := range []string{id, strings.ToUpper(id)} {
+		admin.send("POST", "/api/users/"+form+"/password-link", object{"has_password": true}).wantError(http.StatusForbidden, "own_password")
 		w := admin.send("PUT", "/api/users/"+form+"/password", object{"password": "a different password"})
 		w.wantError(http.StatusForbidden, "own_password")
 		if !strings.Contains(w.Body.String(), "/api/account/password") {
@@ -360,6 +378,7 @@ func TestConstraintsRefuseInvalidRows(t *testing.T) {
 		"empty name":       insertUser + "('b@example.com', '', 'viewer', '$argon2id$')",
 		"unknown role":     insertUser + "('b@example.com', 'B', 'owner', '$argon2id$')",
 		"plain password":   insertUser + "('b@example.com', 'B', 'viewer', 'password')",
+		"plain link":       "INSERT INTO plotgres.password_links (user_id, token_hash, expires_at) SELECT id, 'token', now() FROM plotgres.users",
 		"plain token":      "INSERT INTO plotgres.sessions (token_hash, user_id, expires_at) SELECT 'token', id, now() + interval '1 day' FROM plotgres.users",
 		"second settings":  "INSERT INTO plotgres.instance_settings DEFAULT VALUES",
 		"other settings":   "INSERT INTO plotgres.instance_settings (singleton) VALUES (false)",

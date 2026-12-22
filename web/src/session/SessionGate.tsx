@@ -7,6 +7,7 @@ import { type ApiError } from "../api/errors";
 import { toApiError, toFormErrors } from "../api/failures";
 import type { Account } from "../api/types";
 import { useLatest } from "../app/late";
+import { isLowerRole } from "../shell/navigation";
 import { SetupScreen } from "../screens/SetupScreen";
 import { SignInForm, SignInScreen, type SignInValues } from "../screens/SignInScreen";
 import { Button, Dialog, ErrorState, type FormErrors, LoadingState, useToast } from "../ui";
@@ -72,7 +73,8 @@ export function SessionGate({ children }: { children: ReactNode }) {
             return before;
           }
           const { user } = before;
-          const same = current.id === user.id && current.role === user.role && current.name === user.name;
+          const same =
+            current.id === user.id && current.role === user.role && current.name === user.name && current.email === user.email;
           if (same && !before.ended) {
             return before;
           }
@@ -153,6 +155,22 @@ export function SessionGate({ children }: { children: ReactNode }) {
     await navigate("/", { replace: true });
   }, [api, checks, navigate, toast]);
 
+  const userChanged = useCallback(({ id, email, name, role }: Account) => {
+    if (id !== userId) {
+      return;
+    }
+    // A check that still runs can have been answered before the change.
+    checks.stop();
+    setStatus((current) => {
+      if (current.state !== "signed-in" || current.user.id !== id) {
+        return current;
+      }
+      // The answer can be older than a check that found a lower role. Nobody can raise their own.
+      const known = isLowerRole(current.user.role, role) ? current.user.role : role;
+      return { ...current, user: { id, email, name, role: known } };
+    });
+  }, [checks, userId]);
+
   const renewals = status.state === "signed-in" ? status.renewals : 0;
   useEffect(() => {
     if (userId === undefined) {
@@ -164,8 +182,8 @@ export function SessionGate({ children }: { children: ReactNode }) {
 
   const ended = status.state === "signed-in" && status.ended;
   const session = useMemo<Session | undefined>(
-    () => user && { user, api, renewals, ended, signOut },
-    [user, api, renewals, ended, signOut],
+    () => user && { user, api, renewals, ended, signOut, userChanged },
+    [user, api, renewals, ended, signOut, userChanged],
   );
 
   const authenticate = async (path: string, values: object) => {

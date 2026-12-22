@@ -526,6 +526,9 @@ func TestPasswordChangesAreThrottled(t *testing.T) {
 func TestSignInDuringARevocation(t *testing.T) {
 	t.Parallel()
 	changes := map[string]func(admin *client, id string) response{
+		"reset": func(admin *client, id string) response {
+			return admin.send("POST", "/api/users/"+id+"/password-link", object{"has_password": true})
+		},
 		"password": func(admin *client, id string) response {
 			return admin.send("PUT", "/api/users/"+id+"/password", object{"password": "a different password"})
 		},
@@ -566,6 +569,7 @@ func TestSignInDuringARevocation(t *testing.T) {
 
 			// The other order: the session is created but not yet committed.
 			admin.send("PATCH", "/api/users/"+id, object{"active": true}).want(http.StatusOK)
+			admin.send("PUT", "/api/users/"+id+"/password", object{"password": passwordOf("user@example.com")}).want(http.StatusNoContent)
 			var hash string
 			if err := a.db.QueryRow(t.Context(), "SELECT password_hash FROM plotgres.users WHERE id = $1", id).Scan(&hash); err != nil {
 				t.Fatal(err)
@@ -676,6 +680,13 @@ func TestSecurityEventsAreLoggedWithoutSecrets(t *testing.T) {
 	a.client().signIn(adminEmail, "secret-password").want(http.StatusUnauthorized)
 	c.send("PATCH", "/api/users/"+id, object{"role": "editor"}).want(http.StatusOK)
 	c.send("PUT", "/api/users/"+id+"/password", object{"password": "secret-password"}).want(http.StatusNoContent)
+	link := c.send("POST", "/api/users/"+id+"/password-link", object{"has_password": true}).want(http.StatusCreated).decode()["token"].(string)
+	c.send("POST", "/api/password-link", object{"token": "secret-guess", "password": "secret-password"}).want(http.StatusForbidden)
+	c.send("POST", "/api/password-link/check", object{"token": link}).want(http.StatusOK)
+	c.send("POST", "/api/password-link", object{"token": link, "password": "secret-password"}).want(http.StatusNoContent)
+	c.send("DELETE", "/api/users/"+id+"/sessions", nil).want(http.StatusNoContent)
+	c.send("PATCH", "/api/account", object{"name": "secret-name"}).want(http.StatusOK)
+	c.send("DELETE", "/api/account/sessions", nil).want(http.StatusNoContent)
 	c.send("PUT", "/api/account/password", object{"current_password": "secret-wrong", "new_password": "secret-password"}).want(http.StatusForbidden)
 	c.send("PUT", "/api/account/password", object{"current_password": adminPassword, "new_password": "secret-password"}).want(http.StatusNoContent)
 	self := c.send("GET", "/api/account", nil).decode()["id"].(string)
@@ -687,13 +698,15 @@ func TestSecurityEventsAreLoggedWithoutSecrets(t *testing.T) {
 	for _, event := range []string{
 		"setup refused: wrong token", "setup completed", "user created", "signed in", "access denied", "sign-in failed", "user updated",
 		"password set by an administrator", "password change refused: wrong current password", "password changed",
+		"password reset by an administrator", "password link refused", "password chosen with a link", "sessions ended by an administrator",
+		"account updated", "other sessions ended",
 		"removal of the last administrator refused", "signed out",
 	} {
 		if !strings.Contains(logs, `"msg":"`+event+`"`) {
 			t.Errorf("no event %q", event)
 		}
 	}
-	for _, secret := range []string{"secret-", "@example.com", token, session, adminPassword, passwordOf("user"), "argon2id"} {
+	for _, secret := range []string{"secret-", "@example.com", token, link, session, adminPassword, passwordOf("user"), "argon2id"} {
 		if strings.Contains(logs, secret) {
 			t.Errorf("the log contains %q", secret)
 		}

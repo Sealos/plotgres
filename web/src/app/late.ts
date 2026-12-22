@@ -52,6 +52,19 @@ export function usePageNavigate() {
   }, [navigate]);
 }
 
+/**
+ * Call it when a button is pressed that goes away once the answer arrives. What it returns
+ * then moves the focus, unless the person moved it meanwhile.
+ */
+export function holdFocus(): (to: HTMLElement | null) => void {
+  const pressed = document.activeElement;
+  return (to) => {
+    if (document.activeElement === pressed || document.activeElement === document.body) {
+      to?.focus();
+    }
+  };
+}
+
 /** What was stored replaces what was sent. Fields that somebody changed meanwhile stay. */
 export function settle<T extends object>(current: T, sent: T, stored: Partial<T>): T {
   const next = { ...current };

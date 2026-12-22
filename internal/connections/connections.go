@@ -38,11 +38,15 @@ type Service struct {
 	keys    *secret.Keyring
 	queries *query.Manager
 	tests   *testLimiter
+	// checkSession refuses a request whose session ended after it was accepted, once
+	// the transaction has locked its user.
+	checkSession func(tx pgx.Tx, r *http.Request) error
 }
 
 // New returns a Service. It tells queries when a connection changes.
-func New(db *pgxpool.Pool, logger *slog.Logger, keys *secret.Keyring, queries *query.Manager) *Service {
-	return &Service{db: db, logger: logger, keys: keys, queries: queries, tests: newTestLimiter()}
+func New(db *pgxpool.Pool, logger *slog.Logger, keys *secret.Keyring, queries *query.Manager,
+	checkSession func(tx pgx.Tx, r *http.Request) error) *Service {
+	return &Service{db: db, logger: logger, keys: keys, queries: queries, tests: newTestLimiter(), checkSession: checkSession}
 }
 
 // Routes returns the endpoints of this package.
@@ -58,6 +62,8 @@ func (s *Service) Routes() []server.Route {
 		{Method: http.MethodGet, Path: "/api/connections/{id}/grants", Access: server.Administrator, Handler: http.HandlerFunc(s.listGrants)},
 		{Method: http.MethodPut, Path: "/api/connections/{id}/grants/{user_id}", Access: server.Administrator, Handler: http.HandlerFunc(s.setGrant)},
 		{Method: http.MethodDelete, Path: "/api/connections/{id}/grants/{user_id}", Access: server.Administrator, Handler: http.HandlerFunc(s.deleteGrant)},
+		// The same from the other side: everything that one user may use.
+		{Method: http.MethodGet, Path: "/api/users/{id}/connections", Access: server.Administrator, Handler: http.HandlerFunc(s.listOfUser)},
 	}
 }
 
@@ -338,6 +344,21 @@ func (s *Service) get(w http.ResponseWriter, r *http.Request) {
 	server.WriteJSON(w, http.StatusOK, describe(user, c, level))
 }
 
+// asAdministrator runs a change, unless the user lost the role or the session after
+// the request was accepted.
+func (s *Service) asAdministrator(r *http.Request, change func(tx pgx.Tx) error) error {
+	ctx := r.Context()
+	return store.InTx(ctx, s.db, func(tx pgx.Tx) error {
+		if err := access.RequireAdministrator(ctx, tx, server.CurrentUser(ctx)); err != nil {
+			return err
+		}
+		if err := s.checkSession(tx, r); err != nil {
+			return err
+		}
+		return change(tx)
+	})
+}
+
 func (s *Service) create(w http.ResponseWriter, r *http.Request) {
 	var in input
 	if !server.ReadJSON(w, r, &in) {
@@ -349,7 +370,7 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var created record
-	err := store.InTx(ctx, s.db, func(tx pgx.Tx) error {
+	err := s.asAdministrator(r, func(tx pgx.Tx) error {
 		// The password is encrypted with the identifier, so that comes first.
 		var id string
 		if err := tx.QueryRow(ctx, "SELECT gen_random_uuid()").Scan(&id); err != nil {
@@ -406,7 +427,7 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request) {
 		if err := s.validate(ctx, &in); err != nil {
 			return updated, err
 		}
-		err = store.InTx(ctx, s.db, func(tx pgx.Tx) error {
+		err = s.asAdministrator(r, func(tx pgx.Tx) error {
 			c, err := find(ctx, tx, id, "FOR UPDATE")
 			if err != nil {
 				return err
@@ -470,7 +491,7 @@ func (s *Service) delete(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	id, err := access.PathID(r, "id")
 	if err == nil {
-		err = store.InTx(ctx, s.db, func(tx pgx.Tx) error {
+		err = s.asAdministrator(r, func(tx pgx.Tx) error {
 			// The lock keeps new questions out until the end.
 			if _, err := find(ctx, tx, id, "FOR UPDATE"); err != nil {
 				return err

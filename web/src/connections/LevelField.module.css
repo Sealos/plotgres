@@ -1,0 +1,15 @@
+.level {
+  min-height: var(--control-height);
+  max-width: 100%;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  font-size: var(--text-control);
+}
+
+.change {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}

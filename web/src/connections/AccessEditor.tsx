@@ -1,51 +1,30 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 
-import { describeError } from "../api/failures";
 import type { AccessLevel, ConnectionDetails, Grant, UserAccount } from "../api/types";
 import { useResource } from "../api/useResource";
 import { ResourceView } from "../app/ResourceView";
-import { accessLevels } from "../screens/ConnectionForm";
-import { useSession } from "../session/session";
-import type { Role } from "../shell/navigation";
 import { roleNames } from "../shell/navigation";
-import { Button, EmptyState, ListTable, Select, textOf, useToast } from "../ui";
-import { accessNames } from "./access";
+import { Button, EmptyState, FormFields, ListTable, Select, textOf } from "../ui";
+import { accessNames, levelsFor } from "./access";
 import styles from "./AccessEditor.module.css";
-
-/** Viewers never get more than View, so nothing else is offered for them. */
-const levelsFor = (role: Role | undefined) =>
-  accessLevels
-    .filter(({ value }) => role !== "viewer" || value === "none" || value === "view")
-    .map(({ value }) => ({ value, label: accessNames[value] }));
+import { LevelField } from "./LevelField";
+import { useGrantChange } from "./useGrantChange";
 
 /** Who may do what with a connection, beside its default. */
 export function AccessEditor({ connection }: { connection: ConnectionDetails }) {
-  const { api } = useSession();
-  const toast = useToast();
-  const path = `/api/connections/${connection.id}/grants`;
-  const grants = useResource<{ grants: readonly Grant[] }>(path);
+  const grants = useResource<{ grants: readonly Grant[] }>(`/api/connections/${connection.id}/grants`);
   const users = useResource<{ users: readonly UserAccount[] }>("/api/users");
   const [chosen, setChosen] = useState("");
-  const [pending, setPending] = useState(false);
-  const region = useRef<HTMLDivElement>(null);
+  const { pending, region, change: changeGrant } = useGrantChange(grants.reload);
 
   async function change(userId: string, name: string, access: AccessLevel | undefined) {
-    setPending(true);
-    try {
-      await api.request(
-        `${path}/${userId}`,
-        access === undefined ? { method: "DELETE" } : { method: "PUT", body: { access } },
-      );
-      toast("success", access === undefined ? `${name} has the default access again.` : `${name} now has the access ${accessNames[access]}.`);
-      setChosen("");
-    } catch (error) {
-      toast("error", `The access was not changed. ${describeError(error)}`);
-    } finally {
-      setPending(false);
-      grants.reload();
-      // The button that was pressed goes away with the change.
-      region.current?.focus();
+    const success = access === undefined ? `${name} has the default access again.` : `${name} now has the access ${accessNames[access]}.`;
+    const saved = await changeGrant(connection.id, userId, access, success);
+    if (saved) {
+      // Someone else can be chosen by now.
+      setChosen((current) => (current === userId ? "" : current));
     }
+    return saved;
   }
 
   return (
@@ -88,7 +67,9 @@ export function AccessEditor({ connection }: { connection: ConnectionDetails }) 
                       })),
                     ]}
                   />
-                  <Select key={selected?.role} name="access" label="Access" defaultValue="view" options={levelsFor(selected?.role)} />
+                  <FormFields saving={pending}>
+                    <Select key={selected?.role} name="access" label="Access" defaultValue="view" options={levelsFor(selected?.role)} />
+                  </FormFields>
                   <Button type="submit" pending={pending} aria-disabled={selected === undefined}>Give access</Button>
                 </form>
               )}
@@ -104,12 +85,13 @@ export function AccessEditor({ connection }: { connection: ConnectionDetails }) 
                     { header: "Role", cell: ({ role }) => roleNames[role], wideOnly: true },
                     {
                       header: "Access",
-                      cell: (grant) => (
+                      cell: ({ user_id, name, role, access }) => (
                         <LevelField
-                          key={grant.access}
-                          grant={grant}
+                          label={`access of ${name}`}
+                          value={access}
+                          options={levelsFor(role, access)}
                           pending={pending}
-                          onChange={(access) => { void change(grant.user_id, grant.name, access); }}
+                          onChange={(chosen) => change(user_id, name, chosen)}
                         />
                       ),
                     },
@@ -134,38 +116,5 @@ export function AccessEditor({ connection }: { connection: ConnectionDetails }) 
         }}
       </ResourceView>
     </div>
-  );
-}
-
-/** Nothing changes until it is applied: the arrow keys alone already choose another level. */
-function LevelField({
-  grant: { name, role, access },
-  pending,
-  onChange,
-}: {
-  grant: Grant;
-  pending: boolean;
-  onChange: (access: AccessLevel) => void;
-}) {
-  const [chosen, setChosen] = useState(access);
-  return (
-    <span className={styles.change}>
-      <select
-        aria-label={`Access of ${name}`}
-        className={styles.level}
-        value={chosen}
-        onChange={(event) => { setChosen(event.target.value as AccessLevel); }}
-      >
-        {/* A grant from before the user became a viewer can be higher. */}
-        {accessLevels
-          .filter(({ value }) => value === access || levelsFor(role).some((level) => level.value === value))
-          .map(({ value }) => <option key={value} value={value}>{accessNames[value]}</option>)}
-      </select>
-      {chosen !== access && (
-        <Button pending={pending} aria-label={`Change the access of ${name}`} onClick={() => { onChange(chosen); }}>
-          Change
-        </Button>
-      )}
-    </span>
   );
 }
