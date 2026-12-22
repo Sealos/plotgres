@@ -82,7 +82,8 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) {
 	}{found})
 }
 
-// open returns a dashboard as this user may see it.
+// open returns a dashboard as this user may see it. tx must be a snapshot, or have
+// locked the dashboard and its questions.
 func open(ctx context.Context, tx pgx.Tx, user server.User, id string) (body, error) {
 	found, err := selectSummaries(ctx, tx, &id)
 	if err != nil {
@@ -195,6 +196,9 @@ func (s *Service) save(w http.ResponseWriter, r *http.Request, status int, event
 				return err
 			}
 			if err := writeCards(ctx, tx, user, id, in.Cards); err != nil {
+				return err
+			}
+			if err := lockQuestions(ctx, tx, id); err != nil {
 				return err
 			}
 			saved, err = open(ctx, tx, user, id)

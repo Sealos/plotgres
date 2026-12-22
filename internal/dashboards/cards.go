@@ -102,7 +102,6 @@ func show(ctx context.Context, tx pgx.Tx, user server.User, cards []card) ([]car
 				b.Status = statusNoAccess
 				if q, ok := found[*c.QuestionID]; ok && levels.Of(q.Connection.ID).Allows(access.View) {
 					q = q.For(levels.Of(q.Connection.ID))
-					q.SQL = nil // Nothing on a dashboard needs it.
 					b.Status, b.Question = statusReady, &q
 				}
 			}
@@ -229,6 +228,20 @@ func writeCards(ctx context.Context, tx pgx.Tx, user server.User, dashboardID st
 	}
 	if err := tx.SendBatch(ctx, batch).Close(); err != nil {
 		return fmt.Errorf("write cards: %w", err)
+	}
+	return nil
+}
+
+// lockQuestions keeps the questions of a dashboard as they are until the end of
+// the transaction. Each statement sees what was committed before it, so without
+// this the parts of a question could come from different versions.
+func lockQuestions(ctx context.Context, tx pgx.Tx, dashboardID string) error {
+	_, err := tx.Exec(ctx, `
+		SELECT FROM plotgres.questions
+		WHERE id IN (SELECT question_id FROM plotgres.cards WHERE dashboard_id = $1)
+		ORDER BY id FOR SHARE`, dashboardID)
+	if err != nil {
+		return fmt.Errorf("lock questions: %w", err)
 	}
 	return nil
 }

@@ -238,3 +238,52 @@ func TestInvalidDashboards(t *testing.T) {
 		t.Errorf("afterwards: %v", got)
 	}
 }
+
+// The answer to a saved dashboard has each question as it was at one moment.
+func TestSavedDashboardShowsOneVersion(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	parameter := func(label string) []object {
+		return []object{{"name": "p", "label": label, "type": "text", "default_value": nil, "required": false}}
+	}
+	question := a.question(a.connection(), "SELECT 1", "name", "Old", "parameters", parameter("Old"))
+	dashboard := a.dashboard(cardFor(question))
+	card := cardsOf(dashboard)[0]
+	change := object{"name": "Dashboard", "version": 1, "cards": []object{{"id": card["id"], "x": 0, "y": 0, "width": 1, "height": 1}}}
+
+	// Reading the parameters has to wait, after the question itself was read.
+	tx, err := a.metadata.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec := func(sql string, args ...any) error { _, err := tx.Exec(t.Context(), sql, args...); return err }
+	if err := exec("LOCK TABLE plotgres.question_parameters IN ACCESS EXCLUSIVE MODE"); err != nil {
+		t.Fatal(err)
+	}
+	saved := make(chan answer)
+	go func() {
+		saved <- a.admin.send("PUT", "/api/dashboards/"+dashboard["id"].(string), change)
+	}()
+	a.await("the wait for the parameters", func() bool {
+		return scan[bool](t, a.data, `SELECT EXISTS (SELECT FROM pg_stat_activity
+			WHERE datname = $1 AND wait_event_type = 'Lock' AND query LIKE '%question_parameters%')`, a.metadata.Config().Database)
+	})
+	// Someone saves the question now. It must have to wait.
+	err = exec("SET LOCAL lock_timeout = '300ms'")
+	if err == nil {
+		err = exec("UPDATE plotgres.questions SET name = 'New', version = 2 WHERE id = $1", question)
+	}
+	if err == nil {
+		err = exec("UPDATE plotgres.question_parameters SET label = 'New' WHERE question_id = $1", question)
+	}
+	if err == nil {
+		err = tx.Commit(t.Context())
+	} else {
+		_ = tx.Rollback(t.Context())
+	}
+	t.Logf("the other change: %v", err)
+	shown := cardsOf((<-saved).want(http.StatusOK).decode())[0]["question"].(object)
+	if label := shown["parameters"].([]any)[0].(object)["label"]; shown["name"] != label {
+		t.Errorf("the question is %q and its parameter %q", shown["name"], label)
+	}
+}
