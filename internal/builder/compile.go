@@ -95,6 +95,9 @@ func Compile(c *catalog.Catalog, d Definition) (*Query, error) {
 	b := &compiler{catalog: c, definition: d, relations: map[string]relation{}, parameters: map[string]ParameterType{}}
 	b.checkParameters()
 	from := b.from()
+	if len(d.Joins) > maxJoins || len(d.Parameters) > maxParameters {
+		return nil, b.errors // What refers to them would seem to be wrong too.
+	}
 	query := &Query{parameters: map[string]bool{}}
 	for name := range b.parameters {
 		query.parameters[name] = true

@@ -331,6 +331,15 @@ func TestInvalidDefinitions(t *testing.T) {
 		"parameter name": {func(d *Definition) {
 			d.Parameters = []Parameter{{"a}}", ParameterText}, {"b", ParameterText}, {"b", ParameterText}, {"c", "money"}}
 		}, "parameters[0].name parameters[2].name parameters[3].type"},
+		"too many joins in use": {func(d *Definition) {
+			d.Joins = slices.Repeat([]Join{withCustomer}, 11)
+			d.Columns = append(d.Columns, Column{Field: field("customers", "name")})
+			d.Filters = []Filter{{Field: field("customers", "name"), Operator: IsEmpty}}
+		}, "joins"},
+		"too many parameters in use": {func(d *Definition) {
+			d.Parameters = slices.Repeat([]Parameter{{"p", ParameterText}}, 51)
+			d.Filters = []Filter{{Field: field("orders", "state"), Operator: Equals, Parameter: "p"}}
+		}, "parameters"},
 		"sort":            {func(d *Definition) { d.Sorts = []Sort{{Column: 1}, {Column: -1}} }, "sorts[0].column sorts[1].column"},
 		"sort twice":      {func(d *Definition) { d.Sorts = []Sort{{Column: 0}, {Column: 0}} }, "sorts[1].column"},
 		"sort by a point": {func(d *Definition) { d.Columns[0] = Column{Field: field("orders", "spot")}; d.Sorts = []Sort{{}} }, "sorts[0].column"},
