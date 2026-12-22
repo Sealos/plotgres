@@ -25,7 +25,7 @@ This starts PostgreSQL, the server and the web app. Open http://localhost:5173. 
 | `make e2e` | Runs the browser tests in a new environment |
 | `make smoke-test` | Builds the container image and tests it against a fresh PostgreSQL |
 | `make site` | Builds the public website. See [Website](#website) |
-| `make site-check` | Builds the website and checks its links, anchors, examples and settings, and that it loads nothing from other hosts |
+| `make site-check` | Builds the website and checks its links, anchors, examples and settings, and that it loads nothing from other hosts. Needs Docker Compose for its examples |
 | `make db-down` | Stops the development PostgreSQL and keeps its data |
 | `make clean` | Removes build output and every development container, volume and cache |
 
@@ -203,9 +203,10 @@ The public website, <https://sealos.github.io/plotgres/>, is built from `website
 - Link to other files with relative paths, also to source files: `[config.go](../internal/config/config.go)`. The build fails if the file does not exist.
 - Mermaid diagrams are drawn during the build. An `accTitle:` line describes the diagram to people who cannot see it. Flowcharts, state, sequence, class and entity relationship diagrams work.
 - Add new pages to `website/sidebar.ts`. The build fails if one is missing. Files in `docs/adr` are added by themselves.
+- Give each code block its language. `make site-check` parses `sh`, `yaml` and `json`. Write "Save this as `compose.yaml`" before a Compose file: `docker compose config` then checks it, and an override together with the file that it extends.
 - The website allows no request to other hosts: no remote fonts, images or scripts.
 
-`make site-dev` shows the website at http://localhost:5200/plotgres/ and follows your changes. Only its search needs a full build. Every pull request that changes the website or what it shows runs `make site-check`. A push to `master` publishes it.
+`make site-dev` shows the website at http://localhost:5200/plotgres/ and follows your changes. Only its search needs a full build. Every pull request runs `make site-check`, because renaming any file can break a link. A push to `master` that changes the website or what it shows publishes it.
 
 To take the screenshots again after the interface changed, run `make dev`, then `node scripts/images.ts` in `website`. It needs Google Chrome.
 

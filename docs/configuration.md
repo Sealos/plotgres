@@ -1,6 +1,6 @@
 # Configuration
 
-Plotgres reads its settings from environment variables when it starts. There is no configuration file. After a change, create the container again: a restart alone keeps the old values. With Compose, `docker compose up --detach` does this.
+Plotgres reads its settings from environment variables when it starts. There is no configuration file. After a change, create the container again: a restart alone keeps the old values. With Compose, `docker compose up --detach` does this. With `docker run`, remove the container with `docker rm --force plotgres` and [start it again](installation.md#with-a-postgresql-you-already-have). It holds no data.
 
 Two settings are required: the address of its database and the encryption key. If a value is missing or wrong, Plotgres does not start. The log then lists every problem at once, and never shows a secret.
 
@@ -29,7 +29,13 @@ These are all the settings that exist today. "No effect yet" means that Plotgres
 postgres://user:password@host:5432/database?sslmode=verify-full
 ```
 
-Special characters in the password must be percent-encoded: `@` becomes `%40`, and `/` becomes `%2F`. A password from `openssl rand -hex 24` has none.
+Special characters in the password must be percent-encoded: `@` becomes `%40`, and `%` becomes `%25`. A password from `openssl rand -hex 24` has none. For any other, this command does it. Start it, type or paste the password, and press Enter:
+
+```sh
+head -n 1 | tr -d '\n' | od -An -v -tx1 | tr -d ' \n' | sed 's/../%&/g'; echo
+```
+
+It encodes every character, which is longer than necessary but always right. The password does not get into the history of your shell.
 
 `sslmode` decides how the connection is protected:
 
@@ -53,7 +59,7 @@ The key will protect the passwords of the databases that you connect. [Security]
 
 Plotgres assumes that people open it with HTTPS. Then `PLOTGRES_PUBLIC_URL` is optional. You need it in two cases:
 
-- **You use plain HTTP**, for example `http://localhost:8080` for a test. Without the setting, signing in fails with an explanation, because browsers do not send a protected cookie over plain HTTP.
+- **You use plain HTTP**, for example `http://localhost:8080` for a test. [When you add a proxy](reverse-proxy.md), change it to the `https://` address: with an `http://` address the session cookie is not protected. Without the setting, signing in fails with an explanation, because browsers do not send a protected cookie over plain HTTP.
 - **A reverse proxy changes the `Host` header.** Without the setting, Plotgres can take requests of its own page for requests of another site and refuse them. Current browsers send another header that prevents this. Older ones do not.
 
 The address must not have a path. Plotgres cannot run below a path such as `https://example.com/plotgres`.
