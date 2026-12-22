@@ -1,0 +1,95 @@
+//go:build integration
+
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/Sealos/plotgres/internal/testdb"
+)
+
+func environment(databaseURL string) func(string) string {
+	values := map[string]string{
+		"DATABASE_URL":            databaseURL,
+		"PLOTGRES_ENCRYPTION_KEY": base64.StdEncoding.EncodeToString(make([]byte, 32)),
+		"PLOTGRES_LISTEN_ADDRESS": "127.0.0.1:18080",
+	}
+	return func(name string) string { return values[name] }
+}
+
+// Starting the whole program also proves that every registered route declares an
+// access policy, because the server refuses to start otherwise.
+func TestServerLifecycle(t *testing.T) {
+	databaseURL := testdb.New(t)
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+
+	logs, logWriter := io.Pipe()
+	stopped := make(chan error, 1)
+	go func() {
+		err := run(ctx, nil, environment(databaseURL), logWriter)
+		_ = logWriter.Close()
+		stopped <- err
+	}()
+
+	var address string
+	scanner := bufio.NewScanner(logs)
+	for address == "" && scanner.Scan() {
+		var entry struct{ Address string }
+		if err := json.Unmarshal(scanner.Bytes(), &entry); err != nil {
+			t.Fatalf("log line %q: %v", scanner.Text(), err)
+		}
+		address = entry.Address
+	}
+	if address == "" {
+		t.Fatalf("the server did not start: %v", <-stopped)
+	}
+	go func() { _, _ = io.Copy(io.Discard, logs) }()
+
+	status := func(path string) int {
+		t.Helper()
+		r, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+address+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = response.Body.Close()
+		return response.StatusCode
+	}
+	if got := status("/readyz"); got != http.StatusOK {
+		t.Errorf("/readyz = %d", got)
+	}
+
+	testdb.Drop(t, databaseURL)
+	if got := status("/readyz"); got != http.StatusServiceUnavailable {
+		t.Errorf("/readyz = %d without the database", got)
+	}
+	if got := status("/healthz"); got != http.StatusOK {
+		t.Errorf("/healthz = %d without the database", got)
+	}
+
+	stop()
+	if err := <-stopped; err != nil {
+		t.Errorf("shutdown: %v", err)
+	}
+}
+
+func TestUnreachableDatabaseStopsStartup(t *testing.T) {
+	err := run(t.Context(), nil, environment("postgres://plotgres:hunter2@127.0.0.1:1/plotgres"), io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "connect to the metadata database") {
+		t.Errorf("error = %v", err)
+	}
+	if err != nil && strings.Contains(err.Error(), "hunter2") {
+		t.Error("the error reveals the password")
+	}
+}

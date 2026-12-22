@@ -1,0 +1,59 @@
+package main
+
+import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestInvalidConfigurationStopsStartup(t *testing.T) {
+	err := run(t.Context(), nil, func(string) string { return "" }, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "DATABASE_URL is required") {
+		t.Errorf("error = %v", err)
+	}
+}
+
+func TestUnknownCommandShowsUsage(t *testing.T) {
+	err := run(t.Context(), []string{"migrate"}, func(string) string { return "" }, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "usage:") {
+		t.Errorf("error = %v", err)
+	}
+}
+
+func TestHealthcheck(t *testing.T) {
+	status := http.StatusOK
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }))
+	address := strings.TrimPrefix(server.URL, "http://")
+	check := func() error {
+		return run(t.Context(), []string{"healthcheck"}, func(string) string { return address }, io.Discard)
+	}
+
+	if err := check(); err != nil {
+		t.Errorf("healthy server: %v", err)
+	}
+	status = http.StatusInternalServerError
+	if err := check(); err == nil {
+		t.Error("no error from a failing server")
+	}
+	server.Close()
+	if err := check(); err == nil {
+		t.Error("no error without a server")
+	}
+}
+
+func TestLocalAddress(t *testing.T) {
+	tests := map[string]string{
+		":8080":          "127.0.0.1:8080",
+		"0.0.0.0:8080":   "127.0.0.1:8080",
+		"[::]:8080":      "[::1]:8080",
+		"10.0.0.5:8080":  "10.0.0.5:8080",
+		"localhost:8080": "localhost:8080",
+	}
+	for listen, want := range tests {
+		if got := localAddress(listen); got != want {
+			t.Errorf("localAddress(%q) = %q, want %q", listen, got, want)
+		}
+	}
+}
