@@ -448,3 +448,25 @@ func TestBuilderReadsWithTheIdentityOfThePerson(t *testing.T) {
 		t.Errorf("without an identity: %s", got)
 	}
 }
+
+// A column can become one with a time while the schema in memory still says date. A day
+// must then still be the whole day.
+func TestDateThatBecameATimestamp(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	id := a.connection()
+	a.execData("CREATE TABLE visits (at date); INSERT INTO visits VALUES ('2026-01-30'), ('2026-01-31'), ('2026-02-01'); GRANT SELECT ON visits TO " + a.reader)
+	question := builtOn(id, object{
+		"source":  object{"alias": "visits", "schema": "public", "table": "visits"},
+		"columns": []object{{"aggregate": "count"}},
+		"filters": []object{column("visits", "at", "operator", "less_or_equal", "operands", []string{"2026-01-31"})},
+	})
+	run := "/api/questions/" + a.admin.send("POST", "/api/questions", question).want(http.StatusCreated).id() + "/run"
+	if got := rowsOf(a.admin.runAt(run, object{})); got != "2" {
+		t.Fatalf("as a date: %s", got)
+	}
+	a.execData("ALTER TABLE visits ALTER at TYPE timestamptz; UPDATE visits SET at = at + interval '10 hours'")
+	if got := rowsOf(a.admin.runAt(run, object{})); got != "2" {
+		t.Errorf("as a timestamp: %s", got)
+	}
+}
