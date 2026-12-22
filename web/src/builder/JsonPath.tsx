@@ -28,6 +28,7 @@ function guessType({ types }: Pick<Key, "types">): JsonType {
 }
 
 const isObject = ({ types }: Pick<Key, "types">) => types.includes("object");
+const isList = ({ types }: Pick<Key, "types">) => types.includes("array");
 
 /** Chooses a value inside a JSON column, key by key, from what some of the rows have. */
 export function JsonPath({ field, onChange }: { field: Field; onChange: (changes: Pick<Field, "json_path" | "json_type">) => void }) {
@@ -35,8 +36,8 @@ export function JsonPath({ field, onChange }: { field: Field; onChange: (changes
   const { connectionId, definition } = useBuilding();
   const id = useId();
   const [typed, setTyped] = useState("");
-  /** Whether the last key was one that the database has. Otherwise only the person knows what is inside. */
-  const [wasSeen, setWasSeen] = useState(true);
+  /** The last key, if it was chosen here and some rows have it. Otherwise only the person knows what is inside. */
+  const [last, setLast] = useState<Key>();
   const [found, setFound] = useState<{ about: string; keys: readonly Key[] }>();
   const { json_path: path, json_type: type } = field;
   const use = [definition.source, ...definition.joins].find(({ alias }) => alias === field.alias);
@@ -68,11 +69,16 @@ export function JsonPath({ field, onChange }: { field: Field; onChange: (changes
 
   const add = (key: string) => {
     if (key !== "") {
-      setWasSeen(keys.some((known) => known.key === key));
-      onChange({ json_path: [...path, key], json_type: guessType(keys.find((known) => known.key === key) ?? { types: [] }) });
+      const seen = keys.find((known) => known.key === key);
+      setLast(seen);
+      onChange({ json_path: [...path, key], json_type: guessType(seen ?? { types: [] }) });
       setTyped("");
     }
   };
+
+  // Only some rows were looked at, so there can be keys that are not known. Nothing is inside of a number or a text.
+  const canGoOn = keys.length > 0 || last === undefined || isObject(last) || isList(last);
+  const nextLabel = keys.length > 0 ? "Or type its name" : last !== undefined && isList(last) ? "Position in the list, from 0" : "Value inside";
 
   return (
     <div className={styles.path}>
@@ -84,6 +90,7 @@ export function JsonPath({ field, onChange }: { field: Field; onChange: (changes
             label={`Remove ${path.at(-1) ?? ""}`}
             onClick={() => {
               const shorter = path.slice(0, -1);
+              setLast(undefined);
               onChange({ json_path: shorter, json_type: shorter.length === 0 ? "" : "text" });
             }}
           />
@@ -103,10 +110,9 @@ export function JsonPath({ field, onChange }: { field: Field; onChange: (changes
           )}
         />
       )}
-      {isKnown && (keys.length > 0 || path.length === 0 || !wasSeen) && (
-        // Only some rows were looked at, so there can be others.
+      {isKnown && canGoOn && (
         <div className={styles.next}>
-          <label htmlFor={id}>{keys.length > 0 ? "Or type its name" : "Value inside"}</label>
+          <label htmlFor={id}>{nextLabel}</label>
           <input
             id={id}
             autoComplete="off"
