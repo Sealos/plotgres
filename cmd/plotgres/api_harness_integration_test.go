@@ -39,6 +39,7 @@ type api struct {
 	t        *testing.T
 	modules  *modules
 	url      string
+	handler  http.Handler
 	logs     *lockedBuffer
 	metadata *pgx.Conn
 	data     *pgx.Conn // a superuser
@@ -72,7 +73,8 @@ func newAPI(t *testing.T, change ...func(*config.Config)) *api {
 	if err != nil {
 		t.Fatal(err)
 	}
-	web := httptest.NewServer(srv.Handler())
+	a.handler = srv.Handler()
+	web := httptest.NewServer(a.handler)
 	t.Cleanup(func() {
 		a.modules.close()
 		web.CloseClientConnections()

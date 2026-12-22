@@ -8,10 +8,13 @@ import (
 	"encoding/csv"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -406,8 +409,9 @@ func TestExport(t *testing.T) {
 	export("SELECT nope").wantError(http.StatusUnprocessableEntity, "sql_error")
 	// Later it must not look like the end of the file.
 	response := a.admin.start(t.Context(), "POST", "/api/connections/"+id+"/export", object{"sql": "SELECT 10 / (4 - i) FROM generate_series(1, 5) i"})
-	if content, err := io.ReadAll(response.Body); err == nil {
-		t.Errorf("a failed export ended normally: %q", content)
+	const incomplete = "?column?\r\n3\r\n5\r\n10\r\nINCOMPLETE: the export failed after 3 rows,\r\n"
+	if content, err := io.ReadAll(response.Body); err == nil || string(content) != incomplete {
+		t.Errorf("a failed export: %q, %v", content, err)
 	}
 	if entry := a.lastExecution(); entry["status"] != "failed" || entry["sqlstate"] != "22012" {
 		t.Errorf("history = %v", entry)
@@ -552,5 +556,212 @@ func TestLargeResultsDoNotGrowMemory(t *testing.T) {
 		if grown > 32 {
 			t.Errorf("%s: the heap grew by %d MB", path, grown)
 		}
+	}
+}
+
+// Over HTTP/1.0 the end of the connection is the normal end of an answer.
+func TestFailedExportOverHTTP10(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	id := a.connection()
+	conn, err := net.Dial("tcp", strings.TrimPrefix(a.url, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	const body = `{"sql":"SELECT 10 / (4 - i) AS n, i FROM generate_series(1, 5) i"}`
+	fmt.Fprintf(conn, "POST /api/connections/%s/export HTTP/1.0\r\nContent-Type: application/json\r\nCookie: __Host-plotgres_session=%s\r\nContent-Length: %d\r\n\r\n%s",
+		id, a.admin.cookie, len(body), body)
+	content, err := io.ReadAll(conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, file, _ := strings.Cut(string(content), "\r\n\r\n")
+	if want := "n,i\r\n3,1\r\n5,2\r\n10,3\r\nINCOMPLETE: the export failed after 3 rows,,\r\n"; file != want {
+		t.Errorf("file = %q, want %q", file, want)
+	}
+	if _, err := csv.NewReader(strings.NewReader(file)).ReadAll(); err == nil {
+		t.Error("the last row looks like one of the result")
+	}
+}
+
+func TestSecondFormOfAStatement(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	id := a.connection()
+	a.execData(`CREATE FUNCTION fail_at_3(i integer) RETURNS integer LANGUAGE plpgsql AS
+		$$ BEGIN IF i = 3 THEN RAISE 'late' USING ERRCODE = '42803'; END IF; RETURN i; END $$`)
+	body := func(sql, value string) object {
+		return object{"sql": sql, "parameters": []object{{"name": "p", "type": "text"}}, "values": object{"p": value}}
+	}
+	run := func(sql, value string) result {
+		return parse(t, a.admin.send("POST", "/api/connections/"+id+"/run", body(sql, value)).want(http.StatusOK).body)
+	}
+
+	// The error came after rows, so it is not about the parameters.
+	const late = "SELECT {{p}}::text, {{p}}::text, fail_at_3(i) FROM generate_series(1, 5) i"
+	response := a.admin.send("POST", "/api/connections/"+id+"/run", body(late, "x"))
+	if r := parse(t, response.body); len(r.rows) != 2 || r.last["row_count"] != 2.0 || r.failure()["message"] != "late" || strings.Count(response.body, `"columns"`) != 1 {
+		t.Errorf("after rows: %s", response.body)
+	}
+
+	// Neither form is valid. The first one is what the user wrote.
+	r := run("SELECT date_trunc({{p}}, d), 1 + {{p}} FROM (VALUES (timestamp '2026-05-17')) v (d) GROUP BY date_trunc({{p}}, d)", "month")
+	if r.failure()["sqlstate"] != "42803" || len(r.columns) != 0 {
+		t.Errorf("both refused: %v", r.last)
+	}
+	if entry := a.lastExecution(); entry["sqlstate"] != "42803" || entry["status"] != "failed" {
+		t.Errorf("history = %v", entry)
+	}
+	// PostgreSQL accepts the second one, so what happens to it counts.
+	r = run("SELECT date_trunc({{p}}, d), 1 / (count(*) - 1) FROM (VALUES (timestamp '2026-05-17')) v (d) GROUP BY date_trunc({{p}}, d)", "month")
+	if r.failure()["sqlstate"] != "22012" {
+		t.Errorf("the second one fails: %v", r.last)
+	}
+}
+
+// onStatus calls a function when the headers of an answer are sent.
+type onStatus struct {
+	*httptest.ResponseRecorder
+	call func(http.Header)
+}
+
+func (w onStatus) WriteHeader(status int) {
+	w.call(w.Header())
+	w.ResponseRecorder.WriteHeader(status)
+}
+
+// The client can cancel as soon as it has the identifier.
+func TestCancelAtOnce(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	id := a.connection()
+	r := httptest.NewRequestWithContext(t.Context(), "POST", "/api/connections/"+id+"/run", strings.NewReader(`{"sql":"SELECT 1"}`))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Cookie", "__Host-plotgres_session="+a.admin.cookie)
+	w := onStatus{httptest.NewRecorder(), func(h http.Header) {
+		if got := a.admin.send("POST", "/api/executions/"+h.Get("Plotgres-Execution-Id")+"/cancel", nil); got.status != http.StatusNoContent {
+			t.Errorf("cancel: %d %s", got.status, got.body)
+		}
+	}}
+	a.handler.ServeHTTP(w, r)
+	if got := parse(t, w.Body.String()); got.failure()["code"] != "query_canceled" || len(got.rows) != 0 {
+		t.Errorf("rows = %v, last line = %v", texts(got.rows), got.last)
+	}
+	if entry := a.lastExecution(); entry["status"] != "canceled" {
+		t.Errorf("history = %v", entry)
+	}
+}
+
+func TestHistoryPagesAreSmall(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	if _, err := a.metadata.Exec(t.Context(), `INSERT INTO plotgres.executions (id, user_id, kind, sql, started_at)
+		SELECT gen_random_uuid(), $1, 'sql', repeat('x', 100000), now() - i * interval '1 hour' FROM generate_series(1, 25) i`, a.admin.id); err != nil {
+		t.Fatal(err)
+	}
+	seen, sizes := map[any]bool{}, []int{}
+	for path := "/api/executions"; ; {
+		page := a.admin.send("GET", path, nil).want(http.StatusOK).decode()
+		entries := page["executions"].([]any)
+		for _, entry := range entries {
+			seen[entry.(object)["id"]] = true
+		}
+		sizes = append(sizes, len(entries))
+		if page["next_before"] == nil || len(sizes) > 10 {
+			break
+		}
+		path = "/api/executions?before=" + page["next_before"].(string)
+	}
+	if len(seen) != 25 || !slices.Equal(sizes, []int{10, 10, 5}) {
+		t.Errorf("%d executions in pages of %v", len(seen), sizes)
+	}
+}
+
+// heapGrowth returns by how many megabytes the heap grew at most during f.
+func heapGrowth(f func()) int64 {
+	runtime.GC()
+	var before, stats runtime.MemStats
+	runtime.ReadMemStats(&before)
+	done := make(chan struct{})
+	var sampler sync.WaitGroup
+	peak := before.HeapAlloc
+	sampler.Go(func() {
+		for {
+			runtime.ReadMemStats(&stats)
+			peak = max(peak, stats.HeapAlloc)
+			select {
+			case <-done:
+				return
+			case <-time.After(2 * time.Millisecond):
+			}
+		}
+	})
+	f()
+	close(done)
+	sampler.Wait()
+	return int64(peak-before.HeapAlloc) >> 20
+}
+
+// It does not run in parallel, because it measures the memory of the process.
+func TestSmallRequestsDoNotGrowMemory(t *testing.T) {
+	a := newAPI(t)
+	id := a.connection("max_connections", 8, "byte_limit_megabytes", 1000)
+	viewer := a.person("Viewer", server.RoleViewer)
+	a.grant(id, viewer, access.View)
+	places := func(count int) string { return "SELECT '' IN (" + strings.Repeat("{{a}},", count-1) + "{{a}})" }
+	declared := []object{{"name": "a", "label": "", "type": "text", "default_value": nil, "required": false}}
+	eight := func(path string, value string, check func(answer)) int64 {
+		return heapGrowth(func() {
+			var all sync.WaitGroup
+			for range 8 {
+				all.Go(func() { check(viewer.send("POST", path, object{"values": object{"a": value}})) })
+			}
+			all.Wait()
+		})
+	}
+
+	// The most that is allowed: 1,000 places with 1 MB together.
+	largest := a.question(id, places(1000), "parameters", declared)
+	grown := eight("/api/questions/"+largest+"/run", strings.Repeat("x", 1000), func(got answer) {
+		if r := parse(t, got.want(http.StatusOK).body); r.failure() != nil || *r.rows[0][0] != "f" {
+			t.Errorf("the largest query: %v", r.last)
+		}
+	})
+	t.Logf("1,000 places: the heap grew by %d MB", grown)
+	if grown > 64 {
+		t.Errorf("1,000 places: the heap grew by %d MB", grown)
+	}
+
+	// More is refused when it is saved, and when it runs, however it was saved.
+	a.admin.send("POST", "/api/questions", questionOn(id, places(16_000), "parameters", declared)).wantError(http.StatusUnprocessableEntity, "invalid_placeholder")
+	if _, err := a.metadata.Exec(t.Context(), "UPDATE plotgres.questions SET sql = $2 WHERE id = $1", largest, places(16_000)); err != nil {
+		t.Fatal(err)
+	}
+	grown = eight("/api/questions/"+largest+"/run", strings.Repeat("x", 10_000), func(got answer) {
+		got.wantError(http.StatusUnprocessableEntity, "invalid_placeholder")
+	})
+	t.Logf("16,000 places: the heap grew by %d MB", grown)
+	if grown > 32 {
+		t.Errorf("16,000 places: the heap grew by %d MB", grown)
+	}
+
+	// Each of these characters takes six bytes in JSON.
+	control := a.question(id, `SELECT repeat(E'\x01', 4000000) FROM generate_series(1, 3)`)
+	grown = heapGrowth(func() {
+		var all sync.WaitGroup
+		for range 8 {
+			all.Go(func() {
+				response := viewer.start(t.Context(), "POST", "/api/questions/"+control+"/run", object{})
+				if n, err := io.Copy(io.Discard, response.Body); err != nil || n < 72_000_000 {
+					t.Errorf("%d bytes, %v", n, err)
+				}
+			})
+		}
+		all.Wait()
+	})
+	t.Logf("control characters: the heap grew by %d MB", grown)
+	if grown > 160 {
+		t.Errorf("control characters: the heap grew by %d MB", grown)
 	}
 }
