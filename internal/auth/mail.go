@@ -139,7 +139,7 @@ func (s *Service) forgotPassword(w http.ResponseWriter, r *http.Request) {
 	finish(true) // Every request counts.
 	select {
 	case s.forgotten <- forgottenPassword{context.WithoutCancel(r.Context()), address}:
-		w.WriteHeader(http.StatusAccepted)
+		w.WriteHeader(http.StatusNoContent)
 	default:
 		w.Header().Set("Retry-After", "1")
 		s.fail(w, r, errBusy)

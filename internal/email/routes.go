@@ -18,7 +18,7 @@ const (
 )
 
 // ErrNotConfigured is for what needs email.
-var ErrNotConfigured = &server.APIError{Status: http.StatusConflict, Code: "email_not_configured", Message: "This Plotgres cannot send email. Whoever runs it can set PLOTGRES_SMTP_HOST."}
+var ErrNotConfigured = &server.APIError{Status: http.StatusConflict, Code: "email_not_configured", Message: "This Plotgres cannot send email. An administrator can hand over a link instead."}
 
 var errTooManyTests = &server.APIError{Status: http.StatusTooManyRequests, Code: "too_many_tests", Message: "Too many test messages. Wait a minute and try again."}
 

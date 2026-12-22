@@ -155,7 +155,7 @@ func TestForgottenPassword(t *testing.T) {
 	user := a.signedIn("bo@example.com", password)
 
 	stranger := a.client()
-	if answer := stranger.forgot(" BO@example.com ", "Host", "evil.test", "X-Forwarded-Host", "evil.test").want(http.StatusAccepted); answer.Body.Len() != 0 {
+	if answer := stranger.forgot(" BO@example.com ", "Host", "evil.test", "X-Forwarded-Host", "evil.test").want(http.StatusNoContent); answer.Body.Len() != 0 {
 		t.Errorf("the answer is %s", answer.Body)
 	}
 	token, _ := mail.next(t, 1, "bo@example.com")
@@ -193,7 +193,7 @@ func TestForgottenPasswordRevealsNothing(t *testing.T) {
 			return err
 		}
 		for _, email := range []string{"nobody@example.com", "bo@example.com", "inactive@example.com", "elsewhere@example.org"} {
-			if answer := a.client().forgot(email).want(http.StatusAccepted); answer.Body.Len() != 0 || len(answer.Header()) != len(a.client().forgot("nobody@example.com").Header()) {
+			if answer := a.client().forgot(email).want(http.StatusNoContent); answer.Body.Len() != 0 || len(answer.Header()) != len(a.client().forgot("nobody@example.com").Header()) {
 				t.Errorf("%s gets %v %s", email, answer.Header(), answer.Body)
 			}
 		}
@@ -225,7 +225,7 @@ func TestForgottenPasswordHasLimits(t *testing.T) {
 		t.Helper()
 		before := strings.Count(a.logs.String(), "new password requested")
 		for i := range times {
-			a.client().forgot("bo@example.com").want(http.StatusAccepted)
+			a.client().forgot("bo@example.com").want(http.StatusNoContent)
 			eventually(t, "the request is done", func() bool { return strings.Count(a.logs.String(), "new password requested") == before+i+1 })
 			eventually(t, "nothing waits", func() bool { return a.count("deliveries WHERE status = 'waiting'") == 0 })
 		}
@@ -244,14 +244,14 @@ func TestForgottenPasswordHasLimits(t *testing.T) {
 	a.resets = newLimiter(3, time.Hour, time.Hour)
 	c := a.client()
 	for _, email := range []string{"a@example.com", "b@example.com", "bo@example.com"} {
-		c.forgot(email).want(http.StatusAccepted)
+		c.forgot(email).want(http.StatusNoContent)
 	}
 	refused := c.forgot("c@example.com")
 	refused.wantError(http.StatusTooManyRequests, "too_many_requests")
 	if refused.Header().Get("Retry-After") == "" {
 		t.Error("the answer does not say when to try again")
 	}
-	(&client{app: a, address: "192.0.2.2"}).forgot("c@example.com").want(http.StatusAccepted)
+	(&client{app: a, address: "192.0.2.2"}).forgot("c@example.com").want(http.StatusNoContent)
 }
 
 // Without the job that works on them, requests pile up.
@@ -259,7 +259,7 @@ func TestTooManyForgottenPasswordsAtOnce(t *testing.T) {
 	t.Parallel()
 	a, _ := mailApp(t)
 	for range waitingRequests {
-		a.client().forgot("nobody@example.com").want(http.StatusAccepted)
+		a.client().forgot("nobody@example.com").want(http.StatusNoContent)
 	}
 	a.client().forgot("nobody@example.com").wantError(http.StatusServiceUnavailable, "busy")
 }
@@ -307,7 +307,7 @@ func TestLinksOnRequestAreApart(t *testing.T) {
 
 	// A stranger cannot end the link that an administrator gave to someone.
 	id, given := admin.invite("bo@example.com", server.RoleViewer)
-	a.client().forgot("bo@example.com").want(http.StatusAccepted)
+	a.client().forgot("bo@example.com").want(http.StatusNoContent)
 	asked, _ := mail.next(t, 1, "bo@example.com")
 	a.client().check(given).want(http.StatusOK)
 	a.client().check(asked).want(http.StatusOK)
@@ -331,7 +331,7 @@ func TestLinksOnRequestAreApart(t *testing.T) {
 		},
 	} {
 		a.exec("UPDATE plotgres.deliveries SET created_at = now() - interval '2 days'")
-		a.client().forgot("bo@example.com").want(http.StatusAccepted)
+		a.client().forgot("bo@example.com").want(http.StatusNoContent)
 		token, _ := mail.next(t, i+2, "bo@example.com")
 		a.client().check(token).want(http.StatusOK)
 		change()
@@ -339,7 +339,7 @@ func TestLinksOnRequestAreApart(t *testing.T) {
 	}
 
 	a.exec("UPDATE plotgres.deliveries SET created_at = now() - interval '2 days'")
-	a.client().forgot("bo@example.com").want(http.StatusAccepted)
+	a.client().forgot("bo@example.com").want(http.StatusNoContent)
 	token, _ := mail.next(t, 6, "bo@example.com")
 	a.exec("UPDATE plotgres.password_reset_links SET expires_at = now()")
 	a.client().check(token).wantError(http.StatusForbidden, "invalid_password_link")
