@@ -133,6 +133,8 @@ export type Drawing = SeriesChart | PieChart;
 
 export type PreparedChart =
   | { state: "empty" }
+  /** Until every row is here, because sums of some of them would look like those of all. */
+  | { state: "waiting" }
   | { state: "incompatible"; reason: string }
   | { state: "ready"; chart: Drawing | KpiCard | PivotTable; notes: readonly string[] };
 
@@ -258,6 +260,9 @@ export function prepareChart(result: ResultSet, spec: ChartSpec, known = new Map
   const [first, ...others] = series.map(({ column, name, label, color }): LocatedSeries => ({ column, label: label ?? name, color }));
   if (first === undefined) {
     return incompatible("Choose at least one column with numbers to draw.");
+  }
+  if (result.partial === true && (type === "pivot" || group !== undefined)) {
+    return { state: "waiting" };
   }
   if (result.rowCount === 0) {
     return { state: "empty" };

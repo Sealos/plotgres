@@ -137,6 +137,13 @@ it("labels ticks so that neighbours differ", () => {
   expect(labels([0, 100_000], [50_000], { numbers: "plain", suffix: " kg" })).toEqual(["50000 kg"]);
 });
 
+it("labels the ticks between fixed ends by what is between them", () => {
+  const result = resultFromColumns([{ name: "x", type: "integer" }, { name: "n", type: "numeric" }], [["1", "2", "3"], ["12000", "12050", "900000"]]);
+  const { yAxis } = optionFor(result, { type: "line", x: "x", series: [{ column: "n" }], yMin: 12_000, yMax: 12_100 });
+  const { formatter } = (yAxis as { axisLabel: { formatter: (value: number) => string } }).axisLabel;
+  expect([formatter(12_020), formatter(12_040)]).toEqual(["12.02K", "12.04K"]);
+});
+
 it("draws an empty ring, not a full circle, when only slices of zero are visible", () => {
   const result = resultFromColumns(
     [

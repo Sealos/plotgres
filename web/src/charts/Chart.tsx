@@ -84,6 +84,8 @@ export function Chart({ result, spec, label }: ChartProps) {
         The query ran and returned nothing. Its filters may be too narrow.
       </EmptyState>
     );
+  } else if (prepared.state === "waiting") {
+    content = <LoadingState>Waiting for all rows</LoadingState>;
   } else if (prepared.state === "incompatible") {
     content = <EmptyState title="This chart does not fit the result">{prepared.reason}</EmptyState>;
   } else if (prepared.chart.type === "kpi") {

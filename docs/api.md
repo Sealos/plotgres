@@ -69,7 +69,7 @@ A `PUT` replaces the whole resource. Questions and dashboards send back the `ver
 
 ## Visualizations
 
-The `visualization` of a question names columns of its result. Whether the result has them is only known after a run. What is left out has its default.
+The `visualization` of a question names columns of its result. Whether the result has them is only known after a run. What is left out is off, empty or the first of its choices.
 
 - `type` is `table`, `line`, `area`, `bar`, `pie`, `scatter`, `kpi` or `pivot`. A table has no columns. Every other type needs `series`, a list of `{"column", "label", "color"}`, and all but `kpi` need `x_column`.
 - `group_column` splits the values. `combine` says what becomes of several rows for one place: `none`, `sum`, `average`, `min` or `max`.

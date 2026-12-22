@@ -77,6 +77,19 @@ describe("a grouped chart", () => {
   });
 });
 
+it("waits for all rows before it combines them", () => {
+  const some = { ...table(rows), partial: true };
+  expect(prepareChart(some, { ...lines, type: "pivot" }).state).toBe("waiting");
+  expect(prepareChart(some, lines).state).toBe("waiting");
+  expect(prepareChart(some, { type: "line", x: "day", series: [{ column: "orders" }] }).state).toBe("ready");
+});
+
+it("puts dates in order, unless the query has them backwards", () => {
+  const datesOf = (...days: string[]) => readySeriesChart(table(days.map((date, index) => [date, String(index), "1"] as const)), { ...lines, type: "bar" }).chart.x;
+  expect(datesOf("2026-01-01", "2026-01-03", "2026-01-02")).toEqual(["Jan 1, 2026", "Jan 2, 2026", "Jan 3, 2026"]);
+  expect(datesOf("2026-01-03", "2026-01-02", "2026-01-01")).toEqual(["Jan 3, 2026", "Jan 2, 2026", "Jan 1, 2026"]);
+});
+
 it("counts values outside of fixed ends, also in a stack", () => {
   const spec: ChartSpec = { ...lines, type: "bar", yMin: 2, yMax: 10 };
   const values = table([["2026-01-01", "a", "6"], ["2026-01-01", "b", "7"]]);

@@ -84,6 +84,8 @@ describe("dates", () => {
   it("have ticks that say what is new", () => {
     const format = createFormat({}, "en-GB");
     expect([Date.UTC(2026, 0, 1), Date.UTC(2026, 1, 1), Date.UTC(2026, 1, 3), Date.UTC(2026, 1, 3, 9, 30)].map((clock) => format.timeTick(clock))).toEqual(["2026", "Feb", "3 Feb", "09:30"]);
+    const years = createFormat({ dates: "year" }, "en-GB");
+    expect([years.timeTick(Date.UTC(2026, 2, 1), true), years.timeTick(Date.UTC(2026, 6, 1)), years.timeTick(Date.UTC(2027, 0, 1))]).toEqual(["2026", "", "2027"]);
   });
 });
 

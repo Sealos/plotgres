@@ -93,7 +93,7 @@ export async function run(
           : { state: "failed", error: readError(last.error), duration };
       }
       if (onProgress !== undefined && performance.now() - shownAt >= progressInterval) {
-        onProgress(rows.snapshot());
+        onProgress(rows.snapshot(false, true));
         shownAt = performance.now();
       }
     }

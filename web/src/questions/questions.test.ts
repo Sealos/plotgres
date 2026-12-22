@@ -11,7 +11,7 @@ const columns = (...all: [string, string][]) => all.map(([name, type]) => ({ nam
 
 describe("the suggested chart", () => {
   it.each([
-    ["lines over time", [["region", "text"], ["day", "date"], ["orders", "bigint"]], { type: "line", x: "day", group: "region", series: [{ column: "orders" }] }],
+    ["lines over time", [["region", "text"], ["day", "date"], ["orders", "bigint"]], { type: "line", x: "day", group: "region", combine: "sum", series: [{ column: "orders" }] }],
     ["one line if another number says that rows are not for a pair", [["region", "text"], ["day", "date"], ["orders", "bigint"], ["costs", "numeric"]], { type: "line", x: "day", series: [{ column: "orders" }, { column: "costs" }] }],
     ["a card for a number alone", [["count", "bigint"]], { type: "kpi", x: "", series: [{ column: "count" }] }],
     ["bars over names", [["region", "text"], ["revenue", "numeric"], ["costs", "numeric"]], { type: "bar", x: "region", series: [{ column: "revenue" }, { column: "costs" }] }],

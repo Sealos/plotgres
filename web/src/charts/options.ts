@@ -143,9 +143,15 @@ function horizontalAxis(
         type: "time",
         splitNumber: Math.max(Math.floor(width / 90), 2),
         minInterval: shortestStep[format.dates] ?? 0,
-        axisLabel: { ...axisLabel, formatter: (value: number) => format.timeTick(value) },
+        axisLabel: { ...axisLabel, formatter: (value: number, index: number) => format.timeTick(value, index === 0) },
       };
   }
+}
+
+/** The numbers that decide what the vertical axis needs: those between its ends, and the ends. */
+function visibleNumbers(series: readonly Series[], { min = -Infinity, max = Infinity }: SeriesChart["limits"]): number[] {
+  const inside = series.flatMap(({ numbers }) => numbers.filter((number) => number !== null && number >= min && number <= max));
+  return [...(inside as number[]), ...[min, max].filter(Number.isFinite)];
 }
 
 export function seriesOption(
@@ -161,7 +167,7 @@ export function seriesOption(
   // Lengths and areas must start at zero to be compared. Positions need not.
   const fromZero = type === "bar" || type === "area";
   const { label, ...interval } = numberAxis(
-    [...series.flatMap(({ numbers }) => numbers.filter((number) => number !== null)), limits.min ?? [], limits.max ?? []].flat(),
+    visibleNumbers(series, limits),
     fromZero,
     format,
   );

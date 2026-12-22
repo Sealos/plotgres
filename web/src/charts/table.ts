@@ -61,9 +61,19 @@ function headingsOf(result: ResultSet, column: number, format: Format) {
   return { all, byRow };
 }
 
+/** The order of the result, which can be a choice, unless it makes times go back and forth. */
+function withoutJumps(headings: readonly Heading[], type: string): readonly Heading[] {
+  if (!isTemporal(type)) {
+    return headings;
+  }
+  const sorted = inOrder(headings, type);
+  const isSame = (other: readonly Heading[]) => other.every((heading, index) => heading === headings[index]);
+  return isSame([...sorted].reverse()) ? headings : sorted;
+}
+
 /**
  * Sorts the rows of a result into cells by two of its columns. Rows and columns are in the
- * order of the result. Without `columnsFrom` there is one column.
+ * order of the result, except for times that would go back and forth. Without `columnsFrom` there is one column.
  */
 export function crossTable(result: ResultSet, rowsFrom: number, columnsFrom: number | undefined, format: Format): CrossTable {
   const rows = headingsOf(result, rowsFrom, format);
@@ -81,7 +91,7 @@ export function crossTable(result: ResultSet, rowsFrom: number, columnsFrom: num
       cell.push(row);
     }
   }
-  return { rows: rows.all, columns: columns?.all ?? [single], cells };
+  return { rows: withoutJumps(rows.all, result.columns[rowsFrom]?.type ?? ""), columns: columns?.all ?? [single], cells };
 }
 
 /** The cells that several rows of the result share: how many there are, and the first one. */

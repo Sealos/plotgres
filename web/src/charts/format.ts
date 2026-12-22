@@ -147,11 +147,17 @@ export function createFormat(spec: FormatSpec = {}, language = browserLanguage()
       return dateFormat({ ...parts, ...(withTime && dates !== "month" && dates !== "year" ? timeOf(time.clock) : {}) }).format(time.clock);
     },
 
-    /** Writes a tick of an axis with times. */
-    timeTick(clock: number): string {
+    /** Writes a tick of an axis with times. Empty if it would only repeat the one before. */
+    timeTick(clock: number, isFirst = false): string {
       const isDay = clock % day === 0;
+      const date = new Date(clock);
+      const startsMonth = isDay && date.getUTCDate() === 1;
+      const startsYear = startsMonth && date.getUTCMonth() === 0;
+      if (!isFirst && ((dates === "month" && !startsMonth) || (dates === "year" && !startsYear))) {
+        return "";
+      }
       if (dates === "iso") {
-        const text = new Date(clock).toISOString();
+        const text = date.toISOString();
         return isDay ? text.slice(0, 10) : text.slice(0, clock % 60_000 === 0 ? 16 : clock % 1000 === 0 ? 19 : 23).replace("T", " ");
       }
       if (dates !== "auto") {
@@ -161,9 +167,7 @@ export function createFormat(spec: FormatSpec = {}, language = browserLanguage()
         return dateFormat(timeOf(clock)).format(clock);
       }
       // Dates that need no neighbour to be understood.
-      const date = new Date(clock);
-      const first = date.getUTCDate() === 1;
-      return dateFormat(first && date.getUTCMonth() === 0 ? { year: "numeric" } : first ? { month: "short" } : { month: "short", day: "numeric" }).format(clock);
+      return dateFormat(startsYear ? { year: "numeric" } : startsMonth ? { month: "short" } : { month: "short", day: "numeric" }).format(clock);
     },
   };
 }

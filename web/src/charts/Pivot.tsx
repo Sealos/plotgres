@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 
 import type { Value } from "../results/resultSet";
 import { Button, cx } from "../ui";
@@ -10,8 +10,8 @@ const rowStep = 200;
 /** Columns of numbers. More of them cannot be compared, and make the page slow. */
 const mostColumns = 60;
 
-/** A table with the values of one column across. */
-export function Pivot({ chart, label }: { chart: PivotTable; label: string }) {
+/** A table with the values of one column across. It adds up what it shows, so it is only drawn again for another chart. */
+export const Pivot = memo(function Pivot({ chart, label }: { chart: PivotTable; label: string }) {
   const { rows, columns, values, columnLabel, rowLabel, cell, totals, format } = chart;
   const [shownRows, setShownRows] = useState(rowStep);
   const shownColumns = columns.slice(0, Math.max(Math.floor(mostColumns / values.length), 1));
@@ -100,7 +100,7 @@ export function Pivot({ chart, label }: { chart: PivotTable; label: string }) {
       )}
     </div>
   );
-}
+});
 
 const shownColumnsTotals = ({ columns, values, totals }: PivotTable, most: number): Value[] =>
   columns.slice(0, most).flatMap((column) => values.map((_, value) => totals?.ofColumn(column, value) ?? null));

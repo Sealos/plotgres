@@ -152,7 +152,8 @@ export function suggestChart(columns: readonly ResultColumn[]): NamedChartSpec |
   return {
     type: isTemporal(x.type) ? "line" : "bar",
     x: x.name,
-    ...(isGrouped ? { group: group.name } : {}),
+    // Raw rows can meet. The chart says so if it adds them up.
+    ...(isGrouped ? { group: group.name, combine: "sum" as const } : {}),
     series: series.map(({ name }) => ({ column: name })),
   };
 }
