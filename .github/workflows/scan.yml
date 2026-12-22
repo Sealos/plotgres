@@ -1,0 +1,32 @@
+name: Scan
+
+# Looks once a week for vulnerabilities that became known since the last change. A
+# failed run stops nothing: it exists to tell somebody. See scripts/scan.sh.
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    if: github.repository == 'Sealos/plotgres'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: web/package.json
+      # The image that people run, which can be older than the code on master. Without
+      # it the next step fails too, but only after the other scans.
+      - run: docker pull --quiet ghcr.io/sealos/plotgres:latest
+        continue-on-error: true
+      - run: make --keep-going scan-go scan-packages scan-image SCAN_STRICT=1 SCAN_IMAGE=ghcr.io/sealos/plotgres:latest

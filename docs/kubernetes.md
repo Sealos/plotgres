@@ -2,6 +2,8 @@
 
 The Helm chart installs Plotgres as a Deployment and a Service. You provide the PostgreSQL database (14 or later) where Plotgres keeps its own data, because the chart does not contain one. It needs Kubernetes 1.30 or later and Helm 3 or 4.
 
+If you manage your cluster with Terraform, there is a [module](terraform.md) that installs this chart.
+
 ## Quick start
 
 1. Create an encryption key and keep a copy outside the cluster. Plotgres encrypts the passwords of the databases you connect with it. Without it, you have to enter all of them again.
@@ -10,13 +12,13 @@ The Helm chart installs Plotgres as a Deployment and a Service. You provide the 
    openssl rand -base64 32
    ```
 
-2. Put the key and the address of the database into a Secret. Encode special characters in the password, for example `@` as `%40`.
+2. Put the address of the database and the key into a Secret. The address looks like `postgres://plotgres:PASSWORD@postgres.example.com:5432/plotgres?sslmode=require`. [Encode special characters](configuration.md#the-database-address) in the password, for example `@` as `%40`. This asks for both, so that they do not end up in the history of your shell:
 
    ```sh
    kubectl create namespace plotgres
-   kubectl --namespace plotgres create secret generic plotgres \
-     --from-literal DATABASE_URL='postgres://plotgres:PASSWORD@postgres.example.com:5432/plotgres?sslmode=require' \
-     --from-literal PLOTGRES_ENCRYPTION_KEY='KEY'
+   (printf 'Database address: ' >&2 && read -r url && printf 'Encryption key: ' >&2 && read -r key &&
+     printf 'DATABASE_URL=%s\nPLOTGRES_ENCRYPTION_KEY=%s\n' "$url" "$key" |
+     kubectl --namespace plotgres create secret generic plotgres --from-env-file /dev/stdin)
    ```
 
 3. Install the chart. The public URL allows signing in without TLS at that address, for this first test.

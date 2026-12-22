@@ -26,8 +26,10 @@ This starts PostgreSQL, the server and the web app. Open http://localhost:5173. 
 | `make smoke-test` | Builds the container image and tests it against a fresh PostgreSQL |
 | `make site` | Builds the public website. See [Website](#website) |
 | `make site-check` | Builds the website and checks its links, anchors, examples and settings, and that it loads nothing from other hosts. Needs Docker Compose for its examples |
+| `make scan-go`, `make scan-packages`, `make scan-image` | Look for [known vulnerabilities](#known-vulnerabilities) |
 | `make lint-chart` | Checks the Helm chart without a cluster. Needs Helm |
 | `make test-chart` | Installs the chart with a new image into a new kind cluster, and deletes the cluster. Needs Helm, kubectl and kind |
+| `make test-terraform` | Checks the Terraform module and its examples without a cluster. Needs Terraform, or OpenTofu with `TERRAFORM=tofu` |
 | `make db-down` | Stops the development PostgreSQL and keeps its data |
 | `make clean` | Removes build output and every development container, volume and cache |
 
@@ -67,6 +69,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/testdb` | A database for each integration test |
 | `e2e` | End-to-end tests and the sample database |
 | `charts/plotgres` | Helm chart |
+| `terraform` | Terraform module that installs the chart, its examples and tests |
 | `web` | React app, and the Go package that embeds its build |
 | `web/src/ui` | Core components: buttons, fields, dialogs, menus, states |
 | `web/src/shell` | Navigation, user menu and page header |
@@ -237,6 +240,27 @@ Never use `now()` or `random()` there. Changing existing data can break tests th
 - The content security policy forbids inline scripts and every other origin. Inline styles are allowed because the chart and editor libraries need them.
 - Production files are compressed during the build. The binary contains the web app only when compiled with `-tags webapp`, so Go tests do not need a web build.
 - pnpm refuses package versions younger than three days.
+- `packageManager` in each `package.json` has the hash of pnpm, which Corepack checks when it builds the image. Dependabot does not update pnpm: run `corepack use pnpm@<version>` in `web`, `website` and `e2e`.
+
+## Known vulnerabilities
+
+CI looks for known vulnerabilities in the Go code, in the packages of `web`, `website` and `e2e`, and in the image. `scripts/scan.sh` decides what to do about them:
+
+| Vulnerability | Pull request | Once a week |
+|---|---|---|
+| Ships with Plotgres, matters and has a fix: Go code that Plotgres calls, or a high or critical one in the `dependencies` of a `package.json` or in the image | Fails | Fails |
+| Any other with a fix, for example in a development tool | Warning | Fails |
+| Without a fix | Warning | Warning |
+
+An advisory can appear at any time, so a pull request fails only for what reaches users and can be repaired. A development tool sees only our own files, and waiting a few days for its update is safe. The weekly run (`scan.yml`) looks at `master` and at the newest published image. It blocks nothing, and GitHub tells the person who last changed its schedule when it fails. Pushes and releases are not scanned, because an advisory must not stop the publication of a version, which may itself be the fix.
+
+If a pull request fails, update the package, in the same pull request or in one of its own. If a package that you do not use directly holds back the update, add an override to `pnpm-workspace.yaml`. To accept a vulnerability that does not affect Plotgres, add it to `.github/scanner/accepted.txt` with a reason and a date. After that date it counts again.
+
+If a scan cannot run, a pull request only gets a warning, unless it changes the scanner or something that can break it.
+
+## What CI runs
+
+A new commit in a pull request stops the runs for the commit before it. If a pull request changes only `docs`, `website` or Markdown files at the top, the jobs for images, end-to-end tests, integration tests and the chart end after a few seconds. They still report success, because pull requests wait for them. `scripts/changes.sh` decides this. Pushes to `master` always run everything.
 
 ## Website
 
@@ -270,6 +294,17 @@ scripts/publish-screenshots.sh <pull request> <folder>
 - Running it again replaces the artifact, so publish again after changing the interface.
 - The repository is public. Use only made-up data, and check every image for real names, addresses and hosts first.
 
+## Updates of dependencies
+
+Dependabot proposes updates every week: Go modules, npm packages, images and GitHub Actions. A version must be at least 3 days old, unless it closes a known security hole.
+
+- **Minor and patch versions** are merged by themselves once every required check has passed. This includes steps such as 0.4 to 0.5.
+- **Major versions** come one by one and wait for a maintainer.
+- **GitHub Actions** wait for a maintainer too, because GitHub does not let a workflow change workflows.
+- If somebody adds a commit to an update, it also waits.
+
+This changes `master` and the image `edge`, never a release: a maintainer decides when to publish a version. GitHub starts no other workflow after such a merge, so `edge` and the release pull request follow with the next change that a person merges.
+
 ## Container images
 
 CI publishes images for amd64 and arm64 to `ghcr.io/sealos/plotgres`, after every other check has passed.
@@ -280,7 +315,7 @@ CI publishes images for amd64 and arm64 to `ghcr.io/sealos/plotgres`, after ever
 | `edge` | The newest commit on `master`. It may be broken or change its database schema in ways that need a fresh database. |
 | `sha-<commit>` | One commit on `master`. Commits that follow each other quickly may be skipped. |
 
-Each image comes with a list of its contents and a record of how it was built.
+Each image comes with a list of its contents and a record of how it was built. Images and charts are also signed by the workflow that built them. See [how to check them](security.md#check-what-you-install).
 
 ## Releases
 
@@ -293,11 +328,13 @@ Pull requests are squashed, and their title becomes the commit on `master`. It s
 | `feat!: require PostgreSQL 15` | Major, or minor before version 1.0. Explain what to do in the pull request. |
 | `docs:`, `refactor:`, `test:`, `build:`, `ci:`, `chore:`, `perf:` | `perf` is a patch, the others have none |
 
-Write titles for the people who read the changelog. After each merge, release-please updates a pull request that contains the next version and its changelog. It also sets the version of the Helm chart, which is always that of Plotgres. Merging that pull request creates the git tag and the GitHub release, and CI publishes the images and then the chart, to `oci://ghcr.io/sealos/charts/plotgres`. The checks of the release pull request wait until a maintainer approves them on GitHub, because a workflow created it.
+Write titles for the people who read the changelog. After each merge, release-please updates a pull request that contains the next version and its changelog. It also sets the version of the Helm chart and of the Terraform module, which is always that of Plotgres. Merging that pull request creates the git tag and the GitHub release, and CI publishes the images and then the chart, to `oci://ghcr.io/sealos/charts/plotgres`. The checks of the release pull request wait until a maintainer approves them on GitHub, because a workflow created it.
 
 CI also writes the sizes of the images into the notes of the release. `scripts/publish-image-sizes.sh v1.2.3` does the same by hand.
 
 Published versions never change. GitHub locks the tag and the files of a release, though not its notes, and CI refuses to replace an image or chart that has a version number. To correct a release, publish the next one. Only `latest`, `edge` and tags such as `1.2` move, always forward. To pin an image for good, use its digest.
+
+CI publishes a version only if its tag points to a commit on `master`.
 
 If a version has no images or no chart, start CI for its tag: `gh workflow run ci.yml --ref v1.2.3`.
 

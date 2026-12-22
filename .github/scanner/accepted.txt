@@ -1,0 +1,5 @@
+# Known vulnerabilities that do not affect Plotgres. scripts/scan.sh only reports them
+# until the end of the date, and then they count again.
+#
+# One on each line: the first word of the report, a date, and the reason. For example:
+# CVE-2026-12345 2026-03-31 Only in the parser of X, which Plotgres does not use.
