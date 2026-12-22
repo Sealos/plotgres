@@ -116,7 +116,7 @@ func (j *Job) limit(ctx context.Context, rule Rule) (until *time.Time, err error
 		SELECT greatest(
 			CASE WHEN $1 > 0 THEN now() - make_interval(days => $1) END,
 			CASE WHEN $2 > 0 THEN (SELECT %[1]s FROM %[2]s WHERE %[3]s ORDER BY %[1]s DESC OFFSET $2 LIMIT 1) END,
-			CASE WHEN $3 > 0 THEN (SELECT max(time) FROM (
+			CASE WHEN $3::bigint > 0 THEN (SELECT max(time) FROM (
 				SELECT %[1]s AS time, sum(%[4]s) OVER (ORDER BY %[1]s DESC) AS total FROM %[2]s WHERE %[3]s) sizes WHERE total > $3) END)`,
 		rule.Time, rule.Table, or(rule.Where, "true"), or(rule.Size, "0")), rule.Days, rule.Rows, rule.Bytes).Scan(&until)
 	if err != nil {

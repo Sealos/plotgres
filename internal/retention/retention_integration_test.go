@@ -75,11 +75,12 @@ func TestLimits(t *testing.T) {
 		"days are stricter":     {func(r *Rule) { r.Days, r.Rows = 20, 25 }, 75, "0-19"},
 		"rows are stricter":     {func(r *Rule) { r.Days, r.Rows = 30, 25 }, 70, "0-24"},
 		// Each has 10 bytes with the one for its length, so 25 fit.
-		"bytes":              {func(r *Rule) { r.Size, r.Bytes = "pg_column_size(text)", 255 }, 70, "0-24"},
-		"bytes are stricter": {func(r *Rule) { r.Rows, r.Size, r.Bytes = 30, "pg_column_size(text)", 255 }, 70, "0-24"},
-		"fewer bytes":        {func(r *Rule) { r.Size, r.Bytes = "pg_column_size(text)", 950 }, 0, "0-94"},
-		"100 years":          {func(r *Rule) { r.Days = 36_500 }, 0, "0-94"},
-		"exception":          {func(r *Rule) { r.Days, r.Except = 30, "age IN (40, 41, 94)" }, 62, "0-29 40-41 94"},
+		"bytes":                   {func(r *Rule) { r.Size, r.Bytes = "pg_column_size(text)", 255 }, 70, "0-24"},
+		"bytes are stricter":      {func(r *Rule) { r.Rows, r.Size, r.Bytes = 30, "pg_column_size(text)", 255 }, 70, "0-24"},
+		"fewer bytes":             {func(r *Rule) { r.Size, r.Bytes = "pg_column_size(text)", 950 }, 0, "0-94"},
+		"more bytes than 32 bits": {func(r *Rule) { r.Size, r.Bytes = "pg_column_size(text)", 4_000_000_000 }, 0, "0-94"},
+		"100 years":               {func(r *Rule) { r.Days = 36_500 }, 0, "0-94"},
+		"exception":               {func(r *Rule) { r.Days, r.Except = 30, "age IN (40, 41, 94)" }, 62, "0-29 40-41 94"},
 		// The two newest odd ones are 0 and 3, and the others stay.
 		"only some": {func(r *Rule) { r.Rows, r.Where = 30, "odd" }, 2, "0-89 91-92 94"},
 	} {
