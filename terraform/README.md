@@ -4,7 +4,7 @@ Installs the [Helm chart of Plotgres](../charts/plotgres) in a Kubernetes cluste
 
 ```hcl
 module "plotgres" {
-  source = "git::https://github.com/Sealos/plotgres.git//terraform?ref=<version>"
+  source = "git::https://github.com/Sealos/plotgres.git//terraform?ref=v<version>"
 
   public_url            = "https://plotgres.example.com"
   create_namespace      = false

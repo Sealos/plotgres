@@ -55,7 +55,7 @@ provider "helm" {
 }
 
 module "plotgres" {
-  # Elsewhere: git::https://github.com/Sealos/plotgres.git//terraform?ref=<version>
+  # Elsewhere: git::https://github.com/Sealos/plotgres.git//terraform?ref=v<version>
   source = "../.."
 
   public_url     = "http://localhost:8080"

@@ -78,7 +78,7 @@ variable "encryption_key" {
 }
 
 variable "encryption_key_revision" {
-  description = "Raise this number only to replace the encryption key on purpose. Until then, another encryption_key has no effect on the Secret."
+  description = "Raise this number only to replace the encryption key on purpose. Until then, another encryption_key has no effect on a Secret that exists."
   type        = number
   default     = 1
   nullable    = false
@@ -92,7 +92,7 @@ variable "encryption_key_revision" {
 # -- Installation ----------------------------------------------------------------
 
 variable "namespace" {
-  description = "Namespace of Plotgres."
+  description = "Namespace of Plotgres. Changing it later deletes a namespace that the module created, with everything inside, and installs Plotgres again."
   type        = string
   default     = "plotgres"
   nullable    = false
