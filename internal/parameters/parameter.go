@@ -87,6 +87,15 @@ var expected = map[Type]string{
 	Timestamp: "a date and time such as 2026-01-31 09:30", UUID: "a UUID",
 }
 
+// ValidName reports whether a parameter can have this name.
+func ValidName(name string) bool { return len(name) <= maxNameLength && validName.MatchString(name) }
+
+// Valid reports whether there is such a type.
+func (t Type) Valid() bool { return t == Text || expected[t] != "" }
+
+// CheckValue reports what is wrong with a value of this parameter.
+func (p Parameter) CheckValue(value string) error { return p.checkValue(value) }
+
 func (p Parameter) checkValue(value string) error {
 	if err := server.CheckText("parameter_value", value, 0, maxValueLength); err != nil {
 		return err
@@ -105,12 +114,12 @@ func (t Template) Check(declared []Parameter) error {
 	}
 	names, defaults, defaultBytes := map[string]bool{}, Values{}, 0
 	for _, p := range declared {
-		switch _, known := expected[p.Type]; {
-		case len(p.Name) > maxNameLength || !validName.MatchString(p.Name):
+		switch {
+		case !ValidName(p.Name):
 			return server.Invalid("invalid_parameters", "The name of a parameter must have at most 63 letters, digits and underscores, and not start with a digit.")
 		case names[p.Name]:
 			return server.Invalid("invalid_parameters", fmt.Sprintf("The parameter %s is declared twice.", p.Name))
-		case !known && p.Type != Text:
+		case !p.Type.Valid():
 			return server.Invalid("invalid_parameters", fmt.Sprintf("The parameter %s has an unknown type.", p.Name))
 		}
 		names[p.Name] = true

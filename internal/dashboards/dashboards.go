@@ -54,7 +54,8 @@ type summary struct {
 
 type body struct {
 	summary
-	Cards []cardBody `json:"cards"`
+	Filters []filterBody `json:"filters"`
+	Cards   []cardBody   `json:"cards"`
 }
 
 func selectSummaries(ctx context.Context, db access.DB, only *string) ([]summary, error) {
@@ -98,7 +99,11 @@ func open(ctx context.Context, tx pgx.Tx, user server.User, id string) (body, er
 		return body{}, err
 	}
 	shown, err := show(ctx, tx, user, cards)
-	return body{found[0], shown}, err
+	if err != nil {
+		return body{}, err
+	}
+	filters, err := showFilters(ctx, tx, id, shown)
+	return body{found[0], filters, shown}, err
 }
 
 func (s *Service) get(w http.ResponseWriter, r *http.Request) {
@@ -119,10 +124,12 @@ func (s *Service) get(w http.ResponseWriter, r *http.Request) {
 
 // input is a dashboard as an editor sends it, with all of its cards.
 type input struct {
-	Name           string      `json:"name"`
-	Description    string      `json:"description"`
-	RefreshSeconds *int        `json:"refresh_seconds"`
-	Cards          []cardInput `json:"cards"`
+	Name           string `json:"name"`
+	Description    string `json:"description"`
+	RefreshSeconds *int   `json:"refresh_seconds"`
+	// Filters stay as they are if they are left out.
+	Filters *[]filter   `json:"filters"`
+	Cards   []cardInput `json:"cards"`
 	// Version is the one that was edited. It is ignored for a new dashboard.
 	Version int `json:"version"`
 }
@@ -137,6 +144,11 @@ func (in *input) validate() error {
 	}
 	if in.RefreshSeconds != nil {
 		if err := server.CheckNumber("refresh_seconds", *in.RefreshSeconds, 10, 86400); err != nil {
+			return err
+		}
+	}
+	if in.Filters != nil {
+		if err := validateFilters(*in.Filters); err != nil {
 			return err
 		}
 	}
@@ -196,10 +208,14 @@ func (s *Service) save(w http.ResponseWriter, r *http.Request, status int, event
 			if err != nil {
 				return err
 			}
-			if err := writeCards(ctx, tx, user, id, in.Cards); err != nil {
+			ids, err := writeCards(ctx, tx, user, id, in.Cards)
+			if err != nil {
 				return err
 			}
 			if err := lockQuestions(ctx, tx, id); err != nil {
+				return err
+			}
+			if err := writeFilters(ctx, tx, user, id, in.Filters, in.Cards, ids); err != nil {
 				return err
 			}
 			saved, err = open(ctx, tx, user, id)

@@ -36,12 +36,13 @@ type Service struct {
 	connections *connections.Service
 	queries     *query.Manager
 	history     *history
+	flights     *flights
 	export      ExportLimits
 }
 
 // New returns a Service that must be closed before queries and db.
 func New(db *pgxpool.Pool, logger *slog.Logger, connections *connections.Service, queries *query.Manager, export ExportLimits) *Service {
-	return &Service{db, logger, connections, queries, newHistory(db, logger), export}
+	return &Service{db, logger, connections, queries, newHistory(db, logger), &flights{byKey: map[string]*flight{}}, export}
 }
 
 // Routes returns the endpoints of this package.
@@ -144,11 +145,20 @@ func (s *Service) question(w http.ResponseWriter, r *http.Request) (job, bool, e
 	if !server.ReadJSON(w, r, &in) {
 		return job{}, false, nil
 	}
-	return s.saved(r, in.Values, func(pgx.Tx) (string, error) { return access.PathID(r, "id") })
+	id, err := access.PathID(r, "id")
+	if err != nil {
+		return job{}, false, err
+	}
+	return s.saved(r, func(pgx.Tx) (string, valuesFor, error) {
+		return id, func([]parameters.Parameter) (parameters.Values, error) { return in.Values, nil }, nil
+	})
 }
 
+// card runs the question of a card. Only the filters of the dashboard can give it values.
 func (s *Service) card(w http.ResponseWriter, r *http.Request) (job, bool, error) {
-	var in valuesInput
+	var in struct {
+		Filters dashboards.FilterValues `json:"filters"`
+	}
 	if !server.ReadJSON(w, r, &in) {
 		return job{}, false, nil
 	}
@@ -160,27 +170,40 @@ func (s *Service) card(w http.ResponseWriter, r *http.Request) (job, bool, error
 	if err != nil {
 		return job{}, false, err
 	}
-	j, ok, err := s.saved(r, in.Values, func(tx pgx.Tx) (string, error) {
-		return dashboards.QuestionOf(r.Context(), tx, dashboardID, cardID)
+	j, ok, err := s.saved(r, func(tx pgx.Tx) (string, valuesFor, error) {
+		card, err := dashboards.CardToRun(r.Context(), tx, dashboardID, cardID)
+		return card.QuestionID, func(declared []parameters.Parameter) (parameters.Values, error) {
+			return card.Values(in.Filters, declared)
+		}, err
 	})
 	j.dashboardID = dashboardID
 	return j, ok, err
 }
 
+// valuesFor gives the parameters of a question their values. It is called only after the
+// access to the question was checked.
+type valuesFor func(declared []parameters.Parameter) (parameters.Values, error)
+
 // saved runs the question that find names.
-func (s *Service) saved(r *http.Request, values parameters.Values, find func(pgx.Tx) (string, error)) (job, bool, error) {
+func (s *Service) saved(r *http.Request, find func(pgx.Tx) (string, valuesFor, error)) (job, bool, error) {
 	var (
-		q     questions.Question
-		level access.Level
+		q       questions.Question
+		level   access.Level
+		resolve valuesFor
 	)
 	err := store.InSnapshot(r.Context(), s.db, func(tx pgx.Tx) error {
-		id, err := find(tx)
+		id, given, err := find(tx)
+		resolve = given
 		if err != nil {
 			return err
 		}
 		q, level, err = questions.Open(r.Context(), tx, server.CurrentUser(r.Context()), id)
 		return err
 	})
+	if err != nil {
+		return job{}, false, err
+	}
+	values, err := resolve(q.Parameters)
 	if err != nil {
 		return job{}, false, err
 	}
@@ -229,28 +252,52 @@ func (s *Service) run(w http.ResponseWriter, r *http.Request, j job, b *batches,
 	if j.export {
 		connection.RowLimit, connection.ByteLimit = s.export.Rows, s.export.Bytes
 	}
-	id, err := s.history.start(ctx, user, j)
-	if err != nil {
-		server.WriteFailure(w, r, s.logger, err)
+	f, me, first := s.flights.join(ctx, flightKey(principal(user.ID), user.Email, connection, j), out, b)
+	defer me.close()
+	defer context.AfterFunc(ctx, func() { f.leave(me) })()
+	if first {
+		s.execute(f, user, j, connection)
+	} else {
+		select {
+		case <-f.done:
+		case <-me.left:
+			return
+		}
+	}
+	me.close()
+	if f.refused != nil {
+		server.WriteFailure(w, r, s.logger, f.refused)
 		return
 	}
-	// Unless it is replaced below, this is what a panic leaves in the history.
+	out.end(f.summary, s.explain(r, j, f.statement, f.id, f.err))
+}
+
+// execute runs a job once for everyone who reads f.
+func (s *Service) execute(f *flight, user server.User, j job, connection query.Connection) {
+	defer f.finish()
+	id, err := s.history.start(f.ctx, user, j)
+	if err != nil {
+		f.refused = err
+		return
+	}
+	// Unless they are replaced below, these are what a panic leaves behind.
 	result := outcome{status: statusCanceled}
+	f.err = query.ErrCanceled
 	defer func() { s.history.finish(id, result) }()
 
 	// Before anyone gets the identifier, so that a cancellation is never too early.
-	ctx, execution, err := s.queries.Begin(ctx, id, principal(user.ID))
+	ctx, execution, err := s.queries.Begin(f.ctx, id, principal(user.ID))
 	if err != nil {
 		result = outcomeOf(query.Summary{}, err)
 		if known := connections.Failure(err); known != nil {
 			err = known
 		}
-		server.WriteFailure(w, r, s.logger, err)
+		f.refused = err
 		return
 	}
 	defer execution.Close()
 
-	out.begin(id)
+	f.begin(id)
 	request := query.Request{
 		Connection: connection,
 		Dashboard:  j.dashboardID,
@@ -258,13 +305,13 @@ func (s *Service) run(w http.ResponseWriter, r *http.Request, j job, b *batches,
 		// database can know.
 		UserIdentity: user.Email,
 	}
-	statement, summary, err := tryStatements(ctx, execution, request, j.statements, out)
+	statement, summary, err := tryStatements(ctx, execution, request, j.statements, f)
 	err = execution.End(ctx, err)
-	b.ended.Store(true)
+	f.ended()
 	result = outcomeOf(summary, err)
 	// Recorded first, so that whoever sees the end also finds it in the history.
 	s.history.finish(id, result)
-	out.end(summary, s.explain(r, j, statement, id, err))
+	f.statement, f.summary, f.err = statement, summary, err
 }
 
 // tryStatements runs the first statement that PostgreSQL accepts, and returns it
