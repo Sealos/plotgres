@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/Sealos/plotgres/internal/config"
 )
@@ -79,11 +80,14 @@ func TestTLSWithPostgreSQL(t *testing.T) {
 	eventually := func(want Category) {
 		t.Helper()
 		var err error
-		for range 200 {
-			if _, err = connect(t, NewDialer(nil, nil), destination); category(err) == want {
+		for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+			var conn *pgconn.PgConn
+			if conn, err = connect(t, NewDialer(nil, nil), destination); category(err) == want {
 				return
 			}
-			time.Sleep(20 * time.Millisecond)
+			if conn != nil { // The server accepts only so many.
+				_ = conn.Close(t.Context())
+			}
 		}
 		t.Errorf("error = %v (%v), want category %q", err, errors.Unwrap(err), want)
 	}
@@ -99,8 +103,17 @@ func TestTLSWithPostgreSQL(t *testing.T) {
 		t.Errorf("the session is not encrypted: %v", result.Err)
 	}
 	sleep := make(chan error, 1)
-	go func() { sleep <- conn.ExecParams(t.Context(), "SELECT pg_sleep(20)", nil, nil, nil, nil).Read().Err }()
-	time.Sleep(200 * time.Millisecond)
+	go func() { sleep <- conn.ExecParams(t.Context(), "SELECT pg_sleep(60)", nil, nil, nil, nil).Read().Err }()
+	// A request that arrives before the query runs has no effect.
+	const sleeping = "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE pid = $1 AND wait_event = 'PgSleep')"
+	for asleep, deadline := false, time.Now().Add(30*time.Second); !asleep; time.Sleep(10 * time.Millisecond) {
+		if err := admin.QueryRow(t.Context(), sleeping, conn.PID()).Scan(&asleep); err != nil {
+			t.Fatal(err)
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the query did not start")
+		}
+	}
 	if err := conn.CancelRequest(t.Context()); err != nil {
 		t.Errorf("cancel over TLS: %v", err)
 	}

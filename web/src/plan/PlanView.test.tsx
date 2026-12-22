@@ -237,6 +237,21 @@ describe("readPlan", () => {
     expect(kinds(step("Index Scan", { Filter: "(NOT (hashed SubPlan 1))", Plans: [hashed] }))).toEqual(["sequential-scan"]);
   });
 
+  it("judges a query in WITH by the steps that read it, not by the step that it is listed below", () => {
+    const query = step("Seq Scan", { "Relation Name": "events", Schema: "public", "Subplan Name": "CTE x" });
+    const read = step("CTE Scan", { "CTE Name": "x" });
+    const messages = (plan: unknown) => steps(plan, () => 2_000_000).flatMap(({ warnings }) => warnings.map(({ message }) => message));
+    const all = [expect.stringMatching(/^Reads all of events/)];
+    expect(messages(step("Limit", { Plans: [query, step("Sort", { Plans: [read] })] }))).toEqual(all);
+    expect(messages(step("Merge Join", { Plans: [query, step("Sort", { Plans: [read] }), step("Index Scan")] }))).toEqual(all);
+    expect(messages(step("Limit", { Plans: [query, read] }))).toEqual([]);
+    expect(messages(step("Aggregate", { Plans: [query, step("Limit", { Plans: [read] })] }))).toEqual([]);
+    // One query in WITH reads the other.
+    const second = step("Aggregate", { "Subplan Name": "CTE y", Plans: [read] });
+    expect(messages(step("Limit", { Plans: [query, second, step("CTE Scan", { "CTE Name": "y" })] }))).toEqual(all);
+    expect(messages(step("Limit", { Plans: [query] }))).toEqual([expect.stringMatching(/^May read all of events/)]);
+  });
+
   it("trusts what was measured more than an outdated estimate", () => {
     const scan = step("Seq Scan", { "Relation Name": "events", Schema: "public", ...run(10, 5) });
     expect(steps(scan, () => 2_000_000)[0]?.warnings).toEqual([]);

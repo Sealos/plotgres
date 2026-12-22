@@ -92,7 +92,7 @@ export function suggest(
   if (typed?.kind === "quoted-name") {
     // Only names can follow a quote, and all of them get the quotes.
     items = items.flatMap((item) =>
-      item.kind === "keyword" || item.kind === "function" || item.kind === "join" || (item.kind === "column" && item.label.includes("."))
+      item.kind === "keyword" || item.kind === "function" || item.kind === "join" || (item.kind === "column" && isQualified(item.label))
         ? []
         : [{
             ...item,
@@ -103,6 +103,9 @@ export function suggest(
   }
   return items.length === 0 ? undefined : { from, to: typed === undefined ? at : typedNameEnd(sql, all, typed, at), items };
 }
+
+/** Not a single name that contains a dot. */
+const isQualified = (label: string) => label.includes(".") && tokenize(label).length > 1;
 
 /** The end of the name around the cursor. */
 function typedNameEnd(sql: string, tokens: readonly Token[], typed: Token, at: number): number {

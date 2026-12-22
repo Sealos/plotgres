@@ -139,7 +139,13 @@ function apply(suggestion: Suggestion) {
   };
 }
 
-const asCompletion = (suggestion: Suggestion, index: number): Completion => ({
+/** What the list shows, with what it adds in front of the label. */
+interface NameCompletion extends Completion {
+  prefix?: string | undefined;
+}
+
+const asCompletion = (suggestion: Suggestion, index: number): NameCompletion => ({
+  prefix: suggestion.prefix,
   // Equally good matches stay in their order, which for columns is that of the table.
   sortText: String(index).padStart(6, "0"),
   label: suggestion.label,
@@ -174,11 +180,16 @@ export function completionSource(current: () => { catalog: Catalog | undefined; 
   };
 }
 
-/** Enter starts a new line when the word is already complete. */
+/**
+ * Enter starts a new line when accepting would change nothing. Missing parentheses do
+ * not count, because a column can have the name of a function.
+ */
 const acceptUnlessTyped = (view: EditorView) => {
-  const label = selectedCompletion(view.state)?.label ?? "";
+  const { label = "", prefix }: Partial<NameCompletion> = selectedCompletion(view.state) ?? {};
   const { head } = view.state.selection.main;
-  if (label !== "" && view.state.sliceDoc(head - label.length, head) === label) {
+  const isTyped = view.state.sliceDoc(head - label.length, head) === label;
+  const isInside = /[\p{L}\p{N}_$]/u.test(view.state.sliceDoc(head, head + 1));
+  if (label !== "" && prefix === undefined && isTyped && !isInside) {
     return false;
   }
   return acceptCompletion(view);

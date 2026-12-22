@@ -262,7 +262,8 @@ class Reader {
     const alias = word !== undefined && (isReserved(word) || (!as && notAliases.has(word))) ? undefined : nameAt(nodes[at]);
     if (alias !== undefined) {
       at++;
-      const names = nodes[at];
+      // In "insert into t as a (…)" they are the columns to fill, not new names.
+      const names = keywordOf(nodes[start - 1]) === "into" ? undefined : nodes[at];
       source = { ...source, name: alias, columns: renamed(source.columns, names) };
       if (isGroup(names)) {
         at++;

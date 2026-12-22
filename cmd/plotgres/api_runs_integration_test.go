@@ -479,6 +479,13 @@ func TestHistory(t *testing.T) {
 	if len(seen) != 120 {
 		t.Errorf("the pages have %d executions, want 120", len(seen))
 	}
+	// An execution of someone else looks like one that does not exist.
+	other := scan[string](t, a.metadata, `INSERT INTO plotgres.executions (id, user_id, kind, sql, started_at)
+		VALUES (gen_random_uuid(), $1, 'sql', 'SELECT 1', now() + interval '1 hour') RETURNING id::text`, a.admin.id)
+	page := editor.send("GET", "/api/executions?before="+other, nil).want(http.StatusOK).decode()
+	if found := page["executions"].([]any); len(found) != 0 {
+		t.Errorf("%d executions before the one of someone else", len(found))
+	}
 }
 
 func TestExecutionsOfACrashedInstanceEnd(t *testing.T) {
