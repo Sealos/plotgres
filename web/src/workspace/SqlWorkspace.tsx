@@ -29,6 +29,8 @@ export interface SqlRequest extends SqlRun {
 export interface SqlWorkspaceProps {
   title: string;
   subtitle?: ReactNode;
+  /** The id of the question, once it has one. Another one starts a new history in the editor. */
+  questionId?: string | undefined;
   sql: string;
   onSqlChange: (sql: string) => void;
   schema: Pick<SchemaBrowserProps, "catalog" | "loading" | "error" | "onRefresh">;
@@ -38,12 +40,16 @@ export interface SqlWorkspaceProps {
   values: ParameterInput;
   onValuesChange: (values: ParameterInput) => void;
 
+  /** An error is marked when its object is new, in the SQL that was sent last unless it has its own. */
   execution: Execution;
   onRun: (request: SqlRequest) => void;
   onCancel: () => void;
   onSave?: (() => void) | undefined;
   saving?: boolean;
-  /** `analyze` runs the query to measure it. */
+  /**
+   * `analyze` runs the query to measure it. Request the plan with VERBOSE, which adds the
+   * schema of each table. Without it, the sizes of the tables are not known.
+   */
   onExplain?: ((request: SqlRequest, analyze: boolean) => void) | undefined;
   /** The parsed JSON of the last EXPLAIN. */
   plan?: unknown;
@@ -59,19 +65,27 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
   const toast = useToast();
   const [hasSelection, setHasSelection] = useState(false);
   const [declaring, setDeclaring] = useState(false);
-  /** Found before anything was sent. The object stays the same until the next attempt. */
-  const [malformed, setMalformed] = useState<SqlProblem>();
-  /** To place an error only in the text that it is about. */
+  /** The SQL of the last attempt, which its error is about. */
   const [sent, setSent] = useState<SqlRun>();
+  /** The error to mark. The same object is marked only once, so that it cannot return to corrected SQL. */
+  const [marked, setMarked] = useState<{ error: SqlProblem; malformed: boolean }>();
+  const [lastFailure, setLastFailure] = useState<SqlProblem>();
   const [problems, setProblems] = useState<Readonly<Record<string, string>>>();
 
   const parameters = useMemo(() => declarationsFor(sql, declarations), [sql, declarations]);
-  const names = useMemo(() => parameters.map(({ name }) => name), [parameters]);
+  // The editor adds those in the text, except the one that is being written.
+  const names = useMemo(() => declarations.map(({ name }) => name), [declarations]);
   const tableRows = useMemo(() => {
     const index = schema.catalog && indexCatalog(schema.catalog);
-    return (inSchema: string | undefined, table: string) =>
-      (inSchema === undefined ? index?.byName.get(table) : index?.schemas.get(inSchema)?.get(table))?.table.estimated_rows;
+    return (inSchema: string, table: string) => index?.schemas.get(inSchema)?.get(table)?.table.estimated_rows;
   }, [schema.catalog]);
+
+  const failure = execution.state === "failed" ? execution.error : undefined;
+  if (failure !== lastFailure) {
+    setLastFailure(failure);
+    setMarked(failure && { error: { ...(sent ?? { sql, from: 0 }), ...failure }, malformed: false });
+  }
+  const clearMalformed = () => { setMarked((current) => (current?.malformed === true ? undefined : current)); };
 
   /** Calls `send` if the parameters allow it, otherwise shows what is wrong. */
   function check(run: SqlRun, send: (request: SqlRequest) => void) {
@@ -80,14 +94,17 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
     }
     const [mistake] = findParameters(run.sql).malformed;
     if (mistake !== undefined) {
-      setMalformed({
-        message: malformedParameterMessage(mistake),
-        position: charactersBefore(run.sql, mistake.from) + 1,
-        from: run.from,
+      setMarked({
+        error: {
+          message: malformedParameterMessage(mistake),
+          position: charactersBefore(run.sql, mistake.from) + 1,
+          ...run,
+        },
+        malformed: true,
       });
       return;
     }
-    setMalformed(undefined);
+    clearMalformed();
     const resolved = resolveParameters(declarationsFor(run.sql, declarations), values);
     if (resolved.ok) {
       setSent(run);
@@ -105,9 +122,6 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
     check(editor.current?.current() ?? { sql, from: 0 }, (request) => props.onExplain?.(request, analyze));
   };
   const reportFormat = (message: string) => { toast("error", message); };
-
-  const failure = execution.state === "failed" ? execution.error : undefined;
-  const problem = useMemo(() => malformed ?? (failure && { ...sent, ...failure }), [malformed, failure, sent]);
 
   return (
     <>
@@ -174,21 +188,26 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
           <SqlEditor
             ref={editor}
             label={`SQL of ${props.title}`}
+            documentId={props.questionId}
             value={sql}
             onChange={(next) => {
-              setMalformed(undefined);
+              clearMalformed();
               onSqlChange(next);
             }}
             catalog={schema.catalog}
             parameters={names}
-            problem={problem}
+            problem={marked?.error}
             onRun={run}
             onCancel={() => {
               if (execution.state === "running") {
                 props.onCancel();
               }
             }}
-            onSave={() => props.onSave?.()}
+            onSave={() => {
+              if (props.saving !== true) {
+                props.onSave?.();
+              }
+            }}
             onFormatFailed={reportFormat}
             onSelectionChange={setHasSelection}
           />

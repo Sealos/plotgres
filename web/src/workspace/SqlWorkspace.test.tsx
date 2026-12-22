@@ -131,6 +131,80 @@ describe("SqlWorkspace", () => {
     expect(content.getAttribute("aria-invalid")).toBe("false");
   });
 
+  const failed = (message: string): Execution => ({ state: "failed", error: { message, position: 8 } });
+  const marks = () => document.querySelectorAll(".cm-problem").length;
+  const textbox = () => screen.getByRole("textbox", { name: "SQL of Orders" });
+  /** Writes in front of the text, which in this editor is where the cursor is. */
+  const correct = () => fireEvent.keyDown(textbox(), { key: "Tab", keyCode: 9 });
+
+  it("does not mark an old error again after Explain", async () => {
+    const props = { sql: "select totl from t", onExplain: vi.fn() };
+    const { rerender } = await open(props);
+    click("Run");
+    const execution = failed("no such column");
+    rerender(<Example {...props} execution={execution} />);
+    expect(marks()).toBe(1);
+    click("Go to the error");
+    act(() => { fireEvent.keyDown(textbox(), { key: "Delete", keyCode: 46 }); });
+    expect(marks()).toBe(0);
+    click("Explain");
+    fireEvent.click(screen.getByRole("menuitem", { name: /without running it/ }));
+    expect(props.onExplain).toHaveBeenCalledOnce();
+    expect(marks()).toBe(0);
+  });
+
+  it("does not mark an old error again after a malformed parameter", async () => {
+    const props = { sql: "select a_{{b}}" };
+    const execution = failed("an old error");
+    const { container, rerender } = await open(props);
+    rerender(<Example {...props} execution={execution} />);
+    expect(container.querySelector(".cm-problem-message")?.textContent).toBe("an old error");
+    click("Run");
+    expect(container.querySelector(".cm-problem-message")?.textContent).toContain("stands for a whole value");
+    correct();
+    expect(marks()).toBe(0);
+  });
+
+  it("marks the error of a new attempt, also with the same message", async () => {
+    const props = { sql: "select totl from t" };
+    const { rerender } = await open(props);
+    click("Run");
+    rerender(<Example {...props} execution={failed("no such column")} />);
+    click("Run");
+    rerender(<Example {...props} execution={{ state: "running", startedAt: 0 }} />);
+    expect(marks()).toBe(0);
+    rerender(<Example {...props} execution={failed("no such column")} />);
+    expect(marks()).toBe(1);
+  });
+
+  it("does not save again while it is saving", async () => {
+    const onSave = vi.fn();
+    const { rerender } = await open({ onSave, saving: true });
+    expect(fireEvent.keyDown(textbox(), { key: "s", keyCode: 83, ctrlKey: true })).toBe(false);
+    expect(onSave).not.toHaveBeenCalled();
+    rerender(<Example onSave={onSave} saving={false} />);
+    fireEvent.keyDown(textbox(), { key: "s", keyCode: 83, ctrlKey: true });
+    expect(onSave).toHaveBeenCalledOnce();
+  });
+
+  it("does not suggest a parameter whose name is still being written", async () => {
+    const { container } = await open({ sql: "", declarations: [{ name: "status", label: "", type: "text", defaultValue: null, required: false }] });
+    const type = async (sql: string) => {
+      fireEvent.keyDown(textbox(), { key: "a", keyCode: 65, ctrlKey: true });
+      act(() => {
+        const clipboardData = { getData: () => sql };
+        fireEvent.paste(textbox(), { clipboardData });
+      });
+      for (let left = 0; left < 2; left++) {
+        fireEvent.keyDown(textbox(), { key: "ArrowLeft", keyCode: 37 });
+      }
+      fireEvent.keyDown(textbox(), { key: " ", keyCode: 32, ctrlKey: true });
+      await screen.findByRole("option", { name: /status/ });
+      return [...container.querySelectorAll("[role=option]")].map((option) => option.textContent);
+    };
+    expect(await type("select {{st}}")).toEqual(["status}}"]);
+  });
+
   it("says that ANALYZE runs the query before it is chosen", async () => {
     const onExplain = vi.fn();
     await open({ onExplain });
