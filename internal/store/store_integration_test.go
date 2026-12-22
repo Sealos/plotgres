@@ -351,8 +351,11 @@ func TestExistingConnectionsKeepTheirRoles(t *testing.T) {
 	if !scalar[bool](t, pool, "SELECT allow_server_programs FROM plotgres.connections") {
 		t.Error("an existing connection could stop working")
 	}
-	// A new one has to say it.
-	if _, err := pool.Exec(t.Context(), insert); err == nil {
-		t.Error("there is a default")
+	// During an update, an instance of the version before does not know the column yet.
+	if _, err := pool.Exec(t.Context(), insert); err != nil {
+		t.Fatal(err)
+	}
+	if got := scalar[int](t, pool, "SELECT count(*) FROM plotgres.connections WHERE NOT allow_server_programs"); got != 1 {
+		t.Error("a new connection allows it without being asked")
 	}
 }
