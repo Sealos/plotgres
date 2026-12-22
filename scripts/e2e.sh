@@ -11,7 +11,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-: "${DOCKER_PREFIX:?}" "${E2E_PROJECT:?}" "${E2E_PORT:?}" "${E2E_DB_PORT:?}" "${E2E_URL:?}"
+: "${DOCKER_PREFIX:?}" "${E2E_PROJECT:?}" "${E2E_PORT:?}" "${E2E_DB_PORT:?}" "${E2E_OIDC_PORT:?}" "${E2E_URL:?}"
 project=$E2E_PROJECT
 # Held while the environment exists, so that a second copy cannot take it over.
 # Not in TMPDIR, which can differ between two copies that use the same Docker.

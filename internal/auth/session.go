@@ -93,6 +93,20 @@ func createSession(ctx context.Context, tx pgx.Tx, userID, passwordHash string) 
 	return token, nil
 }
 
+// createSessionWithoutPassword starts a session for someone whom an identity provider knows. The
+// transaction must have locked the user before it checked what allows this.
+func createSessionWithoutPassword(ctx context.Context, tx pgx.Tx, userID string) (token string, err error) {
+	token = newToken()
+	_, err = tx.Exec(ctx, `
+		WITH signed_in AS (UPDATE plotgres.users SET last_sign_in_at = now() WHERE id = $3 AND active RETURNING id)
+		INSERT INTO plotgres.sessions (token_hash, user_id, expires_at)
+		SELECT $1, id, now() + $2::interval FROM signed_in`, hashToken(token), sessionLifetime, userID)
+	if err != nil {
+		return "", fmt.Errorf("create session: %w", err)
+	}
+	return token, nil
+}
+
 // revokeSessions must run after the statement that changes the user, so that it
 // sees sessions created while that statement waited for the row.
 func revokeSessions(ctx context.Context, tx pgx.Tx, userID string) error {
@@ -128,9 +142,13 @@ func (s *Service) sessionHash(r *http.Request) []byte {
 // Otherwise a session that was just ended could still end others or change its
 // user. The transaction must have locked the user, as whoever ends sessions does.
 func (s *Service) CheckOwnSession(tx pgx.Tx, r *http.Request) error {
+	return s.checkSession(tx, r, server.CurrentUser(r.Context()).ID)
+}
+
+func (s *Service) checkSession(tx pgx.Tx, r *http.Request, userID string) error {
 	var exists bool
 	err := tx.QueryRow(r.Context(), "SELECT EXISTS (SELECT FROM plotgres.sessions WHERE token_hash = $1 AND user_id = $2)",
-		s.sessionHash(r), server.CurrentUser(r.Context()).ID).Scan(&exists)
+		s.sessionHash(r), userID).Scan(&exists)
 	if err != nil {
 		return fmt.Errorf("check session: %w", err)
 	}

@@ -124,6 +124,31 @@ func TestPolicy(t *testing.T) {
 }
 
 // OrbStack gives host.docker.internal such an address.
+func TestDialFollowsThePolicy(t *testing.T) {
+	list := NewDialer([]string{"db.example.com"}, nil)
+	for name, test := range map[string]struct {
+		dialer  *Dialer
+		address string
+		answers []netip.Addr
+		want    []string // what is dialled
+	}{
+		"every address in turn": {NewDialer(nil, nil), "login.example.com:443", addresses("203.0.113.1", "2001:db8::1"), []string{"203.0.113.1:443", "[2001:db8::1]:443"}},
+		"metadata service":      {NewDialer(nil, nil), "login.example.com:80", addresses("203.0.113.1", "169.254.169.254"), nil},
+		"not in the list":       {list, "login.example.com:443", addresses("203.0.113.1"), nil},
+		"allowed besides":       {list.Allowing("Login.example.com"), "login.example.com:443", addresses("203.0.113.1"), []string{"203.0.113.1:443"}},
+		"list still counts":     {list.Allowing("login.example.com"), "db.example.com:443", addresses("203.0.113.1"), []string{"203.0.113.1:443"}},
+		"allowed but dangerous": {list.Allowing("login.example.com"), "login.example.com:443", addresses("169.254.169.254"), nil},
+		"no list to add to":     {NewDialer(nil, nil).Allowing("login.example.com"), "other.example.com:443", addresses("203.0.113.1"), []string{"203.0.113.1:443"}},
+		"no port":               {NewDialer(nil, nil), "login.example.com", addresses("203.0.113.1"), nil},
+	} {
+		r := &recorder{answers: [][]netip.Addr{test.answers}}
+		_, err := r.attach(test.dialer).Dial(t.Context(), "tcp", test.address)
+		if err == nil || !slices.Equal(r.dialled, test.want) || test.want == nil && category(err) != NotAllowed {
+			t.Errorf("%s: dialled %v, %v", name, r.dialled, err)
+		}
+	}
+}
+
 func TestReservedAddresses(t *testing.T) {
 	networks := func(values ...string) (parsed []netip.Prefix) {
 		for _, value := range values {

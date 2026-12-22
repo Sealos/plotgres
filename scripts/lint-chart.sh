@@ -96,6 +96,13 @@ refuses 'a history of no days' 'historyDays' "${minimal[@]}" --set settings.hist
 refuses 'an unknown log level' 'logLevel' "${minimal[@]}" --set settings.logLevel=verbose
 refuses 'a setting in extraEnv' 'Use the value settings.logLevel instead' "${minimal[@]}" --set 'extraEnv[0].name=PLOTGRES_LOG_LEVEL,extraEnv[0].value=debug'
 refuses 'a variable twice in extraEnv' 'contains A twice' "${minimal[@]}" --set 'extraEnv[0].name=A,extraEnv[1].name=A'
+refuses 'a client secret as the file' 'not the secret itself' "${minimal[@]}" --set settings.publicUrl=https://host,signIn.google.clientId=a,signIn.google.clientSecretFile=hunter2
+refuses 'two client secrets' 'only one of signIn.google.clientSecret' "${minimal[@]}" --set settings.publicUrl=https://host,signIn.google.clientId=a,signIn.google.clientSecret=hunter2,signIn.google.existingSecret.name=a
+refuses 'a provider without a client' 'signIn.google also needs clientId' "${minimal[@]}" --set settings.publicUrl=https://host,signIn.google.clientSecret=hunter2
+refuses 'a provider without a secret' 'signIn.google needs one of clientSecret' "${minimal[@]}" --set settings.publicUrl=https://host,signIn.google.clientId=a
+refuses 'a provider without the public URL' 'signIn.google also needs settings.publicUrl' "${minimal[@]}" --set signIn.google.clientId=a,signIn.google.clientSecret=hunter2
+refuses 'administrators by default' 'defaultRole' "${minimal[@]}" --set signIn.google.defaultRole=administrator
+refuses 'every tenant' 'tenants' "${minimal[@]}" --set 'signIn.microsoft.tenants={common}'
 refuses 'a short grace period' 'at least 10 seconds longer' "${minimal[@]}" --set preStopSleepSeconds=25
 refuses 'an ingress without a host' 'ingress.hosts' "${minimal[@]}" --set ingress.enabled=true
 refuses 'a route without a gateway' 'httpRoute.parentRefs' "${minimal[@]}" --set httpRoute.enabled=true

@@ -15,6 +15,10 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `GET` and `POST /api/users`, `PATCH /api/users/{id}` | administrator | |
 | `POST /api/users/{id}/password-link`, `PUT /api/users/{id}/password`, `DELETE /api/users/{id}/sessions` | administrator | |
 | `GET /api/users/{id}/connections` | administrator | |
+| `GET /api/sign-in`, `POST /api/sign-in/{provider}`, `POST /api/sign-in/{provider}/complete` | nobody needs to be signed in | |
+| `GET /api/account/identities`, `POST /api/account/identities/{provider}`, `DELETE /api/account/identities/{id}` | any, for their own | |
+| `GET /api/sign-in/settings` | administrator | |
+| `GET /api/users/{id}/identities`, `DELETE /api/users/{id}/identities/{identity_id}` | administrator | |
 | `GET /api/connections`, `GET /api/connections/{id}` | any | `view` |
 | `POST /api/connections`, `PUT` and `DELETE /api/connections/{id}` | administrator | |
 | `POST /api/connections/test`, `POST /api/connections/{id}/test` | administrator | |
@@ -52,6 +56,18 @@ A `PUT` replaces the whole resource. Questions and dashboards send back the `ver
 - `PATCH /api/account` changes only the `name`. The email is what people sign in with, and what row-level security sees, so only administrators change it.
 - `DELETE /api/account/sessions` ends all of one's own sessions except the one that asks.
 - A change, also of a connection or a grant, is refused with 401 or 403 if the session, or the role of the administrator, ended while the request was in progress.
+
+## Sign-in through a provider
+
+`{provider}` is `oidc`, `google` or `microsoft`. One that is not configured is 404. [Sign-in providers](sign-in.md) has the rules.
+
+1. `GET /api/sign-in` answers with `password`, whether passwords work, and `providers`, each with `id` and `name`.
+2. `POST /api/sign-in/{provider}` takes `{"return_to"}`, a path in Plotgres, and answers with the `url` of the provider. It sets a cookie that lasts 10 minutes. A `return_to` that leads elsewhere becomes `/`.
+3. The provider sends the browser to the page `/sign-in/{provider}/callback`, which passes `code`, `state`, `iss` and `error` on to `POST /api/sign-in/{provider}/complete`. This sets the session and answers with `return_to`. It works once, and only in the browser that started.
+
+- `POST /api/account/identities/{provider}` takes the current `password` and starts the same way. At the end, the provider is connected to the user who asked, if the session is still theirs.
+- With `DELETE`, an administrator also ends the sessions of the user. Nobody can disconnect their own last way in: 409 `only_way_in`.
+- `has_identity` of a user says whether a provider is connected. While passwords are turned off, every route about them answers 403 `password_sign_in_off`, and `POST /api/users` answers without a `password_link`.
 
 ## Connections
 

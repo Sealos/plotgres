@@ -22,7 +22,32 @@ Two settings are required: the address of its database and the encryption key. I
 | `PLOTGRES_HISTORY_DAYS` | 90 | Days that the [history of queries](#history-and-audit-log) is kept |
 | `PLOTGRES_HISTORY_MAX_ROWS` | 500000 | Queries that the history has at most. The oldest are deleted first |
 | `PLOTGRES_AUDIT_DAYS` | 365 | Days that the [audit log](#history-and-audit-log) is kept |
+| `PLOTGRES_PASSWORD_SIGN_IN` | `true` | `false` [turns off passwords](sign-in.md#turn-off-passwords). It needs one of the providers below |
 | `PLOTGRES_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
+
+### Sign-in providers
+
+All of these are optional. [Sign-in providers](sign-in.md) explains them step by step. As soon as one variable of a provider is set, those marked as required are needed, and `PLOTGRES_PUBLIC_URL` too.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PLOTGRES_OIDC_ISSUER` | required | Address of any provider with OpenID Connect, for example `https://login.example.com/realms/example` |
+| `PLOTGRES_OIDC_CLIENT_ID` | required | Client ID |
+| `PLOTGRES_OIDC_CLIENT_SECRET` | required, or the file | Client secret |
+| `PLOTGRES_OIDC_CLIENT_SECRET_FILE` | none | Path of a file that contains it. Set this or the variable above, not both |
+| `PLOTGRES_OIDC_NAME` | `single sign-on` | Name on the button, after "Sign in with" |
+| `PLOTGRES_OIDC_ALLOWED_DOMAINS` | everyone | Comma-separated domains. Only people with a verified email there can sign in |
+| `PLOTGRES_OIDC_DEFAULT_ROLE` | none | `viewer` or `editor`, for people who sign in for the first time. Without it, only people whom an administrator added can sign in. Needs the domains |
+| `PLOTGRES_GOOGLE_CLIENT_ID` | required | Client ID from the Google Cloud console |
+| `PLOTGRES_GOOGLE_CLIENT_SECRET` | required, or the file | Client secret |
+| `PLOTGRES_GOOGLE_CLIENT_SECRET_FILE` | none | Path of a file that contains it. Set this or the variable above, not both |
+| `PLOTGRES_GOOGLE_ALLOWED_DOMAINS` | everyone | Comma-separated domains of Google Workspace. Only accounts of these organizations can sign in |
+| `PLOTGRES_GOOGLE_DEFAULT_ROLE` | none | `viewer` or `editor`, for people who sign in for the first time. Without it, only people whom an administrator added can sign in. Needs the domains |
+| `PLOTGRES_MICROSOFT_CLIENT_ID` | required | Application (client) ID from Microsoft Entra |
+| `PLOTGRES_MICROSOFT_CLIENT_SECRET` | required, or the file | Client secret |
+| `PLOTGRES_MICROSOFT_CLIENT_SECRET_FILE` | none | Path of a file that contains it. Set this or the variable above, not both |
+| `PLOTGRES_MICROSOFT_TENANTS` | required | Comma-separated directory (tenant) IDs whose people can sign in. `consumers` stands for personal accounts |
+| `PLOTGRES_MICROSOFT_DEFAULT_ROLE` | none | `viewer` or `editor`, for people who sign in for the first time. Without it, only people whom an administrator added can sign in |
 
 These are all the settings of the server. The limits of queries are not here: an administrator sets them for each connection, in Plotgres.
 
@@ -116,10 +141,11 @@ The key protects the passwords of the databases that you connect. [Security](sec
 
 ## The public address
 
-Plotgres assumes that people open it with HTTPS. Then `PLOTGRES_PUBLIC_URL` is optional. You need it in two cases:
+Plotgres assumes that people open it with HTTPS. Then `PLOTGRES_PUBLIC_URL` is optional. You need it in three cases:
 
 - **You use plain HTTP**, for example `http://localhost:8080` for a test. Without the setting, signing in fails with an explanation, because browsers do not send a protected cookie over plain HTTP. [When you add a proxy](reverse-proxy.md), change it to the `https://` address: with an `http://` address the session cookie is not protected.
 - **A reverse proxy changes the `Host` header.** Without the setting, Plotgres can take requests of its own page for requests of another site and refuse them. Current browsers send another header that prevents this. Older ones do not.
+- **People sign in through a [provider](sign-in.md)**, which sends them back to this address.
 
 The address must not have a path. Plotgres cannot run below a path such as `https://example.com/plotgres`.
 

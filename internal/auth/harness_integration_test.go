@@ -54,7 +54,7 @@ func (b *safeBuffer) String() string {
 
 func newApp(t *testing.T) *app { return openApp(t, testdb.New(t), "") }
 
-func openApp(t *testing.T, databaseURL, publicOrigin string) *app {
+func openApp(t *testing.T, databaseURL, publicOrigin string, methods ...Methods) *app {
 	t.Helper()
 	logs := &safeBuffer{}
 	logger := slog.New(slog.NewJSONHandler(logs, nil))
@@ -70,7 +70,7 @@ func openApp(t *testing.T, databaseURL, publicOrigin string) *app {
 		t.Fatal(err)
 	}
 
-	s := New(metadata.Pool(), logger, publicOrigin)
+	s := New(metadata.Pool(), logger, publicOrigin, append(methods, Methods{})[0])
 	s.hasher.params = hashParams{memory: 64, time: 1, threads: 1}
 	s.addresses.free, s.accounts.free = 1_000_000, 1_000_000
 

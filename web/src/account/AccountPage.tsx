@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 
 import { describeError, toFormErrors } from "../api/failures";
-import type { Account, OwnSession } from "../api/types";
+import type { Account, OwnSession, OwnSignIn } from "../api/types";
 import { useResource } from "../api/useResource";
 import { holdFocus, settle } from "../app/late";
 import { PageSection } from "../app/PageSection";
@@ -12,6 +12,7 @@ import { minPasswordLength, passwordProblem } from "../screens/passwords";
 import { useSession } from "../session/session";
 import { PageHeader } from "../shell/AppShell";
 import { roleNames } from "../shell/navigation";
+import { ProviderSection } from "./ProviderSection";
 import { Badge, Button, Form, type FormErrors, ListTable, PasswordField, requireFields, textOf, TextField, useToast } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 
@@ -20,6 +21,7 @@ export function AccountPage() {
   usePageTitle("Your account");
   const { user } = useSession();
   const sessions = useResource<{ sessions: readonly OwnSession[] }>("/api/account/sessions");
+  const signIn = useResource<OwnSignIn>("/api/account/identities");
   return (
     <>
       <PageHeader title="Your account" description={`${user.email}, ${roleNames[user.role].toLowerCase()}`} />
@@ -27,9 +29,12 @@ export function AccountPage() {
         <PageSection title="Name" description="Others see it on what you make.">
           <NameForm />
         </PageSection>
-        <PageSection title="Password" description="Changing it signs you out in every other browser.">
-          <PasswordForm onChanged={sessions.reload} />
-        </PageSection>
+        {signIn.data?.password !== false && signIn.data?.has_password !== false && (
+          <PageSection title="Password" description="Changing it signs you out in every other browser.">
+            <PasswordForm onChanged={sessions.reload} />
+          </PageSection>
+        )}
+        {signIn.data !== undefined && <ProviderSection signIn={signIn.data} onChanged={signIn.reload} />}
         <Sessions sessions={sessions} />
       </div>
     </>

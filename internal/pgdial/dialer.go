@@ -95,6 +95,47 @@ func (d *Dialer) resolve(ctx context.Context, host string) ([]string, error) {
 	return checked, nil
 }
 
+// Dial connects to host:port under the same policy, for protocols other than that of
+// PostgreSQL.
+func (d *Dialer) Dial(ctx context.Context, network, address string) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(address)
+	if err != nil {
+		return nil, &Error{Category: NotAllowed, err: err}
+	}
+	addresses, err := d.resolve(ctx, host)
+	if err != nil {
+		return nil, err
+	}
+	var failures []error
+	for _, checked := range addresses {
+		conn, err := func() (net.Conn, error) {
+			// Leaves time for the next address if nothing answers at this one.
+			attempt, cancel := context.WithTimeout(ctx, attemptTimeout/3)
+			defer cancel()
+			return d.dial(attempt, network, net.JoinHostPort(checked, port))
+		}()
+		if err == nil {
+			return conn, nil
+		}
+		failures = append(failures, err)
+	}
+	return nil, Categorize(errors.Join(failures...))
+}
+
+// Allowing returns a Dialer that can also reach these names. If there is no list of
+// allowed destinations, it is d itself.
+func (d *Dialer) Allowing(names ...string) *Dialer {
+	if len(d.names) == 0 && len(d.networks) == 0 {
+		return d
+	}
+	wider := *d
+	wider.names = slices.Clone(d.names)
+	for _, name := range names {
+		wider.names = append(wider.names, normalizeHost(name))
+	}
+	return &wider
+}
+
 // Config returns the settings for pgconn. pgconn also uses them to send cancel
 // requests, which therefore follow the same policy and TLS verification.
 func (d *Dialer) Config(target Target) (*pgconn.Config, error) {

@@ -1,6 +1,6 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { flushSync } from "react-dom";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 
 import { createApiClient } from "../api/client";
 import { type ApiError } from "../api/errors";
@@ -9,11 +9,13 @@ import type { Account } from "../api/types";
 import { useLatest } from "../app/late";
 import { isLowerRole } from "../shell/navigation";
 import { SetupScreen } from "../screens/SetupScreen";
-import { SignInForm, SignInScreen, type SignInValues } from "../screens/SignInScreen";
+import { passwordOnly, SignInForm, SignInScreen, type SignInValues } from "../screens/SignInScreen";
 import { Button, Dialog, ErrorState, type FormErrors, LoadingState, ToastProvider } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 import { announceSignOut, clearDrafts, endSession, noticeSignOut, seeSession, signOutKey } from "./drafts";
+import { ProviderLinks } from "./ProviderLinks";
 import { type Session, SessionContext } from "./session";
+import { useSignInMethods } from "./useSignInMethods";
 
 type Status =
   | { state: "loading" }
@@ -334,9 +336,19 @@ type SignIn = (values: SignInValues) => Promise<void>;
 
 function SignInPage({ onSubmit }: { onSubmit: SignIn }) {
   usePageTitle("Sign in");
-  return <SignInScreen {...useAttempt(onSubmit, toFormErrors)} />;
+  const { pathname, search, hash } = useLocation();
+  return <SignInScreen methods={useSignInMethods()} returnTo={pathname + search + hash} {...useAttempt(onSubmit, toFormErrors)} />;
 }
 
 function SignInAgain({ email, onSubmit }: { email: string; onSubmit: SignIn }) {
-  return <SignInForm email={email} {...useAttempt(onSubmit, toFormErrors)} />;
+  const attempt = useAttempt(onSubmit, toFormErrors);
+  // The form is there at once, because the dialog moves the focus to it.
+  const { password, providers } = useSignInMethods() ?? passwordOnly;
+  return (
+    <>
+      {password && <SignInForm email={email} {...attempt} />}
+      {/* In another tab, because leaving this one would lose what is not saved. */}
+      <ProviderLinks providers={providers} returnTo="/" alternative={password} newTab />
+    </>
+  );
 }

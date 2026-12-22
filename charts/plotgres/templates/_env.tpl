@@ -78,6 +78,81 @@ a test there fails if one is missing. Secret values are only referenced.
   value: {{ . | quote }}
 {{- end }}
 {{- end }}
+{{- if kindIs "bool" .Values.signIn.passwords }}
+- name: PLOTGRES_PASSWORD_SIGN_IN
+  value: {{ .Values.signIn.passwords | quote }}
+{{- end }}
+{{- with .Values.signIn.oidc }}
+{{- with .issuer }}
+- name: PLOTGRES_OIDC_ISSUER
+  value: {{ . | quote }}
+{{- end }}
+{{- with .clientId }}
+- name: PLOTGRES_OIDC_CLIENT_ID
+  value: {{ . | quote }}
+{{- end }}
+{{- with .name }}
+- name: PLOTGRES_OIDC_NAME
+  value: {{ . | quote }}
+{{- end }}
+{{- with .allowedDomains }}
+- name: PLOTGRES_OIDC_ALLOWED_DOMAINS
+  value: {{ join "," . | quote }}
+{{- end }}
+{{- with .defaultRole }}
+- name: PLOTGRES_OIDC_DEFAULT_ROLE
+  value: {{ . | quote }}
+{{- end }}
+{{- if .clientSecretFile }}
+- name: PLOTGRES_OIDC_CLIENT_SECRET_FILE
+  value: {{ .clientSecretFile | quote }}
+{{- else if or .clientSecret .existingSecret.name }}
+- name: PLOTGRES_OIDC_CLIENT_SECRET
+  {{- include "plotgres.secretRef" (list .existingSecret $secret "PLOTGRES_OIDC_CLIENT_SECRET") | nindent 2 }}
+{{- end }}
+{{- end }}
+{{- with .Values.signIn.google }}
+{{- with .clientId }}
+- name: PLOTGRES_GOOGLE_CLIENT_ID
+  value: {{ . | quote }}
+{{- end }}
+{{- with .allowedDomains }}
+- name: PLOTGRES_GOOGLE_ALLOWED_DOMAINS
+  value: {{ join "," . | quote }}
+{{- end }}
+{{- with .defaultRole }}
+- name: PLOTGRES_GOOGLE_DEFAULT_ROLE
+  value: {{ . | quote }}
+{{- end }}
+{{- if .clientSecretFile }}
+- name: PLOTGRES_GOOGLE_CLIENT_SECRET_FILE
+  value: {{ .clientSecretFile | quote }}
+{{- else if or .clientSecret .existingSecret.name }}
+- name: PLOTGRES_GOOGLE_CLIENT_SECRET
+  {{- include "plotgres.secretRef" (list .existingSecret $secret "PLOTGRES_GOOGLE_CLIENT_SECRET") | nindent 2 }}
+{{- end }}
+{{- end }}
+{{- with .Values.signIn.microsoft }}
+{{- with .clientId }}
+- name: PLOTGRES_MICROSOFT_CLIENT_ID
+  value: {{ . | quote }}
+{{- end }}
+{{- with .tenants }}
+- name: PLOTGRES_MICROSOFT_TENANTS
+  value: {{ join "," . | quote }}
+{{- end }}
+{{- with .defaultRole }}
+- name: PLOTGRES_MICROSOFT_DEFAULT_ROLE
+  value: {{ . | quote }}
+{{- end }}
+{{- if .clientSecretFile }}
+- name: PLOTGRES_MICROSOFT_CLIENT_SECRET_FILE
+  value: {{ .clientSecretFile | quote }}
+{{- else if or .clientSecret .existingSecret.name }}
+- name: PLOTGRES_MICROSOFT_CLIENT_SECRET
+  {{- include "plotgres.secretRef" (list .existingSecret $secret "PLOTGRES_MICROSOFT_CLIENT_SECRET") | nindent 2 }}
+{{- end }}
+{{- end }}
 {{- with .Values.extraEnv }}
 {{ toYaml . }}
 {{- end }}
@@ -101,6 +176,24 @@ PLOTGRES_HISTORY_MAX_ROWS: settings.historyMaxRows
 PLOTGRES_AUDIT_DAYS: settings.auditDays
 PLOTGRES_LOG_LEVEL: settings.logLevel
 PLOTGRES_LISTEN_ADDRESS: settings.listenAddress
+PLOTGRES_PASSWORD_SIGN_IN: signIn.passwords
+PLOTGRES_OIDC_ISSUER: signIn.oidc.issuer
+PLOTGRES_OIDC_CLIENT_ID: signIn.oidc.clientId
+PLOTGRES_OIDC_NAME: signIn.oidc.name
+PLOTGRES_OIDC_ALLOWED_DOMAINS: signIn.oidc.allowedDomains
+PLOTGRES_OIDC_DEFAULT_ROLE: signIn.oidc.defaultRole
+PLOTGRES_OIDC_CLIENT_SECRET: signIn.oidc.clientSecret or signIn.oidc.existingSecret
+PLOTGRES_OIDC_CLIENT_SECRET_FILE: signIn.oidc.clientSecretFile
+PLOTGRES_GOOGLE_CLIENT_ID: signIn.google.clientId
+PLOTGRES_GOOGLE_ALLOWED_DOMAINS: signIn.google.allowedDomains
+PLOTGRES_GOOGLE_DEFAULT_ROLE: signIn.google.defaultRole
+PLOTGRES_GOOGLE_CLIENT_SECRET: signIn.google.clientSecret or signIn.google.existingSecret
+PLOTGRES_GOOGLE_CLIENT_SECRET_FILE: signIn.google.clientSecretFile
+PLOTGRES_MICROSOFT_CLIENT_ID: signIn.microsoft.clientId
+PLOTGRES_MICROSOFT_TENANTS: signIn.microsoft.tenants
+PLOTGRES_MICROSOFT_DEFAULT_ROLE: signIn.microsoft.defaultRole
+PLOTGRES_MICROSOFT_CLIENT_SECRET: signIn.microsoft.clientSecret or signIn.microsoft.existingSecret
+PLOTGRES_MICROSOFT_CLIENT_SECRET_FILE: signIn.microsoft.clientSecretFile
 {{- end }}
 
 {{- define "plotgres.databaseURL" -}}

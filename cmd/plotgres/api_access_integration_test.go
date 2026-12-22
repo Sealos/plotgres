@@ -44,14 +44,24 @@ func at(path string, body any) func(*api, scene) request {
 }
 
 var policies = map[string]policy{
-	"GET /api/setup":               {server.Public, "", 200, at("/api/setup", nil)},
-	"POST /api/setup":              {server.Public, "", 409, at("/api/setup", object{})},
-	"POST /api/session":            {server.Public, "", 401, at("/api/session", object{})},
-	"DELETE /api/session":          {server.Public, "", 204, at("/api/session", nil)},
-	"GET /api/account":             {server.SignedIn, "", 200, at("/api/account", nil)},
-	"PATCH /api/account":           {server.SignedIn, "", 422, at("/api/account", object{})},
-	"GET /api/account/sessions":    {server.SignedIn, "", 200, at("/api/account/sessions", nil)},
-	"DELETE /api/account/sessions": {server.SignedIn, "", 204, at("/api/account/sessions", nil)},
+	"GET /api/setup":            {server.Public, "", 200, at("/api/setup", nil)},
+	"POST /api/setup":           {server.Public, "", 409, at("/api/setup", object{})},
+	"POST /api/session":         {server.Public, "", 401, at("/api/session", object{})},
+	"DELETE /api/session":       {server.Public, "", 204, at("/api/session", nil)},
+	"GET /api/sign-in":          {server.Public, "", 200, at("/api/sign-in", nil)},
+	"GET /api/sign-in/settings": {server.Administrator, "", 200, at("/api/sign-in/settings", nil)},
+	// None is configured. The tests of the package openid have some.
+	"POST /api/sign-in/{provider}":                    {server.Public, "", 404, at("/api/sign-in/google", object{})},
+	"POST /api/sign-in/{provider}/complete":           {server.Public, "", 404, at("/api/sign-in/google/complete", object{})},
+	"POST /api/account/identities/{provider}":         {server.SignedIn, "", 404, at("/api/account/identities/google", object{})},
+	"GET /api/account/identities":                     {server.SignedIn, "", 200, at("/api/account/identities", nil)},
+	"DELETE /api/account/identities/{id}":             {server.SignedIn, "", 404, at("/api/account/identities/{session}", nil)},
+	"GET /api/users/{id}/identities":                  {server.Administrator, "", 200, at("/api/users/{user}/identities", nil)},
+	"DELETE /api/users/{id}/identities/{identity_id}": {server.Administrator, "", 404, at("/api/users/{user}/identities/{session}", nil)},
+	"GET /api/account":                                {server.SignedIn, "", 200, at("/api/account", nil)},
+	"PATCH /api/account":                              {server.SignedIn, "", 422, at("/api/account", object{})},
+	"GET /api/account/sessions":                       {server.SignedIn, "", 200, at("/api/account/sessions", nil)},
+	"DELETE /api/account/sessions":                    {server.SignedIn, "", 204, at("/api/account/sessions", nil)},
 	// Someone else's.
 	"DELETE /api/account/sessions/{id}":  {server.SignedIn, "", 404, at("/api/account/sessions/{session}", nil)},
 	"POST /api/password-link/check":      {server.Public, "", 400, at("/api/password-link/check", object{"token": 1})},

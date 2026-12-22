@@ -1,0 +1,117 @@
+import { useRef, useState } from "react";
+
+import { describeError, toFormErrors } from "../api/failures";
+import type { Identity, OwnSignIn, SignInProvider } from "../api/types";
+import { holdFocus } from "../app/late";
+import { PageSection } from "../app/PageSection";
+import { TimeAgo } from "../app/TimeAgo";
+import { goTo } from "../session/goTo";
+import { useSession } from "../session/session";
+import { Button, Dialog, Form, type FormErrors, ListTable, PasswordField, requireFields, textOf, useToast } from "../ui";
+
+/** The identity providers that open one's own account. Nothing if there are none. */
+export function ProviderSection({ signIn, onChanged }: { signIn: OwnSignIn; onChanged: () => void }) {
+  const { api } = useSession();
+  const toast = useToast();
+  const region = useRef<HTMLElement>(null);
+  const [pending, setPending] = useState(false);
+  const [adding, setAdding] = useState<SignInProvider>();
+  const { providers, identities } = signIn;
+  // Adding one needs the password, and without a password nothing else would be left.
+  const canChange = signIn.password && signIn.has_password;
+  const free = canChange ? providers.filter(({ name }) => !identities.some(({ provider }) => provider === name)) : [];
+  if (identities.length === 0 && free.length === 0) {
+    return null;
+  }
+
+  async function remove({ id, provider, issuer }: Identity) {
+    const moveFocus = holdFocus();
+    setPending(true);
+    try {
+      await api.request(`/api/account/identities/${id}`, { method: "DELETE" });
+      toast("success", `${provider ?? issuer} does not open your account any more.`);
+    } catch (error) {
+      toast("error", describeError(error));
+    }
+    setPending(false);
+    onChanged();
+    moveFocus(region.current);
+  }
+
+  return (
+    <PageSection
+      ref={region}
+      title="Other ways to sign in"
+      description={canChange ? "Connect an account that you have elsewhere, to sign in without your password." : "You sign in through these. An administrator can change that."}
+    >
+      {identities.length > 0 && (
+        <ListTable
+          label="Connected accounts"
+          items={identities}
+          keyOf={({ id }) => id}
+          columns={[
+            { header: "Provider", cell: ({ provider, issuer }) => provider ?? issuer },
+            { header: "Last used", cell: ({ last_used_at: time }) => (time === null ? "Never" : <TimeAgo time={time} />) },
+            ...(canChange
+              ? [{
+                  header: "Disconnect",
+                  cell: (identity: Identity) => (
+                    <Button
+                      variant="quiet"
+                      pending={pending}
+                      aria-label={`Disconnect ${identity.provider ?? identity.issuer}`}
+                      onClick={() => { void remove(identity); }}
+                    >
+                      Disconnect
+                    </Button>
+                  ),
+                }]
+              : []),
+          ]}
+        />
+      )}
+      {free.length > 0 && (
+        <div>
+          {free.map((provider) => (
+            <Button key={provider.id} icon="link" onClick={() => { setAdding(provider); }}>Connect {provider.name}</Button>
+          ))}
+        </div>
+      )}
+      <Dialog open={adding !== undefined} title={`Connect ${adding?.name ?? ""}`} onClose={() => { setAdding(undefined); }}>
+        {adding !== undefined && <ConnectForm provider={adding} />}
+      </Dialog>
+    </PageSection>
+  );
+}
+
+/** Asks for the password, so that nobody can add a way in for themselves at an open browser. */
+function ConnectForm({ provider: { id, name } }: { provider: SignInProvider }) {
+  const { api, user } = useSession();
+  const [pending, setPending] = useState(false);
+  const [errors, setErrors] = useState<FormErrors>();
+
+  async function start(password: string) {
+    setPending(true);
+    try {
+      const { url } = await api.request<{ url: string }>(`/api/account/identities/${id}`, { method: "POST", body: { password } });
+      goTo(url);
+    } catch (error) {
+      setErrors(toFormErrors(error, { wrong_password: "password" }));
+      setPending(false);
+    }
+  }
+
+  return (
+    <Form
+      pending={pending}
+      errors={errors}
+      validate={(values) => requireFields(values, { password: "Enter your password." })}
+      onSubmit={(values) => { void start(textOf(values, "password")); }}
+    >
+      <p>You go to {name} and sign in there. From then on, that account opens yours here too.</p>
+      <input type="text" autoComplete="username" value={user.email} readOnly hidden />
+      <PasswordField name="password" label="Your password in Plotgres" autoComplete="current-password" data-autofocus />
+      <div><Button type="submit" variant="primary" pending={pending}>Go to {name}</Button></div>
+    </Form>
+  );
+}

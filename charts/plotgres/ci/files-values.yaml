@@ -7,6 +7,20 @@ encryptionKey:
   file: /run/secrets/plotgres/key
 previousEncryptionKeys:
   file: /run/secrets/plotgres/previous
+settings:
+  publicUrl: https://plotgres.example.com
+signIn:
+  oidc:
+    issuer: https://login.example.com
+    clientId: plotgres
+    clientSecretFile: /run/secrets/plotgres/oidc
+  google:
+    clientId: made-up.apps.googleusercontent.com
+    clientSecretFile: /run/secrets/plotgres/google
+  microsoft:
+    clientId: 00000000-0000-4000-8000-000000000001
+    tenants: [00000000-0000-4000-8000-000000000002]
+    clientSecretFile: /run/secrets/plotgres/microsoft
 extraVolumes:
   - name: keys
     secret: { secretName: keys }

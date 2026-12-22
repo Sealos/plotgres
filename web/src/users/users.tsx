@@ -14,9 +14,9 @@ export const startPage = { to: "/", label: "Go to the start page" };
 /** The fields of a user, by the code of the error about them. */
 export const userErrorFields = { invalid_name: "name", invalid_email: "email", email_taken: "email", invalid_role: "role" };
 
-export function UserStatus({ user: { active, has_password } }: { user: UserAccount }) {
+export function UserStatus({ user: { active, has_password, has_identity }, passwords = true }: { user: UserAccount; passwords?: boolean | undefined }) {
   if (!active) {
     return <Badge tone="warning">Deactivated</Badge>;
   }
-  return has_password ? "Active" : <Badge tone="accent">No password yet</Badge>;
+  return has_password || has_identity ? "Active" : <Badge tone="accent">{passwords ? "No password yet" : "Not signed in yet"}</Badge>;
 }

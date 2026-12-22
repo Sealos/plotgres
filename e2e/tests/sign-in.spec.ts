@@ -1,0 +1,125 @@
+import type { Page } from "@playwright/test";
+
+import { expect, screenshot, signedOut, signIn, test } from "../fixtures.ts";
+
+// The people of the identity provider are in openid/dex.yaml. They stay the same when the
+// tests run again, so each test accepts what an earlier run left.
+const password = "made-up password";
+
+async function signInAtProvider(page: Page, email: string) {
+  await expect(page).toHaveURL(/oidc\.localhost/);
+  await page.getByPlaceholder("email address").fill(email);
+  await page.getByPlaceholder("password").fill(password);
+  await page.getByRole("button", { name: "Login" }).click();
+}
+
+test("someone new signs in through a provider, and gets to the page that they wanted", async ({ page, browserErrors }) => {
+  browserErrors.expect(/status of 401/);
+  await page.goto("/questions?search=orders");
+  const link = page.getByRole("link", { name: "Sign in with Example Inc." });
+  await expect(link).toBeVisible();
+  await screenshot(page, "sign-in-providers");
+  await link.click();
+  await signInAtProvider(page, "nele@example.org");
+  await expect(page.getByRole("heading", { name: "Questions" })).toBeVisible();
+  await expect(page).toHaveURL("/questions?search=orders");
+  expect(await (await page.request.get("/api/account")).json()).toMatchObject({
+    email: "nele@example.org", name: "Nele Newcomer", role: "viewer",
+  });
+
+  await page.goto("/account");
+  await expect(page.getByRole("table", { name: "Connected accounts" })).toContainText("Example Inc.");
+  await expect(page.getByRole("heading", { name: "Password" })).toBeHidden();
+  await screenshot(page, "account-without-password");
+});
+
+for (const [email, reason] of [
+  ["ursula@example.org", "an email that is not verified"],
+  ["oskar@example.net", "an email of another domain"],
+] as const) {
+  test(`${reason} opens nothing`, async ({ page, browserErrors }) => {
+    browserErrors.expect(/status of 40[13]/);
+    await page.goto("/");
+    await page.getByRole("link", { name: "Sign in with Example Inc." }).click();
+    await signInAtProvider(page, email);
+    await expect(page.getByRole("heading", { name: "That did not work" })).toBeFocused();
+    await expect(page.getByText("This account cannot be used here.")).toBeVisible();
+    // The code of the provider is not left in the address.
+    await expect(page).toHaveURL("/sign-in/oidc/callback");
+    await screenshot(page, "sign-in-refused");
+    await page.getByRole("link", { name: "Open Plotgres" }).click();
+    await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  });
+}
+
+test("a person connects a provider, uses it after their session ended, and disconnects it", async ({ page, library, browserErrors }) => {
+  browserErrors.expect(/status of 40[13]/);
+  const person = await library.user("editor");
+  const connection = await library.connection({ default_access: "sql" });
+  await signIn(page.context().request, person);
+  await page.goto("/account");
+  await page.getByRole("button", { name: "Connect Example Inc." }).click();
+  const own = page.getByLabel("Your password in Plotgres", { exact: true });
+  await own.fill("a wrong password");
+  await page.getByRole("button", { name: "Go to Example Inc." }).click();
+  await expect(page.getByText("The current password is wrong.")).toBeVisible();
+  await screenshot(page, "connect-provider");
+  await own.fill(person.password);
+  await page.getByRole("button", { name: "Go to Example Inc." }).click();
+  await signInAtProvider(page, "lina@example.org");
+  const connected = page.getByRole("table", { name: "Connected accounts" });
+  await expect(connected).toContainText("Example Inc.");
+  await screenshot(page, "account-connected");
+
+  await page.goto(`/questions/new?connection=${connection.id}`);
+  const editor = page.getByRole("textbox", { name: "SQL of New question" });
+  await expect(editor).toBeFocused();
+  await page.keyboard.insertText("select 42 as answer");
+  await page.context().clearCookies();
+  await page.keyboard.press("ControlOrMeta+Enter");
+  const dialog = page.getByRole("dialog", { name: "Your session has ended" });
+  await expect(dialog.getByRole("link", { name: "Sign in with Example Inc." })).toBeVisible();
+  await screenshot(page, "session-ended-providers");
+  const opened = page.context().waitForEvent("page");
+  await dialog.getByRole("link", { name: "Sign in with Example Inc." }).click();
+  const other = await opened;
+  await signInAtProvider(other, "lina@example.org");
+  await expect(other.getByRole("button", { name: person.name })).toBeVisible();
+  await other.close();
+  await page.evaluate(() => { window.dispatchEvent(new Event("focus")); });
+  await expect(dialog).toBeHidden();
+  await expect(editor).toContainText("select 42 as answer");
+
+  await page.goto("/account");
+  await connected.getByRole("button", { name: "Disconnect Example Inc." }).click();
+  await expect(connected).toBeHidden();
+});
+
+test.describe("as an administrator", () => {
+  test.use({ role: "administrator" });
+
+  test("the settings of the server and the providers of a user are shown", async ({ page, browser }) => {
+    await page.goto("/users");
+    await page.getByRole("link", { name: "Sign-in" }).click();
+    await expect(page.getByRole("heading", { name: "Sign-in", exact: true })).toBeVisible();
+    const settings = page.getByRole("table", { name: "Settings of Example Inc." });
+    await expect(settings.getByRole("row", { name: /PLOTGRES_OIDC_CLIENT_SECRET/ })).toContainText("Set");
+    await expect(page.getByText("made-up-client-secret")).toHaveCount(0);
+    await screenshot(page, "sign-in-settings");
+
+    // Someone whom the provider brings appears among the users, with what connects them.
+    const context = await browser.newContext({ storageState: signedOut });
+    const guest = await context.newPage();
+    await guest.goto("/sign-in/oidc");
+    await signInAtProvider(guest, "nele@example.org");
+    await expect(guest.getByRole("button", { name: "Nele Newcomer" })).toBeVisible();
+    await context.close();
+    await page.goto("/users");
+    await page.getByRole("link", { name: "Nele Newcomer" }).click();
+    await expect(page.getByRole("table", { name: "Connected providers" })).toContainText("Example Inc.");
+    await screenshot(page, "user-with-provider");
+    await page.goto("/activity/audit");
+    await expect(page.getByText("Provider: Example Inc.").first()).toBeVisible();
+    await screenshot(page, "audit-log-provider");
+  });
+});

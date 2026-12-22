@@ -26,6 +26,7 @@ type Service struct {
 	hasher *hasher
 	// plainHTTP is set when the operator configures an http:// public address.
 	plainHTTP bool
+	methods   Methods
 	addresses *limiter
 	accounts  *limiter
 	// attempts holds one element for each attempt in progress.
@@ -33,12 +34,13 @@ type Service struct {
 }
 
 // New returns a Service. publicOrigin is server.Options.PublicOrigin.
-func New(db *pgxpool.Pool, logger *slog.Logger, publicOrigin string) *Service {
+func New(db *pgxpool.Pool, logger *slog.Logger, publicOrigin string, methods Methods) *Service {
 	return &Service{
 		db:        db,
 		logger:    logger,
 		hasher:    newHasher(),
 		plainHTTP: strings.HasPrefix(publicOrigin, "http://"),
+		methods:   methods,
 		// People behind one address share its budget, so it is the larger one.
 		addresses: newLimiter(20, time.Second, time.Minute),
 		accounts:  newLimiter(5, 500*time.Millisecond, 8*time.Second),
@@ -56,12 +58,17 @@ func (s *Service) Routes() []server.Route {
 		// Public, so that signing out also works when the session has ended.
 		{Method: http.MethodDelete, Path: "/api/session", Access: server.Public, Handler: http.HandlerFunc(s.signOut)},
 
+		{Method: http.MethodGet, Path: "/api/sign-in", Access: server.Public, Handler: http.HandlerFunc(s.getMethods)},
+		{Method: http.MethodGet, Path: "/api/sign-in/settings", Access: server.Administrator, Handler: http.HandlerFunc(s.getMethodSettings)},
+
 		{Method: http.MethodGet, Path: "/api/account", Access: server.SignedIn, Handler: http.HandlerFunc(s.getAccount)},
 		{Method: http.MethodPatch, Path: "/api/account", Access: server.SignedIn, Handler: http.HandlerFunc(s.updateAccount)},
 		{Method: http.MethodPut, Path: "/api/account/password", Access: server.SignedIn, Handler: http.HandlerFunc(s.changePassword)},
 		{Method: http.MethodGet, Path: "/api/account/sessions", Access: server.SignedIn, Handler: http.HandlerFunc(s.listOwnSessions)},
 		{Method: http.MethodDelete, Path: "/api/account/sessions", Access: server.SignedIn, Handler: http.HandlerFunc(s.endOtherSessions)},
 		{Method: http.MethodDelete, Path: "/api/account/sessions/{id}", Access: server.SignedIn, Handler: http.HandlerFunc(s.endOwnSession)},
+		{Method: http.MethodGet, Path: "/api/account/identities", Access: server.SignedIn, Handler: http.HandlerFunc(s.getOwnMethods)},
+		{Method: http.MethodDelete, Path: "/api/account/identities/{id}", Access: server.SignedIn, Handler: http.HandlerFunc(s.removeOwnIdentity)},
 
 		// Public, because the token in the body is what identifies the person.
 		{Method: http.MethodPost, Path: "/api/password-link/check", Access: server.Public, Handler: http.HandlerFunc(s.checkPasswordLink)},
@@ -73,6 +80,8 @@ func (s *Service) Routes() []server.Route {
 		{Method: http.MethodPut, Path: "/api/users/{id}/password", Access: server.Administrator, Handler: http.HandlerFunc(s.setUserPassword)},
 		{Method: http.MethodPost, Path: "/api/users/{id}/password-link", Access: server.Administrator, Handler: http.HandlerFunc(s.resetPassword)},
 		{Method: http.MethodDelete, Path: "/api/users/{id}/sessions", Access: server.Administrator, Handler: http.HandlerFunc(s.endUserSessions)},
+		{Method: http.MethodGet, Path: "/api/users/{id}/identities", Access: server.Administrator, Handler: http.HandlerFunc(s.listIdentities)},
+		{Method: http.MethodDelete, Path: "/api/users/{id}/identities/{identity_id}", Access: server.Administrator, Handler: http.HandlerFunc(s.removeIdentity)},
 	}
 }
 
@@ -84,7 +93,7 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request) {
 	if !server.ReadJSON(w, r, &input) {
 		return
 	}
-	if err := checkPasswordSize(input.Password); err != nil {
+	if err := errors.Join(s.checkPasswordsOn(), checkPasswordSize(input.Password)); err != nil {
 		s.fail(w, r, err)
 		return
 	}
@@ -105,11 +114,8 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request) {
 			if session, err = createSession(ctx, tx, user.ID, passwordHash); err != nil {
 				return err
 			}
-			// The browser is about to forget its old session.
-			if old, cookieErr := r.Cookie(s.cookieName()); cookieErr == nil {
-				if _, err := tx.Exec(ctx, "DELETE FROM plotgres.sessions WHERE token_hash = $1", hashToken(old.Value)); err != nil {
-					return fmt.Errorf("replace session: %w", err)
-				}
+			if err := s.endReplacedSession(tx, r); err != nil {
+				return err
 			}
 			return audit.Record(ctx, tx, audit.Event{Action: audit.SignedIn, Actor: &audit.Named{ID: user.ID, Name: user.Name}})
 		})
@@ -132,14 +138,24 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request) {
 	server.WriteJSON(w, http.StatusOK, user)
 }
 
+// endReplacedSession is for a browser that is about to forget its old session.
+func (s *Service) endReplacedSession(tx pgx.Tx, r *http.Request) error {
+	if old, err := r.Cookie(s.cookieName()); err == nil {
+		if _, err := tx.Exec(r.Context(), "DELETE FROM plotgres.sessions WHERE token_hash = $1", hashToken(old.Value)); err != nil {
+			return fmt.Errorf("replace session: %w", err)
+		}
+	}
+	return nil
+}
+
 // recordFailedSignIn does the same work whether the account exists or not. The email
 // that was tried is left out: people also type their password there.
-func (s *Service) recordFailedSignIn(r *http.Request, user accountBody) {
+func (s *Service) recordFailedSignIn(r *http.Request, user accountBody, changes ...audit.Change) {
 	// Whoever hangs up early must not go unnoticed.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), recordTimeout)
 	defer cancel()
 	err := store.InTx(ctx, s.db, func(tx pgx.Tx) error {
-		event := audit.Event{Action: audit.SignInFailed}
+		event := audit.Event{Action: audit.SignInFailed, Changes: changes}
 		if user.ID != "" {
 			event.Target = audit.User(user.ID, user.Name)
 		}
@@ -220,7 +236,7 @@ func (s *Service) changePassword(w http.ResponseWriter, r *http.Request) {
 	if !server.ReadJSON(w, r, &input) {
 		return
 	}
-	if err := errors.Join(checkPassword(input.NewPassword), checkPasswordSize(input.CurrentPassword)); err != nil {
+	if err := errors.Join(s.checkPasswordsOn(), checkPassword(input.NewPassword), checkPasswordSize(input.CurrentPassword)); err != nil {
 		s.fail(w, r, err)
 		return
 	}

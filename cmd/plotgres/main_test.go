@@ -9,14 +9,14 @@ import (
 )
 
 func TestInvalidConfigurationStopsStartup(t *testing.T) {
-	err := run(t.Context(), nil, func(string) string { return "" }, io.Discard)
+	err := run(t.Context(), nil, func(string) string { return "" }, io.Discard, io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "DATABASE_URL is required") {
 		t.Errorf("error = %v", err)
 	}
 }
 
 func TestUnknownCommandShowsUsage(t *testing.T) {
-	err := run(t.Context(), []string{"migrate"}, func(string) string { return "" }, io.Discard)
+	err := run(t.Context(), []string{"migrate"}, func(string) string { return "" }, io.Discard, io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "usage:") {
 		t.Errorf("error = %v", err)
 	}
@@ -34,7 +34,7 @@ func TestHealthcheck(t *testing.T) {
 	check := func() error {
 		return run(t.Context(), []string{"healthcheck"}, func(name string) string {
 			return map[string]string{"PLOTGRES_LISTEN_ADDRESS": address}[name]
-		}, io.Discard)
+		}, io.Discard, io.Discard)
 	}
 
 	if err := check(); err != nil {

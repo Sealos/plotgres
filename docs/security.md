@@ -168,7 +168,9 @@ Only an administrator can add users. Plotgres sends no email, so it gives the ad
 - **Deactivate** a person who leaves. They are signed out at once. What they made stays, and so does their access, for when you activate them again.
 - Everyone can change their own password and end their own sessions, in their account.
 
-**Create a second administrator, and check that they can sign in.** Nobody can reset their own password. If the only administrator forgets it, Plotgres has no way to set a new one. Plotgres refuses to deactivate the last administrator who has a password, or to take away their role.
+**Create a second administrator, and check that they can sign in.** Nobody can reset their own password. If the only administrator forgets it, someone who can run commands on the server has to [make a link](sign-in.md#if-no-administrator-can-sign-in). Plotgres refuses to deactivate the last administrator who can sign in, or to take away their role.
+
+People can also sign in [through Google, Microsoft or another provider](sign-in.md). Then whoever administers the provider can sign in as anyone of the domains that you listed.
 
 ## What everyone who signs in can see
 
@@ -193,6 +195,7 @@ Old entries of both are deleted. [How long they are kept](configuration.md#histo
 
 - **Passwords** of users are stored as Argon2id hashes. They need at least 12 characters.
 - **Sessions** end after 7 days without use, and 30 days after signing in. The database holds only a hash of each session token, and of each link to choose a password.
+- **Providers** have to sign who someone is, for this browser and this sign-in. An email connects someone to an account only if the provider verified it and you listed its domain or tenant.
 - **Guessing passwords** gets slower after several failed attempts, for each address and for each account. No account is ever locked. An attacker with very many addresses can still keep sign-in busy. The limits are in [Development](development.md#users-and-sessions).
 - **The first administrator** needs a one-time token from the log.
 - **Requests from other sites** are refused, and the browser may load only files that come from Plotgres itself.

@@ -177,17 +177,13 @@ for (const file of globSync("**/*.css", { cwd: root })) {
 }
 
 const settings = (text: string) => new Set(text.match(/\b(?:PLOTGRES_[A-Z_]*[A-Z]|DATABASE_URL)\b/g));
-const code = readFileSync(`${repositoryRoot}internal/config/config.go`, "utf8");
-const inCode = settings(code);
-// These can also be read from a file, and the code derives the name of that setting.
-for (const [, name] of code.matchAll(/valueOrFile\(getenv, "(\w+)"\)/g)) {
-  inCode.add(`${name}_FILE`);
-}
+// The chart lists every setting of the server, which a test of internal/config makes sure of.
+const inCode = settings(readFileSync(`${repositoryRoot}charts/plotgres/templates/_env.tpl`, "utf8"));
 const documented = settings(
   readFileSync(`${docsRoot}configuration.md`, "utf8").split("\n").filter((line) => line.startsWith("| `")).map((line) => line.split("|")[1]).join("\n"),
 );
 for (const name of inCode.difference(documented)) {
-  problems.push(`docs/configuration.md: the setting ${name} of internal/config/config.go is missing`);
+  problems.push(`docs/configuration.md: the setting ${name} of the server is missing`);
 }
 for (const name of documented.difference(inCode)) {
   problems.push(`docs/configuration.md: the server has no setting ${name}`);

@@ -12,6 +12,7 @@ import (
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/connections"
 	"github.com/Sealos/plotgres/internal/dashboards"
+	"github.com/Sealos/plotgres/internal/openid"
 	"github.com/Sealos/plotgres/internal/pgdial"
 	"github.com/Sealos/plotgres/internal/query"
 	"github.com/Sealos/plotgres/internal/questions"
@@ -27,6 +28,7 @@ const bytesPerMegabyte = 1_000_000
 // modules are the product areas, connected to each other.
 type modules struct {
 	authentication *auth.Service
+	providers      *openid.Service
 	connections    *connections.Service
 	questions      *questions.Service
 	dashboards     *dashboards.Service
@@ -41,17 +43,22 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 	if err != nil {
 		return nil, err
 	}
+	dialer := pgdial.NewDialer(cfg.AllowedHosts, cfg.AllowedNetworks)
 	queries, err := query.NewManager(query.Options{
-		Dialer:         pgdial.NewDialer(cfg.AllowedHosts, cfg.AllowedNetworks),
+		Dialer:         dialer,
 		MetadataSystem: metadata.SystemIdentifier,
 	})
 	if err != nil {
 		return nil, err
 	}
 	db := metadata.Pool()
-	authentication := auth.New(db, logger, cfg.PublicOrigin)
+	providers := openid.Providers(cfg.SignIn.Providers)
+	authentication := auth.New(db, logger, cfg.PublicOrigin, auth.Methods{
+		PasswordsOff: cfg.SignIn.PasswordsOff, Providers: providers.Methods(cfg.PublicOrigin),
+	})
 	m := &modules{
 		authentication: authentication,
+		providers:      openid.New(authentication, logger, keys, dialer, cfg.PublicOrigin, providers),
 		connections:    connections.New(db, logger, keys, queries, authentication.CheckOwnSession),
 		questions:      questions.New(db, logger),
 		dashboards:     dashboards.New(db, logger),
@@ -67,7 +74,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 }
 
 func (m *modules) routes() []server.Route {
-	return slices.Concat(m.authentication.Routes(), m.connections.Routes(), m.questions.Routes(), m.dashboards.Routes(), m.runs.Routes(),
+	return slices.Concat(m.authentication.Routes(), m.providers.Routes(), m.connections.Routes(), m.questions.Routes(), m.dashboards.Routes(), m.runs.Routes(),
 		m.catalog.Routes(), m.audit.Routes())
 }
 

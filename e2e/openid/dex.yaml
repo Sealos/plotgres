@@ -1,0 +1,28 @@
+# An OpenID Connect server for tests and development. Everything in it is made up and
+# public. The Makefile and the Compose files set the variables.
+issuer: {{ getenv "OIDC_ISSUER" }}
+storage: { type: memory }
+web: { http: "0.0.0.0:{{ getenv "OIDC_PORT" }}" }
+logger: { level: warn }
+oauth2:
+  skipApprovalScreen: true
+  pkce: { enforce: true }
+staticClients:
+  - id: plotgres
+    name: Plotgres
+    secret: made-up-client-secret
+    redirectURIs:
+      - '{{ getenv "PLOTGRES_ORIGIN" }}/sign-in/oidc/callback'
+      - http://plotgres.test/sign-in/oidc/callback # The Go tests, which never go there.
+enablePasswordDB: true
+# The password of everyone is "made-up password".
+staticPasswords:
+  - &person
+    email: nele@example.org
+    name: Nele Newcomer
+    username: nele
+    userID: "1"
+    hash: "$2a$10$M6NiGOFv84TiDbK22Q3zTuYb/GlP4WBrjGt4ALPzRLcvRl2lxGs4e"
+  - { <<: *person, email: lina@example.org, name: Lina Linked, username: lina, userID: "2" }
+  - { <<: *person, email: ursula@example.org, name: Ursula Unverified, username: ursula, userID: "3", emailVerified: false }
+  - { <<: *person, email: oskar@example.net, name: Oskar Outsider, username: oskar, userID: "4" }

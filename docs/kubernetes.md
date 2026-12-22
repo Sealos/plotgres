@@ -126,6 +126,24 @@ Each setting of Plotgres has a value. Those you leave empty are not passed on, s
 | `settings.auditDays` | `PLOTGRES_AUDIT_DAYS` | 365 | Days that the audit log is kept |
 | `settings.logLevel` | `PLOTGRES_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 | `settings.listenAddress` | `PLOTGRES_LISTEN_ADDRESS` | `:8080` | Port in the container. Only for all addresses, as `:8080`, `0.0.0.0:8080` or `[::]:8080`, because Kubernetes has to reach it |
+| `signIn.passwords` | `PLOTGRES_PASSWORD_SIGN_IN` | true | `false` turns off passwords |
+| `signIn.oidc.issuer` | `PLOTGRES_OIDC_ISSUER` | none | Address of the provider |
+| `signIn.oidc.clientId` | `PLOTGRES_OIDC_CLIENT_ID` | none | Client ID |
+| `signIn.oidc.clientSecret` or `signIn.oidc.existingSecret` | `PLOTGRES_OIDC_CLIENT_SECRET` | none | Client secret |
+| `signIn.oidc.clientSecretFile` | `PLOTGRES_OIDC_CLIENT_SECRET_FILE` | none | Path of a file with it, in place of the two above |
+| `signIn.oidc.name` | `PLOTGRES_OIDC_NAME` | single sign-on | Name on the button |
+| `signIn.oidc.allowedDomains` | `PLOTGRES_OIDC_ALLOWED_DOMAINS` | everyone | Domains whose people can sign in |
+| `signIn.oidc.defaultRole` | `PLOTGRES_OIDC_DEFAULT_ROLE` | none | `viewer` or `editor`, for people who sign in for the first time |
+| `signIn.google.clientId` | `PLOTGRES_GOOGLE_CLIENT_ID` | none | Client ID |
+| `signIn.google.clientSecret` or `signIn.google.existingSecret` | `PLOTGRES_GOOGLE_CLIENT_SECRET` | none | Client secret |
+| `signIn.google.clientSecretFile` | `PLOTGRES_GOOGLE_CLIENT_SECRET_FILE` | none | Path of a file with it, in place of the two above |
+| `signIn.google.allowedDomains` | `PLOTGRES_GOOGLE_ALLOWED_DOMAINS` | everyone | Domains whose people can sign in |
+| `signIn.google.defaultRole` | `PLOTGRES_GOOGLE_DEFAULT_ROLE` | none | `viewer` or `editor`, for people who sign in for the first time |
+| `signIn.microsoft.clientId` | `PLOTGRES_MICROSOFT_CLIENT_ID` | none | Client ID |
+| `signIn.microsoft.clientSecret` or `signIn.microsoft.existingSecret` | `PLOTGRES_MICROSOFT_CLIENT_SECRET` | none | Client secret |
+| `signIn.microsoft.clientSecretFile` | `PLOTGRES_MICROSOFT_CLIENT_SECRET_FILE` | none | Path of a file with it, in place of the two above |
+| `signIn.microsoft.tenants` | `PLOTGRES_MICROSOFT_TENANTS` | none | Directory (tenant) IDs. Required |
+| `signIn.microsoft.defaultRole` | `PLOTGRES_MICROSOFT_DEFAULT_ROLE` | none | `viewer` or `editor`, for people who sign in for the first time |
 
 [values.yaml](../charts/plotgres/values.yaml) explains every other value: image, resources, scheduling, security, service and so on. A misspelled value is an error.
 
@@ -153,6 +171,28 @@ Pods restart when a value of the chart changes, including those in its own Secre
 ```sh
 kubectl --namespace plotgres rollout restart deployment/plotgres
 ```
+
+### Sign-in providers
+
+[Sign-in providers](sign-in.md) explains what to register at Google, Microsoft or another provider. Put the client secret into a Secret of yours, and name it:
+
+```sh
+kubectl --namespace plotgres create secret generic plotgres-google --from-literal PLOTGRES_GOOGLE_CLIENT_SECRET='SECRET'
+```
+
+```yaml
+settings:
+  publicUrl: https://plotgres.example.com
+signIn:
+  google:
+    clientId: 123-abc.apps.googleusercontent.com
+    existingSecret:
+      name: plotgres-google
+    allowedDomains: [example.com]
+    defaultRole: viewer
+```
+
+If `networkPolicy.egress` is set, it must also allow port 443 to the provider.
 
 ### Number of pods
 

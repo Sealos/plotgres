@@ -51,6 +51,7 @@ type Config struct {
 	HistoryDays int
 	HistoryRows int
 	AuditDays   int
+	SignIn      SignIn
 	LogLevel    slog.Level
 }
 
@@ -59,7 +60,7 @@ type Config struct {
 func Load(getenv func(string) string) (Config, error) {
 	var (
 		cfg  Config
-		errs [13]error
+		errs [14]error
 	)
 	cfg.DatabaseURL, errs[0] = databaseURL(getenv)
 	cfg.EncryptionKey, errs[1] = encryptionKey(getenv)
@@ -74,6 +75,7 @@ func Load(getenv func(string) string) (Config, error) {
 	cfg.HistoryDays, errs[10] = positiveNumber(getenv, "PLOTGRES_HISTORY_DAYS", 90, maxDays)
 	cfg.HistoryRows, errs[11] = positiveNumber(getenv, "PLOTGRES_HISTORY_MAX_ROWS", 500_000, math.MaxInt32)
 	cfg.AuditDays, errs[12] = positiveNumber(getenv, "PLOTGRES_AUDIT_DAYS", 365, maxDays)
+	cfg.SignIn, errs[13] = signIn(getenv)
 
 	if err := errors.Join(errs[:]...); err != nil {
 		return Config{}, err

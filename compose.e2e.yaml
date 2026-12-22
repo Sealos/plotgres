@@ -31,7 +31,38 @@ services:
       PLOTGRES_PUBLIC_URL: ${E2E_URL}
       # The private networks of Docker, so that tests can choose their address.
       PLOTGRES_TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+      PLOTGRES_OIDC_ISSUER: &issuer http://oidc.localhost:${E2E_OIDC_PORT}/dex
+      PLOTGRES_OIDC_CLIENT_ID: plotgres
+      PLOTGRES_OIDC_CLIENT_SECRET: made-up-client-secret
+      PLOTGRES_OIDC_NAME: Example Inc.
+      PLOTGRES_OIDC_ALLOWED_DOMAINS: example.org
+      PLOTGRES_OIDC_DEFAULT_ROLE: viewer
+      # These have no account there. They only show the buttons, and nothing asks them.
+      PLOTGRES_GOOGLE_CLIENT_ID: made-up.apps.googleusercontent.com
+      PLOTGRES_GOOGLE_CLIENT_SECRET: made-up-client-secret
+      PLOTGRES_GOOGLE_ALLOWED_DOMAINS: example.org
+      PLOTGRES_MICROSOFT_CLIENT_ID: 00000000-0000-4000-8000-000000000001
+      PLOTGRES_MICROSOFT_CLIENT_SECRET: made-up-client-secret
+      PLOTGRES_MICROSOFT_TENANTS: 00000000-0000-4000-8000-000000000002
     ports: ["127.0.0.1:${E2E_PORT}:8080"]
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges"]
+
+  oidc:
+    image: ghcr.io/dexidp/dex:v2.46.1
+    command: dex serve /etc/plotgres/dex.yaml
+    environment:
+      OIDC_ISSUER: *issuer
+      OIDC_PORT: ${E2E_OIDC_PORT}
+      PLOTGRES_ORIGIN: ${E2E_URL}
+    # The browser and the server must use the same address: browsers take this name for
+    # the own machine, and Docker for this container.
+    ports: ["127.0.0.1:${E2E_OIDC_PORT}:${E2E_OIDC_PORT}"]
+    networks: { default: { aliases: [oidc.localhost] } }
+    volumes: ["./e2e/openid:/etc/plotgres:ro"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:$$OIDC_PORT/dex/healthz"]
+      interval: 1s
+      timeout: 5s
+      retries: 60

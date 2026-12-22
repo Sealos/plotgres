@@ -25,6 +25,11 @@ const (
 	SignedOut     Action = "signed_out"
 	SessionsEnded Action = "sessions_ended"
 
+	// AccountStarted is for someone who got an account by signing in through a provider.
+	AccountStarted  Action = "account_started"
+	IdentityAdded   Action = "identity_added"
+	IdentityRemoved Action = "identity_removed"
+
 	SetupCompleted      Action = "setup_completed"
 	UserCreated         Action = "user_created"
 	UserChanged         Action = "user_changed"
@@ -49,8 +54,9 @@ const (
 
 // kinds group the actions, to filter by them.
 var kinds = map[string][]Action{
-	"sign_in":    {SignedIn, SignInFailed, SignedOut, SessionsEnded},
-	"user":       {SetupCompleted, UserCreated, UserChanged, PasswordChanged, PasswordSet, PasswordLinkCreated, PasswordReset, PasswordChosen},
+	"sign_in": {SignedIn, SignInFailed, SignedOut, SessionsEnded},
+	"user": {SetupCompleted, UserCreated, UserChanged, PasswordChanged, PasswordSet, PasswordLinkCreated, PasswordReset, PasswordChosen,
+		AccountStarted, IdentityAdded, IdentityRemoved},
 	"access":     {AccessGranted, AccessRemoved},
 	"connection": {ConnectionCreated, ConnectionChanged, ConnectionDeleted},
 	"export":     {ResultExported},

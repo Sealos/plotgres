@@ -29,7 +29,8 @@ const (
 	minPasswordLength = 12
 	maxPasswordLength = 1000
 
-	userColumns = "id, email, name, role, active, created_at, password_hash IS NOT NULL, last_sign_in_at"
+	userColumns = "id, email, name, role, active, created_at, password_hash IS NOT NULL, last_sign_in_at, " +
+		"EXISTS (SELECT FROM plotgres.user_identities i WHERE i.user_id = users.id)"
 )
 
 type userBody struct {
@@ -42,6 +43,8 @@ type userBody struct {
 	// HasPassword is false until the person has chosen one with a link.
 	HasPassword  bool       `json:"has_password"`
 	LastSignInAt *time.Time `json:"last_sign_in_at"`
+	// HasIdentity tells whether the person can sign in through a provider.
+	HasIdentity bool `json:"has_identity"`
 }
 
 func scanUser(row pgx.CollectableRow) (userBody, error) {
@@ -135,28 +138,50 @@ func lockUser(ctx context.Context, tx pgx.Tx, id string) error {
 	return nil
 }
 
-// asAdministrator runs a change to users. It locks the administrators who can sign
-// in, which makes such changes run one after the other, and checks that the actor
-// is still one of them. administrators are their identifiers. Someone who has not
+// asAdministrator runs a change to users. It locks the administrators, which makes such
+// changes run one after the other, and checks that the actor is still one of them.
+// administrators are the identifiers of those who can sign in. Someone who has not
 // chosen a password yet does not count, because the link for it can expire.
 func (s *Service) asAdministrator(r *http.Request, change func(tx pgx.Tx, administrators []string) error) error {
 	ctx := r.Context()
 	actor := server.CurrentUser(ctx).ID
 	return store.InTx(ctx, s.db, func(tx pgx.Tx) error {
-		rows, _ := tx.Query(ctx, `
-			SELECT id FROM plotgres.users WHERE role = 'administrator' AND active AND password_hash IS NOT NULL ORDER BY id FOR UPDATE`)
-		administrators, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		rows, _ := tx.Query(ctx, "SELECT id FROM plotgres.users WHERE role = 'administrator' AND active ORDER BY id FOR UPDATE")
+		locked, err := pgx.CollectRows(rows, pgx.RowTo[string])
 		if err != nil {
 			return fmt.Errorf("lock administrators: %w", err)
 		}
-		if !slices.Contains(administrators, actor) {
+		if !slices.Contains(locked, actor) {
 			return server.ErrRoleTooLow
 		}
 		if err := s.CheckOwnSession(tx, r); err != nil {
 			return err
 		}
+		// A statement of its own, to see what changed while the one above waited.
+		administrators, err := s.administratorsWhoCanSignIn(ctx, tx)
+		if err != nil {
+			return err
+		}
 		return change(tx, administrators)
 	})
+}
+
+type rowsQuerier interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+}
+
+func (s *Service) administratorsWhoCanSignIn(ctx context.Context, db rowsQuerier) ([]string, error) {
+	rows, _ := db.Query(ctx, `
+		SELECT u.id FROM plotgres.users u
+		WHERE u.role = 'administrator' AND u.active AND (
+			u.password_hash IS NOT NULL AND $1
+			OR EXISTS (SELECT FROM plotgres.user_identities i WHERE i.user_id = u.id AND i.issuer = ANY ($2)))`,
+		!s.methods.PasswordsOff, s.methods.issuers())
+	administrators, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("find administrators: %w", err)
+	}
+	return administrators, nil
 }
 
 func (s *Service) listUsers(w http.ResponseWriter, r *http.Request) {
@@ -171,7 +196,8 @@ func (s *Service) listUsers(w http.ResponseWriter, r *http.Request) {
 	}{users})
 }
 
-// createUser returns a link to choose a password, unless the request has one.
+// createUser returns a link to choose a password, unless the request has one or passwords
+// are turned off.
 func (s *Service) createUser(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Email    string      `json:"email"`
@@ -194,7 +220,7 @@ func (s *Service) createUser(w http.ResponseWriter, r *http.Request) {
 		}
 		var passwordHash *string
 		if input.Password != nil {
-			if err := checkPassword(*input.Password); err != nil {
+			if err := errors.Join(s.checkPasswordsOn(), checkPassword(*input.Password)); err != nil {
 				return err
 			}
 			hash, err := s.hasher.hash(ctx, *input.Password)
@@ -209,7 +235,7 @@ func (s *Service) createUser(w http.ResponseWriter, r *http.Request) {
 			}
 			role := string(created.Role)
 			err := recordOn(ctx, tx, audit.UserCreated, created.ID, created.Name, audit.Change{Field: "role", New: &role})
-			if err != nil || passwordHash != nil {
+			if err != nil || passwordHash != nil || s.methods.PasswordsOff {
 				return err
 			}
 			link, err := createPasswordLink(ctx, tx, created.ID)
@@ -358,7 +384,7 @@ func (s *Service) setUserPassword(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := otherUserID(r)
 	if err == nil {
-		err = checkPassword(input.Password)
+		err = errors.Join(s.checkPasswordsOn(), checkPassword(input.Password))
 	}
 	if err == nil {
 		err = s.replacePassword(r, id, input.Password)

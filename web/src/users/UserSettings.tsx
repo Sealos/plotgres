@@ -10,8 +10,10 @@ import { PageSection } from "../app/PageSection";
 import { TimeAgo } from "../app/TimeAgo";
 import { useUnsavedChanges } from "../app/useUnsavedChanges";
 import { useSession } from "../session/session";
+import { useSignInMethods } from "../session/useSignInMethods";
 import type { Role } from "../shell/navigation";
 import { Button, ConfirmDialog, Form, type FormErrors, requireFields, Select, TextField, useToast } from "../ui";
+import { Identities } from "./Identities";
 import { type NewPasswordLink, PasswordLinkDialog } from "./PasswordLinkDialog";
 import { roleOptions, UserStatus, userErrorFields } from "./users";
 import styles from "./users.module.css";
@@ -119,7 +121,8 @@ type Action = "link" | "sessions" | "deactivate";
 function SignInSection({ user, onChanged, onOutdated, onRefused }: UserSettingsProps) {
   const { api } = useSession();
   const toast = useToast();
-  const { id, name, active, has_password: hasPassword, last_sign_in_at: lastSignIn } = user;
+  const { id, name, active, has_password: hasPassword, has_identity: hasIdentity, last_sign_in_at: lastSignIn } = user;
+  const passwords = useSignInMethods()?.password !== false;
   const [asking, setAsking] = useState<Action>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
@@ -137,12 +140,12 @@ function SignInSection({ user, onChanged, onOutdated, onRefused }: UserSettingsP
 
   const actions: Record<Action, { title: string; confirm: string; failed: string; text: ReactNode; run: (signal: AbortSignal) => Promise<void> }> = {
     link: {
-      title: hasPassword ? `Reset the password of ${name}?` : `Make a new link for ${name}?`,
+      title: hasPassword ? `Reset the password of ${name}?` : hasIdentity ? `Make a password link for ${name}?` : `Make a new link for ${name}?`,
       confirm: hasPassword ? "Reset password" : "Make link",
       failed: hasPassword ? `The password of ${name} was not reset.` : `No new link for ${name} was made.`,
       text: hasPassword
         ? "Their password stops working and they are signed out everywhere, both at once. You get a link to give to them, with which they choose a new password."
-        : "You get a link to give to them, with which they choose a password. An earlier link stops working.",
+        : `You get a link to give to them, with which they choose a password.${hasIdentity ? " They are signed out everywhere, and can go on using the provider." : ""} An earlier link stops working.`,
       run: async (signal) => {
         // The server refuses if this page is old: a person may have chosen a password since.
         const body = { has_password: hasPassword };
@@ -225,10 +228,14 @@ function SignInSection({ user, onChanged, onOutdated, onRefused }: UserSettingsP
   };
 
   return (
-    <PageSection ref={region} title="Sign-in" description={<UserStatus user={user} />}>
+    <PageSection ref={region} title="Sign-in" description={<UserStatus user={user} passwords={passwords} />}>
       <p>
         {active
-          ? hasPassword
+          ? hasIdentity && !(hasPassword && passwords)
+            ? "This user signs in through a provider."
+            : !passwords
+            ? "This user has not signed in yet. They can do so through a provider that confirms their email."
+            : hasPassword
             ? "This user can sign in."
             : "This user has not chosen a password yet. A link works for 24 hours, and until you change the email or the role. If it is lost or does not work, make a new one."
           : "This user cannot sign in. What they made is still there."}{" "}
@@ -237,8 +244,8 @@ function SignInSection({ user, onChanged, onOutdated, onRefused }: UserSettingsP
       <div className={styles.actions}>
         {active ? (
           <>
-            <Button icon="key" onClick={ask("link")}>{hasPassword ? "Reset password" : "Make a new link"}</Button>
-            {hasPassword && <Button onClick={ask("sessions")}>End all sessions</Button>}
+            {passwords && <Button icon="key" onClick={ask("link")}>{hasPassword ? "Reset password" : hasIdentity ? "Make a password link" : "Make a new link"}</Button>}
+            {(hasPassword || hasIdentity) && <Button onClick={ask("sessions")}>End all sessions</Button>}
             <Button variant="danger" onClick={ask("deactivate")}>Deactivate</Button>
           </>
         ) : (
@@ -250,6 +257,7 @@ function SignInSection({ user, onChanged, onOutdated, onRefused }: UserSettingsP
           </Button>
         )}
       </div>
+      {hasIdentity && <Identities user={user} onRemoved={onOutdated} onRefused={onRefused} />}
       <ConfirmDialog
         open={asked !== undefined}
         danger

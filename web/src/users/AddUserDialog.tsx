@@ -12,8 +12,11 @@ import { roleOptions, userErrorFields } from "./users";
 interface AddUserDialogProps {
   open: boolean;
   onClose: () => void;
-  /** Without a link if the dialog was closed meanwhile: the person does something else now. */
-  onAdded: (created: NewPasswordLink | undefined) => void;
+  /**
+   * `closed` if that happened meanwhile: the person does something else now. There is no link
+   * then, and also not if passwords are turned off.
+   */
+  onAdded: (created: NewPasswordLink | undefined, closed: boolean) => void;
   /** The role does not allow it any more. */
   onRefused: (error: ApiError) => void;
 }
@@ -37,14 +40,16 @@ function AddUserForm({ onClose, onAdded, onRefused }: Omit<AddUserDialogProps, "
     const signal = attempt.begin();
     setPending(true);
     try {
-      const { name, password_link: link } = await api.request<UserAccount & { password_link: PasswordLink }>("/api/users", {
+      const { name, password_link: link } = await api.request<UserAccount & { password_link?: PasswordLink }>("/api/users", {
         method: "POST",
         body: { name: textOf(values, "name").trim(), email: textOf(values, "email").trim(), role: textOf(values, "role") },
       });
-      if (signal.aborted) {
+      if (link === undefined) {
+        toast("success", `${name} was added. They sign in through a provider with this email.`);
+      } else if (signal.aborted) {
         toast("success", `${name} was added, but the link was not shown. Make a new one on their page.`);
       }
-      onAdded(signal.aborted ? undefined : { name, link });
+      onAdded(signal.aborted || link === undefined ? undefined : { name, link }, signal.aborted);
     } catch (error) {
       if (signal.aborted) {
         toast("error", `${textOf(values, "name").trim()} was not added. ${describeError(error)}`);

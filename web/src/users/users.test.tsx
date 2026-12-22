@@ -9,7 +9,7 @@ afterEach(cleanup);
 
 const ada = { id: "1", name: "Ada", email: "ada@example.com", role: "administrator" };
 const bo: UserAccount = {
-  id: "2", name: "Bo", email: "bo@example.com", role: "editor", active: true, has_password: true, last_sign_in_at: null,
+  id: "2", name: "Bo", email: "bo@example.com", role: "editor", active: true, has_password: true, last_sign_in_at: null, has_identity: false,
 };
 const link = { token: "secret-token", expires_at: "2026-02-01T10:00:00Z" };
 

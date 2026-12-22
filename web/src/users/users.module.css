@@ -33,3 +33,7 @@
 .access:focus {
   outline: none;
 }
+
+.setting {
+  overflow-wrap: anywhere;
+}

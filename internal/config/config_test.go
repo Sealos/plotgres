@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -225,6 +226,97 @@ func TestLoadRejects(t *testing.T) {
 				t.Errorf("error reveals a secret: %q", err)
 			}
 		})
+	}
+}
+
+func TestLoadSignIn(t *testing.T) {
+	cfg, err := Load(env(nil))
+	if err != nil || cfg.SignIn.PasswordsOff || cfg.SignIn.Providers != nil {
+		t.Errorf("defaults = %+v, %v", cfg.SignIn, err)
+	}
+	path := filepath.Join(t.TempDir(), "secret")
+	if err := os.WriteFile(path, []byte("hunter2\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = Load(env(map[string]string{
+		"PLOTGRES_PUBLIC_URL": "https://plotgres.example", "PLOTGRES_PASSWORD_SIGN_IN": "false",
+		"PLOTGRES_OIDC_ISSUER": "https://login.example.com/realms/a/", "PLOTGRES_OIDC_CLIENT_ID": "a", "PLOTGRES_OIDC_CLIENT_SECRET": "hunter2",
+		"PLOTGRES_OIDC_NAME": "Example", "PLOTGRES_OIDC_ALLOWED_DOMAINS": "Example.com, example.org", "PLOTGRES_OIDC_DEFAULT_ROLE": "editor",
+		"PLOTGRES_GOOGLE_CLIENT_ID": "b", "PLOTGRES_GOOGLE_CLIENT_SECRET_FILE": path,
+		"PLOTGRES_MICROSOFT_CLIENT_ID": "c", "PLOTGRES_MICROSOFT_CLIENT_SECRET": "hunter2",
+		"PLOTGRES_MICROSOFT_TENANTS": "72F988BF-86f1-41af-91ab-2d7cd011db47,consumers",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.SignIn.PasswordsOff || len(cfg.SignIn.Providers) != 3 {
+		t.Fatalf("SignIn = %+v", cfg.SignIn)
+	}
+	openID, google, microsoft := cfg.SignIn.Providers[0], cfg.SignIn.Providers[1], cfg.SignIn.Providers[2]
+	// The slash at the end is part of the name of an issuer.
+	if openID.Issuer != "https://login.example.com/realms/a/" || openID.Name != "Example" || openID.DefaultRole != "editor" ||
+		!slices.Equal(openID.AllowedDomains, []string{"example.com", "example.org"}) {
+		t.Errorf("OpenID = %+v", openID)
+	}
+	if string(google.ClientSecret.Reveal()) != "hunter2" || google.DefaultRole != "" {
+		t.Errorf("Google = %+v", google)
+	}
+	if !slices.Equal(microsoft.Tenants, []string{"72f988bf-86f1-41af-91ab-2d7cd011db47", PersonalTenant}) {
+		t.Errorf("Microsoft = %+v", microsoft)
+	}
+	shown, err := json.Marshal(cfg.SignIn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := string(shown); strings.Contains(text, "hunter2") || !strings.Contains(text, `{"variable":"PLOTGRES_GOOGLE_CLIENT_SECRET_FILE","value":null}`) {
+		t.Errorf("shown as %s", text)
+	}
+}
+
+func TestLoadRejectsSignIn(t *testing.T) {
+	google := map[string]string{"PLOTGRES_PUBLIC_URL": "https://plotgres.example", "PLOTGRES_GOOGLE_CLIENT_ID": "a", "PLOTGRES_GOOGLE_CLIENT_SECRET": "hunter2"}
+	openID := map[string]string{"PLOTGRES_PUBLIC_URL": "https://plotgres.example", "PLOTGRES_OIDC_ISSUER": "https://login.example.com", "PLOTGRES_OIDC_CLIENT_ID": "a", "PLOTGRES_OIDC_CLIENT_SECRET": "hunter2"}
+	microsoft := map[string]string{"PLOTGRES_PUBLIC_URL": "https://plotgres.example", "PLOTGRES_MICROSOFT_CLIENT_ID": "a", "PLOTGRES_MICROSOFT_CLIENT_SECRET": "hunter2"}
+	for name, test := range map[string]struct {
+		base            map[string]string
+		variable, value string
+		want            string
+	}{
+		"no public address":      {google, "PLOTGRES_PUBLIC_URL", "", "PLOTGRES_PUBLIC_URL is required, because PLOTGRES_GOOGLE_CLIENT_ID is set"},
+		"no client":              {google, "PLOTGRES_GOOGLE_CLIENT_ID", "", "PLOTGRES_GOOGLE_CLIENT_ID is required"},
+		"no secret":              {google, "PLOTGRES_GOOGLE_CLIENT_SECRET", "", "PLOTGRES_GOOGLE_CLIENT_SECRET is required"},
+		"two secrets":            {google, "PLOTGRES_GOOGLE_CLIENT_SECRET_FILE", "/x", "not both"},
+		"domain with an at sign": {google, "PLOTGRES_GOOGLE_ALLOWED_DOMAINS", "@example.com", `"@example.com"`},
+		"empty domain":           {google, "PLOTGRES_GOOGLE_ALLOWED_DOMAINS", "example.com,", "PLOTGRES_GOOGLE_ALLOWED_DOMAINS must be"},
+		"everyone gets a role":   {google, "PLOTGRES_GOOGLE_DEFAULT_ROLE", "viewer", "PLOTGRES_GOOGLE_ALLOWED_DOMAINS is required"},
+		"administrators":         {google, "PLOTGRES_GOOGLE_DEFAULT_ROLE", "administrator", "cannot be administrator"},
+		"unknown role":           {google, "PLOTGRES_GOOGLE_DEFAULT_ROLE", "king", "must be viewer or editor"},
+		"no issuer":              {openID, "PLOTGRES_OIDC_ISSUER", "", "PLOTGRES_OIDC_ISSUER is required"},
+		"issuer without TLS":     {openID, "PLOTGRES_OIDC_ISSUER", "http://login.example.com", "PLOTGRES_OIDC_ISSUER must be an address that starts with https://"},
+		"issuer with a password": {openID, "PLOTGRES_OIDC_ISSUER", "https://a:hunter2@login.example.com", "PLOTGRES_OIDC_ISSUER must be"},
+		"long name":              {openID, "PLOTGRES_OIDC_NAME", strings.Repeat("x", 41), "PLOTGRES_OIDC_NAME"},
+		"no tenant":              {microsoft, "PLOTGRES_MICROSOFT_TENANTS", "", "PLOTGRES_MICROSOFT_TENANTS is required"},
+		"every tenant":           {microsoft, "PLOTGRES_MICROSOFT_TENANTS", "common", `"common"`},
+		"only personal accounts": {microsoft, "PLOTGRES_MICROSOFT_TENANTS", "consumers", ""},
+		"not a boolean":          {nil, "PLOTGRES_PASSWORD_SIGN_IN", "no", "PLOTGRES_PASSWORD_SIGN_IN must be true or false"},
+		"no way to sign in":      {nil, "PLOTGRES_PASSWORD_SIGN_IN", "false", "PLOTGRES_PASSWORD_SIGN_IN can be false only"},
+		"nobody can be found":    {google, "PLOTGRES_PASSWORD_SIGN_IN", "false", "PLOTGRES_PASSWORD_SIGN_IN can be false only"},
+	} {
+		values := maps.Clone(test.base)
+		if values == nil {
+			values = map[string]string{}
+		}
+		values[test.variable] = test.value
+		_, err := Load(env(values))
+		if test.want == "" {
+			if err != nil {
+				t.Errorf("%s: %v", name, err)
+			}
+			continue
+		}
+		if err == nil || !strings.Contains(err.Error(), test.want) || strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("%s: %v, want %q", name, err, test.want)
+		}
 	}
 }
 

@@ -59,6 +59,9 @@ func (s *Service) resetPassword(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	var link passwordLink
 	id, err := otherUserID(r)
+	if err == nil {
+		err = s.checkPasswordsOn()
+	}
 	if err == nil && input.HasPassword == nil {
 		err = server.Invalid("invalid_has_password", "Say in has_password whether the user has a password now.")
 	}
@@ -100,6 +103,35 @@ func (s *Service) resetPassword(w http.ResponseWriter, r *http.Request) {
 	}
 	s.info(r, "password reset by an administrator", actor(r), slog.String("user_id", id))
 	server.WriteJSON(w, http.StatusCreated, link)
+}
+
+// RecoverAdministrator does the same as resetPassword for whoever can run commands on
+// the server, and returns the path of the link. It is the way back in when no
+// administrator can sign in.
+func (s *Service) RecoverAdministrator(ctx context.Context, email string) (path string, expiresAt time.Time, err error) {
+	if s.methods.PasswordsOff {
+		return "", time.Time{}, errors.New("signing in with a password is turned off. Remove PLOTGRES_PASSWORD_SIGN_IN, start Plotgres again, and repeat this command")
+	}
+	var link passwordLink
+	err = store.InTx(ctx, s.db, func(tx pgx.Tx) error {
+		var id, name string
+		err := tx.QueryRow(ctx, "UPDATE plotgres.users SET password_hash = NULL WHERE email = $1 AND role = 'administrator' AND active RETURNING id, name",
+			normalizeEmail(email)).Scan(&id, &name)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errors.New("no active administrator has this email")
+		}
+		if err != nil {
+			return fmt.Errorf("remove password: %w", err)
+		}
+		if err := revokeSessions(ctx, tx, id); err != nil {
+			return err
+		}
+		if link, err = createPasswordLink(ctx, tx, id); err != nil {
+			return err
+		}
+		return audit.Record(ctx, tx, audit.Event{Action: audit.PasswordReset, Target: audit.User(id, name)})
+	})
+	return "/choose-password#" + link.Token, link.ExpiresAt, err
 }
 
 // findPasswordLink returns the user of a valid link. Every other token gets the
@@ -149,7 +181,7 @@ func (s *Service) choosePassword(w http.ResponseWriter, r *http.Request) {
 	if !server.ReadJSON(w, r, &input) {
 		return
 	}
-	if err := checkPassword(input.Password); err != nil {
+	if err := errors.Join(s.checkPasswordsOn(), checkPassword(input.Password)); err != nil {
 		s.fail(w, r, err)
 		return
 	}
