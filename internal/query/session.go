@@ -1,0 +1,232 @@
+package query
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
+)
+
+const (
+	setupTimeout = 10 * time.Second
+	lockTimeout  = 5 * time.Second
+
+	// maxRowSize bounds the memory of one execution, since a row has to be held
+	// as a whole. pgconn needs up to twice as much while the buffer grows.
+	maxRowSize = 4 << 20
+	// messageOverhead leaves room for messages other than rows, such as errors
+	// and the description of 1,600 columns.
+	messageOverhead = 256 << 10
+)
+
+// The statements below run with the search path of the role, because it is also
+// that of the user's statement. They qualify every name, operator and type, as
+// explained at inspect.
+
+// The transaction needs an explicit isolation level because a serializable
+// default could make a query fail that only reads.
+const beginSQL = "BEGIN ISOLATION LEVEL READ COMMITTED READ ONLY"
+
+// settingsSQL pins what changes the text of a value or bounds the execution. As
+// it is a query, it also takes the transaction's snapshot, after which PostgreSQL
+// no longer lets the statement make the transaction writable.
+const settingsSQL = `SELECT
+	pg_catalog.set_config('statement_timeout', $1, true),
+	pg_catalog.set_config('lock_timeout', $2, true),
+	pg_catalog.set_config('idle_in_transaction_session_timeout', '30s', true),
+	pg_catalog.set_config('application_name', $3, true),
+	pg_catalog.set_config('TimeZone', $4, true),
+	pg_catalog.set_config('client_encoding', 'UTF8', true),
+	pg_catalog.set_config('DateStyle', 'ISO, YMD', true),
+	pg_catalog.set_config('IntervalStyle', 'postgres', true),
+	pg_catalog.set_config('bytea_output', 'hex', true),
+	pg_catalog.set_config('extra_float_digits', '1', true)`
+
+const identitySQL = `,
+	pg_catalog.set_config('` + IdentitySetting + `', $5, true)`
+
+const typesSQL = `SELECT oid, pg_catalog.format_type(oid, NULL) FROM pg_catalog.pg_type
+	WHERE oid OPERATOR(pg_catalog.=) ANY ($1::pg_catalog.oid[])`
+
+// setupError is a failure before the user's statement was looked at.
+type setupError struct{ err error }
+
+func (e *setupError) Error() string { return "prepare the transaction: " + e.err.Error() }
+func (e *setupError) Unwrap() error { return e.err }
+
+// begin opens the transaction and prepares the statement, in one round trip.
+// Nothing has run yet if it fails, so it can be repeated on another session.
+func (c *conn) begin(ctx context.Context, r Request) (*pgconn.StatementDescription, error) {
+	ctx, cancel := context.WithTimeoutCause(ctx, setupTimeout, errDeadline)
+	defer cancel()
+	c.input.statusBytes = 0
+	c.pg.Frontend().SetMaxBodyLen(int(min(r.Connection.ByteLimit, maxRowSize)) + messageOverhead)
+
+	settings, values := settingsSQL, [][]byte{
+		milliseconds(r.Connection.StatementTimeout),
+		milliseconds(min(lockTimeout, r.Connection.StatementTimeout)),
+		[]byte("plotgres " + r.ID),
+		[]byte(r.Connection.TimeZone),
+	}
+	if r.Connection.ExposeUserIdentity {
+		settings += identitySQL
+		values = append(values, []byte(r.UserIdentity))
+	}
+	pipeline := c.pg.StartPipeline(ctx)
+	pipeline.SendQueryParams(beginSQL, nil, nil, nil, nil)
+	pipeline.SendQueryParams(settings, values, nil, nil, nil)
+	pipeline.SendPrepare("", r.SQL, nil)
+	if err := pipeline.Sync(); err != nil {
+		return nil, errors.Join(&setupError{err}, pipeline.Close())
+	}
+	description, err := readSetup(pipeline)
+	if closeErr := pipeline.Close(); err == nil {
+		err = closeErr
+	}
+	return description, err
+}
+
+func readSetup(pipeline *pgconn.Pipeline) (*pgconn.StatementDescription, error) {
+	for range 2 {
+		result, err := pipeline.GetResults()
+		if reader, ok := result.(*pgconn.ResultReader); ok && err == nil {
+			_, err = reader.Close()
+		}
+		if err != nil {
+			return nil, &setupError{err}
+		}
+	}
+	result, err := pipeline.GetResults()
+	if err != nil {
+		return nil, err
+	}
+	description, ok := result.(*pgconn.StatementDescription)
+	if !ok {
+		return nil, fmt.Errorf("unexpected answer %T", result)
+	}
+	return description, nil
+}
+
+func milliseconds(d time.Duration) []byte { return strconv.AppendInt(nil, d.Milliseconds(), 10) }
+
+// columns describes the result. The server only sends the OIDs of the types, so
+// the first use of each type needs another query.
+func (p *pools) columns(ctx context.Context, c *conn, description *pgconn.StatementDescription, sql string) ([]Column, error) {
+	columns := make([]Column, len(description.Fields))
+	var missing []string
+	p.mu.Lock()
+	if time.Since(c.pool.typesSince) > p.typeLifetime {
+		c.pool.types, c.pool.typesSince = make(map[uint32]string), time.Now()
+	}
+	for i, field := range description.Fields {
+		name, known := c.pool.types[field.DataTypeOID]
+		columns[i] = Column{Name: field.Name, TypeOID: field.DataTypeOID, Type: name}
+		if !known {
+			missing = append(missing, strconv.FormatUint(uint64(field.DataTypeOID), 10))
+		}
+	}
+	p.mu.Unlock()
+	if missing == nil {
+		return columns, nil
+	}
+
+	ctx, cancel := context.WithTimeoutCause(ctx, setupTimeout, errDeadline)
+	defer cancel()
+	rows, err := ownQuery(ctx, c.pg, typesSQL, 2, len(missing), "{"+strings.Join(missing, ",")+"}")
+	if err != nil {
+		return nil, &setupError{err}
+	}
+	names := make(map[uint32]string, len(rows))
+	for _, row := range rows {
+		oid, err := strconv.ParseUint(row[0], 10, 32)
+		if err != nil {
+			return nil, &setupError{err}
+		}
+		names[uint32(oid)] = row[1]
+	}
+	p.mu.Lock()
+	for oid, name := range names {
+		c.pool.types[oid] = name
+	}
+	p.mu.Unlock()
+	for i := range columns {
+		if columns[i].Type == "" {
+			columns[i].Type = names[columns[i].TypeOID]
+		}
+	}
+	// That query replaced the unnamed statement.
+	_, err = c.pg.Prepare(ctx, "", sql, nil)
+	return columns, err
+}
+
+// ownQuery runs a statement of Plotgres itself, which must give rows of exactly
+// this many columns. NULL becomes an empty string. The server is not trusted: a
+// result of another shape is an error, after which the session must be closed.
+func ownQuery(ctx context.Context, pg *pgconn.PgConn, sql string, columns, maxRows int, parameters ...string) ([][]string, error) {
+	values := make([][]byte, len(parameters))
+	for i, parameter := range parameters {
+		values[i] = []byte(parameter)
+	}
+	reader := pg.ExecParams(ctx, sql, values, nil, nil, nil)
+	var rows [][]string
+	for reader.NextRow() {
+		// The reader stays open, because closing it would read the rest.
+		if len(reader.Values()) != columns || len(rows) == maxRows {
+			return nil, errUnwanted
+		}
+		row := make([]string, columns)
+		for i, value := range reader.Values() {
+			row[i] = string(value)
+		}
+		rows = append(rows, row)
+	}
+	_, err := reader.Close()
+	return rows, err
+}
+
+// cleanSQL removes what DISCARD ALL leaves in the server process, and reports
+// whether more is left that only the end of the session removes: the connections
+// of dblink, the variables and buffers of some extensions, the global variables
+// of languages such as PL/Perl and PL/Python, and temporary replication slots.
+//
+// The first column replaces the state of random(), which setseed() makes
+// predictable.
+const cleanSQL = `SELECT pg_catalog.setseed($1::pg_catalog.float8),
+	EXISTS (SELECT FROM pg_catalog.pg_extension
+		WHERE extname OPERATOR(pg_catalog.=) ANY (ARRAY['dblink', 'orafce', 'pg_variables', 'session_variable']::pg_catalog.name[]))
+	OR EXISTS (SELECT FROM pg_catalog.pg_language
+		WHERE lanname OPERATOR(pg_catalog.<>) ALL (ARRAY['internal', 'c', 'sql', 'plpgsql']::pg_catalog.name[]))
+	OR EXISTS (SELECT FROM pg_catalog.pg_replication_slots
+		WHERE temporary AND active_pid OPERATOR(pg_catalog.=) pg_catalog.pg_backend_pid())`
+
+// randomSeed returns a number from -1 to 1, as setseed() takes.
+func randomSeed() string {
+	var b [8]byte
+	_, _ = rand.Read(b[:]) // Never fails.
+	return strconv.FormatFloat(float64(binary.BigEndian.Uint64(b[:])>>11)/(1<<52)-1, 'g', -1, 64)
+}
+
+// reset removes every trace of an execution and reports whether the session can
+// be used again.
+func (c *conn) reset() bool {
+	// A cancel request can reach the server after the query ended. It would then
+	// stop the next one, so a session never outlives a cancel request.
+	if c.pg.IsClosed() || c.canceled.Load() || c.input.copying {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), resetTimeout)
+	defer cancel()
+	for _, sql := range []string{"ROLLBACK", "DISCARD ALL"} {
+		if err := c.pg.Exec(ctx, sql).Close(); err != nil {
+			return false
+		}
+	}
+	rows, err := ownQuery(ctx, c.pg, cleanSQL, 2, 1, randomSeed())
+	return err == nil && len(rows) == 1 && rows[0][1] == "f" && c.pg.TxStatus() == 'I'
+}

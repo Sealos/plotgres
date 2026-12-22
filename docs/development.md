@@ -46,6 +46,9 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/config` | Environment variables and their validation |
 | `internal/store` | Metadata database: connection pool and migrations |
 | `internal/server` | HTTP: routes, access policies, middleware, web app files |
+| `internal/secret` | Encryption of connection passwords |
+| `internal/pgdial` | Connections to data servers: allowed addresses, TLS and error categories |
+| `internal/query` | Runs SQL on data servers: pools, limits, streaming, cancellation and the check of the role |
 | `internal/testdb` | A database for each integration test |
 | `web` | React app, and the Go package that embeds its build |
 
@@ -57,6 +60,8 @@ Each product area gets its own package under `internal`, for example `internal/c
 |---|---|---|
 | `DATABASE_URL` | required | Metadata database, PostgreSQL 14 or later |
 | `PLOTGRES_ENCRYPTION_KEY` or `PLOTGRES_ENCRYPTION_KEY_FILE` | required | 32 bytes in base64, or a file that contains them. Create with `openssl rand -base64 32` |
+| `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS` or `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS_FILE` | none | Comma-separated keys that can still decrypt, after the encryption key was replaced |
+| `PLOTGRES_ALLOWED_HOSTS` | every host | Comma-separated exact host names, addresses and networks that connections may go to. Link-local and cloud metadata addresses are refused even if listed |
 | `PLOTGRES_LISTEN_ADDRESS` | `:8080` | Address and port to listen on |
 | `PLOTGRES_TRUSTED_PROXIES` | none | Comma-separated addresses or networks whose `X-Forwarded-For` header is believed |
 | `PLOTGRES_PUBLIC_URL` | none | Address where people open Plotgres, for example `https://plotgres.example.com`. Required to use plain `http://`, and behind a proxy that changes the `Host` header |

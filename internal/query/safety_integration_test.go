@@ -1,0 +1,267 @@
+//go:build integration
+
+package query
+
+import (
+	"errors"
+	"strings"
+	"testing"
+	"time"
+)
+
+// The role may write here, so only the engine stands in the way.
+func TestNothingIsWritten(t *testing.T) {
+	t.Parallel()
+	d := newDatabase(t)
+	d.exec("CREATE TABLE visits (id integer)", "INSERT INTO visits VALUES (1), (2)",
+		"GRANT ALL ON visits TO "+d.reader, "GRANT ALL ON SCHEMA public TO "+d.reader,
+		"CREATE SEQUENCE numbers", "GRANT ALL ON SEQUENCE numbers TO "+d.reader,
+		"CREATE PROCEDURE commits() LANGUAGE plpgsql AS $$ BEGIN COMMIT; DELETE FROM visits; COMMIT; END $$",
+		"ALTER ROLE "+d.reader+" SET default_transaction_read_only = off")
+	m := newManager(t, nil)
+	for sql, want := range map[string]string{
+		"COMMIT; DELETE FROM visits":                         "42601",
+		"SELECT 1; SELECT 2":                                 "42601",
+		"SELECT 1; COMMIT; DELETE FROM visits":               "42601",
+		"DELETE FROM visits":                                 "25006",
+		"WITH d AS (DELETE FROM visits RETURNING *) TABLE d": "25006",
+		"INSERT INTO visits VALUES (3)":                      "25006",
+		"TRUNCATE visits":                                    "25006",
+		"CREATE TABLE more (id integer)":                     "25006",
+		"EXPLAIN ANALYZE DELETE FROM visits":                 "25006",
+		"SELECT * FROM visits FOR UPDATE":                    "25006",
+		"SELECT nextval('numbers')":                          "25006",
+		"COPY visits FROM STDIN":                             "25006",
+		"DO $$ BEGIN DELETE FROM visits; END $$":             "25006",
+		// Turning the transaction writable from inside.
+		"SET TRANSACTION READ WRITE":                                                                       "25001",
+		"SELECT set_config('transaction_read_only', 'off', true)":                                          "25001",
+		"SELECT set_config('transaction_read_only', 'off', false)":                                         "25001",
+		"DO $$ BEGIN SET TRANSACTION READ WRITE; DELETE FROM visits; END $$":                               "25001",
+		"DO $$ BEGIN PERFORM set_config('transaction_read_only', 'off', true); DELETE FROM visits; END $$": "25001",
+		"DO $$ BEGIN COMMIT; DELETE FROM visits; COMMIT; END $$":                                           "2D000",
+		"DO $$ BEGIN ROLLBACK; DELETE FROM visits; COMMIT; END $$":                                         "2D000",
+		"CALL commits()": "2D000",
+		"SELECT query_to_xml('DELETE FROM visits', true, true, '')": "0A000",
+		"DISCARD ALL": "25001",
+	} {
+		if _, _, err := execute(t, m, d.request(sql)); sqlState(err) != want {
+			t.Errorf("%s: %v, want %s", sql, err, want)
+		}
+	}
+	// These succeed, but must not give the next statement a writable transaction.
+	for _, sql := range []string{
+		"COMMIT", "ROLLBACK", "END", "COMMIT AND CHAIN", "BEGIN",
+		"SET default_transaction_read_only = off", "SELECT set_config('default_transaction_read_only', 'off', false)",
+		"SET SESSION CHARACTERISTICS AS TRANSACTION READ WRITE",
+	} {
+		if _, _, err := execute(t, m, d.request(sql)); err != nil {
+			t.Errorf("%s: %v", sql, err)
+		}
+		if _, _, err := execute(t, m, d.request("DELETE FROM visits")); sqlState(err) != "25006" {
+			t.Errorf("DELETE after %s: %v", sql, err)
+		}
+	}
+	if got := d.scalar("SELECT count(*) FROM visits"); got != "2" {
+		t.Errorf("%s rows are left", got)
+	}
+}
+
+func TestCopyIsRefused(t *testing.T) {
+	t.Parallel()
+	d := newDatabase(t)
+	m := newManager(t, nil)
+	result, _, err := execute(t, m, d.request("COPY (SELECT 1) TO STDOUT"))
+	if !errors.Is(err, ErrCopy) || result.calls != 0 {
+		t.Errorf("error = %v", err)
+	}
+	// All of its output would take minutes.
+	started := time.Now()
+	_, _, err = execute(t, m, unlimited(d.request("COPY ("+endless+") TO STDOUT")))
+	if elapsed := time.Since(started); !errors.Is(err, ErrCopy) || elapsed > 10*time.Second {
+		t.Errorf("long COPY: %v after %s", err, elapsed)
+	}
+	d.awaitNoneActive()
+	if got := value(t, m, d.request("SELECT 1")); got != "1" {
+		t.Errorf("the next query gives %q", got)
+	}
+}
+
+func TestRandomNumbersAreNotPredictable(t *testing.T) {
+	t.Parallel()
+	d := newDatabase(t)
+	m := newManager(t, nil)
+	pid := value(t, m, d.request("SELECT pg_backend_pid()"))
+	// Two rows, because the seed set while reading the first decides the second.
+	seeded := "SELECT setseed(0.5) UNION ALL SELECT NULL"
+	d.exec("SELECT setseed(0.5)")
+	predicted := d.scalar("SELECT random()")
+	if _, _, err := execute(t, m, d.request(seeded)); err != nil {
+		t.Fatal(err)
+	}
+	result, _, err := execute(t, m, d.request("SELECT random(), pg_backend_pid()"))
+	if err != nil || result.rows[0][0] == predicted {
+		t.Errorf("another user's seed gives %v, %v", result.rows, err)
+	}
+	if result.rows[0][1] != pid {
+		t.Error("the session was not reused, so this proves nothing")
+	}
+}
+
+func TestSessionStateDoesNotLeak(t *testing.T) {
+	t.Parallel()
+	d := newDatabase(t)
+	d.exec("CREATE ROLE "+d.reader+"_other", "GRANT "+d.reader+"_other TO "+d.reader)
+	t.Cleanup(func() { d.exec("DROP ROLE " + d.reader + "_other") })
+	d.exec("CREATE FUNCTION remember() RETURNS text LANGUAGE plpgsql AS $$ BEGIN CREATE TEMP TABLE secret AS SELECT 1 AS a; RETURN 'x'; END $$")
+	m := newManager(t, nil)
+	pid := value(t, m, d.request("SELECT pg_backend_pid()"))
+
+	for name, test := range map[string]struct{ leave, look, want string }{
+		"custom setting":      {"SELECT set_config('app.user', 'alice', false)", "SELECT coalesce(current_setting('app.user', true), '')", ""},
+		"setting":             {"SELECT set_config('work_mem', '123MB', false)", "SELECT current_setting('work_mem') = '123MB'", "f"},
+		"committed setting":   {"SET SESSION statement_timeout = 0", "SELECT current_setting('statement_timeout')", "20s"},
+		"role":                {"SELECT set_config('role', '" + d.reader + "_other', false)", "SELECT current_user = session_user", "t"},
+		"set role":            {"SET ROLE " + d.reader + "_other", "SELECT current_user = session_user", "t"},
+		"search path":         {"SET search_path = pg_catalog", "SELECT current_setting('search_path') LIKE '%public%'", "t"},
+		"advisory lock":       {"SELECT pg_advisory_lock(42)", "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid()", "0"},
+		"prepared statement":  {"PREPARE secret AS SELECT 1", "SELECT count(*) FROM pg_prepared_statements WHERE name <> ''", "0"},
+		"cursor":              {"DECLARE secret CURSOR WITH HOLD FOR SELECT 1", "SELECT count(*) FROM pg_cursors WHERE name <> ''", "0"},
+		"listen":              {"LISTEN secret", "SELECT count(*) FROM pg_listening_channels()", "0"},
+		"temporary table":     {"CREATE TEMP TABLE secret AS SELECT 1 AS a", "SELECT to_regclass('pg_temp.secret') IS NULL", "t"},
+		"table in a function": {"SELECT remember()", "SELECT to_regclass('pg_temp.secret') IS NULL", "t"},
+	} {
+		if _, _, err := execute(t, m, d.request(test.leave)); err != nil {
+			t.Logf("%s: %v", name, err) // Some versions refuse this in a read-only transaction.
+		}
+		result, _, err := execute(t, m, d.request(test.look))
+		if err != nil || result.rows[0][0] != test.want {
+			t.Errorf("%s leaks: %v, %v", name, result.rows, err)
+		}
+		if got := value(t, m, d.request("SELECT pg_backend_pid()")); got != pid {
+			t.Fatalf("%s: the session was not reused, so this proves nothing", name)
+		}
+	}
+}
+
+// The rollback alone would undo most of the state above. A statement that ends
+// the transaction shows that the rest is removed too.
+func TestSessionStateDoesNotLeakAfterCommit(t *testing.T) {
+	t.Parallel()
+	d := newDatabase(t)
+	m := newManager(t, nil)
+	c, err := m.pools.get(t.Context(), d.conn, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sql := range []string{
+		"SET app.name = 'alice'", "SET work_mem = '123MB'", "CREATE TEMP TABLE secret (a integer)",
+		"PREPARE secret AS SELECT 1", "LISTEN secret", "SELECT pg_advisory_lock(42)", "DECLARE secret CURSOR WITH HOLD FOR SELECT 1",
+	} {
+		if err := c.pg.Exec(t.Context(), sql).Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m.pools.put(c, c.reset())
+	r := d.request(`SELECT concat_ws(',', current_setting('app.name', true), current_setting('work_mem') = '123MB',
+		to_regclass('pg_temp.secret'), (SELECT count(*) FROM pg_prepared_statements WHERE name <> ''),
+		(SELECT count(*) FROM pg_listening_channels()), (SELECT count(*) FROM pg_cursors WHERE name <> ''),
+		(SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid()))`)
+	if got := strings.TrimPrefix(value(t, m, r), ","); got != "f,0,0,0,0" {
+		t.Errorf("state left: %s", got)
+	}
+	if d.sessions() != "1" {
+		t.Error("the session was not reused, so this proves nothing")
+	}
+}
+
+// DISCARD ALL leaves connections of dblink open, with the rights of whoever
+// opened them.
+func TestSessionsWithHiddenStateAreNotShared(t *testing.T) {
+	t.Parallel()
+	d := newDatabase(t)
+	m := newManager(t, nil)
+	pid := value(t, m, d.request("SELECT pg_backend_pid()"))
+	d.exec("CREATE EXTENSION dblink")
+	connect := "SELECT dblink_connect('secret', 'host=127.0.0.1 dbname=" + d.name + " user=" + d.reader + " password=hunter2')"
+	if _, _, err := execute(t, m, d.request(connect)); err != nil {
+		t.Logf("dblink: %v", err) // Some servers trust local connections, which dblink refuses.
+	}
+	if got := value(t, m, d.request("SELECT coalesce(array_to_string(dblink_get_connections(), ','), '')")); got != "" {
+		t.Errorf("connections left: %s", got)
+	}
+	if got := value(t, m, d.request("SELECT pg_backend_pid()")); got == pid {
+		t.Error("the session was reused")
+	}
+}
+
+func TestSettingsDuringAQuery(t *testing.T) {
+	t.Parallel()
+	d := newDatabase(t)
+	m := newManager(t, nil)
+	r := d.request("SELECT current_setting('application_name') || '|' || current_setting('lock_timeout') || '|' || current_setting('idle_in_transaction_session_timeout')")
+	if got := value(t, m, r); got != "plotgres "+r.ID+"|5s|30s" {
+		t.Errorf("settings: %s", got)
+	}
+	d.awaitNoneActive()
+	d.await("the reset of the name", "SELECT bool_and(application_name = 'plotgres') FROM pg_stat_activity WHERE usename = '"+d.reader+"'")
+}
+
+func TestStatementTimeout(t *testing.T) {
+	t.Parallel()
+	d := newDatabase(t)
+	m := newManager(t, nil)
+	for _, sql := range []string{
+		"SELECT pg_sleep(60)",
+		// The timer of the running statement must not be affected.
+		"SELECT set_config('statement_timeout', '0', false), pg_sleep(60)",
+		"DO $$ BEGIN SET statement_timeout = 0; PERFORM pg_sleep(60); END $$",
+	} {
+		r := d.request(sql)
+		r.Connection.StatementTimeout = 300 * time.Millisecond
+		_, summary, err := execute(t, m, r)
+		if !errors.Is(err, ErrTimedOut) || sqlState(err) != "57014" || summary.Duration > 5*time.Second {
+			t.Errorf("%s: %v after %s", sql, err, summary.Duration)
+		}
+		d.awaitNoneActive()
+	}
+
+	r := d.request("SELECT pg_sleep(60)")
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := execute(t, m, r)
+		done <- err
+	}()
+	d.awaitActive(r.ID)
+	d.exec("SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE application_name = 'plotgres " + r.ID + "'")
+	if err := <-done; errors.Is(err, ErrTimedOut) || errors.Is(err, ErrCanceled) || sqlState(err) != "57014" {
+		t.Errorf("cancelled by a database administrator: %v", err)
+	}
+}
+
+func TestRowSecurityIdentity(t *testing.T) {
+	t.Parallel()
+	d := newDatabase(t)
+	d.exec("CREATE TABLE orders (owner text)", "INSERT INTO orders VALUES ('alice'), ('bob'), ('bob')",
+		"ALTER TABLE orders ENABLE ROW LEVEL SECURITY", "GRANT SELECT ON orders TO "+d.reader,
+		"CREATE POLICY own ON orders USING (owner = current_setting('"+IdentitySetting+"', true))")
+	m := newManager(t, nil)
+	r := d.request("SELECT count(*) FROM orders")
+	if got := value(t, m, r); got != "0" {
+		t.Errorf("%s rows without an identity", got)
+	}
+	r.Connection.ExposeUserIdentity = true
+	if _, _, err := execute(t, m, r); !errors.Is(err, ErrNoIdentity) {
+		t.Errorf("missing identity: %v", err)
+	}
+	for user, want := range map[string]string{"alice": "1", "bob": "2", "' OR true --": "0"} {
+		r.ID, r.UserIdentity = "as "+user, user
+		if got := value(t, m, r); got != want {
+			t.Errorf("%s sees %s rows, want %s", user, got, want)
+		}
+	}
+	r.Connection.ExposeUserIdentity = false
+	if got := value(t, m, r); got != "0" {
+		t.Errorf("%s rows after the identity was turned off", got)
+	}
+}
