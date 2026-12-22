@@ -149,7 +149,12 @@ func (b *compiler) windows(expressions []expression) {
 		}
 		e.name += "_" + string(c.WindowFunction)
 		if c.WindowFunction == PercentOfTotal {
-			e.sql = fmt.Sprintf("100.0 * %s / NULLIF(sum(%s) OVER (), 0)", e.sql, e.sql)
+			total := fmt.Sprintf("NULLIF(sum(%s) OVER (), 0)", e.sql)
+			if c.Aggregate == Sum && e.t.isFloat() {
+				e.sql = e.sql + " / " + total + " * 100" // A hundred times the sum may not fit.
+			} else {
+				e.sql = "100.0 * " + e.sql + " / " + total // The division rounds, so it comes last.
+			}
 			e.nullable = true
 			continue
 		}

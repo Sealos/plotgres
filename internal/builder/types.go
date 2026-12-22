@@ -92,6 +92,8 @@ func (t valueType) elementType() (valueType, bool) {
 	}
 }
 
+func (t valueType) isFloat() bool { return t.name == typeReal || t.name == typeDouble }
+
 // groupable reports whether values can be compared for equality and order.
 func (t valueType) groupable() bool {
 	category := t.category
