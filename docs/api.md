@@ -97,7 +97,7 @@ To run a card, send `{"version": 3, "filters": {"since": "2026-02-01"}}`:
 - `version` is that of the dashboard which the client shows. If it is not the current one, the answer is 409 `version_conflict`, because the filters, their defaults and their mappings can be others. Load the dashboard again. Without `version`, the card runs with what the dashboard has now.
 - A filter that is absent has its default. Without a default it changes nothing, so the parameter has its own default. The parameters themselves cannot be set.
 - The server checks the values. It answers 422 `unknown_filter` for one that the card does not have, `filter_required` if a required parameter gets no value, and `invalid_parameter_value`.
-- A question can change after a filter was mapped to it. If the question does not use the parameter any more, or the parameter has another type, the card answers 422 `filter_outdated` as long as the filter has a value, because its rows would not be filtered.
+- A question can change after a filter was mapped to it. If the question does not use the parameter any more, or the parameter has another type, the card answers 422 `filter_outdated` as long as the filter has a value or the parameter needs one, because its rows would not be filtered.
 
 Some filters act on cards that a person cannot see:
 
