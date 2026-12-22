@@ -5,7 +5,7 @@ test.use({ role: "administrator" });
 test("editing keeps the password, unless it would go elsewhere", async ({ page, library }) => {
   const connection = await library.connection();
   await page.goto(`/connections/${connection.id}`);
-  await expect(page.getByLabel("Name")).toHaveValue(connection.name);
+  await expect(page.getByLabel("Name", { exact: true })).toHaveValue(connection.name);
   await page.getByLabel("Name").fill(`${connection.name} renamed`);
   await page.getByRole("button", { name: "Save connection" }).click();
   await expect(page.getByRole("link", { name: `${connection.name} renamed`, exact: true })).toBeVisible();
@@ -81,7 +81,7 @@ test("a stored password can be removed", async ({ page, library, browserErrors }
   await expect(page.getByText("The connection does not work")).toBeVisible();
   await page.getByRole("button", { name: "Save connection" }).click();
   await page.getByRole("link", { name: connection.name, exact: true }).click();
-  await expect(page.getByLabel("Name")).toHaveValue(connection.name);
+  await expect(page.getByLabel("Name", { exact: true })).toHaveValue(connection.name);
   await expect(page.getByLabel("Remove the stored password")).toBeHidden();
   expect(await library.send("GET", `/api/connections/${connection.id}`)).toMatchObject({ has_password: false });
 });
