@@ -1,0 +1,93 @@
+# Daily use
+
+What helps when you work with Plotgres every day. [Getting started](getting-started.md) explains the first steps.
+
+## Shortcuts
+
+On a Mac, use ⌘ in place of Ctrl, except for the list of suggestions.
+
+| In the SQL editor | |
+|---|---|
+| Ctrl+Enter | Run the selected SQL, or everything if nothing is selected |
+| Ctrl+Shift+Enter | Run everything |
+| Ctrl+. | Cancel the query |
+| Ctrl+S | Save the question |
+| Shift+Alt+F | Format the SQL |
+| Ctrl+Space | Suggest tables, columns, functions and parameters. This is Ctrl on a Mac too |
+| Ctrl+F | Search in the SQL |
+| Ctrl+/ | Turn lines into comments and back |
+| Escape, then Tab | Leave the editor. Tab alone indents the line |
+
+| In a table of results | |
+|---|---|
+| Arrow keys, Page Up and Page Down | Move. With Ctrl, an arrow key goes to the end |
+| Shift with these keys | Select more cells |
+| Enter | Show the whole value of a cell, for example JSON |
+| Ctrl+A | Select everything |
+| Ctrl+C | Copy the selected cells, ready to paste into a spreadsheet |
+
+A query is one SQL statement. Plotgres runs it in a read-only transaction, in which PostgreSQL refuses `INSERT`, `UPDATE`, `DELETE` and `CREATE TABLE`. Some functions have effects outside of a transaction, so this is not a full protection. What the role of the connection may do is [the real limit](security.md#a-read-only-role-for-your-data).
+
+SQL and changes to a dashboard that you did not save stay in the browser tab, also after a reload. Values in the fields of parameters do not. All of it is gone when you close the tab, or sign out in it. **Other tabs keep theirs**, so on a computer that you share, close them too.
+
+## Parameters
+
+Write `{{name}}` where a value goes, without quotes. A field for it appears below the editor. **Parameters**, above the editor, sets its label, type and default. A new parameter is a text and optional.
+
+- **A parameter is a value.** It cannot be a table, a column or a part of a name. `orders_{{year}}` does not work.
+- **It does nothing inside quotes.** Write `now() - {{days}} * interval '1 day'`, not `interval '{{days}} days'`. To search in a text, write `name ILIKE '%' || {{word}} || '%'`.
+- **A field that you leave empty** uses the default. Without a default, the value is `NULL`, and a comparison with `NULL` finds no rows. If empty should mean "everything", say so:
+
+  ```sql
+  SELECT * FROM orders WHERE {{country}}::text IS NULL OR country = {{country}}
+  ```
+
+- **If PostgreSQL cannot determine the type** of a parameter, write it behind the parameter, as in `{{country}}::text` or `{{limit}}::int`.
+- **Required** means that the query does not run without a value.
+- **A dashboard always uses the defaults.** Give a required parameter a default, or its card fails. A dashboard has no filters of its own yet.
+
+## Results and their limits
+
+A result ends at 10,000 rows or 50 MB, unless an administrator changed the connection. Then the number of rows starts with "First", and the table says that more rows exist. A chart is then drawn from an incomplete result too. A query is stopped after 60 seconds, which an administrator can change too. A single row of more than 4 MB also ends the result, and an export, before that row. No setting changes that.
+
+If a badge says "Rows of an earlier query" or "Rows of earlier values", you changed something after the last run. Run again.
+
+A chart can be a line, an area, bars, a pie or dots. You choose its axis and its values, and for areas and bars, whether they are stacked. To draw one line for each category, make a column for each:
+
+```sql
+SELECT date_trunc('month', ordered_at)::date AS month,
+  count(*) FILTER (WHERE country = 'Italy') AS italy,
+  count(*) FILTER (WHERE country = 'Spain') AS spain
+FROM orders GROUP BY month ORDER BY month
+```
+
+Grouping by a column, the legend and the labels cannot be changed yet.
+
+## Export as CSV
+
+The button with the arrow runs the question again and saves the whole result, not only the rows on the screen. Everyone who may open a question may also export it.
+
+- **An export has its own limits**: 1,000,000 rows or 1,000 MB, unless [the server is set differently](configuration.md#all-settings). The time limit of the connection applies too.
+- **Look at the last row.** If it starts with `INCOMPLETE:`, the export reached a limit and rows are missing. If an export fails, you get an error, and normally no file.
+- `NULL` is an empty field. An empty text is `""`. In a file with a single column, both are `""`.
+- **Formulas.** A text that a spreadsheet would run as a formula gets a `'` in front. This is safe only if the spreadsheet separates the fields at commas. In some countries it separates them at semicolons. Then the second half of a text such as `a;=1+1` can become a cell of its own, and a formula. If other people can write into the data, do not open the file with a double click. Import it, and choose the comma as the only separator.
+
+## Query plans
+
+**Explain**, above the editor, shows how PostgreSQL answers a query. It explains the selected SQL, or everything.
+
+- **Explain** only estimates. The query does not run.
+- **Explain with ANALYZE** runs the query and measures each step. It takes as long as the query.
+
+The plan is a table. Each step stands above the steps whose rows it uses. **Own time** is the time of a step without the steps below it, so look for the longest bar. Only **Explain with ANALYZE** measures it. Plotgres also warns about two things:
+
+- A step reads a whole table of 100,000 rows or more. If the query needs only a few of them, an index can help.
+- The number of rows was very different from the estimate, at least ten times. `ANALYZE` of the table updates its statistics. An administrator of the database has to run it, because Plotgres only reads.
+
+## Your recent queries
+
+The button with the clock lists what you ran, newest first, with the result and the time of each query. Choose one to put its SQL back into the editor. It replaces what is there.
+
+- You see only your own queries. Those on a connection where you may not write SQL any more are not in the list.
+- The history has the SQL, but neither the results nor the values of parameters.
+- **It is never cleaned up.** It grows in the database of Plotgres. Do not write secrets into a query.
