@@ -178,10 +178,11 @@ func (w *world) await(what string, condition func() bool) {
 	}
 }
 
-// runs describes those of a schedule, oldest first, such as "failed 5, running 1".
+// runs describes those of a schedule and how often each failed, oldest first, such as
+// "failed 5, running 0".
 func (w *world) runs(id string) string {
 	w.t.Helper()
-	return get[string](w, `SELECT coalesce(string_agg(status || ' ' || attempt, ', ' ORDER BY started_at, id), '')
+	return get[string](w, `SELECT coalesce(string_agg(status || ' ' || failures, ', ' ORDER BY started_at, id), '')
 		FROM plotgres.schedule_runs WHERE schedule_id = $1`, id)
 }
 

@@ -57,8 +57,16 @@ func TestNextTimes(t *testing.T) {
 		var got []string
 		err = store.InTx(t.Context(), w.db, func(tx pgx.Tx) error {
 			for range strings.Fields(test.want) {
-				if after, err = test.schedule.next(t.Context(), tx, after, after); err != nil {
+				before := after
+				last, next, err := test.schedule.around(t.Context(), tx, time.Time{}, after)
+				if test.schedule.Frequency == Interval {
+					last, next, err = test.schedule.around(t.Context(), tx, after, after)
+				}
+				if err != nil {
 					return err
+				}
+				if after = next; last.After(before) || len(got) > 0 && !last.Equal(before) {
+					t.Errorf("%s: the last time until %s is %s", name, before, last)
 				}
 				got = append(got, after.UTC().Format("2006-01-02T15:04"))
 			}
@@ -84,7 +92,7 @@ func TestEveryDayHasOneTime(t *testing.T) {
 		err := store.InTx(t.Context(), w.db, func(tx pgx.Tx) error {
 			at := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 			for range 365 {
-				next, err := schedule.next(t.Context(), tx, at, at)
+				_, next, err := schedule.around(t.Context(), tx, at, at)
 				if err != nil {
 					return err
 				}
@@ -122,6 +130,8 @@ func TestInvalidSchedules(t *testing.T) {
 		{Schedule{Frequency: Daily, Time: "8:00", TimeZone: "UTC"}, "invalid_time"},
 		{Schedule{Frequency: Daily, Time: "08:00"}, "invalid_time_zone"},
 		{Schedule{Frequency: Daily, Time: "08:00", TimeZone: "Europe/Atlantis"}, "invalid_time_zone"},
+		{Schedule{Frequency: Daily, Time: "08:00", TimeZone: "UTC+2"}, "invalid_time_zone"},
+		{Schedule{Frequency: Daily, Time: "08:00", TimeZone: "CEST-2"}, "invalid_time_zone"},
 		{Schedule{Frequency: Daily, Time: "08:00", TimeZone: "UTC\x00"}, "invalid_time_zone"},
 		{Schedule{Frequency: Daily, Time: "08:00", TimeZone: "UTC", Weekdays: []int{1}}, "invalid_schedule"},
 		{Schedule{Frequency: Weekly, Time: "08:00", TimeZone: "UTC"}, "invalid_weekdays"},

@@ -22,15 +22,15 @@ Stored results, alerts and reports all need work that runs at certain times, wit
 - Each schedule has one column that is indexed, `due_at`: when an instance has to do something. That is the next regular time, the next attempt of a run that failed, or the end of the lease of a run in progress.
 - An instance takes the schedule that has been due longest with `FOR UPDATE SKIP LOCKED`, and moves `due_at` to the end of a lease of two minutes, in one short transaction. No transaction is open while a job runs. A unique index allows only one open run for each schedule.
 - While the job runs, its instance renews the lease every 30 seconds. If it dies, another instance takes the run after two minutes at most, plus the minute until it looks.
-- If the instance cannot renew the lease, it stops the job before the lease ends. Each attempt has a number. Whoever has an old one can record nothing, and `Run.Save` refuses what the job wants to store.
-- An instance that is asked to stop gives its runs back at once.
+- If the instance cannot renew the lease, it stops the job before the lease ends. Each claim of a run has a number. Whoever has an old one can record nothing, and `Run.Save` refuses what the job wants to store.
+- An instance that is asked to stop gives its runs back at once. Jobs have 5 seconds for that in total, while requests end. If one does not listen, its run is taken after the lease.
 - An instance runs at most four jobs at a time.
 
 **Failures**
 
-- A run has five attempts, with 1, 2, 4 and 8 minutes between them. If the next regular time comes before the next attempt, that one replaces it. A kind can say that another attempt is useless.
-- Attempts that ended with their instance count too, so a run that crashes Plotgres is given up after five. The next regular run starts from one again. Only an attempt that ended because the server was asked to stop, or because of the owner, is repeated at once whatever its number.
-- After downtime a schedule runs once, however many times it missed, and then at its next regular time.
+- A run has five attempts, with 1, 2, 4 and 8 minutes between them. Only attempts that failed, or were lost with their instance, count. A run that is given back because the server stops, or because the owner changed, goes on at once with as many attempts left as before. A kind can say that another attempt is useless.
+- When a regular time has come, it replaces the run that is still open, whatever that one waits for. The old run ends as `replaced`, or as `failed` if it had no attempt left. The new one has its own time and all five attempts. A run in progress is not stopped for that.
+- After downtime a schedule runs once, for the latest time that it missed, and then at its next regular time.
 
 **Owners**
 

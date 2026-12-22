@@ -64,17 +64,21 @@ type Run struct {
 	// Owner is whose access counts, as it was when the attempt started.
 	Owner        server.User
 	ScheduledFor time.Time
-	Attempt      int // from 1
+	// Attempt is one more than how often the run failed or was lost before.
+	Attempt int
 
+	// claim counts how often an instance took the run, for whatever reason. Whoever has an
+	// earlier one lost it.
+	claim   int
 	kind    Kind
 	db      *pgxpool.Pool
 	claimed time.Time // of this computer, only to measure how long ago it was
 }
 
-// Save calls f in a transaction, which must be short because the run cannot be renewed
-// meanwhile, unless the run belongs to someone else by now: to
-// another instance, because this one seemed to be gone, or to another owner. Whatever
-// a job stores goes through it.
+// Save calls f in a transaction, unless the run belongs to someone else by now: to
+// another instance, because this one seemed to be gone, or to another owner. Whatever a
+// job stores goes through it. f must be short, because the run cannot be renewed
+// meanwhile.
 func (r *Run) Save(ctx context.Context, f func(pgx.Tx) error) error {
 	return store.InTx(ctx, r.db, func(tx pgx.Tx) error {
 		if err := r.hold(ctx, tx); err != nil {
@@ -104,7 +108,7 @@ func (r *Run) hold(ctx context.Context, tx pgx.Tx) error {
 		FROM plotgres.schedule_runs r
 		JOIN plotgres.schedules s ON s.id = r.schedule_id
 		JOIN plotgres.users u ON u.id = s.owner_id
-		WHERE r.id = $1 AND r.attempt = $2 AND r.status = 'running'`, r.ID, r.Attempt, r.Owner.Role, r.Owner.Email).Scan(&allowed)
+		WHERE r.id = $1 AND r.claims = $2 AND r.status = 'running'`, r.ID, r.claim, r.Owner.Role, r.Owner.Email).Scan(&allowed)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return errLost
@@ -126,11 +130,14 @@ type limits struct {
 	workers      int // of each instance
 	attempts     int
 	delay        time.Duration // before the second attempt. It doubles each time.
-	stop         time.Duration // for the jobs to end when the server stops
+	// stop is for everything together when the server stops: the jobs end, and their runs
+	// are given back. It is part of the 8 seconds that requests get at the same time, and
+	// Docker ends a container after 10.
+	stop time.Duration
 }
 
 var defaults = limits{
-	poll: time.Minute, lease: 2 * time.Minute, renew: 30 * time.Second, workers: 4, attempts: 5, delay: time.Minute, stop: 10 * time.Second,
+	poll: time.Minute, lease: 2 * time.Minute, renew: 30 * time.Second, workers: 4, attempts: 5, delay: time.Minute, stop: 5 * time.Second,
 }
 
 const recordTimeout = 10 * time.Second
@@ -172,6 +179,11 @@ func (s *Service) Work(ctx context.Context) {
 	if len(s.kinds) == 0 {
 		return
 	}
+	// What must not be cut off by the end of ctx has until this one ends.
+	late, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancel()
+	defer context.AfterFunc(ctx, func() { time.AfterFunc(s.limits.stop, cancel) })()
+
 	var running sync.WaitGroup
 	workers := make(chan struct{}, s.limits.workers)
 	failing := false
@@ -181,10 +193,11 @@ func (s *Service) Work(ctx context.Context) {
 		case <-ctx.Done():
 			continue
 		}
-		run, wait, err := s.claim(ctx)
+		// Otherwise nobody would know of a run whose claim is committed just when ctx ends.
+		run, wait, err := s.claim(late)
 		if run != nil {
 			running.Go(func() {
-				s.execute(ctx, run)
+				s.execute(ctx, late, run)
 				<-workers
 				select {
 				case s.ended <- struct{}{}:
@@ -216,7 +229,7 @@ func (s *Service) Work(ctx context.Context) {
 	}()
 	select {
 	case <-done:
-	case <-time.After(s.limits.stop):
+	case <-late.Done():
 		s.logger.Warn("jobs did not stop in time")
 	}
 }
@@ -248,15 +261,15 @@ func (s *Service) claim(ctx context.Context) (run *Run, wait time.Duration, err 
 	return run, wait, nil
 }
 
-// claimNext returns neither a run nor a time if it only ended a run that cannot go on.
+// claimNext returns neither a run nor a time if it only ended a run. The schedule is
+// then due again at its next regular time, which can be now.
 func (s *Service) claimNext(ctx context.Context, tx pgx.Tx) (*Run, time.Duration, error) {
 	var (
-		run      = &Run{db: s.db}
-		schedule Schedule
-		kind     string
-		active   bool
-		next     time.Time
-		now      time.Time
+		run       = &Run{db: s.db}
+		schedule  Schedule
+		kind      string
+		active    bool
+		next, now time.Time
 	)
 	// Whoever gets a schedule changes due_at. An instance that saw the old one skips the
 	// row while it is locked, and sees that it is not due any more afterwards.
@@ -273,53 +286,87 @@ func (s *Service) claimNext(ctx context.Context, tx pgx.Tx) (*Run, time.Duration
 	if err != nil {
 		return nil, 0, fmt.Errorf("claim a schedule: %w", err)
 	}
-	run.kind, run.ScheduledFor = s.kinds[kind], next
+	run.kind = s.kinds[kind]
 
-	// However many times were missed, this run is for all of them.
-	if !next.After(now) {
-		if next, err = schedule.next(ctx, tx, next, now); errors.Is(err, errInvalidTimeZone) {
-			// It was valid when it was saved. The others must not wait for this one.
-			s.logger.LogAttrs(ctx, slog.LevelError, "the time zone of a schedule is unknown, so its next run is in 24 hours",
-				slog.String("schedule_id", run.ScheduleID), slog.String("time_zone", schedule.TimeZone))
-			next = now.Add(24 * time.Hour)
-		} else if err != nil {
-			return nil, 0, err
+	var (
+		status   string
+		failures int
+		problem  *string
+	)
+	err = tx.QueryRow(ctx, `
+		SELECT id::text, status, failures, scheduled_for, error FROM plotgres.schedule_runs WHERE schedule_id = $1 AND ended_at IS NULL`,
+		run.ScheduleID).Scan(&run.ID, &status, &failures, &run.ScheduledFor, &problem)
+	if errors.Is(err, pgx.ErrNoRows) {
+		if next, err = s.begin(ctx, tx, run, &schedule, next, now); err == nil {
+			err = s.lease(ctx, tx, run, next)
 		}
+		return run, 0, err
+	}
+	if err != nil {
+		return nil, 0, fmt.Errorf("find the open run: %w", err)
 	}
 
-	var status string
-	err = tx.QueryRow(ctx, `
-		SELECT id::text, status, attempt, scheduled_for FROM plotgres.schedule_runs WHERE schedule_id = $1 AND ended_at IS NULL`,
-		run.ScheduleID).Scan(&run.ID, &status, &run.Attempt, &run.ScheduledFor)
-	end := func(status, message string) (*Run, time.Duration, error) {
-		s.logger.LogAttrs(ctx, slog.LevelWarn, "a job was ended", append(run.attrs(kind), slog.String("reason", message))...)
-		return nil, 0, record(ctx, tx, run, status, &message, next, next)
+	if status == "running" { // Its instance is gone.
+		failures++
+		text := "Plotgres stopped while this ran."
+		problem = &text
+	}
+	run.Attempt = failures + 1
+	end := func(status, reason string) (*Run, time.Duration, error) {
+		if problem == nil {
+			problem = &reason
+		}
+		s.logger.LogAttrs(ctx, slog.LevelWarn, "a run was ended", append(run.attrs(kind), slog.String("status", status), slog.String("reason", reason))...)
+		return nil, 0, record(ctx, tx, run, outcome{status, failures, problem}, next)
 	}
 	switch {
-	case errors.Is(err, pgx.ErrNoRows):
-		run.Attempt = 1
-		err = tx.QueryRow(ctx, `
-			INSERT INTO plotgres.schedule_runs (schedule_id, owner_id, scheduled_for) VALUES ($1, $2, $3) RETURNING id::text`,
-			run.ScheduleID, run.Owner.ID, run.ScheduledFor).Scan(&run.ID)
-	case err != nil:
 	case !active:
+		problem = nil
 		return end("canceled", "The owner was deactivated.")
-	case status == "running" && run.Attempt >= s.limits.attempts:
-		// Perhaps this job is what stops them.
-		return end("failed", "Plotgres stopped while this ran, several times.")
-	default:
-		run.Attempt++
-		_, err = tx.Exec(ctx, "UPDATE plotgres.schedule_runs SET status = 'running', attempt = $2, owner_id = $3, error = NULL WHERE id = $1",
-			run.ID, run.Attempt, run.Owner.ID)
+	case failures >= s.limits.attempts: // Perhaps this job is what stops them.
+		return end("failed", "It was lost too often.")
+	case !next.After(now):
+		return end("replaced", "The next regular time came first.")
 	}
-	if err == nil {
-		_, err = tx.Exec(ctx, "UPDATE plotgres.schedules SET next_run_at = $2, due_at = now() + $3::interval WHERE id = $1",
-			run.ScheduleID, next, s.limits.lease)
-	}
+	err = tx.QueryRow(ctx, `
+		UPDATE plotgres.schedule_runs SET status = 'running', claims = claims + 1, failures = $2, owner_id = $3, error = NULL
+		WHERE id = $1 RETURNING claims`, run.ID, failures, run.Owner.ID).Scan(&run.claim)
 	if err != nil {
 		return nil, 0, fmt.Errorf("claim a run: %w", err)
 	}
-	return run, 0, nil
+	return run, 0, s.lease(ctx, tx, run, next)
+}
+
+// begin starts a new run, for the latest regular time that has come. Those before it are
+// missed. It returns the next one.
+func (s *Service) begin(ctx context.Context, tx pgx.Tx, run *Run, schedule *Schedule, planned, now time.Time) (next time.Time, err error) {
+	latest, next, err := schedule.around(ctx, tx, planned, now)
+	if errors.Is(err, errInvalidTimeZone) {
+		// It was valid when it was saved. The others must not wait for this one.
+		s.logger.LogAttrs(ctx, slog.LevelError, "the time zone of a schedule is unknown, so its next run is in 24 hours",
+			slog.String("schedule_id", run.ScheduleID), slog.String("time_zone", schedule.TimeZone))
+		latest, next = planned, now.Add(24*time.Hour)
+	} else if err != nil {
+		return time.Time{}, err
+	}
+	run.ScheduledFor, run.Attempt, run.claim = latest, 1, 1
+	err = tx.QueryRow(ctx, `
+		INSERT INTO plotgres.schedule_runs (schedule_id, owner_id, scheduled_for) VALUES ($1, $2, $3) RETURNING id::text`,
+		run.ScheduleID, run.Owner.ID, latest).Scan(&run.ID)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("start a run: %w", err)
+	}
+	return next, nil
+}
+
+// lease keeps the other instances away from the schedule for a while.
+func (s *Service) lease(ctx context.Context, tx pgx.Tx, run *Run, next time.Time) error {
+	_, err := tx.Exec(ctx, "UPDATE plotgres.schedules SET next_run_at = $2, due_at = now() + $3::interval WHERE id = $1",
+		run.ScheduleID, next, s.limits.lease)
+	if err != nil {
+		return fmt.Errorf("lease a schedule: %w", err)
+	}
+	return nil
 }
 
 // untilDue returns how long nothing has to be done.
@@ -335,13 +382,23 @@ func (s *Service) untilDue(ctx context.Context, tx pgx.Tx) (time.Duration, error
 	return max(time.Duration(*seconds*float64(time.Second)), min(time.Second, s.limits.poll)), nil
 }
 
-// record stores the outcome of an attempt. The caller has locked the schedule.
-func record(ctx context.Context, tx pgx.Tx, run *Run, status string, message *string, next, due time.Time) error {
+// outcome is how an attempt ended.
+type outcome struct {
+	status   string
+	failures int
+	// problem is what people see, or nil.
+	problem *string
+}
+
+// record stores an outcome, and when an instance has to look at the schedule again. The
+// caller has locked the schedule.
+func record(ctx context.Context, tx pgx.Tx, run *Run, o outcome, due time.Time) error {
 	_, err := tx.Exec(ctx, `
-		UPDATE plotgres.schedule_runs SET status = $2::text, error = $3, ended_at = CASE WHEN $2::text <> 'waiting' THEN now() END WHERE id = $1`,
-		run.ID, status, message)
+		UPDATE plotgres.schedule_runs
+		SET status = $2::text, failures = $3, error = $4, ended_at = CASE WHEN $2::text <> 'waiting' THEN now() END WHERE id = $1`,
+		run.ID, o.status, o.failures, o.problem)
 	if err == nil {
-		_, err = tx.Exec(ctx, "UPDATE plotgres.schedules SET next_run_at = $2, due_at = $3 WHERE id = $1", run.ScheduleID, next, due)
+		_, err = tx.Exec(ctx, "UPDATE plotgres.schedules SET due_at = $2 WHERE id = $1", run.ScheduleID, due)
 	}
 	if err != nil {
 		return fmt.Errorf("record the outcome of a run: %w", err)
@@ -354,22 +411,30 @@ func (r *Run) attrs(kind string) []slog.Attr {
 		slog.Int("attempt", r.Attempt)}
 }
 
-// execute runs a job, and keeps the run while it does.
-func (s *Service) execute(server context.Context, run *Run) {
+// execute runs a job until server ends, and keeps the run while it does. It has until
+// late to record the outcome.
+func (s *Service) execute(server, late context.Context, run *Run) {
 	// Stopping the server ends the job with a cause of its own.
-	ctx, cancel := context.WithCancelCause(context.WithoutCancel(server))
+	ctx, cancel := context.WithCancelCause(late)
 	defer cancel(nil)
 	defer context.AfterFunc(server, func() { cancel(errStopping) })()
+	if server.Err() != nil {
+		cancel(errStopping)
+	}
 
 	var renewing sync.WaitGroup
 	renewing.Go(func() { s.renew(ctx, run, cancel) })
-	err := call(ctx, run)
+	// Once more, because the instance may have slept since the claim.
+	err := s.extend(ctx, run, recordTimeout)
+	if err == nil {
+		err = call(ctx, run)
+	}
 	// A run that could not be renewed counts as failed. The job itself can be the reason.
 	cause := context.Cause(ctx)
 	interrupted := errors.Is(cause, errStopping) || errors.Is(cause, errOwner)
 	cancel(nil)
 	renewing.Wait()
-	s.finish(ctx, run, err, interrupted)
+	s.finish(late, run, err, interrupted)
 }
 
 // call turns a panic into an error, because one job must not end the server.
@@ -426,11 +491,12 @@ func (s *Service) extend(ctx context.Context, run *Run, timeout time.Duration) e
 // finish records how an attempt ended. interrupted means that the job was told to stop,
 // so that its error says nothing about it.
 func (s *Service) finish(ctx context.Context, run *Run, failure error, interrupted bool) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordTimeout)
+	ctx, cancel := context.WithTimeout(ctx, recordTimeout)
 	defer cancel()
 	attrs := run.attrs(run.kind.Name())
 	var status string
 	err := store.InTx(ctx, s.db, func(tx pgx.Tx) error {
+		failures := run.Attempt - 1
 		held := run.hold(ctx, tx)
 		if held != nil && !errors.Is(held, errOwner) {
 			return held
@@ -441,12 +507,12 @@ func (s *Service) finish(ctx context.Context, run *Run, failure error, interrupt
 		}
 		if failure == nil {
 			status = "succeeded"
-			return record(ctx, tx, run, status, nil, next, next)
+			return record(ctx, tx, run, outcome{status, failures, nil}, next)
 		}
 		if interrupted || held != nil {
 			// Whoever claims it next sees who the owner is by then.
 			status = "waiting"
-			return record(ctx, tx, run, status, nil, next, now)
+			return record(ctx, tx, run, outcome{status, failures, nil}, now)
 		}
 		text, due := message(failure), next
 		status = "failed"
@@ -457,7 +523,7 @@ func (s *Service) finish(ctx context.Context, run *Run, failure error, interrupt
 			// The job takes longer than its interval. It fails with pauses all the same.
 			due = now.Add(s.limits.delay)
 		}
-		return record(ctx, tx, run, status, &text, next, due)
+		return record(ctx, tx, run, outcome{status, run.Attempt, &text}, due)
 	})
 	switch {
 	case errors.Is(err, errLost):

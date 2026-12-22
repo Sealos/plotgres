@@ -109,22 +109,23 @@ func (s *Schedule) fields() []any {
 	return []any{&s.Frequency, &s.IntervalMinutes, &s.Time, &s.Weekdays, &s.MonthDay, &s.TimeZone}
 }
 
-// next returns the first time of the schedule after a time. previous is one of its
-// times, from which an interval counts.
+// around returns the last time of the schedule until now, and the first one after it.
+// planned is one of its times that has come, from which an interval counts.
 //
 // PostgreSQL turns the time of day into a point in time, because all instances then
 // agree on the rules of the time zones. It takes a time that is skipped as if the
 // clocks had not changed, and of a repeated one only the second.
-func (s *Schedule) next(ctx context.Context, tx pgx.Tx, previous, after time.Time) (next time.Time, err error) {
+func (s *Schedule) around(ctx context.Context, tx pgx.Tx, planned, now time.Time) (last, next time.Time, err error) {
 	if s.Frequency == Interval {
 		step := time.Duration(s.IntervalMinutes) * time.Minute
-		return previous.Add((max(after.Sub(previous), 0)/step + 1) * step), nil
+		last = planned.Add(max(now.Sub(planned), 0) / step * step)
+		return last, last.Add(step), nil
 	}
 	// The setting, unlike AT TIME ZONE, does not take CET for an abbreviation without
 	// daylight saving. Rolling back restores it, also after an error.
 	savepoint, err := tx.Begin(ctx)
 	if err != nil {
-		return time.Time{}, fmt.Errorf("set the time zone: %w", err)
+		return time.Time{}, time.Time{}, fmt.Errorf("set the time zone: %w", err)
 	}
 	defer func() {
 		if rollback := savepoint.Rollback(ctx); rollback != nil && err == nil {
@@ -133,25 +134,27 @@ func (s *Schedule) next(ctx context.Context, tx pgx.Tx, previous, after time.Tim
 	}()
 	_, err = savepoint.Exec(ctx, "SELECT set_config('TimeZone', $1, true)", s.TimeZone)
 	if invalid := new(pgconn.PgError); errors.As(err, &invalid) && invalid.Code == "22023" { // invalid_parameter_value
-		return time.Time{}, errInvalidTimeZone
+		return time.Time{}, time.Time{}, errInvalidTimeZone
 	}
 	if err != nil {
-		return time.Time{}, fmt.Errorf("set the time zone: %w", err)
+		return time.Time{}, time.Time{}, fmt.Errorf("set the time zone: %w", err)
 	}
-	// Two months always have the time, whatever the frequency.
+	// Two months in each direction always have the time, whatever the frequency.
 	err = savepoint.QueryRow(ctx, `
-		SELECT min(at)
+		SELECT max(at) FILTER (WHERE at <= $1), min(at) FILTER (WHERE at > $1)
 		FROM (SELECT day, (day + $2::time)::timestamptz AS at
-			FROM (SELECT $1::timestamptz::date + n AS day FROM generate_series(-1, 62) n) days) times
-		WHERE at > $1
-			AND ($3::integer[] IS NULL OR extract(isodow FROM day)::integer = ANY ($3))
+			FROM (SELECT $1::timestamptz::date + n AS day FROM generate_series(-62, 62) n) days) times
+		WHERE ($3::integer[] IS NULL OR extract(isodow FROM day)::integer = ANY ($3))
 			AND ($4::integer IS NULL OR extract(day FROM day)::integer =
 				least($4, extract(day FROM date_trunc('month', day::timestamp) + interval '1 month - 1 day')::integer))`,
-		after, s.Time, s.Weekdays, orNull(s.MonthDay)).Scan(&next)
+		now, s.Time, s.Weekdays, orNull(s.MonthDay)).Scan(&last, &next)
 	if err != nil {
-		return time.Time{}, fmt.Errorf("find the next time: %w", err)
+		return time.Time{}, time.Time{}, fmt.Errorf("find the next time: %w", err)
 	}
-	return next, nil
+	if last.Before(planned) { // The rules of the time zone changed.
+		last = planned
+	}
+	return last, next, nil
 }
 
 // first returns the first time of a schedule that is saved now.
@@ -163,7 +166,18 @@ func (s *Schedule) first(ctx context.Context, tx pgx.Tx) (time.Time, error) {
 	if err := tx.QueryRow(ctx, "SELECT now()").Scan(&now); err != nil {
 		return time.Time{}, fmt.Errorf("read the time: %w", err)
 	}
-	return s.next(ctx, tx, now, now)
+	if s.TimeZone != "" {
+		// PostgreSQL also takes UTC+2, which means two hours behind UTC.
+		var known bool
+		if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT FROM pg_timezone_names WHERE name = $1)", s.TimeZone).Scan(&known); err != nil {
+			return time.Time{}, fmt.Errorf("check the time zone: %w", err)
+		}
+		if !known {
+			return time.Time{}, errInvalidTimeZone
+		}
+	}
+	_, next, err := s.around(ctx, tx, now, now)
+	return next, err
 }
 
 // Create stores a schedule for a kind of job, and returns its identifier. The caller

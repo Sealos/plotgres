@@ -36,7 +36,7 @@ func TestJobRunsWhenItIsDue(t *testing.T) {
 		run.Owner != (server.User{ID: w.owner, Email: "owner@example.com", Name: "Owner", Role: server.RoleEditor}) {
 		t.Errorf("run = %+v", run)
 	}
-	w.await("the end", func() bool { return w.runs(id) == "succeeded 1" })
+	w.await("the end", func() bool { return w.runs(id) == "succeeded 0" })
 	if !get[bool](w, "SELECT next_run_at = $1::timestamptz + interval '1 hour' AND due_at = next_run_at FROM plotgres.schedules", planned) {
 		t.Error("the next run is not an hour after this one")
 	}
@@ -117,7 +117,7 @@ func TestInstanceThatStopsInTheMiddle(t *testing.T) {
 		t.Errorf("save: %v", err)
 	}
 	dead.finish(t.Context(), first, errors.New("too late"), false)
-	if got := w.runs(id); got != "running 2" {
+	if got := w.runs(id); got != "running 1" {
 		t.Errorf("runs = %s", got)
 	}
 	if err := second.Save(t.Context(), func(tx pgx.Tx) error {
@@ -127,7 +127,7 @@ func TestInstanceThatStopsInTheMiddle(t *testing.T) {
 		t.Errorf("save: %v", err)
 	}
 	other.finish(t.Context(), second, nil, false)
-	if got := w.runs(id); got != "succeeded 2" {
+	if got := w.runs(id); got != "succeeded 1" {
 		t.Errorf("runs = %s", got)
 	}
 	w.nothingDue(other)
@@ -141,7 +141,7 @@ func TestInstanceThatStopsInTheMiddle(t *testing.T) {
 		w.exec("UPDATE plotgres.schedules SET due_at = now()")
 	}
 	w.nothingDue(other)
-	if got := w.runs(id); got != "succeeded 2, failed 5" {
+	if got := w.runs(id); got != "succeeded 1, failed 5" {
 		t.Errorf("runs = %s", got)
 	}
 }
@@ -160,11 +160,11 @@ func TestStoppingGivesRunsBack(t *testing.T) {
 	stop := w.work(first)
 	<-started
 	stop()
-	if got := w.runs(id); got != "waiting 1" {
+	if got := w.runs(id); got != "waiting 0" {
 		t.Errorf("runs = %s", got)
 	}
 	w.work(w.instance(nil))
-	w.await("the end at the other instance", func() bool { return w.runs(id) == "succeeded 2" })
+	w.await("the end at the other instance", func() bool { return w.runs(id) == "succeeded 0" })
 }
 
 func TestRetries(t *testing.T) {
@@ -236,7 +236,7 @@ func TestMissedRunsDoNotPileUp(t *testing.T) {
 	w.claim(s)
 	w.pass(id, "10 days")
 	once("with a run in progress")
-	if got := w.runs(id); got != "succeeded 1, succeeded 2" {
+	if got := w.runs(id); got != "succeeded 0, replaced 1, succeeded 0" {
 		t.Errorf("runs = %s", got)
 	}
 }
@@ -268,7 +268,7 @@ func TestOwner(t *testing.T) {
 	}
 	s.finish(t.Context(), run, errors.New("stopped"), true)
 	w.nothingDue(s)
-	if got := w.runs(id); got != "canceled 1" {
+	if got := w.runs(id); got != "canceled 0" {
 		t.Errorf("runs = %s", got)
 	}
 
@@ -279,7 +279,7 @@ func TestOwner(t *testing.T) {
 	activate(false)
 	w.exec("UPDATE plotgres.schedules SET due_at = now()")
 	w.nothingDue(s)
-	if got := w.runs(id); got != "canceled 1, canceled 1" {
+	if got := w.runs(id); got != "canceled 0, canceled 1" {
 		t.Errorf("runs = %s", got)
 	}
 
@@ -300,13 +300,13 @@ func TestRunningJobIsStopped(t *testing.T) {
 		change func(w *world, s *Service, id string)
 		want   string
 	}{
-		"deactivated": {func(w *world, _ *Service, _ string) { w.exec("UPDATE plotgres.users SET active = false") }, "canceled 1"},
+		"deactivated": {func(w *world, _ *Service, _ string) { w.exec("UPDATE plotgres.users SET active = false") }, "canceled 0"},
 		// It starts again with the new role, until that changes too.
 		"demoted": {func(w *world, _ *Service, _ string) {
 			w.exec("UPDATE plotgres.users SET role = 'viewer'")
-			w.await("another attempt", func() bool { return get[int](w, "SELECT attempt FROM plotgres.schedule_runs") == 2 })
+			w.await("another attempt", func() bool { return get[int](w, "SELECT claims FROM plotgres.schedule_runs") == 2 })
 			w.exec("UPDATE plotgres.users SET active = false")
-		}, "canceled 2"},
+		}, "canceled 0"},
 		"deleted": {func(w *world, _ *Service, id string) {
 			if err := store.InTx(w.t.Context(), w.db, func(tx pgx.Tx) error { return Delete(w.t.Context(), tx, id) }); err != nil {
 				w.t.Error(err)
@@ -314,10 +314,10 @@ func TestRunningJobIsStopped(t *testing.T) {
 		}, ""},
 		// The other instance has it now.
 		"taken over": {func(w *world, _ *Service, _ string) {
-			w.exec("UPDATE plotgres.schedule_runs SET attempt = 2")
-		}, "running 2"},
+			w.exec("UPDATE plotgres.schedule_runs SET claims = 2")
+		}, "running 0"},
 		// Before another instance could take it.
-		"without the database": {func(_ *world, s *Service, _ string) { s.db.Close() }, "running 1"},
+		"without the database": {func(_ *world, s *Service, _ string) { s.db.Close() }, "running 0"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -361,18 +361,19 @@ func TestLongJobKeepsItsRun(t *testing.T) {
 		s := w.instance(func(ctx context.Context, _ *Run) error {
 			runs.Add(1)
 			select {
-			case <-time.After(3 * time.Second):
+			case <-time.After(6 * time.Second):
 				return nil
 			case <-ctx.Done():
 				return ctx.Err()
 			}
 		})
-		s.limits.renew, s.limits.lease, s.limits.poll = 100*time.Millisecond, time.Second, 50*time.Millisecond
+		// The job takes longer than its lease.
+		s.limits.renew, s.limits.lease, s.limits.poll = 250*time.Millisecond, 4*time.Second, 50*time.Millisecond
 		w.work(s)
 	}
 	id := w.schedule(hourly)
 	w.pass(id, "1 hour")
-	w.await("the end", func() bool { return w.runs(id) == "succeeded 1" })
+	w.await("the end", func() bool { return w.runs(id) == "succeeded 0" })
 	if runs.Load() != 1 {
 		t.Errorf("it ran %d times", runs.Load())
 	}
@@ -398,8 +399,8 @@ func TestOneBadScheduleDoesNotStopTheOthers(t *testing.T) {
 		return nil
 	})
 	w.work(s)
-	w.await("the good one", func() bool { return w.runs(good) == "succeeded 1" })
-	w.await("the others", func() bool { return w.runs(bad) == "succeeded 1" && w.runs(panics) == "waiting 1" })
+	w.await("the good one", func() bool { return w.runs(good) == "succeeded 0" })
+	w.await("the others", func() bool { return w.runs(bad) == "succeeded 0" && w.runs(panics) == "waiting 1" })
 	if w.runs(unknown) != "" {
 		t.Error("an unknown kind ran")
 	}
@@ -526,5 +527,57 @@ func TestChangeWithAnOpenRun(t *testing.T) {
 	change(1)
 	if !get[bool](w, "SELECT due_at = next_run_at FROM plotgres.schedules") {
 		t.Error("the next regular time does not replace the attempt")
+	}
+}
+
+// Everything after the signal fits into the time that a container has.
+func TestStoppingHasOneLimit(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	started, release := make(chan struct{}, 1), make(chan struct{})
+	defer close(release)
+	s := w.instance(func(context.Context, *Run) error {
+		started <- struct{}{}
+		<-release // It does not listen.
+		return nil
+	})
+	if s.limits.stop > 6*time.Second {
+		t.Errorf("jobs have %s to stop", s.limits.stop)
+	}
+	s.limits.stop = 500 * time.Millisecond
+	w.pass(w.schedule(hourly), "1 hour")
+	stop := w.work(s)
+	<-started
+	began := time.Now()
+	stop()
+	if took := time.Since(began); took > 5*time.Second {
+		t.Errorf("it took %s", took)
+	}
+}
+
+// The server stops while a claim waits in the database, and is committed after that.
+func TestClaimDuringTheStopIsGivenBack(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	var ran atomic.Bool
+	s := w.instance(func(context.Context, *Run) error {
+		ran.Store(true)
+		return nil
+	})
+	id := w.schedule(hourly)
+	w.pass(id, "1 hour")
+	w.exec(`CREATE FUNCTION slow() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN PERFORM pg_sleep(1); RETURN NEW; END'`)
+	w.exec("CREATE TRIGGER slow BEFORE INSERT ON plotgres.schedule_runs FOR EACH ROW EXECUTE FUNCTION slow()")
+	s.limits.stop = 20 * time.Second // The computer can be slow.
+	stop := w.work(s)
+	w.await("the claim", func() bool {
+		return get[bool](w, "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE datname = current_database() AND wait_event = 'PgSleep')")
+	})
+	stop()
+	if got := w.runs(id); got != "waiting 0" || ran.Load() {
+		t.Errorf("runs = %s, ran = %t", got, ran.Load())
+	}
+	if !get[bool](w, "SELECT due_at <= now() FROM plotgres.schedules") {
+		t.Error("nobody can take it yet")
 	}
 }

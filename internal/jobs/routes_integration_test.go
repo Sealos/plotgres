@@ -139,7 +139,7 @@ func TestReassign(t *testing.T) {
 		t.Errorf("owner = %v", owner)
 	}
 
-	for _, owner := range []string{"", "x", gone, "00000000-0000-4000-8000-000000000000"} {
+	for _, owner := range []string{"", "x", gone, w.owner, "00000000-0000-4000-8000-000000000000"} {
 		c.sendError("PUT", path, `{"owner_id": "`+owner+`"}`, 422, "invalid_owner")
 	}
 	for _, missing := range []string{"x", "00000000-0000-4000-8000-000000000000"} {

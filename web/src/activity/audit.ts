@@ -6,7 +6,7 @@ import { type Role, roleNames } from "../shell/navigation";
 export const eventKinds = [
   { value: "sign_in", label: "Signing in and out" },
   { value: "user", label: "Users and passwords" },
-  { value: "access", label: "Access to connections" },
+  { value: "access", label: "Access" },
   { value: "connection", label: "Connections" },
   { value: "export", label: "Exports" },
   { value: "deletion", label: "Deletions" },

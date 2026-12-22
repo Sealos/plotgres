@@ -81,13 +81,18 @@ func TestStoppingWaitsForTheBackground(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx, stop := context.WithCancel(t.Context())
-	finished := false
+	closed, finished := make(chan struct{}), false
 	err = serveWhileStarting(ctx, srv, listener, func(context.Context) error { return nil }, func(ctx context.Context) {
 		stop()
 		<-ctx.Done()
+		select {
+		case <-closed: // A slow job does not keep the queries of people open.
+		case <-time.After(20 * time.Second):
+			t.Error("the queries of people are still open")
+		}
 		time.Sleep(100 * time.Millisecond) // Such as giving back the jobs in progress.
 		finished = true
-	})
+	}, func() { close(closed) })
 	if err != nil || !finished {
 		t.Errorf("finished = %t, error = %v", finished, err)
 	}

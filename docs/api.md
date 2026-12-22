@@ -147,16 +147,16 @@ No feature uses schedules yet, so the lists are empty. [ADR 11](adr/0011-schedul
   "schedule": {"frequency": "weekly", "time": "08:30", "weekdays": [1, 5], "time_zone": "Europe/Rome"},
   "next_run_at": "2026-02-02T07:30:00Z",
   "last_run": {
-    "id": "0f3c…", "status": "failed", "attempt": 5, "error": "The connection is busy.",
+    "id": "0f3c…", "status": "failed", "failures": 5, "error": "The connection is busy.",
     "scheduled_for": "2026-01-30T07:30:00Z", "started_at": "2026-01-30T07:30:01Z", "ended_at": "2026-01-30T07:45:20Z"
   }
 }
 ```
 
-- `frequency` is `interval` with `interval_minutes` from 1 to 1440, `daily`, `weekly` with `weekdays` from 1 for Monday to 7 for Sunday, or `monthly` with `month_day`. All but the first have a `time` and a `time_zone`.
+- `frequency` is `interval` with `interval_minutes` from 1 to 1440, `daily`, `weekly` with `weekdays` from 1 for Monday to 7 for Sunday, or `monthly` with `month_day`. All but the first have a `time` and a `time_zone`, which is a name from `pg_timezone_names`. `UTC+2` is refused, because PostgreSQL reads it as two hours behind UTC.
 - If the owner is not `active`, the schedule stands still, and `next_run_at` can be in the past.
-- `last_run` is null before the first run, and once old runs are deleted. Its `error` is null while another attempt runs. Its `status` is `running`, `waiting` for another attempt, `succeeded`, `failed` or `canceled`, which means that the owner was deactivated.
-- `PUT /api/schedules/{id}/owner` takes `{"owner_id"}` and answers with 204. Someone who is not active is refused with 422 `invalid_owner`.
+- `last_run` is null before the first run, and once old runs are deleted. Its `error` is null while another attempt runs. Its `status` is `running`, `waiting` for another attempt, `succeeded`, `failed`, `canceled` because the owner was deactivated, or `replaced` because the next regular time came before it ended. `failures` counts the attempts that failed or were lost with their instance.
+- `PUT /api/schedules/{id}/owner` takes `{"owner_id"}` and answers with 204. Someone who is not active is refused with 422 `invalid_owner`, also if they are the owner already.
 - `GET /api/schedule-runs` has the runs, newest first and 50 at a time, with `next_before` as the history. It takes `schedule_id` and `status`.
 
 ## Audit events

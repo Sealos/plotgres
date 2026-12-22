@@ -37,10 +37,13 @@ CREATE TABLE plotgres.schedule_runs (
     -- Whose access the last attempt had.
     owner_id      uuid        NOT NULL REFERENCES plotgres.users,
     scheduled_for timestamptz NOT NULL,
-    -- One that waits will be tried again.
-    status        text        NOT NULL DEFAULT 'running' CHECK (status IN ('running', 'waiting', 'succeeded', 'failed', 'canceled')),
-    -- Also tells an instance whether a run is still its own.
-    attempt       integer     NOT NULL DEFAULT 1 CHECK (attempt > 0),
+    -- One that waits will be tried again. One is replaced if the next regular time came
+    -- before it ended.
+    status        text        NOT NULL DEFAULT 'running' CHECK (status IN ('running', 'waiting', 'succeeded', 'failed', 'canceled', 'replaced')),
+    -- How often an instance took it, which tells each one whether it is still its own.
+    claims        integer     NOT NULL DEFAULT 1 CHECK (claims > 0),
+    -- Attempts that failed, or were lost with their instance.
+    failures      integer     NOT NULL DEFAULT 0 CHECK (failures >= 0),
     started_at    timestamptz NOT NULL DEFAULT now(),
     ended_at      timestamptz,
     -- For people. The log has the details.

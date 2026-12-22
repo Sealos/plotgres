@@ -20,7 +20,7 @@ import (
 const pageSize = 50
 
 var (
-	statuses = []string{"running", "waiting", "succeeded", "failed", "canceled"}
+	statuses = []string{"running", "waiting", "succeeded", "failed", "canceled", "replaced"}
 
 	errInvalidOwner = server.Invalid("invalid_owner", "Choose a user who is active.")
 )
@@ -44,7 +44,7 @@ type ownerBody struct {
 type runBody struct {
 	ID           string     `json:"id"`
 	Status       string     `json:"status"`
-	Attempt      int        `json:"attempt"`
+	Failures     int        `json:"failures"` // attempts that failed or were lost
 	ScheduledFor time.Time  `json:"scheduled_for"`
 	StartedAt    time.Time  `json:"started_at"`
 	EndedAt      *time.Time `json:"ended_at"`
@@ -77,7 +77,7 @@ func (s *Service) listSchedules(w http.ResponseWriter, r *http.Request) {
 func (s *Service) schedules(ctx context.Context) ([]scheduleBody, error) {
 	rows, _ := s.db.Query(ctx, `
 		SELECT s.id::text, s.kind, u.id::text, u.name, u.active, s.next_run_at,
-			r.id::text, r.status, r.attempt, r.scheduled_for, r.started_at, r.ended_at, r.error, `+scheduleColumns+`
+			r.id::text, r.status, r.failures, r.scheduled_for, r.started_at, r.ended_at, r.error, `+scheduleColumns+`
 		FROM plotgres.schedules s
 		JOIN plotgres.users u ON u.id = s.owner_id
 		LEFT JOIN LATERAL (
@@ -87,14 +87,14 @@ func (s *Service) schedules(ctx context.Context) ([]scheduleBody, error) {
 		var (
 			b                       scheduleBody
 			runID, status           *string
-			attempt                 *int
+			failures                *int
 			scheduledFor, startedAt *time.Time
 			run                     runBody
 		)
 		err := row.Scan(append([]any{&b.ID, &b.Kind, &b.Owner.ID, &b.Owner.Name, &b.Owner.Active, &b.NextRunAt,
-			&runID, &status, &attempt, &scheduledFor, &startedAt, &run.EndedAt, &run.Error}, b.Schedule.fields()...)...)
+			&runID, &status, &failures, &scheduledFor, &startedAt, &run.EndedAt, &run.Error}, b.Schedule.fields()...)...)
 		if err == nil && runID != nil {
-			run.ID, run.Status, run.Attempt, run.ScheduledFor, run.StartedAt = *runID, *status, *attempt, *scheduledFor, *startedAt
+			run.ID, run.Status, run.Failures, run.ScheduledFor, run.StartedAt = *runID, *status, *failures, *scheduledFor, *startedAt
 			b.LastRun = &run
 		}
 		return b, err
@@ -188,14 +188,14 @@ func (s *Service) history(r *http.Request) ([]historyBody, error) {
 		condition += fmt.Sprintf(" AND (r.started_at, r.id) < ($%d, $%d)", len(args)-1, len(args))
 	}
 	rows, _ := s.db.Query(r.Context(), `
-		SELECT r.id::text, r.status, r.attempt, r.scheduled_for, r.started_at, r.ended_at, r.error, s.id::text, s.kind, u.id::text, u.name, u.active
+		SELECT r.id::text, r.status, r.failures, r.scheduled_for, r.started_at, r.ended_at, r.error, s.id::text, s.kind, u.id::text, u.name, u.active
 		FROM plotgres.schedule_runs r
 		JOIN plotgres.schedules s ON s.id = r.schedule_id
 		JOIN plotgres.users u ON u.id = r.owner_id
 		WHERE `+condition+`
 		ORDER BY r.started_at DESC, r.id DESC LIMIT `+fmt.Sprint(pageSize+1), args...)
 	runs, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (b historyBody, err error) {
-		err = row.Scan(&b.ID, &b.Status, &b.Attempt, &b.ScheduledFor, &b.StartedAt, &b.EndedAt, &b.Error,
+		err = row.Scan(&b.ID, &b.Status, &b.Failures, &b.ScheduledFor, &b.StartedAt, &b.EndedAt, &b.Error,
 			&b.ScheduleID, &b.Kind, &b.Owner.ID, &b.Owner.Name, &b.Owner.Active)
 		return b, err
 	})
@@ -254,9 +254,6 @@ func (s *Service) changeOwner(ctx context.Context, tx pgx.Tx, id, ownerID string
 	if err != nil {
 		return errInvalidOwner
 	}
-	if ownerID == previous {
-		return nil
-	}
 	var before, after, kind string
 	err = tx.QueryRow(ctx, "SELECT name FROM plotgres.users WHERE id = $1 AND active FOR SHARE", ownerID).Scan(&after)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -264,6 +261,9 @@ func (s *Service) changeOwner(ctx context.Context, tx pgx.Tx, id, ownerID string
 	}
 	if err != nil {
 		return fmt.Errorf("find the new owner: %w", err)
+	}
+	if ownerID == previous {
+		return nil
 	}
 	err = tx.QueryRow(ctx, `
 		UPDATE plotgres.schedules s SET owner_id = $2, updated_at = now()
