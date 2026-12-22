@@ -110,8 +110,7 @@ func (s *staticFiles) variant(file, encoding string) (variant, error) {
 
 func (s *staticFiles) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		w.Header().Set("Allow", "GET, HEAD")
-		WriteError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "This address does not accept that method.")
+		methodNotAllowed(w, r, http.MethodGet, http.MethodHead)
 		return
 	}
 	name := strings.TrimPrefix(r.URL.Path, "/")

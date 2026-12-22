@@ -9,7 +9,8 @@ import (
 
 const (
 	healthPattern = "GET /healthz"
-	readyPattern  = "GET /readyz"
+	readyPath     = "/readyz"
+	readyPattern  = "GET " + readyPath
 
 	readinessTimeout = 2 * time.Second
 )

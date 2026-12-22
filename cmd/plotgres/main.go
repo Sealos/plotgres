@@ -52,7 +52,7 @@ func serve(ctx context.Context, getenv func(string) string, logs io.Writer) erro
 	}
 	logger := slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: cfg.LogLevel}))
 
-	metadata, err := store.Open(ctx, string(cfg.DatabaseURL.Reveal()), logger)
+	metadata, err := store.Open(ctx, string(cfg.DatabaseURL.Reveal()))
 	if err != nil {
 		return err
 	}
@@ -62,6 +62,7 @@ func serve(ctx context.Context, getenv func(string) string, logs io.Writer) erro
 		Logger:         logger,
 		TrustedProxies: cfg.TrustedProxies,
 		Ready:          metadata.Ping,
+		Started:        metadata.Migrated,
 		WebApp:         web.Files(),
 	})
 	if err != nil {
@@ -72,5 +73,29 @@ func serve(ctx context.Context, getenv func(string) string, logs io.Writer) erro
 		return fmt.Errorf("listen: %w", err)
 	}
 	logger.Info("listening", "address", listener.Addr().String())
-	return srv.Serve(ctx, listener)
+	return serveWhileMigrating(ctx, metadata, srv, listener, logger)
+}
+
+// serveWhileMigrating answers health checks during long migrations, so that an
+// orchestrator does not kill the server halfway. A failed migration ends it.
+func serveWhileMigrating(ctx context.Context, metadata *store.Store, srv *server.Server, listener net.Listener, logger *slog.Logger) error {
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+
+	migration := make(chan error, 1)
+	go func() {
+		err := metadata.Migrate(ctx, logger)
+		if ctx.Err() != nil {
+			// The server is stopping anyway, which is not a failure of the migration.
+			err = nil
+		}
+		if err != nil {
+			stop()
+		}
+		migration <- err
+	}()
+
+	served := srv.Serve(ctx, listener)
+	stop()
+	return errors.Join(<-migration, served)
 }

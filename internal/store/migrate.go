@@ -26,6 +26,25 @@ var migrationName = regexp.MustCompile(`^(\d{4})_([a-z0-9_]+)\.sql$`)
 // must never change, or two versions could migrate at the same time.
 const migrationLock int64 = 0x706c6f7467726573 // "plotgres"
 
+// migrationTimeouts replace the defaults of the server, database and role, which
+// are meant for ordinary queries. Migrations and the wait for another instance
+// take as long as they need, but an instance that hangs or loses its network
+// while holding the lock must not block the others for long.
+const migrationTimeouts = `
+	SELECT set_config(name, value, true)
+	FROM (VALUES
+		('statement_timeout', '0'),
+		('lock_timeout', '0'),
+		('idle_in_transaction_session_timeout', '60s'),
+		('transaction_timeout', '0') -- PostgreSQL 17 and later.
+	) AS timeouts (name, value)
+	WHERE name IN (SELECT name FROM pg_settings)`
+
+// migrationLockTimeout applies once this instance is the one migrating. A table
+// lock it cannot get would otherwise queue every other query on that table
+// behind it, so failing and starting again is better.
+const migrationLockTimeout = "SET LOCAL lock_timeout = '60s'"
+
 type migration struct {
 	version  int
 	name     string
@@ -93,8 +112,14 @@ func migrate(ctx context.Context, pool *pgxpool.Pool, migrations []migration, lo
 // none. The lock belongs to the transaction rather than the session, so it also
 // works through a connection pooler and cannot be left behind.
 func applyNext(ctx context.Context, tx pgx.Tx, migrations []migration) (*migration, error) {
+	if _, err := tx.Exec(ctx, migrationTimeouts); err != nil {
+		return nil, fmt.Errorf("set the migration timeouts: %w", err)
+	}
 	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", migrationLock); err != nil {
 		return nil, fmt.Errorf("wait for the migration lock: %w", err)
+	}
+	if _, err := tx.Exec(ctx, migrationLockTimeout); err != nil {
+		return nil, fmt.Errorf("set the migration timeouts: %w", err)
 	}
 	count, err := verifyApplied(ctx, tx, migrations)
 	if err != nil || count == len(migrations) {

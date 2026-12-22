@@ -18,11 +18,20 @@ import (
 
 func open(t *testing.T, databaseURL string) *Store {
 	t.Helper()
-	s, err := Open(t.Context(), databaseURL, slog.New(slog.DiscardHandler))
+	s, err := Open(t.Context(), databaseURL)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(s.Close)
+	if s.Migrated() {
+		t.Error("the store claims to be migrated before Migrate")
+	}
+	if err := s.Migrate(t.Context(), slog.New(slog.DiscardHandler)); err != nil {
+		t.Fatal(err)
+	}
+	if !s.Migrated() {
+		t.Error("the store is not migrated after Migrate")
+	}
 	return s
 }
 
@@ -91,12 +100,31 @@ func TestConcurrentInstancesMigrateSafely(t *testing.T) {
 	}
 }
 
+func TestMigrationIgnoresTimeoutsOfTheRole(t *testing.T) {
+	t.Parallel()
+	databaseURL := testdb.New(t)
+	settings := []string{"statement_timeout", "lock_timeout", "idle_in_transaction_session_timeout"}
+	pool, err := pgxpool.New(t.Context(), databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if scalar[bool](t, pool, "SELECT current_setting('server_version_num')::integer >= 170000") {
+		settings = append(settings, "transaction_timeout")
+	}
+	for _, setting := range settings {
+		// Shorter than each migration, and than the wait for another instance.
+		databaseURL += "&" + setting + "=200"
+	}
+	testConcurrentMigration(t, databaseURL)
+}
+
 func testConcurrentMigration(t *testing.T, databaseURL string) {
 	t.Helper()
 	// Each step fails if it runs twice; the sleep makes the instances overlap.
 	migrations := fixture(t,
-		"SELECT pg_sleep(0.1); CREATE TABLE plotgres.a (id integer);",
-		"SELECT pg_sleep(0.1); CREATE TABLE plotgres.b (id integer);",
+		"SELECT pg_sleep(0.3); CREATE TABLE plotgres.a (id integer);",
+		"SELECT pg_sleep(0.3); CREATE TABLE plotgres.b (id integer);",
 	)
 
 	var wg sync.WaitGroup
