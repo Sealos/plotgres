@@ -89,7 +89,8 @@ func TestBorrowEnds(t *testing.T) {
 	err := m.Borrow(t.Context(), d.conn, func(context.Context, *pgconn.PgConn) error {
 		return m.Borrow(t.Context(), d.conn, selecting("SELECT 1"))
 	})
-	if !errors.As(err, new(*BusyError)) && category(err) == "" {
+	// Not just any failure: the data server can refuse a session too.
+	if busy := new(BusyError); !errors.As(err, &busy) || busy.Limit != LimitConnection {
 		t.Errorf("beyond the limit: %v", err)
 	}
 

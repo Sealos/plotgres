@@ -69,6 +69,11 @@ func TestSchemaFailures(t *testing.T) {
 		t.Errorf("error = %s", failed.body)
 	}
 
+	// In memory before the connection is refused.
+	cached := a.connection()
+	cachedPath := "/api/connections/" + cached + "/schema"
+	a.admin.send("GET", cachedPath, nil).want(http.StatusOK)
+
 	// A role that bypasses row-level security cannot be used with identities. Only
 	// administrators may learn the name of the role.
 	a.execData("ALTER ROLE " + a.reader + " BYPASSRLS")
@@ -77,4 +82,8 @@ func TestSchemaFailures(t *testing.T) {
 	path := "/api/connections/" + refused + "/schema"
 	editor.send("GET", path, nil).wantError(http.StatusUnprocessableEntity, "connection_refused")
 	a.admin.send("GET", path, nil).wantError(http.StatusUnprocessableEntity, "refused_bypasses_row_security")
+
+	// Also when the setting changes after the schema was read.
+	a.admin.send("PUT", "/api/connections/"+cached, with(a.settings, "expose_user_identity", true)).want(http.StatusOK)
+	a.admin.send("GET", cachedPath, nil).wantError(http.StatusUnprocessableEntity, "refused_bypasses_row_security")
 }

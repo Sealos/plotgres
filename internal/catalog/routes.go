@@ -77,11 +77,12 @@ func (s *Service) read(r *http.Request, read func(*Cache, context.Context, strin
 
 // cacheKey names what a catalog describes, not only the connection. Changed
 // settings therefore never meet the catalog of the old role, also when another
-// instance changed them, which could not call Forget here. What nobody asks for
-// any more makes room for others.
+// instance changed them, which could not call Forget here. That includes telling the
+// database who asks, for which some roles are refused. What nobody asks for any more
+// makes room for others.
 func cacheKey(c engine.Connection) string {
 	t := c.Target
-	return fmt.Sprintf("%s %q %d %q %q %q %q", c.ID, t.Host, t.Port, t.Database, t.Username, t.TLSMode, t.CACertificate)
+	return fmt.Sprintf("%s %q %d %q %q %q %q %t", c.ID, t.Host, t.Port, t.Database, t.Username, t.TLSMode, t.CACertificate, c.ExposeUserIdentity)
 }
 
 // explain turns the failure of a data server into an answer.
