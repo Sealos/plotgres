@@ -46,6 +46,13 @@ func (m *mailbox) Send(_ context.Context, recipient string, message delivery.Mes
 	return nil
 }
 
+// answer sets what the mail server says from now on. nil takes the messages.
+func (m *mailbox) answer(err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.fail = err
+}
+
 func (m *mailbox) all() []mailed {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -257,6 +264,65 @@ func TestForgottenPasswordHasLimits(t *testing.T) {
 		t.Error("the answer does not say when to try again")
 	}
 	(&client{app: a, address: "192.0.2.2"}).forgot("c@example.com").want(http.StatusNoContent)
+}
+
+// A request is done when the log says so, and its message when nothing is due.
+func (a *app) forgotAndDone(email string) {
+	a.t.Helper()
+	before := strings.Count(a.logs.String(), "new password requested")
+	a.client().forgot(email).want(http.StatusNoContent)
+	eventually(a.t, "the request is done", func() bool { return strings.Count(a.logs.String(), "new password requested") > before })
+	eventually(a.t, "nothing is due", func() bool {
+		return a.count("deliveries WHERE status = 'waiting' AND (attempts = 0 OR error IS NULL OR next_attempt_at <= now())") == 0
+	})
+}
+
+func TestOnlyMessagesThatArrivedCount(t *testing.T) {
+	t.Parallel()
+	a, mail := mailApp(t)
+	a.work()
+	a.administrator().create("bo@example.com", server.RoleViewer)
+	mail.answer(&delivery.Error{Reason: "550 no relay", Permanent: true})
+	for range resetsPerHour {
+		a.forgotAndDone("bo@example.com")
+	}
+	mail.answer(nil)
+	a.forgotAndDone("bo@example.com")
+	mail.next(t, 1, "bo@example.com")
+
+	// But nobody can make the server try without end.
+	a.exec(`INSERT INTO plotgres.deliveries (channel, kind, user_id, recipient, status, attempts, expires_at, finished_at, error)
+		SELECT channel, kind, user_id, recipient, 'failed', 1, expires_at, now(), 'No.' FROM plotgres.deliveries, generate_series(1, $1) WHERE status = 'sent'`, attemptsPerHour-resetsPerHour)
+	a.forgotAndDone("bo@example.com")
+	if n := a.count("deliveries WHERE status = 'sent'"); n != 1 {
+		t.Errorf("%d messages after too many attempts", n)
+	}
+	a.exec("UPDATE plotgres.deliveries SET finished_at = now() - interval '1 hour' WHERE status = 'failed'")
+	a.forgotAndDone("bo@example.com")
+	mail.next(t, 2, "bo@example.com")
+}
+
+func TestAskingAgainTriesAWaitingMessageSoon(t *testing.T) {
+	t.Parallel()
+	a, mail := mailApp(t)
+	a.work()
+	a.administrator().create("bo@example.com", server.RoleViewer)
+	mail.answer(&delivery.Error{Reason: "It did not answer."})
+	a.forgotAndDone("bo@example.com")
+	a.exec("UPDATE plotgres.deliveries SET next_attempt_at = now() + interval '15 minutes', attempts = $1", attemptsPerHour)
+	a.forgotAndDone("bo@example.com")
+	if n := a.count("deliveries WHERE status = 'waiting' AND attempts = 10"); n != 1 {
+		t.Error("there is no limit of attempts")
+	}
+
+	a.exec("UPDATE plotgres.deliveries SET attempts = attempts - 1")
+	mail.answer(nil)
+	a.client().forgot("bo@example.com").want(http.StatusNoContent)
+	token, _ := mail.next(t, 1, "bo@example.com")
+	a.client().check(token).want(http.StatusOK)
+	if n := a.count("deliveries"); n != 1 {
+		t.Errorf("%d messages, want the one that waited", n)
+	}
 }
 
 // Without the job that works on them, requests pile up.

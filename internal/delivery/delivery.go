@@ -28,12 +28,16 @@ const (
 	sendTimeout = 45 * time.Second
 	claimTime   = 2 * time.Minute
 	stepTimeout = 15 * time.Second
+	// lastChance is how long before a message expires it is tried for the last time. That
+	// leaves time for the messages before it.
+	lastChance = 2 * time.Minute
 	// maxReason is the length of a stored reason, which can come from another server.
 	maxReason = 500
 	keptDays  = 30
 )
 
-// delays between the attempts. The last one repeats until the message expires.
+// delays between the attempts. The last one repeats until the message expires. None is
+// longer than a quarter of the time that somebody waits for the message.
 var delays = []time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute, time.Hour, 3 * time.Hour}
 
 // Message is what to say, in a form that each channel can show in its own way. All of it
@@ -142,10 +146,23 @@ func (o *Outbox) Add(ctx context.Context, tx pgx.Tx, r Request) error {
 	return nil
 }
 
-// Cancel ends the messages about a user that are still waiting.
+// Hurry makes a message that waits for another attempt due now, and reports whether there
+// is one. Nothing changes if it is being sent or already due. Call Wake after the commit.
+func (o *Outbox) Hurry(ctx context.Context, tx pgx.Tx, kind Kind, userID string) (bool, error) {
+	tag, err := tx.Exec(ctx, `
+		UPDATE plotgres.deliveries SET next_attempt_at = now()
+		WHERE user_id = $1 AND kind = $2 AND status = 'waiting' AND NOT sending AND next_attempt_at > now()`, userID, kind)
+	if err != nil {
+		return false, fmt.Errorf("hurry a delivery: %w", err)
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+// Cancel ends the messages about a user that are still waiting. One that is being sent
+// can still arrive, and is then recorded as sent.
 func Cancel(ctx context.Context, tx pgx.Tx, userID string) error {
 	_, err := tx.Exec(ctx, `
-		UPDATE plotgres.deliveries SET status = 'cancelled', finished_at = now() WHERE user_id = $1 AND status = 'waiting'`, userID)
+		UPDATE plotgres.deliveries SET status = 'cancelled', sending = false, finished_at = now() WHERE user_id = $1 AND status = 'waiting'`, userID)
 	if err != nil {
 		return fmt.Errorf("cancel deliveries: %w", err)
 	}
@@ -178,12 +195,14 @@ func (o *Outbox) serve(ctx context.Context, channel Channel, wake <-chan struct{
 		if err != nil && ctx.Err() == nil {
 			o.logger.LogAttrs(ctx, slog.LevelError, "messages could not be delivered", slog.String("channel", channel.Name()), slog.Any("error", err))
 		}
-		if found && err == nil {
+		if found {
 			select {
 			case <-time.After(o.pause):
-				continue
 			case <-ctx.Done():
 				return
+			}
+			if err == nil {
+				continue
 			}
 		}
 		select {
@@ -216,7 +235,7 @@ func (o *Outbox) next(ctx context.Context, channel Channel) (found bool, err err
 	}
 	if d.expired {
 		return true, o.update(ctx, `
-			UPDATE plotgres.deliveries SET status = 'failed', finished_at = now(), error = coalesce(error, 'It could not be sent in time.')
+			UPDATE plotgres.deliveries SET status = 'failed', sending = false, finished_at = now(), error = coalesce(error, 'It could not be sent in time.')
 			WHERE id = $1 AND attempts = $2 AND status = 'waiting'`, d.id, d.attempt)
 	}
 	message, err := o.compose(ctx, d)
@@ -229,11 +248,11 @@ func (o *Outbox) next(ctx context.Context, channel Channel) (found bool, err err
 	case err == nil:
 		o.logger.LogAttrs(ctx, slog.LevelInfo, "message sent", d.attrs()...)
 		// Also while the server stops, so that it is not sent again.
-		return true, o.finish(context.WithoutCancel(ctx), d, "sent")
+		return true, o.sent(context.WithoutCancel(ctx), d)
 	case ctx.Err() != nil:
 		return true, ctx.Err() // An instance goes on when the claim ends.
 	case errors.Is(err, ErrObsolete):
-		return true, o.finish(ctx, d, "cancelled")
+		return true, o.obsolete(ctx, d)
 	default:
 		return true, o.fail(ctx, d, err)
 	}
@@ -252,7 +271,7 @@ func (o *Outbox) claim(ctx context.Context, channel Channel) (d claimed, err err
 				SELECT id FROM plotgres.deliveries
 				WHERE status = 'waiting' AND channel = $1 AND next_attempt_at <= now()
 				ORDER BY next_attempt_at LIMIT 1 FOR UPDATE SKIP LOCKED)
-			UPDATE plotgres.deliveries d SET attempts = attempts + 1, next_attempt_at = now() + $2::interval
+			UPDATE plotgres.deliveries d SET attempts = attempts + 1, sending = true, next_attempt_at = now() + $2::interval
 			FROM due WHERE d.id = due.id
 			RETURNING d.id, d.user_id, d.recipient, d.kind, d.attempts, d.expires_at <= now()`, channel.Name(), claimTime).
 			Scan(&d.id, &d.userID, &d.recipient, &d.kind, &d.attempt, &d.expired)
@@ -300,16 +319,24 @@ func (o *Outbox) fail(ctx context.Context, d claimed, cause error) error {
 	}
 	delay := delays[min(d.attempt, len(delays))-1]
 	return o.update(ctx, `
-		UPDATE plotgres.deliveries SET error = $4, next_attempt_at = now() + $5::interval,
-			status = CASE WHEN $3 OR now() + $5::interval >= expires_at THEN 'failed' ELSE 'waiting' END,
-			finished_at = CASE WHEN $3 OR now() + $5::interval >= expires_at THEN now() END
-		WHERE id = $1 AND attempts = $2 AND status = 'waiting'`, d.id, d.attempt, failure.Permanent, reason, delay)
+		UPDATE plotgres.deliveries SET error = $4, sending = false,
+			next_attempt_at = least(now() + $5::interval, now() + (expires_at - created_at) / 4, expires_at - $6::interval),
+			status = CASE WHEN $3 OR now() >= expires_at - $6::interval THEN 'failed' ELSE 'waiting' END,
+			finished_at = CASE WHEN $3 OR now() >= expires_at - $6::interval THEN now() END
+		WHERE id = $1 AND attempts = $2 AND status = 'waiting'`, d.id, d.attempt, failure.Permanent, reason, delay, lastChance)
 }
 
-func (o *Outbox) finish(ctx context.Context, d claimed, status string) error {
+// sent records what cannot be undone, so it does not matter whether the message was
+// cancelled or claimed again meanwhile.
+func (o *Outbox) sent(ctx context.Context, d claimed) error {
 	return o.update(ctx, `
-		UPDATE plotgres.deliveries SET status = $3, finished_at = now(), error = NULL
-		WHERE id = $1 AND attempts = $2 AND status = 'waiting'`, d.id, d.attempt, status)
+		UPDATE plotgres.deliveries SET status = 'sent', sending = false, finished_at = now(), error = NULL WHERE id = $1`, d.id)
+}
+
+func (o *Outbox) obsolete(ctx context.Context, d claimed) error {
+	return o.update(ctx, `
+		UPDATE plotgres.deliveries SET status = 'cancelled', sending = false, finished_at = now(), error = NULL
+		WHERE id = $1 AND attempts = $2 AND status = 'waiting'`, d.id, d.attempt)
 }
 
 func (o *Outbox) update(ctx context.Context, sql string, args ...any) error {

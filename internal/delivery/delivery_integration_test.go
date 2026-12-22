@@ -152,21 +152,34 @@ func TestAttemptsUntilItExpires(t *testing.T) {
 	t.Parallel()
 	b := newBox(t)
 	b.channel.send = func(context.Context) error { return &Error{Reason: "Refused."} }
-	b.add(20 * time.Minute)
+	b.add(time.Hour)
 	b.attempt()
 	b.want("waiting 1 1 Refused.")
 	if b.attempt() {
 		t.Error("it was tried again at once")
 	}
-	b.exec(due)
+	// The delays grow, but not beyond a quarter of the time that somebody waits.
+	for _, state := range []string{"waiting 2 5 Refused.", "waiting 3 15 Refused.", "waiting 4 15 Refused."} {
+		b.exec(due)
+		b.attempt()
+		b.want(state)
+	}
+	// 10 minutes are left, so the last attempt is in 8.
+	later := func(minutes string) {
+		b.exec("UPDATE plotgres.deliveries SET next_attempt_at = now(), created_at = created_at - interval '" + minutes + " minutes', expires_at = expires_at - interval '" + minutes + " minutes'")
+	}
+	later("50")
 	b.attempt()
-	b.want("waiting 2 5 Refused.")
-	b.exec(due)
+	b.want("waiting 5 8 Refused.")
+	later("8")
 	b.attempt()
-	b.want("waiting 3 15 Refused.")
-	b.exec(due)
-	b.attempt() // The next attempt would be after it expired.
-	b.want("failed 4 Refused.")
+	b.want("failed 6 Refused.")
+
+	b.exec("DELETE FROM plotgres.deliveries")
+	b.add(24 * time.Hour)
+	b.exec("UPDATE plotgres.deliveries SET attempts = 8")
+	b.attempt()
+	b.want("waiting 9 180 Refused.")
 
 	b.exec("DELETE FROM plotgres.deliveries")
 	b.add(time.Hour)
@@ -288,6 +301,63 @@ func TestACancelledMessageIsNotSent(t *testing.T) {
 	if b.channel.count() != 0 {
 		t.Error("it was sent")
 	}
+}
+
+// The mail server has it, whatever happened meanwhile.
+func TestAMessageThatIsCancelledWhileItIsSent(t *testing.T) {
+	t.Parallel()
+	b := newBox(t)
+	for want, answer := range map[string]error{"sent 1": nil, "cancelled 1": &Error{Reason: "Refused."}} {
+		b.exec("DELETE FROM plotgres.deliveries")
+		b.add(time.Hour)
+		b.channel.send = func(ctx context.Context) error {
+			if err := store.InTx(ctx, b.pool, func(tx pgx.Tx) error { return Cancel(ctx, tx, b.user) }); err != nil {
+				t.Error(err)
+			}
+			return answer
+		}
+		b.attempt()
+		b.want(want)
+		if b.attempt() {
+			t.Error("it was tried again")
+		}
+	}
+}
+
+func TestHurry(t *testing.T) {
+	t.Parallel()
+	b := newBox(t)
+	hurry := func(want bool) {
+		t.Helper()
+		err := store.InTx(t.Context(), b.pool, func(tx pgx.Tx) error {
+			hurried, err := b.Hurry(t.Context(), tx, Invitation, b.user)
+			if hurried != want {
+				t.Errorf("hurried = %v, want %v", hurried, want)
+			}
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	hurry(false)
+	b.add(time.Hour)
+	hurry(false) // It is due.
+	b.channel.send = func(context.Context) error {
+		hurry(false)
+		if b.attempt() {
+			t.Error("two instances send at once")
+		}
+		return &Error{Reason: "Refused."}
+	}
+	b.attempt()
+	b.want("waiting 1 1 Refused.")
+	hurry(true)
+	b.want("waiting 1 0 Refused.")
+	b.channel.send = nil
+	b.attempt()
+	b.want("sent 2")
+	hurry(false)
 }
 
 func TestStoppingDuringAnAttempt(t *testing.T) {

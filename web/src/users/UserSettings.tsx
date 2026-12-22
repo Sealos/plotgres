@@ -121,12 +121,12 @@ type Action = "link" | "sessions" | "deactivate";
 function SignInSection({ user, onChanged, onOutdated, onRefused }: UserSettingsProps) {
   const { api } = useSession();
   const toast = useToast();
-  const { id, name, email, active, has_password: hasPassword, last_sign_in_at: lastSignIn } = user;
+  const { id, name, email, role, active, has_password: hasPassword, last_sign_in_at: lastSignIn } = user;
   const canEmail = useCanEmail();
   const [wantsEmail, setWantsEmail] = useState(true);
   const byEmail = canEmail && wantsEmail;
-  /** Counts the messages that were asked for here, to look for the newest one. */
-  const [messages, setMessages] = useState(0);
+  /** Counts the links that were made here: each one brings a message or cancels one. */
+  const [links, setLinks] = useState(0);
   const [asking, setAsking] = useState<Action>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
@@ -158,9 +158,9 @@ function SignInSection({ user, onChanged, onOutdated, onRefused }: UserSettingsP
         // The server refuses if this page is old: a person may have chosen a password since.
         const body = { has_password: hasPassword, ...(byEmail ? { send_email: true } : {}) };
         const link = await api.request<PasswordLink | undefined>(`/api/users/${id}/password-link`, { method: "POST", body });
+        setLinks((count) => count + 1);
         if (link === undefined) {
-          setMessages((count) => count + 1);
-          toast("success", `A link to choose a password is on its way to ${email}.`);
+          toast("success", `A link to choose a password is on its way to ${name}.`);
         } else if (signal.aborted) {
           const done = hasPassword ? `The password of ${name} was reset` : `The earlier link for ${name} was replaced`;
           toast("success", `${done}, but the new link was not shown. Make another one on their page.`);
@@ -248,7 +248,7 @@ function SignInSection({ user, onChanged, onOutdated, onRefused }: UserSettingsP
           : "This user cannot sign in. What they made is still there."}{" "}
         {lastSignIn === null ? "No sign-in is recorded. Sign-ins from before Plotgres was updated can be missing." : <>Last sign-in: <TimeAgo time={lastSignIn} />.</>}
       </p>
-      {canEmail && active && !hasPassword && <LastMessage key={messages} userId={id} />}
+      {canEmail && active && !hasPassword && <LastMessage key={`${String(links)} ${role} ${email}`} userId={id} />}
       <div className={styles.actions}>
         {active ? (
           <>

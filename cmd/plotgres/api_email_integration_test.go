@@ -78,7 +78,7 @@ func TestFailedDeliveriesAreVisible(t *testing.T) {
 		got["user"].(object)["name"] != "Bo" || got["next_attempt_at"] != nil || got["finished_at"] == nil || got["attempts"] != float64(1) {
 		t.Errorf("delivery = %v", got)
 	}
-	if events := a.admin.events(""); describe(events[0]) != "Admin password_link_emailed user=Bo" {
+	if events := a.admin.events(""); describe(events[0]) != "Admin password_email_requested user=Bo" {
 		t.Errorf("the last event is %s", describe(events[0]))
 	}
 

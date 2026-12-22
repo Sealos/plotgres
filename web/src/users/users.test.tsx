@@ -240,6 +240,8 @@ it.each([
     "POST /api/password-link/check": Response.json({ error: { code: "invalid_password_link", message: "No." } }, { status: 403 }),
   });
   expect(await screen.findByRole("heading", { name: "This link does not work" })).toBeDefined();
+  // It can also be one that somebody asked for at the sign-in.
+  expect(screen.getByText(/24 hours.*one hour/)).toBeDefined();
   expect(changes).toHaveLength(requests);
 });
 
@@ -290,7 +292,8 @@ it("resets a password by email", async () => {
   await dialog.findByLabelText("Send the link by email");
   expect(dialog.getByText(/They get a link by email/)).toBeDefined();
   fireEvent.click(dialog.getByRole("button", { name: "Reset password" }));
-  await screen.findAllByText(/on its way to bo@example.com/);
+  // Only the server knows the address: someone else can have changed it meanwhile.
+  await screen.findAllByText("A link to choose a password is on its way to Bo.");
   expect(changes).toEqual([["POST /api/users/2/password-link", { has_password: true, send_email: true }]]);
   expect(screen.queryByLabelText("Link")).toBeNull();
 });
@@ -302,4 +305,30 @@ it("says why the link for a new user was not sent", async () => {
     "GET /api/deliveries?user_id=2": { deliveries: [message], next_before: null },
   });
   expect(await screen.findByText(/was not sent. The server refused the recipient: 550 unknown./)).toBeDefined();
+});
+
+it("looks again at the last message when a change can have cancelled it", async () => {
+  const invited = { ...bo, has_password: false };
+  openAt("/users/2", {
+    ...emailOn,
+    "GET /api/users": { users: [invited] },
+    "GET /api/deliveries?user_id=2": { deliveries: [message], next_before: null },
+    "PATCH /api/users/2": { ...invited, email: "bob@example.com" },
+    "POST /api/users/2/password-link": link,
+  });
+  const looks = () => vi.mocked(fetch).mock.calls.filter(([path]) => path === "/api/deliveries?user_id=2").length;
+  await screen.findByText(/was not sent/);
+  expect(looks()).toBe(1);
+
+  press("Make a new link");
+  const dialog = within(screen.getByRole("alertdialog"));
+  fireEvent.click(await dialog.findByLabelText("Send the link by email"));
+  fireEvent.click(dialog.getByRole("button", { name: "Make link" }));
+  await screen.findByLabelText("Link");
+  await waitFor(() => { expect(looks()).toBe(2); });
+  press("Done");
+
+  type("Email", "bob@example.com");
+  press("Save");
+  await waitFor(() => { expect(looks()).toBe(3); });
 });

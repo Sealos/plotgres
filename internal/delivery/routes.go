@@ -30,7 +30,7 @@ type deliveryBody struct {
 	Status    string    `json:"status"`
 	Attempts  int       `json:"attempts"`
 	CreatedAt time.Time `json:"created_at"`
-	// NextAttemptAt is nil unless the message is waiting.
+	// NextAttemptAt is nil unless the message is waiting, and also while it is being sent.
 	NextAttemptAt *time.Time `json:"next_attempt_at"`
 	FinishedAt    *time.Time `json:"finished_at"`
 	// Error is why the last attempt failed.
@@ -87,7 +87,7 @@ func (o *Outbox) find(r *http.Request) ([]deliveryBody, error) {
 func (o *Outbox) query(ctx context.Context, where string, args []any) ([]deliveryBody, error) {
 	rows, _ := o.db.Query(ctx, `
 		SELECT d.id, d.channel, d.kind, d.user_id, u.name, d.recipient, d.status, d.attempts, d.created_at,
-			CASE WHEN d.status = 'waiting' THEN d.next_attempt_at END, d.finished_at, d.error
+			CASE WHEN d.status = 'waiting' AND NOT d.sending THEN d.next_attempt_at END, d.finished_at, d.error
 		FROM plotgres.deliveries d JOIN plotgres.users u ON u.id = d.user_id
 		WHERE `+where+`
 		ORDER BY d.created_at DESC, d.id DESC LIMIT `+fmt.Sprint(pageSize+1), args...)

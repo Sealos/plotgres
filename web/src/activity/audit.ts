@@ -25,7 +25,7 @@ const sentences: Record<string, (target: string | undefined, connection: string 
   password_set: (target) => `Set a password for ${target ?? ""}`,
   password_link_created: (target) => `Made a password link for ${target ?? ""}`,
   password_reset: (target) => `Removed the password of ${target ?? ""}, for a new one`,
-  password_link_emailed: (target) => `Sent a password link to ${target ?? ""} by email`,
+  password_email_requested: (target) => `Asked for an email with a password link to ${target ?? ""}`,
   password_forgotten: (target) => `Someone asked for a new password for ${target ?? ""}`,
   password_chosen: () => "Chose a password with a link",
   access_granted: (target, connection) => `Set the access of ${target ?? ""} to ${connection ?? ""}`,

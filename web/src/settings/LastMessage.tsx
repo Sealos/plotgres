@@ -1,13 +1,13 @@
 import { useResource } from "../api/useResource";
 import { TimeAgo } from "../app/TimeAgo";
 import { useAutoRefresh } from "../dashboards/useAutoRefresh";
-import type { DeliveryPage } from "./deliveries";
+import { type DeliveryPage, secondsToNextLook } from "./deliveries";
 
 /** Whether the newest message to a user was sent. It says nothing if there is none. */
 export function LastMessage({ userId }: { userId: string }) {
   const { data, loading, reload } = useResource<DeliveryPage | undefined>(`/api/deliveries?user_id=${userId}`);
   const last = data?.deliveries[0];
-  useAutoRefresh({ seconds: last?.status === "waiting" ? 3 : null, busy: loading, refresh: reload });
+  useAutoRefresh({ seconds: last === undefined ? null : secondsToNextLook(last), busy: loading, refresh: reload });
   if (last === undefined) {
     return null;
   }

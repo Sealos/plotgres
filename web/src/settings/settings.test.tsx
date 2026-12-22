@@ -5,6 +5,7 @@ import { afterEach, expect, it } from "vitest";
 import type { Delivery } from "../api/types";
 import { routes } from "../routes";
 import { type Handler, serve, signInRequired } from "../test/server";
+import { secondsToNextLook } from "./deliveries";
 
 afterEach(cleanup);
 
@@ -33,6 +34,20 @@ it("shows the settings, and why messages wait", async () => {
   expect(await screen.findByText("It did not answer in time.")).toBeDefined();
   expect(screen.getByText(/2 attempts, next/)).toBeDefined();
   expect(screen.getByText("of a newer version")).toBeDefined();
+});
+
+it.each<[string, Partial<Delivery>, number | null]>([
+  ["is being sent", { next_attempt_at: null }, 3],
+  ["is due", { next_attempt_at: "2026-01-31T08:59:00Z" }, 3],
+  ["is tried again soon", { next_attempt_at: "2026-01-31T09:00:20Z" }, 21],
+  // Someone can cancel it, or ask for it again.
+  ["is tried again in hours", { next_attempt_at: "2026-01-31T12:00:00Z" }, 60],
+  ["was cancelled, perhaps while it was sent", { status: "cancelled", next_attempt_at: null, finished_at: "2026-01-31T08:59:50Z" }, 3],
+  ["was cancelled before an attempt", { status: "cancelled", attempts: 0, next_attempt_at: null, finished_at: "2026-01-31T08:59:50Z" }, null],
+  ["was cancelled long ago", { status: "cancelled", next_attempt_at: null, finished_at: "2026-01-31T08:50:00Z" }, null],
+  ["was sent", { status: "sent", next_attempt_at: null, finished_at: "2026-01-31T08:59:50Z" }, null],
+])("knows when to look again at a message that %s", (_, changes, seconds) => {
+  expect(secondsToNextLook({ ...delivery, ...changes }, Date.parse("2026-01-31T09:00:00Z"))).toBe(seconds);
 });
 
 it("shows what the SMTP server says about a test", async () => {

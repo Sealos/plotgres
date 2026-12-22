@@ -25,7 +25,11 @@ const (
 	// resetsPerHour keeps strangers from filling the inbox of someone. Each link works for an
 	// hour, so whoever gets no other one has some that work. A longer limit, such as one for
 	// a day, would let strangers keep a person from getting any.
+	// Only messages that arrived count for it.
 	resetsPerHour = 3
+	// attemptsPerHour keeps strangers from using the server to try without end while no
+	// message arrives. The attempts that a waiting message makes by itself go on.
+	attemptsPerHour = 10
 	// waitingRequests is how many requests can wait to be looked at.
 	waitingRequests = 100
 	forgottenTime   = 10 * time.Second
@@ -49,7 +53,7 @@ func (s *Service) emailLink(ctx context.Context, tx pgx.Tx, kind delivery.Kind, 
 	if err != nil {
 		return err
 	}
-	return recordOn(ctx, tx, audit.PasswordLinkEmailed, userID, name)
+	return recordOn(ctx, tx, audit.PasswordEmailAsked, userID, name)
 }
 
 func (s *Service) composeInvitation(ctx context.Context, tx pgx.Tx, userID, recipient string) (delivery.Message, error) {
@@ -169,32 +173,40 @@ func (s *Service) sendResetLink(ctx context.Context, request forgottenPassword) 
 	defer context.AfterFunc(ctx, cancel)()
 
 	var userID string
-	added := false
+	added, hurried := false, false
 	err := store.InTx(working, s.db, func(tx pgx.Tx) error {
 		var name string
-		added = false
+		added, hurried = false, false
 		err := tx.QueryRow(working, "SELECT id, name FROM plotgres.users WHERE email = $1 AND active FOR UPDATE", request.email).Scan(&userID, &name)
 		if err != nil {
 			return err
 		}
-		var waiting, recent int
+		var waiting, sent, attempts int
 		err = tx.QueryRow(working, `
 			SELECT count(*) FILTER (WHERE status = 'waiting'),
-				count(*) FILTER (WHERE status IN ('sent', 'failed') AND finished_at > now() - interval '1 hour')
+				count(*) FILTER (WHERE status = 'sent' AND finished_at > now() - interval '1 hour'),
+				coalesce(sum(CASE status WHEN 'waiting' THEN attempts ELSE 1 END)
+					FILTER (WHERE status = 'waiting' OR status = 'failed' AND finished_at > now() - interval '1 hour'), 0)
 			FROM plotgres.deliveries
-			WHERE user_id = $1 AND kind = 'password_forgotten' AND created_at > now() - interval '1 day'`, userID).Scan(&waiting, &recent)
+			WHERE user_id = $1 AND kind = 'password_forgotten' AND created_at > now() - interval '1 day'`, userID).Scan(&waiting, &sent, &attempts)
 		if err != nil {
 			return fmt.Errorf("count earlier requests: %w", err)
 		}
-		if waiting > 0 || recent >= resetsPerHour {
+		switch {
+		case sent >= resetsPerHour || attempts >= attemptsPerHour:
 			return nil
-		}
-		added = true
-		err = s.outbox.Add(working, tx, delivery.Request{
-			Channel: delivery.Email, Kind: delivery.PasswordForgotten, UserID: userID, Recipient: request.email, Within: resetLinkLifetime,
-		})
-		if err != nil {
-			return err
+		case waiting > 0:
+			if hurried, err = s.outbox.Hurry(working, tx, delivery.PasswordForgotten, userID); err != nil || !hurried {
+				return err
+			}
+		default:
+			added = true
+			err = s.outbox.Add(working, tx, delivery.Request{
+				Channel: delivery.Email, Kind: delivery.PasswordForgotten, UserID: userID, Recipient: request.email, Within: resetLinkLifetime,
+			})
+			if err != nil {
+				return err
+			}
 		}
 		return audit.Record(working, tx, audit.Event{Action: audit.PasswordForgotten, Target: audit.User(userID, name)})
 	})
@@ -202,12 +214,12 @@ func (s *Service) sendResetLink(ctx context.Context, request forgottenPassword) 
 		s.logger.LogAttrs(working, slog.LevelError, "request for a new password failed", append(server.RequestAttrs(working), slog.Any("error", err))...)
 		return
 	}
-	attrs := append(server.RequestAttrs(working), slog.Bool("known_account", err == nil), slog.Bool("message_added", added))
+	attrs := append(server.RequestAttrs(working), slog.Bool("known_account", err == nil), slog.Bool("message_added", added), slog.Bool("message_hurried", hurried))
 	if err == nil {
 		attrs = append(attrs, slog.String("user_id", userID))
 	}
 	s.logger.LogAttrs(working, slog.LevelInfo, "new password requested", attrs...)
-	if added {
+	if added || hurried {
 		s.outbox.Wake(delivery.Email)
 	}
 }

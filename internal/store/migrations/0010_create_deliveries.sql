@@ -10,6 +10,8 @@ CREATE TABLE plotgres.deliveries (
     recipient       text        NOT NULL CHECK (recipient <> ''),
     status          text        NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting', 'sent', 'failed', 'cancelled')),
     attempts        integer     NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+    -- An instance is sending it now, or stopped while it did.
+    sending         boolean     NOT NULL DEFAULT false,
     -- While an instance sends it, when another one may try.
     next_attempt_at timestamptz NOT NULL DEFAULT now(),
     -- After this nobody waits for it any more.
@@ -19,6 +21,7 @@ CREATE TABLE plotgres.deliveries (
     -- Why the last attempt failed, for administrators.
     error           text,
     CHECK ((status = 'waiting') = (finished_at IS NULL)),
+    CHECK (status = 'waiting' OR NOT sending),
     CHECK (status <> 'failed' OR error IS NOT NULL)
 );
 

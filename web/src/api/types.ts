@@ -50,7 +50,7 @@ export interface Delivery {
   status: "waiting" | "sent" | "failed" | "cancelled";
   attempts: number;
   created_at: string;
-  /** null unless it is waiting. */
+  /** null unless it is waiting, and also while it is being sent. */
   next_attempt_at: string | null;
   finished_at: string | null;
   /** Why the last attempt failed. */

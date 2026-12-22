@@ -63,7 +63,7 @@ A `PUT` replaces the whole resource. Questions and dashboards send back the `ver
 
 - `GET /api/email` answers with `{"settings"}`, which is null if email is not configured. They have no password.
 - `POST /api/email/test` sends a message to the administrator who asks, and waits for the answer of the SMTP server. If it fails, 422 `email_failed` says why. All administrators together can do this 5 times a minute.
-- `GET /api/deliveries` lists the messages, newest first and 50 at a time, with `next_before` as the [history](#history) does. `?user_id=` has those to one user. `status` is `waiting`, `sent`, `failed` or `cancelled`. `error` is why the last attempt failed. The text of a message is not stored.
+- `GET /api/deliveries` lists the messages, newest first and 50 at a time, with `next_before` as the [history](#history) does. `?user_id=` has those to one user. `status` is `waiting`, `sent`, `failed` or `cancelled`. `next_attempt_at` is null unless it waits for one, so also while it is being sent. `error` is why the last attempt failed. The text of a message is not stored.
 
 ## Connections
 
