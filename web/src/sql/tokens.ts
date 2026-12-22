@@ -1,0 +1,180 @@
+import { parameterAt } from "./parameterGrammar";
+
+export type TokenKind =
+  | "word"
+  | "quoted-name"
+  | "string"
+  | "dollar-string"
+  | "number"
+  | "positional"
+  | "parameter"
+  | "malformed-parameter"
+  | "comment"
+  | "operator"
+  | "punctuation";
+
+export interface Token {
+  kind: TokenKind;
+  /** Offsets in the text, in UTF-16 units. */
+  from: number;
+  to: number;
+  text: string;
+}
+
+const space = /[ \t\n\r\f\v]+/y;
+const lineComment = /--[^\n\r]*/y;
+const word = /[A-Za-z_\u0080-\uffff][A-Za-z0-9_$\u0080-\uffff]*/y;
+const number = /(?:\d[\d_]*(?:\.(?!\.)[\d_]*)?|\.\d[\d_]*)(?:[eE][+-]?\d+)?/y;
+const positional = /\$\d+/y;
+const dollarQuote = /\$(?:[A-Za-z_\u0080-\uffff][A-Za-z0-9_\u0080-\uffff]*)?\$/y;
+const operator = /(?:(?!--|\/\*)[-+*/<>=~!@#%^&|`?])+/y;
+/** Whitespace with a line break, after which PostgreSQL continues a string. */
+const continuation = /(?:[ \t\f\v]|--[^\n\r]*)*[\n\r](?:[ \t\n\r\f\v]|--[^\n\r]*[\n\r])*'/y;
+
+function endOf(pattern: RegExp, sql: string, at: number): number {
+  pattern.lastIndex = at;
+  return pattern.test(sql) ? pattern.lastIndex : at;
+}
+
+/** After the closing quote, or the end of the text if there is none. A doubled quote is part of the text. */
+function endOfQuoted(sql: string, start: number, quote: string, backslashes: boolean): number {
+  for (let at = start; at < sql.length; at++) {
+    if (backslashes && sql[at] === "\\") {
+      at++;
+    } else if (sql[at] === quote) {
+      if (sql[at + 1] !== quote) {
+        return at + 1;
+      }
+      at++;
+    }
+  }
+  return sql.length;
+}
+
+function endOfString(sql: string, start: number, backslashes: boolean): number {
+  let end = endOfQuoted(sql, start, "'", backslashes);
+  // Only matters with backslashes: other strings can be read as two.
+  for (let next = end; backslashes && (next = endOf(continuation, sql, end)) !== end;) {
+    end = endOfQuoted(sql, next, "'", true);
+  }
+  return end;
+}
+
+/** Block comments can contain others. */
+function endOfBlockComment(sql: string, start: number): number {
+  let depth = 0;
+  for (let at = start; at < sql.length; at++) {
+    if (sql.startsWith("/*", at)) {
+      depth++;
+      at++;
+    } else if (sql.startsWith("*/", at)) {
+      depth--;
+      at++;
+      if (depth === 0) {
+        return at + 1;
+      }
+    }
+  }
+  return sql.length;
+}
+
+/**
+ * Splits a text by the lexical rules of PostgreSQL, with standard_conforming_strings
+ * on, which is its default. Never fails: what is not closed lasts until the end.
+ */
+export function tokenize(sql: string): Token[] {
+  const tokens: Token[] = [];
+  let at = 0;
+  while ((at = endOf(space, sql, at)) < sql.length) {
+    const from = at;
+    const [kind, to] = next(sql, from);
+    tokens.push({ kind, from, to, text: sql.slice(from, to) });
+    at = to;
+  }
+  return tokens;
+}
+
+function next(sql: string, at: number): [TokenKind, number] {
+  switch (sql[at]) {
+    case "'":
+      return ["string", endOfString(sql, at + 1, false)];
+    case '"':
+      return ["quoted-name", endOfQuoted(sql, at + 1, '"', false)];
+    case "-":
+      if (sql[at + 1] === "-") {
+        return ["comment", endOf(lineComment, sql, at)];
+      }
+      break;
+    case "/":
+      if (sql[at + 1] === "*") {
+        return ["comment", endOfBlockComment(sql, at)];
+      }
+      break;
+    case "$": {
+      const opened = endOf(dollarQuote, sql, at);
+      if (opened > at) {
+        const close = sql.indexOf(sql.slice(at, opened), opened);
+        return ["dollar-string", close < 0 ? sql.length : close + opened - at];
+      }
+      const end = endOf(positional, sql, at);
+      if (end > at) {
+        return ["positional", end];
+      }
+      break;
+    }
+    case "{": {
+      const parameter = parameterAt(sql, at);
+      if (parameter !== undefined) {
+        return [parameter.valid ? "parameter" : "malformed-parameter", parameter.to];
+      }
+      break;
+    }
+  }
+  const wordEnd = endOf(word, sql, at);
+  if (wordEnd > at) {
+    const prefix = sql.slice(at, wordEnd).toLowerCase();
+    if (sql[wordEnd] === "'" && ["e", "b", "x", "n"].includes(prefix)) {
+      return ["string", endOfString(sql, wordEnd + 1, prefix === "e")];
+    }
+    if (prefix === "u" && sql[wordEnd] === "&") {
+      if (sql[wordEnd + 1] === "'") {
+        return ["string", endOfString(sql, wordEnd + 2, false)];
+      }
+      if (sql[wordEnd + 1] === '"') {
+        return ["quoted-name", endOfQuoted(sql, wordEnd + 2, '"', false)];
+      }
+    }
+    return ["word", wordEnd];
+  }
+  const numberEnd = endOf(number, sql, at);
+  if (numberEnd > at) {
+    return ["number", numberEnd];
+  }
+  const operatorEnd = endOfOperator(sql, at);
+  if (operatorEnd > at) {
+    return ["operator", operatorEnd];
+  }
+  return ["punctuation", at + (sql.startsWith("::", at) ? 2 : 1)];
+}
+
+/** An operator of several characters ends with a sign only if it has unusual ones: "=-1" is "=" and "-1". */
+function endOfOperator(sql: string, at: number): number {
+  let end = endOf(operator, sql, at);
+  if (!/[~!@#%^&|`?]/.test(sql.slice(at, end))) {
+    while (end > at + 1 && /[-+]/.test(sql.charAt(end - 1))) {
+      end--;
+    }
+  }
+  return end;
+}
+
+/** The name that a token stands for in PostgreSQL, or undefined if it is not a name. */
+export function nameOf(token: Token | undefined): string | undefined {
+  if (token?.kind === "word") {
+    return token.text.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
+  }
+  if (token?.kind === "quoted-name" && token.text.startsWith('"')) {
+    return token.text.slice(1, token.text.length > 1 && token.text.endsWith('"') ? -1 : undefined).replaceAll('""', '"');
+  }
+  return undefined;
+}

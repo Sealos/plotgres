@@ -1,0 +1,106 @@
+import { describe, expect, it } from "vitest";
+
+import cases from "./parameter-cases.json";
+import {
+  declarationsFor,
+  findParameters,
+  type ParameterDeclaration,
+  problemWithValue,
+  resolveParameters,
+} from "./parameters";
+
+/** What the server does before it runs a query. */
+function bind(sql: string) {
+  const names: string[] = [];
+  let bound = "";
+  let end = 0;
+  for (const { name, from, to } of findParameters(sql).uses) {
+    if (!names.includes(name)) {
+      names.push(name);
+    }
+    bound += `${sql.slice(end, from)}$${String(names.indexOf(name) + 1)}`;
+    end = to;
+  }
+  return { bound: bound + sql.slice(end), parameters: names };
+}
+
+describe("the grammar of parameters", () => {
+  it.each(cases.cases)("$name", ({ sql, bound, parameters, malformed }) => {
+    const positions = findParameters(sql).malformed.map(({ from }) => [...sql.slice(0, from)].length);
+    expect(positions).toEqual(malformed ?? []);
+    if (malformed === undefined) {
+      expect(bind(sql)).toEqual({ bound, parameters });
+    }
+  });
+});
+
+const declaration = (name: string, changes: Partial<ParameterDeclaration> = {}): ParameterDeclaration => ({
+  name,
+  label: "",
+  type: "text",
+  defaultValue: null,
+  required: false,
+  ...changes,
+});
+
+describe("declarationsFor", () => {
+  it("follows the text and keeps what was declared", () => {
+    const since = declaration("since", { type: "date", label: "Since" });
+    expect(declarationsFor("select {{status}}, {{since}}, {{status}}", [since, declaration("old")])).toEqual([
+      declaration("status"),
+      since,
+    ]);
+  });
+});
+
+describe("problemWithValue", () => {
+  it.each([
+    ["number", "12345678901234567890.123"],
+    ["number", "-1e-5"],
+    ["boolean", "false"],
+    ["date", "2024-02-29"],
+    ["timestamp", "2026-01-31T18:00"],
+    ["timestamp", "2026-01-31 18:00:59.123456"],
+    ["text", "anything ' at all"],
+    ["number", ""],
+  ] as const)("accepts the %s %j", (type, text) => {
+    expect(problemWithValue(type, text)).toBeUndefined();
+  });
+
+  it.each([
+    ["number", "1,5"],
+    ["number", "0x10"],
+    ["number", "1; drop table orders"],
+    ["boolean", "maybe"],
+    ["date", "2026-02-29"],
+    ["date", "31.01.2026"],
+    ["timestamp", "2026-01-31"],
+    ["timestamp", "2026-01-31 24:00"],
+  ] as const)("refuses the %s %j", (type, text) => {
+    expect(problemWithValue(type, text)).toBeTypeOf("string");
+  });
+});
+
+describe("resolveParameters", () => {
+  const declarations = [
+    declaration("status", { defaultValue: "paid" }),
+    declaration("minimum", { type: "number" }),
+    declaration("since", { type: "date", required: true }),
+  ];
+
+  it("uses what was entered, then the default, then null", () => {
+    expect(resolveParameters(declarations, { since: "2026-01-31" })).toEqual({
+      ok: true,
+      values: { status: "paid", minimum: null, since: "2026-01-31" },
+    });
+  });
+
+  it("reports missing and wrong values together", () => {
+    const resolved = resolveParameters(declarations, { minimum: "many" });
+    expect(resolved.ok ? [] : Object.keys(resolved.problems)).toEqual(["minimum", "since"]);
+  });
+
+  it("is not confused by names that every object has", () => {
+    expect(resolveParameters([declaration("constructor")], {})).toEqual({ ok: true, values: { constructor: null } });
+  });
+});

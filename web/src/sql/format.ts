@@ -1,0 +1,61 @@
+import { findParameters } from "./parameters";
+import { type Token, tokenize } from "./tokens";
+
+export type FormatResult = { ok: true; sql: string } | { ok: false; message: string };
+
+/** Only the space around comments and inside of them may change. */
+const contentOf = ({ kind, text }: Token) => (kind === "comment" ? text.replace(/\s+/g, " ").trim() : text);
+
+/** Whether two texts have the same tokens, so that only the space between them differs. */
+function sameContent(a: string, b: string): boolean {
+  const [before, after] = [tokenize(a), tokenize(b)];
+  return (
+    before.length === after.length &&
+    before.every((token, index) => {
+      const other = after[index];
+      return other !== undefined && token.kind === other.kind && contentOf(token) === contentOf(other);
+    })
+  );
+}
+
+/**
+ * Lays out SQL. The text stays as it is, with the reason, if it is not valid or if
+ * the library would change more than space: strings, dollar quotes, parameters and
+ * names always survive as they are written.
+ */
+export async function formatSql(sql: string): Promise<FormatResult> {
+  if (sql.trim() === "") {
+    return { ok: true, sql };
+  }
+  if (findParameters(sql).malformed.length > 0) {
+    return { ok: false, message: "Not formatted: correct the marked parameter first." };
+  }
+  const { formatWithLibrary } = await import("./formatter");
+  let formatted: string;
+  try {
+    formatted = formatWithLibrary(sql);
+  } catch (error) {
+    const line = /line (\d+)/.exec(error instanceof Error ? error.message : "")?.[1];
+    return {
+      ok: false,
+      message: `Not formatted: the SQL is not complete or not valid${line === undefined ? "" : ` near line ${line}`}.`,
+    };
+  }
+  return sameContent(sql, formatted)
+    ? { ok: true, sql: formatted }
+    : { ok: false, message: "Not formatted: this SQL uses something that the formatter does not know." };
+}
+
+/** Where a cursor belongs after formatting: behind the same characters, not counting space. */
+export function cursorAfterFormat(before: string, cursor: number, after: string): number {
+  let left = before.slice(0, cursor).replace(/\s/g, "").length;
+  if (left === 0) {
+    return 0;
+  }
+  for (let at = 0; at < after.length; at++) {
+    if (!/\s/.test(after.charAt(at)) && --left === 0) {
+      return at + 1;
+    }
+  }
+  return after.length;
+}

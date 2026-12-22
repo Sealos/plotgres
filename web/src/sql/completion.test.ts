@@ -1,0 +1,181 @@
+import { describe, expect, it } from "vitest";
+
+import { hugeCatalog, shop } from "../test/catalog";
+import { suggest, type SuggestionKind } from "./completion";
+
+/** Suggestions where the text has a "|". */
+function at(text: string, ...kinds: SuggestionKind[]): string[] | undefined {
+  const position = text.indexOf("|");
+  const found = suggest(text.replace("|", ""), position, shop, ["since", "status"]);
+  return found?.items.filter(({ kind }) => kinds.length === 0 || kinds.includes(kind)).map(({ label }) => label);
+}
+
+describe("tables", () => {
+  it.each([
+    "select * from |",
+    "select * from or|",
+    "select * from customers, |",
+    "select * from customers c join |",
+    "select * from customers c join orders o on o.customer_id = c.id, |",
+    "select 1; select * from |",
+    "select * from customers where id in (select customer_id from |)",
+    "update |",
+    "insert into |",
+    "delete from |",
+    "with x as (select * from |) select 1",
+  ])("are suggested in %j", (text) => {
+    expect(at(text, "table")).toEqual(["customers", "orders", "order_lines", "daily_orders", '"Stock".bins', '"Stock".moves']);
+  });
+
+  it.each(["select * from orders where total is distinct from |", "select * from orders |", "select * from orders for update |"])(
+    "are not suggested in %j",
+    (text) => {
+      expect(at(text, "table") ?? []).not.toContain("customers");
+    },
+  );
+
+  it("of a schema follow its name, with the quotes it needs", () => {
+    expect(at('select * from "Stock".|')).toEqual(["bins", "moves"]);
+    expect(at("select * from public.cus|", "table")).toContain("customers");
+  });
+
+  it("connected by a foreign key come with their condition", () => {
+    expect(at("select * from orders o join |", "join")).toEqual([
+      "customers on customers.id = o.customer_id",
+      "order_lines on order_lines.order_id = o.id",
+    ]);
+  });
+});
+
+describe("columns", () => {
+  const orders = ["id", "customer_id", "total", '"Order Date"'];
+
+  it.each([
+    "select | from orders",
+    "select tot| from orders o",
+    "select * from orders where |",
+    "select * from orders where total > 5 and |",
+    "select count(|) from orders",
+    "select * from orders order by |",
+    "select total, | from only public.orders as o",
+    "update orders set |",
+    "insert into orders (|",
+    "select (select | from orders)",
+    "select * from customers union all select | from orders",
+    "select /* from customers */ | from orders -- , customers",
+  ])("are suggested in %j", (text) => {
+    expect(at(text, "column")).toEqual(orders);
+  });
+
+  it.each([
+    "select o.| from orders o",
+    "select o.to| from orders as o",
+    "select O.| from orders o",
+    'select "O x".| from orders "O x"',
+    "select orders.| from orders",
+    "select * from customers c join orders o on o.|",
+    "select * from customers c where exists (select 1 from orders o where o.|)",
+    "select * from orders o where exists (select 1 from customers c where c.id = o.|)",
+    "select * from orders o, lateral (select o.|) x",
+    "select public.orders.| from orders",
+    "select * from (customers c join orders o on o.|)",
+  ])("follow an alias in %j", (text) => {
+    expect(at(text)).toEqual(orders);
+  });
+
+  it("get the name of their table only where they would be ambiguous", () => {
+    expect(at("select | from orders o join customers c on true", "column")).toEqual([
+      "o.id", "customer_id", "total", '"Order Date"', "c.id", "name", "country",
+    ]);
+  });
+
+  it("are completed inside of quotes", () => {
+    const text = 'select "Ord" from orders';
+    const found = suggest(text, text.indexOf('" from'), shop);
+    expect(found).toMatchObject({ from: 7, to: 12 });
+    expect(found?.items.map(({ label }) => label)).toContain('"Order Date"');
+  });
+
+  it("come from WITH", () => {
+    const query = "with recent as (select o.id, total * 2 as twice, max(total), c.name::varchar from orders o, customers c)";
+    expect(at(`${query} select r.| from recent r`)).toEqual(["id", "twice", "max", "name"]);
+    expect(at(`${query} select * from |`, "source")).toEqual(["recent"]);
+    expect(at("with a (x, y) as (select id, total from orders), b as (select * from a) select | from b", "column")).toEqual(["x", "y"]);
+    expect(at("with recursive t as (select id from orders union all select t.| from t) select 1")).toEqual(["id"]);
+  });
+
+  it("come from a subquery", () => {
+    expect(at("select s.| from (select o.*, 1 as one from orders o) s")).toEqual([...orders, "one"]);
+    expect(at("select v.| from (values (1, 2)) as v (a)")).toEqual(["a", "column2"]);
+  });
+
+  it("of a query in FROM do not include its neighbours", () => {
+    expect(at("select * from customers c, (select | from orders) o", "column")).toEqual(orders);
+  });
+
+  it("that both tables have are suggested in USING", () => {
+    expect(at("select * from orders join customers using (|)", "column")).toEqual(["id"]);
+  });
+});
+
+describe("join conditions", () => {
+  it("follow the foreign keys in both directions", () => {
+    expect(at("select * from orders o join customers c on |", "join")).toEqual(["c.id = o.customer_id"]);
+    expect(at("select * from customers join orders o on |", "join")).toEqual(["o.customer_id = customers.id"]);
+  });
+
+  it("have every column of the key", () => {
+    expect(at('select * from "Stock".moves m join "Stock".bins b on |', "join")).toEqual([
+      "b.warehouse = m.warehouse and b.bin = m.bin",
+    ]);
+  });
+
+  it("belong to the join around the cursor", () => {
+    expect(at("select * from orders o join customers c on | join order_lines l on true", "join")).toEqual([
+      "c.id = o.customer_id",
+    ]);
+  });
+});
+
+describe("words", () => {
+  it("follow the case of the query", () => {
+    expect(at("SELECT * FROM orders WHERE total IS |", "keyword")).toContain("NOT");
+    expect(at("select * from orders where total is |", "keyword")).toContain("not");
+    expect(at("SEL|")).toContain("SELECT");
+  });
+
+  it("do not get in the way of a new alias", () => {
+    expect(at("select * from orders o|")).toBeUndefined();
+    expect(at("select total as t| from orders")).toBeUndefined();
+    expect(at("select * from orders wh|")).toContain("where");
+  });
+});
+
+it.each(["select '|'", "select 'ord|", "-- fr|", "select $$ | $$", "select /* | */ 1", "select 12|", 'select "id"|'])(
+  "suggests nothing in %j",
+  (text) => {
+    expect(at(text)).toBeUndefined();
+  },
+);
+
+it("suggests the declared parameters between braces", () => {
+  expect(at("select {{|")).toEqual(["since}}", "status}}"]);
+  expect(at("select {{ st|}}")).toEqual(["since", "status"]);
+});
+
+it("works without a catalog", () => {
+  expect(suggest("sel", 3)?.items.map(({ label }) => label)).toContain("select");
+});
+
+it("is fast with 1,000 tables and 20,000 columns", () => {
+  const catalog = hugeCatalog();
+  const text = "select * from table_1 a join table_2 b on a.column_1 = b.column_1 where ";
+  suggest(text, text.length, catalog);
+  const start = performance.now();
+  for (let run = 0; run < 20; run++) {
+    expect(suggest(text, text.length, catalog)?.items.length).toBeLessThan(400);
+    expect(suggest("select * from ", 14, catalog)?.items.length).toBeGreaterThan(1000);
+  }
+  // Far above what it takes, so that a busy machine does not fail the test.
+  expect((performance.now() - start) / 40).toBeLessThan(16);
+});
