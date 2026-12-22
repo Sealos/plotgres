@@ -125,13 +125,10 @@ export function BuilderQuestion(props: QuestionEditorProps) {
   });
 
   // The name of a column follows what it is, and the chart that somebody chose follows the name.
-  const [named, setNamed] = useState(compiled?.columns);
-  if (compiling.isCurrent && compiled !== undefined && compiled.sql !== null && named !== compiled.columns) {
-    setNamed(compiled.columns);
-    const chart = draft.chart && named && renameInChart(draft.chart, named, compiled.columns);
-    if (chart !== undefined && chart !== draft.chart) {
-      change({ chart });
-    }
+  // The draft has both, because the page can be left before the new names are known.
+  const { columnNames: named } = draft;
+  if (compiling.isCurrent && compiled !== undefined && compiled.sql !== null && JSON.stringify(named) !== JSON.stringify(compiled.columns)) {
+    change({ columnNames: compiled.columns, chart: draft.chart && named ? renameInChart(draft.chart, named, compiled.columns) : draft.chart });
   }
 
   const { execution, outdated } = answerFor(answer, { connectionId, query: text, declarations: used, values });
@@ -162,12 +159,12 @@ export function BuilderQuestion(props: QuestionEditorProps) {
   };
   const runAgain = () => { whenComplete(run); };
   // The chart gets the new names of columns from the check of the definition, so saving waits for it.
-  const wantsSave = useRef(false);
+  const [wantsSave, setWantsSave] = useState(false);
   const unchecked = compiling.error === undefined ? (schema.catalog === undefined ? schema.error : undefined) : describeError(compiling.error);
   const isChecking = definition !== undefined && connection !== undefined && !compiling.isCurrent && unchecked === undefined;
   const save = () => {
     if (isChecking) {
-      wantsSave.current = true;
+      setWantsSave(true);
     } else if (definition !== undefined && connection !== undefined && unchecked !== undefined) {
       toast("error", `The question was not saved, because it could not be checked. ${unchecked}`);
     } else {
@@ -188,11 +185,15 @@ export function BuilderQuestion(props: QuestionEditorProps) {
 
   useLayoutEffect(() => { latest.current = { runAgain, save, readTables: schema.onRefresh }; });
   useEffect(() => {
-    if (wantsSave.current && !isChecking) {
-      wantsSave.current = false;
-      latest.current?.save();
+    if (!wantsSave || isChecking) {
+      return undefined;
     }
-  }, [isChecking]);
+    const timer = window.setTimeout(() => {
+      setWantsSave(false);
+      latest.current?.save();
+    });
+    return () => { window.clearTimeout(timer); };
+  }, [wantsSave, isChecking]);
 
   const mayWriteSql = connection !== undefined && canEdit("sql", connection.access);
   const continueInSql = (sql: string, on: string, settings: Partial<SqlDraft>) => {
@@ -273,7 +274,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
         onRun={runAgain}
         onCancel={cancel}
         onSave={save}
-        saving={saving}
+        saving={saving || wantsSave}
         view={view}
         onViewChange={setView}
         chart={(rows) => (

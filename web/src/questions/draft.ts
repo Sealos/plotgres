@@ -31,6 +31,8 @@ export interface BuilderDraft extends DraftOfAnyKind {
   kind: "builder";
   /** Undefined until a table is chosen. */
   definition?: Definition | undefined;
+  /** The names of its columns when they were last known, to which the chart refers. */
+  columnNames?: readonly string[] | undefined;
 }
 
 /** What a person is writing or building: a new question, or changes to a saved one. */

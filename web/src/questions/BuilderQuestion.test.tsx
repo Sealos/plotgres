@@ -378,6 +378,22 @@ it("saves the chart with a heading that was changed just before", async () => {
   expect(server.sent("PUT /api/questions/q1")).toMatchObject([{ definition: { columns: [{}, { label: "Orders" }] }, visualization: { series: [{ column: "Orders" }] } }]);
 });
 
+it("gives the chart the new heading also if the page was left before that was checked", async () => {
+  server.routes[compile] = (body) => works({ columns: namesOf(body) });
+  server.routes["PUT /api/questions/q1"] = () => Response.json({ ...built(byCity), version: 4 });
+  const question = { ...built(byCity), visualization: chartOf("Sales") };
+  const { unmount } = open(question);
+  await settled();
+  press(/^Number of rows/);
+  fireEvent.change(screen.getByLabelText("Heading (optional)"), { target: { value: "Orders" } });
+  unmount();
+  expect(server.sent(compile)).toHaveLength(1);
+  open(question);
+  await waitFor(() => { expect(server.sent(compile)).toHaveLength(2); });
+  press("Save");
+  await waitFor(() => { expect(server.sent("PUT /api/questions/q1")).toMatchObject([{ visualization: { series: [{ column: "Orders" }] } }]); });
+});
+
 it("does not save what could not be checked, and says so", async () => {
   server.routes[compile] = (body) => works({ columns: namesOf(body) });
   open({ ...built(byCity), visualization: chartOf("Sales") });
@@ -439,7 +455,7 @@ it("takes away a comparison that another type does not have", async () => {
 
 it("goes further into JSON where something can be inside, also if no key is known there", async () => {
   server.routes[keys] = (body) =>
-    Response.json({ keys: (body as { path: string[] }).path.length > 0 ? [] : [{ key: "lines", types: ["array"] }, { key: "size", types: ["number", "null"] }] });
+    Response.json({ keys: (body as { path: string[] }).path.length > 0 ? [] : [{ key: "lines", types: ["array"] }, { key: "size", types: ["number", "null"] }, { key: "meta", types: ["null"] }] });
   open(built({ filters: [{ alias: "orders", column: "details", operator: "is_empty" }] }));
   await settled();
   press(/^details has no value/);
@@ -449,6 +465,10 @@ it("goes further into JSON where something can be inside, also if no key is know
   await screen.findByText("details › size", { selector: "p span" });
   expect(screen.queryByPlaceholderText("Name of the value")).toBeNull();
   press("Remove size");
+  fireEvent.click(await screen.findByRole("button", { name: "Choose a value inside" }));
+  fireEvent.click(await screen.findByRole("option", { name: /^meta/ }));
+  expect(await screen.findByLabelText("Value inside")).toBeDefined();
+  press("Remove meta");
   fireEvent.click(await screen.findByRole("button", { name: "Choose a value inside" }));
   fireEvent.click(await screen.findByRole("option", { name: /^lines/ }));
   const field = await screen.findByLabelText("Position in the list, from 0");

@@ -67,7 +67,7 @@ export function useQuestionDraft<D extends Draft>(
     // Not another one in place of that for which it was written.
     const written = restored?.connectionId === "" ? undefined : restored?.connectionId;
     const chosen = known ?? written ?? connections[0]?.id ?? "";
-    return { ...(start ?? empty), connectionId: chosen, ...(written !== undefined && chosen !== written ? { isMoved: true } : {}) };
+    return { ...(start ?? empty), connectionId: chosen, ...(kind === "builder" && written !== undefined && chosen !== written ? { isMoved: true } : {}) };
   });
   const change = (changes: Partial<D>) => { setDraft((current) => ({ ...current, ...changes })); };
   const [, setSearch] = useSearchParams();
