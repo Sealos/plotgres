@@ -377,6 +377,10 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	if !s.tests.allowSaving(server.CurrentUser(ctx).ID, in.place()) {
+		s.fail(w, r, errTooManyTests)
+		return
+	}
 	var created record
 	err := s.asAdministrator(r, func(tx pgx.Tx) error {
 		// The password is encrypted with the identifier, so that comes first.
@@ -455,6 +459,9 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request) {
 			}
 			if err != nil {
 				return err
+			}
+			if c.place() != in.place() && !s.tests.allowSaving(server.CurrentUser(ctx).ID, in.place()) {
+				return errTooManyTests
 			}
 			before := c
 			c.Name, c.settings = in.Name, in.settings

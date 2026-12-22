@@ -446,6 +446,8 @@ func (e *Execution) Run(ctx context.Context, r Request, consumer Consumer) (Summ
 
 	demands := []demand{
 		{limitKey{LimitConnection, r.Connection.ID}, r.Connection.MaxConnections},
+		// About half, so that nobody can keep all others out.
+		{limitKey{LimitPrincipalConnection, r.Connection.ID + " " + r.Principal}, (r.Connection.MaxConnections + 1) / 2},
 		{limitKey{LimitPrincipal, r.Principal}, m.options.MaxPerPrincipal},
 		{limitKey{LimitTotal, ""}, m.options.MaxTotal},
 	}

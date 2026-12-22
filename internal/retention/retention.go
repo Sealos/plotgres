@@ -33,9 +33,12 @@ type Rule struct {
 	Where string
 	// Except is what stays however old it is. It still counts within Rows.
 	Except string
-	// Days is how long records are kept, and Rows how many of the newest. The stricter
-	// one counts, and 0 is no limit.
+	// Days is how long records are kept, Rows how many of the newest, and Bytes how much
+	// the newest can have together. The strictest one counts, and 0 is no limit.
 	Days, Rows int
+	Bytes      int64
+	// Size is an expression for the bytes of a record. It is needed only for Bytes.
+	Size string
 }
 
 // Job applies rules, once an hour.
@@ -106,12 +109,16 @@ func (j *Job) apply(ctx context.Context, rule Rule) (total int64, err error) {
 func (j *Job) limit(ctx context.Context, rule Rule) (until *time.Time, err error) {
 	ctx, cancel := context.WithTimeout(ctx, stepTimeout)
 	defer cancel()
-	// The subquery reads only the index. It finds nothing if there are fewer records.
+	// The first subquery reads only the index. The second one has to look at every record,
+	// but not at long texts, which PostgreSQL stores elsewhere. They find nothing if there
+	// is less.
 	err = j.db.QueryRow(ctx, fmt.Sprintf(`
 		SELECT greatest(
 			CASE WHEN $1 > 0 THEN now() - make_interval(days => $1) END,
-			CASE WHEN $2 > 0 THEN (SELECT %[1]s FROM %[2]s WHERE %[3]s ORDER BY %[1]s DESC OFFSET $2 LIMIT 1) END)`,
-		rule.Time, rule.Table, or(rule.Where, "true")), rule.Days, rule.Rows).Scan(&until)
+			CASE WHEN $2 > 0 THEN (SELECT %[1]s FROM %[2]s WHERE %[3]s ORDER BY %[1]s DESC OFFSET $2 LIMIT 1) END,
+			CASE WHEN $3 > 0 THEN (SELECT max(time) FROM (
+				SELECT %[1]s AS time, sum(%[4]s) OVER (ORDER BY %[1]s DESC) AS total FROM %[2]s WHERE %[3]s) sizes WHERE total > $3) END)`,
+		rule.Time, rule.Table, or(rule.Where, "true"), or(rule.Size, "0")), rule.Days, rule.Rows, rule.Bytes).Scan(&until)
 	if err != nil {
 		return nil, fmt.Errorf("find the limit: %w", err)
 	}

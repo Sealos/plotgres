@@ -733,7 +733,7 @@ func heapGrowth(f func()) int64 {
 // It does not run in parallel, because it measures the memory of the process.
 func TestSmallRequestsDoNotGrowMemory(t *testing.T) {
 	a := newAPI(t)
-	id := a.connection("max_connections", 8, "byte_limit_megabytes", 1000)
+	id := a.connection("max_connections", 16, "byte_limit_megabytes", 1000) // One person can use half of them.
 	viewer := a.person("Viewer", server.RoleViewer)
 	a.grant(id, viewer, access.View)
 	places := func(count int) string { return "SELECT '' IN (" + strings.Repeat("{{a}},", count-1) + "{{a}})" }

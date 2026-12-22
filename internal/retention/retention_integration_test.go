@@ -25,7 +25,7 @@ func things(t *testing.T, days int) *pgxpool.Pool {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	exec(t, db, `CREATE TABLE things (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), age integer, at timestamptz, odd boolean)`)
+	exec(t, db, `CREATE TABLE things (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), age integer, at timestamptz, odd boolean, text text NOT NULL DEFAULT 'ten bytes')`)
 	exec(t, db, `CREATE INDEX ON things (at)`)
 	exec(t, db, `INSERT INTO things (age, at, odd) SELECT i, now() - i * interval '1 day', i % 3 = 0 FROM generate_series(0, $1 - 1) i`, days)
 	return db
@@ -74,6 +74,10 @@ func TestLimits(t *testing.T) {
 		"fewer rows than limit": {func(r *Rule) { r.Rows = 95 }, 0, "0-94"},
 		"days are stricter":     {func(r *Rule) { r.Days, r.Rows = 20, 25 }, 75, "0-19"},
 		"rows are stricter":     {func(r *Rule) { r.Days, r.Rows = 30, 25 }, 70, "0-24"},
+		// Each has 10 bytes with the one for its length, so 25 fit.
+		"bytes":              {func(r *Rule) { r.Size, r.Bytes = "pg_column_size(text)", 255 }, 70, "0-24"},
+		"bytes are stricter": {func(r *Rule) { r.Rows, r.Size, r.Bytes = 30, "pg_column_size(text)", 255 }, 70, "0-24"},
+		"fewer bytes":        {func(r *Rule) { r.Size, r.Bytes = "pg_column_size(text)", 950 }, 0, "0-94"},
 		"100 years":             {func(r *Rule) { r.Days = 36_500 }, 0, "0-94"},
 		"exception":             {func(r *Rule) { r.Days, r.Except = 30, "age IN (40, 41, 94)" }, 62, "0-29 40-41 94"},
 		// The two newest odd ones are 0 and 3, and the others stay.

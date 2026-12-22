@@ -65,6 +65,8 @@ func (e *BusyError) Error() string {
 	switch e.Limit {
 	case LimitConnection:
 		return "this connection is running as many queries as it allows; try again shortly"
+	case LimitPrincipalConnection:
+		return "you are running as many queries on this connection as one person may; try again shortly"
 	case LimitPrincipal:
 		return "you are running too many queries at once; try again shortly"
 	case LimitDashboard:

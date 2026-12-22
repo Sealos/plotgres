@@ -434,6 +434,40 @@ func TestLimitsOnConcurrency(t *testing.T) {
 	}
 }
 
+// One person leaves room for others, however many queries they start.
+func TestNobodyTakesAWholeConnection(t *testing.T) {
+	t.Parallel()
+	d := newDatabase(t)
+	m := newManager(t, func(o *Options) { o.Wait = 100 * time.Millisecond })
+	for most, own := range map[int]int{1: 1, 2: 1, 3: 2, 5: 3} {
+		ctx, stop := context.WithCancel(t.Context())
+		start := func(principal string) (Request, <-chan error) {
+			r := d.request("SELECT pg_sleep(60)")
+			r.Principal, r.Connection.ID, r.Connection.MaxConnections = principal, fmt.Sprint(most), most
+			return r, background(ctx, m, r, new(table))
+		}
+		for range own {
+			r, _ := start("a")
+			d.awaitActive(r.ID)
+		}
+		want := LimitPrincipalConnection
+		if most == own {
+			want = LimitConnection
+		}
+		_, done := start("a")
+		var busy *BusyError
+		if err := wait(t, done); !errors.As(err, &busy) || busy.Limit != want {
+			t.Errorf("query %d of %d: %v, want the limit %s", own+1, most, err, want)
+		}
+		if most > own {
+			r, _ := start("b")
+			d.awaitActive(r.ID)
+		}
+		stop()
+		awaitSlots(t, m, 0)
+	}
+}
+
 func TestQueriesWaitForTheirTurn(t *testing.T) {
 	t.Parallel()
 	d := newDatabase(t)

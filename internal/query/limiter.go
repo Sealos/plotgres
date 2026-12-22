@@ -16,6 +16,8 @@ const (
 	LimitConnection Limit = "connection"
 	LimitPrincipal  Limit = "principal"
 	LimitDashboard  Limit = "dashboard"
+	// LimitPrincipalConnection is what one principal can have of a connection.
+	LimitPrincipalConnection Limit = "principal_connection"
 )
 
 type limitKey struct {

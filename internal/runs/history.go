@@ -309,11 +309,16 @@ func (h *history) runningIDs() []string {
 	return slices.Collect(maps.Keys(h.running))
 }
 
+// maxStoredSQL bounds the space that the SQL of the history takes on the disk. Ordinary
+// queries reach the limit of rows first.
+const maxStoredSQL = 1_000_000_000
+
 // Retention returns how long the history is kept: this many days, and at most this many
 // executions.
 func Retention(days, rows int) retention.Rule {
 	return retention.Rule{
 		Name: "executions", Table: "plotgres.executions", Time: "started_at", Except: "status = 'running'", Days: days, Rows: rows,
+		Bytes: maxStoredSQL, Size: "pg_column_size(sql)",
 	}
 }
 

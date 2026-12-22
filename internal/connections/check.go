@@ -3,7 +3,11 @@ package connections
 import (
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
+	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -19,28 +23,45 @@ const (
 	testWindow     = time.Minute
 )
 
-// testLimiter bounds how fast one administrator can probe the network.
+// testLimiter bounds how fast one administrator can probe the network. Saving a
+// connection counts too if it leads to a new place, because a query there is a test.
 type testLimiter struct {
 	mu     sync.Mutex
 	now    func() time.Time
-	recent map[string][]time.Time // by user, oldest first
+	recent map[string][]probe // by user, oldest first
 }
+
+type probe struct {
+	at    time.Time
+	place string
+}
+
+// place is what a test can learn something about.
+func (c settings) place() string { return net.JoinHostPort(strings.ToLower(c.Host), strconv.Itoa(c.Port)) }
 
 func newTestLimiter() *testLimiter {
-	return &testLimiter{now: time.Now, recent: map[string][]time.Time{}}
+	return &testLimiter{now: time.Now, recent: map[string][]probe{}}
 }
 
-func (l *testLimiter) allow(userID string) bool {
+// allowSaving is allow, but free for a place that the user tested or saved just now.
+func (l *testLimiter) allowSaving(userID, place string) bool {
+	l.mu.Lock()
+	known := slices.ContainsFunc(l.recent[userID], func(p probe) bool { return p.place == place && l.now().Sub(p.at) < testWindow })
+	l.mu.Unlock()
+	return known || l.allow(userID, place)
+}
+
+func (l *testLimiter) allow(userID, place string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
 	recent := l.recent[userID]
-	for len(recent) > 0 && now.Sub(recent[0]) >= testWindow {
+	for len(recent) > 0 && now.Sub(recent[0].at) >= testWindow {
 		recent = recent[1:]
 	}
 	allowed := len(recent) < testsPerWindow
 	if allowed {
-		recent = append(recent, now)
+		recent = append(recent, probe{now, place})
 	}
 	// There are few administrators, so the map stays small.
 	l.recent[userID] = recent
@@ -94,7 +115,7 @@ type warningBody struct {
 
 func (s *Service) test(w http.ResponseWriter, r *http.Request, id string, in *input, password config.Secret) {
 	ctx := r.Context()
-	if !s.tests.allow(server.CurrentUser(ctx).ID) {
+	if !s.tests.allow(server.CurrentUser(ctx).ID, in.place()) {
 		s.fail(w, r, errTooManyTests)
 		return
 	}

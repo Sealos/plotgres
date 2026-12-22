@@ -7,10 +7,10 @@ import { type Asked, outdatedBy, ranFrom } from "../runs/answer";
 import { type Outcome, type RunRequest, run } from "../runs/run";
 
 /**
- * Browsers open six connections to a server, and Plotgres runs six queries of a
- * dashboard at once. Four leave room for everything else on the page.
+ * One person can run three queries at once on a connection with the usual five places.
+ * More would wait there, and fail if the others are slow.
  */
-export const parallelCards = 4;
+export const parallelCards = 3;
 
 export interface CardJob extends RunRequest {
   /** Identifies the card. */
