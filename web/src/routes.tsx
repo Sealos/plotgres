@@ -1,4 +1,4 @@
-import { Navigate, type RouteObject } from "react-router";
+import { redirect, type RouteObject } from "react-router";
 
 import { LoadFailure, Opening, Root } from "./app/Root";
 import { type RouteHandle, SignedInLayout } from "./app/SignedInLayout";
@@ -37,7 +37,7 @@ export const routes: RouteObject[] = [
       {
         element: <SignedInLayout />,
         children: [
-          { index: true, element: <Navigate to="/dashboards" replace /> },
+          { index: true, loader: () => redirect("/dashboards") },
           { path: "dashboards", element: <DashboardsPage /> },
           {
             path: "dashboards/:id/:mode?",

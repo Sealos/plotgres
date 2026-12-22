@@ -1,8 +1,9 @@
 import { cleanup, configure } from "@testing-library/react";
 import { afterEach } from "vitest";
 
-// Parts that load on first use can take more than the default of a second on a busy machine.
-configure({ asyncUtilTimeout: 4000 });
+// Tests wait for a state, however long that takes on a busy machine: parts that load on first
+// use can need many seconds. This only ends the wait for something that never comes.
+configure({ asyncUtilTimeout: 20_000 });
 
 /*
  * What components use and jsdom lacks. These are only the parts that tests need:

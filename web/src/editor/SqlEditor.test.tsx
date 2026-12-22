@@ -203,7 +203,7 @@ describe("SqlEditor", () => {
     press(content, " ", 32, { ctrlKey: true });
     expect(await screen.findByRole("option", { name: /coalesce/ })).toBeDefined();
     // The list ignores keys for a moment, so that Enter is not caught by surprise.
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 100);
     press(content, "Enter", 13);
     act(() => { editor.insert("total"); });
     expect(onChange).toHaveBeenLastCalledWith("select coalesce(total)");
