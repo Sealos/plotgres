@@ -307,8 +307,9 @@ func (m *Manager) forget(id string, e *execution) {
 }
 
 // Check opens a new session for c and describes the server. It returns a
-// *RefusedError if Plotgres would refuse to run queries there. Of c it uses only
-// the target, ExposeUserIdentity and, if the connection is saved, its ID and
+// *RefusedError if Plotgres would refuse to run queries there, and ErrTimeZone if
+// the server does not know the time zone. Of c it uses only the target, the time
+// zone, ExposeUserIdentity and, if the connection is saved, its ID and
 // MaxConnections, within which the session counts.
 func (m *Manager) Check(ctx context.Context, c Connection) (Report, error) {
 	ctx, cancel := context.WithCancelCause(ctx)
@@ -342,9 +343,14 @@ func (m *Manager) Check(ctx context.Context, c Connection) (Report, error) {
 	defer closeSession(session.pg)
 	report := Report{ServerVersion: session.pg.ParameterStatus("server_version")}
 	err = inspect(ctx, session.pg, func(ctx context.Context, in inspector) (err error) {
-		report.Warnings, err = in.warnings(ctx, c.ExposeUserIdentity)
-		return err
+		if report.Warnings, err = in.warnings(ctx, c.ExposeUserIdentity); err != nil {
+			return err
+		}
+		return in.checkTimeZone(ctx, c.TimeZone)
 	})
+	if errors.Is(err, ErrTimeZone) {
+		return Report{}, err
+	}
 	if err != nil {
 		return Report{}, classifySetup(ctx, accessError(err))
 	}
@@ -370,14 +376,67 @@ func (m *Manager) Execute(ctx context.Context, r Request, consumer Consumer) (Su
 	if err := r.validate(); err != nil {
 		return Summary{}, err
 	}
-	ctx, cancel := context.WithCancelCause(ctx)
-	registered := &execution{r.Principal, cancel}
-	end, err := m.start(r.ID, registered)
+	ctx, e, err := m.Begin(ctx, r.ID, r.Principal)
 	if err != nil {
-		cancel(nil)
 		return Summary{}, err
 	}
-	defer end()
+	defer e.Close()
+	summary, err := e.Run(ctx, r, consumer)
+	return summary, e.End(ctx, err)
+}
+
+// Execution can be cancelled from Begin until End, also while nothing runs. It is
+// for a caller that tells others the identifier first, or that runs more than one
+// form of a statement.
+type Execution struct {
+	manager    *Manager
+	id         string
+	registered *execution
+	close      func()
+}
+
+// Begin registers an execution. Its other methods need the context that this
+// returns. It must be closed. The error can be ErrClosed.
+func (m *Manager) Begin(ctx context.Context, id, principal string) (context.Context, *Execution, error) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	registered := &execution{principal, cancel}
+	end, err := m.start(id, registered)
+	if err != nil {
+		cancel(nil)
+		return nil, nil, err
+	}
+	return ctx, &Execution{m, id, registered, sync.OnceFunc(func() {
+		end()
+		cancel(nil)
+	})}, nil
+}
+
+// End makes the execution impossible to cancel and returns how it ended, given
+// the error of its last Run. A cancellation can come too late to stop anything.
+// Whoever sent it was told that it worked, so it counts all the same.
+func (e *Execution) End(ctx context.Context, err error) error {
+	e.manager.forget(e.id, e.registered)
+	if err == nil && ctx.Err() != nil {
+		return classify(ctx, ctx.Err())
+	}
+	return err
+}
+
+// Close releases what Begin took. It can be called more than once.
+func (e *Execution) Close() { e.close() }
+
+// Run is Manager.Execute for this execution, whose identifier and principal
+// replace those of the request.
+func (e *Execution) Run(ctx context.Context, r Request, consumer Consumer) (Summary, error) {
+	r.ID, r.Principal = e.id, e.registered.principal
+	if err := r.validate(); err != nil {
+		return Summary{}, err
+	}
+	if ctx.Err() != nil {
+		return Summary{}, classify(ctx, ctx.Err())
+	}
+	m := e.manager
+	ctx, cancel := context.WithCancelCause(ctx)
 
 	demands := []demand{
 		{limitKey{LimitConnection, r.Connection.ID}, r.Connection.MaxConnections},
@@ -408,12 +467,6 @@ func (m *Manager) Execute(ctx context.Context, r Request, consumer Consumer) (Su
 	started := time.Now()
 	err = run.execute(ctx)
 	run.summary.Duration = time.Since(started)
-	// A cancellation can come too late to stop anything. Whoever sent it was told
-	// that it worked, which nobody is from here on.
-	m.forget(r.ID, registered)
-	if err == nil && ctx.Err() != nil {
-		err = classify(ctx, ctx.Err())
-	}
 	return run.summary, err
 }
 
@@ -437,7 +490,11 @@ func (r *run) execute(ctx context.Context) error {
 	// time of the statement.
 	columns, description, err := r.prepare(ctx)
 	if err != nil {
-		return classifySetup(ctx, err)
+		err = classifySetup(ctx, err)
+		if sql := new(SQLError); errors.As(err, &sql) {
+			sql.BeforeStart = true
+		}
+		return err
 	}
 	ctx, r.release = context.WithTimeoutCause(ctx, timeout+deadlineGrace, errDeadline)
 	r.settle = abandonLater(ctx, r.conn.pg)

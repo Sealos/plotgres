@@ -1,0 +1,472 @@
+{
+  "description": [
+    "Test cases for the grammar in parameterGrammar.ts, for the web app and the server.",
+    "A case with \"bound\" is valid: \"bound\" is the SQL with each parameter replaced by $n, and \"parameters\" are the names in the order of n.",
+    "A case with \"malformed\" is refused: it lists where each malformed parameter starts, in characters (Unicode code points) from 0."
+  ],
+  "cases": [
+    {
+      "name": "no parameters",
+      "sql": "select 1",
+      "bound": "select 1",
+      "parameters": []
+    },
+    {
+      "name": "empty text",
+      "sql": "",
+      "bound": "",
+      "parameters": []
+    },
+    {
+      "name": "one parameter",
+      "sql": "select * from orders where id = {{id}}",
+      "bound": "select * from orders where id = $1",
+      "parameters": [
+        "id"
+      ]
+    },
+    {
+      "name": "spaces and tabs inside the braces",
+      "sql": "select {{ id }}, {{\tid\t}}",
+      "bound": "select $1, $1",
+      "parameters": [
+        "id"
+      ]
+    },
+    {
+      "name": "repeated names are one parameter, numbered by first appearance",
+      "sql": "select {{b}}, {{a}}, {{b}}",
+      "bound": "select $1, $2, $1",
+      "parameters": [
+        "b",
+        "a"
+      ]
+    },
+    {
+      "name": "names are case-sensitive",
+      "sql": "select {{Day}}, {{day}}",
+      "bound": "select $1, $2",
+      "parameters": [
+        "Day",
+        "day"
+      ]
+    },
+    {
+      "name": "underscores and digits",
+      "sql": "select {{_from_2}}",
+      "bound": "select $1",
+      "parameters": [
+        "_from_2"
+      ]
+    },
+    {
+      "name": "a name of 63 characters",
+      "sql": "select {{aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}}",
+      "bound": "select $1",
+      "parameters": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ]
+    },
+    {
+      "name": "next to operators, brackets and casts",
+      "sql": "select -{{a}}::int, array[{{b}},{{c}}], ({{a}})",
+      "bound": "select -$1::int, array[$2,$3], ($1)",
+      "parameters": [
+        "a",
+        "b",
+        "c"
+      ]
+    },
+    {
+      "name": "two parameters without a space",
+      "sql": "select {{a}}{{b}}",
+      "bound": "select $1$2",
+      "parameters": [
+        "a",
+        "b"
+      ]
+    },
+    {
+      "name": "in a string",
+      "sql": "select '{{a}}', {{b}}",
+      "bound": "select '{{a}}', $1",
+      "parameters": [
+        "b"
+      ]
+    },
+    {
+      "name": "in a string with a doubled quote",
+      "sql": "select 'it''s {{a}}', {{b}}",
+      "bound": "select 'it''s {{a}}', $1",
+      "parameters": [
+        "b"
+      ]
+    },
+    {
+      "name": "a backslash does not escape in an ordinary string",
+      "sql": "select 'a\\', {{b}}, '{{c}}'",
+      "bound": "select 'a\\', $1, '{{c}}'",
+      "parameters": [
+        "b"
+      ]
+    },
+    {
+      "name": "a backslash escapes in an E string",
+      "sql": "select E'a\\'{{b}}', e'\\\\', {{c}}",
+      "bound": "select E'a\\'{{b}}', e'\\\\', $1",
+      "parameters": [
+        "c"
+      ]
+    },
+    {
+      "name": "E at the end of a word does not start an E string",
+      "sql": "select date'a\\', {{b}}",
+      "bound": "select date'a\\', $1",
+      "parameters": [
+        "b"
+      ]
+    },
+    {
+      "name": "an E string continued on the next line",
+      "sql": "select E'a'\n  '\\'{{b}}', {{c}}",
+      "bound": "select E'a'\n  '\\'{{b}}', $1",
+      "parameters": [
+        "c"
+      ]
+    },
+    {
+      "name": "an E string continued after a comment",
+      "sql": "select E'a' -- it's\n-- more\n'\\'{{b}}', {{c}}",
+      "bound": "select E'a' -- it's\n-- more\n'\\'{{b}}', $1",
+      "parameters": [
+        "c"
+      ]
+    },
+    {
+      "name": "an E string is not continued on the same line",
+      "sql": "select E'a' '\\', {{b}}",
+      "bound": "select E'a' '\\', $1",
+      "parameters": [
+        "b"
+      ]
+    },
+    {
+      "name": "in bit, hexadecimal, national and Unicode strings",
+      "sql": "select b'{{a}}', X'{{a}}', n'\\', U&'{{a}}\\', {{b}}",
+      "bound": "select b'{{a}}', X'{{a}}', n'\\', U&'{{a}}\\', $1",
+      "parameters": [
+        "b"
+      ]
+    },
+    {
+      "name": "in a quoted name",
+      "sql": "select \"{{a}}\", \"x\"\"{{b}}\", U&\"{{c}}\", {{d}}",
+      "bound": "select \"{{a}}\", \"x\"\"{{b}}\", U&\"{{c}}\", $1",
+      "parameters": [
+        "d"
+      ]
+    },
+    {
+      "name": "a quote of the other kind",
+      "sql": "select \"it's\", {{a}}, '\"', {{b}}",
+      "bound": "select \"it's\", $1, '\"', $2",
+      "parameters": [
+        "a",
+        "b"
+      ]
+    },
+    {
+      "name": "in dollar quotes",
+      "sql": "select $$ {{a}} ' $$, {{b}}",
+      "bound": "select $$ {{a}} ' $$, $1",
+      "parameters": [
+        "b"
+      ]
+    },
+    {
+      "name": "in tagged dollar quotes",
+      "sql": "select $f$ {{a}} $$ $g$ $f$, {{b}}",
+      "bound": "select $f$ {{a}} $$ $g$ $f$, $1",
+      "parameters": [
+        "b"
+      ]
+    },
+    {
+      "name": "tags are case-sensitive",
+      "sql": "select $F$ {{a}} $f$ {{a}} $F$, {{b}}",
+      "bound": "select $F$ {{a}} $f$ {{a}} $F$, $1",
+      "parameters": [
+        "b"
+      ]
+    },
+    {
+      "name": "a dollar inside a name does not open a quote",
+      "sql": "select a$b$, {{c}}, a$b$",
+      "bound": "select a$b$, $1, a$b$",
+      "parameters": [
+        "c"
+      ]
+    },
+    {
+      "name": "a tag cannot start with a digit",
+      "sql": "select '$1$', {{a}}, '$1$'",
+      "bound": "select '$1$', $1, '$1$'",
+      "parameters": [
+        "a"
+      ]
+    },
+    {
+      "name": "in a line comment",
+      "sql": "select 1 -- {{a}} '\n, {{b}}",
+      "bound": "select 1 -- {{a}} '\n, $1",
+      "parameters": [
+        "b"
+      ]
+    },
+    {
+      "name": "a carriage return ends a line comment",
+      "sql": "select 1 -- {{a}}\r, {{b}}",
+      "bound": "select 1 -- {{a}}\r, $1",
+      "parameters": [
+        "b"
+      ]
+    },
+    {
+      "name": "a line comment after an operator",
+      "sql": "select 1 +-- {{a}}\n{{b}}",
+      "bound": "select 1 +-- {{a}}\n$1",
+      "parameters": [
+        "b"
+      ]
+    },
+    {
+      "name": "in a block comment",
+      "sql": "select /* {{a}} ' */ {{b}}",
+      "bound": "select /* {{a}} ' */ $1",
+      "parameters": [
+        "b"
+      ]
+    },
+    {
+      "name": "in nested block comments",
+      "sql": "select /* 1 /* 2 */ {{a}} */ {{b}}",
+      "bound": "select /* 1 /* 2 */ {{a}} */ $1",
+      "parameters": [
+        "b"
+      ]
+    },
+    {
+      "name": "a line comment does not count in a block comment",
+      "sql": "select /* -- */ {{a}}",
+      "bound": "select /* -- */ $1",
+      "parameters": [
+        "a"
+      ]
+    },
+    {
+      "name": "in a string that is not closed",
+      "sql": "select {{a}}, '{{b}}",
+      "bound": "select $1, '{{b}}",
+      "parameters": [
+        "a"
+      ]
+    },
+    {
+      "name": "in a name that is not closed",
+      "sql": "select {{a}}, \"{{b}}",
+      "bound": "select $1, \"{{b}}",
+      "parameters": [
+        "a"
+      ]
+    },
+    {
+      "name": "in a dollar quote that is not closed",
+      "sql": "select {{a}}, $x$ {{b}} $$",
+      "bound": "select $1, $x$ {{b}} $$",
+      "parameters": [
+        "a"
+      ]
+    },
+    {
+      "name": "in a comment that is not closed",
+      "sql": "select {{a}} /* {{b}} /* */",
+      "bound": "select $1 /* {{b}} /* */",
+      "parameters": [
+        "a"
+      ]
+    },
+    {
+      "name": "single braces are left alone",
+      "sql": "select '{1,2}'::int[], {a}",
+      "bound": "select '{1,2}'::int[], {a}",
+      "parameters": []
+    },
+    {
+      "name": "closing braces are left alone",
+      "sql": "select {{a}}, }}",
+      "bound": "select $1, }}",
+      "parameters": [
+        "a"
+      ]
+    },
+    {
+      "name": "after characters outside of ASCII",
+      "sql": "select 'é😀', \"größe\", {{a}}",
+      "bound": "select 'é😀', \"größe\", $1",
+      "parameters": [
+        "a"
+      ]
+    },
+    {
+      "name": "in several statements",
+      "sql": "select {{a}}; select {{b}}",
+      "bound": "select $1; select $2",
+      "parameters": [
+        "a",
+        "b"
+      ]
+    },
+    {
+      "name": "empty",
+      "sql": "select {{}}",
+      "malformed": [
+        7
+      ]
+    },
+    {
+      "name": "only a space",
+      "sql": "select {{ }}",
+      "malformed": [
+        7
+      ]
+    },
+    {
+      "name": "starts with a digit",
+      "sql": "select {{1a}}",
+      "malformed": [
+        7
+      ]
+    },
+    {
+      "name": "a dot in the name",
+      "sql": "select {{a.b}}",
+      "malformed": [
+        7
+      ]
+    },
+    {
+      "name": "a hyphen in the name",
+      "sql": "select {{a-b}}",
+      "malformed": [
+        7
+      ]
+    },
+    {
+      "name": "a space in the name",
+      "sql": "select {{a b}}",
+      "malformed": [
+        7
+      ]
+    },
+    {
+      "name": "a letter with an accent",
+      "sql": "select {{é}}",
+      "malformed": [
+        7
+      ]
+    },
+    {
+      "name": "a line break in the braces",
+      "sql": "select {{\na}}",
+      "malformed": [
+        7
+      ]
+    },
+    {
+      "name": "a name of 64 characters",
+      "sql": "select {{aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}}",
+      "malformed": [
+        7
+      ]
+    },
+    {
+      "name": "not closed",
+      "sql": "select {{a",
+      "malformed": [
+        7
+      ]
+    },
+    {
+      "name": "one closing brace",
+      "sql": "select {{a} from t",
+      "malformed": [
+        7
+      ]
+    },
+    {
+      "name": "three braces",
+      "sql": "select {{{a}}}",
+      "malformed": [
+        7
+      ]
+    },
+    {
+      "name": "part of a name",
+      "sql": "select * from orders_{{year}}",
+      "malformed": [
+        21
+      ]
+    },
+    {
+      "name": "before a word",
+      "sql": "select {{a}}b",
+      "malformed": [
+        7
+      ]
+    },
+    {
+      "name": "before a digit",
+      "sql": "select {{a}}1",
+      "malformed": [
+        7
+      ]
+    },
+    {
+      "name": "before a dollar",
+      "sql": "select {{a}}$$x$$",
+      "malformed": [
+        7
+      ]
+    },
+    {
+      "name": "after a number",
+      "sql": "select 1{{a}}",
+      "malformed": [
+        8
+      ]
+    },
+    {
+      "name": "after a letter outside of ASCII",
+      "sql": "select é{{a}}",
+      "malformed": [
+        8
+      ]
+    },
+    {
+      "name": "several",
+      "sql": "select {{a.b}}, {{c}}, {{}}",
+      "malformed": [
+        7,
+        23
+      ]
+    },
+    {
+      "name": "quotes inside of malformed braces open a string",
+      "sql": "select {{'a}}, {{b.c}}'}}, {{}}",
+      "malformed": [
+        7,
+        27
+      ]
+    }
+  ]
+}
