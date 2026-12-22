@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -59,7 +60,12 @@ func (s *Service) Routes() []server.Route {
 }
 
 // Watch keeps the history true while the server runs, until ctx ends.
-func (s *Service) Watch(ctx context.Context) { s.history.watch(ctx) }
+func (s *Service) Watch(ctx context.Context) {
+	var wg sync.WaitGroup
+	wg.Go(func() { s.history.watch(ctx) })
+	wg.Go(func() { s.history.watchCancellations(ctx, s.queries.Cancel) })
+	wg.Wait()
+}
 
 // Close cancels every query and waits until the history has their outcomes.
 func (s *Service) Close() {
@@ -82,6 +88,8 @@ type job struct {
 	// statements are the forms of the query that PostgreSQL gets, see
 	// parameters.Template.Bind. There is at least one.
 	statements []parameters.Statement
+	// export is whether the result becomes a file.
+	export bool
 }
 
 // handler joins what to run with how to deliver it. prepare checks the access of
@@ -201,26 +209,27 @@ type output interface {
 func (s *Service) stream(w http.ResponseWriter, r *http.Request, j job) {
 	b := newBatches(w)
 	defer b.end() // Also after a panic, nothing may be sent once this returns.
-	s.run(w, r, j, b, &ndjson{w: w, batches: b, job: j}, nil)
+	s.run(w, r, j, b, &ndjson{w: w, batches: b, job: j})
 }
 
 func (s *Service) exportCSV(w http.ResponseWriter, r *http.Request, j job) {
 	b := newBatches(w)
 	defer b.end()
-	s.run(w, r, j, b, &csv{w: w, r: r, name: j.name, batches: b}, &s.export)
+	j.export = true
+	s.run(w, r, j, b, &csv{w: w, r: r, name: j.name, batches: b})
 }
 
-func (s *Service) run(w http.ResponseWriter, r *http.Request, j job, b *batches, out output, limits *ExportLimits) {
+func (s *Service) run(w http.ResponseWriter, r *http.Request, j job, b *batches, out output) {
 	ctx, user := r.Context(), server.CurrentUser(r.Context())
 	connection, err := s.connections.Load(ctx, j.connectionID)
 	if err != nil {
 		server.WriteFailure(w, r, s.logger, err)
 		return
 	}
-	if limits != nil {
-		connection.RowLimit, connection.ByteLimit = limits.Rows, limits.Bytes
+	if j.export {
+		connection.RowLimit, connection.ByteLimit = s.export.Rows, s.export.Bytes
 	}
-	id, err := s.history.start(ctx, user.ID, j)
+	id, err := s.history.start(ctx, user, j)
 	if err != nil {
 		server.WriteFailure(w, r, s.logger, err)
 		return
@@ -297,18 +306,25 @@ func needsSharedParameters(err error) bool {
 
 func principal(userID string) string { return "user:" + userID }
 
-// cancel stops an execution of this instance.
+// cancel stops an execution. If another instance runs it, that one is asked to.
 func (s *Service) cancel(w http.ResponseWriter, r *http.Request) {
 	user := server.CurrentUser(r.Context())
 	id, err := access.PathID(r, "id")
 	if err == nil {
-		found := false
+		var (
+			found bool
+			owner *string // nil for everyone
+		)
 		if user.Role == server.RoleAdministrator {
 			found = s.queries.Cancel(id)
 		} else {
+			owner = &user.ID
 			found = s.queries.CancelOwn(principal(user.ID), id)
 		}
 		if !found {
+			found, err = s.history.requestCancel(r.Context(), id, owner)
+		}
+		if err == nil && !found {
 			err = errNotRunning
 		}
 	}
@@ -325,12 +341,14 @@ var errNotRunning = &server.APIError{Status: http.StatusNotFound, Code: "not_fou
 
 // failure is an error as the client gets it.
 type failure struct {
-	status   int
-	Code     string `json:"code"`
-	Message  string `json:"message"`
-	SQLState string `json:"sqlstate,omitempty"`
-	Detail   string `json:"detail,omitempty"`
-	Hint     string `json:"hint,omitempty"`
+	status int
+	// RequestID is there if the log says more.
+	RequestID string `json:"request_id,omitempty"`
+	Code      string `json:"code"`
+	Message   string `json:"message"`
+	SQLState  string `json:"sqlstate,omitempty"`
+	Detail    string `json:"detail,omitempty"`
+	Hint      string `json:"hint,omitempty"`
 	// Position counts characters of the SQL as the user wrote it, from 1.
 	Position int `json:"position,omitempty"`
 }
@@ -341,9 +359,11 @@ func (s *Service) explain(r *http.Request, j job, statement parameters.Statement
 	if err == nil {
 		return nil
 	}
-	log := func(level slog.Level, message string, cause error) {
+	log := func(level slog.Level, message string, cause error, f *failure) *failure {
+		f.RequestID = server.RequestID(r.Context())
 		s.logger.LogAttrs(r.Context(), level, message, append(server.RequestAttrs(r.Context()),
 			slog.String("execution_id", id), slog.String("connection_id", j.connectionID), slog.Any("error", cause))...)
+		return f
 	}
 	var sql *query.SQLError
 	switch {
@@ -358,17 +378,18 @@ func (s *Service) explain(r *http.Request, j job, statement parameters.Statement
 	}
 	if errors.As(err, new(*query.RefusedError)) && server.CurrentUser(r.Context()).Role != server.RoleAdministrator {
 		// The reason names the database user, which only administrators may know.
-		log(slog.LevelWarn, "connection refused", err)
-		return simple("connection_refused", "Plotgres refuses to use this connection because of what its database user can do. An administrator can test it to see why.")
+		return log(slog.LevelWarn, "connection refused", err,
+			simple("connection_refused", "Plotgres refuses to use this connection because of what its database user can do. An administrator can test it to see why."))
 	}
 	if known := connections.Failure(err); known != nil {
+		f := &failure{status: known.Status, Code: known.Code, Message: known.Message}
 		if cause := errors.Unwrap(err); cause != nil {
-			log(slog.LevelWarn, "data server failed", cause)
+			return log(slog.LevelWarn, "data server failed", cause, f)
 		}
-		return &failure{status: known.Status, Code: known.Code, Message: known.Message}
+		return f
 	}
-	log(slog.LevelError, "execution failed", err)
-	return &failure{status: http.StatusInternalServerError, Code: "internal_error", Message: "Something went wrong. The server log has the details."}
+	return log(slog.LevelError, "execution failed", err,
+		&failure{status: http.StatusInternalServerError, Code: "internal_error", Message: "Something went wrong. The server log has the details."})
 }
 
 func simple(code, message string) *failure {

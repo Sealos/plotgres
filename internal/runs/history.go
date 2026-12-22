@@ -16,9 +16,11 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/audit"
 	"github.com/Sealos/plotgres/internal/connections"
 	"github.com/Sealos/plotgres/internal/query"
 	"github.com/Sealos/plotgres/internal/questions"
+	"github.com/Sealos/plotgres/internal/retention"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
 )
@@ -29,6 +31,9 @@ const (
 	// instance that runs it.
 	lease = 2 * time.Minute
 
+	// cancelInterval is how long a cancellation can take that another instance asked for.
+	cancelInterval = time.Second
+
 	recordTimeout = 10 * time.Second
 	pageSize      = 50
 	// maxPageSQL is how many bytes of SQL a page can have before it ends early.
@@ -37,14 +42,19 @@ const (
 
 type status string
 
-// The values are the ones stored in the metadata database. The others are
-// 'running', the default, and 'interrupted', which only watch sets.
+// The values are the ones stored in the metadata database. An execution starts with
+// 'running', the default, and only renew sets 'interrupted'.
 const (
+	statusRunning     status = "running"
+	statusInterrupted status = "interrupted"
+
 	statusSucceeded status = "succeeded"
 	statusFailed    status = "failed"
 	statusCanceled  status = "canceled"
 	statusTimedOut  status = "timed_out"
 )
+
+var statuses = []status{statusRunning, statusSucceeded, statusFailed, statusCanceled, statusTimedOut, statusInterrupted}
 
 // outcome is how an execution ended.
 type outcome struct {
@@ -89,7 +99,7 @@ func newHistory(db *pgxpool.Pool, logger *slog.Logger) *history {
 }
 
 // start records an execution before it runs. Each one must be finished.
-func (h *history) start(ctx context.Context, userID string, j job) (id string, err error) {
+func (h *history) start(ctx context.Context, user server.User, j job) (id string, err error) {
 	h.mu.Lock()
 	if h.closed {
 		h.mu.Unlock()
@@ -99,10 +109,14 @@ func (h *history) start(ctx context.Context, userID string, j job) (id string, e
 	h.mu.Unlock()
 
 	err = store.InTx(ctx, h.db, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `
+		err := tx.QueryRow(ctx, `
 			INSERT INTO plotgres.executions (id, user_id, connection_id, question_id, kind, sql)
 			VALUES (gen_random_uuid(), $1, $2, $3, $4, $5) RETURNING id`,
-			userID, j.connectionID, j.questionID, j.kind, j.sql).Scan(&id)
+			user.ID, j.connectionID, j.questionID, j.kind, j.sql).Scan(&id)
+		if err != nil || !j.export {
+			return err
+		}
+		return recordExport(ctx, tx, j)
 	})
 	if err != nil {
 		h.inFlight.Done()
@@ -115,6 +129,22 @@ func (h *history) start(ctx context.Context, userID string, j job) (id string, e
 	h.running[id] = true
 	h.mu.Unlock()
 	return id, nil
+}
+
+// recordExport stores the event before any data leaves, so it is also there for an
+// export that fails later.
+func recordExport(ctx context.Context, tx pgx.Tx, j job) error {
+	connection := audit.Named{ID: j.connectionID}
+	if err := tx.QueryRow(ctx, "SELECT name FROM plotgres.connections WHERE id = $1", j.connectionID).Scan(&connection.Name); err != nil {
+		return err
+	}
+	event := audit.Event{Action: audit.ResultExported, Actor: audit.CurrentUser(ctx)}
+	if j.questionID != nil {
+		event.Target, event.Connection = audit.Question(*j.questionID, j.name), &connection
+	} else {
+		event.Target = audit.Connection(connection.ID, connection.Name)
+	}
+	return audit.Record(ctx, tx, event)
 }
 
 // finish records the outcome. Only the first call for an execution counts.
@@ -172,9 +202,7 @@ func (h *history) watch(ctx context.Context) {
 // renew keeps this instance's executions alive, and ends those of instances that
 // are gone. finish still corrects one that was ended by mistake.
 func (h *history) renew(ctx context.Context) error {
-	h.mu.Lock()
-	running := slices.Collect(maps.Keys(h.running))
-	h.mu.Unlock()
+	running := h.runningIDs()
 	return store.InTx(ctx, h.db, func(tx pgx.Tx) error {
 		if len(running) > 0 {
 			if _, err := tx.Exec(ctx, "UPDATE plotgres.executions SET last_seen_at = now() WHERE id = ANY ($1)", running); err != nil {
@@ -189,6 +217,71 @@ func (h *history) renew(ctx context.Context) error {
 		}
 		return err
 	})
+}
+
+// requestCancel asks the instance that runs an execution to cancel it. owner limits it
+// to the executions of one user, unless it is nil. It reports whether one is running.
+func (h *history) requestCancel(ctx context.Context, id string, owner *string) (found bool, err error) {
+	err = store.InTx(ctx, h.db, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			UPDATE plotgres.executions SET cancel_requested_at = coalesce(cancel_requested_at, now())
+			WHERE id = $1 AND status = 'running' AND last_seen_at > now() - $2::interval AND ($3::uuid IS NULL OR user_id = $3)`,
+			id, lease, owner)
+		found = tag.RowsAffected() > 0
+		return err
+	})
+	if err != nil {
+		return false, fmt.Errorf("request a cancellation: %w", err)
+	}
+	return found, nil
+}
+
+// watchCancellations calls cancel for executions of this instance that another one was
+// asked to cancel. It asks the database only while something is running.
+func (h *history) watchCancellations(ctx context.Context, cancel func(id string) bool) {
+	ticker := time.NewTicker(cancelInterval)
+	defer ticker.Stop()
+	failing := false
+	for {
+		select {
+		case <-ticker.C:
+		case <-ctx.Done():
+			return
+		}
+		requested, err := h.cancellations(ctx)
+		if err != nil && ctx.Err() == nil && !failing { // Once, not every second.
+			h.logger.LogAttrs(ctx, slog.LevelError, "requested cancellations could not be read", slog.Any("error", err))
+		}
+		failing = err != nil
+		for _, id := range requested {
+			cancel(id)
+		}
+	}
+}
+
+func (h *history) cancellations(ctx context.Context) ([]string, error) {
+	running := h.runningIDs()
+	if len(running) == 0 {
+		return nil, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, recordTimeout)
+	defer cancel()
+	rows, _ := h.db.Query(ctx, "SELECT id::text FROM plotgres.executions WHERE id = ANY ($1) AND cancel_requested_at IS NOT NULL", running)
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+func (h *history) runningIDs() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return slices.Collect(maps.Keys(h.running))
+}
+
+// Retention returns how long the history is kept: this many days, and at most this many
+// executions.
+func Retention(days, rows int) retention.Rule {
+	return retention.Rule{
+		Name: "executions", Table: "plotgres.executions", Time: "started_at", Except: "status = 'running'", Days: days, Rows: rows,
+	}
 }
 
 // entry is an execution in the history. The fields that can be nil are hidden
@@ -208,14 +301,56 @@ type entry struct {
 }
 
 func (s *Service) listOwn(w http.ResponseWriter, r *http.Request) {
-	s.list(w, r, "e.user_id = $1", server.CurrentUser(r.Context()).ID)
+	s.list(w, r, newestFirst, "e.user_id = $1", server.CurrentUser(r.Context()).ID)
 }
 
-func (s *Service) listAll(w http.ResponseWriter, r *http.Request) { s.list(w, r, "true") }
+// listAll can be filtered by user_id, connection_id and status, and sorted by
+// duration with order=slowest.
+func (s *Service) listAll(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	order, condition, args := newestFirst, "true", []any{}
+	fail := func(err error) { server.WriteFailure(w, r, s.logger, err) }
+	for name, column := range map[string]string{"user_id": "e.user_id", "connection_id": "e.connection_id"} {
+		if value := query.Get(name); value != "" {
+			id, err := access.ParseID(value)
+			if err != nil {
+				fail(err)
+				return
+			}
+			args = append(args, id)
+			condition += fmt.Sprintf(" AND %s = $%d", column, len(args))
+		}
+	}
+	if value := query.Get("status"); value != "" {
+		if !slices.Contains(statuses, status(value)) {
+			fail(server.Invalid("invalid_status", "There is no such status."))
+			return
+		}
+		args = append(args, value)
+		condition += fmt.Sprintf(" AND e.status = $%d", len(args))
+	}
+	switch query.Get("order") {
+	case "", "newest":
+	case "slowest":
+		// How long a running or an interrupted one takes is not known.
+		order = slowestFirst
+		condition += " AND e.duration_ms IS NOT NULL"
+	default:
+		fail(server.Invalid("invalid_order", "The order must be newest or slowest."))
+		return
+	}
+	s.list(w, r, order, condition, args...)
+}
 
-// list answers with one page, newest first. The parameter before is the last
-// execution of the previous page. A page has fewer entries if their SQL is long.
-func (s *Service) list(w http.ResponseWriter, r *http.Request, condition string, args ...any) {
+// The columns that a list is sorted by, descending. The identifier makes it exact.
+const (
+	newestFirst  = "e.started_at"
+	slowestFirst = "e.duration_ms"
+)
+
+// list answers with one page. The parameter before is the last execution of the
+// previous page. A page has fewer entries if their SQL is long.
+func (s *Service) list(w http.ResponseWriter, r *http.Request, order, condition string, args ...any) {
 	var next *string // nil on the last page
 	entries, err := func() ([]entry, error) {
 		ctx, user := r.Context(), server.CurrentUser(r.Context())
@@ -226,8 +361,8 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request, condition string,
 			}
 			args = append(args, id)
 			// Only one that this list has, so that nobody learns of the others.
-			condition += fmt.Sprintf(" AND (e.started_at, e.id) < (SELECT e.started_at, e.id FROM plotgres.executions e WHERE e.id = $%d AND %s)",
-				len(args), condition)
+			condition += fmt.Sprintf(" AND (%[1]s, e.id) < (SELECT %[1]s, e.id FROM plotgres.executions e WHERE e.id = $%[2]d AND %[3]s)",
+				order, len(args), condition)
 		}
 		levels, err := access.All(ctx, s.db, user)
 		if err != nil {
@@ -241,7 +376,7 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request, condition string,
 			LEFT JOIN plotgres.connections c ON c.id = e.connection_id
 			LEFT JOIN plotgres.questions q ON q.id = e.question_id
 			WHERE `+condition+`
-			ORDER BY e.started_at DESC, e.id DESC LIMIT `+fmt.Sprint(pageSize+1), args...)
+			ORDER BY `+order+` DESC, e.id DESC LIMIT `+fmt.Sprint(pageSize+1), args...)
 		if err != nil {
 			return nil, fmt.Errorf("list executions: %w", err)
 		}
