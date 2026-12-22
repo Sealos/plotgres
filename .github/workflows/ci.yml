@@ -208,15 +208,37 @@ jobs:
             type=semver,pattern={{major}}.{{minor}},enable=${{ steps.newest.outputs.minor }}
             type=raw,value=edge,enable=${{ steps.newest.outputs.edge }}
             type=sha,format=long,enable={{is_default_branch}}
+      # A published version never changes. Its own tag is set last, so if it exists,
+      # the publication was complete. One that failed halfway can be started again.
+      - id: published
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env:
+          VERSION: ${{ steps.metadata.outputs.version }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          token=$(curl --fail --silent --show-error --user "$GITHUB_ACTOR:$TOKEN" \
+            "https://ghcr.io/token?scope=repository:sealos/plotgres:pull" | jq --exit-status --raw-output .token)
+          status=$(curl --silent --show-error --head --output /dev/null --write-out '%{http_code}' \
+            --header "Authorization: Bearer $token" --header 'Accept: application/vnd.oci.image.index.v1+json' \
+            "https://ghcr.io/v2/sealos/plotgres/manifests/$VERSION")
+          case $status in
+            404) echo "already=false" >>"$GITHUB_OUTPUT" ;;
+            200) echo "already=true" >>"$GITHUB_OUTPUT"; echo "::notice::$VERSION is already published and stays as it is." ;;
+            *) echo "::error::The registry answered $status for $VERSION."; exit 1 ;;
+          esac
       - name: Tag the images of both architectures as one
+        if: steps.published.outputs.already != 'true'
         env:
           TAGS: ${{ steps.metadata.outputs.tags }}
+          VERSION: ${{ steps.metadata.outputs.version }}
           AMD64: ${{ needs.push-image.outputs.amd64 }}
           ARM64: ${{ needs.push-image.outputs.arm64 }}
         run: |
           image=ghcr.io/sealos/plotgres
           [[ -n $AMD64 && -n $ARM64 && -n $TAGS ]]
-          mapfile -t tags <<<"$TAGS"
+          others=$(grep --invert-match --line-regexp --fixed-strings "$image:$VERSION" <<<"$TAGS" || true)
+          mapfile -t tags <<<"${others:+$others$'\n'}$image:$VERSION"
           docker buildx imagetools create "${tags[@]/#/--tag=}" \
             --annotation "index:org.opencontainers.image.description=Simply PostgreSQL analytics" \
             "$image@$AMD64" "$image@$ARM64"
