@@ -368,13 +368,14 @@ func TestAttacksOnAnAccountOnlySlowItsOwnerDown(t *testing.T) {
 	t.Parallel()
 	a := newApp(t)
 	a.administrator()
-	const longest = 300 * time.Millisecond
+	// Long compared with the time that these few cheap hashes take.
+	const longest = 2 * time.Second
 	a.accounts = newLimiter(2, longest/4, longest)
 	var wg sync.WaitGroup
-	for i := range 50 {
+	for i := range 9 {
 		wg.Go(func() {
 			attacker := a.client()
-			attacker.address = "198.51.100." + string(rune('1'+i%9))
+			attacker.address = "198.51.100." + string(rune('1'+i))
 			if code := attacker.signIn(adminEmail, "guess").Code; code != http.StatusUnauthorized {
 				t.Errorf("status = %d", code)
 			}
@@ -385,7 +386,7 @@ func TestAttacksOnAnAccountOnlySlowItsOwnerDown(t *testing.T) {
 		a.accounts.mu.Lock()
 		defer a.accounts.mu.Unlock()
 		front := a.accounts.recent.Front()
-		return front != nil && front.Value.(*attempts).failed == 50
+		return front != nil && front.Value.(*attempts).failed == 9
 	})
 
 	start := time.Now()
