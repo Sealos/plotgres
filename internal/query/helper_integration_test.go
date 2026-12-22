@@ -111,9 +111,11 @@ func (d *database) await(what, sql string) {
 	}
 }
 
+// awaitActive waits until an execution of pg_sleep() is asleep. Its session is
+// active earlier, while the statement is still being prepared.
 func (d *database) awaitActive(id string) {
 	d.t.Helper()
-	d.await("the query "+id, "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE state = 'active' AND application_name = 'plotgres "+id+"')")
+	d.await("the query "+id, "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE wait_event = 'PgSleep' AND application_name = 'plotgres "+id+"')")
 }
 
 func (d *database) awaitNoneActive() {
@@ -140,6 +142,23 @@ func newManager(t *testing.T, change func(*Options)) *Manager {
 	}
 	t.Cleanup(m.Close)
 	return m
+}
+
+// awaitSlots waits until exactly this many executions hold a slot. They keep it
+// until their session is reset, which is after Execute returned and after the
+// server was idle for a moment.
+func awaitSlots(t *testing.T, m *Manager, want int) {
+	t.Helper()
+	used := func() int {
+		m.limits.mu.Lock()
+		defer m.limits.mu.Unlock()
+		return m.limits.used[limitKey{limit: LimitTotal}]
+	}
+	for deadline := time.Now().Add(20 * time.Second); used() != want; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d executions hold a slot, want %d", used(), want)
+		}
+	}
 }
 
 func (d *database) request(sql string, parameters ...string) Request {
