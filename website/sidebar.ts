@@ -9,9 +9,7 @@ const slugs = (pattern: string) =>
 
 const pages = {
   use: ["installation", "getting-started", "daily-use", "kubernetes", "configuration", "reverse-proxy", "security"],
-  contribute: ["development", "domain-model", "api", "roadmap"],
-  decisions: slugs("adr/*.md"),
-  research: ["research/stack-backend", "research/stack-frontend"],
+  contribute: ["roadmap", "development", "domain-model", "api"],
 };
 
 /** Pages that another change will add. They appear once their file exists. */
@@ -26,7 +24,5 @@ if (missing.length > 0) {
 
 export const sidebar = [
   { label: "Use Plotgres", items: pages.use.filter(available) },
-  { label: "Contribute", items: pages.contribute },
-  { label: "Decisions", collapsed: true, items: pages.decisions },
-  { label: "Research", collapsed: true, items: pages.research },
+  { label: "Develop", items: pages.contribute },
 ];
