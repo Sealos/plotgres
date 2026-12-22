@@ -15,6 +15,9 @@ import (
 
 const (
 	maxBodySize = 1 << 20
+	// maxPublicBodySize applies to Public routes, because anyone can send many
+	// such bodies at once. It is enough for a form.
+	maxPublicBodySize = 16 << 10
 
 	// contentSecurityPolicy allows only same-origin files, except for inline
 	// styles: ECharts tooltips use style attributes and CodeMirror adds a <style>
@@ -35,11 +38,27 @@ const (
 
 type contextKey int
 
-const requestIDKey contextKey = iota
+const (
+	requestIDKey contextKey = iota
+	clientIPKey
+	userKey
+)
 
 func requestID(ctx context.Context) string {
 	id, _ := ctx.Value(requestIDKey).(string)
 	return id
+}
+
+// ClientIP returns the address of the client, taking trusted proxies into
+// account. It is empty if unknown.
+func ClientIP(ctx context.Context) string {
+	address, _ := ctx.Value(clientIPKey).(string)
+	return address
+}
+
+// RequestAttrs identifies the request in log entries.
+func RequestAttrs(ctx context.Context) []slog.Attr {
+	return []slog.Attr{slog.String("request_id", requestID(ctx)), slog.String("client_ip", ClientIP(ctx))}
 }
 
 // withRequestID always creates the identifier, because one sent by the client
@@ -57,6 +76,7 @@ func withRequestID(next http.Handler) http.Handler {
 func withLogging(logger *slog.Logger, trustedProxies []netip.Prefix, writeTimeout time.Duration, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
+		r = r.WithContext(context.WithValue(r.Context(), clientIPKey, clientIP(r, trustedProxies)))
 		rw := &responseWriter{ResponseWriter: w, head: r.Method == http.MethodHead, timeout: writeTimeout}
 		returned := false
 		defer func() {
@@ -82,7 +102,7 @@ func withLogging(logger *slog.Logger, trustedProxies []netip.Prefix, writeTimeou
 				slog.String("route", r.Pattern),
 				slog.Int64("bytes", rw.bytes),
 				slog.Float64("duration_ms", float64(time.Since(start).Microseconds())/1000),
-				slog.String("client_ip", clientIP(r, trustedProxies)),
+				slog.String("client_ip", ClientIP(r.Context())),
 			)
 		}()
 		next.ServeHTTP(rw, r)
@@ -164,7 +184,7 @@ func withRecovery(logger *slog.Logger, next http.Handler) http.Handler {
 			for _, name := range []string{"Content-Disposition", "Content-Encoding", "Content-Length", "ETag", "Last-Modified"} {
 				w.Header().Del(name)
 			}
-			WriteError(w, r, http.StatusInternalServerError, "internal_error", "Something went wrong. The server log has the details.")
+			writeInternalError(w, r)
 		}()
 		next.ServeHTTP(w, r)
 	})
@@ -183,10 +203,14 @@ func withSecurityHeaders(next http.Handler) http.Handler {
 	})
 }
 
-func withBodyLimit(next http.Handler) http.Handler {
+func writeBodyTooLarge(w http.ResponseWriter, r *http.Request) {
+	WriteError(w, r, http.StatusRequestEntityTooLarge, "body_too_large", "The request is too large.")
+}
+
+func withBodyLimit(limit int64, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.ContentLength > maxBodySize {
-			WriteError(w, r, http.StatusRequestEntityTooLarge, "body_too_large", "The request is too large.")
+		if r.ContentLength > limit {
+			writeBodyTooLarge(w, r)
 			return
 		}
 		// MaxBytesReader closes the connection after an oversized body, but only
@@ -195,7 +219,7 @@ func withBodyLimit(next http.Handler) http.Handler {
 		if rw, ok := w.(*responseWriter); ok {
 			original = rw.ResponseWriter
 		}
-		r.Body = http.MaxBytesReader(original, r.Body, maxBodySize)
+		r.Body = http.MaxBytesReader(original, r.Body, limit)
 		next.ServeHTTP(w, r)
 	})
 }

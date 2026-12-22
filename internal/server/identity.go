@@ -1,0 +1,84 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+)
+
+// Role is what a user may do in general. Access to each connection is separate.
+type Role string
+
+// The values are the ones stored in the metadata database.
+const (
+	RoleAdministrator Role = "administrator"
+	RoleEditor        Role = "editor"
+	RoleViewer        Role = "viewer"
+)
+
+// Valid reports whether r is one of the roles.
+func (r Role) Valid() bool {
+	return r == RoleAdministrator || r == RoleEditor || r == RoleViewer
+}
+
+// User is the person who sent a request.
+type User struct {
+	ID    string
+	Email string
+	Name  string
+	Role  Role
+}
+
+// ErrNotSignedIn is what Options.Authenticate returns for a request without a
+// valid session. Any other error means that the session could not be checked.
+var ErrNotSignedIn = errors.New("not signed in")
+
+// CurrentUser returns the user who sent the request. It panics on a Public
+// route, where nobody is identified: failing is safer than acting as nobody.
+func CurrentUser(ctx context.Context) User {
+	user, ok := ctx.Value(userKey).(User)
+	if !ok {
+		panic("server.CurrentUser: the route is public")
+	}
+	return user
+}
+
+// permits reports whether a signed-in user with this role satisfies the policy.
+func (a Access) permits(role Role) bool {
+	switch a {
+	case Public, SignedIn:
+		return role.Valid()
+	case Editor:
+		return role == RoleEditor || role == RoleAdministrator
+	case Administrator:
+		return role == RoleAdministrator
+	default:
+		return false
+	}
+}
+
+// authorize enforces a route's policy.
+func (o Options) authorize(access Access, next http.Handler) http.Handler {
+	if access == Public {
+		return next
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user, err := User{}, ErrNotSignedIn
+		if o.Authenticate != nil {
+			user, err = o.Authenticate(r)
+		}
+		switch {
+		case errors.Is(err, ErrNotSignedIn):
+			WriteError(w, r, http.StatusUnauthorized, "sign_in_required", "Sign in to continue.")
+		case err != nil:
+			WriteFailure(w, r, o.Logger, err)
+		case !access.permits(user.Role):
+			o.Logger.LogAttrs(r.Context(), slog.LevelWarn, "access denied", append(RequestAttrs(r.Context()),
+				slog.String("user_id", user.ID), slog.String("route", r.Pattern))...)
+			WriteError(w, r, http.StatusForbidden, "forbidden", "Your role does not allow this.")
+		default:
+			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userKey, user)))
+		}
+	})
+}

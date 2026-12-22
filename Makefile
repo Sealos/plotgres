@@ -15,6 +15,7 @@ unexport PLOTGRES_ENCRYPTION_KEY_FILE
 export PLOTGRES_DEV_DB_PORT ?= 54329
 export PLOTGRES_DEV_PORT ?= 8080
 export PLOTGRES_DEV_WEB_PORT ?= 5173
+export PLOTGRES_PUBLIC_URL ?= http://localhost:$(PLOTGRES_DEV_WEB_PORT)
 COMPOSE := docker compose --project-name $(DOCKER_PREFIX) --file compose.dev.yaml
 
 # Use the host's Go if there is one, otherwise the official image. GO_DB can

@@ -10,8 +10,10 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"sync/atomic"
 	"syscall"
 
+	"github.com/Sealos/plotgres/internal/auth"
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
@@ -58,12 +60,17 @@ func serve(ctx context.Context, getenv func(string) string, logs io.Writer) erro
 	}
 	defer metadata.Close()
 
+	authentication := auth.New(metadata.Pool(), logger, cfg.PublicOrigin)
+	var started atomic.Bool
 	srv, err := server.New(server.Options{
 		Logger:         logger,
 		TrustedProxies: cfg.TrustedProxies,
+		PublicOrigin:   cfg.PublicOrigin,
+		Authenticate:   authentication.Authenticate,
 		Ready:          metadata.Ping,
-		Started:        metadata.Migrated,
+		Started:        started.Load,
 		WebApp:         web.Files(),
+		Routes:         authentication.Routes(),
 	})
 	if err != nil {
 		return err
@@ -73,29 +80,41 @@ func serve(ctx context.Context, getenv func(string) string, logs io.Writer) erro
 		return fmt.Errorf("listen: %w", err)
 	}
 	logger.Info("listening", "address", listener.Addr().String())
-	return serveWhileMigrating(ctx, metadata, srv, listener, logger)
+	return serveWhileStarting(ctx, srv, listener, func(ctx context.Context) error {
+		if err := metadata.Migrate(ctx, logger); err != nil {
+			return err
+		}
+		if err := authentication.PrepareSetup(ctx); err != nil {
+			return err
+		}
+		started.Store(true)
+		return nil
+	}, authentication.CleanUp)
 }
 
-// serveWhileMigrating answers health checks during long migrations, so that an
-// orchestrator does not kill the server halfway. A failed migration ends it.
-func serveWhileMigrating(ctx context.Context, metadata *store.Store, srv *server.Server, listener net.Listener, logger *slog.Logger) error {
+// serveWhileStarting answers health checks during long migrations, so that an
+// orchestrator does not kill the server halfway. A failed start ends it. After a
+// successful one, background runs until the server stops.
+func serveWhileStarting(ctx context.Context, srv *server.Server, listener net.Listener,
+	start func(context.Context) error, background func(context.Context)) error {
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 
-	migration := make(chan error, 1)
+	startup := make(chan error, 1)
 	go func() {
-		err := metadata.Migrate(ctx, logger)
+		err := start(ctx)
 		if ctx.Err() != nil {
-			// The server is stopping anyway, which is not a failure of the migration.
+			// The server is stopping anyway, which is not a failure of the start.
 			err = nil
 		}
 		if err != nil {
 			stop()
 		}
-		migration <- err
+		startup <- err
+		background(ctx)
 	}()
 
 	served := srv.Serve(ctx, listener)
 	stop()
-	return errors.Join(<-migration, served)
+	return errors.Join(<-startup, served)
 }

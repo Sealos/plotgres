@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 )
 
@@ -26,7 +27,8 @@ func (a Access) valid() bool { return a >= Public && a <= Administrator }
 
 // Route is the only way to expose a handler.
 type Route struct {
-	// Method is an HTTP method, or empty for every method. GET includes HEAD.
+	// Method is an HTTP method. GET includes HEAD and must not change anything:
+	// only other methods are protected against requests from other sites.
 	Method string
 	// Path uses the net/http pattern syntax, without a method or host.
 	Path    string
@@ -48,9 +50,16 @@ func (r Route) validate() error {
 	return nil
 }
 
-func newMux(routes []Route) (*http.ServeMux, error) {
+// newMux serves routes, and fallbacks for the requests that match none of them.
+// Fallbacks accept every method, because they only report errors or send files.
+func newMux(options Options, routes, fallbacks []Route) (*http.ServeMux, error) {
 	var errs []error
 	for _, route := range routes {
+		if route.Method == "" {
+			errs = append(errs, fmt.Errorf("route %q does not name a method", route.pattern()))
+		}
+	}
+	for _, route := range slices.Concat(routes, fallbacks) {
 		errs = append(errs, route.validate())
 	}
 	if err := errors.Join(errs...); err != nil {
@@ -58,18 +67,17 @@ func newMux(routes []Route) (*http.ServeMux, error) {
 	}
 	mux := http.NewServeMux()
 	for _, route := range routes {
-		mux.Handle(route.pattern(), authorize(route.Access, route.Handler))
+		handler := route.Handler
+		if changesState(route.Method) {
+			handler = requireJSON(handler)
+			if route.Access == Public {
+				handler = withBodyLimit(maxPublicBodySize, handler)
+			}
+		}
+		mux.Handle(route.pattern(), options.authorize(route.Access, handler))
+	}
+	for _, route := range fallbacks {
+		mux.Handle(route.pattern(), options.authorize(route.Access, route.Handler))
 	}
 	return mux, nil
-}
-
-// authorize enforces a route's policy. There are no sessions yet, so nobody
-// can satisfy any policy but Public.
-func authorize(access Access, next http.Handler) http.Handler {
-	if access == Public {
-		return next
-	}
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		WriteError(w, r, http.StatusUnauthorized, "sign_in_required", "Sign in to continue.")
-	})
 }
