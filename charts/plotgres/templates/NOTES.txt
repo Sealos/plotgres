@@ -1,0 +1,31 @@
+{{- $name := include "plotgres.fullname" . -}}
+{{- $namespace := .Release.Namespace -}}
+Plotgres {{ .Values.image.tag | default .Chart.AppVersion }} is starting. Wait until it is ready:
+
+  kubectl --namespace {{ $namespace }} rollout status deployment/{{ $name }}
+
+The first time, it asks for a token to create the administrator. The newest one is in the log:
+
+  kubectl --namespace {{ $namespace }} logs --selector app.kubernetes.io/name={{ include "plotgres.name" . }},app.kubernetes.io/instance={{ .Release.Name }} --container plotgres --tail=-1 | grep setup_token | sort | tail -n 1
+
+{{ if .Values.settings.publicUrl -}}
+Open {{ .Values.settings.publicUrl }}
+{{- else if and .Values.ingress.enabled .Values.ingress.tls -}}
+Open https://{{ first .Values.ingress.hosts }}
+{{- else -}}
+Open it at the https:// address of your ingress or load balancer. Signing in over plain http:// works only if settings.publicUrl is set to that address.
+{{- end }}
+{{- if not (or .Values.ingress.enabled .Values.httpRoute.enabled (eq .Values.service.type "LoadBalancer")) }}
+
+To reach it from this computer, set settings.publicUrl to http://localhost:8080 and run:
+
+  kubectl --namespace {{ $namespace }} port-forward service/{{ $name }} 8080:{{ .Values.service.port }}
+{{- end }}
+{{- if and (or .Values.ingress.enabled .Values.httpRoute.enabled) (not .Values.settings.trustedProxies) }}
+
+WARNING: settings.trustedProxies is empty. Plotgres then sees every visitor with the address of the ingress, and one attacker can block sign-in for everyone. Set it to the addresses of the ingress pods.
+{{- end }}
+{{- if .Values.encryptionKey.value }}
+
+Keep a copy of the encryption key outside the cluster. Uninstalling the chart deletes its Secret.
+{{- end }}

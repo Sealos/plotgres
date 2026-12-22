@@ -1,0 +1,52 @@
+{{- define "plotgres.name" -}}
+{{- .Values.nameOverride | default .Chart.Name | trunc 63 | trimSuffix "-" }}
+{{- end }}
+
+{{- define "plotgres.fullname" -}}
+{{- $name := include "plotgres.name" . }}
+{{- if .Values.fullnameOverride }}
+{{- .Values.fullnameOverride | trunc 63 | trimSuffix "-" }}
+{{- else if contains $name .Release.Name }}
+{{- .Release.Name | trunc 63 | trimSuffix "-" }}
+{{- else }}
+{{- printf "%s-%s" .Release.Name $name | trunc 63 | trimSuffix "-" }}
+{{- end }}
+{{- end }}
+
+{{- define "plotgres.selectorLabels" -}}
+app.kubernetes.io/name: {{ include "plotgres.name" . }}
+app.kubernetes.io/instance: {{ .Release.Name }}
+{{- end }}
+
+{{/* The labels of the chart come last, so that commonLabels cannot break the selector. */}}
+{{- define "plotgres.labels" -}}
+{{- with omit .Values.commonLabels "app.kubernetes.io/name" "app.kubernetes.io/instance" "app.kubernetes.io/version" "app.kubernetes.io/managed-by" "helm.sh/chart" }}
+{{ toYaml . }}
+{{- end }}
+helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
+app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
+app.kubernetes.io/managed-by: {{ .Release.Service }}
+{{ include "plotgres.selectorLabels" . }}
+{{- end }}
+
+{{/* Its own name, so that it cannot be confused with a Secret that the user created. */}}
+{{- define "plotgres.secretName" -}}
+{{- include "plotgres.fullname" . | trunc 56 | trimSuffix "-" }}-values
+{{- end }}
+
+{{- define "plotgres.serviceAccountName" -}}
+{{- if .Values.serviceAccount.create }}
+{{- .Values.serviceAccount.name | default (include "plotgres.fullname" .) }}
+{{- else }}
+{{- .Values.serviceAccount.name | default "default" }}
+{{- end }}
+{{- end }}
+
+{{- define "plotgres.image" -}}
+{{- .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}
+{{- with .Values.image.digest }}@{{ . }}{{ end }}
+{{- end }}
+
+{{- define "plotgres.port" -}}
+{{- .Values.settings.listenAddress | default ":8080" | regexFind "[0-9]+$" }}
+{{- end }}

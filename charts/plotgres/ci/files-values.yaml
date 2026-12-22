@@ -1,0 +1,22 @@
+# Keys from mounted files, and an account that exists already.
+database:
+  existingSecret:
+    name: database
+    key: uri
+encryptionKey:
+  file: /run/secrets/plotgres/key
+previousEncryptionKeys:
+  file: /run/secrets/plotgres/previous
+extraVolumes:
+  - name: keys
+    secret: { secretName: keys }
+extraVolumeMounts:
+  - name: keys
+    mountPath: /run/secrets/plotgres
+    readOnly: true
+serviceAccount:
+  create: false
+podDisruptionBudget:
+  enabled: true
+networkPolicy:
+  enabled: true

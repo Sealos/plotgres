@@ -1,0 +1,130 @@
+# Every setting of Plotgres and every optional object.
+database:
+  host: postgres.example.com
+  port: 5433
+  name: plot/gres
+  user: plot gres@example
+  sslMode: verify-full
+  sslRootCert: /etc/plotgres/database-ca/ca.crt
+  passwordSecret:
+    name: database
+    key: password
+encryptionKey:
+  existingSecret:
+    name: keys
+    key: current
+previousEncryptionKeys:
+  existingSecret:
+    name: keys
+    key: previous
+settings:
+  publicUrl: https://plotgres.example.com
+  trustedProxies: [10.0.0.0/8, "fd00::/8"]
+  allowedHosts: [db.example.com, 10.1.0.0/16]
+  exportMaxRows: 2000000
+  exportMaxMegabytes: 500
+  logLevel: debug
+  listenAddress: ":9000"
+extraEnv:
+  - name: GOMEMLIMIT
+    value: 200MiB
+  - name: FROM_SECRET
+    valueFrom:
+      secretKeyRef: { name: keys, key: other, optional: true }
+  - name: FROM_CONFIG_MAP
+    valueFrom:
+      configMapKeyRef: { name: config, key: other, optional: true }
+extraEnvFrom:
+  - secretRef: { name: more, optional: true }
+  - configMapRef: { name: more, optional: true }
+    prefix: MORE_
+image:
+  tag: "1.2.3"
+  digest: sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+  pullPolicy: Always
+imagePullSecrets:
+  - name: registry
+replicaCount: 3
+extraVolumes:
+  - name: database-ca
+    configMap: { name: database-ca }
+extraVolumeMounts:
+  - name: database-ca
+    mountPath: /etc/plotgres/database-ca
+    readOnly: true
+initContainers:
+  - name: wait
+    image: busybox
+    command: ["true"]
+extraContainers:
+  - name: proxy
+    image: busybox
+    command: [sleep, infinity]
+nodeSelector:
+  kubernetes.io/os: linux
+tolerations:
+  - { key: dedicated, operator: Exists, effect: NoSchedule }
+affinity:
+  podAntiAffinity:
+    preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 1
+        podAffinityTerm:
+          topologyKey: kubernetes.io/hostname
+          labelSelector:
+            matchLabels: { app.kubernetes.io/name: plotgres }
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: topology.kubernetes.io/zone
+    whenUnsatisfiable: ScheduleAnyway
+priorityClassName: system-cluster-critical
+service:
+  type: LoadBalancer
+  port: 8080
+  nodePort: 30123
+  externalTrafficPolicy: Local
+  annotations: { example.com/service: "true" }
+ingress:
+  enabled: true
+  className: nginx
+  annotations: { example.com/ingress: "true" }
+  hosts: [plotgres.example.com, "*.plotgres.example.com"]
+  tls:
+    - secretName: plotgres-tls
+      hosts: [plotgres.example.com]
+httpRoute:
+  enabled: true
+  annotations: { example.com/route: "true" }
+  parentRefs:
+    - name: gateway
+      namespace: gateways
+  hostnames: [plotgres.example.com]
+  timeouts: { request: 10m }
+networkPolicy:
+  enabled: true
+  ingressFrom:
+    - namespaceSelector:
+        matchLabels: { kubernetes.io/metadata.name: ingress }
+  egress:
+    - to: [{ ipBlock: { cidr: 10.0.0.0/8 } }]
+      ports: [{ port: 5432 }]
+serviceAccount:
+  annotations: { example.com/account: "true" }
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 50%
+extraObjects:
+  - apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: "{{ .Release.Name }}-extra"
+    data: { key: value }
+  - |
+    apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: {{ include "plotgres.fullname" . }}-text
+commonLabels:
+  example.com/team: data
+deploymentAnnotations: { example.com/deployment: "true" }
+podAnnotations: { example.com/pod: "true" }
+podLabels: { example.com/pod: "true" }

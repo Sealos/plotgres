@@ -24,6 +24,8 @@ This starts PostgreSQL, the server and the web app. Open http://localhost:5173. 
 | `make e2e-up` | Runs Plotgres with sample data and accounts. See [end-to-end tests](#end-to-end-tests) |
 | `make e2e` | Runs the browser tests in a new environment |
 | `make smoke-test` | Builds the container image and tests it against a fresh PostgreSQL |
+| `make lint-chart` | Checks the Helm chart without a cluster. Needs Helm |
+| `make test-chart` | Installs the chart with a new image into a new kind cluster, and deletes the cluster. Needs Helm, kubectl and kind |
 | `make db-down` | Stops the development PostgreSQL and keeps its data |
 | `make clean` | Removes build output and every development container, volume and cache |
 
@@ -54,6 +56,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/query` | Runs SQL on data servers: pools, limits, streaming, cancellation and the check of the role |
 | `internal/testdb` | A database for each integration test |
 | `e2e` | End-to-end tests and the sample database |
+| `charts/plotgres` | Helm chart |
 | `web` | React app, and the Go package that embeds its build |
 | `web/src/ui` | Core components: buttons, fields, dialogs, menus, states |
 | `web/src/shell` | Navigation, user menu and page header |
@@ -77,6 +80,8 @@ Each product area gets its own package under `internal`, for example `internal/c
 | `PLOTGRES_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 
 Hold secrets in `config.Secret`, which prints as `[redacted]`.
+
+A new setting also needs a value in the Helm chart, or `make test-unit` fails: add it to `templates/_env.tpl` (twice: where it is set, and in the list below it), `values.yaml`, `values.schema.json` and `ci/full-values.yaml` in `charts/plotgres`, and to [kubernetes.md](kubernetes.md).
 
 ## Add a route
 
@@ -237,10 +242,10 @@ Pull requests are squashed, and their title becomes the commit on `master`. It s
 | `feat!: require PostgreSQL 15` | Major, or minor before version 1.0. Explain what to do in the pull request. |
 | `docs:`, `refactor:`, `test:`, `build:`, `ci:`, `chore:`, `perf:` | `perf` is a patch, the others have none |
 
-Write titles for the people who read the changelog. After each merge, release-please updates a pull request that contains the next version and its changelog. Merging that pull request creates the git tag and the GitHub release, and CI publishes the images. Its checks wait until a maintainer approves them on GitHub, because a workflow created it.
+Write titles for the people who read the changelog. After each merge, release-please updates a pull request that contains the next version and its changelog. It also sets the version of the Helm chart, which is always that of Plotgres. Merging that pull request creates the git tag and the GitHub release, and CI publishes the images and then the chart, to `oci://ghcr.io/sealos/charts/plotgres`. Its checks wait until a maintainer approves them on GitHub, because a workflow created it.
 
-Published versions never change. GitHub locks the tag and the files of a release, though not its notes, and CI refuses to replace an image that has a version number. To correct a release, publish the next one. Only `latest`, `edge` and tags such as `1.2` move, always forward. To pin an image for good, use its digest.
+Published versions never change. GitHub locks the tag and the files of a release, though not its notes, and CI refuses to replace an image or chart that has a version number. To correct a release, publish the next one. Only `latest`, `edge` and tags such as `1.2` move, always forward. To pin an image for good, use its digest.
 
-If a version has no images, start CI for its tag: `gh workflow run ci.yml --ref v1.2.3`.
+If a version has no images or no chart, start CI for its tag: `gh workflow run ci.yml --ref v1.2.3`.
 
 The repository needs these settings: releases are immutable, GitHub Actions may create pull requests, and squash commits take the title of the pull request. Without the second there is no release pull request; without the third, a pull request with a single commit takes the title of that commit and can be missing from the changelog.
