@@ -30,6 +30,14 @@ test("an administrator gives access, and it applies at once", async ({ page, lib
   await page.getByRole("button", { name: "Give access" }).click();
   await expect(page.getByLabel(`Access of ${person.name}`, { exact: true })).toHaveValue("explore");
   await screenshot(page, "connection-access");
+  // Choosing changes nothing yet.
+  await page.getByLabel(`Access of ${person.name}`, { exact: true }).selectOption("SQL");
+  await page.getByLabel(`Access of ${person.name}`, { exact: true }).selectOption("View");
+  await page.getByRole("button", { name: `Change the access of ${person.name}` }).click();
+  await expect(page.getByText(`${person.name} now has the access View.`).first()).toBeVisible();
+  await page.getByLabel(`Access of ${person.name}`, { exact: true }).selectOption("Explore");
+  await page.getByRole("button", { name: `Change the access of ${person.name}` }).click();
+  await expect(page.getByRole("button", { name: `Change the access of ${person.name}` })).toBeHidden();
 
   const context = await browser.newContext({ storageState: signedOut });
   await signIn(context.request, person);

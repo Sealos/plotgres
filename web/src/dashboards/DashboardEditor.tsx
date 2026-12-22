@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, useMemo, useState } from "react";
 import { GridLayout, type Layout, useContainerWidth } from "react-grid-layout";
 import "react-grid-layout/css/styles.css";
 
@@ -18,7 +18,7 @@ import { arrange, type Direction, freePlace, moveStep, withPlaces } from "./layo
 import { TextDialog } from "./TextDialog";
 import type { CardJob, CardRun } from "./useCardRuns";
 
-interface DashboardEditorProps {
+export interface DashboardEditorProps {
   dashboard: Dashboard;
   runs: ReadonlyMap<string, CardRun>;
   onRun: (jobs: readonly CardJob[]) => void;
@@ -49,6 +49,9 @@ const toItem = ({ key, place: { x, y, width, height } }: EditedCard) => ({
   minH: Math.min(2, height),
 });
 
+/** Counts for the whole page, because the answers of cards outlive one editor. */
+let addedCards = 0;
+
 /** Arranges the cards of a dashboard. Nothing is saved until the person says so. */
 export function DashboardEditor({ dashboard, runs, onRun, onSaved, onClose }: DashboardEditorProps) {
   const { api } = useSession();
@@ -61,13 +64,23 @@ export function DashboardEditor({ dashboard, runs, onRun, onSaved, onClose }: Da
   const [writing, setWriting] = useState<EditedCard | "new">();
   const [saving, setSaving] = useState(false);
   const [moved, setMoved] = useState("");
-  const added = useRef(0);
   const { width, containerRef, mounted } = useContainerWidth({ measureBeforeMount: true });
 
   const changed = details !== before.details || cards !== before.cards;
   const { dialog: leaving, leave } = useUnsavedChanges(changed);
   const layout = useMemo(() => cards.map(toItem), [cards]);
   const close = () => { setDialog(undefined); };
+
+  const openUnlessSaving = (what: "details" | "question" | "text") => {
+    if (saving) {
+      return;
+    }
+    if (what === "text") {
+      setWriting("new");
+    } else {
+      setDialog(what);
+    }
+  };
 
   const place = (next: Layout) => {
     setCards((current) =>
@@ -79,8 +92,8 @@ export function DashboardEditor({ dashboard, runs, onRun, onSaved, onClose }: Da
   };
 
   function add(make: (key: string) => EditedCard) {
-    added.current += 1;
-    const card = make(`new-${String(added.current)}`);
+    addedCards += 1;
+    const card = make(`new-${String(addedCards)}`);
     setCards((current) => arrange([...current, card]));
     // It is at the end, where it can be out of sight.
     window.requestAnimationFrame(() => {
@@ -184,9 +197,9 @@ export function DashboardEditor({ dashboard, runs, onRun, onSaved, onClose }: Da
         {...(details.description === "" ? {} : { description: details.description })}
         actions={
           <>
-            <Button icon="plus" onClick={() => { setDialog("question"); }}>Add question</Button>
-            <Button icon="plus" onClick={() => { setWriting("new"); }}>Add text</Button>
-            <Button onClick={() => { setDialog("details"); }}>Name and refresh</Button>
+            <Button icon="plus" aria-disabled={saving} onClick={() => { openUnlessSaving("question"); }}>Add question</Button>
+            <Button icon="plus" aria-disabled={saving} onClick={() => { openUnlessSaving("text"); }}>Add text</Button>
+            <Button aria-disabled={saving} onClick={() => { openUnlessSaving("details"); }}>Name and refresh</Button>
             <Button variant="quiet" onClick={() => { void onClose(); }}>Cancel</Button>
             <Button variant="primary" pending={saving} onClick={() => { void save(); }}>Save</Button>
           </>
@@ -203,7 +216,8 @@ export function DashboardEditor({ dashboard, runs, onRun, onSaved, onClose }: Da
         </p>
       )}
       <div className="visually-hidden" role="status">{moved}</div>
-      <div className={styles.scroller}>
+      {/* What would change while it is saved would be lost. */}
+      <div className={styles.scroller} inert={saving}>
         <div ref={containerRef} className={styles.canvas}>
           {mounted && (
             <GridLayout
@@ -216,7 +230,7 @@ export function DashboardEditor({ dashboard, runs, onRun, onSaved, onClose }: Da
               onLayoutChange={place}
             >
               {cards.map((card) => (
-                <div key={card.key} data-card={card.key} className={styles.item}>
+                <div key={card.key} data-card={card.key} role="group" aria-label={nameOf(card)} className={styles.item}>
                   <CardFrame
                     card={card}
                     run={runs.get(card.key)}

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -116,6 +116,19 @@ describe("the session", () => {
     // What failed meanwhile is loaded again.
     expect(await screen.findByText("No dashboards yet")).toBeDefined();
     expect(dialog.hasAttribute("open")).toBe(false);
+  });
+
+  it("follows another tab in which someone else signed in", async () => {
+    serve({ signedIn: true });
+    sessionStorage.setItem("plotgres.draft.1.new", "{}");
+    renderAt("/questions");
+    await screen.findByRole("heading", { name: "Questions" });
+    const before = fetch;
+    vi.stubGlobal("fetch", vi.fn((path: string, options?: RequestInit) =>
+      path === "/api/account" ? Promise.resolve(Response.json({ ...ada, id: "2", name: "Bo" })) : before(path, options)));
+    act(() => { window.dispatchEvent(new Event("focus")); });
+    expect(await screen.findByRole("button", { name: /^Account: ?Bo/ })).toBeDefined();
+    expect(sessionStorage.length).toBe(0);
   });
 
   it("shows a page for unknown addresses", async () => {

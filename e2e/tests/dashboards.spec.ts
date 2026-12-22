@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import { expect, screenshot, test } from "../fixtures.ts";
+import { expect, screenshot, signIn, test } from "../fixtures.ts";
 import { chart, unique } from "../library.ts";
 
 const card = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
@@ -37,8 +37,7 @@ test.describe("as an editor", () => {
     await expect.poll(async () => (await boxOf(page, "First")).y - (await boxOf(page, "Note")).y).toBeGreaterThan(50);
 
     const before = await boxOf(page, "Note");
-    // The handles are in the order of the cards, and this one was added last.
-    await page.getByRole("slider", { name: "Resize southeast" }).last().focus();
+    await page.getByRole("group", { name: "Note" }).getByRole("slider").focus();
     await page.keyboard.press("ArrowRight");
     await expect.poll(async () => (await boxOf(page, "Note")).width).toBeGreaterThan(before.width + 20);
 
@@ -83,6 +82,30 @@ test.describe("as an editor", () => {
     await dialog.getByRole("button", { name: "Discard changes" }).click();
     await expect(card(page, "Note")).toBeVisible();
   });
+});
+
+test("signing in again while editing keeps the changes, even if someone else saved", async ({ page, library, browserErrors }) => {
+  browserErrors.expect(/status of 4(01|09)/);
+  const person = await library.user("editor");
+  await signIn(page.context().request, person);
+  const dashboard = await library.dashboard([{ body: "A text", title: "Note" }]);
+  await page.goto(`/dashboards/${dashboard.id}/edit`);
+  await page.getByRole("button", { name: "More for Note" }).click();
+  await page.getByRole("menuitem", { name: "Edit text" }).click();
+  await page.getByLabel("Text", { exact: true }).fill("My text");
+  await page.getByRole("button", { name: "Apply" }).click();
+
+  await library.send("PUT", `/api/dashboards/${dashboard.id}`, { name: "Theirs", description: "", version: 1, cards: [] });
+  await page.context().clearCookies();
+  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByLabel("Password", { exact: true }).fill(person.password);
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(page.getByText("My text")).toBeVisible();
+  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Replace theirs with mine" }).click();
+  await expect(page.getByRole("heading", { name: dashboard.name })).toBeVisible();
+  await expect(page.getByText("My text")).toBeVisible();
 });
 
 test.describe("as a viewer", () => {

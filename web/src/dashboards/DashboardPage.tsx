@@ -11,6 +11,7 @@ import { useSession } from "../session/session";
 import { PageHeader } from "../shell/AppShell";
 import { Button, EmptyState, IconButton, LoadingState, Menu, MenuItem } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
+import type { DashboardEditorProps } from "./DashboardEditor";
 import styles from "./DashboardPage.module.css";
 import { DashboardView } from "./DashboardView";
 import { type CardJob, useCardRuns } from "./useCardRuns";
@@ -35,6 +36,26 @@ export function DashboardPage() {
     >
       {(data) => <OpenDashboard key={data.id} dashboard={data} resource={dashboard} editing={mode === "edit"} />}
     </ResourceView>
+  );
+}
+
+/**
+ * Keeps the dashboard as it was when editing began. It can be loaded again meanwhile, for
+ * example after signing in again, and a newer version must not replace what is edited:
+ * saving then finds the conflict.
+ */
+function EditingSession({ dashboard, onSaved, ...props }: DashboardEditorProps) {
+  const [base, setBase] = useState({ dashboard, round: 0 });
+  return (
+    <DashboardEditor
+      {...props}
+      key={base.round}
+      dashboard={base.dashboard}
+      onSaved={(saved) => {
+        setBase(({ round }) => ({ dashboard: saved, round: round + 1 }));
+        onSaved(saved);
+      }}
+    />
   );
 }
 
@@ -79,14 +100,7 @@ function OpenDashboard({
     }
     return (
       <Suspense fallback={<LoadingState>Loading the editor</LoadingState>}>
-        <DashboardEditor
-          key={dashboard.version}
-          dashboard={dashboard}
-          runs={runs}
-          onRun={start}
-          onSaved={resource.replace}
-          onClose={() => navigate(path)}
-        />
+        <EditingSession dashboard={dashboard} runs={runs} onRun={start} onSaved={resource.replace} onClose={() => navigate(path)} />
       </Suspense>
     );
   }

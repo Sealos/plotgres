@@ -146,6 +146,8 @@ export function SqlQuestion({ connections, question, connectionId, onCreated }: 
       const { code, status } = toApiError(error);
       if (code === "version_conflict") {
         setDialog(undefined);
+        // Also what was just written in the dialog, for people who go on editing.
+        change({ name: next.name, description: next.description, showAs: next.showAs, chart: next.chart });
         setConflict(next);
       } else {
         const advice = status === 404 ? ' "Save as a new question" keeps your work.' : "";

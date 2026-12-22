@@ -3,6 +3,8 @@ package query
 import (
 	"context"
 	"crypto/rand"
+	"errors"
+	"fmt"
 
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -14,7 +16,8 @@ import (
 // was idle turns out to be dead.
 //
 // The session counts within the limits of the connection. Its statement timeout
-// bounds the whole call. The error is one of those of Execute.
+// applies to each statement, whatever the role has, and the whole call can take a
+// little longer. The error is one of those of Execute.
 func (m *Manager) Borrow(ctx context.Context, c Connection, use func(context.Context, *pgconn.PgConn) error) error {
 	if err := c.validate(); err != nil {
 		return err
@@ -53,7 +56,7 @@ func (m *Manager) lend(ctx context.Context, c Connection, session *conn, use fun
 	usable := false
 	// Also after a panic in use.
 	defer func() { m.pools.put(session, usable) }()
-	limited, stop := context.WithTimeoutCause(ctx, c.StatementTimeout, errDeadline)
+	limited, stop := context.WithTimeoutCause(ctx, c.StatementTimeout+deadlineGrace, errDeadline)
 	defer stop()
 	settle := abandonLater(limited, session.pg)
 	settled := false
@@ -66,8 +69,15 @@ func (m *Manager) lend(ctx context.Context, c Connection, session *conn, use fun
 	session.input.statusBytes = 0
 	// An earlier query of this session can have left a lower limit.
 	session.pg.Frontend().SetMaxBodyLen(maxRowSize + messageOverhead)
-	if err = use(limited, session.pg); err != nil {
+	// The end of the call resets it with everything else.
+	if err = session.pg.Exec(limited, fmt.Sprintf("SET statement_timeout = %d", c.StatementTimeout.Milliseconds())).Close(); err == nil {
+		err = use(limited, session.pg)
+	}
+	if err != nil {
 		err = classify(limited, err)
+		if sql := new(SQLError); errors.As(err, &sql) && sql.SQLState == queryCanceled {
+			sql.timedOut = true // Nobody else knows of these statements.
+		}
 	}
 	dead = session.pg.IsClosed()
 	usable = session.reset()

@@ -30,6 +30,8 @@ export function useSchema(connectionId: string | undefined) {
     } catch (failure) {
       if (!isAborted(failure, controller.signal)) {
         setRefresh({ path, pending: false, error: describeError(failure) });
+      } else if (running.current === controller) {
+        setRefresh(undefined); // Another connection was chosen, and nothing replaced this.
       }
     }
   }

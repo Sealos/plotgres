@@ -56,6 +56,12 @@ func TestSchemaFailures(t *testing.T) {
 	a := newAPI(t)
 	editor := a.person("Editor", server.RoleEditor)
 
+	// The limit of the connection counts, not one that the role has.
+	a.execData("ALTER ROLE " + a.reader + " SET statement_timeout = '1ms'")
+	impatient := a.connection()
+	a.grant(impatient, editor, access.Explore)
+	editor.send("GET", "/api/connections/"+impatient+"/schema", nil).want(http.StatusOK)
+
 	unreachable := a.connection("password", "wrong")
 	a.grant(unreachable, editor, access.Explore)
 	failed := editor.send("GET", "/api/connections/"+unreachable+"/schema", nil).want(http.StatusUnprocessableEntity)

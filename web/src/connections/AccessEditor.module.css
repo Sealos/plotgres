@@ -31,3 +31,12 @@
     justify-content: start;
   }
 }
+
+.access:focus {
+  outline: none;
+}
+
+.change {
+  display: inline-flex;
+  gap: var(--space-2);
+}

@@ -27,6 +27,14 @@ export function writeDraft(userId: string, name: string, value: unknown) {
   }
 }
 
+export function hasDrafts(): boolean {
+  try {
+    return Object.keys(sessionStorage).some((key) => key.startsWith(prefix));
+  } catch {
+    return false;
+  }
+}
+
 /** Forgets every draft, except those of one user. */
 export function clearDrafts(exceptUserId?: string) {
   try {

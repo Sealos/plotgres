@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef } from "react";
 import { useBlocker } from "react-router";
 
+import { addUnsavedPage } from "../session/unsaved";
 import { ConfirmDialog } from "../ui";
 
 /**
@@ -22,7 +23,11 @@ export function useUnsavedChanges(changed: boolean) {
     }
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); };
     window.addEventListener("beforeunload", warn);
-    return () => { window.removeEventListener("beforeunload", warn); };
+    const removeUnsavedPage = addUnsavedPage();
+    return () => {
+      removeUnsavedPage();
+      window.removeEventListener("beforeunload", warn);
+    };
   }, [changed]);
 
   return {

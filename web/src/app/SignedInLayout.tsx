@@ -5,9 +5,11 @@ import type { ConnectionSummary } from "../api/types";
 import { useResource } from "../api/useResource";
 import { DashboardDialog } from "../dashboards/DashboardDialog";
 import { ChangePasswordDialog } from "../session/ChangePasswordDialog";
+import { hasDrafts } from "../session/drafts";
 import { useSession } from "../session/session";
+import { hasUnsavedPage } from "../session/unsaved";
 import { AppShell, type CreateAction } from "../shell/AppShell";
-import { ErrorBoundary } from "../ui";
+import { ConfirmDialog, ErrorBoundary } from "../ui";
 import { ConnectionsContext } from "./connections";
 
 /** What a route can say about itself in `handle`. */
@@ -22,7 +24,7 @@ export function SignedInLayout() {
   const { pathname } = useLocation();
   const workspace = useMatches().some(({ handle }) => (handle as RouteHandle | undefined)?.layout === "workspace");
   const connections = useResource<{ connections: readonly ConnectionSummary[] }>("/api/connections");
-  const [dialog, setDialog] = useState<"password" | "dashboard">();
+  const [dialog, setDialog] = useState<"password" | "dashboard" | "sign-out">();
   const close = () => { setDialog(undefined); };
 
   // Screen readers and the keyboard follow to the new page, as if it had loaded.
@@ -54,7 +56,13 @@ export function SignedInLayout() {
         create={create}
         layout={workspace ? "workspace" : "page"}
         onChangePassword={() => { setDialog("password"); }}
-        onSignOut={() => { void signOut(); }}
+        onSignOut={() => {
+          if (hasUnsavedPage() || hasDrafts()) {
+            setDialog("sign-out");
+          } else {
+            void signOut();
+          }
+        }}
       >
         <ErrorBoundary title="This page cannot be shown" resetKey={pathname}>
           <Outlet />
@@ -62,6 +70,19 @@ export function SignedInLayout() {
       </AppShell>
       <ScrollRestoration />
       <ChangePasswordDialog open={dialog === "password"} onClose={close} />
+      <ConfirmDialog
+        open={dialog === "sign-out"}
+        danger
+        title="Sign out without saving?"
+        confirmLabel="Sign out"
+        onCancel={close}
+        onConfirm={() => {
+          close();
+          void signOut();
+        }}
+      >
+        <p>Something you wrote or changed in this tab is not saved. Signing out discards it.</p>
+      </ConfirmDialog>
       <DashboardDialog open={dialog === "dashboard"} onClose={close} />
     </ConnectionsContext>
   );

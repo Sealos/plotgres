@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { describeError } from "../api/failures";
 import type { AccessLevel, ConnectionDetails, Grant, UserAccount } from "../api/types";
@@ -27,6 +27,7 @@ export function AccessEditor({ connection }: { connection: ConnectionDetails }) 
   const users = useResource<{ users: readonly UserAccount[] }>("/api/users");
   const [chosen, setChosen] = useState("");
   const [pending, setPending] = useState(false);
+  const region = useRef<HTMLDivElement>(null);
 
   async function change(userId: string, name: string, access: AccessLevel | undefined) {
     setPending(true);
@@ -42,11 +43,13 @@ export function AccessEditor({ connection }: { connection: ConnectionDetails }) 
     } finally {
       setPending(false);
       grants.reload();
+      // The button that was pressed goes away with the change.
+      region.current?.focus();
     }
   }
 
   return (
-    <div className={styles.access}>
+    <div ref={region} tabIndex={-1} className={styles.access}>
       <p>
         Everyone has the default access <strong>{accessNames[connection.default_access]}</strong>, unless they are listed
         here. Viewers never get more than View, and administrators can always do everything.
@@ -101,19 +104,13 @@ export function AccessEditor({ connection }: { connection: ConnectionDetails }) 
                     { header: "Role", cell: ({ role }) => roleNames[role], wideOnly: true },
                     {
                       header: "Access",
-                      cell: ({ user_id, name, role, access }) => (
-                        <select
-                          aria-label={`Access of ${name}`}
-                          className={styles.level}
-                          value={access}
-                          disabled={pending}
-                          onChange={(event) => { void change(user_id, name, event.target.value as AccessLevel); }}
-                        >
-                          {/* A grant from before the user became a viewer can be higher. */}
-                          {accessLevels
-                            .filter(({ value }) => value === access || levelsFor(role).some((level) => level.value === value))
-                            .map(({ value }) => <option key={value} value={value}>{accessNames[value]}</option>)}
-                        </select>
+                      cell: (grant) => (
+                        <LevelField
+                          key={grant.access}
+                          grant={grant}
+                          pending={pending}
+                          onChange={(access) => { void change(grant.user_id, grant.name, access); }}
+                        />
                       ),
                     },
                     {
@@ -137,5 +134,38 @@ export function AccessEditor({ connection }: { connection: ConnectionDetails }) 
         }}
       </ResourceView>
     </div>
+  );
+}
+
+/** Nothing changes until it is applied: the arrow keys alone already choose another level. */
+function LevelField({
+  grant: { name, role, access },
+  pending,
+  onChange,
+}: {
+  grant: Grant;
+  pending: boolean;
+  onChange: (access: AccessLevel) => void;
+}) {
+  const [chosen, setChosen] = useState(access);
+  return (
+    <span className={styles.change}>
+      <select
+        aria-label={`Access of ${name}`}
+        className={styles.level}
+        value={chosen}
+        onChange={(event) => { setChosen(event.target.value as AccessLevel); }}
+      >
+        {/* A grant from before the user became a viewer can be higher. */}
+        {accessLevels
+          .filter(({ value }) => value === access || levelsFor(role).some((level) => level.value === value))
+          .map(({ value }) => <option key={value} value={value}>{accessNames[value]}</option>)}
+      </select>
+      {chosen !== access && (
+        <Button pending={pending} aria-label={`Change the access of ${name}`} onClick={() => { onChange(chosen); }}>
+          Change
+        </Button>
+      )}
+    </span>
   );
 }

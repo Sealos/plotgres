@@ -1,4 +1,5 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { flushSync } from "react-dom";
 import { useNavigate } from "react-router";
 
 import { createApiClient } from "../api/client";
@@ -45,7 +46,10 @@ export function SessionGate({ children }: { children: ReactNode }) {
     const options = { signal: controller.signal };
     const find = async (): Promise<Status> => {
       try {
-        return { state: "signed-in", user: await api.request<Account>("/api/account", options), renewals: 0, ended: false };
+        const user = await api.request<Account>("/api/account", options);
+        // Someone else may have signed in from another tab.
+        clearDrafts(user.id);
+        return { state: "signed-in", user, renewals: 0, ended: false };
       } catch (error) {
         controller.signal.throwIfAborted();
         if (toApiError(error).code !== "sign_in_required") {
@@ -82,13 +86,39 @@ export function SessionGate({ children }: { children: ReactNode }) {
       return;
     }
     clearDrafts();
-    setStatus({ state: "signed-out" });
+    // At once, so that no page with unsaved changes can stop the navigation.
+    flushSync(() => { setStatus({ state: "signed-out" }); });
     // The next person starts at the beginning, not where this one was.
     await navigate("/", { replace: true });
   }, [api, navigate, toast]);
 
   const user = status.state === "signed-in" ? status.user : undefined;
   const renewals = status.state === "signed-in" ? status.renewals : 0;
+  // All tabs share one session. Another tab may have signed out, or signed someone else
+  // in, and this one would then act as that person while it shows the page of another.
+  useEffect(() => {
+    if (user === undefined) {
+      return;
+    }
+    const check = () => {
+      api.request<Account>("/api/account").then(
+        (current) => {
+          if (current.id !== user.id) {
+            clearDrafts(current.id);
+          }
+          if (current.id !== user.id || current.role !== user.role || current.name !== user.name) {
+            setStatus((before) => (before.state === "signed-in" ? { ...before, user: current, ended: false } : before));
+          }
+        },
+        () => {
+          // An ended session was reported to the client. Anything else will show when it matters.
+        },
+      );
+    };
+    window.addEventListener("focus", check);
+    return () => { window.removeEventListener("focus", check); };
+  }, [api, user]);
+
   const ended = status.state === "signed-in" && status.ended;
   const session = useMemo<Session | undefined>(
     () => user && { user, api, renewals, ended, signOut },

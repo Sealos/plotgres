@@ -98,6 +98,8 @@ func (s *Service) explain(r *http.Request, connectionID string, err error) error
 		// The reason names the database user, which only administrators may know.
 		known = server.Invalid("connection_refused",
 			"Plotgres refuses to use this connection because of what its database user can do. An administrator can test it to see why.")
+	case errors.As(err, new(*engine.SQLError)):
+		known = server.Invalid("schema_not_readable", "The database did not let Plotgres read its schema. The server log has the details.")
 	case known == nil:
 		return err
 	}
