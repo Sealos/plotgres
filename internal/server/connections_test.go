@@ -19,11 +19,14 @@ type limited struct {
 	address string
 	// started and release control requests to /api/slow.
 	started, release chan struct{}
+	// idled receives a value when the server has finished with a request, which is
+	// slightly after the client has its answer.
+	idled chan struct{}
 }
 
 func serveLimited(t *testing.T, limit int) *limited {
 	t.Helper()
-	l := &limited{t: t, started: make(chan struct{}, limit), release: make(chan struct{})}
+	l := &limited{t: t, started: make(chan struct{}, limit), release: make(chan struct{}), idled: make(chan struct{}, 100)}
 	server, err := New(testOptions(
 		Route{Method: "GET", Path: "/api/slow", Access: Public, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			l.started <- struct{}{}
@@ -37,6 +40,12 @@ func serveLimited(t *testing.T, limit int) *limited {
 	}
 	server.connections = limit
 	server.http.ReadHeaderTimeout = 500 * time.Millisecond
+	server.http.ConnState = func(conn net.Conn, state http.ConnState) {
+		trackIdle(conn, state)
+		if state == http.StateIdle {
+			l.idled <- struct{}{}
+		}
+	}
 	listener, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -96,6 +105,14 @@ func (c *testConn) wantStatus(status int) {
 	}
 }
 
+// ask leaves the connection idle.
+func (l *limited) ask(conn *testConn) {
+	l.t.Helper()
+	conn.get("/healthz")
+	conn.wantStatus(http.StatusOK)
+	<-l.idled
+}
+
 func (c *testConn) wantClosed() {
 	c.t.Helper()
 	_ = c.SetReadDeadline(time.Now().Add(30 * time.Second))
@@ -112,25 +129,20 @@ func TestIdleConnectionsMakeRoom(t *testing.T) {
 	busy.get("/api/slow")
 	<-l.started
 	oldest := l.dial()
-	oldest.get("/healthz")
-	oldest.wantStatus(http.StatusOK)
+	l.ask(oldest)
 	// Too little to start the time limit of a request.
 	oldest.send("G")
 	newer := l.dial()
-	newer.get("/healthz")
-	newer.wantStatus(http.StatusOK)
+	l.ask(newer)
 
 	client := l.dial()
-	client.get("/healthz")
-	client.wantStatus(http.StatusOK)
+	l.ask(client)
 	oldest.wantClosed()
-	newer.get("/healthz")
-	newer.wantStatus(http.StatusOK)
+	l.ask(newer)
 
 	// The one that has just been used is not the next to go.
 	another := l.dial()
-	another.get("/healthz")
-	another.wantStatus(http.StatusOK)
+	l.ask(another)
 	client.wantClosed()
 
 	close(l.release)

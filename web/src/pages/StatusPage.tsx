@@ -1,16 +1,25 @@
 import { useEffect, useState } from "react";
 
 import { fetchReadiness, type Readiness } from "../readiness";
+import { Badge, Button } from "../ui";
+import styles from "./StatusPage.module.css";
 
-const messages: Record<Readiness | "checking", { title: string; detail: string }> = {
-  checking: { title: "Checking", detail: "Asking the server for its status." },
-  ready: { title: "Ready", detail: "The server is running and its metadata database answers." },
-  starting: { title: "Starting", detail: "The server is preparing its metadata database." },
+interface Message {
+  title: string;
+  detail: string;
+  tone: "neutral" | "success" | "warning" | "danger";
+}
+
+const messages: Record<Readiness | "checking", Message> = {
+  checking: { title: "Checking", detail: "Asking the server for its status.", tone: "neutral" },
+  ready: { title: "Ready", detail: "The server is running and its metadata database answers.", tone: "success" },
+  starting: { title: "Starting", detail: "The server is preparing its metadata database.", tone: "warning" },
   "database-unavailable": {
     title: "Not ready",
     detail: "The server is running but cannot reach its metadata database.",
+    tone: "danger",
   },
-  "server-unreachable": { title: "Unreachable", detail: "The server does not answer." },
+  "server-unreachable": { title: "Unreachable", detail: "The server does not answer.", tone: "danger" },
 };
 
 export function StatusPage() {
@@ -30,26 +39,23 @@ export function StatusPage() {
     };
   }, [attempt]);
 
-  const { title, detail } = messages[status];
+  const { title, detail, tone } = messages[status];
   return (
-    <section className="panel">
+    <>
       <h1>Server status</h1>
-      <div role="status">
-        <p className="status-title" data-status={status}>
-          {title}
-        </p>
+      <div role="status" className={styles.status}>
+        <Badge tone={tone}>{title}</Badge>
         <p>{detail}</p>
       </div>
-      <button
-        type="button"
-        disabled={status === "checking"}
+      <Button
+        pending={status === "checking"}
         onClick={() => {
           setStatus("checking");
           setAttempt(attempt + 1);
         }}
       >
         Check again
-      </button>
-    </section>
+      </Button>
+    </>
   );
 }

@@ -1,0 +1,86 @@
+.page {
+  --margin-left: 2.5rem;
+  --margin-bottom: 2.5rem;
+
+  position: relative;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  min-height: 100dvh;
+  padding: var(--space-5) var(--space-4) calc(var(--margin-bottom) + var(--space-5)) calc(var(--margin-left) + var(--space-4));
+}
+
+/* The axes cross at the lower left, as in every chart. */
+.page::before,
+.page::after {
+  position: absolute;
+  background: var(--color-control-border);
+  content: "";
+}
+
+.page::before {
+  inset: 0 auto 0 var(--margin-left);
+  width: 1px;
+}
+
+.page::after {
+  inset: auto 0 var(--margin-bottom) 0;
+  height: 1px;
+}
+
+.vertical,
+.horizontal {
+  position: absolute;
+  color: var(--color-control-border);
+}
+
+.vertical {
+  bottom: var(--margin-bottom);
+  left: calc(var(--margin-left) - 7px);
+  width: 8px;
+  height: calc(100% - var(--margin-bottom));
+  /* The pattern starts at the top, so turn it to count from the origin. */
+  scale: 1 -1;
+}
+
+.horizontal {
+  bottom: calc(var(--margin-bottom) - 8px);
+  left: var(--margin-left);
+  width: calc(100% - var(--margin-left));
+  height: 8px;
+}
+
+.main {
+  width: 100%;
+  max-width: 25rem;
+  padding-top: var(--space-5);
+}
+
+.main > h1 {
+  font-size: 1.75rem;
+}
+
+.description {
+  margin-top: var(--space-2);
+  color: var(--color-text-muted);
+}
+
+.main > form {
+  margin-top: var(--space-5);
+}
+
+@media (width >= 48rem) {
+  .page {
+    --margin-left: clamp(5rem, 18vw, 20rem);
+    --margin-bottom: 20vh;
+
+    padding-top: var(--space-6);
+    padding-left: calc(var(--margin-left) + var(--space-6));
+    padding-bottom: calc(var(--margin-bottom) + var(--space-6));
+  }
+
+  /* Where the axes meet. Phones start at the top, to show more of the form. */
+  .main {
+    align-self: end;
+    padding-top: var(--space-6);
+  }
+}
