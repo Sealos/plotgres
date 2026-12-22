@@ -1,10 +1,8 @@
 # Installation
 
-Plotgres is one container. It needs one PostgreSQL database, version 14 or later, where it keeps its own data: users, sessions and settings. Nothing else has to be installed.
+Plotgres is one container. It needs one PostgreSQL database, version 14 or later, where it keeps its own data: users, connections, questions and dashboards. Nothing else has to be installed.
 
-> **Early development.** There is no release yet. The image `ghcr.io/sealos/plotgres:edge` is built from the newest commit. It can break, and a new version can need an empty database. Use it to try Plotgres, not for work that matters.
->
-> Today you can install the server, create users and sign in through the HTTP API. The web page shows only the status of the server. Connecting a database, queries, charts and dashboards are not in the image yet. See the [roadmap](roadmap.md).
+> **An early version, without a release.** The image `edge` is built from the newest commit. It can break, and a new version can need an empty database. Use it to try Plotgres, not for work that matters. The [roadmap](roadmap.md#what-is-missing) says what is missing.
 
 You need Docker with Compose, and `openssl` to create the secrets. The images are for amd64 and arm64.
 
@@ -64,7 +62,7 @@ Start it:
 docker compose up --detach --wait
 ```
 
-Open <http://localhost:8080>. The page says "Ready" when the server can reach its database. Then [create the administrator](#create-the-administrator).
+Open <http://localhost:8080>. The page asks for a setup token. Now [create the administrator](#create-the-administrator).
 
 Only your own machine can open this address. To let other people use it, put it [behind a reverse proxy](reverse-proxy.md) with HTTPS.
 
@@ -106,6 +104,8 @@ docker run --detach --name plotgres --restart unless-stopped \
   ghcr.io/sealos/plotgres:edge
 ```
 
+Then [create the administrator](#create-the-administrator).
+
 - `sslmode=verify-full` encrypts the connection and checks the certificate of the server. Use `sslmode=disable` only on a network that you trust, such as a private Docker network. See [the database address](configuration.md#the-database-address).
 - Inside a container, `localhost` is the container itself. If PostgreSQL runs on the same machine, use the host `host.docker.internal`. On Linux, also add `--add-host host.docker.internal:host-gateway` to the command, and let PostgreSQL accept connections from Docker's network.
 
@@ -119,28 +119,11 @@ docker compose logs plotgres | grep setup_token | tail -n 1
 
 If you used `docker run`, the command is `docker logs plotgres 2>&1 | grep setup_token | tail -n 1`. If nothing appears, there is already a user.
 
-There is no page for this step yet, so send the token to the API. Replace the values. The password needs at least 12 characters. If it contains `"` or `\`, write a `\` before each of them:
+The token is the text after `"setup_token":`, without the quotes. Each start makes a new one, so use the newest.
 
-```sh
-curl http://localhost:8080/api/setup --header 'Content-Type: application/json' --data @- <<'END'
-{"token": "...", "email": "ada@example.com", "name": "Ada", "password": "..."}
-END
-```
+Open <http://localhost:8080> and enter the token, your name, your email and a password with at least 12 characters. Nothing is sent to the email, you only sign in with it. Then you are signed in, and the token cannot be used again.
 
-The answer contains the new administrator. The token cannot be used again.
-
-To check the account, sign in and ask who you are:
-
-```sh
-(umask 077 && curl --cookie-jar plotgres-cookies http://localhost:8080/api/session \
-  --header 'Content-Type: application/json' --data @- <<'END'
-{"email": "ada@example.com", "password": "..."}
-END
-)
-curl --cookie plotgres-cookies http://localhost:8080/api/account
-```
-
-The file `plotgres-cookies` now holds a valid session. Delete it when you are done. Your shell may keep the password in its history, so delete it there too.
+[Getting started](getting-started.md) goes on from here: connect a database, ask a first question and make a dashboard.
 
 ## Check that it works
 
@@ -149,7 +132,7 @@ The file `plotgres-cookies` now holds a valid session. Delete it when you are do
 | `/healthz` | the server runs |
 | `/readyz` | the server runs and its database answers |
 
-The image has its own health check, which `docker ps` shows. If Plotgres does not start, the log says why. It lists every setting that is wrong, and never prints a secret.
+<http://localhost:8080/status> shows the same as a page, without signing in. The image has its own health check, which `docker ps` shows. If Plotgres does not start, the log says why. It lists every setting that is wrong, and never prints a secret.
 
 ## Back up
 
@@ -230,7 +213,7 @@ Keep the answer with the backup. It starts with `ghcr.io/sealos/plotgres@sha256:
 
 **2. [Make a backup](#back-up)**, and check that it is complete.
 
-**3. Update.** If you went back to an older version before, first write `ghcr.io/sealos/plotgres:edge` again instead of `ghcr.io/sealos/plotgres@sha256:...`. Otherwise nothing is updated.
+**3. Update.** If you went back to an older version before, first write the image from the installation again, instead of the one with `@sha256:`. Otherwise nothing is updated.
 
 With Compose:
 
@@ -241,12 +224,12 @@ docker compose pull && docker compose up --detach --wait
 With `docker run`, get the new image and remove the old container, which holds no data. Then run the same `docker run` command as [when you installed it](#with-a-postgresql-you-already-have):
 
 ```sh
-docker pull ghcr.io/sealos/plotgres:edge && docker rm --force plotgres
+docker pull "$(docker inspect --format '{{.Config.Image}}' plotgres)" && docker rm --force plotgres
 ```
 
 ## Restore a backup
 
-This brings back the state of the backup: users, passwords and sessions too. Someone whom you deactivated since then is active again.
+This brings back the state of the backup: questions and dashboards, and users, passwords and sessions too. Someone whom you deactivated since then is active again.
 
 The present data is not deleted. Its schema gets the name `plotgres_before_restore`. If the restore fails, nothing in the database changes.
 
@@ -290,7 +273,7 @@ psql --host db.example.com --username plotgres --dbname plotgres \
   --command 'ALTER SCHEMA plotgres RENAME TO plotgres_before_restore' --file "$file"
 ```
 
-If there was an error, start the old container again with `docker start plotgres`. If there was none, that is enough too, unless you want to go back to an older version. In that case remove the container with `docker rm plotgres`, and run your `docker run` command with the version that you noted instead of `ghcr.io/sealos/plotgres:edge`.
+If there was an error, start the old container again with `docker start plotgres`. If there was none, that is enough too, unless you want to go back to an older version. In that case remove the container with `docker rm plotgres`, and run your `docker run` command with the version that you noted as the image.
 
 ### Check it, then clean up
 

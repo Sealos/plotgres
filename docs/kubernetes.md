@@ -30,7 +30,7 @@ The Helm chart installs Plotgres as a Deployment and a Service. You provide the 
      --set settings.publicUrl=http://localhost:8080
    ```
 
-4. Follow the notes that Helm prints: read the setup token from the log, forward port 8080 to the Service, and create the administrator at http://localhost:8080.
+4. Follow the notes that Helm prints: read the setup token from the log, forward port 8080 to the Service, and create the administrator at http://localhost:8080. [Getting started](getting-started.md) goes on from there. Its example database is only for the installation with Compose.
 
 The database user must be able to create a schema in the database. Do not use the same user for the databases you analyse, see [ADR 4](adr/0004-metadata-storage.md).
 

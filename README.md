@@ -4,13 +4,18 @@ Simply PostgreSQL analytics.
 
 Plotgres is a lightweight, self-hosted business intelligence platform for teams that use PostgreSQL. It runs as one application container and one PostgreSQL database.
 
-**Status:** early development. Progress is tracked in [issue #1](https://github.com/Sealos/plotgres/issues/1).
+![A dashboard in Plotgres with invented data of a shop.](docs/images/dashboard-light.webp)
 
-The website has an introduction and the documentation: <https://sealos.github.io/plotgres/>. To try Plotgres, see [docs/installation.md](docs/installation.md).
+You write a question in SQL, draw the answer as a chart, and put it on a dashboard. You decide for each person what they may do with each database.
 
-To install it on Kubernetes, see [docs/kubernetes.md](docs/kubernetes.md).
+**Status:** an early version, without a release. Use it to try Plotgres, not for work that matters. The [roadmap](docs/roadmap.md#what-is-missing) says what is missing.
 
-To work on it, see [docs/development.md](docs/development.md).
+- [Installation](docs/installation.md), with Docker, or on [Kubernetes](docs/kubernetes.md)
+- [Getting started](docs/getting-started.md), from a new installation to a dashboard
+- [Security](docs/security.md), before you connect a database that matters
+- [Development](docs/development.md), to work on it
+
+The same documentation is on the website: <https://sealos.github.io/plotgres/>.
 
 ## Licence
 

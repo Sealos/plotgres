@@ -1,0 +1,161 @@
+# Getting started
+
+From a new installation to a dashboard that a colleague can open. You need a [running Plotgres](installation.md) and its administrator.
+
+## A database to ask
+
+Plotgres reads a PostgreSQL database that you already have. For this guide you can also use a small example: a shop with invented orders.
+
+### The example
+
+If you installed Plotgres [with Compose](installation.md#with-a-new-postgresql), run this in the same folder. It creates a database called `shop` beside that of Plotgres, and a role that can only read it:
+
+```sh
+docker compose exec -T postgres psql -U plotgres --quiet --set ON_ERROR_STOP=1 <<'END'
+CREATE DATABASE shop;
+\connect shop
+CREATE TABLE products (
+  id int PRIMARY KEY, name text NOT NULL, category text NOT NULL, price numeric(8, 2) NOT NULL
+);
+CREATE TABLE orders (
+  id int PRIMARY KEY, product_id int NOT NULL REFERENCES products,
+  country text NOT NULL, quantity int NOT NULL, ordered_at timestamptz NOT NULL
+);
+INSERT INTO products VALUES
+  (1, 'House blend', 'Coffee', 9.50), (2, 'Green tea', 'Tea', 7.20), (3, 'Dark roast', 'Coffee', 11.00),
+  (4, 'Two mugs', 'Accessories', 24.00), (5, 'Black tea', 'Tea', 6.80), (6, 'Hand grinder', 'Accessories', 48.00);
+INSERT INTO orders
+SELECT n, 1 + floor(6 * power(n * 7 % 101 / 101.0, 1.5 - n / 25000.0)), (ARRAY['Italy', 'France', 'Spain', 'Germany', 'Austria'])[1 + n * 5 % 13 % 8 % 5], 1 + n * 3 % 7 % 4,
+  timestamptz '2025-01-01 08:00+00' + interval '540 days' * (power(n / 20000.0, 0.8) + 0.012 * sin(n / 800.0))
+FROM generate_series(1, 20000) AS n;
+ANALYZE;
+
+CREATE ROLE plotgres_reader LOGIN PASSWORD 'change-me' CONNECTION LIMIT 10;
+GRANT CONNECT ON DATABASE shop TO plotgres_reader;
+GRANT USAGE ON SCHEMA public TO plotgres_reader;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO plotgres_reader;
+END
+```
+
+The password `change-me` is acceptable here only because nobody else can reach this PostgreSQL and its data is invented. [Remove the example](#remove-the-example) when you are done.
+
+### Your own database
+
+Create a role that can only read, as in [A read-only role](security.md#a-read-only-role-for-your-data). Do not use a superuser or the role of your application: what the role may do in PostgreSQL is the real limit.
+
+If PostgreSQL runs on the same machine as Plotgres, `localhost` does not work, because it is the container itself. With Docker Desktop, use the host `host.docker.internal`. On Linux, this name needs an [additional setting](installation.md#with-a-postgresql-you-already-have). OrbStack gives it an address that Plotgres refuses, so use the address of your computer in its network instead.
+
+## Connect it
+
+Open **Connections**, then **New connection**. For the example, enter:
+
+| Field | Value |
+|---|---|
+| Name | `Shop` |
+| Host | `postgres` |
+| Port | `5432` |
+| Database | `shop` |
+| User | `plotgres_reader` |
+| Password | `change-me` |
+| TLS mode | Not encrypted (disable) |
+
+For your own database, keep the TLS mode `verify-full` if you can. If your own authority or your cloud provider's signed the certificate of the server, paste the certificate of that authority into **CA certificate**. Use `disable` only on a network that you trust. The example is on the private network of Docker.
+
+Leave **Default access level** at **None**. Then only administrators can use the connection, until you give access to someone.
+
+Press **Test connection**. Plotgres signs in and looks at what the role may do.
+
+![The form for a connection in Plotgres. The host, the database and the user are filled in, and a green box at the end says that the connection works.](images/connection.webp)
+
+- **The connection works**, and nothing else: go on with **Save connection**.
+- **This database user can do more than read**: you can save it, but a role that can only read is safer. The test finds the usual dangers, not all of them. [This query](security.md#check-what-the-role-can-do) shows more.
+- If Plotgres refuses the role because it can read the data of Plotgres itself or the files of that server, use another role.
+
+## Ask a first question
+
+A question is a saved query, with a table or a chart. Press **Write SQL** beside the connection. On the left you see the tables. Enter:
+
+```sql
+SELECT date_trunc('month', ordered_at)::date AS month, count(*) AS orders
+FROM orders
+WHERE ordered_at >= {{since}}
+GROUP BY month
+ORDER BY month
+```
+
+`{{since}}` is a parameter: a value that people can change without changing the SQL. Say what it is:
+
+1. Press **Parameters**, the button with the sliders above the editor.
+2. Write `Since` as the label, choose the type **Date**, and set the default to 1 July 2025 (`2025-07-01`).
+3. Press **Done**.
+
+Now press **Run**, or Ctrl+Enter (⌘+Enter on a Mac). The table has 12 rows. Open **Chart**: Plotgres suggests a line, because the result has a column with dates. You can choose another type, another axis and other values.
+
+![A question in Plotgres. The tables of the database are on the left, the SQL with the parameter is above, and a line chart of orders per month is below.](images/question-light.webp)
+
+Press **Save** and name it `Orders per month`. **Show it as** decides what a dashboard shows. Choose the chart.
+
+## Make a dashboard
+
+1. Press **Create**, then **Dashboard**. Name it `Sales`.
+2. Press **Add question** and choose `Orders per month`.
+3. Drag the card by its title, and change its size at the corner. **Add text** adds a card with an explanation.
+4. Press **Save**.
+
+A dashboard runs its questions again each time somebody opens it. **Edit**, then **Name and refresh**, lets it refresh by itself while somebody looks at it. It always uses the defaults of the parameters.
+
+This is the same dashboard with three more questions:
+
+![A dashboard in Plotgres with four cards: orders per month as a line, revenue by category as stacked bars, revenue by country as a pie, and the latest orders as a table.](images/dashboard-light.webp)
+
+## Invite a colleague
+
+Plotgres sends no email. You give each person a link yourself.
+
+1. Open **Users**, then **Add user**. Enter the name and the email, and choose a role.
+2. Plotgres shows a link, once. Copy it, and send it in a way that only this person can read: whoever has it can use it.
+3. With the link, the person chooses a password. It works once and for 24 hours. If it is lost, open the user and press **Make a new link**.
+
+The link starts with the address in your browser. If that is `http://localhost:8080`, it works only on your own machine. Put Plotgres [behind a reverse proxy](reverse-proxy.md) before you invite others.
+
+The new person can sign in now, but sees no data. Open the user, then **Access**, and choose a level for the connection:
+
+![The access of a user in Plotgres. For each connection, the page shows the level that applies and lets an administrator choose another one.](images/access.webp)
+
+### Roles and access levels
+
+The role says what someone may do in Plotgres. The access level says what they may do with one connection. The lower of the two decides.
+
+| Role | Can |
+|---|---|
+| Viewer | open dashboards and questions |
+| Editor | also create and change dashboards, and questions where the level allows it |
+| Administrator | do everything, on every connection, and manage connections and users |
+
+| Level | Allows |
+|---|---|
+| None | nothing. On a dashboard, a card of this connection says "No access" |
+| View | open and run saved questions, enter values for their parameters, and export the result. The SQL stays hidden |
+| Explore | for editors, also see the tables and columns |
+| SQL | for editors, also write and run their own SQL, and save, change and delete questions |
+
+- A viewer never gets more than View, whatever the level says.
+- Whoever has the level SQL can read everything that the role of the connection can read. Give that role only what these people may see.
+- Everyone who can sign in sees the names, descriptions and texts of all dashboards. See [what everyone may see](security.md#what-everyone-who-signs-in-can-see).
+
+Then **create a second administrator**. If the only one forgets the password, [nobody can set a new one](security.md#users-and-passwords).
+
+## Remove the example
+
+First delete it in Plotgres: the questions, then the connection. A connection that still has questions cannot be deleted. Then run this in the folder of `compose.yaml`. It deletes the example database:
+
+```sh
+docker compose exec -T postgres psql -U plotgres --set ON_ERROR_STOP=1 \
+  --command 'DROP DATABASE shop WITH (FORCE)' --command 'DROP ROLE plotgres_reader'
+```
+
+## Next
+
+- [Daily use](daily-use.md): shortcuts, parameters, exports and query plans.
+- [Security](security.md): the role for your data, users and the encryption key.
+- [Back up](installation.md#back-up) before you update.

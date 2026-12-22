@@ -21,7 +21,7 @@ Two settings are required: the address of its database and the encryption key. I
 | `PLOTGRES_EXPORT_MAX_MEGABYTES` | 1000 | Size of the data in one CSV export |
 | `PLOTGRES_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 
-These are all the settings that exist today.
+These are all the settings of the server. The limits of queries are not here: an administrator sets them for each connection, in Plotgres.
 
 ## The database address
 
@@ -51,7 +51,7 @@ Without `sslmode`, Plotgres tries encryption first and continues without it if t
 
 The image contains the public certificate authorities. If your server uses a private one, mount its certificate into the container and add its path: `&sslrootcert=/ca.pem`.
 
-This database is for Plotgres itself. The databases that you will want to explore are a different matter: see [a read-only role](security.md#a-read-only-role-for-your-data).
+This database is for Plotgres itself. You connect the databases that you want to explore in Plotgres itself, with another role: see [a read-only role](security.md#a-read-only-role-for-your-data).
 
 ## The encryption key
 
