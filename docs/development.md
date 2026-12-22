@@ -140,7 +140,7 @@ Pull requests are squashed, and their title becomes the commit on `master`. It s
 | `feat!: require PostgreSQL 15` | Major, or minor before version 1.0. Explain what to do in the pull request. |
 | `docs:`, `refactor:`, `test:`, `build:`, `ci:`, `chore:`, `perf:` | `perf` is a patch, the others have none |
 
-Write titles for the people who read the changelog. After each merge, release-please updates a pull request that contains the next version and its changelog. Merging that pull request creates the git tag and the GitHub release, and CI publishes the images.
+Write titles for the people who read the changelog. After each merge, release-please updates a pull request that contains the next version and its changelog. Merging that pull request creates the git tag and the GitHub release, and CI publishes the images. Its checks wait until a maintainer approves them on GitHub, because a workflow created it.
 
 If a version has no images, start CI for its tag: `gh workflow run ci.yml --ref v1.2.3`.
 
