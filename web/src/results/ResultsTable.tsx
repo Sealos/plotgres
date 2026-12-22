@@ -231,15 +231,11 @@ function Grid({ result, label }: ResultsTableProps) {
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    // Keys pressed in the detail view also arrive here, through React's tree.
-    if (scroller.current?.contains(event.target as Node) !== true) {
-      return;
-    }
     const { row, column } = active;
     const extend = event.shiftKey && row !== headerRow;
     const command = event.ctrlKey || event.metaKey;
     const wholeRows = intent?.columns === "all";
-    const page = Math.max(Math.floor((scroller.current.clientHeight - headerHeight) / rowHeight) - 1, 1);
+    const page = Math.max(Math.floor((event.currentTarget.clientHeight - headerHeight) / rowHeight) - 1, 1);
 
     if (event.altKey) {
       if (row === headerRow && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
@@ -465,6 +461,7 @@ function Grid({ result, label }: ResultsTableProps) {
         Use the arrow keys to move, with Shift to select. Enter opens a cell. On a column heading, Enter
         selects the column, and Alt with the left or right arrow changes its width.
       </p>
+      {/* Outside the grid, which would otherwise react to keys pressed in it. */}
       {detail !== undefined && detail.row < rowCount && (
         <CellDetail
           result={result}
