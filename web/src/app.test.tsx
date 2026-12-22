@@ -1,0 +1,45 @@
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { createMemoryRouter, RouterProvider } from "react-router";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { routes } from "./routes";
+
+function renderAt(path: string) {
+  render(<RouterProvider router={createMemoryRouter(routes, { initialEntries: [path] })} />);
+}
+
+const ready = () => Promise.resolve(Response.json({ status: "ready" }));
+const databaseDown = () =>
+  Promise.resolve(Response.json({ error: { code: "database_unavailable" } }, { status: 503 }));
+
+afterEach(cleanup);
+
+describe("status page", () => {
+  it.each([
+    ["Ready", ready],
+    ["Not ready", databaseDown],
+    ["Unreachable", () => Promise.resolve(new Response("Bad gateway", { status: 502 }))],
+    ["Unreachable", () => Promise.resolve(new Response("Unavailable", { status: 503 }))],
+    ["Unreachable", () => Promise.reject(new TypeError("Failed to fetch"))],
+  ])("shows %s", async (title, response) => {
+    vi.stubGlobal("fetch", vi.fn(response));
+    renderAt("/");
+    expect(await screen.findByText(title)).toBeDefined();
+  });
+
+  it("checks again on request", async () => {
+    const fetch = vi.fn(databaseDown);
+    vi.stubGlobal("fetch", fetch);
+    renderAt("/");
+    await screen.findByText("Not ready");
+
+    fetch.mockImplementation(ready);
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect(await screen.findByText("Ready")).toBeDefined();
+  });
+});
+
+it("shows a page for unknown addresses", () => {
+  renderAt("/nowhere");
+  expect(screen.getByRole("heading", { name: "Page not found" })).toBeDefined();
+});
