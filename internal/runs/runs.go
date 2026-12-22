@@ -95,7 +95,7 @@ type job struct {
 	statements []parameters.Statement
 	// rebuild makes the statement of a built question again, with what the role of the
 	// connection can read now. It is nil for SQL that a person wrote.
-	rebuild func() (parameters.Statement, error)
+	rebuild func() (questions.Built, error)
 	// export is whether the result becomes a file.
 	export bool
 }
@@ -183,10 +183,7 @@ func (s *Service) build(r *http.Request, j *job, d builder.Definition, declared 
 		return err
 	}
 	j.sql, j.statements = built.SQL, []parameters.Statement{built.Statement}
-	j.rebuild = func() (parameters.Statement, error) {
-		built, err := build(true)
-		return built.Statement, err
-	}
+	j.rebuild = func() (questions.Built, error) { return build(true) }
 	return nil
 }
 
@@ -324,7 +321,10 @@ func (s *Service) run(w http.ResponseWriter, r *http.Request, j job, b *batches,
 		if next, buildErr := j.rebuild(); buildErr != nil {
 			err = buildErr
 		} else {
-			statement, summary, err = tryStatements(ctx, execution, request, []parameters.Statement{next}, out)
+			statement, summary, err = tryStatements(ctx, execution, request, []parameters.Statement{next.Statement}, out)
+			if isOutdated(err) {
+				s.compiler.NotRebuilt(j.connectionID, next.SQL)
+			}
 		}
 	}
 	err = execution.End(ctx, err)

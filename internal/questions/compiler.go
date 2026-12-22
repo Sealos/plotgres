@@ -37,8 +37,8 @@ type Compiler struct {
 	catalogs Catalogs
 
 	mu sync.Mutex
-	// refused has when a statement that PostgreSQL refused last led to reading the
-	// schema again, by connection and SQL.
+	// refused has when PostgreSQL last refused a statement that was made with a schema that
+	// had just been read, by connection and SQL.
 	refused map[string]time.Time
 }
 
@@ -47,18 +47,27 @@ func newCompiler(catalogs Catalogs) *Compiler {
 }
 
 // MayRebuild reports whether it is worth reading the schema again, because PostgreSQL
-// refused this SQL. It is not if that was just tried and did not help.
+// refused this SQL. It is not if that did not help a moment ago, see NotRebuilt. Until
+// that is known everybody may try, because they all run what the older schema gave. The
+// catalogs share what is being read.
 func (c *Compiler) MayRebuild(connectionID, sql string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	maps.DeleteFunc(c.refused, func(_ string, at time.Time) bool { return time.Since(at) > renewAfter })
+	_, tried := c.refused[refusedKey(connectionID, sql)]
+	return !tried
+}
+
+// NotRebuilt notes that PostgreSQL also refused the SQL that a new schema gave.
+func (c *Compiler) NotRebuilt(connectionID, sql string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.refused[refusedKey(connectionID, sql)] = time.Now()
+}
+
+func refusedKey(connectionID, sql string) string {
 	hash := sha256.Sum256([]byte(sql))
-	key := connectionID + string(hash[:])
-	if _, tried := c.refused[key]; tried {
-		return false
-	}
-	c.refused[key] = time.Now()
-	return true
+	return connectionID + string(hash[:])
 }
 
 // Built is a definition that was compiled, with the values of its parameters.

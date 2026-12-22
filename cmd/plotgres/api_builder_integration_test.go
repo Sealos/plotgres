@@ -470,3 +470,24 @@ func TestDateThatBecameATimestamp(t *testing.T) {
 		t.Errorf("as a timestamp: %s", got)
 	}
 }
+
+// Several people can open the same dashboard just after the database changed.
+func TestChangedTablesForSeveralAtOnce(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.createItems()
+	id := a.connection()
+	question := builtOn(id, with(countItems, "filters", []object{column("items", "state", "operator", "equals", "operands", []string{"new"})}))
+	run := "/api/questions/" + a.admin.send("POST", "/api/questions", question).want(http.StatusCreated).id() + "/run"
+	a.execData("ALTER TABLE items ALTER state TYPE text")
+	results := make(chan string)
+	const people = 6
+	for range people {
+		go func() { results <- a.admin.send("POST", run, object{}).body }()
+	}
+	for range people {
+		if got := <-results; !strings.Contains(got, `"8"`) {
+			t.Errorf("answer = %s", got)
+		}
+	}
+}

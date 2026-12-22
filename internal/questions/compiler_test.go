@@ -73,10 +73,15 @@ func TestMissingTableIsLookedForAgain(t *testing.T) {
 func TestRefusedStatementRenewsOnce(t *testing.T) {
 	t.Parallel()
 	c := newCompiler(&fakeCatalogs{})
-	for i, want := range []bool{true, false, false} {
-		if got := c.MayRebuild("a", "SELECT 1"); got != want {
-			t.Errorf("attempt %d = %t", i+1, got)
+	// Several can run it at the same time, and each needs the new schema.
+	for i := range 3 {
+		if !c.MayRebuild("a", "SELECT 1") {
+			t.Errorf("attempt %d was held back before one of them failed", i+1)
 		}
+	}
+	c.NotRebuilt("a", "SELECT 1")
+	if c.MayRebuild("a", "SELECT 1") {
+		t.Error("it is tried again although that did not help")
 	}
 	if !c.MayRebuild("a", "SELECT 2") || !c.MayRebuild("b", "SELECT 1") {
 		t.Error("another statement or connection was held back")
