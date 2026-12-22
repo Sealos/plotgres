@@ -89,7 +89,7 @@ function isDate(text: string): boolean {
 const formats: Record<ParameterType, { accepts: (text: string) => boolean; message: string }> = {
   text: { accepts: () => true, message: "" },
   number: {
-    accepts: (text) => /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d{1,4})?$/.test(text),
+    accepts: (text) => /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d{1,4})?$/.test(text),
     message: "Enter a number, with a point for decimals.",
   },
   boolean: { accepts: (text) => text === "true" || text === "false", message: "Choose true or false." },

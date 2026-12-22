@@ -27,7 +27,11 @@ const word = /[A-Za-z_\u0080-\uffff][A-Za-z0-9_$\u0080-\uffff]*/y;
 const number = /(?:\d[\d_]*(?:\.(?!\.)[\d_]*)?|\.\d[\d_]*)(?:[eE][+-]?\d+)?/y;
 const positional = /\$\d+/y;
 const dollarQuote = /\$(?:[A-Za-z_\u0080-\uffff][A-Za-z0-9_\u0080-\uffff]*)?\$/y;
-const operator = /(?:(?!--|\/\*)[-+*/<>=~!@#%^&|`?])+/y;
+/**
+ * PostgreSQL refuses operators of 64 characters. Reading no more of a long row of signs,
+ * each of which is an operator, keeps the time for all of them short.
+ */
+const operator = /(?:(?!--|\/\*)[-+*/<>=~!@#%^&|`?]){1,64}/y;
 /**
  * Whitespace with a line break, after which PostgreSQL continues a string. Each text
  * matches in one way only, otherwise long comments would take forever.
