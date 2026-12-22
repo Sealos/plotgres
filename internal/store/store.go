@@ -62,6 +62,9 @@ func prepare(ctx context.Context, pool *pgxpool.Pool, logger *slog.Logger) error
 	return migrate(ctx, pool, migrations, logger)
 }
 
+// Pool gives the packages that own tables access to them.
+func (s *Store) Pool() *pgxpool.Pool { return s.pool }
+
 // Ping reports whether the metadata database answers.
 func (s *Store) Ping(ctx context.Context) error { return s.pool.Ping(ctx) }
 

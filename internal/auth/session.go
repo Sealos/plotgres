@@ -1,0 +1,176 @@
+package auth
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Sealos/plotgres/internal/server"
+)
+
+const (
+	// sessionLifetime ends a session however much it is used.
+	sessionLifetime = 30 * 24 * time.Hour
+	// sessionIdleTime ends a session that is not used.
+	sessionIdleTime = 7 * 24 * time.Hour
+	// lastSeenPrecision avoids a write for every request.
+	lastSeenPrecision = time.Minute
+
+	cleanupInterval = time.Hour
+	cleanupBatch    = 1000
+)
+
+func newToken() string {
+	token := make([]byte, 32)
+	_, _ = rand.Read(token) // It never fails.
+	return base64.RawURLEncoding.EncodeToString(token)
+}
+
+func hashToken(token string) []byte {
+	hash := sha256.Sum256([]byte(token))
+	return hash[:]
+}
+
+// sessionCookie builds the cookie. Browsers accept the __Host- prefix only on
+// a Secure cookie, and then no other host or subdomain can set it.
+func (s *Service) sessionCookie(token string, maxAge int) *http.Cookie {
+	return &http.Cookie{ //nolint:gosec // Secure is off only when the operator configures an http:// address.
+		Name:     s.cookieName(),
+		Value:    token,
+		Path:     "/",
+		MaxAge:   maxAge,
+		Secure:   !s.plainHTTP,
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+	}
+}
+
+func (s *Service) cookieName() string {
+	if s.plainHTTP {
+		return "plotgres_session"
+	}
+	return "__Host-plotgres_session"
+}
+
+func (s *Service) setSession(w http.ResponseWriter, token string) {
+	http.SetCookie(w, s.sessionCookie(token, int(sessionLifetime.Seconds())))
+}
+
+func (s *Service) clearSession(w http.ResponseWriter) {
+	http.SetCookie(w, s.sessionCookie("", -1))
+}
+
+// createSession starts a session if the user is still active and still has the
+// password that was checked. Locking the row makes a concurrent password change
+// or deactivation either prevent the session or revoke it.
+func createSession(ctx context.Context, tx pgx.Tx, userID, passwordHash string) (token string, err error) {
+	token = newToken()
+	tag, err := tx.Exec(ctx, `
+		INSERT INTO plotgres.sessions (token_hash, user_id, expires_at)
+		SELECT $1, id, now() + $2::interval
+		FROM plotgres.users
+		WHERE id = $3 AND active AND password_hash = $4
+		FOR SHARE`,
+		hashToken(token), sessionLifetime, userID, passwordHash)
+	if err != nil {
+		return "", fmt.Errorf("create session: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return "", errInvalidCredentials
+	}
+	return token, nil
+}
+
+// revokeSessions must run after the statement that changes the user, so that it
+// sees sessions created while that statement waited for the row.
+func revokeSessions(ctx context.Context, tx pgx.Tx, userID string) error {
+	if _, err := tx.Exec(ctx, "DELETE FROM plotgres.sessions WHERE user_id = $1", userID); err != nil {
+		return fmt.Errorf("revoke sessions: %w", err)
+	}
+	return nil
+}
+
+// Authenticate finds the user of the request's session.
+func (s *Service) Authenticate(r *http.Request) (server.User, error) {
+	cookie, err := r.Cookie(s.cookieName())
+	if err != nil || cookie.Value == "" {
+		return server.User{}, server.ErrNotSignedIn
+	}
+	ctx, tokenHash := r.Context(), hashToken(cookie.Value)
+
+	var (
+		user  server.User
+		stale bool
+	)
+	err = s.db.QueryRow(ctx, `
+		SELECT u.id, u.email, u.name, u.role, s.last_seen_at < now() - $3::interval
+		FROM plotgres.sessions s
+		JOIN plotgres.users u ON u.id = s.user_id
+		WHERE s.token_hash = $1 AND s.expires_at > now() AND s.last_seen_at > now() - $2::interval AND u.active`,
+		tokenHash, sessionIdleTime, lastSeenPrecision).
+		Scan(&user.ID, &user.Email, &user.Name, &user.Role, &stale)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return server.User{}, server.ErrNotSignedIn
+	}
+	if err != nil {
+		return server.User{}, fmt.Errorf("find session: %w", err)
+	}
+	if stale {
+		err := s.inTx(ctx, func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, `
+				UPDATE plotgres.sessions SET last_seen_at = now()
+				WHERE token_hash = $1 AND last_seen_at < now() - $2::interval`, tokenHash, lastSeenPrecision)
+			return err
+		})
+		if err != nil {
+			return server.User{}, fmt.Errorf("refresh session: %w", err)
+		}
+	}
+	return user, nil
+}
+
+// CleanUp deletes ended sessions until ctx ends. Every instance can run it.
+func (s *Service) CleanUp(ctx context.Context) {
+	for {
+		deleted, err := s.deleteEndedSessions(ctx)
+		if err != nil && ctx.Err() == nil {
+			s.logger.LogAttrs(ctx, slog.LevelError, "session cleanup failed", slog.Any("error", err))
+		} else if deleted > 0 {
+			s.logger.LogAttrs(ctx, slog.LevelInfo, "ended sessions deleted", slog.Int64("count", deleted))
+		}
+		if sleep(ctx, cleanupInterval) != nil {
+			return
+		}
+	}
+}
+
+func (s *Service) deleteEndedSessions(ctx context.Context) (total int64, err error) {
+	for {
+		var deleted int64
+		err := s.inTx(ctx, func(tx pgx.Tx) error {
+			// Skipping locked rows lets instances share the work without deadlocks.
+			tag, err := tx.Exec(ctx, `
+				DELETE FROM plotgres.sessions WHERE id IN (
+					SELECT id FROM plotgres.sessions
+					WHERE expires_at <= now() OR last_seen_at <= now() - $1::interval
+					LIMIT $2 FOR UPDATE SKIP LOCKED)`, sessionIdleTime, cleanupBatch)
+			deleted = tag.RowsAffected()
+			return err
+		})
+		if err != nil {
+			return total, fmt.Errorf("delete ended sessions: %w", err)
+		}
+		total += deleted
+		if deleted < cleanupBatch {
+			return total, nil
+		}
+	}
+}

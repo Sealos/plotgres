@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/Sealos/plotgres/internal/auth"
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
@@ -58,11 +59,19 @@ func serve(ctx context.Context, getenv func(string) string, logs io.Writer) erro
 	}
 	defer metadata.Close()
 
+	authentication := auth.New(metadata.Pool(), logger, cfg.PublicOrigin)
+	if err := authentication.PrepareSetup(ctx); err != nil {
+		return err
+	}
+
 	srv, err := server.New(server.Options{
 		Logger:         logger,
 		TrustedProxies: cfg.TrustedProxies,
+		PublicOrigin:   cfg.PublicOrigin,
+		Authenticate:   authentication.Authenticate,
 		Ready:          metadata.Ping,
 		WebApp:         web.Files(),
+		Routes:         authentication.Routes(),
 	})
 	if err != nil {
 		return err
@@ -71,6 +80,7 @@ func serve(ctx context.Context, getenv func(string) string, logs io.Writer) erro
 	if err != nil {
 		return fmt.Errorf("listen: %w", err)
 	}
+	go authentication.CleanUp(ctx)
 	logger.Info("listening", "address", listener.Addr().String())
 	return srv.Serve(ctx, listener)
 }

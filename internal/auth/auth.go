@@ -1,0 +1,247 @@
+// Package auth owns users and sessions: first-run setup, sign-in, passwords and
+// the administration of users.
+package auth
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Sealos/plotgres/internal/server"
+)
+
+// Service implements authentication on the metadata database.
+type Service struct {
+	db     *pgxpool.Pool
+	logger *slog.Logger
+	hasher *hasher
+	// plainHTTP is set when the operator configures an http:// public address.
+	plainHTTP bool
+	addresses *limiter
+	accounts  *limiter
+}
+
+// New returns a Service. publicOrigin is server.Options.PublicOrigin.
+func New(db *pgxpool.Pool, logger *slog.Logger, publicOrigin string) *Service {
+	return &Service{
+		db:        db,
+		logger:    logger,
+		hasher:    newHasher(),
+		plainHTTP: strings.HasPrefix(publicOrigin, "http://"),
+		// People behind one address share its budget, so it is the larger one.
+		addresses: newLimiter(20, time.Second, time.Minute),
+		accounts:  newLimiter(5, 500*time.Millisecond, 8*time.Second),
+	}
+}
+
+// Routes returns the endpoints of this package.
+func (s *Service) Routes() []server.Route {
+	return []server.Route{
+		{Method: http.MethodGet, Path: "/api/setup", Access: server.Public, Handler: http.HandlerFunc(s.getSetup)},
+		{Method: http.MethodPost, Path: "/api/setup", Access: server.Public, Handler: http.HandlerFunc(s.postSetup)},
+
+		{Method: http.MethodPost, Path: "/api/session", Access: server.Public, Handler: http.HandlerFunc(s.signIn)},
+		// Public, so that signing out also works when the session has ended.
+		{Method: http.MethodDelete, Path: "/api/session", Access: server.Public, Handler: http.HandlerFunc(s.signOut)},
+
+		{Method: http.MethodGet, Path: "/api/account", Access: server.SignedIn, Handler: http.HandlerFunc(s.getAccount)},
+		{Method: http.MethodPut, Path: "/api/account/password", Access: server.SignedIn, Handler: http.HandlerFunc(s.changePassword)},
+
+		{Method: http.MethodGet, Path: "/api/users", Access: server.Administrator, Handler: http.HandlerFunc(s.listUsers)},
+		{Method: http.MethodPost, Path: "/api/users", Access: server.Administrator, Handler: http.HandlerFunc(s.createUser)},
+		{Method: http.MethodPatch, Path: "/api/users/{id}", Access: server.Administrator, Handler: http.HandlerFunc(s.updateUser)},
+		{Method: http.MethodPut, Path: "/api/users/{id}/password", Access: server.Administrator, Handler: http.HandlerFunc(s.setUserPassword)},
+	}
+}
+
+type accountBody struct {
+	ID    string      `json:"id"`
+	Email string      `json:"email"`
+	Name  string      `json:"name"`
+	Role  server.Role `json:"role"`
+}
+
+func (s *Service) getAccount(w http.ResponseWriter, r *http.Request) {
+	server.WriteJSON(w, http.StatusOK, accountBody(server.CurrentUser(r.Context())))
+}
+
+func (s *Service) signIn(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Email    string `json:"email"`
+		Password string `json:"password"`
+	}
+	if !server.ReadJSON(w, r, &input) {
+		return
+	}
+	email := normalizeEmail(input.Email)
+	done, ok := s.throttle(w, r, email)
+	if !ok {
+		return
+	}
+
+	ctx := r.Context()
+	user, passwordHash, err := s.checkCredentials(ctx, email, input.Password)
+	var session string
+	if err == nil {
+		err = s.inTx(ctx, func(tx pgx.Tx) (err error) {
+			// The browser is about to forget this one.
+			if old, cookieErr := r.Cookie(s.cookieName()); cookieErr == nil {
+				if _, err := tx.Exec(ctx, "DELETE FROM plotgres.sessions WHERE token_hash = $1", hashToken(old.Value)); err != nil {
+					return fmt.Errorf("replace session: %w", err)
+				}
+			}
+			session, err = createSession(ctx, tx, user.ID, passwordHash)
+			return err
+		})
+	}
+	done(err)
+	if err != nil {
+		if isRejection(err) {
+			attrs := []slog.Attr{slog.Bool("known_account", user.ID != "")}
+			if user.ID != "" {
+				attrs = append(attrs, slog.String("user_id", user.ID))
+			}
+			s.warn(r, "sign-in failed", attrs...)
+		}
+		s.fail(w, r, err)
+		return
+	}
+	s.info(r, "signed in", slog.String("user_id", user.ID))
+	s.setSession(w, session)
+	server.WriteJSON(w, http.StatusOK, user)
+}
+
+// checkCredentials returns errInvalidCredentials for an unknown account, a wrong
+// password and an inactive user alike, after the same work. The user is returned
+// even then if it exists, for the log only.
+func (s *Service) checkCredentials(ctx context.Context, email, password string) (user accountBody, passwordHash string, err error) {
+	var active bool
+	err = pgx.ErrNoRows
+	if validEmail(email) {
+		err = s.db.QueryRow(ctx, "SELECT id, email, name, role, active, password_hash FROM plotgres.users WHERE email = $1", email).
+			Scan(&user.ID, &user.Email, &user.Name, &user.Role, &active, &passwordHash)
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		if err := s.hasher.verifyNothing(ctx, password); err != nil {
+			return accountBody{}, "", err
+		}
+		return accountBody{}, "", errInvalidCredentials
+	}
+	if err != nil {
+		return accountBody{}, "", fmt.Errorf("find user: %w", err)
+	}
+	valid, err := s.hasher.verify(ctx, password, passwordHash)
+	if err != nil {
+		return user, "", err
+	}
+	if !valid || !active {
+		return user, "", errInvalidCredentials
+	}
+	return user, passwordHash, nil
+}
+
+func (s *Service) signOut(w http.ResponseWriter, r *http.Request) {
+	if cookie, err := r.Cookie(s.cookieName()); err == nil {
+		var userID string
+		err := s.db.QueryRow(r.Context(), "DELETE FROM plotgres.sessions WHERE token_hash = $1 RETURNING user_id", hashToken(cookie.Value)).
+			Scan(&userID)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			s.fail(w, r, fmt.Errorf("delete session: %w", err))
+			return
+		}
+		if err == nil {
+			s.info(r, "signed out", slog.String("user_id", userID))
+		}
+	}
+	s.clearSession(w)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// changePassword ends every session of the user, and starts a new one for the
+// browser that asked.
+func (s *Service) changePassword(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		CurrentPassword string `json:"current_password"`
+		NewPassword     string `json:"new_password"`
+	}
+	if !server.ReadJSON(w, r, &input) {
+		return
+	}
+	if err := checkPassword(input.NewPassword); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	ctx, user := r.Context(), server.CurrentUser(r.Context())
+	// A stolen session must not allow guessing the password faster than sign-in.
+	done, ok := s.throttle(w, r, user.Email)
+	if !ok {
+		return
+	}
+	session, err := func() (session string, err error) {
+		_, oldHash, err := s.checkCredentials(ctx, user.Email, input.CurrentPassword)
+		if err != nil {
+			return "", err
+		}
+		newHash, err := s.hasher.hash(ctx, input.NewPassword)
+		if err != nil {
+			return "", err
+		}
+		err = s.inTx(ctx, func(tx pgx.Tx) error {
+			tag, err := tx.Exec(ctx, "UPDATE plotgres.users SET password_hash = $3 WHERE id = $1 AND password_hash = $2", user.ID, oldHash, newHash)
+			if err != nil {
+				return fmt.Errorf("change password: %w", err)
+			}
+			if tag.RowsAffected() == 0 {
+				return errInvalidCredentials
+			}
+			if err := revokeSessions(ctx, tx, user.ID); err != nil {
+				return err
+			}
+			session, err = createSession(ctx, tx, user.ID, newHash)
+			return err
+		})
+		return session, err
+	}()
+	done(err)
+	if err != nil {
+		if isRejection(err) {
+			s.warn(r, "password change refused: wrong current password", slog.String("user_id", user.ID))
+			// Not 401, which would mean that the session has ended.
+			err = errWrongPassword
+		}
+		s.fail(w, r, err)
+		return
+	}
+	s.info(r, "password changed", slog.String("user_id", user.ID))
+	s.setSession(w, session)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+type querier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+// inTx overrides the database's defaults. The row locks here rely on each
+// statement seeing what was committed while the previous one waited.
+func (s *Service) inTx(ctx context.Context, f func(pgx.Tx) error) error {
+	return pgx.BeginTxFunc(ctx, s.db, pgx.TxOptions{IsoLevel: pgx.ReadCommitted, AccessMode: pgx.ReadWrite}, f)
+}
+
+func actor(r *http.Request) slog.Attr {
+	return slog.String("actor_id", server.CurrentUser(r.Context()).ID)
+}
+
+func (s *Service) info(r *http.Request, event string, attrs ...slog.Attr) {
+	s.logger.LogAttrs(r.Context(), slog.LevelInfo, event, append(server.RequestAttrs(r.Context()), attrs...)...)
+}
+
+func (s *Service) warn(r *http.Request, event string, attrs ...slog.Attr) {
+	s.logger.LogAttrs(r.Context(), slog.LevelWarn, event, append(server.RequestAttrs(r.Context()), attrs...)...)
+}
