@@ -336,4 +336,4 @@ Keep the encryption key for as long as you keep a backup.
 
 ## Kubernetes
 
-There is a Helm chart. See [Kubernetes](kubernetes.md).
+There is a Helm chart. See [Kubernetes](kubernetes.md). To install it with Terraform, see [Terraform](terraform.md).

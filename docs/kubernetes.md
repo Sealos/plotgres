@@ -2,6 +2,8 @@
 
 The Helm chart installs Plotgres as a Deployment and a Service. You provide the PostgreSQL database (14 or later) where Plotgres keeps its own data, because the chart does not contain one. It needs Kubernetes 1.30 or later and Helm 3 or 4.
 
+If you manage your cluster with Terraform, there is a [module](terraform.md) that installs this chart.
+
 ## Quick start
 
 **The chart is published with the first release, which does not exist yet.** Until then, get it from the repository with `git clone https://github.com/Sealos/plotgres`. In the commands below, write `plotgres/charts/plotgres` instead of `oci://ghcr.io/sealos/charts/plotgres`, and add `--set image.tag=edge`.

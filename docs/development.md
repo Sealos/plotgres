@@ -28,6 +28,7 @@ This starts PostgreSQL, the server and the web app. Open http://localhost:5173. 
 | `make site-check` | Builds the website and checks its links, anchors, examples and settings, and that it loads nothing from other hosts. Needs Docker Compose for its examples |
 | `make lint-chart` | Checks the Helm chart without a cluster. Needs Helm |
 | `make test-chart` | Installs the chart with a new image into a new kind cluster, and deletes the cluster. Needs Helm, kubectl and kind |
+| `make test-terraform` | Checks the Terraform module and its examples without a cluster. Needs Terraform, or OpenTofu with `TERRAFORM=tofu` |
 | `make db-down` | Stops the development PostgreSQL and keeps its data |
 | `make clean` | Removes build output and every development container, volume and cache |
 
@@ -67,6 +68,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/testdb` | A database for each integration test |
 | `e2e` | End-to-end tests and the sample database |
 | `charts/plotgres` | Helm chart |
+| `terraform` | Terraform module that installs the chart, its examples and tests |
 | `web` | React app, and the Go package that embeds its build |
 | `web/src/ui` | Core components: buttons, fields, dialogs, menus, states |
 | `web/src/shell` | Navigation, user menu and page header |
@@ -289,7 +291,7 @@ Pull requests are squashed, and their title becomes the commit on `master`. It s
 | `feat!: require PostgreSQL 15` | Major, or minor before version 1.0. Explain what to do in the pull request. |
 | `docs:`, `refactor:`, `test:`, `build:`, `ci:`, `chore:`, `perf:` | `perf` is a patch, the others have none |
 
-Write titles for the people who read the changelog. After each merge, release-please updates a pull request that contains the next version and its changelog. It also sets the version of the Helm chart, which is always that of Plotgres. Merging that pull request creates the git tag and the GitHub release, and CI publishes the images and then the chart, to `oci://ghcr.io/sealos/charts/plotgres`. Its checks wait until a maintainer approves them on GitHub, because a workflow created it.
+Write titles for the people who read the changelog. After each merge, release-please updates a pull request that contains the next version and its changelog. It also sets the version of the Helm chart and of the Terraform module, which is always that of Plotgres. Merging that pull request creates the git tag and the GitHub release, and CI publishes the images and then the chart, to `oci://ghcr.io/sealos/charts/plotgres`. Its checks wait until a maintainer approves them on GitHub, because a workflow created it.
 
 Published versions never change. GitHub locks the tag and the files of a release, though not its notes, and CI refuses to replace an image or chart that has a version number. To correct a release, publish the next one. Only `latest`, `edge` and tags such as `1.2` move, always forward. To pin an image for good, use its digest.
 
