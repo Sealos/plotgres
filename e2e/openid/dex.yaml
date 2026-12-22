@@ -26,3 +26,4 @@ staticPasswords:
   - { <<: *person, email: lina@example.org, name: Lina Linked, username: lina, userID: "2" }
   - { <<: *person, email: ursula@example.org, name: Ursula Unverified, username: ursula, userID: "3", emailVerified: false }
   - { <<: *person, email: oskar@example.net, name: Oskar Outsider, username: oskar, userID: "4" }
+  - { <<: *person, email: dora@example.org, name: Dora Disconnected, username: dora, userID: "5" }

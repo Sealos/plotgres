@@ -109,18 +109,27 @@ test.describe("as an administrator", () => {
     await expect(page.getByText("made-up-client-secret")).toHaveCount(0);
     await screenshot(page, "sign-in-settings");
 
-    // Someone whom the provider brings appears among the users, with what connects them.
+    // Someone whom the provider brings appears among the users, with what connects them. Not
+    // the person of the first test, which can run at the same time.
     const context = await browser.newContext({ storageState: signedOut });
     const guest = await context.newPage();
     await guest.goto("/sign-in/oidc");
     await guest.getByRole("button", { name: "Sign in with Example Inc." }).click();
-    await signInAtProvider(guest, "nele@example.org");
-    await expect(guest.getByRole("button", { name: "Nele Newcomer" })).toBeVisible();
+    await signInAtProvider(guest, "dora@example.org");
+    await expect(guest.getByRole("button", { name: "Dora Disconnected" })).toBeVisible();
     await context.close();
     await page.goto("/users");
-    await page.getByRole("link", { name: "Nele Newcomer" }).click();
+    await page.getByRole("link", { name: "Dora Disconnected" }).click();
     await expect(page.getByRole("table", { name: "Connected providers" })).toContainText("Example Inc.");
     await screenshot(page, "user-with-provider");
+    // The email does not connect them again until an administrator allows it.
+    await page.getByRole("button", { name: "Disconnect Example Inc." }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Disconnect" }).click();
+    await page.getByRole("button", { name: "Allow connecting by email" }).click();
+    await expect(page.getByText("gets this account, once")).toBeVisible();
+    await screenshot(page, "allow-connecting-by-email");
+    await page.getByRole("alertdialog").getByRole("button", { name: "Allow" }).click();
+    await expect(page.getByRole("button", { name: "Allow connecting by email" })).toBeHidden();
     await page.goto("/activity/audit");
     await expect(page.getByText("Provider: Example Inc.").first()).toBeVisible();
     await screenshot(page, "audit-log-provider");
