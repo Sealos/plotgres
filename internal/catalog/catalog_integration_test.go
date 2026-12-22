@@ -472,10 +472,10 @@ func TestRestrictedRole(t *testing.T) {
 	if _, err := LoadMaterializedView(t.Context(), conn.PgConn(), "public", "secret_view"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("materialized view: error = %v, want ErrNotFound", err)
 	}
-	if _, err := LoadJSONKeys(t.Context(), conn.PgConn(), "public", "documents", "public", nil); err != nil {
+	if _, err := LoadJSONKeys(t.Context(), conn.PgConn(), nil, "public", "documents", "public", nil); err != nil {
 		t.Errorf("readable jsonb column: %v", err)
 	}
-	if _, err := LoadJSONKeys(t.Context(), conn.PgConn(), "public", "documents", "private", nil); !errors.Is(err, ErrNotFound) {
+	if _, err := LoadJSONKeys(t.Context(), conn.PgConn(), nil, "public", "documents", "private", nil); !errors.Is(err, ErrNotFound) {
 		t.Errorf("unreadable jsonb column: error = %v, want ErrNotFound", err)
 	}
 }
@@ -505,7 +505,7 @@ func TestStrangeNames(t *testing.T) {
 		if _, err := LoadMaterializedView(t.Context(), conn.PgConn(), name, "view"); err != nil {
 			t.Errorf("materialized view in %q: %v", name, err)
 		}
-		keys, err := LoadJSONKeys(t.Context(), conn.PgConn(), name, name, name, nil)
+		keys, err := LoadJSONKeys(t.Context(), conn.PgConn(), nil, name, name, name, nil)
 		if err != nil {
 			t.Errorf("keys of %q: %v", name, err)
 			continue
@@ -577,7 +577,7 @@ func TestHostileSearchPath(t *testing.T) {
 			exec(t, conn, begin)
 			c := mustLoad(t, conn)
 			equal(t, "type", find(t, c, "public", "pg_class").Columns[0].Type, "integer")
-			keys, err := LoadJSONKeys(t.Context(), conn.PgConn(), "public", "documents", "body", nil)
+			keys, err := LoadJSONKeys(t.Context(), conn.PgConn(), nil, "public", "documents", "body", nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -670,7 +670,7 @@ func TestLoadInsideReadOnlyTransaction(t *testing.T) {
 	for range 2 {
 		exec(t, conn, "BEGIN READ ONLY")
 		mustLoad(t, conn)
-		if _, err := LoadJSONKeys(t.Context(), conn.PgConn(), "public", "t", "body", nil); err != nil {
+		if _, err := LoadJSONKeys(t.Context(), conn.PgConn(), nil, "public", "t", "body", nil); err != nil {
 			t.Fatal(err)
 		}
 		exec(t, conn, "ROLLBACK")
@@ -755,7 +755,7 @@ func TestJSONKeys(t *testing.T) {
 		CREATE TABLE wide AS SELECT jsonb_object_agg('k' || n, n) AS body FROM generate_series(1, 501) n;
 		CREATE VIEW a_view AS SELECT body FROM t;`)
 	keys := func(table, column string, path ...string) (*JSONKeys, error) {
-		return LoadJSONKeys(t.Context(), conn.PgConn(), "public", table, column, path)
+		return LoadJSONKeys(t.Context(), conn.PgConn(), nil, "public", table, column, path)
 	}
 	top := []JSONKey{
 		{"often", []string{"null", "number", "string"}}, {"a", []string{"array", "object"}}, {"b", []string{"number"}},
@@ -792,7 +792,7 @@ func TestJSONKeys(t *testing.T) {
 			t.Errorf("%s: error = %v, want %v", column, err, want)
 		}
 	}
-	if _, err := LoadJSONKeys(t.Context(), conn.PgConn(), "pg_catalog", "pg_class", "relname", nil); !errors.Is(err, ErrNotFound) {
+	if _, err := LoadJSONKeys(t.Context(), conn.PgConn(), nil, "pg_catalog", "pg_class", "relname", nil); !errors.Is(err, ErrNotFound) {
 		t.Errorf("system table: error = %v, want ErrNotFound", err)
 	}
 }
@@ -821,7 +821,7 @@ func TestJSONKeysTimeLimit(t *testing.T) {
 			conn := connect(t, databaseURL, "application_name", name, "statement_timeout", test.timeout)
 			admin := connect(t, databaseURL)
 			start := time.Now()
-			_, err := LoadJSONKeys(t.Context(), conn.PgConn(), "public", test.view, "body", nil)
+			_, err := LoadJSONKeys(t.Context(), conn.PgConn(), nil, "public", test.view, "body", nil)
 			if !errors.Is(err, context.DeadlineExceeded) {
 				t.Errorf("error = %v, want DeadlineExceeded", err)
 			}

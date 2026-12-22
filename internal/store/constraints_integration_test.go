@@ -33,9 +33,17 @@ func TestConstraintsKeepInvalidStatesOut(t *testing.T) {
 		INSERT INTO plotgres.executions (id, user_id, kind, sql)
 			VALUES ('00000000-0000-0000-0000-000000000005', '00000000-0000-0000-0000-000000000001', 'sql', 'SELECT 1');
 		INSERT INTO plotgres.schedules (id, kind, owner_id, frequency, time_of_day, weekdays, time_zone, next_run_at, due_at)
-			VALUES ('00000000-0000-0000-0000-000000000006', 'test', '00000000-0000-0000-0000-000000000001', 'weekly', '08:00', '{1,7}', 'UTC', now(), now());
+			VALUES ('00000000-0000-0000-0000-000000000007', 'test', '00000000-0000-0000-0000-000000000001', 'weekly', '08:00', '{1,7}', 'UTC', now(), now());
 		INSERT INTO plotgres.schedule_runs (schedule_id, owner_id, scheduled_for)
-			VALUES ('00000000-0000-0000-0000-000000000006', '00000000-0000-0000-0000-000000000001', now());`
+			VALUES ('00000000-0000-0000-0000-000000000007', '00000000-0000-0000-0000-000000000001', now());
+		INSERT INTO plotgres.questions (id, connection_id, name, kind, created_by)
+			VALUES ('00000000-0000-0000-0000-000000000006', '00000000-0000-0000-0000-000000000002', 'B', 'builder', '00000000-0000-0000-0000-000000000001');
+		INSERT INTO plotgres.builder_sources (question_id, alias, schema_name, table_name)
+			VALUES ('00000000-0000-0000-0000-000000000006', 't', 'public', 't');
+		INSERT INTO plotgres.builder_columns (question_id, position, aggregate)
+			VALUES ('00000000-0000-0000-0000-000000000006', 1, 'count');
+		INSERT INTO plotgres.builder_filters (question_id, position, source_alias, column_name, operator)
+			VALUES ('00000000-0000-0000-0000-000000000006', 1, 't', 'c', 'is_empty');`
 	conn, err := pool.Acquire(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -66,6 +74,15 @@ func TestConstraintsKeepInvalidStatesOut(t *testing.T) {
 		"INSERT INTO plotgres.audit_events (action, actor_name) VALUES ('signed_in', 'A')":                     "23514",
 		"INSERT INTO plotgres.audit_events (action, target_name) VALUES ('user_changed', 'A')":                 "23514",
 		"INSERT INTO plotgres.audit_events (action, connection_id) VALUES ('user_changed', gen_random_uuid())": "23514",
+		"UPDATE plotgres.builder_sources SET table_name = ''":                                                  "23514",
+		"UPDATE plotgres.builder_columns SET aggregate = NULL":                                                 "23514", // Of what?
+		"UPDATE plotgres.builder_columns SET aggregate = 'sum'":                                                "23514",
+		"UPDATE plotgres.builder_columns SET time_bucket = 'day'":                                              "23514",
+		"UPDATE plotgres.builder_columns SET column_name = 'c'":                                                "23514",
+		"UPDATE plotgres.builder_columns SET json_type = 'text'":                                               "23514",
+		"UPDATE plotgres.builder_filters SET operator = 'like'":                                                "23514",
+		"UPDATE plotgres.builder_filters SET parameter_name = 'p'":                                             "23503",
+		"UPDATE plotgres.builder_filters SET json_path = '{}'":                                                 "23514",
 		"UPDATE plotgres.schedules SET kind = 'Test'":                                                          "23514",
 		"UPDATE plotgres.schedules SET frequency = 'daily'":                                                    "23514",
 		"UPDATE plotgres.schedules SET interval_minutes = 5":                                                   "23514",

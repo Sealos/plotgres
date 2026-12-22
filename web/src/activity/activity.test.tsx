@@ -15,7 +15,7 @@ const event = (changes: Partial<AuditEvent> = {}): AuditEvent => ({
   ...changes,
 });
 const entry = (changes: Partial<HistoryEntry> = {}): HistoryEntry => ({
-  id: "x1", user: bo, status: "running", sqlstate: null, started_at: "2026-01-31T12:00:00Z", duration_ms: null, row_count: null,
+  id: "x1", user: bo, status: "running", sqlstate: null, started_at: "2026-01-31T12:00:00Z", duration_ms: null, row_count: null, kind: "sql",
   connection: { id: "c1", name: "Shop" }, question: null, sql: "select 1", sql_cut: false,
   ...changes,
 });

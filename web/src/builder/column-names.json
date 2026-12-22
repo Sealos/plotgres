@@ -1,0 +1,254 @@
+[
+  {
+    "name": "columns as they are, and one with the same name",
+    "columns": [
+      {
+        "alias": "orders",
+        "column": "id"
+      },
+      {
+        "alias": "customers",
+        "column": "id"
+      },
+      {
+        "alias": "orders",
+        "column": "total"
+      }
+    ],
+    "names": [
+      "id",
+      "id_2",
+      "total"
+    ]
+  },
+  {
+    "name": "a heading takes the name of a column",
+    "columns": [
+      {
+        "alias": "orders",
+        "column": "id"
+      },
+      {
+        "alias": "orders",
+        "column": "total",
+        "label": "id"
+      },
+      {
+        "alias": "orders",
+        "column": "due",
+        "label": "Due on"
+      }
+    ],
+    "names": [
+      "id_2",
+      "id",
+      "Due on"
+    ]
+  },
+  {
+    "name": "parts of time",
+    "columns": [
+      {
+        "alias": "orders",
+        "column": "created_at",
+        "time_bucket": "month"
+      },
+      {
+        "alias": "orders",
+        "column": "due",
+        "time_bucket": "year"
+      },
+      {
+        "aggregate": "count"
+      }
+    ],
+    "names": [
+      "created_at_month",
+      "due_year",
+      "count"
+    ]
+  },
+  {
+    "name": "every calculation",
+    "columns": [
+      {
+        "aggregate": "count"
+      },
+      {
+        "aggregate": "count"
+      },
+      {
+        "alias": "orders",
+        "column": "total",
+        "aggregate": "sum"
+      },
+      {
+        "alias": "orders",
+        "column": "total",
+        "aggregate": "average"
+      },
+      {
+        "alias": "orders",
+        "column": "total",
+        "aggregate": "minimum"
+      },
+      {
+        "alias": "orders",
+        "column": "total",
+        "aggregate": "maximum"
+      },
+      {
+        "alias": "orders",
+        "column": "total",
+        "aggregate": "count_distinct"
+      },
+      {
+        "alias": "orders",
+        "column": "total",
+        "aggregate": "count"
+      }
+    ],
+    "names": [
+      "count",
+      "count_2",
+      "sum_total",
+      "average_total",
+      "minimum_total",
+      "maximum_total",
+      "count_distinct_total",
+      "count_total"
+    ]
+  },
+  {
+    "name": "comparisons",
+    "columns": [
+      {
+        "alias": "orders",
+        "column": "created_at",
+        "time_bucket": "month"
+      },
+      {
+        "aggregate": "count",
+        "window_function": "running_total"
+      },
+      {
+        "alias": "orders",
+        "column": "total",
+        "aggregate": "sum",
+        "window_function": "change"
+      },
+      {
+        "aggregate": "count",
+        "window_function": "percent_of_total"
+      }
+    ],
+    "names": [
+      "created_at_month",
+      "count_running_total",
+      "sum_total_change",
+      "count_percent_of_total"
+    ]
+  },
+  {
+    "name": "values inside of JSON",
+    "columns": [
+      {
+        "alias": "customers",
+        "column": "profile",
+        "json_path": [
+          "home",
+          "city"
+        ],
+        "json_type": "text"
+      },
+      {
+        "alias": "customers",
+        "column": "profile",
+        "json_path": [
+          ""
+        ],
+        "json_type": "text"
+      },
+      {
+        "alias": "customers",
+        "column": "profile",
+        "json_path": [
+          "age"
+        ],
+        "json_type": "number"
+      }
+    ],
+    "names": [
+      "city",
+      "value",
+      "age"
+    ]
+  },
+  {
+    "name": "calculations inside of JSON",
+    "columns": [
+      {
+        "alias": "customers",
+        "column": "profile",
+        "json_path": [
+          "age"
+        ],
+        "json_type": "number",
+        "aggregate": "maximum"
+      },
+      {
+        "alias": "customers",
+        "column": "profile",
+        "json_path": [
+          ""
+        ],
+        "json_type": "number",
+        "aggregate": "sum"
+      }
+    ],
+    "names": [
+      "maximum_age",
+      "sum_"
+    ]
+  },
+  {
+    "name": "long names, cut between characters",
+    "columns": [
+      {
+        "alias": "customers",
+        "column": "profile",
+        "json_path": [
+          "ääääääääääääääääääääääääääääääääääääääää"
+        ],
+        "json_type": "text"
+      },
+      {
+        "alias": "customers",
+        "column": "profile",
+        "json_path": [
+          "ääääääääääääääääääääääääääääääääääääääää"
+        ],
+        "json_type": "number"
+      },
+      {
+        "alias": "customers",
+        "column": "profile",
+        "json_path": [
+          "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttx"
+        ],
+        "json_type": "text"
+      },
+      {
+        "alias": "orders",
+        "column": "id",
+        "label": "ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt"
+      }
+    ],
+    "names": [
+      "äääääääääääääääääääääääääääääää",
+      "ääääääääääääääääääääääääääääää_2",
+      "ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt_2",
+      "ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt"
+    ]
+  }
+]

@@ -13,7 +13,11 @@
   "packages": {
     ".": {
       "initial-version": "0.1.0",
-      "extra-files": [{ "type": "generic", "path": "charts/plotgres/Chart.yaml" }]
+      "extra-files": [
+        { "type": "generic", "path": "charts/plotgres/Chart.yaml" },
+        { "type": "generic", "path": "terraform/variables.tf" },
+        { "type": "generic", "path": "docs/terraform.md" }
+      ]
     }
   }
 }

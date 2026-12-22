@@ -12,7 +12,8 @@ import (
 // Borrow lends a session to Plotgres itself, for example to describe the
 // database. Unlike Execute it does not protect the session: use must send only
 // statements of Plotgres, never SQL that a person wrote, and end its own
-// transaction. It must only read, because it is called again if a session that
+// transaction. If it reads rows for somebody and not only the system catalogs, it calls
+// Connection.ApplySettings in that transaction. It must only read, because it is called again if a session that
 // was idle turns out to be dead.
 //
 // The session counts within the limits of the connection. Its statement timeout

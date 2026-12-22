@@ -160,7 +160,7 @@ func (b *compiler) windows(expressions []expression) {
 			continue
 		}
 		if len(buckets) != 1 {
-			b.fail(fmt.Sprintf("columns[%d].window_function", i), "needs exactly one column with a time bucket")
+			b.fail(fmt.Sprintf("columns[%d].window_function", i), "needs exactly one date that forms groups, such as by month")
 			continue
 		}
 		over := "ORDER BY " + buckets[0].sql

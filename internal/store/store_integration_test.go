@@ -277,3 +277,51 @@ func TestLastSignInComesFromExistingSessions(t *testing.T) {
 		t.Error("a sign-in was made up")
 	}
 }
+
+// An installation that has questions and a history gets the builder without losing them.
+func TestBuilderComesToExistingQuestions(t *testing.T) {
+	t.Parallel()
+	pool := newPool(t)
+	logger := slog.New(slog.DiscardHandler)
+	migrations, err := loadMigrations(embeddedMigrations)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := migrate(t.Context(), pool, migrations[:8], logger); err != nil {
+		t.Fatal(err)
+	}
+	const add = `
+		WITH author AS (SELECT id FROM plotgres.users), connection AS (SELECT id FROM plotgres.connections),
+			question AS (
+				INSERT INTO plotgres.questions (connection_id, name, kind, sql, created_by)
+				SELECT connection.id, $1::text, $1::text, $2::text, author.id FROM author, connection RETURNING id)
+		INSERT INTO plotgres.executions (id, user_id, question_id, kind, sql)
+		SELECT gen_random_uuid(), author.id, question.id, $1::text, 'SELECT 1' FROM author, question`
+	if _, err := pool.Exec(t.Context(), `
+		WITH a AS (INSERT INTO plotgres.users (email, name, role, password_hash) VALUES ('a@example.com', 'A', 'editor', '$argon2id$'))
+		INSERT INTO plotgres.connections (name, host, port, database, username, tls_mode, max_connections, statement_timeout_seconds,
+			row_limit, byte_limit_megabytes, time_zone, default_access, expose_user_identity)
+		VALUES ('C', 'db', 5432, 'd', 'u', 'disable', 1, 1, 1, 1, 'UTC', 'none', false)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(), add, "sql", "SELECT 1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(), add, "builder", nil); err == nil {
+		t.Fatal("there were built questions before")
+	}
+	if err := migrate(t.Context(), pool, migrations, logger); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(), add, "builder", nil); err != nil {
+		t.Fatal(err)
+	}
+	const all = `SELECT string_agg(concat_ws(' ', q.kind, q.sql, e.kind), ', ' ORDER BY q.kind)
+		FROM plotgres.questions q JOIN plotgres.executions e ON e.question_id = q.id`
+	if got := scalar[string](t, pool, all); got != "builder builder, sql SELECT 1 sql" {
+		t.Errorf("questions = %s", got)
+	}
+	if _, err := pool.Exec(t.Context(), "UPDATE plotgres.questions SET sql = 'SELECT 1'"); err == nil {
+		t.Error("a built question can have SQL")
+	}
+}
