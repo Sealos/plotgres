@@ -10,7 +10,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/testdb"
@@ -281,24 +280,27 @@ func TestNewestLoggedSetupTokenIsValid(t *testing.T) {
 	t.Parallel()
 	databaseURL := testdb.New(t)
 	first, second := openApp(t, databaseURL, ""), openApp(t, databaseURL, "")
-	// The first instance is slow to log.
 	logs := &safeBuffer{}
+	second.logger = slog.New(slog.NewJSONHandler(logs, nil))
+	done := make(chan error, 1)
+	// The first instance is slow to log: the second one starts in the meantime, and
+	// gets as far as it can.
 	first.logger = slog.New(slog.NewJSONHandler(writerFunc(func(p []byte) (int, error) {
-		time.Sleep(300 * time.Millisecond)
+		go func() { done <- second.PrepareSetup(t.Context()) }()
+		eventually(t, "the second instance waits or is done", func() bool {
+			var waiting bool
+			err := first.db.QueryRow(t.Context(), `SELECT EXISTS (SELECT FROM pg_stat_activity
+				WHERE datname = current_database() AND wait_event_type = 'Lock')`).Scan(&waiting)
+			return len(done) == 1 || err == nil && waiting
+		})
 		return logs.Write(p)
 	}), nil))
-	second.logger = slog.New(slog.NewJSONHandler(logs, nil))
-
-	var wg sync.WaitGroup
-	for i, a := range []*app{first, second} {
-		wg.Go(func() {
-			time.Sleep(time.Duration(i) * 100 * time.Millisecond)
-			if err := a.PrepareSetup(t.Context()); err != nil {
-				t.Error(err)
-			}
-		})
+	if err := first.PrepareSetup(t.Context()); err != nil {
+		t.Error(err)
 	}
-	wg.Wait()
+	if err := <-done; err != nil {
+		t.Error(err)
+	}
 	tokens := regexp.MustCompile(`"setup_token":"([^"]+)"`).FindAllStringSubmatch(logs.String(), -1)
 	if len(tokens) != 2 {
 		t.Fatalf("%d tokens in %s", len(tokens), logs)
