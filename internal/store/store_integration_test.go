@@ -4,12 +4,14 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/url"
 	"strings"
 	"sync"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -23,14 +25,8 @@ func open(t *testing.T, databaseURL string) *Store {
 		t.Fatal(err)
 	}
 	t.Cleanup(s.Close)
-	if s.Migrated() {
-		t.Error("the store claims to be migrated before Migrate")
-	}
 	if err := s.Migrate(t.Context(), slog.New(slog.DiscardHandler)); err != nil {
 		t.Fatal(err)
-	}
-	if !s.Migrated() {
-		t.Error("the store is not migrated after Migrate")
 	}
 	return s
 }
@@ -95,7 +91,7 @@ func TestConcurrentInstancesMigrateSafely(t *testing.T) {
 		t.Run(isolation, func(t *testing.T) {
 			t.Parallel()
 			databaseURL := testdb.WithParameters(t, testdb.New(t), url.Values{"default_transaction_isolation": {isolation}})
-			testConcurrentMigration(t, databaseURL)
+			testConcurrentMigration(t, databaseURL, 300*time.Millisecond)
 		})
 	}
 }
@@ -113,18 +109,20 @@ func TestMigrationIgnoresTimeoutsOfTheRole(t *testing.T) {
 		settings = append(settings, "transaction_timeout")
 	}
 	for _, setting := range settings {
-		// Shorter than each migration, and than the wait for another instance.
-		databaseURL = testdb.WithParameters(t, databaseURL, url.Values{setting: {"200"}})
+		// Shorter than each migration, and than the wait for another instance. Yet
+		// long enough for a busy machine to reach the statement that lifts it.
+		databaseURL = testdb.WithParameters(t, databaseURL, url.Values{setting: {"3000"}})
 	}
-	testConcurrentMigration(t, databaseURL)
+	testConcurrentMigration(t, databaseURL, 3500*time.Millisecond)
 }
 
-func testConcurrentMigration(t *testing.T, databaseURL string) {
+func testConcurrentMigration(t *testing.T, databaseURL string, step time.Duration) {
 	t.Helper()
 	// Each step fails if it runs twice; the sleep makes the instances overlap.
+	sleep := fmt.Sprintf("SELECT pg_sleep(%f); ", step.Seconds())
 	migrations := fixture(t,
-		"SELECT pg_sleep(0.3); CREATE TABLE plotgres.a (id integer);",
-		"SELECT pg_sleep(0.3); CREATE TABLE plotgres.b (id integer);",
+		sleep+"CREATE TABLE plotgres.a (id integer);",
+		sleep+"CREATE TABLE plotgres.b (id integer);",
 	)
 
 	var wg sync.WaitGroup

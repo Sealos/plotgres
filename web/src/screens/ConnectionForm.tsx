@@ -1,0 +1,339 @@
+import { type ReactNode, useEffect, useRef, useState } from "react";
+
+import {
+  Button,
+  Checkbox,
+  Form,
+  type FormErrors,
+  Icon,
+  PasswordField,
+  requireFields,
+  Select,
+  TextArea,
+  TextField,
+  textOf,
+} from "../ui";
+import {
+  type AccessLevel,
+  type ConnectionTest,
+  type ConnectionValues,
+  describeWarning,
+  needsPasswordAgain,
+  type TlsMode,
+} from "./connection";
+import styles from "./ConnectionForm.module.css";
+
+const tlsModes: readonly { value: TlsMode; label: string }[] = [
+  { value: "verify-full", label: "Encrypted, server verified (verify-full)" },
+  { value: "verify-ca", label: "Encrypted, authority verified (verify-ca)" },
+  { value: "require", label: "Encrypted, server not verified (require)" },
+  { value: "disable", label: "Not encrypted (disable)" },
+];
+
+const tlsHints: Record<TlsMode, string> = {
+  "verify-full": "The safest choice. The certificate must be valid and issued for this host.",
+  "verify-ca": "The certificate must come from a trusted authority, but may be for another host.",
+  require: "Protects against listeners, but not against someone who pretends to be your server.",
+  disable: "The password and all data can be read on the way. Only for a network you trust.",
+};
+
+const accessLevels: readonly { value: AccessLevel; label: string }[] = [
+  { value: "none", label: "None: only users with a grant" },
+  { value: "view", label: "View: open and run saved questions" },
+  { value: "explore", label: "Explore: also browse tables and build questions" },
+  { value: "sql", label: "SQL: also write their own queries" },
+];
+
+/** Two colons at least, so that "db:5432" is not taken for one. */
+const ipv6 = /^[\da-f.]*:[\da-f.]*:[\da-f:.]*$/i;
+
+const usesCertificate = (mode: TlsMode) => mode === "verify-full" || mode === "verify-ca";
+
+// Browsers limit the height of a page, and with it the rows a table can scroll to.
+const numbers = {
+  port: { label: "Port", min: 1, max: 65_535 },
+  maxConnections: { label: "Open connections", min: 1, max: 100 },
+  statementTimeoutSeconds: { label: "Time for one query, in seconds", min: 1, max: 86_400 },
+  rowLimit: { label: "Rows in one result", min: 1, max: 500_000 },
+  byteLimitMegabytes: { label: "Size of one result, in MB", min: 1, max: 1000 },
+} as const;
+type NumberField = keyof typeof numbers;
+
+/** Browsers change line endings in a textarea, and people paste blank lines around it. */
+const withoutLayout = (certificate: string) => certificate.replace(/\r\n?/g, "\n").trim();
+
+function readValues(values: FormData, initial: ConnectionValues): ConnectionValues {
+  const text = (name: keyof ConnectionValues) => textOf(values, name).trim();
+  const number = (name: NumberField) => Number(text(name));
+  // The options of the select elements are the only possible values.
+  const tlsMode = text("tlsMode") as TlsMode;
+  const certificate = usesCertificate(tlsMode) ? withoutLayout(textOf(values, "caCertificate")) : "";
+  return {
+    name: text("name"),
+    host: text("host"),
+    port: number("port"),
+    database: text("database"),
+    username: text("username"),
+    password: textOf(values, "password"),
+    tlsMode,
+    // The stored text if it is the same: the server compares it with the one that
+    // the password is bound to.
+    caCertificate: certificate === withoutLayout(initial.caCertificate) ? initial.caCertificate : certificate,
+    defaultAccess: text("defaultAccess") as AccessLevel,
+    maxConnections: number("maxConnections"),
+    statementTimeoutSeconds: number("statementTimeoutSeconds"),
+    rowLimit: number("rowLimit"),
+    byteLimitMegabytes: number("byteLimitMegabytes"),
+    timeZone: text("timeZone"),
+    exposeUserIdentity: values.has("exposeUserIdentity"),
+  };
+}
+
+function findProblems(form: FormData, initial: ConnectionValues, passwordStored: boolean): Record<string, string> {
+  const problems = requireFields(form, {
+    name: "Give the connection a name, for example Shop database.",
+    host: "Enter the host name or IP address of the server.",
+    database: "Enter the name of the database.",
+    username: "Enter the database user.",
+    timeZone: "Enter a time zone, for example UTC or Europe/Rome.",
+  });
+  const values = readValues(form, initial);
+  for (const [name, { min, max }] of Object.entries(numbers)) {
+    const value = values[name as NumberField];
+    if (!Number.isInteger(value) || value < min || value > max) {
+      problems[name] = `Enter a whole number from ${min.toLocaleString("en")} to ${max.toLocaleString("en")}.`;
+    }
+  }
+  if (problems.host === undefined && /[/:@\s]/.test(values.host) && !ipv6.test(values.host)) {
+    problems.host = "Enter only the host, without a port, user or postgres:// in front.";
+  }
+  if (passwordStored && values.password === "" && needsPasswordAgain(initial, values)) {
+    problems.password = "Enter the password again, because you changed where or how it is sent.";
+  }
+  return problems;
+}
+
+interface ConnectionFormProps {
+  /** Starting values. Mount the form again to load others. */
+  initial: ConnectionValues;
+  /**
+   * "with-password" if a password is stored, which is never shown, "without-password"
+   * if there is none. Leave it out for a new connection.
+   */
+  editing?: "with-password" | "without-password";
+  onTest: (values: ConnectionValues) => void;
+  onSave: (values: ConnectionValues) => void;
+  onCancel: () => void;
+  test?: ConnectionTest | undefined;
+  saving?: boolean;
+  errors?: FormErrors | undefined;
+}
+
+export function ConnectionForm({
+  initial,
+  editing,
+  onTest,
+  onSave,
+  onCancel,
+  test,
+  saving = false,
+  errors,
+}: ConnectionFormProps) {
+  const [tlsMode, setTlsMode] = useState(initial.tlsMode);
+  const [changedSinceTest, setChangedSinceTest] = useState(false);
+  const testing = test?.state === "running";
+  const outcome = useRef<HTMLDivElement>(null);
+
+  // It appears at the end of a long form, where it could go unnoticed.
+  useEffect(() => {
+    if (test !== undefined) {
+      outcome.current?.scrollIntoView({ block: "nearest" });
+    }
+  }, [test]);
+
+  const numberField = (name: NumberField) => (
+    <TextField
+      name={name}
+      label={numbers[name].label}
+      inputMode="numeric"
+      autoComplete="off"
+      defaultValue={initial[name]}
+    />
+  );
+
+  return (
+    <div
+      onInput={() => {
+        setChangedSinceTest(true);
+      }}
+    >
+      <Form
+        className={styles.form}
+        pending={saving || testing}
+        errors={errors}
+        validate={(values) => findProblems(values, initial, editing === "with-password")}
+        onSubmit={(form) => {
+          const values = readValues(form, initial);
+          if (textOf(form, "action") === "test") {
+            setChangedSinceTest(false);
+            onTest(values);
+          } else {
+            onSave(values);
+          }
+        }}
+      >
+        <Section title="Database" description="Use a role that can only read. Plotgres never needs to write.">
+          <TextField name="name" label="Name" autoComplete="off" defaultValue={initial.name} hint="Shown to everyone who can use the connection." />
+          <div className={styles.host}>
+            <TextField name="host" label="Host" code autoComplete="off" autoCapitalize="none" spellCheck={false} defaultValue={initial.host} />
+            {numberField("port")}
+          </div>
+          <TextField name="database" label="Database" code autoComplete="off" autoCapitalize="none" spellCheck={false} defaultValue={initial.database} />
+          <TextField name="username" label="User" code autoComplete="off" autoCapitalize="none" spellCheck={false} defaultValue={initial.username} />
+          <PasswordField
+            name="password"
+            label="Password"
+            autoComplete="new-password"
+            {...(editing === "with-password" ? { hint: "Leave it empty to keep the current one." } : { optional: true })}
+          />
+        </Section>
+
+        <Section title="Encryption" description="How Plotgres and the database protect what they send each other.">
+          <Select
+            name="tlsMode"
+            label="TLS mode"
+            options={tlsModes}
+            value={tlsMode}
+            hint={tlsHints[tlsMode]}
+            onChange={(event) => {
+              setTlsMode(event.target.value as TlsMode);
+            }}
+          />
+          {/* Hidden, not removed: trying another mode must not lose the text. */}
+          <div hidden={!usesCertificate(tlsMode)}>
+            <TextArea
+              name="caCertificate"
+              label="CA certificate"
+              optional
+              code
+              rows={4}
+              spellCheck={false}
+              defaultValue={initial.caCertificate}
+              placeholder="-----BEGIN CERTIFICATE-----"
+              hint="Needed if your own authority, or your cloud provider's, signed the server's certificate."
+            />
+          </div>
+        </Section>
+
+        <Section title="Access" description="Administrators can always use every connection.">
+          <Select
+            name="defaultAccess"
+            label="Default access level"
+            options={accessLevels}
+            defaultValue={initial.defaultAccess}
+            hint="For users without a grant of their own. Viewers never get more than View."
+          />
+          <Checkbox
+            name="exposeUserIdentity"
+            label="Tell the database who runs a query"
+            defaultChecked={initial.exposeUserIdentity}
+            hint={
+              <>
+                For row-level security. Policies can read the user from <code>plotgres.user</code>. Cards on this
+                connection are then hidden in share links.
+              </>
+            }
+          />
+        </Section>
+
+        <Section title="Limits" description="They protect the database from heavy queries.">
+          <div className={styles.pair}>
+            {numberField("statementTimeoutSeconds")}
+            {numberField("maxConnections")}
+            {numberField("rowLimit")}
+            {numberField("byteLimitMegabytes")}
+          </div>
+          <TextField
+            name="timeZone"
+            label="Time zone"
+            autoComplete="off"
+            spellCheck={false}
+            defaultValue={initial.timeZone}
+            hint="Used to show times and to group them by day."
+          />
+        </Section>
+
+        <div className={styles.finish}>
+          <div ref={outcome} role="status">{test !== undefined && <TestResult test={test} outdated={changedSinceTest} />}</div>
+          <div className={styles.actions}>
+            <Button type="submit" variant="primary" pending={saving}>
+              Save connection
+            </Button>
+            <Button type="submit" name="action" value="test" pending={testing}>
+              Test connection
+            </Button>
+            <Button variant="quiet" onClick={onCancel}>
+              Cancel
+            </Button>
+          </div>
+        </div>
+      </Form>
+    </div>
+  );
+}
+
+function Section({ title, description, children }: { title: string; description: string; children: ReactNode }) {
+  return (
+    <fieldset className={styles.section}>
+      <legend>{title}</legend>
+      <p>{description}</p>
+      <div className={styles.fields}>{children}</div>
+    </fieldset>
+  );
+}
+
+function TestResult({ test, outdated }: { test: ConnectionTest; outdated: boolean }) {
+  if (test.state === "running") {
+    return <p className={styles.running}>Connecting to the database…</p>;
+  }
+  const note = outdated && <p className={styles.outdated}>You changed something since this test.</p>;
+  if (test.state === "failed") {
+    return (
+      <div className={styles.result} data-tone="danger">
+        <Icon name="error" />
+        <div>
+          <h3>The connection does not work</h3>
+          <p>{test.message}</p>
+          {note}
+        </div>
+      </div>
+    );
+  }
+  const { serverVersion, warnings } = test;
+  return (
+    <>
+      <div className={styles.result} data-tone="success">
+        <Icon name="check" />
+        <div>
+          <h3>The connection works</h3>
+          <p>PostgreSQL {serverVersion} answered.</p>
+          {note}
+        </div>
+      </div>
+      {warnings.length > 0 && (
+        <div className={styles.result} data-tone="warning">
+          <Icon name="warning" />
+          <div>
+            <h3>This database user can do more than read</h3>
+            <ul>
+              {warnings.map((warning) => (
+                <li key={`${warning.code} ${warning.role}`}>{describeWarning(warning)}</li>
+              ))}
+            </ul>
+            <p>You can save the connection anyway. A user that can only read is safer.</p>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

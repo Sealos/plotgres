@@ -52,3 +52,11 @@ it("shows a page for unknown addresses", () => {
   renderAt("/nowhere");
   expect(screen.getByRole("heading", { name: "Page not found" })).toBeDefined();
 });
+
+it("has no component gallery in production", async () => {
+  vi.resetModules();
+  vi.stubEnv("DEV", false);
+  const production = await import("./routes");
+  expect(JSON.stringify(production.routes)).not.toContain("gallery");
+  vi.unstubAllEnvs();
+});

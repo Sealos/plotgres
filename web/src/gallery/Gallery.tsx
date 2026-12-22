@@ -1,0 +1,468 @@
+import { lazy, type ReactNode, Suspense, useEffect, useMemo, useState } from "react";
+import { Link, Route, Routes, useLocation, useNavigate, useSearchParams } from "react-router";
+
+import { Chart } from "../charts/Chart";
+import type { ChartSpec } from "../charts/model";
+import type { ResultSet } from "../results/resultSet";
+import type { ConnectionTest, ConnectionValues } from "../screens/connection";
+import { ConnectionForm } from "../screens/ConnectionForm";
+import { SetupScreen } from "../screens/SetupScreen";
+import { SignInScreen } from "../screens/SignInScreen";
+import { AppShell, PageHeader } from "../shell/AppShell";
+import type { Role, User } from "../shell/navigation";
+import {
+  Badge,
+  Button,
+  Checkbox,
+  ConfirmDialog,
+  Dialog,
+  EmptyState,
+  ErrorState,
+  Form,
+  type FormErrors,
+  IconButton,
+  type ListColumn,
+  ListTable,
+  LoadingState,
+  Menu,
+  MenuItem,
+  PasswordField,
+  requireFields,
+  Select,
+  Tabs,
+  TextArea,
+  TextField,
+  ToastProvider,
+  Tooltip,
+  useToast,
+} from "../ui";
+import { daily, eightSeries, orders, points, products, regions, wide } from "./data";
+import styles from "./Gallery.module.css";
+
+const ResultsTable = lazy(async () => ({ default: (await import("../results/ResultsTable")).ResultsTable }));
+
+/** What stands in for the screens of the main navigation. */
+const standIns: Record<string, ReactNode> = {
+  "/dashboards": <ChartsPage />,
+  "/questions": <QuestionsPage />,
+  "/connections": <ConnectionPage />,
+};
+
+/** Every component with test data. Not part of production builds, see routes.tsx. */
+export function Gallery() {
+  const standIn = standIns[useLocation().pathname];
+  if (standIn !== undefined) {
+    return (
+      <ToastProvider>
+        <InShell>{standIn}</InShell>
+      </ToastProvider>
+    );
+  }
+  return (
+    <ToastProvider>
+      <Routes>
+        <Route index element={<Contents />} />
+        <Route path="components" element={<InShell><Components /></InShell>} />
+        <Route path="table" element={<InShell><TablePage /></InShell>} />
+        <Route path="workspace" element={<InShell layout="workspace"><Workspace /></InShell>} />
+        <Route path="charts" element={<InShell><ChartsPage /></InShell>} />
+        <Route path="connection" element={<InShell><ConnectionPage /></InShell>} />
+        <Route path="sign-in" element={<SignInPage />} />
+        <Route path="setup" element={<SetupPage />} />
+      </Routes>
+    </ToastProvider>
+  );
+}
+
+const pages = [
+  ["components", "Components"],
+  ["table", "Results table"],
+  ["workspace", "Full-size layout"],
+  ["charts", "Charts"],
+  ["connection", "Connection form"],
+  ["sign-in", "Sign in"],
+  ["setup", "First-run setup"],
+] as const;
+
+function Contents() {
+  return (
+    <InShell>
+      <PageHeader title="Component gallery" description="For development only. The data is made up." />
+      <ul>
+        {pages.map(([path, name]) => (
+          <li key={path}>
+            <Link to={`/gallery/${path}`}>{name}</Link>
+          </li>
+        ))}
+      </ul>
+    </InShell>
+  );
+}
+
+/** Add ?role=viewer to see the shell of another role. */
+function InShell({ layout = "page", children }: { layout?: "page" | "workspace"; children: ReactNode }) {
+  const [parameters] = useSearchParams();
+  const toast = useToast();
+  const role = (parameters.get("role") ?? "administrator") as Role;
+  const user: User = { name: "Ada Rossi", email: "ada@example.com", role };
+  return (
+    <AppShell
+      user={user}
+      layout={layout}
+      create={
+        role === "viewer"
+          ? []
+          : ["Question", "Dashboard"].map((label) => ({
+              label,
+              onSelect: () => {
+                toast("success", `This would open a new ${label.toLowerCase()}.`);
+              },
+            }))
+      }
+      onChangePassword={() => {
+        toast("success", "This would open the password form.");
+      }}
+      onSignOut={() => {
+        toast("success", "This would sign you out.");
+      }}
+    >
+      {children}
+    </AppShell>
+  );
+}
+
+function Example({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className={styles.example}>
+      <h2>{title}</h2>
+      <div className={styles.row}>{children}</div>
+    </section>
+  );
+}
+
+function Components() {
+  const toast = useToast();
+  const [dialog, setDialog] = useState<"form" | "confirm">();
+  const [tab, setTab] = useState<"result" | "chart" | "sql">("result");
+  const [errors, setErrors] = useState<FormErrors>();
+  const close = () => {
+    setDialog(undefined);
+  };
+  return (
+    <>
+      <PageHeader
+        title="Components"
+        description="The parts that screens are made of."
+      />
+      <Example title="Buttons">
+        <Button variant="primary">Save question</Button>
+        <Button>Cancel</Button>
+        <Button variant="quiet" icon="copy">Copy</Button>
+        <Button variant="danger">Delete question</Button>
+        <Button variant="primary" pending>Saving</Button>
+        <Button disabled>Not available</Button>
+        <IconButton icon="more" label="More actions" />
+        <Tooltip text="Runs the query again. Results are never stored.">
+          {(props) => <Button {...props}>Refresh</Button>}
+        </Tooltip>
+      </Example>
+      <Example title="Badges">
+        <Badge>Draft</Badge>
+        <Badge tone="accent">SQL</Badge>
+        <Badge tone="success">Active</Badge>
+        <Badge tone="warning">Public</Badge>
+        <Badge tone="danger">Failed</Badge>
+      </Example>
+      <Example title="Menu, dialogs and toasts">
+        <Menu label="Question" trigger={(props) => <Button {...props} icon="chevron-down">Question</Button>}>
+          <MenuItem onSelect={() => { toast("success", "Question duplicated."); }}>Duplicate</MenuItem>
+          <MenuItem onSelect={() => { setDialog("form"); }}>Rename</MenuItem>
+          <MenuItem danger onSelect={() => { setDialog("confirm"); }}>Delete</MenuItem>
+        </Menu>
+        <Button onClick={() => { setDialog("form"); }}>Open dialog</Button>
+        <Button onClick={() => { setDialog("confirm"); }}>Open confirmation</Button>
+        <Button onClick={() => { toast("success", "Question saved."); }}>Show success</Button>
+        <Button onClick={() => { toast("error", "The question was not saved: someone else changed it meanwhile."); }}>
+          Show error
+        </Button>
+        <Dialog open={dialog === "form"} onClose={close} title="Rename question">
+          <Form
+            validate={(values) => requireFields(values, { name: "Enter a name." })}
+            onSubmit={() => { close(); toast("success", "Question renamed."); }}
+          >
+            <TextField name="name" label="Name" defaultValue="Orders per day" data-autofocus />
+            <div className={styles.row}>
+              <Button type="submit" variant="primary">Rename question</Button>
+              <Button onClick={close}>Cancel</Button>
+            </div>
+          </Form>
+        </Dialog>
+        <ConfirmDialog
+          open={dialog === "confirm"}
+          danger
+          title="Delete Orders per day?"
+          confirmLabel="Delete question"
+          onCancel={close}
+          onConfirm={() => { close(); toast("success", "Question deleted."); }}
+        >
+          <p>Its cards on 2 dashboards will say that the question is gone. This cannot be undone.</p>
+        </ConfirmDialog>
+      </Example>
+      <Example title="Form">
+        <Form
+          className={styles.form}
+          errors={errors}
+          validate={(values) => requireFields(values, { title: "Enter a title." })}
+          onSubmit={() => {
+            setErrors({ form: "Someone else changed this question. Reload it first.", fields: { title: "This title is taken." } });
+          }}
+        >
+          <TextField name="title" label="Title" hint="Shown above the card." />
+          <PasswordField name="secret" label="Password" />
+          <Select name="refresh" label="Refresh" options={[{ value: "0", label: "Never" }, { value: "60", label: "Every minute" }]} />
+          <TextArea name="description" label="Description" optional />
+          <Checkbox name="legend" label="Show the legend" hint="Hidden for a single series." />
+          <Checkbox name="stack" label="Stack the series" disabled />
+          <Button type="submit" variant="primary">Save card</Button>
+        </Form>
+      </Example>
+      <Example title="Tabs">
+        <div className={styles.full}>
+          <Tabs
+            label="Question"
+            selected={tab}
+            onSelect={setTab}
+            tabs={[
+              { id: "result", label: "Result", content: <p>The table goes here.</p> },
+              { id: "chart", label: "Chart", content: <p>The chart goes here.</p> },
+              { id: "sql", label: "SQL", content: <p>The query goes here.</p> },
+            ]}
+          />
+        </div>
+      </Example>
+      <Example title="States">
+        <EmptyState title="No dashboards yet" action={<Button variant="primary">Create dashboard</Button>}>
+          A dashboard shows several questions together. Start with one question you look at often.
+        </EmptyState>
+        <ErrorState title="The query failed" requestId="7f3a91c2" action={<Button>Run again</Button>}>
+          relation "ordres" does not exist
+        </ErrorState>
+        <LoadingState>Running the query</LoadingState>
+      </Example>
+    </>
+  );
+}
+
+interface Question {
+  name: string;
+  kind: "SQL" | "Builder";
+  connection: string;
+  author: string;
+  changed: string;
+}
+
+const questions: readonly Question[] = [
+  { name: "Orders per day", kind: "SQL", connection: "Shop", author: "Ada Rossi", changed: "2 hours ago" },
+  { name: "Revenue and costs by region", kind: "Builder", connection: "Shop", author: "Chen Wei", changed: "Yesterday" },
+  { name: "Customers without an order", kind: "SQL", connection: "Shop", author: "Ada Rossi", changed: "3 days ago" },
+  { name: "Open tickets by team", kind: "Builder", connection: "Support", author: "Efua Mensah", changed: "12 Dec 2026" },
+  { name: "Slowest answers this month", kind: "SQL", connection: "Support", author: "Dmitri Orlov", changed: "9 Dec 2026" },
+  { name: "Stock below the minimum", kind: "Builder", connection: "Warehouse", author: "Chen Wei", changed: "30 Nov 2026" },
+];
+
+const questionColumns: readonly ListColumn<Question>[] = [
+  { header: "Name", cell: ({ name }) => <Link to="/gallery/table">{name}</Link> },
+  { header: "Kind", cell: ({ kind }) => <Badge>{kind}</Badge>, wideOnly: true },
+  { header: "Connection", cell: ({ connection }) => connection },
+  { header: "Author", cell: ({ author }) => author, wideOnly: true },
+  { header: "Last change", cell: ({ changed }) => changed },
+];
+
+function QuestionsPage() {
+  return (
+    <>
+      <PageHeader title="Questions" />
+      <ListTable label="Questions" items={questions} keyOf={({ name }) => name} columns={questionColumns} />
+    </>
+  );
+}
+
+/** Shows the space that the shell leaves to a screen made of panes. */
+function Workspace() {
+  const [result] = useState(() => orders(200));
+  return (
+    <div className={styles.workspace}>
+      <h1 className="visually-hidden">Full-size layout</h1>
+      <Suspense fallback={<LoadingState>Loading the table</LoadingState>}>
+        <ResultsTable result={result} label="Recent orders" />
+      </Suspense>
+    </div>
+  );
+}
+
+function TablePage() {
+  const [size, setSize] = useState("orders");
+  const result = useMemo(() => {
+    switch (size) {
+      case "long":
+        return orders(50_000);
+      case "wide":
+        return wide(5000, 200);
+      case "empty":
+        return orders(0);
+      default:
+        return orders(200);
+    }
+  }, [size]);
+  return (
+    <>
+      <PageHeader title="Recent orders" description="Every order of the year, newest last." />
+      <div className={styles.row}>
+        <Select
+          name="size"
+          label="Data"
+          value={size}
+          onChange={(event) => { setSize(event.target.value); }}
+          options={[
+            { value: "orders", label: "200 rows" },
+            { value: "long", label: "50,000 rows, truncated" },
+            { value: "wide", label: "5,000 rows, 200 columns" },
+            { value: "empty", label: "No rows" },
+          ]}
+        />
+      </div>
+      <div className={styles.table}>
+        <Suspense fallback={<LoadingState>Loading the table</LoadingState>}>
+          <ResultsTable key={size} result={result} label="Recent orders" />
+        </Suspense>
+      </div>
+    </>
+  );
+}
+
+const channels = [{ column: "Online" }, { column: "In store" }, { column: "Partners" }];
+
+function chartExamples(): { title: string; result: ResultSet; spec: ChartSpec }[] {
+  const year = daily(180);
+  return [
+    { title: "Orders per day", result: year, spec: { type: "line", x: "day", series: channels } },
+    { title: "Orders per day, stacked", result: daily(30), spec: { type: "area", x: "day", series: channels, stacked: true } },
+    { title: "Revenue and costs by region", result: regions, spec: { type: "bar", x: "region", series: [{ column: "revenue" }, { column: "costs" }] } },
+    { title: "Profit by region", result: regions, spec: { type: "bar", x: "region", series: [{ column: "profit" }] } },
+    { title: "Orders by product", result: products, spec: { type: "pie", x: "product", series: [{ column: "orders" }] } },
+    { title: "Price and cost by weight", result: points(150), spec: { type: "scatter", x: "weight", series: [{ column: "price" }, { column: "cost" }] } },
+    { title: "Eight series", result: eightSeries, spec: { type: "line", x: "month", series: eightSeries.columns.slice(1).map(({ name }) => ({ column: name })) } },
+    { title: "Eight series, stacked", result: eightSeries, spec: { type: "bar", x: "month", stacked: true, series: eightSeries.columns.slice(1).map(({ name }) => ({ column: name })) } },
+    { title: "One row", result: daily(1), spec: { type: "line", x: "day", series: channels } },
+    { title: "50,000 points, truncated", result: daily(50_000, true), spec: { type: "line", x: "day", series: channels } },
+    { title: "50,000 dots", result: points(50_000), spec: { type: "scatter", x: "weight", series: [{ column: "price" }] } },
+    { title: "No rows", result: daily(0), spec: { type: "line", x: "day", series: channels } },
+    { title: "Text instead of numbers", result: regions, spec: { type: "bar", x: "revenue", series: [{ column: "region" }] } },
+  ];
+}
+
+function ChartsPage() {
+  const [examples] = useState(chartExamples);
+  return (
+    <>
+      <PageHeader title="Charts" />
+      <div className={styles.charts}>
+        {examples.map(({ title, result, spec }) => (
+          <section key={title} className={styles.card}>
+            <h2>{title}</h2>
+            <Chart result={result} spec={spec} label={title} />
+          </section>
+        ))}
+      </div>
+    </>
+  );
+}
+
+const newConnection: ConnectionValues = {
+  name: "",
+  host: "",
+  port: 5432,
+  database: "",
+  username: "",
+  password: "",
+  tlsMode: "verify-full",
+  caCertificate: "",
+  defaultAccess: "none",
+  maxConnections: 5,
+  statementTimeoutSeconds: 60,
+  rowLimit: 10_000,
+  byteLimitMegabytes: 50,
+  timeZone: "UTC",
+  exposeUserIdentity: false,
+};
+
+/** Hosts that contain "bad" fail, users that contain "admin" cause warnings. */
+function ConnectionPage() {
+  const navigate = useNavigate();
+  const toast = useToast();
+  const [tested, setTested] = useState<ConnectionValues>();
+  const [test, setTest] = useState<ConnectionTest>();
+  useEffect(() => {
+    if (tested === undefined) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setTest(
+        tested.host.includes("bad")
+          ? { state: "failed", message: "The host does not accept connections on this port." }
+          : {
+              state: "succeeded",
+              serverVersion: "18.1",
+              warnings: tested.username.includes("admin")
+                ? [
+                    { code: "superuser", role: tested.username },
+                    { code: "write", role: tested.username },
+                  ]
+                : [],
+            },
+      );
+    }, 600);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [tested]);
+  return (
+    <>
+      <PageHeader title="New connection" description="Connect a PostgreSQL database that Plotgres can query." />
+      <ConnectionForm
+        initial={newConnection}
+        test={test}
+        onTest={(values) => {
+          setTest({ state: "running" });
+          setTested(values);
+        }}
+        onSave={() => { toast("success", "Connection saved."); }}
+        onCancel={() => { void navigate("/gallery"); }}
+      />
+    </>
+  );
+}
+
+function SignInPage() {
+  const [errors, setErrors] = useState<FormErrors>();
+  return (
+    <SignInScreen
+      errors={errors}
+      onSubmit={() => {
+        setErrors({ form: "The email or the password is wrong." });
+      }}
+    />
+  );
+}
+
+function SetupPage() {
+  const [errors, setErrors] = useState<FormErrors>();
+  return (
+    <SetupScreen
+      errors={errors}
+      onSubmit={() => {
+        setErrors({ fields: { token: "The setup token is wrong. The newest one is in the server log." } });
+      }}
+    />
+  );
+}

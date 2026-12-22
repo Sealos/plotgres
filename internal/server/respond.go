@@ -2,6 +2,8 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 )
@@ -31,6 +33,33 @@ type errorDetail struct {
 // code; message is for people and must not contain internal details.
 func WriteError(w http.ResponseWriter, r *http.Request, status int, code, message string) {
 	WriteJSON(w, status, errorBody{errorDetail{code, message, requestID(r.Context())}})
+}
+
+// APIError is an expected failure and how to answer it.
+type APIError struct {
+	Status        int
+	Code, Message string
+}
+
+func (e *APIError) Error() string { return e.Message }
+
+// WriteFailure answers a request that failed. An APIError says how. The cause of
+// any other error goes to the log only.
+func WriteFailure(w http.ResponseWriter, r *http.Request, logger *slog.Logger, err error) {
+	var expected *APIError
+	if errors.As(err, &expected) {
+		WriteError(w, r, expected.Status, expected.Code, expected.Message)
+		return
+	}
+	// A client that left does not need an answer, and is not a fault.
+	if r.Context().Err() == nil {
+		logger.LogAttrs(r.Context(), slog.LevelError, "request failed", append(RequestAttrs(r.Context()), slog.Any("error", err))...)
+	}
+	writeInternalError(w, r)
+}
+
+func writeInternalError(w http.ResponseWriter, r *http.Request) {
+	WriteError(w, r, http.StatusInternalServerError, "internal_error", "Something went wrong. The server log has the details.")
 }
 
 func methodNotAllowed(w http.ResponseWriter, r *http.Request, allowed ...string) {

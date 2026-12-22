@@ -1,0 +1,31 @@
+.host {
+  display: inline-flex;
+}
+
+.tooltip {
+  position: fixed;
+  max-width: 18rem;
+  margin: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--color-text);
+  color: var(--color-background);
+  font-size: var(--text-small);
+  overflow-wrap: anywhere;
+}
+
+/* Without anchor support the tooltip would cover the page, so it stays away. */
+@supports not (position-area: bottom) {
+  .tooltip {
+    display: none;
+  }
+}
+
+@supports (position-area: bottom) {
+  .tooltip {
+    inset: auto;
+    position-area: bottom;
+    position-try-fallbacks: flip-block, right, left;
+  }
+}

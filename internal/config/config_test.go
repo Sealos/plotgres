@@ -66,6 +66,30 @@ func TestLoadOverrides(t *testing.T) {
 	}
 }
 
+func TestPublicOriginIsWrittenAsBrowsersDo(t *testing.T) {
+	tests := map[string]string{
+		"":                               "",
+		"https://plotgres.example.com":   "https://plotgres.example.com",
+		"HTTPS://Plotgres.Example.com/":  "https://plotgres.example.com",
+		"https://plotgres.example:443":   "https://plotgres.example",
+		"http://plotgres.example:80/":    "http://plotgres.example",
+		"http://plotgres.example:443":    "http://plotgres.example:443",
+		"http://192.0.2.7:8080":          "http://192.0.2.7:8080",
+		"http://[2001:db8::1]:80":        "http://[2001:db8::1]",
+		"https://[2001:db8::1]:8443":     "https://[2001:db8::1]:8443",
+		"http://[2001:DB8:0:0:0:0:0:1]":  "http://[2001:db8::1]",
+		"https://[0:0:0:0:0:0:0:1]:8443": "https://[::1]:8443",
+		"http://[::ffff:192.0.2.7]":      "http://[::ffff:c000:207]",
+		"https://xn--bcher-kva.example/": "https://xn--bcher-kva.example",
+	}
+	for value, want := range tests {
+		cfg, err := Load(env(map[string]string{"PLOTGRES_PUBLIC_URL": value}))
+		if err != nil || cfg.PublicOrigin != want {
+			t.Errorf("PLOTGRES_PUBLIC_URL=%q gives %q, %v; want %q", value, cfg.PublicOrigin, err, want)
+		}
+	}
+}
+
 func TestLoadEncryptionKeyFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "key")
 	if err := os.WriteFile(path, []byte(testKey+"\n"), 0o600); err != nil {
@@ -136,6 +160,13 @@ func TestLoadRejects(t *testing.T) {
 		"address no port":           {map[string]string{"PLOTGRES_LISTEN_ADDRESS": "localhost"}, "PLOTGRES_LISTEN_ADDRESS"},
 		"address port zero":         {map[string]string{"PLOTGRES_LISTEN_ADDRESS": ":0"}, "1 to 65535"},
 		"bad proxy":                 {map[string]string{"PLOTGRES_TRUSTED_PROXIES": "10.0.0.0/8,proxy"}, `"proxy"`},
+		"public URL no scheme":      {map[string]string{"PLOTGRES_PUBLIC_URL": "plotgres.example"}, "PLOTGRES_PUBLIC_URL"},
+		"public URL bad scheme":     {map[string]string{"PLOTGRES_PUBLIC_URL": "ftp://plotgres.example"}, "PLOTGRES_PUBLIC_URL"},
+		"public URL with path":      {map[string]string{"PLOTGRES_PUBLIC_URL": "https://example.com/plotgres"}, "must not have a path"},
+		"public URL with password":  {map[string]string{"PLOTGRES_PUBLIC_URL": "https://u:hunter2@example.com"}, "PLOTGRES_PUBLIC_URL"},
+		"public URL not ASCII":      {map[string]string{"PLOTGRES_PUBLIC_URL": "https://bücher.example"}, "xn--"},
+		"proxy wider than IPv4":     {map[string]string{"PLOTGRES_TRUSTED_PROXIES": "::ffff:10.0.0.0/90"}, "PLOTGRES_TRUSTED_PROXIES"},
+		"bad level":                 {map[string]string{"PLOTGRES_LOG_LEVEL": "verbose"}, "PLOTGRES_LOG_LEVEL"},
 		"bad previous key":          {map[string]string{"PLOTGRES_PREVIOUS_ENCRYPTION_KEYS": testKey + ",hunter2"}, "each key in PLOTGRES_PREVIOUS_ENCRYPTION_KEYS must be 32 bytes"},
 		"previous keys twice":       {map[string]string{"PLOTGRES_PREVIOUS_ENCRYPTION_KEYS": testKey, "PLOTGRES_PREVIOUS_ENCRYPTION_KEYS_FILE": "/key"}, "not both"},
 		"allowlist of nothing":      {map[string]string{"PLOTGRES_ALLOWED_HOSTS": " "}, "PLOTGRES_ALLOWED_HOSTS"},
@@ -145,8 +176,6 @@ func TestLoadRejects(t *testing.T) {
 		"allowlist mistyped mask":   {map[string]string{"PLOTGRES_ALLOWED_HOSTS": "10.0.0.0/33"}, `"10.0.0.0/33"`},
 		"allowlist short address":   {map[string]string{"PLOTGRES_ALLOWED_HOSTS": "10.0.0"}, `"10.0.0"`},
 		"allowlist wider than IPv4": {map[string]string{"PLOTGRES_ALLOWED_HOSTS": "::ffff:10.0.0.0/90"}, "PLOTGRES_ALLOWED_HOSTS"},
-		"proxy wider than IPv4":     {map[string]string{"PLOTGRES_TRUSTED_PROXIES": "::ffff:10.0.0.0/90"}, "PLOTGRES_TRUSTED_PROXIES"},
-		"bad level":                 {map[string]string{"PLOTGRES_LOG_LEVEL": "verbose"}, "PLOTGRES_LOG_LEVEL"},
 	}
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
