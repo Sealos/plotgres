@@ -72,12 +72,15 @@ func (q Question) For(level access.Level) Question {
 
 // Service manages questions in the metadata database.
 type Service struct {
-	db     *pgxpool.Pool
-	logger *slog.Logger
+	db      *pgxpool.Pool
+	logger  *slog.Logger
+	recheck access.Recheck
 }
 
 // New returns a Service.
-func New(db *pgxpool.Pool, logger *slog.Logger) *Service { return &Service{db, logger} }
+func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck) *Service {
+	return &Service{db, logger, recheck}
+}
 
 // Routes returns the endpoints of this package.
 func (s *Service) Routes() []server.Route {
@@ -327,7 +330,6 @@ func (s *Service) save(w http.ResponseWriter, r *http.Request, status int, event
 	if !server.ReadJSON(w, r, &in) {
 		return
 	}
-	ctx, user := r.Context(), server.CurrentUser(r.Context())
 	saved, err := func() (saved Question, err error) {
 		if err := in.validate(); err != nil {
 			return saved, err
@@ -335,7 +337,12 @@ func (s *Service) save(w http.ResponseWriter, r *http.Request, status int, event
 		if in.ConnectionID, err = access.ParseID(in.ConnectionID); err != nil {
 			return saved, err
 		}
-		err = store.InTx(ctx, s.db, func(tx pgx.Tx) error {
+		err = store.InTx(r.Context(), s.db, func(tx pgx.Tx) error {
+			ctx, _, err := s.recheck(tx, r)
+			if err != nil {
+				return err
+			}
+			user := server.CurrentUser(ctx)
 			// The lock keeps the connection from being deleted until the end.
 			if _, err := tx.Exec(ctx, "SELECT FROM plotgres.connections WHERE id = $1 FOR KEY SHARE", in.ConnectionID); err != nil {
 				return err
@@ -376,9 +383,12 @@ func writeParts(ctx context.Context, tx pgx.Tx, id string, in input) error {
 }
 
 func (s *Service) delete(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
 	var id string
-	err := store.InTx(ctx, s.db, func(tx pgx.Tx) error {
+	err := store.InTx(r.Context(), s.db, func(tx pgx.Tx) error {
+		ctx, _, err := s.recheck(tx, r)
+		if err != nil {
+			return err
+		}
 		q, err := lockForEditing(ctx, tx, r)
 		if err != nil {
 			return err

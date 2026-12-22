@@ -1,6 +1,7 @@
 // Package access decides what a user may do with a connection. Every handler
 // that touches a connection, or something on one, asks this package. It reads
-// the current grants each time, so a change applies to the next request.
+// the current grants each time, so a change applies to the next request, and to
+// what still runs.
 package access
 
 import (
@@ -139,6 +140,51 @@ func RequireAdministrator(ctx context.Context, tx pgx.Tx, user server.User) erro
 		return server.ErrRoleTooLow
 	}
 	return nil
+}
+
+// Recheck checks, in the transaction of a change, that the user may still send this
+// request: its body can arrive long after the session was checked, and a transaction
+// can wait. It locks the user, so whoever takes the access away comes before or after the
+// change. The context is that of the request, with the user as they are now.
+type Recheck func(tx pgx.Tx, r *http.Request) (ctx context.Context, sessionID string, err error)
+
+// Use is something on a connection that takes longer than the request to start it.
+type Use struct {
+	SessionID, ConnectionID string
+	Needed                  Level
+}
+
+// Ended returns the keys of the uses that would be refused now: the session or the
+// connection is gone, the user is not active any more, or their level is too low.
+func Ended(ctx context.Context, db DB, uses map[string]Use) ([]string, error) {
+	var keys, sessions, connections []string
+	for key, use := range uses {
+		keys, sessions, connections = append(keys, key), append(sessions, use.SessionID), append(connections, use.ConnectionID)
+	}
+	rows, _ := db.Query(ctx, `
+		SELECT use.key, coalesce(u.role, ''), coalesce(c.default_access, 'none'), g.access
+		FROM unnest($1::text[], $2::uuid[], $3::uuid[]) AS use (key, session_id, connection_id)
+		LEFT JOIN plotgres.sessions s ON s.id = use.session_id
+		LEFT JOIN plotgres.users u ON u.id = s.user_id AND u.active
+		LEFT JOIN plotgres.connections c ON c.id = use.connection_id
+		LEFT JOIN plotgres.connection_grants g ON g.connection_id = c.id AND g.user_id = u.id`, keys, sessions, connections)
+	var (
+		ended     []string
+		key       string
+		role      server.Role
+		byDefault Level
+		grant     *Level
+	)
+	_, err := pgx.ForEachRow(rows, []any{&key, &role, &byDefault, &grant}, func() error {
+		if !Effective(role, byDefault, grant).Allows(uses[key].Needed) {
+			ended = append(ended, key)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("find ended access: %w", err)
+	}
+	return ended, nil
 }
 
 // Require returns ErrNotFound if the user may not know about the connection, and

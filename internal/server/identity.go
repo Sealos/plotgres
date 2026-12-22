@@ -50,6 +50,16 @@ func CurrentUser(ctx context.Context) User {
 	return user
 }
 
+// WithCurrentUser replaces the user who sent the request by what is known about them now.
+// It returns ErrRoleTooLow if the route does not accept their role any more.
+func WithCurrentUser(ctx context.Context, user User) (context.Context, error) {
+	policy, _ := ctx.Value(policyKey).(Access)
+	if !policy.permits(user.Role) {
+		return nil, ErrRoleTooLow
+	}
+	return context.WithValue(ctx, userKey, user), nil
+}
+
 // permits reports whether a signed-in user with this role satisfies the policy.
 func (a Access) permits(role Role) bool {
 	switch a {
@@ -97,7 +107,8 @@ func (o Options) authorize(access Access, next http.Handler) http.Handler {
 				slog.String("user_id", user.ID), slog.String("route", r.Pattern))...)
 			WriteFailure(w, r, o.Logger, ErrRoleTooLow)
 		default:
-			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userKey, user)))
+			ctx := context.WithValue(r.Context(), policyKey, access)
+			next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, userKey, user)))
 		}
 	})
 }

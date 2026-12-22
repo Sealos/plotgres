@@ -45,6 +45,7 @@ A `PUT` replaces the whole resource. Questions and dashboards send back the `ver
 - A link works once and for 24 hours. A newer link, a password that an administrator sets, a deactivation and a changed email or role end it, because whoever has it got it for the earlier address and role. A changed name does not. All tokens that do not work get the same 403 `invalid_password_link`, and count as failed attempts of their address, as failed sign-ins do.
 - `POST /api/password-link/check` takes `{"token"}` and answers with the `email` and `name` of its user, without using it. `POST /api/password-link` takes `{"token", "password"}`. It does not sign in.
 - `PATCH /api/users/{id}` changes `email`, `name`, `role` and `active`, and leaves out what stays. Deactivating ends all sessions. What the user made, and their grants, stay. A changed role applies to the next request.
+- What a user runs is cancelled within about a second if their session ended, they were deactivated, or their role or access level is too low for it now. A request that was accepted before gets 401, 403 or 404 when its body arrives later.
 - The last administrator who can sign in cannot lose the role or be deactivated: 409 `last_administrator`. Someone who has not chosen a password yet (`has_password` is false) does not count.
 - Administrators cannot reset their own password, but change it as everyone does: 403 `own_password`.
 - `last_sign_in_at` is null if no sign-in is recorded. Someone may still have signed in before Plotgres recorded it: the update took over only the sessions that had not ended. Changing one's own password counts, because it starts a new session.
@@ -59,9 +60,10 @@ A `PUT` replaces the whole resource. Questions and dashboards send back the `ver
 - The password is encrypted together with the host, port, user, TLS mode and CA certificate. Changing one of them without the password answers 422 `password_required`, if a password is stored.
 - `POST /api/connections/{id}/test` tests the stored settings with the changes in the body, which can be `{}`. The same rule applies to the password.
 - A test also applies the time zone on the data server, whose list of time zones can differ from that of the metadata server. It answers 422 `data_server_time_zone` if that server does not know it.
-- Each administrator can test 20 connections a minute.
+- Each administrator can test 20 connections a minute. Saving a connection with a host and port that the administrator did not test or save within the last minute counts too: 429 `too_many_tests`.
 - Everyone else sees only `id`, `name` and `access`.
-- A changed grant or setting applies to the next request. Queries that were already accepted finish with the access they started with.
+- A changed grant applies to the next request, and to queries that run: those that the user could not start any more end with `query_canceled`. Other changed settings apply to the next request only.
+- `allow_server_programs` accepts a role that can run programs or write files on the database server. Without it, tests and queries answer 422 `refused_runs_server_programs`. If it is left out, it is false.
 
 ## Schema
 

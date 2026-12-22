@@ -128,16 +128,39 @@ func (s *Service) sessionHash(r *http.Request) []byte {
 // Otherwise a session that was just ended could still end others or change its
 // user. The transaction must have locked the user, as whoever ends sessions does.
 func (s *Service) CheckOwnSession(tx pgx.Tx, r *http.Request) error {
-	var exists bool
-	err := tx.QueryRow(r.Context(), "SELECT EXISTS (SELECT FROM plotgres.sessions WHERE token_hash = $1 AND user_id = $2)",
-		s.sessionHash(r), server.CurrentUser(r.Context()).ID).Scan(&exists)
+	_, err := s.ownSession(tx, r)
+	return err
+}
+
+func (s *Service) ownSession(tx pgx.Tx, r *http.Request) (id string, err error) {
+	err = tx.QueryRow(r.Context(), "SELECT id FROM plotgres.sessions WHERE token_hash = $1 AND user_id = $2",
+		s.sessionHash(r), server.CurrentUser(r.Context()).ID).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", server.ErrSignInRequired
+	}
 	if err != nil {
-		return fmt.Errorf("check session: %w", err)
+		return "", fmt.Errorf("check session: %w", err)
 	}
-	if !exists {
-		return server.ErrSignInRequired
+	return id, nil
+}
+
+// Recheck is an access.Recheck.
+func (s *Service) Recheck(tx pgx.Tx, r *http.Request) (ctx context.Context, sessionID string, err error) {
+	ctx = r.Context()
+	var user server.User
+	err = tx.QueryRow(ctx, "SELECT id, email, name, role FROM plotgres.users WHERE id = $1 AND active FOR SHARE", server.CurrentUser(ctx).ID).
+		Scan(&user.ID, &user.Email, &user.Name, &user.Role)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, "", server.ErrSignInRequired
 	}
-	return nil
+	if err != nil {
+		return nil, "", fmt.Errorf("check user: %w", err)
+	}
+	if sessionID, err = s.ownSession(tx, r); err != nil {
+		return nil, "", err
+	}
+	ctx, err = server.WithCurrentUser(ctx, user)
+	return ctx, sessionID, err
 }
 
 // asOneself runs a change that a user makes to their own account.

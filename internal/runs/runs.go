@@ -40,8 +40,9 @@ type Service struct {
 }
 
 // New returns a Service that must be closed before queries and db.
-func New(db *pgxpool.Pool, logger *slog.Logger, connections *connections.Service, queries *query.Manager, export ExportLimits) *Service {
-	return &Service{db, logger, connections, queries, newHistory(db, logger), export}
+func New(db *pgxpool.Pool, logger *slog.Logger, connections *connections.Service, queries *query.Manager,
+	recheck access.Recheck, export ExportLimits) *Service {
+	return &Service{db, logger, connections, queries, newHistory(db, logger, recheck), export}
 }
 
 // Routes returns the endpoints of this package.
@@ -90,6 +91,14 @@ type job struct {
 	statements []parameters.Statement
 	// export is whether the result becomes a file.
 	export bool
+}
+
+// needed is the level that the user needs on the connection as long as the query runs.
+func (j job) needed() access.Level {
+	if j.questionID != nil {
+		return access.View
+	}
+	return j.kind.Editing()
 }
 
 // handler joins what to run with how to deliver it. prepare checks the access of
@@ -220,7 +229,7 @@ func (s *Service) exportCSV(w http.ResponseWriter, r *http.Request, j job) {
 }
 
 func (s *Service) run(w http.ResponseWriter, r *http.Request, j job, b *batches, out output) {
-	ctx, user := r.Context(), server.CurrentUser(r.Context())
+	ctx := r.Context()
 	connection, err := s.connections.Load(ctx, j.connectionID)
 	if err != nil {
 		server.WriteFailure(w, r, s.logger, err)
@@ -229,7 +238,7 @@ func (s *Service) run(w http.ResponseWriter, r *http.Request, j job, b *batches,
 	if j.export {
 		connection.RowLimit, connection.ByteLimit = s.export.Rows, s.export.Bytes
 	}
-	id, err := s.history.start(ctx, user, j)
+	id, user, err := s.history.start(r, j)
 	if err != nil {
 		server.WriteFailure(w, r, s.logger, err)
 		return

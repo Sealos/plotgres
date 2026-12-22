@@ -42,6 +42,7 @@ const (
 	requestIDKey contextKey = iota
 	clientIPKey
 	userKey
+	policyKey
 )
 
 // RequestID identifies the request in log entries and in error answers.

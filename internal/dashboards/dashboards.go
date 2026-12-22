@@ -22,12 +22,15 @@ import (
 
 // Service manages dashboards in the metadata database.
 type Service struct {
-	db     *pgxpool.Pool
-	logger *slog.Logger
+	db      *pgxpool.Pool
+	logger  *slog.Logger
+	recheck access.Recheck
 }
 
 // New returns a Service.
-func New(db *pgxpool.Pool, logger *slog.Logger) *Service { return &Service{db, logger} }
+func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck) *Service {
+	return &Service{db, logger, recheck}
+}
 
 // Routes returns the endpoints of this package.
 func (s *Service) Routes() []server.Route {
@@ -187,11 +190,15 @@ func (s *Service) save(w http.ResponseWriter, r *http.Request, status int, event
 	if !server.ReadJSON(w, r, &in) {
 		return
 	}
-	ctx, user := r.Context(), server.CurrentUser(r.Context())
 	var saved body
 	err := in.validate()
 	if err == nil {
-		err = store.InTx(ctx, s.db, func(tx pgx.Tx) error {
+		err = store.InTx(r.Context(), s.db, func(tx pgx.Tx) error {
+			ctx, _, err := s.recheck(tx, r)
+			if err != nil {
+				return err
+			}
+			user := server.CurrentUser(ctx)
 			id, err := write(ctx, tx, in)
 			if err != nil {
 				return err
@@ -215,12 +222,15 @@ func (s *Service) save(w http.ResponseWriter, r *http.Request, status int, event
 }
 
 func (s *Service) delete(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
 	id, err := access.PathID(r, "id")
 	if err == nil {
-		err = store.InTx(ctx, s.db, func(tx pgx.Tx) error {
+		err = store.InTx(r.Context(), s.db, func(tx pgx.Tx) error {
+			ctx, _, err := s.recheck(tx, r)
+			if err != nil {
+				return err
+			}
 			var name string
-			err := tx.QueryRow(ctx, "DELETE FROM plotgres.dashboards WHERE id = $1 RETURNING name", id).Scan(&name)
+			err = tx.QueryRow(ctx, "DELETE FROM plotgres.dashboards WHERE id = $1 RETURNING name", id).Scan(&name)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return access.ErrNotFound
 			}

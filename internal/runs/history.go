@@ -33,7 +33,8 @@ const (
 	// instance that runs it.
 	lease = 2 * time.Minute
 
-	// cancelInterval is how long a cancellation can take that another instance asked for.
+	// cancelInterval is how long it can take until a query ends whose user lost the
+	// access, or that another instance was asked to cancel.
 	cancelInterval = time.Second
 
 	recordTimeout = 10 * time.Second
@@ -94,31 +95,42 @@ func outcomeOf(summary query.Summary, err error) outcome {
 // history records executions. While one runs, its instance keeps renewing it. If
 // an instance dies, the others, or the next start, see that nobody does.
 type history struct {
-	db     *pgxpool.Pool
-	logger *slog.Logger
+	db      *pgxpool.Pool
+	logger  *slog.Logger
+	recheck access.Recheck
 
 	mu       sync.Mutex
-	running  map[string]bool
+	running  map[string]access.Use
 	closed   bool
 	inFlight sync.WaitGroup
 }
 
-func newHistory(db *pgxpool.Pool, logger *slog.Logger) *history {
-	return &history{db: db, logger: logger, running: map[string]bool{}}
+func newHistory(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck) *history {
+	return &history{db: db, logger: logger, recheck: recheck, running: map[string]access.Use{}}
 }
 
-// start records an execution before it runs. Each one must be finished.
-func (h *history) start(ctx context.Context, user server.User, j job) (id string, err error) {
+// start records an execution before it runs, if the user may still run it. The user is
+// returned as they are now. Each execution must be finished.
+func (h *history) start(r *http.Request, j job) (id string, user server.User, err error) {
 	h.mu.Lock()
 	if h.closed {
 		h.mu.Unlock()
-		return "", connections.Failure(query.ErrClosed)
+		return "", user, connections.Failure(query.ErrClosed)
 	}
 	h.inFlight.Add(1)
 	h.mu.Unlock()
 
-	err = store.InTx(ctx, h.db, func(tx pgx.Tx) error {
-		err := tx.QueryRow(ctx, `
+	use := access.Use{ConnectionID: j.connectionID, Needed: j.needed()}
+	err = store.InTx(r.Context(), h.db, func(tx pgx.Tx) (err error) {
+		var ctx context.Context
+		if ctx, use.SessionID, err = h.recheck(tx, r); err != nil {
+			return err
+		}
+		user = server.CurrentUser(ctx)
+		if err := access.Require(ctx, tx, user, j.connectionID, use.Needed); err != nil {
+			return err
+		}
+		err = tx.QueryRow(ctx, `
 			INSERT INTO plotgres.executions (id, user_id, connection_id, question_id, kind, sql)
 			VALUES (gen_random_uuid(), $1, $2, $3, $4, $5) RETURNING id`,
 			user.ID, j.connectionID, j.questionID, j.kind, j.sql).Scan(&id)
@@ -130,14 +142,14 @@ func (h *history) start(ctx context.Context, user server.User, j job) (id string
 	if err != nil {
 		h.inFlight.Done()
 		if deleted := new(pgconn.PgError); errors.As(err, &deleted) && deleted.Code == "23503" { // foreign_key_violation
-			return "", access.ErrNotFound
+			return "", user, access.ErrNotFound
 		}
-		return "", fmt.Errorf("record execution: %w", err)
+		return "", user, fmt.Errorf("record execution: %w", err)
 	}
 	h.mu.Lock()
-	h.running[id] = true
+	h.running[id] = use
 	h.mu.Unlock()
-	return id, nil
+	return id, user, nil
 }
 
 // recordExport stores the event before any data leaves, so it is also there for an
@@ -159,7 +171,7 @@ func recordExport(ctx context.Context, tx pgx.Tx, j job) error {
 // finish records the outcome. Only the first call for an execution counts.
 func (h *history) finish(id string, o outcome) {
 	h.mu.Lock()
-	first := h.running[id]
+	_, first := h.running[id]
 	h.mu.Unlock()
 	if !first {
 		return
@@ -245,8 +257,8 @@ func (h *history) requestCancel(ctx context.Context, id string, owner *string) (
 	return found, nil
 }
 
-// watchCancellations calls cancel for executions of this instance that another one was
-// asked to cancel. It asks the database only while something is running.
+// watchCancellations calls cancel for executions of this instance that must end. It asks
+// the database only while something is running.
 func (h *history) watchCancellations(ctx context.Context, cancel func(id string) bool) {
 	ticker := time.NewTicker(cancelInterval)
 	defer ticker.Stop()
@@ -259,7 +271,7 @@ func (h *history) watchCancellations(ctx context.Context, cancel func(id string)
 		}
 		requested, err := h.cancellations(ctx)
 		if err != nil && ctx.Err() == nil && !failing { // Once, not every second.
-			h.logger.LogAttrs(ctx, slog.LevelError, "requested cancellations could not be read", slog.Any("error", err))
+			h.logger.LogAttrs(ctx, slog.LevelError, "it could not be checked which queries must end", slog.Any("error", err))
 		}
 		failing = err != nil
 		for _, id := range requested {
@@ -268,15 +280,27 @@ func (h *history) watchCancellations(ctx context.Context, cancel func(id string)
 	}
 }
 
+// cancellations returns the executions that someone asked another instance to cancel, and
+// those that their user could not start any more. Everything that takes access away
+// changes the database, so nothing has to tell the instances. Until cancel succeeds, for
+// example because an execution has only just been recorded, they are returned again.
 func (h *history) cancellations(ctx context.Context) ([]string, error) {
-	running := h.runningIDs()
-	if len(running) == 0 {
+	h.mu.Lock()
+	uses := maps.Clone(h.running)
+	h.mu.Unlock()
+	if len(uses) == 0 {
 		return nil, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, recordTimeout)
 	defer cancel()
-	rows, _ := h.db.Query(ctx, "SELECT id::text FROM plotgres.executions WHERE id = ANY ($1) AND cancel_requested_at IS NOT NULL", running)
-	return pgx.CollectRows(rows, pgx.RowTo[string])
+	rows, _ := h.db.Query(ctx, "SELECT id::text FROM plotgres.executions WHERE id = ANY ($1) AND cancel_requested_at IS NOT NULL",
+		slices.Collect(maps.Keys(uses)))
+	requested, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, err
+	}
+	ended, err := access.Ended(ctx, h.db, uses)
+	return append(requested, ended...), err
 }
 
 func (h *history) runningIDs() []string {
