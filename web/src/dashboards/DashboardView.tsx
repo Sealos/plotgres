@@ -29,7 +29,7 @@ export function DashboardView({ cards, runs }: DashboardViewProps) {
           <CardFrame
             card={card}
             run={runs.get(card.id)}
-            heading={card.question !== undefined && <Link to={`/questions/${card.question.id}`}>{titleOf(card)}</Link>}
+            heading={card.question === undefined ? undefined : <Link to={`/questions/${card.question.id}`}>{titleOf(card)}</Link>}
           />
         </div>
       ))}

@@ -3,7 +3,7 @@ import { randomInt, randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
 
 import { accounts } from "../environment.ts";
-import { expect, test } from "../fixtures.ts";
+import { expect, screenshot, signIn, test } from "../fixtures.ts";
 
 // Sent by the page itself, so that the browser applies its rules for cookies and origins.
 function send(page: Page, method: string, path: string, data?: unknown) {
@@ -23,7 +23,7 @@ function send(page: Page, method: string, path: string, data?: unknown) {
 test("a person signs in and out", async ({ page, browserErrors }) => {
   browserErrors.expect(/status of 401/);
   const { email, name, password } = accounts.viewer;
-  await page.goto("/");
+  await page.goto("/status");
   expect(await send(page, "GET", "/api/account")).toBe(401);
 
   expect(await send(page, "POST", "/api/session", { email, password })).toBe(200);
@@ -58,4 +58,45 @@ test.describe("a failed sign-in", () => {
     expect(answers[0]).toMatchObject({ status: 401, code: "invalid_credentials" });
     expect(answers[1]).toEqual(answers[0]);
   });
+});
+
+test("a session that ends leads to the sign-in and back, without losing SQL", async ({ page, library, browserErrors }) => {
+  browserErrors.expect(/status of 401/);
+  const person = await library.user("editor");
+  const connection = await library.connection({ default_access: "sql" });
+  await signIn(page.context().request, person);
+  await page.goto(`/questions/new?connection=${connection.id}`);
+  const editor = page.getByRole("textbox", { name: "SQL of New question" });
+  await expect(editor).toBeFocused();
+  await page.keyboard.insertText("select 42 as answer");
+
+  // As if an administrator ended it, or it expired.
+  await page.context().clearCookies();
+  await page.keyboard.press("ControlOrMeta+Enter");
+  const dialog = page.getByRole("dialog", { name: "Your session has ended" });
+  await expect(dialog.getByLabel("Email")).toHaveValue(person.email);
+  await expect(dialog.getByLabel("Password", { exact: true })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeVisible();
+  await screenshot(page, "session-ended");
+  await dialog.getByLabel("Password", { exact: true }).fill(person.password);
+  await page.keyboard.press("Enter");
+  await expect(dialog).toBeHidden();
+  await expect(editor).toContainText("select 42 as answer");
+  await page.getByRole("button", { name: "Run" }).click();
+  await expect(page.getByRole("gridcell", { name: "42" })).toBeVisible();
+
+  // A reload in that state shows the whole page to sign in, and the draft comes back too.
+  await page.context().clearCookies();
+  await page.reload();
+  await page.getByLabel("Email").fill(person.email);
+  await page.getByLabel("Password", { exact: true }).fill(person.password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(editor).toContainText("select 42 as answer");
+
+  // But not for the next person at this browser.
+  await page.getByRole("button", { name: /^Account/ }).click();
+  await page.getByRole("menuitem", { name: "Sign out" }).click();
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  expect(await page.evaluate(() => sessionStorage.length)).toBe(0);
 });

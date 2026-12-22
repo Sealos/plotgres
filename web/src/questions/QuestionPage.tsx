@@ -8,6 +8,7 @@ import { LinkButton } from "../app/LinkButton";
 import { ResourceView } from "../app/ResourceView";
 import { useSession } from "../session/session";
 import { EmptyState } from "../ui";
+import { usePageTitle } from "../ui/usePageTitle";
 import { QuestionView } from "./QuestionView";
 import { SqlQuestion } from "./SqlQuestion";
 
@@ -46,24 +47,28 @@ function NewQuestion({ onCreated }: { onCreated: (question: Question) => void })
   const { user } = useSession();
   const connections = useConnections();
   const [search] = useSearchParams();
+  usePageTitle("New question");
   return (
     <ResourceView resource={connections} loading="Loading the connections" failed="The connections could not be loaded">
       {({ connections: items }) =>
         usable(items).length === 0 ? (
-          <EmptyState
-            title="There is no database you can query"
-            action={
-              user.role === "administrator" ? (
-                <LinkButton to="/connections/new" variant="primary">Connect a database</LinkButton>
-              ) : (
-                <LinkButton to="/questions">Go to the questions</LinkButton>
-              )
-            }
-          >
-            {user.role === "administrator"
-              ? "Connect a PostgreSQL database first."
-              : "Writing SQL needs the access level SQL on a connection. An administrator can give it to you."}
-          </EmptyState>
+          <>
+            <h1 className="visually-hidden">New question</h1>
+            <EmptyState
+              title="There is no database you can query"
+              action={
+                user.role === "administrator" ? (
+                  <LinkButton to="/connections/new" variant="primary">Connect a database</LinkButton>
+                ) : (
+                  <LinkButton to="/questions">Go to the questions</LinkButton>
+                )
+              }
+            >
+              {user.role === "administrator"
+                ? "Connect a PostgreSQL database first."
+                : "Writing SQL needs the access level SQL on a connection. An administrator can give it to you."}
+            </EmptyState>
+          </>
         ) : (
           <SqlQuestion connections={usable(items)} connectionId={search.get("connection") ?? undefined} onCreated={onCreated} />
         )

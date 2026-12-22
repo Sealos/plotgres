@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { accounts, type Role } from "../environment.ts";
-import { expect, test } from "../fixtures.ts";
+import { expect, screenshot, test } from "../fixtures.ts";
 
 const newUser = () => ({
   email: `${randomUUID()}@example.com`,
@@ -32,3 +32,43 @@ for (const { role, account, listUsers, createUser } of expected) {
     });
   });
 }
+
+test.describe("what a viewer sees", () => {
+  test.use({ role: "viewer" });
+
+  test("answers, but nothing to change them with", async ({ page, library, browserErrors }) => {
+    const connection = await library.connection();
+    const question = await library.question(connection, "select id, name from products where id <= {{most}} order by id", {
+      parameters: [{ name: "most", label: "Highest number", type: "integer", default_value: "2", required: true }],
+    });
+    await page.goto("/questions");
+    const navigation = page.getByRole("navigation", { name: "Main" });
+    await expect(navigation.getByRole("link")).toHaveText(["Dashboards", "Questions"]);
+    await expect(page.getByRole("button", { name: "Create" })).toBeHidden();
+    await expect(page.getByRole("button", { name: /^Actions for/ })).toHaveCount(0);
+
+    await page.getByRole("link", { name: question.name }).click();
+    await expect(page.getByText(/^2 rows in/)).toBeVisible();
+    await expect(page.getByRole("textbox", { name: /^SQL/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Save" })).toBeHidden();
+    await page.getByLabel(/^Highest number/).fill("5");
+    await page.getByRole("button", { name: "Run" }).click();
+    await expect(page.getByText(/^5 rows in/)).toBeVisible();
+    await screenshot(page, "question-viewer");
+
+    await page.goto("/questions/new");
+    await expect(page.getByRole("heading", { name: "There is no database you can query" })).toBeVisible();
+    await page.goto("/connections/new");
+    await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
+    // Hiding is only a courtesy: the server decides.
+    browserErrors.expect(/status of 403/);
+    for (const [path, data] of [
+      [`/api/connections/${connection.id}/run`, { sql: "select 1" }],
+      [`/api/connections/${connection.id}/schema/refresh`, {}],
+      ["/api/dashboards", { name: "Mine", cards: [] }],
+    ] as const) {
+      expect((await page.request.post(path, { data })).status()).toBe(403);
+    }
+    expect((await page.request.get(`/api/connections/${connection.id}/schema`)).status()).toBe(403);
+  });
+});

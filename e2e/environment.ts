@@ -31,6 +31,9 @@ export const accounts: Record<Role, Account> = {
   viewer: { email: "viewer@example.com", name: "Vico Viewer", password },
 };
 
+/** The people that an administrator adds after the setup. */
+export const newUsers = (["editor", "viewer"] as const).map((role) => ({ ...accounts[role], role }));
+
 /** The sample database, as Plotgres reaches it. Its content is in sample/shop.sql. */
 export const sample = {
   host: "postgres",

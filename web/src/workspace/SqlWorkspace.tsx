@@ -1,4 +1,4 @@
-import { type ReactNode, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
 
 import { ParameterInputs, ParameterPanel } from "../editor/Parameters";
 import { SqlEditor, type SqlEditorHandle, type SqlProblem, type SqlRun } from "../editor/SqlEditor";
@@ -31,6 +31,8 @@ export interface SqlWorkspaceProps {
   subtitle?: ReactNode;
   /** The id of the question, once it has one. Another one starts a new history in the editor. */
   questionId?: string | undefined;
+  /** Moves the focus to the editor once it has loaded, for a page that is there to write. */
+  startWriting?: boolean;
   sql: string;
   onSqlChange: (sql: string) => void;
   schema: Pick<SchemaBrowserProps, "catalog" | "loading" | "error" | "onRefresh">;
@@ -64,6 +66,17 @@ export interface SqlWorkspaceProps {
 export function SqlWorkspace(props: SqlWorkspaceProps) {
   const { sql, onSqlChange, schema, declarations, onDeclarationsChange, values, onValuesChange, execution, plan } = props;
   const editor = useRef<SqlEditorHandle>(null);
+  const { startWriting = false } = props;
+  const [startsWriting] = useState(startWriting);
+  const editorRef = useCallback(
+    (handle: SqlEditorHandle | null) => {
+      if (startsWriting && editor.current === null) {
+        handle?.focus();
+      }
+      editor.current = handle;
+    },
+    [startsWriting],
+  );
   const toast = useToast();
   const [hasSelection, setHasSelection] = useState(false);
   const [declaring, setDeclaring] = useState(false);
@@ -189,7 +202,7 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
         }
         editor={
           <SqlEditor
-            ref={editor}
+            ref={editorRef}
             label={`SQL of ${props.title}`}
             documentId={props.questionId}
             value={sql}

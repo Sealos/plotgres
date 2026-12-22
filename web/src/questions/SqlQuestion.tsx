@@ -188,6 +188,7 @@ export function SqlQuestion({ connections, question, connectionId, onCreated }: 
       <SqlWorkspace
         title={title}
         questionId={saved?.id}
+        startWriting={question === undefined}
         subtitle={
           <span className={styles.subtitle}>
             <select

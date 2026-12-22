@@ -1,0 +1,64 @@
+import { expect, screenshot, signIn, test } from "../fixtures.ts";
+
+test.use({ role: "administrator" });
+
+test("editing keeps the password, unless it would go elsewhere", async ({ page, library }) => {
+  const connection = await library.connection();
+  await page.goto(`/connections/${connection.id}`);
+  await expect(page.getByLabel("Name")).toHaveValue(connection.name);
+  await page.getByLabel("Name").fill(`${connection.name} renamed`);
+  await page.getByRole("button", { name: "Save connection" }).click();
+  await expect(page.getByRole("link", { name: `${connection.name} renamed`, exact: true })).toBeVisible();
+  // It still works, so the password is still there.
+  await page.getByRole("link", { name: `${connection.name} renamed`, exact: true }).click();
+  await page.getByRole("button", { name: "Test connection" }).click();
+  await expect(page.getByText("The connection works")).toBeVisible();
+
+  await page.getByLabel("Host").fill("elsewhere.example");
+  await page.getByRole("button", { name: "Save connection" }).click();
+  await expect(page.getByText(/^Enter the password again/)).toBeVisible();
+  await expect(page.getByLabel(/^Password/)).toBeFocused();
+});
+
+test("an administrator gives access, and it applies at once", async ({ page, library, browser, browserErrors }) => {
+  browserErrors.expect(/status of 4\d\d/);
+  const connection = await library.connection({ default_access: "none" });
+  const person = await library.user("editor");
+  await page.goto(`/connections/${connection.id}/access`);
+  await page.getByLabel("User").selectOption({ label: `${person.name} (${person.email}), editor` });
+  await page.getByLabel("Access", { exact: true }).selectOption("Explore");
+  await page.getByRole("button", { name: "Give access" }).click();
+  await expect(page.getByLabel(`Access of ${person.name}`)).toHaveValue("explore");
+  await screenshot(page, "connection-access");
+
+  const context = await browser.newContext();
+  await signIn(context.request, person);
+  const theirs = await context.newPage();
+  await theirs.goto("/connections");
+  await theirs.getByRole("link", { name: connection.name }).click();
+  await expect(theirs.getByRole("tree")).toContainText("customers");
+  // Without the level SQL there is nothing to write with, and no settings either.
+  await expect(theirs.getByRole("link", { name: "New question" })).toBeHidden();
+  await expect(theirs.getByRole("tab", { name: "Settings" })).toBeHidden();
+
+  await page.getByRole("button", { name: `Remove the access of ${person.name}` }).click();
+  await expect(page.getByText("Everyone has the default access.")).toBeVisible();
+  await theirs.reload();
+  await expect(theirs.getByRole("heading", { name: "Not found" })).toBeVisible();
+  await context.close();
+});
+
+test("a connection with questions cannot be deleted", async ({ page, library, browserErrors }) => {
+  browserErrors.expect(/status of 409/);
+  const connection = await library.connection();
+  const question = await library.question(connection, "select 1");
+  await page.goto("/connections");
+  await page.getByRole("button", { name: `Actions for ${connection.name}` }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  const dialog = page.getByRole("alertdialog");
+  await dialog.getByRole("button", { name: "Delete connection" }).click();
+  await expect(dialog.getByText(/^1 question uses this connection/)).toBeVisible();
+  await library.send("DELETE", `/api/questions/${question.id}`);
+  await dialog.getByRole("button", { name: "Delete connection" }).click();
+  await expect(page.getByRole("link", { name: connection.name, exact: true })).toBeHidden();
+});

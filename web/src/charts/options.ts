@@ -115,10 +115,12 @@ const timeLabels = {
 };
 
 /** Room for every name, if that leaves enough to read. Otherwise some are left out. */
-function categoryLabelSize(count: number, width: number) {
+function categoryLabelSize(labels: SeriesChart["x"], width: number) {
   // The labels of the vertical axis and the margins take the rest.
-  const band = (width - 70) / count;
-  return band >= 44 ? { interval: 0, width: band - 6 } : { width: 110 };
+  const band = (width - 70) / labels.length;
+  // The start of a name says something, but dates often differ only at their end.
+  const dates = labels.every((label) => /^\d{4}-\d\d-\d\d/.test(String(label)));
+  return band >= (dates ? 76 : 44) ? { interval: 0, width: band - 6 } : { width: 110 };
 }
 
 function horizontalAxis(
@@ -139,7 +141,7 @@ function horizontalAxis(
         type: "category",
         data: [...x],
         boundaryGap: type === "bar",
-        axisLabel: { ...axisLabel, ...categoryLabelSize(x.length, width), overflow: "truncate" },
+        axisLabel: { ...axisLabel, ...categoryLabelSize(x, width), overflow: "truncate" },
       };
     case "number": {
       const { label, ...interval } = numberAxis(x.map(Number), false);
@@ -339,8 +341,10 @@ export function pieOption(
             const slice = slices[dataIndex];
             return slice === undefined ? "" : `${slice.label}\n${share(slice.value)}`;
           },
+          // At the sides, cut to the room that is there. Narrow cards have little of it.
+          alignTo: "edge",
+          edgeDistance: 2,
           overflow: "truncate",
-          width: 110,
         },
         labelLine: { lineStyle: { color: colors.axis } },
         // Slices that are all zero would each get the same part of a full circle.

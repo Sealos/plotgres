@@ -21,7 +21,7 @@ test.describe("session cookie", () => {
 
   // The environment uses plain HTTP. scripts/smoke-test.sh checks the cookie for HTTPS.
   test("is hidden from scripts and other sites", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/status");
     expect(await page.context().cookies()).toMatchObject([
       { name: "plotgres_session", path: "/", httpOnly: true, sameSite: "Lax" },
     ]);

@@ -25,6 +25,11 @@
   white-space: nowrap;
 }
 
+/* Without the button for the schema. */
+.title:first-child {
+  padding-left: var(--space-3);
+}
+
 .title h1 {
   overflow: hidden;
   font-size: var(--text-heading);
@@ -134,6 +139,7 @@
 
   .actions {
     flex: 1 1 100%;
+    flex-wrap: wrap;
     justify-content: end;
     padding-left: var(--space-1);
   }

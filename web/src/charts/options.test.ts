@@ -148,3 +148,19 @@ it("draws an empty ring, not a full circle, when only slices of zero are visible
     { data: [], emptyCircleStyle: { color: "transparent" } },
   ]);
 });
+
+it("leaves out dates that would be cut, but shortens names", () => {
+  const labelsOf = (names: readonly string[]) => {
+    const result = resultFromColumns(
+      [
+        { name: "name", type: "text" },
+        { name: "n", type: "integer" },
+      ],
+      [names, names.map(() => "1")],
+    );
+    const { xAxis } = optionFor(result, { type: "bar", x: "name", series: [{ column: "n" }] });
+    return (xAxis as { axisLabel: { interval?: number } }).axisLabel;
+  };
+  expect(labelsOf(["2026-01-01", "2026-02-01", "2026-03-01", "2026-04-01", "2026-05-01", "2026-06-01"]).interval).toBeUndefined();
+  expect(labelsOf(["Kitchen", "Storage", "Garden", "Furniture", "Lighting", "Office"]).interval).toBe(0);
+});

@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import { test as base, expect, type APIRequestContext, type BrowserContext, type Page } from "@playwright/test";
 
 import { accounts, prefix, serverContainer, url, type Account, type Role } from "./environment.ts";
+import { Library } from "./library.ts";
 
 export { expect };
 
@@ -19,6 +20,8 @@ export interface Options {
 interface Fixtures {
   /** Errors in the browser, which fail the test unless it expects them. */
   browserErrors: BrowserErrors;
+  /** Creates connections, questions, dashboards and users as the administrator, whoever `page` is. */
+  library: Library;
   serverLog: undefined;
 }
 
@@ -108,6 +111,12 @@ export const test = base.extend<Options & Fixtures, WorkerFixtures>({
   // Uses serverLog so that errors found here also save the log.
   browserErrors: async ({ serverLog: _ }, use) => {
     await use(new BrowserErrors());
+  },
+
+  library: async ({ playwright, sessionOf }, use) => {
+    const request = await playwright.request.newContext({ baseURL: url, storageState: await sessionOf("administrator") });
+    await use(new Library(request));
+    await request.dispose();
   },
 
   context: async ({ context, browserErrors }, use) => {

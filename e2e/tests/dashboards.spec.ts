@@ -1,0 +1,152 @@
+import type { Page } from "@playwright/test";
+
+import { expect, screenshot, test } from "../fixtures.ts";
+import { chart, unique } from "../library.ts";
+
+const card = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
+
+async function boxOf(page: Page, name: string) {
+  const box = await card(page, name).boundingBox();
+  if (box === null) {
+    throw new Error(`${name} is not visible`);
+  }
+  return box;
+}
+
+test.describe("as an editor", () => {
+  test.use({ role: "editor" });
+
+  test("cards are arranged with the mouse and with the keyboard", async ({ page, library }) => {
+    const question = await library.question(await library.connection(), "select 7 as seven");
+    const dashboard = await library.dashboard([
+      { question, title: "First" },
+      { question, title: "Second", x: 6 },
+    ]);
+    await page.goto(`/dashboards/${dashboard.id}`);
+    await page.getByRole("link", { name: "Edit" }).click();
+    await page.getByRole("button", { name: "Add text" }).click();
+    await page.getByLabel("Title").fill("Note");
+    await page.getByLabel("Text", { exact: true }).fill("Only paid orders.\n<b>Not bold</b>");
+    await page.getByRole("dialog").getByRole("button", { name: "Add text" }).click();
+    await expect(card(page, "Note")).toBeVisible();
+
+    // The new card has the focus. It goes above the first one, and announces where it is.
+    await expect(page.getByRole("button", { name: "Move Note" })).toBeFocused();
+    await page.keyboard.press("ArrowUp");
+    await expect(page.getByText("Note is at column 1, row 1.")).toBeAttached();
+    await expect.poll(async () => (await boxOf(page, "First")).y - (await boxOf(page, "Note")).y).toBeGreaterThan(50);
+
+    const before = await boxOf(page, "Note");
+    // The handles are in the order of the cards, and this one was added last.
+    await page.getByRole("slider", { name: "Resize southeast" }).last().focus();
+    await page.keyboard.press("ArrowRight");
+    await expect.poll(async () => (await boxOf(page, "Note")).width).toBeGreaterThan(before.width + 20);
+
+    // By the title, to the place of the other card.
+    const second = await boxOf(page, "Second");
+    const first = await boxOf(page, "First");
+    await page.mouse.move(second.x + 60, second.y + 15);
+    await page.mouse.down();
+    await page.mouse.move(first.x + 80, first.y + 25, { steps: 12 });
+    await page.mouse.move(first.x + 60, first.y + 15, { steps: 4 });
+    await page.mouse.up();
+    await expect.poll(async () => (await boxOf(page, "Second")).x).toBeLessThan(first.x + 10);
+    await screenshot(page, "dashboard-edit");
+
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByRole("button", { name: "Refresh" })).toBeVisible();
+    const places = async () => Object.fromEntries(
+      await Promise.all(["First", "Second", "Note"].map(async (name) => {
+        const { x, y } = await boxOf(page, name);
+        return [name, [Math.round(x), Math.round(y)]] as const;
+      })),
+    );
+    const saved = await places();
+    await page.reload();
+    await expect(card(page, "Second").getByRole("gridcell", { name: "7" })).toBeVisible();
+    await expect(page.getByText("<b>Not bold</b>")).toBeVisible();
+    expect(await places()).toEqual(saved);
+  });
+
+  test("unsaved changes are not lost by accident", async ({ page, library }) => {
+    const dashboard = await library.dashboard([{ body: "A text", title: "Note" }]);
+    await page.goto(`/dashboards/${dashboard.id}/edit`);
+    await page.getByRole("button", { name: "More for Note" }).click();
+    await page.getByRole("menuitem", { name: "Remove" }).click();
+    await page.getByRole("link", { name: "Questions" }).click();
+    const dialog = page.getByRole("alertdialog", { name: "Leave without saving?" });
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(page.getByText("No cards yet")).toBeVisible();
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await dialog.getByRole("button", { name: "Discard changes" }).click();
+    await expect(card(page, "Note")).toBeVisible();
+  });
+});
+
+test.describe("as a viewer", () => {
+  test.use({ role: "viewer" });
+
+  test("a card that cannot be shown does not break the others", async ({ page, library }) => {
+    const open = await library.connection();
+    const closed = await library.connection({ default_access: "none" });
+    const works = await library.question(open, "select category, count(*) as products from products group by 1", {
+      name: unique("Products"),
+      ...chart("bar", "category", "products"),
+    });
+    const fails = await library.question(open, "select secret_column from orders", { name: unique("Broken") });
+    const hidden = await library.question(closed, "select 1", { name: unique("Hidden") });
+    const gone = await library.question(open, "select 1");
+    const dashboard = await library.dashboard([
+      { question: fails },
+      { question: hidden, x: 6 },
+      { question: gone, y: 4 },
+      { question: works, x: 6, y: 4 },
+    ]);
+    await library.send("DELETE", `/api/questions/${gone.id}`);
+
+    await page.goto(`/dashboards/${dashboard.id}`);
+    await expect(card(page, works.name).getByRole("img", { name: /^Bar chart of products/ })).toBeVisible();
+    await expect(card(page, fails.name)).toContainText("The query failed");
+    // Neither the SQL nor what it is about.
+    await expect(card(page, fails.name)).not.toContainText("secret_column");
+    await expect(card(page, "No access")).toContainText("You do not have access");
+    await expect(page.getByText(hidden.name)).toBeHidden();
+    await expect(card(page, "Question deleted")).toContainText("was deleted");
+    await screenshot(page, "dashboard-failing-cards");
+  });
+
+  test("a dashboard refreshes on request and by itself", async ({ page, library }) => {
+    const question = await library.question(await library.connection(), "select clock_timestamp()::text as now");
+    const dashboard = await library.dashboard([{ question }], { refresh_seconds: 10 });
+    await page.clock.install();
+    await page.goto(`/dashboards/${dashboard.id}`);
+    const value = card(page, question.name).getByRole("gridcell").first();
+    let last = await value.textContent();
+    const changes = async () => {
+      await expect(value).not.toHaveText(last ?? "");
+      last = await value.textContent();
+    };
+    await page.getByRole("button", { name: "Refresh" }).click();
+    await changes();
+    await page.clock.runFor(11_000);
+    await changes();
+    await page.clock.runFor(11_000);
+    await changes();
+  });
+
+  test("a phone shows the cards one below the other", async ({ page, library }) => {
+    const question = await library.question(await library.connection(), "select id, name from products order by id");
+    const dashboard = await library.dashboard([
+      { question, title: "Right", x: 6 },
+      { question, title: "Left" },
+    ]);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/dashboards/${dashboard.id}`);
+    await expect(card(page, "Right").getByRole("gridcell").first()).toBeVisible();
+    const [left, right] = [await boxOf(page, "Left"), await boxOf(page, "Right")];
+    expect(right.y).toBeGreaterThan(left.y + left.height);
+    expect(left.width).toBeGreaterThan(340);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await screenshot(page, "dashboard-phone");
+  });
+});

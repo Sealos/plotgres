@@ -70,7 +70,7 @@ function History({ onChoose, replaces }: Omit<HistoryDialogProps, "open" | "onCl
         return (
           <>
             {replaces && <p>Choosing one replaces the SQL in the editor, which is not saved.</p>}
-            {entries.length === 0 && <EmptyState title="No queries yet">What you run appears here.</EmptyState>}
+            {entries.length === 0 && next === null && <EmptyState title="No queries yet">What you run appears here.</EmptyState>}
             <ul className={styles.list} aria-label="Queries">
               {entries.map(({ id, sql, status, started_at, duration_ms, row_count, connection, question }) => {
                 const query = withoutExplain(sql ?? "");
@@ -79,7 +79,7 @@ function History({ onChoose, replaces }: Omit<HistoryDialogProps, "open" | "onCl
                     <button type="button" onClick={() => { onChoose({ sql: query.sql, connectionId: connection?.id }); }}>
                       <code className={styles.sql}>{query.sql}</code>
                       <span className={styles.facts}>
-                        <Badge tone={status === "succeeded" ? "success" : status === "running" ? "neutral" : "danger"}>
+                        <Badge tone={status === "succeeded" ? "success" : status === "running" || status === "canceled" ? "neutral" : "danger"}>
                           {statusNames[status]}
                         </Badge>
                         {query.explained && <Badge>Plan</Badge>}
