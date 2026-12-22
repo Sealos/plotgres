@@ -1,0 +1,51 @@
+package server
+
+import (
+	"net/http"
+	"time"
+)
+
+// responseWriter records what was sent and gives each write its own deadline.
+// A deadline for the whole response would cut long streams; this one only
+// drops clients that stop reading.
+type responseWriter struct {
+	http.ResponseWriter
+	status  int
+	bytes   int64
+	timeout time.Duration
+}
+
+func (w *responseWriter) WriteHeader(status int) {
+	// 1xx responses are followed by the real one.
+	if w.status == 0 && status >= http.StatusOK {
+		w.status = status
+	}
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w *responseWriter) Write(p []byte) (int, error) {
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+	w.extendDeadline()
+	n, err := w.ResponseWriter.Write(p)
+	w.bytes += int64(n)
+	return n, err
+}
+
+// FlushError is what http.ResponseController calls.
+func (w *responseWriter) FlushError() error {
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+	w.extendDeadline()
+	return http.NewResponseController(w.ResponseWriter).Flush()
+}
+
+func (w *responseWriter) extendDeadline() {
+	// Test recorders do not support deadlines.
+	_ = http.NewResponseController(w.ResponseWriter).SetWriteDeadline(time.Now().Add(w.timeout))
+}
+
+// Unwrap lets http.ResponseController reach the connection.
+func (w *responseWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }

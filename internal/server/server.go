@@ -1,0 +1,122 @@
+// Package server is the HTTP boundary: routing, access policies, middleware and
+// the lifecycle of the listener.
+package server
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/netip"
+	"slices"
+	"time"
+)
+
+const (
+	headerTimeout = 10 * time.Second
+	readTimeout   = 30 * time.Second
+	writeTimeout  = 30 * time.Second
+	idleTimeout   = 2 * time.Minute
+	maxHeaderSize = 64 << 10
+	// shutdownTimeout is below the 10 seconds Docker waits before killing.
+	shutdownTimeout = 8 * time.Second
+)
+
+// Options are what the server needs from the rest of the program.
+type Options struct {
+	Logger         *slog.Logger
+	TrustedProxies []netip.Prefix
+	// Ready reports whether the server can do useful work.
+	Ready func(context.Context) error
+	// WebApp is the built web app, or nil if the binary does not contain it.
+	WebApp fs.FS
+	// Routes are the endpoints of the other modules.
+	Routes []Route
+}
+
+// Server serves the API and the web app.
+type Server struct {
+	http   *http.Server
+	logger *slog.Logger
+}
+
+// New builds the server. It fails if any route is incomplete, in particular if
+// it does not declare an access policy.
+func New(options Options) (*Server, error) {
+	return newServer(options, readTimeout, writeTimeout)
+}
+
+func newServer(options Options, readTimeout, writeTimeout time.Duration) (*Server, error) {
+	handler, err := newHandler(options, writeTimeout)
+	if err != nil {
+		return nil, err
+	}
+	return &Server{
+		logger: options.Logger,
+		http: &http.Server{
+			Handler:           handler,
+			ReadHeaderTimeout: headerTimeout,
+			// It covers receiving the request, not the response that follows.
+			ReadTimeout: readTimeout,
+			// WriteTimeout is left out because it would cut long streams. withLogging
+			// installs a writer that limits each write instead.
+			IdleTimeout:    idleTimeout,
+			MaxHeaderBytes: maxHeaderSize,
+			ErrorLog:       slog.NewLogLogger(options.Logger.Handler(), slog.LevelWarn),
+		},
+	}, nil
+}
+
+func newHandler(options Options, writeTimeout time.Duration) (http.Handler, error) {
+	webApp, err := newStaticFiles(options.WebApp)
+	if err != nil {
+		return nil, err
+	}
+	routes := slices.Concat(options.Routes, []Route{
+		{http.MethodGet, "/healthz", Public, http.HandlerFunc(health)},
+		{http.MethodGet, "/readyz", Public, ready(options.Ready, options.Logger)},
+		// Without these, unknown API paths would get the web app.
+		{"", "/api", Public, http.HandlerFunc(notFound)},
+		{"", "/api/", Public, http.HandlerFunc(notFound)},
+		{"", "/", Public, webApp},
+	})
+	mux, err := newMux(routes)
+	if err != nil {
+		return nil, err
+	}
+
+	var handler http.Handler = mux
+	handler = withBodyLimit(handler)
+	handler = withSecurityHeaders(handler)
+	handler = withRecovery(options.Logger, handler)
+	handler = withLogging(options.Logger, options.TrustedProxies, writeTimeout, handler)
+	return withRequestID(handler), nil
+}
+
+// Serve accepts connections until ctx ends, then lets requests in progress
+// finish for a short time.
+func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
+	failed := make(chan error, 1)
+	go func() { failed <- s.http.Serve(listener) }()
+
+	select {
+	case err := <-failed:
+		return fmt.Errorf("serve: %w", err)
+	case <-ctx.Done():
+	}
+
+	s.logger.Info("shutting down")
+	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
+	defer cancel()
+	if err := s.http.Shutdown(shutdownCtx); err != nil {
+		if !errors.Is(err, context.DeadlineExceeded) {
+			return fmt.Errorf("shut down: %w", err)
+		}
+		s.logger.Warn("requests still running were cut off")
+		_ = s.http.Close()
+	}
+	return nil
+}
