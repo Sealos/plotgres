@@ -208,7 +208,27 @@ jobs:
             type=semver,pattern={{major}}.{{minor}},enable=${{ steps.newest.outputs.minor }}
             type=raw,value=edge,enable=${{ steps.newest.outputs.edge }}
             type=sha,format=long,enable={{is_default_branch}}
+      # A published version never changes. Starting its publication again is
+      # harmless, because every tag of a version is set in one step.
+      - id: published
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env:
+          VERSION: ${{ steps.metadata.outputs.version }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          token=$(curl --fail --silent --show-error --user "$GITHUB_ACTOR:$TOKEN" \
+            "https://ghcr.io/token?scope=repository:sealos/plotgres:pull" | jq --exit-status --raw-output .token)
+          status=$(curl --silent --show-error --head --output /dev/null --write-out '%{http_code}' \
+            --header "Authorization: Bearer $token" --header 'Accept: application/vnd.oci.image.index.v1+json' \
+            "https://ghcr.io/v2/sealos/plotgres/manifests/$VERSION")
+          case $status in
+            404) echo "already=false" >>"$GITHUB_OUTPUT" ;;
+            200) echo "already=true" >>"$GITHUB_OUTPUT"; echo "::notice::$VERSION is already published and stays as it is." ;;
+            *) echo "::error::The registry answered $status for $VERSION."; exit 1 ;;
+          esac
       - name: Tag the images of both architectures as one
+        if: steps.published.outputs.already != 'true'
         env:
           TAGS: ${{ steps.metadata.outputs.tags }}
           AMD64: ${{ needs.push-image.outputs.amd64 }}
