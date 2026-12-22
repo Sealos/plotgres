@@ -73,7 +73,7 @@ function QueryCell({ entry: { sql, user, connection, question, started_at }, onO
 }
 
 function Details({ entry }: { entry: HistoryEntry }) {
-  const { sql, user, connection, question, status, sqlstate, started_at, duration_ms, row_count } = entry;
+  const { sql, sql_cut, user, connection, question, status, sqlstate, started_at, duration_ms, row_count } = entry;
   const facts: [string, ReactNode][] = [
     ["Person", user.name],
     ["Connection", connection?.name ?? "Deleted"],
@@ -89,6 +89,7 @@ function Details({ entry }: { entry: HistoryEntry }) {
         {facts.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}
       </dl>
       {sql === null ? <p>{hidden}</p> : <pre className={styles.sql} tabIndex={0} role="region" aria-label="SQL">{withoutExplain(sql).sql}</pre>}
+      {sql_cut && <p>This is only the beginning of the SQL.</p>}
     </>
   );
 }

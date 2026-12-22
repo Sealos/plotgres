@@ -63,7 +63,13 @@ func filter(r *http.Request) (conditions []string, args []any, err error) {
 		if !ok {
 			return nil, nil, server.Invalid("invalid_kind", "There is no such kind of event.")
 		}
-		add("e.action = ANY ($)", actions)
+		// Not a parameter: PostgreSQL reuses the plan of a prepared statement for every value,
+		// and that one reads all the events to find a rare kind. These are constants.
+		quoted := make([]string, len(actions))
+		for i, action := range actions {
+			quoted[i] = "'" + string(action) + "'"
+		}
+		conditions = append(conditions, "e.action IN ("+strings.Join(quoted, ", ")+")")
 	}
 	for name, condition := range map[string]string{"from": "e.occurred_at >= $", "to": "e.occurred_at < $"} {
 		if value := query.Get(name); value != "" {

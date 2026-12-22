@@ -207,6 +207,8 @@ export interface HistoryEntry {
   connection: Named | null;
   question: Named | null;
   sql: string | null;
+  /** Whether `sql` is only the beginning, which only happens in the list of running queries. */
+  sql_cut: boolean;
 }
 
 /** Something that a person did, for administrators only. Names are as they were at that time. */

@@ -19,7 +19,7 @@ const refreshSeconds = 5;
 export function RunningQueries() {
   const { api } = useSession();
   const toast = useToast();
-  const running = useResource<HistoryPage>("/api/executions/all?status=running");
+  const running = useResource<HistoryPage>("/api/executions/all?status=running&order=oldest");
   const { loading, reload, fail } = running;
   const [asked, setAsked] = useState<ReadonlySet<string>>(new Set());
   const [cancelled, setCancelled] = useState<ReadonlySet<string>>(new Set());
@@ -55,33 +55,30 @@ export function RunningQueries() {
 
   return (
     <div ref={region} tabIndex={-1} className={styles.region}>
-      <p className={styles.note}>{`Refreshed every ${String(refreshSeconds)} seconds.`}</p>
+      <p className={styles.note}>{`The oldest first. Refreshed every ${String(refreshSeconds)} seconds.`}</p>
       <ResourceView resource={running} loading="Loading the running queries" failed="The running queries could not be loaded">
-        {({ executions, next_before }) => (
-          <>
-            {next_before !== null && <p className={styles.note}>{`Only the newest ${String(executions.length)} are shown.`}</p>}
-            <QueryTable
-              label="Running queries"
-              entries={executions}
-              empty={<EmptyState title="Nothing is running">Queries appear here while the database works on them.</EmptyState>}
-              columns={[
-                { header: "Started", cell: ({ started_at }) => <TimeAgo time={started_at} />, wideOnly: true },
-                {
-                  header: "Actions",
-                  cell: (entry) => cancelled.has(entry.id) ? "Cancelling" : (
-                    <Button
-                      icon="stop"
-                      aria-label={`Cancel the query of ${entry.user.name}`}
-                      pending={asked.has(entry.id)}
-                      onClick={() => { void cancel(entry); }}
-                    >
-                      Cancel
-                    </Button>
-                  ),
-                },
-              ]}
-            />
-          </>
+        {({ executions }) => (
+          <QueryTable
+            label="Running queries"
+            entries={executions}
+            empty={<EmptyState title="Nothing is running">Queries appear here while the database works on them.</EmptyState>}
+            columns={[
+              { header: "Started", cell: ({ started_at }) => <TimeAgo time={started_at} />, wideOnly: true },
+              {
+                header: "Actions",
+                cell: (entry) => cancelled.has(entry.id) ? "Cancelling" : (
+                  <Button
+                    icon="stop"
+                    aria-label={`Cancel the query of ${entry.user.name}`}
+                    pending={asked.has(entry.id)}
+                    onClick={() => { void cancel(entry); }}
+                  >
+                    Cancel
+                  </Button>
+                ),
+              },
+            ]}
+          />
         )}
       </ResourceView>
     </div>

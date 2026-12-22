@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -39,6 +40,13 @@ const (
 	pageSize      = 50
 	// maxPageSQL is how many bytes of SQL a page can have before it ends early.
 	maxPageSQL = 1_000_000
+
+	// The list of what runs now has every entry, however many there are, so it cuts long
+	// SQL instead: to the first length, in characters, and once the entries have more than
+	// maxRunningSQL bytes together, to the second one.
+	runningSQLLength      = 10_000
+	shortRunningSQLLength = 200
+	maxRunningSQL         = 1_000_000
 )
 
 type status string
@@ -299,6 +307,8 @@ type entry struct {
 	Connection *questions.Named `json:"connection"`
 	Question   *questions.Named `json:"question"`
 	SQL        *string          `json:"sql"`
+	// SQLCut is whether SQL is only the beginning.
+	SQLCut bool `json:"sql_cut"`
 }
 
 func (s *Service) listOwn(w http.ResponseWriter, r *http.Request) {
@@ -306,29 +316,39 @@ func (s *Service) listOwn(w http.ResponseWriter, r *http.Request) {
 }
 
 // listAll can be filtered by user_id, connection_id and status, and sorted by
-// duration with order=slowest.
+// duration with order=slowest. With status=running, order=oldest answers with all of them.
+//
+// The connection and the status are part of the statement, not parameters. PostgreSQL
+// reuses the plan of a prepared statement for every value. That one cannot use the index
+// of the running ones, and reads the whole history to find what is rare.
 func (s *Service) listAll(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	order, condition, args := newestFirst, "true", []any{}
 	fail := func(err error) { server.WriteFailure(w, r, s.logger, err) }
-	for name, column := range map[string]string{"user_id": "e.user_id", "connection_id": "e.connection_id"} {
-		if value := query.Get(name); value != "" {
-			id, err := access.ParseID(value)
-			if err != nil {
-				fail(err)
-				return
-			}
-			args = append(args, id)
-			condition += fmt.Sprintf(" AND %s = $%d", column, len(args))
+	if value := query.Get("user_id"); value != "" {
+		id, err := access.ParseID(value)
+		if err != nil {
+			fail(err)
+			return
 		}
+		args = append(args, id)
+		condition += " AND e.user_id = $1"
 	}
-	if value := query.Get("status"); value != "" {
-		if !slices.Contains(statuses, status(value)) {
+	if value := query.Get("connection_id"); value != "" {
+		id, err := access.ParseID(value)
+		if err != nil {
+			fail(err)
+			return
+		}
+		condition += " AND e.connection_id = '" + id + "'" // Only hexadecimal digits and hyphens.
+	}
+	only := status(query.Get("status"))
+	if only != "" {
+		if !slices.Contains(statuses, only) {
 			fail(server.Invalid("invalid_status", "There is no such status."))
 			return
 		}
-		args = append(args, value)
-		condition += fmt.Sprintf(" AND e.status = $%d", len(args))
+		condition += " AND e.status = '" + string(only) + "'" // One of the constants.
 	}
 	switch query.Get("order") {
 	case "", "newest":
@@ -336,8 +356,15 @@ func (s *Service) listAll(w http.ResponseWriter, r *http.Request) {
 		// How long a running or an interrupted one takes is not known.
 		order = slowestFirst
 		condition += " AND e.duration_ms IS NOT NULL"
+	case "oldest":
+		if only != statusRunning {
+			fail(server.Invalid("invalid_order", "Only running queries can be listed with the oldest first."))
+			return
+		}
+		s.listRunning(w, r, condition, args...)
+		return
 	default:
-		fail(server.Invalid("invalid_order", "The order must be newest or slowest."))
+		fail(server.Invalid("invalid_order", "The order must be newest, slowest or oldest."))
 		return
 	}
 	s.list(w, r, order, condition, args...)
@@ -380,29 +407,8 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request, order ordering, c
 			args = append(args, at, id)
 			condition += fmt.Sprintf(" AND (%s, e.id) < ($%d, $%d)", order.column, len(args)-1, len(args))
 		}
-		levels, err := access.All(ctx, s.db, user)
-		if err != nil {
-			return nil, err
-		}
-		rows, err := s.db.Query(ctx, `
-			SELECT e.id, u.id, u.name, e.status, e.sqlstate, e.started_at, e.duration_ms, e.row_count, e.kind, e.sql,
-				c.id, c.name, q.id, q.name, q.connection_id
-			FROM plotgres.executions e
-			JOIN plotgres.users u ON u.id = e.user_id
-			LEFT JOIN plotgres.connections c ON c.id = e.connection_id
-			LEFT JOIN plotgres.questions q ON q.id = e.question_id
-			WHERE `+condition+`
-			ORDER BY `+order.column+` DESC, e.id DESC LIMIT `+fmt.Sprint(pageSize+1), args...)
-		if err != nil {
-			return nil, fmt.Errorf("list executions: %w", err)
-		}
-		defer rows.Close()
 		entries, size := []entry{}, 0
-		for rows.Next() {
-			e, err := scanEntry(rows, user, levels)
-			if err != nil {
-				return nil, fmt.Errorf("read an execution: %w", err)
-			}
+		err := s.each(ctx, user, "e.sql", condition, order.column+" DESC, e.id DESC LIMIT "+fmt.Sprint(pageSize+1), args, func(e entry) bool {
 			if e.SQL != nil {
 				size += len(*e.SQL)
 			}
@@ -410,15 +416,50 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request, order ordering, c
 				last := entries[len(entries)-1]
 				cursor := server.Cursor(order.format(last), last.ID)
 				next = &cursor
-				return entries, nil
+				return false
 			}
 			entries = append(entries, e)
-		}
-		if err := rows.Err(); err != nil {
-			return nil, fmt.Errorf("list executions: %w", err)
-		}
-		return entries, nil
+			return true
+		})
+		return entries, err
 	}()
+	s.writeEntries(w, r, entries, next, err)
+}
+
+// listRunning answers with every running execution at once, the oldest first: those are
+// the ones that someone looks for to cancel them. condition selects the running ones.
+func (s *Service) listRunning(w http.ResponseWriter, r *http.Request, condition string, args ...any) {
+	entries, size := []entry{}, 0
+	// One character more shows whether there is more.
+	sql := fmt.Sprintf("left(e.sql, %d)", runningSQLLength+1)
+	err := s.each(r.Context(), server.CurrentUser(r.Context()), sql, condition, "e.started_at, e.id", args, func(e entry) bool {
+		if e.SQL != nil {
+			length := runningSQLLength
+			if size > maxRunningSQL {
+				length = shortRunningSQLLength
+			}
+			*e.SQL, e.SQLCut = cut(*e.SQL, length)
+			size += len(*e.SQL)
+		}
+		entries = append(entries, e)
+		return true
+	})
+	s.writeEntries(w, r, entries, nil, err)
+}
+
+// cut returns at most the first length characters, and whether there are more.
+func cut(text string, length int) (string, bool) {
+	characters := 0
+	for i := range text {
+		if characters == length {
+			return strings.Clone(text[:i]), true // Without keeping the rest in memory.
+		}
+		characters++
+	}
+	return text, false
+}
+
+func (s *Service) writeEntries(w http.ResponseWriter, r *http.Request, entries []entry, next *string, err error) {
 	if err != nil {
 		server.WriteFailure(w, r, s.logger, err)
 		return
@@ -427,6 +468,41 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request, order ordering, c
 		Executions []entry `json:"executions"`
 		NextBefore *string `json:"next_before"`
 	}{entries, next})
+}
+
+// each calls yield with the executions as user may see them, one after the other, until
+// it returns false. sql is the expression for their SQL, and order ends the statement.
+func (s *Service) each(ctx context.Context, user server.User, sql, condition, order string, args []any, yield func(entry) bool) error {
+	levels, err := access.All(ctx, s.db, user)
+	if err != nil {
+		return err
+	}
+	rows, err := s.db.Query(ctx, `
+		SELECT e.id, u.id, u.name, e.status, e.sqlstate, e.started_at, e.duration_ms, e.row_count, e.kind, `+sql+`,
+			c.id, c.name, q.id, q.name, q.connection_id
+		FROM plotgres.executions e
+		JOIN plotgres.users u ON u.id = e.user_id
+		LEFT JOIN plotgres.connections c ON c.id = e.connection_id
+		LEFT JOIN plotgres.questions q ON q.id = e.question_id
+		WHERE `+condition+`
+		ORDER BY `+order, args...)
+	if err != nil {
+		return fmt.Errorf("list executions: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		e, err := scanEntry(rows, user, levels)
+		if err != nil {
+			return fmt.Errorf("read an execution: %w", err)
+		}
+		if !yield(e) {
+			return nil
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("list executions: %w", err)
+	}
+	return nil
 }
 
 func scanEntry(row pgx.Row, user server.User, levels access.Levels) (entry, error) {
