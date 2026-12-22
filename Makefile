@@ -17,6 +17,7 @@ $(error DOCKER_PREFIX must not end in _e2e, which is for the end-to-end environm
 endif
 JOBS ?= 4
 GOTESTFLAGS ?=
+TERRAFORM ?= terraform
 
 GO_VERSION := $(shell sed -n 's/^go //p' go.mod)
 LINT_VERSION := $(shell cat .golangci-lint-version)
@@ -171,6 +172,10 @@ lint-chart: ## Lint the Helm chart (needs Helm)
 .PHONY: test-chart
 test-chart: image ## Test the Helm chart in a new kind cluster (needs Helm, kubectl and kind)
 	scripts/test-chart.sh plotgres:dev
+
+.PHONY: test-terraform
+test-terraform: ## Test the Terraform module without a cluster (needs Terraform, or TERRAFORM=tofu)
+	scripts/test-terraform.sh "$(TERRAFORM)"
 
 .PHONY: smoke-test
 smoke-test: image ## Test the container image against a fresh PostgreSQL

@@ -174,6 +174,24 @@ jobs:
           cache-from: type=gha,scope=image-amd64
       - run: scripts/test-chart.sh plotgres:ci
 
+  terraform:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      - run: make test-terraform
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        with:
+          tofu_version: 1.13.11
+          tofu_wrapper: false
+      - run: make test-terraform TERRAFORM=tofu
+
   # Publishes only what passed every check. The images have no tag until both
   # architectures are there, so nobody gets half a version.
   push-image:
@@ -181,7 +199,7 @@ jobs:
     if: >-
       github.repository == 'Sealos/plotgres' && github.event_name != 'pull_request' &&
       (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v'))
-    needs: [lint, unit, integration, web, image, e2e, chart]
+    needs: [lint, unit, integration, web, image, e2e, chart, terraform]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     permissions:
