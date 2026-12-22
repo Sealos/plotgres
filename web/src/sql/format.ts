@@ -40,10 +40,15 @@ export async function formatSql(sql: string): Promise<FormatResult> {
   if (findParameters(sql).malformed.length > 0) {
     return { ok: false, message: "Not formatted: correct the marked parameter first." };
   }
-  const { formatWithLibrary } = await import("./formatter");
+  let library: typeof import("./formatter");
+  try {
+    library = await import("./formatter");
+  } catch {
+    return { ok: false, message: "Not formatted: the formatter could not be loaded. Check your connection and load the page again." };
+  }
   let formatted: string;
   try {
-    formatted = formatWithLibrary(sql);
+    formatted = library.formatWithLibrary(sql);
   } catch (error) {
     const line = /line (\d+)/.exec(error instanceof Error ? error.message : "")?.[1];
     return {

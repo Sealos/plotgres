@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { cursorAfterFormat, formatSql } from "./format";
 import cases from "./parameter-cases.json";
@@ -46,6 +46,16 @@ describe("formatSql", () => {
 
   it("keeps strings that continue on the next line apart", async () => {
     expect(await formatSql("select 'a'\n'b'")).toMatchObject({ ok: false });
+  });
+
+  it("says so if the formatter cannot be loaded", async () => {
+    onTestFinished(() => { vi.doUnmock("./formatter"); });
+    vi.resetModules();
+    vi.doMock("./formatter", () => {
+      throw new Error("Failed to fetch dynamically imported module");
+    });
+    const { formatSql: formatOffline } = await import("./format");
+    expect(await formatOffline("select 1")).toMatchObject({ ok: false, message: expect.stringContaining("could not be loaded") as string });
   });
 
   it("never changes the parameters of a query", async () => {
