@@ -37,8 +37,11 @@
 //     the periods that are. A change compares with the last period that has rows,
 //     which can be further back than one period. The first one is empty.
 //   - Rows without a time form a group of their own, which comes after the last period.
-//   - A percent of total is the share of all groups together. It is empty if the total
-//     is zero.
+//     It has no change, because no period comes before it. Its running total is that of
+//     all rows, with and without a time: the column ends at the total, and rows that miss
+//     a time do not go unnoticed. The running totals of the periods leave them out.
+//   - A percent of total is the share of all groups together, also of the one without a
+//     time, so the shares add up to 100. It is empty if the total is zero.
 //
 // # Safety
 //

@@ -363,6 +363,12 @@ func findColumn(table *catalog.Table, name string) (catalog.Column, bool) {
 	return table.Columns[i], true
 }
 
+// enforcesNotNull says that no row of the table can break a NOT NULL. PostgreSQL does
+// not check foreign tables, and tables that inherit from this one can be without it.
+func enforcesNotNull(table *catalog.Table) bool {
+	return !table.HasChildren && table.Kind != catalog.KindForeignTable
+}
+
 var arrayIndex = regexp.MustCompile(`^-?\d+$`)
 
 // field checks a field and writes it as SQL.
@@ -383,7 +389,7 @@ func (b *compiler) field(part string, f Field) (expression, bool) {
 		sql:      quoteIdentifier(column.Name),
 		name:     column.Name,
 		t:        columnType(b.catalog, column),
-		nullable: column.Nullable || r.optional,
+		nullable: column.Nullable || r.optional || !enforcesNotNull(r.table),
 	}
 	if len(b.definition.Joins) > 0 {
 		e.sql = quoteIdentifier(f.Alias) + "." + e.sql

@@ -134,10 +134,11 @@ func (b *compiler) checkWindow(part string, c Column, options []AggregateOption)
 
 // windows wraps aggregates in their window functions.
 func (b *compiler) windows(expressions []expression) {
-	var buckets, others []string
+	var buckets []expression
+	var others []string
 	for i, c := range b.definition.Columns {
 		if c.TimeBucket != "" {
-			buckets = append(buckets, expressions[i].sql)
+			buckets = append(buckets, expressions[i])
 		} else if c.Aggregate == "" {
 			others = append(others, expressions[i].sql)
 		}
@@ -162,7 +163,7 @@ func (b *compiler) windows(expressions []expression) {
 			b.fail(fmt.Sprintf("columns[%d].window_function", i), "needs exactly one column with a time bucket")
 			continue
 		}
-		over := "ORDER BY " + buckets[0]
+		over := "ORDER BY " + buckets[0].sql
 		if len(others) > 0 {
 			over = "PARTITION BY " + strings.Join(others, ", ") + " " + over
 		}
@@ -174,6 +175,9 @@ func (b *compiler) windows(expressions []expression) {
 				current += "::numeric" // The difference may not fit the type of the column.
 			}
 			e.sql = fmt.Sprintf("%s - lag(%s) OVER (%s)", current, e.sql, over)
+			if buckets[0].nullable { // The last period does not come before the rows without a time.
+				e.sql = fmt.Sprintf("CASE WHEN %s IS NOT NULL THEN %s END", buckets[0].sql, e.sql)
+			}
 			e.nullable = true
 		}
 	}

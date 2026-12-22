@@ -248,7 +248,7 @@ func TestAgainstModel(t *testing.T) {
 			switch window {
 			case "":
 				want[key] = value
-			case RunningTotal:
+			case RunningTotal: // Without a time, it is the total of everything.
 				if value != nil {
 					if running == nil {
 						running = new(big.Rat)
@@ -257,7 +257,7 @@ func TestAgainstModel(t *testing.T) {
 				}
 				want[key] = running
 			case Change:
-				if value != nil && previous != nil {
+				if key.at != noTime && value != nil && previous != nil {
 					want[key] = new(big.Rat).Sub(value, previous)
 				} else {
 					want[key] = nil
@@ -340,6 +340,17 @@ func TestWindowFunctions(t *testing.T) {
 		t.Errorf("percent = %v", rows)
 	}
 
+	// No period comes before the rows without a time.
+	exec(t, conn, "INSERT INTO sales VALUES (NULL, 'n', 7, NULL)")
+	d.Columns, d.Sorts, d.RowLimit = []Column{month, sum(""), sum(RunningTotal), sum(Change), sum(PercentOfTotal)}, []Sort{{}}, 0
+	rows = answer(t, conn, c, d, nil)
+	last := rows[len(rows)-1]
+	equal(t, "no month", last[:4], []string{"NULL", "7", "173", "NULL"})
+	if !near(t, last[4], big.NewRat(700, 173)) {
+		t.Errorf("percent without a month = %s", last[4])
+	}
+	exec(t, conn, "DELETE FROM sales WHERE day IS NULL")
+
 	kept := Column{Field: field("sales", "kept"), Aggregate: Sum, WindowFunction: RunningTotal}
 	d = Definition{Source: d.Source, Columns: []Column{month, kept}, Sorts: []Sort{{}}}
 	equal(t, "intervals", flat(answer(t, conn, c, d, nil)), "2026-01-01 02:00:00, 2026-02-01 02:00:00, 2026-04-01 05:00:00")
@@ -351,6 +362,37 @@ func TestWindowFunctions(t *testing.T) {
 	d.Columns = []Column{{Aggregate: Count}, {Field: field("zero", "amount"), Aggregate: Sum}, {Field: field("zero", "amount"), Aggregate: Average}}
 	d.Filters = []Filter{{Field: field("zero", "amount"), Operator: Greater, Operands: []string{"100"}}}
 	equal(t, "no rows", flat(answer(t, conn, c, d, nil)), "0 NULL NULL")
+}
+
+// TestNullsDespiteNotNull has tables whose rows can break the NOT NULL of a column.
+func TestNullsDespiteNotNull(t *testing.T) {
+	t.Parallel()
+	conn, _ := database(t, "")
+	child := `CREATE TABLE sales (day date NOT NULL); CREATE TABLE old_sales () INHERITS (sales);
+		ALTER TABLE old_sales ALTER day DROP NOT NULL;`
+	if version := mustRun(t, conn, "SHOW server_version_num")[0][0]; version >= "180000" {
+		child = `CREATE TABLE sales (day date, NOT NULL day NO INHERIT); CREATE TABLE old_sales () INHERITS (sales);`
+	}
+	conn, c := database(t, child+`INSERT INTO sales VALUES ('2026-01-01'), ('2026-01-02'), ('2026-02-01'); INSERT INTO old_sales VALUES (NULL)`)
+	d := Definition{
+		Source:  Source{"sales", "public", "sales"},
+		Columns: []Column{{Field: field("sales", "day"), TimeBucket: Month}, {Aggregate: Count, WindowFunction: Change}},
+		Sorts:   []Sort{{Descending: true}},
+	}
+	equal(t, "changes", flat(answer(t, conn, c, d, nil)), "2026-02-01 -1, 2026-01-01 NULL, NULL NULL")
+}
+
+// TestPercentOfHugeSums has sums that a double can hold, but not a hundred times.
+func TestPercentOfHugeSums(t *testing.T) {
+	t.Parallel()
+	conn, c := database(t, `CREATE TABLE facts (kind text, double double precision, exact numeric, real real);
+		INSERT INTO facts VALUES ('a', 1.2e308, 1, 3), ('b', 0.4e308, 2, 1)`)
+	percent := func(column string) Column {
+		return Column{Field: field("facts", column), Aggregate: Sum, WindowFunction: PercentOfTotal}
+	}
+	d := Definition{Source: Source{"facts", "public", "facts"}, Sorts: []Sort{{}},
+		Columns: []Column{{Field: field("facts", "kind")}, percent("double"), percent("exact"), percent("real")}}
+	equal(t, "percents", flat(answer(t, conn, c, d, nil)), "a 75 33.3333333333333333 75, b 25 66.6666666666666667 25")
 }
 
 // TestNarrowTypes has results that do not fit the type of the column.
