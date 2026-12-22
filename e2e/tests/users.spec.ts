@@ -1,22 +1,20 @@
-import { randomInt } from "node:crypto";
-
-import type { Browser, Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
 import { accounts, metadata } from "../environment.ts";
-import { expect, screenshot, signedOut, signIn, test } from "../fixtures.ts";
+import { expect, screenshot, signIn, test } from "../fixtures.ts";
 import { unique } from "../library.ts";
+import { choosePassword, elsewhere, signInOnPage } from "../people.ts";
 import { connect } from "../sample.ts";
 
 const password = "four made-up words";
 
 test.use({ role: "administrator" });
 
-/** Another person at another browser. */
-async function elsewhere(browser: Browser) {
-  // Failed attempts count for an address, so each run has its own.
-  const address = `198.18.${String(randomInt(256))}.${String(randomInt(256))}`;
-  const context = await browser.newContext({ storageState: signedOut, extraHTTPHeaders: { "X-Forwarded-For": address } });
-  return { page: await context.newPage(), [Symbol.asyncDispose]: () => context.close() };
+/** In the open question whether to reset a password or to make a link. */
+async function askForLink(page: Page, button: string) {
+  const question = page.getByRole("alertdialog");
+  await question.getByLabel("Send the link by email").uncheck();
+  await question.getByRole("button", { name: button }).click();
 }
 
 async function takeLink(page: Page, name: string) {
@@ -25,19 +23,6 @@ async function takeLink(page: Page, name: string) {
   await dialog.getByRole("button", { name: "Done" }).click();
   await expect(dialog).toBeHidden();
   return link;
-}
-
-async function choosePassword(page: Page, link: string, chosen: string) {
-  await page.goto(link);
-  await page.getByLabel("New password", { exact: true }).fill(chosen);
-  await page.getByRole("button", { name: "Save password" }).click();
-  await expect(page.getByRole("heading", { name: "Your password is saved" })).toBeFocused();
-}
-
-async function signInOnPage(page: Page, email: string, given: string) {
-  await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password", { exact: true }).fill(given);
-  await page.getByRole("button", { name: "Sign in" }).click();
 }
 
 const brokenLink = (page: Page) => page.getByRole("heading", { name: "This link does not work" });
@@ -51,6 +36,7 @@ test("a user is added, changed, deactivated and gets a new password", async ({ p
   await page.getByRole("button", { name: "Add user" }).click();
   await page.getByLabel("Name", { exact: true }).fill(name);
   await page.getByLabel("Email").fill("admin@example.com");
+  await page.getByLabel("Send the link by email").uncheck();
   await page.getByRole("dialog").getByRole("button", { name: "Add user" }).click();
   await expect(page.getByText("Another user has this email.")).toBeVisible();
   await page.getByLabel("Email").fill(email);
@@ -111,7 +97,7 @@ test("a user is added, changed, deactivated and gets a new password", async ({ p
 
   // A reset ends the session and the password at once.
   await page.getByRole("button", { name: "Reset password" }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Reset password" }).click();
+  await askForLink(page, "Reset password");
   const second = await takeLink(page, name);
   await expect(page.getByText("This user has not chosen a password yet.")).toBeVisible();
   expect((await person.request.get("/api/account")).status()).toBe(401);
@@ -128,10 +114,10 @@ test("a link that expired or was replaced does not work", async ({ page, library
   const user = await library.user("viewer");
   await page.goto(`/users/${user.id}`);
   await page.getByRole("button", { name: "Reset password" }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Reset password" }).click();
+  await askForLink(page, "Reset password");
   const first = await takeLink(page, user.name);
   await page.getByRole("button", { name: "Make a new link" }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Make link" }).click();
+  await askForLink(page, "Make link");
   const second = await takeLink(page, user.name);
 
   await using other = await elsewhere(browser);
@@ -152,7 +138,7 @@ test("a link does not survive a corrected email, nor a new link a password chose
   const user = await library.user("viewer");
   await page.goto(`/users/${user.id}`);
   await page.getByRole("button", { name: "Reset password" }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Reset password" }).click();
+  await askForLink(page, "Reset password");
   const wrong = await takeLink(page, user.name);
   await page.getByLabel("Email").fill(`right.${user.email}`);
   await page.getByRole("button", { name: "Save", exact: true }).click();

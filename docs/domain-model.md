@@ -7,7 +7,8 @@ This document defines Plotgres vocabulary, metadata schema and permission rules.
 | Term | Meaning |
 |---|---|
 | **User** | A person who signs in. Has one role: administrator, editor or viewer. |
-| **Password link** | A secret URL that an administrator hands to a user, who chooses a password with it. It works once and expires. |
+| **Password link** | A secret URL with which a user chooses a password. It works once and expires. An administrator hands it over, or Plotgres sends it. |
+| **Delivery** | A message to a person, which is sent in the background. Email is the only channel so far. |
 | **Connection** | A PostgreSQL database Plotgres can query, with its credentials and limits. |
 | **Access level** | What a user may do with a connection: `none`, `view`, `explore` or `sql`. Each level includes the previous ones. |
 | **Grant** | An access level given to one user on one connection. Overrides the connection's default level. |
@@ -29,6 +30,8 @@ erDiagram
     accTitle: How users, connections, questions, dashboards and share links relate
     USER ||--o{ SESSION : has
     USER ||--o| PASSWORD_LINK : "chooses a password with"
+    USER ||--o| PASSWORD_RESET_LINK : "asks for"
+    USER ||--o{ DELIVERY : "is told by"
     USER ||--o{ GRANT : receives
     CONNECTION ||--o{ GRANT : restricts
     CONNECTION ||--o{ QUESTION : answers
@@ -52,6 +55,8 @@ All tables live in the `plotgres` schema of the metadata database. Primary keys 
 | `users` | email (unique, case-insensitive), name, password_hash (null until one is chosen), role, active, last_sign_in_at |
 | `sessions` | token_hash, user_id, expires_at, last_seen_at |
 | `password_links` | user_id (one link each), token_hash, expires_at |
+| `password_reset_links` | the same, for links that someone asked for at the sign-in |
+| `deliveries` | channel, kind, user_id, recipient, status, attempts, next_attempt_at, expires_at, finished_at, error |
 | `connections` | name, host, port, database, username, password_ciphertext, key_id, tls_mode, ca_certificate, max_connections, statement_timeout_seconds, row_limit, byte_limit_megabytes, time_zone, default_access, expose_user_identity |
 | `connection_grants` | connection_id, user_id, access |
 | `questions` | connection_id, name, description, kind (`sql` or `builder`), sql, version, created_by |
@@ -83,6 +88,7 @@ Rules that the schema alone does not express:
 - An execution is cancelled by the instance that runs it. Others ask it with `cancel_requested_at`.
 - Audit events refer to nothing with foreign keys, because they outlive it. They are stored in the transaction of the change.
 - Executions and audit events are deleted after a time that is [configured](configuration.md#history-and-audit-log).
+- A delivery does not have the text of its message, because that can contain a link which opens an account. The text is made when it is sent.
 - Query results are never stored. Every view runs the query, so there is no saved result to protect.
 - Questions and dashboards carry a `version`. Saving with an old version fails instead of overwriting someone else's edit.
 - Deleting a connection that still has questions is refused. Deleting a question that is on a dashboard leaves a card that says so, without its title.
@@ -99,6 +105,7 @@ The effective access level of a user on a connection is the grant if there is on
 
 | Operation | Requires |
 |---|---|
+| Ask for a link for a forgotten password | nobody needs to be signed in |
 | Sign in, change own name and password, see and end own sessions, see own history, cancel own queries | any user |
 | List and open questions, run them, export their result | `view` on the connection |
 | Browse the schema, preview rows, run and save builder questions, see the SQL generated from them | editor with `explore` |

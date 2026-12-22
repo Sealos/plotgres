@@ -22,6 +22,14 @@ Two settings are required: the address of its database and the encryption key. I
 | `PLOTGRES_HISTORY_DAYS` | 90 | Days that the [history of queries](#history-and-audit-log) is kept |
 | `PLOTGRES_HISTORY_MAX_ROWS` | 500000 | Queries that the history has at most. The oldest are deleted first |
 | `PLOTGRES_AUDIT_DAYS` | 365 | Days that the [audit log](#history-and-audit-log) is kept |
+| `PLOTGRES_SMTP_HOST` | none | Server that takes [email](#email), only its name. Without it, Plotgres sends none |
+| `PLOTGRES_SMTP_PORT` | 587 | Port of that server. The default is 465 with `PLOTGRES_SMTP_TLS=tls`, and 25 with `disable` |
+| `PLOTGRES_SMTP_TLS` | `starttls` | `starttls`, `tls` or `disable` |
+| `PLOTGRES_SMTP_USERNAME` | none | User of that server, if it needs one |
+| `PLOTGRES_SMTP_PASSWORD` | none | Its password |
+| `PLOTGRES_SMTP_PASSWORD_FILE` | none | Path of a file that contains the password. Set this or the variable above, not both |
+| `PLOTGRES_SMTP_FROM` | required with a host | Address that the email comes from, for example `Plotgres <plotgres@example.com>` |
+| `PLOTGRES_SMTP_ALLOWED_DOMAINS` | every domain | Comma-separated domains that email may go to, for example `example.com, example.org`. Subdomains have to be listed too |
 | `PLOTGRES_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 
 These are all the settings of the server. The limits of queries are not here: an administrator sets them for each connection, in Plotgres.
@@ -116,16 +124,18 @@ The key protects the passwords of the databases that you connect. [Security](sec
 
 ## The public address
 
-Plotgres assumes that people open it with HTTPS. Then `PLOTGRES_PUBLIC_URL` is optional. You need it in two cases:
+Plotgres assumes that people open it with HTTPS. Then `PLOTGRES_PUBLIC_URL` is optional. You need it in three cases:
 
 - **You use plain HTTP**, for example `http://localhost:8080` for a test. Without the setting, signing in fails with an explanation, because browsers do not send a protected cookie over plain HTTP. [When you add a proxy](reverse-proxy.md), change it to the `https://` address: with an `http://` address the session cookie is not protected.
 - **A reverse proxy changes the `Host` header.** Without the setting, Plotgres can take requests of its own page for requests of another site and refuse them. Current browsers send another header that prevents this. Older ones do not.
+
+- **Plotgres sends email.** The links in it start with this address. Plotgres never takes it from a request, because whoever sends a request can write any address into it.
 
 The address must not have a path. Plotgres cannot run below a path such as `https://example.com/plotgres`.
 
 ## Allowed hosts
 
-Without `PLOTGRES_ALLOWED_HOSTS`, administrators can connect every database that Plotgres can reach. With it, only those that the setting lists: exact host names, addresses, and networks such as `10.0.0.0/8`. A listed name is trusted whatever address it leads to.
+Without `PLOTGRES_ALLOWED_HOSTS`, administrators can connect every database that Plotgres can reach. With it, only those that the setting lists: exact host names, addresses, and networks such as `10.0.0.0/8`. A listed name is trusted whatever address it leads to. The setting is about the databases that administrators enter, not about the servers in `DATABASE_URL` and `PLOTGRES_SMTP_HOST`, which only you can choose.
 
 Two kinds of addresses are special:
 
@@ -133,6 +143,29 @@ Two kinds of addresses are special:
 - Other addresses that start with `0.` have to be listed. OrbStack gives such an address to `host.docker.internal`, which leads to your own computer. See [a database on the same machine](#a-database-on-the-same-machine). A network counts only if it is within `0.0.0.0/8`, so `0.0.0.0/0` is not enough.
 
 If an address is refused, the message tells administrators why and what helps.
+
+## Email
+
+With an SMTP server, Plotgres sends new users the link to choose a password, and people who forgot theirs can ask for a link at the sign-in. Without one, administrators hand over the links, and nothing else is missing. Every provider of email has an SMTP server, so no particular one is needed.
+
+Four settings are usually enough, besides the [public address](#the-public-address):
+
+```yaml
+      PLOTGRES_PUBLIC_URL: "https://plotgres.example.com"
+      PLOTGRES_SMTP_HOST: "smtp.example.com"
+      PLOTGRES_SMTP_USERNAME: "plotgres"
+      PLOTGRES_SMTP_PASSWORD: ${PLOTGRES_SMTP_PASSWORD:?}
+      PLOTGRES_SMTP_FROM: "Plotgres <plotgres@example.com>"
+```
+
+Then open **Settings** in Plotgres and send yourself a test. If it fails, the page says what the server answered. The page shows the settings without the password, and cannot change them. If one is wrong or missing, Plotgres does not start, and the log says why.
+
+- **Encryption is required.** `starttls` is for servers that start without encryption and then switch, usually at port 587. If the server does not offer that, or someone on the way hides it, Plotgres sends nothing. `tls` is for servers that expect TLS from the start, usually at port 465. Both check the certificate. `disable` is only for a server on the same machine or network that needs no password: everyone on the way can read the links.
+- **A private certificate authority** has to be known to Plotgres. Put its certificate into a folder, add the folder as a volume, as for [a setting that ends in `_FILE`](#add-or-change-a-setting), and set `SSL_CERT_DIR` to its path in the container. The public authorities stay trusted.
+- **A message that cannot be sent** is tried again after 1, 5 and 15 minutes, then after 1 hour and every 3 hours, for as long as somebody waits for it: one hour for a forgotten password, a day for the others. If the server says that it does not take the message or the recipient, there is no other attempt. **Settings** lists the messages of the last 30 days, with the reason if one was not sent.
+- **Limits.** Each instance sends at most one message a second. A person gets at most 3 links for a forgotten password in an hour and 10 in a day, however often someone asks. One address can ask 10 times, then it has to wait between requests.
+
+Set `PLOTGRES_SMTP_ALLOWED_DOMAINS` if only addresses of your organization should get email. For everyone else, administrators can still hand over a link.
 
 ## Trusted proxies
 

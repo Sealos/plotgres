@@ -16,6 +16,9 @@ export const development = process.env.E2E_DEV === "1";
 export const prefix = variable("DOCKER_PREFIX");
 export const serverContainer = `${variable("E2E_PROJECT")}-server-1`;
 
+/** The SMTP server. It shows what it got at its port 8025. */
+export const mailContainer = `${variable("E2E_PROJECT")}-mail-1`;
+
 export type Role = "administrator" | "editor" | "viewer";
 
 export interface Account {
