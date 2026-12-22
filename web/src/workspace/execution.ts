@@ -8,6 +8,8 @@ export interface QueryError extends SqlProblem {
   /** The code of PostgreSQL, such as 42P01. */
   sqlState?: string;
   requestId?: string;
+  /** Of an answer that refused the query before it started. */
+  refusal?: string;
 }
 
 /** The state of the last run. Durations are in milliseconds. */
@@ -21,6 +23,9 @@ export type Execution =
 
 /** "0.31 s", "12.4 s" or "2 min 5 s". */
 export function formatDuration(milliseconds: number): string {
+  if (milliseconds < 5) {
+    return "less than 0.01 s";
+  }
   const seconds = milliseconds / 1000;
   if (seconds < 10) {
     return `${seconds.toFixed(2)} s`;

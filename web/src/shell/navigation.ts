@@ -14,6 +14,11 @@ export const roleNames: Record<Role, string> = {
   viewer: "Viewer",
 };
 
+const ranks: Record<Role, number> = { viewer: 0, editor: 1, administrator: 2 };
+
+/** Whether a role may see less than another one. */
+export const isLowerRole = (role: Role, than: Role) => ranks[role] < ranks[than];
+
 export interface NavigationItem {
   label: string;
   path: string;
@@ -25,7 +30,6 @@ const items: readonly (NavigationItem & { roles: readonly Role[] })[] = [
   { label: "Questions", path: "/questions", icon: "questions", roles: ["administrator", "editor", "viewer"] },
   // Editors browse the schema of the connections they may explore.
   { label: "Connections", path: "/connections", icon: "connections", roles: ["administrator", "editor"] },
-  { label: "Administration", path: "/administration", icon: "administration", roles: ["administrator"] },
 ];
 
 /** Only hides what a role cannot use. The server decides what it may do. */

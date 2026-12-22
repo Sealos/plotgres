@@ -1,0 +1,98 @@
+/*
+ * Unsaved work, kept in this browser tab until it is saved or discarded. It survives a
+ * reload, leaving the page and an ended session, but not signing out. What the browser
+ * cannot store survives everything except the reload, which then asks first.
+ */
+const prefix = "plotgres.draft.";
+
+const keyOf = (userId: string, name: string) => `${prefix}${userId}.${name}`;
+
+/** What the browser did not store, by its key. */
+const unstored = new Map<string, string>();
+const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); };
+
+function hold(key: string, text: string | undefined) {
+  if (text === undefined) {
+    unstored.delete(key);
+  } else {
+    unstored.set(key, text);
+  }
+  if (unstored.size > 0) {
+    window.addEventListener("beforeunload", warn);
+  } else {
+    window.removeEventListener("beforeunload", warn);
+  }
+}
+
+function draftKeys(): string[] {
+  let stored: string[] = [];
+  try {
+    stored = Object.keys(sessionStorage).filter((key) => key.startsWith(prefix));
+  } catch {
+    // Storage is blocked.
+  }
+  return [...new Set([...stored, ...unstored.keys()])];
+}
+
+function remove(key: string) {
+  hold(key, undefined);
+  try {
+    sessionStorage.removeItem(key);
+  } catch {
+    // Storage is blocked, so there is nothing.
+  }
+}
+
+export function readDraft(userId: string, name: string): unknown {
+  const key = keyOf(userId, name);
+  try {
+    return JSON.parse(unstored.get(key) ?? sessionStorage.getItem(key) ?? "null") as unknown;
+  } catch {
+    return null; // Storage is blocked, or holds something else.
+  }
+}
+
+/** Removes the draft if `value` is undefined. Returns false if a reload would lose it. */
+export function writeDraft(userId: string, name: string, value: unknown): boolean {
+  const key = keyOf(userId, name);
+  if (value === undefined) {
+    remove(key);
+    return true;
+  }
+  const text = JSON.stringify(value);
+  try {
+    sessionStorage.setItem(key, text);
+    hold(key, undefined);
+    return true;
+  } catch {
+    // Blocked or full. An older version must not come back instead of this one.
+    remove(key);
+    hold(key, text);
+    return false;
+  }
+}
+
+/** Removes the draft if it is still this one. */
+export function dropDraft(userId: string, name: string, value: unknown) {
+  if (JSON.stringify(readDraft(userId, name)) === JSON.stringify(value)) {
+    writeDraft(userId, name, undefined);
+  }
+}
+
+export const hasDrafts = () => draftKeys().length > 0;
+
+/** The names of the drafts of a user. */
+export function draftNames(userId: string): string[] {
+  const start = keyOf(userId, "");
+  return draftKeys().filter((key) => key.startsWith(start)).map((key) => key.slice(start.length));
+}
+
+/** Forgets every draft, except those of one user. */
+export function clearDrafts(exceptUserId?: string) {
+  const kept = exceptUserId === undefined ? undefined : keyOf(exceptUserId, "");
+  for (const key of draftKeys()) {
+    if (kept === undefined || !key.startsWith(kept)) {
+      remove(key);
+    }
+  }
+}

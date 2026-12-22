@@ -1,0 +1,38 @@
+import { useState } from "react";
+
+import { isAborted } from "../api/errors";
+import { describeError } from "../api/failures";
+import { useLatest } from "../app/late";
+import {
+  type ConnectionTest,
+  type ConnectionValues,
+  type ConnectionWarning,
+  toConnectionInput,
+} from "../screens/connection";
+import { useSession } from "../session/session";
+
+/** Tests settings, those of a saved connection if there is an id. Only the last test counts. */
+export function useConnectionTest(id?: string) {
+  const { api } = useSession();
+  const [test, setTest] = useState<ConnectionTest>();
+  const latest = useLatest();
+
+  async function start(values: ConnectionValues) {
+    const signal = latest.begin();
+    setTest({ state: "running" });
+    try {
+      const report = await api.request<{ server_version: string; warnings: readonly ConnectionWarning[] }>(
+        id === undefined ? "/api/connections/test" : `/api/connections/${id}/test`,
+        { method: "POST", body: toConnectionInput(values), signal },
+      );
+      if (!signal.aborted) {
+        setTest({ state: "succeeded", serverVersion: report.server_version, warnings: report.warnings });
+      }
+    } catch (error) {
+      if (!isAborted(error, signal)) {
+        setTest({ state: "failed", message: describeError(error) });
+      }
+    }
+  }
+  return { test, start: (values: ConnectionValues) => { void start(values); } };
+}

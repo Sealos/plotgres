@@ -4,6 +4,7 @@ import type { ComposeOption } from "echarts/core";
 
 import type { ResultSet } from "../results/resultSet";
 import { type ColorSlot, isBlank, percentage, type PieChart, type Series, type SeriesChart } from "./model";
+import { edgeDistance, labelFont, line, pieShare } from "./pieLabels";
 import { buildTooltip } from "./tooltip";
 
 type AnySeries = LineSeriesOption | BarSeriesOption | ScatterSeriesOption | PieSeriesOption;
@@ -115,10 +116,12 @@ const timeLabels = {
 };
 
 /** Room for every name, if that leaves enough to read. Otherwise some are left out. */
-function categoryLabelSize(count: number, width: number) {
+function categoryLabelSize(labels: SeriesChart["x"], width: number) {
   // The labels of the vertical axis and the margins take the rest.
-  const band = (width - 70) / count;
-  return band >= 44 ? { interval: 0, width: band - 6 } : { width: 110 };
+  const band = (width - 70) / labels.length;
+  // The start of a name says something, but dates often differ only at their end.
+  const dates = labels.every((label) => /^\d{4}-\d\d-\d\d/.test(String(label)));
+  return band >= (dates ? 76 : 44) ? { interval: 0, width: band - 6 } : { width: 110 };
 }
 
 function horizontalAxis(
@@ -139,7 +142,7 @@ function horizontalAxis(
         type: "category",
         data: [...x],
         boundaryGap: type === "bar",
-        axisLabel: { ...axisLabel, ...categoryLabelSize(x.length, width), overflow: "truncate" },
+        axisLabel: { ...axisLabel, ...categoryLabelSize(x, width), overflow: "truncate" },
       };
     case "number": {
       const { label, ...interval } = numberAxis(x.map(Number), false);
@@ -302,11 +305,13 @@ function drawSeries(chart: SeriesChart, item: Series, colors: ChartColors, many:
   }
 }
 
+/** `radius` is that of a pie with labels, see labelledRadius. Without it there are none. */
 export function pieOption(
   chart: PieChart,
   hidden: ReadonlySet<string>,
   colors: ChartColors,
   animate: boolean,
+  radius?: number,
 ): ChartOption {
   const slices = chart.slices.filter(({ key }) => !hidden.has(key));
   const total = slices.reduce((sum, slice) => sum + slice.value, 0);
@@ -328,21 +333,23 @@ export function pieOption(
     series: [
       {
         type: "pie",
-        radius: ["0%", "78%"],
+        radius: [0, radius ?? `${String(pieShare * 100)}%`],
         startAngle: 90,
         itemStyle: { borderColor: colors.surface, borderWidth: 2 },
         label: {
+          show: radius !== undefined,
           color: colors.text,
-          fontSize: 12,
+          fontSize: labelFont,
           // Not a template string: a name may contain its placeholders.
           formatter: ({ dataIndex }: { dataIndex: number }) => {
             const slice = slices[dataIndex];
             return slice === undefined ? "" : `${slice.label}\n${share(slice.value)}`;
           },
+          alignTo: "edge",
+          edgeDistance,
           overflow: "truncate",
-          width: 110,
         },
-        labelLine: { lineStyle: { color: colors.axis } },
+        labelLine: { ...line, show: radius !== undefined, lineStyle: { color: colors.axis } },
         // Slices that are all zero would each get the same part of a full circle.
         // Without any, ECharts draws the empty circle.
         emptyCircleStyle: { color: "transparent", borderColor: colors.axis, borderWidth: 1 },

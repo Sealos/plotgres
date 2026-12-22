@@ -1,9 +1,10 @@
-import { type ReactNode, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
 
 import { ParameterInputs, ParameterPanel } from "../editor/Parameters";
 import { SqlEditor, type SqlEditorHandle, type SqlProblem, type SqlRun } from "../editor/SqlEditor";
 import { PlanView } from "../plan/PlanView";
 import type { ResultSet } from "../results/resultSet";
+import type { Outdated } from "../runs/answer";
 import { SchemaBrowser, type SchemaBrowserProps } from "../schema/SchemaBrowser";
 import { indexCatalog } from "../sql/catalog";
 import {
@@ -31,6 +32,8 @@ export interface SqlWorkspaceProps {
   subtitle?: ReactNode;
   /** The id of the question, once it has one. Another one starts a new history in the editor. */
   questionId?: string | undefined;
+  /** Moves the focus to the editor once it has loaded, for a page that is there to write. */
+  startWriting?: boolean;
   sql: string;
   onSqlChange: (sql: string) => void;
   schema: Pick<SchemaBrowserProps, "catalog" | "loading" | "error" | "onRefresh">;
@@ -42,6 +45,8 @@ export interface SqlWorkspaceProps {
 
   /** An error is marked when its object is new, in the SQL that was sent last unless it has its own. */
   execution: Execution;
+  /** See QuestionWorkspace. */
+  outdated?: Outdated | undefined;
   onRun: (request: SqlRequest) => void;
   onCancel: () => void;
   onSave?: (() => void) | undefined;
@@ -51,8 +56,11 @@ export interface SqlWorkspaceProps {
    * schema of each table. Without it, the sizes of the tables are not known.
    */
   onExplain?: ((request: SqlRequest, analyze: boolean) => void) | undefined;
+  /** More buttons for the question as a whole, after those of the editor. */
+  actions?: ReactNode;
   /** The parsed JSON of the last EXPLAIN. */
   plan?: unknown;
+  planOutdated?: Outdated | undefined;
   chart: (result: ResultSet) => ReactNode;
   view: ResultView;
   onViewChange: (view: ResultView) => void;
@@ -62,6 +70,17 @@ export interface SqlWorkspaceProps {
 export function SqlWorkspace(props: SqlWorkspaceProps) {
   const { sql, onSqlChange, schema, declarations, onDeclarationsChange, values, onValuesChange, execution, plan } = props;
   const editor = useRef<SqlEditorHandle>(null);
+  const { startWriting = false } = props;
+  const [startsWriting] = useState(startWriting);
+  const editorRef = useCallback(
+    (handle: SqlEditorHandle | null) => {
+      if (startsWriting && editor.current === null) {
+        handle?.focus();
+      }
+      editor.current = handle;
+    },
+    [startsWriting],
+  );
   const toast = useToast();
   const [hasSelection, setHasSelection] = useState(false);
   const [declaring, setDeclaring] = useState(false);
@@ -138,6 +157,8 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
         title={props.title}
         subtitle={props.subtitle}
         execution={execution}
+        outdated={props.outdated}
+        planOutdated={props.planOutdated}
         runLabel={hasSelection ? "Run selection" : "Run"}
         onRun={runCurrent}
         onCancel={props.onCancel}
@@ -191,11 +212,12 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
                 </MenuItem>
               </Menu>
             )}
+            {props.actions}
           </>
         }
         editor={
           <SqlEditor
-            ref={editor}
+            ref={editorRef}
             label={`SQL of ${props.title}`}
             documentId={props.questionId}
             value={sql}

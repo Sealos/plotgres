@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { orders, wide } from "../gallery/data";
@@ -30,6 +30,21 @@ function show(result: ResultSet) {
   };
   return { grid, press, place };
 }
+
+it("shows the active cell only once the table has the focus", () => {
+  const { container } = render(<><ResultsTable result={orders(10)} label="Orders" /><button>Next</button></>);
+  const selected = () => screen.queryAllByRole("gridcell", { selected: true }).length;
+  const marked = () => container.querySelectorAll('[class*="_active_"]').length;
+  // Still the one that Tab leads to.
+  const first = container.querySelector<HTMLElement>('[role="gridcell"][tabindex="0"]');
+  expect([selected(), marked()]).toEqual([0, 0]);
+  expect(screen.getByRole("button", { name: "Copy" }).hasAttribute("disabled")).toBe(true);
+  act(() => { first?.focus(); });
+  expect([selected(), marked()]).toEqual([1, 1]);
+  // It is what Copy and Open cell are about, so it stays when they get the focus.
+  act(() => { screen.getByRole("button", { name: "Copy" }).focus(); });
+  expect([selected(), marked()]).toEqual([1, 1]);
+});
 
 describe("virtualisation", () => {
   it("keeps few cells in the page for 50,000 rows, and says how many there are", () => {

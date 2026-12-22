@@ -1,29 +1,66 @@
-import type { RouteObject } from "react-router";
+import { redirect, type RouteObject } from "react-router";
 
+import { LoadFailure, Opening, Root } from "./app/Root";
+import { type RouteHandle, SignedInLayout } from "./app/SignedInLayout";
+import { ConnectionsPage } from "./connections/ConnectionsPage";
+import { DashboardsPage } from "./dashboards/DashboardsPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { PlainLayout } from "./pages/PlainLayout";
 import { StatusPage } from "./pages/StatusPage";
+import { QuestionsPage } from "./questions/QuestionsPage";
 
 // Constant at build time, so production builds contain neither the route nor the
 // files behind it. The mode "gallery" builds them to check the compiled result.
 const gallery: RouteObject[] =
   import.meta.env.DEV || import.meta.env.MODE === "gallery"
-    ? // The other paths show the shell with a current item, until real screens
-      // take them: those come first in the list below.
-      ["/gallery/*", "/dashboards", "/questions", "/connections"].map((path) => ({
-        path,
-        lazy: async () => ({ Component: (await import("./gallery/Gallery")).Gallery }),
-        HydrateFallback: () => null,
-      }))
+    ? [
+        {
+          path: "/gallery/*",
+          lazy: async () => ({ Component: (await import("./gallery/Gallery")).Gallery }),
+          HydrateFallback: () => null,
+        },
+      ]
     : [];
 
+const workspace: RouteHandle = { layout: "workspace" };
+
+// The lists are part of the first load. What needs the editor, charts or forms is not.
 export const routes: RouteObject[] = [
+  ...gallery,
+  // Needs no session, so that it also works when signing in does not.
+  { path: "/status", element: <PlainLayout />, children: [{ index: true, element: <StatusPage /> }] },
   {
-    element: <PlainLayout />,
+    element: <Root />,
+    errorElement: <LoadFailure />,
+    HydrateFallback: Opening,
     children: [
-      { index: true, element: <StatusPage /> },
-      { path: "*", element: <NotFoundPage /> },
+      {
+        element: <SignedInLayout />,
+        children: [
+          { index: true, loader: () => redirect("/dashboards") },
+          { path: "dashboards", element: <DashboardsPage /> },
+          {
+            path: "dashboards/:id/:mode?",
+            lazy: async () => ({ Component: (await import("./dashboards/DashboardPage")).DashboardPage }),
+          },
+          { path: "questions", element: <QuestionsPage /> },
+          {
+            path: "questions/:id",
+            handle: workspace,
+            lazy: async () => ({ Component: (await import("./questions/QuestionPage")).QuestionPage }),
+          },
+          { path: "connections", element: <ConnectionsPage /> },
+          {
+            path: "connections/new",
+            lazy: async () => ({ Component: (await import("./connections/ConnectionPage")).NewConnectionPage }),
+          },
+          {
+            path: "connections/:id/:section?",
+            lazy: async () => ({ Component: (await import("./connections/ConnectionPage")).ConnectionPage }),
+          },
+          { path: "*", element: <NotFoundPage /> },
+        ],
+      },
     ],
   },
-  ...gallery,
 ];

@@ -1,9 +1,9 @@
-export { Button, type ButtonProps, IconButton, type IconButtonProps } from "./Button";
+export { Button, buttonClass, type ButtonProps, IconButton, type IconButtonProps } from "./Button";
 export { ConfirmDialog, Dialog } from "./Dialog";
 export { ErrorBoundary } from "./ErrorBoundary";
 export { cx } from "./cx";
 export { Checkbox, PasswordField, Select, type SelectOption, TextArea, TextField } from "./fields";
-export { Form, type FormErrors, requireFields, textOf } from "./Form";
+export { Form, type FormErrors, FormFields, requireFields, textOf } from "./Form";
 export { Icon, type IconName } from "./Icon";
 export { type ListColumn, ListTable } from "./ListTable";
 export { Menu, MenuChoice, MenuGroup, MenuItem } from "./Menu";

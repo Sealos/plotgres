@@ -30,6 +30,17 @@ describe("requests", () => {
     expect(fetch.mock.calls[0]?.[1].headers).toMatchObject({ "Content-Type": "application/json" });
   });
 
+  it("names the user, and reports that the session belongs to someone else", async () => {
+    const { fetch, onSignedOut } = setUp(failure(409, "other_user"));
+    const onOtherUser = vi.fn();
+    const api = createApiClient({ userId: "u1", onSignedOut, onOtherUser });
+    await expect(api.request("/api/things", { method: "POST" })).rejects.toMatchObject({ code: "other_user" });
+    await expect(api.download("/api/file")).rejects.toMatchObject({ code: "other_user" });
+    expect(fetch.mock.calls.map(([, { headers }]) => new Headers(headers).get("Plotgres-User-Id"))).toEqual(["u1", "u1"]);
+    expect(onOtherUser).toHaveBeenCalledTimes(2);
+    expect(onSignedOut).not.toHaveBeenCalled();
+  });
+
   it("turns the error shape into an ApiError", async () => {
     const { api } = setUp(failure(409, "email_taken"));
     await expect(api.request("/api/users")).rejects.toMatchObject({

@@ -150,6 +150,8 @@ type person struct {
 	id     string
 	email  string
 	cookie string
+	// meant is the user that requests name as their sender, if any.
+	meant string
 }
 
 // person creates a user and a session without the cost of hashing passwords.
@@ -187,6 +189,9 @@ func (p *person) start(ctx context.Context, method, path string, body any) incom
 	r.Header.Set("Content-Type", "application/json")
 	if p.cookie != "" {
 		r.Header.Set("Cookie", "__Host-plotgres_session="+p.cookie)
+	}
+	if p.meant != "" {
+		r.Header.Set("Plotgres-User-Id", p.meant)
 	}
 	response, err := http.DefaultClient.Do(r)
 	if err != nil {
@@ -296,6 +301,7 @@ func cardsOf(dashboard object) []object {
 // result is a stream that ended.
 type result struct {
 	id      string
+	source  object // of a saved question
 	columns []object
 	rows    [][]*string
 	last    object
@@ -332,11 +338,19 @@ func parse(t *testing.T, body string) (r result) {
 		var line struct {
 			ID      string   `json:"execution_id"`
 			Columns []object `json:"columns"`
+			Version int      `json:"question_version"`
 		}
 		if err := json.Unmarshal(lines.Bytes(), &line); err != nil {
 			t.Fatalf("%q: %v", lines.Text(), err)
 		}
-		if line.Columns != nil {
+		if line.Version != 0 {
+			if r.source != nil || r.columns != nil {
+				t.Fatalf("not the first line: %q", lines.Text())
+			}
+			if err := json.Unmarshal(lines.Bytes(), &r.source); err != nil {
+				t.Fatal(err)
+			}
+		} else if line.Columns != nil {
 			r.id, r.columns = line.ID, line.Columns
 		} else if err := json.Unmarshal(lines.Bytes(), &r.last); err != nil {
 			t.Fatalf("%q: %v", lines.Text(), err)

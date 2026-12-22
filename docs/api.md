@@ -13,6 +13,7 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `POST /api/connections/test`, `POST /api/connections/{id}/test` | administrator | |
 | `GET /api/connections/{id}/grants`, `PUT` and `DELETE /api/connections/{id}/grants/{user_id}` | administrator | |
 | `POST /api/connections/{id}/run`, `POST /api/connections/{id}/export` | editor | `sql` |
+| `GET /api/connections/{id}/schema`, `POST /api/connections/{id}/schema/refresh` | editor | `explore` |
 | `GET /api/questions`, `GET /api/questions/{id}` | any | `view` |
 | `POST /api/questions`, `PUT` and `DELETE /api/questions/{id}` | editor | `sql` |
 | `POST /api/questions/{id}/run`, `POST /api/questions/{id}/export` | any | `view` |
@@ -23,17 +24,23 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `GET /api/executions` (one's own), `POST /api/executions/{id}/cancel` | any | |
 | `GET /api/executions/all` | administrator | |
 
+The header `Plotgres-User-Id` can name the user for whom a request is sent. If the session belongs to someone else, because all tabs of a browser share one, the answer is 409 `other_user` and nothing is done. The web app always sends it, except to sign in and to ask who is signed in.
+
 A `PUT` replaces the whole resource. Questions and dashboards send back the `version` that was edited, and get 409 `version_conflict` if someone else saved in the meantime.
 
 ## Connections
 
-- `password` is never returned: `has_password` tells whether one is stored. In a `PUT`, `null` or nothing keeps it, an empty text removes it.
+- `password` is never returned: `has_password` tells whether one is stored. In a `PUT`, `null` or nothing keeps it, an empty text removes it. A client that only knows an old state of the connection sends `null`.
 - The password is encrypted together with the host, port, user, TLS mode and CA certificate. Changing one of them without the password answers 422 `password_required`, if a password is stored.
 - `POST /api/connections/{id}/test` tests the stored settings with the changes in the body, which can be `{}`. The same rule applies to the password.
 - A test also applies the time zone on the data server, whose list of time zones can differ from that of the metadata server. It answers 422 `data_server_time_zone` if that server does not know it.
 - Each administrator can test 20 connections a minute.
 - Everyone else sees only `id`, `name` and `access`.
 - A changed grant or setting applies to the next request. Queries that were already accepted finish with the access they started with.
+
+## Schema
+
+`GET /api/connections/{id}/schema` describes the schemas, tables, columns and keys that the role of the connection can read. `internal/catalog/catalog.go` lists the fields. The first request reads them from the database, and later ones come from memory until `POST /api/connections/{id}/schema/refresh` reads them again. Both answer with the same body. Each instance has its own copy, so a refresh does not reach the others. Changed settings of the connection apply at once everywhere.
 
 ## Dashboards
 
@@ -69,9 +76,10 @@ The `run` routes answer with `application/x-ndjson`: one JSON value in each line
 {"row_count":2,"duration_ms":12.4,"truncated":false}
 ```
 
-1. The first line describes the columns, with types as PostgreSQL names them. Names can repeat. A query that fails before it has a row does not have this line.
-2. An array is a row. Each value is PostgreSQL's text, or `null`.
-3. The last line is an object with `row_count`. If it is missing, the connection was lost and the result is incomplete.
+1. For a saved question or a card, the first line says what runs: `{"connection_id":"5b1e…","question_version":3}`. It can be newer than what the client loaded. It is sent before the query starts, so it is also there if the query fails. SQL that is not saved does not have it.
+2. The next line describes the columns, with types as PostgreSQL names them. Names can repeat. A query that fails before it has a row does not have this line.
+3. An array is a row. Each value is PostgreSQL's text, or `null`.
+4. The last line is an object with `row_count`. If it is missing, the connection was lost and the result is incomplete.
    - `truncated` is true if rows are missing at the end. `truncation_reason` is then `row_limit`, `byte_limit` or `row_too_large`.
    - `error` is there if the query failed, also after some rows. It has a `code` and a `message`. For an error of PostgreSQL, the code is `sql_error`, and `sqlstate` is there too. Without `sql` access the `message` is a general one, because those of PostgreSQL quote the query. With it, there can also be `detail`, `hint` and `position`, which counts characters (Unicode code points, not UTF-16 units) of the SQL as it was written, from 1. Texts of PostgreSQL that are longer than 10,000 bytes are cut and end with `…`.
 

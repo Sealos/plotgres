@@ -3,7 +3,7 @@ import type { Page } from "@playwright/test";
 import { expect, screenshot, test } from "../fixtures.ts";
 
 test("the status page shows that the server is ready", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/status");
   await expect(page.getByRole("heading", { name: "Server status" })).toBeVisible();
   await expect(page.getByRole("status")).toContainText("Ready");
   await screenshot(page, "status");
@@ -13,7 +13,7 @@ test("the status page checks again", async ({ page, browserErrors }) => {
   browserErrors.expect(/ERR_FAILED/);
   // The first check gets no answer, so that the page looks different after the second.
   await page.route("/readyz", (route) => route.abort());
-  await page.goto("/");
+  await page.goto("/status");
   await expect(page.getByRole("status")).toContainText("Unreachable");
   await page.unroute("/readyz");
 
@@ -42,7 +42,7 @@ async function brightness(page: Page) {
 }
 
 test("the status page follows the theme of the system", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/status");
   await expect(page.getByRole("status")).toContainText("Ready");
   await page.emulateMedia({ colorScheme: "light" });
   await expect.poll(() => brightness(page)).toBeGreaterThan(192);

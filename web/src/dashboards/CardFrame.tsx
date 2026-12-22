@@ -1,0 +1,105 @@
+import { lazy, type ReactNode, Suspense, useMemo } from "react";
+
+import type { Card, Question } from "../api/types";
+import { Chart } from "../charts/Chart";
+import { toChartSpec } from "../questions/visualization";
+import { ErrorBoundary, LoadingState } from "../ui";
+import { Answer } from "../workspace/QuestionWorkspace";
+import styles from "./CardFrame.module.css";
+import { type CardRun, newestQuestion, runFor } from "./useCardRuns";
+
+const ResultsTable = lazy(async () => ({ default: (await import("../results/ResultsTable")).ResultsTable }));
+
+/** What a card shows, whether it is saved or not. */
+export type CardContent = Pick<Card, "kind" | "status" | "title" | "body" | "question">;
+
+/** A card with the question that its answer belongs to. */
+export const withAnswer = <Card extends CardContent>(card: Card, run: CardRun | undefined): Card =>
+  card.question === undefined ? card : { ...card, question: newestQuestion(card.question, run) };
+
+/** The title of a card: its own, or the name of its question. */
+export function titleOf({ status, title = "", question }: CardContent): string {
+  if (status === "no_access") {
+    return "No access";
+  }
+  if (status === "question_deleted") {
+    return "Question deleted";
+  }
+  return title === "" ? (question?.name ?? "") : title;
+}
+
+/** Names a card where its title is not enough, such as for its buttons. */
+export function nameOf(card: CardContent): string {
+  const title = titleOf(card);
+  return title === "" ? "Text" : title;
+}
+
+interface CardFrameProps {
+  /** With the question of its answer, see withAnswer. */
+  card: CardContent;
+  run: CardRun | undefined;
+  /** Replaces the title, for example with a link. */
+  heading?: ReactNode;
+  /** Buttons beside the title. */
+  actions?: ReactNode;
+}
+
+/** A card with its content. What goes wrong stays inside. */
+export function CardFrame({ card, run: last, heading, actions }: CardFrameProps) {
+  const run = card.question && runFor(last, card.question);
+  const title = titleOf(card);
+  return (
+    <section className={styles.card} aria-label={nameOf(card)} aria-busy={last?.refreshing === true}>
+      {(title !== "" || actions !== undefined) && (
+        <header className={styles.header}>
+          <h2 title={title}>{heading ?? title}</h2>
+          {actions}
+        </header>
+      )}
+      <div className={styles.content}>
+        <ErrorBoundary title="This card cannot be shown" resetKey={run?.execution}>
+          <Content card={card} run={run} />
+        </ErrorBoundary>
+      </div>
+      {run?.refreshing === true && run.execution.state !== "running" && <div className={styles.refreshing} aria-hidden="true" />}
+    </section>
+  );
+}
+
+function Content({ card, run }: Pick<CardFrameProps, "card" | "run">) {
+  if (card.status === "no_access") {
+    return <p className={styles.note}>You do not have access to the data of this card. An administrator can give it to you.</p>;
+  }
+  if (card.status === "question_deleted") {
+    return <p className={styles.note}>The question of this card was deleted. An editor can remove the card.</p>;
+  }
+  if (card.kind === "text") {
+    return <p className={styles.text}>{card.body}</p>;
+  }
+  return card.question === undefined ? null : <QuestionContent question={card.question} title={nameOf(card)} run={run} />;
+}
+
+function QuestionContent({ question, title, run }: { question: Question; title: string; run: CardRun | undefined }) {
+  const spec = useMemo(() => toChartSpec(question.visualization), [question]);
+  if (run === undefined) {
+    return <LoadingState>Waiting to run</LoadingState>;
+  }
+  return (
+    <Answer
+      execution={run.execution}
+      draw={(result) =>
+        spec === undefined ? (
+          <Suspense fallback={<LoadingState>Loading the table</LoadingState>}>
+            <div className={styles.table}>
+              <ResultsTable result={result} label={title} />
+            </div>
+          </Suspense>
+        ) : (
+          <div className={styles.chart}>
+            <Chart result={result} spec={spec} label={title} />
+          </div>
+        )
+      }
+    />
+  );
+}

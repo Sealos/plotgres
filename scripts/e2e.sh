@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Starts Plotgres with a new PostgreSQL, sample data and one user per role, runs
-# a command and removes everything. Without a command, runs until Ctrl-C.
+# Starts Plotgres with a new PostgreSQL and sample data, runs a command and removes
+# everything. The command gets the token for the first-run setup as SETUP_TOKEN.
+# Without a command, creates one user per role and runs until Ctrl-C.
 # Use it through `make e2e-up` and `make e2e`, which set the variables.
 #
 # usage: scripts/e2e.sh [COMMAND [ARGUMENT...]]
@@ -95,11 +96,11 @@ if [[ ${E2E_DEV:-} == 1 ]]; then
   kill -0 "$vite"
 fi
 
-SETUP_TOKEN=$token node e2e/provision.ts || fail "The accounts were not created. The end of the server log:" server
-
 if (($# > 0)); then
-  "$@"
+  # The tests complete the setup themselves, because it is one of the screens they test.
+  SETUP_TOKEN=$token "$@"
 else
+  SETUP_TOKEN=$token node e2e/provision.ts || fail "The accounts were not created. The end of the server log:" server
   echo "Press Ctrl-C to stop and remove everything. The server log follows."
   # In the background, because bash handles signals only while it waits.
   compose logs --follow --tail 0 --no-log-prefix server &

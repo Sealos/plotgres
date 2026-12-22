@@ -1,0 +1,109 @@
+import { randomUUID } from "node:crypto";
+
+import type { APIRequestContext } from "@playwright/test";
+
+import { sample, type Account, type Role } from "./environment.ts";
+
+export type Level = "none" | "view" | "explore" | "sql";
+
+/** A name that no other test has. */
+export const unique = (name: string) => `${name} ${randomUUID().slice(0, 8)}`;
+
+interface Named {
+  id: string;
+  name: string;
+}
+
+export interface CardOptions {
+  question?: Named;
+  body?: string;
+  title?: string;
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+}
+
+/** Prepares what a test needs through the API, so that it does not depend on other tests. */
+export class Library {
+  private readonly request: APIRequestContext;
+
+  constructor(request: APIRequestContext) {
+    this.request = request;
+  }
+
+  async send<Answer>(method: string, path: string, data: unknown = {}): Promise<Answer> {
+    const response = await this.request.fetch(path, { method, ...(method === "GET" ? {} : { data }) });
+    if (!response.ok()) {
+      throw new Error(`${method} ${path}: ${String(response.status())} ${await response.text()}`);
+    }
+    return (response.status() === 204 ? undefined : await response.json()) as Answer;
+  }
+
+  /** The sample database, with a role that can only read. */
+  connection(changes: object = {}): Promise<Named> {
+    return this.send("POST", "/api/connections", {
+      name: unique("Shop"),
+      host: sample.host,
+      port: sample.port,
+      database: sample.database,
+      username: sample.reader.user,
+      password: sample.reader.password,
+      tls_mode: "require",
+      ca_certificate: "",
+      max_connections: 10,
+      statement_timeout_seconds: 60,
+      row_limit: 200_000,
+      byte_limit_megabytes: 200,
+      time_zone: "UTC",
+      default_access: "view",
+      expose_user_identity: false,
+      ...changes,
+    });
+  }
+
+  question(connection: Named, sql: string, changes: object = {}): Promise<Named> {
+    return this.send("POST", "/api/questions", {
+      connection_id: connection.id,
+      name: unique("Question"),
+      description: "",
+      kind: "sql",
+      sql,
+      parameters: [],
+      visualization: { type: "table" },
+      ...changes,
+    });
+  }
+
+  dashboard(cards: readonly CardOptions[], changes: object = {}): Promise<Named> {
+    return this.send("POST", "/api/dashboards", {
+      name: unique("Dashboard"),
+      description: "",
+      ...changes,
+      cards: cards.map(({ question, body, title = "", x = 0, y = 0, width = 6, height = 4 }) => ({
+        title,
+        x,
+        y,
+        width,
+        height,
+        ...(question === undefined ? { kind: "text", body } : { kind: "question", question_id: question.id }),
+      })),
+    });
+  }
+
+  /** A person of their own, for a test that changes what they may do. */
+  async user(role: Role): Promise<Account & { id: string }> {
+    const account = { name: unique("Person"), email: `${randomUUID()}@example.com`, password: "made-up password" };
+    const { id } = await this.send<{ id: string }>("POST", "/api/users", { ...account, role });
+    return { ...account, id };
+  }
+
+  async grant(connection: Named, user: { id: string }, access: Level) {
+    await this.send("PUT", `/api/connections/${connection.id}/grants/${user.id}`, { access });
+  }
+}
+
+/** The settings of a chart in a saved question. */
+export const chart = (type: string, x: string, ...columns: string[]) => ({
+  visualization: { type, x_column: x, show_legend: true, series: columns.map((column) => ({ column, label: "" })) },
+});

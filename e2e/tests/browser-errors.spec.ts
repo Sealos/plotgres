@@ -4,7 +4,7 @@ import { expect, test } from "../fixtures.ts";
 // Every test relies on this check, so it is tested too.
 test("errors in the browser are noticed", async ({ page, browserErrors }) => {
   test.skip(development, "Vite does not send the content security policy");
-  await page.goto("/");
+  await page.goto("/status");
   await page.evaluate(() => {
     const script = document.createElement("script");
     script.textContent = "window.injected = true";

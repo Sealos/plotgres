@@ -1,5 +1,6 @@
 import { Button, Form, type FormErrors, PasswordField, requireFields, textOf, TextField } from "../ui";
 import { EntryLayout } from "./EntryLayout";
+import { minPasswordLength, passwordProblem } from "./passwords";
 
 export interface SetupValues {
   token: string;
@@ -14,14 +15,12 @@ interface SetupScreenProps {
   errors?: FormErrors | undefined;
 }
 
-const minPasswordLength = 12;
-
 /** The first screen of a new instance: creates its first administrator. */
 export function SetupScreen({ onSubmit, pending = false, errors }: SetupScreenProps) {
   return (
     <EntryLayout
       title="Set up Plotgres"
-      description="Create the first administrator. You can add other users afterwards."
+      description="Create the first administrator, who connects databases to Plotgres."
     >
       <Form
         pending={pending}
@@ -31,12 +30,9 @@ export function SetupScreen({ onSubmit, pending = false, errors }: SetupScreenPr
             token: "Enter the setup token from the server log.",
             name: "Enter your name.",
             email: "Enter your email.",
-            password: "Choose a password.",
           });
-          if (problems.password === undefined && Array.from(textOf(values, "password")).length < minPasswordLength) {
-            problems.password = `Use at least ${String(minPasswordLength)} characters.`;
-          }
-          return problems;
+          const problem = passwordProblem(textOf(values, "password"));
+          return problem === undefined ? problems : { ...problems, password: problem };
         }}
         onSubmit={(values) => {
           onSubmit({

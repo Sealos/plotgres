@@ -65,6 +65,8 @@ var policies = map[string]policy{
 	"DELETE /api/connections/{id}/grants/{user_id}": {server.Administrator, "", 204, at("/api/connections/{connection}/grants/{user}", nil)},
 	"POST /api/connections/{id}/run":                {server.Editor, access.SQL, 200, at("/api/connections/{connection}/run", object{"sql": "SELECT 1"})},
 	"POST /api/connections/{id}/export":             {server.Editor, access.SQL, 200, at("/api/connections/{connection}/export", object{"sql": "SELECT 1"})},
+	"GET /api/connections/{id}/schema":              {server.Editor, access.Explore, 200, at("/api/connections/{connection}/schema", nil)},
+	"POST /api/connections/{id}/schema/refresh":     {server.Editor, access.Explore, 200, at("/api/connections/{connection}/schema/refresh", nil)},
 	"GET /api/questions":                            {server.SignedIn, "", 200, at("/api/questions", nil)},
 	"GET /api/questions/{id}":                       {server.SignedIn, access.View, 200, at("/api/questions/{question}", nil)},
 	"DELETE /api/questions/{id}":                    {server.Editor, access.SQL, 204, at("/api/questions/{question}", nil)},
@@ -165,6 +167,21 @@ func TestEveryRouteForEveryone(t *testing.T) {
 					t.Errorf("%s: %s", person.name, got.body)
 				}
 			}
+
+			// A request that names its user is done for nobody else, also where nobody is identified.
+			s := a.scene()
+			who, request := a.person("Someone", server.RoleAdministrator), p.request(a, s)
+			who.meant = s.other.id
+			who.send(method, request.path, request.body).wantError(http.StatusConflict, "other_user")
+			who.meant = who.id
+			if got := who.send(method, request.path, request.body); got.status != p.allowed {
+				t.Errorf("the named user gets %d, want %d: %s", got.status, p.allowed, got.body)
+			}
+			who = a.nobody()
+			who.meant = s.other.id
+			if got, want := who.send(method, request.path, request.body), p.want("", access.None); got.status != want {
+				t.Errorf("without a session the named user gets %d, want %d: %s", got.status, want, got.body)
+			}
 		})
 	}
 }
@@ -198,6 +215,7 @@ func TestHiddenLooksMissing(t *testing.T) {
 	for _, test := range []struct{ method, path, hidden string }{
 		{"GET", "/api/connections/ID", s.connection},
 		{"POST", "/api/connections/ID/run", s.connection},
+		{"GET", "/api/connections/ID/schema", s.connection},
 		{"GET", "/api/questions/ID", s.question},
 		{"PUT", "/api/questions/ID", s.question},
 		{"DELETE", "/api/questions/ID", s.question},

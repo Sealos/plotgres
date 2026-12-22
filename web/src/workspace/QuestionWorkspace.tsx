@@ -2,7 +2,8 @@ import { lazy, type ReactNode, Suspense, useEffect, useState, useSyncExternalSto
 import { flushSync } from "react-dom";
 
 import type { ResultSet } from "../results/resultSet";
-import { Button, cx, EmptyState, ErrorState, IconButton, LoadingState, Splitter, Tabs } from "../ui";
+import type { Outdated } from "../runs/answer";
+import { Badge, Button, cx, EmptyState, ErrorState, IconButton, LoadingState, Splitter, Tabs } from "../ui";
 import { type Execution, formatDuration, type QueryError, rowsText } from "./execution";
 import styles from "./QuestionWorkspace.module.css";
 import { defaultSizes, usePaneSizes } from "./usePaneSizes";
@@ -21,14 +22,16 @@ export interface QuestionWorkspaceProps {
    * was chosen in it, before moving the focus to the editor.
    */
   browser?: (done: () => void) => ReactNode;
-  /** How the question is written: the SQL editor or the visual builder. */
-  editor: ReactNode;
+  /** How the question is written: the SQL editor or the visual builder. Absent for people who only see the answer. */
+  editor?: ReactNode;
   /** Between the editor and the result, for the values of parameters. */
   parameters?: ReactNode;
   /** Buttons that belong to the editor, before Save and Run. */
   actions?: ReactNode;
 
   execution: Execution;
+  /** If the rows belong to something else than what is on the screen now. */
+  outdated?: Outdated | undefined;
   runLabel?: string;
   onRun: () => void;
   onCancel: () => void;
@@ -40,6 +43,8 @@ export interface QuestionWorkspaceProps {
   chart: (result: ResultSet) => ReactNode;
   /** The plan of the query. The tab is absent without one. */
   plan?: ReactNode;
+  /** The same as `outdated`, for the plan. */
+  planOutdated?: Outdated | undefined;
   view: ResultView;
   onViewChange: (view: ResultView) => void;
   /** Shown with an error, such as a button that leads to its place. */
@@ -66,6 +71,7 @@ export function QuestionWorkspace({
   parameters,
   actions,
   execution,
+  outdated,
   runLabel = "Run",
   onRun,
   onCancel,
@@ -73,6 +79,7 @@ export function QuestionWorkspace({
   saving = false,
   chart,
   plan,
+  planOutdated,
   view,
   onViewChange,
   errorAction,
@@ -157,20 +164,24 @@ export function QuestionWorkspace({
           </>
         )}
         <div className={styles.main} inert={browserOpen && !wide}>
-          <div className={styles.editor} style={{ height: `${String(sizes.editor)}%` }}>
-            {editor}
-          </div>
-          <Splitter
-            label="Height of the editor"
-            orientation="horizontal"
-            value={sizes.editor}
-            min={15}
-            max={80}
-            step={5}
-            onChange={(height) => { setSizes({ editor: height }); }}
-            onReset={() => { setSizes({ editor: defaultSizes.editor }); }}
-            unitsPerPixel={(separator) => 100 / Math.max(separator.parentElement?.clientHeight ?? 0, 1)}
-          />
+          {editor !== undefined && (
+            <>
+              <div className={styles.editor} style={{ height: `${String(sizes.editor)}%` }}>
+                {editor}
+              </div>
+              <Splitter
+                label="Height of the editor"
+                orientation="horizontal"
+                value={sizes.editor}
+                min={15}
+                max={80}
+                step={5}
+                onChange={(height) => { setSizes({ editor: height }); }}
+                onReset={() => { setSizes({ editor: defaultSizes.editor }); }}
+                unitsPerPixel={(separator) => 100 / Math.max(separator.parentElement?.clientHeight ?? 0, 1)}
+              />
+            </>
+          )}
           {parameters !== undefined && <div className={styles.parameters}>{parameters}</div>}
           <section aria-label="Result" className={styles.result}>
             <Tabs
@@ -178,7 +189,7 @@ export function QuestionWorkspace({
               label="Result"
               selected={shown}
               onSelect={onViewChange}
-              aside={<Status execution={execution} />}
+              aside={<Status execution={execution} note={shown === "plan" ? noteOf("Plan", planOutdated) : "result" in execution && noteOf("Rows", outdated)} />}
               tabs={[
                 {
                   id: "table",
@@ -206,13 +217,17 @@ export function QuestionWorkspace({
   );
 }
 
-function Answer({
+const earlier: Record<Outdated, string> = { values: "earlier values", query: "an earlier query", connection: "another connection" };
+const noteOf = (what: string, outdated: Outdated | undefined) => outdated && `${what} of ${earlier[outdated]}`;
+
+/** The result, or what there is instead of one. */
+export function Answer({
   execution,
   errorAction,
   draw,
 }: {
   execution: Execution;
-  errorAction: ReactNode;
+  errorAction?: ReactNode;
   draw: (result: ResultSet) => ReactNode;
 }) {
   switch (execution.state) {
@@ -241,7 +256,7 @@ function Failure({ error, action }: { error: QueryError; action: ReactNode }) {
   );
 }
 
-function Status({ execution }: { execution: Execution }) {
+function Status({ execution, note }: { execution: Execution; note: string | false | undefined }) {
   let text = "";
   if (execution.state === "succeeded") {
     text = `${rowsText(execution.result)} in ${formatDuration(execution.duration)}`;
@@ -260,6 +275,7 @@ function Status({ execution }: { execution: Execution }) {
       )}
       <span role="status">
         {execution.state === "running" ? <span className="visually-hidden">Running the query</span> : text}
+        {typeof note === "string" && <> <Badge tone="warning">{note}</Badge></>}
       </span>
     </div>
   );

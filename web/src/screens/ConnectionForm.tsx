@@ -5,6 +5,7 @@ import {
   Checkbox,
   Form,
   type FormErrors,
+  FormFields,
   Icon,
   PasswordField,
   requireFields,
@@ -13,13 +14,12 @@ import {
   TextField,
   textOf,
 } from "../ui";
+import type { AccessLevel, TlsMode } from "../api/types";
 import {
-  type AccessLevel,
   type ConnectionTest,
   type ConnectionValues,
   describeWarning,
   needsPasswordAgain,
-  type TlsMode,
 } from "./connection";
 import styles from "./ConnectionForm.module.css";
 
@@ -37,7 +37,7 @@ const tlsHints: Record<TlsMode, string> = {
   disable: "The password and all data can be read on the way. Only for a network you trust.",
 };
 
-const accessLevels: readonly { value: AccessLevel; label: string }[] = [
+export const accessLevels: readonly { value: AccessLevel; label: string }[] = [
   { value: "none", label: "None: only users with a grant" },
   { value: "view", label: "View: open and run saved questions" },
   { value: "explore", label: "Explore: also browse tables and build questions" },
@@ -62,19 +62,22 @@ type NumberField = keyof typeof numbers;
 /** Browsers change line endings in a textarea, and people paste blank lines around it. */
 const withoutLayout = (certificate: string) => certificate.replace(/\r\n?/g, "\n").trim();
 
-function readValues(values: FormData, initial: ConnectionValues): ConnectionValues {
+function readValues(values: FormData, initial: ConnectionValues, isNew: boolean): ConnectionValues {
   const text = (name: keyof ConnectionValues) => textOf(values, name).trim();
   const number = (name: NumberField) => Number(text(name));
   // The options of the select elements are the only possible values.
   const tlsMode = text("tlsMode") as TlsMode;
   const certificate = usesCertificate(tlsMode) ? withoutLayout(textOf(values, "caCertificate")) : "";
+  const password = textOf(values, "password");
   return {
     name: text("name"),
     host: text("host"),
     port: number("port"),
     database: text("database"),
     username: text("username"),
-    password: textOf(values, "password"),
+    // An empty text removes the stored one, which must not happen by leaving the field empty.
+    // One can also be stored that this page does not know of, because someone else set it since.
+    password: values.has("removePassword") ? "" : password === "" && !isNew ? null : password,
     tlsMode,
     // The stored text if it is the same: the server compares it with the one that
     // the password is bound to.
@@ -89,7 +92,7 @@ function readValues(values: FormData, initial: ConnectionValues): ConnectionValu
   };
 }
 
-function findProblems(form: FormData, initial: ConnectionValues, passwordStored: boolean): Record<string, string> {
+function findProblems(form: FormData, initial: ConnectionValues, editing: ConnectionFormProps["editing"]): Record<string, string> {
   const problems = requireFields(form, {
     name: "Give the connection a name, for example Shop database.",
     host: "Enter the host name or IP address of the server.",
@@ -97,7 +100,7 @@ function findProblems(form: FormData, initial: ConnectionValues, passwordStored:
     username: "Enter the database user.",
     timeZone: "Enter a time zone, for example UTC or Europe/Rome.",
   });
-  const values = readValues(form, initial);
+  const values = readValues(form, initial, editing === undefined);
   for (const [name, { min, max }] of Object.entries(numbers)) {
     const value = values[name as NumberField];
     if (!Number.isInteger(value) || value < min || value > max) {
@@ -107,7 +110,7 @@ function findProblems(form: FormData, initial: ConnectionValues, passwordStored:
   if (problems.host === undefined && /[/:@\s]/.test(values.host) && !ipv6.test(values.host)) {
     problems.host = "Enter only the host, without a port, user or postgres:// in front.";
   }
-  if (passwordStored && values.password === "" && needsPasswordAgain(initial, values)) {
+  if (editing === "with-password" && values.password === null && needsPasswordAgain(initial, values)) {
     problems.password = "Enter the password again, because you changed where or how it is sent.";
   }
   return problems;
@@ -141,6 +144,8 @@ export function ConnectionForm({
 }: ConnectionFormProps) {
   const [tlsMode, setTlsMode] = useState(initial.tlsMode);
   const [changedSinceTest, setChangedSinceTest] = useState(false);
+  const passwordStored = editing === "with-password";
+  const [removesPassword, setRemovesPassword] = useState(false);
   const testing = test?.state === "running";
   const outcome = useRef<HTMLDivElement>(null);
 
@@ -171,9 +176,9 @@ export function ConnectionForm({
         className={styles.form}
         pending={saving || testing}
         errors={errors}
-        validate={(values) => findProblems(values, initial, editing === "with-password")}
+        validate={(values) => findProblems(values, initial, editing)}
         onSubmit={(form) => {
-          const values = readValues(form, initial);
+          const values = readValues(form, initial, editing === undefined);
           if (textOf(form, "action") === "test") {
             setChangedSinceTest(false);
             onTest(values);
@@ -182,86 +187,98 @@ export function ConnectionForm({
           }
         }}
       >
-        <Section title="Database" description="Use a role that can only read. Plotgres never needs to write.">
-          <TextField name="name" label="Name" autoComplete="off" defaultValue={initial.name} hint="Shown to everyone who can use the connection." />
-          <div className={styles.host}>
-            <TextField name="host" label="Host" code autoComplete="off" autoCapitalize="none" spellCheck={false} defaultValue={initial.host} />
-            {numberField("port")}
-          </div>
-          <TextField name="database" label="Database" code autoComplete="off" autoCapitalize="none" spellCheck={false} defaultValue={initial.database} />
-          <TextField name="username" label="User" code autoComplete="off" autoCapitalize="none" spellCheck={false} defaultValue={initial.username} />
-          <PasswordField
-            name="password"
-            label="Password"
-            autoComplete="new-password"
-            {...(editing === "with-password" ? { hint: "Leave it empty to keep the current one." } : { optional: true })}
-          />
-        </Section>
-
-        <Section title="Encryption" description="How Plotgres and the database protect what they send each other.">
-          <Select
-            name="tlsMode"
-            label="TLS mode"
-            options={tlsModes}
-            value={tlsMode}
-            hint={tlsHints[tlsMode]}
-            onChange={(event) => {
-              setTlsMode(event.target.value as TlsMode);
-            }}
-          />
-          {/* Hidden, not removed: trying another mode must not lose the text. */}
-          <div hidden={!usesCertificate(tlsMode)}>
-            <TextArea
-              name="caCertificate"
-              label="CA certificate"
-              optional
-              code
-              rows={4}
-              spellCheck={false}
-              defaultValue={initial.caCertificate}
-              placeholder="-----BEGIN CERTIFICATE-----"
-              hint="Needed if your own authority, or your cloud provider's, signed the server's certificate."
+        <FormFields saving={saving}>
+          <Section title="Database" description="Use a role that can only read. Plotgres never needs to write.">
+            <TextField name="name" label="Name" autoComplete="off" defaultValue={initial.name} hint="Shown to everyone who can use the connection." />
+            <div className={styles.host}>
+              <TextField name="host" label="Host" code autoComplete="off" autoCapitalize="none" spellCheck={false} defaultValue={initial.host} />
+              {numberField("port")}
+            </div>
+            <TextField name="database" label="Database" code autoComplete="off" autoCapitalize="none" spellCheck={false} defaultValue={initial.database} />
+            <TextField name="username" label="User" code autoComplete="off" autoCapitalize="none" spellCheck={false} defaultValue={initial.username} />
+            <PasswordField
+              name="password"
+              label="Password"
+              autoComplete="new-password"
+              disabled={removesPassword}
+              {...(passwordStored ? { hint: "Leave it empty to keep the current one." } : { optional: true })}
             />
-          </div>
-        </Section>
+            {passwordStored && (
+              <Checkbox
+                name="removePassword"
+                label="Remove the stored password"
+                checked={removesPassword}
+                onChange={(event) => { setRemovesPassword(event.target.checked); }}
+                hint="For a database that lets this user in without one."
+              />
+            )}
+          </Section>
 
-        <Section title="Access" description="Administrators can always use every connection.">
-          <Select
-            name="defaultAccess"
-            label="Default access level"
-            options={accessLevels}
-            defaultValue={initial.defaultAccess}
-            hint="For users without a grant of their own. Viewers never get more than View."
-          />
-          <Checkbox
-            name="exposeUserIdentity"
-            label="Tell the database who runs a query"
-            defaultChecked={initial.exposeUserIdentity}
-            hint={
-              <>
-                For row-level security. Policies can read the user from <code>plotgres.user</code>. Cards on this
-                connection are then hidden in share links.
-              </>
-            }
-          />
-        </Section>
+          <Section title="Encryption" description="How Plotgres and the database protect what they send each other.">
+            <Select
+              name="tlsMode"
+              label="TLS mode"
+              options={tlsModes}
+              value={tlsMode}
+              hint={tlsHints[tlsMode]}
+              onChange={(event) => {
+                setTlsMode(event.target.value as TlsMode);
+              }}
+            />
+            {/* Hidden, not removed: trying another mode must not lose the text. */}
+            <div hidden={!usesCertificate(tlsMode)}>
+              <TextArea
+                name="caCertificate"
+                label="CA certificate"
+                optional
+                code
+                rows={4}
+                spellCheck={false}
+                defaultValue={initial.caCertificate}
+                placeholder="-----BEGIN CERTIFICATE-----"
+                hint="Needed if your own authority, or your cloud provider's, signed the server's certificate."
+              />
+            </div>
+          </Section>
 
-        <Section title="Limits" description="They protect the database from heavy queries.">
-          <div className={styles.pair}>
-            {numberField("statementTimeoutSeconds")}
-            {numberField("maxConnections")}
-            {numberField("rowLimit")}
-            {numberField("byteLimitMegabytes")}
-          </div>
-          <TextField
-            name="timeZone"
-            label="Time zone"
-            autoComplete="off"
-            spellCheck={false}
-            defaultValue={initial.timeZone}
-            hint="Used to show times and to group them by day."
-          />
-        </Section>
+          <Section title="Access" description="Administrators can always use every connection.">
+            <Select
+              name="defaultAccess"
+              label="Default access level"
+              options={accessLevels}
+              defaultValue={initial.defaultAccess}
+              hint="For users without a grant of their own. Viewers never get more than View."
+            />
+            <Checkbox
+              name="exposeUserIdentity"
+              label="Tell the database who runs a query"
+              defaultChecked={initial.exposeUserIdentity}
+              hint={
+                <>
+                  For row-level security. Policies can read the user from <code>plotgres.user</code>. Cards on this
+                  connection are then hidden in share links.
+                </>
+              }
+            />
+          </Section>
+
+          <Section title="Limits" description="They protect the database from heavy queries.">
+            <div className={styles.pair}>
+              {numberField("statementTimeoutSeconds")}
+              {numberField("maxConnections")}
+              {numberField("rowLimit")}
+              {numberField("byteLimitMegabytes")}
+            </div>
+            <TextField
+              name="timeZone"
+              label="Time zone"
+              autoComplete="off"
+              spellCheck={false}
+              defaultValue={initial.timeZone}
+              hint="Used to show times and to group them by day."
+            />
+          </Section>
+        </FormFields>
 
         <div className={styles.finish}>
           <div ref={outcome} role="status">{test !== undefined && <TestResult test={test} outdated={changedSinceTest} />}</div>

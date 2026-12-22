@@ -1,9 +1,10 @@
-import { lazy, Suspense, useMemo, useState } from "react";
+import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { ResultSet } from "../results/resultSet";
 import { Badge, Button, EmptyState, ErrorBoundary, LoadingState } from "../ui";
 import styles from "./Chart.module.css";
-import { type ChartSpec, type ColorSlot, isBlank, prepareChart } from "./model";
+import { type ChartSpec, type ColorSlot, isBlank, percentage, prepareChart } from "./model";
+import { labelledRadius } from "./pieLabels";
 
 const ChartCanvas = lazy(() => import("./ChartCanvas"));
 const ResultsTable = lazy(async () => ({ default: (await import("../results/ResultsTable")).ResultsTable }));
@@ -14,6 +15,9 @@ interface Entry {
   color: ColorSlot | "other";
 }
 const noEntries: readonly Entry[] = [];
+
+/** The buttons below a chart without a legend, with the gap above them. */
+const captionHeight = 40;
 
 interface ChartProps {
   result: ResultSet;
@@ -43,6 +47,28 @@ export function Chart({ result, spec, label }: ChartProps) {
     [entries, switchedOff],
   );
 
+  // Measured with everything around the drawing. Otherwise the legend, which takes a part of
+  // the height, would decide about itself.
+  const figure = useRef<HTMLElement>(null);
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  useLayoutEffect(() => {
+    const element = figure.current;
+    if (element === null) {
+      return;
+    }
+    const observer = new ResizeObserver(() => { setSize({ width: element.clientWidth, height: element.clientHeight }); });
+    observer.observe(element);
+    return () => { observer.disconnect(); };
+  }, []);
+  const pie = !asTable && prepared.state === "ready" && prepared.chart.type === "pie" ? prepared.chart : undefined;
+  // The names stand beside the pie, or in the legend, which also brings back hidden slices.
+  const radius = pie && hidden.size === 0 ? labelledRadius(pie, size.width, size.height - captionHeight) : undefined;
+  const total = pie?.slices.reduce((sum, { key, value }) => (hidden.has(key) ? sum : sum + value), 0) ?? 0;
+  const shareOf = (key: string) => {
+    const slice = hidden.has(key) ? undefined : pie?.slices.find((other) => other.key === key);
+    return slice && percentage(slice.value, total, 1);
+  };
+
   let content;
   if (asTable) {
     content = <ResultsTable result={result} label={label} />;
@@ -55,13 +81,13 @@ export function Chart({ result, spec, label }: ChartProps) {
   } else if (prepared.state === "incompatible") {
     content = <EmptyState title="This chart does not fit the result">{prepared.reason}</EmptyState>;
   } else {
-    content = <ChartCanvas chart={prepared.chart} result={result} hidden={hidden} />;
+    content = <ChartCanvas chart={prepared.chart} result={result} hidden={hidden} radius={radius} />;
   }
 
   const visible = entries.filter(({ key }) => !hidden.has(key)).length;
 
   return (
-    <figure className={styles.chart} aria-label={label}>
+    <figure ref={figure} className={styles.chart} aria-label={label}>
       <div className={styles.plot}>
         <Suspense fallback={<LoadingState>{asTable ? "Loading the table" : "Drawing the chart"}</LoadingState>}>
           <ErrorBoundary
@@ -75,7 +101,7 @@ export function Chart({ result, spec, label }: ChartProps) {
       </div>
       <figcaption className={styles.caption}>
         {/* A single series is named by the title of the question. */}
-        {entries.length > 1 && (
+        {(pie === undefined ? entries.length > 1 : radius === undefined) && (
           <ul className={styles.legend} aria-label="Series">
             {entries.map(({ key, label: name, color }, index) => (
               <li key={index}>
@@ -95,6 +121,7 @@ export function Chart({ result, spec, label }: ChartProps) {
                 >
                   <span className={styles.key} style={{ background: `var(--chart-${String(color)})` }} />
                   <span className={styles.entry}>{name}</span>
+                  {pie !== undefined && <span className={styles.share}>{shareOf(key)}</span>}
                 </button>
               </li>
             ))}

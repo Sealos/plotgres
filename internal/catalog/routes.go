@@ -1,0 +1,110 @@
+package catalog
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/connections"
+	engine "github.com/Sealos/plotgres/internal/query"
+	"github.com/Sealos/plotgres/internal/server"
+)
+
+// Service shows the catalogs of connections to people.
+type Service struct {
+	db          *pgxpool.Pool
+	logger      *slog.Logger
+	connections *connections.Service
+	queries     *engine.Manager
+	cache       *Cache
+}
+
+// New returns a Service with an empty cache.
+func New(db *pgxpool.Pool, logger *slog.Logger, connections *connections.Service, queries *engine.Manager) *Service {
+	return &Service{db, logger, connections, queries, NewCache()}
+}
+
+// Routes returns the endpoints of this package.
+func (s *Service) Routes() []server.Route {
+	return []server.Route{
+		{Method: http.MethodGet, Path: "/api/connections/{id}/schema", Access: server.Editor, Handler: s.handler((*Cache).Get)},
+		{Method: http.MethodPost, Path: "/api/connections/{id}/schema/refresh", Access: server.Editor, Handler: s.handler((*Cache).Refresh)},
+	}
+}
+
+func (s *Service) handler(read func(*Cache, context.Context, string, LoadFunc) (*Catalog, error)) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		catalog, err := s.read(r, read)
+		if err != nil {
+			server.WriteFailure(w, r, s.logger, err)
+			return
+		}
+		server.WriteJSON(w, http.StatusOK, catalog)
+	})
+}
+
+func (s *Service) read(r *http.Request, read func(*Cache, context.Context, string, LoadFunc) (*Catalog, error)) (*Catalog, error) {
+	ctx, user := r.Context(), server.CurrentUser(r.Context())
+	id, err := access.PathID(r, "id")
+	if err != nil {
+		return nil, err
+	}
+	if err := access.Require(ctx, s.db, user, id, access.Explore); err != nil {
+		return nil, err
+	}
+	connection, err := s.connections.Load(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	catalog, err := read(s.cache, ctx, cacheKey(connection), func(ctx context.Context) (catalog *Catalog, err error) {
+		err = s.queries.Borrow(ctx, connection, func(ctx context.Context, pg *pgconn.PgConn) (err error) {
+			catalog, err = Load(ctx, pg)
+			return err
+		})
+		return catalog, err
+	})
+	if err != nil {
+		return nil, s.explain(r, id, err)
+	}
+	return catalog, nil
+}
+
+// cacheKey names what a catalog describes, not only the connection. Changed
+// settings therefore never meet the catalog of the old role, also when another
+// instance changed them, which could not call Forget here. That includes telling the
+// database who asks, for which some roles are refused. What nobody asks for any more
+// makes room for others.
+func cacheKey(c engine.Connection) string {
+	t := c.Target
+	return fmt.Sprintf("%s %q %d %q %q %q %q %t", c.ID, t.Host, t.Port, t.Database, t.Username, t.TLSMode, t.CACertificate, c.ExposeUserIdentity)
+}
+
+// explain turns the failure of a data server into an answer.
+func (s *Service) explain(r *http.Request, connectionID string, err error) error {
+	if r.Context().Err() != nil {
+		return err // Nobody is left to read it.
+	}
+	var refused *engine.RefusedError
+	known := connections.Failure(err)
+	switch {
+	case errors.Is(err, engine.ErrTimedOut):
+		return server.Invalid("query_timed_out", "Reading the schema took longer than this connection allows.")
+	case errors.As(err, &refused) && server.CurrentUser(r.Context()).Role != server.RoleAdministrator:
+		// The reason names the database user, which only administrators may know.
+		known = server.Invalid("connection_refused",
+			"Plotgres refuses to use this connection because of what its database user can do. An administrator can test it to see why.")
+	case errors.As(err, new(*engine.SQLError)):
+		known = server.Invalid("schema_not_readable", "The database did not let Plotgres read its schema. The server log has the details.")
+	case known == nil:
+		return err
+	}
+	s.logger.LogAttrs(r.Context(), slog.LevelWarn, "schema not read", append(server.RequestAttrs(r.Context()),
+		slog.String("connection_id", connectionID), slog.Any("error", err))...)
+	return known
+}

@@ -6,10 +6,17 @@ import { promisify } from "node:util";
 import { test as base, expect, type APIRequestContext, type BrowserContext, type Page } from "@playwright/test";
 
 import { accounts, prefix, serverContainer, url, type Account, type Role } from "./environment.ts";
+import { Library } from "./library.ts";
 
 export { expect };
 
 type StorageState = Awaited<ReturnType<BrowserContext["storageState"]>>;
+
+/**
+ * For new contexts in which someone else signs in. Otherwise they have the cookie of the
+ * test, whose session the server then replaces.
+ */
+export const signedOut: StorageState = { cookies: [], origins: [] };
 
 export interface Options {
   /** Who `page` and `request` are signed in as. Nobody by default. */
@@ -19,6 +26,8 @@ export interface Options {
 interface Fixtures {
   /** Errors in the browser, which fail the test unless it expects them. */
   browserErrors: BrowserErrors;
+  /** Creates connections, questions, dashboards and users as the administrator, whoever `page` is. */
+  library: Library;
   serverLog: undefined;
 }
 
@@ -68,7 +77,7 @@ export const test = base.extend<Options & Fixtures, WorkerFixtures>({
     async ({ playwright }, use) => {
       const sessions = new Map<Role, Promise<StorageState>>();
       const start = async (role: Role) => {
-        const request = await playwright.request.newContext({ baseURL: url });
+        const request = await playwright.request.newContext({ baseURL: url, storageState: signedOut });
         await signIn(request, accounts[role]);
         const state = await request.storageState();
         await request.dispose();
@@ -108,6 +117,12 @@ export const test = base.extend<Options & Fixtures, WorkerFixtures>({
   // Uses serverLog so that errors found here also save the log.
   browserErrors: async ({ serverLog: _ }, use) => {
     await use(new BrowserErrors());
+  },
+
+  library: async ({ playwright, sessionOf }, use) => {
+    const request = await playwright.request.newContext({ baseURL: url, storageState: await sessionOf("administrator") });
+    await use(new Library(request));
+    await request.dispose();
   },
 
   context: async ({ context, browserErrors }, use) => {

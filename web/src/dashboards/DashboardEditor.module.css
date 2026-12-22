@@ -1,0 +1,83 @@
+.help {
+  max-width: none;
+  margin-bottom: var(--space-3);
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+}
+
+.name {
+  font-weight: 600;
+}
+
+/* A narrow screen shows part of the grid, because its places are those of a wide one. */
+.scroller {
+  margin: -4px;
+  padding: 4px;
+  overflow-x: auto;
+}
+
+.canvas {
+  min-width: 44rem;
+}
+
+.grid {
+  min-height: 12rem;
+  background: radial-gradient(circle, var(--color-control-border) 1px, transparent 1px) 0 0 / calc((100% + 12px) / 12) 68px;
+  background-position: -6px -6px;
+}
+
+.item {
+  touch-action: pan-x pan-y;
+}
+
+.title {
+  display: block;
+  overflow: hidden;
+  cursor: grab;
+  text-overflow: ellipsis;
+}
+
+.handle {
+  cursor: grab;
+  touch-action: none;
+}
+
+.item:global(.react-draggable-dragging) .title,
+.item:global(.react-draggable-dragging) .handle {
+  cursor: grabbing;
+}
+
+.grid > :global(.react-grid-placeholder) {
+  border-radius: var(--radius-panel);
+  background: var(--color-accent);
+  opacity: 0.5;
+}
+
+/* Always visible: what can be done must not depend on hovering. */
+.item > :global(.react-resizable-handle) {
+  opacity: 1;
+}
+
+.item > :global(.react-resizable-handle)::after {
+  width: 8px;
+  height: 8px;
+  border-color: var(--color-control-border);
+}
+
+.item > :global(.react-resizable-handle):focus-visible {
+  outline-color: var(--color-emphasis);
+}
+
+@media (pointer: coarse) {
+  .item > :global(.react-resizable-handle) {
+    width: 2.25rem;
+    height: 2.25rem;
+    touch-action: none;
+  }
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}

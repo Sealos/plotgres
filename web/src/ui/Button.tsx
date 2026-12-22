@@ -12,6 +12,9 @@ export interface ButtonProps extends ComponentProps<"button"> {
   pending?: boolean;
 }
 
+/** For links that look like buttons. */
+export const buttonClass = (variant: NonNullable<ButtonProps["variant"]>) => cx(styles.button, styles[variant]);
+
 export function Button({
   variant = "secondary",
   icon,

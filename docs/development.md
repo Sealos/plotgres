@@ -56,7 +56,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/questions`, `internal/dashboards` | Saved questions and dashboards |
 | `internal/runs` | Running queries over HTTP, CSV export and the history |
 | `internal/store` | Metadata database: connection pool and migrations |
-| `internal/catalog` | What a connection's role can read: tables, columns, types, keys, and the cache of it |
+| `internal/catalog` | What a connection's role can read: tables, columns, types, keys, the cache of it and its routes |
 | `internal/builder` | Turns the definition of a visual question into SQL |
 | `internal/server` | HTTP: routes, access policies, middleware, web app files |
 | `internal/secret` | Encryption of connection passwords |
@@ -70,7 +70,11 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `web/src/shell` | Navigation, user menu and page header |
 | `web/src/results`, `web/src/charts` | Results table and charts, both drawn from a `ResultSet` |
 | `web/src/screens` | Whole screens, given data and callbacks as props |
-| `web/src/api` | API client, errors and NDJSON streams |
+| `web/src/api` | API client, the types of its answers, errors and NDJSON streams |
+| `web/src/routes.tsx`, `web/src/app` | The addresses of the web app, and what its pages share |
+| `web/src/session` | Setup, sign-in, the signed-in user and unsaved work |
+| `web/src/connections`, `web/src/questions`, `web/src/dashboards` | The pages of each area, connected to the API |
+| `web/src/runs` | Running a query and exporting it from the browser, and what an answer is about |
 | `website` | Public website. Its documentation is this folder, `docs` |
 
 Each product area gets its own package under `internal`, for example `internal/connections`. It may import `server`, `store` and the areas it builds on. They must not import it: `cmd/plotgres/modules.go` connects them.
@@ -96,7 +100,7 @@ server.Route{
 }
 ```
 
-- `Access` is required: `Public`, `SignedIn`, `Editor` or `Administrator`. The server refuses to start if a route has none, so the integration tests fail too. Without a session they answer 401, and with a role that is too low 403.
+- `Access` is required: `Public`, `SignedIn`, `Editor` or `Administrator`. The server refuses to start if a route has none, so the integration tests fail too. Without a session they answer 401, and with a role that is too low 403. If the request [names another user](api.md#routes) than the one of the session, every route answers 409.
 - A role is only the first check. Handlers still check the access level on the connection with `internal/access`, as described in the [domain model](domain-model.md#permissions).
 - Add the route to the table in `cmd/plotgres/api_access_integration_test.go`, which tests it for every role and level and fails if one is missing, and to [the API](api.md).
 - `server.CurrentUser(r.Context())` is the user who sent the request. It panics on a `Public` route, which has no user.
@@ -106,6 +110,7 @@ server.Route{
 - Answer with `server.WriteJSON` and `server.WriteError`, so that all errors look the same: `{"error": {"code", "message", "request_id"}}`.
 - During startup, routes under `/api` answer 503 until the migrations finish, so handlers can rely on the schema. Known paths called with another method answer 405.
 - Request bodies are limited to 1 MiB, or 16 KiB on `Public` routes, and 30 seconds. The server keeps at most 2,000 connections open. To accept another, it closes the one that has been idle longest. If all have a request in progress, new ones wait. A response can last as long as it needs, but each write must finish within 30 seconds. Flush streams with `http.NewResponseController`.
+- To send statements of Plotgres itself to a data server, borrow a session with `query.Manager.Borrow`, which counts within the limits of the connection. SQL that a person wrote always goes through `Execute`.
 - A request that was cut off is logged as `request aborted`, without a status.
 - Logs contain the route pattern, not the path, because paths can contain secrets such as share tokens. Do not log query strings, bodies or credentials.
 
@@ -140,6 +145,8 @@ Add the next numbered file to `internal/store/migrations`, for example `0003_cre
 
 Files that need PostgreSQL start with `//go:build integration`. Call `testdb.New(t)` to get the URL of an empty database that is dropped when the test ends. Such tests can use `t.Parallel()`. Tests of the API as a whole are in `cmd/plotgres/api_*_integration_test.go`: `newAPI(t)` starts everything behind a real HTTP server, with one database for the metadata and one to query.
 
+Tests of the web app wait for what they expect, with `findBy…` or `waitFor`, and never for a time: the limits in `vite.config.ts` and `test/setup.ts` only stop what hangs. Effects can run after what they belong to has appeared. That something is fast enough is measured with `test/growth.ts`, which counts only the processor time of the test.
+
 ## End-to-end tests
 
 New screens and endpoints come with end-to-end tests. They run the production image with a real PostgreSQL, in Chrome, and nothing in Plotgres is mocked. CI runs them on every pull request. `make check` does not, so run `make e2e` too before pushing.
@@ -148,7 +155,7 @@ New screens and endpoints come with end-to-end tests. They run the production im
 |---|---|
 | `make e2e-up` | Builds and starts everything from nothing, then prints the address, one account per role and the logins of the sample database. Ctrl-C removes everything |
 | `make e2e-up DEV=1` | The same, with the web app from Vite, so that changes to it appear at once. Restart after changing Go code. Other values of `DEV` do nothing |
-| `make e2e` | Starts a new environment, runs the tests in it and removes it |
+| `make e2e` | Starts a new environment, runs the tests in it and removes it. The first test completes the setup in the browser |
 | `make e2e-ui` | The same, in the interactive test runner. It also takes `DEV=1` |
 | `make e2e-test` | Runs the tests against a running `make e2e-up`. Give both the same variables |
 | `make e2e-down` | Removes the containers of an environment that was killed before it could clean up. A Vite server started with `DEV=1` must be stopped by hand |
@@ -178,6 +185,7 @@ test.describe("as a viewer", () => {
 ```
 
 - Tests run in parallel, in any order, on one server. Create what the test changes, with a unique name, and do not rely on lists being empty.
+- The fixture `library` creates connections, questions, dashboards and users through the API as the administrator, whoever `page` is.
 - Tests of the same role share a session. A test that signs out or changes a password starts its own with `signIn`.
 - Select by role, label or text, and wait with `expect(...)`. Lint refuses CSS selectors and fixed waits.
 - Console errors, uncaught exceptions and violations of the content security policy fail the test. If one is part of the test, use `browserErrors.expect(/status of 401/)`.
@@ -197,8 +205,17 @@ Never use `now()` or `random()` there. Changing existing data can break tests th
 
 ## Web app
 
+- `SessionGate` shows the setup or the sign-in in place of the page, without another address. When a session ends, it asks for the password in a dialog, so the page behind it keeps its state. Pages get the user and the API client from `useSession`. The client belongs to that user: once someone else signs in at the same browser, the server refuses its requests and the page changes to the new user.
+- Load something with `useResource` and show it with `ResourceView`, which has the loading and error states. There is no cache and no state library: what the server says is loaded again when a page opens. It is also loaded again when the role changes, and after a change to a lower one the old answer is not shown meanwhile. An answer of 403 or 404 also removes it.
+- People go on working while a request runs. What an answer does when it arrives goes through `app/late.ts`: `useLatest` tells whether it still counts, `settle` keeps the fields that were changed meanwhile, and `usePageNavigate` does not move someone who already left. A form that is left after saving puts its fields in `FormFields`, which cannot be edited while it saves.
+- Every result of a query carries what it is about: the connection, the SQL or the version of the question, and the values. For a saved question the server says which version ran. If it is newer than what the page has, the page loads the question again and shows the rows with it. Only `runs/answer.ts` compares that with what is on the screen. Rows of earlier SQL or values are marked. Those of another connection, or of another version in a card, are not shown.
+- Unsaved SQL and unsaved changes of a dashboard stay in the session storage of the tab, see `useKeepDraft` and `session/drafts.ts`. They are removed on saving, on discarding and on signing out. If the question or the dashboard was deleted or may not be changed any more, `UnsavedSql` and `UnsavedDashboard` offer them as a new one. If the browser cannot store them, a message says so and they stay in memory until the tab is reloaded. Dashboards and other forms also ask before they are left with `useUnsavedChanges`.
+- Hide what the role or the access level does not allow, but only as a courtesy: the server decides.
+- Cancelling a query closes its connection, which works with any number of instances. `runs/run.ts` reads every result.
+- Pages that need the editor, charts or the grid are loaded with `lazy` in `routes.tsx`. The lists and the sign-in are part of the first load.
+- Dashboards are drawn with CSS. Only editing them loads react-grid-layout. It cannot move cards with the keyboard, so `dashboards/layout.ts` does, with the same rules.
 - Colours, spacing and type come from the variables in `web/src/styles/tokens.css`. Each colour has a light and a dark value. The browser follows the system setting unless the user chose a theme. `tokens.test.ts` checks contrast and that chart colours can be told apart with colour vision deficiency.
-- `make dev` serves a gallery of all components with test data at `/gallery`. Production builds do not contain it. To check the compiled and compressed result under the real content security policy, run `pnpm build:gallery` in `web`, then build the binary with `go build -tags webapp ./cmd/plotgres` without another `make build`.
+- `make dev` serves a gallery of all components with test data at `/gallery`. Production builds do not contain it. `/status` shows whether the server is ready, without signing in. To check the compiled and compressed result under the real content security policy, run `pnpm build:gallery` in `web`, then build the binary with `go build -tags webapp ./cmd/plotgres` without another `make build`.
 - `AppShell` has two layouts: `page` for lists and forms, `workspace` for screens made of panes, which get the full height and width. Lists of things to open use `ListTable`, one line each.
 - Charts and the results table are large, so import `charts/Chart` freely, but load `results/ResultsTable` with `lazy`.
 - Values from a database are untrusted text. Never build HTML from them, and do not convert numbers: use PostgreSQL's text except to place a mark in a chart.

@@ -1,5 +1,5 @@
 // Completes the first-run setup, creates one user per role and prints what to use.
-import { accounts, sample, url } from "./environment.ts";
+import { accounts, newUsers, sample, url } from "./environment.ts";
 
 async function post(path: string, body: unknown, cookie = ""): Promise<string> {
   const response = await fetch(url + path, {
@@ -14,8 +14,8 @@ async function post(path: string, body: unknown, cookie = ""): Promise<string> {
 }
 
 const session = await post("/api/setup", { ...accounts.administrator, token: process.env.SETUP_TOKEN });
-for (const role of ["editor", "viewer"] as const) {
-  await post("/api/users", { ...accounts[role], role }, session);
+for (const user of newUsers) {
+  await post("/api/users", user, session);
 }
 
 console.log(`

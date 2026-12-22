@@ -11,6 +11,7 @@
   font-weight: 550;
   line-height: 1.2;
   text-align: center;
+  text-decoration: none;
   cursor: pointer;
 }
 
@@ -33,6 +34,7 @@
 .secondary {
   border-color: var(--color-control-border);
   background: var(--color-surface);
+  color: var(--color-text);
 }
 
 .quiet {

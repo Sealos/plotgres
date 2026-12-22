@@ -1,0 +1,8 @@
+.schema {
+  height: min(44rem, calc(100dvh - 12rem));
+  min-height: 20rem;
+  max-width: 48rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-panel);
+  overflow: hidden;
+}

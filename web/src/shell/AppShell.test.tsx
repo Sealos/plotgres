@@ -29,7 +29,7 @@ function show(role: Role) {
 it.each<[Role, string[]]>([
   ["viewer", ["Dashboards", "Questions"]],
   ["editor", ["Dashboards", "Questions", "Connections"]],
-  ["administrator", ["Dashboards", "Questions", "Connections", "Administration"]],
+  ["administrator", ["Dashboards", "Questions", "Connections"]],
 ])("shows a %s what the role can use", (role, labels) => {
   expect(show(role).map((link) => link.textContent)).toEqual(labels);
 });

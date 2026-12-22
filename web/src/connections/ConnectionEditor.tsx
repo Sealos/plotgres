@@ -1,0 +1,65 @@
+import { useState } from "react";
+
+import { toFormErrors } from "../api/failures";
+import type { ConnectionDetails } from "../api/types";
+import { useConnections } from "../app/connections";
+import { usePageNavigate } from "../app/late";
+import { useUnsavedChanges } from "../app/useUnsavedChanges";
+import {
+  connectionErrorFields,
+  type ConnectionValues,
+  newConnection,
+  toConnectionInput,
+  toConnectionValues,
+} from "../screens/connection";
+import { ConnectionForm } from "../screens/ConnectionForm";
+import { useSession } from "../session/session";
+import { type FormErrors, useToast } from "../ui";
+import { useConnectionTest } from "./useConnectionTest";
+
+/** Creates a connection, or changes the given one. */
+export function ConnectionEditor({ connection }: { connection?: ConnectionDetails }) {
+  const { api } = useSession();
+  const connections = useConnections();
+  const navigate = usePageNavigate();
+  const toast = useToast();
+  const { test, start } = useConnectionTest(connection?.id);
+  const [saving, setSaving] = useState(false);
+  const [errors, setErrors] = useState<FormErrors>();
+  const [changed, setChanged] = useState(false);
+  const { dialog, leave } = useUnsavedChanges(changed);
+  const [initial] = useState(() => (connection === undefined ? newConnection : toConnectionValues(connection)));
+
+  async function save(values: ConnectionValues) {
+    setSaving(true);
+    try {
+      const { name } = await api.request<ConnectionDetails>(
+        connection === undefined ? "/api/connections" : `/api/connections/${connection.id}`,
+        { method: connection === undefined ? "POST" : "PUT", body: toConnectionInput(values) },
+      );
+      connections.reload();
+      toast("success", `${name} was saved.`);
+      leave();
+      await navigate("/connections");
+    } catch (error) {
+      setErrors(toFormErrors(error, connectionErrorFields));
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div onInput={() => { setChanged(true); }}>
+      <ConnectionForm
+        initial={initial}
+        {...(connection === undefined ? {} : { editing: connection.has_password ? "with-password" : "without-password" })}
+        test={test}
+        onTest={start}
+        saving={saving}
+        errors={errors}
+        onSave={(values) => { void save(values); }}
+        onCancel={() => { void navigate("/connections"); }}
+      />
+      {dialog}
+    </div>
+  );
+}

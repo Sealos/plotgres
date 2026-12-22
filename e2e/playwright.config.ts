@@ -17,6 +17,11 @@ export default defineConfig<Options>({
     ci ? ["github"] : ["list"],
     ["html", { open: "never", outputFolder: `test-results/${prefix}/report` }],
   ],
+  projects: [
+    // Sets Plotgres up in the browser, once, before every other test.
+    { name: "first run", testMatch: "first-run.ts" },
+    { name: "tests", dependencies: ["first run"] },
+  ],
   use: {
     baseURL: url,
     // CI has Playwright's own Chromium. Elsewhere the installed Chrome avoids a download.

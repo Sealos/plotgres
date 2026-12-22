@@ -1,19 +1,6 @@
-import { Client } from "pg";
-
 import { sample } from "../environment.ts";
 import { expect, test } from "../fixtures.ts";
-
-async function connect(login: { user: string; password: string }) {
-  const client = new Client({
-    ...sample.local,
-    ...login,
-    database: sample.database,
-    // The certificate was made for this run, so no authority vouches for it.
-    ssl: { rejectUnauthorized: false },
-  });
-  await client.connect();
-  return { client, [Symbol.asyncDispose]: () => client.end() };
-}
+import { connect } from "../sample.ts";
 
 test("the sample database has the data that other tests need", async () => {
   await using connection = await connect(sample.reader);

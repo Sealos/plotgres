@@ -1,0 +1,269 @@
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { flushSync } from "react-dom";
+import { useNavigate } from "react-router";
+
+import { createApiClient } from "../api/client";
+import { type ApiError } from "../api/errors";
+import { toApiError, toFormErrors } from "../api/failures";
+import type { Account } from "../api/types";
+import { useLatest } from "../app/late";
+import { SetupScreen } from "../screens/SetupScreen";
+import { SignInForm, SignInScreen, type SignInValues } from "../screens/SignInScreen";
+import { Button, Dialog, ErrorState, type FormErrors, LoadingState, useToast } from "../ui";
+import { usePageTitle } from "../ui/usePageTitle";
+import { clearDrafts } from "./drafts";
+import { type Session, SessionContext } from "./session";
+
+type Status =
+  | { state: "loading" }
+  | { state: "unknown"; error: ApiError }
+  | { state: "setup" }
+  | { state: "signed-out" }
+  /**
+   * `ended` while the user has to sign in again. What they were doing stays behind the form.
+   */
+  | { state: "signed-in"; user: Account; renewals: number; ended: boolean };
+
+/** Knows since when the session works, in the time of performance.now(). What failed before is about an earlier one. */
+function createSessionClock() {
+  let since = -Infinity;
+  return {
+    worksSince: (time: number) => { since = time; },
+    isEarlier: (time: number) => time < since,
+  };
+}
+
+/**
+ * Shows its content to signed-in people, and what others need first: the setup or the
+ * sign-in. The address does not change, so everyone gets to where they wanted to go.
+ */
+export function SessionGate({ children }: { children: ReactNode }) {
+  const [status, setStatus] = useState<Status>({ state: "loading" });
+  const [attempt, setAttempt] = useState(0);
+  const navigate = useNavigate();
+  const toast = useToast();
+  /** Whatever tells more about the session than a check that still runs stops it. */
+  const checks = useLatest();
+  const [clock] = useState(createSessionClock);
+
+  const onSignedOut = useCallback((sentAt: number) => {
+    if (clock.isEarlier(sentAt)) {
+      return;
+    }
+    checks.stop();
+    setStatus((current) => (current.state === "signed-in" ? { ...current, ended: true } : current));
+  }, [checks, clock]);
+  /** For what does not depend on who is signed in: finding that out, and signing in. */
+  const anyone = useMemo(() => createApiClient({ onSignedOut }), [onSignedOut]);
+
+  // All tabs share one session. Another tab may have signed out, or signed someone else in.
+  const check = useCallback(() => {
+    const signal = checks.begin();
+    const sentAt = performance.now();
+    anyone.request<Account>("/api/account", { signal }).then(
+      (current) => {
+        if (signal.aborted) {
+          return;
+        }
+        clock.worksSince(sentAt);
+        clearDrafts(current.id);
+        setStatus((before) => {
+          if (before.state !== "signed-in") {
+            return before;
+          }
+          const { user } = before;
+          const same = current.id === user.id && current.role === user.role && current.name === user.name;
+          if (same && !before.ended) {
+            return before;
+          }
+          // Someone signed in again in another tab, so what failed is worth repeating here too.
+          const renewals = before.renewals + (before.ended ? 1 : 0);
+          return { ...before, user: same ? user : current, renewals, ended: false };
+        });
+      },
+      () => {
+        // An ended session was reported to the client. Anything else will show when it matters.
+      },
+    );
+  }, [anyone, checks, clock]);
+
+  const user = status.state === "signed-in" ? status.user : undefined;
+  const userId = user?.id;
+  const api = useMemo(
+    () => (userId === undefined ? anyone : createApiClient({ userId, onSignedOut, onOtherUser: check })),
+    [anyone, userId, onSignedOut, check],
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const options = { signal: controller.signal };
+    const sentAt = performance.now();
+    const find = async (): Promise<Status> => {
+      try {
+        const user = await anyone.request<Account>("/api/account", options);
+        clock.worksSince(sentAt);
+        // Someone else may have signed in from another tab.
+        clearDrafts(user.id);
+        return { state: "signed-in", user, renewals: 0, ended: false };
+      } catch (error) {
+        controller.signal.throwIfAborted();
+        if (toApiError(error).code !== "sign_in_required") {
+          throw error;
+        }
+      }
+      const { needed } = await anyone.request<{ needed: boolean }>("/api/setup", options);
+      return { state: needed ? "setup" : "signed-out" };
+    };
+    find().then(setStatus, (error: unknown) => {
+      if (!controller.signal.aborted) {
+        setStatus({ state: "unknown", error: toApiError(error) });
+      }
+    });
+    return () => { controller.abort(); };
+  }, [anyone, clock, attempt]);
+
+  const signIn = useCallback((user: Account) => {
+    // Unsaved SQL can contain what another person should not see.
+    clearDrafts(user.id);
+    checks.stop();
+    clock.worksSince(performance.now());
+    setStatus((current) => ({
+      state: "signed-in",
+      user,
+      renewals: current.state === "signed-in" ? current.renewals + 1 : 0,
+      ended: false,
+    }));
+  }, [checks, clock]);
+
+  const signOut = useCallback(async () => {
+    try {
+      await api.request("/api/session", { method: "DELETE" });
+    } catch (error) {
+      if (toApiError(error).code === "other_user") {
+        return; // This tab shows them now.
+      }
+      toast("error", `You are still signed in. ${toApiError(error).message}`);
+      return;
+    }
+    clearDrafts();
+    checks.stop();
+    // At once, so that no page with unsaved changes can stop the navigation.
+    flushSync(() => { setStatus({ state: "signed-out" }); });
+    // The next person starts at the beginning, not where this one was.
+    await navigate("/", { replace: true });
+  }, [api, checks, navigate, toast]);
+
+  const renewals = status.state === "signed-in" ? status.renewals : 0;
+  useEffect(() => {
+    if (userId === undefined) {
+      return;
+    }
+    window.addEventListener("focus", check);
+    return () => { window.removeEventListener("focus", check); };
+  }, [userId, check]);
+
+  const ended = status.state === "signed-in" && status.ended;
+  const session = useMemo<Session | undefined>(
+    () => user && { user, api, renewals, ended, signOut },
+    [user, api, renewals, ended, signOut],
+  );
+
+  const authenticate = async (path: string, values: object) => {
+    signIn(await anyone.request<Account>(path, { method: "POST", body: values }));
+  };
+
+  switch (status.state) {
+    case "loading":
+      return <main><LoadingState>Opening Plotgres</LoadingState></main>;
+    case "unknown":
+      return (
+        <main>
+          <ErrorState
+            title="Plotgres cannot be opened"
+            requestId={status.error.requestId}
+            action={
+              <Button
+                onClick={() => {
+                  setStatus({ state: "loading" });
+                  setAttempt(attempt + 1);
+                }}
+              >
+                Try again
+              </Button>
+            }
+          >
+            {status.error.message}
+          </ErrorState>
+        </main>
+      );
+    case "setup":
+      return (
+        <SetupPage
+          onSubmit={(values) => authenticate("/api/setup", values)}
+          onAlreadyDone={() => { setStatus({ state: "signed-out" }); }}
+        />
+      );
+    case "signed-out":
+      return <SignInPage onSubmit={(values) => authenticate("/api/session", values)} />;
+    case "signed-in":
+      return (
+        <SessionContext value={session}>
+          {/* Another user must not find what the previous one left on the screen. */}
+          <div key={status.user.id} style={{ display: "contents" }}>{children}</div>
+          <Dialog open={status.ended} title="Your session has ended" dismissible={false} onClose={() => undefined}>
+            <p>Sign in again to continue. Nothing on this page was lost.</p>
+            <SignInAgain email={status.user.email} onSubmit={(values) => authenticate("/api/session", values)} />
+          </Dialog>
+        </SessionContext>
+      );
+  }
+}
+
+/** Runs one attempt at a time and keeps its errors. */
+function useAttempt<Values>(submit: (values: Values) => Promise<void>, toErrors: (error: unknown) => FormErrors) {
+  const [pending, setPending] = useState(false);
+  const [errors, setErrors] = useState<FormErrors>();
+  return {
+    pending,
+    errors,
+    onSubmit: (values: Values) => {
+      setPending(true);
+      submit(values)
+        .catch((error: unknown) => { setErrors(toErrors(error)); })
+        .finally(() => { setPending(false); });
+    },
+  };
+}
+
+function SetupPage({
+  onSubmit,
+  onAlreadyDone,
+}: {
+  onSubmit: (values: object) => Promise<void>;
+  onAlreadyDone: () => void;
+}) {
+  usePageTitle("Set up");
+  const attempt = useAttempt(onSubmit, (error) => {
+    if (toApiError(error).code === "setup_complete") {
+      onAlreadyDone();
+    }
+    return toFormErrors(error, {
+      invalid_setup_token: "token",
+      invalid_name: "name",
+      invalid_email: "email",
+      invalid_password: "password",
+    });
+  });
+  return <SetupScreen {...attempt} />;
+}
+
+type SignIn = (values: SignInValues) => Promise<void>;
+
+function SignInPage({ onSubmit }: { onSubmit: SignIn }) {
+  usePageTitle("Sign in");
+  return <SignInScreen {...useAttempt(onSubmit, toFormErrors)} />;
+}
+
+function SignInAgain({ email, onSubmit }: { email: string; onSubmit: SignIn }) {
+  return <SignInForm email={email} {...useAttempt(onSubmit, toFormErrors)} />;
+}
