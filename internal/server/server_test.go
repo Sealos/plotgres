@@ -210,6 +210,19 @@ func TestMissingAddresses(t *testing.T) {
 	assertError(t, request(testHandler(t, testOptions()), "GET", "/"), http.StatusNotFound, "web_app_missing")
 }
 
+func TestPageLoadsMayContainDots(t *testing.T) {
+	options := testOptions()
+	options.WebApp = webApp()
+	handler := testHandler(t, options)
+	const accept = "text/html,application/xhtml+xml,*/*;q=0.8"
+
+	if w := request(handler, "GET", "/tables/public.users", "Accept", accept); w.Code != http.StatusOK {
+		t.Errorf("page load = %d", w.Code)
+	}
+	assertError(t, request(handler, "GET", "/tables/public.users", "Accept", "*/*"), http.StatusNotFound, "not_found")
+	assertError(t, request(handler, "GET", "/assets/old.js", "Accept", accept), http.StatusNotFound, "not_found")
+}
+
 func TestStaticHead(t *testing.T) {
 	options := testOptions()
 	options.WebApp = webApp()

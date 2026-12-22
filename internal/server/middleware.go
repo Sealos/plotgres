@@ -133,6 +133,10 @@ func withRecovery(logger *slog.Logger, next http.Handler) http.Handler {
 			if rw, ok := w.(*responseWriter); ok && rw.status != 0 {
 				panic(http.ErrAbortHandler)
 			}
+			// These describe the response that failed.
+			for _, name := range []string{"Content-Disposition", "Content-Encoding", "Content-Length", "ETag", "Last-Modified"} {
+				w.Header().Del(name)
+			}
 			WriteError(w, r, http.StatusInternalServerError, "internal_error", "Something went wrong. The server log has the details.")
 		}()
 		next.ServeHTTP(w, r)

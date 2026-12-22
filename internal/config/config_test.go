@@ -83,19 +83,20 @@ func TestLoadRejects(t *testing.T) {
 		env  map[string]string
 		want string
 	}{
-		"missing database":  {map[string]string{"DATABASE_URL": ""}, "DATABASE_URL is required"},
-		"not a URL":         {map[string]string{"DATABASE_URL": "host=db password=hunter2"}, "must start with postgres://"},
-		"malformed URL":     {map[string]string{"DATABASE_URL": "postgres://u:hunter2%zz@db/x"}, "percent-encoded"},
-		"bad port in URL":   {map[string]string{"DATABASE_URL": "postgres://u:hunter2#1@db:x/y"}, "not a valid PostgreSQL URL"},
-		"missing key":       {map[string]string{"PLOTGRES_ENCRYPTION_KEY": ""}, "openssl rand -base64 32"},
-		"short key":         {map[string]string{"PLOTGRES_ENCRYPTION_KEY": "aHVudGVyMg=="}, "must be 32 bytes"},
-		"key not base64":    {map[string]string{"PLOTGRES_ENCRYPTION_KEY": "hunter2!"}, "must be 32 bytes"},
-		"key given twice":   {map[string]string{"PLOTGRES_ENCRYPTION_KEY_FILE": "/key"}, "not both"},
-		"unreadable key":    {map[string]string{"PLOTGRES_ENCRYPTION_KEY": "", "PLOTGRES_ENCRYPTION_KEY_FILE": "/does/not/exist"}, "cannot be read"},
-		"address no port":   {map[string]string{"PLOTGRES_LISTEN_ADDRESS": "localhost"}, "PLOTGRES_LISTEN_ADDRESS"},
-		"address port zero": {map[string]string{"PLOTGRES_LISTEN_ADDRESS": ":0"}, "1 to 65535"},
-		"bad proxy":         {map[string]string{"PLOTGRES_TRUSTED_PROXIES": "10.0.0.0/8,proxy"}, `"proxy"`},
-		"bad level":         {map[string]string{"PLOTGRES_LOG_LEVEL": "verbose"}, "PLOTGRES_LOG_LEVEL"},
+		"missing database":         {map[string]string{"DATABASE_URL": ""}, "DATABASE_URL is required"},
+		"not a URL":                {map[string]string{"DATABASE_URL": "host=db password=hunter2"}, "must start with postgres://"},
+		"malformed URL":            {map[string]string{"DATABASE_URL": "postgres://u:hunter2%zz@db/x"}, "percent-encoded"},
+		"bad port in URL":          {map[string]string{"DATABASE_URL": "postgres://u:hunter2#1@db:x/y"}, "not a valid PostgreSQL URL"},
+		"missing key":              {map[string]string{"PLOTGRES_ENCRYPTION_KEY": ""}, "openssl rand -base64 32"},
+		"short key":                {map[string]string{"PLOTGRES_ENCRYPTION_KEY": "aHVudGVyMg=="}, "must be 32 bytes"},
+		"key not base64":           {map[string]string{"PLOTGRES_ENCRYPTION_KEY": "hunter2!"}, "must be 32 bytes"},
+		"key given twice":          {map[string]string{"PLOTGRES_ENCRYPTION_KEY_FILE": "/key"}, "not both"},
+		"unreadable key":           {map[string]string{"PLOTGRES_ENCRYPTION_KEY": "", "PLOTGRES_ENCRYPTION_KEY_FILE": "/does/not/exist"}, "cannot be read"},
+		"key in the file variable": {map[string]string{"PLOTGRES_ENCRYPTION_KEY": "", "PLOTGRES_ENCRYPTION_KEY_FILE": "hunter2"}, "cannot be read"},
+		"address no port":          {map[string]string{"PLOTGRES_LISTEN_ADDRESS": "localhost"}, "PLOTGRES_LISTEN_ADDRESS"},
+		"address port zero":        {map[string]string{"PLOTGRES_LISTEN_ADDRESS": ":0"}, "1 to 65535"},
+		"bad proxy":                {map[string]string{"PLOTGRES_TRUSTED_PROXIES": "10.0.0.0/8,proxy"}, `"proxy"`},
+		"bad level":                {map[string]string{"PLOTGRES_LOG_LEVEL": "verbose"}, "PLOTGRES_LOG_LEVEL"},
 	}
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -128,10 +129,14 @@ func TestLoadReportsEveryProblem(t *testing.T) {
 func TestSecretsAreNeverPrinted(t *testing.T) {
 	cfg := Config{DatabaseURL: NewSecret([]byte("hunter2")), EncryptionKey: NewSecret([]byte("hunter2"))}
 
+	// fmt does not call methods on values in unexported fields.
+	hidden := struct{ key Secret }{cfg.DatabaseURL}
+
 	var out bytes.Buffer
 	for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%x", "%d"} {
 		fmt.Fprintf(&out, verb+"\n", cfg)
 		fmt.Fprintf(&out, verb+"\n", cfg.DatabaseURL)
+		fmt.Fprintf(&out, verb+"\n", hidden)
 	}
 	encoded, err := json.Marshal(cfg)
 	if err != nil {
@@ -139,7 +144,7 @@ func TestSecretsAreNeverPrinted(t *testing.T) {
 	}
 	out.Write(encoded)
 	slog.New(slog.NewJSONHandler(&out, nil)).Info("config", "config", cfg, "url", cfg.DatabaseURL)
-	slog.New(slog.NewTextHandler(&out, nil)).Info("config", "config", cfg, "url", cfg.DatabaseURL)
+	slog.New(slog.NewTextHandler(&out, nil)).Info("config", "config", cfg, "hidden", hidden, "url", cfg.DatabaseURL)
 
 	for _, leak := range []string{"hunter2", fmt.Sprintf("%x", "hunter2"), "104 117 110", base64.StdEncoding.EncodeToString([]byte("hunter2"))} {
 		if strings.Contains(out.String(), leak) {

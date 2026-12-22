@@ -47,6 +47,7 @@ export default defineConfig({
     assetsInlineLimit: 0,
   },
   server: {
+    port: Number(process.env.PLOTGRES_DEV_WEB_PORT ?? "5173"),
     strictPort: true,
     proxy: { "/api": backend, "/healthz": backend, "/readyz": backend },
   },

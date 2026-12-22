@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 	"testing"
@@ -15,11 +16,19 @@ import (
 	"github.com/Sealos/plotgres/internal/testdb"
 )
 
-func environment(databaseURL string) func(string) string {
+func environment(t *testing.T, databaseURL string) func(string) string {
+	t.Helper()
+	// The configuration does not accept port 0, so find a free one.
+	listener, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = listener.Close() }()
+
 	values := map[string]string{
 		"DATABASE_URL":            databaseURL,
 		"PLOTGRES_ENCRYPTION_KEY": base64.StdEncoding.EncodeToString(make([]byte, 32)),
-		"PLOTGRES_LISTEN_ADDRESS": "127.0.0.1:18080",
+		"PLOTGRES_LISTEN_ADDRESS": listener.Addr().String(),
 	}
 	return func(name string) string { return values[name] }
 }
@@ -34,7 +43,7 @@ func TestServerLifecycle(t *testing.T) {
 	logs, logWriter := io.Pipe()
 	stopped := make(chan error, 1)
 	go func() {
-		err := run(ctx, nil, environment(databaseURL), logWriter)
+		err := run(ctx, nil, environment(t, databaseURL), logWriter)
 		_ = logWriter.Close()
 		stopped <- err
 	}()
@@ -85,7 +94,7 @@ func TestServerLifecycle(t *testing.T) {
 }
 
 func TestUnreachableDatabaseStopsStartup(t *testing.T) {
-	err := run(t.Context(), nil, environment("postgres://plotgres:hunter2@127.0.0.1:1/plotgres"), io.Discard)
+	err := run(t.Context(), nil, environment(t, "postgres://plotgres:hunter2@127.0.0.1:1/plotgres"), io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "connect to the metadata database") {
 		t.Errorf("error = %v", err)
 	}

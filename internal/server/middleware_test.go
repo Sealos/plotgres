@@ -71,11 +71,20 @@ func TestClientCannotChooseTheRequestID(t *testing.T) {
 func TestPanicBecomesAnError(t *testing.T) {
 	var logs bytes.Buffer
 	options := testOptions(Route{Method: "GET", Path: "/api/x", Access: Public,
-		Handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic("internal detail") })})
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Length", "5")
+			w.Header().Set("Content-Disposition", "attachment")
+			panic("internal detail")
+		})})
 	options.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
 
 	w := request(testHandler(t, options), "GET", "/api/x")
 	assertError(t, w, http.StatusInternalServerError, "internal_error")
+	for _, name := range []string{"Content-Length", "Content-Disposition"} {
+		if got := w.Header().Get(name); got != "" {
+			t.Errorf("%s = %q is left from the failed response", name, got)
+		}
+	}
 	if strings.Contains(w.Body.String(), "internal detail") {
 		t.Error("the response reveals the panic")
 	}

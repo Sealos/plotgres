@@ -67,11 +67,15 @@ func loadMigrations(files fs.FS) ([]migration, error) {
 	return migrations, nil
 }
 
+// migrationTx overrides the database's defaults. Under a stricter isolation
+// level, an instance that waited for the lock would not see what the other did.
+var migrationTx = pgx.TxOptions{IsoLevel: pgx.ReadCommitted, AccessMode: pgx.ReadWrite}
+
 // migrate applies pending migrations, one transaction each.
 func migrate(ctx context.Context, pool *pgxpool.Pool, migrations []migration, logger *slog.Logger) error {
 	for {
 		var applied *migration
-		err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) (err error) {
+		err := pgx.BeginTxFunc(ctx, pool, migrationTx, func(tx pgx.Tx) (err error) {
 			applied, err = applyNext(ctx, tx, migrations)
 			return err
 		})

@@ -117,9 +117,11 @@ func (s *staticFiles) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimPrefix(r.URL.Path, "/")
 	a, ok := s.assets[name]
 	if !ok {
-		// Client routes have no extension; anything else is a missing file, and
-		// answering it with HTML would hide the mistake.
-		if strings.HasPrefix(name, hashedAssets) || path.Ext(name) != "" {
+		// A name with an extension is a missing file, and answering it with HTML
+		// would hide the mistake. Page loads are the exception: they ask for HTML,
+		// and client routes can contain names such as public.users.
+		isPage := path.Ext(name) == "" || strings.Contains(r.Header.Get("Accept"), "text/html")
+		if strings.HasPrefix(name, hashedAssets) || !isPage {
 			notFound(w, r)
 			return
 		}

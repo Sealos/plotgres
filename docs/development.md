@@ -30,8 +30,9 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | Variable | Default | Meaning |
 |---|---|---|
 | `PLOTGRES_DEV_PORT` | 8080 | Host port of the server |
+| `PLOTGRES_DEV_WEB_PORT` | 5173 | Port of the web app |
 | `PLOTGRES_DEV_DB_PORT` | 54329 | Host port of PostgreSQL |
-| `DOCKER_PREFIX` | `plotgres-dev` | Prefix of containers and volumes. Change it, and both ports, to run two checkouts side by side |
+| `DOCKER_PREFIX` | `plotgres-dev` | Prefix of containers and volumes. Change it, and the three ports, to run two checkouts side by side |
 | `JOBS` | 4 | Parallel jobs of `make check` |
 
 ## Layout

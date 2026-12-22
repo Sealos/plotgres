@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/netip"
@@ -90,7 +91,12 @@ func encryptionKey(getenv func(string) string) (Secret, error) {
 		name = "PLOTGRES_ENCRYPTION_KEY_FILE"
 		content, err := os.ReadFile(path) //nolint:gosec // The operator chooses the path.
 		if err != nil {
-			return Secret{}, fmt.Errorf("PLOTGRES_ENCRYPTION_KEY_FILE cannot be read: %w", err)
+			// The path is left out in case it is the key itself, set in the wrong variable.
+			var pathErr *fs.PathError
+			if errors.As(err, &pathErr) {
+				err = pathErr.Err
+			}
+			return Secret{}, fmt.Errorf("the file named by PLOTGRES_ENCRYPTION_KEY_FILE cannot be read: %w", err)
 		}
 		encoded = string(content)
 	} else if encoded == "" {

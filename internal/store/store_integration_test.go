@@ -5,6 +5,7 @@ package store
 import (
 	"context"
 	"log/slog"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -79,7 +80,19 @@ func TestOpenMigratesOnce(t *testing.T) {
 
 func TestConcurrentInstancesMigrateSafely(t *testing.T) {
 	t.Parallel()
-	databaseURL := testdb.New(t)
+	// An existing database can have a different default, and the stricter levels
+	// would read the history as it was before waiting for the lock.
+	for _, isolation := range []string{"read committed", "serializable"} {
+		t.Run(isolation, func(t *testing.T) {
+			t.Parallel()
+			databaseURL := testdb.New(t) + "&default_transaction_isolation=" + url.PathEscape(isolation)
+			testConcurrentMigration(t, databaseURL)
+		})
+	}
+}
+
+func testConcurrentMigration(t *testing.T, databaseURL string) {
+	t.Helper()
 	// Each step fails if it runs twice; the sleep makes the instances overlap.
 	migrations := fixture(t,
 		"SELECT pg_sleep(0.1); CREATE TABLE plotgres.a (id integer);",

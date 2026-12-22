@@ -12,6 +12,7 @@ LINT_VERSION := $(shell cat .golangci-lint-version)
 export DOCKER_PREFIX
 export PLOTGRES_DEV_DB_PORT ?= 54329
 export PLOTGRES_DEV_PORT ?= 8080
+export PLOTGRES_DEV_WEB_PORT ?= 5173
 COMPOSE := docker compose --project-name $(DOCKER_PREFIX) --file compose.dev.yaml
 
 # Use the host's Go if there is one, otherwise the official image. GO_DB can
@@ -55,7 +56,7 @@ help: ## Show this list
 
 .PHONY: dev
 dev: db-up $(WEB_DEPS) ## Start PostgreSQL, the server and the web app
-	@echo "Open http://localhost:5173"
+	@echo "Open http://localhost:$(PLOTGRES_DEV_WEB_PORT)"
 	@$(MAKE) --no-print-directory -j2 dev-server dev-web
 
 .PHONY: dev-server
@@ -120,6 +121,7 @@ build-web: $(WEB_DEPS) ## Build the web app
 
 .PHONY: build
 build: build-web ## Build the binary for this machine's architecture (Linux when using the Go image)
+	@mkdir -p bin # Otherwise the container creates it, owned by root.
 	CGO_ENABLED=0 $(GO) build -trimpath -tags webapp -ldflags '-s -w' -o bin/plotgres ./cmd/plotgres
 
 .PHONY: image
