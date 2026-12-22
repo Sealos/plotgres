@@ -1,0 +1,77 @@
+//go:build integration
+
+package store
+
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/Sealos/plotgres/internal/testdb"
+)
+
+// The handlers validate first. These constraints are for what they miss.
+func TestConstraintsKeepInvalidStatesOut(t *testing.T) {
+	t.Parallel()
+	pool := open(t, testdb.New(t)).Pool()
+	setup := `
+		INSERT INTO plotgres.users (id, email, name, role, password_hash)
+			VALUES ('00000000-0000-0000-0000-000000000001', 'a@example.com', 'A', 'editor', '$argon2id$');
+		INSERT INTO plotgres.connections (id, name, host, port, database, username, tls_mode, max_connections, statement_timeout_seconds,
+				row_limit, byte_limit_megabytes, time_zone, default_access, expose_user_identity)
+			VALUES ('00000000-0000-0000-0000-000000000002', 'C', 'db', 5432, 'd', 'u', 'disable', 1, 1, 1, 1, 'UTC', 'none', false);
+		INSERT INTO plotgres.questions (id, connection_id, name, kind, sql, created_by)
+			VALUES ('00000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000002', 'Q', 'sql', 'SELECT 1', '00000000-0000-0000-0000-000000000001');
+		INSERT INTO plotgres.dashboards (id, name, created_by)
+			VALUES ('00000000-0000-0000-0000-000000000004', 'D', '00000000-0000-0000-0000-000000000001');
+		INSERT INTO plotgres.cards (dashboard_id, kind, question_id, x, y, width, height)
+			VALUES ('00000000-0000-0000-0000-000000000004', 'question', '00000000-0000-0000-0000-000000000003', 6, 0, 6, 1);
+		INSERT INTO plotgres.visualizations (question_id, type, stacked, show_legend, show_labels)
+			VALUES ('00000000-0000-0000-0000-000000000003', 'table', false, false, false);
+		INSERT INTO plotgres.executions (id, user_id, kind, sql)
+			VALUES ('00000000-0000-0000-0000-000000000005', '00000000-0000-0000-0000-000000000001', 'sql', 'SELECT 1');`
+	conn, err := pool.Acquire(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Release()
+	if _, err := conn.Conn().PgConn().Exec(t.Context(), setup).ReadAll(); err != nil {
+		t.Fatal(err)
+	}
+	for sql, want := range map[string]string{
+		"UPDATE plotgres.connections SET password_ciphertext = 'x'":   "23514",
+		"UPDATE plotgres.connections SET ca_certificate = 'x'":        "23514",
+		"UPDATE plotgres.connections SET tls_mode = 'prefer'":         "23514",
+		"UPDATE plotgres.connections SET default_access = 'all'":      "23514",
+		"DELETE FROM plotgres.connections":                            "23001 23503", // restrict_violation from PostgreSQL 18
+		"UPDATE plotgres.questions SET sql = NULL":                    "23514",
+		"UPDATE plotgres.questions SET name = ' '":                    "23514",
+		"UPDATE plotgres.visualizations SET x_column = 'x'":           "23514",
+		"UPDATE plotgres.visualizations SET type = 'line'":            "23514",
+		"UPDATE plotgres.visualizations SET stacked = true":           "23514",
+		"UPDATE plotgres.cards SET width = 7":                         "23514",
+		"UPDATE plotgres.cards SET kind = 'text', body = 'x'":         "23514",
+		"UPDATE plotgres.cards SET body = 'x'":                        "23514",
+		"UPDATE plotgres.cards SET kind = 'text', question_id = NULL": "23514",
+		"UPDATE plotgres.executions SET status = 'succeeded'":         "23514",
+		"UPDATE plotgres.executions SET row_count = 1":                "23514",
+		"UPDATE plotgres.executions SET sqlstate = '42601'":           "23514",
+	} {
+		_, err := pool.Exec(t.Context(), sql)
+		code := ""
+		if failed := new(pgconn.PgError); errors.As(err, &failed) {
+			code = failed.Code
+		}
+		if code == "" || !strings.Contains(want, code) {
+			t.Errorf("%s: %v, want %q", sql, err, want)
+		}
+	}
+	if _, err := pool.Exec(t.Context(), "DELETE FROM plotgres.questions"); err != nil {
+		t.Errorf("delete a question on a dashboard: %v", err)
+	}
+	if got := scalar[int](t, pool, "SELECT count(*) FROM plotgres.cards WHERE question_id IS NULL"); got != 1 {
+		t.Error("the card of a deleted question is gone")
+	}
+}

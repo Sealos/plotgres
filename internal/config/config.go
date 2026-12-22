@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"math"
 	"net"
 	"net/netip"
 	"net/url"
@@ -39,7 +40,11 @@ type Config struct {
 	// PublicOrigin is where people open Plotgres, as browsers write it in the
 	// Origin header. It is empty if not configured.
 	PublicOrigin string
-	LogLevel     slog.Level
+	// ExportRows and ExportMegabytes bound a CSV export. The limits of the
+	// connection are for results on the screen.
+	ExportRows      int
+	ExportMegabytes int
+	LogLevel        slog.Level
 }
 
 // Load reads the configuration through getenv. The returned error lists every
@@ -47,7 +52,7 @@ type Config struct {
 func Load(getenv func(string) string) (Config, error) {
 	var (
 		cfg  Config
-		errs [8]error
+		errs [10]error
 	)
 	cfg.DatabaseURL, errs[0] = databaseURL(getenv)
 	cfg.EncryptionKey, errs[1] = encryptionKey(getenv)
@@ -57,6 +62,8 @@ func Load(getenv func(string) string) (Config, error) {
 	cfg.PublicOrigin, errs[5] = publicOrigin(getenv)
 	cfg.PreviousEncryptionKeys, errs[6] = previousEncryptionKeys(getenv)
 	cfg.AllowedHosts, cfg.AllowedNetworks, errs[7] = allowedHosts(getenv)
+	cfg.ExportRows, errs[8] = positiveNumber(getenv, "PLOTGRES_EXPORT_MAX_ROWS", 1_000_000)
+	cfg.ExportMegabytes, errs[9] = positiveNumber(getenv, "PLOTGRES_EXPORT_MAX_MEGABYTES", 1000)
 
 	if err := errors.Join(errs[:]...); err != nil {
 		return Config{}, err
@@ -260,6 +267,19 @@ func allowedHosts(getenv func(string) string) (names []string, networks []netip.
 		}
 	}
 	return names, networks, nil
+}
+
+func positiveNumber(getenv func(string) string, name string, fallback int) (int, error) {
+	value := getenv(name)
+	if value == "" {
+		return fallback, nil
+	}
+	// The bound keeps a number of megabytes from overflowing as bytes.
+	number, err := strconv.ParseInt(value, 10, 32)
+	if err != nil || number < 1 {
+		return 0, fmt.Errorf("%s must be a whole number from 1 to %d, got %q", name, math.MaxInt32, value)
+	}
+	return int(number), nil
 }
 
 func logLevel(getenv func(string) string) (slog.Level, error) {

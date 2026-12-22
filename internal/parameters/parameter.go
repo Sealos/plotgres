@@ -1,0 +1,170 @@
+package parameters
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/Sealos/plotgres/internal/server"
+)
+
+const (
+	maxNameLength  = 63
+	maxValueLength = 10_000
+)
+
+// Type is what the value of a parameter must look like. PostgreSQL still infers
+// the type it uses from the SQL.
+type Type string
+
+// The values are the ones stored in the metadata database.
+const (
+	Text      Type = "text"
+	Integer   Type = "integer"
+	Number    Type = "number"
+	Boolean   Type = "boolean"
+	Date      Type = "date"
+	Timestamp Type = "timestamp"
+	UUID      Type = "uuid"
+)
+
+// Parameter is the declaration of a placeholder.
+type Parameter struct {
+	Name         string  `json:"name"`
+	Label        string  `json:"label"`
+	Type         Type    `json:"type"`
+	DefaultValue *string `json:"default_value"`
+	// Required parameters cannot be NULL.
+	Required bool `json:"required"`
+}
+
+// Values are what a person entered by name, in PostgreSQL's text format. nil is
+// NULL. A parameter that is absent has its default.
+type Values map[string]*string
+
+var (
+	validName    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	validInteger = regexp.MustCompile(`^[+-]?[0-9]+$`)
+	validNumber  = regexp.MustCompile(`^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?$`)
+	validTime    = regexp.MustCompile(`^(\d{4}-\d\d-\d\d)[T ](([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d{1,6})?)?)(Z|[+-](0\d|1[0-5])(:?[0-5]\d)?)?$`)
+)
+
+// valid reports whether value has the form of the type. Everything it accepts
+// means the same with any setting of the server.
+func (t Type) valid(value string) bool {
+	switch t {
+	case Text:
+		return true
+	case Integer:
+		return validInteger.MatchString(value)
+	case Number:
+		return validNumber.MatchString(value)
+	case Boolean:
+		return value == "true" || value == "false"
+	case Date:
+		return validDate(value)
+	case Timestamp:
+		match := validTime.FindStringSubmatch(value)
+		return match != nil && validDate(match[1])
+	case UUID:
+		var id pgtype.UUID
+		// Scan does not look at the separators.
+		return id.Scan(value) == nil && strings.EqualFold(id.String(), value)
+	}
+	return false
+}
+
+func validDate(value string) bool {
+	date, err := time.Parse(time.DateOnly, value)
+	return err == nil && date.Year() > 0 // PostgreSQL has no year 0.
+}
+
+var expected = map[Type]string{
+	Integer: "a whole number", Number: "a number", Boolean: "true or false", Date: "a date such as 2026-01-31",
+	Timestamp: "a date and time such as 2026-01-31 09:30", UUID: "a UUID",
+}
+
+func (p Parameter) checkValue(value string) error {
+	if err := server.CheckText("parameter_value", value, 0, maxValueLength); err != nil {
+		return err
+	}
+	if !p.Type.valid(value) {
+		return server.Invalid("invalid_parameter_value", fmt.Sprintf("The value of %s must be %s.", p.Name, expected[p.Type]))
+	}
+	return nil
+}
+
+// Check validates the declarations for a template. Declaring one that the SQL
+// does not use is fine: it may be in a part that is commented out.
+func (t Template) Check(declared []Parameter) error {
+	if len(declared) > maxCount {
+		return server.Invalid("invalid_parameters", fmt.Sprintf("There can be at most %d parameters.", maxCount))
+	}
+	names := map[string]bool{}
+	for _, p := range declared {
+		switch _, known := expected[p.Type]; {
+		case len(p.Name) > maxNameLength || !validName.MatchString(p.Name):
+			return server.Invalid("invalid_parameters", "The name of a parameter must have at most 63 letters, digits and underscores, and not start with a digit.")
+		case names[p.Name]:
+			return server.Invalid("invalid_parameters", fmt.Sprintf("The parameter %s is declared twice.", p.Name))
+		case !known && p.Type != Text:
+			return server.Invalid("invalid_parameters", fmt.Sprintf("The parameter %s has an unknown type.", p.Name))
+		}
+		names[p.Name] = true
+		if err := server.CheckLine("parameter_label", p.Label, 0, 200); err != nil {
+			return err
+		}
+		if p.DefaultValue != nil {
+			if err := p.checkValue(*p.DefaultValue); err != nil {
+				return err
+			}
+		}
+	}
+	for _, name := range t.Names {
+		if !names[name] {
+			return server.Invalid("undeclared_parameter", fmt.Sprintf("The SQL uses {{%s}}, which is not declared as a parameter.", name))
+		}
+	}
+	return nil
+}
+
+// Bind returns the statements to try, in this order. The template must have been
+// checked with the same declarations.
+//
+// In the first one, each place has its own number, because PostgreSQL infers one
+// type for each number, and the places can need different ones. If a name appears
+// more than once, there is a second one that gives it the same number everywhere.
+// Only then can PostgreSQL tell that two expressions are equal, as it must in
+// SELECT date_trunc({{unit}}, day) ... GROUP BY date_trunc({{unit}}, day).
+func (t Template) Bind(declared []Parameter, values Values) ([]Statement, error) {
+	resolved := make(Values, len(declared))
+	for _, p := range declared {
+		value, given := values[p.Name]
+		if !given {
+			value = p.DefaultValue
+		}
+		switch {
+		case value != nil:
+			if err := p.checkValue(*value); err != nil {
+				return nil, err
+			}
+		case p.Required:
+			return nil, server.Invalid("parameter_required", fmt.Sprintf("Enter a value for %s.", p.Name))
+		}
+		resolved[p.Name] = value
+	}
+	for name := range values {
+		if _, known := resolved[name]; !known {
+			unknown := strings.ToValidUTF8(name[:min(len(name), maxNameLength)], "")
+			return nil, server.Invalid("unknown_parameter", fmt.Sprintf("There is no parameter named %q.", unknown))
+		}
+	}
+	statements := []Statement{t.statement(resolved, false)}
+	if len(t.places) > len(t.Names) {
+		statements = append(statements, t.statement(resolved, true))
+	}
+	return statements, nil
+}
