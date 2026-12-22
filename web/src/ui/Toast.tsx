@@ -39,6 +39,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   }, []);
   const dismiss = useCallback((id: number) => {
     setToasts((current) => current.filter((toast) => toast.id !== id));
+    setAnnounced(({ success, error }) => ({
+      ...(success && success.id !== id && { success }),
+      ...(error && error.id !== id && { error }),
+    }));
   }, []);
 
   // Opening it again puts it above a menu that was opened meanwhile.
