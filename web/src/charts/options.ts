@@ -4,8 +4,8 @@ import type { ComposeOption } from "echarts/core";
 
 import type { ColorSlot } from "./colors";
 import { createFormat, type Format } from "./format";
-import { isBlank, percentage, type PieChart, type Series, type SeriesChart } from "./model";
-import { edgeDistance, labelFont, line, pieShare, sliceText } from "./pieLabels";
+import { endsOf, isBlank, percentage, type PieChart, type Series, type SeriesChart } from "./model";
+import { edgeDistance, labelFont, line, pieShare, sliceText, textWidth } from "./pieLabels";
 import { buildTooltip } from "./tooltip";
 
 type AnySeries = LineSeriesOption | BarSeriesOption | ScatterSeriesOption | PieSeriesOption;
@@ -29,7 +29,7 @@ const manyPoints = 2000;
 const symbols = ["circle", "rect", "triangle", "diamond", "pin", "arrow", "roundRect", "emptyCircle"];
 
 /**
- * Labels for an axis over these numbers, short but never the same for two ticks:
+ * Labels for an axis over these numbers, short if that is easier to read:
  * "50K" is fine from 0 to 100,000, but not from 50,010 to 50,020.
  */
 export function numberAxis(numbers: readonly number[], fromZero: boolean, format: Format) {
@@ -103,17 +103,20 @@ const axisTitle = (name: string, colors: ChartColors, gap: number) =>
 const shortestStep: Partial<Record<Format["dates"], number>> = { month: 28 * 86_400_000, year: 365 * 86_400_000 };
 
 /**
- * The start of a name says something, but dates often differ only at their end.
+ * The start of a name says something, but dates and numbers are wrong without their end.
  * Room for every name, if that leaves enough to read. Otherwise some are left out.
  */
-function categoryLabelSize(labels: SeriesChart["x"], width: number, dates: boolean) {
+function categoryLabelSize(labels: SeriesChart["x"], width: number, keepWhole: boolean) {
   // The labels of the vertical axis and the margins take the rest.
   const band = (width - 70) / labels.length;
-  return band >= (dates ? 76 : 44) ? { interval: 0, width: band - 6 } : { width: 110 };
+  if (keepWhole) {
+    return labels.every((label) => textWidth(String(label)) <= band - 6) ? { interval: 0 } : {};
+  }
+  return { ...(band >= 44 ? { interval: 0, width: band - 6 } : { width: 110 }), overflow: "truncate" as const };
 }
 
 function horizontalAxis(
-  { type, xAxis, x, titles, format, areDates }: SeriesChart,
+  { type, xAxis, x, titles, format, keepWhole }: SeriesChart,
   colors: ChartColors,
   width: number,
 ): NonNullable<ChartOption["xAxis"]> {
@@ -131,7 +134,7 @@ function horizontalAxis(
         type: "category",
         data: [...x],
         boundaryGap: type === "bar",
-        axisLabel: { ...axisLabel, ...categoryLabelSize(x, width, areDates), overflow: "truncate" },
+        axisLabel: { ...axisLabel, ...categoryLabelSize(x, width, keepWhole) },
       };
     case "number": {
       const { label, ...interval } = numberAxis(x.map(Number), false, createFormat());
@@ -148,10 +151,24 @@ function horizontalAxis(
   }
 }
 
-/** The numbers that decide what the vertical axis needs: those between its ends, and the ends. */
-function visibleNumbers(series: readonly Series[], { min = -Infinity, max = Infinity }: SeriesChart["limits"]): number[] {
-  const inside = series.flatMap(({ numbers }) => numbers.filter((number) => number !== null && number >= min && number <= max));
-  return [...(inside as number[]), ...[min, max].filter(Number.isFinite)];
+/**
+ * The numbers that decide what the vertical axis needs: those between its ends, and the ends. If a
+ * person fixed only one of them, beyond every mark, the axis would run from there back to the marks,
+ * upside down. Then it gets another end on the right side.
+ */
+function verticalAxis(series: readonly Series[], stacked: boolean, fromZero: boolean, limits: SeriesChart["limits"]) {
+  const ends = [...endsOf(series, stacked), ...(fromZero ? [0] : [])];
+  let { min, max } = limits;
+  if (min !== undefined && max === undefined && ends.every((end) => end <= (min ?? 0))) {
+    max = min + (Math.abs(min) || 1);
+  } else if (max !== undefined && min === undefined && ends.every((end) => end >= (max ?? 0))) {
+    min = max - (Math.abs(max) || 1);
+  }
+  const fixed = [min, max].filter((end) => end !== undefined);
+  return {
+    numbers: [...ends.filter((end) => end >= (min ?? -Infinity) && end <= (max ?? Infinity)), ...fixed],
+    ends: { ...(min === undefined ? {} : { min }), ...(max === undefined ? {} : { max }) },
+  };
 }
 
 export function seriesOption(
@@ -166,11 +183,8 @@ export function seriesOption(
   const many = x.length > manyPoints;
   // Lengths and areas must start at zero to be compared. Positions need not.
   const fromZero = type === "bar" || type === "area";
-  const { label, ...interval } = numberAxis(
-    visibleNumbers(series, limits),
-    fromZero,
-    format,
-  );
+  const { numbers, ends } = verticalAxis(series, chart.stacked, fromZero, limits);
+  const { label, ...interval } = numberAxis(numbers, fromZero, format);
 
   return {
     ...baseOption(colors, animate && !many),
@@ -182,8 +196,7 @@ export function seriesOption(
       type: "value",
       ...interval,
       scale: !fromZero,
-      ...(limits.min === undefined ? {} : { min: limits.min }),
-      ...(limits.max === undefined ? {} : { max: limits.max }),
+      ...ends,
       ...axisTitle(chart.titles.y, colors, 48),
       axisLine: { show: false },
       axisTick: { show: false },
@@ -301,6 +314,8 @@ function drawSeries(chart: SeriesChart, item: Series, colors: ChartColors, many:
             ? points
             : item.numbers.map((value) => ({
                 value,
+                // The end of a bar below zero is its lower one.
+                ...(labelled(chart) && !stacked && (value ?? 0) < 0 ? { label: { position: "bottom" as const } } : {}),
                 itemStyle: { borderRadius: stacked ? 0 : (value ?? 0) < 0 ? [0, 0, 3, 3] : [3, 3, 0, 0] },
               })),
         },

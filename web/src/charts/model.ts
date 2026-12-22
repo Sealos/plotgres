@@ -1,8 +1,8 @@
 import { isNumeric, isTemporal, type ResultSet, type Value } from "../results/resultSet";
 import { assignColors, type ColorSlot, colorSlots } from "./colors";
-import { combineOf, type Combine, combineValues } from "./decimal";
-import { areDays, browserLanguage, categoryLabels, createFormat, type Format, type FormatSpec, parseTime } from "./format";
-import { type Cells, crossTable, type Heading, inOrder, sharedCells } from "./table";
+import { averageDigits, combineOf, type Combine, combineValues, decimalsOf } from "./decimal";
+import { areDatesTooShort, browserLanguage, categoryLabels, createFormat, type Format, type FormatSpec, nullLabel, parseTime } from "./format";
+import { type Cells, crossTable, type Heading, inOrder, nameOf, sharedCells } from "./table";
 
 export type ChartType = "line" | "area" | "bar" | "pie" | "scatter" | "kpi" | "pivot";
 
@@ -48,6 +48,9 @@ export interface ChartSpec {
   format?: FormatSpec;
 }
 
+/** Whether only the first of its series is shown. */
+export const hasOneSeries = ({ type, group }: Pick<ChartSpec, "type" | "group">) =>
+  type === "kpi" || type === "pie" || (type !== "pivot" && group !== undefined);
 
 export interface Series {
   /** Stays the same when the result is refreshed. */
@@ -76,8 +79,8 @@ export interface SeriesChart {
   xAxis: "category" | "time" | "number";
   xLabel: string;
   x: readonly (number | string)[];
-  /** Whether the positions are dates and times, also as categories. */
-  areDates: boolean;
+  /** Whether the names of the positions are wrong if a part of them is missing, as those of dates and numbers. */
+  keepWhole: boolean;
   /** The position as text, for tooltips. */
   xText: (index: number) => string;
   series: readonly Series[];
@@ -140,13 +143,16 @@ export type PreparedChart =
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : `${n.toLocaleString("en")} ${many}`);
 
+/** Larger numbers have no position. Below it, sums of them are far from what JavaScript takes for infinity. */
+const largestPosition = 1e300;
+
 /** Approximate, for positions only. PostgreSQL's NaN and Infinity have none. */
 function toNumber(text: string | null): number | null {
   if (text === null || text === "") {
     return null;
   }
   const number = Number(text);
-  return Number.isFinite(number) ? number : null;
+  return Math.abs(number) <= largestPosition ? number : null;
 }
 
 /**
@@ -202,6 +208,7 @@ interface Located {
   x: LocatedColumn;
   group: LocatedColumn | undefined;
   compare: LocatedColumn | undefined;
+  /** Those that are shown. */
   series: readonly [LocatedSeries, ...LocatedSeries[]];
 }
 
@@ -228,7 +235,9 @@ export function prepareChart(result: ResultSet, spec: ChartSpec, known = new Map
   if (x === "") {
     return incompatible(`Choose a column for the ${type === "pie" ? "slices" : type === "pivot" ? "rows" : "horizontal axis"}.`);
   }
-  for (const reference of [x, group, compare, ...spec.series.map(({ column }) => column)]) {
+  // A column that is not shown may be missing.
+  const shown = spec.series.slice(0, hasOneSeries(spec) ? 1 : type === "pivot" ? undefined : colorSlots.length);
+  for (const reference of [x, group, compare, ...shown.map(({ column }) => column)]) {
     if (reference === undefined) {
       continue;
     }
@@ -249,7 +258,7 @@ export function prepareChart(result: ResultSet, spec: ChartSpec, known = new Map
     return { column, name: namesakes(name) > 1 ? `${name} (column ${String(column + 1)})` : name, type };
   };
 
-  const series = spec.series.map((item) => ({ ...item, ...locate(item.column) }));
+  const series = shown.map((item) => ({ ...item, ...locate(item.column) }));
   const comparison = compare === undefined ? undefined : locate(compare);
   const textual = [...series, ...(comparison ? [comparison] : [])].find((column) => !isNumeric(column.type));
   if (textual !== undefined) {
@@ -261,16 +270,17 @@ export function prepareChart(result: ResultSet, spec: ChartSpec, known = new Map
   if (first === undefined) {
     return incompatible("Choose at least one column with numbers to draw.");
   }
-  if (result.partial === true && (type === "pivot" || group !== undefined)) {
+  if (result.partial === true && (type === "pivot" || type === "pie" || group !== undefined || result.rowCount === 0)) {
     return { state: "waiting" };
   }
   if (result.rowCount === 0) {
     return { state: "empty" };
   }
 
+  const isAverage = canCombine(spec) && combineOf(spec) === "average";
   const located: Located = {
     spec,
-    format: createFormat(spec.format),
+    format: createFormat(spec.format, undefined, isAverage ? mostDecimals(result, series) + averageDigits : undefined),
     known,
     x: x === undefined ? { column: 0, name: "", type: "" } : locate(x),
     group: group === undefined ? undefined : locate(group),
@@ -289,10 +299,35 @@ export function prepareChart(result: ResultSet, spec: ChartSpec, known = new Map
   }
 }
 
+/** Whether several rows can end up in one place. */
+export const canCombine = ({ type, group }: ChartSpec) => type === "pivot" || (type !== "kpi" && type !== "pie" && type !== "scatter" && group !== undefined);
+
+/** The digits after the point of the value that has the most. */
+function mostDecimals(result: ResultSet, series: readonly LocatedColumn[]): number {
+  let most = 0;
+  for (const { column } of series) {
+    for (let row = 0; row < result.rowCount; row++) {
+      most = Math.max(most, decimalsOf(result.value(row, column) ?? "") ?? 0);
+    }
+  }
+  return most;
+}
+
+/** Says that the settings of dates were not followed, because different dates would look the same. */
+function shortDateNotes(texts: readonly Value[], type: string, format: Format): string[] {
+  return areDatesTooShort(texts, type, format) ? [`Several dates are in the same ${format.dates}, so they are written in full.`] : [];
+}
+const datesOf = (headings: readonly Heading[], column: LocatedColumn, format: Format) =>
+  shortDateNotes(headings.map(({ value }) => value), column.type, format);
+
 function prepareKpi(result: ResultSet, { series: [{ column, label }], compare, format }: Located): PreparedChart {
   return {
     state: "ready",
-    notes: result.rowCount > 1 ? [`From the first of ${plural(result.rowCount, "row", "rows")}.`] : [],
+    notes: result.truncated
+      ? [`From the first of more than ${plural(result.rowCount, "row", "rows")}.`]
+      : result.rowCount > 1
+        ? [`From the first of ${plural(result.rowCount, "row", "rows")}.`]
+        : [],
     chart: {
       type: "kpi",
       label,
@@ -351,6 +386,7 @@ function preparePivot(result: ResultSet, located: Located): PreparedChart {
     return incompatible(combining.reason);
   }
   const { valueFrom, notes } = combining;
+  notes.push(...new Set([...datesOf(table.rows, x, format), ...(group ? datesOf(table.columns, group, format) : [])]));
   const how = combineOf(spec);
   let totals: PivotTable["totals"];
   if (spec.totals !== false && how !== "none") {
@@ -412,24 +448,25 @@ interface Points {
     /** By the place in `rows`. */
     valueAt: (point: number) => Value | undefined;
   }[];
+  /** Values of small groups that are missing in the sum of the others. */
+  leftOut?: readonly Value[];
   notes: readonly string[];
 }
 
 /** One series for each column. */
-function pointsOfColumns(result: ResultSet, { series }: Located): Points {
-  const shown = series.slice(0, colorSlots.length);
+function pointsOfColumns(result: ResultSet, { spec, series }: Located): Points {
   const keyOf = countedKeys();
   return {
     rows: Array.from({ length: result.rowCount }, (_, row) => row),
     sizes: Array.from({ length: result.rowCount }, () => 1),
-    series: shown.map(({ column, label, color }) => {
+    series: series.map(({ column, label, color }) => {
       const { name = "" } = result.columns[column] ?? {};
       const key = keyOf(name);
       return { key, name: key === `${name} 1` ? name : key, label, color, valueAt: (row) => result.value(row, column) };
     }),
     notes:
-      shown.length < series.length
-        ? [`Showing the first ${String(shown.length)} of ${String(series.length)} series. The table has them all.`]
+      series.length < spec.series.length
+        ? [`Showing the first ${String(series.length)} of ${String(spec.series.length)} series. The table has them all.`]
         : [],
   };
 }
@@ -442,15 +479,15 @@ function largestGroups(groups: readonly Heading[], sizes: ReadonlyMap<Heading, n
   return { shown: inOrder(ranked.slice(0, most), type), rest: ranked.slice(most) };
 }
 
-const groupName = ({ key, value }: Heading) => value ?? key;
 const others = (count: number) => `Other (${count.toLocaleString("en")})`;
 
 /** One series for each value of a column. Points at the same position become one. */
 function pointsOfGroups(result: ResultSet, located: Located, group: LocatedColumn, type: SeriesChart["type"]): Points | { reason: string } {
   const { spec, x, series, format } = located;
   const [{ column, label: valueLabel }] = series;
-  const notes = series.length > 1 ? [`A chart with groups shows one column. This one is "${valueLabel}".`] : [];
+  const notes = spec.series.length > 1 ? [`A chart with groups shows one column. This one is "${valueLabel}".`] : [];
   const table = crossTable(result, x.column, group.column, format);
+  notes.push(...datesOf(table.columns, group, format));
   const sizes = new Map<Heading, number>();
   const grow = (heading: Heading, by: number) => sizes.set(heading, (sizes.get(heading) ?? 0) + by);
 
@@ -473,7 +510,7 @@ function pointsOfGroups(result: ResultSet, located: Located, group: LocatedColum
       series: [
         ...shown.map((heading) => ({
           key: heading.key,
-          name: groupName(heading),
+          name: nameOf(heading.value),
           label: heading.label,
           color: undefined,
           valueAt: (row: number) => (groupOf[row] === heading ? result.value(row, column) : undefined),
@@ -514,22 +551,16 @@ function pointsOfGroups(result: ResultSet, located: Located, group: LocatedColum
   if (rest.length > 0 && !stacked) {
     notes.push(`Showing the largest ${String(shown.length)} of ${plural(table.columns.length, "group", "groups")}. The table has them all.`);
   }
-  const small = new Set(rest);
-  const otherAt = table.rows.map((row) => {
-    if (small.size === 0 || !stacked) {
-      return undefined;
-    }
-    const present = [...(values.get(row) ?? [])].filter(([heading]) => small.has(heading)).map(([, value]) => value);
-    return present.length === 0 ? undefined : combineValues(present, "sum");
-  });
+  const { parts, leftOut } = stacked ? otherParts(table.rows, values, rest) : { parts: [], leftOut: [] };
   return {
     rows: table.rows.map(({ row }) => row),
     sizes: table.rows.map((row) => [...(table.cells.get(row)?.values() ?? [])].reduce((sum, { length }) => sum + length, 0)),
     notes,
+    leftOut,
     series: [
       ...shown.map((heading) => ({
         key: heading.key,
-        name: groupName(heading),
+        name: nameOf(heading.value),
         label: heading.label,
         color: undefined,
         valueAt: (point: number) => {
@@ -537,11 +568,45 @@ function pointsOfGroups(result: ResultSet, located: Located, group: LocatedColum
           return row && values.get(row)?.get(heading);
         },
       })),
-      ...(rest.length === 0 || !stacked
-        ? []
-        : [{ key: "other", name: "", label: others(rest.length), color: "other" as const, valueAt: (point: number) => otherAt[point] }]),
+      ...parts,
     ],
   };
+}
+
+/**
+ * The sum of the groups that have no series of their own, for each row. A stack grows from zero in both
+ * directions, so if some values are above zero and some below, each of them have their own sum. Together, they
+ * would cancel each other out, and the stack would end at the wrong height.
+ */
+function otherParts(rows: readonly Heading[], values: ReadonlyMap<Heading, ReadonlyMap<Heading, Value>>, rest: readonly Heading[]) {
+  const small = new Set(rest);
+  const leftOut: Value[] = [];
+  let hasBoth = false;
+  const signed = rows.map((row) => {
+    const present = [...(values.get(row) ?? [])].filter(([heading]) => small.has(heading)).map(([, value]) => value);
+    const placed = present.filter((value) => toNumber(value) !== null);
+    if (placed.length > 0 && placed.length < present.length) {
+      leftOut.push(...present.filter((value) => toNumber(value) === null));
+    }
+    const below = placed.filter((value) => (toNumber(value) ?? 0) < 0);
+    const above = placed.filter((value) => (toNumber(value) ?? 0) >= 0);
+    hasBoth ||= below.length > 0 && above.some((value) => toNumber(value) !== 0);
+    return { present, placed, above, below };
+  });
+  const add = (some: readonly Value[] = []) => (some.length === 0 ? undefined : combineValues(some, "sum"));
+  const label = others(rest.length);
+  const part = (key: string, name: string, sums: readonly (Value | undefined)[]) => ({ key, name: "", label: name, color: "other" as const, valueAt: (point: number) => sums[point] });
+  // Where no value has a position, what is left says why.
+  const ofAll = signed.map(({ present, placed }) => add(placed.length > 0 ? placed : present));
+  const parts = rest.length === 0
+    ? []
+    : hasBoth
+      ? [
+          part("other", `${label}, above zero`, signed.map(({ present, placed, above }) => add(placed.length > 0 ? above : present))),
+          part("other below", `${label}, below zero`, signed.map(({ below }) => add(below))),
+        ]
+      : [part("other", label, ofAll)];
+  return { parts, leftOut };
 }
 
 /** Leaves a colour for the others if they are drawn too. */
@@ -569,12 +634,14 @@ function prepareSeries(result: ResultSet, located: Located, type: SeriesChart["t
   const notes: string[] = [];
   const texts = points.rows.map((row) => result.value(row, xColumn));
   let x: (number | string)[];
-  let xTexts: readonly string[] | undefined;
+  /** Only a tooltip needs those of dates on an axis with times. */
+  let names: readonly string[] | undefined;
+  const namesOf = () => (names ??= categoryLabels(texts, xType, format));
   /** The points that have a position, in the order in which they are drawn. */
   let order = texts.map((_, point) => point);
   if (xAxis === "category") {
-    xTexts = categoryLabels(texts, xType, format);
-    x = [...xTexts];
+    x = [...namesOf()];
+    notes.push(...shortDateNotes(texts, xType, format));
   } else {
     const placed = texts.flatMap((text, point) => {
       if (xAxis === "time") {
@@ -603,7 +670,10 @@ function prepareSeries(result: ResultSet, located: Located, type: SeriesChart["t
     known,
   );
   const stacked = isStacked(spec, type);
-  let gaps = 0;
+  const isTooLarge = (text: Value) => text !== null && decimalsOf(text) !== undefined;
+  const leftOut = points.leftOut ?? [];
+  let tooLarge = leftOut.filter(isTooLarge).length;
+  let gaps = leftOut.length - tooLarge;
   let absent = 0;
   let inexact = xAxis === "number" ? rows.filter((row) => isInexact(result.value(row, xColumn))).length : 0;
   const series = points.series.map(({ key, label, color, valueAt }, index): Series => {
@@ -615,17 +685,26 @@ function prepareSeries(result: ResultSet, located: Located, type: SeriesChart["t
         return stacked ? 0 : null;
       }
       const number = toNumber(text);
-      gaps += number === null ? 1 : 0;
+      if (number === null) {
+        if (isTooLarge(text)) {
+          tooLarge += 1;
+        } else {
+          gaps += 1;
+        }
+      }
       inexact += isInexact(text) ? 1 : 0;
       return number;
     });
     return { key, label, color: color === "other" ? color : (colors[index] ?? 1), numbers, valueAt: (place) => valueAt(order[place] ?? -1) };
   });
   if (series.every(({ numbers }) => numbers.every((number) => number === null))) {
-    return incompatible("Every value to draw is NULL or not a finite number.");
+    return incompatible(`Every value to draw is ${tooLarge > 0 ? "NULL, too large" : "NULL"} or not a finite number.`);
   }
   if (gaps > 0) {
     notes.push(`${plural(gaps, "value is", "values are")} NULL or not finite, and left out as gaps.`);
+  }
+  if (tooLarge > 0) {
+    notes.push(`${plural(tooLarge, "value is", "values are")} too large to be drawn, and left out. The table has them all.`);
   }
   if (absent > 0 && !stacked && (type === "line" || type === "area")) {
     notes.push(`${plural(absent, "gap has", "gaps have")} no row in the result.`);
@@ -633,12 +712,6 @@ function prepareSeries(result: ResultSet, located: Located, type: SeriesChart["t
   if (inexact > 0) {
     notes.push(`${plural(inexact, "value is", "values are")} too large to be drawn exactly. The tooltip and the table are exact.`);
   }
-  const limits = limitsOf(spec, type);
-  const outside = countOutside(series, limits, stacked);
-  if (outside > 0) {
-    notes.push(`${plural(outside, "value is", "values are")} outside the vertical axis, which has fixed ends.`);
-  }
-  const withTime = !areDays(texts, xType);
   return {
     state: "ready",
     notes,
@@ -649,17 +722,16 @@ function prepareSeries(result: ResultSet, located: Located, type: SeriesChart["t
       xLabel: xName,
       x,
       // Text can be dates too, as to_char makes it.
-      areDates: isTemporal(xType) || x.every((label) => /^\d{4}-\d\d-\d\d/.test(String(label))),
+      keepWhole: isTemporal(xType) || isNumeric(xType) || x.every((label) => /^\d[\d\s.:/+-]*$|^\d{4}-\d\d-\d\d/.test(String(label))),
       xText: (index) => {
         const point = order[index] ?? -1;
-        const text = texts[point] ?? null;
-        return xTexts?.[point] ?? (text === null ? "NULL" : xAxis === "time" ? format.date(text, withTime) : text);
+        return (xAxis === "number" ? texts : namesOf())[point] ?? nullLabel;
       },
       series,
       rows,
       labels: spec.labels === true,
       titles: { x: spec.xTitle ?? "", y: spec.yTitle ?? "" },
-      limits,
+      limits: limitsOf(spec, type),
       format,
     },
   };
@@ -673,43 +745,53 @@ function limitsOf({ yMin, yMax }: ChartSpec, type: SeriesChart["type"]): SeriesC
   return min !== undefined && max !== undefined && min >= max ? { min: undefined, max: undefined } : { min, max };
 }
 
-function countOutside(series: readonly Series[], { min = -Infinity, max = Infinity }: SeriesChart["limits"], stacked: boolean): number {
-  if (min === -Infinity && max === Infinity) {
-    return 0;
-  }
-  let count = 0;
+/** Where the marks of these series end on the vertical axis, one after the other. */
+export function endsOf(series: readonly Series[], stacked: boolean): number[] {
+  const ends: number[] = [];
   for (const index of series[0]?.numbers.keys() ?? []) {
     // A stack grows from zero in both directions.
     let [above, below] = [0, 0];
-    for (const { numbers } of series) {
+    for (const { numbers, valueAt } of series) {
       const number = numbers[index] ?? null;
-      if (number === null) {
+      // In a stack, what is not there is drawn as zero.
+      if (number === null || valueAt(index) === undefined) {
         continue;
       }
       above += Math.max(number, 0);
       below += Math.min(number, 0);
-      const end = stacked ? (number < 0 ? below : above) : number;
-      count += end < min || end > max ? 1 : 0;
+      ends.push(stacked ? (number < 0 ? below : above) : number);
     }
   }
-  return count;
+  return ends;
+}
+
+/** What fixed ends of the vertical axis hide. Not a part of the other notes, because series can be switched off. */
+export function outsideNotes(chart: Drawing, hidden: ReadonlySet<string>): string[] {
+  if (chart.type === "pie" || (chart.limits.min === undefined && chart.limits.max === undefined)) {
+    return [];
+  }
+  const { min = -Infinity, max = Infinity } = chart.limits;
+  const outside = endsOf(chart.series.filter(({ key }) => !hidden.has(key)), chart.stacked).filter((end) => end < min || end > max).length;
+  return outside === 0 ? [] : [`${plural(outside, "value is", "values are")} outside the vertical axis, which has fixed ends.`];
 }
 
 function preparePie(result: ResultSet, { spec, series, x, format, known }: Located): PreparedChart {
   const notes: string[] = [];
   const [{ column: valueColumn, label: valueName }] = series;
-  if (series.length > 1) {
+  if (spec.series.length > 1) {
     notes.push(`A pie shows one series. This one is "${valueName}".`);
   }
   const texts = Array.from({ length: result.rowCount }, (_, row) => result.value(row, x.column));
   const names = categoryLabels(texts, x.type, format);
+  notes.push(...shortDateNotes(texts, x.type, format));
   const keyOf = countedKeys();
   const parts = names.flatMap((label, row) => {
     const text = result.value(row, valueColumn);
     const value = toNumber(text);
     const name = texts[row] ?? null;
-    const key = keyOf(name === null ? "null" : `text ${name}`);
-    return text === null || value === null ? [] : [{ key, name: key === `text ${name ?? ""} 1` ? (name ?? "") : key, label, value, text }];
+    const kind = name === null ? "null" : `text ${name}`;
+    const key = keyOf(kind);
+    return text === null || value === null ? [] : [{ key, name: key === `${kind} 1` ? nameOf(name) : key, label, value, text }];
   });
   if (parts.some(({ value }) => value < 0)) {
     return incompatible(`A pie cannot show negative values, and "${valueName}" has some. A bar chart can.`);
@@ -718,7 +800,7 @@ function preparePie(result: ResultSet, { spec, series, x, format, known }: Locat
     return incompatible(`"${valueName}" adds up to nothing, so there are no parts to show.`);
   }
   if (parts.length < names.length) {
-    notes.push(`${plural(names.length - parts.length, "row is", "rows are")} left out, because the value is NULL or not finite.`);
+    notes.push(`${plural(names.length - parts.length, "row is", "rows are")} left out, because the value is NULL, too large or not finite.`);
   }
   // Largest first. Few slices can be compared, so the small ones are added up.
   parts.sort((a, b) => b.value - a.value);

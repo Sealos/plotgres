@@ -5,7 +5,7 @@ import { Badge, Button, EmptyState, ErrorBoundary, LoadingState } from "../ui";
 import styles from "./Chart.module.css";
 import type { ColorSlot } from "./colors";
 import { Kpi } from "./Kpi";
-import { type ChartSpec, type Drawing, isBlank, percentage, prepareChart } from "./model";
+import { type ChartSpec, type Drawing, isBlank, outsideNotes, percentage, prepareChart } from "./model";
 import { labelledRadius } from "./pieLabels";
 import { Pivot } from "./Pivot";
 
@@ -145,7 +145,7 @@ export function Chart({ result, spec, label }: ChartProps) {
         {drawing !== undefined && isBlank(drawing, hidden) && (
           <p>Every visible slice is zero, so there is nothing to draw.</p>
         )}
-        {!asTable && prepared.state === "ready" && prepared.notes.map((note) => <p key={note}>{note}</p>)}
+        {!asTable && prepared.state === "ready" && [...prepared.notes, ...(drawing === undefined ? [] : outsideNotes(drawing, hidden))].map((note) => <p key={note}>{note}</p>)}
         <Button
           variant="quiet"
           icon={asTable ? "chart" : "table"}

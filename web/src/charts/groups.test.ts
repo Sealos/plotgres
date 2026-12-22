@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { resultFromColumns, type Value } from "../results/resultSet";
 import { growth, linear } from "../test/growth";
-import { type ChartSpec, type KpiCard, type PivotTable, prepareChart, type SeriesChart } from "./model";
+import { type ColorSlot } from "./colors";
+import { type ChartSpec, type Drawing, type KpiCard, outsideNotes, type PivotTable, prepareChart, type SeriesChart } from "./model";
 
 const table = (rows: readonly (readonly [Value, Value, Value])[], { truncated = false, xType = "date", type = "numeric" } = {}) =>
   resultFromColumns(
@@ -73,7 +74,7 @@ describe("a grouped chart", () => {
 
   it("does not take close numbers for one position", () => {
     const { chart } = readySeriesChart(table([["9007199254740992", "a", "1"], ["9007199254740993", "a", "2"], ["1.0", "a", "3"], ["1.00", "b", "4"]], { xType: "numeric" }), { ...lines, type: "bar" });
-    expect(chart.x).toEqual(["9007199254740992", "9007199254740993", "1.0"]);
+    expect(chart.x).toEqual(["1.0", "9007199254740992", "9007199254740993"]);
   });
 });
 
@@ -81,6 +82,8 @@ it("waits for all rows before it combines them", () => {
   const some = { ...table(rows), partial: true };
   expect(prepareChart(some, { ...lines, type: "pivot" }).state).toBe("waiting");
   expect(prepareChart(some, lines).state).toBe("waiting");
+  // A part of a part would look like a part of the whole.
+  expect(prepareChart(some, { type: "pie", x: "channel", series: [{ column: "orders" }] }).state).toBe("waiting");
   expect(prepareChart(some, { type: "line", x: "day", series: [{ column: "orders" }] }).state).toBe("ready");
 });
 
@@ -95,7 +98,106 @@ it("counts values outside of fixed ends, also in a stack", () => {
   const values = table([["2026-01-01", "a", "6"], ["2026-01-01", "b", "7"]]);
   // Bars start at zero, whatever was chosen.
   expect(readySeriesChart(values, spec)).toMatchObject({ notes: [], chart: { limits: { min: 0, max: 10 } } });
-  expect(ready(values, { ...spec, stacked: true }).notes).toEqual(["1 value is outside the vertical axis, which has fixed ends."]);
+  const outside = (changes: Partial<ChartSpec>, hidden: string[] = [], result = values) => outsideNotes(ready(result, { ...spec, ...changes }).chart as Drawing, new Set(hidden));
+  expect(outside({})).toEqual([]);
+  expect(outside({ stacked: true })).toEqual(["1 value is outside the vertical axis, which has fixed ends."]);
+  // Only what is visible, and what the result has.
+  expect(outside({ stacked: true }, ["value a"])).toEqual([]);
+  expect(outside({ stacked: true, yMax: 5 }, [], table([["2026-01-01", "a", "6"], ["2026-01-02", "b", "1"]]))).toEqual(["1 value is outside the vertical axis, which has fixed ends."]);
+});
+
+describe("the order of positions", () => {
+  const order = (type: string, rows: [Value, string][], spec: Partial<ChartSpec> = {}) => {
+    const { chart } = ready(table(rows.map(([x, group]) => [x, group, "1"] as const), { xType: type }), { ...lines, type: "pivot", combine: "sum", ...spec });
+    return (chart as PivotTable).rows.map(({ value }) => value).join(" ");
+  };
+
+  it("is that of the query if the query decided it", () => {
+    expect(order("text", [["c", "1"], ["c", "2"], ["a", "2"], ["b", "1"], ["b", "2"]])).toBe("c a b");
+    const { group: _, ...single } = lines;
+    const { chart } = ready(table([["2026-01-02", "", "9"], ["2026-01-03", "", "5"], ["2026-01-01", "", "1"]]), { ...single, type: "pivot" });
+    expect((chart as PivotTable).rows.map(({ row }) => row)).toEqual([0, 1, 2]);
+  });
+
+  it("agrees with every group if names come from several of them", () => {
+    expect(order("text", [["01", "IT"], ["03", "IT"], ["01", "ES"], ["02", "ES"]])).toBe("01 02 03");
+    expect(order("text", [["03", "IT"], ["01", "IT"], ["02", "ES"], ["01", "ES"]])).toBe("03 02 01");
+    expect(order("text", [["Jan", "IT"], ["Mar", "IT"], ["Jan", "ES"], ["Feb", "ES"], ["Mar", "ES"]])).toBe("Jan Feb Mar");
+    // No order agrees with both. Nothing is lost.
+    expect(order("text", [["a", "1"], ["c", "1"], ["b", "1"], ["b", "2"], ["c", "2"], ["a", "2"]]).split(" ").sort()).toEqual(["a", "b", "c"]);
+  });
+
+  it("is the natural one for numbers and dates, in the direction of the query", () => {
+    expect(order("integer", [["1", "a"], ["10", "a"], ["2", "b"], ["10", "b"]])).toBe("1 2 10");
+    expect(order("integer", [["10", "a"], ["1", "a"], ["10", "b"], ["2", "b"]], { type: "pivot" })).toBe("10 2 1");
+    expect(order("date", [["2026-03-01", "a"], ["2026-01-01", "a"], ["2026-02-01", "b"], ["2026-01-01", "b"]])).toBe("2026-03-01 2026-02-01 2026-01-01");
+  });
+
+  it("has NULL and the ends of time where the query has them", () => {
+    const days = ["2026-03-01", "2026-02-01"];
+    const down = (values: Value[]) => order("date", values.flatMap((value): [Value, string][] => [[value, "a"]]));
+    // DESC NULLS LAST, and DESC.
+    expect(down([...days, null])).toBe("2026-03-01 2026-02-01 ");
+    expect(down([null, ...days])).toBe(" 2026-03-01 2026-02-01");
+    const all = ["-infinity", "0044-03-15 BC", "0001-01-01", "2026-01-01", "12026-01-01", "300000-01-01", "infinity"];
+    const mixed = [3, 0, 6, 2, 5, 1, 4].map((index): [Value, string] => [all[index] ?? "", "a"]);
+    expect(order("date", mixed)).toBe(all.join(" "));
+  });
+});
+
+describe("the others in a stack", () => {
+  const groups = (...values: string[]) => table(values.map((value, index) => ["2026-01-01", `group ${String(index)}`, value] as const));
+  const stack: ChartSpec = { ...lines, type: "bar", stacked: true };
+  const tens = Array.from({ length: 7 }, () => "10");
+
+  it("do not cancel each other out", () => {
+    const { chart } = readySeriesChart(groups(...tens, "5", "-5"), { ...stack, yMax: 72 });
+    expect(chart.series.slice(7).map(({ label, numbers }) => [label, numbers])).toEqual([["Other (2), above zero", [5]], ["Other (2), below zero", [-5]]]);
+    expect(outsideNotes(chart, new Set())).toEqual(["1 value is outside the vertical axis, which has fixed ends."]);
+    expect(readySeriesChart(groups(...tens, "-3", "-5"), stack).chart.series.at(-1)).toMatchObject({ label: "Other (2)", numbers: [-8] });
+  });
+
+  it("are not lost because of one that cannot be drawn, which is counted", () => {
+    const { chart, notes } = readySeriesChart(groups(...tens, "5", "NaN", "Infinity", "2"), stack);
+    expect(chart.series.at(-1)?.numbers).toEqual([7]);
+    expect(notes).toEqual(["2 values are NULL or not finite, and left out as gaps."]);
+  });
+});
+
+it("says that finite numbers are too large to be drawn", () => {
+  const { notes } = ready(table([["2026-01-01", "a", "2e308"], ["2026-01-02", "a", "1"]]), lines);
+  expect(notes).toEqual(["1 value is too large to be drawn, and left out. The table has them all."]);
+});
+
+it("needs only the columns that it shows", () => {
+  const series = [{ column: "orders" }, { column: "gone" }];
+  expect(prepareChart(table([["2026-01-01", "a", "1"]]), { type: "kpi", x: "", series }).state).toBe("ready");
+  expect(prepareChart(table([["2026-01-01", "a", "1"]]), { ...lines, series }).state).toBe("ready");
+  expect(prepareChart(table([["2026-01-01", "a", "1"]]), { type: "bar", x: "day", series }).state).toBe("incompatible");
+});
+
+it("has one colour for NULL in every chart, and another one for the text", () => {
+  const values = table([["x", null, "1"], ["x", "null", "2"]], { xType: "text" });
+  const colorsOf = (spec: ChartSpec) => {
+    const known = new Map<string, ColorSlot>();
+    prepareChart(values, spec, known);
+    return known;
+  };
+  const grouped = colorsOf({ ...lines, type: "bar" });
+  expect(grouped.size).toBe(2);
+  const pie = colorsOf({ type: "pie", x: "channel", series: [{ column: "orders" }] });
+  expect(new Set(pie.keys())).toEqual(new Set(grouped.keys()));
+});
+
+it("says that dates are written in full, because months would look the same", () => {
+  const short = { dates: "month" } as const;
+  const days = table([["2026-01-01", "a", "1"], ["2026-01-02", "a", "2"]]);
+  const note = "Several dates are in the same month, so they are written in full.";
+  for (const type of ["pivot", "bar"] as const) {
+    expect(ready(days, { ...lines, type, format: short }).notes).toEqual([note]);
+  }
+  const { chart, notes } = readySeriesChart(days, { ...lines, format: short });
+  expect([notes, chart.xText(1)]).toEqual([[], "Jan 2, 2026"]);
 });
 
 describe("a pivot table", () => {
@@ -110,7 +212,7 @@ describe("a pivot table", () => {
     const { chart, notes } = readyPivotTable(table([...rows, ["2026-01-02", "Store", "9007199254740993"]]), spec);
     expect(read(chart)).toEqual({
       columns: ["Online", "Store", "NULL"],
-      rows: [["Jan 2, 2026", null, "9007199254740996", undefined, "9007199254740996"], ["Jan 1, 2026", "1", undefined, "9", "10"]],
+      rows: [["Jan 1, 2026", "1", undefined, "9", "10"], ["Jan 2, 2026", null, "9007199254740996", undefined, "9007199254740996"]],
       totals: ["1", "9007199254740996", "9", "9007199254741006"],
     });
     expect(notes).toEqual(["1 value adds up several rows."]);
@@ -119,6 +221,9 @@ describe("a pivot table", () => {
   it("takes the average of all rows, not of averages", () => {
     const values = table([["2026-01-01", "a", "1"], ["2026-01-01", "a", "1"], ["2026-01-01", "b", "4"]]);
     expect(read(readyPivotTable(values, { ...spec, combine: "average" }).chart).rows).toEqual([["Jan 1, 2026", "1", "4", "2"]]);
+    // Values keep all their digits, and averages have four more than the longest one.
+    const { format } = readyPivotTable(table([["2026-01-01", "a", "1.2345678"]]), { ...spec, combine: "average" }).chart;
+    expect([format.number("1.2345678"), format.number("0.33333333333333333")]).toEqual(["1.2345678", "0.33333333333"]);
   });
 
   it("has no totals if rows are missing or are not combined", () => {
@@ -134,6 +239,7 @@ it("a KPI card shows the first row, and says so", () => {
   const { chart, notes } = readyKpiCard(table(rows), spec);
   expect(chart).toMatchObject({ value: "3", label: "orders", compare: undefined });
   expect(notes).toEqual(["From the first of 4 rows."]);
+  expect(readyKpiCard(table([["2026-01-01", "a", "1"]], { truncated: true }), spec).notes).toEqual(["From the first of more than 1 row."]);
   expect(readyKpiCard(table([["2026-01-01", "a", null]]), spec)).toMatchObject({ notes: [], chart: { value: null } });
 });
 

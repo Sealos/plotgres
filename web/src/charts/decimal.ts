@@ -34,19 +34,45 @@ function add(a: Decimal, b: Decimal): Decimal {
   return { digits: digitsAt(a, scale) + digitsAt(b, scale), scale };
 }
 
-/** Rounded like PostgreSQL does: a half goes away from zero. */
-function divide({ digits, scale }: Decimal, by: number): Decimal {
-  const divisor = BigInt(by);
-  const target = scale + 4;
-  const twice = digits * 10n ** 4n * 2n;
-  const rounded = (twice + (digits < 0n ? -divisor : divisor)) / (divisor * 2n);
-  return { digits: rounded, scale: target };
+/**
+ * With `more` digits than the longer one of both. What follows is cut off and not rounded:
+ * a number that is rounded twice can end up wrong, but one that was cut never does.
+ */
+function divide(a: Decimal, b: Decimal, more: number): Decimal {
+  const scale = Math.max(a.scale, b.scale);
+  return { digits: (digitsAt(a, scale) * 10n ** BigInt(scale + more)) / digitsAt(b, scale), scale: scale + more };
 }
+
+/** More digits than anything that is written has, see averageDigits. */
+const quotientDigits = 30;
+/** An average has this many digits after the point more than its values, unless the settings say otherwise. */
+export const averageDigits = 4;
 
 const withoutZeros = (text: string) => (text.includes(".") ? text.replace(/\.?0+$/, "") : text);
 
 /** The digits after the point, or undefined if it is not a finite number. */
 export const decimalsOf = (text: string): number | undefined => parse(text)?.scale;
+
+/** Rounded like PostgreSQL does: a half goes away from zero. `shift` moves the point to the right before. */
+export function rounded(text: string, decimals: number, shift = 0): string {
+  const number = parse(text);
+  if (number === undefined) {
+    return text;
+  }
+  // Never less than no digits after the point.
+  const { digits, scale } = shift > number.scale ? { digits: digitsAt(number, shift), scale: 0 } : { ...number, scale: number.scale - shift };
+  if (scale <= decimals) {
+    return toText({ digits: digitsAt({ digits, scale }, decimals), scale: decimals });
+  }
+  const divisor = 10n ** BigInt(scale - decimals);
+  return toText({ digits: (digits * 2n + (digits < 0n ? -divisor : divisor)) / (divisor * 2n), scale: decimals });
+}
+
+/** `part` divided by the size of `whole`, or undefined if that is no number. */
+export function shareOf(part: string, whole: string): string | undefined {
+  const [a, b] = [parse(part), parse(whole)];
+  return a && b && b.digits !== 0n ? toText(divide(a, { ...b, digits: b.digits < 0n ? -b.digits : b.digits }, quotientDigits)) : undefined;
+}
 
 /** The same text for the same number: "1.50" and "1.5" are one. Other text stays as it is. */
 export function canonical(text: string): string {
@@ -77,7 +103,10 @@ export type Combine = "none" | "sum" | "average" | "min" | "max";
 export const defaultCombine = (type: ChartType): Combine => (type === "pivot" ? "sum" : "none");
 export const combineOf = ({ type, combine }: Pick<ChartSpec, "type" | "combine">): Combine => combine ?? defaultCombine(type);
 
-/** One value for several, as the aggregates of PostgreSQL do it: NULL does not count, unless there is nothing else. */
+/**
+ * One value for several, as the aggregates of PostgreSQL do it: NULL does not count, unless there is nothing else.
+ * An average can have very many digits, which are rounded when it is written.
+ */
 export function combineValues(values: readonly Value[], how: Combine): Value {
   const present = values.filter((value) => value !== null);
   const [first] = present;
@@ -105,5 +134,5 @@ export function combineValues(values: readonly Value[], how: Combine): Value {
     const [only = "NaN"] = special;
     return special.size === 1 ? only : "NaN"; // Infinity and -Infinity together are not a number.
   }
-  return how === "average" ? withoutZeros(toText(divide(sum, present.length))) : toText(sum);
+  return how === "average" ? withoutZeros(toText(divide(sum, { digits: BigInt(present.length), scale: 0 }, quotientDigits))) : toText(sum);
 }

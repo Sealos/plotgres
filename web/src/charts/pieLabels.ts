@@ -16,7 +16,7 @@ const smallestRadius = 56;
 export const pieShare = 0.78;
 
 /** Rather too much than too little, so that a name that is said to fit is never cut. */
-function textWidth(text: string): number {
+export function textWidth(text: string): number {
   let width = 0;
   for (const character of text) {
     if (character > "\u024f") {

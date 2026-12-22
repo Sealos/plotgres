@@ -91,3 +91,20 @@ it("offers formats for dates only if there are any", () => {
   expect(screen.queryByLabelText("Dates")).toBeNull();
   expect(screen.getByLabelText("Numbers")).toBeDefined();
 });
+
+it("drops the values that another type does not show", () => {
+  const saved = show();
+  set("Chart", "kpi");
+  set("Chart", "line");
+  expect(saved().series).toEqual([{ column: "orders", label: "", color: null }]);
+});
+
+it("never compares the number of a card with itself", () => {
+  const saved = show();
+  set("Chart", "kpi");
+  set("Compare with", "costs");
+  expect(saved()).toMatchObject({ series: [{ column: "orders" }], compare_column: "costs" });
+  set("Value", "costs");
+  expect(saved()).toMatchObject({ series: [{ column: "costs" }], compare_column: null });
+  expect(screen.getByLabelText<HTMLSelectElement>("Compare with").value).toBe("");
+});

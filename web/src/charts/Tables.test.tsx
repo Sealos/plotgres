@@ -56,3 +56,9 @@ it("shows NULL on a card as a word", () => {
   expect(screen.getByText("NULL")).toBeDefined();
   expect(screen.getByText("before: 0")).toBeDefined();
 });
+
+it("compares numbers that are larger than those of JavaScript", () => {
+  const values = resultFromColumns(["now", "before"].map((name) => ({ name, type: "numeric" })), [["3e308"], ["2e308"]]);
+  render(<Chart result={values} spec={{ type: "kpi", x: "", compare: "before", series: [{ column: "now" }] }} label="Orders" />);
+  expect(screen.getByText(/\(\+50%\)/)).toBeDefined();
+});

@@ -20,7 +20,21 @@ describe("the suggested chart", () => {
     ["nothing without numbers", [["a", "text"], ["b", "text"]], undefined],
     ["nothing for columns that cannot be named", [["n", "integer"], ["n", "integer"]], undefined],
   ] as [string, [string, string][], unknown][])("has %s", (_, names, expected) => {
-    expect(suggestChart(columns(...names))).toEqual(expected);
+    // Two rows for the same place, one for each name.
+    const values = names.map(([, type], index) => (type === "text" ? ["a", "b"] : type === "date" ? ["2026-01-01", "2026-01-01"] : [String(index), String(index)]));
+    expect(suggestChart(resultFromColumns(columns(...names), values))).toEqual(expected);
+  });
+
+  it("does not group what would hide rows, or has a name for each row", () => {
+    const people = (count: number, first: (index: number) => string) =>
+      suggestChart(resultFromColumns(columns(["first_name", "text"], ["last_name", "text"], ["total", "numeric"]), [
+        Array.from({ length: count }, (_, index) => first(index)),
+        Array.from({ length: count }, (_, index) => `last ${String(index)}`),
+        Array.from({ length: count }, () => "1"),
+      ]));
+    expect(people(9, () => "Anna")).toEqual({ type: "bar", x: "first_name", series: [{ column: "total" }] });
+    expect(people(5, String)).not.toHaveProperty("group");
+    expect(people(8, () => "Anna")).toMatchObject({ group: "last_name" });
   });
 });
 
@@ -65,6 +79,11 @@ describe("a saved chart", () => {
     expect(toVisualization({ ...spec, type: "line" }, saved)).toMatchObject({ stacked: false, group_column: "channel", y_max: 100 });
     expect(toVisualization({ ...spec, type: "pie" }, saved)).toMatchObject({ group_column: null, combine: "none", y_max: null, x_title: "" });
     expect(toVisualization({ ...spec, type: "kpi" }, saved)).toMatchObject({ x_column: null, group_column: null });
+    const two = [{ column: "orders" }, { column: "costs" }];
+    for (const type of ["kpi", "pie", "bar"] as const) {
+      expect(toVisualization({ ...spec, type, compare: "orders", series: two }, saved)).toMatchObject({ compare_column: null, series: [{ column: "orders" }] });
+    }
+    expect(toVisualization({ ...spec, type: "pivot", series: two }, saved).series).toHaveLength(2);
     expect(toVisualization({ type: "pivot", x: "a", series: [] }, saved)).toMatchObject({ combine: "sum", show_totals: true });
   });
 });

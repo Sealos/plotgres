@@ -4,11 +4,11 @@ import { Chart } from "../charts/Chart";
 import { colorNames, type ColorSlot, colorSlots } from "../charts/colors";
 import { combineOf, type Combine } from "../charts/decimal";
 import { createFormat, type DateStyle, type FormatSpec, type NumberStyle } from "../charts/format";
-import type { ChartType } from "../charts/model";
+import { canCombine, type ChartType, hasOneSeries } from "../charts/model";
 import { isNumeric, isTemporal, type ResultSet } from "../results/resultSet";
 import { Checkbox, EmptyState, Select, type SelectOption, TextField } from "../ui";
 import styles from "./ChartPane.module.css";
-import { canCombine, canGroup, canStack, hasAxes, type NamedChartSpec, namedColumns, suggestChart } from "./visualization";
+import { canGroup, canStack, hasAxes, type NamedChartSpec, namedColumns, suggestChart, withoutHidden } from "./visualization";
 
 const chartTypes: readonly { value: ChartType; label: string }[] = [
   { value: "line", label: "Line" },
@@ -57,8 +57,7 @@ interface ChartPaneProps {
 
 /** A chart with its settings beside it. */
 export function ChartPane({ result, label, chart, onChange }: ChartPaneProps) {
-  const { columns } = result;
-  const spec = useMemo(() => chart ?? suggestChart(columns), [chart, columns]);
+  const spec = useMemo(() => chart ?? suggestChart(result), [chart, result]);
   if (spec === undefined) {
     return (
       <EmptyState title="Nothing to draw">
@@ -89,7 +88,8 @@ interface SettingsProps {
 const none: SelectOption = { value: "", label: "None" };
 
 /** Which columns are drawn, and how. */
-function Data({ result: { columns }, spec, onChange }: SettingsProps) {
+function Data({ result, spec, onChange }: SettingsProps) {
+  const { columns } = result;
   const id = useId();
   const { type } = spec;
   const named = namedColumns(columns).map(({ name }) => name);
@@ -98,14 +98,14 @@ function Data({ result: { columns }, spec, onChange }: SettingsProps) {
   // What the result lost stays visible, so that it can be replaced.
   const having = (name: string | undefined, names: readonly string[]) => (name === undefined || name === "" || names.includes(name) ? names : [name, ...names]);
   const seriesOptions = [...chosen.filter((name) => !numeric.includes(name)), ...numeric];
-  const change = (changes: Partial<NamedChartSpec>) => { onChange({ ...spec, ...changes }); };
+  const change = (changes: Partial<NamedChartSpec>) => { onChange(withoutHidden({ ...spec, ...changes })); };
   /** Changes a column that can be absent. */
   const choose = (key: "group" | "compare", name: string) => {
-    onChange(withOptional(spec, key, name === "" ? undefined : name));
+    onChange(withoutHidden(withOptional(spec, key, name === "" ? undefined : name)));
   };
   const isPivot = type === "pivot";
   const known = new Map(spec.series.map((series) => [series.column, series]));
-  const isSingle = type === "kpi" || type === "pie" || (!isPivot && canGroup(type) && spec.group !== undefined);
+  const isSingle = hasOneSeries(spec);
 
   return (
     <>
@@ -117,7 +117,7 @@ function Data({ result: { columns }, spec, onChange }: SettingsProps) {
         onChange={(event) => {
           const next = event.target.value as ChartType;
           // A card has no axis, so what comes after it needs one.
-          const x = next !== "kpi" && spec.x === "" ? (suggestChart(columns)?.x ?? "") : spec.x;
+          const x = next !== "kpi" && spec.x === "" ? (suggestChart(result)?.x ?? "") : spec.x;
           change({ type: next, x, stacked: spec.stacked === true && canStack(next) });
         }}
       />

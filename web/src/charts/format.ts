@@ -1,5 +1,5 @@
 import { isTemporal } from "../results/resultSet";
-import { canonical, decimalsOf } from "./decimal";
+import { canonical, decimalsOf, rounded } from "./decimal";
 
 export type NumberStyle = "auto" | "plain" | "compact" | "percent";
 export type DateStyle = "auto" | "iso" | "short" | "long" | "month" | "year";
@@ -64,8 +64,11 @@ const day = 86_400_000;
 
 export type Format = ReturnType<typeof createFormat>;
 
-/** Writes the values of a chart. `language` is a tag such as "de-CH". */
-export function createFormat(spec: FormatSpec = {}, language = browserLanguage()) {
+/**
+ * Writes the values of a chart. `language` is a tag such as "de-CH". `mostDigits` after the point
+ * are written if the settings do not say how many. Only averages have more, see combineValues.
+ */
+export function createFormat(spec: FormatSpec = {}, language = browserLanguage(), mostDigits = Infinity) {
   const { numbers = "auto", decimals, prefix = "", suffix = "", dates = "auto" } = spec;
   const known = new Map<string, Intl.NumberFormat | Intl.DateTimeFormat>();
   // Making one is slow, and a table has many cells.
@@ -88,6 +91,18 @@ export function createFormat(spec: FormatSpec = {}, language = browserLanguage()
     return `${sign}${prefix}${text.slice(sign.length)}${suffix}`;
   };
 
+  /** Whether JavaScript takes it for infinity, or for zero although it is not. */
+  const isBeyondNumbers = (text: string) => {
+    const number = Number(text);
+    return !Number.isFinite(number) || (number === 0 && /^[^e]*[1-9]/i.test(text));
+  };
+  /** For what Intl cannot write: all digits, or as many as the settings say. */
+  const exactly = (text: string, digits: number) => {
+    const isPercent = numbers === "percent";
+    const exact = rounded(text, decimals ?? (isPercent ? 2 : digits), isPercent ? 2 : 0);
+    return withUnits(`${decimals === undefined ? canonical(exact) : exact}${isPercent ? "%" : ""}`);
+  };
+
   const timeOf = (clock: number): Intl.DateTimeFormatOptions => ({
     hour: "2-digit",
     minute: "2-digit",
@@ -105,46 +120,56 @@ export function createFormat(spec: FormatSpec = {}, language = browserLanguage()
       if (scale === undefined) {
         return text; // NaN and Infinity
       }
+      const digits = Math.min(scale, mostDigits);
+      if (isBeyondNumbers(text)) {
+        return exactly(text, digits);
+      }
       let options: Intl.NumberFormatOptions;
       if (numbers === "compact") {
         options = { notation: "compact", ...(decimals === undefined ? { maximumSignificantDigits: 3 } : { minimumFractionDigits: decimals, maximumFractionDigits: decimals }) };
       } else if (numbers === "percent") {
         options = { style: "percent", minimumFractionDigits: decimals ?? 0, maximumFractionDigits: decimals ?? 2 };
-      } else if (decimals === undefined && scale > 20) {
-        return withUnits(canonical(text)); // More than every browser can write.
+      } else if (decimals === undefined && digits > 20) {
+        return exactly(text, digits); // More than every browser can write.
       } else {
-        options = { useGrouping: numbers !== "plain", minimumFractionDigits: decimals ?? scale, maximumFractionDigits: decimals ?? scale };
+        options = { useGrouping: numbers !== "plain", minimumFractionDigits: decimals ?? (scale > digits ? 0 : digits), maximumFractionDigits: decimals ?? digits };
       }
       // As text, it is rounded from all its digits.
       return withUnits(numberFormat({ ...options, signDisplay: "negative" }).format(text as Intl.StringNumericLiteral));
     },
 
-    /** Writes a tick of an axis. `step` is less than the distance between two of them, so that no two look the same. */
+    /**
+     * Writes a tick of an axis with all the digits that it has. So it is never written as another
+     * number, and no two look the same, whatever the units of the language are. `step`, which is less
+     * than the distance between two ticks, and `largest` only decide whether a short form is easier to read.
+     */
     tick(value: number, step: number, largest: number): string {
-      const needed = (unit: number) => Math.min(Math.max(Math.ceil(-Math.log10(step / unit)), 0), 20);
+      // Without what calculating with fractions adds. Zero has no sign.
+      const exact = (Number.isSafeInteger(value) ? value : Number(value.toPrecision(15))) + 0;
+      // Four digits are often years.
+      const options = { maximumSignificantDigits: 17, useGrouping: numbers !== "plain" && largest >= 10_000 };
       if (numbers === "percent") {
-        return withUnits(numberFormat({ style: "percent", maximumFractionDigits: needed(0.01) }).format(value));
+        return withUnits(numberFormat({ ...options, style: "percent" }).format(exact));
       }
       const unit = 1000 ** Math.floor(Math.log10(Math.max(largest, 1)) / 3);
-      const short = numbers === "compact" || (numbers === "auto" && largest >= 10_000 && needed(unit) <= 2);
-      return withUnits(
-        numberFormat({
-          notation: short ? "compact" : "standard",
-          maximumFractionDigits: short ? needed(unit) : needed(1),
-          // Four digits are often years.
-          useGrouping: numbers !== "plain" && largest >= 10_000,
-        }).format(value),
-      );
+      if (numbers === "compact" || (numbers === "auto" && largest >= 10_000 && step >= unit / 100)) {
+        const parts = numberFormat({ ...options, notation: "compact" }).formatToParts(exact);
+        // An end of the axis can have any number of digits. With many, the short form is not shorter.
+        if ((parts.find(({ type }) => type === "fraction")?.value.length ?? 0) <= 4) {
+          return withUnits(parts.map(({ value: part }) => part).join(""));
+        }
+      }
+      return withUnits(numberFormat(options).format(exact));
     },
 
     /** Writes a date or a time of PostgreSQL. `withTime` is false if the time says nothing, see areDays. */
-    date(text: string, withTime: boolean): string {
+    date(text: string, withTime: boolean, style: DateStyle = dates): string {
       const time = parseTime(text);
-      if (time === null || dates === "iso") {
+      if (time === null || style === "iso") {
         return withTime ? text : text.replace(midnight, "");
       }
-      const parts = dateParts[dates];
-      return dateFormat({ ...parts, ...(withTime && dates !== "month" && dates !== "year" ? timeOf(time.clock) : {}) }).format(time.clock);
+      const parts = dateParts[style];
+      return dateFormat({ ...parts, ...(withTime && style !== "month" && style !== "year" ? timeOf(time.clock) : {}) }).format(time.clock);
     },
 
     /** Writes a tick of an axis with times. Empty if it would only repeat the one before. */
@@ -175,13 +200,54 @@ export function createFormat(spec: FormatSpec = {}, language = browserLanguage()
 export const nullLabel = "NULL";
 const emptyLabel = "(empty)";
 
+/** Whether different dates would have the same name, because only their month or their year is written. */
+export function areDatesTooShort(texts: readonly (string | null)[], type: string, { dates }: Format): boolean {
+  if (!isTemporal(type) || (dates !== "month" && dates !== "year")) {
+    return false;
+  }
+  const known = new Map<string, string>();
+  return texts.some((text) => {
+    const start = text?.slice(0, dates === "month" ? 7 : 4);
+    if (text === null || start === undefined) {
+      return false;
+    }
+    const first = known.get(start) ?? text;
+    known.set(start, first);
+    return first !== text;
+  });
+}
+
+/** Names for dates and times, never the same for two different ones. */
+function dateLabels(texts: readonly string[], type: string, format: Format): string[] {
+  const withTime = !areDays(texts, type);
+  const style = areDatesTooShort(texts, type, format) ? "auto" : format.dates;
+  let labels = texts.map((text) => format.date(text, withTime, style));
+  // A clock shows one hour twice when daylight saving time ends. Then the offset tells them apart.
+  // Times that differ by less than a millisecond need all of their text.
+  for (const longer of [(text: string, label: string) => `${label} (${/[+-][\d:]+$/.exec(text)?.[0] ?? ""})`, (text: string) => text]) {
+    const first = new Map<string, string>();
+    const shared = new Set<string>();
+    for (const [index, label] of labels.entries()) {
+      const text = texts[index] ?? "";
+      if ((first.get(label) ?? text) !== text) {
+        shared.add(label);
+      }
+      first.set(label, first.get(label) ?? text);
+    }
+    if (shared.size === 0) {
+      break;
+    }
+    labels = labels.map((label, index) => (shared.has(label) ? longer(texts[index] ?? "", label) : label));
+  }
+  return labels;
+}
+
 /**
  * The names of categories, one for each text. One without a value differs from an empty text.
  * Numbers stay as they are, because they are names here, such as years.
  */
 export function categoryLabels(texts: readonly (string | null)[], type: string, format: Format): string[] {
-  const temporal = isTemporal(type);
-  const withTime = temporal && !areDays(texts, type);
+  const dates = isTemporal(type) ? dateLabels(texts.filter((text) => text !== null), type, format).values() : undefined;
   return texts.map((text) => {
     if (text === null) {
       return nullLabel;
@@ -189,8 +255,8 @@ export function categoryLabels(texts: readonly (string | null)[], type: string, 
     if (text === "") {
       return emptyLabel;
     }
-    if (temporal) {
-      return format.date(text, withTime);
+    if (dates !== undefined) {
+      return dates.next().value ?? text;
     }
     if (type === "boolean") {
       return text === "t" ? "true" : text === "f" ? "false" : text;

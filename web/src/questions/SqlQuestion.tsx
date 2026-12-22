@@ -154,7 +154,7 @@ export function SqlQuestion({ connections, question, connectionId, continues = n
   const planOutdated = plan && outdatedBy(plan.about, asking);
 
   const result = resultOf(execution);
-  const suggestion = result && suggestChart(result.columns);
+  const suggestion = useMemo(() => result && suggestChart(result), [result]);
 
   /** Calls `action` if the connection can be used. */
   const onConnection = (action: () => void) => {

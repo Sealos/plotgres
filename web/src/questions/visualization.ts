@@ -1,8 +1,8 @@
 import type { Visualization, VisualizationType } from "../api/types";
-import type { ColorSlot } from "../charts/colors";
+import { type ColorSlot, colorSlots } from "../charts/colors";
 import { combineOf, defaultCombine } from "../charts/decimal";
-import type { ChartSpec } from "../charts/model";
-import { isNumeric, isTemporal, type ResultColumn } from "../results/resultSet";
+import { canCombine, type ChartSpec, hasOneSeries } from "../charts/model";
+import { isNumeric, isTemporal, type ResultColumn, type ResultSet, type Value } from "../results/resultSet";
 
 /** A chart that can be saved: its columns are names, never positions. */
 export interface NamedChartSpec extends ChartSpec {
@@ -87,8 +87,14 @@ type Type = ChartSpec["type"];
 export const canStack = (type: Type) => type === "area" || type === "bar";
 export const hasAxes = (type: Type) => type === "line" || type === "scatter" || canStack(type);
 export const canGroup = (type: Type) => type === "pivot" || hasAxes(type);
-/** Whether several rows can end up in one place. */
-export const canCombine = ({ type, group }: ChartSpec) => type === "pivot" || (hasAxes(type) && type !== "scatter" && group !== undefined);
+
+/** The chart without the values that it does not show. Nobody would know why they matter if the query loses them. */
+export function withoutHidden(spec: NamedChartSpec): NamedChartSpec {
+  const series = hasOneSeries(spec) ? spec.series.slice(0, 1) : spec.series;
+  const { compare, ...others } = spec;
+  // Compared with itself, a number never changes.
+  return { ...others, ...(compare === undefined || compare === series[0]?.column ? {} : { compare }), series };
+}
 
 /** The opposite. Leaves out what a chart of this type has no use for. */
 export function toVisualization(spec: NamedChartSpec | undefined, before: Visualization): Visualization {
@@ -97,12 +103,13 @@ export function toVisualization(spec: NamedChartSpec | undefined, before: Visual
     return { ...tableVisualization, show_legend, show_labels };
   }
   const { type, x, format = {} } = spec;
+  const { series, compare } = withoutHidden(spec);
   const axes = hasAxes(type);
   return {
     type,
     x_column: type === "kpi" || x === "" ? null : x,
     group_column: canGroup(type) ? (spec.group ?? null) : null,
-    compare_column: type === "kpi" ? (spec.compare ?? null) : null,
+    compare_column: type === "kpi" ? (compare ?? null) : null,
     combine: canCombine(spec) ? combineOf(spec) : defaultCombine(type),
     stacked: spec.stacked === true && canStack(type),
     show_legend: spec.legend !== false,
@@ -117,7 +124,7 @@ export function toVisualization(spec: NamedChartSpec | undefined, before: Visual
     number_prefix: format.prefix ?? "",
     number_suffix: format.suffix ?? "",
     date_style: format.dates ?? "auto",
-    series: spec.series.map(({ column, label = "", color = null }) => ({ column, label, color })),
+    series: series.map(({ column, label = "", color = null }) => ({ column, label, color })),
   };
 }
 
@@ -129,10 +136,26 @@ export function namedColumns(columns: readonly ResultColumn[]): readonly ResultC
 const isIdentifier = (name: string) => /(^|_)id$/i.test(name);
 
 /**
+ * Whether rows share a place on the axis that `group` tells apart. More groups than colours would
+ * hide the small ones, and a name for each row is no group.
+ */
+function areGroups(result: ResultSet, x: ResultColumn, group: ResultColumn): boolean {
+  const [xColumn, groupColumn] = [result.columns.indexOf(x), result.columns.indexOf(group)];
+  const places = new Set<Value>();
+  const groups = new Set<Value>();
+  for (let row = 0; row < result.rowCount && groups.size <= colorSlots.length; row++) {
+    places.add(result.value(row, xColumn));
+    groups.add(result.value(row, groupColumn));
+  }
+  return groups.size <= colorSlots.length && places.size < result.rowCount;
+}
+
+/**
  * A chart to start from: numbers over time as lines, over anything else as bars, and a number
  * alone as a card. Undefined if the result has no numbers to draw.
  */
-export function suggestChart(columns: readonly ResultColumn[]): NamedChartSpec | undefined {
+export function suggestChart(result: ResultSet): NamedChartSpec | undefined {
+  const { columns } = result;
   const named = namedColumns(columns);
   const numeric = named.filter(({ type }) => isNumeric(type));
   const x = named.find(({ type }) => isTemporal(type)) ?? named.find(({ type }) => !isNumeric(type)) ?? numeric[0];
@@ -148,7 +171,7 @@ export function suggestChart(columns: readonly ResultColumn[]): NamedChartSpec |
   }
   // One number for two things is most likely one for each pair of them, as GROUP BY makes it.
   const [group, ...more] = named.filter((column) => column !== x && !isNumeric(column.type));
-  const isGrouped = group !== undefined && more.length === 0 && columns.length === 3 && !isTemporal(group.type);
+  const isGrouped = group !== undefined && more.length === 0 && columns.length === 3 && !isTemporal(group.type) && areGroups(result, x, group);
   return {
     type: isTemporal(x.type) ? "line" : "bar",
     x: x.name,

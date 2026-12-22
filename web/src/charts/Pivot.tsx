@@ -2,6 +2,7 @@ import { memo, useMemo, useState } from "react";
 
 import type { Value } from "../results/resultSet";
 import { Button, cx } from "../ui";
+import { nullLabel } from "./format";
 import type { PivotTable } from "./model";
 import styles from "./Pivot.module.css";
 
@@ -32,7 +33,7 @@ export const Pivot = memo(function Pivot({ chart, label }: { chart: PivotTable; 
   const names = values.length > 1 || columnLabel === undefined;
   const lines = (columnLabel === undefined ? 0 : 1) + (names ? 1 : 0);
   const write = (value: Value | undefined) =>
-    value === undefined ? null : value === null ? <span className={styles.null}>NULL</span> : format.number(value);
+    value === undefined ? null : value === null ? <span className={styles.null}>{nullLabel}</span> : format.number(value);
   const totalOfRow = totals !== undefined && columnLabel !== undefined;
 
   return (

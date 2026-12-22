@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { assignColors, type ColorSlot, colorSlots, alike } from "./colors";
-import { canonical, combineValues, compareNumbers, difference } from "./decimal";
-import { createFormat, type FormatSpec } from "./format";
+import { averageDigits, canonical, combineValues, compareNumbers, difference, rounded, shareOf } from "./decimal";
+import { categoryLabels, createFormat, type FormatSpec } from "./format";
 
 describe("combined values", () => {
   it("are exact, also beyond the numbers of JavaScript", () => {
@@ -20,9 +20,19 @@ describe("combined values", () => {
     expect(combineValues([null, null], "sum")).toBeNull();
   });
 
-  it("round averages away from zero", () => {
-    expect(combineValues(["1", "1", "2"], "average")).toBe("1.3333");
-    expect(combineValues(["-1", "-1", "-3"], "average")).toBe("-1.6667");
+  it("round averages only once, when they are written", () => {
+    const write = (values: string[], spec: FormatSpec = {}) => createFormat(spec, "en", averageDigits).number(combineValues(values, "average") ?? "");
+    expect(write(["1", "1", "2"])).toBe("1.3333");
+    expect(write(["-1", "-1", "-3"])).toBe("-1.6667");
+    expect(write(["1", "2"])).toBe("1.5");
+    // 0.004975 is 0.0050 with four digits, and that would be 0.01.
+    const low = ["1", ...Array.from({ length: 200 }, () => "0")];
+    expect(write(low, { decimals: 2 })).toBe("0.00");
+    expect(write(low, { decimals: 10 })).toBe("0.0049751244");
+    expect(write(low, { numbers: "percent", decimals: 4 })).toBe("0.4975%");
+    // Exactly a half goes away from zero.
+    expect(write(["0.01", "0"], { decimals: 2 })).toBe("0.01");
+    expect(createFormat({}, "en", 25).number("0.123456789012345678901234567890")).toBe("0.1234567890123456789012346");
   });
 
   it("know NaN and Infinity", () => {
@@ -49,6 +59,23 @@ describe("numbers", () => {
     expect(write("2026")).toBe("2,026");
     expect(write("NaN", { prefix: "€" })).toBe("NaN");
     expect(write(`0.${"1".repeat(30)}`)).toBe(`0.${"1".repeat(30)}`);
+  });
+
+  it("are never infinite or zero because they are too large or too small for JavaScript", () => {
+    const large = combineValues(["1e308", "1e308"], "sum") ?? "";
+    const digits = `2${"0".repeat(308)}`;
+    expect(write(large)).toBe(digits);
+    expect(write(large, { numbers: "compact", prefix: "€" })).toBe(`€${digits}`);
+    expect(write(`-${large}.55`, { decimals: 1 })).toBe(`-${digits}.6`);
+    expect(write(large, { numbers: "percent" })).toBe(`${digits}00%`);
+    expect(write("1e-400", { numbers: "compact" })).toBe(`0.${"0".repeat(399)}1`);
+    expect(write("0e-400", { numbers: "compact" })).toBe("0");
+  });
+
+  it("are rounded and divided exactly", () => {
+    expect([rounded("-0.05", 1), rounded("0.04", 1), rounded("7", 2), rounded("0.5", 0, 2), rounded("0.12345", 1, 2)]).toEqual(["-0.1", "0.0", "7.00", "50", "12.3"]);
+    expect(Number(shareOf("1e308", "-2e308"))).toBe(0.5);
+    expect(shareOf("1", "0")).toBeUndefined();
   });
 
   it("follow the settings", () => {
@@ -79,6 +106,16 @@ describe("dates", () => {
     expect(write("infinity", "long")).toBe("infinity");
     expect(write("0044-03-15 BC", "long")).toBe("0044-03-15 BC");
     expect(write("2026-01-31 23:30:00.123456+02", "iso", "en-GB", true)).toBe("2026-01-31 23:30:00.123456+02");
+  });
+
+  it("never have the same name for two different values", () => {
+    const names = (texts: (string | null)[], dates: FormatSpec["dates"] = "auto", type = "timestamp with time zone") => categoryLabels(texts, type, createFormat({ dates }, "en-GB"));
+    // Clocks show this hour twice.
+    expect(names(["2026-10-25 02:30:00+02", "2026-10-25 02:30:00+01", null, "2026-10-25 03:30:00+01"])).toEqual(["25 Oct 2026, 02:30 (+02)", "25 Oct 2026, 02:30 (+01)", "NULL", "25 Oct 2026, 03:30"]);
+    expect(names(["2026-01-01 10:00:00.0001", "2026-01-01 10:00:00.0002"], "auto", "timestamp without time zone")).toEqual(["2026-01-01 10:00:00.0001", "2026-01-01 10:00:00.0002"]);
+    expect(names(["2026-01-01", "2026-01-02"], "month", "date")).toEqual(["1 Jan 2026", "2 Jan 2026"]);
+    expect(names(["2026-01-01", "2026-02-01"], "year", "date")).toEqual(["1 Jan 2026", "1 Feb 2026"]);
+    expect(names(["2026-01-01", "2026-02-01", "2026-01-01"], "month", "date")).toEqual(["Jan 2026", "Feb 2026", "Jan 2026"]);
   });
 
   it("have ticks that say what is new", () => {

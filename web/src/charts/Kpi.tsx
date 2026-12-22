@@ -1,12 +1,12 @@
 import type { Value } from "../results/resultSet";
-import { compareNumbers, difference } from "./decimal";
-import { browserLanguage, type Format } from "./format";
+import { compareNumbers, difference, shareOf } from "./decimal";
+import { browserLanguage, type Format, nullLabel } from "./format";
 import styles from "./Kpi.module.css";
 import type { KpiCard } from "./model";
 
 /** A single number, as large as its place allows. */
 export function Kpi({ chart: { value, label, compare, format } }: { chart: KpiCard }) {
-  const text = value === null ? "NULL" : format.number(value);
+  const text = value === null ? nullLabel : format.number(value);
   // Digits are less than 0.68 as wide as high. A short number is limited by the height instead.
   const width = 100 / (Math.max(text.length, 6) * 0.68);
   return (
@@ -27,10 +27,11 @@ export function Kpi({ chart: { value, label, compare, format } }: { chart: KpiCa
 function Comparison({ value, before, label, format }: { value: Value; before: Value; label: string; format: Format }) {
   const change = value === null || before === null ? undefined : difference(value, before);
   if (change === undefined || before === null) {
-    return <p className={styles.comparison}>{label}: {before === null ? "NULL" : format.number(before)}</p>;
+    return <p className={styles.comparison}>{label}: {before === null ? nullLabel : format.number(before)}</p>;
   }
   const direction = compareNumbers(change, "0");
-  const share = Number(change) / Math.abs(Number(before));
+  // Exact, because the numbers can be larger than those of JavaScript.
+  const share = shareOf(change, before);
   const percent = new Intl.NumberFormat(browserLanguage(), { style: "percent", maximumFractionDigits: 1, signDisplay: "exceptZero" });
   return (
     <p className={styles.comparison}>
@@ -38,7 +39,7 @@ function Comparison({ value, before, label, format }: { value: Value; before: Va
         <span aria-hidden="true">{direction > 0 ? "▲" : direction < 0 ? "▼" : "="}</span>{" "}
         {direction > 0 ? "+" : ""}
         {format.number(change)}
-        {Number.isFinite(share) && ` (${percent.format(share)})`}
+        {share !== undefined && Number.isFinite(Number(share)) && ` (${percent.format(share as Intl.StringNumericLiteral)})`}
       </span>{" "}
       from {format.number(before)}, {label}
     </p>
