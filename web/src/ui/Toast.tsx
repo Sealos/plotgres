@@ -12,12 +12,27 @@ const duration = 6000;
 /** How long the regions must stay in place before a screen reader notices changes. */
 const settling = 100;
 
+/** Counts down each time it is started, until it is stopped, and goes on from there the next time. */
+function createCountdown(left: number) {
+  return (onEnd: () => void) => {
+    const startedAt = performance.now();
+    const timer = window.setTimeout(onEnd, left);
+    return () => {
+      window.clearTimeout(timer);
+      left -= performance.now() - startedAt;
+    };
+  };
+}
+
 interface Toast {
   id: number;
+  /** Belongs to the toast, because its element is a new one each time a dialog opens or closes. */
+  countDown: ReturnType<typeof createCountdown>;
   tone: "success" | "error";
   message: string;
 }
 
+/** Its toasts go away with it, and what still wants to show one then is ignored. */
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<readonly Toast[]>([]);
   // The latest toasts only, so that dismissing one does not repeat another.
@@ -50,7 +65,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   const show = useCallback<ShowToast>((tone, message) => {
     nextId.current += 1;
-    const toast = { id: nextId.current, tone, message };
+    const toast = { id: nextId.current, countDown: createCountdown(duration), tone, message };
     setToasts((current) => [...current, toast]);
     setWaiting((current) => [...current, toast]);
   }, []);
@@ -106,36 +121,20 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 }
 
 function ToastMessage({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number) => void }) {
-  const { id, tone, message } = toast;
-  const [held, setHeld] = useState(false);
+  const { id, countDown, tone, message } = toast;
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const stays = tone === "error" || hovered || focused;
 
-  useEffect(() => {
-    if (tone === "error" || held) {
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      onDismiss(id);
-    }, duration);
-    return () => {
-      window.clearTimeout(timer);
-    };
-  }, [id, tone, held, onDismiss]);
+  useEffect(() => (stays ? undefined : countDown(() => { onDismiss(id); })), [id, countDown, stays, onDismiss]);
 
   return (
     <div
       className={cx(styles.toast, styles[tone])}
-      onPointerEnter={() => {
-        setHeld(true);
-      }}
-      onPointerLeave={() => {
-        setHeld(false);
-      }}
-      onFocus={() => {
-        setHeld(true);
-      }}
-      onBlur={() => {
-        setHeld(false);
-      }}
+      onPointerEnter={() => { setHovered(true); }}
+      onPointerLeave={() => { setHovered(false); }}
+      onFocus={() => { setFocused(true); }}
+      onBlur={() => { setFocused(false); }}
     >
       <Icon name={tone === "success" ? "check" : "error"} />
       <p>{message}</p>

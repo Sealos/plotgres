@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { sample } from "../environment.ts";
 import { expect, screenshot, test } from "../fixtures.ts";
@@ -38,6 +38,35 @@ test("an error points to its place in the SQL", async ({ page, library }) => {
   await page.keyboard.insertText("orders");
   await page.keyboard.press("ControlOrMeta+Enter");
   await expect(page.getByText(/^20,000 rows in/)).toBeVisible();
+});
+
+test("the message after saving covers neither the chart nor the buttons, and goes away", async ({ page, library }) => {
+  const question = await library.question(await library.connection(), "select 'n' || n as name, n from generate_series(1, 5) as n", chart("bar", "name", "n"));
+  await page.goto(`/questions/${question.id}`);
+  const drawing = page.getByRole("img", { name: /^Bar chart/ });
+  await expect(drawing).toBeVisible();
+  await editorOf(page).click();
+  await page.keyboard.press("ControlOrMeta+End");
+  await page.keyboard.insertText(" -- all");
+  const save = page.getByRole("button", { name: "Save", exact: true });
+  await save.click();
+  const message = page.getByRole("button", { name: "Dismiss" });
+  await expect(message).toBeVisible();
+  await expect(page.getByText(`${question.name} was saved.`).first()).toBeVisible();
+  const boxOf = async (target: Locator) => {
+    const box = await target.boundingBox();
+    if (box === null) {
+      throw new Error("It is not on the screen");
+    }
+    return box;
+  };
+  const covering = await boxOf(message);
+  expect(covering.y + covering.height).toBeLessThan((await boxOf(drawing)).y);
+  expect(covering.x + covering.width).toBeLessThan((await boxOf(save)).x);
+  // Opening a dialog gives it no more time.
+  await page.getByRole("button", { name: "Your recent queries" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(message).toBeHidden({ timeout: 6500 });
 });
 
 test("cancelling a query stops it in PostgreSQL", async ({ page, library }) => {
