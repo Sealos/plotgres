@@ -13,10 +13,12 @@ cd "$(dirname "$0")/.."
 : "${DOCKER_PREFIX:?}" "${E2E_PORT:?}" "${E2E_DB_PORT:?}" "${E2E_URL:?}"
 project=$DOCKER_PREFIX-e2e
 # Held while the environment exists, so that a second copy cannot take it over.
-lock=${TMPDIR:-/tmp}/$project.lock
+# Not in TMPDIR, which can differ between two copies that use the same Docker.
+lock=/tmp/$project.lock
 vite=
 
-compose() { docker compose --project-name "$project" --file compose.e2e.yaml "$@"; }
+# Without the file .env, which Compose would read but this script does not.
+compose() { docker compose --env-file /dev/null --project-name "$project" --file compose.e2e.yaml "$@"; }
 
 cleanup() {
   # A second Ctrl-C must not leave half of it behind. Docker does not inherit
@@ -35,10 +37,30 @@ if [[ ${1:-} == --down ]]; then
   exit
 fi
 
-if ! mkdir "$lock" 2>/dev/null; then
+already_exists() {
   echo "$project already exists. If it is not running any more, remove it with: make e2e-down DOCKER_PREFIX=$DOCKER_PREFIX" >&2
   exit 1
-fi
+}
+
+in_docker() {
+  local filter=label=com.docker.compose.project=$project
+  docker container ls --all --quiet --filter "$filter" &&
+    docker network ls --quiet --filter "$filter" &&
+    docker volume ls --quiet --filter "$filter"
+}
+
+fail() { # fail MESSAGE [SERVICE]: also prints the end of the log
+  echo "$1" >&2
+  compose logs --tail 50 ${2:+"$2"} >&2
+  exit 1
+}
+
+mkdir "$lock" 2>/dev/null || already_exists
+# Whatever Docker already has belongs to another copy, so only the lock is removed.
+trap 'rmdir "$lock"' EXIT
+existing=$(in_docker)
+if [[ -n $existing ]]; then already_exists; fi
+
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM HUP
@@ -49,22 +71,18 @@ SAMPLE_TLS_PEM=$(openssl req -x509 -newkey rsa:2048 -nodes -days 7 -subj /CN=pos
 export SAMPLE_TLS_PEM
 
 if [[ -z ${E2E_IMAGE:-} ]]; then compose build server; fi
-if ! compose up --detach --wait --no-build --quiet-pull; then
-  compose logs --tail 50 >&2
-  exit 1
-fi
+compose up --detach --wait --no-build --quiet-pull || fail "The containers did not start:"
 
-# The token is logged when the migrations are done.
+# The token is logged shortly before the server is ready to use it.
 for _ in $(seq 240); do
   token=$(compose logs --no-log-prefix server | sed -n 's/.*"setup_token":"\([^"]*\)".*/\1/p')
   if [[ -n $token ]]; then break; fi
   sleep 0.25
 done
-if [[ -z $token ]]; then
-  echo "The server did not log a setup token:" >&2
-  compose logs --tail 50 server >&2
-  exit 1
-fi
+if [[ -z $token ]]; then fail "The server did not log a setup token:" server; fi
+# Also tries again after 503, the answer while it is starting.
+curl --silent --fail --output /dev/null --max-time 5 --retry 60 --retry-delay 1 --retry-connrefused \
+  "http://localhost:$E2E_PORT/readyz" || fail "The server did not become ready:" server
 
 if [[ -n ${E2E_DEV:-} ]]; then
   if curl --silent --output /dev/null "$E2E_URL"; then
@@ -77,7 +95,7 @@ if [[ -n ${E2E_DEV:-} ]]; then
   kill -0 "$vite"
 fi
 
-SETUP_TOKEN=$token node e2e/provision.ts
+SETUP_TOKEN=$token node e2e/provision.ts || fail "The accounts were not created. The end of the server log:" server
 
 if (($# > 0)); then
   "$@"
