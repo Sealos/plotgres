@@ -27,6 +27,8 @@ func TestRandomDefinitions(t *testing.T) {
 		`"My.Types"."Mo""od"`, `"My.Types"."Mo""od"[]`, `"My.Types"."enum domain"`, `"My.Types"."nested domain"`, `"My.Types"."enum domain"[]`,
 		`"My.Types".citext`, `"My.Types"."int domain"`, `"My.Types"."int domain"[]`, `"My.Types"."array domain"`, `"My.Types"."range domain"`,
 		`"My.Types"."time domain"`, `"My.Types"."json domain"`, `"My.Types"."real range"`,
+		`"My.Types"."small int"`, `"My.Types"."small int"[]`, `"My.Types"."list of ints"`, `"My.Types"."small real"`, `"My.Types"."small real"[]`,
+		`"My.Types"."start"`, `"My.Types"."network"[]`, `"My.Types"."enum list"`, `"My.Types"."code"`, `"My.Types"."code"[]`, `"My.Types"."stay"`, "bpchar",
 	}
 	var setup strings.Builder
 	setup.WriteString(`
@@ -38,6 +40,12 @@ func TestRandomDefinitions(t *testing.T) {
 		CREATE DOMAIN "My.Types"."int domain" AS integer; CREATE DOMAIN "My.Types"."array domain" AS text[];
 		CREATE DOMAIN "My.Types"."range domain" AS daterange; CREATE DOMAIN "My.Types"."time domain" AS timestamptz(3);
 		CREATE DOMAIN "My.Types"."json domain" AS jsonb; CREATE TYPE "My.Types"."real range" AS RANGE (subtype = float8);
+		-- Domains over domains.
+		CREATE DOMAIN "My.Types"."small int" AS "My.Types"."int domain"; CREATE DOMAIN "My.Types"."list of ints" AS "My.Types"."small int"[];
+		CREATE DOMAIN "My.Types"."any real" AS real; CREATE DOMAIN "My.Types"."small real" AS "My.Types"."any real";
+		CREATE DOMAIN "My.Types"."start" AS "My.Types"."time domain"; CREATE DOMAIN "My.Types"."network" AS cidr;
+		CREATE DOMAIN "My.Types"."enum list" AS "My.Types"."nested domain"[]; CREATE DOMAIN "My.Types"."any code" AS varchar(9);
+		CREATE DOMAIN "My.Types"."code" AS "My.Types"."any code"; CREATE DOMAIN "My.Types"."stay" AS "My.Types"."range domain";
 		SET search_path = public, "My.Types";`)
 	names := []string{"order", "Column", "a.b", `q"q`, "it's", "{{p}}", "$1", `b\s`, "naïve", "名前", "user", "n", "--"}
 	tables := []string{`"O'Neil's {{schema}}"."Fact.s"`, `public."select"`, "public.plain"}
@@ -121,6 +129,9 @@ func fill(t *testing.T, r *rand.Rand, conn *pgx.Conn, c *catalog.Catalog) {
 func randomValue(r *rand.Rand, t valueType) string {
 	switch t.category { //nolint:exhaustive // The default covers the others.
 	case catalog.CategoryNumber:
+		if t.name == typeReal || t.name == typeDouble {
+			return pick(r, []string{"0", "0.1", "-1", "7.5"})
+		}
 		return pick(r, []string{"0", "1", "2", "-1", "7", "100"})
 	case catalog.CategoryBoolean:
 		return pick(r, []string{"true", "false"})

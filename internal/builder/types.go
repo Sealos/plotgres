@@ -3,7 +3,6 @@ package builder
 import (
 	"regexp"
 	"slices"
-	"strings"
 
 	"github.com/Sealos/plotgres/internal/catalog"
 )
@@ -12,11 +11,13 @@ import (
 type valueType struct {
 	category catalog.Category
 	// name has no modifiers, for example "character varying". It is that of the type
-	// under a domain, unless that is a domain too.
-	name    string
-	element catalog.Category
-	values  []string
-	domain  bool
+	// under all domains.
+	name string
+	// Of what an array or range contains, also under all domains.
+	element     catalog.Category
+	elementName string
+	values      []string
+	domain      bool
 }
 
 // Names of types that need special treatment.
@@ -26,6 +27,7 @@ const (
 	typeNumeric     = "numeric"
 	typeText        = "text"
 	typeVarchar     = "character varying"
+	typeCharacter   = "character"
 	typeTimestamptz = "timestamp with time zone"
 	typeTimetz      = "time with time zone"
 )
@@ -37,16 +39,20 @@ func columnType(c *catalog.Catalog, column catalog.Column) valueType {
 	if !ok {
 		return valueType{category: catalog.CategoryOther}
 	}
-	name := column.Type
+	name := typeModifiers.ReplaceAllString(column.Type, "")
 	if t.Base != "" {
-		name = t.Base
+		name = t.Innermost
+	}
+	if name == "bpchar" {
+		name = typeCharacter // PostgreSQL writes it like this without a length.
 	}
 	return valueType{
-		category: t.Category,
-		name:     typeModifiers.ReplaceAllString(name, ""),
-		element:  t.Element,
-		values:   t.Values,
-		domain:   t.Base != "",
+		category:    t.Category,
+		name:        name,
+		element:     t.Element,
+		elementName: t.ElementType,
+		values:      t.Values,
+		domain:      t.Base != "",
 	}
 }
 
@@ -82,7 +88,7 @@ func (t valueType) elementType() (valueType, bool) {
 		element, ok := rangeElements[t.name]
 		return element, ok
 	}
-	element := valueType{category: t.element, name: strings.TrimSuffix(t.name, "[]"), values: t.values}
+	element := valueType{category: t.element, name: t.elementName, values: t.values}
 	switch element.category { //nolint:exhaustive // The default covers the others.
 	case catalog.CategoryNumber, catalog.CategoryText, catalog.CategoryBoolean, catalog.CategoryDate,
 		catalog.CategoryUUID, catalog.CategoryEnum, catalog.CategoryNetwork, catalog.CategoryTime:

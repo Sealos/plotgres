@@ -37,7 +37,7 @@ func shop() *catalog.Catalog {
 	add("json", catalog.Type{Category: catalog.CategoryJSON})
 	add("jsonb", catalog.Type{Category: catalog.CategoryJSONB})
 	add("point", catalog.Type{Category: catalog.CategoryOther})
-	add("text[]", catalog.Type{Category: catalog.CategoryArray, Element: catalog.CategoryText})
+	add("text[]", catalog.Type{Category: catalog.CategoryArray, Element: catalog.CategoryText, ElementType: "text"})
 	add("daterange", catalog.Type{Category: catalog.CategoryRange, Element: catalog.CategoryDate})
 	add("int4range", catalog.Type{Category: catalog.CategoryRange, Element: catalog.CategoryNumber})
 	add("shop.state", catalog.Type{Category: catalog.CategoryEnum, Values: []string{"new", "paid"}})

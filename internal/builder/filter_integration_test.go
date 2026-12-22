@@ -3,6 +3,7 @@
 package builder
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strconv"
@@ -306,6 +307,81 @@ func TestTypedFilters(t *testing.T) {
 		}
 		check(Filter{Field: test.field, Operator: test.operator, Operands: operands}, test.parameter, test.want)
 	}
+}
+
+// TestNestedDomains has domains over domains and arrays of domains, which work like the
+// types under them.
+func TestNestedDomains(t *testing.T) {
+	t.Parallel()
+	conn, c := database(t, `
+		CREATE DOMAIN int1 AS integer; CREATE DOMAIN int2x AS int1 CHECK (VALUE > 0); CREATE DOMAIN ints AS int2x[];
+		CREATE DOMAIN real1 AS real; CREATE DOMAIN real2 AS real1; CREATE DOMAIN at1 AS timestamptz; CREATE DOMAIN at2 AS at1;
+		CREATE DOMAIN plain1 AS timestamp; CREATE DOMAIN plain2 AS plain1; CREATE DOMAIN net1 AS cidr; CREATE DOMAIN net2 AS net1;
+		CREATE DOMAIN stay1 AS daterange; CREATE DOMAIN stay2 AS stay1; CREATE DOMAIN clock1 AS timetz; CREATE DOMAIN clock2 AS clock1;
+		CREATE TABLE facts (id text, int int2x, ints int2x[], list ints, real real2, reals real2[], at at2, plain plain2, net net2, nets net2[],
+			stay stay2, clock clock2, clocks clock2[]);
+		INSERT INTO facts VALUES
+			('a', 1, '{1,2}', '{1,2}', 0.1, '{0.1}', '2026-01-01T00:00Z', '2026-01-01', '10.0.0.0/8', '{10.0.0.0/8}', '[2026-01-01,2026-02-01)', '08:00Z', '{08:00Z}'),
+			('b', 2147483647, '{3}', '{3}', 16777216, '{2}', '2026-01-02T00:00Z', '2026-01-02', '::/0', '{}', 'empty', '09:00Z', '{}')`)
+	source := Source{"facts", "public", "facts"}
+	for _, test := range []struct {
+		column    string
+		operator  Operator
+		operand   string
+		parameter ParameterType // Or none, if a parameter cannot have this value.
+		want      string        // Or empty, if the value must be refused.
+	}{
+		{"int", Equals, "1", ParameterNumber, "a"},
+		{"int", Less, "1.5", "", "a"},
+		{"ints", Includes, "2", ParameterNumber, "a"},
+		{"ints", NotIncludes, "1.5", "", "a, b"},
+		{"list", Includes, "3", ParameterNumber, "b"},
+		{"list", NotIncludes, "1.5", "", "a, b"},
+		{"real", Equals, "0.1", ParameterNumber, "a"},
+		{"real", Equals, "1e39", ParameterNumber, ""},
+		{"reals", Includes, "0.1", ParameterNumber, "a"},
+		{"at", Less, "2026-01-01T12:00+01:00", ParameterTimestamp, "a"},
+		{"plain", Less, "2026-01-01T12:00", ParameterTimestamp, "a"},
+		{"plain", Less, "2026-01-01T12:00+01:00", ParameterTimestamp, ""},
+		{"net", Equals, "10.0.0.0/8", ParameterText, "a"},
+		{"net", Equals, "10.0.0.1/8", ParameterText, ""},
+		{"nets", Includes, "10.0.0.0/8", ParameterText, "a"},
+		{"nets", Includes, "10.0.0.1/8", ParameterText, ""},
+		{"stay", Includes, "2026-01-31", ParameterDate, "a"},
+		{"clock", Equals, "08:00+00", ParameterText, "a"},
+		{"clocks", Includes, "08:00+00", ParameterText, "a"},
+	} {
+		name := fmt.Sprintf("%s %s %s", test.column, test.operator, test.operand)
+		fixed := Filter{Field: field("facts", test.column), Operator: test.operator, Operands: []string{test.operand}}
+		d := Definition{Source: source, Columns: []Column{{Field: field("facts", "id")}}, Sorts: []Sort{{}}, Filters: []Filter{fixed}}
+		bound := d
+		bound.Filters = []Filter{{Field: fixed.Field, Operator: test.operator, Parameter: "p"}}
+		bound.Parameters = []Parameter{{"p", cmp.Or(test.parameter, ParameterNumber)}}
+		values := map[string]string{"p": test.operand}
+		if test.want == "" {
+			if _, err := Compile(c, d); err == nil {
+				t.Errorf("%s was accepted", name)
+			}
+		} else {
+			equal(t, name, flat(answer(t, conn, c, d, nil)), test.want)
+		}
+		if test.want == "" || test.parameter == "" {
+			if _, err := mustCompile(t, c, bound).Bind(values); err == nil {
+				t.Errorf("%s was accepted as a parameter", name)
+			}
+		} else {
+			equal(t, name+" as a parameter", flat(answer(t, conn, c, bound, values)), test.want)
+		}
+	}
+
+	// Results that do not fit the types of the columns.
+	month := Column{Field: field("facts", "at"), TimeBucket: Day}
+	d := Definition{Source: source, Sorts: []Sort{{}}, Columns: []Column{month, {Field: field("facts", "int"), Aggregate: Maximum, WindowFunction: Change}}}
+	exec(t, conn, "INSERT INTO facts (id, at, real) VALUES ('c', '2026-01-03T00:00Z', 1), ('d', '2026-01-03T00:00Z', 1); SET TimeZone = 'UTC'")
+	equal(t, "change", flat(answer(t, conn, c, d, nil)), "2026-01-01 00:00:00+00 NULL, 2026-01-02 00:00:00+00 2147483646, 2026-01-03 00:00:00+00 NULL")
+	d = Definition{Source: source, Columns: []Column{{Field: field("facts", "real"), Aggregate: Sum}},
+		Filters: []Filter{{Field: field("facts", "real"), Operator: GreaterOrEqual, Operands: []string{"1"}}}}
+	equal(t, "sum of reals", flat(answer(t, conn, c, d, nil)), "16777218")
 }
 
 // TestCompositeValues has a value that is neither IS NULL nor IS NOT NULL.
