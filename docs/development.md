@@ -59,6 +59,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/runs` | Running queries over HTTP, CSV export and the history |
 | `internal/audit` | Audit events: recording and listing them |
 | `internal/retention` | The job that deletes old records |
+| `internal/jobs` | Work on a schedule: when, as whom, retries and history |
 | `internal/store` | Metadata database: connection pool and migrations |
 | `internal/catalog` | What a connection's role can read: tables, columns, types, keys, the cache of it and its routes |
 | `internal/builder` | Turns the definition of a visual question into SQL |
@@ -125,6 +126,21 @@ server.Route{
 - Record what administrators would want to know later with `audit.Record`, in the transaction of the change. A new action needs a kind in `internal/audit/audit.go` and words in `web/src/activity/audit.ts`. Never give it the value of something that can be a secret.
 - A table that only grows needs a `retention.Rule`, see `cmd/plotgres/modules.go`.
 - Logs contain the route pattern, not the path, because paths can contain secrets such as share tokens. Do not log query strings, bodies, credentials, SQL or values. `TestSecretsStayOutOfLogsAndEvents` sends a marker through the main flows and looks for it: add new flows there.
+
+## Add a kind of job
+
+`internal/jobs` runs work on schedules. [ADR 11](adr/0011-scheduled-jobs.md) has the rules. There is no kind of job yet. To add one:
+
+1. Create a table for what the schedules are about, with `schedule_id uuid PRIMARY KEY REFERENCES plotgres.schedules ON DELETE CASCADE`.
+2. Implement `jobs.Kind`, and give it to `jobs.New` in `cmd/plotgres/modules.go`.
+3. Call `jobs.Create`, `jobs.Change` and `jobs.Delete` in the transaction that changes your table. They validate the schedule. Who may do it is up to you.
+
+- `Run` acts as `run.Owner`. Check with `internal/access` what that user may do now, as for a request. Do it in every run: it may have changed since the last one.
+- Send queries with `Background: true`, so that people go first.
+- Store results with `run.Save`. It refuses if another instance has the run by now, or if the owner changed. Keep its transaction short, because the run cannot be renewed meanwhile. A run can be repeated, so replace what an earlier one stored.
+- Return soon after the context ends. Set a time limit for everything that waits.
+- Return a `jobs.Failure` for what people should know, with `Final` if another attempt is useless. Its message is stored and shown, so it must not quote an error of PostgreSQL, which can contain SQL and values. Any error is also logged, so do not wrap such texts either.
+- Test it with several instances as in `internal/jobs/jobs_integration_test.go`. Tests let time go by with an `UPDATE` of `due_at` and `next_run_at`.
 
 ## Users and sessions
 
@@ -237,7 +253,9 @@ Never use `now()` or `random()` there. Changing existing data can break tests th
 - `make dev` serves a gallery of all components with test data at `/gallery`. Production builds do not contain it. `/status` shows whether the server is ready, without signing in. To check the compiled and compressed result under the real content security policy, run `pnpm build:gallery` in `web`, then build the binary with `go build -tags webapp ./cmd/plotgres` without another `make build`.
 - `AppShell` has two layouts: `page` for lists and forms, `workspace` for screens made of panes, which get the full height and width. Lists of things to open use `ListTable`, one line each.
 - Charts and the results table are large, so import `charts/Chart` freely, but load `results/ResultsTable` with `lazy`.
-- Values from a database are untrusted text. Never build HTML from them, and do not convert numbers: use PostgreSQL's text except to place a mark in a chart.
+- Values from a database are untrusted text. Never build HTML from them, and do not convert numbers: use PostgreSQL's text except to place a mark in a chart. `charts/decimal.ts` adds them up exactly, and `charts/format.ts` writes them in the language of the browser.
+- Names decide the colours of a chart, see `charts/colors.ts`. Colours that look alike with colour vision deficiency are not given to neighbours, nor to any two of up to four series. Names that a filter leaves keep theirs all the same.
+- `charts/model.ts` decides what can be drawn. If a chart leaves out, combines or cannot place a value, it says so in a note.
 - One API client, created with `createApiClient`, reacts to an ended session. Requests outside it would miss that.
 - The content security policy forbids inline scripts and every other origin. Inline styles are allowed because the chart and editor libraries need them.
 - Production files are compressed during the build. The binary contains the web app only when compiled with `-tags webapp`, so Go tests do not need a web build.
@@ -256,7 +274,9 @@ CI looks for known vulnerabilities in the Go code, in the packages of `web`, `we
 
 An advisory can appear at any time, so a pull request fails only for what reaches users and can be repaired. A development tool sees only our own files, and waiting a few days for its update is safe. The weekly run (`scan.yml`) looks at `master` and at the newest published image. It blocks nothing, and GitHub tells the person who last changed its schedule when it fails. Pushes and releases are not scanned, because an advisory must not stop the publication of a version, which may itself be the fix.
 
-If a pull request fails, update the package, in the same pull request or in one of its own. If a package that you do not use directly holds back the update, add an override to `pnpm-workspace.yaml`. To accept a vulnerability that does not affect Plotgres, add its GHSA number to `audit.ignore` there and write down why.
+If a pull request fails, update the package, in the same pull request or in one of its own. If a package that you do not use directly holds back the update, add an override to `pnpm-workspace.yaml`. To accept a vulnerability that does not affect Plotgres, add it to `.github/scanner/accepted.txt` with a reason and a date. After that date it counts again.
+
+If a scan cannot run, a pull request only gets a warning, unless it changes the scanner or something that can break it.
 
 ## What CI runs
 
@@ -334,7 +354,7 @@ CI also writes the sizes of the images into the notes of the release. `scripts/p
 
 Published versions never change. GitHub locks the tag and the files of a release, though not its notes, and CI refuses to replace an image or chart that has a version number. To correct a release, publish the next one. Only `latest`, `edge` and tags such as `1.2` move, always forward. To pin an image for good, use its digest.
 
-CI publishes a version only if its tag points to a commit on `master`. Delete a tag that was refused: while it exists, older versions do not become `latest`.
+CI publishes a version only if its tag points to a commit on `master`.
 
 If a version has no images or no chart, start CI for its tag: `gh workflow run ci.yml --ref v1.2.3`.
 

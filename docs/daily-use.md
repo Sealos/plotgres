@@ -81,16 +81,48 @@ A result ends at 10,000 rows or 50 MB, unless an administrator changed the conne
 
 If a badge says "Rows of an earlier query" or "Rows of earlier values", you changed something after the last run. Run again.
 
-A chart can be a line, an area, bars, a pie or dots. You choose its axis and its values, and for areas and bars, whether they are stacked. To draw one line for each category, make a column for each:
+## Charts
+
+Open **Chart** above the result. Plotgres suggests one from the result: lines over time, bars over names, and a card for a number alone. You choose the type, the axis and the values beside it.
+
+| Type | What it shows |
+|---|---|
+| Line, area, bar | Values along an axis. Areas and bars can be stacked. Areas with values above and below zero are drawn as lines instead |
+| Pie | Parts of a whole. The seven largest and the sum of the others, if there are more than eight |
+| Scatter | A dot for each row, over numbers or dates |
+| KPI card | One number, from the first row. **Compare with** shows the change since another column |
+| Pivot table | The values of one column as rows, and those of another one as columns |
+
+**Show as table** below a chart shows the rows behind it, as PostgreSQL wrote them.
+
+### Group by a column
+
+**Group by** draws a line, or bars, for each value of a column. This query needs nothing else:
 
 ```sql
-SELECT date_trunc('month', ordered_at)::date AS month,
-  count(*) FILTER (WHERE country = 'Italy') AS italy,
-  count(*) FILTER (WHERE country = 'Spain') AS spain
-FROM orders GROUP BY month ORDER BY month
+SELECT date_trunc('month', ordered_at)::date AS month, country, count(*) AS orders
+FROM orders GROUP BY month, country ORDER BY month
 ```
 
-Grouping by a column, the legend and the labels cannot be changed yet.
+- **Several rows for the same place.** If two rows have the same month and the same country, a chart asks how to combine them: add them up, or take the average, the smallest or the largest. A pivot table adds them up unless you change that. A note below says how many values were combined.
+- **More than eight groups.** A stack shows the seven largest and adds up the others, so its height is right. If some of the others are below zero, those have a sum of their own. A scatter chart shows the others in grey. Other charts show the eight largest and say so.
+- **Colours belong to names.** The same name has the same colour after a refresh, and in most charts: if two names in a chart want the same colour, one of them gets another. For columns you can choose the colour yourself.
+- **The order** of names is that of the query. If the groups have them in different orders, dates and numbers go upwards, or downwards if the query has them so.
+- **A group without a row** leaves a gap in a line. It is not zero, because only the query knows that.
+
+### Totals and incomplete results
+
+Sums, averages and totals are exact, also for numbers with more digits than a browser can calculate with. The total of averages is the average of all rows. An average has up to four digits more than the values, unless you choose **Decimals**.
+
+If the result ended at a limit, a badge says so. Values that were combined can then be incomplete, and a pivot table has no totals. Group in the query to have fewer rows.
+
+### Settings
+
+What is needed rarely is folded away: the legend, values in the chart, names and colours, titles and ends of the axes, and how numbers and dates are written. Without a choice, numbers and dates follow the language of the browser, so two people can see the same chart written differently. The table always has the text of PostgreSQL.
+
+- **Short** writes 1,200,000 as 1.2M. **Percent** writes 0.5 as 50%. If your values are already percentages, write `%` into **After** instead.
+- **Lowest** and **Highest** fix the ends of the vertical axis. Bars and areas always include zero. A note says how many values are outside.
+- **Dates** can be written as months or years only. If different dates would then look the same, they are written in full, and a note says so.
 
 ## Export as CSV
 

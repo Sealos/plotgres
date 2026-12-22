@@ -1,4 +1,7 @@
 /* What the API sends and accepts. docs/api.md describes it. */
+import type { Combine } from "../charts/decimal";
+import type { DateStyle, NumberStyle } from "../charts/format";
+import type { ChartType } from "../charts/model";
 import type { SentDefinition } from "../builder/definition";
 import type { ParameterType } from "../sql/parameters";
 import type { Role } from "../shell/navigation";
@@ -101,15 +104,27 @@ export interface Parameter {
   required: boolean;
 }
 
-export type VisualizationType = "table" | "line" | "area" | "bar" | "pie" | "scatter";
+export type VisualizationType = "table" | ChartType;
 
 export interface Visualization {
   type: VisualizationType;
   x_column: string | null;
   group_column: string | null;
+  compare_column: string | null;
+  combine: Combine;
   stacked: boolean;
   show_legend: boolean;
   show_labels: boolean;
+  show_totals: boolean;
+  x_title: string;
+  y_title: string;
+  y_min: number | null;
+  y_max: number | null;
+  number_style: NumberStyle;
+  decimals: number | null;
+  number_prefix: string;
+  number_suffix: string;
+  date_style: DateStyle;
   series: readonly { column: string; label: string; color: number | null }[];
 }
 

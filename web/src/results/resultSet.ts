@@ -13,6 +13,8 @@ export interface ResultSet {
   readonly rowCount: number;
   /** The row or byte limit was reached, so rows are missing at the end. */
   readonly truncated: boolean;
+  /** More rows are on their way. */
+  readonly partial?: boolean;
   value(row: number, column: number): Value;
 }
 
@@ -48,12 +50,13 @@ export class ResultBuilder {
     }
   }
 
-  snapshot(truncated = false): ResultSet {
+  snapshot(truncated = false, partial = false): ResultSet {
     const rows = this.#rows;
     return {
       columns: this.#columns,
       rowCount: rows.length,
       truncated,
+      partial,
       value: (row, column) => rows[row]?.[column] ?? null,
     };
   }

@@ -1,5 +1,4 @@
-import type { PieChart } from "./model";
-import { percentage } from "./model";
+import { percentage, type PieChart, type Slice } from "./model";
 
 /* In pixels. ECharts draws the text at the edge, and a line from there to the slice. */
 export const labelFont = 12;
@@ -17,7 +16,7 @@ const smallestRadius = 56;
 export const pieShare = 0.78;
 
 /** Rather too much than too little, so that a name that is said to fit is never cut. */
-function textWidth(text: string): number {
+export function textWidth(text: string): number {
   let width = 0;
   for (const character of text) {
     if (character > "\u024f") {
@@ -33,11 +32,18 @@ function textWidth(text: string): number {
   return width;
 }
 
+/** What stands below the name of a slice. */
+export function sliceText({ value, text }: Slice, total: number, { labels, format }: PieChart): string {
+  const share = percentage(value, total, 1);
+  return labels ? `${format.number(text)} (${share})` : share;
+}
+
 /**
  * The radius of a pie that has the names of all its slices beside it, uncut, in a place of
  * this size. undefined if they do not fit: then a legend has to name them.
  */
-export function labelledRadius({ slices }: PieChart, width: number, height: number): number | undefined {
+export function labelledRadius(chart: PieChart, width: number, height: number): number | undefined {
+  const { slices } = chart;
   const total = slices.reduce((sum, { value }) => sum + value, 0);
   if (total === 0) {
     return undefined; // Nothing is drawn that could have a label.
@@ -45,8 +51,9 @@ export function labelledRadius({ slices }: PieChart, width: number, height: numb
   let widest = 0;
   let before = 0;
   const onSide = { left: 0, right: 0 };
-  for (const { label, value } of slices) {
-    widest = Math.max(widest, textWidth(label), textWidth(percentage(value, total, 1)));
+  for (const slice of slices) {
+    const { label, value } = slice;
+    widest = Math.max(widest, textWidth(label), textWidth(sliceText(slice, total, chart)));
     // They start at the top and follow each other clockwise.
     onSide[(before + value / 2) / total < 0.5 ? "right" : "left"] += 1;
     before += value;

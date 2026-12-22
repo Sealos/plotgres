@@ -32,6 +32,7 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `POST /api/dashboards/{id}/cards/{card_id}/run` | any | `view` |
 | `GET /api/executions` (one's own), `POST /api/executions/{id}/cancel` | any | |
 | `GET /api/executions/all` | administrator | |
+| `GET /api/schedules`, `PUT /api/schedules/{id}/owner`, `POST /api/schedules/{id}/resume`, `GET /api/schedule-runs` | administrator | |
 | `GET /api/audit-events` | administrator | |
 
 The header `Plotgres-User-Id` can name the user for whom a request is sent. If the session belongs to someone else, because all tabs of a browser share one, the answer is 409 `other_user` and nothing is done. The web app always sends it, except to sign in and to ask who is signed in.
@@ -68,6 +69,16 @@ A `PUT` replaces the whole resource. Questions and dashboards send back the `ver
 ## Schema
 
 `GET /api/connections/{id}/schema` describes the schemas, tables, columns and keys that the role of the connection can read. `internal/catalog/catalog.go` lists the fields. The first request reads them from the database, and later ones come from memory until `POST /api/connections/{id}/schema/refresh` reads them again. Both answer with the same body. Each instance has its own copy, so a refresh does not reach the others. Changed settings of the connection apply at once everywhere.
+
+## Visualizations
+
+The `visualization` of a question names columns of its result. Whether the result has them is only known after a run. What is left out is off, empty or the first of its choices.
+
+- `type` is `table`, `line`, `area`, `bar`, `pie`, `scatter`, `kpi` or `pivot`. A table has no columns. Every other type needs `series`, a list of `{"column", "label", "color"}`, and all but `kpi` need `x_column`.
+- `group_column` splits the values. `combine` says what becomes of several rows for one place: `none`, `sum`, `average`, `min` or `max`.
+- `compare_column` is for `kpi`, `show_totals` for `pivot`, and `stacked` for `area` and `bar`.
+- `x_title`, `y_title`, `y_min` and `y_max` belong to the axes, `show_legend` and `show_labels` to what is drawn.
+- `number_style` is `auto`, `plain`, `compact` or `percent`, with `decimals` from 0 to 10, `number_prefix` and `number_suffix`. `date_style` is `auto`, `iso`, `short`, `long`, `month` or `year`.
 
 ## Dashboards
 
@@ -196,6 +207,33 @@ Entries come newest first, at most 50 at a time, and fewer if they have more tha
 
 Old entries are deleted, see [Configuration](configuration.md#history-and-audit-log).
 
+## Schedules
+
+No feature uses schedules yet, so the lists are empty. [ADR 11](adr/0011-scheduled-jobs.md) describes how they work.
+
+`GET /api/schedules` has all of them, those that run next first:
+
+```json
+{
+  "id": "7c1d…", "kind": "example", "title": "Sales by month",
+  "owner": {"id": "5b1e…", "name": "Ada", "active": true},
+  "schedule": {"frequency": "weekly", "time": "08:30", "weekdays": [1, 5], "time_zone": "Europe/Rome"},
+  "next_run_at": "2026-02-02T07:30:00Z",
+  "paused": null,
+  "last_run": {
+    "id": "0f3c…", "status": "failed", "failures": 5, "error": "The connection is busy.",
+    "scheduled_for": "2026-01-30T07:30:00Z", "started_at": "2026-01-30T07:30:01Z", "ended_at": "2026-01-30T07:45:20Z"
+  }
+}
+```
+
+- `frequency` is `interval` with `interval_minutes` from 1 to 1440, `daily`, `weekly` with `weekdays` from 1 for Monday to 7 for Sunday, or `monthly` with `month_day`. All but the first have a `time` and a `time_zone`, which is a name from `pg_timezone_names`. `UTC+2` is refused, because PostgreSQL reads it as two hours behind UTC.
+- `paused` is null, or has `at` and a `reason` for people: Plotgres stopped five times in a row while the job ran. The schedule then stands still until someone changes it, gives it to another owner or sends `POST /api/schedules/{id}/resume`, which answers with 204, also if it is not paused.
+- If the owner is not `active`, the schedule stands still, and `next_run_at` can be in the past.
+- `last_run` is null before the first run, and once old runs are deleted. Its `error` is null while another attempt runs. Its `status` is `running`, `waiting` for another attempt, `succeeded`, `failed`, `canceled` because the owner was deactivated, or `replaced` because the next regular time came before it ended. `failures` counts the attempts that failed or were lost with their instance.
+- `PUT /api/schedules/{id}/owner` takes `{"owner_id"}` and answers with 204. Someone who is not active is refused with 422 `invalid_owner`, also if they are the owner already.
+- `GET /api/schedule-runs` has the runs, newest first and 50 at a time, with `next_before` as the history. It takes `schedule_id` and `status`.
+
 ## Audit events
 
 `GET /api/audit-events` answers with `events`, newest first and 50 at a time, and `next_before` as the history does.
@@ -213,7 +251,7 @@ Old entries are deleted, see [Configuration](configuration.md#history-and-audit-
 
 - `actor` is null if nobody was signed in. `target` is null if it is the actor, and also after a failed sign-in with an unknown email. The email itself is not recorded.
 - `connection` is the one that is involved if it is not the target, for example that of an exported question.
-- `changes` names the fields. The values are there only for `role`, `active`, `access` and `default_access`.
+- `changes` names the fields. The values are there only for `role`, `active`, `access`, `default_access` and the `owner` of a schedule.
 - Names are as they were at that time, and what they belong to can be gone.
 - `user_id` finds what a user did and what was done to them. `kind` is `sign_in`, `user`, `access`, `connection`, `export` or `deletion`. `from` and `to` are times such as `2026-01-31T00:00:00Z`, and `to` itself is not included.
 - `internal/audit/audit.go` lists the actions. A change that changes nothing has no event.
