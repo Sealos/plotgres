@@ -64,12 +64,12 @@ func TestPasswordIsBoundToEveryField(t *testing.T) {
 	encrypted := k.Encrypt(config.NewSecret([]byte("hunter2")), binding)
 	for i := range reflect.TypeFor[Binding]().NumField() {
 		changed := binding
-		switch field := reflect.ValueOf(&changed).Elem().Field(i); field.Kind() {
-		case reflect.String:
+		field := reflect.ValueOf(&changed).Elem().Field(i)
+		if field.Kind() == reflect.String {
 			field.SetString(field.String() + "x")
-		case reflect.Uint16:
+		} else if field.CanUint() {
 			field.SetUint(field.Uint() + 1)
-		default:
+		} else {
 			t.Fatalf("no test for a field of kind %s", field.Kind())
 		}
 		if _, err := k.Decrypt(encrypted, changed); !errors.Is(err, ErrDecrypt) {
@@ -174,7 +174,7 @@ func TestNothingPrintsSecrets(t *testing.T) {
 	slog.New(slog.NewTextHandler(&out, nil)).Info("x", "k", k, "p", password, "h", hidden)
 
 	for _, secret := range [][]byte{secretKey[:8], []byte("hunter2")} {
-		decimal := strings.Trim(fmt.Sprint(secret[:4]), "[]")
+		decimal := strings.Trim(fmt.Sprintf("%d", secret[:4]), "[]")
 		for _, form := range []string{string(secret), hex.EncodeToString(secret), decimal, base64.StdEncoding.EncodeToString(secret)[:8]} {
 			if strings.Contains(out.String(), form) {
 				t.Errorf("output contains %q", form)

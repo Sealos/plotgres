@@ -267,12 +267,12 @@ func TestEqualComparesEveryField(t *testing.T) {
 	}
 	for i := range reflect.TypeFor[Target]().NumField() {
 		changed := original
-		switch field := reflect.ValueOf(&changed).Elem().Field(i); field.Kind() {
-		case reflect.String:
+		field := reflect.ValueOf(&changed).Elem().Field(i)
+		if field.Kind() == reflect.String {
 			field.SetString(field.String() + "x")
-		case reflect.Uint16:
+		} else if field.CanUint() {
 			field.SetUint(field.Uint() + 1)
-		default:
+		} else {
 			changed.Password = config.NewSecret([]byte("other"))
 		}
 		if original.Equal(changed) {

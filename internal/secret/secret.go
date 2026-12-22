@@ -84,10 +84,8 @@ func keyID(key config.Secret) string {
 
 // Encrypt encrypts a password with the current key.
 func (k *Keyring) Encrypt(password config.Secret, binding Binding) Encrypted {
-	return Encrypted{
-		KeyID:      k.currentID,
-		Ciphertext: k.aead(k.currentID).Seal(nil, nil, password.Reveal(), binding.encode()),
-	}
+	ciphertext := k.aead(k.currentID).Seal(nil, nil, password.Reveal(), binding.encode()) //nolint:gosec // It makes its own random nonce.
+	return Encrypted{KeyID: k.currentID, Ciphertext: ciphertext}
 }
 
 // Decrypt returns the password, ErrUnknownKey or ErrDecrypt.

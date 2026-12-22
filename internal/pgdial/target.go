@@ -95,10 +95,9 @@ func (t Target) tlsConfig() (*tls.Config, error) {
 	}
 	switch t.TLSMode {
 	case TLSRequire:
-		cfg.InsecureSkipVerify = true
+		cfg.InsecureSkipVerify = true //nolint:gosec // This mode does not verify the server, as in PostgreSQL.
 	case TLSVerifyCA:
-		// crypto/tls always verifies the name too, so do the rest here.
-		cfg.InsecureSkipVerify = true
+		cfg.InsecureSkipVerify = true //nolint:gosec // crypto/tls always verifies the name too, so the rest is done below.
 		cfg.VerifyConnection = func(state tls.ConnectionState) error {
 			options := x509.VerifyOptions{Roots: cfg.RootCAs, Intermediates: x509.NewCertPool()}
 			for _, certificate := range state.PeerCertificates[1:] {

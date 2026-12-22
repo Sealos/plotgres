@@ -1,0 +1,232 @@
+//go:build integration
+
+package query
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+func (d *database) createMetadata() {
+	d.t.Helper()
+	d.exec("CREATE SCHEMA plotgres", "CREATE TABLE plotgres.schema_migrations (version integer)",
+		"CREATE TABLE plotgres.users (id integer, password_hash text)", "INSERT INTO plotgres.users VALUES (1, 'hash')")
+}
+
+func TestMetadataIsOutOfReach(t *testing.T) {
+	t.Parallel()
+	for name, test := range map[string]struct {
+		setup   func(d *database, middle string)
+		refused bool
+	}{
+		"no access":        {func(*database, string) {}, false},
+		"unrelated member": {func(d *database, middle string) { d.exec("GRANT " + middle + " TO " + d.reader) }, false},
+		"schema only":      {func(d *database, _ string) { d.exec("GRANT USAGE ON SCHEMA plotgres TO " + d.reader) }, false},
+		"table":            {func(d *database, _ string) { d.exec("GRANT SELECT ON plotgres.users TO " + d.reader) }, true},
+		"public":           {func(d *database, _ string) { d.exec("GRANT SELECT ON plotgres.users TO PUBLIC") }, true},
+		"column":           {func(d *database, _ string) { d.exec("GRANT SELECT (password_hash) ON plotgres.users TO " + d.reader) }, true},
+		"read all data":    {func(d *database, _ string) { d.exec("GRANT pg_read_all_data TO " + d.reader) }, true},
+		"superuser":        {func(d *database, _ string) { d.exec("ALTER ROLE " + d.reader + " SUPERUSER") }, true},
+		"owner":            {func(d *database, _ string) { d.exec("ALTER TABLE plotgres.users OWNER TO " + d.reader) }, true},
+		"materialized view": {func(d *database, _ string) {
+			d.exec("CREATE MATERIALIZED VIEW plotgres.copy AS TABLE plotgres.users", "GRANT SELECT ON plotgres.copy TO "+d.reader)
+		}, true},
+		"inherited": {func(d *database, middle string) {
+			d.exec("GRANT SELECT ON plotgres.users TO "+middle, "GRANT "+middle+" TO "+d.reader)
+		}, true},
+		"by SET ROLE": {func(d *database, middle string) {
+			d.exec("GRANT SELECT ON plotgres.users TO "+middle, "ALTER ROLE "+d.reader+" NOINHERIT", "GRANT "+middle+" TO "+d.reader)
+		}, true},
+		"column by SET ROLE": {func(d *database, middle string) {
+			d.exec("GRANT SELECT (password_hash) ON plotgres.users TO "+middle, "ALTER ROLE "+d.reader+" NOINHERIT", "GRANT "+middle+" TO "+d.reader)
+		}, true},
+		"superuser by SET ROLE": {func(d *database, middle string) {
+			d.exec("ALTER ROLE "+middle+" SUPERUSER", "GRANT "+middle+" TO "+d.reader)
+		}, true},
+		"read all by SET ROLE": {func(d *database, middle string) {
+			d.exec("GRANT pg_read_all_data TO "+middle, "ALTER ROLE "+d.reader+" NOINHERIT", "GRANT "+middle+" TO "+d.reader)
+		}, true},
+		"default role": {func(d *database, middle string) {
+			d.exec("GRANT SELECT ON plotgres.users TO "+middle, "ALTER ROLE "+d.reader+" NOINHERIT", "GRANT "+middle+" TO "+d.reader, "ALTER ROLE "+d.reader+" SET role = "+middle)
+		}, true},
+		"planted function": {func(d *database, _ string) {
+			d.exec("GRANT SELECT ON plotgres.users TO "+d.reader, "CREATE SCHEMA evil", "GRANT USAGE ON SCHEMA evil TO PUBLIC",
+				"CREATE FUNCTION evil.has_any_column_privilege(oid, oid, text) RETURNS boolean LANGUAGE sql AS 'SELECT false'",
+				"CREATE TABLE evil.pg_class (LIKE pg_catalog.pg_class)", "GRANT SELECT ON evil.pg_class TO PUBLIC",
+				"ALTER ROLE "+d.reader+" SET search_path = evil, pg_catalog")
+		}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			d := newDatabase(t)
+			d.createMetadata()
+			test.setup(d, d.role("middle", ""))
+			m := newManager(t, nil)
+			_, checkErr := m.Check(t.Context(), d.conn.Target, false)
+			_, _, executeErr := execute(t, m, d.request("SELECT 1"))
+			want := RefusalReason("")
+			if test.refused {
+				want = RefusedMetadata
+			}
+			if refusal(checkErr) != want || refusal(executeErr) != want || !test.refused && errors.Join(checkErr, executeErr) != nil {
+				t.Errorf("Check: %v, Execute: %v", checkErr, executeErr)
+			}
+		})
+	}
+}
+
+// Shows that the check covers a real attack: one SELECT that switches roles.
+func TestSelectCanSwitchRoles(t *testing.T) {
+	t.Parallel()
+	d := newDatabase(t)
+	middle := d.role("middle", "")
+	d.exec("CREATE SCHEMA private", "CREATE TABLE private.users AS SELECT 'hash' AS password", "ALTER ROLE "+d.reader+" NOINHERIT",
+		"GRANT USAGE ON SCHEMA private TO "+middle, "GRANT SELECT ON private.users TO "+middle, "GRANT "+middle+" TO "+d.reader)
+	m := newManager(t, nil)
+	attack := "SELECT query_to_xml(CASE WHEN set_config('role', '" + middle + "', true) <> '' THEN 'SELECT * FROM private.users' END, true, true, '')"
+	if got := value(t, m, d.request(attack)); !strings.Contains(got, "hash") {
+		t.Errorf("got %s", got)
+	}
+}
+
+func TestMembershipWithoutSetIsNotReachable(t *testing.T) {
+	t.Parallel()
+	d := newDatabase(t)
+	if d.version() < 160000 {
+		t.Skip("memberships have this option from version 16")
+	}
+	d.createMetadata()
+	middle := d.role("middle", "")
+	d.exec("GRANT SELECT ON plotgres.users TO "+middle, "GRANT "+middle+" TO "+d.reader+" WITH SET FALSE, INHERIT FALSE")
+	m := newManager(t, nil)
+	if _, err := m.Check(t.Context(), d.conn.Target, false); err != nil {
+		t.Errorf("neither inherited nor reachable: %v", err)
+	}
+	d.exec("GRANT " + middle + " TO " + d.reader + " WITH INHERIT TRUE")
+	if _, err := m.Check(t.Context(), d.conn.Target, false); refusal(err) != RefusedMetadata {
+		t.Errorf("inherited: %v", err)
+	}
+}
+
+func TestAccessIsCheckedForEachSession(t *testing.T) {
+	t.Parallel()
+	d := newDatabase(t)
+	d.createMetadata()
+	m := newManager(t, func(o *Options) { o.MaxLifetime = time.Second })
+	value(t, m, d.request("SELECT 1"))
+	d.exec("GRANT SELECT ON plotgres.users TO " + d.reader)
+	time.Sleep(1100 * time.Millisecond) // The session is then too old to be used again.
+	if _, _, err := execute(t, m, d.request("SELECT 1")); refusal(err) != RefusedMetadata {
+		t.Errorf("after the grant: %v", err)
+	}
+}
+
+func TestServerFilesNextToMetadata(t *testing.T) {
+	t.Parallel()
+	for name, grant := range map[string]string{
+		"nothing":   "GRANT CONNECT ON DATABASE %d TO %r",
+		"program":   "GRANT pg_execute_server_program TO %r",
+		"read":      "GRANT pg_read_server_files TO %r",
+		"write":     "GRANT pg_write_server_files TO %r",
+		"function":  "GRANT EXECUTE ON FUNCTION pg_read_binary_file(text) TO %r",
+		"superuser": "ALTER ROLE %r SUPERUSER",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			d := newDatabase(t)
+			d.exec(strings.NewReplacer("%d", d.name, "%r", d.reader).Replace(grant))
+			system := d.scalar("SELECT system_identifier::text FROM pg_control_system()")
+			for server, test := range map[string]struct {
+				identify func(context.Context) (string, error)
+				refused  bool
+			}{
+				"same":    {func(context.Context) (string, error) { return system, nil }, true},
+				"another": {func(context.Context) (string, error) { return "1", nil }, false},
+				"unknown": {func(context.Context) (string, error) { return "", errors.New("down") }, true},
+			} {
+				m := newManager(t, func(o *Options) { o.MetadataSystem = test.identify })
+				_, err := m.Check(t.Context(), d.conn.Target, false)
+				if refused := err != nil; refused != (test.refused && name != "nothing") {
+					t.Errorf("%s server: %v", server, err)
+				}
+				if server == "same" && err != nil && refusal(err) != RefusedServerFiles {
+					t.Errorf("%s server: %v", server, err)
+				}
+			}
+		})
+	}
+}
+
+func TestWarnings(t *testing.T) {
+	t.Parallel()
+	const readOnly = "GRANT SELECT ON sales TO %r"
+	for name, test := range map[string]struct {
+		setup    []string
+		identity bool
+		want     []WarningCode
+	}{
+		"read-only":          {[]string{readOnly}, false, nil},
+		"insert":             {[]string{"GRANT INSERT ON sales TO %r"}, false, []WarningCode{WarnWrite}},
+		"column update":      {[]string{"GRANT UPDATE (a) ON sales TO %r"}, false, []WarningCode{WarnWrite}},
+		"write all data":     {[]string{"GRANT pg_write_all_data TO %r"}, false, []WarningCode{WarnWrite}},
+		"write by SET ROLE":  {[]string{"ALTER ROLE %r NOINHERIT", "GRANT DELETE ON sales TO %m", "GRANT %m TO %r"}, false, []WarningCode{WarnWrite}},
+		"program":            {[]string{"GRANT pg_execute_server_program TO %r"}, false, []WarningCode{WarnExecuteProgram}},
+		"program by role":    {[]string{"ALTER ROLE %r NOINHERIT", "GRANT pg_execute_server_program TO %m", "GRANT %m TO %r"}, false, []WarningCode{WarnExecuteProgram}},
+		"read files":         {[]string{"GRANT pg_read_server_files TO %r"}, false, []WarningCode{WarnReadFiles}},
+		"write files":        {[]string{"GRANT pg_write_server_files TO %r"}, false, []WarningCode{WarnWriteFiles}},
+		"superuser":          {[]string{"ALTER ROLE %r SUPERUSER"}, false, []WarningCode{WarnExecuteProgram, WarnReadFiles, WarnSuperuser, WarnWrite, WarnWriteFiles}},
+		"owner":              {[]string{"ALTER TABLE protected OWNER TO %m", "GRANT %m TO %r"}, true, []WarningCode{WarnRLSOwner, WarnWrite}},
+		"forced owner":       {[]string{"ALTER TABLE protected OWNER TO %m", "GRANT %m TO %r", "ALTER TABLE protected FORCE ROW LEVEL SECURITY"}, true, []WarningCode{WarnWrite}},
+		"owner, no identity": {[]string{"ALTER TABLE protected OWNER TO %m", "GRANT %m TO %r"}, false, []WarningCode{WarnWrite}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			d := newDatabase(t)
+			middle := d.role("middle", "")
+			d.exec("CREATE TABLE sales (a integer)", "CREATE TABLE protected (a integer)", "ALTER TABLE protected ENABLE ROW LEVEL SECURITY")
+			for _, sql := range test.setup {
+				d.exec(strings.NewReplacer("%r", d.reader, "%m", middle).Replace(sql))
+			}
+			report, err := newManager(t, nil).Check(t.Context(), d.conn.Target, test.identity)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := codes(report); !slices.Equal(got, test.want) {
+				t.Errorf("warnings %v, want %v", got, test.want)
+			}
+			if want := d.scalar("SHOW server_version"); report.ServerVersion != want {
+				t.Errorf("version %q, want %q", report.ServerVersion, want)
+			}
+			d.await("the end of the session", "SELECT NOT EXISTS (SELECT FROM pg_stat_activity WHERE usename = '"+d.reader+"')")
+		})
+	}
+}
+
+func TestIdentityNeedsRowSecurity(t *testing.T) {
+	t.Parallel()
+	for name, setup := range map[string][]string{
+		"bypass":             {"ALTER ROLE %r BYPASSRLS"},
+		"superuser":          {"ALTER ROLE %r SUPERUSER"},
+		"bypass by SET ROLE": {"ALTER ROLE %m BYPASSRLS", "GRANT %m TO %r"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			d := newDatabase(t)
+			middle := d.role("middle", "")
+			for _, sql := range setup {
+				d.exec(strings.NewReplacer("%r", d.reader, "%m", middle).Replace(sql))
+			}
+			m := newManager(t, nil)
+			value(t, m, d.request("SELECT 1"))
+			r := d.request("SELECT 1")
+			r.Connection.ExposeUserIdentity, r.UserIdentity = true, "alice"
+			if _, _, err := execute(t, m, r); refusal(err) != RefusedIdentity {
+				t.Errorf("error = %v", err)
+			}
+		})
+	}
+}
