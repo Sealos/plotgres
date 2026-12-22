@@ -3,10 +3,12 @@
 package catalog
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"slices"
 	"strings"
 	"testing"
@@ -72,6 +74,86 @@ func TestJSONKeysCannotWrite(t *testing.T) {
 		if begin == "" {
 			exec(t, admin, "DELETE FROM log")
 		}
+	}
+}
+
+// interceptor calls before with everything the client sends.
+type interceptor struct {
+	net.Conn
+	before func(message []byte)
+}
+
+func (i interceptor) Write(message []byte) (int, error) {
+	i.before(message)
+	return i.Conn.Write(message)
+}
+
+// A context that is already cancelled sends nothing, so there is nothing to undo.
+func TestCancelledContextKeepsTheTransaction(t *testing.T) {
+	t.Parallel()
+	admin, databaseURL := database(t, `
+		CREATE TABLE t (body jsonb);
+		CREATE TABLE log (id integer);
+		CREATE MATERIALIZED VIEW view AS SELECT 1 AS id;`)
+	cfg, err := pgx.ParseConfig(databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	afterFirstPart := func() {}
+	dial := cfg.DialFunc
+	cfg.DialFunc = func(ctx context.Context, network, address string) (net.Conn, error) {
+		conn, err := dial(ctx, network, address)
+		return interceptor{conn, func(message []byte) {
+			if bytes.Contains(message, []byte("RELEASE SAVEPOINT")) {
+				afterFirstPart()
+			}
+		}}, err
+	}
+	conn, err := pgx.ConnectConfig(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close(context.Background()) })
+
+	jsonKeys := func(ctx context.Context) error {
+		_, err := LoadJSONKeys(ctx, conn.PgConn(), "public", "t", "body", nil)
+		return err
+	}
+	tests := []struct {
+		name  string
+		later bool // Cancelled between the two parts, not before the call.
+		run   func(context.Context) error
+	}{
+		{"Load", false, func(ctx context.Context) error {
+			_, err := Load(ctx, conn.PgConn())
+			return err
+		}},
+		{"LoadMaterializedView", false, func(ctx context.Context) error {
+			_, err := LoadMaterializedView(ctx, conn.PgConn(), "public", "view")
+			return err
+		}},
+		{"LoadJSONKeys", false, jsonKeys},
+		{"LoadJSONKeys between its parts", true, jsonKeys},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			exec(t, conn, "BEGIN; INSERT INTO log VALUES (1)")
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if test.later {
+				afterFirstPart = cancel
+				defer func() { afterFirstPart = func() {} }()
+			} else {
+				cancel()
+			}
+			if err := test.run(ctx); !errors.Is(err, context.Canceled) {
+				t.Errorf("error = %v, want Canceled", err)
+			}
+			equal(t, "transaction status", string(conn.PgConn().TxStatus()), "T")
+			exec(t, conn, "COMMIT")
+			equal(t, "rows written", scalar[int](t, admin, "SELECT count(*) FROM log"), 1)
+			exec(t, admin, "DELETE FROM log")
+		})
 	}
 }
 

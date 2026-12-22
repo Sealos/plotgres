@@ -42,19 +42,25 @@ func readOnly(ctx context.Context, conn *pgconn.PgConn, settings string, fn func
 		begin = "SAVEPOINT plotgres_catalog; SET LOCAL transaction_read_only = on"
 		end = "ROLLBACK TO SAVEPOINT plotgres_catalog; RELEASE SAVEPOINT plotgres_catalog"
 	}
-	defer func() {
-		if conn.IsClosed() {
-			return
-		}
-		// Also when the caller has given up: the transaction must not stay open.
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer cancel()
-		if _, endErr := conn.Exec(ctx, end).ReadAll(); endErr != nil && err == nil {
-			err = fmt.Errorf("end the read-only transaction: %w", endErr)
-		}
-	}()
-	if _, err := conn.Exec(ctx, begin+"; "+settings).ReadAll(); err != nil {
-		return fmt.Errorf("begin a read-only transaction: %w", err)
+	results, beginErr := conn.Exec(ctx, begin+"; "+settings).ReadAll()
+	// Without a result, the first statement did not run: nothing is sent if the context
+	// is already cancelled. Rolling back to a savepoint that does not exist would abort
+	// the transaction of the caller.
+	if len(results) > 0 {
+		defer func() {
+			if conn.IsClosed() {
+				return
+			}
+			// Also when the caller has given up: the transaction must not stay open.
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			if _, endErr := conn.Exec(ctx, end).ReadAll(); endErr != nil && err == nil {
+				err = fmt.Errorf("end the read-only transaction: %w", endErr)
+			}
+		}()
+	}
+	if beginErr != nil {
+		return fmt.Errorf("begin a read-only transaction: %w", beginErr)
 	}
 	return fn()
 }
