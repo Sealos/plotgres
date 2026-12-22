@@ -1,10 +1,13 @@
 import { ApiError, isAborted } from "./errors";
 
+const unreadable = (cause: unknown) =>
+  new ApiError("invalid_stream", "The answer from Plotgres could not be read.", { cause });
+
 function parse(line: string): unknown {
   try {
     return JSON.parse(line) as unknown;
   } catch (cause) {
-    throw new ApiError("invalid_stream", "The answer from Plotgres could not be read.", { cause });
+    throw unreadable(cause);
   }
 }
 
@@ -13,10 +16,21 @@ function parse(line: string): unknown {
  * that one network chunk completes. Rendering once per batch keeps large
  * results fast. Leaving the loop early cancels the download.
  */
-export async function* readLines(body: ReadableStream<Uint8Array>): AsyncGenerator<unknown[]> {
+export async function* readLines(
+  body: ReadableStream<Uint8Array>,
+  signal?: AbortSignal,
+): AsyncGenerator<unknown[]> {
   const reader = body.getReader();
-  // Not fatal: a character split between chunks is held back, not replaced.
-  const decoder = new TextDecoder();
+  // Fatal, because a replaced character would be a wrong value. A character that is
+  // split between chunks is not an error: the decoder waits for the rest.
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  const decode = (chunk: Uint8Array | undefined) => {
+    try {
+      return decoder.decode(chunk, { stream: chunk !== undefined });
+    } catch (cause) {
+      throw unreadable(cause);
+    }
+  };
   // The pieces of an unfinished line. Joining them once avoids copying a long
   // line again for each chunk.
   let pieces: string[] = [];
@@ -25,7 +39,7 @@ export async function* readLines(body: ReadableStream<Uint8Array>): AsyncGenerat
   try {
     for (;;) {
       const { done, value } = await reader.read();
-      const lines = decoder.decode(value, { stream: !done }).split("\n");
+      const lines = decode(value).split("\n");
       const batch: unknown[] = [];
       for (const [index, line] of lines.entries()) {
         pieces.push(line);
@@ -47,7 +61,7 @@ export async function* readLines(body: ReadableStream<Uint8Array>): AsyncGenerat
       }
     }
   } catch (cause) {
-    if (cause instanceof ApiError || isAborted(cause)) {
+    if (cause instanceof ApiError || isAborted(cause, signal)) {
       throw cause;
     }
     throw new ApiError("connection_lost", "The connection to Plotgres was lost.", { cause });

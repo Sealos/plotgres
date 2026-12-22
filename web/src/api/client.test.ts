@@ -73,3 +73,41 @@ describe("an ended session", () => {
     expect(onSignedOut).not.toHaveBeenCalled();
   });
 });
+
+describe("a cancellation with a reason of the caller", () => {
+  const reason = new Error("The user left.");
+
+  /** Answers with a body that fails with the reason once the request is cancelled. */
+  function answerThenHang(status: number) {
+    return (_: string, init: RequestInit) =>
+      Promise.resolve(
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              init.signal?.addEventListener("abort", () => {
+                controller.error(init.signal?.reason);
+              });
+            },
+          }),
+          { status },
+        ),
+      );
+  }
+
+  it.each([200, 500])("is passed on after the headers of a %i arrived", async (status) => {
+    const { api } = setUp(answerThenHang(status));
+    const controller = new AbortController();
+    const request = api.request("/api/users", { signal: controller.signal });
+    setTimeout(() => { controller.abort(reason); });
+    await expect(request).rejects.toBe(reason);
+    expect(isAborted(reason, controller.signal)).toBe(true);
+  });
+
+  it("is passed on by a stream", async () => {
+    const { api } = setUp(answerThenHang(200));
+    const controller = new AbortController();
+    const next = api.stream("/api/rows", { signal: controller.signal }).next();
+    setTimeout(() => { controller.abort(reason); });
+    await expect(next).rejects.toBe(reason);
+  });
+});

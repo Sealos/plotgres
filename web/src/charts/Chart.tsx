@@ -1,7 +1,7 @@
 import { lazy, Suspense, useMemo, useState } from "react";
 
 import type { ResultSet } from "../results/resultSet";
-import { Badge, Button, EmptyState, LoadingState } from "../ui";
+import { Badge, Button, EmptyState, ErrorBoundary, LoadingState } from "../ui";
 import styles from "./Chart.module.css";
 import { type ChartSpec, type ColorSlot, prepareChart } from "./model";
 
@@ -64,7 +64,13 @@ export function Chart({ result, spec, label }: ChartProps) {
     <figure className={styles.chart} aria-label={label}>
       <div className={styles.plot}>
         <Suspense fallback={<LoadingState>{asTable ? "Loading the table" : "Drawing the chart"}</LoadingState>}>
-          {content}
+          <ErrorBoundary
+            key={asTable ? "table" : "chart"}
+            title={asTable ? "The table cannot be shown" : "The chart cannot be shown"}
+            resetKey={prepared}
+          >
+            {content}
+          </ErrorBoundary>
         </Suspense>
       </div>
       <figcaption className={styles.caption}>

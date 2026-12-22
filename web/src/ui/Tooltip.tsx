@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useId, useRef } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
 import styles from "./Tooltip.module.css";
 
@@ -18,14 +18,18 @@ export function Tooltip({ text, repeatsLabel = false, children }: TooltipProps) 
   const popover = useRef<HTMLSpanElement>(null);
   const timer = useRef<number>(undefined);
 
+  const [open, setOpen] = useState(false);
+
   const hide = () => {
     window.clearTimeout(timer.current);
     popover.current?.togglePopover(false);
+    setOpen(false);
   };
   const show = (wait: number) => {
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => {
       popover.current?.togglePopover(true);
+      setOpen(true);
     }, wait);
   };
   useEffect(
@@ -34,6 +38,22 @@ export function Tooltip({ text, repeatsLabel = false, children }: TooltipProps) 
     },
     [],
   );
+  // On the document, because hovering leaves the focus elsewhere.
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        popover.current?.togglePopover(false);
+        setOpen(false);
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
 
   return (
     <span
@@ -52,11 +72,6 @@ export function Tooltip({ text, repeatsLabel = false, children }: TooltipProps) 
         }
       }}
       onBlur={hide}
-      onKeyDown={(event) => {
-        if (event.key === "Escape") {
-          hide();
-        }
-      }}
     >
       {children(repeatsLabel ? {} : { "aria-describedby": id })}
       <span

@@ -55,7 +55,7 @@ describe("connection form", () => {
     exposeUserIdentity: false,
   };
 
-  function setUp(props: { editing?: boolean; test?: ConnectionTest; initial?: ConnectionValues } = {}) {
+  function setUp(props: { editing?: "with-password" | "without-password"; test?: ConnectionTest; initial?: ConnectionValues } = {}) {
     const onTest = vi.fn();
     const onSave = vi.fn();
     render(<ConnectionForm initial={stored} onTest={onTest} onSave={onSave} onCancel={vi.fn()} {...props} />);
@@ -95,7 +95,7 @@ describe("connection form", () => {
   });
 
   it("asks for the stored password again when it would go elsewhere", () => {
-    const { onSave } = setUp({ editing: true });
+    const { onSave } = setUp({ editing: "with-password" });
     type("Name", "Shop database");
     press("Save connection");
     expect(onSave).toHaveBeenCalledOnce();
@@ -107,11 +107,18 @@ describe("connection form", () => {
 
   it("does not take the line endings of a stored certificate for a change", () => {
     const caCertificate = "-----BEGIN CERTIFICATE-----\r\nAAAA\r\n-----END CERTIFICATE-----\r\n";
-    const { onSave } = setUp({ editing: true, initial: { ...stored, caCertificate } });
+    const { onSave } = setUp({ editing: "with-password", initial: { ...stored, caCertificate } });
     type("Name", "Renamed");
     press("Save connection");
     // Unchanged to the last byte, because the server compares it too.
     expect(onSave).toHaveBeenCalledWith({ ...stored, name: "Renamed", caCertificate });
+  });
+
+  it("does not ask for a password that was never stored", () => {
+    const { onSave } = setUp({ editing: "without-password" });
+    type("Host", "elsewhere.internal");
+    press("Save connection");
+    expect(onSave).toHaveBeenCalledOnce();
   });
 
   it("shows warnings, and says when the test is out of date", () => {

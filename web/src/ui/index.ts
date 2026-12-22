@@ -1,5 +1,6 @@
 export { Button, type ButtonProps, IconButton, type IconButtonProps } from "./Button";
 export { ConfirmDialog, Dialog } from "./Dialog";
+export { ErrorBoundary } from "./ErrorBoundary";
 export { cx } from "./cx";
 export { Checkbox, PasswordField, Select, type SelectOption, TextArea, TextField } from "./fields";
 export { Form, type FormErrors, requireFields, textOf } from "./Form";

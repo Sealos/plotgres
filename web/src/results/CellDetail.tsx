@@ -1,10 +1,10 @@
 import { useMemo, useState } from "react";
 
-import { Button, Dialog } from "../ui";
+import { Button, Dialog, ErrorBoundary } from "../ui";
 import styles from "./CellDetail.module.css";
 import { copyText } from "./clipboard";
 import { formatJson } from "./formatJson";
-import { displayText, type ResultSet } from "./resultSet";
+import { displayText, type ResultSet, type Value } from "./resultSet";
 
 interface CellDetailProps {
   result: ResultSet;
@@ -18,14 +18,7 @@ export function CellDetail({ result, row, column, onClose }: CellDetailProps) {
   const [copied, setCopied] = useState<"copied" | "failed">();
   const { name, type } = result.columns[column] ?? { name: "", type: "" };
   const value = result.value(row, column);
-  const isJson = type === "json" || type === "jsonb";
   const text = value === null ? "" : displayText(value, type);
-  // Values can have megabytes, and this renders again while rows arrive.
-  const { formatted, length } = useMemo(
-    () => ({ formatted: (isJson ? formatJson(text) : undefined) ?? text, length: Array.from(text).length }),
-    [isJson, text],
-  );
-
   return (
     <Dialog
       open
@@ -58,6 +51,23 @@ export function CellDetail({ result, row, column, onClose }: CellDetailProps) {
         )
       }
     >
+      <ErrorBoundary title="This value cannot be shown">
+        <CellValue row={row} value={value} type={type} />
+      </ErrorBoundary>
+    </Dialog>
+  );
+}
+
+function CellValue({ row, value, type }: { row: number; value: Value; type: string }) {
+  const isJson = type === "json" || type === "jsonb";
+  const text = value === null ? "" : displayText(value, type);
+  // Values can have megabytes, and this renders again while rows arrive.
+  const { formatted, length } = useMemo(
+    () => ({ formatted: (isJson ? formatJson(text) : undefined) ?? text, length: Array.from(text).length }),
+    [isJson, text],
+  );
+  return (
+    <>
       <p className={styles.facts}>
         Row {(row + 1).toLocaleString("en")}, <code>{type}</code>
         {value !== null && `, ${length.toLocaleString("en")} characters`}
@@ -73,6 +83,6 @@ export function CellDetail({ result, row, column, onClose }: CellDetailProps) {
           {formatted}
         </pre>
       )}
-    </Dialog>
+    </>
   );
 }

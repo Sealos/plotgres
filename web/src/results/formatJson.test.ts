@@ -23,6 +23,11 @@ it("leaves very long values as they are", () => {
   expect(formatJson(`["${"a".repeat(900_000)}"]`)).toContain("\n");
 });
 
+it("leaves deeply nested values as they are, because indentation would grow without end", () => {
+  const text = "[".repeat(6000) + "]".repeat(6000);
+  expect(formatJson(`[${text}]`)).toBeUndefined();
+});
+
 it("does not pretend that other text is JSON", () => {
   expect(formatJson('{"cut": "of')).toBeUndefined();
 });

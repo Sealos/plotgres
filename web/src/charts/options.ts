@@ -3,7 +3,7 @@ import type { GridComponentOption, TooltipComponentOption } from "echarts/compon
 import type { ComposeOption } from "echarts/core";
 
 import type { ResultSet } from "../results/resultSet";
-import type { ColorSlot, PieChart, Series, SeriesChart } from "./model";
+import { type ColorSlot, percentage, type PieChart, type Series, type SeriesChart } from "./model";
 import { buildTooltip } from "./tooltip";
 
 type AnySeries = LineSeriesOption | BarSeriesOption | ScatterSeriesOption | PieSeriesOption;
@@ -31,8 +31,9 @@ const symbols = ["circle", "rect", "triangle", "diamond", "pin", "arrow", "round
  * "50K" is fine from 0 to 100,000, but not from 50,010 to 50,020.
  */
 export function numberAxis(numbers: readonly number[], fromZero: boolean) {
-  let min = fromZero ? 0 : Infinity;
-  let max = fromZero ? 0 : -Infinity;
+  const startAtZero = fromZero || numbers.length === 0;
+  let min = startAtZero ? 0 : Infinity;
+  let max = startAtZero ? 0 : -Infinity;
   for (const number of numbers) {
     min = Math.min(min, number);
     max = Math.max(max, number);
@@ -110,7 +111,7 @@ const timeLabels = {
   hour: "{HH}:{mm}",
   minute: "{HH}:{mm}",
   second: "{HH}:{mm}:{ss}",
-  millisecond: "{HH}:{mm}:{ss}",
+  millisecond: "{HH}:{mm}:{ss}.{SSS}",
 };
 
 /** Room for every name, if that leaves enough to read. Otherwise some are left out. */
@@ -309,8 +310,7 @@ export function pieOption(
 ): ChartOption {
   const slices = chart.slices.filter(({ key }) => !hidden.has(key));
   const total = slices.reduce((sum, slice) => sum + slice.value, 0);
-  // Only slices of nothing can be left when others are hidden.
-  const share = (value: number) => (total === 0 ? "0%" : `${String(Math.round((value / total) * 1000) / 10)}%`);
+  const share = (value: number) => percentage(value, total, 1);
   return {
     ...baseOption(colors, animate),
     tooltip: {

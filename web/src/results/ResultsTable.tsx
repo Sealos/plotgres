@@ -9,7 +9,7 @@ import {
   useState,
 } from "react";
 
-import { Badge, Button, cx } from "../ui";
+import { Badge, Button, cx, ErrorBoundary } from "../ui";
 import { CellDetail } from "./CellDetail";
 import { type CellRange, copyText, rangeToText } from "./clipboard";
 import styles from "./ResultsTable.module.css";
@@ -90,7 +90,11 @@ export function ResultsTable({ result, label }: ResultsTableProps) {
   if (shown.columns !== result.columns) {
     setShown({ columns: result.columns, key: shown.key + 1 });
   }
-  return <Grid key={shown.key} result={result} label={label} />;
+  return (
+    <ErrorBoundary title="The table cannot be shown" resetKey={result}>
+      <Grid key={shown.key} result={result} label={label} />
+    </ErrorBoundary>
+  );
 }
 
 function Grid({ result, label }: ResultsTableProps) {
@@ -110,7 +114,7 @@ function Grid({ result, label }: ResultsTableProps) {
   const widthOf = (column: number) => resized.get(column) ?? fitted.widths[column] ?? 120;
 
   const [position, setActive] = useState<Position>({ row: rowCount > 0 ? 0 : headerRow, column: 0 });
-  const [anchor, setAnchor] = useState<Position>({ row: 0, column: 0 });
+  const [anchorPosition, setAnchor] = useState<Position>({ row: 0, column: 0 });
   const [intent, setIntent] = useState<Selection>();
   const [detail, setDetail] = useState<Position>();
   const [notice, setNotice] = useState("");
@@ -118,6 +122,7 @@ function Grid({ result, label }: ResultsTableProps) {
 
   // A newer view of the same result can have fewer rows.
   const active = { row: Math.min(position.row, rowCount - 1), column: position.column };
+  const anchor = { row: clamp(anchorPosition.row, 0, Math.max(rowCount - 1, 0)), column: anchorPosition.column };
   const selection = intent && rangeOf(intent, rowCount, columns.length);
   const setSelection = (next: Selection | undefined) => {
     setIntent(next);
@@ -479,7 +484,12 @@ function describe({ top, bottom, left, right }: CellRange): string {
 
 function CellText({ value, type }: { value: Value; type: string }) {
   if (value === null) {
-    return <span className={styles.null}>NULL</span>;
+    return (
+      <span className={styles.null}>
+        <span aria-hidden="true">NULL</span>
+        <span className="visually-hidden">no value</span>
+      </span>
+    );
   }
   if (value === "") {
     return (

@@ -19,9 +19,12 @@ export class ApiError extends Error {
   }
 }
 
-/** Whether the caller itself cancelled the request, which needs no message. */
-export function isAborted(error: unknown): boolean {
-  return error instanceof Error && error.name === "AbortError";
+/**
+ * Whether the caller itself cancelled the request, which needs no message. Pass the
+ * signal if it may be cancelled with a reason, because the reason is then the error.
+ */
+export function isAborted(error: unknown, signal?: AbortSignal): boolean {
+  return signal?.aborted === true || (error instanceof Error && error.name === "AbortError");
 }
 
 function field(value: unknown, name: string): unknown {
@@ -31,13 +34,13 @@ function field(value: unknown, name: string): unknown {
 }
 
 /** Reads `{"error": {"code", "message", "request_id"}}`, the shape of every API error. */
-export async function errorFromResponse(response: Response): Promise<ApiError> {
+export async function errorFromResponse(response: Response, signal?: AbortSignal): Promise<ApiError> {
   const { status } = response;
   let body: unknown;
   try {
     body = await response.json();
   } catch (cause) {
-    if (isAborted(cause)) {
+    if (isAborted(cause, signal)) {
       throw cause;
     }
     // Not JSON: this is a proxy in front of the server.

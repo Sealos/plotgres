@@ -1,3 +1,4 @@
+import { time } from "echarts/core";
 import { describe, expect, it } from "vitest";
 
 import { daily } from "../gallery/data";
@@ -77,6 +78,35 @@ describe("lines", () => {
     expect(furthestFromMean([5, -90, 6])).toBe(-90);
     expect(furthestFromMean([Number.NaN, Number.NaN])).toBeNaN();
   });
+});
+
+it("survives a series without values when the others are hidden", () => {
+  const result = resultFromColumns(
+    [
+      { name: "x", type: "integer" },
+      { name: "some", type: "integer" },
+      { name: "none", type: "integer" },
+    ],
+    [["1"], ["5"], [null]],
+  );
+  const spec: ChartSpec = { type: "line", x: "x", series: [{ column: "some" }, { column: "none" }] };
+  expect(seriesOf(optionFor(result, spec, new Set(["some 1"])))).toMatchObject([{ name: "none" }]);
+});
+
+it("labels ticks below a second so that neighbours differ", () => {
+  const { xAxis } = optionFor(
+    resultFromColumns(
+      [
+        { name: "at", type: "timestamp without time zone" },
+        { name: "n", type: "integer" },
+      ],
+      [["2026-01-01 10:00:00.1", "2026-01-01 10:00:00.2"], ["1", "2"]],
+    ),
+    { type: "line", x: "at", series: [{ column: "n" }] },
+  );
+  const labels = JSON.parse(JSON.stringify(xAxis)) as { axisLabel: { formatter: { millisecond: string } } };
+  const at = (milliseconds: number) => time.format(milliseconds, labels.axisLabel.formatter.millisecond, true);
+  expect([at(100), at(200)]).toEqual(["00:00:00.100", "00:00:00.200"]);
 });
 
 it("keeps the colour of a series when another one is hidden", () => {

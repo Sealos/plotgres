@@ -45,8 +45,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     }));
   }, []);
 
-  // Opening it again puts it above a menu that was opened meanwhile.
+  // Opening it again puts it above a menu that was opened meanwhile, but would take
+  // the focus from someone who is about to dismiss a toast.
   useEffect(() => {
+    if (toasts.length > 0 && region.current?.contains(document.activeElement) === true) {
+      return;
+    }
     region.current?.togglePopover(false);
     region.current?.togglePopover(toasts.length > 0);
   }, [toasts, host]);

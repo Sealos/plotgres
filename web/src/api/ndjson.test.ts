@@ -75,3 +75,12 @@ it("cancels the download when the reader stops early", async () => {
   }
   expect(cancelled).toHaveBeenCalledOnce();
 });
+
+it("fails on malformed UTF-8 instead of changing the value", async () => {
+  const bytes = new Uint8Array([...encode('1\n"'), 0xff, ...encode('"\n')]);
+  await expect(collect(bodyOf([bytes.slice(0, 2), bytes.slice(2)]))).rejects.toMatchObject({ code: "invalid_stream" });
+  // Cut in the middle of a character.
+  await expect(collect(bodyOf([encode("1\n"), new Uint8Array([0xe2, 0x82])]))).rejects.toMatchObject({
+    code: "invalid_stream",
+  });
+});

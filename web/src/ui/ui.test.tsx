@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   Button,
   Dialog,
+  ErrorBoundary,
   Form,
   type FormErrors,
   Menu,
@@ -14,6 +15,7 @@ import {
   Tabs,
   TextField,
   ToastProvider,
+  Tooltip,
   useToast,
 } from ".";
 
@@ -193,6 +195,15 @@ describe("Toasts", () => {
     expect(screen.getByText("First.")).toBeDefined();
   });
 
+  it("leave the focus where it is when another one arrives", () => {
+    render(<ToastProvider><Example /></ToastProvider>);
+    press("First");
+    const dismiss = screen.getByRole("button", { name: "Dismiss" });
+    dismiss.focus();
+    press("Second");
+    expect(document.activeElement).toBe(dismiss);
+  });
+
   it("appear inside an open dialog, and stay when it closes", () => {
     render(<ToastProvider><Example /></ToastProvider>);
     press("Open");
@@ -206,4 +217,38 @@ describe("Toasts", () => {
     // It was announced once already.
     expect(screen.getByRole("alert").textContent).toBe("");
   });
+});
+
+it("Tooltip closes on Escape when it was opened by hovering", () => {
+  vi.useFakeTimers();
+  render(<Tooltip text="Runs again">{(props) => <Button {...props}>Refresh</Button>}</Tooltip>);
+  const host = screen.getByRole("button", { name: "Refresh" }).parentElement ?? document.body;
+  fireEvent.pointerOver(host, { pointerType: "mouse" });
+  act(() => { vi.advanceTimersByTime(1000); });
+  expect(screen.getByRole("tooltip")).toBeDefined();
+  // The focus is elsewhere, so the key does not pass through the tooltip.
+  fireEvent.keyDown(document.body, { key: "Escape" });
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  vi.useRealTimers();
+});
+
+it("ErrorBoundary contains a failure, and tries again with other content", () => {
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  function Value({ broken }: { broken: boolean }) {
+    if (broken) {
+      throw new Error("Bad value");
+    }
+    return "Fine";
+  }
+  const page = (broken: boolean) => (
+    <>
+      Page
+      <ErrorBoundary title="The value cannot be shown" resetKey={broken}><Value broken={broken} /></ErrorBoundary>
+    </>
+  );
+  const { rerender, container } = render(page(true));
+  expect(screen.getByRole("alert").textContent).toContain("The value cannot be shown");
+  expect(container.textContent).toContain("Page");
+  rerender(page(false));
+  expect(screen.getByText(/Fine/)).toBeDefined();
 });

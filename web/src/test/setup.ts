@@ -50,6 +50,10 @@ HTMLElement.prototype.togglePopover = function (this: HTMLElement, options) {
   const wasOpen = openPopovers.has(this);
   const open = typeof options === "boolean" ? options : !wasOpen;
   if (open !== wasOpen) {
+    // Browsers take the focus from what they hide.
+    if (!open && this.contains(document.activeElement)) {
+      (document.activeElement as HTMLElement).blur();
+    }
     openPopovers[open ? "add" : "delete"](this);
     // The default style sheet of jsdom hides every popover.
     this.style.display = open ? "block" : "";

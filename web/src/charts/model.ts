@@ -130,6 +130,15 @@ function categoryLabels(texts: readonly (string | null)[], type: string): string
   });
 }
 
+/** Whether a number of a chart lost digits, so that close values share a position. */
+function isInexact(text: string | null): boolean {
+  if (text === null || !/^-?\d{16,}$/.test(text)) {
+    return false;
+  }
+  const number = Number(text);
+  return Number.isFinite(number) && BigInt(number) !== BigInt(text);
+}
+
 /** Makes keys unique by counting repetitions: "a", "b", "a" become "a 1", "b 1", "a 2". */
 function countedKeys() {
   const seen = new Map<string, number>();
@@ -232,10 +241,12 @@ function prepareSeries(result: ResultSet, spec: Located, type: SeriesChart["type
     notes.push(`Showing the first ${String(shown.length)} of ${String(spec.series.length)} series. The table has them all.`);
   }
   let gaps = 0;
+  let inexact = xAxis === "number" ? rows.filter((row) => isInexact(result.value(row, xColumn))).length : 0;
   const keyOf = countedKeys();
   const series = shown.map(({ column, label, color }, index): Series => {
     const numbers = rows.map((row) => toNumber(result.value(row, column)));
     gaps += numbers.filter((number) => number === null).length;
+    inexact += rows.filter((row) => isInexact(result.value(row, column))).length;
     const key = keyOf(result.columns[column]?.name ?? "");
     return { key, column, label, color: color ?? colorSlots[index] ?? 1, numbers };
   });
@@ -244,6 +255,9 @@ function prepareSeries(result: ResultSet, spec: Located, type: SeriesChart["type
   }
   if (gaps > 0) {
     notes.push(`${plural(gaps, "value is", "values are")} NULL or not finite, and left out as gaps.`);
+  }
+  if (inexact > 0) {
+    notes.push(`${plural(inexact, "value is", "values are")} too large to be drawn exactly. The tooltip and the table are exact.`);
   }
   return {
     state: "ready",
@@ -306,13 +320,21 @@ function preparePie(result: ResultSet, spec: Located): PreparedChart {
   return { state: "ready", notes, chart: { type: "pie", slices } };
 }
 
-/** What a chart shows, in one sentence, for people who cannot see it. */
-export function describeChart(chart: SeriesChart | PieChart): string {
+/** The part of a total, in percent. Of nothing, every part is 0%. */
+export function percentage(value: number, total: number, decimals: 0 | 1): string {
+  const scale = 10 ** decimals;
+  return `${String(total === 0 ? 0 : Math.round((value / total) * 100 * scale) / scale)}%`;
+}
+
+/** What is visible of a chart, in one sentence, for people who cannot see it. */
+export function describeChart(chart: SeriesChart | PieChart, hidden: ReadonlySet<string>): string {
   if (chart.type === "pie") {
-    const total = chart.slices.reduce((sum, slice) => sum + slice.value, 0);
-    const parts = chart.slices.map(({ label, value }) => `${label} ${String(Math.round((value / total) * 100))}%`);
+    const slices = chart.slices.filter(({ key }) => !hidden.has(key));
+    const total = slices.reduce((sum, slice) => sum + slice.value, 0);
+    const parts = slices.map(({ label, value }) => `${label} ${percentage(value, total, 0)}`);
     return `Pie chart. ${parts.join(", ")}.`;
   }
+  const names = chart.series.filter(({ key }) => !hidden.has(key)).map(({ label }) => label);
   const kind = { line: "Line", area: "Area", bar: "Bar", scatter: "Scatter" }[chart.type];
-  return `${kind} chart of ${chart.series.map(({ label }) => label).join(", ")} by ${chart.xLabel}, with ${plural(chart.x.length, "point", "points")}.`;
+  return `${kind} chart of ${names.join(", ")} by ${chart.xLabel}, with ${plural(chart.x.length, "point", "points")}.`;
 }

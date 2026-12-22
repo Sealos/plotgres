@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { daily, products, regions } from "../gallery/data";
 import { resultFromColumns, type Value } from "../results/resultSet";
-import { type ChartSpec, parseTime, prepareChart, type SeriesChart } from "./model";
+import { type ChartSpec, describeChart, parseTime, prepareChart, type SeriesChart } from "./model";
 
 function ready(...[result, spec]: Parameters<typeof prepareChart>) {
   const prepared = prepareChart(result, spec);
@@ -129,4 +129,19 @@ it("adds up the smallest slices beyond the palette", () => {
   const { chart } = ready(products, { type: "pie", x: "product", series: [{ column: "orders" }] });
   expect(chart.type === "pie" && chart.slices.at(-1)).toMatchObject({ label: "Other (4)", value: 122, color: "other" });
   expect(chart.type === "pie" && chart.slices).toHaveLength(8);
+});
+
+it("describes only the slices that are visible", () => {
+  const { chart } = ready(pairs("text", ["A", "B", "C"], ["50", "30", "20"]), { ...line, type: "pie" });
+  const first = chart.type === "pie" ? chart.slices[0]?.key : undefined;
+  expect(describeChart(chart, new Set())).toBe("Pie chart. A 50%, B 30%, C 20%.");
+  expect(describeChart(chart, new Set([first ?? ""]))).toBe("Pie chart. B 60%, C 40%.");
+});
+
+it("says when numbers are too large to be drawn exactly", () => {
+  const notes = (value: string) => ready(pairs("integer", ["1"], [value]), line).notes;
+  expect(notes("9007199254740993")).toEqual([
+    "1 value is too large to be drawn exactly. The tooltip and the table are exact.",
+  ]);
+  expect(notes("9007199254740992")).toEqual([]);
 });

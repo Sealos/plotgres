@@ -1,4 +1,6 @@
 const maxLength = 1_000_000;
+/** Each level of nesting indents everything inside it, which can grow without end. */
+const maxFormattedLength = 4_000_000;
 
 /**
  * Indents JSON without parsing its numbers: JSON.parse and JSON.stringify would
@@ -39,6 +41,9 @@ export function formatJson(text: string): string | undefined {
         break;
       default:
         output += /^[[{]/.test(token) ? token.replace(/\s/g, "") : token;
+    }
+    if (output.length > maxFormattedLength) {
+      return undefined;
     }
   }
   return output;

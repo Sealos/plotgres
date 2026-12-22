@@ -89,7 +89,7 @@ function readValues(values: FormData, initial: ConnectionValues): ConnectionValu
   };
 }
 
-function findProblems(form: FormData, initial: ConnectionValues, editing: boolean): Record<string, string> {
+function findProblems(form: FormData, initial: ConnectionValues, passwordStored: boolean): Record<string, string> {
   const problems = requireFields(form, {
     name: "Give the connection a name, for example Shop database.",
     host: "Enter the host name or IP address of the server.",
@@ -107,7 +107,7 @@ function findProblems(form: FormData, initial: ConnectionValues, editing: boolea
   if (problems.host === undefined && /[/:@\s]/.test(values.host) && !ipv6.test(values.host)) {
     problems.host = "Enter only the host, without a port, user or postgres:// in front.";
   }
-  if (editing && values.password === "" && needsPasswordAgain(initial, values)) {
+  if (passwordStored && values.password === "" && needsPasswordAgain(initial, values)) {
     problems.password = "Enter the password again, because you changed where or how it is sent.";
   }
   return problems;
@@ -116,8 +116,11 @@ function findProblems(form: FormData, initial: ConnectionValues, editing: boolea
 interface ConnectionFormProps {
   /** Starting values. Mount the form again to load others. */
   initial: ConnectionValues;
-  /** An existing connection, whose password is stored but never shown. */
-  editing?: boolean;
+  /**
+   * "with-password" if a password is stored, which is never shown, "without-password"
+   * if there is none. Leave it out for a new connection.
+   */
+  editing?: "with-password" | "without-password";
   onTest: (values: ConnectionValues) => void;
   onSave: (values: ConnectionValues) => void;
   onCancel: () => void;
@@ -128,7 +131,7 @@ interface ConnectionFormProps {
 
 export function ConnectionForm({
   initial,
-  editing = false,
+  editing,
   onTest,
   onSave,
   onCancel,
@@ -168,7 +171,7 @@ export function ConnectionForm({
         className={styles.form}
         pending={saving || testing}
         errors={errors}
-        validate={(values) => findProblems(values, initial, editing)}
+        validate={(values) => findProblems(values, initial, editing === "with-password")}
         onSubmit={(form) => {
           const values = readValues(form, initial);
           if (textOf(form, "action") === "test") {
@@ -191,7 +194,7 @@ export function ConnectionForm({
             name="password"
             label="Password"
             autoComplete="new-password"
-            {...(editing ? { hint: "Leave it empty to keep the current one." } : { optional: true })}
+            {...(editing === "with-password" ? { hint: "Leave it empty to keep the current one." } : { optional: true })}
           />
         </Section>
 

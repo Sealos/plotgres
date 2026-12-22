@@ -91,5 +91,5 @@ export default function ChartCanvas({ chart, result, hidden }: ChartCanvasProps)
     drawn.current = chart;
   }, [chart, result, hidden, theme, width]);
 
-  return <div ref={container} role="img" aria-label={describeChart(chart)} className={styles.canvas} />;
+  return <div ref={container} role="img" aria-label={describeChart(chart, hidden)} className={styles.canvas} />;
 }

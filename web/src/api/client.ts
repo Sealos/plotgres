@@ -16,7 +16,7 @@ export interface ApiClient {
 }
 
 /**
- * Both methods throw an ApiError, or an AbortError if the signal cancels them.
+ * Both methods throw an ApiError, or the reason of the signal if it cancels them.
  * T is trusted, not checked: the server and this app are one binary.
  *
  * `onSignedOut` is the only place that reacts to an ended session. Wrong
@@ -39,14 +39,13 @@ export function createApiClient({ onSignedOut }: { onSignedOut: () => void }): A
         ...(signal === undefined ? {} : { signal }),
       });
     } catch (cause) {
-      if (isAborted(cause)) {
+      if (isAborted(cause, signal)) {
         throw cause;
       }
-      signal?.throwIfAborted();
       throw new ApiError("unreachable", "Plotgres does not answer. Check your network and try again.", { cause });
     }
     if (!response.ok) {
-      const error = await errorFromResponse(response);
+      const error = await errorFromResponse(response, signal);
       if (error.code === "sign_in_required") {
         onSignedOut();
       }
@@ -64,7 +63,7 @@ export function createApiClient({ onSignedOut }: { onSignedOut: () => void }): A
       try {
         return (await response.json()) as T;
       } catch (cause) {
-        if (isAborted(cause)) {
+        if (isAborted(cause, options.signal)) {
           throw cause;
         }
         throw new ApiError("unexpected_response", "The answer from Plotgres could not be read.", {
@@ -76,7 +75,7 @@ export function createApiClient({ onSignedOut }: { onSignedOut: () => void }): A
     async *stream<T>(path: string, options: RequestOptions = {}) {
       const response = await send(path, options, "application/x-ndjson");
       if (response.body !== null) {
-        yield* readLines(response.body) as AsyncGenerator<T[]>;
+        yield* readLines(response.body, options.signal) as AsyncGenerator<T[]>;
       }
     },
   };

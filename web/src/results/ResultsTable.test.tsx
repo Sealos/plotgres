@@ -48,6 +48,13 @@ describe("virtualisation", () => {
     const { grid, press, place } = show(orders(50_000));
     press("End", { ctrlKey: true });
     expect(place()).toEqual([50_000, 8]);
+    // Focused is not enough: the active cell is in the page even if it is out of view.
+    const rowTop = 46 + 49_999 * 30;
+    await waitFor(() => {
+      expect(grid.scrollTop).toBeGreaterThanOrEqual(rowTop + 30 - 600);
+    });
+    expect(grid.scrollTop).toBeLessThanOrEqual(rowTop - 46);
+    expect(grid.scrollLeft).toBeGreaterThan(0);
     grid.scrollTo({ top: 0, left: 0 });
     await waitFor(() => {
       expect(within(grid).getByText("9007199254740993")).toBeDefined();
@@ -97,14 +104,16 @@ describe("keyboard", () => {
   });
 
   it("opens a value in full, with exact numbers inside JSON", () => {
-    const { press } = show(orders(100));
+    const { grid, press } = show(orders(100));
     press("End");
     press("Enter");
     const value = within(screen.getByRole("dialog", { name: "details" })).getByLabelText("Value");
     expect(value.textContent).toContain('"weight": 12345678901234567890');
     // Keys pressed in the dialog do not move the grid behind it.
+    const active = () => grid.querySelector('[tabindex="0"]')?.getAttribute("aria-colindex");
+    expect(active()).toBe("9");
     fireEvent.keyDown(value, { key: "Home" });
-    expect(screen.getByRole("dialog", { name: "details" })).toBeDefined();
+    expect(active()).toBe("9");
   });
 });
 
@@ -123,7 +132,8 @@ it("shows values as text, and tells NULL, an empty text and the text NULL apart"
   );
   const cells = within(grid).getAllByRole("gridcell");
   expect(cells.map((cell) => cell.textContent)).toEqual([
-    "NULL", "0.10", "''empty text", "123456789012345678901234567890.120", "NULL", "NULL", "<b>bold</b>", "NaN",
+    // Screen readers hear "no value", and "NULL" only for the text.
+    "NULLno value", "0.10", "''empty text", "123456789012345678901234567890.120", "NULL", "NULLno value", "<b>bold</b>", "NaN",
   ]);
   expect(cells[0]?.innerHTML).not.toBe(cells[4]?.innerHTML);
   expect(grid.querySelector("b")).toBeNull();
@@ -145,6 +155,14 @@ describe("changing results", () => {
     builder.append([["3f2504e0-4f89-11d3-9a0c-0305e82c3301"]]);
     rerender(table(builder.snapshot()));
     expect(width()).toBeGreaterThan(before);
+  });
+
+  it("extends from the last row that is left when there are fewer rows", () => {
+    const { rerender } = render(table(resultFromColumns(columns, [["a", "b", "c", "d", "e"]])));
+    goToEnd();
+    rerender(table(resultFromColumns(columns, [["a", "b", "c"]])));
+    fireEvent.keyDown(screen.getAllByRole("gridcell")[0] ?? document.body, { key: "ArrowUp", shiftKey: true });
+    expect(screen.getAllByRole("gridcell", { selected: true }).map((cell) => cell.textContent)).toEqual(["b", "c"]);
   });
 
   it("stays reachable by keyboard when there are fewer rows or other columns", () => {
