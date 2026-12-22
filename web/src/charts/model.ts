@@ -181,6 +181,9 @@ export function prepareChart(result: ResultSet, spec: ChartSpec): PreparedChart 
   const { columns } = result;
   const namesakes = (name: string) => columns.filter((column) => column.name === name).length;
 
+  if (spec.x === "") {
+    return incompatible("Choose a column for the axis.");
+  }
   for (const reference of [spec.x, ...spec.series.map(({ column }) => column)]) {
     const matches = typeof reference === "number" ? (columns[reference] ? 1 : 0) : namesakes(reference);
     if (matches === 0) {

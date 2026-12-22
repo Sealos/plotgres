@@ -41,6 +41,11 @@ func filterSQL(expression string, t valueType, f Filter, p ParameterType) []any 
 	if t.category == catalog.CategoryArray || t.category == catalog.CategoryRange {
 		return includesSQL(expression, t, f)
 	}
+	if t.category == catalog.CategoryDate && len(f.JSONPath) == 0 {
+		// The column can have become a timestamp since the schema was read. PostgreSQL would
+		// compare it with midnight, without an error. For a date, the cast does nothing.
+		expression += "::date"
+	}
 	if t.category == catalog.CategoryEnum && t.domain {
 		expression += "::text" // PostgreSQL cannot compare a domain over an enum.
 	}
@@ -181,8 +186,11 @@ func includesSQL(expression string, t valueType, f Filter) []any {
 		}
 		parts = []any{expression, " @> ", value, "::" + cast}
 	} else {
-		if element.category == catalog.CategoryEnum {
+		switch element.category { //nolint:exhaustive // The others compare as they are.
+		case catalog.CategoryEnum:
 			expression += "::text[]" // The elements could be of a domain over the enum.
+		case catalog.CategoryDate:
+			expression += "::date[]" // As for a single date.
 		}
 		parts = []any{value, fmt.Sprintf(" = ANY (%s)", expression)}
 	}

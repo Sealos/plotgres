@@ -53,7 +53,7 @@ func TestJSONKeysKeepsRowsAndSettings(t *testing.T) {
 		exec(t, conn, begin)
 		status := conn.PgConn().TxStatus()
 		for _, relation := range []string{"writes", "unlocks", "guarded"} {
-			if _, err := LoadJSONKeys(t.Context(), conn.PgConn(), "public", relation, "body", nil); err == nil {
+			if _, err := LoadJSONKeys(t.Context(), conn.PgConn(), nil, "public", relation, "body", nil); err == nil {
 				t.Errorf("%q: reading %s did not fail", begin, relation)
 			}
 		}
@@ -62,7 +62,7 @@ func TestJSONKeysKeepsRowsAndSettings(t *testing.T) {
 			t.Errorf("%q: transaction status %q became %q", begin, status, got)
 			continue
 		}
-		if _, err := LoadJSONKeys(t.Context(), conn.PgConn(), "public", "changes_settings", "body", nil); err != nil {
+		if _, err := LoadJSONKeys(t.Context(), conn.PgConn(), nil, "public", "changes_settings", "body", nil); err != nil {
 			t.Errorf("%q: %v", begin, err)
 		}
 		equal(t, begin+": rows written", scalar[int](t, conn, "SELECT count(*) FROM public.log"), 0)
@@ -104,9 +104,9 @@ func TestEscapeFromReadOnlyMode(t *testing.T) {
 		exec(t, admin, "SELECT setval('allowed', 1)")
 		conn := connect(t, databaseURL, "role", name)
 		exec(t, conn, begin)
-		_, err := LoadJSONKeys(t.Context(), conn.PgConn(), "public", "changes_allowed", "body", nil)
+		_, err := LoadJSONKeys(t.Context(), conn.PgConn(), nil, "public", "changes_allowed", "body", nil)
 		equal(t, begin+": escaped", err == nil, canEscape)
-		_, err = LoadJSONKeys(t.Context(), conn.PgConn(), "public", "changes_forbidden", "body", nil)
+		_, err = LoadJSONKeys(t.Context(), conn.PgConn(), nil, "public", "changes_forbidden", "body", nil)
 		equal(t, begin+": changed a sequence without the privilege", err == nil, false)
 		exec(t, conn, commit)
 
@@ -159,7 +159,7 @@ func TestCancelledContextKeepsTheTransaction(t *testing.T) {
 	t.Cleanup(func() { _ = conn.Close(context.Background()) })
 
 	jsonKeys := func(ctx context.Context) error {
-		_, err := LoadJSONKeys(ctx, conn.PgConn(), "public", "t", "body", nil)
+		_, err := LoadJSONKeys(ctx, conn.PgConn(), nil, "public", "t", "body", nil)
 		return err
 	}
 	tests := []struct {
@@ -230,7 +230,7 @@ func TestJSONKeysTimeLimitCoversTheColumnCheck(t *testing.T) {
 
 			ctx, cancel := context.WithTimeout(t.Context(), 4*jsonKeysTime)
 			defer cancel()
-			_, err := LoadJSONKeys(ctx, conn.PgConn(), "public", "slow", "body", nil)
+			_, err := LoadJSONKeys(ctx, conn.PgConn(), nil, "public", "slow", "body", nil)
 			elapsed := time.Since(start)
 			close(stop)
 			if err := <-released; err != nil {

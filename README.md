@@ -6,7 +6,7 @@ Plotgres is a lightweight, self-hosted business intelligence platform for teams 
 
 ![A dashboard in Plotgres with invented data of a shop.](docs/images/dashboard-light.webp)
 
-You write a question in SQL, draw the answer as a chart, and put it on a dashboard. You decide for each person what they may do with each database.
+You build a question from a table, or write it in SQL, draw the answer as a chart, and put it on a dashboard. You decide for each person what they may do with each database.
 
 **Status:** young. There are [releases](https://github.com/Sealos/plotgres/releases), but the security review has not happened yet. The [roadmap](docs/roadmap.md#what-is-missing) says what is missing.
 

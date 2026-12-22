@@ -30,6 +30,28 @@ async function questions(library: Library, access = "view") {
 test.describe("as an editor", () => {
   test.use({ role: "editor" });
 
+  test("a filter also works for a question from the builder", async ({ page, library }) => {
+    const connection = await library.connection({ default_access: "explore" });
+    const built = await library.built(connection, {
+      source: { alias: "customers", schema: "public", table: "customers" },
+      columns: [{ alias: "customers", column: "country" }, { aggregate: "count" }],
+      filters: [{ alias: "customers", column: "country", operator: "equals", parameter: "country" }],
+    }, { parameters: [parameter("country", "text", { label: "Country" })] });
+    const dashboard = await library.dashboard([{ question: built }]);
+    const cell = (name: string) => card(page, built.name).getByRole("gridcell", { name, exact: true });
+    await page.goto(`/dashboards/${dashboard.id}/edit`);
+    await page.getByRole("button", { name: "Filters" }).click();
+    await page.getByRole("button", { name: "Add filter" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Add filter" }).click();
+    await page.getByRole("button", { name: "Done" }).click();
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(cell("ES")).toBeVisible();
+    await filters(page).getByLabel(/^Country/).fill("IT");
+    await page.keyboard.press("Enter");
+    await expect(cell("ES")).toBeHidden();
+    await expect(cell("IT")).toBeVisible();
+  });
+
   test("filters are made and used with the keyboard alone", async ({ page, library }) => {
     const { months, countries, products } = await questions(library);
     const dashboard = await library.dashboard([{ question: months }, { question: countries, x: 6 }, { question: products, y: 4 }]);

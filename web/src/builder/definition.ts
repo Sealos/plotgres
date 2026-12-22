@@ -1,0 +1,463 @@
+/*
+ * A question that is built instead of written, and what can be changed in it. The server
+ * describes the parts in internal/builder/definition.go. Here every part is present and
+ * empty if it is not used, so that two definitions can be compared as text.
+ */
+import type { Catalog, CatalogColumn, CatalogTable, TypeCategory } from "../sql/catalog";
+
+export interface Source {
+  /** One use of a table in the question. The same table can be used again under another one. */
+  alias: string;
+  schema: string;
+  table: string;
+}
+
+export interface Join extends Source {
+  type: "inner" | "left";
+  left_alias: string;
+  left_columns: readonly string[];
+  right_columns: readonly string[];
+}
+
+export type JsonType = "text" | "number" | "boolean" | "date" | "timestamp";
+
+/** A column of a table, or a value inside a JSON column. Without a column, the rows. */
+export interface Field {
+  alias: string;
+  column: string;
+  json_path: readonly string[];
+  json_type: JsonType | "";
+}
+
+export type TimeBucket = "hour" | "day" | "week" | "month" | "quarter" | "year";
+export type Aggregate = "count" | "count_distinct" | "sum" | "average" | "minimum" | "maximum";
+export type WindowFunction = "running_total" | "change" | "percent_of_total";
+
+/** A column of the result. If any has an aggregate, those without one form the groups. */
+export interface Column extends Field {
+  time_bucket: TimeBucket | "";
+  aggregate: Aggregate | "";
+  window_function: WindowFunction | "";
+  label: string;
+}
+
+export type Operator =
+  | "equals" | "not_equals" | "in" | "not_in" | "less" | "less_or_equal" | "greater" | "greater_or_equal" | "between"
+  | "contains" | "not_contains" | "starts_with" | "ends_with" | "includes" | "not_includes" | "is_empty" | "is_not_empty";
+
+export interface Filter extends Field {
+  operator: Operator;
+  operands: readonly string[];
+  /** The parameter that gives the value instead of an operand. */
+  parameter: string;
+}
+
+/** `column` is a position in the columns, from 0. */
+export interface Sort {
+  column: number;
+  descending: boolean;
+}
+
+export interface Definition {
+  source: Source;
+  joins: readonly Join[];
+  columns: readonly Column[];
+  filters: readonly Filter[];
+  sorts: readonly Sort[];
+  /** 0 leaves only the limit of the connection. */
+  row_limit: number;
+}
+
+/** As the API sends it: what is empty is left out. */
+export interface SentDefinition {
+  source: Source;
+  joins?: readonly Join[];
+  columns?: readonly Partial<Column>[];
+  filters?: readonly (Partial<Filter> & Pick<Filter, "operator">)[];
+  sorts?: readonly (Partial<Sort> & Pick<Sort, "column">)[];
+  row_limit?: number;
+}
+
+export const maxColumns = 50;
+/** Enough to see what is in a table, without reading all of it. */
+export const firstRows = 1000;
+
+export const emptyField: Field = { alias: "", column: "", json_path: [], json_type: "" };
+const emptyFilter: Filter = { ...emptyField, operator: "is_not_empty", operands: [], parameter: "" };
+const emptyColumn: Column = { ...emptyField, time_bucket: "", aggregate: "", window_function: "", label: "" };
+
+/* Both have their parts in one order, whatever that of the changes is, because definitions are compared as text. */
+export const newColumn = (changes: Partial<Column>): Column => ({ ...emptyColumn, ...changes });
+export const newFilter = (changes: Partial<Filter> & Pick<Filter, "operator">): Filter => ({ ...emptyFilter, ...changes });
+
+/** The same for a whole definition, which can also be one of the API. */
+
+export function fromSent({ source, joins = [], columns = [], filters = [], sorts = [], row_limit = 0 }: SentDefinition): Definition {
+  return {
+    source: { alias: source.alias, schema: source.schema, table: source.table },
+    joins: joins.map(({ alias, schema, table, type, left_alias, left_columns, right_columns }) =>
+      ({ alias, schema, table, type, left_alias, left_columns, right_columns })),
+    columns: columns.map((column) => newColumn(column)),
+    filters: filters.map((filter) => newFilter(filter)),
+    sorts: sorts.map(({ column, descending = false }) => ({ column, descending })),
+    row_limit,
+  };
+}
+
+/** Whether something has the shape of a definition, in which what is empty can be missing. It can come from the storage of the browser. */
+export function isDefinition(value: unknown): value is SentDefinition {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const { source, joins, columns, filters, sorts, row_limit } = value as Partial<SentDefinition>;
+  return (
+    typeof source?.alias === "string" &&
+    typeof source.table === "string" &&
+    [joins, columns, filters, sorts].every((parts: unknown) =>
+      Array.isArray(parts) && parts.every((part) => typeof part === "object" && part !== null)) &&
+    typeof row_limit === "number"
+  );
+}
+
+/** Whether it summarizes rows, and does not list them. */
+export const isSummary = ({ columns }: Pick<Definition, "columns">) => columns.some(({ aggregate }) => aggregate !== "");
+
+/** Every use of a table, the first one first. */
+export const usesOf = ({ source, joins }: Pick<Definition, "source" | "joins">): readonly Source[] => [source, ...joins];
+
+/** The parameters that filters use. */
+export const parametersOf = ({ filters }: Pick<Definition, "filters">): ReadonlySet<string> =>
+  new Set(filters.map(({ parameter }) => parameter).filter((name) => name !== ""));
+
+/** What the schema says about the tables of a definition. */
+export interface Tables {
+  /** Undefined if the database does not have it, or the connection cannot read it. */
+  table: (alias: string) => CatalogTable | undefined;
+  column: (field: Pick<Field, "alias" | "column">) => CatalogColumn | undefined;
+  /** Of the value, also of one inside a JSON column. */
+  category: (field: Field) => TypeCategory;
+  /** Of what a list or a range contains, or of the value itself. */
+  element: (field: Field) => TypeCategory;
+  /** The choices of an enum, or none if they are not known. */
+  values: (field: Field) => readonly string[];
+}
+
+export function findTable(catalog: Catalog | undefined, { schema, table }: Pick<Source, "schema" | "table">): CatalogTable | undefined {
+  return catalog?.schemas.find(({ name }) => name === schema)?.tables.find(({ name }) => name === table);
+}
+
+export function tablesOf(catalog: Catalog | undefined, definition: Pick<Definition, "source" | "joins">): Tables {
+  const found = new Map(usesOf(definition).map((use) => [use.alias, findTable(catalog, use)]));
+  const table = (alias: string) => found.get(alias);
+  const column: Tables["column"] = (field) => table(field.alias)?.columns.find(({ name }) => name === field.column);
+  const type = (field: Field) => {
+    const known = column(field);
+    return known && catalog?.types?.[String(known.type_oid)];
+  };
+  const category: Tables["category"] = (field) => {
+    if (field.column === "") {
+      return "number";
+    }
+    return field.json_type === "" ? (type(field)?.category ?? "other") : field.json_type;
+  };
+  return {
+    table,
+    column,
+    category,
+    element: (field) => (field.json_type === "" ? type(field)?.element : undefined) ?? category(field),
+    values: (field) => (field.json_type === "" ? (type(field)?.values ?? []) : []),
+  };
+}
+
+const rowColumns = (alias: string, columns: readonly CatalogColumn[]) =>
+  columns.map(({ name }) => newColumn({ alias, column: name }));
+
+/** The start of a question: the first rows of a table, with all that fits. */
+export function startWith(schema: string, table: CatalogTable): Definition {
+  return {
+    source: { alias: table.name, schema, table: table.name },
+    joins: [],
+    columns: rowColumns(table.name, table.columns).slice(0, maxColumns),
+    filters: [],
+    sorts: [],
+    row_limit: firstRows,
+  };
+}
+
+/** Lists rows again after the last calculation is gone. */
+function listRows(definition: Definition, tables: Tables): Definition {
+  const { alias } = definition.source;
+  const columns = rowColumns(alias, tables.table(alias)?.columns ?? []).slice(0, maxColumns);
+  return { ...definition, columns, sorts: [], row_limit: definition.row_limit === 0 ? firstRows : definition.row_limit };
+}
+
+/** Puts columns in place of the present ones. `from` has the earlier position of each, or -1, which moves the sorts. */
+function withColumns(definition: Definition, columns: readonly Column[], from: readonly number[]): Definition {
+  const sorts = definition.sorts
+    .map((sort) => ({ ...sort, column: from.indexOf(sort.column) }))
+    .filter(({ column }) => column >= 0);
+  return { ...definition, columns, sorts };
+}
+
+export const positions = (length: number) => Array.from({ length }, (_, index) => index);
+
+function insertColumn(definition: Definition, at: number, column: Column): Definition {
+  return withColumns(
+    definition,
+    definition.columns.toSpliced(at, 0, column),
+    positions(definition.columns.length).toSpliced(at, 0, -1),
+  );
+}
+
+export function changeColumn(definition: Definition, at: number, changes: Partial<Column>): Definition {
+  return { ...definition, columns: definition.columns.map((column, index) => (index === at ? { ...column, ...changes } : column)) };
+}
+
+/** Adds a column to a list of rows. */
+export const addColumn = (definition: Definition, column: Column) => insertColumn(definition, definition.columns.length, column);
+
+export function removeColumns(definition: Definition, isRemoved: (column: Column, index: number) => boolean, tables: Tables): Definition {
+  const kept = positions(definition.columns.length).filter((index) => {
+    const column = definition.columns[index];
+    return column !== undefined && !isRemoved(column, index);
+  });
+  const next = withColumns(definition, definition.columns.filter((_, index) => kept.includes(index)), kept);
+  return isSummary(definition) && !isSummary(next) ? listRows(next, tables) : next;
+}
+
+/** Lists every column of a table, or none. Those that are listed already stay as they are. */
+export function setAllColumns(definition: Definition, alias: string, tables: Tables, listed: boolean): Definition {
+  const isPlain = (column: Column) => column.alias === alias && column.json_path.length === 0;
+  if (!listed) {
+    return removeColumns(definition, isPlain, tables);
+  }
+  const present = new Set(definition.columns.filter(isPlain).map(({ column }) => column));
+  const missing = (tables.table(alias)?.columns ?? []).filter(({ name }) => !present.has(name));
+  return rowColumns(alias, missing).slice(0, maxColumns - definition.columns.length).reduce(addColumn, definition);
+}
+
+/** Moves a column one place among those of its kind: groups stay before calculations. */
+export function moveColumn(definition: Definition, at: number, step: -1 | 1): Definition {
+  const to = at + step;
+  const [moved, other] = [definition.columns[at], definition.columns[to]];
+  if (moved === undefined || other === undefined || (moved.aggregate === "") !== (other.aggregate === "")) {
+    return definition;
+  }
+  const swap = <T>(items: readonly T[], a: T, b: T) => items.with(at, b).with(to, a);
+  return withColumns(definition, swap(definition.columns, moved, other), swap(positions(definition.columns.length), at, to));
+}
+
+/** Adds a calculation. The first one replaces the rows. */
+export function addSummary(definition: Definition, column: Column): Definition {
+  if (isSummary(definition)) {
+    return addColumn(definition, column);
+  }
+  return { ...definition, columns: [column], sorts: [], row_limit: definition.row_limit === firstRows ? 0 : definition.row_limit };
+}
+
+/** Adds a group, after counting rows if nothing is calculated yet, and an order that makes sense if there is none. */
+export function addGroup(definition: Definition, group: Column): Definition {
+  const summary = isSummary(definition) ? definition : addSummary(definition, newColumn({ aggregate: "count" }));
+  const at = summary.columns.findIndex(({ aggregate }) => aggregate !== "");
+  const next = insertColumn(summary, at, group);
+  if (next.sorts.length > 0) {
+    return next;
+  }
+  // Time goes on, and of anything else the most come first.
+  return { ...next, sorts: [group.time_bucket === "" ? { column: at + 1, descending: true } : { column: at, descending: false }] };
+}
+
+/** The name, with a number if it is used already, and so that PostgreSQL does not cut it. */
+function freeName(name: string, used: ReadonlySet<string>): string {
+  let free = cutName(name);
+  for (let count = 2; used.has(free); count++) {
+    const suffix = `_${String(count)}`;
+    free = cutName(name, longestName - suffix.length) + suffix;
+  }
+  return free;
+}
+
+/** An alias that is not used yet. */
+export const freeAlias = (definition: Pick<Definition, "source" | "joins">, table: string): string =>
+  freeName(table, new Set(usesOf(definition).map(({ alias }) => alias)));
+
+/** What a column is called without a heading. */
+function plainName({ column, json_path: path, time_bucket: bucket, aggregate, window_function: window }: Column): string {
+  if (column === "") {
+    return [aggregate, window].filter((part) => part !== "").join("_");
+  }
+  const name = path.at(-1) ?? column;
+  if (bucket !== "") {
+    return `${name}_${bucket}`;
+  }
+  return aggregate === "" ? name : `${aggregate}_${name}${window === "" ? "" : `_${window}`}`;
+}
+
+/**
+ * The names of the columns of the result, as names() in internal/builder/columns.go gives
+ * them. Both are tested with column-names.json. The server refuses a heading that is there
+ * twice, and here the second one gets a number: so each name always stands for one column,
+ * also while somebody types.
+ */
+export function columnNames(columns: readonly Column[]): readonly string[] {
+  const used = new Set<string>();
+  const take = (name: string) => {
+    const free = freeName(name === "" ? "value" : name, used);
+    used.add(free);
+    return free;
+  };
+  const headings = new Map<number, string>();
+  columns.forEach(({ label }, index) => {
+    if (label !== "" && !used.has(label)) {
+      used.add(label);
+      headings.set(index, label);
+    }
+  });
+  return columns.map((column, index) => headings.get(index) ?? take(column.label === "" ? plainName(column) : column.label));
+}
+
+/**
+ * The place that each column has after a change, or -1. Those that are still the same are
+ * found wherever they are. If exactly one is another now, at the same place, it is what the
+ * column became. More than one were replaced.
+ */
+export function newPlaces(before: readonly Column[], after: readonly Column[]): readonly number[] {
+  if (before === after) {
+    return positions(before.length);
+  }
+  const [from, to] = [before, after].map((columns) => columns.map((column) => JSON.stringify(column))) as [string[], string[]];
+  const free = new Set(positions(to.length));
+  const places = from.map((text, index) => (text === to[index] && free.delete(index) ? index : -1));
+  const fill = (find: (index: number) => number | undefined) => {
+    places.forEach((place, index) => {
+      const found = place === -1 ? find(index) : undefined;
+      if (found !== undefined && free.delete(found)) {
+        places[index] = found;
+      }
+    });
+  };
+  fill((index) => [...free].find((at) => to[at] === from[index]));
+  if (from.length === to.length && free.size === 1) {
+    fill((index) => index);
+  }
+  return places;
+}
+
+/**
+ * The columns that probably connect two tables without a foreign key, by their names. Two
+ * columns "id" say nothing, so without a better guess they are empty and a person chooses.
+ */
+export function guessPair(left: CatalogTable, right: CatalogTable): [left: string, right: string] {
+  const keyOf = ({ primary_key: key, columns }: CatalogTable) => (key?.length === 1 ? key[0] : columns.find(({ name }) => name === "id")?.name);
+  const refersTo = (from: CatalogTable, to: CatalogTable) =>
+    from.columns.find(({ name }) => [to.name, to.name.replace(/s$/, ""), to.name.replace(/ies$/, "y")].some((word) => name === `${word}_id`))?.name;
+  const [toRight, toLeft, rightKey, leftKey] = [refersTo(left, right), refersTo(right, left), keyOf(right), keyOf(left)];
+  if (toRight !== undefined && rightKey !== undefined) {
+    return [toRight, rightKey];
+  }
+  if (toLeft !== undefined && leftKey !== undefined) {
+    return [leftKey, toLeft];
+  }
+  const same = left.columns.find(({ name, type }) => /._id$/.test(name) && right.columns.some((other) => other.name === name && other.type === type));
+  return same === undefined ? ["", ""] : [same.name, same.name];
+}
+
+/** Adds a table. A list of rows also gets its columns, except those that repeat the other side. */
+export function addJoin(definition: Definition, join: Join, table: CatalogTable | undefined): Definition {
+  const next = { ...definition, joins: [...definition.joins, join] };
+  if (isSummary(definition) || table === undefined) {
+    return next;
+  }
+  const names = new Set(columnNames(definition.columns));
+  const added = rowColumns(join.alias, table.columns.filter(({ name }) => !join.right_columns.includes(name)));
+  const used = new Set([...names, ...added.map(({ column }) => column)]);
+  const told = added.map((column) => {
+    if (!names.has(column.column)) {
+      return column;
+    }
+    const label = freeName(`${join.alias} ${column.column}`, used);
+    used.add(label);
+    return { ...column, label };
+  });
+  return { ...next, columns: [...definition.columns, ...told].slice(0, maxColumns) };
+}
+
+/** In bytes. PostgreSQL cuts longer names. */
+const longestName = 63;
+
+export function cutName(name: string, bytes = longestName): string {
+  const space = new Uint8Array(bytes);
+  // It writes only whole characters.
+  const { read } = new TextEncoder().encodeInto(name, space);
+  return name.slice(0, read);
+}
+
+/** Removes a table and all that needs it. */
+export function removeJoin(definition: Definition, at: number, tables: Tables): Definition {
+  const gone = new Set<string>();
+  const joins = definition.joins.filter(({ alias, left_alias }, index) => {
+    if (index === at || gone.has(left_alias)) {
+      gone.add(alias);
+      return false;
+    }
+    return true;
+  });
+  const filters = definition.filters.filter(({ alias }) => !gone.has(alias));
+  return removeColumns({ ...definition, joins, filters }, ({ alias }) => gone.has(alias), tables);
+}
+
+export function changeJoin(definition: Definition, at: number, changes: Partial<Join>): Definition {
+  return { ...definition, joins: definition.joins.map((join, index) => (index === at ? { ...join, ...changes } : join)) };
+}
+
+/** How much of what the definition uses of an alias is also in another table, from 0 to 1. */
+export function fit({ joins, columns, filters }: Definition, alias: string, table: CatalogTable): number {
+  const has = new Set(table.columns.map(({ name }) => name));
+  const used = [
+    ...[...columns, ...filters].filter((field) => field.alias === alias && field.column !== "").map(({ column }) => column),
+    ...joins.flatMap((join) => [
+      ...(join.left_alias === alias ? join.left_columns : []),
+      ...(join.alias === alias ? join.right_columns : []),
+    ]),
+  ];
+  return used.length === 0 ? 1 : used.filter((name) => has.has(name)).length / used.length;
+}
+
+/**
+ * Asks another table. If the question works with it, the rest stays. So does it if the
+ * earlier table is gone and this one is much like it, because that repairs a question.
+ * Otherwise it starts again. The alias follows the table, because people read it.
+ */
+export function changeSource(definition: Definition, schema: string, table: CatalogTable, tables: Tables): Definition {
+  const { source: { alias: before }, joins, columns, filters } = definition;
+  if (fit(definition, before, table) < (tables.table(before) === undefined ? 0.5 : 1)) {
+    return startWith(schema, table);
+  }
+  const source = { alias: table.name, schema, table: table.name };
+  if (joins.some(({ alias }) => alias === source.alias)) {
+    source.alias = freeAlias({ source, joins }, table.name);
+  }
+  const renamed = <T extends { alias: string }>(field: T): T => (field.alias === before ? { ...field, alias: source.alias } : field);
+  return {
+    ...definition,
+    source,
+    joins: joins.map((join) => (join.left_alias === before ? { ...join, left_alias: source.alias } : join)),
+    columns: columns.map(renamed),
+    filters: filters.map(renamed),
+  };
+}
+
+export function changeFilter(definition: Definition, at: number, changes: Partial<Filter>): Definition {
+  return { ...definition, filters: definition.filters.map((filter, index) => (index === at ? { ...filter, ...changes } : filter)) };
+}
+
+/** A name for a parameter that its column suggests and that is not used yet. */
+export function parameterName(column: string, used: ReadonlySet<string>): string {
+  const plain = column.normalize("NFD").replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "").toLowerCase().slice(0, 50);
+  const base = plain === "" ? "value" : /^\d/.test(plain) ? `_${plain}` : plain;
+  let name = base;
+  for (let count = 2; used.has(name); count++) {
+    name = `${base}_${String(count)}`;
+  }
+  return name;
+}

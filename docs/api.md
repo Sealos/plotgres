@@ -21,8 +21,10 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `GET /api/connections/{id}/grants`, `PUT` and `DELETE /api/connections/{id}/grants/{user_id}` | administrator | |
 | `POST /api/connections/{id}/run`, `POST /api/connections/{id}/export` | editor | `sql` |
 | `GET /api/connections/{id}/schema`, `POST /api/connections/{id}/schema/refresh` | editor | `explore` |
+| `POST /api/connections/{id}/builder/compile`, `.../choices`, `.../json-keys` | editor | `explore` |
+| `POST /api/connections/{id}/builder/run`, `.../builder/export` | editor | `explore` |
 | `GET /api/questions`, `GET /api/questions/{id}` | any | `view` |
-| `POST /api/questions`, `PUT` and `DELETE /api/questions/{id}` | editor | `sql` |
+| `POST /api/questions`, `PUT` and `DELETE /api/questions/{id}` | editor | `sql`, or `explore` for the kind `builder` |
 | `POST /api/questions/{id}/run`, `POST /api/questions/{id}/export` | any | `view` |
 | `GET /api/dashboards`, `GET /api/dashboards/{id}` | any | |
 | `POST /api/dashboards`, `PUT /api/dashboards/{id}` | editor | `view` for each question that is added, and for every card of a filter that is changed |
@@ -82,7 +84,7 @@ A filter gives its value to parameters of the questions on the cards. `filters` 
 ```
 
 - `id` identifies the filter. `name` is what mappings, runs and the address of the page call it, and no two filters of a dashboard have the same. Types and values are those of [parameters](#parameters). An empty text is no value.
-- A question card has `mappings`, such as `[{"parameter": "ordered_since", "filter": "since"}]`. A parameter has one filter at most, and a filter can have many parameters, all of its own type. Otherwise the answer is 422 `invalid_filter`. A parameter that is declared but that the SQL does not use counts as missing.
+- A question card has `mappings`, such as `[{"parameter": "ordered_since", "filter": "since"}]`. A parameter has one filter at most, and a filter can have many parameters, all of its own type. Otherwise the answer is 422 `invalid_filter`. A parameter that is declared but not used, in the SQL or in the definition, counts as missing.
 
 To save a dashboard:
 
@@ -95,13 +97,39 @@ To run a card, send `{"version": 3, "filters": {"since": "2026-02-01"}}`:
 - `version` is that of the dashboard which the client shows. If it is not the current one, the answer is 409 `version_conflict`, because the filters, their defaults and their mappings can be others. Load the dashboard again. Without `version`, the card runs with what the dashboard has now.
 - A filter that is absent has its default. Without a default it changes nothing, so the parameter has its own default. The parameters themselves cannot be set.
 - The server checks the values. It answers 422 `unknown_filter` for one that the card does not have, `filter_required` if a required parameter gets no value, and `invalid_parameter_value`.
-- A question can change after a filter was mapped to it. If its SQL does not use the parameter any more, or the parameter has another type, the card answers 422 `filter_outdated` as long as the filter has a value, because its rows would not be filtered.
+- A question can change after a filter was mapped to it. If the question does not use the parameter any more, or the parameter has another type, the card answers 422 `filter_outdated` as long as the filter has a value, because its rows would not be filtered.
 
 Some filters act on cards that a person cannot see:
 
 - If a filter acts only on such cards, or on cards whose question was deleted, it is not in the answer. It stays when they save, whatever they send. It goes with the last card that it acts on.
 - An editor who gives another filter the same name gets 422 `filter_name_taken`. So they can learn that a hidden filter has a name, by trying it, but not its label, type, default or cards.
 - If the filter also acts on a card that they can see, it is `locked`: an editor who changes it, or its mappings, gets 403 `filter_locked`.
+
+## Built questions
+
+A question has the `kind` `sql`, with its `sql`, or `builder`, with a `definition` from which the server makes the SQL. The kind never changes. `internal/builder/definition.go` describes the definition and what it means:
+
+```json
+{
+  "source": {"alias": "orders", "schema": "public", "table": "orders"},
+  "columns": [{"alias": "orders", "column": "ordered_at", "time_bucket": "month"}, {"aggregate": "count"}],
+  "filters": [{"alias": "orders", "column": "status", "operator": "in", "operands": ["paid", "shipped"]}],
+  "sorts": [{"column": 0}]
+}
+```
+
+- Its `parameters` are those of the question and not part of the definition. A filter names one in `parameter`. If it has no value, the filter is left out.
+- The definition is compiled against what the role of the connection can read. A question that does not work is not saved: 422 `invalid_definition` says why. This is not checked again if a change keeps the connection, the definition and the parameters, such as a new name. One that stops working, because a table or a column is gone, can still be read and gets the same error when it runs. Only someone with `explore` is told the names.
+- People with `view` get neither the definition nor the SQL.
+
+The routes under `/api/connections/{id}/builder` are for definitions that are not saved. The first two take `{"definition", "parameters"}`.
+
+- `compile` answers with the `sql`, the names of the `columns` and `warnings`. If something is wrong, `sql` is null and `problems` has each `message` with its `part`, such as `filters[2].operands[0]`.
+- `choices` answers with suggested `joins` along foreign keys, `multiplying_joins`, the positions of present joins that can repeat rows, and with the operators, calculations and time periods for each type: `types` by the `type_oid` of a column, `json_types` for values inside JSON, and `rows` for calculations without a column.
+- `json-keys` takes `{"schema", "table", "column", "path"}` and answers with the `keys` that some of the rows have there, among those that the person may see. The column must be `jsonb`.
+- `run` and `export` take `{"definition", "parameters", "values"}` and answer as the routes for SQL do.
+
+To continue in SQL, create a new question of the kind `sql` with the `sql` of `compile`. Make its parameters required, because SQL cannot leave out a filter.
 
 ## Parameters
 
@@ -136,7 +164,7 @@ The `run` routes answer with `application/x-ndjson`: one JSON value in each line
 3. An array is a row. Each value is PostgreSQL's text, or `null`.
 4. The last line is an object with `row_count`. If it is missing, the connection was lost and the result is incomplete.
    - `truncated` is true if rows are missing at the end. `truncation_reason` is then `row_limit`, `byte_limit` or `row_too_large`.
-   - `error` is there if the query failed, also after some rows. It has a `code` and a `message`. For an error of PostgreSQL, the code is `sql_error`, and `sqlstate` is there too. Without `sql` access the `message` is a general one, because those of PostgreSQL quote the query. If the server log says more about it, there is a `request_id` to find it. With `sql` access, there can also be `detail`, `hint` and `position`, which counts characters (Unicode code points, not UTF-16 units) of the SQL as it was written, from 1. Texts of PostgreSQL that are longer than 10,000 bytes are cut and end with `…`.
+   - `error` is there if the query failed, also after some rows. It has a `code` and a `message`. For an error of PostgreSQL, the code is `sql_error`, and `sqlstate` is there too. Without the access to change the question, the `message` is a general one, because those of PostgreSQL quote the query. If the server log says more about it, there is a `request_id` to find it. With that access, there can also be `detail`, `hint` and `position`, which counts characters (Unicode code points, not UTF-16 units) of the SQL as it was written, from 1. Built questions have no `position`. Texts of PostgreSQL that are longer than 10,000 bytes are cut and end with `…`.
 
 Problems that are known before the query starts, such as a missing parameter, have an HTTP status and the usual error body instead. Once the query is accepted, the status is 200 whatever happens.
 
@@ -160,7 +188,7 @@ The `export` routes take the same bodies as `run`, and answer with a CSV file wi
 
 ## History
 
-Entries come newest first, at most 50 at a time, and fewer if they have more than 1 MB of SQL together. `next_before` is the value of `?before=` for the next page, and has no other meaning. What the user's current access does not allow is `null`: without `view` an entry has only its status, SQLSTATE, start and duration, and the SQL needs `sql`.
+Entries come newest first, at most 50 at a time, and fewer if they have more than 1 MB of SQL together. `next_before` is the value of `?before=` for the next page, and has no other meaning. What the user's current access does not allow is `null`: without `view` an entry has only its status, SQLSTATE, start and duration, and the SQL needs the level that its `kind` needs: `sql`, or `explore` if it was built.
 
 `status` is `running`, `succeeded`, `failed`, `canceled`, `timed_out` or `interrupted`. The last one means that the instance running the query stopped without recording its end. This is noticed after two minutes.
 

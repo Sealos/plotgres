@@ -15,7 +15,7 @@ export const dashboardDraftName = (id: string) => `${prefix}${id}`;
 /** The id of the dashboard, or undefined if a draft is not of one. */
 export const dashboardOfDraft = (name: string) => (name.startsWith(prefix) ? name.slice(prefix.length) : undefined);
 
-/** Without the SQL of the questions, which nobody changes here. */
+/** Without the SQL and the definitions of the questions, which nobody changes here. */
 export const toDashboardDraft = (details: EditedDetails, cards: readonly EditedCard[], version: number): DashboardDraft => ({
   details,
   version,
@@ -25,6 +25,7 @@ export const toDashboardDraft = (details: EditedDetails, cards: readonly EditedC
     }
     const shown = { ...question };
     delete shown.sql;
+    delete shown.definition;
     return { ...card, question: shown };
   }),
 });

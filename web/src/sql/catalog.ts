@@ -9,6 +9,21 @@ export interface Catalog {
   /** Too large to be complete. */
   truncated?: boolean;
   schemas: readonly CatalogSchema[];
+  /** By the `type_oid` of a column. */
+  types?: Readonly<Record<string, CatalogType>>;
+}
+
+/** Groups types that accept the same filters and calculations. */
+export type TypeCategory =
+  | "number" | "text" | "boolean" | "date" | "time" | "timestamp" | "interval" | "uuid" | "json" | "jsonb" | "binary" | "network"
+  | "enum" | "array" | "range" | "other";
+
+export interface CatalogType {
+  category: TypeCategory;
+  /** What an array or a range contains. */
+  element?: TypeCategory;
+  /** The labels of an enum. Absent if they are too many to load. */
+  values?: readonly string[];
 }
 
 export interface CatalogSchema {

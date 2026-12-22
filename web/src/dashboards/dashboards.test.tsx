@@ -9,6 +9,7 @@ import { columnsLine, lastLine, ndjson, testQuestion, testSession } from "../tes
 import { ToastProvider } from "../ui";
 import { rebase, toDashboardInput, toEdited } from "./cards";
 import { DashboardEditor } from "./DashboardEditor";
+import { toDashboardDraft } from "./draft";
 import { DashboardView } from "./DashboardView";
 import { useAutoRefresh } from "./useAutoRefresh";
 import { askedBy, parallelCards, useCardRuns } from "./useCardRuns";
@@ -110,6 +111,17 @@ describe("saving a dashboard", () => {
         { ...place, x: 6, id: "h" },
       ],
     });
+  });
+
+  it("keeps nothing of how a question is made in the browser", () => {
+    const definition = {
+      source: { alias: "orders", schema: "public", table: "orders" }, columns: [{ aggregate: "count" as const }],
+      filters: [{ alias: "orders", column: "city", operator: "equals" as const, operands: ["Rome"] }],
+    };
+    const built = toEdited({ ...ready, id: "b", question: testQuestion({ kind: "builder", definition }) });
+    const kept = JSON.stringify(toDashboardDraft(details, [...cards, built], 2));
+    expect(kept).toContain('"kind":"builder"');
+    expect(kept).not.toMatch(/Rome|select 1|definition/);
   });
 
   it("adds again what someone else removed, if it is saved over a newer version", () => {

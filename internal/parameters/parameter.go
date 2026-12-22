@@ -166,6 +166,23 @@ func (t Template) Used(declared []Parameter) []Parameter {
 // Only then can PostgreSQL tell that two expressions are equal, as it must in
 // SELECT date_trunc({{unit}}, day) ... GROUP BY date_trunc({{unit}}, day).
 func (t Template) Bind(declared []Parameter, values Values) ([]Statement, error) {
+	resolved, err := Resolve(declared, values)
+	if err != nil {
+		return nil, err
+	}
+	if err := t.checkSize(resolved); err != nil {
+		return nil, err
+	}
+	statements := []Statement{t.statement(resolved, false)}
+	if len(t.places) > len(t.Names) {
+		statements = append(statements, t.statement(resolved, true))
+	}
+	return statements, nil
+}
+
+// Resolve validates the values and adds the defaults. The result has every declared
+// parameter, with nil for those without a value.
+func Resolve(declared []Parameter, values Values) (Values, error) {
 	resolved := make(Values, len(declared))
 	for _, p := range declared {
 		value, given := values[p.Name]
@@ -188,12 +205,5 @@ func (t Template) Bind(declared []Parameter, values Values) ([]Statement, error)
 			return nil, server.Invalid("unknown_parameter", fmt.Sprintf("There is no parameter named %q.", unknown))
 		}
 	}
-	if err := t.checkSize(resolved); err != nil {
-		return nil, err
-	}
-	statements := []Statement{t.statement(resolved, false)}
-	if len(t.places) > len(t.Names) {
-		statements = append(statements, t.statement(resolved, true))
-	}
-	return statements, nil
+	return resolved, nil
 }

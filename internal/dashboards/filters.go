@@ -479,7 +479,7 @@ func (change *filterChange) checkFit(c cardBody, parameter string, f filter, use
 type parametersOf func(questionID string) ([]parameters.Parameter, error)
 
 // usedParameters reads each question once, and only if it is asked for, because the cards
-// come without their SQL, which can be long.
+// come without their SQL and definitions, which can be long.
 func usedParameters(ctx context.Context, tx pgx.Tx, user server.User) parametersOf {
 	found := map[string][]parameters.Parameter{}
 	return func(questionID string) ([]parameters.Parameter, error) {
@@ -490,16 +490,8 @@ func usedParameters(ctx context.Context, tx pgx.Tx, user server.User) parameters
 		if err != nil {
 			return nil, err
 		}
-		used := q.Parameters
-		if q.SQL != nil {
-			template, err := parameters.Parse(*q.SQL)
-			if err != nil {
-				return nil, err
-			}
-			used = template.Used(used)
-		}
-		found[questionID] = used
-		return used, nil
+		found[questionID], err = q.UsedParameters()
+		return found[questionID], err
 	}
 }
 

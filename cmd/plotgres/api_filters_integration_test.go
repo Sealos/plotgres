@@ -381,6 +381,32 @@ func TestCardsRunOnlyForTheVersionThatIsShown(t *testing.T) {
 	}
 }
 
+// A filter gives its value to a question from the builder too, which leaves out its own
+// filters without a value.
+func TestFiltersOfBuiltQuestions(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.createItems()
+	id := a.connection("default_access", "view")
+	definition := with(countItems, "filters", []object{column("items", "state", "operator", "equals", "parameter", "state")})
+	state := parameter("state", "text")
+	question := a.admin.send("POST", "/api/questions", builtOn(id, definition, "parameters", []object{state, parameter("unused", "text")})).want(http.StatusCreated).decode()
+	input := func(parameter string) object {
+		return object{"name": "D", "filters": []object{filter("state", "text", "default_value", "sold")},
+			"cards": []object{with(cardFor(question["id"].(string)), "mappings", feeds(parameter, "state"))}}
+	}
+	a.admin.send("POST", "/api/dashboards", input("unused")).wantError(http.StatusUnprocessableEntity, "invalid_filter")
+	dashboard := a.admin.send("POST", "/api/dashboards", input("state")).want(http.StatusCreated).decode()
+	run, viewer := runPath(dashboard, cardsOf(dashboard)[0]), a.person("Viewer", server.RoleViewer)
+	if got := viewer.rowOf(run, object{}) + " " + viewer.rowOf(run, object{"state": "new"}); got != "4 8" {
+		t.Errorf("sold and new: %s", got)
+	}
+
+	// The definition loses its filter, but the question still declares the parameter.
+	a.admin.send("PUT", "/api/questions/"+question["id"].(string), builtOn(id, countItems, "parameters", []object{state}, "version", 1)).want(http.StatusOK)
+	viewer.send("POST", run, object{"filters": object{}}).wantError(http.StatusUnprocessableEntity, "filter_outdated")
+}
+
 // A secret must not come out because the card that it was about is gone.
 func TestSecretFiltersStaySecret(t *testing.T) {
 	t.Parallel()
