@@ -44,7 +44,21 @@ Write `{{name}}` where a value goes, without quotes. A field for it appears belo
 
 - **If PostgreSQL cannot determine the type** of a parameter, write it behind the parameter, as in `{{country}}::text` or `{{limit}}::int`.
 - **Required** means that the query does not run without a value.
-- **A dashboard always uses the defaults.** Give a required parameter a default, or its card fails. A dashboard has no filters of its own yet.
+- **On a dashboard**, a parameter has its default, unless a [filter](#filters-of-a-dashboard) gives it a value.
+
+## Filters of a dashboard
+
+A filter is a field above the cards. Its value goes to parameters of the questions below, so one date can change all of them.
+
+An editor adds one with **Edit**, then **Filters**. Plotgres suggests the parameters that have no filter yet. Choose which ones get the value.
+
+- **A filter has one type**, and so do its parameters. If one question asks for a date and another for a date and time, change one of them or make two filters.
+- **An empty field** uses the default of the filter. Without a default, each question does what it does without the filter: it uses its own default, or `NULL`.
+- **If a question changes** and loses the parameter, or its type changes, its card says so as soon as the filter has a value. The other cards go on. Open **Filters** and choose again.
+
+The values are in the address of the page, for example `?since=2026-01-01&country=Italy`. They stay after a reload, and the Back button returns to the values before. Copy the address to send someone the dashboard as you see it.
+
+**Take care with personal data.** An address stays in the history of the browser, and reverse proxies often write it to their logs. Do not filter by an email address or a name if that must not happen. Plotgres itself does not log or store the values.
 
 ## Results and their limits
 

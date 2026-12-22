@@ -8,7 +8,7 @@ These are the limits that you will notice first. There are no dates.
 
 - **You need SQL to ask a question.** The visual query builder has no screens yet ([#12](https://github.com/Sealos/plotgres/issues/12)).
 - **Charts have few settings.** You cannot group by a column, or change the legend and the labels ([#13](https://github.com/Sealos/plotgres/issues/13)).
-- **Dashboards have no filters** ([#14](https://github.com/Sealos/plotgres/issues/14)), and cannot be shared with someone who has no account ([#15](https://github.com/Sealos/plotgres/issues/15)).
+- **Dashboards cannot be shared** with someone who has no account ([#15](https://github.com/Sealos/plotgres/issues/15)).
 - **There is no email** ([#31](https://github.com/Sealos/plotgres/issues/31)). You hand over the links for new users and forgotten passwords yourself.
 - **There are no schedules** ([#30](https://github.com/Sealos/plotgres/issues/30)) **and no alerts** ([#33](https://github.com/Sealos/plotgres/issues/33)).
 - **The security review has not happened yet** ([#22](https://github.com/Sealos/plotgres/issues/22)).
