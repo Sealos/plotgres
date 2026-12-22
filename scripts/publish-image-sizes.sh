@@ -19,7 +19,7 @@ version=${tag#v}
 start='<!-- image sizes -->'
 end='<!-- end of image sizes -->'
 
-megabytes() { awk -v bytes="$1" 'BEGIN { printf "%.1f MB", bytes / 1000000 }'; }
+megabytes() { LC_ALL=C awk -v bytes="$1" 'BEGIN { printf "%.1f MB", bytes / 1000000 }'; }
 
 token=$(curl --fail --silent --show-error "https://ghcr.io/token?scope=repository:$repository:pull" |
 	jq --exit-status --raw-output .token)
