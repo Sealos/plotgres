@@ -241,7 +241,7 @@ The public website, <https://sealos.github.io/plotgres/>, is built from `website
 - Start each file with one `#` heading. It becomes the title. No front matter is needed.
 - Link to other files with relative paths, also to source files: `[config.go](../internal/config/config.go)`. The build fails if the file does not exist.
 - Mermaid diagrams are drawn during the build. An `accTitle:` line describes the diagram to people who cannot see it. Flowcharts, state, sequence, class and entity relationship diagrams work.
-- Add new pages to `website/sidebar.ts`. The build fails if one is missing. Files in `docs/adr` are added by themselves.
+- Add new pages to `website/sidebar.ts`. The build fails if one is missing. Files in `docs/adr` and `docs/research` stay on GitHub, and links lead there.
 - Give each code block its language. `make site-check` parses `sh`, `yaml` and `json`. Write "Save this as `compose.yaml`" before a Compose file: `docker compose config` then checks it, and an override together with the file that it extends.
 - The website allows no request to other hosts: no remote fonts, images or scripts.
 
