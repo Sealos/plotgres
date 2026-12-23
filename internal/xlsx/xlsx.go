@@ -235,7 +235,7 @@ func widthOf(c Column, k kind) float64 {
 		return float64(max(c.Width-5, 7)) / 7
 	}
 	least := map[kind]int{asText: 20, asDate: 12, asTime: 20, asZonedTime: 20, asClock: 10, asWhole: 12, asNumber: 14, asFloat: 14}[k]
-	if c.Dates == "long" {
+	if c.Dates == "long" || c.Type == "bigint" { // Identifiers are long, and as texts they would be cut.
 		least += 8
 	}
 	return float64(min(max(least, utf8.RuneCountInString(c.Heading)+2), 60))
