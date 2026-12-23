@@ -58,7 +58,9 @@ type Query struct {
 	Columns  []string
 	Warnings []Warning
 
-	head, tail string
+	// The SQL is head, conditions, tail and end. gaps comes before the end, if it is asked for.
+	head, tail, gaps, end string
+
 	conditions []condition
 	// margin is the start of the lines with conditions, which can be inside of a WITH.
 	margin     string
@@ -70,6 +72,10 @@ type Query struct {
 type Statement struct {
 	SQL    string
 	Values []string
+	// TellsGaps means that there is one more column at the end, which is not a part of the
+	// result. It is the same in all rows, and true if periods without rows are missing in it,
+	// because there would be too many.
+	TellsGaps bool
 }
 
 // relation is one use of a table in the definition.
@@ -124,7 +130,7 @@ func Compile(c *catalog.Catalog, d Definition) (*Query, error) {
 	}
 
 	query.Warnings = b.warnings()
-	if d.FillPeriods {
+	if b.isFilling() {
 		query.margin = "  "
 	}
 	// Names can have line breaks, so this is not indented afterwards.
@@ -133,17 +139,17 @@ func Compile(c *catalog.Catalog, d Definition) (*Query, error) {
 	if len(list.groups) > 0 {
 		query.tail += line + "GROUP BY " + strings.Join(list.groups, ", ")
 	}
-	if d.FillPeriods {
+	if b.isFilling() {
 		query.fillPeriods(list.fill)
-	}
-	if d.FillPeriods && len(order) == 0 {
-		order = []string{list.fill.bucket} // Otherwise the added periods would come last.
+		if len(order) == 0 {
+			order = []string{list.fill.bucket} // Otherwise the added periods would come last.
+		}
 	}
 	if len(order) > 0 {
-		query.tail += "\nORDER BY " + strings.Join(order, ", ")
+		query.end += "\nORDER BY " + strings.Join(order, ", ")
 	}
 	if d.RowLimit > 0 {
-		query.tail += fmt.Sprintf("\nLIMIT %d", d.RowLimit)
+		query.end += fmt.Sprintf("\nLIMIT %d", d.RowLimit)
 	}
 	return query, nil
 }
@@ -178,8 +184,8 @@ func (q *Query) Bind(values map[string]string) (Statement, error) {
 		return Statement{}, problems
 	}
 
-	statement := Statement{Values: []string{}}
-	statement.SQL = q.write(active, func(o operand) string {
+	statement := Statement{Values: []string{}, TellsGaps: q.gaps != ""}
+	statement.SQL = q.write(active, q.gaps, func(o operand) string {
 		value := o.value
 		if o.parameter != "" {
 			value = values[o.parameter]
@@ -198,7 +204,7 @@ func (q *Query) Bind(values map[string]string) (Statement, error) {
 // skip a filter. It must bind each {{name}} separately, even if the name repeats,
 // and leave alone those inside quotes, also double ones.
 func (q *Query) SQL() string {
-	return q.write(q.conditions, func(o operand) string {
+	return q.write(q.conditions, "", func(o operand) string {
 		if o.parameter != "" {
 			return "{{" + o.parameter + "}}"
 		}
@@ -206,7 +212,7 @@ func (q *Query) SQL() string {
 	})
 }
 
-func (q *Query) write(conditions []condition, writeOperand func(operand) string) string {
+func (q *Query) write(conditions []condition, gaps string, writeOperand func(operand) string) string {
 	var sql strings.Builder
 	sql.WriteString(q.head)
 	for i, c := range conditions {
@@ -224,7 +230,7 @@ func (q *Query) write(conditions []condition, writeOperand func(operand) string)
 			}
 		}
 	}
-	sql.WriteString(q.tail)
+	sql.WriteString(q.tail + gaps + q.end)
 	return sql.String()
 }
 
@@ -512,24 +518,14 @@ func (b *compiler) field(part string, f Field) (expression, bool) {
 	return e, true
 }
 
-// realDay matches the days that exist from the year 1 to 9999, without 30 February and with
-// 29 February only in leap years.
-const realDay = `(?!0000)(?:[0-9]{4}-(?:(?:0[1-9]|1[0-2])-(?:0[1-9]|1[0-9]|2[0-8])|(?:0[13-9]|1[0-2])-(?:29|30)|(?:0[13578]|1[02])-31)` +
-	`|(?:[0-9]{2}(?:0[48]|[2468][048]|[13579][26])|(?:[02468][048]|[13579][26])00)-02-29)`
-
 // fitting has a regular expression for each type, whose first group is a text that the
 // cast to the type accepts. substring() returns null for everything else, so the cast
-// cannot fail. PostgreSQL has functions for this only since version 16. They have no
-// backslash, which would need another form of literals.
-//
-// A number has at most 255 digits on each side of the point: numeric has a limit too. A day
-// can be followed by a time, which is left out. Words such as "today" are no dates.
+// cannot fail. PostgreSQL has functions for this only since version 16.
 var fitting = map[JSONType]string{
-	JSONNumber:  `^ *([+-]?(?:[0-9]{1,255}[.]?[0-9]{0,255}|[.][0-9]{1,255})(?:[eE][+-]?[0-9]{1,3})?) *$`,
-	JSONBoolean: `(?i)^ *(true|false|yes|no|on|off|t|f|y|n|1|0) *$`,
-	JSONDate:    `^ *(` + realDay + `)(?:[Tt ][0-9]{2}:.*)?$`,
-	JSONTimestamp: `^ *(` + realDay + `(?:[Tt ](?:[01][0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9](?:[.][0-9]{1,9})?)?` +
-		`(?: ?(?:[Zz]|[+-](?:0[0-9]|1[0-4])(?::?[0-5][0-9])?))?)?) *$`,
+	JSONNumber:    catalog.NumberPattern,
+	JSONBoolean:   catalog.BooleanPattern,
+	JSONDate:      catalog.DatePattern,
+	JSONTimestamp: catalog.TimestampPattern,
 }
 
 // jsonPathSQL uses arrows, which only find keys, unless a number could be an index.

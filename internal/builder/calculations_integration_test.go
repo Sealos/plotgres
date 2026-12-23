@@ -28,6 +28,8 @@ func TestPeriodsWithoutRows(t *testing.T) {
 	} {
 		exec(t, conn, fmt.Sprintf(`SET TimeZone = '%s'; TRUNCATE visits;
 			INSERT INTO visits SELECT at, at, at, n FROM (VALUES (timestamptz '%s', 1), (timestamptz '%[2]s' + interval '40 hours', 2), (timestamptz '%[3]s', 3)) v(at, n);
+			-- No gap is longer than 1,000 hours.
+			INSERT INTO visits SELECT at, at, at, 5 FROM generate_series(timestamptz '%[2]s', '%[3]s', interval '30 days') at;
 			INSERT INTO visits VALUES (NULL, NULL, NULL, 4)`, zone.name, zone.from, zone.to))
 		for _, column := range []string{"at", "plain", "day"} {
 			for _, bucket := range []TimeBucket{Hour, Day, Week, Month, Quarter, Year} {
@@ -48,10 +50,6 @@ func TestPeriodsWithoutRows(t *testing.T) {
 					ORDER BY p.period`, fmt.Sprintf(start, "moment"), column, typed, fmt.Sprintf(start, column)))
 				got := strings.Split(flat(answer(t, conn, c, d, nil)), ", ")
 				want := strings.Split(flat(byHand), ", ")
-				if column == "at" && bucket == Hour && zone.name == "Australia/Lord_Howe" {
-					// The only known gap: half an hour that this one zone has once a year.
-					want = slices.DeleteFunc(want, func(row string) bool { return strings.HasPrefix(row, "2026-10-04 01:30:00+10:30 0") })
-				}
 				for _, row := range got {
 					if !slices.Contains(want, row) {
 						t.Errorf("%s by %s in %s: %s is too much", column, bucket, zone.name, row)
@@ -71,22 +69,6 @@ func TestPeriodsWithoutRows(t *testing.T) {
 	for _, column := range []string{"at", "plain", "day"} {
 		d := Definition{Source: source, FillPeriods: true, Columns: []Column{{Field: field("visits", column), TimeBucket: Day}, {Aggregate: Count}}}
 		equal(t, "only infinity", len(answer(t, conn, c, d, nil)), 1)
-	}
-	// One wrong date does not make millions of rows, and the newest periods are complete.
-	exec(t, conn, "TRUNCATE visits; INSERT INTO visits VALUES ('0001-01-01', '0001-01-01'), ('2026-01-01 05:00', '2026-01-01 05:00'), ('2026-01-01 08:00', '2026-01-01 08:00')")
-	for _, column := range []string{"at", "plain"} {
-		d := Definition{Source: source, FillPeriods: true, Sorts: []Sort{{Descending: true}}, Columns: []Column{{Field: field("visits", column), TimeBucket: Hour}, {Aggregate: Count}}}
-		rows := answer(t, conn, c, d, nil)
-		if len(rows) > 90_000 || flat(rows[:4]) != flat(mustRun(t, conn, "SELECT "+column+" - n * interval '1 hour', (n IN (0, 3))::int FROM visits, generate_series(0, 3) n WHERE pages IS NULL AND "+column+" = '2026-01-01 08:00' ORDER BY n")) {
-			t.Errorf("%s: %d rows, the last are %v", column, len(rows), rows[:4])
-		}
-	}
-	// Neither does one with many other groups. The newest periods are still there, and in order.
-	exec(t, conn, "TRUNCATE visits; INSERT INTO visits VALUES ('1900-01-01', NULL, NULL, 1); INSERT INTO visits SELECT '2026-01-01', NULL, NULL, n FROM generate_series(1, 1000) n; INSERT INTO visits VALUES ('2026-01-03', NULL, NULL, 1)")
-	many := Definition{Source: source, FillPeriods: true, Columns: []Column{{Field: field("visits", "at"), TimeBucket: Day}, {Field: field("visits", "pages")}, {Aggregate: Count}}}
-	rows := answer(t, conn, c, many, nil)
-	if len(rows) > maxAdded+1002 || len(rows) < 900_000 || rows[0][0] > rows[1][0] || rows[len(rows)-1001][0] != "2026-01-02 00:00:00+00" || rows[len(rows)-1000][0] != "2026-01-03 00:00:00+00" {
-		t.Errorf("%d rows for many groups, which end with %v", len(rows), rows[len(rows)-1001:len(rows)-999])
 	}
 	exec(t, conn, "TRUNCATE visits")
 	d := Definition{Source: source, FillPeriods: true, Columns: []Column{{Field: field("visits", "at"), TimeBucket: Hour}, {Aggregate: Count}}}
@@ -143,7 +125,7 @@ func TestCalculationsByHand(t *testing.T) {
 						WHERE NOT EXISTS (SELECT FROM b WHERE b.at = m::date AND b.region IS NOT DISTINCT FROM r.region)`, base, empty)
 				}
 				// Correlated subqueries, and no window function.
-				before := `(SELECT p.v FROM base p WHERE p.region IS NOT DISTINCT FROM b.region AND p.at < b.at ORDER BY p.at DESC LIMIT 1)`
+				before := `(SELECT p.v FROM base p WHERE p.region IS NOT DISTINCT FROM b.region AND p.at = (b.at - interval '1 month')::date)`
 				peers := "true"
 				if len(groups) == 2 {
 					peers = "p.at IS NOT DISTINCT FROM b.at"
@@ -307,4 +289,41 @@ func TestJSONThatDoesNotFit(t *testing.T) {
 		}
 	}
 	equal(t, "categories", jsonTypes[JSONNumber].category, catalog.CategoryNumber)
+}
+
+// TestSuggestedTypesKeepTheirPromise compares how many values of a key do not fit a type with how
+// many are empty when they are read as it.
+func TestSuggestedTypesKeepTheirPromise(t *testing.T) {
+	t.Parallel()
+	r, _ := random(t, 1)
+	conn, c := database(t, `CREATE TABLE facts (doc jsonb, old json)`)
+	const keys = 30
+	for range 40 {
+		document := map[string]any{}
+		for i := range keys {
+			document[itoa(i)+" of"] = pick(r, []any{nil, 1.5, true, pick(r, jsonTexts), pick(r, jsonTexts), jsonTexts[i], jsonTexts[len(jsonTexts)-1-i], []int{1}})
+		}
+		if _, err := conn.Exec(t.Context(), "INSERT INTO facts VALUES ($1::jsonb, $1::jsonb::text::json)", document); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, column := range []string{"doc", "old"} {
+		found, err := catalog.LoadJSONKeys(t.Context(), conn.PgConn(), nil, "public", "facts", column, nil)
+		if err != nil || len(found.Keys) != keys {
+			t.Fatalf("%d keys: %v", len(found.Keys), err)
+		}
+		for _, key := range found.Keys {
+			d := Definition{Source: Source{"facts", "public", "facts"}}
+			for _, jsonType := range JSONTypes() {
+				f := Field{Alias: "facts", Column: column, JSONPath: []string{key.Key}, JSONType: jsonType, JSONLenient: jsonType != JSONText}
+				d.Columns = append(d.Columns, Column{Field: f, Aggregate: Count})
+			}
+			unfit := []int64{0, key.Unfit.Number, key.Unfit.Boolean, key.Unfit.Date, key.Unfit.Timestamp}
+			for i, fits := range answer(t, conn, c, d, nil)[0] {
+				if fits != itoa(int(key.Values-unfit[i])) {
+					t.Errorf("%s in %s: %s of %d values are a %s, but %d should not be", key.Key, column, fits, key.Values, JSONTypes()[i], unfit[i])
+				}
+			}
+		}
+	}
 }

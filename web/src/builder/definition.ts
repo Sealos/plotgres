@@ -70,7 +70,7 @@ export interface Definition {
   sorts: readonly Sort[];
   /** 0 leaves only the limit of the connection. */
   row_limit: number;
-  /** Also shows the periods of the only time group that have no rows. */
+  /** Also shows the periods of the only time group that have no rows. Without exactly one such group it does nothing, and stays for when there is one again. */
   fill_periods: boolean;
 }
 
@@ -143,10 +143,6 @@ const isChange = ({ window_function }: Pick<Column, "window_function">) => windo
 export const withPeriods = (definition: Definition): Definition =>
   definition.columns.some(isChange) && hasPeriods(definition) ? { ...definition, fill_periods: true } : definition;
 
-/** Leaves out what makes no sense any more after a change. */
-export const tidy = (definition: Definition): Definition =>
-  definition.fill_periods && !hasPeriods(definition) ? { ...definition, fill_periods: false } : definition;
-
 /** Every use of a table, the first one first. */
 export const usesOf = ({ source, joins }: Pick<Definition, "source" | "joins">): readonly Source[] => [source, ...joins];
 
@@ -214,7 +210,7 @@ export function startWith(schema: string, table: CatalogTable): Definition {
 function listRows(definition: Definition, tables: Tables): Definition {
   const { alias } = definition.source;
   const columns = rowColumns(alias, tables.table(alias)?.columns ?? []).slice(0, maxColumns);
-  return { ...definition, columns, sorts: [], row_limit: definition.row_limit === 0 ? firstRows : definition.row_limit };
+  return { ...definition, columns, sorts: [], row_limit: definition.row_limit === 0 ? firstRows : definition.row_limit, fill_periods: false };
 }
 
 /** Puts columns in place of the present ones. `from` has the earlier position of each, or -1, which moves the sorts. */

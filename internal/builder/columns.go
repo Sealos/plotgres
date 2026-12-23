@@ -29,16 +29,16 @@ func (b *compiler) columns(query *Query) selection {
 	if len(columns) == 0 || b.tooMany("columns", len(columns), maxColumns) {
 		return selection{}
 	}
-	aggregated := slices.ContainsFunc(columns, func(c Column) bool { return c.Aggregate != "" })
+	aggregated := b.isAggregated()
 	expressions := make([]expression, len(columns))
 	for i, c := range columns {
 		expressions[i] = b.column(fmt.Sprintf("columns[%d]", i), c, aggregated)
 	}
 	b.checkElements(aggregated)
-	b.checkFilling(aggregated)
 	query.Columns = b.names(expressions)
 	var list selection
-	if b.definition.FillPeriods && len(b.errors) == 0 {
+	isFilling := b.isFilling()
+	if isFilling && len(b.errors) == 0 {
 		// The window functions come after the periods were added, and use the names.
 		list.fill = b.filling(expressions, query.Columns)
 	}
@@ -47,7 +47,7 @@ func (b *compiler) columns(query *Query) selection {
 		return selection{}
 	}
 	for i, e := range expressions {
-		if b.definition.FillPeriods {
+		if isFilling {
 			list.fill.outer = append(list.fill.outer, named(e.sql, query.Columns[i], e.sql == quoteIdentifier(query.Columns[i])))
 			list.nullable = append(list.nullable, e.nullable)
 			continue
@@ -55,7 +55,7 @@ func (b *compiler) columns(query *Query) selection {
 		list.selected = append(list.selected, named(e.sql, query.Columns[i], isPlain(columns[i]) && query.Columns[i] == columns[i].Column))
 		list.nullable = append(list.nullable, e.nullable)
 	}
-	if b.definition.FillPeriods {
+	if isFilling {
 		list.selected = list.fill.inner
 	}
 	for i, c := range columns {
@@ -233,8 +233,12 @@ func (b *compiler) windows(expressions []expression) {
 			e.percentOf("", c.Aggregate)
 			continue
 		case PercentOfPeriod:
-			if !hasBucket || len(others) == 0 {
-				b.fail(part, "needs exactly one date that forms groups, such as by month, and another group")
+			if !hasBucket {
+				b.fail(part, needsOneBucket)
+				continue
+			}
+			if len(others) == 0 {
+				b.fail(part, "needs another group besides the date, because each period would be 100 percent. Add a group, or choose another comparison")
 				continue
 			}
 			e.percentOf("PARTITION BY "+bucket.sql, c.Aggregate)
@@ -281,9 +285,12 @@ func (b *compiler) windows(expressions []expression) {
 				e.sql = "100.0 * (" + e.sql + ") / " + size
 			}
 		}
-		if bucket.nullable { // The last period does not come before the rows without a time.
-			e.sql = fmt.Sprintf("CASE WHEN %s IS NOT NULL THEN %s END", bucket.sql, e.sql)
+		// The row before is not always the period before: one can be missing between them.
+		isNext := fmt.Sprintf("%s = %s", stepsOf(b.definition.Columns[bucketsAt[0]].TimeBucket, bucket.t).after(fmt.Sprintf("lag(%s) OVER (%s)", bucket.sql, over)), bucket.sql)
+		if bucket.nullable { // Not after the last one either: the latest time of PostgreSQL has none.
+			isNext = bucket.sql + " IS NOT NULL AND " + isNext
 		}
+		e.sql = fmt.Sprintf("CASE WHEN %s THEN %s END", isNext, e.sql)
 		e.nullable = true
 	}
 }

@@ -14,8 +14,11 @@ interface Key {
   types: readonly string[];
   /** How many of the rows that were looked at have it. */
   rows?: number;
-  /** What all of its texts look like. */
-  dates?: "date" | "timestamp";
+  /** The type that (nearly) all of its values can be read as. */
+  read_as?: JsonType;
+  /** How many of the values are not null, and how many of them would be empty as each type. */
+  values?: number;
+  unfit?: Readonly<Record<Exclude<JsonType, "text">, number>>;
 }
 
 const typeNames: Record<JsonType, string> = {
@@ -29,18 +32,19 @@ const typeNames: Record<JsonType, string> = {
 /** What a value that does not fit is not. */
 const fittingNames: Record<Exclude<JsonType, "text">, string> = { number: "a number", boolean: "true or false", date: "a date", timestamp: "a time" };
 
-/** The type that fits what was seen. A date in JSON is a text. */
-function guessType({ types, dates }: Pick<Key, "types" | "dates">): JsonType {
-  const seen = types.filter((type) => type !== "null");
-  if (seen.length === 1 && seen[0] === "string" && dates !== undefined) {
-    return dates;
-  }
-  return seen.length === 1 && (seen[0] === "number" || seen[0] === "boolean") ? seen[0] : "text";
-}
+/** How it is read when it is chosen. Nobody knows about a name that was typed. */
+const typeOf = (key: Key | undefined): JsonType => key?.read_as ?? "text";
 
-/** The types, and in how many of the rows it is. */
+const unfitOf = (key: Key | undefined, type: JsonType | "") => (type === "" || type === "text" ? 0 : (key?.unfit?.[type] ?? 0));
+
+/** How it will be read, and in how many of the rows it is. */
 function detailOf(key: Key, rows: number | undefined): string {
-  const what = isObject(key) ? "has values inside" : key.dates === undefined ? key.types.join(", ") : "date";
+  const type = typeOf(key);
+  const unfit = unfitOf(key, type);
+  const what = [
+    isObject(key) ? "has values inside" : isList(key) ? "list" : typeNames[type].toLowerCase(),
+    ...(unfit > 0 ? [`${unfit.toLocaleString("en")} of ${(key.values ?? 0).toLocaleString("en")} do not fit`] : []),
+  ].join(", ");
   if (key.rows === undefined || rows === undefined || rows === 0) {
     return what;
   }
@@ -96,7 +100,7 @@ export function JsonPath({ field, onChange }: { field: Field; onChange: (changes
   const add = (key: string) => {
     const seen = keys.find((known) => known.key === key);
     setLast(seen);
-    readAs([...path, key], guessType(seen ?? { types: [] }));
+    readAs([...path, key], typeOf(seen));
     setTyped("");
   };
   const addTyped = () => {
@@ -104,6 +108,8 @@ export function JsonPath({ field, onChange }: { field: Field; onChange: (changes
       add(typed);
     }
   };
+
+  const unfit = unfitOf(last, type);
 
   // Only some rows were looked at, so there can be keys that are not known. Nothing is inside of a number or a text.
   const canGoOn = keys.length > 0 || last === undefined || isNull(last) || isObject(last) || isList(last);
@@ -172,7 +178,10 @@ export function JsonPath({ field, onChange }: { field: Field; onChange: (changes
         <Checkbox
           name="json-lenient"
           label={`Leave a value empty if it is not ${fittingNames[type]}`}
-          hint={isLenient ? undefined : "Such a value now stops the query with an error."}
+          hint={[
+            ...(unfit > 0 ? [`${unfit.toLocaleString("en")} of ${(last?.values ?? 0).toLocaleString("en")} values that were looked at ${unfit === 1 ? "is" : "are"} not.`] : []),
+            ...(isLenient ? [] : ["Such a value now stops the query with an error."]),
+          ].join(" ") || undefined}
           checked={isLenient}
           onChange={(event) => { onChange({ json_path: path, json_type: type, json_lenient: event.target.checked }); }}
         />

@@ -115,7 +115,7 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `schedules` | kind, owner_id, frequency (`interval`, `daily`, `weekly` or `monthly`), interval_minutes, time_of_day, weekdays, month_day, time_zone, next_run_at, due_at, losses, claimed_at, paused_at, paused_by_owner, suspended_at |
 | `schedule_runs` | schedule_id, owner_id, scheduled_for, status, claims, failures, started_at, ended_at, error |
 | `question_schedules` | schedule_id, question_id (one schedule each) |
-| `question_results` | question_id, query_version, connection_id, source_version, key_id, started_at, completed_at, byte_count, row_count, duration_ms, truncation |
+| `question_results` | question_id, query_version, connection_id, source_version, key_id, started_at, completed_at, byte_count, row_count, duration_ms, truncation, has_gaps |
 | `question_result_chunks` | result_id, position, data |
 | `alerts` | schedule_id, question_id, name, condition, column_name, lower_bound, upper_bound, condition_since, repeat, pause_minutes, include_question, include_condition, include_value, state, state_since, muted_until |
 | `alert_destinations` | alert_id, position, channel, recipient, told_state, told_for |

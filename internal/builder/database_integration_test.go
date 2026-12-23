@@ -115,6 +115,11 @@ func answer(t *testing.T, conn *pgx.Conn, c *catalog.Catalog, d Definition, valu
 	if err != nil {
 		t.Fatalf("%v\n%s\n%q", err, statement.SQL, statement.Values)
 	}
+	if statement.TellsGaps {
+		for i, row := range rows {
+			rows[i] = row[:len(row)-1]
+		}
+	}
 	if len(values) == len(d.Parameters) {
 		sql, bound := question(t, query.SQL(), values)
 		converted, err := run(t, conn, sql, bound)
@@ -131,6 +136,21 @@ func answer(t *testing.T, conn *pgx.Conn, c *catalog.Catalog, d Definition, valu
 		}
 	}
 	return rows
+}
+
+// tellsGaps is what the result says about periods that are missing. It is the same in all rows.
+func tellsGaps(t *testing.T, conn *pgx.Conn, c *catalog.Catalog, d Definition) bool {
+	t.Helper()
+	statement, err := mustCompile(t, c, d).Bind(nil)
+	if err != nil || !statement.TellsGaps {
+		t.Fatalf("the statement tells nothing: %v", err)
+	}
+	rows := mustRun(t, conn, statement.SQL)
+	first := rows[0][len(rows[0])-1]
+	for _, row := range rows {
+		equal(t, "about gaps", row[len(row)-1], first)
+	}
+	return first == "t"
 }
 
 // sortKeys leaves only the sorted columns. The order of rows that are equal in them is

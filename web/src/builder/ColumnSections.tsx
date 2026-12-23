@@ -24,7 +24,7 @@ import {
 import { columnGroups, fieldKey, fieldOf, insideKey, insideOf } from "./fields";
 import { FieldSettings } from "./FieldSettings";
 import { Item, Section } from "./Item";
-import { aggregateName, bucketNames, columnName, windowHelp, windowNames } from "./words";
+import { aggregateName, bucketNames, columnName, fillHelp, windowHelp, windowNames } from "./words";
 
 const isListed = ({ aggregate }: Column) => aggregate === "";
 const isCalculated = ({ aggregate }: Column) => aggregate !== "";
@@ -291,7 +291,7 @@ function ColumnItem({ section, column, index }: { section: "columns" | "summarie
         <Checkbox
           name="fill"
           label={`Show every ${bucketNames[column.time_bucket]}, also without rows`}
-          hint="From the first to the last one with rows. Counts and sums are 0 there."
+          hint={fillHelp(column.time_bucket)}
           checked={definition.fill_periods}
           onChange={(event) => { onChange({ ...definition, fill_periods: event.target.checked }); }}
         />

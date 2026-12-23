@@ -134,6 +134,8 @@ func isWord(c byte) bool { return isNameStart(c) || isDigit(c) || c == '$' }
 type Statement struct {
 	SQL    string
 	Values []*string
+	// TellsGaps is that of builder.Statement: the last column is not for people.
+	TellsGaps bool
 
 	names    []string // of the values
 	replaced []replacement

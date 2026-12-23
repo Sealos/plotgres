@@ -13,9 +13,9 @@ const start = (signal = new AbortController().signal) => run(testClient(), reque
 afterEach(() => { vi.unstubAllGlobals(); });
 
 it("collects the rows", async () => {
-  answer(() => ndjson([header, ["1"], ["2"], { ...lastLine, truncated: true }]));
+  answer(() => ndjson([header, ["1"], ["2"], { ...lastLine, truncated: true, has_gaps: true }]));
   const outcome = await start();
-  expect(outcome).toMatchObject({ state: "succeeded", duration: 12, result: { rowCount: 2, truncated: true } });
+  expect(outcome).toMatchObject({ state: "succeeded", duration: 12, result: { rowCount: 2, truncated: true, hasGaps: true } });
   expect(outcome.state === "succeeded" && outcome.result.value(1, 0)).toBe("2");
 });
 

@@ -22,11 +22,12 @@ interface Place {
 const useView = ({ connectionId, schema, name }: Place) =>
   useResource<MaterializedView>(`/api/connections/${connectionId}/materialized-view?${new URLSearchParams({ schema, name }).toString()}`);
 
-function NotFilled({ name = "This view" }: { name?: string }) {
+/** Only who may write SQL, and so gets the definition, can do something with the name of a statement. */
+function NotFilled({ name = "This view", definition }: { name?: string } & Pick<MaterializedView, "definition">) {
   return (
     <p className={styles.warning}>
       <Icon name="warning" size={14} />
-      <span>{name} has no data yet, so it cannot be asked. Someone who may change the database has to fill it with <code>REFRESH MATERIALIZED VIEW</code>.</span>
+      <span>{name} has no data yet, so it cannot be asked.{definition !== undefined && <> Someone who may change the database has to fill it with <code>REFRESH MATERIALIZED VIEW</code>.</>}</span>
     </p>
   );
 }
@@ -47,7 +48,7 @@ export function MaterializedViewDetails(place: Place) {
   }
   return (
     <>
-      {data.populated ? <p>{`${sizeText(data.size_bytes)} with its indexes`}</p> : <NotFilled />}
+      {data.populated ? <p>{`${sizeText(data.size_bytes)} with its indexes`}</p> : <NotFilled definition={data.definition} />}
       {data.populated && (
         <p>{data.analyzed_at === undefined ? "No statistics yet, or not known when" : <>Statistics made <TimeAgo time={data.analyzed_at} /></>}</p>
       )}
@@ -64,5 +65,5 @@ export function MaterializedViewDetails(place: Place) {
 /** Warns before a question fails, and says nothing if all is well or not known. */
 export function MaterializedViewWarning(place: Place) {
   const { data } = useView(place);
-  return data?.populated === false ? <NotFilled name={place.name} /> : null;
+  return data?.populated === false ? <NotFilled name={place.name} definition={data.definition} /> : null;
 }

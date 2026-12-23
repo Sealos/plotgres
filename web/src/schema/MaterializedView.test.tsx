@@ -22,9 +22,14 @@ it("shows the size, the age of the statistics and the definition", async () => {
 
 it("warns if it is not filled, and has no definition for those who may not read SQL", async () => {
   open({ size_bytes: 0, populated: false });
-  expect(await screen.findByText(/has no data yet/)).toBeDefined();
+  expect((await screen.findByText(/has no data yet/)).textContent).toBe("This view has no data yet, so it cannot be asked.");
   expect(screen.queryByText("Definition")).toBeNull();
   expect(screen.queryByText(/statistics/i)).toBeNull();
+});
+
+it("says how to fill it to those who may write SQL", async () => {
+  open({ size_bytes: 0, populated: false, definition: "SELECT 1" });
+  expect((await screen.findByText(/has no data yet/)).textContent).toContain("REFRESH MATERIALIZED VIEW");
 });
 
 it("writes sizes as PostgreSQL does", () => {

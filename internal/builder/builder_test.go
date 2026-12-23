@@ -140,7 +140,7 @@ func TestReadableSQL(t *testing.T) {
   c.country,
   sum(o.total) AS "Revenue",
   sum(sum(o.total)) OVER (PARTITION BY c.country ORDER BY date_trunc('month', o.created_at)) AS sum_total_running_total,
-  count(*) - lag(count(*)) OVER (PARTITION BY c.country ORDER BY date_trunc('month', o.created_at)) AS more_orders,
+  CASE WHEN date_trunc('month', lag(date_trunc('month', o.created_at)) OVER (PARTITION BY c.country ORDER BY date_trunc('month', o.created_at))::timestamp + interval '1 month')::timestamptz = date_trunc('month', o.created_at) THEN count(*) - lag(count(*)) OVER (PARTITION BY c.country ORDER BY date_trunc('month', o.created_at)) END AS more_orders,
   100.0 * sum(o.total) / NULLIF(sum(sum(o.total)) OVER (), 0) AS share
 FROM shop.orders AS o
 JOIN shop.customers AS c ON o.customer_id = c.id
@@ -585,7 +585,7 @@ func TestCalculations(t *testing.T) {
 	equal(t, "groups", query.SQL(), `SELECT
   date_trunc('month', created_at) AS month,
   state,
-  100.0 * (count(*) - lag(count(*)) OVER (PARTITION BY state ORDER BY date_trunc('month', created_at))) / NULLIF(abs(lag(count(*)) OVER (PARTITION BY state ORDER BY date_trunc('month', created_at))), 0) AS growth,
+  CASE WHEN date_trunc('month', lag(date_trunc('month', created_at)) OVER (PARTITION BY state ORDER BY date_trunc('month', created_at))::timestamp + interval '1 month')::timestamptz = date_trunc('month', created_at) THEN 100.0 * (count(*) - lag(count(*)) OVER (PARTITION BY state ORDER BY date_trunc('month', created_at))) / NULLIF(abs(lag(count(*)) OVER (PARTITION BY state ORDER BY date_trunc('month', created_at))), 0) END AS growth,
   100.0 * count(*) / NULLIF(sum(count(*)) OVER (PARTITION BY date_trunc('month', created_at)), 0) AS share,
   rank() OVER (PARTITION BY date_trunc('month', created_at) ORDER BY count(*) DESC) AS place,
   rank() OVER (PARTITION BY date_trunc('month', created_at) ORDER BY avg(total) DESC) AS dearest
@@ -611,13 +611,19 @@ GROUP BY 1, 2`)
   GROUP BY 1, 2
 ), others AS (
   SELECT DISTINCT state FROM result
+), found AS (
+  SELECT period, next, next - 1000 * interval '1 month' <= period AS is_near
+  FROM (SELECT month AS period, lead(month) OVER (ORDER BY month) AS next FROM result WHERE isfinite(month) GROUP BY month) AS starts
 ), periods AS (
-  SELECT date_trunc('month', period)::timestamptz AS month
-  FROM (SELECT min(month)::timestamp AS first, max(month)::timestamp AS last FROM result WHERE isfinite(month)) AS span,
-    generate_series(last, greatest(first, last - interval '1000 years'), interval '-1 month') AS period
-  LIMIT (SELECT 1000000 / greatest(count(*), 1) FROM others)
+  SELECT period AS month FROM found
+  UNION ALL
+  (SELECT period FROM (
+    SELECT date_trunc('month', step)::timestamptz AS period, next FROM found, generate_series(period::timestamp + interval '1 month', next::timestamp, interval '1 month') AS step WHERE is_near
+  ) AS steps WHERE period < next LIMIT 1000001)
+), size AS (
+  SELECT count(*) * (SELECT count(*) FROM others) AS amount FROM periods
 ), missing AS (
-  SELECT month, state FROM periods CROSS JOIN others
+  SELECT month, state FROM periods CROSS JOIN others WHERE (SELECT amount FROM size) <= 1000000
   EXCEPT
   SELECT month, state FROM result
 ), complete AS (
@@ -629,12 +635,37 @@ SELECT
   month,
   state,
   count,
-  more - lag(more) OVER (PARTITION BY state ORDER BY month) AS more,
+  CASE WHEN date_trunc('month', lag(month) OVER (PARTITION BY state ORDER BY month)::timestamp + interval '1 month')::timestamptz = month THEN more - lag(more) OVER (PARTITION BY state ORDER BY month) END AS more,
   sum_took,
   maximum_total
 FROM complete
 ORDER BY month, maximum_total DESC NULLS LAST
 LIMIT 5`)
+	// What runs has one more column at the end of the last SELECT, and nothing else.
+	statement, err := query.Bind(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "gaps", []any{statement.TellsGaps, strings.Contains(statement.SQL, `
+  maximum_total,
+  (SELECT amount FROM size) > 1000000 OR EXISTS (SELECT FROM found WHERE NOT is_near) AS has_gaps
+FROM complete
+ORDER BY month`)}, []any{true, true})
+
+	// The wish to fill does nothing, and is no mistake, while there are not exactly one group of
+	// periods and a calculation. So nothing has to forget it.
+	for name, columns := range map[string][]Column{
+		"no period": {state, count("", "")}, "periods in a list": {month},
+		"two periods": {month, {Field: field("orders", "due"), TimeBucket: Day}, count("", "")},
+	} {
+		equal(t, name, mustCompile(t, shop(), Definition{Source: orders, FillPeriods: true, Columns: columns}).SQL(),
+			mustCompile(t, shop(), Definition{Source: orders, Columns: columns}).SQL())
+	}
+	_, err = Compile(shop(), Definition{Source: orders, Columns: []Column{month, count(PercentOfPeriod, "")}})
+	if problems := (Errors)(nil); !errors.As(err, &problems) || problems[0].Sentence() !=
+		"The comparison needs another group besides the date, because each period would be 100 percent. Add a group, or choose another comparison." {
+		t.Errorf("percent of the period without another group: %v", err)
+	}
 
 	tag := Column{Field: field("orders", "tags"), EachElement: true}
 	query = mustCompile(t, shop(), Definition{Source: orders, Columns: []Column{tag, count("", ""), count(PercentOfTotal, "share")}})
@@ -657,9 +688,6 @@ GROUP BY 1`)
 		d    Definition
 		part string
 	}{
-		"no period":            {Definition{FillPeriods: true, Columns: []Column{state, count("", "")}}, "fill_periods"},
-		"two periods":          {Definition{FillPeriods: true, Columns: []Column{month, {Field: field("orders", "due"), TimeBucket: Day}, count("", "")}}, "fill_periods"},
-		"periods in a list":    {Definition{FillPeriods: true, Columns: []Column{month}}, "fill_periods"},
 		"no list":              {Definition{Columns: []Column{{Field: field("orders", "state"), EachElement: true}, count("", "")}}, "columns[0].each_element"},
 		"two lists":            {Definition{Columns: []Column{tag, tag, count("", "")}}, "columns[1].each_element"},
 		"list of rows":         {Definition{Columns: []Column{tag}}, "columns[0].each_element"},

@@ -16,7 +16,7 @@ Plotgres works only with PostgreSQL, so it can offer what a tool for many databa
 
 **Values inside JSON** can be used like columns.
 
-- The keys come from the first 1,000 rows that PostgreSQL finds, when somebody asks, for at most five seconds. Nothing is stored. The person sees the types, in how many of these rows a key is, and whether its texts look like dates.
+- The keys come from the first 1,000 rows that PostgreSQL finds, when somebody asks, for at most five seconds. Nothing is stored. The person sees in how many of these rows a key is, and how it will be read. That is a number, a date or another type only if at least 95 of 100 values fit it, by the same regular expressions that read them later, and the app says how many do not.
 - A key becomes a quoted literal in the SQL, never a part of its text.
 - A value that does not fit the type is empty. PostgreSQL has functions for this only since version 16, so a regular expression decides what is cast. It accepts only what the cast accepts, which a test checks with a list of difficult values. It knows how many days a month has. Words such as `today` and `NaN`, numbers in other forms such as `0x10`, and numbers with more than 255 digits on one side of the point are empty too, although some versions could read them.
 - A document in a `json` column that contains `\u0000` or half of a surrogate pair still fails the query, whichever of its values is asked for: PostgreSQL can take nothing out of it. `jsonb` does not accept such documents.
@@ -24,13 +24,15 @@ Plotgres works only with PostgreSQL, so it can offer what a tool for many databa
 
 **Calculations over the result**: a running total, the change since the period before, also in percent, the percentage of the total or of the period, and a rank. They are window functions, which work before the limit of rows and whatever the order of the answer is.
 
-**Periods without rows**, with `generate_series`. A change from January to March looks like one from February if nothing happened in February. So a change turns this on in new questions, and people can turn it off.
+**Periods without rows**, with `generate_series`. A change turns this on in new questions, because without February there is nothing with which March can be compared. People can turn it off.
 
 - Counts and sums are 0 in such a period, because nothing was added up. Averages, the smallest and the largest value are empty.
-- The periods go from the first to the last one with rows. A filter for a longer time does not make them more, because filters can be anything.
-- One wrong date, such as the year 1, must not make millions of rows. So only the last 10 years of hours, 200 years of days or 1,000 years of longer periods are filled, and at most a million rows with all groups together. The newest periods come first.
-- They follow the clock in the time zone of the connection. On Lord Howe Island, where clocks change by half an hour, half an hour each year is not filled if periods are hours.
-- The SQL has named steps, so that it can still be read and continued as a SQL question. Without this option the SQL is what it was.
+- Periods are added between two that have rows, if the second one is at most 1,000 periods after the first. If all periods and groups together would be more than a million rows, none is added. A filter for a longer time does not make them more, because filters can be anything.
+- So one wrong date, such as the year 1 or 9999, stays alone behind a gap, and the others are filled as if it was not there. A window with a fixed length, which we had first, began at the wrong date and left out the right ones.
+- If periods are missing, the result says so. The SQL that runs has one more column for this, which Plotgres takes off before anyone sees it. The SQL that people see does not have it, and an exported file does not say it. A report does.
+- A change compares only with the period right before. The SQL checks the date of the row before, and not only the order. If that period is not in the result, the change is empty, with and without this option. So March is never compared with January, not even in questions from version 0.2.0, where it was.
+- They follow the clock in the time zone of the connection.
+- The SQL has named steps, so that it can still be read and continued as a SQL question. Without this option, only the SQL of a change is another one than before.
 
 **A group for each value of a list**, with `unnest`. Tags and categories are often arrays, and "how many for each tag" is what people ask about them. A row counts once for each of its values. Only one list can be taken apart in a question, because PostgreSQL would put the values of two side by side.
 
@@ -60,5 +62,5 @@ These last two were chosen because they answer common questions that otherwise n
 
 ## Consequences
 
-- Questions that use the new parts cannot be read by version 0.2.0. After going back to it, they lose them.
+- Version 0.2.0 does not know the new parts. It would read a question without them, show other numbers, and lose them when somebody saves. This decision comes in the same version as the [folders](0017-library.md), for which all instances of 0.2.0 have to stop before the new one starts, so the two do not run side by side. The only way back to 0.2.0 is to restore a backup, as for every version.
 - The expressions for JSON are long in the SQL, about a line for a number and two for a date.

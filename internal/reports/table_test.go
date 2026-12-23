@@ -95,6 +95,14 @@ func TestFigures(t *testing.T) {
 	if got.Note != "From the first of 2 rows." {
 		t.Errorf("the note is %q", got.Note)
 	}
+	gaps, one := query.Summary{HasGaps: true}, "1"
+	pair := []*string{&one, &one}
+	if note := tableOf(t, kpi, numbers, pair, pair).section("", gaps).Note; note != "From the first of 2 rows. Long gaps are not filled." {
+		t.Errorf("the note about gaps is %q", note)
+	}
+	if note := tableOf(t, questions.Visualization{Type: questions.Table}, numbers, pair, pair).section("", gaps).Note; note != "Long gaps are not filled." {
+		t.Errorf("the note about gaps under a table is %q", note)
+	}
 	// The web app draws nothing either.
 	for name, columns := range map[string][]query.Column{
 		"a text to compare with": {numbers[0], {Name: "last_year", Type: "text"}}, "nothing to compare with": {numbers[0], {Name: "x", Type: "integer"}}, "two of one name": {numbers[0], numbers[0]},

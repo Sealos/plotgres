@@ -2,6 +2,7 @@ package builder
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/Sealos/plotgres/internal/catalog"
@@ -11,33 +12,65 @@ import (
 type filling struct {
 	// inner makes the groups, and outer selects from them and the added ones.
 	inner, outer []string
-	periods      string
+	steps        steps
 	bucket       string
 	others       []string
 	// missing has the columns of an added row.
 	missing []string
 }
 
-// steps are how the periods go back from the last one, and how far.
-var steps = map[TimeBucket]struct{ step, reach string }{
-	Hour:    {"1 hour", "10 years"},
-	Day:     {"1 day", "200 years"},
-	Week:    {"7 days", "1000 years"},
-	Month:   {"1 month", "1000 years"},
-	Quarter: {"3 months", "1000 years"},
-	Year:    {"1 year", "1000 years"},
+const (
+	// maxGap is how many periods later the next one with rows can be, so that those between
+	// them are added. A wrong date is further away from the others, and nothing leads to it.
+	maxGap = 1000
+	// maxFilled is how many rows all periods and all other groups can make together. With
+	// more, none is added.
+	maxFilled = 1_000_000
+)
+
+var intervals = map[TimeBucket]string{Hour: "1 hour", Day: "1 day", Week: "7 days", Month: "1 month", Quarter: "3 months", Year: "1 year"}
+
+// steps go from the start of a period to that of the next one.
+type steps struct {
+	interval string
+	// clock is a cast for the start of a period, before an interval is added.
+	clock string
+	// start is a format for the start of the period in which the sum is.
+	start string
 }
 
-// maxAdded is how many rows periods and other groups can make together.
-const maxAdded = 1_000_000
+// stepsOf counts days and longer periods on the clock of the session, because a step in time
+// would drift where clocks change at midnight. An hour is one in time, because the clock
+// shows some twice. date_trunc() then gives the start of the period just as it does for the
+// rows, also of a day without a midnight.
+func stepsOf(bucket TimeBucket, t valueType) steps {
+	s := steps{interval: "interval '" + intervals[bucket] + "'", start: "%s"}
+	switch {
+	case t.category == catalog.CategoryDate:
+		s.clock, s.start = "::timestamp", "(%s)::date"
+	case t.name != typeTimestamptz:
+	case bucket == Hour:
+		s.start = "date_trunc('hour', %s)"
+	default:
+		s.clock, s.start = "::timestamp", "date_trunc('"+string(bucket)+"', %s)::timestamptz"
+	}
+	return s
+}
 
-func (b *compiler) checkFilling(aggregated bool) {
-	if !b.definition.FillPeriods {
-		return
-	}
-	if buckets, _ := b.groupsOf(); len(buckets) != 1 || !aggregated {
-		b.fail("fill_periods", needsOneBucket)
-	}
+// after gives the start of the period that comes right after another one.
+func (s steps) after(period string) string {
+	return fmt.Sprintf(s.start, period+s.clock+" + "+s.interval)
+}
+
+// isFilling tells whether periods are added. FillPeriods means nothing without exactly one
+// column of periods, so that it does not have to change each time that the columns do.
+func (b *compiler) isFilling() bool {
+	buckets, _ := b.groupsOf()
+	return b.definition.FillPeriods && len(buckets) == 1 && b.isAggregated()
+}
+
+func (b *compiler) isAggregated() bool {
+	return slices.ContainsFunc(b.definition.Columns, func(c Column) bool { return c.Aggregate != "" })
 }
 
 // filling puts the names of the columns in place of their expressions, for what comes
@@ -59,47 +92,55 @@ func (b *compiler) filling(expressions []expression, names []string) filling {
 			e.nullable = true
 		}
 	}
-	bucket := b.definition.Columns[buckets[0]]
 	f.bucket = expressions[buckets[0]].sql
-	f.periods = periodsSQL(f.bucket, bucket.TimeBucket, expressions[buckets[0]].t)
+	f.steps = stepsOf(b.definition.Columns[buckets[0]].TimeBucket, expressions[buckets[0]].t)
 	for _, i := range others {
 		f.others = append(f.others, expressions[i].sql)
 	}
 	return f
 }
 
-// periodsSQL goes from the last period to the first one. A day is a step on the clock of
-// the session, because a step in time would drift where clocks change at midnight. An hour
-// is one in time, because the clock shows some twice. date_trunc() then gives the start of
-// the period just as it does for the rows.
-func periodsSQL(name string, bucket TimeBucket, t valueType) string {
-	step := steps[bucket]
-	clock, result := "", ""
-	switch {
-	case t.category == catalog.CategoryDate:
-		clock, result = "::timestamp", "::date"
-	case t.name == typeTimestamptz && bucket != Hour:
-		clock, result = "::timestamp", "::timestamptz"
-	}
-	return fmt.Sprintf(`SELECT date_trunc('%[1]s', period)%[2]s AS %[3]s
-  FROM (SELECT min(%[3]s)%[4]s AS first, max(%[3]s)%[4]s AS last FROM result WHERE isfinite(%[3]s)) AS span,
-    generate_series(last, greatest(first, last - interval '%[6]s'), interval '-%[5]s') AS period`,
-		bucket, result, name, clock, step.step, step.reach)
-}
-
-// fillPeriods puts the query into a WITH, and what adds the periods after it.
+// fillPeriods puts the query into a WITH, and what adds the periods after it. found has each
+// period with rows and the next one, and periods also those between two that are near. The
+// limit is only there to stop: with so many, none is added.
 func (q *Query) fillPeriods(f filling) {
 	q.head = "WITH result AS (\n" + q.head
 	columns := strings.Join(append([]string{f.bucket}, f.others...), ", ")
-	from, others := "periods", ""
+	from, others, groups := "periods", "", ""
 	if len(f.others) > 0 {
 		from = "periods CROSS JOIN others"
 		others = "\n), others AS (\n  SELECT DISTINCT " + strings.Join(f.others, ", ") + " FROM result"
-		// The series begins with the last period, so the newest ones stay.
-		f.periods += fmt.Sprintf("\n  LIMIT (SELECT %d / greatest(count(*), 1) FROM others)", maxAdded)
+		groups = " * (SELECT count(*) FROM others)"
 	}
-	q.tail += others + "\n), periods AS (\n  " + f.periods +
-		"\n), missing AS (\n  SELECT " + columns + " FROM " + from + "\n  EXCEPT\n  SELECT " + columns + " FROM result" +
-		"\n), complete AS (\n  SELECT * FROM result\n  UNION ALL\n  SELECT " + strings.Join(f.missing, ", ") + " FROM missing\n)" +
-		"\nSELECT\n  " + strings.Join(f.outer, ",\n  ") + "\nFROM complete"
+	q.tail += others + fmt.Sprintf(`
+), found AS (
+  SELECT period, next, next - %[1]d * %[2]s <= period AS is_near
+  FROM (SELECT %[3]s AS period, lead(%[3]s) OVER (ORDER BY %[3]s) AS next FROM result WHERE isfinite(%[3]s) GROUP BY %[3]s) AS starts
+), periods AS (
+  SELECT period AS %[3]s FROM found
+  UNION ALL
+  (SELECT period FROM (
+    SELECT %[4]s AS period, next FROM found, generate_series(period%[5]s + %[2]s, next%[5]s, %[2]s) AS step WHERE is_near
+  ) AS steps WHERE period < next LIMIT %[6]d)
+), size AS (
+  SELECT count(*)%[7]s AS amount FROM periods
+), missing AS (
+  SELECT %[8]s FROM %[9]s WHERE (SELECT amount FROM size) <= %[10]d
+  EXCEPT
+  SELECT %[8]s FROM result
+), complete AS (
+  SELECT * FROM result
+  UNION ALL
+  SELECT %[11]s FROM missing
+)
+SELECT
+  %[12]s`,
+		maxGap, f.steps.interval, f.bucket, fmt.Sprintf(f.steps.start, "step"), f.steps.clock, maxFilled+1, groups, columns, from, maxFilled,
+		strings.Join(f.missing, ", "), strings.Join(f.outer, ",\n  "))
+	name := "has_gaps"
+	for slices.Contains(q.Columns, name) {
+		name += "_"
+	}
+	q.gaps = fmt.Sprintf(",\n  (SELECT amount FROM size) > %d OR EXISTS (SELECT FROM found WHERE NOT is_near) AS %s", maxFilled, name)
+	q.end = "\nFROM complete"
 }

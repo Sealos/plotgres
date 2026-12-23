@@ -11,6 +11,7 @@ import {
   columnNames,
   cutName,
   type Definition,
+  emptyField,
   findTable,
   firstRows,
   freeAlias,
@@ -26,10 +27,10 @@ import {
   setAllColumns,
   startWith,
   tablesOf,
-  tidy,
   withPeriods,
 } from "./definition";
 import cases from "./column-names.json";
+import { fieldKey, fieldOf, insideKey, insideOf } from "./fields";
 import { describeDefinition, filterName, matchWords, windowHelp } from "./words";
 
 const columns = (...names: string[]) => names.map((name, index) => ({ name, position: index + 1, type: "text", type_oid: 25 }));
@@ -221,6 +222,34 @@ it("tells joins of the same table apart by the column that refers to the other",
   expect(matchWords({ left_alias: "games", left_columns: ["home_team_id"], right_columns: ["id"] }, false, true)).toBe("at most one for each row of games, by home_team_id");
 });
 
+it("says what a percentage of the period needs after its group is gone", () => {
+  const month = newColumn({ alias: "orders", column: "at", time_bucket: "month" });
+  const share = newColumn({ aggregate: "count", window_function: "percent_of_period" });
+  const grouped = addGroup(addGroup(addSummary(start, share), month), status);
+  expect(windowHelp(share, grouped)).toBe("The share of the total of its month.");
+  const without = (name: string) => removeColumns(grouped, ({ column }) => column === name, tables(grouped));
+  expect(windowHelp(share, without("status"))).toBe("This needs another group besides the month, because each month would be 100 percent.");
+  expect(windowHelp(share, without("at"))).toBe("This needs a date in For each, such as by month.");
+});
+
+it("tells a column from a value inside of it, whatever their names are", () => {
+  const special = Array.from({ length: 127 }, (_, code) => String.fromCharCode(code + 1));
+  const names = ["inside", "rows", "0", " ", "\\0", "\\0inside", "é", "名前", "\u2400", "\uffff", "👩‍💻", ...special, ...special.map((character) => `inside${character}`)];
+  const keys = new Set<string>();
+  const aliases = names.slice(0, 10);
+  for (const alias of aliases) {
+    for (const column of names) {
+      const key = fieldKey({ alias, column });
+      expect(insideOf(key)).toBeUndefined();
+      expect(insideOf(insideKey(key))).toEqual({ ...emptyField, alias, column });
+      expect(fieldOf(key)).toEqual({ ...emptyField, alias, column });
+      keys.add(key).add(insideKey(key));
+    }
+    expect(insideOf(fieldKey({ alias, column: "" }))).toBeUndefined(); // All columns of a table.
+  }
+  expect(keys.size).toBe(2 * aliases.length * new Set(names).size);
+});
+
 describe("periods without rows", () => {
   const month = newColumn({ alias: "orders", column: "at", time_bucket: "month" });
   const change = newColumn({ aggregate: "count", window_function: "change" });
@@ -233,19 +262,28 @@ describe("periods without rows", () => {
     expect(withPeriods({ ...addGroup(start, month), columns: [month, change] }).fill_periods).toBe(true);
   });
 
-  it("forgets them when the periods are gone or not the only ones", () => {
+  it("remembers them while the periods are gone or not the only ones", () => {
     const filled = addGroup(addSummary(start, change), month);
-    expect(tidy(filled)).toBe(filled);
-    expect(tidy({ ...filled, columns: [change] }).fill_periods).toBe(false);
-    expect(tidy({ ...filled, columns: [month, { ...month, column: "paid_at" }, change] }).fill_periods).toBe(false);
+    const without = removeColumns(filled, ({ time_bucket }) => time_bucket !== "", tables(filled));
+    // The server ignores the wish meanwhile, and so do the words.
+    expect(without.fill_periods).toBe(true);
+    expect(describeDefinition(without)).not.toContain("periods");
+    expect(describeDefinition({ ...filled, columns: [month, { ...month, column: "paid_at" }, change] })).not.toContain("periods");
+    expect(addGroup(without, month)).toEqual(filled);
+    // A list of rows is another question.
+    expect(removeColumns(filled, ({ aggregate }) => aggregate !== "", tables(filled)).fill_periods).toBe(false);
   });
 
   it("says what a comparison does with them", () => {
     const filled = addGroup(addSummary(start, change), month);
     expect(windowHelp(change, filled)).toBe("Compares with the month right before. A month without rows counts as 0.");
     expect(windowHelp({ ...change, aggregate: "average" }, filled)).toContain("has no value");
-    expect(windowHelp(change, { ...filled, fill_periods: false })).toBe("Compares with the last month that has rows, which can be further back.");
+    expect(windowHelp(change, { ...filled, fill_periods: false })).toBe("Compares with the month right before. It is empty if that month has no rows.");
     expect(windowHelp({ ...change, window_function: "rank" }, addGroup(filled, status))).toBe("1 is the largest in each month. Equal values share a rank.");
+    // With two groups of dates, the server ranks everything together.
+    const twice = addGroup(addGroup(filled, status), { ...month, column: "paid_at", time_bucket: "day" });
+    expect(windowHelp({ ...change, window_function: "rank" }, twice)).toBe("1 is the largest. Equal values share a rank.");
+    expect(windowHelp(change, twice)).toBe("This needs only one date in For each.");
     expect(describeDefinition(filled)).toContain("For each: at by month, also periods without rows");
   });
 });

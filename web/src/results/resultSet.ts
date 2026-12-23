@@ -15,6 +15,8 @@ export interface ResultSet {
   readonly truncated: boolean;
   /** More rows are on their way. */
   readonly partial?: boolean;
+  /** Periods without rows should be there, and some are not, because there would be too many. */
+  readonly hasGaps?: boolean;
   value(row: number, column: number): Value;
 }
 
@@ -50,17 +52,21 @@ export class ResultBuilder {
     }
   }
 
-  snapshot(truncated = false, partial = false): ResultSet {
+  snapshot(truncated = false, partial = false, hasGaps = false): ResultSet {
     const rows = this.#rows;
     return {
       columns: this.#columns,
       rowCount: rows.length,
       truncated,
       partial,
+      hasGaps,
       value: (row, column) => rows[row]?.[column] ?? null,
     };
   }
 }
+
+/** Said wherever a result with `hasGaps` is shown. */
+export const gapsText = "Long gaps are not filled";
 
 const numericTypes = new Set(["smallint", "integer", "bigint", "numeric", "real", "double precision"]);
 
