@@ -116,7 +116,7 @@ describe("the list of alerts", () => {
     expect((await row()).textContent).toContain("Triggered");
     expect((await row()).textContent).toContain("pieces: 12");
     expect(within(await row()).getByRole("link", { name: "Stock is low" }).getAttribute("href")).toBe("/questions/q1");
-    expect(screen.getByRole("link", { name: "Alerts" }).getAttribute("href")).toBe("/alerts");
+    expect(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: "Alerts" }).getAttribute("href")).toBe("/alerts");
     press("Actions for Stock is low");
     expect(screen.queryByRole("menuitem", { name: "Give to someone else" })).toBeNull();
     press("Mute for a day", "menuitem");

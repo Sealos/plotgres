@@ -8,6 +8,7 @@ import { ResourceView } from "../app/ResourceView";
 import { useSession } from "../session/session";
 import { Button, Dialog, Form, type FormErrors, FormFields, useToast } from "../ui";
 import { describeLastRun } from "./ScheduleStrip";
+import styles from "./schedules.module.css";
 import { TimingFields, TimingWords } from "./TimingFields";
 import { timingRefusals, useTiming } from "./timing";
 import { describeNextRun } from "./words";
