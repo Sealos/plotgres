@@ -16,6 +16,7 @@ Administrators enter hosts that the server then contacts, which is a server-side
 - The hosts in `DATABASE_URL` and `PLOTGRES_SMTP_HOST` come from whoever runs the server, who also writes the list, so they need not be on it. The SMTP host still cannot be an address that is always refused.
 - The name is resolved once, every address is checked, and the checked address is the one dialled. TLS still verifies the original name.
 - Connection tests are rate limited and return a small set of error categories.
+- The hosts of a [sign-in provider](0013-sign-in-providers.md) that the operator configured count as listed. Addresses that are always refused stay refused.
 - For a refused address, administrators also learn the address that the name led to, the rule and the setting that helps. Without this they cannot tell a mistake from a policy. Everyone else gets only the category, also when they run a question.
 
 ## Alternatives

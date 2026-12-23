@@ -1,3 +1,9 @@
+/* The sections of the next group go on where those of the one before end. */
+.group + .group > section:first-of-type {
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--color-border);
+}
+
 .heading {
   margin: var(--space-5) 0 var(--space-1);
   padding-top: var(--space-5);
@@ -35,5 +41,13 @@
   display: block;
   color: var(--color-text-muted);
   font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+code.setting {
+  font-size: var(--text-small);
+}
+
+.setting {
   overflow-wrap: anywhere;
 }

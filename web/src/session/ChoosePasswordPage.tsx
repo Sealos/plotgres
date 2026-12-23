@@ -9,12 +9,14 @@ import { useLatest, usePageNavigate } from "../app/late";
 import { LinkButton } from "../app/LinkButton";
 import { EntryLayout } from "../screens/EntryLayout";
 import { minPasswordLength, passwordProblem } from "../screens/passwords";
-import { Button, ErrorState, Form, type FormErrors, FormFields, LoadingState, PasswordField, textOf } from "../ui";
+import { Button, Checkbox, ErrorState, Form, type FormErrors, FormFields, LoadingState, PasswordField, textOf } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 
 interface Owner {
   email: string;
   name: string;
+  /** Whether saving the password also disconnects sign-in providers, unless the person decides otherwise. */
+  disconnects_providers: boolean;
 }
 
 type Status =
@@ -62,10 +64,14 @@ function ChoosePassword({ token }: { token: string }) {
     return checks.stop;
   }, [api, checks, token, attempt]);
 
-  async function choose(owner: Owner, password: string) {
+  async function choose(owner: Owner, values: FormData) {
     setPending(true);
     try {
-      await api.request("/api/password-link", { method: "POST", body: { token, password } });
+      await api.request("/api/password-link", { method: "POST", body: {
+        token,
+        password: textOf(values, "password"),
+        ...(owner.disconnects_providers ? { disconnect_providers: values.has("disconnect_providers") } : {}),
+      } });
       setErrors(undefined);
       setStatus({ state: "done", owner });
     } catch (error) {
@@ -135,7 +141,7 @@ function ChoosePassword({ token }: { token: string }) {
               const problem = passwordProblem(textOf(values, "password"));
               return problem === undefined ? {} : { password: problem };
             }}
-            onSubmit={(values) => { void choose(owner, textOf(values, "password")); }}
+            onSubmit={(values) => { void choose(owner, values); }}
           >
             {/* Tells password managers which account it is. */}
             <input type="text" autoComplete="username" value={owner.email} readOnly hidden />
@@ -146,6 +152,14 @@ function ChoosePassword({ token }: { token: string }) {
                 autoComplete="new-password"
                 hint={`At least ${String(minPasswordLength)} characters. A few unrelated words work well.`}
               />
+              {owner.disconnects_providers && (
+                <Checkbox
+                  name="disconnect_providers"
+                  label="Also disconnect my sign-in providers"
+                  defaultChecked
+                  hint="If someone else knew your password, that person can have connected one. You can connect yours again in your account."
+                />
+              )}
             </FormFields>
             <Button type="submit" variant="primary" pending={pending}>Save password</Button>
           </Form>

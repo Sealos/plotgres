@@ -449,3 +449,81 @@ func TestWithoutEmail(t *testing.T) {
 		t.Errorf("setup = %v", setup)
 	}
 }
+
+// While passwords are turned off, nobody gets a link to choose one, whenever it was asked for.
+func TestMessagesWhilePasswordsAreOff(t *testing.T) {
+	t.Parallel()
+	a, mail := mailApp(t)
+	admin := a.administrator()
+	invite := func(name string) response {
+		return admin.send("POST", "/api/users", object{"email": name + "@example.com", "name": name, "role": "viewer", "send_email": true})
+	}
+	reset := admin.create("reset@example.com", server.RoleViewer)
+	admin.create("forgot@example.com", server.RoleViewer)
+	invite("before").want(http.StatusCreated)
+	// The email does not connect this one, so the message could not say how to sign in.
+	refused := invite("refused").want(http.StatusCreated).decode()["id"]
+	a.exec("UPDATE plotgres.users SET connect_by_email = false WHERE id = $1", refused)
+	admin.send("POST", "/api/users/"+reset+"/password-link", object{"has_password": true, "send_email": true}).want(http.StatusNoContent)
+	a.sendResetLink(t.Context(), forgottenPassword{t.Context(), "forgot@example.com"})
+	if n := a.count("deliveries WHERE status = 'waiting'"); n != 4 {
+		t.Fatalf("%d messages wait", n)
+	}
+
+	// As after a start with other settings.
+	a.methods = Methods{PasswordsOff: true, Providers: []Provider{
+		{ID: "google", Name: "Google", Issuers: []Issuer{{URL: "https://google.test", Domains: []string{"example.com"}}}},
+		{ID: "oidc", Name: "Other", Issuers: []Issuer{{URL: "https://other.test", Domains: []string{"example.org"}}}},
+	}}
+	a.client().forgot("forgot@example.com").wantError(http.StatusForbidden, "password_sign_in_off")
+	if setup := a.client().send("GET", "/api/setup", nil).decode(); setup["password_reset"] != false {
+		t.Errorf("setup = %v", setup)
+	}
+	if user := invite("after").want(http.StatusCreated).decode(); user["password_link"] != nil {
+		t.Errorf("the answer is %v", user)
+	}
+	a.work()
+	eventually(t, "nothing waits", func() bool { return a.count("deliveries WHERE status = 'waiting'") == 0 })
+	if n := a.count("deliveries WHERE status = 'cancelled' AND kind <> 'invitation'"); n != 2 {
+		t.Errorf("%d messages with a link were cancelled", n)
+	}
+	if n := a.count("deliveries WHERE status = 'cancelled' AND recipient = 'refused@example.com'"); n != 1 {
+		t.Error("someone whom the email does not connect was told to sign in")
+	}
+	sent := mail.all()
+	if len(sent) != 2 || sent[0].to != "before@example.com" || sent[1].to != "after@example.com" {
+		t.Fatalf("messages = %+v", sent)
+	}
+	for _, message := range sent {
+		text := strings.Join(message.Paragraphs, " ")
+		if message.Link.URL != origin || !strings.Contains(text, "Sign in with Google, with your account there that has the email "+message.to) {
+			t.Errorf("message = %+v, link = %+v", message, message.Link)
+		}
+	}
+	if n := a.count("password_links") + a.count("password_reset_links"); n != 0 {
+		t.Errorf("%d links", n)
+	}
+	if n := a.count("audit_events WHERE action = 'invitation_requested'"); n != 1 {
+		t.Errorf("%d events", n)
+	}
+}
+
+func TestNoInvitationThatCannotWork(t *testing.T) {
+	t.Parallel()
+	a, _ := mailApp(t)
+	admin := a.administrator()
+	a.methods = Methods{PasswordsOff: true, Providers: []Provider{{ID: "oidc", Name: "Other", Issuers: []Issuer{{URL: "https://other.test", Domains: []string{"example.org"}}}}}}
+	input := object{"email": "bo@example.com", "name": "Bo", "role": "viewer", "send_email": true}
+	admin.send("POST", "/api/users", input).wantError(http.StatusUnprocessableEntity, "no_provider_for_email")
+	if n := a.count("users"); n != 1 {
+		t.Errorf("%d users", n)
+	}
+	// Without a message there would be a user who cannot sign in either.
+	delete(input, "send_email")
+	admin.send("POST", "/api/users", input).wantError(http.StatusUnprocessableEntity, "no_provider_for_email")
+	if n := a.count("users"); n != 1 {
+		t.Errorf("%d users", n)
+	}
+	input["email"] = "bo@example.org"
+	admin.send("POST", "/api/users", input).want(http.StatusCreated)
+}

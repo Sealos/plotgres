@@ -1,0 +1,63 @@
+.providers {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+
+.or {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--color-text-muted);
+}
+
+.or::before,
+.or::after {
+  flex: 1;
+  height: 1px;
+  background: var(--color-border);
+  content: "";
+}
+
+/* The colours are those that Google asks for. The ones of Microsoft are nearly the same. */
+.provider {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 2.5rem;
+  padding: 0 12px;
+  border: 1px solid light-dark(#747775, #8e918f);
+  border-radius: var(--radius-control);
+  background: light-dark(#ffffff, #131314);
+  color: light-dark(#1f1f1f, #e3e3e3);
+  font-family: inherit;
+  font-size: 0.875rem;
+  font-weight: 550;
+  line-height: 1.25rem;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.provider:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.error {
+  color: var(--color-danger);
+}
+
+.provider:hover {
+  background: light-dark(#f2f2f2, #2a2a2c);
+}
+
+.provider svg {
+  flex: none;
+}
+
+.hint {
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+}

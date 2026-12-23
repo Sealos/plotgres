@@ -299,6 +299,149 @@
         }
       }
     },
+    "signIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "passwords": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "PLOTGRES_PASSWORD_SIGN_IN"
+        },
+        "oidc": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "issuer": {
+              "type": "string",
+              "description": "PLOTGRES_OIDC_ISSUER. Checked by Plotgres when it starts, because an error of the schema would print the value."
+            },
+            "clientId": {
+              "type": "string",
+              "description": "PLOTGRES_OIDC_CLIENT_ID"
+            },
+            "name": {
+              "type": "string",
+              "description": "PLOTGRES_OIDC_NAME"
+            },
+            "allowedDomains": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^([A-Za-z0-9_-]+\\.)*[A-Za-z0-9_-]*[A-Za-z_][A-Za-z0-9_-]*$"
+              },
+              "description": "PLOTGRES_OIDC_ALLOWED_DOMAINS"
+            },
+            "defaultRole": {
+              "type": "string",
+              "enum": [
+                "",
+                "viewer",
+                "editor"
+              ],
+              "description": "PLOTGRES_OIDC_DEFAULT_ROLE"
+            },
+            "clientSecret": {
+              "type": "string",
+              "description": "PLOTGRES_OIDC_CLIENT_SECRET"
+            },
+            "existingSecret": {
+              "$ref": "#/definitions/secretKey"
+            },
+            "clientSecretFile": {
+              "type": "string",
+              "description": "PLOTGRES_OIDC_CLIENT_SECRET_FILE. Checked by the templates, because an error of the schema would print the value."
+            }
+          }
+        },
+        "google": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "clientId": {
+              "type": "string",
+              "description": "PLOTGRES_GOOGLE_CLIENT_ID"
+            },
+            "allowedDomains": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^([A-Za-z0-9_-]+\\.)*[A-Za-z0-9_-]*[A-Za-z_][A-Za-z0-9_-]*$"
+              },
+              "description": "PLOTGRES_GOOGLE_ALLOWED_DOMAINS"
+            },
+            "defaultRole": {
+              "type": "string",
+              "enum": [
+                "",
+                "viewer",
+                "editor"
+              ],
+              "description": "PLOTGRES_GOOGLE_DEFAULT_ROLE"
+            },
+            "clientSecret": {
+              "type": "string",
+              "description": "PLOTGRES_GOOGLE_CLIENT_SECRET"
+            },
+            "existingSecret": {
+              "$ref": "#/definitions/secretKey"
+            },
+            "clientSecretFile": {
+              "type": "string",
+              "description": "PLOTGRES_GOOGLE_CLIENT_SECRET_FILE. Checked by the templates, because an error of the schema would print the value."
+            }
+          }
+        },
+        "microsoft": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "clientId": {
+              "type": "string",
+              "description": "PLOTGRES_MICROSOFT_CLIENT_ID"
+            },
+            "tenants": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^([0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}|consumers)$"
+              },
+              "description": "PLOTGRES_MICROSOFT_TENANTS"
+            },
+            "allowedDomains": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^([A-Za-z0-9_-]+\\.)*[A-Za-z0-9_-]*[A-Za-z_][A-Za-z0-9_-]*$"
+              },
+              "description": "PLOTGRES_MICROSOFT_ALLOWED_DOMAINS"
+            },
+            "defaultRole": {
+              "type": "string",
+              "enum": [
+                "",
+                "viewer",
+                "editor"
+              ],
+              "description": "PLOTGRES_MICROSOFT_DEFAULT_ROLE"
+            },
+            "clientSecret": {
+              "type": "string",
+              "description": "PLOTGRES_MICROSOFT_CLIENT_SECRET"
+            },
+            "existingSecret": {
+              "$ref": "#/definitions/secretKey"
+            },
+            "clientSecretFile": {
+              "type": "string",
+              "description": "PLOTGRES_MICROSOFT_CLIENT_SECRET_FILE. Checked by the templates, because an error of the schema would print the value."
+            }
+          }
+        }
+      }
+    },
     "smtp": {
       "type": "object",
       "additionalProperties": false,

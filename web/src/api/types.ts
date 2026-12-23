@@ -23,6 +23,53 @@ export interface UserAccount extends Account {
   has_password: boolean;
   /** null if none is recorded, which does not mean that there was none: see docs/api.md. */
   last_sign_in_at: string | null;
+  /** Whether they can sign in through an identity provider with the current settings. */
+  has_identity: boolean;
+  /** Names to show, also of providers that the settings do not let in any more. */
+  connected_providers: readonly string[];
+  /** Whether the next sign-in through a provider that has their email may connect itself. */
+  connect_by_email: boolean;
+  /** Whether allowing that would do anything. */
+  can_allow_email: boolean;
+}
+
+export interface SignInProvider {
+  /** oidc, google or microsoft. */
+  id: string;
+  name: string;
+}
+
+/** What everyone may know before they sign in. */
+export interface SignInMethods {
+  password: boolean;
+  providers: readonly SignInProvider[];
+}
+
+/** With whom someone signs in at a provider. */
+export interface Identity {
+  id: string;
+  /** Only to show it. null if the provider is not configured any more. */
+  provider: string | null;
+  issuer: string;
+  created_at: string;
+  last_used_at: string | null;
+}
+
+export interface OwnSignIn extends SignInMethods {
+  /** `can_connect` is false once everything that the provider has is connected. */
+  providers: readonly (SignInProvider & { can_connect: boolean })[];
+  has_password: boolean;
+  identities: readonly Identity[];
+}
+
+/** For administrators only. The settings are environment variables of the server. */
+export interface SignInSettings {
+  password: boolean;
+  providers: readonly (SignInProvider & {
+    redirect_url: string;
+    /** `value` is null for a secret. */
+    settings: readonly { variable: string; value: string | null }[];
+  })[];
 }
 
 /** Shown once. With the token, a person chooses a password. */

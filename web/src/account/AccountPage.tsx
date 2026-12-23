@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 
 import { describeError, toFormErrors } from "../api/failures";
-import type { Account, OwnSession } from "../api/types";
+import type { Account, Identity, OwnSession, OwnSignIn } from "../api/types";
 import { useResource } from "../api/useResource";
 import { holdFocus, settle } from "../app/late";
 import { PageSection } from "../app/PageSection";
@@ -12,6 +12,8 @@ import { minPasswordLength, passwordProblem } from "../screens/passwords";
 import { useSession } from "../session/session";
 import { PageHeader } from "../shell/AppShell";
 import { roleNames } from "../shell/navigation";
+import { identityName } from "./identityName";
+import { ProviderSection } from "./ProviderSection";
 import { Badge, Button, Form, type FormErrors, ListTable, PasswordField, requireFields, textOf, TextField, useToast } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 
@@ -20,6 +22,7 @@ export function AccountPage() {
   usePageTitle("Your account");
   const { user } = useSession();
   const sessions = useResource<{ sessions: readonly OwnSession[] }>("/api/account/sessions");
+  const signIn = useResource<OwnSignIn>("/api/account/identities");
   return (
     <>
       <PageHeader title="Your account" description={`${user.email}, ${roleNames[user.role].toLowerCase()}`} />
@@ -27,9 +30,12 @@ export function AccountPage() {
         <PageSection title="Name" description="Others see it on what you make.">
           <NameForm />
         </PageSection>
-        <PageSection title="Password" description="Changing it signs you out in every other browser.">
-          <PasswordForm onChanged={sessions.reload} />
-        </PageSection>
+        {signIn.data?.password !== false && signIn.data?.has_password !== false && (
+          <PageSection title="Password" description="Changing it signs you out in every other browser.">
+            <PasswordForm connected={signIn.data?.identities ?? []} onChanged={sessions.reload} />
+          </PageSection>
+        )}
+        {signIn.data !== undefined && <ProviderSection signIn={signIn.data} onChanged={signIn.reload} />}
         <Sessions sessions={sessions} />
       </div>
     </>
@@ -78,12 +84,13 @@ function NameForm() {
   );
 }
 
-function PasswordForm({ onChanged }: { onChanged: () => void }) {
+function PasswordForm({ connected, onChanged }: { connected: readonly Identity[]; onChanged: () => void }) {
   const { api, user } = useSession();
   const toast = useToast();
   const [pending, setPending] = useState(false);
   const [errors, setErrors] = useState<FormErrors>();
   const [values, setValues] = useState({ current: "", next: "" });
+  const [changed, setChanged] = useState(false);
 
   async function change() {
     setPending(true);
@@ -95,6 +102,7 @@ function PasswordForm({ onChanged }: { onChanged: () => void }) {
       setErrors(undefined);
       // Empty again, except for what was typed meanwhile.
       setValues((current) => settle(current, values, { current: "", next: "" }));
+      setChanged(true);
       toast("success", "Password changed. Other browsers were signed out.");
       onChanged();
     } catch (error) {
@@ -132,6 +140,13 @@ function PasswordForm({ onChanged }: { onChanged: () => void }) {
         hint={`At least ${String(minPasswordLength)} characters.`}
       />
       <div><Button type="submit" pending={pending}>Change password</Button></div>
+      {/* Whoever knew the old password can have connected one of their own. */}
+      {changed && connected.length > 0 && (
+        <p role="status">
+          Your account can still be opened through {connected.map((identity) => identityName(identity, connected)).join(", ")}.{" "}
+          <a href="#providers">Disconnect what you do not know</a>.
+        </p>
+      )}
     </Form>
   );
 }

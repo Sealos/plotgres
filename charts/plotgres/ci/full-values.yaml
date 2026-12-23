@@ -28,6 +28,26 @@ settings:
   auditDays: 730
   logLevel: debug
   listenAddress: ":9000"
+signIn:
+  passwords: false
+  oidc:
+    issuer: https://login.example.com
+    clientId: plotgres
+    name: Example Inc.
+    allowedDomains: [example.com, example.org]
+    defaultRole: viewer
+    existingSecret: { name: providers, key: oidc }
+  google:
+    clientId: made-up.apps.googleusercontent.com
+    allowedDomains: [example.com]
+    defaultRole: editor
+    existingSecret: { name: providers, key: google }
+  microsoft:
+    clientId: 00000000-0000-4000-8000-000000000001
+    tenants: [00000000-0000-4000-8000-000000000002, consumers]
+    allowedDomains: [example.com]
+    defaultRole: viewer
+    clientSecret: made-up
 smtp:
   host: smtp.example.com
   port: 465

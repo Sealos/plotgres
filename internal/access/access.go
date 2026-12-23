@@ -131,11 +131,12 @@ func levels(ctx context.Context, db DB, user server.User, only *string) (Levels,
 }
 
 // RequireAdministrator checks, in the transaction of a change, that the user still
-// is an administrator who can sign in. The lock makes a change of that wait.
+// is an active administrator. How they signed in does not matter: whoever takes that away
+// ends their session, which the caller checks. The lock makes a change of that wait.
 func RequireAdministrator(ctx context.Context, tx pgx.Tx, user server.User) error {
 	tag, err := tx.Exec(ctx, `
 		SELECT FROM plotgres.users
-		WHERE id = $1 AND role = 'administrator' AND active AND password_hash IS NOT NULL
+		WHERE id = $1 AND role = 'administrator' AND active
 		FOR SHARE`, user.ID)
 	if err != nil {
 		return fmt.Errorf("check administrator: %w", err)

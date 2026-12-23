@@ -1,6 +1,6 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { flushSync } from "react-dom";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 
 import { type ApiClient, createApiClient } from "../api/client";
 import { type ApiError } from "../api/errors";
@@ -9,11 +9,13 @@ import type { Account } from "../api/types";
 import { useLatest } from "../app/late";
 import { isLowerRole } from "../shell/navigation";
 import { SetupScreen } from "../screens/SetupScreen";
-import { SignInForm, SignInScreen, type SignInValues } from "../screens/SignInScreen";
+import { passwordOnly, SignInForm, SignInScreen, type SignInValues } from "../screens/SignInScreen";
 import { Button, Dialog, ErrorState, type FormErrors, LoadingState, ToastProvider } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 import { announceSignOut, clearDrafts, endSession, noticeSignOut, seeSession, signOutKey } from "./drafts";
+import { ProviderLinks, ProvidersFailed } from "./ProviderLinks";
 import { type Session, SessionContext } from "./session";
+import { useSignInMethods } from "./useSignInMethods";
 
 type Status =
   | { state: "loading" }
@@ -371,9 +373,29 @@ function usePasswordReset(api: ApiClient, known?: boolean) {
 /** `known` is missing for someone who just signed out. */
 function SignInPage({ api, known, onSubmit }: { api: ApiClient; known: boolean | undefined; onSubmit: SignIn }) {
   usePageTitle("Sign in");
-  return <SignInScreen passwordReset={usePasswordReset(api, known)} {...useAttempt(onSubmit, toFormErrors)} />;
+  const { pathname, search, hash } = useLocation();
+  return (
+    <SignInScreen
+      {...useSignInMethods()}
+      returnTo={pathname + search + hash}
+      passwordReset={usePasswordReset(api, known)}
+      {...useAttempt(onSubmit, toFormErrors)}
+    />
+  );
 }
 
 function SignInAgain({ api, email, onSubmit }: { api: ApiClient; email: string; onSubmit: SignIn }) {
-  return <SignInForm email={email} passwordReset={usePasswordReset(api)} {...useAttempt(onSubmit, toFormErrors)} />;
+  const attempt = useAttempt(onSubmit, toFormErrors);
+  const passwordReset = usePasswordReset(api);
+  // The form is there at once, because the dialog moves the focus to it.
+  const { methods, retry } = useSignInMethods();
+  const { password, providers } = methods ?? passwordOnly;
+  return (
+    <>
+      {password && <SignInForm email={email} passwordReset={passwordReset} {...attempt} />}
+      {/* In another tab, because leaving this one would lose what is not saved. */}
+      <ProviderLinks providers={providers} returnTo="/" alternative={password} newTab />
+      <ProvidersFailed retry={retry} />
+    </>
+  );
 }

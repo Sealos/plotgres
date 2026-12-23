@@ -99,21 +99,41 @@ func (d *Dialer) resolve(ctx context.Context, host string) ([]string, error) {
 // Dial connects to something other than PostgreSQL under the same policy. The error is
 // an Error if it has a category.
 func (d *Dialer) Dial(ctx context.Context, host string, port uint16) (net.Conn, error) {
+	ctx, cancel := context.WithTimeout(ctx, attemptTimeout)
+	defer cancel()
 	addresses, err := d.resolve(ctx, host)
 	if err != nil {
 		return nil, err
 	}
-	for _, address := range addresses {
-		// One that does not answer must not take the time of the others.
-		attempt, cancel := context.WithTimeout(ctx, attemptTimeout)
-		var conn net.Conn
-		conn, err = d.dial(attempt, "tcp", net.JoinHostPort(address, strconv.Itoa(int(port))))
-		cancel()
+	var failures []error
+	for i, address := range addresses {
+		conn, err := func() (net.Conn, error) {
+			// One that does not answer leaves the others their share of the time.
+			deadline, _ := ctx.Deadline()
+			attempt, cancel := context.WithTimeout(ctx, time.Until(deadline)/time.Duration(len(addresses)-i))
+			defer cancel()
+			return d.dial(attempt, "tcp", net.JoinHostPort(address, strconv.Itoa(int(port))))
+		}()
 		if err == nil {
 			return conn, nil
 		}
+		failures = append(failures, err)
 	}
-	return nil, Categorize(err)
+	return nil, Categorize(errors.Join(failures...))
+}
+
+// Allowing returns a Dialer that can also reach these names. If there is no list of
+// allowed destinations, it is d itself.
+func (d *Dialer) Allowing(names ...string) *Dialer {
+	if len(d.names) == 0 && len(d.networks) == 0 {
+		return d
+	}
+	wider := *d
+	wider.names = slices.Clone(d.names)
+	for _, name := range names {
+		wider.names = append(wider.names, normalizeHost(name))
+	}
+	return &wider
 }
 
 // Config returns the settings for pgconn. pgconn also uses them to send cancel

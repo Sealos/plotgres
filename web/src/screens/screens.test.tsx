@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { type ConnectionTest, type ConnectionValues, describeWarning, newConnection, toConnectionInput, type WarningCode } from "./connection";
 import { ConnectionForm } from "./ConnectionForm";
 import { SetupScreen } from "./SetupScreen";
-import { SignInScreen } from "./SignInScreen";
+import { passwordOnly, SignInScreen } from "./SignInScreen";
 
 const type = (label: string | RegExp, value: string) => {
   fireEvent.input(screen.getByLabelText(label), { target: { value } });
@@ -15,7 +15,7 @@ const press = (name: string) => {
 
 it("sign-in keeps spaces in the password but not around the email", () => {
   const onSubmit = vi.fn();
-  render(<SignInScreen onSubmit={onSubmit} />);
+  render(<SignInScreen methods={passwordOnly} onSubmit={onSubmit} />);
   type("Email", " ada@example.com ");
   type("Password", " secret ");
   press("Sign in");

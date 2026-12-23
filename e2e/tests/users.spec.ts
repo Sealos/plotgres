@@ -88,11 +88,11 @@ test("a user is added, changed, deactivated and gets a new password", async ({ p
   const ended = person.getByRole("dialog", { name: "Your session has ended" });
   await expect(ended).toBeVisible();
   await ended.getByLabel("Password", { exact: true }).fill(password);
-  await ended.getByRole("button", { name: "Sign in" }).click();
+  await ended.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(ended.getByText("The email or the password is wrong.")).toBeVisible();
   await page.getByRole("button", { name: "Activate" }).click();
   await expect(page.getByText("This user can sign in.")).toBeVisible();
-  await ended.getByRole("button", { name: "Sign in" }).click();
+  await ended.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(ended).toBeHidden();
 
   // A reset ends the session and the password at once.
@@ -105,7 +105,7 @@ test("a user is added, changed, deactivated and gets a new password", async ({ p
   await choosePassword(person, second, "another made-up password");
   // Someone else is signed in at this browser.
   await signIn(person.request, accounts.viewer);
-  await person.getByRole("button", { name: "Sign in" }).click();
+  await person.getByRole("button", { name: "Sign in", exact: true }).click();
   await signInOnPage(person, email, "another made-up password");
   await expect(navigation).toBeVisible();
 });

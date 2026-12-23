@@ -6,7 +6,7 @@ export interface DeliveryPage extends Page {
 }
 
 const kinds: Record<string, string> = {
-  invitation: "Link to choose a password",
+  invitation: "Invitation",
   password_reset: "Password reset by an administrator",
   password_forgotten: "Forgotten password",
 };
