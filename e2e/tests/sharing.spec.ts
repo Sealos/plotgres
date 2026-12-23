@@ -459,7 +459,7 @@ test.describe("inside of a site with signed tokens", () => {
     const connection = await library.connection();
     const integer = (name: string) => ({ name, label: "", type: "integer", default_value: null, required: false });
     const text = (name: string) => ({ name, label: "", type: "text", default_value: null, required: false });
-    const orders = await library.question(connection, "select customer_id, count(*) as orders from orders where customer_id = {{customer}} [[ and status = {{status}} ]] group by 1", {
+    const orders = await library.question(connection, "select 'Customer ' || customer_id as customer, status, count(*) as orders from orders where customer_id = {{customer}} [[ and status = {{status}} ]] group by 1, 2 order by 2", {
       name: "My orders", parameters: [integer("customer"), text("status")],
     });
     const mappings = [{ parameter: "customer", filter: "customer" }, { parameter: "status", filter: "status" }];
@@ -494,6 +494,10 @@ test.describe("inside of a site with signed tokens", () => {
     const embed = await share.getByLabel("Identifier for the token").inputValue();
     await share.scrollIntoViewIfNeeded();
     await screenshot(page, "embedding-dialog");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await share.scrollIntoViewIfNeeded();
+    await screenshot(page, "embedding-dialog-phone");
+    await page.setViewportSize({ width: 1280, height: 720 });
     await expectAccessible(page, async () => { await expect(share.getByLabel("Identifier for the token")).toBeVisible(); });
 
     const site = await portal({ EMBED_KEY_ID: key, EMBED_SECRET: secret, EMBED_ID: embed });
@@ -507,9 +511,9 @@ test.describe("inside of a site with signed tokens", () => {
       };
       const [ada, bo] = [await visit("ada"), await visit("bo")];
       const table = (visitor: Page) => visitor.frameLocator("iframe").getByRole("region", { name: "My orders" });
-      await expect(table(ada).getByRole("gridcell", { name: "42", exact: true })).toBeVisible();
-      await expect(table(bo).getByRole("gridcell", { name: "43", exact: true })).toBeVisible();
-      await expect(table(ada).getByRole("gridcell", { name: "43", exact: true })).toHaveCount(0);
+      await expect(table(ada).getByRole("gridcell", { name: "Customer 42" }).first()).toBeVisible();
+      await expect(table(bo).getByRole("gridcell", { name: "Customer 43" }).first()).toBeVisible();
+      await expect(table(ada).getByRole("gridcell", { name: "Customer 43" })).toHaveCount(0);
       // What decides whose rows it is cannot be seen, and the frame is as high as its content.
       const inside = ada.frameLocator("iframe");
       await expect(inside.getByLabel(/^Status/)).toBeVisible();

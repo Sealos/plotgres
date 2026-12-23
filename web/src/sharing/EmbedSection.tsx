@@ -124,7 +124,7 @@ function Present({ dashboard, data, embed, onEdit, onChanged }: { dashboard: Das
         <div><dt>Visitors can change</dt><dd>{open.length === 0 ? "Nothing" : list.format(open)}</dd></div>
         <div>
           <dt>Runs with the access of</dt>
-          <dd>{embed.saved_by.id === user.id ? "You" : embed.saved_by.name}, who saved it <TimeAgo time={embed.saved_at} />. It stops if they lose it.</dd>
+          <dd>{embed.saved_by.id === user.id ? "You" : embed.saved_by.name}. Saved <TimeAgo time={embed.saved_at} />. It stops when that access ends.</dd>
         </div>
       </dl>
       <CopyField
