@@ -481,7 +481,9 @@ func TestMarksOfStoredResults(t *testing.T) {
 	if got := a.storedResults(); got != 1 {
 		t.Fatalf("%d results are stored", got)
 	}
-	refresh := func() { a.admin.send("POST", "/api/connections/"+connection+"/schema/refresh", nil).want(http.StatusOK) }
+	refresh := func() {
+		a.admin.send("POST", "/api/connections/"+connection+"/schema/refresh", nil).want(http.StatusOK)
+	}
 	a.admin.wantMarks("stored now", connection, "pay salaries")
 	a.execData("CREATE OR REPLACE VIEW pay AS SELECT id FROM orders; ALTER TABLE salaries RENAME TO wages")
 	refresh()

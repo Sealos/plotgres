@@ -2,7 +2,6 @@ package parameters
 
 import (
 	"fmt"
-	"math/bits"
 	"slices"
 	"strings"
 )
@@ -144,7 +143,7 @@ func combinations(n int, incomplete *bool) [][]bool {
 		for set := 1<<n - 1; set >= 0; set-- {
 			choice := make([]bool, n)
 			for i := range choice {
-				choice[i] = bits.OnesCount(uint(set)&(1<<i)) > 0 //nolint:gosec // It is not negative.
+				choice[i] = set&(1<<i) != 0
 			}
 			found = append(found, choice)
 		}

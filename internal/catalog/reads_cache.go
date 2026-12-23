@@ -94,10 +94,9 @@ func (c *readsCache) store(k *knownReads, hashes [][sha256.Size]byte, missing []
 			continue
 		}
 		kept := readsKept
-		switch reads.Doubt {
-		case DoubtUnavailable:
+		if reads.Doubt == DoubtUnavailable {
 			kept = readsRetried
-		case DoubtFailed:
+		} else if reads.Doubt == DoubtFailed {
 			kept = readsFailed
 		}
 		k.answers[hashes[missing[i]]] = readsAnswer{reads, now, now.Add(kept)}
