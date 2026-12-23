@@ -35,7 +35,7 @@ func TestTabsOfADashboard(t *testing.T) {
 	t.Parallel()
 	a := newAPI(t)
 	board := a.admin.send("POST", "/api/dashboards", object{"name": "Board", "tabs": []object{{"name": " One "}, {"name": "Two"}},
-		"cards": []object{note("b", "tab", "Two"), note("a"), note("c", "tab", "Two", "y", 2)}}).want(http.StatusCreated).decode()
+		"cards": []object{note("b", "tab", "Two", "x", 6), note("a"), note("c", "tab", "Two", "y", 2)}}).want(http.StatusCreated).decode()
 	if got := layout(board); got != "One:a@0 Two:b@0 Two:c@2" {
 		t.Fatalf("the dashboard has %s", got)
 	}
