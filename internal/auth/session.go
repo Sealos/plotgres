@@ -93,6 +93,20 @@ func createSession(ctx context.Context, tx pgx.Tx, userID, passwordHash string) 
 	return token, nil
 }
 
+// createSessionWithoutPassword starts a session for someone whom an identity provider knows. The
+// transaction must have locked the user before it checked what allows this.
+func createSessionWithoutPassword(ctx context.Context, tx pgx.Tx, userID string) (token string, err error) {
+	token = newToken()
+	_, err = tx.Exec(ctx, `
+		WITH signed_in AS (UPDATE plotgres.users SET last_sign_in_at = now() WHERE id = $3 AND active RETURNING id)
+		INSERT INTO plotgres.sessions (token_hash, user_id, expires_at)
+		SELECT $1, id, now() + $2::interval FROM signed_in`, hashToken(token), sessionLifetime, userID)
+	if err != nil {
+		return "", fmt.Errorf("create session: %w", err)
+	}
+	return token, nil
+}
+
 // renewSession gives the session of the request a new token and a new start, and ends all
 // others of the user. It stays the same session, so what the tabs of this browser run
 // goes on. The transaction must have locked the user, see revokeSessions.
@@ -139,7 +153,11 @@ func deleteSessions(ctx context.Context, tx pgx.Tx, condition string, args ...an
 // Otherwise a session that was just ended could still end others or change its
 // user. The transaction must have locked the user, as whoever ends sessions does.
 func (s *Service) CheckOwnSession(tx pgx.Tx, r *http.Request) error {
-	ctx, user := r.Context(), server.CurrentUser(r.Context())
+	return checkSession(r.Context(), tx, server.CurrentUser(r.Context()))
+}
+
+// checkSession is the same for a public route, which finds the user itself.
+func checkSession(ctx context.Context, tx pgx.Tx, user server.User) error {
 	// Not by the token: it changes with the password, see renewSession.
 	tag, err := tx.Exec(ctx, "SELECT FROM plotgres.sessions s WHERE s.id = $1 AND s.user_id = $2 AND "+access.ValidSession, user.SessionID, user.ID)
 	if err != nil {

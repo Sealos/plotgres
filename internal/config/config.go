@@ -59,6 +59,7 @@ type Config struct {
 	ResultDays           int
 	// SchedulesPerUser is how many scheduled questions one person can have.
 	SchedulesPerUser int
+	SignIn           SignIn
 	LogLevel         slog.Level
 	// SMTP is nil if Plotgres sends no email.
 	SMTP *SMTP
@@ -93,7 +94,7 @@ type SMTP struct {
 func Load(getenv func(string) string) (Config, error) {
 	var (
 		cfg  Config
-		errs [19]error
+		errs [20]error
 	)
 	cfg.DatabaseURL, errs[0] = databaseURL(getenv)
 	cfg.EncryptionKey, errs[1] = encryptionKey(getenv)
@@ -115,7 +116,8 @@ func Load(getenv func(string) string) (Config, error) {
 	if errs[13] == nil && errs[14] == nil && cfg.ResultMegabytes > cfg.ResultTotalMegabytes {
 		errs[17] = errors.New("PLOTGRES_RESULT_MAX_MEGABYTES must not be more than PLOTGRES_RESULT_TOTAL_MEGABYTES")
 	}
-	cfg.SMTP, errs[18] = smtp(getenv)
+	cfg.SignIn, errs[18] = signIn(getenv)
+	cfg.SMTP, errs[19] = smtp(getenv)
 
 	if err := errors.Join(errs[:]...); err != nil {
 		return Config{}, err

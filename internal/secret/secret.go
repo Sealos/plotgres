@@ -120,6 +120,28 @@ func (k *Keyring) Decrypt(encrypted Encrypted, binding Binding) (config.Secret, 
 	return config.NewSecret(password), nil
 }
 
+// Seal protects a value that someone else keeps for the server, such as a cookie:
+// they can neither read nor change it. Open needs the same purpose.
+func (k *Keyring) Seal(purpose string, value []byte) []byte {
+	return k.aead(k.currentID).Seal([]byte(k.currentID), nil, value, sealed(purpose)) //nolint:gosec // It makes its own random nonce.
+}
+
+// Open returns a value that Seal protected with the current key or a previous one.
+func (k *Keyring) Open(purpose string, value []byte) ([]byte, bool) {
+	if len(value) < len(k.currentID) {
+		return nil, false
+	}
+	aead := k.aead(string(value[:len(k.currentID)]))
+	if aead == nil {
+		return nil, false
+	}
+	opened, err := aead.Open(nil, nil, value[len(k.currentID):], sealed(purpose))
+	return opened, err == nil
+}
+
+// sealed never equals an encoded Binding.
+func sealed(purpose string) []byte { return []byte("plotgres sealed value 1\x00" + purpose) }
+
 // Outdated reports whether a password should be encrypted again, because it uses
 // a previous key.
 func (k *Keyring) Outdated(encrypted Encrypted) bool { return encrypted.KeyID != k.currentID }

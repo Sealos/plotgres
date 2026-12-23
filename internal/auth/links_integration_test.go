@@ -67,7 +67,7 @@ func TestChooseAPasswordWithALink(t *testing.T) {
 
 	user := a.client()
 	owner := user.check(token).want(http.StatusOK).decode()
-	if len(owner) != 2 || owner["email"] != "user@example.com" || owner["name"] != "Someone" {
+	if len(owner) != 3 || owner["email"] != "user@example.com" || owner["name"] != "Someone" || owner["disconnects_providers"] != false {
 		t.Errorf("the link is for %v", owner)
 	}
 	user.choose(token, "short").wantError(http.StatusUnprocessableEntity, "invalid_password")

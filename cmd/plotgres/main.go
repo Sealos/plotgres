@@ -10,37 +10,46 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"strings"
 	"sync/atomic"
 	"syscall"
 
+	"github.com/Sealos/plotgres/internal/auth"
 	"github.com/Sealos/plotgres/internal/config"
+	"github.com/Sealos/plotgres/internal/delivery"
+	"github.com/Sealos/plotgres/internal/openid"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
 	"github.com/Sealos/plotgres/web"
 )
 
-const usage = `usage: plotgres [healthcheck]
+const usage = `usage: plotgres [healthcheck | password-link EMAIL]
 
 Without arguments, runs the server. It is configured by environment variables.
-  healthcheck  exits with 0 if the server on this machine is alive`
+  healthcheck    exits with 0 if the server on this machine is alive
+  password-link  prints a link with which an administrator who cannot sign in
+                 chooses a new password. The old one stops working, and
+                 their sign-in providers are disconnected`
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	// After the first signal, a second one ends the process at once.
 	context.AfterFunc(ctx, stop)
 
-	if err := run(ctx, os.Args[1:], os.Getenv, os.Stderr); err != nil {
+	if err := run(ctx, os.Args[1:], os.Getenv, os.Stdout, os.Stderr); err != nil {
 		fmt.Fprintln(os.Stderr, "plotgres:", err)
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context, args []string, getenv func(string) string, logs io.Writer) error {
+func run(ctx context.Context, args []string, getenv func(string) string, output, logs io.Writer) error {
 	switch {
 	case len(args) == 0:
 		return serve(ctx, getenv, logs)
 	case len(args) == 1 && args[0] == "healthcheck":
 		return healthcheck(ctx, getenv)
+	case len(args) == 2 && args[0] == "password-link":
+		return printPasswordLink(ctx, args[1], getenv, output)
 	default:
 		return errors.New(usage)
 	}
@@ -90,9 +99,41 @@ func serve(ctx context.Context, getenv func(string) string, logs io.Writer) erro
 		if err := app.authentication.PrepareSetup(ctx); err != nil {
 			return err
 		}
+		app.authentication.WarnIfLockedOut(ctx)
 		started.Store(true)
 		return nil
 	}, app.background, app.close)
+}
+
+func printPasswordLink(ctx context.Context, email string, getenv func(string) string, output io.Writer) error {
+	cfg, err := config.Load(getenv)
+	if err != nil {
+		return fmt.Errorf("invalid configuration:\n%w", err)
+	}
+	metadata, err := store.Open(ctx, string(cfg.DatabaseURL.Reveal()))
+	if err != nil {
+		return err
+	}
+	defer metadata.Close()
+	logger := slog.New(slog.DiscardHandler)
+	// It has no channel, because this command sends nothing.
+	authentication := auth.New(metadata.Pool(), logger, cfg.PublicOrigin, delivery.New(metadata.Pool(), logger), auth.Methods{
+		PasswordsOff: cfg.SignIn.PasswordsOff, Providers: openid.Providers(cfg.SignIn.Providers).Methods(cfg.PublicOrigin),
+	})
+	recovery, err := authentication.RecoverAdministrator(ctx, email)
+	if err != nil {
+		return err
+	}
+	if cfg.PublicOrigin == "" {
+		_, err = fmt.Fprintln(output, "Add this to the address where you open Plotgres:")
+	}
+	if err == nil {
+		_, err = fmt.Fprintf(output, "%s%s\nIt works once, until %s.\n", cfg.PublicOrigin, recovery.Path, recovery.ExpiresAt.UTC().Format("2006-01-02 15:04 UTC"))
+	}
+	if err == nil && len(recovery.Disconnected) > 0 {
+		_, err = fmt.Fprintf(output, "Disconnected from the account: %s. Connect them again after signing in.\n", strings.Join(recovery.Disconnected, ", "))
+	}
+	return err
 }
 
 // serveWhileStarting answers health checks during long migrations, so that an

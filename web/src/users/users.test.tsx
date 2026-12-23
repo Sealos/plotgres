@@ -9,7 +9,8 @@ afterEach(cleanup);
 
 const ada = { id: "1", name: "Ada", email: "ada@example.com", role: "administrator" };
 const bo: UserAccount = {
-  id: "2", name: "Bo", email: "bo@example.com", role: "editor", active: true, has_password: true, last_sign_in_at: null,
+  id: "2", name: "Bo", email: "bo@example.com", role: "editor", active: true, has_password: true, last_sign_in_at: null, has_identity: false,
+  connected_providers: [], connect_by_email: true, can_allow_email: false,
 };
 const link = { token: "secret-token", expires_at: "2026-02-01T10:00:00Z" };
 
@@ -223,6 +224,7 @@ it("chooses a password with a link", async () => {
   });
   await screen.findByRole("heading", { name: "Choose a password" });
   expect(screen.getByText("bo@example.com")).toBeDefined();
+  expect(screen.queryByRole("checkbox")).toBeNull();
   type("New password", "short");
   press("Save password");
   expect(screen.getByText("Use at least 12 characters.")).toBeDefined();
@@ -230,6 +232,24 @@ it("chooses a password with a link", async () => {
   press("Save password");
   expect(await screen.findByRole("heading", { name: "Your password is saved" })).toBeDefined();
   expect(changes.at(-1)).toEqual(["POST /api/password-link", { token: "secret-token", password: "four unrelated words" }]);
+});
+
+it("disconnects the providers with a link for a forgotten password, unless told otherwise", async () => {
+  for (const disconnect of [true, false]) {
+    const changes = openAt("/choose-password#secret-token", {
+      "POST /api/password-link/check": { name: "Bo", email: "bo@example.com", disconnects_providers: true },
+    });
+    const box = await screen.findByLabelText<HTMLInputElement>("Also disconnect my sign-in providers");
+    expect(box.checked).toBe(true);
+    if (!disconnect) {
+      fireEvent.click(box);
+    }
+    type("New password", "four unrelated words");
+    press("Save password");
+    await screen.findByRole("heading", { name: "Your password is saved" });
+    expect(changes.at(-1)).toEqual(["POST /api/password-link", { token: "secret-token", password: "four unrelated words", disconnect_providers: disconnect }]);
+    cleanup();
+  }
 });
 
 it.each([

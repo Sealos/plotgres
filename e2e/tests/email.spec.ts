@@ -85,7 +85,7 @@ test("someone who forgot the password gets a link, and a stranger learns nothing
   expect((await signedIn.page.request.get("/api/account")).status()).toBe(200);
   await choosePassword(page, link, password);
   expect((await signedIn.page.request.get("/api/account")).status()).toBe(401);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await signInOnPage(page, user.email, password);
   await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
 });

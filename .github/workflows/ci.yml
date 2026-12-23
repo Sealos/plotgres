@@ -73,6 +73,7 @@ jobs:
           --log-opt max-size=1m
     env:
       PLOTGRES_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:54329/postgres?sslmode=disable
+      PLOTGRES_TEST_OIDC_ISSUER: http://localhost:5556/dex
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -84,6 +85,9 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      # Not a service, because its configuration is in the repository.
+      - if: steps.changes.outputs.code == 'true'
+        run: make oidc-up
       - if: steps.changes.outputs.code == 'true'
         run: go test -race -count=1 -tags integration ./...
 

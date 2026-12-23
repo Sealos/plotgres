@@ -1,4 +1,5 @@
-# PostgreSQL for development and integration tests. Not for production.
+# PostgreSQL and an OpenID Connect server for development and integration tests. Not for
+# production.
 services:
   postgres:
     image: postgres:18-alpine
@@ -12,6 +13,26 @@ services:
     healthcheck:
       # Over TCP, because the temporary server of the first start has only a socket.
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "plotgres"]
+      interval: 1s
+      timeout: 5s
+      retries: 60
+
+  # Only for the integration tests, and for whoever wants to try it: see make oidc-up.
+  oidc:
+    profiles: [oidc]
+    image: ghcr.io/dexidp/dex:v2.46.1
+    command: dex serve /etc/plotgres/dex.yaml
+    environment:
+      OIDC_ISSUER: ${PLOTGRES_TEST_OIDC_ISSUER:-}
+      OIDC_PORT: ${PLOTGRES_DEV_OIDC_PORT:-5556}
+      PLOTGRES_ORIGIN: ${PLOTGRES_PUBLIC_URL:-}
+    # The same port inside and outside, because everyone must use the same address.
+    ports: ["127.0.0.1:${PLOTGRES_DEV_OIDC_PORT:-5556}:${PLOTGRES_DEV_OIDC_PORT:-5556}"]
+    # Browsers take this name for the own machine, and Docker for this container.
+    networks: { default: { aliases: [oidc.localhost] } }
+    volumes: ["./e2e/openid:/etc/plotgres:ro"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:$$OIDC_PORT/dex/healthz"]
       interval: 1s
       timeout: 5s
       retries: 60

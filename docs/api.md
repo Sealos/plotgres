@@ -14,8 +14,12 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `GET` and `PATCH /api/account`, `PUT /api/account/password` | any | |
 | `GET` and `DELETE /api/account/sessions`, `DELETE /api/account/sessions/{id}` | any, for their own | |
 | `GET` and `POST /api/users`, `PATCH /api/users/{id}` | administrator | |
-| `POST /api/users/{id}/password-link`, `PUT /api/users/{id}/password`, `DELETE /api/users/{id}/sessions` | administrator | |
+| `POST /api/users/{id}/password-link`, `POST /api/users/{id}/invitation`, `PUT /api/users/{id}/password`, `DELETE /api/users/{id}/sessions` | administrator | |
 | `GET /api/users/{id}/connections` | administrator | |
+| `GET /api/sign-in`, `POST /api/sign-in/{provider}`, `POST /api/sign-in/{provider}/complete` | nobody needs to be signed in | |
+| `GET /api/account/identities`, `POST /api/account/identities/{provider}`, `DELETE /api/account/identities/{id}` | any, for their own | |
+| `GET /api/sign-in/settings` | administrator | |
+| `GET /api/users/{id}/identities`, `DELETE /api/users/{id}/identities/{identity_id}` | administrator | |
 | `GET /api/connections`, `GET /api/connections/{id}` | any | `view` |
 | `POST /api/connections`, `PUT` and `DELETE /api/connections/{id}` | administrator | |
 | `POST /api/connections/test`, `POST /api/connections/{id}/test` | administrator | |
@@ -45,14 +49,16 @@ A `PUT` replaces the whole resource. Questions and dashboards send back the `ver
 
 ## Users
 
-- `POST /api/users` takes `email`, `name` and `role`, and answers with the user and a `password_link`: `{"token", "expires_at"}`. With a `password` in the request, for scripts, there is no link. With `"send_email": true` the link is sent to the user, and the answer does not have it.
+- `POST /api/users` takes `email`, `name` and `role`, and answers with the user and a `password_link`: `{"token", "expires_at"}`. With a `password` in the request, for scripts, there is no link. With `"send_email": true` the link is sent to the user, and the answer does not have it. While passwords are turned off, there is no link, and the message says how to sign in.
 - `POST /api/users/{id}/password-link` takes `{"has_password"}`, what the caller knows about the user, and is 409 `password_changed` if that is not true any more. Otherwise a new link for someone who seems to have no password could remove one that they have just chosen.
-- It resets a password. The old one stops working and every session of the user ends at once, not only when the link is used. It answers with the new link, or with 204 if `"send_email": true` asks to send it. For a deactivated user it is 409 `user_inactive`.
+- It resets a password. The old one stops working and every session of the user ends at once, not only when the link is used. It answers with the new link, or with 204 if `"send_email": true` asks to send it. `disconnect_providers` decides whether the sign-in providers of the user are disconnected too. The default is true if there is a password to reset, and false if there is none. For a deactivated user it is 409 `user_inactive`.
+- `PUT /api/users/{id}/password` takes `{"password"}`, for scripts. It ends every session and link of the user. It also disconnects their sign-in providers, unless `disconnect_providers` is false.
+- `POST /api/users/{id}/invitation` sends the message that says how to sign in once more, while passwords are turned off, and answers 204. It replaces one that still waits. It is 409 `signed_in_before` for someone who has signed in, 409 `email_does_not_connect` if their email cannot connect them any more, 409 `user_inactive` for a deactivated user, and 409 `password_sign_in_on` while passwords work. The errors of `send_email` below apply too.
 - The link that a person opens is `/choose-password#<token>`. The part after `#` never reaches a server or a proxy. A token is in no other answer and no log: only its hash is stored.
 - A link works once and for 24 hours. A newer link, a password that an administrator sets, a deactivation and a changed email or role end it, because whoever has it got it for the earlier address and role. A changed name does not. All tokens that do not work get the same 403 `invalid_password_link`, and count as failed attempts of their address, as failed sign-ins do.
-- `send_email` is 409 `email_not_configured` without email, and 422 `recipient_not_allowed` for a domain that may not get any. Then nothing changes.
-- `POST /api/password-reset` takes `{"email"}` and always answers 204, whether there is an account or not. If there is one, it gets a link that works for one hour. The password, the sessions and a link from an administrator stay until it is used. Too many requests from one address get 429 `too_many_requests`. `GET /api/setup` says in `password_reset` whether there is email.
-- `POST /api/password-link/check` takes `{"token"}` and answers with the `email` and `name` of its user, without using it. `POST /api/password-link` takes `{"token", "password"}`. It does not sign in.
+- `send_email` is 409 `email_not_configured` without email, and 422 `recipient_not_allowed` for a domain that may not get any. While passwords are turned off, a new user is 422 `no_provider_for_email` if no provider can connect the email, with `send_email` or without, and so is an invitation. Then nothing changes.
+- `POST /api/password-reset` takes `{"email"}` and always answers 204, whether there is an account or not. If there is one, it gets a link that works for one hour, except if the user has no password and is connected to a provider. The password, the sessions and a link from an administrator stay until it is used. Too many requests from one address get 429 `too_many_requests`. `GET /api/setup` says in `password_reset` whether people can ask for one: there is email, and passwords are not turned off.
+- `POST /api/password-link/check` takes `{"token"}` and answers with the `email` and `name` of its user, without using it. `disconnects_providers` says whether using it disconnects sign-in providers: the user has some, and asked for the link. `POST /api/password-link` takes `{"token", "password"}`. It does not sign in. `disconnect_providers` decides about the providers. The default is true for a link that the user asked for, and false for one from an administrator.
 - `PATCH /api/users/{id}` changes `email`, `name`, `role` and `active`, and leaves out what stays. Deactivating ends all sessions. What the user made, and their grants, stay. A changed role applies to the next request.
 - What a user runs is cancelled within about a second if their session ended or expired, they were deactivated, or their role or access level is too low for it now. A request that was accepted before gets 401, 403 or 404 when its body arrives later.
 - The last administrator who can sign in cannot lose the role or be deactivated: 409 `last_administrator`. Someone who has not chosen a password yet (`has_password` is false) does not count.
@@ -63,6 +69,19 @@ A `PUT` replaces the whole resource. Questions and dashboards send back the `ver
 - `PUT /api/account/password` ends all of one's own sessions except the one that asks. That one gets a new cookie, and the old cookie stops working. What it runs, and requests that were accepted before, go on.
 - `DELETE /api/account/sessions` ends all of one's own sessions except the one that asks.
 - A change, also of a connection or a grant, is refused with 401 or 403 if the session, or the role of the administrator, ended while the request was in progress.
+
+## Sign-in through a provider
+
+`{provider}` is `oidc`, `google` or `microsoft`. One that is not configured is 404. [Sign-in providers](sign-in.md) has the rules.
+
+1. `GET /api/sign-in` answers with `password`, whether passwords work, and `providers`, each with `id` and `name`.
+2. `POST /api/sign-in/{provider}` takes `{"return_to"}`, a path in Plotgres, and answers with the `url` of the provider. It sets a cookie that lasts 10 minutes. A `return_to` that leads elsewhere becomes `/`.
+3. The provider sends the browser to the page `/sign-in/{provider}/callback`, which passes `code`, `state`, `iss` and `error` on to `POST /api/sign-in/{provider}/complete`. This sets the session and answers with `return_to`. It works once, and only in the browser that started.
+
+- `POST /api/account/identities/{provider}` takes the current `password` and starts the same way. At the end, the provider is connected to the user who asked, if the session is still theirs. It is 401 `sign_in_required` if the session ended meanwhile, and 403 `other_person` if someone else is signed in.
+- With `DELETE`, an administrator also ends the sessions of the user. The email does not connect the user again. Nobody can disconnect their own last way in, with either route: 409 `only_way_in`.
+- `has_identity` of a user says whether they can sign in through a provider with the current settings, and `connected_providers` names all that are connected. `connect_by_email` says whether their email can connect the next sign-in. It becomes false with the first connection, a disconnection, a deactivation and an activation. `PATCH /api/users/{id}` with `allow_email`, the email of the user, makes it true. It is 409 `email_changed` if the user has another email, and 409 `user_inactive` if they are deactivated and not activated by the same request. `can_allow_email` says whether that would do anything.
+- While passwords are turned off, every route about them answers 403 `password_sign_in_off`, and `POST /api/users` answers without a `password_link`.
 
 ## Email
 

@@ -8,12 +8,15 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/auth"
 	"github.com/Sealos/plotgres/internal/server"
 )
 
@@ -75,6 +78,28 @@ func TestWhatRunsEndsWithTheAccess(t *testing.T) {
 		a.exec("UPDATE plotgres.users SET password_hash = (SELECT password_hash FROM plotgres.users WHERE id = $2) WHERE id = $1", p.id, donor.id)
 		p.at(b).send("PUT", "/api/account/password", object{"current_password": password, "new_password": password + "!"}).want(http.StatusNoContent)
 	}
+	// What the provider says is made up. The rest is what its answer leads to.
+	signInFromProvider := func(p *person) {
+		t.Helper()
+		var user auth.Person
+		user.Issuer, user.Subject, user.Email, user.MayConnect = "https://login.example", p.id, p.email, true
+		srv, err := server.New(server.Options{Logger: slog.New(slog.DiscardHandler), Routes: []server.Route{
+			{Method: "POST", Path: "/api/complete", Access: server.Public, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				b.modules.authentication.SignInFrom(w, r, "Example", func(context.Context) (auth.Person, error) { return user, nil })
+			})},
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := httptest.NewRequest("POST", "/api/complete", nil)
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Cookie", "__Host-plotgres_session="+p.cookie)
+		w := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(w, r)
+		if w.Code != http.StatusOK || len(w.Result().Cookies()) != 1 {
+			t.Fatalf("status = %d: %s", w.Code, w.Body)
+		}
+	}
 	grant := func(level access.Level) func(scenery) {
 		return func(s scenery) {
 			admin.send("PUT", "/api/connections/"+s.connection+"/grants/"+s.person.id, object{"access": level}).want(http.StatusNoContent)
@@ -118,6 +143,10 @@ func TestWhatRunsEndsWithTheAccess(t *testing.T) {
 		}, false},
 		"another session ended": {sql, func(s scenery) {
 			s.person.again("elsewhere "+s.person.id).at(b).send("DELETE", "/api/session", nil).want(http.StatusNoContent)
+		}, true},
+		"signed in again through a provider": {sql, func(s scenery) { signInFromProvider(s.person) }, false},
+		"signed in elsewhere through a provider": {sql, func(s scenery) {
+			signInFromProvider(s.person.again("elsewhere " + s.person.id))
 		}, true},
 		"lower grant":                  {sql, grant(access.View), false},
 		"a grant that is still enough": {export, grant(access.View), true},

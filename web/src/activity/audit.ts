@@ -17,6 +17,9 @@ export const eventKinds = [
 const sentences: Record<string, (target: string | undefined, connection: string | undefined) => string> = {
   signed_in: () => "Signed in",
   sign_in_failed: (target) => (target === undefined ? "Failed sign-in with an unknown email" : `Failed sign-in as ${target}`),
+  account_started: () => "Got an account by signing in through a provider",
+  identity_added: () => "Connected their account to a provider",
+  identity_removed: (target) => (target === undefined ? "Disconnected their account from a provider" : `Disconnected ${target} from a provider`),
   signed_out: () => "Signed out",
   sessions_ended: (target) => (target === undefined ? "Ended their own sessions" : `Ended the sessions of ${target}`),
   setup_completed: () => "Completed the setup",
@@ -27,6 +30,7 @@ const sentences: Record<string, (target: string | undefined, connection: string 
   password_link_created: (target) => `Made a password link for ${target ?? ""}`,
   password_reset: (target) => `Removed the password of ${target ?? ""}, for a new one`,
   password_email_requested: (target) => `Asked for an email with a password link to ${target ?? ""}`,
+  invitation_requested: (target) => `Asked for an email that tells ${target ?? ""} how to sign in`,
   password_forgotten: (target) => `Someone asked for a new password for ${target ?? ""}`,
   password_chosen: () => "Chose a password with a link",
   access_granted: (target, connection) => `Set the access of ${target ?? ""} to ${connection ?? ""}`,
@@ -46,7 +50,10 @@ const sentences: Record<string, (target: string | undefined, connection: string 
   dashboard_deleted: (target) => `Deleted the dashboard ${target ?? ""}`,
 };
 
-export function describeEvent({ action, target, connection }: AuditEvent): string {
+export function describeEvent({ action, target, connection, changes }: AuditEvent): string {
+  if (action === "sign_in_failed" && target === null && changes.some(({ field }) => field === "provider")) {
+    return "Refused someone who came from a provider";
+  }
   const sentence = sentences[action];
   // Another instance can already have a newer version, with events that this page does not know.
   return sentence === undefined ? action.replaceAll("_", " ") : sentence(target?.name, connection?.name);
@@ -62,6 +69,7 @@ const fieldNames: Record<string, string> = {
   ca_certificate: "CA certificate",
   statement_timeout_seconds: "Query time limit",
   byte_limit_megabytes: "Size limit",
+  connect_by_email: "Connecting to a provider by email",
   expose_user_identity: "Telling the database who runs a query",
   forbid_stored_results: "Not storing results",
   allow_server_programs: "Allowing a user that can control the database server",
@@ -76,7 +84,7 @@ function nameOfValue(field: string, value: string): string {
   if (field === "owner") {
     return value; // A name, whatever it is.
   }
-  if (field === "active" || field === "allow_server_programs") {
+  if (["active", "connect_by_email", "allow_server_programs"].includes(field)) {
     return value === "true" ? "yes" : "no";
   }
   // Values of a newer version stay as they are.
