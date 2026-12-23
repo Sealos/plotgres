@@ -10,6 +10,8 @@ const chart = (page: Page, card: string) => page.getByRole("region", { name: car
 const title = (page: Page, name: string) => page.getByRole("heading", { name, exact: true, level: 1 });
 /** Not the tab of the same name, nor what the list beside the page has. */
 const goTo = (page: Page, name: string) => page.getByRole("navigation", { name: "Main" }).getByRole("link", { name }).click();
+/** The table, because the list beside a page can still be there for a moment. */
+const questions = (page: Page) => page.getByRole("table", { name: "Questions" });
 const editor = (page: Page) => page.getByRole("textbox", { name: /^SQL of/ });
 
 /** Problems in the browser and requests to other hosts, which fail the test. */
@@ -71,18 +73,44 @@ async function save(page: Page, name: string) {
   await expect(page).toHaveURL(/\/demo\/questions\/[\da-f-]{36}$/);
 }
 
-/** Runs SQL as a superuser in the data of Plotgres or in the shop, and returns the answer as text. */
+type Execute = (index: number, message: Uint8Array, onData: (bytes: Uint8Array) => void) => Promise<void>;
+
+/**
+ * Runs SQL as a superuser in the data of Plotgres or in the shop, and returns the answer as text.
+ * The server asks each database one thing after the other. This comes in between when it asks
+ * nothing, and lets it wait meanwhile. Otherwise one would get the answer of the other.
+ */
 async function runInPGlite(page: Page, database: "plotgres" | "shop", sql: string): Promise<string> {
   const worker = page.workers().find((candidate) => candidate.url().includes("server.worker"));
   const answer = await worker?.evaluate(async ([index, text]) => {
-    const { plotgresDemo } = globalThis as unknown as {
-      plotgresDemo: { execute: (index: number, message: Uint8Array, onData: (bytes: Uint8Array) => void) => Promise<void> };
+    const { plotgresDemo } = globalThis as unknown as { plotgresDemo: { execute: Execute } };
+    const { execute } = plotgresDemo;
+    let running = 0;
+    let quietSince = performance.now();
+    let ownAnswer: Promise<unknown> | undefined;
+    plotgresDemo.execute = async (...asked) => {
+      await ownAnswer?.catch(() => undefined);
+      running++;
+      try {
+        await execute(...asked);
+      } finally {
+        running--;
+        quietSince = performance.now();
+      }
     };
+    while (running > 0 || performance.now() - quietSince < 1000) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
     // The message "Query" of the PostgreSQL protocol.
     const query = new TextEncoder().encode(`Q\0\0\0\0${text}\0`);
     new DataView(query.buffer).setInt32(1, query.length - 1);
     let received = "";
-    await plotgresDemo.execute(index, query, (bytes) => { received += new TextDecoder().decode(bytes); });
+    try {
+      ownAnswer = execute(index, query, (bytes) => { received += new TextDecoder().decode(bytes); });
+      await ownAnswer;
+    } finally {
+      plotgresDemo.execute = execute;
+    }
     return received;
   }, [database === "plotgres" ? 0 : 1, sql] as const);
   if (answer === undefined || answer.includes("SERROR")) {
@@ -157,7 +185,7 @@ test("somebody tries it, comes back, and starts again", async ({ page }) => {
   await page.getByRole("dialog", { name: "Start again?" }).getByRole("button", { name: "Start again" }).click();
   await expect(title(page, "Coffee and tea")).toBeVisible();
   await goTo(page, "Questions");
-  await expect(page.getByRole("link", { name: "Orders to send" })).toBeVisible();
+  await expect(questions(page).getByRole("link", { name: "Orders to send" })).toBeVisible();
   await expect(page.getByRole("link", { name: "My SQL" })).toHaveCount(0);
 });
 
@@ -246,7 +274,7 @@ test("leaving during the first start does not leave half an example", async ({ p
   await expect(title(page, "Coffee and tea")).toBeVisible();
   await expect(chart(page, "Revenue by country")).toBeVisible();
   await goTo(page, "Questions");
-  await expect(page.getByRole("link", { name: "Orders of a customer" })).toBeVisible();
+  await expect(questions(page).getByRole("link", { name: "Orders of a customer" })).toBeVisible();
 });
 
 test("after a first visit that ended early, both databases are copies of one empty server", async ({ page, context }) => {
@@ -306,7 +334,7 @@ test("what an older version of the server stored is migrated", async ({ page }) 
   await expect(note(page)).toContainText("Your changes stay here.");
   await expect(chart(page, "Revenue by country")).toBeVisible();
   await goTo(page, "Questions");
-  await expect(page.getByRole("link", { name: "My SQL" })).toBeVisible();
+  await expect(questions(page).getByRole("link", { name: "My SQL" })).toBeVisible();
   expect(applied).toEqual([String(last)]);
 });
 
