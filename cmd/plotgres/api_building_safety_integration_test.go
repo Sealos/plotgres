@@ -76,7 +76,7 @@ func TestATokenTakesNothingAway(t *testing.T) {
 	}
 	hide := func(kind, id string) object { return moveTo(library.Personal, ref(kind, id)) }
 
-	linked, reported := owner.dashboardIn(library.Top), owner.dashboardIn(library.Top)
+	linked, reported := owner.dashboardIn(library.Top), owner.dashboardIn(library.Top, cardFor(owner.questionIn(library.Top, connection)))
 	owner.share(linked, object{})
 	colleague.report(reported, weekly("destinations", to(colleague.email)))
 	questions := map[string]string{}
@@ -258,6 +258,9 @@ func TestChangesNameTheToken(t *testing.T) {
 		}
 		if strings.Contains(line, token.token) {
 			t.Errorf("the secret is in the log: %v", entry["msg"])
+		}
+		if entry["msg"] == "items moved" && !strings.Contains(line, question) {
+			t.Errorf("the log does not say what was moved: %s", line)
 		}
 		if entry["token_id"] == token.id && entry["actor_id"] == owner.id {
 			found[entry["msg"].(string)]++

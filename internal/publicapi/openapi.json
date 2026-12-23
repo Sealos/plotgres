@@ -75,7 +75,7 @@
             ]
           },
           "url": {
-            "description": "The address of the page with your alerts.",
+            "description": "The address of the page with your alerts. If the server has no PLOTGRES_PUBLIC_URL, it is only the path.",
             "type": "string"
           }
         },
@@ -554,7 +554,7 @@
             "type": "string"
           },
           "url": {
-            "description": "The address of its page.",
+            "description": "The address of its page. If the server has no PLOTGRES_PUBLIC_URL, it is only the path, such as /dashboards/ and the identifier.",
             "type": "string"
           },
           "version": {
@@ -600,7 +600,7 @@
             "type": "string"
           },
           "order_cards": {
-            "description": "The identifiers of cards in a new order. All cards get new places, and those that are not named come after these. New cards have no identifier yet, so they need a second change.",
+            "description": "The identifiers of cards in a new order. All cards get new places, so none of change_cards can have a place, and those that are not named come after these. New cards have no identifier yet, so they need a second change.",
             "items": {
               "type": "string"
             },
@@ -1083,7 +1083,7 @@
       "moving": {
         "properties": {
           "folder_id": {
-            "description": "The identifier of a folder, or personal for the personal folder. To move something out of the personal folder shows it to everybody who may use its connection.",
+            "description": "The identifier of a folder, or personal for the personal folder. To move something out of the personal folder shows it to everybody who may use its connection. What others depend on does not move into it.",
             "type": "string"
           },
           "items": {
@@ -1218,7 +1218,7 @@
             "type": "array"
           },
           "folder_id": {
-            "description": "The identifier of a folder, or personal for the personal folder. Without it, the dashboard is in the folder at the top, where everybody sees it. A private question can only be on a private dashboard.",
+            "description": "The identifier of a folder, or personal for the personal folder. In a folder, everybody sees it. A private question can only be on a private dashboard.",
             "type": "string"
           },
           "name": {
@@ -1236,6 +1236,7 @@
           }
         },
         "required": [
+          "folder_id",
           "name"
         ],
         "type": "object"
@@ -1269,7 +1270,7 @@
             "type": "string"
           },
           "folder_id": {
-            "description": "The identifier of a folder, or personal for the personal folder. Without it, the question is in the folder at the top, where everybody with access to the connection sees it.",
+            "description": "The identifier of a folder, or personal for the personal folder. In a folder, everybody with access to the connection sees it.",
             "type": "string"
           },
           "name": {
@@ -1299,6 +1300,7 @@
         },
         "required": [
           "connection_id",
+          "folder_id",
           "name"
         ],
         "type": "object"
@@ -1445,7 +1447,7 @@
             "type": "string"
           },
           "url": {
-            "description": "The address of its page.",
+            "description": "The address of its page. If the server has no PLOTGRES_PUBLIC_URL, it is only the path, such as /dashboards/ and the identifier.",
             "type": "string"
           },
           "version": {
@@ -2286,7 +2288,7 @@
         "summary": "List dashboards"
       },
       "post": {
-        "description": "Needs a personal token. Needs the scope library:write.",
+        "description": "Needs a personal token. Without folder_id, the answer is folder_required. Needs the scope library:write.",
         "operationId": "post_dashboards",
         "requestBody": {
           "content": {
@@ -2349,7 +2351,7 @@
         "summary": "Read a dashboard"
       },
       "patch": {
-        "description": "What is left out stays. What also leaves Plotgres by itself, through a public link, a report or an alert to others, cannot be changed with a token, except for its tags: that is 409 with goes_out. Needs the scope library:write.",
+        "description": "What is left out stays. What also leaves Plotgres by itself, through a public link, or a report or an alert that is of somebody else or tells others, cannot be changed with a token, except for its tags: that is 409 with goes_out. Needs the scope library:write.",
         "operationId": "patch_dashboards_id",
         "parameters": [
           {
@@ -2549,7 +2551,7 @@
     },
     "/library/move": {
       "post": {
-        "description": "All of them move, or none. Needs the scope library:write.",
+        "description": "All of them move, or none. What others depend on does not move into the personal folder: that is 409 with others_depend. Needs the scope library:write.",
         "operationId": "post_library_move",
         "requestBody": {
           "content": {
@@ -2642,7 +2644,7 @@
         "summary": "List questions"
       },
       "post": {
-        "description": "Needs a personal token with the scope sql:run too, and the access sql, or explore for a definition. Needs the scope library:write and sql:run.",
+        "description": "Needs a personal token with the scope sql:run too, and the access sql, or explore for a definition. Without folder_id, the answer is folder_required. Needs the scope library:write and sql:run.",
         "operationId": "post_questions",
         "requestBody": {
           "content": {
@@ -2705,7 +2707,7 @@
         "summary": "Read a question"
       },
       "patch": {
-        "description": "What is left out stays. Needs the access sql, or explore for the kind builder. What also leaves Plotgres by itself, through a public link, a report or an alert to others, cannot be changed with a token, except for its tags: that is 409 with goes_out. Needs the scope library:write.",
+        "description": "What is left out stays. Needs the access sql, or explore for the kind builder. What also leaves Plotgres by itself, through a public link, or a report or an alert that is of somebody else or tells others, cannot be changed with a token, except for its tags: that is 409 with goes_out. Needs the scope library:write.",
         "operationId": "patch_questions_id",
         "parameters": [
           {

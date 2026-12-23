@@ -3,6 +3,7 @@ package library
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 
 	"github.com/jackc/pgx/v5"
@@ -25,9 +26,17 @@ func (s *Service) CreateFolder(r *http.Request, name string, parentID *string) (
 }
 
 // Move puts items into a folder, which can be Personal. withQuestions takes the private questions on private
-// dashboards along.
+// dashboards along. The log has what was moved, because nothing else has it for a move between two folders of the team.
 func (s *Service) Move(r *http.Request, items []Reference, folderID string, withQuestions bool) error {
-	return s.moveItems(r, together{Items: items, WithQuestions: withQuestions}, folderID)
+	if err := s.moveItems(r, together{Items: items, WithQuestions: withQuestions}, folderID); err != nil {
+		return err
+	}
+	moved := make([]string, len(items))
+	for i, item := range items {
+		moved[i] = string(item.Kind) + " " + item.ID
+	}
+	s.info(r.Context(), "items moved", slog.String("folder_id", folderID), slog.Any("items", moved))
+	return nil
 }
 
 // ErrNoPlace is for something new that a program saves without a folder. In the web app, people see where it goes. A
