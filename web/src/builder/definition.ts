@@ -46,7 +46,7 @@ export interface Column extends Field {
 }
 
 export type Operator =
-  | "equals" | "not_equals" | "in" | "not_in" | "less" | "less_or_equal" | "greater" | "greater_or_equal" | "between"
+  | "equals" | "not_equals" | "in" | "not_in" | "less" | "less_or_equal" | "greater" | "greater_or_equal" | "between" | "in_period"
   | "contains" | "not_contains" | "starts_with" | "ends_with" | "includes" | "not_includes" | "is_empty" | "is_not_empty";
 
 export interface Filter extends Field {
@@ -159,7 +159,7 @@ export const isUnfinished = ({ operator, operands, parameter }: Filter) =>
   (operands.length === 0 || (operator === "between" && (operands.length < 2 || operands.includes(""))));
 
 /** What an unfinished filter needs. */
-export const missingIn = ({ operator }: Pick<Filter, "operator">) => (operator === "between" ? "both values" : "a value");
+export const missingIn = ({ operator }: Pick<Filter, "operator">) => (operator === "between" ? "both values" : operator === "in_period" ? "a period" : "a value");
 
 const isSameField = (a: Filter, b: Filter) => a.alias === b.alias && a.column === b.column && JSON.stringify(a.json_path) === JSON.stringify(b.json_path);
 

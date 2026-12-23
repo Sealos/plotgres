@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/choices"
 	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/questions"
@@ -31,10 +33,49 @@ type filter struct {
 	Label        string          `json:"label"`
 	Type         parameters.Type `json:"type"`
 	DefaultValue *string         `json:"default_value"`
+	// Multiple and DefaultValues are those of a parameter.
+	Multiple      bool     `json:"multiple,omitempty"`
+	DefaultValues []string `json:"default_values,omitempty"`
+	// Choices are what people can choose from, or nil.
+	Choices *parameters.Choices `json:"choices,omitempty"`
 }
 
-func (f filter) equal(other filter) bool {
-	return f.Name == other.Name && f.Label == other.Label && f.Type == other.Type && textOf(f.DefaultValue) == textOf(other.DefaultValue)
+// parameter is what checks the values. It has the name that people know.
+func (f filter) parameter() parameters.Parameter {
+	return parameters.Parameter{Name: f.title(), Type: f.Type, Multiple: f.Multiple, DefaultValue: f.DefaultValue, DefaultValues: f.DefaultValues}
+}
+
+// declared are the filters as parameters with lists, by the names that lists depend on.
+func declared(filters []filter) []parameters.Parameter {
+	all := make([]parameters.Parameter, len(filters))
+	for i, f := range filters {
+		all[i] = f.parameter()
+		all[i].Name, all[i].Choices = f.Name, f.Choices
+	}
+	return all
+}
+
+// equal reports whether what somebody sent changes nothing about a stored filter. named has the names that the filters
+// had before this request, by those that they have in it.
+func (f filter) equal(other filter, named map[string]string) bool {
+	return f.Name == other.Name && f.Label == other.Label && f.Type == other.Type &&
+		f.Multiple == other.Multiple && slices.Equal(f.parameter().Default(), other.parameter().Default()) && f.hasList(other.Choices, named)
+}
+
+// hasList reports whether what somebody sent is the list of the filter, as far as they know it.
+func (f filter) hasList(sent *parameters.Choices, named map[string]string) bool {
+	if f.Choices == nil || sent == nil {
+		return f.Choices == sent
+	}
+	before := *sent
+	before.DependsOn = slices.Clone(sent.DependsOn)
+	for i, d := range before.DependsOn {
+		if name, ok := named[d.On]; ok {
+			before.DependsOn[i].On = name
+		}
+	}
+	sent = &before
+	return sent.Hidden || reflect.DeepEqual(sent, f.Choices.Without(func(d parameters.Dependency) bool { return !slices.Contains(sent.DependsOn, d) }))
 }
 
 // title is what people know the filter by.
@@ -89,11 +130,92 @@ func validateFilters(filters []filter) error {
 		}
 		if textOf(f.DefaultValue) == "" { // An empty text is no value.
 			f.DefaultValue = nil
-			continue
 		}
-		if err := f.check(*f.DefaultValue); err != nil {
+		if f.DefaultValues = parameters.Value(f.DefaultValues).WithoutEmpty(); len(f.DefaultValues) == 0 {
+			f.DefaultValues = nil
+		}
+		p := f.parameter()
+		if err := errors.Join(p.CheckKind(), p.CheckValue(p.Default())); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// checkLists makes sure that a person may use where a new list comes from. A list that they did not
+// change stays as it is, also what they do not know about it.
+func (change *filterChange) checkLists(ctx context.Context, tx pgx.Tx) error {
+	isSecret := func(d parameters.Dependency) bool {
+		return slices.ContainsFunc(change.after, func(f filter) bool { return f.Name == d.On && change.reaches[f.ID].isSecret() })
+	}
+	for i := range change.after {
+		f := &change.after[i]
+		if f.Choices == nil {
+			continue
+		}
+		stored, _ := withID(change.filters, f.ID)
+		kept := change.renamed(stored.Choices)
+		if f.Choices.Hidden || kept != nil && (reflect.DeepEqual(f.Choices, stored.Choices) || reflect.DeepEqual(f.Choices, kept.Without(isSecret))) {
+			f.Choices = kept
+			continue
+		}
+		if err := change.checkSource(ctx, tx, f); err != nil {
+			return err
+		}
+		if kept != nil && kept.From == f.Choices.From && kept.Table == f.Choices.Table && kept.QuestionID == f.Choices.QuestionID {
+			for _, d := range kept.DependsOn {
+				if isSecret(d) {
+					f.Choices.DependsOn = append(f.Choices.DependsOn, d)
+				}
+			}
+		}
+	}
+	return parameters.CheckChoices(declared(change.after))
+}
+
+// renamed is a stored list with the names that the filters have after the change, without those that
+// are gone.
+func (change *filterChange) renamed(c *parameters.Choices) *parameters.Choices {
+	if c == nil {
+		return nil
+	}
+	next := *c
+	next.DependsOn = nil
+	for _, d := range c.DependsOn {
+		i := slices.IndexFunc(change.filters, func(f filter) bool { return f.Name == d.On })
+		if i < 0 {
+			continue
+		}
+		if now, ok := withID(change.after, change.filters[i].ID); ok {
+			next.DependsOn = append(next.DependsOn, parameters.Dependency{On: now.Name, Target: d.Target})
+		}
+	}
+	return &next
+}
+
+// checkSource also puts the list of a filter in its canonical form.
+func (change *filterChange) checkSource(ctx context.Context, tx pgx.Tx, f *filter) error {
+	c := f.Choices
+	c.Clean()
+	switch {
+	case c.From == parameters.FromColumn:
+		id, err := access.ParseID(c.ConnectionID)
+		if err != nil {
+			return invalidFilter("Choose the connection of the list of %s.", f.title())
+		}
+		c.ConnectionID = id
+		return access.Require(ctx, tx, change.user, id, access.Explore)
+	case c.From == parameters.FromQuestion && c.QuestionID != "":
+		id, err := access.ParseID(c.QuestionID)
+		if err != nil {
+			return err
+		}
+		q, _, err := questions.Open(ctx, tx, change.user, id)
+		if err != nil {
+			return questions.ListError(err)
+		}
+		c.QuestionID = id
+		return checkPrivate(ctx, tx, q, change.dashboardID)
 	}
 	return nil
 }
@@ -103,7 +225,7 @@ func validateFilters(filters []filter) error {
 func checkLimits(before, after []filter) error {
 	defaultBytes := func(filters []filter) (sum int) {
 		for _, f := range filters {
-			sum += len(textOf(f.DefaultValue))
+			sum += f.parameter().Default().Bytes()
 		}
 		return sum
 	}
@@ -116,21 +238,28 @@ func checkLimits(before, after []filter) error {
 	return nil
 }
 
-func (f filter) check(value string) error {
-	return parameters.Parameter{Name: f.title(), Type: f.Type}.CheckValue(value)
+func (f filter) check(value parameters.Value) error { return f.parameter().CheckValue(value) }
+
+// feedsInto reports whether every value of the filter is one of the parameter.
+func (f filter) feedsInto(p parameters.Parameter) bool {
+	return f.Type == p.Type && (!f.Multiple || p.Multiple)
 }
 
 func findFilters(ctx context.Context, db access.DB, dashboardID string) ([]filter, error) {
 	rows, _ := db.Query(ctx, `
-		SELECT id, name, label, type, default_value FROM plotgres.dashboard_filters
+		SELECT id, name, label, type, default_value, multiple, default_values FROM plotgres.dashboard_filters
 		WHERE dashboard_id = $1 ORDER BY position, name`, dashboardID)
 	filters, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (f filter, err error) {
-		return f, row.Scan(&f.ID, &f.Name, &f.Label, &f.Type, &f.DefaultValue)
+		return f, row.Scan(&f.ID, &f.Name, &f.Label, &f.Type, &f.DefaultValue, &f.Multiple, &f.DefaultValues)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("find filters: %w", err)
 	}
-	return filters, nil
+	lists, err := choices.OfDashboard(ctx, db, dashboardID)
+	for i, f := range filters {
+		filters[i].Choices = lists[choices.Key{FilterID: f.ID}]
+	}
+	return filters, err
 }
 
 // feeds has the filter of each parameter of a card that has one, by its ID.
@@ -179,7 +308,7 @@ func reachOf(cards []cardBody, mappings map[string]feeds) map[string]reach {
 
 // showFilters adds the mappings to the cards that the user can see, and returns the
 // filters that they may know of.
-func showFilters(ctx context.Context, tx pgx.Tx, dashboardID string, cards []cardBody) ([]filterBody, error) {
+func showFilters(ctx context.Context, tx pgx.Tx, user server.User, dashboardID string, cards []cardBody) ([]filterBody, error) {
 	filters, err := findFilters(ctx, tx, dashboardID)
 	if err != nil {
 		return nil, err
@@ -202,10 +331,40 @@ func showFilters(ctx context.Context, tx pgx.Tx, dashboardID string, cards []car
 	reaches, shown := reachOf(cards, mappings), []filterBody{}
 	for _, f := range filters {
 		if r := reaches[f.ID]; !r.isSecret() {
+			if f.Choices != nil {
+				f.Choices = f.Choices.Without(func(d parameters.Dependency) bool {
+					return slices.ContainsFunc(filters, func(other filter) bool { return other.Name == d.On && reaches[other.ID].isSecret() })
+				})
+				mayKnow, err := maySeeSource(ctx, tx, user, f.Choices)
+				if err != nil {
+					return nil, err
+				}
+				if !mayKnow {
+					f.Choices = f.Choices.ForUse()
+				}
+			}
 			shown = append(shown, filterBody{f, r.hidden})
 		}
 	}
 	return shown, nil
+}
+
+// maySeeSource reports whether a person may know where a list comes from, to change it.
+func maySeeSource(ctx context.Context, tx pgx.Tx, user server.User, c *parameters.Choices) (bool, error) {
+	switch {
+	case user.Role == server.RoleViewer || user.Link != nil:
+		return false, nil
+	case c.From == parameters.FromColumn && c.ConnectionID != "":
+		level, err := access.On(ctx, tx, user, c.ConnectionID)
+		return level.Allows(access.Explore), err
+	case c.From == parameters.FromQuestion && c.QuestionID != "":
+		_, _, err := questions.Open(ctx, tx, user, c.QuestionID)
+		if errors.Is(err, access.ErrNotFound) {
+			return false, nil
+		}
+		return err == nil, err
+	}
+	return true, nil
 }
 
 // filterState is what a dashboard has, with the cards as the user sees them.
@@ -256,10 +415,12 @@ func writeFilters(ctx context.Context, tx pgx.Tx, user server.User, dashboardID 
 	if err != nil {
 		return err
 	}
-	change := filterChange{filterState: state, old: old, named: map[string]filter{}}
+	change := filterChange{filterState: state, old: old, named: map[string]filter{}, user: user, dashboardID: dashboardID}
 	if in.Filters == nil {
 		change.keepAll()
 	} else if err := change.merge(ctx, tx, *in.Filters, in.KnownFilters); err != nil {
+		return err
+	} else if err := change.checkLists(ctx, tx); err != nil {
 		return err
 	}
 	mapped, err := change.resolve(given, usedParameters(ctx, tx, user))
@@ -274,11 +435,14 @@ func writeFilters(ctx context.Context, tx pgx.Tx, user server.User, dashboardID 
 	}
 	batch.Queue("DELETE FROM plotgres.dashboard_filters WHERE dashboard_id = $1 AND id <> ALL ($2)", dashboardID, kept)
 	for i, f := range change.after {
-		batch.Queue(`INSERT INTO plotgres.dashboard_filters (id, dashboard_id, name, position, label, type, default_value)
-			VALUES ($1, $2, $3, $4, $5, $6, $7)
+		batch.Queue(`INSERT INTO plotgres.dashboard_filters (id, dashboard_id, name, position, label, type, default_value, multiple, default_values)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 			ON CONFLICT (id) DO UPDATE SET name = excluded.name, position = excluded.position,
-				label = excluded.label, type = excluded.type, default_value = excluded.default_value`,
-			f.ID, dashboardID, f.Name, i+1, f.Label, f.Type, f.DefaultValue)
+				label = excluded.label, type = excluded.type, default_value = excluded.default_value,
+				multiple = excluded.multiple, default_values = excluded.default_values`,
+			f.ID, dashboardID, f.Name, i+1, f.Label, f.Type, f.DefaultValue, f.Multiple, f.DefaultValues)
+		choices.QueueRemoval(batch, f.ID)
+		choices.Queue(batch, choices.Key{FilterID: f.ID}, f.Choices)
 	}
 	for cardID, mappings := range mapped {
 		batch.Queue("DELETE FROM plotgres.filter_mappings WHERE card_id = $1", cardID)
@@ -299,7 +463,9 @@ type filterChange struct {
 	old         filterState // with them
 	after       []filter
 	// named has the filters that the mappings of the request can name.
-	named map[string]filter
+	named       map[string]filter
+	user        server.User
+	dashboardID string
 }
 
 func withID(filters []filter, id string) (filter, bool) {
@@ -335,7 +501,12 @@ func (change *filterChange) keepAll() {
 // whatever the request says about them. One whose ID is gone is made again, because somebody
 // else removed it meanwhile.
 func (change *filterChange) merge(ctx context.Context, tx pgx.Tx, given []filter, known []string) error {
-	sent := map[string]bool{}
+	sent, named := map[string]bool{}, map[string]string{}
+	for _, f := range given {
+		if stored, ok := withID(change.filters, f.ID); ok {
+			named[f.Name] = stored.Name
+		}
+	}
 	for _, f := range given {
 		stored, ok := withID(change.filters, f.ID)
 		if !ok {
@@ -351,7 +522,7 @@ func (change *filterChange) merge(ctx context.Context, tx pgx.Tx, given []filter
 		}
 		sent[f.ID], change.named[f.Name] = true, f
 		if r := change.reaches[f.ID]; r.hidden {
-			if r.visible && !stored.equal(f) {
+			if r.visible && !stored.equal(f, named) {
 				return errLockedFilter(stored)
 			}
 			f = stored
@@ -471,7 +642,7 @@ func (change *filterChange) resolve(given map[string][]mapping, used parametersO
 // checkFit looks only at what changes. A mapping can have stopped to fit because the
 // question changed, and that must not keep people from saving something else.
 func (change *filterChange) checkFit(c cardBody, parameter string, f filter, used parametersOf) error {
-	if stored, ok := withID(change.filters, f.ID); ok && change.mappings[c.ID][parameter] == f.ID && stored.Type == f.Type {
+	if stored, ok := withID(change.filters, f.ID); ok && change.mappings[c.ID][parameter] == f.ID && stored.Type == f.Type && stored.Multiple == f.Multiple {
 		return nil
 	}
 	declared, err := used(c.Question.ID)
@@ -504,6 +675,7 @@ func usedParameters(ctx context.Context, tx pgx.Tx, user server.User) parameters
 var typeWords = map[parameters.Type]string{
 	parameters.Text: "text", parameters.Integer: "whole number", parameters.Number: "number", parameters.Boolean: "true or false",
 	parameters.Date: "date", parameters.Timestamp: "date and time", parameters.UUID: "UUID",
+	parameters.Period: "period",
 }
 
 // checkParameter refuses a parameter of another type, because no value would be right for both.
@@ -516,13 +688,36 @@ func (f filter) checkParameter(question string, declared []parameters.Parameter,
 			return invalidFilter("The filter %s has the type %q, but the parameter %s of %s has the type %q. Use one filter for each type.",
 				f.title(), typeWords[f.Type], name, question, typeWords[p.Type])
 		}
+		if !f.feedsInto(p) {
+			return invalidFilter("The filter %s can have several values, but the parameter %s of %s has only one.", f.title(), name, question)
+		}
 		return nil
 	}
 	return invalidFilter("%s has no parameter %.63q.", question, name)
 }
 
 // FilterValues are what a person chose, by the name of the filter. An empty text is no value.
-type FilterValues map[string]string
+type FilterValues map[string]parameters.Value
+
+// FilterWithList returns the filters of a dashboard that a person may know of, as parameters with
+// their lists, and which of them has this identifier. The error is access.ErrNotFound if none has
+// it, or if it has no list. tx must be a snapshot.
+func FilterWithList(ctx context.Context, tx pgx.Tx, user server.User, dashboardID, filterID string) (parameters.Parameter, []parameters.Parameter, error) {
+	if err := library.RequireDashboard(ctx, tx, user, dashboardID); err != nil {
+		return parameters.Parameter{}, nil, err
+	}
+	state, err := findFilterState(ctx, tx, user, dashboardID)
+	if err != nil {
+		return parameters.Parameter{}, nil, err
+	}
+	visible := slices.DeleteFunc(state.filters, func(f filter) bool { return state.reaches[f.ID].isSecret() })
+	all := declared(visible)
+	i := slices.IndexFunc(visible, func(f filter) bool { return f.ID == filterID })
+	if i < 0 || all[i].Choices == nil {
+		return parameters.Parameter{}, nil, access.ErrNotFound
+	}
+	return all[i], all, nil
+}
 
 // CardQuery is what a card runs.
 type CardQuery struct {
@@ -563,7 +758,7 @@ func CardToRun(ctx context.Context, tx pgx.Tx, user server.User, dashboardID, ca
 	card.QuestionID = questionID
 
 	rows, _ = tx.Query(ctx, `
-		SELECT m.parameter_name, f.id, f.name, f.label, f.type, f.default_value
+		SELECT m.parameter_name, f.id, f.name, f.label, f.type, f.default_value, f.multiple, f.default_values
 		FROM plotgres.filter_mappings m
 		JOIN plotgres.dashboard_filters f ON f.id = m.filter_id
 		WHERE m.card_id = $1`, cardID)
@@ -571,7 +766,7 @@ func CardToRun(ctx context.Context, tx pgx.Tx, user server.User, dashboardID, ca
 		parameter string
 		f         filter
 	)
-	_, err = pgx.ForEachRow(rows, []any{&parameter, &f.ID, &f.Name, &f.Label, &f.Type, &f.DefaultValue}, func() error {
+	_, err = pgx.ForEachRow(rows, []any{&parameter, &f.ID, &f.Name, &f.Label, &f.Type, &f.DefaultValue, &f.Multiple, &f.DefaultValues}, func() error {
 		card.fed[parameter] = f
 		return nil
 	})
@@ -579,6 +774,51 @@ func CardToRun(ctx context.Context, tx pgx.Tx, user server.User, dashboardID, ca
 		return card, fmt.Errorf("find the filters of a card: %w", err)
 	}
 	return card, nil
+}
+
+// Listed returns the filters of the card that take only what is in their lists, together with all
+// others that a person may know of, whose values such a list can depend on.
+func (c CardQuery) Listed(ctx context.Context, tx pgx.Tx, user server.User, dashboardID string) ([]parameters.Parameter, error) {
+	var strict []string
+	for _, f := range c.fed {
+		strict = append(strict, f.ID)
+	}
+	lists, err := choices.OfDashboard(ctx, tx, dashboardID)
+	if err != nil {
+		return nil, err
+	}
+	strict = slices.DeleteFunc(strict, func(id string) bool {
+		list := lists[choices.Key{FilterID: id}]
+		return list == nil || !list.Only
+	})
+	if len(strict) == 0 {
+		return nil, nil
+	}
+	filters, err := findFilters(ctx, tx, dashboardID)
+	if err != nil {
+		return nil, err
+	}
+	for i, f := range filters {
+		if !slices.Contains(strict, f.ID) {
+			filters[i].Choices = nil
+		}
+		if !slices.ContainsFunc(slices.Collect(maps.Values(c.fed)), func(fed filter) bool { return fed.ID == f.ID }) {
+			// The card does not hear of its value, so it is not known whether that is the default.
+			filters[i].DefaultValue, filters[i].DefaultValues = nil, nil
+		}
+	}
+	return declared(filters), nil
+}
+
+// Given are the values as those of parameters, without those that are empty.
+func (v FilterValues) Given() parameters.Values {
+	given := parameters.Values{}
+	for name, value := range v {
+		if value = value.WithoutEmpty(); len(value) > 0 {
+			given[name] = value
+		}
+	}
+	return given
 }
 
 // Values gives the parameters that the card's question uses, as it is now, the values of the
@@ -603,30 +843,39 @@ func (c CardQuery) Values(given FilterValues, declared []parameters.Parameter) (
 			continue
 		}
 		value := f.value(given)
-		needsValue := value == "" && p.Required && p.DefaultValue == nil
+		needsValue := value == nil && p.Required && p.Default() == nil
 		switch {
-		case p.Type != f.Type:
+		case !f.feedsInto(p):
 			if needsValue {
 				return nil, errOutdatedFilter(f)
 			}
 			continue
 		case needsValue:
 			return nil, server.Invalid("filter_required", fmt.Sprintf("Enter a value for the filter %s.", f.title()))
-		case value != "":
+		case value != nil:
 			if err := f.check(value); err != nil {
 				return nil, err
 			}
-			values[p.Name] = &value
+			values[p.Name] = value
 		}
 		found[p.Name] = true
 	}
 	for parameter, f := range c.fed {
 		// Rows that ignore a filter would look as if they were filtered.
-		if !found[parameter] && f.value(given) != "" {
+		if !found[parameter] && f.value(given) != nil {
 			return nil, errOutdatedFilter(f)
 		}
 	}
 	return values, nil
+}
+
+// Defaults are those of the filters, by the parameters of the card that get them.
+func (c CardQuery) Defaults() parameters.Values {
+	defaults := parameters.Values{}
+	for parameter, f := range c.fed {
+		defaults[parameter] = f.parameter().Default()
+	}
+	return defaults
 }
 
 const errCodeOutdatedFilter = "filter_outdated"
@@ -636,9 +885,10 @@ func errOutdatedFilter(f filter) error {
 		"The filter %s does not fit this card any more, because its question changed. Someone who can edit the dashboard can map it again.", f.title()))
 }
 
-func (f filter) value(given FilterValues) string {
-	if value := given[f.Name]; value != "" {
+// value is nil if there is none.
+func (f filter) value(given FilterValues) parameters.Value {
+	if value := given[f.Name].WithoutEmpty(); len(value) > 0 {
 		return value
 	}
-	return textOf(f.DefaultValue)
+	return f.parameter().Default()
 }

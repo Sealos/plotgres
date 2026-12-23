@@ -3,13 +3,19 @@ import { toApiError } from "../api/failures";
 import { readLines } from "../api/ndjson";
 import type { Place, Visualization } from "../api/types";
 import { ResultBuilder, type ResultColumn, type ResultSet, type Value } from "../results/resultSet";
+import type { Choices, FoundChoices } from "../sql/choices";
 import type { ParameterType } from "../sql/parameters";
+import type { SentValue } from "../sql/several";
 
 export interface SharedFilter {
   name: string;
   label: string;
   type: ParameterType;
   default_value: string | null;
+  multiple?: boolean;
+  default_values?: readonly string[];
+  /** There if the link shows lists. */
+  choices?: Choices;
   required: boolean;
 }
 
@@ -105,7 +111,7 @@ export const loadShared = (token: string, signal: AbortSignal): Promise<SharedDa
   whileBusy(async () => (await (await send(token, "/api/public/dashboard", undefined, signal)).json()) as SharedDashboard, signal);
 
 /** Runs a card. The values are those of its own filters. */
-export const runShared = (token: string, key: string, body: { version: number; filters: Readonly<Record<string, string>> }, signal: AbortSignal): Promise<SharedAnswer> =>
+export const runShared = (token: string, key: string, body: { version: number; filters: Readonly<Record<string, SentValue>> }, signal: AbortSignal): Promise<SharedAnswer> =>
   whileBusy(async () => {
     const response = await send(token, `/api/public/cards/${encodeURIComponent(key)}/run`, body, signal);
     let rows = new ResultBuilder([]);
@@ -130,3 +136,7 @@ export const runShared = (token: string, key: string, body: { version: number; f
     }
     throw new ApiError("connection_lost", "The connection was lost. Try again.");
   }, signal);
+
+/** Searches the list of a filter. */
+export const listShared = (token: string, filter: string, body: object, signal: AbortSignal): Promise<FoundChoices> =>
+  whileBusy(async () => (await (await send(token, `/api/public/filters/${encodeURIComponent(filter)}/choices`, body, signal)).json()) as FoundChoices, signal);

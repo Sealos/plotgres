@@ -481,7 +481,7 @@ func TestDatesInASkippedDay(t *testing.T) {
 		d.Filters = []Filter{f}
 		equal(t, "fixed day in "+f.Column, flat(answer(t, conn, c, d, nil)), "2011-12-30")
 		f.Operands, f.Parameter = nil, "day"
-		d.Filters, d.Parameters = []Filter{f}, []Parameter{{"day", ParameterDate}}
+		d.Filters, d.Parameters = []Filter{f}, []Parameter{{Name: "day", Type: ParameterDate}}
 		equal(t, "parameter in "+f.Column, flat(answer(t, conn, c, d, map[string]string{"day": "2011-12-30"})), "2011-12-30")
 	}
 }

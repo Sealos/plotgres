@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { AlertsDialog, alertsPath } from "../alerts/AlertsDialog";
 import { AlertStrip } from "../alerts/AlertStrip";
@@ -7,7 +7,10 @@ import type { Question, QuestionSchedule } from "../api/types";
 import { useResource } from "../api/useResource";
 import { MissingValues } from "../editor/MissingValues";
 import { ParameterInputs } from "../editor/Parameters";
+import { takesTyped, useSettling } from "../editor/settling";
+import { SettlingContext } from "../editor/settlingContext";
 import { AddToDashboard } from "../dashboards/AddToDashboard";
+import { listsOfQuestion } from "../lists/load";
 import { useSession } from "../session/session";
 import { answerFor, type Asked, outdatedBy } from "../runs/answer";
 import { savedExport, savedRun } from "../runs/run";
@@ -16,6 +19,8 @@ import { useRun } from "../runs/useRun";
 import { schedulePath } from "../schedules/ScheduleDialog";
 import { ScheduleStrip } from "../schedules/ScheduleStrip";
 import { type ParameterInput, resolveParameters } from "../sql/parameters";
+import type { SentValue } from "../sql/several";
+import { hintsFor } from "../sql/values";
 import { Button, IconButton } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 import { resultOf } from "../workspace/execution";
@@ -40,7 +45,7 @@ export function QuestionView({
   notice?: ReactNode;
 }) {
   usePageTitle(question.name);
-  const { user } = useSession();
+  const { api, user } = useSession();
   const { answer, start, cancel } = useRun();
   const { exporting, start: startExport } = useExport();
   const declarations = useMemo(() => question.parameters.map(toDeclaration), [question]);
@@ -113,17 +118,26 @@ export function QuestionView({
 
   useFittingView(execution, chart, view, setView);
 
-  const withValues = (send: (body: { values: Readonly<Record<string, string | null>> }) => void) => {
-    const resolved = resolveParameters(declarations, values);
+  const settling = useSettling();
+  const withValues = (counted: ParameterInput | undefined, send: (body: { values: Readonly<Record<string, SentValue>> }) => void) => {
+    const resolved = resolveParameters(declarations, counted ?? values);
     setProblems(resolved.ok ? undefined : resolved.problems);
     if (resolved.ok) {
       send({ values: resolved.values });
     }
   };
-  const run = () => { withValues((body) => { setAsked({ ...source, ...body, isFresh: true }); }); };
+  // What is typed first becomes a value, and changes the page.
+  const latest = useRef<Record<"run" | "exportRows", (counted: ParameterInput | undefined) => void>>(undefined);
+  useLayoutEffect(() => {
+    latest.current = {
+      run: (counted) => { withValues(counted, (body) => { setAsked({ ...source, ...body, isFresh: true }); }); },
+      exportRows: (counted) => { withValues(counted, (body) => { void startExport(savedExport(question, body.values, stored)); }); },
+    };
+  });
+  const run = () => { settling.settle("run", (counted) => { latest.current?.run(counted); }); };
 
   return (
-    <>
+    <SettlingContext value={settling.context}>
       <QuestionWorkspace
         title={question.name}
         subtitle={question.connection.name}
@@ -143,9 +157,10 @@ export function QuestionView({
         }
         resultActions={
           <Button
+            {...takesTyped}
             variant="quiet"
             pending={exporting}
-            onClick={() => { withValues((body) => { void startExport(savedExport(question, body.values, stored)); }); }}
+            onClick={() => { settling.settle("export", (counted) => { latest.current?.exportRows(counted); }); }}
           >
             Export as CSV
           </Button>
@@ -162,13 +177,13 @@ export function QuestionView({
           <>
             {notice}
             {declarations.length > 0 && (
-              <ParameterInputs parameters={declarations} values={values} onChange={setValues} problems={problems} onSubmit={run} />
+              <ParameterInputs parameters={declarations} values={values} onChange={setValues} problems={problems} loadList={listsOfQuestion(api, id)} hints={outdated === undefined ? hintsFor(declarations, values, answer.periods) : undefined} onSubmit={run} />
             )}
           </>
         }
       />
       {user.role !== "viewer" && <AddToDashboard open={adding} question={question} onClose={() => { setAdding(false); }} onMoved={onNewer} />}
       <AlertsDialog open={alerting} questionId={id} result={resultOf(execution)} axis={toAxis(question.visualization)} onClose={() => { setAlerting(false); alerts.reload(); }} />
-    </>
+    </SettlingContext>
   );
 }

@@ -10,10 +10,12 @@ import { gap, gridColumns, rowHeight } from "../dashboards/grid";
 import { useRepeat } from "../dashboards/useRepeat";
 import { toChartSpec } from "../questions/chartSpec";
 import { describeAge } from "../schedules/words";
+import type { LoadList } from "../sql/choices";
 import type { ParameterDeclaration, ParameterInput } from "../sql/parameters";
+import { readList, toSeveral, writeList } from "../sql/several";
 import { Button, EmptyState, ErrorBoundary, ErrorState, LoadingState } from "../ui";
-import { readAddress, writeAddress } from "./address";
-import { isGone, loadShared, type SharedCard, type SharedDashboard } from "./api";
+import { readAddress, type SharedAddress, writeAddress } from "./address";
+import { isGone, listShared, loadShared, type SharedCard, type SharedDashboard } from "./api";
 import { useReportedHeight } from "./height";
 import styles from "./shared.module.css";
 import { type CardState, useSharedCards } from "./useSharedCards";
@@ -31,7 +33,7 @@ export function SharedPage({ embedded }: { embedded: boolean }) {
     };
   }, []);
   const { token, values } = useMemo(() => readAddress(hash), [hash]);
-  const change = useCallback((next: ParameterInput) => {
+  const change = useCallback((next: SharedAddress["values"]) => {
     const address = writeAddress({ token, values: next });
     // Back leads to the values before. In a frame it would surprise: it belongs to the page around it.
     window.history[embedded ? "replaceState" : "pushState"](null, "", address);
@@ -42,9 +44,9 @@ export function SharedPage({ embedded }: { embedded: boolean }) {
 
 interface SharedProps {
   token: string;
-  values: Readonly<Record<string, string>>;
+  values: SharedAddress["values"];
   embedded: boolean;
-  onChange: (values: ParameterInput) => void;
+  onChange: (values: SharedAddress["values"]) => void;
 }
 
 function Shared({ token, values, embedded, onChange }: SharedProps) {
@@ -115,13 +117,23 @@ function Cards({ token, dashboard, values, onChange, onOutdated }: Pick<SharedPr
   dashboard: SharedDashboard;
   onOutdated: () => void;
 }) {
-  const states = useSharedCards({ token, dashboard, values, onOutdated });
   const filters = useMemo<readonly ParameterDeclaration[]>(
-    () => dashboard.filters.map(({ name, label, type, default_value: defaultValue, required }) => ({ name, label, type, defaultValue, required })), [dashboard]);
-  const known = useMemo(() => Object.fromEntries(Object.entries(values).filter(([name]) => filters.some((filter) => filter.name === name))), [values, filters]);
+    () => dashboard.filters.map(({ name, label, type, required, choices, ...rest }) =>
+      ({ name, label, type, required, ...toSeveral(rest), ...(choices === undefined ? {} : { choices }) })), [dashboard]);
+  const known = useMemo(() => Object.fromEntries(filters.flatMap(({ name, multiple }): [string, string][] =>
+    (Object.hasOwn(values, name) ? [[name, multiple === true ? writeList(values[name] ?? []) : (values[name]?.[0] ?? "")]] : []))), [values, filters]);
+  const apply = (next: ParameterInput) => {
+    onChange(Object.fromEntries(Object.entries(next).map(([name, value]) =>
+      [name, filters.find((filter) => filter.name === name)?.multiple === true ? readList(value) : [value]])));
+  };
+  const loadList = useCallback<LoadList>((name, { values: others, ...search }, signal) => listShared(token, name, { ...search, filters: others }, signal), [token]);
+  const states = useSharedCards({ token, dashboard, values: known, onOutdated });
   return (
     <>
-      {filters.length > 0 && <FilterBar filters={filters} values={known} onApply={onChange} />}
+      {filters.length > 0 && (
+        // The queries run in the database of somebody else, and what visitors may ask for is limited.
+        <FilterBar filters={filters} values={known} expensive loadList={loadList} onApply={apply} />
+      )}
       {dashboard.cards.length === 0 ? <EmptyState title="There is nothing here yet" /> : (
         <div className={viewStyles.grid} style={gridStyle}>
           {[...dashboard.cards].sort((a, b) => a.y - b.y || a.x - b.x).map((card) => (

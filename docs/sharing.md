@@ -7,6 +7,8 @@ There are two ways to share a dashboard. Open it and press **Share**.
 | People who have an account | Send them the address of the page | The cards whose data they have access to |
 | Everybody else | Make a public link | What the maker of the link has access to. Nobody has to sign in |
 
+**Share** says how many people with an account will not see some of the cards, because they have no access to a connection. It also names the filters whose [list of values](daily-use.md#lists-to-choose-from) these people do not get. Only administrators read who they are, and can give them access there.
+
 Public links are off until an administrator allows them.
 
 ## Allow public links
@@ -26,6 +28,7 @@ Editors and administrators can make one, if they have access to every card that 
 - They do not see the SQL, the names of your databases or who made what, and cannot export. Descriptions of questions are left out too.
 - **The link runs with your access**, as it is at that time. Cards that you lose access to disappear. The link stops if nothing is left, if you are deactivated, or if you are not an editor any more. If that is given back to you, it works again, unless somebody withdrew it.
 - **A private dashboard has no public link.** If the dashboard is moved to a personal folder or to the archive, its links stop at once, and work again when it is shared or restored. A question in the archive disappears from it without a word.
+- **Lists of filters** are not shown unless you turn on **Visitors may see the lists of the filters**. A list shows all of its values, also those that no card shows. Without it, visitors type a value.
 - Cards of some connections are always left out: those that [tell the database who runs a query](security.md#tell-the-database-who-runs-a-query), and those that an administrator set to **Never show it in public links**.
 - To withdraw a link, press **Withdraw** beside it. It stops within a second, and what runs for a visitor ends. What is on a screen already stays there until the page loads something again. You see the links that you made. Administrators see all of them in the settings.
 - You can preset filters. Add them after the link, as in `https://plotgres.example.com/shared#<link>?country=Italy`. This is not a protection: everybody can remove them.

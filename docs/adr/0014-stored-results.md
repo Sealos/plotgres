@@ -12,6 +12,7 @@ A heavy query on a dashboard runs for each person who opens it. A schedule can r
 
 - Storing is a choice for each question: it happens if the question has a schedule, and removing the schedule deletes the result. Whoever may edit the question may schedule it.
 - Each question has one result, for the default values of its parameters. Other values run as before.
+- If a default value is a period such as "last 7 days", the day for which it was asked is stored too. The result is shown only as long as the period means the same days. See [ADR 26](0026-filters-and-parameters.md).
 - Each complete run of a scheduled question with its default values replaces the result, whether the schedule or a person started it. So "Run now" is for everyone, and the first person who opens a new schedule fills it. This is safe because the result does not depend on who runs it: see below. The result whose query started last stays.
 - Runs of SQL in the editor, exports and [checks of alerts](0016-alerts.md) store nothing.
 

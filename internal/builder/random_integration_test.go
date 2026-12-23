@@ -272,7 +272,7 @@ func randomDefinition(r *rand.Rand, c *catalog.Catalog) (Definition, map[string]
 			operandType = element
 		}
 		if option.Operands == OneOperand && r.IntN(2) == 0 {
-			parameter := Parameter{fmt.Sprintf("p%d", len(d.Parameters)), pick(r, option.ParameterTypes)}
+			parameter := Parameter{Name: fmt.Sprintf("p%d", len(d.Parameters)), Type: pick(r, option.ParameterTypes)}
 			filter.Parameter = parameter.Name
 			d.Parameters = append(d.Parameters, parameter)
 			if r.IntN(5) > 0 {
@@ -280,7 +280,12 @@ func randomDefinition(r *rand.Rand, c *catalog.Catalog) (Definition, map[string]
 					operandType = jsonTypes[JSONDate]
 				}
 				values[parameter.Name] = randomValue(r, operandType)
+				if parameter.Type == ParameterPeriod {
+					values[parameter.Name] = pick(r, randomPeriods)
+				}
 			}
+		} else if option.Operator == InPeriod {
+			filter.Operands = []string{pick(r, randomPeriods)}
 		} else {
 			count := map[OperandCount]int{NoOperand: 0, OneOperand: 1, TwoOperands: 2, AnyOperands: 1 + r.IntN(4)}[option.Operands]
 			for range count {
@@ -302,3 +307,6 @@ func randomDefinition(r *rand.Rand, c *catalog.Catalog) (Definition, map[string]
 	}
 	return d, values
 }
+
+// randomPeriods have their days, because the words are compared in TestPeriodFilters.
+var randomPeriods = []string{"2026-10-24..2026-10-26", "2026-01-01..", "..2026-10-25", "2026-10-25..2026-10-25"}

@@ -16,6 +16,7 @@ import (
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/library"
+	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/recipients"
 	"github.com/Sealos/plotgres/internal/server"
 )
@@ -31,8 +32,8 @@ type report struct {
 	dashboardOwner  string
 	// archived is whether the dashboard is in the archive, where it counts as deleted.
 	archived     bool
-	timeZone     string            // of its schedule, empty for an interval
-	values       map[string]string // of filters, by their identifiers
+	timeZone     string                      // of its schedule, empty for an interval
+	values       map[string]parameters.Value // of filters, by their identifiers
 	files        bool
 	destinations []recipients.Recipient
 }
@@ -52,7 +53,9 @@ func (c content) same(other content) bool {
 	return c.dashboardID == other.dashboardID && c.files == other.files && c.sameValues(other)
 }
 
-func (c content) sameValues(other content) bool { return maps.Equal(c.values, other.values) }
+func (c content) sameValues(other content) bool {
+	return maps.EqualFunc(c.values, other.values, slices.Equal[parameters.Value])
+}
 
 // find returns a report, or access.ErrNotFound. The caller checks who asks.
 func find(ctx context.Context, db access.DB, id string) (*report, error) {
@@ -77,7 +80,7 @@ func list(ctx context.Context, db access.DB, condition string, args ...any) ([]*
 		WHERE `+condition+`
 		ORDER BY lower(r.name), r.schedule_id`, args...)
 	found, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*report, error) {
-		r := &report{destinations: []recipients.Recipient{}, values: map[string]string{}}
+		r := &report{destinations: []recipients.Recipient{}, values: map[string]parameters.Value{}}
 		return r, row.Scan(&r.id, &r.name, &r.dashboardID, &r.dashboardName, &r.dashboardFolder, &r.dashboardOwner, &r.archived, &r.timeZone, &r.files)
 	})
 	if err != nil {
@@ -99,9 +102,9 @@ func list(ctx context.Context, db access.DB, condition string, args ...any) ([]*
 	if err != nil {
 		return nil, fmt.Errorf("find the destinations of reports: %w", err)
 	}
-	rows, _ = db.Query(ctx, "SELECT report_id::text, filter_id::text, value FROM plotgres.report_filters WHERE report_id = ANY ($1)", ids)
+	rows, _ = db.Query(ctx, "SELECT report_id::text, filter_id::text, value FROM plotgres.report_filters WHERE report_id = ANY ($1) ORDER BY report_id, filter_id, position", ids)
 	_, err = pgx.ForEachRow(rows, []any{&id, &filterID, &value}, func() error {
-		byID[id].values[filterID] = value
+		byID[id].values[filterID] = append(byID[id].values[filterID], value)
 		return nil
 	})
 	if err != nil {
@@ -112,7 +115,7 @@ func list(ctx context.Context, db access.DB, condition string, args ...any) ([]*
 
 // write stores what an owner chose for a new report or one that exists. values are by the
 // identifiers of the filters.
-func write(ctx context.Context, tx pgx.Tx, id, dashboardID string, in *input, values map[string]string) error {
+func write(ctx context.Context, tx pgx.Tx, id, dashboardID string, in *input, values map[string]parameters.Value) error {
 	channels, names := make([]string, len(in.Destinations)), make([]string, len(in.Destinations))
 	for i, to := range in.Destinations {
 		channels[i], names[i] = to.Channel, to.Recipient
@@ -129,7 +132,8 @@ func write(ctx context.Context, tx pgx.Tx, id, dashboardID string, in *input, va
 		id, channels, names)
 	batch.Queue("DELETE FROM plotgres.report_filters WHERE report_id = $1", id)
 	for filterID, value := range values {
-		batch.Queue("INSERT INTO plotgres.report_filters (report_id, filter_id, value) VALUES ($1, $2, $3)", id, filterID, value)
+		batch.Queue(`INSERT INTO plotgres.report_filters (report_id, filter_id, position, value)
+			SELECT $1, $2, position, value FROM unnest($3::text[]) WITH ORDINALITY chosen (value, position)`, id, filterID, []string(value))
 	}
 	if err := tx.SendBatch(ctx, batch).Close(); err != nil {
 		return fmt.Errorf("store a report: %w", err)

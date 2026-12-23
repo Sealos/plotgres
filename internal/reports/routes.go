@@ -17,6 +17,7 @@ import (
 	"github.com/Sealos/plotgres/internal/dashboards"
 	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/jobs"
+	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/questions"
 	"github.com/Sealos/plotgres/internal/recipients"
 	"github.com/Sealos/plotgres/internal/server"
@@ -65,13 +66,13 @@ type body struct {
 	// Filters has the values by the names of the filters. LostFilters is how many more there are
 	// that the user cannot see on the dashboard. Without a look at the dashboard, both are left
 	// out.
-	Filters      map[string]string      `json:"filters,omitzero"`
-	LostFilters  int                    `json:"lost_filters,omitempty"`
-	IncludeFiles bool                   `json:"include_files"`
-	Destinations []recipients.Recipient `json:"destinations"`
-	Paused       *jobs.Pause            `json:"paused"`
-	NextRunAt    time.Time              `json:"next_run_at"`
-	LastRun      *runBody               `json:"last_run"` // nil before the first one
+	Filters      map[string]parameters.Value `json:"filters,omitzero"`
+	LostFilters  int                         `json:"lost_filters,omitempty"`
+	IncludeFiles bool                        `json:"include_files"`
+	Destinations []recipients.Recipient      `json:"destinations"`
+	Paused       *jobs.Pause                 `json:"paused"`
+	NextRunAt    time.Time                   `json:"next_run_at"`
+	LastRun      *runBody                    `json:"last_run"` // nil before the first one
 }
 
 type runBody struct {
@@ -130,7 +131,7 @@ func (s *Service) describe(ctx context.Context, db access.DB, reports []*report,
 			b.Dashboard = &questions.Named{ID: r.dashboardID, Name: r.dashboardName}
 		}
 		if seen != nil {
-			b.Filters, b.LostFilters = map[string]string{}, len(r.values)
+			b.Filters, b.LostFilters = map[string]parameters.Value{}, len(r.values)
 			for _, f := range seen.Filters {
 				if value, given := r.values[f.ID]; given {
 					b.Filters[f.Name] = value
@@ -223,9 +224,9 @@ type input struct {
 	Name     string        `json:"name"`
 	Schedule jobs.Schedule `json:"schedule"`
 	// Filters are by their names, as in the address of the dashboard.
-	Filters      map[string]string      `json:"filters"`
-	IncludeFiles bool                   `json:"include_files"`
-	Destinations []recipients.Recipient `json:"destinations"`
+	Filters      map[string]parameters.Value `json:"filters"`
+	IncludeFiles bool                        `json:"include_files"`
+	Destinations []recipients.Recipient      `json:"destinations"`
 }
 
 func (in *input) validateName() error {
@@ -268,7 +269,7 @@ func (s *Service) saving(save func(*http.Request, *input) (any, error)) http.Han
 
 // valuesOf returns the values of an input by the identifiers of the filters. It makes sure that
 // the dashboard can be sent with them.
-func valuesOf(ctx context.Context, tx pgx.Tx, dashboard dashboards.Shown, in *input) (map[string]string, error) {
+func valuesOf(ctx context.Context, tx pgx.Tx, dashboard dashboards.Shown, in *input) (map[string]parameters.Value, error) {
 	why, included, err := refusals(ctx, tx, dashboard)
 	if err != nil {
 		return nil, err
@@ -276,19 +277,19 @@ func valuesOf(ctx context.Context, tx pgx.Tx, dashboard dashboards.Shown, in *in
 	if reason := nothingLeft(server.CurrentUser(ctx), dashboard, why, included); reason != "" {
 		return nil, server.Invalid("report_refused", reason)
 	}
-	values, known := map[string]string{}, 0
+	values, known := map[string]parameters.Value{}, 0
 	for _, f := range dashboard.Filters {
 		value, given := in.Filters[f.Name]
 		if given {
 			known++
 		}
-		switch {
-		case value != "":
+		switch value = value.WithoutEmpty(); {
+		case len(value) > 0:
 			if err := f.Check(value); err != nil {
 				return nil, err
 			}
 			values[f.ID] = value
-		case f.Required && f.Default == "":
+		case f.Required && f.Default == nil:
 			return nil, server.Invalid("filter_required", "Enter a value for the filter "+f.Title+".")
 		}
 	}

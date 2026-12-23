@@ -59,6 +59,30 @@ func TestWhoDoesNotSeeADashboard(t *testing.T) {
 	if whole := a.admin.send("GET", path, nil).want(http.StatusOK).decode(); whole["ask"] != nil {
 		t.Errorf("an administrator can ask %v", whole["ask"])
 	}
+	// The lists of filters come from elsewhere than the cards.
+	a.places()
+	question := a.question(open, "SELECT {{a}}::text, {{b}}::text, {{c}}::text", "parameters", []object{parameter("a", "text"), parameter("b", "text"), parameter("c", "text")})
+	lists := a.admin.send("POST", "/api/dashboards", object{"name": "Lists", "cards": []object{with(cardFor(question), "mappings", feeds("a", "a", "b", "b", "c", "c"))}, "filters": []object{
+		with(filter("a", "text"), "choices", fromColumn("city", "connection_id", secret)), with(filter("b", "text"), "choices", object{"from": "question", "question_id": first}),
+		with(filter("c", "text"), "choices", object{"from": "values", "values": []object{{"value": "x"}}})}}).want(http.StatusCreated).decode()
+	for _, test := range []struct {
+		who  *person
+		want string
+	}{
+		{a.admin, fmt.Sprintf("[Open 1 [] Secret 0 [%s] Shop 0 [%s]]", filtersOf(lists)[0]["id"], filtersOf(lists)[1]["id"])},
+		// The editor may not know where the first list comes from.
+		{editor, fmt.Sprintf("[Open 1 [] Shop 0 [%s]]", filtersOf(lists)[1]["id"])},
+	} {
+		var got []string
+		for _, item := range test.who.send("GET", "/api/dashboards/"+lists["id"].(string)+"/audience", nil).want(http.StatusOK).decode()["connections"].([]any) {
+			found := item.(object)
+			got = append(got, fmt.Sprint(found["connection"].(object)["name"], " ", len(found["cards"].([]any)), " ", found["filters"]))
+		}
+		if fmt.Sprint(got) != test.want {
+			t.Errorf("the lists are missing for %v, want %s", got, test.want)
+		}
+	}
+
 	a.admin.send("PUT", "/api/connections/"+shop+"/grants/"+viewer.id, object{"access": "view"}).want(http.StatusNoContent)
 	if got, want := fmt.Sprint(describe(a.admin)), "[Open 1 1 [Viewer] Secret 1 2 [Editor Viewer]]"; got != want {
 		t.Errorf("after a grant: %s, want %s", got, want)

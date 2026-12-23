@@ -160,6 +160,12 @@ describe("SqlEditor", () => {
     expect(content.querySelector(".cm-malformed")?.getAttribute("title")).toMatch(/written \{\{name\}\}/);
   });
 
+  it("marks optional parts, and says what is wrong with one", async () => {
+    const { content } = await open({ value: "select 1 [[ , {{a}} ]], array[[1]] [[ , 2 ]]" });
+    expect(content.querySelector(".cm-optional")?.textContent).toBe("[[ , {{a}} ]]");
+    expect(content.querySelector(".cm-malformed")?.getAttribute("title")).toMatch(/needs a parameter/);
+  });
+
   it("marks an error at its character, counted as PostgreSQL does, until the text changes", async () => {
     const value = "select '😀' from ordres";
     const position = charactersBefore(value, value.indexOf("ordres")) + 1;

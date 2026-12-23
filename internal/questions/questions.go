@@ -20,6 +20,8 @@ import (
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/audit"
 	"github.com/Sealos/plotgres/internal/builder"
+	"github.com/Sealos/plotgres/internal/calendar"
+	"github.com/Sealos/plotgres/internal/choices"
 	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/server"
@@ -108,11 +110,32 @@ func (q Question) UsedParameters() ([]parameters.Parameter, error) {
 	return used, nil
 }
 
+// Periods returns those that the question asks for with its default values, also in the filters of a
+// built one. Its answer is about other days when they mean others. The question must come from Open.
+func (q Question) Periods() []string {
+	var all []string
+	if q.Definition != nil {
+		all = q.Definition.UsesPeriods()
+	}
+	for _, p := range q.Parameters {
+		if value := p.Default(); p.Type == parameters.Period && value != nil {
+			all = append(all, value[0])
+		}
+	}
+	return all
+}
+
 // For adds the user's level, and removes what it does not allow to see.
 func (q Question) For(level access.Level) Question {
 	q.Access = level
 	if !level.Allows(q.Kind.Editing()) {
 		q.SQL, q.Definition = nil, nil
+	}
+	if !level.Allows(access.Explore) { // The names of tables are not for everybody.
+		q.Parameters = slices.Clone(q.Parameters)
+		for i, p := range q.Parameters {
+			q.Parameters[i].Choices = p.Choices.ForUse()
+		}
 	}
 	return q
 }
@@ -124,6 +147,8 @@ type Service struct {
 	recheck  access.Recheck
 	compiler *Compiler
 	results  Results
+	// calendars say with which day weeks begin, for the SQL that people see.
+	calendars *calendar.Source
 }
 
 // Results is told when what is stored for a question is not its answer any more, in the
@@ -134,8 +159,8 @@ type Results interface {
 }
 
 // New returns a Service.
-func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck, catalogs Catalogs, results Results) *Service {
-	return &Service{db, logger, recheck, newCompiler(catalogs), results}
+func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck, catalogs Catalogs, results Results, calendars *calendar.Source) *Service {
+	return &Service{db, logger, recheck, newCompiler(catalogs), results, calendars}
 }
 
 // Compiler returns what turns built questions into SQL.
@@ -196,9 +221,9 @@ func find(ctx context.Context, db access.DB, withSQL bool, ids ...string) (map[s
 		p  parameters.Parameter
 	)
 	rows, _ = db.Query(ctx, `
-		SELECT question_id, name, label, type, default_value, required
+		SELECT question_id, name, label, type, default_value, required, multiple, default_values
 		FROM plotgres.question_parameters WHERE question_id = ANY ($1) ORDER BY question_id, position`, ids)
-	_, err = pgx.ForEachRow(rows, []any{&id, &p.Name, &p.Label, &p.Type, &p.DefaultValue, &p.Required}, func() error {
+	_, err = pgx.ForEachRow(rows, []any{&id, &p.Name, &p.Label, &p.Type, &p.DefaultValue, &p.Required, &p.Multiple, &p.DefaultValues}, func() error {
 		// Created since the first statement if it is not there.
 		if q, ok := found[id]; ok {
 			q.Parameters = append(q.Parameters, p)
@@ -208,6 +233,18 @@ func find(ctx context.Context, db access.DB, withSQL bool, ids ...string) (map[s
 	})
 	if err != nil {
 		return nil, fmt.Errorf("find parameters: %w", err)
+	}
+	if withSQL {
+		// Those of many questions are long too.
+		lists, err := choices.OfQuestions(ctx, db, ids...)
+		if err != nil {
+			return nil, err
+		}
+		for _, q := range found {
+			for i, p := range q.Parameters {
+				q.Parameters[i].Choices = lists[choices.Key{QuestionID: q.ID, Parameter: p.Name}]
+			}
+		}
 	}
 	return found, findSeries(ctx, db, ids, found)
 }
@@ -416,13 +453,13 @@ func (s *Service) compileBuilt(r *http.Request, id string, in input) error {
 		return err
 	}
 	// Dashboards run it with its defaults, so these have to fit the columns too.
-	defaults := map[string]string{}
+	defaults := map[string][]string{}
 	for _, p := range in.Parameters {
-		if p.DefaultValue != nil {
-			defaults[p.Name] = *p.DefaultValue
+		if value := p.Default(); value != nil {
+			defaults[p.Name] = value
 		}
 	}
-	_, err = bind(query, defaults)
+	_, err = bind(query, defaults, parameters.Calendar{Today: time.Now()})
 	return err
 }
 
@@ -443,7 +480,7 @@ func (s *Service) asksTheSame(r *http.Request, id string, in input) (bool, error
 }
 
 // sameQuery reports whether a change leaves alone what a question asks, and with which
-// defaults. Its labels do not matter.
+// defaults. Its labels and lists of values do not matter.
 func sameQuery(q Question, in input) (bool, error) {
 	// As JSON, in which it does not matter whether an empty list is nil.
 	saved, err := json.Marshal([]any{q.Connection.ID, q.SQL, q.Definition, withoutLabels(q.Parameters)})
@@ -457,7 +494,7 @@ func sameQuery(q Question, in input) (bool, error) {
 func withoutLabels(declared []parameters.Parameter) []parameters.Parameter {
 	unlabelled := append([]parameters.Parameter{}, declared...)
 	for i := range unlabelled {
-		unlabelled[i].Label = ""
+		unlabelled[i].Label, unlabelled[i].Choices = "", nil
 	}
 	return unlabelled
 }
@@ -630,6 +667,9 @@ func (s *Service) store(r *http.Request, id string, in input, event string,
 			if err := access.Require(ctx, tx, user, in.ConnectionID, in.Kind.Editing()); err != nil {
 				return err
 			}
+			if err := checkLists(ctx, tx, id, in.Parameters); err != nil {
+				return err
+			}
 			savedID, err := write(ctx, tx, in)
 			if err != nil {
 				return err
@@ -655,6 +695,52 @@ func (s *Service) store(r *http.Request, id string, in input, event string,
 	}
 	s.info(r, event, saved.ID)
 	return saved.For(level), nil
+}
+
+// checkLists makes sure that whoever gives a parameter the result of another question as its list may
+// see that question. What the question had before stays, because somebody else could have chosen it. id is
+// empty for a new question.
+func checkLists(ctx context.Context, tx pgx.Tx, id string, declared []parameters.Parameter) error {
+	before := map[choices.Key]*parameters.Choices{}
+	if id != "" {
+		var err error
+		if before, err = choices.OfQuestions(ctx, tx, id); err != nil {
+			return err
+		}
+	}
+	for i := range declared {
+		p := &declared[i]
+		if p.Choices == nil {
+			continue
+		}
+		old := before[choices.Key{QuestionID: id, Parameter: p.Name}]
+		if p.Choices.Hidden {
+			p.Choices = old
+			continue
+		}
+		p.Choices.Clean()
+		p.Choices.ConnectionID = "" // It is that of the question.
+		if p.Choices.From != parameters.FromQuestion || p.Choices.QuestionID == "" || old != nil && old.QuestionID == p.Choices.QuestionID {
+			continue
+		}
+		listID, err := access.ParseID(p.Choices.QuestionID)
+		if err != nil {
+			return err
+		}
+		if _, _, err := Open(ctx, tx, server.CurrentUser(ctx), listID); err != nil {
+			return ListError(err)
+		}
+		p.Choices.QuestionID = listID
+	}
+	return nil
+}
+
+// ListError explains why somebody cannot use the question of a list.
+func ListError(err error) error {
+	if errors.Is(err, access.ErrNotFound) {
+		return server.Invalid("invalid_choices", "The question that gives the list does not exist, or you cannot see it.")
+	}
+	return err
 }
 
 // recordPublicChange records the change of a question for each dashboard with a public link that
@@ -688,8 +774,12 @@ func writeParts(ctx context.Context, tx pgx.Tx, id string, in input) error {
 	queueRemoval(batch, id)
 	batch.Queue("DELETE FROM plotgres.question_parameters WHERE question_id = $1", id)
 	for i, p := range in.Parameters {
-		batch.Queue(`INSERT INTO plotgres.question_parameters (question_id, position, name, label, type, default_value, required)
-			VALUES ($1, $2, $3, $4, $5, $6, $7)`, id, i+1, p.Name, p.Label, p.Type, p.DefaultValue, p.Required)
+		if len(p.DefaultValues) == 0 {
+			p.DefaultValues = nil // An empty list is no default.
+		}
+		batch.Queue(`INSERT INTO plotgres.question_parameters (question_id, position, name, label, type, default_value, required, multiple, default_values)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, id, i+1, p.Name, p.Label, p.Type, p.DefaultValue, p.Required, p.Multiple, p.DefaultValues)
+		choices.Queue(batch, choices.Key{QuestionID: id, Parameter: p.Name}, p.Choices)
 	}
 	if in.Definition != nil {
 		queueDefinition(batch, id, *in.Definition)

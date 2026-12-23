@@ -1,3 +1,40 @@
 .bar {
   padding-bottom: var(--space-4);
 }
+
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 2.75rem;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  text-align: left;
+  cursor: pointer;
+}
+
+.toggle > svg {
+  flex: none;
+  color: var(--color-text-muted);
+}
+
+.toggle + div {
+  margin-top: var(--space-3);
+}
+
+.summary {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.summary strong {
+  margin-right: var(--space-1);
+  color: var(--color-text);
+}
