@@ -548,7 +548,7 @@ GitHub locks the files of a release when it is published, and [recommends](https
 
 | | Step | If it fails |
 |---|---|---|
-| 1 | `release.yml`: release-please creates the tag and the draft with the changelog, and starts CI for the tag | Run the failed job again. If the tag and the draft exist, start CI instead: `gh workflow run ci.yml --ref v1.2.3` |
+| 1 | `release.yml`: release-please creates the tag and the draft with the changelog, and starts CI for the tag | If the step of release-please failed, run the job again. Do not leave it, or the next push to `master` does the same. If two drafts are there afterwards, delete one. If only the start of CI failed, running it again does nothing, so start CI: `gh workflow run ci.yml --ref v1.2.3` |
 | 2 | `ci.yml`: all checks, as for `master`. `programs` builds the archives, and `try-program` starts them | Nothing is public. Run the failed jobs again |
 | 3 | `push-image` uploads the images without a version, and refuses a tag that is not on `master` | The same |
 | 4 | `attest-programs` signs the archives, and checks the signatures with the command of the installation | The same |
@@ -563,7 +563,7 @@ What makes this safe:
 
 - **A draft has no tag, but release-please needs one.** Its [documentation](https://github.com/googleapis/release-please/blob/main/docs/manifest-releaser.md) says about `draft`: "By default, GitHub does not create a Git tag for draft releases until they are published." Without the tag, it would put every change since the beginning into the next changelog. CI also runs for the tag. So `release-please-config.json` has `force-tag-creation` next to `draft`: the tag is created first, then the draft. If the tag is already there, a second attempt goes on with the draft.
 - **A tag that a workflow creates starts no CI.** [GitHub](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow) makes an exception for `workflow_dispatch`, which `release.yml` uses.
-- **GitHub accepts several drafts for one tag.** This can happen if release-please fails between the draft and the label of its pull request, and runs again. `scripts/release.sh` then stops and shows their addresses. Delete all but one, not the tag, and run the failed jobs again.
+- **GitHub accepts several drafts for one tag.** This can happen if release-please fails between the draft and the label of its pull request. The next run then makes another draft, also one for a push to `master`. `scripts/release.sh` then stops and shows their addresses. Delete all but one, not the tag, and run the failed jobs again.
 - **The address of a release answers only when it is published.** The [REST API](https://docs.github.com/en/rest/releases/releases) shows drafts only in the list, and only to a token that may write. So the jobs that need the draft have `contents: write`, and those that sign do not.
 - **Until it is published, the tag is not locked.** So the last step compares it with the commit that was built.
 
@@ -580,7 +580,10 @@ What makes this safe:
 If a job fails because of a mistake in the repository, running it again does not help: CI for a tag uses the files of the tag.
 
 - **Before step 6**, give up this version: delete the draft, keep the tag, correct the mistake on `master` and release the next version. Never move the tag.
-- **From step 6 on**, the images are public, so finish the version. On your computer, at the newest `master`, `scripts/publish-image-sizes.sh v1.2.3` does the part of step 7 about sizes, and `scripts/release.sh publish v1.2.3` does step 8. Before that, make sure that the chart is there: `helm show chart oci://ghcr.io/sealos/charts/plotgres --version 1.2.3`. If only the sizes are missing, you can publish without them and add them later, because GitHub does not lock the notes.
+- **If `publish` or `publish-chart` cannot succeed**, give it up in the same way. Images that already have the number stay, and nothing announces them. `latest` can point to them until the next version is out, so do not wait with it.
+- **If only the sizes or `publish-release` cannot succeed**, everything is there, so finish the version. On your computer, at the newest `master`, `scripts/publish-image-sizes.sh v1.2.3` writes the sizes, and `scripts/release.sh publish v1.2.3` publishes the release. You can also write the sizes later, because GitHub does not lock the notes.
+
+A tag that somebody pushes by hand has no draft, so CI stops at step 5 and publishes nothing. Versions come only from the release pull request.
 
 The comment of release-please in its pull request links to the draft. That link stops working when the release is published.
 

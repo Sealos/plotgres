@@ -399,7 +399,7 @@ END
 
 Now open it with `sudoedit /etc/plotgres/plotgres.env`. In the line `DATABASE_URL`, replace the user, the password, the host and the database. If the password has anything other than letters and digits, [encode it first](configuration.md#the-database-address). Do not put quotes around the values. If PostgreSQL runs on this machine, the host is `localhost`, and `sslmode=disable` is fine.
 
-`PLOTGRES_LISTEN_ADDRESS` lets only this machine open Plotgres. To let other people use it, leave it as it is, and put a [reverse proxy](reverse-proxy.md) with HTTPS on the same machine. Every other [setting](configuration.md#all-settings) goes into this file too.
+`PLOTGRES_LISTEN_ADDRESS` lets only this machine open Plotgres. To let other people use it, leave it as it is, and put a [reverse proxy](reverse-proxy.md) with HTTPS on the same machine. Then `PLOTGRES_PUBLIC_URL` must be the `https://` address, and `PLOTGRES_TRUSTED_PROXIES=127.0.0.1` the proxy. Every other [setting](configuration.md#all-settings) goes into this file too.
 
 Save this as `/etc/systemd/system/plotgres.service`:
 
@@ -481,10 +481,12 @@ Plotgres updates its tables when it starts, and then the older version refuses t
 ```sh
 tar -xzf "$name.tar.gz" &&
   sudo systemctl stop plotgres &&
-  sudo cp --preserve /usr/local/bin/plotgres /usr/local/bin/plotgres.before &&
+  sudo cp --preserve /usr/local/bin/plotgres "/usr/local/bin/plotgres-$(/usr/local/bin/plotgres version)" &&
   sudo install -m 755 "$name/plotgres" /usr/local/bin/plotgres &&
   sudo systemctl start plotgres
 ```
+
+The old program stays beside the new one, with its version in the name, such as `/usr/local/bin/plotgres-0.3.0`. Keep it until you are sure that you do not want to go back.
 
 If several machines use the same database, stop Plotgres on all of them first.
 
@@ -496,10 +498,10 @@ This also brings back the data from before the update. What people did since the
 sudo systemctl stop plotgres
 ```
 
-Now [restore the backup](#restore-a-backup) that you made before the update, with your own PostgreSQL. Where it speaks of the container, do nothing. If there was no error, put the old program back and start it:
+Now [restore the backup](#restore-a-backup) that you made before the update, with your own PostgreSQL. Where it speaks of the container, do nothing. In a new terminal without the container, first run the `export` from step 2 of the [update](#update-the-program) again. If there was no error, put the old program back and start it. Replace `0.3.0` with its version:
 
 ```sh
-sudo install -m 755 /usr/local/bin/plotgres.before /usr/local/bin/plotgres &&
+sudo install -m 755 /usr/local/bin/plotgres-0.3.0 /usr/local/bin/plotgres &&
   sudo systemctl start plotgres
 ```
 
@@ -507,7 +509,8 @@ sudo install -m 755 /usr/local/bin/plotgres.before /usr/local/bin/plotgres &&
 
 ```sh
 sudo systemctl disable --now plotgres
-sudo rm -f /etc/systemd/system/plotgres.service /usr/local/bin/plotgres /usr/local/bin/plotgres.before
+sudo rm -f /etc/systemd/system/plotgres.service /usr/local/bin/plotgres
+sudo find /usr/local/bin -name 'plotgres-[0-9]*' -delete
 sudo systemctl daemon-reload && sudo userdel plotgres
 ```
 
@@ -527,7 +530,12 @@ curl --fail --location --remote-name-all "$from/$name.tar.gz" "$from/SHA256SUMS"
 [Check the signature](#download) too. Then create `plotgres.env` as for [a PostgreSQL that you already have](#with-a-postgresql-you-already-have), and start Plotgres. It runs until you press Ctrl-C, and shows the token for the administrator:
 
 ```sh
-env $(cat plotgres.env) PLOTGRES_LISTEN_ADDRESS=127.0.0.1:8080 "$name/plotgres"
+(
+  while IFS= read -r line; do
+    case $line in [A-Z]*=*) export "$line" ;; esac
+  done < plotgres.env
+  PLOTGRES_LISTEN_ADDRESS=127.0.0.1:8080 "$name/plotgres"
+)
 ```
 
 **Gatekeeper.** The program is not signed with a certificate of Apple and not notarised, so Apple has not looked at it. macOS checks this for files that a browser or another app marked as downloaded, and refuses to open them: it says that it cannot check the program for malicious software. `curl` sets no such mark, so the commands above work without a question. If you downloaded the archive with a browser and macOS refuses the program, check the checksum and the signature, and download it with `curl` or allow only this program, under **System Settings > Privacy & Security > Open Anyway**. Do not turn Gatekeeper off: it protects you from other programs. A Mac that an organization manages can forbid programs like this one. Use Docker there.
