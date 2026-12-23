@@ -333,7 +333,12 @@ func (s *Service) receive(w http.ResponseWriter, r *http.Request) {
 		s.refuse(w, r, errUnreadable)
 		return
 	}
-	w.Header().Del("Connection")
+	if !s.arrivals.has(one) {
+		s.refuse(w, r, errBusy)
+		return
+	}
+	// The connection ends here too: it can have to make room until the page is sent, and must
+	// not carry another request by then.
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = io.WriteString(w, answerPage(response, state))

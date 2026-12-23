@@ -144,6 +144,9 @@ func (s *source) recall(ctx context.Context) error {
 
 // refresh reads metadata that is missing or older than its lifetime.
 func (s *source) refresh(ctx context.Context) {
+	if err := s.recall(ctx); err != nil && ctx.Err() == nil {
+		s.logger.LogAttrs(ctx, slog.LevelError, "the last name of the provider is unknown", slog.String("provider", config.SAML), slog.String("error", err.Error()))
+	}
 	_ = s.ask(ctx, func(known *metadata) bool {
 		return known == nil || !time.Now().Before(known.read.Add(metadataLifetime))
 	})

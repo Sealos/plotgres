@@ -599,6 +599,14 @@ func TestTheProviderIsDownAtTheStart(t *testing.T) {
 	b.send("PATCH", "/api/users/"+ada, object{"role": "viewer"}).want(http.StatusConflict).wantError("last_administrator")
 	a.session(ada).send("PATCH", "/api/users/"+bob, object{"role": "viewer"}).want(http.StatusOK)
 
+	// If the database does not answer at the start, the name is found later.
+	source := a.saml.provider.source
+	source.issuer.Store(nil)
+	source.refresh(t.Context())
+	if source.issuer.Load() == nil {
+		t.Error("the name of the provider is not looked for again")
+	}
+
 	// The name belongs to the address. Another provider would not let Ada in.
 	configured.MetadataURL += "/other"
 	if a = open(); !warned(a) {

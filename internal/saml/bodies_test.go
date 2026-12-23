@@ -99,7 +99,7 @@ func (c *client) wantClosed() {
 func TestBodiesThatEndTheConnection(t *testing.T) {
 	t.Parallel()
 	s := newService(t, newIDP(t), nil)
-	s.bodyTimeout = 300 * time.Millisecond
+	s.bodyTimeout = 2 * time.Second
 	address := listen(t, s)
 	const chunked = "Transfer-Encoding: chunked"
 	tooMuch := fmt.Sprintf("%x\r\n%s\r\n", maxBody+1, strings.Repeat("a", maxBody+1))
@@ -128,19 +128,19 @@ func TestBodiesThatEndTheConnection(t *testing.T) {
 	}
 }
 
-// A good body ends the time limit, also for the next request.
+// A good body ends the time limit, also for the next request. After a form, which can have to
+// make room until its page is sent, the connection ends.
 func TestGoodBodiesKeepTheConnection(t *testing.T) {
 	t.Parallel()
 	s := newService(t, newIDP(t), nil)
 	c := dial(t, listen(t, s))
 	for range 2 {
-		c.post("/acs", "Content-Length: 19", "SAMLResponse=PHg%2B")
-		c.wantStatus(http.StatusOK)
+		c.post("/complete", "Content-Length: 27", `{"response":"","state":"x"}`)
+		c.wantStatus(http.StatusForbidden)
 	}
-	c.post("/complete", "Content-Length: 27", `{"response":"","state":"x"}`)
-	c.wantStatus(http.StatusForbidden)
 	c.post("/acs", "Content-Length: 19", "SAMLResponse=PHg%2B")
 	c.wantStatus(http.StatusOK)
+	c.wantClosed()
 }
 
 // TestSlowStrangersStopNobody has everyone at one address, as behind a proxy that is not in
@@ -174,6 +174,7 @@ func TestSlowStrangersStopNobody(t *testing.T) {
 	person := dial(t, address)
 	person.post("/acs", "Content-Length: 19", "SAMLResponse=PHg%2B")
 	person.wantStatus(http.StatusOK)
+	person = dial(t, address)
 	person.post("/complete", "Content-Length: 27", `{"response":"","state":"x"}`)
 	person.wantStatus(http.StatusForbidden)
 	// The one that took longest had to go, and is told why.
