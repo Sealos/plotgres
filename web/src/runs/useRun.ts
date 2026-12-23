@@ -22,6 +22,7 @@ export function useRun() {
     async (request: RunRequest, asked: Asked, finish?: (outcome: Outcome) => Answer) => {
       let about = asked;
       let stored: StoredInfo | undefined;
+      let periods: Answer["periods"];
       running.current?.abort();
       const controller = new AbortController();
       running.current = controller;
@@ -29,14 +30,14 @@ export function useRun() {
       const show = (next: Running) => {
         execution = next;
         if (running.current === controller) {
-          setAnswer({ execution, about, stored });
+          setAnswer({ execution, about, stored, periods });
         }
       };
       show(execution);
       const outcome = await run(api, request, controller.signal, {
         onSource: (source) => {
           about = source.question_version === request.questionVersion ? asked : ranFrom(asked, source);
-          stored = source.stored;
+          ({ stored, periods } = source);
           show(execution);
         },
         onState: (waiting) => {
@@ -50,7 +51,7 @@ export function useRun() {
         return undefined;
       }
       running.current = undefined;
-      setAnswer(finish?.(outcome) ?? { execution: outcome, about, stored });
+      setAnswer(finish?.(outcome) ?? { execution: outcome, about, stored, periods });
       return outcome;
     },
     [api],

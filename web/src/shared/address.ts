@@ -5,15 +5,21 @@
  */
 export interface SharedAddress {
   token: string;
-  values: Readonly<Record<string, string>>;
+  /** By the name of the filter. Only the filter says whether there can be several. */
+  values: Readonly<Record<string, readonly string[]>>;
 }
 
 export function readAddress(hash: string): SharedAddress {
   const [token = "", ...rest] = hash.replace(/^#/, "").split("?");
-  return { token, values: Object.fromEntries([...new URLSearchParams(rest.join("?"))].filter(([, value]) => value !== "")) };
+  const query = new URLSearchParams(rest.join("?"));
+  // Several values of one filter are there one after the other.
+  return { token, values: Object.fromEntries([...new Set(query.keys())].flatMap((name) => {
+    const all = query.getAll(name).filter((value) => value !== "");
+    return all.length === 0 ? [] : [[name, all]];
+  })) };
 }
 
 export function writeAddress({ token, values }: SharedAddress): string {
-  const query = new URLSearchParams(Object.entries(values).filter(([, value]) => value !== "")).toString();
+  const query = new URLSearchParams(Object.entries(values).flatMap(([name, value]) => value.map((each) => [name, each]))).toString();
   return `#${token}${query === "" ? "" : `?${query}`}`;
 }

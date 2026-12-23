@@ -131,7 +131,7 @@ func open(ctx context.Context, tx pgx.Tx, user server.User, id string) (body, er
 	if err != nil {
 		return body{}, err
 	}
-	filters, err := showFilters(ctx, tx, id, shown)
+	filters, err := showFilters(ctx, tx, user, id, shown)
 	b := body{Summary: found[0], Filters: filters, Cards: shown}
 	if err == nil && slices.ContainsFunc(shown, func(c cardBody) bool { return c.Status == statusNoAccess }) {
 		b.Ask, err = whomToAsk(ctx, tx)

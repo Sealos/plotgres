@@ -61,6 +61,8 @@ type link struct {
 	CreatedBy named      `json:"created_by"`
 	CreatedAt time.Time  `json:"created_at"`
 	ExpiresAt *time.Time `json:"expires_at"`
+	// ShowLists is whether visitors see the values of the lists of the filters.
+	ShowLists bool `json:"show_lists"`
 	// Works is false if it is too old, or its maker may not share any more. It says nothing
 	// about whether there are public links at all.
 	Works bool `json:"works"`
@@ -77,7 +79,7 @@ const (
 )
 
 const selectLinks = `
-	SELECT l.id::text, d.id::text, d.name, l.card_id::text, u.id::text, u.name, l.created_at, l.expires_at, `
+	SELECT l.id::text, d.id::text, d.name, l.card_id::text, u.id::text, u.name, l.created_at, l.expires_at, l.show_lists, `
 
 func selectLink() string {
 	return selectLinks + access.ValidLink("true") + `,
@@ -88,7 +90,7 @@ func selectLink() string {
 }
 
 func scanLink(row pgx.CollectableRow) (l link, err error) {
-	return l, row.Scan(&l.ID, &l.Dashboard.ID, &l.Dashboard.Name, &l.CardID, &l.CreatedBy.ID, &l.CreatedBy.Name, &l.CreatedAt, &l.ExpiresAt, &l.Works, &l.Stopped)
+	return l, row.Scan(&l.ID, &l.Dashboard.ID, &l.Dashboard.Name, &l.CardID, &l.CreatedBy.ID, &l.CreatedBy.Name, &l.CreatedAt, &l.ExpiresAt, &l.ShowLists, &l.Works, &l.Stopped)
 }
 
 // listAll answers with a page of the links of everybody, the newest first.
@@ -191,6 +193,8 @@ type linkInput struct {
 	CardID *string `json:"card_id"`
 	// ExpiresInDays is nil for a link without an end.
 	ExpiresInDays *int `json:"expires_in_days"`
+	// ShowLists lets visitors see all values of the lists of the filters.
+	ShowLists bool `json:"show_lists"`
 }
 
 func (s *Service) create(w http.ResponseWriter, r *http.Request) {
@@ -269,9 +273,9 @@ func (s *Service) insert(ctx context.Context, tx pgx.Tx, dashboardID string, in 
 	}
 	var id string
 	err = tx.QueryRow(ctx, `
-		INSERT INTO plotgres.share_links (token_hash, dashboard_id, card_id, created_by, expires_at)
-		VALUES ($1, $2, $3, $4, now() + make_interval(days => $5)) RETURNING id::text`,
-		tokenHash, dashboardID, in.CardID, server.CurrentUser(ctx).ID, in.ExpiresInDays).Scan(&id)
+		INSERT INTO plotgres.share_links (token_hash, dashboard_id, card_id, created_by, expires_at, show_lists)
+		VALUES ($1, $2, $3, $4, now() + make_interval(days => $5), $6) RETURNING id::text`,
+		tokenHash, dashboardID, in.CardID, server.CurrentUser(ctx).ID, in.ExpiresInDays, in.ShowLists).Scan(&id)
 	if err != nil {
 		return link{}, err
 	}
@@ -403,6 +407,9 @@ func record(ctx context.Context, tx pgx.Tx, action audit.Action, l link) error {
 	}
 	if l.ExpiresAt != nil {
 		add("expires_at", l.ExpiresAt.UTC().Format(time.RFC3339))
+	}
+	if l.ShowLists {
+		add("share_lists", "true")
 	}
 	if action == audit.ShareLinkRevoked && l.CreatedBy.ID != server.CurrentUser(ctx).ID {
 		add("share_link_maker", l.CreatedBy.Name)

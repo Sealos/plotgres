@@ -3,6 +3,7 @@ import type { Combine } from "../charts/decimal";
 import type { DateStyle, NumberStyle } from "../charts/format";
 import type { ChartType } from "../charts/model";
 import type { SentDefinition } from "../builder/definition";
+import type { Choices } from "../sql/choices";
 import type { ParameterType } from "../sql/parameters";
 import type { Role } from "../shell/navigation";
 
@@ -216,6 +217,8 @@ export interface ConnectionSettings {
   byte_limit_megabytes: number;
   time_zone: string;
   default_access: AccessLevel;
+  /** With which day a week begins. Servers before 0.3.0 leave it out. */
+  first_weekday?: FirstWeekday;
   expose_user_identity: boolean;
   /** Older servers do not know these two. They can still answer during an update. */
   forbid_stored_results?: boolean;
@@ -231,6 +234,8 @@ export interface ConnectionInput extends ConnectionSettings {
 }
 
 /** For administrators only. */
+export type FirstWeekday = "monday" | "saturday" | "sunday";
+
 export interface ConnectionDetails extends ConnectionSummary, ConnectionSettings {
   has_password: boolean;
 }
@@ -259,6 +264,11 @@ export interface Parameter {
   label: string;
   type: ParameterType;
   default_value: string | null;
+  /** Whether it can have several values. Its default is then in default_values. */
+  multiple?: boolean;
+  default_values?: readonly string[];
+  /** The list from which people choose. */
+  choices?: Choices | undefined;
   required: boolean;
 }
 
@@ -421,6 +431,10 @@ export interface Filter {
   label: string;
   type: ParameterType;
   default_value: string | null;
+  multiple?: boolean;
+  default_values?: readonly string[];
+  /** The list from which people choose. */
+  choices?: Choices | undefined;
 }
 
 /** Without those that act only on cards which the user cannot see. */
@@ -512,6 +526,8 @@ export interface HistoryEntry {
   scheduled?: boolean;
   /** Whether a visitor ran it through a public link of the person. */
   public?: boolean;
+  /** Whether it read the values of a list to choose from. */
+  for_list?: boolean;
 }
 
 /** Something that a person did, for administrators only. Names are as they were at that time. */

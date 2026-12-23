@@ -121,6 +121,21 @@ it("tells an editor how many people do not see a card, and who can help", async 
   expect(screen.queryByRole("button", { name: /Give/ })).toBeNull();
 });
 
+it("says whose filters have no list to choose from", async () => {
+  const filter = { type: "text" as const, default_value: null, locked: false };
+  const filters = [{ ...filter, id: "f1", name: "city", label: "City" }, { ...filter, id: "f2", name: "country", label: "", choices: { from: "column" as const, only: true } }];
+  open("/dashboards/d1", "editor", {
+    [`GET ${path}`]: () => Response.json(off),
+    "GET /api/dashboards/d1": () => Response.json({ ...dashboard, filters }),
+    "GET /api/dashboards/d1/audience": () => Response.json({ connections: [
+      { connection: { id: "c1", name: "Shop" }, cards: ["a"], filters: ["f1"], count: 1 }, { connection: { id: "c2", name: "Places" }, cards: [], filters: ["f1", "f2"], count: 2 },
+    ] }),
+  });
+  await share();
+  expect((await screen.findByText("1 person")).parentElement?.textContent).toContain("does not see the data of Shop: By city. They also do not get the values to choose from in City. They can still type a value.");
+  expect(screen.getByText("2 people").parentElement?.textContent).toContain("do not get the values to choose from in City, country, because they come from Places. Where only values of the list are accepted, they have only the default.");
+});
+
 it("says who can allow public links", async () => {
   open("/dashboards/d1", "editor", { [`GET ${path}`]: () => Response.json(off) });
   await share();

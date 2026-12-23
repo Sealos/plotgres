@@ -4,7 +4,7 @@ import type { Question } from "../api/types";
 import { useSession } from "../session/session";
 import { type Execution, nowWaiting, type Waiting } from "../workspace/execution";
 import { type Asked, outdatedBy, ranFrom } from "../runs/answer";
-import { type Outcome, type RunRequest, run, type StoredInfo } from "../runs/run";
+import { type Outcome, type RunRequest, run, type Source, type StoredInfo } from "../runs/run";
 import { sameValues } from "./values";
 
 /**
@@ -38,6 +38,8 @@ export interface CardRun {
   refreshing: boolean;
   /** There if the rows were stored before. */
   stored?: StoredInfo | undefined;
+  /** See Source. */
+  periods?: Source["periods"];
   /** Whether the answer is for other values of the filters than those that are asked for now. */
   outdated?: boolean;
   /** The version of the dashboard that it was for. */
@@ -112,20 +114,21 @@ export function useCardRuns() {
     const asked = askedBy(question, values);
     let about = asked;
     let stored: StoredInfo | undefined;
+    let periods: Source["periods"];
     const execution = await run(api, { path, body }, signal, {
       onSource: (source) => {
         about = ranFrom(asked, source);
-        ({ stored } = source);
+        ({ stored, periods } = source);
       },
       onState,
     });
     if (about.query === asked.query || signal.aborted) {
-      return { execution, about, question, stored };
+      return { execution, about, question, stored, periods };
     }
     const changed: Outcome = { state: "failed", error: { message: "The question of this card was changed just now. Refresh to see its answer." } };
     try {
       const newer = await api.request<Question>(`/api/questions/${question.id}`, { signal });
-      return newer.version === about.query ? { execution, about, question: newer, stored } : { execution: changed, about: askedBy(newer, values), question: newer };
+      return newer.version === about.query ? { execution, about, question: newer, stored, periods } : { execution: changed, about: askedBy(newer, values), question: newer };
     } catch {
       return { execution: changed, about: asked, question };
     }

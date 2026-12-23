@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Sealos/plotgres/internal/catalog"
+	"github.com/Sealos/plotgres/internal/parameters"
 )
 
 // operand is a value in a filter. The SQL that runs has $1 and so on in its place, a
@@ -23,6 +24,11 @@ type operand struct {
 	literal   string
 	// boundCast follows only the bound form, where the literal says its type itself.
 	boundCast string
+	// period says that value, or that of the parameter, is a period of which this is the first day, or
+	// with isEnd the one after the last.
+	period, isEnd bool
+	// several says that the parameter has several values, as one array.
+	several bool
 }
 
 var (
@@ -186,6 +192,12 @@ func (t valueType) fixed(value string) operand {
 // checkParameter also refuses what only a fixed value can do, because the SQL cannot
 // depend on the value of a parameter.
 func (t valueType) checkParameter(p ParameterType, value string) error {
+	if p == ParameterPeriod {
+		if _, valid := parameters.PeriodBounds(value, parameters.Calendar{}); !valid {
+			return errors.New("must be a period, such as last-7-days or 2026-01-01..2026-01-31")
+		}
+		return nil
+	}
 	if err := t.check(value); err != nil {
 		return err
 	}

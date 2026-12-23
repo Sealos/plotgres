@@ -279,6 +279,14 @@ describe("columns", () => {
   });
 });
 
+it("suggests in optional parts and after them as in the rest of the query", () => {
+  const columns = at("select * from orders where id = 1 and |", "column");
+  expect(columns?.length).toBeGreaterThan(0);
+  for (const text of ["[[ and |", "[[ and | = {{x}} ]]", "[[ and id = {{x}} ]] and |"]) {
+    expect(at(`select * from orders where id = 1 ${text}`, "column")).toEqual(columns);
+  }
+});
+
 describe("join conditions", () => {
   it("follow the foreign keys in both directions", () => {
     expect(at("select * from orders o join customers c on |", "join")).toEqual(["c.id = o.customer_id"]);
@@ -357,6 +365,13 @@ it("suggests the declared parameters between braces", () => {
   expect(at("select {{|")).toEqual(["since}}", "status}}"]);
   expect(at("select {{ st|}}")).toEqual(["since}}", "status}}"]);
   expect(suggest("select {{ na|me }}, 1".replace("|", ""), 12, undefined, ["name"])).toMatchObject({ from: 10, to: 17 });
+});
+
+it("suggests both sides of a period", () => {
+  const labels = (text: string, ...parameters: string[]) =>
+    suggest(text.replace("|", ""), text.indexOf("|"), undefined, parameters)?.items.map(({ label }) => label);
+  expect(labels("select {{day.|}}", "day.start", "day.end")).toEqual(["day.start}}", "day.end}}"]);
+  expect(labels("select {{|}}, {{day.start}}")).toEqual(["day.start}}"]);
 });
 
 it("works without a catalog", () => {

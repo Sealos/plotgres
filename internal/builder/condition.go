@@ -2,8 +2,10 @@ package builder
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/Sealos/plotgres/internal/catalog"
+	"github.com/Sealos/plotgres/internal/parameters"
 )
 
 // condition is one filter as SQL: strings, and an operand for every value.
@@ -48,6 +50,22 @@ func filterSQL(expression string, t valueType, f Filter, p ParameterType) []any 
 	}
 	if t.category == catalog.CategoryEnum && t.domain {
 		expression += "::text" // PostgreSQL cannot compare a domain over an enum.
+	}
+	if f.Operator == InPeriod {
+		side := func(isEnd bool) operand {
+			o := operand{parameter: f.Parameter, period: true, isEnd: isEnd}
+			if f.Parameter == "" {
+				o.value = f.Operands[0]
+			}
+			return o
+		}
+		return []any{expression, " >= ", side(false), " AND ", expression, " < ", side(true)}
+	}
+	if f.Parameter != "" && f.Operator == In {
+		return []any{expression, " = ANY (", operand{parameter: f.Parameter, several: true}, ")"}
+	}
+	if f.Parameter != "" && f.Operator == NotIn {
+		return []any{"(", expression, " <> ALL (", operand{parameter: f.Parameter, several: true}, ") OR ", expression, " IS NULL)"}
 	}
 	if t.category == catalog.CategoryTimestamp && f.Operator != Between {
 		if p == ParameterDate || p == "" && isDate(f.Operands[0]) {
@@ -198,4 +216,41 @@ func includesSQL(expression string, t valueType, f Filter) []any {
 		return append(append([]any{"("}, parts...), ") IS NOT TRUE")
 	}
 	return parts
+}
+
+// matchingSQL writes a filter with a Match.
+func matchingSQL(expression string, t valueType, f Filter) []any {
+	text := "format('%s', " + expression + ")" // The same as the text of a result, which a cast is not for every type.
+	if f.Operator == Contains {
+		return matchSQL(text, valueType{category: catalog.CategoryText, name: typeText, nondeterministic: t.nondeterministic}, f)
+	}
+	var alike [][]any
+	texts, fitting := []string{}, []string{}
+	comparable := slices.ContainsFunc(t.operators(), func(o OperatorOption) bool { return o.Operator == Equals })
+	for _, value := range f.Operands {
+		switch {
+		case f.Match == MatchText || !comparable || t.check(value) != nil:
+			texts = append(texts, value)
+		case t.category == catalog.CategoryTimestamp: // A date stands for its whole day.
+			alike = append(alike, filterSQL(expression, t, Filter{Operator: Equals, Operands: []string{value}}, ""))
+		default:
+			fitting = append(fitting, value)
+		}
+	}
+	if len(fitting) > 0 {
+		alike = append(alike, filterSQL(expression, t, Filter{Operator: In, Operands: fitting}, ""))
+	}
+	if len(texts) > 0 {
+		array := parameters.Value(texts).Array()
+		// Byte for byte, whatever the collation of the column is.
+		alike = append(alike, []any{text, ` COLLATE "C" = ANY (`, operand{value: array, literal: quoteLiteral(array), boundCast: "::text[]"}, ")"})
+	}
+	parts := []any{"("}
+	for i, each := range alike {
+		if i > 0 {
+			parts = append(parts, " OR ")
+		}
+		parts = append(parts, each...)
+	}
+	return append(parts, ")")
 }

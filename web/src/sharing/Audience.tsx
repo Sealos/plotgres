@@ -14,6 +14,8 @@ interface Blind {
   connection: Named;
   /** The ids of the cards with its data. */
   cards: readonly string[];
+  /** The ids of the filters whose list comes from it. */
+  filters?: readonly string[];
   count: number;
   /** Only administrators learn who they are, and at most of 100. */
   people?: readonly Named[];
@@ -55,15 +57,29 @@ export function Audience({ dashboard }: { dashboard: Dashboard }) {
     const card = dashboard.cards.find((other) => other.id === id);
     return card === undefined ? "a card" : nameOf(card);
   };
+  /** Such as "do not see the data of Shop: Sales. They do not get the list of City." */
+  const missing = ({ connection, cards, filters = [], count }: Blind) => {
+    const does = count === 1 ? "does" : "do";
+    const lists = dashboard.filters.filter(({ id }) => id !== undefined && filters.includes(id));
+    const named = lists.map(({ name, label }) => (label.trim() === "" ? name : label)).join(", ");
+    const only = lists.some(({ choices }) => choices?.only === true) ? " Where only values of the list are accepted, they have only the default." : " They can still type a value.";
+    if (cards.length === 0) {
+      return ` with an account ${does} not get the values to choose from in ${named}, because they come from ${connection.name}.${only}`;
+    }
+    const names = cards.slice(0, 3).map(titleOf).join(", ") + (cards.length > 3 ? ` and ${String(cards.length - 3)} more` : "");
+    return ` with an account ${does} not see the data of ${connection.name}: ${names}.${lists.length === 0 ? "" : ` They also do not get the values to choose from in ${named}.${only}`}`;
+  };
   return (
     <>
       <ul className={styles.audience} aria-label="Who does not see all cards">
-        {data.connections.map(({ connection, cards, count, people = [] }) => (
+        {data.connections.map((blind) => {
+          const { connection, count, people = [] } = blind;
+          return (
           <li key={connection.id}>
             <p>
               <Icon name="warning" size={14} />
               <span>
-                <strong>{count === 1 ? "1 person" : `${count.toLocaleString("en")} people`}</strong>{` with an account ${count === 1 ? "does" : "do"} not see the data of ${connection.name}: ${cards.slice(0, 3).map(titleOf).join(", ")}${cards.length > 3 ? ` and ${String(cards.length - 3)} more` : ""}.`}
+                <strong>{count === 1 ? "1 person" : `${count.toLocaleString("en")} people`}</strong>{missing(blind)}
                 {user.role !== "administrator" && " An administrator can give them access."}
               </span>
             </p>
@@ -84,7 +100,8 @@ export function Audience({ dashboard }: { dashboard: Dashboard }) {
             )}
             {people.length > 0 && <p className={styles.muted}>They can then open every question on {connection.name} that is not private. <Link to={`/connections/${connection.id}/access`}>See all access</Link></p>}
           </li>
-        ))}
+          );
+        })}
       </ul>
       <Dialog
         open={asking !== undefined}

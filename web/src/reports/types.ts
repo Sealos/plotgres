@@ -1,4 +1,5 @@
 import type { Named, ScheduleOwner, SchedulePause, ScheduleTimes } from "../api/types";
+import type { SentValue } from "../sql/several";
 import type { Destination, SentMessage } from "../recipients/recipients";
 
 /** What somebody chooses for a report. */
@@ -6,7 +7,7 @@ export interface ReportInput {
   name: string;
   schedule: ScheduleTimes;
   /** The values by the names of the filters. The others have their defaults. */
-  filters: Readonly<Record<string, string>>;
+  filters: Readonly<Record<string, SentValue>>;
   include_files: boolean;
   destinations: readonly Destination[];
 }

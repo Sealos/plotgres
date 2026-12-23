@@ -38,10 +38,10 @@ func (s *Service) jobFor(r *http.Request, a Ask) (j job, err error) {
 	case a.ConnectionID != "":
 		return s.written(r, a.ConnectionID, a.SQL, a.Parameters, a.Values)
 	case a.CardID != "":
-		j, _, err = s.saved(r, cardWith(r, a.DashboardID, a.CardID, nil, a.Filters))
+		j, _, err = s.saved(r, s.cardWith(r, Card{DashboardID: a.DashboardID, ID: a.CardID, Filters: a.Filters}, nil), true)
 		j.dashboardID = a.DashboardID
 	default:
-		j, _, err = s.saved(r, questionWith(a.QuestionID, a.Values))
+		j, _, err = s.saved(r, questionWith(a.QuestionID, a.Values), true)
 	}
 	j.acceptStored = a.Stored
 	return j, err
@@ -110,11 +110,13 @@ func (o *document) start(columns []query.Column) error {
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Accel-Buffering", "no")
 	head := struct {
-		ExecutionID     *string      `json:"execution_id"`
-		QuestionVersion *int         `json:"question_version"`
-		StoredAt        *time.Time   `json:"stored_at"`
-		Columns         []columnBody `json:"columns"`
-	}{Columns: make([]columnBody, len(columns))}
+		ExecutionID     *string    `json:"execution_id"`
+		QuestionVersion *int       `json:"question_version"`
+		StoredAt        *time.Time `json:"stored_at"`
+		// Periods are the days that the words mean, by the name of the parameter.
+		Periods map[string]parameters.Bounds `json:"periods,omitempty"`
+		Columns []columnBody                 `json:"columns"`
+	}{Periods: o.job.periods, Columns: make([]columnBody, len(columns))}
 	if o.executionID != "" {
 		head.ExecutionID = &o.executionID
 	}
@@ -198,6 +200,8 @@ type Collected struct {
 	Rows   [][]*string
 	// CutRows is whether there are more rows, and CutValues whether some value is only its beginning.
 	CutRows, CutValues bool
+	// Periods are the days that the periods among the values mean, by the name of the parameter.
+	Periods map[string]parameters.Bounds
 
 	limits CollectLimits
 	bytes  int
@@ -234,7 +238,7 @@ func (s *Service) Collect(r *http.Request, a Ask, limits CollectLimits) (*Collec
 	}
 	j.collected, j.deadline = true, deadline
 	j.source = nil // It is only a part, so it must not replace what is stored for everybody.
-	c := &Collected{limits: limits, Rows: [][]*string{}}
+	c := &Collected{limits: limits, Rows: [][]*string{}, Periods: j.periods}
 	s.run(nil, r, j, &batches{}, c)
 	if err := r.Context().Err(); err != nil {
 		return nil, err

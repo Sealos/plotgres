@@ -1,11 +1,16 @@
 import { DeclarationFields } from "../editor/Parameters";
+import { ListSettings } from "../lists/ListSettings";
+import { listsOfDraft } from "../lists/load";
+import { useSession } from "../session/session";
 import type { TypeCategory } from "../sql/catalog";
+import { type Choices, type ChoiceSource, sourceFor } from "../sql/choices";
 import { labelOf, type ParameterDeclaration } from "../sql/parameters";
+import { readList, writeList } from "../sql/several";
 import { Checkbox, Select } from "../ui";
 import styles from "./BuilderPanel.module.css";
 import { type OperatorOption, optionsOf, parameterTypes } from "./choices";
 import { useBuilding } from "./context";
-import { changeFilter, type Field, type Filter, isUnfinished, missingIn, newFilter, type Operator, parameterName } from "./definition";
+import { changeFilter, type Field, type Filter, isUnfinished, missingIn, newFilter, type Operator, parameterName, usesOf } from "./definition";
 import { columnGroups, fieldOf } from "./fields";
 import { FieldSettings } from "./FieldSettings";
 import { Item, Section } from "./Item";
@@ -15,8 +20,8 @@ import { fieldName, filterName, filterValue, keyName, operatorName } from "./wor
 const firstOperators: Partial<Record<TypeCategory, Operator>> = {
   text: "contains",
   enum: "in",
-  date: "greater_or_equal",
-  timestamp: "greater_or_equal",
+  date: "in_period",
+  timestamp: "in_period",
 };
 
 /** What is asked first about a type, if the server offers it. */
@@ -25,8 +30,11 @@ function firstOperator(category: TypeCategory, options: readonly OperatorOption[
   return options.find(({ operator }) => operator === wanted)?.operator ?? options[0]?.operator ?? "is_not_empty";
 }
 
-/** The operands that another operator can keep. */
-function keepOperands(operands: readonly string[], count: OperatorOption["operands"]): readonly string[] {
+/** The operands that another operator can keep. A period is no day, and a day no period. */
+function keepOperands({ operator, operands }: Filter, { operator: next, operands: count }: OperatorOption): readonly string[] {
+  if ((operator === "in_period") !== (next === "in_period")) {
+    return [];
+  }
   return operands.slice(0, { none: 0, one: 1, two: 2, many: Infinity }[count]);
 }
 
@@ -81,6 +89,12 @@ function FilterItem({ filter, index }: { filter: Filter; index: number }) {
       change({ ...changes, operator: firstOperator(tables.category(next), possible), operands: [], parameter: "" });
     }
   };
+  /** Whether another condition takes the same parameter. */
+  const keepsParameter = (next: OperatorOption) => {
+    const known = declarations.find(({ name }) => name === filter.parameter);
+    return known !== undefined && (known.multiple === true) === (next.several === true) && parameterTypes(next, tables.column(filter)?.type ?? "").includes(known.type);
+  };
+  const source = useColumnValues(filter, category);
   const isWaiting = isUnfinished(filter);
   const isNullable = tables.column(filter)?.nullable === true;
   return (
@@ -111,11 +125,14 @@ function FilterItem({ filter, index }: { filter: Filter; index: number }) {
           onChange={(event) => {
             const next = operators.find(({ operator }) => operator === event.target.value);
             if (next !== undefined) {
-              const takesParameter = next.operands === "one";
+              const keeps = keepsParameter(next);
+              // A parameter that does not fit leaves its default behind, so that the filter still does something.
+              const { defaultValue, multiple } = declarations.find(({ name }) => name === filter.parameter) ?? { defaultValue: null };
+              const fixed = defaultValue === null ? [] : multiple === true ? readList(defaultValue) : [defaultValue];
               change({
                 operator: next.operator,
-                operands: keepOperands(filter.operands, next.operands),
-                parameter: takesParameter ? filter.parameter : "",
+                operands: keeps ? [] : keepOperands(filter.parameter === "" ? filter : { ...filter, operands: fixed }, next),
+                parameter: keeps ? filter.parameter : "",
               });
             }
           }}
@@ -127,28 +144,48 @@ function FilterItem({ filter, index }: { filter: Filter; index: number }) {
           category={tables.element(filter)}
           exactTime={category === "range"}
           values={tables.values(filter)}
+          isPeriod={filter.operator === "in_period"}
+          source={source}
           count={option.operands}
           operands={filter.operands}
           onChange={(operands) => { change({ operands }); }}
         />
       )}
-      {option?.operands === "one" && <ParameterSettings filter={filter} option={option} change={change} />}
+      {(option?.parameter_types ?? []).length > 0 && option !== undefined && <ParameterSettings filter={filter} option={option} change={change} />}
     </Item>
   );
+}
+
+/** Types with values that people know by their look, so that a list of them helps. The values of an enum are known already. */
+const listed = new Set<TypeCategory>(["text", "number", "uuid"]);
+/** The conditions that need a whole value. The others look for a part of one, or for more and less. */
+const comparesWhole = new Set<Operator>(["equals", "not_equals", "in", "not_in"]);
+
+/** The values that a column has now, for its own filter. */
+function useColumnValues(filter: Filter, category: TypeCategory): ChoiceSource | undefined {
+  const { api } = useSession();
+  const { connectionId, definition } = useBuilding();
+  const use = usesOf(definition).find(({ alias }) => alias === filter.alias);
+  if (use === undefined || filter.json_type !== "" || !listed.has(category) || !comparesWhole.has(filter.operator)) {
+    return undefined;
+  }
+  const choices: Choices = { from: "column", schema: use.schema, table: use.table, value_column: filter.column };
+  const parameter = { name: "value", label: "", type: "text" as const, defaultValue: null, required: false, choices };
+  return sourceFor(parameter, [], {}, listsOfDraft(api, connectionId, [{ name: "value", label: "", type: "text", default_value: null, required: false, choices }]));
 }
 
 const newParameter = "\0new";
 
 /** Lets whoever looks at the question give the value. */
 function ParameterSettings({ filter, option, change }: { filter: Filter; option: OperatorOption; change: (changes: Partial<Filter>) => void }) {
-  const { declarations, onDeclarationsChange, tables, definition } = useBuilding();
+  const { connectionId, declarations, onDeclarationsChange, tables, definition } = useBuilding();
   const types = parameterTypes(option, tables.column(filter)?.type ?? "");
   const [type] = types;
   if (type === undefined) {
     return null;
   }
   const used = new Set(definition.filters.map(({ parameter }) => parameter));
-  const others = declarations.filter((declaration) => used.has(declaration.name) && types.includes(declaration.type));
+  const others = declarations.filter((declaration) => used.has(declaration.name) && types.includes(declaration.type) && (declaration.multiple === true) === (option.several === true));
   const declaration = declarations.find(({ name }) => name === filter.parameter);
   const declare = (changed: ParameterDeclaration) => {
     onDeclarationsChange(declarations.map((known) => (known.name === changed.name ? changed : known)));
@@ -156,11 +193,11 @@ function ParameterSettings({ filter, option, change }: { filter: Filter; option:
   const add = () => {
     const name = parameterName(filter.json_path.at(-1) ?? filter.column, new Set(declarations.map((known) => known.name)));
     // The value so far is the default, so the answer stays the same.
-    const [value = ""] = filter.operands;
+    const value = option.several === true ? writeList(filter.operands) : (filter.operands[0] ?? "");
     const fitting = /[T ]\d/.test(value) && types.includes("timestamp") ? "timestamp" : type;
     onDeclarationsChange([
       ...declarations,
-      { name, label: keyName(filter.json_path.at(-1) ?? filter.column), type: fitting, defaultValue: value === "" ? null : value, required: false },
+      { name, label: keyName(filter.json_path.at(-1) ?? filter.column), type: fitting, defaultValue: value === "" ? null : value, required: false, ...(option.several === true ? { multiple: true } : {}) },
     ]);
     change({ parameter: name, operands: [] });
   };
@@ -175,7 +212,7 @@ function ParameterSettings({ filter, option, change }: { filter: Filter; option:
             add();
           } else {
             const value = declaration?.defaultValue ?? "";
-            change({ parameter: "", operands: value === "" ? [] : [value] });
+            change({ parameter: "", operands: option.several === true ? readList(value) : value === "" ? [] : [value] });
           }
         }}
       />
@@ -200,7 +237,16 @@ function ParameterSettings({ filter, option, change }: { filter: Filter; option:
             />
           )}
           {declaration !== undefined && (
-            <DeclarationFields parameter={declaration} types={types} withoutValue="Without a value, this filter is left out." onChange={declare} />
+            <DeclarationFields parameter={declaration} types={types} maySeveral={false} withoutValue="Without a value, this filter is left out." onChange={declare}
+              list={(
+                <ListSettings
+                  parameter={declaration}
+                  others={declarations.filter(({ name }) => used.has(name) && name !== declaration.name)}
+                  connectionId={connectionId}
+                  onChange={(choices) => { declare({ ...declaration, choices }); }}
+                />
+              )}
+            />
           )}
         </div>
       )}

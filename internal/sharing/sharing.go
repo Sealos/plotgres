@@ -29,6 +29,8 @@ import (
 // Runner runs a card for a visitor. It is the Service of the package runs.
 type Runner interface {
 	RunForVisitor(w http.ResponseWriter, r *http.Request, visit runs.Visit)
+	// ListForVisitor does the same for the values that a filter offers.
+	ListForVisitor(w http.ResponseWriter, r *http.Request, visited runs.VisitedList)
 }
 
 // Service manages public links and answers their visitors.
@@ -84,6 +86,7 @@ func (s *Service) Routes() []server.Route {
 
 		{Method: http.MethodGet, Path: "/api/public/dashboard", Access: server.PublicLink, Handler: s.forVisitor(s.show)},
 		{Method: http.MethodPost, Path: "/api/public/cards/{key}/run", Access: server.PublicLink, Handler: s.forVisitor(s.run)},
+		{Method: http.MethodPost, Path: "/api/public/filters/{name}/choices", Access: server.PublicLink, Handler: s.forVisitor(s.list)},
 	}
 }
 

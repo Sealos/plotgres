@@ -8,7 +8,7 @@ import { clearDrafts } from "../session/drafts";
 import { columnsLine, lastLine, ndjson, sourceLine, testQuestion } from "../test/api";
 import { type Handler, serve } from "../test/server";
 import { rebase, rebaseFilters, sharedName, toDashboardInput, toEdited } from "./cards";
-import { givenTo, outdatedCards, putFilter, removeFilter, suggestFilter, targetsOn, toFields, valuesFor, valuesIn, withValuesIn } from "./filters";
+import { givenTo, listFrom, outdatedCards, putFilter, removeFilter, suggestFilter, targetsOn, toFields, valuesFor, valuesIn, withValuesIn } from "./filters";
 
 const parameter = (name: string, changes: Partial<Parameter> = {}): Parameter => ({ name, label: "", type: "text", default_value: null, required: false, ...changes });
 const filter = (name: string, changes: Partial<DashboardFilter> = {}): DashboardFilter => ({ id: `f-${name}`, name, label: "", type: "text", default_value: null, locked: false, ...changes });
@@ -36,7 +36,21 @@ describe("filters", () => {
     const address = new URLSearchParams("city=Rome&other=1&since=");
     expect(valuesIn(address, filters)).toEqual({ city: "Rome" });
     expect(withValuesIn(address, filters, { since: "2026-01-31", city: "" }).toString()).toBe("other=1&since=2026-01-31");
-    expect(valuesFor([{ parameter: "x", filter: "city" }], { city: "Rome", since: "2026-01-31" })).toEqual({ city: "Rome" });
+    expect(valuesFor([{ parameter: "x", filter: "city" }], { city: "Rome", since: "2026-01-31" }, filters)).toEqual({ city: "Rome" });
+  });
+
+  it("can have several values, which the address has one after the other", () => {
+    const several = [filter("city", { multiple: true, default_values: ["Oslo", "Bern"] })];
+    const values = valuesIn(new URLSearchParams("city=Rome&x=1&city=&city=a%2Cb&city=Rome"), several);
+    expect(values).toEqual({ city: '["Rome","a,b"]' });
+    expect(withValuesIn(new URLSearchParams("city=Rome&x=1"), several, values).toString()).toBe("x=1&city=Rome&city=a%2Cb");
+    expect(withValuesIn(new URLSearchParams("city=Rome&x=1&city=Oslo"), several, { city: '["Bern"]' }).toString()).toBe("city=Bern&x=1");
+    expect(valuesFor([{ parameter: "x", filter: "city" }], values, several)).toEqual({ city: ["Rome", "a,b"] });
+    expect(givenTo([{ parameter: "x", filter: "city" }], {}, several)).toEqual({ x: '["Oslo","Bern"]' });
+    const taking = card("Several", 0, [parameter("city", { multiple: true })], [{ parameter: "city", filter: "city" }]);
+    expect(toFields(several, [taking])).toEqual([{ name: "city", label: "", type: "text", defaultValue: '["Oslo","Bern"]', required: false, multiple: true }]);
+    expect(outdatedCards(filter("city", { multiple: true }), [toEdited(orders)])).toEqual(["Orders"]);
+    expect(outdatedCards(filter("city"), [toEdited(taking)])).toEqual([]);
   });
 
   it("count as other values if only the default changes", () => {
@@ -54,6 +68,21 @@ describe("filters", () => {
     expect(targetsOn(mapped).map((target) => target.filter)).toEqual(["city", "city", undefined]);
     // The next one is about what is left.
     expect(suggestFilter(next, mapped).filter).toMatchObject({ name: "size", type: "integer" });
+  });
+
+  it("start with the list of their parameter, which knows its connection and the other filters", () => {
+    const choices = { from: "column" as const, schema: "public", table: "places", value_column: "city", depends_on: [{ on: "land", target: "country" }, { on: "size", target: "size" }] };
+    const question = testQuestion({ parameters: [parameter("city", { choices }), parameter("land"), parameter("size"), parameter("hidden", { choices: { from: "", hidden: true } })] });
+    expect(listFrom(question, "city", [{ parameter: "land", filter: "country" }])).toEqual({ ...choices, connection_id: question.connection.id, depends_on: [{ on: "country", target: "country" }] });
+    expect(listFrom(question, "hidden")).toBeUndefined();
+    expect(listFrom(question, "land")).toBeUndefined();
+  });
+
+  it("follow the other filters that their lists depend on", () => {
+    const city = filter("city", { choices: { from: "question", question_id: "q", depends_on: [{ on: "since", target: "day" }] } });
+    const state = { filters: [city, filter("since", { type: "date" })], cards: [] };
+    expect(putFilter(state, filter("start", { type: "date" }), new Set(), "since").filters[0]?.choices?.depends_on).toEqual([{ on: "start", target: "day" }]);
+    expect(removeFilter(state, "since").filters[0]?.choices?.depends_on).toEqual([]);
   });
 
   it("take their mappings with them when they are renamed or removed, and touch no other card", () => {
@@ -168,11 +197,35 @@ describe("the filters of an open dashboard", () => {
     await waitFor(() => { expect(router.state.location.search).toBe(""); });
     expect(field(/^City/)).toBe("");
     type(/^City/, "Oslo");
-    press("Apply");
+    fireEvent.blur(screen.getByLabelText(/^City/));
     expect(await screen.findByText("Enter a value.")).toBeDefined();
     await settled();
     expect(router.state.location.search).toBe("");
     expect(sent(ordersRun).at(-1)).toEqual({ version: 1, filters: {} });
+  });
+
+  it("count at once if they are chosen, and say which days a period means", async () => {
+    const asked = { ...orders, question: testQuestion({ parameters: [parameter("p", { type: "period" })] }), mappings: [{ parameter: "p", filter: "period" }] };
+    const { dashboard, router, routes, sent } = start("/dashboards/d1?period=last-month");
+    routes["GET /api/dashboards/d1"] = () => Response.json({ ...dashboard, filters: [filter("period", { label: "Period", type: "period" })], cards: [asked] });
+    routes[ordersRun] = () => ndjson([{ ...sourceLine(3), periods: { p: { start: "2025-12-01", end: "2026-01-01" } } }, columnsLine(["n", "text"]), ["1"], lastLine]);
+    expect(await screen.findByText("1 Dec 2025 to 31 Dec 2025")).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Period: Last month" }));
+    press("Yesterday");
+    await waitFor(() => { expect(sent(ordersRun).at(-1)).toEqual({ version: 1, filters: { period: "yesterday" } }); });
+    expect(router.state.location.search).toBe("?period=yesterday");
+  });
+
+  it("wait for a button once a card took long", async () => {
+    const slow = () => ndjson([sourceLine(3), columnsLine(["n", "text"]), ["1"], { ...lastLine, duration_ms: 6000 }]);
+    const { sent } = start("/dashboards/d1?since=2026-01-31", { [placesRun]: slow });
+    await screen.findByRole("button", { name: "Apply" });
+    type(/^City/, "Oslo");
+    fireEvent.blur(screen.getByLabelText(/^City/));
+    await settled();
+    expect(sent(ordersRun)).toHaveLength(1);
+    press("Apply");
+    await waitFor(() => { expect(sent(ordersRun)).toHaveLength(2); });
   });
 
   it("mark rows of earlier values until the new ones are there", async () => {
@@ -184,7 +237,7 @@ describe("the filters of an open dashboard", () => {
     let answer: (response: Response) => void = () => undefined;
     routes[ordersRun] = () => new Promise((resolve) => { answer = resolve; });
     type(/^City/, "Oslo");
-    press("Apply");
+    fireEvent.blur(screen.getByLabelText(/^City/));
     await waitFor(() => { expect(isMarked()).toBe(true); });
     answer(rows());
     await waitFor(() => { expect(isMarked()).toBe(false); });
@@ -228,7 +281,7 @@ describe("the filters of an open dashboard", () => {
     await screen.findByRole("form", { name: "Filters" });
     expect(field(/^At/)).toBe("2026-01-31T09:30+02:00");
     type(/^City/, "Oslo");
-    press("Apply");
+    fireEvent.blur(screen.getByLabelText(/^City/));
     await waitFor(() => { expect(sent(ordersRun).at(-1)).toEqual({ version: 1, filters: { at: "2026-01-31T09:30+02:00", city: "Oslo" } }); });
   });
 

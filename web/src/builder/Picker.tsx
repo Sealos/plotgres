@@ -1,4 +1,4 @@
-import { type CSSProperties, type KeyboardEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type KeyboardEvent, type ReactNode, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react";
 
 import { matches } from "../app/search";
 import { PublicMark } from "../schema/PublicMark";
@@ -32,7 +32,7 @@ interface OptionListProps {
   onChoose: (key: string) => void;
   /** With it, several can be chosen, and choosing one again takes it away. */
   selected?: ReadonlySet<string> | undefined;
-  /** What to say if there is nothing to choose from. */
+  /** What to say if there is nothing to choose from, also while it is loaded. */
   empty: string;
   /** Moves the focus to the search when it appears. */
   autoFocus?: boolean;
@@ -79,6 +79,20 @@ export function OptionList({ label, groups, onChoose, selected, empty, autoFocus
   const moved = options.findIndex(({ key }) => key === activeKey);
   const activeIndex = moved < 0 ? best : moved;
   const active = options[activeIndex];
+  const isEmpty = groups.every((group) => group.options.length === 0);
+  /** Whether Enter was pressed on a search before there was anything to search. */
+  const waits = useRef(false);
+  const chooseActive = useEffectEvent(() => {
+    if (active !== undefined) {
+      onChoose(active.key);
+    }
+  });
+  useEffect(() => {
+    if (waits.current && !isEmpty) {
+      waits.current = false;
+      chooseActive();
+    }
+  }, [isEmpty]);
   const optionId = (key: string) => `${id}-${encodeURIComponent(key)}`;
 
   // The best one can be further down, in another group.
@@ -109,6 +123,7 @@ export function OptionList({ label, groups, onChoose, selected, empty, autoFocus
       if (active !== undefined) {
         onChoose(active.key);
       }
+      waits.current = isEmpty && query.trim() !== "";
     } else {
       return;
     }
@@ -135,13 +150,14 @@ export function OptionList({ label, groups, onChoose, selected, empty, autoFocus
           onChange={(event) => {
             setQuery(event.target.value);
             setActiveKey(undefined);
+            waits.current = false;
             list.current?.scrollTo({ top: 0 });
           }}
           onKeyDown={onKeyDown}
         />
       </label>
       {options.length === 0 && (
-        <p role="status" className={styles.note}>{query.trim() === "" ? empty : `Nothing has “${query.trim()}” in its name.`}</p>
+        <p role="status" className={styles.note}>{isEmpty || query.trim() === "" ? empty : `Nothing has “${query.trim()}” in its name.`}</p>
       )}
       <div
         ref={list}

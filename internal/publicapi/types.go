@@ -49,13 +49,27 @@ type questionList struct {
 type parameter struct {
 	Name         string          `json:"name" doc:"What {{name}} in the SQL and the values of a run call it."`
 	Label        string          `json:"label"`
-	Type         parameters.Type `json:"type"`
+	Type         parameters.Type `json:"type" doc:"A period has the two places {{name.start}} and {{name.end}} in the SQL. Its value is a word such as last-7-days, or days such as 2026-01-01..2026-01-31."`
 	DefaultValue *string         `json:"default_value"`
 	Required     bool            `json:"required"`
+	severalValues
+}
+
+// severalValues is what a parameter and a filter have since they can take more than one value. It is left out where
+// it says nothing, so that programs which do not know of it can send back what they read.
+type severalValues struct {
+	Multiple      bool     `json:"multiple,omitempty" doc:"Whether it can have several values at once, as a list of texts. The SQL then says = ANY({{name}})."`
+	DefaultValues []string `json:"default_values,omitempty" doc:"The default if there can be several values, in the place of default_value."`
+	OnlyListed    bool     `json:"only_listed,omitempty" doc:"Whether it takes only the values of its list. Any other one is refused with value_not_listed. Lists are made in the app, so what is sent here changes nothing."`
+}
+
+func severalOf(multiple bool, defaults []string, list *parameters.Choices) severalValues {
+	return severalValues{multiple, defaults, list != nil && list.Only}
 }
 
 func (p parameter) internal() parameters.Parameter {
-	return parameters.Parameter{Name: p.Name, Label: p.Label, Type: p.Type, DefaultValue: p.DefaultValue, Required: p.Required}
+	return parameters.Parameter{Name: p.Name, Label: p.Label, Type: p.Type, DefaultValue: p.DefaultValue, Required: p.Required,
+		Multiple: p.Multiple, DefaultValues: p.DefaultValues}
 }
 
 func internalParameters(given []parameter) []parameters.Parameter {
@@ -79,7 +93,7 @@ func questionOf(q questions.Question) question {
 		Version:      q.Version, SQL: q.SQL, Parameters: []parameter{},
 	}
 	for _, p := range q.Parameters {
-		body.Parameters = append(body.Parameters, parameter{p.Name, p.Label, p.Type, p.DefaultValue, p.Required})
+		body.Parameters = append(body.Parameters, parameter{p.Name, p.Label, p.Type, p.DefaultValue, p.Required, severalOf(p.Multiple, p.DefaultValues, p.Choices)})
 	}
 	return body
 }
@@ -100,7 +114,7 @@ type questionChange struct {
 	Description *string      `json:"description,omitempty"`
 	Tags        *[]string    `json:"tags,omitempty"`
 	SQL         *string      `json:"sql,omitempty" doc:"Only for a question of the kind sql. Needs the scope sql:run too."`
-	Parameters  *[]parameter `json:"parameters,omitempty" doc:"All of them. Needs the scope sql:run too."`
+	Parameters  *[]parameter `json:"parameters,omitempty" doc:"All of them. One that keeps its name keeps its list of values, which only the app can change. Needs the scope sql:run too."`
 }
 
 type dashboardItem struct {
@@ -121,6 +135,7 @@ type filter struct {
 	Label        string          `json:"label"`
 	Type         parameters.Type `json:"type"`
 	DefaultValue *string         `json:"default_value"`
+	severalValues
 }
 
 type card struct {
@@ -147,7 +162,7 @@ func dashboardItemOf(d dashboards.Summary) dashboardItem {
 func dashboardOf(d dashboards.View) dashboard {
 	body := dashboard{dashboardItem: dashboardItemOf(d.Summary), Version: d.Version, Filters: []filter{}, Cards: []card{}}
 	for _, f := range d.Filters {
-		body.Filters = append(body.Filters, filter{f.Name, f.Label, f.Type, f.DefaultValue})
+		body.Filters = append(body.Filters, filter{f.Name, f.Label, f.Type, f.DefaultValue, severalOf(f.Multiple, f.DefaultValues, f.Choices)})
 	}
 	for _, c := range d.Cards {
 		shown := card{ID: c.ID, Kind: c.Kind, Status: c.Status, Title: c.Title, Filters: append([]string{}, c.Filters...)}
@@ -170,19 +185,19 @@ type dashboardChange struct {
 }
 
 type questionRun struct {
-	Values map[string]*string `json:"values,omitempty" doc:"Values of parameters by name, as text. One that is absent has its default, and null is NULL."`
-	Stored bool               `json:"stored,omitempty" doc:"Accept the stored result of a question with a schedule, if there is one for these values."`
+	Values parameters.Values `json:"values,omitempty" doc:"Values of parameters by name, as text. One that is absent has its default, and null is NULL. One with multiple can have a list of texts."`
+	Stored bool              `json:"stored,omitempty" doc:"Accept the stored result of a question with a schedule, if there is one for these values."`
 }
 
 type cardRun struct {
-	Filters map[string]string `json:"filters,omitempty" doc:"Values of filters by name, as text. One that is absent has its default."`
-	Stored  bool              `json:"stored,omitempty" doc:"Accept the stored result of a question with a schedule, if there is one for these values."`
+	Filters dashboards.FilterValues `json:"filters,omitempty" doc:"Values of filters by name, as text. One that is absent, null or empty has its default. One with multiple can have a list of texts."`
+	Stored  bool                    `json:"stored,omitempty" doc:"Accept the stored result of a question with a schedule, if there is one for these values."`
 }
 
 type sqlRun struct {
-	SQL        string             `json:"sql"`
-	Parameters []parameter        `json:"parameters,omitempty" doc:"Declares each {{name}} in the SQL."`
-	Values     map[string]*string `json:"values,omitempty" doc:"Values of parameters by name, as text. One that is absent has its default, and null is NULL."`
+	SQL        string            `json:"sql"`
+	Parameters []parameter       `json:"parameters,omitempty" doc:"Declares each {{name}} in the SQL."`
+	Values     parameters.Values `json:"values,omitempty" doc:"Values of parameters by name, as text. One that is absent has its default, and null is NULL. One with multiple can have a list of texts."`
 }
 
 type column struct {
@@ -190,17 +205,23 @@ type column struct {
 	Type string `json:"type" doc:"The type as PostgreSQL names it."`
 }
 
+type period struct {
+	Start string `json:"start" doc:"The first day, or -infinity."`
+	End   string `json:"end" doc:"The day after the last one, or infinity."`
+}
+
 // result is what runs.Service.AnswerJSON writes. TestResultFitsItsDescription compares them.
 type result struct {
-	ExecutionID      *string     `json:"execution_id" doc:"Null for a stored result."`
-	QuestionVersion  *int        `json:"question_version" doc:"The version of the question that ran. Null for SQL that is not saved."`
-	StoredAt         *time.Time  `json:"stored_at" doc:"When a stored result was made, or null if the query ran now."`
-	Columns          []column    `json:"columns"`
-	Rows             [][]*string `json:"rows" doc:"Each value is the text of PostgreSQL, or null, so that nothing is lost."`
-	RowCount         int64       `json:"row_count"`
-	Truncated        bool        `json:"truncated" doc:"Whether rows are missing at the end, because of a limit of the connection."`
-	TruncationReason *string     `json:"truncation_reason" enum:"row_limit,byte_limit,row_too_large"`
-	DurationMS       float64     `json:"duration_ms"`
+	ExecutionID      *string           `json:"execution_id" doc:"Null for a stored result."`
+	QuestionVersion  *int              `json:"question_version" doc:"The version of the question that ran. Null for SQL that is not saved."`
+	StoredAt         *time.Time        `json:"stored_at" doc:"When a stored result was made, or null if the query ran now."`
+	Periods          map[string]period `json:"periods,omitempty" doc:"The days that the periods among the values mean, by the name of the parameter. It is left out if there are none."`
+	Columns          []column          `json:"columns"`
+	Rows             [][]*string       `json:"rows" doc:"Each value is the text of PostgreSQL, or null, so that nothing is lost."`
+	RowCount         int64             `json:"row_count"`
+	Truncated        bool              `json:"truncated" doc:"Whether rows are missing at the end, because of a limit of the connection."`
+	TruncationReason *string           `json:"truncation_reason" enum:"row_limit,byte_limit,row_too_large"`
+	DurationMS       float64           `json:"duration_ms"`
 }
 
 type executionList struct {
@@ -281,5 +302,5 @@ var enums = map[reflect.Type][]string{
 	reflect.TypeFor[catalog.Kind](): {string(catalog.KindTable), string(catalog.KindPartitionedTable), string(catalog.KindView),
 		string(catalog.KindMaterializedView), string(catalog.KindForeignTable)},
 	reflect.TypeFor[parameters.Type](): {string(parameters.Text), string(parameters.Integer), string(parameters.Number), string(parameters.Boolean),
-		string(parameters.Date), string(parameters.Timestamp), string(parameters.UUID)},
+		string(parameters.Date), string(parameters.Timestamp), string(parameters.UUID), string(parameters.Period)},
 }

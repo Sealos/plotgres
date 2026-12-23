@@ -22,6 +22,7 @@ import (
 
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/builder"
+	"github.com/Sealos/plotgres/internal/calendar"
 	"github.com/Sealos/plotgres/internal/connections"
 	"github.com/Sealos/plotgres/internal/dashboards"
 	"github.com/Sealos/plotgres/internal/parameters"
@@ -45,10 +46,12 @@ type Service struct {
 	queries     *query.Manager
 	recheck     access.Recheck
 	compiler    *questions.Compiler
+	calendars   *calendar.Source
 	history     *history
 	results     *results.Service
 	flights     *flights
 	answers     *answers
+	lists       *listCache
 	export      ExportLimits
 	// CollectTimeout is how long Collect can take, also while a query waits for its place. Clients of the MCP
 	// server give up at about that time, and nothing tells them that it goes on. It is a minute, and tests change
@@ -59,8 +62,8 @@ type Service struct {
 // New returns a Service that must be closed before queries and db. historyRows is the same as for
 // Retention.
 func New(db *pgxpool.Pool, logger *slog.Logger, connections *connections.Service, queries *query.Manager,
-	recheck access.Recheck, compiler *questions.Compiler, results *results.Service, export ExportLimits, historyRows int) *Service {
-	return &Service{db, logger, connections, queries, recheck, compiler, newHistory(db, logger, historyRows), results, &flights{byKey: map[string]*flight{}}, newAnswers(), export, time.Minute}
+	recheck access.Recheck, compiler *questions.Compiler, calendars *calendar.Source, results *results.Service, export ExportLimits, historyRows int) *Service {
+	return &Service{db, logger, connections, queries, recheck, compiler, calendars, newHistory(db, logger, historyRows), results, &flights{byKey: map[string]*flight{}}, newAnswers(), newListCache(), export, time.Minute}
 }
 
 // Routes returns the endpoints of this package.
@@ -74,6 +77,10 @@ func (s *Service) Routes() []server.Route {
 		{Method: http.MethodPost, Path: "/api/questions/{id}/run", Access: server.SignedIn, Handler: s.handler(s.question, s.stream)},
 		{Method: http.MethodPost, Path: "/api/questions/{id}/export", Access: server.SignedIn, Handler: s.handler(s.question, s.exportCSV)},
 		{Method: http.MethodPost, Path: "/api/dashboards/{id}/cards/{card_id}/run", Access: server.SignedIn, Handler: s.handler(s.card, s.stream)},
+
+		{Method: http.MethodPost, Path: "/api/questions/{id}/parameters/{name}/choices", Access: server.SignedIn, Handler: http.HandlerFunc(s.listOfQuestion)},
+		{Method: http.MethodPost, Path: "/api/dashboards/{id}/filters/{filter_id}/choices", Access: server.SignedIn, Handler: http.HandlerFunc(s.listOfDashboard)},
+		{Method: http.MethodPost, Path: "/api/choices", Access: server.Editor, Handler: http.HandlerFunc(s.listOfDraft)},
 
 		{Method: http.MethodGet, Path: "/api/executions", Access: server.SignedIn, Handler: http.HandlerFunc(s.listOwn)},
 		{Method: http.MethodGet, Path: "/api/executions/all", Access: server.Administrator, Handler: http.HandlerFunc(s.listAll)},
@@ -116,10 +123,14 @@ type job struct {
 	// statements are the forms of the query that PostgreSQL gets, see
 	// parameters.Template.Bind. There is at least one.
 	statements []parameters.Statement
+	// periods are the days that the periods among the values mean, by the name of the parameter.
+	periods map[string]parameters.Bounds
 	// rebuild makes the statement of a built question again, with what the role of the
 	// connection can read now. It is nil for SQL that a person wrote. The error can be
 	// questions.Problems, which not everybody may read.
 	rebuild func(context.Context) (questions.Built, error)
+	// forList is whether it reads the values that people can choose from. The history has it apart.
+	forList bool
 	// export is whether the result becomes a file.
 	export bool
 	// scheduled is whether nobody waits for it, see RunForJob.
@@ -147,11 +158,16 @@ type job struct {
 	// that is delivered.
 	acceptStored bool
 	stored       *results.Stored
+	// needed is what the user needs, if it is not what need says otherwise.
+	needed *access.Need
 }
 
 // need is what the user needs until they have the last row, whether the query runs or its
 // result is stored.
 func (j job) need() access.Need {
+	if j.needed != nil {
+		return *j.needed
+	}
 	if j.questionID != nil {
 		return access.Need{ConnectionID: j.connectionID, Level: access.View, QuestionID: *j.questionID}
 	}
@@ -208,7 +224,7 @@ func (s *Service) written(r *http.Request, connectionID, sql string, declared []
 	if err := access.Require(r.Context(), s.db, server.CurrentUser(r.Context()), connectionID, questions.KindSQL.Editing()); err != nil {
 		return job{}, err
 	}
-	j = job{connectionID: connectionID, name: "result", kind: questions.KindSQL, sql: sql, showSQL: true, showDatabase: true, order: questions.OrderOfSQL(sql)}
+	j = job{connectionID: connectionID, name: "result", kind: questions.KindSQL, sql: sql, showSQL: true, showDatabase: true}
 	template, err := questions.ParseSQL(sql)
 	if err != nil {
 		return job{}, err
@@ -216,7 +232,11 @@ func (s *Service) written(r *http.Request, connectionID, sql string, declared []
 	if err := template.Check(declared); err != nil {
 		return job{}, err
 	}
-	j.statements, err = template.Bind(declared, values)
+	now, err := s.calendar(r.Context(), &j, declared, values, false)
+	if err != nil {
+		return job{}, err
+	}
+	err = j.bind(template, declared, values, now)
 	return j, err
 }
 
@@ -266,9 +286,13 @@ func (s *Service) adHocBuilder(w http.ResponseWriter, r *http.Request) (job, boo
 		if err := questions.CheckDefinition(in.Definition, in.Parameters); err != nil {
 			return err
 		}
+		now, err := s.calendar(r.Context(), &j, in.Parameters, in.Values, len(in.Definition.UsesPeriods()) > 0)
+		if err != nil {
+			return err
+		}
 		j.headings, j.order = builder.Headings(*in.Definition), questions.OrderOfDefinition(*in.Definition)
 		return s.build(r, &j, func(r *http.Request, renew bool) (questions.Built, error) {
-			return s.compiler.Build(r, id, *in.Definition, in.Parameters, in.Values, renew)
+			return s.compiler.Build(r, id, *in.Definition, in.Parameters, in.Values, now, renew)
 		})
 	})
 	if err != nil {
@@ -278,6 +302,23 @@ func (s *Service) adHocBuilder(w http.ResponseWriter, r *http.Request) (job, boo
 		return q.Definition != nil && sameDefinition(*q.Definition, *in.Definition)
 	})
 	return j, err == nil, err
+}
+
+// calendar says what the periods among the values of a job mean, and notes it in the job. It is
+// empty if there are none, and the job has no others.
+func (s *Service) calendar(ctx context.Context, j *job, declared []parameters.Parameter, values parameters.Values, hasOthers bool) (parameters.Calendar, error) {
+	if !hasOthers && !parameters.HasPeriods(declared) {
+		return parameters.Calendar{}, nil
+	}
+	resolved, err := parameters.Resolve(declared, values)
+	if err != nil {
+		return parameters.Calendar{}, err
+	}
+	now, err := s.calendars.Of(ctx, s.db, j.connectionID)
+	if err == nil {
+		j.periods = parameters.PeriodsIn(declared, resolved, now)
+	}
+	return now, err
 }
 
 // sameDefinition compares them as the API has them, where what is empty is left out.
@@ -361,7 +402,7 @@ func (s *Service) question(w http.ResponseWriter, r *http.Request) (job, bool, e
 	if err != nil {
 		return job{}, false, err
 	}
-	j, ok, err := s.saved(r, questionWith(id, in.Values))
+	j, ok, err := s.saved(r, questionWith(id, in.Values), true)
 	j.acceptStored = in.Stored
 	return j, ok, err
 }
@@ -369,7 +410,7 @@ func (s *Service) question(w http.ResponseWriter, r *http.Request) (job, bool, e
 // questionWith finds a question for these values.
 func questionWith(id string, values parameters.Values) func(pgx.Tx) (string, valuesFor, error) {
 	return func(pgx.Tx) (string, valuesFor, error) {
-		return id, func([]parameters.Parameter) (parameters.Values, error) { return values, nil }, nil
+		return id, func([]parameters.Parameter) (given, error) { return given{chosen: values}, nil }, nil
 	}
 }
 
@@ -393,27 +434,52 @@ func (s *Service) card(w http.ResponseWriter, r *http.Request) (job, bool, error
 	if err != nil {
 		return job{}, false, err
 	}
-	j, ok, err := s.saved(r, cardWith(r, dashboardID, cardID, in.Version, in.Filters))
+	j, ok, err := s.saved(r, s.cardWith(r, Card{DashboardID: dashboardID, ID: cardID, Filters: in.Filters}, in.Version), true)
 	j.dashboardID, j.acceptStored = dashboardID, in.Stored
 	return j, ok, err
 }
 
 // cardWith finds the question of a card for these values of its filters.
-func cardWith(r *http.Request, dashboardID, cardID string, version *int, filters dashboards.FilterValues) func(pgx.Tx) (string, valuesFor, error) {
-	return func(tx pgx.Tx) (string, valuesFor, error) {
-		card, err := dashboards.CardToRun(r.Context(), tx, server.CurrentUser(r.Context()), dashboardID, cardID, version)
-		return card.QuestionID, func(declared []parameters.Parameter) (parameters.Values, error) {
-			return card.Values(filters, declared)
-		}, err
-	}
+func (s *Service) cardWith(r *http.Request, card Card, version *int) func(pgx.Tx) (string, valuesFor, error) {
+	return func(tx pgx.Tx) (string, valuesFor, error) { return s.cardToRun(r, tx, card, version) }
+}
+
+// given are the values for a question.
+type given struct {
+	chosen parameters.Values
+	// written are the defaults that somebody wrote for a dashboard. As those of the question, they need not be in a
+	// list.
+	written parameters.Values
 }
 
 // valuesFor gives the parameters that a question uses their values. It is called only after the
 // access to the question was checked.
-type valuesFor func(declared []parameters.Parameter) (parameters.Values, error)
+type valuesFor func(declared []parameters.Parameter) (given, error)
 
-// saved runs the question that find names.
-func (s *Service) saved(r *http.Request, find func(pgx.Tx) (string, valuesFor, error)) (job, bool, error) {
+// cardToRun finds the question of a card, and gives it the values of the filters once their lists
+// allow them.
+func (s *Service) cardToRun(r *http.Request, tx pgx.Tx, card Card, version *int) (string, valuesFor, error) {
+	user := server.CurrentUser(r.Context())
+	found, err := dashboards.CardToRun(r.Context(), tx, user, card.DashboardID, card.ID, version)
+	if err != nil {
+		return "", nil, err
+	}
+	filters, err := found.Listed(r.Context(), tx, user, card.DashboardID)
+	return found.QuestionID, func(declared []parameters.Parameter) (given, error) {
+		values, err := found.ValuesForVisitor(card.Filters, declared)
+		if err != nil {
+			return given{}, err
+		}
+		if err := s.checkListed(r, listOwner{}, filters, given{chosen: card.Filters.Given()}); err != nil {
+			return given{}, dashboards.AboutFilters(err)
+		}
+		return given{values, found.Defaults()}, nil
+	}, err
+}
+
+// saved runs the question that find names. With checked, a value has to be in the list of its
+// parameter, where that is the only choice.
+func (s *Service) saved(r *http.Request, find func(pgx.Tx) (string, valuesFor, error), checked bool) (job, bool, error) {
 	var (
 		q       questions.Question
 		level   access.Level
@@ -421,8 +487,8 @@ func (s *Service) saved(r *http.Request, find func(pgx.Tx) (string, valuesFor, e
 		resolve valuesFor
 	)
 	err := store.InSnapshot(r.Context(), s.db, func(tx pgx.Tx) error {
-		id, given, err := find(tx)
-		resolve = given
+		id, values, err := find(tx)
+		resolve = values
 		if err != nil {
 			return err
 		}
@@ -443,33 +509,52 @@ func (s *Service) saved(r *http.Request, find func(pgx.Tx) (string, valuesFor, e
 	if err != nil {
 		return job{}, false, err
 	}
-	values, err := resolve(used)
+	from, err := resolve(used)
 	if err != nil {
 		return job{}, false, err
 	}
-	if areDefaults(q.Parameters, values) {
-		j.source = source
+	values := from.chosen
+	if checked {
+		if err := s.checkListed(r, listOwner{connectionID: q.Connection.ID, questionID: q.ID}, q.Parameters, from); err != nil {
+			return job{}, false, err
+		}
+	}
+	now, err := s.calendar(r.Context(), &j, q.Parameters, values, len(q.Periods()) > 0)
+	if err != nil {
+		return job{}, false, err
+	}
+	if source != nil && areDefaults(q.Parameters, values) {
+		j.source = source.AskedOn(now, q.Periods())
 	}
 	if q.Kind == questions.KindBuilder {
 		err := s.recheck.Read(r, s.db, j.need(), func(r *http.Request, level access.Level) error {
 			j.setLevel(level)
 			j.headings, j.order = builder.Headings(*q.Definition), questions.OrderOfDefinition(*q.Definition)
-			if server.CurrentUser(r.Context()).Link != nil {
+			if server.CurrentUser(r.Context()).Link != nil && checked { // A list only finds its columns with them.
 				j.headings = builder.HeadingsForVisitors(*q.Definition)
 			}
 			return s.build(r, &j, func(r *http.Request, renew bool) (questions.Built, error) {
-				return s.compiler.Build(r, q.Connection.ID, *q.Definition, q.Parameters, values, renew)
+				return s.compiler.Build(r, q.Connection.ID, *q.Definition, q.Parameters, values, now, renew)
 			})
 		})
 		return j, err == nil, err
 	}
-	j.sql, j.order = *q.SQL, questions.OrderOfSQL(*q.SQL)
+	j.sql = *q.SQL
 	template, err := parameters.Parse(j.sql)
 	if err != nil {
 		return job{}, false, err
 	}
-	j.statements, err = template.Bind(q.Parameters, values)
+	err = j.bind(template, q.Parameters, values, now)
 	return j, err == nil, err
+}
+
+// bind gives a job the SQL that a person wrote, with these values.
+func (j *job) bind(template parameters.Template, declared []parameters.Parameter, values parameters.Values, now parameters.Calendar) (err error) {
+	if j.statements, err = template.Bind(declared, values, now); err == nil {
+		// What runs, because a limit or an order can be in an optional part.
+		j.order = questions.OrderOfSQL(j.statements[0].SQL)
+	}
+	return err
 }
 
 // state is what a client is told while there are no rows.

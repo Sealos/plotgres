@@ -22,6 +22,8 @@ export interface ShareLink {
   created_at: string;
   /** null for one without an end. */
   expires_at: string | null;
+  /** Whether visitors see the values of the lists of the filters. */
+  show_lists?: boolean;
   /** False if it is too old, or if its maker may not share any more. */
   works: boolean;
   /** Why nobody sees its dashboard through it for now: it is private, or in the archive. */

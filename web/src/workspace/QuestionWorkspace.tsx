@@ -5,6 +5,7 @@ import type { ResultColumn, ResultSet } from "../results/resultSet";
 import type { Outdated } from "../runs/answer";
 import type { StoredInfo } from "../runs/run";
 import { StoredAge } from "../schedules/ScheduleStrip";
+import { takesTyped } from "../editor/settling";
 import { useFrame } from "../shell/frame";
 import { useShortcuts } from "../shell/shortcuts";
 import { Badge, Button, cx, EmptyState, ErrorState, IconButton, LoadingState, Splitter, Tabs, useWide } from "../ui";
@@ -254,6 +255,7 @@ export function QuestionWorkspace({
   // One button, so that the focus stays while it changes.
   const run = (
     <Button
+      {...(running ? {} : takesTyped)}
       variant={running ? "secondary" : "primary"}
       keys={running ? undefined : "Mod+Enter"}
       icon={running ? "stop" : "play"}
@@ -284,7 +286,7 @@ export function QuestionWorkspace({
       {!hasEditor && wide && subtitle !== undefined && <span className={styles.subtitle}>{subtitle}</span>}
       {changed && <Badge tone="accent">Not saved</Badge>}
       {!hasEditor && wide && tools}
-      {onSave !== undefined && <Button keys="Mod+S" pending={saving} onClick={onSave}>Save</Button>}
+      {onSave !== undefined && <Button {...takesTyped} keys="Mod+S" pending={saving} onClick={onSave}>Save</Button>}
       {actions}
       {!hasEditor && wide && run}
     </>
