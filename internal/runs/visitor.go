@@ -290,6 +290,11 @@ func drawnColumns(v questions.Visualization, columns []query.Column) (positions 
 			return nil, false
 		}
 	}
+	for _, goal := range v.Goals {
+		if goal.Column != nil && !add(*goal.Column, true) {
+			return nil, false
+		}
+	}
 	slices.Sort(positions)
 	return positions, true
 }

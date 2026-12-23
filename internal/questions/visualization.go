@@ -57,6 +57,16 @@ type Visualization struct {
 	NumberSuffix string   `json:"number_suffix"`
 	DateStyle    string   `json:"date_style"`
 	Series       []Series `json:"series"`
+	// Goals are lines across the chart.
+	Goals []Goal `json:"goals"`
+	// These are for the second axis, which is there if a series uses it.
+	RightTitle        string `json:"right_title"`
+	RightNumberStyle  string `json:"right_number_style"`
+	RightDecimals     *int   `json:"right_decimals"`
+	RightNumberPrefix string `json:"right_number_prefix"`
+	RightNumberSuffix string `json:"right_number_suffix"`
+	// ShowShading colours the cells of a pivot table by their value.
+	ShowShading bool `json:"show_shading"`
 }
 
 // Drawn returns the visualization with only those of its columns that a chart of its type draws.
@@ -80,6 +90,9 @@ func (v Visualization) Drawn() Visualization {
 	if most > 0 {
 		v.Series = v.Series[:min(most, len(v.Series))]
 	}
+	if !kind.Axes {
+		v.Goals = []Goal{}
+	}
 	return v
 }
 
@@ -98,6 +111,11 @@ func (v Visualization) UsedColumns() []string {
 	for _, s := range v.Series {
 		names = append(names, s.Column)
 	}
+	for _, goal := range v.Goals {
+		if goal.Column != nil {
+			names = append(names, *goal.Column)
+		}
+	}
 	return names
 }
 
@@ -107,15 +125,21 @@ type Series struct {
 	Label  string `json:"label"`
 	// Color is a place in the palette, from 1 to 8, or nil for an automatic one.
 	Color *int `json:"color"`
+	// AsLine draws it as a line over the bars of the others.
+	AsLine bool `json:"as_line"`
+	// RightAxis gives it the second axis.
+	RightAxis bool `json:"right_axis"`
 }
 
 const visualizationColumns = `v.type, v.x_column, v.group_column, v.compare_column, v.combine, v.stacked, v.show_legend, v.show_labels, v.show_totals,
-	v.x_title, v.y_title, v.y_min, v.y_max, v.number_style, v.decimals, v.number_prefix, v.number_suffix, v.date_style`
+	v.x_title, v.y_title, v.y_min, v.y_max, v.number_style, v.decimals, v.number_prefix, v.number_suffix, v.date_style,
+	v.right_title, v.right_number_style, v.right_decimals, v.right_number_prefix, v.right_number_suffix, v.show_shading`
 
 // fields are in the order of visualizationColumns.
 func (v *Visualization) fields() []any {
 	return []any{&v.Type, &v.XColumn, &v.GroupColumn, &v.CompareColumn, &v.Combine, &v.Stacked, &v.ShowLegend, &v.ShowLabels, &v.ShowTotals,
-		&v.XTitle, &v.YTitle, &v.YMin, &v.YMax, &v.NumberStyle, &v.Decimals, &v.NumberPrefix, &v.NumberSuffix, &v.DateStyle}
+		&v.XTitle, &v.YTitle, &v.YMin, &v.YMax, &v.NumberStyle, &v.Decimals, &v.NumberPrefix, &v.NumberSuffix, &v.DateStyle,
+		&v.RightTitle, &v.RightNumberStyle, &v.RightDecimals, &v.RightNumberPrefix, &v.RightNumberSuffix, &v.ShowShading}
 }
 
 func invalidVisualization(message string) error {
@@ -127,7 +151,7 @@ func (v *Visualization) validate() error {
 	if !slices.Contains(ChartTypes(), string(v.Type)) {
 		return invalidVisualization("The type of a visualization must be " + typesInWords() + ".")
 	}
-	return errors.Join(v.checkColumns(), v.checkSeries(), v.checkSettings())
+	return errors.Join(v.checkColumns(), v.checkSeries(), v.checkSettings(), v.checkAxes())
 }
 
 func (v *Visualization) checkColumns() error {
@@ -187,6 +211,7 @@ func (v *Visualization) checkSettings() error {
 		{"combine", &v.Combine, combinations},
 		{"number_style", &v.NumberStyle, numberStyles},
 		{"date_style", &v.DateStyle, dateStyles},
+		{"right_number_style", &v.RightNumberStyle, numberStyles},
 	} {
 		if *choice.value == "" {
 			*choice.value = choice.allowed[0]
@@ -198,37 +223,45 @@ func (v *Visualization) checkSettings() error {
 	if v.YMin != nil && v.YMax != nil && *v.YMin >= *v.YMax {
 		return invalidVisualization("The vertical axis must start below its end.")
 	}
-	if v.Decimals != nil && (*v.Decimals < 0 || *v.Decimals > maxDecimals) {
-		return invalidVisualization(fmt.Sprintf("The decimals must be from 0 to %d.", maxDecimals))
+	for _, decimals := range []*int{v.Decimals, v.RightDecimals} {
+		if decimals != nil && (*decimals < 0 || *decimals > maxDecimals) {
+			return invalidVisualization(fmt.Sprintf("The decimals must be from 0 to %d.", maxDecimals))
+		}
 	}
 	return errors.Join(
 		server.CheckLine("axis_title", v.XTitle, 0, maxTitle),
 		server.CheckLine("axis_title", v.YTitle, 0, maxTitle),
 		server.CheckLine("number_unit", v.NumberPrefix, 0, maxUnit),
 		server.CheckLine("number_unit", v.NumberSuffix, 0, maxUnit),
+		server.CheckLine("axis_title", v.RightTitle, 0, maxTitle),
+		server.CheckLine("number_unit", v.RightNumberPrefix, 0, maxUnit),
+		server.CheckLine("number_unit", v.RightNumberSuffix, 0, maxUnit),
 	)
 }
 
 func (v *Visualization) queue(batch *pgx.Batch, questionID string) {
 	batch.Queue("DELETE FROM plotgres.visualizations WHERE question_id = $1", questionID)
 	batch.Queue(`INSERT INTO plotgres.visualizations (question_id, type, x_column, group_column, compare_column, combine, stacked, show_legend, show_labels,
-			show_totals, x_title, y_title, y_min, y_max, number_style, decimals, number_prefix, number_suffix, date_style)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)`,
+			show_totals, x_title, y_title, y_min, y_max, number_style, decimals, number_prefix, number_suffix, date_style,
+			right_title, right_number_style, right_decimals, right_number_prefix, right_number_suffix, show_shading)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25)`,
 		questionID, v.Type, v.XColumn, v.GroupColumn, v.CompareColumn, v.Combine, v.Stacked, v.ShowLegend, v.ShowLabels,
-		v.ShowTotals, v.XTitle, v.YTitle, v.YMin, v.YMax, v.NumberStyle, v.Decimals, v.NumberPrefix, v.NumberSuffix, v.DateStyle)
+		v.ShowTotals, v.XTitle, v.YTitle, v.YMin, v.YMax, v.NumberStyle, v.Decimals, v.NumberPrefix, v.NumberSuffix, v.DateStyle,
+		v.RightTitle, v.RightNumberStyle, v.RightDecimals, v.RightNumberPrefix, v.RightNumberSuffix, v.ShowShading)
 	for i, series := range v.Series {
-		batch.Queue(`INSERT INTO plotgres.visualization_series (question_id, position, column_name, label, color)
-			VALUES ($1, $2, $3, $4, $5)`, questionID, i+1, series.Column, series.Label, series.Color)
+		batch.Queue(`INSERT INTO plotgres.visualization_series (question_id, position, column_name, label, color, as_line, right_axis)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)`, questionID, i+1, series.Column, series.Label, series.Color, series.AsLine, series.RightAxis)
 	}
+	queueGoals(batch, questionID, v.Goals)
 }
 
 func findSeries(ctx context.Context, db access.DB, ids []string, found map[string]Question) error {
 	rows, _ := db.Query(ctx, `
-		SELECT question_id, column_name, label, color
+		SELECT question_id, column_name, label, color, as_line, right_axis
 		FROM plotgres.visualization_series WHERE question_id = ANY ($1) ORDER BY question_id, position`, ids)
 	var id string
 	var series Series
-	_, err := pgx.ForEachRow(rows, []any{&id, &series.Column, &series.Label, &series.Color}, func() error {
+	_, err := pgx.ForEachRow(rows, []any{&id, &series.Column, &series.Label, &series.Color, &series.AsLine, &series.RightAxis}, func() error {
 		if q, ok := found[id]; ok {
 			q.Visualization.Series = append(q.Visualization.Series, series)
 			found[id] = q

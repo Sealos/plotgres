@@ -31,10 +31,16 @@ type ChartKind struct {
 	Groups bool `json:"groups"`
 	// Compares is whether it shows the number of a compare_column.
 	Compares bool `json:"compares"`
-	// Axes is whether the values are along a vertical axis.
+	// Axes is whether the values are along a vertical axis, which can have goals.
 	Axes bool `json:"axes"`
 	// Stacks is whether its series can be stacked.
 	Stacks bool `json:"stacks"`
+	// Lines is whether some of its series can be drawn as lines instead.
+	Lines bool `json:"lines"`
+	// SecondAxis is whether some of its series can have a vertical axis of their own, on the right.
+	SecondAxis bool `json:"second_axis"`
+	// Shades is whether its cells can be shaded by their value.
+	Shades bool `json:"shades"`
 	// InOrder is whether its places have an order, so that dates among them make a time series of it.
 	InOrder bool `json:"in_order"`
 	// Series is how many series it draws at most, or 0 for all of them. With groups, a kind with axes draws one.
@@ -66,13 +72,13 @@ const drawnSeries = 8
 // chartKinds are in the order in which people read them.
 var chartKinds = []ChartKind{
 	{Type: Table, Report: ReportRows},
-	{Type: Line, Places: true, Groups: true, Axes: true, InOrder: true, Series: drawnSeries, Report: ReportTrend},
-	{Type: Area, Places: true, Groups: true, Axes: true, Stacks: true, InOrder: true, Series: drawnSeries, Report: ReportTrend},
-	{Type: Bar, Places: true, Groups: true, Axes: true, Stacks: true, InOrder: true, Series: drawnSeries, Report: ReportBars},
+	{Type: Line, Places: true, Groups: true, Axes: true, SecondAxis: true, InOrder: true, Series: drawnSeries, Report: ReportTrend},
+	{Type: Area, Places: true, Groups: true, Axes: true, Stacks: true, SecondAxis: true, InOrder: true, Series: drawnSeries, Report: ReportTrend},
+	{Type: Bar, Places: true, Groups: true, Axes: true, Stacks: true, Lines: true, SecondAxis: true, InOrder: true, Series: drawnSeries, Report: ReportBars},
 	{Type: Pie, Places: true, Series: 1, Report: ReportShares},
 	{Type: Scatter, Places: true, Groups: true, Axes: true, InOrder: true, Series: drawnSeries, Report: ReportRows},
 	{Type: KPI, Compares: true, Series: 1, Rows: 1, Report: ReportFigure, Small: true},
-	{Type: Pivot, Places: true, Groups: true, InOrder: true, Report: ReportRows},
+	{Type: Pivot, Places: true, Groups: true, Shades: true, InOrder: true, Report: ReportRows},
 }
 
 // ChartKinds returns all kinds.

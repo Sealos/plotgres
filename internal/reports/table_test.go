@@ -48,6 +48,22 @@ func sectionOf(t *testing.T, v questions.Visualization, columns []query.Column, 
 	return tableOf(t, v, columns, values...).section("Card", query.Summary{Rows: int64(len(rows))})
 }
 
+func TestGoalsAndTheSecondAxisHaveTheirOwnFormat(t *testing.T) {
+	v := drawn(questions.Bar, "month", "revenue")
+	v.NumberPrefix, v.RightNumberStyle = "€", "percent"
+	v.Series = append(v.Series, questions.Series{Column: "rate", AsLine: true, RightAxis: true})
+	revenue, rate, target := 50000.0, 0.25, "target"
+	v.Goals = []questions.Goal{{Value: &revenue}, {Label: "Least", Value: &rate, RightAxis: true}, {Column: &target}}
+	s := sectionOf(t, v, []query.Column{{Name: "month", Type: "text"}, {Name: "revenue", Type: "numeric"}, {Name: "rate", Type: "numeric"}, {Name: "target", Type: "numeric"}},
+		[]string{"May", "40000", "0.5", "45000"})
+	if got := fmt.Sprint(s.Table.Rows); got != "[[May €40,000 50% €45,000]]" {
+		t.Errorf("rows = %s", got)
+	}
+	if s.Note != "Goal: €50,000. Least: 25%." {
+		t.Errorf("note = %q", s.Note)
+	}
+}
+
 func TestChartsAreThoseOfTheApp(t *testing.T) {
 	columns := func(x string) []query.Column {
 		return []query.Column{{Name: "x", Type: x}, {Name: "y", Type: "numeric"}}

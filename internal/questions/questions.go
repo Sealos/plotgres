@@ -214,7 +214,7 @@ func find(ctx context.Context, db access.DB, withSQL bool, ids ...string) (map[s
 	withOptional := map[string]string{}
 	_, err := pgx.ForEachRow(rows, append([]any{&q.ID, &q.Connection.ID, &q.Connection.Name, &q.Name, &q.Description, &q.Kind, &q.SQL, &optional,
 		&q.Version, &q.CreatedBy.ID, &q.CreatedBy.Name, &q.FolderID, &q.Owner.ID, &q.Owner.Name, &q.Tags, &q.CreatedAt, &q.UpdatedAt, &q.Scheduled, &q.Archived, &editorID, &editorName, &q.UpdatedWithToken}, q.Visualization.fields()...), func() error {
-		q.Parameters, q.Visualization.Series = []parameters.Parameter{}, []Series{}
+		q.Parameters, q.Visualization.Series, q.Visualization.Goals = []parameters.Parameter{}, []Series{}, []Goal{}
 		q.UpdatedBy = NamedOrNil(editorID, editorName)
 		found[q.ID] = q
 		if optional != nil {
@@ -261,7 +261,10 @@ func find(ctx context.Context, db access.DB, withSQL bool, ids ...string) (map[s
 			}
 		}
 	}
-	return found, findSeries(ctx, db, ids, found)
+	if err := findSeries(ctx, db, ids, found); err != nil {
+		return nil, err
+	}
+	return found, findGoals(ctx, db, ids, found)
 }
 
 // Open returns a question that the user may see and run, and their level on its

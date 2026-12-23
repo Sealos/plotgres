@@ -19,6 +19,14 @@ type numberStyle struct {
 	fromFiveDigits bool
 }
 
+// styleOfAxis is the one of the right axis, or that of everything else.
+func styleOfAxis(v questions.Visualization, right bool) numberStyle {
+	if right {
+		return numberStyle{kind: v.RightNumberStyle, decimals: v.RightDecimals, prefix: v.RightNumberPrefix, suffix: v.RightNumberSuffix}
+	}
+	return styleOf(v)
+}
+
 func styleOf(v questions.Visualization) numberStyle {
 	return numberStyle{kind: v.NumberStyle, decimals: v.Decimals, prefix: v.NumberPrefix, suffix: v.NumberSuffix}
 }

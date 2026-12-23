@@ -54,6 +54,9 @@ func TestTheDatabaseTakesEveryKind(t *testing.T) {
 			t.Errorf("the database takes the kind %s as a stack: %v", k.Type, err)
 		}
 	}
+	if takes("bar", "x", "show_shading", true) || !takes("pivot", "x", "show_shading", true) {
+		t.Error("only a pivot table can be shaded")
+	}
 	if takes("unknown", "x", "combine", "none") {
 		t.Error("the database takes an unknown kind")
 	}

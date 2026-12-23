@@ -239,6 +239,32 @@ func (t *table) isSeries(column int) bool {
 	return slices.ContainsFunc(t.question.Visualization.Series, func(s questions.Series) bool { return s.Column == t.columns[column].Name })
 }
 
+// styleInChart returns how the chart writes the numbers of a series or a goal, or nil for other columns.
+func (t *table) styleInChart(column int) *numberStyle {
+	name, v := t.columns[column].Name, t.question.Visualization
+	if i := slices.IndexFunc(v.Series, func(s questions.Series) bool { return s.Column == name }); i >= 0 {
+		style := styleOfAxis(v, v.Series[i].RightAxis)
+		return &style
+	}
+	if i := slices.IndexFunc(v.Goals, func(g questions.Goal) bool { return g.Column != nil && *g.Column == name }); i >= 0 {
+		style := styleOfAxis(v, v.Goals[i].RightAxis)
+		return &style
+	}
+	return nil
+}
+
+// goals are those that are a number. The others are columns of the table.
+func (t *table) goals() string {
+	v := t.question.Visualization
+	var texts []string
+	for _, g := range v.Goals {
+		if g.Value != nil {
+			texts = append(texts, cmp.Or(g.Label, "Goal")+": "+styleOfAxis(v, g.RightAxis).write(strconv.FormatFloat(*g.Value, 'f', -1, 64))+".")
+		}
+	}
+	return strings.Join(texts, " ")
+}
+
 func (t *table) isDrawn(column int) bool {
 	return t.isSeries(column) || column == t.indexOf(t.question.Visualization.CompareColumn)
 }
@@ -328,6 +354,7 @@ func (t *table) content(summary query.Summary) delivery.Section {
 		s.Table.Rows = append(s.Table.Rows, cells)
 	}
 	s.Table.Bars = t.bars()
+	s.Note = t.goals()
 	return s
 }
 
@@ -344,8 +371,8 @@ var midnight = readable.Midnight
 func (t *table) writer(column int) func(string) string {
 	c := t.columns[column]
 	switch {
-	case timeline.IsNumeric(c.Type) && t.isSeries(column):
-		return styleOf(t.question.Visualization).write // As beside the bars, and in the trend.
+	case timeline.IsNumeric(c.Type) && t.styleInChart(column) != nil:
+		return t.styleInChart(column).write // As beside the bars, and in the trend.
 	case timeline.IsNumeric(c.Type) && column != t.indexOf(t.question.Visualization.XColumn): // Those are names.
 		return styleOfColumn(c.Name, true).write
 	case c.Type == "boolean":

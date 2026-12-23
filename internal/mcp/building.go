@@ -96,6 +96,9 @@ func (s *Service) tryQuestion(r *http.Request, arguments json.RawMessage) (a ans
 			a.note("The visualization names the column %q, which the result does not have. Correct it before you save the question.", shorten(column, maxText))
 		}
 	}
+	if in.HasSameUnits() {
+		a.note("Both axes have numbers of the same unit. Leave out right_axis if one axis can show them. If the units differ, say so with number_prefix, number_suffix, right_number_prefix or right_number_suffix.")
+	}
 	return a, nil
 }
 

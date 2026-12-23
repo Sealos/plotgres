@@ -138,6 +138,16 @@ type series struct {
 	Column string `json:"column" doc:"A column of the result with numbers."`
 	Label  string `json:"label,omitempty"`
 	Color  *int   `json:"color,omitempty" doc:"A place in the palette, from 1 to 8. Without one, it is chosen."`
+	AsLine bool   `json:"as_line,omitempty" doc:"Only for bar: draws this series as a line over the bars of the others."`
+	// The doc is the only place where a model learns when not to use it.
+	RightAxis bool `json:"right_axis,omitempty" doc:"Gives this series a second axis, on the right. Only for another unit than that of the others, such as % beside €: where lines on two axes meet says nothing. For line, area and bar. In a bar chart it needs as_line too. Set right_title and the right_number_ settings with it."`
+}
+
+type goal struct {
+	Label     string   `json:"label,omitempty" doc:"What it is, such as Target. Without one it is Goal, or the name of the column."`
+	Value     *float64 `json:"value,omitempty" doc:"The same number everywhere. Give either this or a column."`
+	Column    *string  `json:"column,omitempty" doc:"A column of the result with the number for each place."`
+	RightAxis bool     `json:"right_axis,omitempty" doc:"Whether it belongs to the right axis."`
 }
 
 type visualization struct {
@@ -161,14 +171,27 @@ type visualization struct {
 	NumberSuffix  string   `json:"number_suffix,omitempty"`
 	DateStyle     string   `json:"date_style,omitempty" enum:"auto,iso,short,long,month,year"`
 	Series        []series `json:"series,omitempty" doc:"The columns with the values to draw. Every type but table needs at least one. With group_column, only the first one counts."`
+	Goals         []goal   `json:"goals,omitempty" doc:"Up to 4 goals or limits, as lines across a line, area, bar or scatter chart."`
+
+	RightTitle        string `json:"right_title,omitempty" doc:"The name of the right axis. Without one, it has the names of its series."`
+	RightNumberStyle  string `json:"right_number_style,omitempty" enum:"auto,plain,compact,percent"`
+	RightDecimals     *int   `json:"right_decimals,omitempty"`
+	RightNumberPrefix string `json:"right_number_prefix,omitempty"`
+	RightNumberSuffix string `json:"right_number_suffix,omitempty"`
+	ShowShading       bool   `json:"show_shading,omitempty" doc:"Only for pivot: shades each cell by its value, as a heat map."`
 }
 
 func (v visualization) internal() questions.Visualization {
 	drawn := questions.Visualization{Type: v.Type, XColumn: v.XColumn, GroupColumn: v.GroupColumn, CompareColumn: v.CompareColumn, Combine: v.Combine,
 		Stacked: v.Stacked, ShowLegend: v.ShowLegend == nil || *v.ShowLegend, ShowLabels: v.ShowLabels, ShowTotals: v.ShowTotals, XTitle: v.XTitle, YTitle: v.YTitle,
-		YMin: v.YMin, YMax: v.YMax, NumberStyle: v.NumberStyle, Decimals: v.Decimals, NumberPrefix: v.NumberPrefix, NumberSuffix: v.NumberSuffix, DateStyle: v.DateStyle}
+		YMin: v.YMin, YMax: v.YMax, NumberStyle: v.NumberStyle, Decimals: v.Decimals, NumberPrefix: v.NumberPrefix, NumberSuffix: v.NumberSuffix, DateStyle: v.DateStyle,
+		RightTitle: v.RightTitle, RightNumberStyle: v.RightNumberStyle, RightDecimals: v.RightDecimals, RightNumberPrefix: v.RightNumberPrefix, RightNumberSuffix: v.RightNumberSuffix,
+		ShowShading: v.ShowShading}
 	for _, s := range v.Series {
 		drawn.Series = append(drawn.Series, questions.Series(s))
+	}
+	for _, g := range v.Goals {
+		drawn.Goals = append(drawn.Goals, questions.Goal(g))
 	}
 	return drawn
 }
@@ -176,9 +199,14 @@ func (v visualization) internal() questions.Visualization {
 func visualizationOf(v questions.Visualization) visualization {
 	shown := visualization{Type: v.Type, XColumn: v.XColumn, GroupColumn: v.GroupColumn, CompareColumn: v.CompareColumn, Combine: v.Combine,
 		Stacked: v.Stacked, ShowLegend: &v.ShowLegend, ShowLabels: v.ShowLabels, ShowTotals: v.ShowTotals, XTitle: v.XTitle, YTitle: v.YTitle,
-		YMin: v.YMin, YMax: v.YMax, NumberStyle: v.NumberStyle, Decimals: v.Decimals, NumberPrefix: v.NumberPrefix, NumberSuffix: v.NumberSuffix, DateStyle: v.DateStyle}
+		YMin: v.YMin, YMax: v.YMax, NumberStyle: v.NumberStyle, Decimals: v.Decimals, NumberPrefix: v.NumberPrefix, NumberSuffix: v.NumberSuffix, DateStyle: v.DateStyle,
+		RightTitle: v.RightTitle, RightNumberStyle: v.RightNumberStyle, RightDecimals: v.RightDecimals, RightNumberPrefix: v.RightNumberPrefix, RightNumberSuffix: v.RightNumberSuffix,
+		ShowShading: v.ShowShading}
 	for _, s := range v.Series {
 		shown.Series = append(shown.Series, series(s))
+	}
+	for _, g := range v.Goals {
+		shown.Goals = append(shown.Goals, goal(g))
 	}
 	return shown
 }
@@ -363,6 +391,11 @@ func (t trial) Ask() (runs.Ask, error) {
 		ask.SQL = *draft.SQL
 	}
 	return ask, err
+}
+
+// HasSameUnits is whether two axes only seem to be needed.
+func (t trial) HasSameUnits() bool {
+	return t.Visualization != nil && t.Visualization.internal().HasSameUnits()
 }
 
 // Columns are the names that the visualization needs in the result.
