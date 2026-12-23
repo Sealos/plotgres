@@ -487,20 +487,30 @@ func TestAChannelSaysHowLongToWait(t *testing.T) {
 	b.exec("UPDATE plotgres.deliveries SET next_attempt_at = now() - interval '1 minute' WHERE recipient = '#first'")
 	slack.send = func(context.Context) error { return &Error{Reason: "Too many.", RetryAfter: 90 * time.Second} }
 	b.attemptAt(slack)
-	if n := b.count("channel = 'slack' AND status = 'waiting' AND NOT sending AND next_attempt_at BETWEEN now() + interval '60 seconds' AND now() + interval '90 seconds'"); n != 2 {
-		t.Errorf("%d messages wait", n)
+	if n := b.count("recipient = '#first' AND status = 'waiting' AND NOT sending AND next_attempt_at BETWEEN now() + interval '60 seconds' AND now() + interval '90 seconds'"); n != 1 {
+		t.Error("it does not wait as long as the channel said")
 	}
+	b.addTo("#third") // One that is added meanwhile waits too, on every instance.
 	if b.attemptAt(slack) {
 		t.Error("it did not wait")
+	}
+	// A shorter pause does not end a longer one.
+	if err := b.hold(t.Context(), Slack, time.Second); err != nil {
+		t.Fatal(err)
+	}
+	b.exec("UPDATE plotgres.delivery_pauses SET until = until - interval '30 seconds'")
+	if b.attemptAt(slack) {
+		t.Error("the pause became shorter")
 	}
 	if !b.attempt() || b.channel.count() != 1 {
 		t.Error("the other channel waits too")
 	}
+	b.exec("UPDATE plotgres.delivery_pauses SET until = now()")
 	b.exec(due + " WHERE channel = 'slack'")
 	slack.send = nil
 	for b.attemptAt(slack) {
 	}
-	if slack.count() != 2 {
+	if slack.count() != 3 {
 		t.Error("they were not sent afterwards")
 	}
 }
@@ -556,5 +566,43 @@ func TestTheOwnerLearnsOfAFailure(t *testing.T) {
 	b.attemptAt(slack)
 	if n := b.count("kind = 'delivery_failed'"); n != 3 {
 		t.Errorf("%d reports", n)
+	}
+}
+
+// Two instances that fail at the same time write once.
+func TestTheOwnerLearnsOnceFromTwoInstances(t *testing.T) {
+	t.Parallel()
+	b, slack := newSlackBox(t)
+	var both sync.WaitGroup
+	both.Add(2)
+	slack.send = func(context.Context) error {
+		both.Done()
+		both.Wait()
+		return &Error{Reason: "The channel is archived.", Permanent: true}
+	}
+	b.addTo("#alerts")
+	b.addTo("#alerts")
+	done := make(chan error, 2)
+	err := store.InTx(t.Context(), b.pool, func(tx pgx.Tx) error {
+		// Both wait for the person, so the second one began before the first one reported.
+		if _, err := tx.Exec(t.Context(), "SELECT FROM plotgres.users FOR UPDATE"); err != nil {
+			return err
+		}
+		for range 2 {
+			go func() { _, err := b.next(t.Context(), t.Context(), slack); done <- err }()
+		}
+		for waiting := 0; waiting < 2; time.Sleep(5 * time.Millisecond) {
+			if err := b.pool.QueryRow(t.Context(), `SELECT count(*) FROM pg_stat_activity
+				WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&waiting); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err := errors.Join(err, <-done, <-done); err != nil {
+		t.Fatal(err)
+	}
+	if failed, reports := b.count("channel = 'slack' AND status = 'failed'"), b.count("kind = 'delivery_failed'"); failed != 2 || reports != 1 {
+		t.Errorf("%d failures and %d reports", failed, reports)
 	}
 }

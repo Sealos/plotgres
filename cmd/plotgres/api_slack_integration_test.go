@@ -219,6 +219,15 @@ func TestTheKeyForSlackIsReplaced(t *testing.T) {
 	}
 	d.admin.at(d).send("PUT", "/api/slack", viaToken("secret", nil)).wantError(http.StatusUnprocessableEntity, "secret_required")
 
+	// The setting for the links can be removed later.
+	d.config.PublicOrigin = ""
+	e := d.another()
+	e.useSlack(fake)
+	e.admin.at(e).send("POST", "/api/slack/test", object{}).wantError(http.StatusConflict, "public_url_required")
+	if accepted, err := e.modules.outbox.Accepts(t.Context(), delivery.Destination{Channel: delivery.Slack, Recipient: "#alerts"}); accepted || err != nil {
+		t.Errorf("messages without a link are accepted: %v", err)
+	}
+
 	// Whoever can write to the database cannot send the token to the other host.
 	a.exec("UPDATE plotgres.slack_workspace SET method = 'webhook'")
 	c.admin.at(c).send("POST", "/api/slack/test", object{}).wantError(http.StatusUnprocessableEntity, "slack_failed")

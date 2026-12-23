@@ -18,11 +18,8 @@ const reportTime = 24 * time.Hour
 // takes none.
 func (o *Outbox) hold(ctx context.Context, channel string, wait time.Duration) error {
 	return o.update(ctx, `
-		UPDATE plotgres.deliveries SET next_attempt_at = now() + $2::interval
-		WHERE id IN (
-			SELECT id FROM plotgres.deliveries
-			WHERE status = 'waiting' AND channel = $1 AND NOT sending AND next_attempt_at < now() + $2::interval
-			ORDER BY id FOR UPDATE SKIP LOCKED)`, channel, wait)
+		INSERT INTO plotgres.delivery_pauses AS p (channel, until) VALUES ($1, now() + $2::interval)
+		ON CONFLICT (channel) DO UPDATE SET until = greatest(p.until, excluded.until)`, channel, wait)
 }
 
 // finish records a failed attempt with sql, which returns the new status. $1 and $2 are the
@@ -59,18 +56,26 @@ func (o *Outbox) report(ctx context.Context, tx pgx.Tx, d claimed) (reported boo
 		return false, nil
 	}
 	to := Destination{Channel: Email}
-	err = tx.QueryRow(ctx, `
-		SELECT email FROM plotgres.users u
-		WHERE id = $1 AND active AND NOT EXISTS (
-			SELECT FROM plotgres.deliveries r JOIN plotgres.deliveries failed ON failed.id = r.subject_id
-			WHERE r.user_id = u.id AND r.kind = 'delivery_failed' AND r.status <> 'cancelled' AND r.created_at > now() - interval '1 day'
-				AND failed.channel = $2 AND failed.recipient = $3)
-		FOR NO KEY UPDATE`, d.UserID, d.To.Channel, d.To.Recipient).Scan(&to.Recipient)
+	// The lock comes first, in a statement of its own, so that the next one sees what another
+	// instance added for the same person meanwhile.
+	err = tx.QueryRow(ctx, "SELECT email FROM plotgres.users WHERE id = $1 AND active FOR NO KEY UPDATE", d.UserID).Scan(&to.Recipient)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
 	if err != nil {
 		return false, fmt.Errorf("find the owner of a message: %w", err)
+	}
+	var known bool
+	err = tx.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT FROM plotgres.deliveries r JOIN plotgres.deliveries failed ON failed.id = r.subject_id
+			WHERE r.user_id = $1 AND r.kind = 'delivery_failed' AND r.status <> 'cancelled' AND r.created_at > now() - interval '1 day'
+				AND failed.channel = $2 AND failed.recipient = $3)`, d.UserID, d.To.Channel, d.To.Recipient).Scan(&known)
+	if err != nil {
+		return false, fmt.Errorf("look for an earlier report: %w", err)
+	}
+	if known {
+		return false, nil
 	}
 	if accepted, err := o.Accepts(ctx, to); err != nil || !accepted {
 		return false, err

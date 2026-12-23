@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, expect, it } from "vitest";
 
@@ -71,6 +71,11 @@ it("keeps the stored token, sends a test and disconnects", async () => {
   press("Save");
   expect(await screen.findByText("#alerts", { selector: "dd" })).toBeDefined();
   expect(server.sent("PUT /api/slack")).toEqual([{ method: "bot_token", secret: null, default_channel: "#alerts", channels: [] }]);
+  // Only the token is new, so the settings are the same. It must not stay in the field.
+  type("Bot token", "xoxb-another");
+  press("Save");
+  await waitFor(() => { expect(screen.getByLabelText<HTMLInputElement>("Bot token").value).toBe(""); });
+  expect(server.sent("PUT /api/slack")).toHaveLength(2);
   press("Disconnect");
   fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Disconnect" }));
   expect(await screen.findByText("Slack is not connected.")).toBeDefined();

@@ -233,7 +233,7 @@ Then send a test under **Settings**. If it fails, the page says what Slack answe
 - **Only the listed channels** get messages. A message that waits is not sent if its channel is removed from the list.
 - **Values from your databases stay text.** They cannot mention people or channels, and cannot become links.
 - **Requests go only to `slack.com` and `hooks.slack.com`**, at port 443. `PLOTGRES_ALLOWED_HOSTS` does not need to list them. A proxy for outgoing requests is not supported, and neither is GovSlack.
-- **When Slack asks for a pause**, all messages to Slack wait exactly that long. After other errors that can pass, they are tried again as [email](#email) is. If the token was revoked, or the channel was archived or removed, there is no other attempt. **Settings** lists the message with the reason, and its owner gets an email if email is set up, at most once a day for each channel.
+- **When Slack asks for a pause**, all messages to Slack wait at least that long. After other errors that can pass, they are tried again as [email](#email) is. If the token was revoked, or the channel was archived or removed, there is no other attempt. **Settings** lists the message with the reason, and its owner gets an email if email is set up, at most once a day for each channel.
 - **A message can arrive twice**, if Slack took it but its answer got lost.
 
 ## Trusted proxies

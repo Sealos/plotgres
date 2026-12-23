@@ -13,6 +13,12 @@ import { channelsIn, fieldsOfErrors, methodNames, type SlackAnswer, slackPath } 
 /** Where messages to Slack go. An administrator can change it unless the server sets it. */
 export function SlackSettings() {
   const slack = useResource<SlackAnswer>(slackPath);
+  /** Starts the forms anew after a change, so that no secret stays in a field. */
+  const [changes, setChanges] = useState(0);
+  const change = (answer: SlackAnswer) => {
+    setChanges((count) => count + 1);
+    slack.replace(answer);
+  };
   return (
     <ResourceView resource={slack} loading="Loading the settings for Slack" failed="The settings for Slack could not be loaded">
       {({ settings }) => (
@@ -21,8 +27,8 @@ export function SlackSettings() {
             {settings === null && <p>Slack is not connected.</p>}
             {settings?.source === "environment" && <p>Set by the environment variables of the server, so it cannot be changed here.</p>}
             {settings !== null && <Facts settings={settings} />}
-            {settings !== null && <TestMessage key={settings.channels.join()} settings={settings} />}
-            {settings?.source !== "environment" && <Connect key={JSON.stringify(settings)} settings={settings} onChange={slack.replace} />}
+            {settings !== null && <TestMessage key={`test ${String(changes)}`} settings={settings} />}
+            {settings?.source !== "environment" && <Connect key={`connect ${String(changes)}`} settings={settings} onChange={change} />}
           </PageSection>
         </div>
       )}
@@ -138,7 +144,7 @@ function Connect({ settings, onChange }: { settings: Settings | null; onChange: 
             key={method}
             name="secret"
             label={method === "webhook" ? "Webhook address" : "Bot token"}
-            autoComplete="off"
+            autoComplete="new-password"
             hint={isStored ? "Leave it empty to keep the one that is stored." : method === "webhook" ? "Starts with https://hooks.slack.com/services/" : "Starts with xoxb-. The app needs the scope chat:write."}
           />
           {method === "bot_token" && (

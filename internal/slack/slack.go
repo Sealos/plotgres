@@ -76,7 +76,7 @@ func (s *Service) Name() string { return delivery.Slack }
 // Accepts implements delivery.Channel.
 func (s *Service) Accepts(ctx context.Context, recipient string) (bool, error) {
 	settings, err := s.current(ctx)
-	return settings != nil && slices.Contains(recipients(settings), recipient), err
+	return settings != nil && s.publicOrigin != "" && slices.Contains(recipients(settings), recipient), err
 }
 
 // recipients are the channels that may be used, as messages name them. The first one is
@@ -97,6 +97,8 @@ func (s *Service) Send(ctx context.Context, recipient string, message delivery.M
 		return err
 	case settings == nil:
 		return &delivery.Error{Reason: "Slack is not connected any more.", Permanent: true}
+	case s.publicOrigin == "":
+		return &delivery.Error{Reason: errNoPublicURL.Message}
 	case !slices.Contains(recipients(settings), recipient):
 		return &delivery.Error{Reason: "This channel is not one of those that may be used any more.", Permanent: true}
 	}
@@ -240,6 +242,9 @@ func (s *Service) sendTest(ctx context.Context, channel string) error {
 	}
 	if settings == nil {
 		return errNotConfigured
+	}
+	if s.publicOrigin == "" {
+		return errNoPublicURL
 	}
 	allowed := recipients(settings)
 	if channel == "" {

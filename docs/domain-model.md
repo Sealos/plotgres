@@ -63,6 +63,7 @@ All tables live in the `plotgres` schema of the metadata database. Primary keys 
 | `sessions` | token_hash, user_id, expires_at, last_seen_at |
 | `password_links` | user_id (one link each), token_hash, expires_at |
 | `password_reset_links` | the same, for links that someone asked for at the sign-in. A user can have several |
+| `delivery_pauses` | channel, until |
 | `slack_workspace` | method, ciphertext, key_id, updated_at. At most one row |
 | `slack_channels` | channel, position, is_default |
 | `deliveries` | channel, kind, user_id, subject_id, recipient, status, attempts, sending, next_attempt_at, expires_at, finished_at, error |

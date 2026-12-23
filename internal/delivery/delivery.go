@@ -315,6 +315,7 @@ func (o *Outbox) claim(ctx context.Context, channel Channel) (d claimed, err err
 			WITH due AS MATERIALIZED (
 				SELECT id FROM plotgres.deliveries
 				WHERE status = 'waiting' AND channel = $1 AND next_attempt_at <= now()
+					AND NOT EXISTS (SELECT FROM plotgres.delivery_pauses WHERE channel = $1 AND until > now())
 				ORDER BY next_attempt_at LIMIT 1 FOR UPDATE SKIP LOCKED)
 			UPDATE plotgres.deliveries d SET attempts = attempts + 1, sending = true, next_attempt_at = now() + $2::interval
 			FROM due WHERE d.id = due.id

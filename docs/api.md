@@ -95,7 +95,7 @@ A `PUT` replaces the whole resource. Questions and dashboards send back the `ver
 
 - `GET /api/slack` answers with `{"settings"}`, which is null if Slack is not connected. They have `method`, which is `webhook` or `bot_token`, `default_channel` and `channels`, which includes the default one. Both are empty for a webhook. `source` is `environment` or `app`. The token and the address of the webhook are never returned.
 - `PUT /api/slack` takes `method`, `secret`, `default_channel` and `channels`, and answers as `GET`. Without a `secret`, the stored one stays, but only for the same `method`: otherwise 422 `secret_required`. `DELETE /api/slack` removes everything, and answers 204 also if there is nothing.
-- Both are 409 `slack_set_by_server` if environment variables set up Slack. `PUT` is 409 `public_url_required` without `PLOTGRES_PUBLIC_URL`.
+- Both are 409 `slack_set_by_server` if environment variables set up Slack. `PUT` and the test are 409 `public_url_required` without `PLOTGRES_PUBLIC_URL`.
 - `POST /api/slack/test` takes `{"channel"}`, one of the list, or nothing for the default one. It waits for the answer of Slack. If it fails, 422 `slack_failed` says why. All administrators together can do this 5 times a minute.
 - `GET /api/slack/channels` is for whoever chooses where a message goes. It answers with `channels` and `default`, which is null if Slack is not connected. For a webhook the only one is `webhook`.
 
