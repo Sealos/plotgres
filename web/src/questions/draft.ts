@@ -8,6 +8,11 @@ interface DraftOfAnyKind {
   connectionId: string;
   name: string;
   description: string;
+  tags: readonly string[];
+  /** The saved ones from which this person began. */
+  knownTags?: readonly string[] | undefined;
+  /** Where it goes when it is saved as a new question. */
+  folderId?: string | undefined;
   /** All that were ever declared, also for parameters that are not in use now. */
   declarations: readonly ParameterDeclaration[];
   /** How dashboards and the page of the question show it. */
@@ -59,7 +64,7 @@ export const isNewDraft = (name: string) => Object.values(newQuestionNames).incl
 export const newKindOf = (id: string): QuestionKind | undefined =>
   (Object.keys(newQuestionNames) as QuestionKind[]).find((kind) => newQuestionNames[kind] === id);
 
-const empty: DraftOfAnyKind = { connectionId: "", name: "", description: "", declarations: [], showAs: "table" };
+const empty: DraftOfAnyKind = { connectionId: "", name: "", description: "", tags: [], declarations: [], showAs: "table" };
 export const emptyDraft: SqlDraft = { ...empty, kind: "sql", sql: "" };
 export const emptyBuilderDraft: BuilderDraft = { ...empty, kind: "builder" };
 
@@ -104,6 +109,8 @@ function sharedOf(question: Question): DraftOfAnyKind {
     connectionId: question.connection.id,
     name: question.name,
     description: question.description,
+    tags: question.tags,
+    knownTags: question.tags,
     declarations: question.parameters.map(toDeclaration),
     showAs: chart === undefined ? "table" : "chart",
     chart,
@@ -131,7 +138,10 @@ export function toQuestionInput(draft: Draft, before: Visualization = tableVisua
     ...(draft.kind === "sql" ? { sql: draft.sql } : draft.definition === undefined ? {} : { definition: fromSent(draft.definition) }),
     parameters: parametersToSend(draft),
     visualization: toVisualization(draft.showAs === "chart" ? draft.chart : undefined, before),
+    tags: draft.tags,
+    ...(draft.knownTags === undefined ? {} : { known_tags: draft.knownTags }),
     ...(draft.version === undefined ? {} : { version: draft.version }),
+    ...(draft.folderId === undefined ? {} : { folder_id: draft.folderId }),
   };
 }
 
@@ -142,9 +152,10 @@ export function isChanged(draft: Draft, saved: Question | undefined): boolean {
   if (saved === undefined) {
     return !isEmptyDraft(draft);
   }
-  // The version is not something that a person changes.
-  const content = (of: Draft) => JSON.stringify(toQuestionInput({ ...of, version: undefined }, saved.visualization));
-  return content(draft) !== content(toDraft(saved));
+  // The version is not something that a person changes, and nor is a tag that got another name.
+  const tags = draft.tags.join("\n") === draft.knownTags?.join("\n") ? saved.tags : draft.tags;
+  const content = (of: Draft) => JSON.stringify(toQuestionInput({ ...of, version: undefined, knownTags: undefined }, saved.visualization));
+  return content({ ...draft, tags }) !== content(toDraft(saved));
 }
 
 /** Reads what drafts.ts kept. It may come from an older version of this app, which had only SQL. */
@@ -156,7 +167,7 @@ export function parseDraft(stored: unknown): Draft | undefined {
   const draft: Draft = isBuilder ? { ...emptyBuilderDraft, ...stored } : { ...emptyDraft, ...stored };
   const texts = [draft.connectionId, draft.name, draft.description, draft.kind === "sql" ? draft.sql : ""];
   const valid = draft.kind === "sql" || draft.definition === undefined || isDefinition(draft.definition);
-  if (!valid || !texts.every((text) => typeof text === "string") || !Array.isArray(draft.declarations)) {
+  if (!valid || !texts.every((text) => typeof text === "string") || !Array.isArray(draft.declarations) || !Array.isArray(draft.tags)) {
     return undefined;
   }
   // An older version may not have had every part.

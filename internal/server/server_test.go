@@ -90,14 +90,14 @@ func TestIncompleteRoutesAreRejected(t *testing.T) {
 }
 
 func TestOnlyPublicRoutesAreOpenWithoutAuthentication(t *testing.T) {
-	policies := map[string]Access{"public": Public, "signed-in": SignedIn, "editor": Editor, "administrator": Administrator}
+	policies := map[string]Access{"public": Public, "signed-in": SignedIn, "editor": Editor, "administrator": Administrator, "public link": PublicLink}
 	for name, access := range policies {
 		t.Run(name, func(t *testing.T) {
 			called := false
 			handler := testHandler(t, testOptions(Route{Method: "GET", Path: "/api/x", Access: access,
 				Handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) { called = true })}))
 			w := request(handler, "GET", "/api/x")
-			if access == Public {
+			if access == Public || access == PublicLink {
 				if !called || w.Code != http.StatusOK {
 					t.Errorf("called = %t, status = %d", called, w.Code)
 				}
@@ -141,6 +141,7 @@ func TestHealthAndReadiness(t *testing.T) {
 
 func webApp() fs.FS {
 	return fstest.MapFS{
+		"shared.html":          {Data: []byte("<!doctype html>shared")},
 		"index.html":           {Data: []byte("<!doctype html>app")},
 		"index.html.br":        {Data: []byte("index-br")},
 		"index.html.gz":        {Data: []byte("index-gz")},
@@ -484,5 +485,59 @@ func TestShutdownCancelsRequestsAfterTheGracePeriod(t *testing.T) {
 	case <-cancelled:
 	case <-time.After(5 * time.Second):
 		t.Error("the request is still running")
+	}
+}
+
+// Only the page for other sites can be in a frame, and only of the sites that are listed now.
+func TestOnlyTheEmbeddedPageCanBeFramed(t *testing.T) {
+	sites := []string{"https://a.example", "http://localhost:3000"}
+	started := true
+	options := testOptions()
+	options.WebApp = webApp()
+	options.Started = func() bool { return started }
+	options.EmbedOrigins = func(context.Context) []string { return sites }
+	options.Authenticate = func(*http.Request) (User, error) {
+		t.Error("someone looked at the session")
+		return User{}, ErrNotSignedIn
+	}
+	handler := testHandler(t, options)
+	const strict = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; " +
+		"base-uri 'none'; form-action 'self'; "
+	policy := func(target string) string {
+		return request(handler, "GET", target, "Accept", "text/html", "Cookie", "plotgres_session=x", userHeader, "someone").Header().Get("Content-Security-Policy")
+	}
+	if got := policy("/embed?theme=dark"); got != strict+"frame-ancestors https://a.example http://localhost:3000" {
+		t.Errorf("/embed: %s", got)
+	}
+	options.Authenticate = nil
+	handler = testHandler(t, options)
+	for _, target := range []string{"/", "/shared", "/shared.html", "/embed/", "/embed/x", "/Embed", "/dashboards/1", "/api/public/dashboard", "/api/unknown", "/healthz", "/assets/app-abc.js", "/icon.svg", "//embed"} {
+		if got := policy(target); got != strict+noFrames {
+			t.Errorf("%s: %s", target, got)
+		}
+	}
+	// Anything can change at any time, so nobody may keep the page.
+	w := request(handler, "GET", "/embed", "If-None-Match", "*", "Accept-Encoding", "identity")
+	if w.Code != http.StatusOK || w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("ETag") != "" || w.Body.String() != "<!doctype html>shared" {
+		t.Errorf("/embed = %d %v %q", w.Code, w.Header(), w.Body)
+	}
+	for _, target := range []string{"/embed", "/shared"} {
+		h := request(handler, "GET", target).Header()
+		if h.Get("X-Robots-Tag") != "noindex, nofollow" || h.Get("Referrer-Policy") != "no-referrer" || h.Get("Set-Cookie") != "" {
+			t.Errorf("%s has the headers %v", target, h)
+		}
+	}
+	if w := request(handler, "GET", "/shared.html", "Accept", "text/html"); w.Body.String() != "<!doctype html>app" {
+		t.Errorf("/shared.html = %q", w.Body)
+	}
+	assertError(t, request(handler, "POST", "/embed", "Content-Type", "application/json"), http.StatusMethodNotAllowed, "method_not_allowed")
+
+	sites = nil
+	if got := policy("/embed"); got != strict+noFrames {
+		t.Errorf("without sites: %s", got)
+	}
+	sites, started = []string{"https://a.example"}, false
+	if got := policy("/embed"); got != strict+noFrames {
+		t.Errorf("while the server starts: %s", got)
 	}
 }

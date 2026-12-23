@@ -115,6 +115,12 @@ export class Library {
     });
   }
 
+  /** Also from the archive. */
+  async deleteForGood(kind: "question" | "dashboard", { id }: { id: string }) {
+    await this.send("DELETE", `/api/${kind}s/${id}`);
+    await this.send("POST", "/api/library/delete", { items: [{ kind, id }] });
+  }
+
   /** A person of their own, for a test that changes what they may do. */
   async user(role: Role): Promise<Account & { id: string }> {
     const account = { name: unique("Person"), email: `${randomUUID()}@example.com`, password: "made-up password" };

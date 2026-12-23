@@ -3,6 +3,7 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import type { AccessLevel, Question } from "../api/types";
+import { topFolder } from "../app/folders";
 import type { Choices } from "../builder/choices";
 import type { SentDefinition } from "../builder/definition";
 import { SessionContext } from "../session/session";
@@ -62,6 +63,7 @@ beforeEach(() => {
     "GET /api/connections/c1/schema": () => Response.json(catalog),
     "POST /api/connections/c1/builder/choices": () => chooses(),
     [compile]: () => works(),
+    "GET /api/folders": () => Response.json({ folders: [{ id: topFolder, name: "Team", parent_id: null }] }),
     [run]: () => ndjson([columnsLine(["n", "integer"]), ["1"], lastLine]),
   });
 });

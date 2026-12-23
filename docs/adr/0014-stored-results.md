@@ -50,7 +50,7 @@ A heavy query on a dashboard runs for each person who opens it. A schedule can r
 ## What this means for backups and keys
 
 - A backup of the database contains the stored results, encrypted. Someone with the backup alone cannot read them. Someone who also has the key can, as with the passwords of connections, and then sees data as it was at the time of the backup.
-- To leave them out, add `--exclude-table-data='plotgres.question_result*'` to `pg_dump`. They come back with the next runs.
+- To leave them out, add `--exclude-table-data='plotgres.question_result*'` to `pg_dump`, with the [name of the schema](0019-name-of-the-schema.md) if it is another one. With a wrong name they stay in the backup without a warning. They come back with the next runs.
 - With a replaced key, results stay readable as long as the old one is in `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS`. Without it they count as missing: the question runs, and its result is stored with the new key. Nothing has to be entered again.
 - What is deleted is gone from the tables, but older backups and the write-ahead log of PostgreSQL still have it, encrypted.
 

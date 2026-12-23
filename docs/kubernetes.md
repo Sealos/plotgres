@@ -32,7 +32,7 @@ If you manage your cluster with Terraform, there is a [module](terraform.md) tha
 
 4. Follow the notes that Helm prints: read the setup token from the log, forward port 8080 to the Service, and create the administrator at http://localhost:8080. [Getting started](getting-started.md) goes on from there. Its example database is only for the installation with Compose.
 
-The database user must be able to create a schema in the database. Do not use the same user for the databases you analyse, see [ADR 4](adr/0004-metadata-storage.md).
+The database user must be able to create a schema in the database, or to create tables in one that [you made for it](configuration.md#the-schema). Do not use the same user for the databases you analyse, see [ADR 4](adr/0004-metadata-storage.md).
 
 ## Production example
 
@@ -112,6 +112,7 @@ Each setting of Plotgres has a value. Those you leave empty are not passed on, s
 | Value | Variable | Default | Meaning |
 |---|---|---|---|
 | `database.url`, `database.existingSecret` or `database.host` and the fields after it | `DATABASE_URL` | required | Database of Plotgres itself |
+| `database.schema` | `PLOTGRES_DATABASE_SCHEMA` | `plotgres` | [Schema for the tables of Plotgres](configuration.md#the-schema), with any of the ways above to give the address |
 | `encryptionKey.value` or `encryptionKey.existingSecret` | `PLOTGRES_ENCRYPTION_KEY` | required | 32 bytes in base64 |
 | `encryptionKey.file` | `PLOTGRES_ENCRYPTION_KEY_FILE` | none | Path of a file with the key, in place of the two above |
 | `previousEncryptionKeys.values` or `previousEncryptionKeys.existingSecret` | `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS` | none | Keys that can still decrypt. In a Secret, separate them with commas |
@@ -129,6 +130,9 @@ Each setting of Plotgres has a value. Those you leave empty are not passed on, s
 | `settings.resultDays` | `PLOTGRES_RESULT_DAYS` | 35 | Days that a stored result is kept, unless a newer one replaces it |
 | `settings.schedulesPerUser` | `PLOTGRES_SCHEDULES_PER_USER` | 50 | Scheduled questions that one person can have |
 | `settings.alertsPerUser` | `PLOTGRES_ALERTS_PER_USER` | 20 | Alerts that one person can have |
+| `settings.reportsPerUser` | `PLOTGRES_REPORTS_PER_USER` | 20 | Scheduled reports that one person can have |
+| `settings.publicLinks` | `PLOTGRES_PUBLIC_LINKS` | an administrator decides, off at first | `true` allows [public links](sharing.md) of dashboards, `false` forbids them |
+| `settings.embedOrigins` | `PLOTGRES_EMBED_ORIGINS` | an administrator decides, none at first | List of sites that may show them in a frame, or `[none]` |
 | `settings.logLevel` | `PLOTGRES_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 | `settings.listenAddress` | `PLOTGRES_LISTEN_ADDRESS` | `:8080` | Port in the container. Only for all addresses, as `:8080`, `0.0.0.0:8080` or `[::]:8080`, because Kubernetes has to reach it |
 | `signIn.passwords` | `PLOTGRES_PASSWORD_SIGN_IN` | true | `false` turns off passwords |
@@ -150,6 +154,15 @@ Each setting of Plotgres has a value. Those you leave empty are not passed on, s
 | `signIn.microsoft.tenants` | `PLOTGRES_MICROSOFT_TENANTS` | none | Directory (tenant) IDs. Required |
 | `signIn.microsoft.allowedDomains` | `PLOTGRES_MICROSOFT_ALLOWED_DOMAINS` | everyone in the tenants | Domains whose people can sign in |
 | `signIn.microsoft.defaultRole` | `PLOTGRES_MICROSOFT_DEFAULT_ROLE` | none | `viewer` or `editor`, for people who sign in for the first time |
+| `signIn.saml.metadataUrl` | `PLOTGRES_SAML_METADATA_URL` | none | Where a provider with SAML describes itself |
+| `signIn.saml.metadataFile` | `PLOTGRES_SAML_METADATA_FILE` | none | Path of a file with the same, in place of the address |
+| `signIn.saml.entityId` | `PLOTGRES_SAML_ENTITY_ID` | address of the metadata of Plotgres | What Plotgres is called at the provider |
+| `signIn.saml.name` | `PLOTGRES_SAML_NAME` | single sign-on | Name on the button |
+| `signIn.saml.emailAttribute` | `PLOTGRES_SAML_EMAIL_ATTRIBUTE` | `email` | Attribute with the email |
+| `signIn.saml.nameAttribute` | `PLOTGRES_SAML_NAME_ATTRIBUTE` | `name` | Attribute with the name |
+| `signIn.saml.idAttribute` | `PLOTGRES_SAML_ID_ATTRIBUTE` | the persistent NameID | Attribute by which people are known |
+| `signIn.saml.allowedDomains` | `PLOTGRES_SAML_ALLOWED_DOMAINS` | everyone | Domains whose people can sign in |
+| `signIn.saml.defaultRole` | `PLOTGRES_SAML_DEFAULT_ROLE` | none | `viewer` or `editor`, for people who sign in for the first time |
 | `smtp.host` | `PLOTGRES_SMTP_HOST` | none | Server that takes [email](configuration.md#email). Without it, Plotgres sends none. Also needs `settings.publicUrl` |
 | `smtp.port` | `PLOTGRES_SMTP_PORT` | 587, or by `smtp.tls` | Its port |
 | `smtp.tls` | `PLOTGRES_SMTP_TLS` | `starttls` | `starttls`, `tls` or `disable` |
@@ -210,7 +223,29 @@ slack:
   defaultChannel: "#alerts"
 ```
 
-For a webhook, set only `slack.webhookUrlSecret`. If `networkPolicy.egress` is set, it must also allow port 443 to `slack.com` and `hooks.slack.com`. A NetworkPolicy knows no names and Slack has no fixed addresses, so that means port 443 to every public address.
+For a webhook, set only `slack.webhookUrlSecret`. A provider with SAML needs no secret. If it has no address for its metadata, put the file into a ConfigMap:
+
+```sh
+kubectl --namespace plotgres create configmap plotgres-saml --from-file metadata.xml
+```
+
+```yaml
+settings:
+  publicUrl: https://plotgres.example.com
+signIn:
+  saml:
+    metadataFile: /etc/plotgres/saml/metadata.xml
+    allowedDomains: [example.com]
+extraVolumes:
+  - name: saml
+    configMap: { name: plotgres-saml }
+extraVolumeMounts:
+  - name: saml
+    mountPath: /etc/plotgres/saml
+    readOnly: true
+```
+
+If `networkPolicy.egress` is set, it must also allow port 443 to `slack.com` and `hooks.slack.com`. A NetworkPolicy knows no names and Slack has no fixed addresses, so that means port 443 to every public address.
 
 ### Secrets
 
@@ -258,6 +293,7 @@ The chart and Plotgres have the same version. Read the [release notes](https://g
 
 - The new version changes the database when it starts. One pod does it while the others wait. The new pod receives requests only when it has finished, however long that takes.
 - The old pods serve requests until then, already with the changed database. If release notes say that this does not work, set `strategy.type` to `Recreate` for that upgrade. Plotgres is then unavailable during it.
+- **The version that adds folders, personal items and the archive is such a version.** Pods of the version before do not know them. While both run, the old ones show private items to everyone who may use the connection, show what is in the archive, and delete for good. Set `strategy.type` to `Recreate` for this upgrade.
 - If it takes longer than `progressDeadlineSeconds` or the `--timeout` of Helm, the upgrade is reported as failed but continues. Follow it with `kubectl logs`. Do not use `--atomic` or `--rollback-on-failure`, which would go back to the old version halfway.
 - **You cannot go back** to an older version with `helm rollback` once the database has changed. Restore the backup, then install the old version.
 

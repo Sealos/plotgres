@@ -4,7 +4,7 @@ import { ParameterInputs } from "../editor/Parameters";
 import { type ParameterDeclaration, type ParameterInput, problemWithValue, resolveParameters } from "../sql/parameters";
 import { Button } from "../ui";
 import styles from "./FilterBar.module.css";
-import { sameValues } from "./useCardRuns";
+import { sameValues } from "./values";
 
 interface FilterBarProps {
   filters: readonly ParameterDeclaration[];

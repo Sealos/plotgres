@@ -9,15 +9,19 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/Sealos/plotgres/internal/store/schema"
 )
 
 // maxCatalogBytes leaves room for about five times what 1,000 tables with 20,000 columns take.
 const maxCatalogBytes = 16 << 20
 
 // usableSchemas selects the schemas n that the catalog may show. PostgreSQL
-// reserves the prefix pg_ for itself.
+// reserves the prefix pg_ for itself. The data of a Plotgres is hidden whatever the name of
+// its schema. The subquery does not depend on n, so it runs once.
 const usableSchemas = `
 	n.nspname !~ '^pg_' AND n.nspname NOT IN ('information_schema', 'plotgres')
+	AND n.oid NOT IN (` + schema.Installations + `)
 	AND has_schema_privilege(n.oid, 'USAGE')`
 
 // readableRelations selects from pg_class c what the catalog may show. The

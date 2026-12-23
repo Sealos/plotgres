@@ -209,7 +209,7 @@ func openApp(t *testing.T, databaseURL string, methods config.SignIn, google, mi
 	t.Helper()
 	logs := &bytes.Buffer{}
 	logger := slog.New(slog.NewJSONHandler(logs, nil))
-	metadata, err := store.Open(t.Context(), testdb.WithParameters(t, databaseURL, url.Values{"connect_timeout": {"60"}}))
+	metadata, err := store.Open(t.Context(), testdb.WithParameters(t, databaseURL, url.Values{"connect_timeout": {"60"}}), testdb.Schema())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,6 +260,9 @@ func (b *browser) send(method, path string, body any) reply {
 	encoded, err := json.Marshal(body)
 	if err != nil {
 		b.a.t.Fatal(err)
+	}
+	if method == http.MethodGet {
+		encoded = nil // Routes without a session refuse one.
 	}
 	r := httptest.NewRequest(method, origin+path, bytes.NewReader(encoded))
 	r.Header.Set("Content-Type", "application/json")

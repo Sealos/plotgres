@@ -2,7 +2,9 @@ import { useState } from "react";
 
 import { describeError } from "../api/failures";
 import type { Dashboard, QuestionSummary } from "../api/types";
+import { personalFolder } from "../app/folders";
 import { usePageNavigate } from "../app/late";
+import { noteLostTags } from "../app/TagsField";
 import { UnsavedWork } from "../app/UnsavedWork";
 import { draftNames, dropDraft, readDraft, writeDraft } from "../session/drafts";
 import { useSession } from "../session/session";
@@ -45,11 +47,13 @@ export function UnsavedDashboard({ id }: { id: string }) {
       // The questions can have changed since, and a filter that does not fit is refused.
       const filters = rebaseFilters(details, { filters: [] });
       const fitting = await Promise.all(kept.map((card) => fitted(api, card, filters)));
-      const created = await api.request<Dashboard>("/api/dashboards", { method: "POST", body: toDashboardInput({ ...details, filters, known: [] }, fitting, 0) });
+      const created = await api.request<Dashboard>("/api/dashboards", { method: "POST", // It could have been private, so it is until somebody shares it.
+        body: toDashboardInput({ ...details, filters, known: [], folder_id: personalFolder }, fitting, 0) });
       dropDraft(user.id, name, draft);
       const lost = cards.length - kept.length;
+      const lostTags = noteLostTags(details.tags, created.tags);
       const note = lost === 0 ? "" : ` Without ${lost === 1 ? "a card" : `${String(lost)} cards`} whose question is gone or not yours to see.`;
-      toast("success", `${created.name} was saved as a new dashboard.${note}`);
+      toast("success", `${created.name} was saved as a new dashboard, in your personal folder.${note}${lostTags}`);
       await navigate(`/dashboards/${created.id}`);
     } catch (error) {
       toast("error", `The dashboard was not saved. ${describeError(error)}`);
@@ -62,7 +66,7 @@ export function UnsavedDashboard({ id }: { id: string }) {
       title={`Your unsaved changes of ${draft.details.name}`}
       explanation={
         <>
-          This dashboard was deleted, or you may not change it any more.{" "}
+          This dashboard was deleted, or you may not change it any more. If it is in the archive, restore it to go on with it.{" "}
           {canEdit ? "You can save what you made as a new dashboard." : "Copy the texts that you want to keep."}
         </>
       }

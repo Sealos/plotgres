@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"fmt"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/server"
 )
 
@@ -50,17 +52,40 @@ func signInAsAnyone(*api, scene) request {
 	return request{"/api/session", object{"email": strings.ToLower(rand.Text()) + "@example.com"}}
 }
 
+// withQuestion is a request about several items, here the question.
+func withQuestion(path string, body object) func(*api, scene) request {
+	return func(_ *api, s scene) request {
+		return request{path, with(body, "items", []object{ref("question", s.question)})}
+	}
+}
+
 var policies = map[string]policy{
-	"GET /api/setup":            {server.Public, "", 200, at("/api/setup", nil)},
-	"POST /api/setup":           {server.Public, "", 409, at("/api/setup", object{})},
-	"POST /api/session":         {server.Public, "", 401, signInAsAnyone},
-	"DELETE /api/session":       {server.Public, "", 204, at("/api/session", nil)},
-	"GET /api/sign-in":          {server.Public, "", 200, at("/api/sign-in", nil)},
-	"GET /api/sign-in/settings": {server.Administrator, "", 200, at("/api/sign-in/settings", nil)},
+	"GET /api/sharing":                      {server.Administrator, "", 200, at("/api/sharing", nil)},
+	"PUT /api/sharing":                      {server.Administrator, "", 200, at("/api/sharing", object{"enabled": false})},
+	"GET /api/share-links":                  {server.Administrator, "", 200, at("/api/share-links", nil)},
+	"DELETE /api/share-links/{id}":          {server.SignedIn, "", 404, at("/api/share-links/{session}", nil)},
+	"GET /api/dashboards/{id}/share-links":  {server.Editor, "", 200, at("/api/dashboards/{dashboard}/share-links", nil)},
+	"POST /api/dashboards/{id}/share-links": {server.Editor, "", 422, at("/api/dashboards/{dashboard}/share-links", object{"expires_in_days": 0})},
+	// None of these people has a link. The tests of public links have some.
+	"GET /api/public/dashboard":        {server.PublicLink, "", 404, at("/api/public/dashboard", nil)},
+	"POST /api/public/cards/{key}/run": {server.PublicLink, "", 404, at("/api/public/cards/{card}/run", object{})},
+	"GET /api/setup":                   {server.Public, "", 200, at("/api/setup", nil)},
+	"POST /api/setup":                  {server.Public, "", 409, at("/api/setup", object{})},
+	"POST /api/session":                {server.Public, "", 401, signInAsAnyone},
+	"DELETE /api/session":              {server.Public, "", 204, at("/api/session", nil)},
+	"GET /api/sign-in":                 {server.Public, "", 200, at("/api/sign-in", nil)},
+	"GET /api/sign-in/settings":        {server.Administrator, "", 200, at("/api/sign-in/settings", nil)},
 	// None is configured. The tests of the package openid have some.
-	"POST /api/sign-in/{provider}":                    {server.Public, "", 404, at("/api/sign-in/google", object{})},
-	"POST /api/sign-in/{provider}/complete":           {server.Public, "", 404, at("/api/sign-in/google/complete", object{})},
-	"POST /api/account/identities/{provider}":         {server.SignedIn, "", 404, at("/api/account/identities/google", object{})},
+	"POST /api/sign-in/{provider}":            {server.Public, "", 404, at("/api/sign-in/google", object{})},
+	"POST /api/sign-in/{provider}/complete":   {server.Public, "", 404, at("/api/sign-in/google/complete", object{})},
+	"POST /api/account/identities/{provider}": {server.SignedIn, "", 404, at("/api/account/identities/google", object{})},
+	// The same for SAML, with the package saml.
+	"POST /api/sign-in/saml":                          {server.Public, "", 404, at("/api/sign-in/saml", object{})},
+	"POST /api/sign-in/saml/acs":                      {server.Public, "", 415, at("/api/sign-in/saml/acs", object{})}, // It takes only a form.
+	"POST /api/sign-in/saml/complete":                 {server.Public, "", 404, at("/api/sign-in/saml/complete", object{})},
+	"GET /api/sign-in/saml/continue.js":               {server.Public, "", 404, at("/api/sign-in/saml/continue.js", nil)},
+	"GET /api/sign-in/saml/metadata":                  {server.Public, "", 404, at("/api/sign-in/saml/metadata", nil)},
+	"POST /api/account/identities/saml":               {server.SignedIn, "", 404, at("/api/account/identities/saml", object{})},
 	"GET /api/account/identities":                     {server.SignedIn, "", 200, at("/api/account/identities", nil)},
 	"DELETE /api/account/identities/{id}":             {server.SignedIn, "", 404, at("/api/account/identities/{session}", nil)},
 	"GET /api/users/{id}/identities":                  {server.Administrator, "", 200, at("/api/users/{user}/identities", nil)},
@@ -125,38 +150,76 @@ var policies = map[string]policy{
 	}},
 	"DELETE /api/dashboards/{id}":                   {server.Editor, "", 204, at("/api/dashboards/{dashboard}", nil)},
 	"POST /api/dashboards/{id}/cards/{card_id}/run": {server.SignedIn, access.View, 200, at("/api/dashboards/{dashboard}/cards/{card}/run", object{})},
-	"GET /api/executions":                           {server.SignedIn, "", 200, at("/api/executions", nil)},
-	"GET /api/executions/all":                       {server.Administrator, "", 200, at("/api/executions/all", nil)},
-	"GET /api/audit-events":                         {server.Administrator, "", 200, at("/api/audit-events", nil)},
-	"GET /api/deliveries":                           {server.Administrator, "", 200, at("/api/deliveries", nil)},
-	"GET /api/email":                                {server.Administrator, "", 200, at("/api/email", nil)},
-	"POST /api/email/test":                          {server.Administrator, "", 409, at("/api/email/test", nil)},
-	"GET /api/slack":                                {server.Administrator, "", 200, at("/api/slack", nil)},
-	"PUT /api/slack":                                {server.Administrator, "", 409, at("/api/slack", object{"method": "webhook", "secret": slackWebhook})},
-	"DELETE /api/slack":                             {server.Administrator, "", 204, at("/api/slack", nil)},
-	"POST /api/slack/test":                          {server.Administrator, "", 409, at("/api/slack/test", object{})},
-	"GET /api/slack/channels":                       {server.SignedIn, "", 200, at("/api/slack/channels", nil)},
-	"GET /api/schedules":                            {server.Administrator, "", 200, at("/api/schedules", nil)},
-	"GET /api/schedule-runs":                        {server.Administrator, "", 200, at("/api/schedule-runs", nil)},
-	"POST /api/schedules/{id}/pause":                {server.Administrator, "", 204, at("/api/schedules/{schedule}/pause", nil)},
-	"GET /api/questions/{id}/schedule":              {server.SignedIn, access.View, 200, at("/api/questions/{question}/schedule", nil)},
-	"PUT /api/questions/{id}/schedule":              {server.Editor, access.SQL, 200, at("/api/questions/{question}/schedule", daily)},
-	"DELETE /api/questions/{id}/schedule":           {server.Editor, access.SQL, 204, at("/api/questions/{question}/schedule", nil)},
-	"POST /api/schedules/{id}/resume":               {server.Administrator, "", 204, at("/api/schedules/{schedule}/resume", nil)},
-	"PUT /api/schedules/{id}/owner":                 {server.Administrator, "", 422, at("/api/schedules/{schedule}/owner", object{})},
-	"GET /api/alerts":                               {server.SignedIn, "", 200, at("/api/alerts", nil)},
-	"GET /api/alerts/all":                           {server.Administrator, "", 200, at("/api/alerts/all", nil)},
-	"GET /api/questions/{id}/alerts":                {server.SignedIn, access.View, 200, at("/api/questions/{question}/alerts", nil)},
-	"POST /api/questions/{id}/alerts":               {server.SignedIn, access.View, 201, at("/api/questions/{question}/alerts", returnsRows)},
-	"POST /api/questions/{id}/alerts/test":          {server.SignedIn, access.View, 200, at("/api/questions/{question}/alerts/test", object{"condition": object{"kind": "rows"}})},
+	"GET /api/folders":                              {server.SignedIn, "", 200, at("/api/folders", nil)},
+	"POST /api/folders":                             {server.Editor, "", 422, at("/api/folders", object{"name": ""})},
+	"PATCH /api/folders/{id}":                       {server.Editor, "", 404, at("/api/folders/{session}", object{})},
+	"DELETE /api/folders/{id}":                      {server.Editor, "", 404, at("/api/folders/{session}", nil)},
+	"POST /api/library/move":                        {server.Editor, access.SQL, 204, withQuestion("/api/library/move", object{"folder_id": library.Top})},
+	// Whose it is counts too: see TestTakingOver.
+	"POST /api/library/transfer":         {server.Editor, "", 422, withQuestion("/api/library/transfer", object{"owner_id": "x"})},
+	"GET /api/library/owners":            {server.Editor, "", 200, at("/api/library/owners", nil)},
+	"GET /api/library/private":           {server.Administrator, "", 200, at("/api/library/private", nil)},
+	"GET /api/questions/{id}/usage":      {server.SignedIn, access.View, 200, at("/api/questions/{question}/usage", nil)},
+	"GET /api/dashboards/{id}/usage":     {server.SignedIn, "", 200, at("/api/dashboards/{dashboard}/usage", nil)},
+	"GET /api/library/archive":           {server.Editor, "", 200, at("/api/library/archive", nil)},
+	"POST /api/library/archive":          {server.Editor, access.SQL, 204, withQuestion("/api/library/archive", object{})},
+	"POST /api/library/transfer/preview": {server.Editor, "", 422, at("/api/library/transfer/preview", object{"items": []object{}})},
+	// It is not in the archive.
+	"POST /api/library/restore": {server.Editor, "", 404, withQuestion("/api/library/restore", object{})},
+	"POST /api/library/delete":  {server.Editor, "", 404, withQuestion("/api/library/delete", object{})},
+	"POST /api/library/favourite": {server.SignedIn, access.View, 204, func(_ *api, s scene) request {
+		return request{"/api/library/favourite", with(ref("question", s.question), "favourite", true)}
+	}},
+	"GET /api/library/search":              {server.SignedIn, "", 200, at("/api/library/search?q=a", nil)},
+	"POST /api/tags/rename":                {server.Administrator, "", 404, at("/api/tags/rename", object{"from": "a", "to": "b"})},
+	"GET /api/executions":                  {server.SignedIn, "", 200, at("/api/executions", nil)},
+	"GET /api/executions/all":              {server.Administrator, "", 200, at("/api/executions/all", nil)},
+	"GET /api/audit-events":                {server.Administrator, "", 200, at("/api/audit-events", nil)},
+	"GET /api/deliveries":                  {server.Administrator, "", 200, at("/api/deliveries", nil)},
+	"GET /api/email":                       {server.Administrator, "", 200, at("/api/email", nil)},
+	"POST /api/email/test":                 {server.Administrator, "", 409, at("/api/email/test", nil)},
+	"GET /api/slack":                       {server.Administrator, "", 200, at("/api/slack", nil)},
+	"PUT /api/slack":                       {server.Administrator, "", 409, at("/api/slack", object{"method": "webhook", "secret": slackWebhook})},
+	"DELETE /api/slack":                    {server.Administrator, "", 204, at("/api/slack", nil)},
+	"POST /api/slack/test":                 {server.Administrator, "", 409, at("/api/slack/test", object{})},
+	"GET /api/slack/channels":              {server.SignedIn, "", 200, at("/api/slack/channels", nil)},
+	"GET /api/schedules":                   {server.Administrator, "", 200, at("/api/schedules", nil)},
+	"GET /api/schedule-runs":               {server.Administrator, "", 200, at("/api/schedule-runs", nil)},
+	"POST /api/schedules/{id}/pause":       {server.Administrator, "", 204, at("/api/schedules/{schedule}/pause", nil)},
+	"GET /api/questions/{id}/schedule":     {server.SignedIn, access.View, 200, at("/api/questions/{question}/schedule", nil)},
+	"PUT /api/questions/{id}/schedule":     {server.Editor, access.SQL, 200, at("/api/questions/{question}/schedule", daily)},
+	"DELETE /api/questions/{id}/schedule":  {server.Editor, access.SQL, 204, at("/api/questions/{question}/schedule", nil)},
+	"POST /api/schedules/{id}/resume":      {server.Administrator, "", 204, at("/api/schedules/{schedule}/resume", nil)},
+	"PUT /api/schedules/{id}/owner":        {server.Administrator, "", 422, at("/api/schedules/{schedule}/owner", object{})},
+	"GET /api/alerts":                      {server.SignedIn, "", 200, at("/api/alerts", nil)},
+	"GET /api/alerts/all":                  {server.Administrator, "", 200, at("/api/alerts/all", nil)},
+	"GET /api/questions/{id}/alerts":       {server.SignedIn, access.View, 200, at("/api/questions/{question}/alerts", nil)},
+	"POST /api/questions/{id}/alerts":      {server.SignedIn, access.View, 201, at("/api/questions/{question}/alerts", returnsRows)},
+	"POST /api/questions/{id}/alerts/test": {server.SignedIn, access.View, 200, at("/api/questions/{question}/alerts/test", object{"condition": object{"kind": "rows"}})},
 	// Someone else's, which only administrators see: see TestAlertsBelongToTheirOwner.
-	"GET /api/alerts/{id}":         {server.SignedIn, "", 404, at("/api/alerts/{session}", nil)},
-	"GET /api/alerts/{id}/checks":  {server.SignedIn, "", 404, at("/api/alerts/{session}/checks", nil)},
-	"PUT /api/alerts/{id}":         {server.SignedIn, "", 404, at("/api/alerts/{session}", returnsRows)},
-	"DELETE /api/alerts/{id}":      {server.SignedIn, "", 404, at("/api/alerts/{session}", nil)},
-	"POST /api/alerts/{id}/mute":   {server.SignedIn, "", 404, at("/api/alerts/{session}/mute", object{"until": nil})},
-	"POST /api/alerts/{id}/pause":  {server.SignedIn, "", 404, at("/api/alerts/{session}/pause", nil)},
-	"POST /api/alerts/{id}/resume": {server.SignedIn, "", 404, at("/api/alerts/{session}/resume", nil)},
+	"GET /api/alerts/{id}":             {server.SignedIn, "", 404, at("/api/alerts/{session}", nil)},
+	"GET /api/alerts/{id}/checks":      {server.SignedIn, "", 404, at("/api/alerts/{session}/checks", nil)},
+	"PUT /api/alerts/{id}":             {server.SignedIn, "", 404, at("/api/alerts/{session}", returnsRows)},
+	"DELETE /api/alerts/{id}":          {server.SignedIn, "", 404, at("/api/alerts/{session}", nil)},
+	"POST /api/alerts/{id}/mute":       {server.SignedIn, "", 404, at("/api/alerts/{session}/mute", object{"until": nil})},
+	"POST /api/alerts/{id}/pause":      {server.SignedIn, "", 404, at("/api/alerts/{session}/pause", nil)},
+	"POST /api/alerts/{id}/resume":     {server.SignedIn, "", 404, at("/api/alerts/{session}/resume", nil)},
+	"GET /api/reports":                 {server.SignedIn, "", 200, at("/api/reports", nil)},
+	"GET /api/reports/all":             {server.Administrator, "", 200, at("/api/reports/all", nil)},
+	"GET /api/dashboards/{id}/reports": {server.SignedIn, "", 200, at("/api/dashboards/{dashboard}/reports", nil)},
+	// There is no email here. What a dashboard may not send is in TestReportsAreRefused.
+	"POST /api/dashboards/{id}/reports":      {server.SignedIn, "", 409, at("/api/dashboards/{dashboard}/reports", weekly())},
+	"POST /api/dashboards/{id}/reports/test": {server.SignedIn, "", 409, at("/api/dashboards/{dashboard}/reports/test", weekly())},
+	"POST /api/dashboards/{id}/reports/preview": {server.SignedIn, "", 200, func(a *api, _ scene) request {
+		board := a.dashboard(object{"kind": "text", "body": "Text", "x": 0, "y": 0, "width": 6, "height": 4})
+		return request{"/api/dashboards/" + board["id"].(string) + "/reports/preview", weekly()}
+	}},
+	"GET /api/reports/{id}":         {server.SignedIn, "", 404, at("/api/reports/{session}", nil)},
+	"GET /api/reports/{id}/runs":    {server.SignedIn, "", 404, at("/api/reports/{session}/runs", nil)},
+	"PUT /api/reports/{id}":         {server.SignedIn, "", 409, at("/api/reports/{session}", weekly())},
+	"DELETE /api/reports/{id}":      {server.SignedIn, "", 404, at("/api/reports/{session}", nil)},
+	"POST /api/reports/{id}/pause":  {server.SignedIn, "", 404, at("/api/reports/{session}/pause", nil)},
+	"POST /api/reports/{id}/resume": {server.SignedIn, "", 404, at("/api/reports/{session}/resume", nil)},
 	// One that has ended, because who may cancel depends on whose it is: see TestCancel.
 	"POST /api/executions/{id}/cancel": {server.SignedIn, "", 404, at("/api/executions/{execution}/cancel", nil)},
 }
@@ -175,6 +238,8 @@ var builderPolicies = map[string]policy{
 	"PUT /api/questions/{id}": {server.Editor, access.Explore, 200, func(_ *api, s scene) request {
 		return request{"/api/questions/" + s.question, builtOn(s.connection, countItems, "version", 1)}
 	}},
+	"POST /api/library/archive":                     {server.Editor, access.Explore, 204, withQuestion("/api/library/archive", object{})},
+	"POST /api/library/move":                        {server.Editor, access.Explore, 204, withQuestion("/api/library/move", object{"folder_id": library.Top})},
 	"POST /api/dashboards":                          policies["POST /api/dashboards"],
 	"POST /api/dashboards/{id}/cards/{card_id}/run": policies["POST /api/dashboards/{id}/cards/{card_id}/run"],
 }
@@ -183,7 +248,7 @@ var builderPolicies = map[string]policy{
 func (p policy) want(role server.Role, level access.Level) int {
 	rank := map[server.Role]server.Access{"": server.Public, server.RoleViewer: server.SignedIn, server.RoleEditor: server.Editor, server.RoleAdministrator: server.Administrator}
 	switch {
-	case p.role == server.Public:
+	case p.role == server.Public || p.role == server.PublicLink:
 		return p.allowed
 	case role == "":
 		return http.StatusUnauthorized
@@ -268,11 +333,18 @@ func TestEveryRouteForEveryone(t *testing.T) {
 				}
 			}
 
+			if p.role == server.PublicLink {
+				return // Nobody looks at who is signed in.
+			}
 			// A request that names its user is done for nobody else, also where nobody is identified.
 			s := v.scene()
 			who, request := a.person("Someone", server.RoleAdministrator), p.request(a, s)
 			who.meant = s.other.id
-			who.send(method, request.path, request.body).wantError(http.StatusConflict, "other_user")
+			if refused := who.send(method, request.path, request.body); strings.HasSuffix(request.path, "/saml/acs") {
+				refused.want(http.StatusConflict) // Its refusals are pages.
+			} else {
+				refused.wantError(http.StatusConflict, "other_user")
+			}
 			who.meant = who.id
 			if got := who.send(method, request.path, request.body); got.status != p.allowed {
 				t.Errorf("the named user gets %d, want %d: %s", got.status, p.allowed, got.body)
@@ -508,5 +580,11 @@ func TestConnectionChangesOfAFormerAdministrator(t *testing.T) {
 
 func connectLike(t *testing.T, conn *pgx.Conn) *pgx.Conn {
 	t.Helper()
-	return connect(t, conn.Config().ConnString())
+	// With the name of the schema, unlike the address alone.
+	another, err := pgx.ConnectConfig(t.Context(), conn.Config())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = another.Close(context.Background()) })
+	return another
 }

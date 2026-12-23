@@ -21,12 +21,7 @@ const (
 	AfterPause Repeat = "after_pause"
 )
 
-const (
-	day = 24 * time.Hour
-	// messagesPerDay is how many messages the alerts of one person make in a day, together. It
-	// keeps one person from filling the queue for everybody, and the inbox of somebody else.
-	messagesPerDay = 200
-)
+const day = 24 * time.Hour
 
 // knowledge is what one recipient was told.
 type knowledge struct {
@@ -131,23 +126,6 @@ func (a *alert) remember(ctx context.Context, tx pgx.Tx, d destination) error {
 	return nil
 }
 
-// room returns how many more messages the alerts of a person may make now. Their other checks
-// wait until the transaction ends. A message that was cancelled reached nobody, so it does not
-// count.
-func room(ctx context.Context, tx pgx.Tx, ownerID string) (int, error) {
-	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('plotgres messages of alerts of ' || $1::text, 0))", ownerID); err != nil {
-		return 0, fmt.Errorf("lock the messages of a person: %w", err)
-	}
-	var made int
-	err := tx.QueryRow(ctx, `
-		SELECT count(*) FROM plotgres.deliveries
-		WHERE user_id = $1 AND kind = 'alert' AND status <> 'cancelled' AND created_at > now() - interval '1 day'`, ownerID).Scan(&made)
-	if err != nil {
-		return 0, fmt.Errorf("count the messages of a person: %w", err)
-	}
-	return max(0, messagesPerDay-made), nil
-}
-
 // tell makes the messages about a check, and changes what the recipients know. It returns the
 // channels that have a new message, and how many messages were dropped because the owner has
 // as many as allowed. Whoever would have got one of those is told at a later check.
@@ -163,7 +141,7 @@ func (s *Service) tell(ctx context.Context, tx pgx.Tx, a *alert, ownerID, checkI
 		}
 	}
 	if len(to) > 0 {
-		left, err := room(ctx, tx, ownerID)
+		left, err := delivery.Room(ctx, tx, delivery.Alert, ownerID)
 		if err != nil {
 			return nil, 0, err
 		}

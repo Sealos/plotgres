@@ -1,6 +1,7 @@
 package slack
 
 import (
+	"fmt"
 	"strings"
 	"unicode"
 	"unicode/utf16"
@@ -17,6 +18,14 @@ const (
 	// maxParagraphs and maxFields keep a message below 50 blocks, and readable.
 	maxParagraphs = 20
 	maxFields     = 40
+	// maxSectionBlocks is what the sections of a long message can have of the 50 blocks, and
+	// maxSectionText how many characters. Slack refuses more, without saying where that begins.
+	maxSectionBlocks = 38
+	maxSectionText   = 12_000
+	// A table that is longer or wider than this cannot be read there.
+	maxTableRows    = 10
+	maxTableColumns = 5
+	maxTableCell    = 24
 )
 
 // payload is a message as Slack takes it, from a webhook and from chat.postMessage.
@@ -61,6 +70,10 @@ func plain(s string, most int) text {
 func compose(channel string, m delivery.Message) payload {
 	title := plain(m.Title, maxTitle)
 	p := payload{Channel: channel, Text: title.Text, Parse: "none", Blocks: []block{{Type: "header", Text: &title}}}
+	if m.Heading != "" && m.Heading != m.Title {
+		heading := plain(m.Heading, maxText)
+		p.Blocks = append(p.Blocks, block{Type: "section", Text: &heading})
+	}
 	for i, paragraph := range m.Paragraphs {
 		if i == maxParagraphs {
 			break
@@ -78,6 +91,7 @@ func compose(channel string, m delivery.Message) payload {
 		last := &p.Blocks[len(p.Blocks)-1]
 		last.Fields = append(last.Fields, plain(field.Name+"\n"+field.Value, maxField))
 	}
+	p.Blocks = append(p.Blocks, sectionBlocks(m.Sections)...)
 	if m.Link != nil {
 		// Only this makes a link. A button would need an app that answers when it is pressed.
 		address := strings.NewReplacer("&", "&amp;", "<", "%3C", ">", "%3E", "|", "%7C").Replace(m.Link.URL)
@@ -88,6 +102,76 @@ func compose(channel string, m delivery.Message) payload {
 		p.Blocks = append(p.Blocks, block{Type: "context", Elements: []text{plain(m.Note, maxField)}})
 	}
 	return p
+}
+
+// sectionBlocks returns as many sections as fit, and says how many do not.
+func sectionBlocks(sections []delivery.Section) []block {
+	var (
+		all  []block
+		size int
+	)
+	for i, s := range sections {
+		blocks := blocksOf(s)
+		length := 0
+		for _, b := range blocks {
+			if b.Text != nil {
+				length += len(b.Text.Text)
+			}
+			for _, field := range append(b.Fields, b.Elements...) {
+				length += len(field.Text)
+			}
+		}
+		if len(all)+len(blocks) > maxSectionBlocks || size+length > maxSectionText {
+			rest := plain(fmt.Sprintf("%d more cards do not fit here. The dashboard has them.", len(sections)-i), maxText)
+			if len(sections)-i == 1 {
+				rest = plain("1 more card does not fit here. The dashboard has it.", maxText)
+			}
+			return append(all, block{Type: "section", Text: &rest})
+		}
+		all, size = append(all, blocks...), size+length
+	}
+	return all
+}
+
+// blocksOf writes one section. Its files are not sent to Slack.
+func blocksOf(s delivery.Section) []block {
+	begin := strings.TrimSpace(s.Title + "\n" + s.Text)
+	if s.Trend != "" {
+		begin += "\n" + s.Trend + "\n" + s.TrendNote
+	}
+	var blocks []block
+	if begin != "" {
+		content := plain(begin, maxText)
+		blocks = append(blocks, block{Type: "section", Text: &content})
+	}
+	if len(s.Figures) > 0 {
+		figures := block{Type: "section"}
+		for i, f := range s.Figures {
+			if i < fieldsInSection {
+				figures.Fields = append(figures.Fields, plain(strings.TrimSpace(f.Name+"\n"+f.Value+"\n"+f.Detail), maxField))
+			}
+		}
+		blocks = append(blocks, figures)
+	}
+	notes := []string{s.Note}
+	if s.Table != nil {
+		if len(s.Table.Rows) > 0 {
+			blocks = append(blocks, block{Type: "section", Text: codeBlock(s.Table.Text(maxTableRows, maxTableColumns, maxTableCell))})
+		}
+		notes = append(notes, s.Table.Rest(maxTableRows, maxTableColumns))
+	}
+	if note := strings.TrimSpace(strings.Join(notes, " ")); note != "" {
+		blocks = append(blocks, block{Type: "context", Elements: []text{plain(note, maxField)}})
+	}
+	return blocks
+}
+
+// codeBlock is the only way to align text. Slack formats nothing inside, and nothing in the
+// text can end it, because it has none of the marks.
+func codeBlock(lines string) *text {
+	const mark = "```"
+	content := escape("|"+strings.ReplaceAll(lines, "`", "'"), maxText-2*len(mark))
+	return &text{Type: "mrkdwn", Text: mark + strings.TrimPrefix(content, "|") + mark, Verbatim: true}
 }
 
 // escape replaces the three characters with which every mention and link begins or ends, as

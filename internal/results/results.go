@@ -90,7 +90,7 @@ func sourceOf(ctx context.Context, db access.DB, questionID string) (source *Sou
 		SELECT q.query_version, c.id::text, c.source_version, now(), c.expose_user_identity, c.forbid_stored_results,
 			EXISTS (SELECT FROM plotgres.question_schedules s WHERE s.question_id = q.id)
 		FROM plotgres.questions q JOIN plotgres.connections c ON c.id = q.connection_id
-		WHERE q.id = $1`, questionID)
+		WHERE q.id = $1 AND q.archived_at IS NULL`, questionID)
 	tag, err := pgx.ForEachRow(rows, []any{&source.queryVersion, &source.connectionID, &source.sourceVersion, &source.at,
 		&exposed, &forbidden, &scheduled}, func() error { return nil })
 	if err != nil {
@@ -124,6 +124,9 @@ type Stored struct {
 	pieces *secret.Pieces
 	db     *pgxpool.Pool
 }
+
+// ID names this result, and no other one of the same question.
+func (r *Stored) ID() string { return r.id }
 
 // MaySeeProblem reports whether someone may learn why a result is old: the owner of the
 // schedule, administrators, and whoever may edit the question.

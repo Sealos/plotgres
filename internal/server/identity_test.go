@@ -109,6 +109,32 @@ func TestOriginCheck(t *testing.T) {
 	}
 }
 
+func TestFormFromAnySite(t *testing.T) {
+	form := Route{Method: "POST", Path: "/api/form", Access: Public, Handler: http.HandlerFunc(ok), FormFromAnySite: true, MaxBody: maxPublicBodySize + 1}
+	handler := testHandler(t, testOptions(form, Route{Method: "POST", Path: "/api/x", Access: Public, Handler: http.HandlerFunc(ok)}))
+	evil := []string{"Origin", "https://evil.example", "Sec-Fetch-Site", "cross-site", "Content-Type", "application/x-www-form-urlencoded"}
+	if w := request(handler, "POST", "/api/form", evil...); w.Code != http.StatusOK {
+		t.Errorf("the form is refused with %d: %s", w.Code, w.Body)
+	}
+	assertError(t, request(handler, "POST", "/api/form", "Content-Type", "application/json"), http.StatusUnsupportedMediaType, "form_required")
+	for _, path := range []string{"/api/x", "/api/form/", "/api/form/x", "/api/%66orm/", "/api/FORM"} {
+		if w := request(handler, "POST", path, evil...); w.Code != http.StatusForbidden {
+			t.Errorf("%s takes a form from another site: %d", path, w.Code)
+		}
+	}
+	assertError(t, request(handler, "DELETE", "/api/form", evil...), http.StatusForbidden, "cross_origin")
+
+	for _, wrong := range []Route{
+		{Method: "POST", Path: "/api/form", Access: SignedIn, Handler: http.HandlerFunc(ok), FormFromAnySite: true},
+		{Method: "PUT", Path: "/api/form", Access: Public, Handler: http.HandlerFunc(ok), FormFromAnySite: true},
+		{Method: "POST", Path: "/api/form", Access: Public, Handler: http.HandlerFunc(ok), ErrorPage: func(*APIError, string) string { return "" }},
+	} {
+		if _, err := New(testOptions(wrong)); err == nil {
+			t.Errorf("%+v is accepted", wrong)
+		}
+	}
+}
+
 func TestStateChangingRequestsMustBeJSON(t *testing.T) {
 	for _, method := range []string{"POST", "PUT", "PATCH", "DELETE"} {
 		handler := testHandler(t, testOptions(Route{Method: method, Path: "/api/x", Access: Public, Handler: http.HandlerFunc(ok)}))
@@ -166,4 +192,46 @@ func TestReadJSONLimitsTheNumberOfValues(t *testing.T) {
 	if got := read(300_000); got != http.StatusRequestEntityTooLarge {
 		t.Errorf("status = %d for too many values", got)
 	}
+}
+
+// TestErrorPage refuses a form in each place that comes before the handler, and in it.
+func TestErrorPage(t *testing.T) {
+	started := true
+	options := testOptions(
+		Route{
+			Method: "POST", Path: "/api/form", Access: Public, FormFromAnySite: true,
+			Handler:   http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic("test") }),
+			ErrorPage: func(refused *APIError, requestID string) string { return "page " + refused.Code + " " + requestID },
+		},
+		Route{Method: "POST", Path: "/api/x", Access: Public, Handler: http.HandlerFunc(ok)},
+	)
+	options.Started = func() bool { return started }
+	handler := testHandler(t, options)
+	for _, test := range []struct {
+		method, code string
+		status, size int
+		headers      []string
+		starting     bool
+	}{
+		{"POST", "internal_error", 500, 0, []string{"Content-Type", "application/x-www-form-urlencoded"}, false},
+		{"POST", "form_required", 415, 0, nil, false},
+		{"POST", "body_too_large", 413, maxPublicBodySize + 1, nil, false},
+		{"POST", "body_too_large", 413, maxBodySize + 1, nil, false},
+		{"GET", "method_not_allowed", 405, 0, nil, false},
+		{"POST", "starting", 503, 0, nil, true},
+	} {
+		started = !test.starting
+		r := httptest.NewRequest(test.method, "/api/form", strings.NewReader(strings.Repeat("a", test.size)))
+		for i := 0; i < len(test.headers); i += 2 {
+			r.Header.Set(test.headers[i], test.headers[i+1])
+		}
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if want := "page " + test.code + " " + w.Header().Get("X-Request-Id"); w.Code != test.status || w.Body.String() != want ||
+			w.Header().Get("Content-Type") != "text/html; charset=utf-8" || w.Header().Get("Content-Security-Policy") != contentSecurityPolicy {
+			t.Errorf("got %d %q with %v, want %d %q", w.Code, w.Body, w.Header(), test.status, want)
+		}
+	}
+	started = true
+	assertError(t, request(handler, "POST", "/api/x"), http.StatusUnsupportedMediaType, "json_required")
 }

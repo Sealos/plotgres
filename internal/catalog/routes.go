@@ -57,7 +57,7 @@ func (s *Service) read(r *http.Request, read func(*Cache, context.Context, strin
 	if err != nil {
 		return nil, err
 	}
-	err = s.recheck.Read(r, s.db, id, access.Explore, func(r *http.Request, _ access.Level) (err error) {
+	err = s.recheck.Read(r, s.db, access.Need{ConnectionID: id, Level: access.Explore}, func(r *http.Request, _ access.Level) (err error) {
 		catalog, err = s.load(r, id, read)
 		return err
 	})
@@ -82,7 +82,7 @@ func (s *Service) load(r *http.Request, id string, read func(*Cache, context.Con
 		return nil, err
 	}
 	catalog, err := read(s.cache, ctx, cacheKey(connection), func(ctx context.Context) (catalog *Catalog, err error) {
-		err = s.queries.Borrow(ctx, engine.UserPrincipal(server.CurrentUser(ctx).ID), connection, func(ctx context.Context, pg *pgconn.PgConn) (err error) {
+		err = s.queries.Borrow(ctx, server.CurrentUser(ctx).Principal(), connection, func(ctx context.Context, pg *pgconn.PgConn) (err error) {
 			catalog, err = Load(ctx, pg)
 			return err
 		})
@@ -103,7 +103,7 @@ func (s *Service) jsonKeys(w http.ResponseWriter, r *http.Request) {
 	var keys *JSONKeys
 	id, err := access.PathID(r, "id")
 	if err == nil {
-		err = s.recheck.Read(r, s.db, id, access.Explore, func(r *http.Request, _ access.Level) (err error) {
+		err = s.recheck.Read(r, s.db, access.Need{ConnectionID: id, Level: access.Explore}, func(r *http.Request, _ access.Level) (err error) {
 			keys, err = s.keysAt(r, id, in)
 			return err
 		})
@@ -132,7 +132,7 @@ func (s *Service) keysAt(r *http.Request, id string, in jsonPlace) (keys *JSONKe
 	if err != nil {
 		return nil, err
 	}
-	err = s.queries.Borrow(ctx, engine.UserPrincipal(user.ID), connection, func(ctx context.Context, pg *pgconn.PgConn) (err error) {
+	err = s.queries.Borrow(ctx, user.Principal(), connection, func(ctx context.Context, pg *pgconn.PgConn) (err error) {
 		asUser := func(ctx context.Context, pg *pgconn.PgConn) error {
 			return connection.ApplySettings(ctx, pg, user.Email)
 		}

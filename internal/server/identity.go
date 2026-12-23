@@ -34,6 +34,26 @@ type User struct {
 	// Scheduled is whether a schedule of theirs acts for them, so that there is no session.
 	// Only WithOwner sets it.
 	Scheduled bool
+	// Link is the public link through which a visitor uses what this user may see. There is
+	// no session then, and nothing beyond looking: Role is that of a viewer, whatever the user
+	// has. Package access finds the real one where it matters. Only WithVisitor sets it.
+	Link *Link
+}
+
+// Principal names who has the limits of queries: a user, or everyone who has a public link.
+func (u User) Principal() string {
+	if u.Link != nil {
+		return "link:" + u.Link.ID
+	}
+	return "user:" + u.ID
+}
+
+// Link is a public link of a dashboard.
+type Link struct {
+	ID string
+	// AlwaysOn is whether the settings of the server allow public links, whatever an
+	// administrator chose in Plotgres.
+	AlwaysOn bool
 }
 
 // ErrNotSignedIn is what Options.Authenticate returns for a request without a
@@ -59,6 +79,9 @@ func CurrentUser(ctx context.Context) User {
 // WithCurrentUser replaces the user who sent the request by what is known about them now.
 // It returns ErrRoleTooLow if the route does not accept their role any more.
 func WithCurrentUser(ctx context.Context, user User) (context.Context, error) {
+	if user.Link != nil {
+		user.Role = RoleViewer
+	}
 	policy, _ := ctx.Value(policyKey).(Access)
 	if !policy.permits(user.Role) {
 		return nil, ErrRoleTooLow
@@ -73,6 +96,15 @@ func WithOwner(ctx context.Context, owner User) context.Context {
 	return context.WithValue(context.WithValue(ctx, policyKey, SignedIn), userKey, owner)
 }
 
+// WithVisitor makes CurrentUser return the person who made a public link, for a request that
+// came through it. The link is in the place of a session: package access checks it wherever it
+// would check that, and allows no more than looking. Nobody takes the visitor for the maker: they
+// have the role of a viewer.
+func WithVisitor(ctx context.Context, maker User, link Link) context.Context {
+	maker.Link, maker.Role = &link, RoleViewer
+	return WithOwner(ctx, maker)
+}
+
 // permits reports whether a signed-in user with this role satisfies the policy.
 func (a Access) permits(role Role) bool {
 	switch a {
@@ -82,6 +114,8 @@ func (a Access) permits(role Role) bool {
 		return role == RoleEditor || role == RoleAdministrator
 	case Administrator:
 		return role == RoleAdministrator
+	case PublicLink: // Nobody is signed in there.
+		return false
 	default:
 		return false
 	}
@@ -94,6 +128,9 @@ const userHeader = "Plotgres-User-Id"
 
 // authorize enforces a route's policy.
 func (o Options) authorize(access Access, next http.Handler) http.Handler {
+	if access == PublicLink {
+		return next // Whoever is signed in at this browser makes no difference, so nobody looks.
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		meant := r.Header.Get(userHeader)
 		if access == Public && meant == "" {

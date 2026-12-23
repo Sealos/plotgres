@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	engine "github.com/Sealos/plotgres/internal/query"
+	"github.com/Sealos/plotgres/internal/store"
 )
 
 const (
@@ -136,7 +137,7 @@ func (c *Cache) wait(ctx context.Context, key loadKey, l *sharedLoad) error {
 }
 
 func (c *Cache) start(ctx context.Context, key loadKey, load LoadFunc) *sharedLoad {
-	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	ctx, cancel := context.WithCancel(store.ForEverybody(context.WithoutCancel(ctx)))
 	c.clock++
 	l := &sharedLoad{started: c.clock, cancel: cancel, done: make(chan struct{})}
 	c.loads[key] = l

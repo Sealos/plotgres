@@ -19,7 +19,9 @@ import (
 	"github.com/Sealos/plotgres/internal/audit"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
+	"github.com/Sealos/plotgres/internal/store/schema"
 	"github.com/Sealos/plotgres/internal/store/storetest"
+	"github.com/Sealos/plotgres/internal/testdb"
 )
 
 func TestMain(m *testing.M) { storetest.Main(m) }
@@ -50,6 +52,14 @@ func (c chore) Run(ctx context.Context, run *Run) error {
 	return c.run(ctx, run)
 }
 
+// diary is a chore with a history of its own.
+type diary struct{ chore }
+
+func (d diary) Ended(ctx context.Context, tx pgx.Tx, run *Run, reason string, missed bool) error {
+	_, err := tx.Exec(ctx, "INSERT INTO diary (run_id, scheduled_for, reason, missed) VALUES ($1, $2, $3, $4)", run.ID, run.ScheduledFor, reason, missed)
+	return err
+}
+
 // world is a metadata database with an owner of schedules.
 type world struct {
 	t     *testing.T
@@ -64,7 +74,7 @@ type world struct {
 func newWorld(t *testing.T) *world {
 	t.Helper()
 	w := &world{t: t, url: storetest.New(t)}
-	metadata, err := store.Open(t.Context(), w.url)
+	metadata, err := store.Open(t.Context(), w.url, testdb.Schema())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,6 +141,7 @@ func (w *world) instance(run func(context.Context, *Run) error) *Service {
 		w.t.Fatal(err)
 	}
 	config.ConnConfig.Tracer = counter{&w.statements}
+	schema.Use(config.ConnConfig, testdb.Schema())
 	db, err := pgxpool.NewWithConfig(w.t.Context(), config)
 	if err != nil {
 		w.t.Fatal(err)

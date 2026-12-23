@@ -16,13 +16,13 @@ const page = (path: string) => `${base}${path}/`;
 const uses = [
   ["Ask", "Choose a table, then filter and summarize it without SQL. Or write SQL with suggestions. Turn a date or a name into a field, so that others can change it without touching the SQL."],
   ["Show", "Draw lines, bars, areas, pies or dots, or show one number or a pivot table. Put charts, tables and notes on a dashboard, with filters for all of them. It can refresh by itself, and works on a phone."],
-  ["Watch", "Run a question every hour or every morning. Get an email or a message in Slack when a number is too high or too low, or when a query fails."],
-  ["Share", "Invite your team, or let them sign in with Google, Microsoft or another provider. Choose for each person and each database: nothing, only results, also questions without SQL, or also their own SQL."],
+  ["Watch", "Run a question every hour or every morning. Get an email or a message in Slack when a number is too high or too low, or when a query fails. Send a whole dashboard to people every week."],
+  ["Share", "Invite your team, or let them sign in with Google, Microsoft or another provider. Choose for each person and each database: nothing, only results, also questions without SQL, or also their own SQL. If you allow it, a link shows a dashboard to people without an account."],
 ];
 
 const facts = [
   ["Runs as", "One container of about 8 MB, for Intel, AMD and ARM"],
-  ["Stores its data in", "A PostgreSQL database that you give it. It makes a schema called plotgres there, and creates and updates its own tables."],
+  ["Stores its data in", "A PostgreSQL database that you give it. It makes a schema there, called plotgres unless you choose another name, and creates and updates its own tables."],
   ["Reads from", "PostgreSQL 14 and later. No other databases."],
   ["Changes your data", "No, queries run in read-only mode. For full safety, connect with a database user that can only read."],
 ];

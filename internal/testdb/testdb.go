@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/Sealos/plotgres/internal/store/schema"
 )
 
 // New creates an empty database, drops it when the test ends and returns its
@@ -67,6 +69,32 @@ func name(t *testing.T, databaseURL string) string {
 		t.Fatal(err)
 	}
 	return parsed.Path[1:]
+}
+
+// Schema is the name of the metadata schema in tests that work with any. It comes from
+// PLOTGRES_TEST_DATABASE_SCHEMA, so that the same tests can run with another name.
+func Schema() string {
+	if name := os.Getenv("PLOTGRES_TEST_DATABASE_SCHEMA"); name != "" {
+		return name
+	}
+	return schema.Default
+}
+
+// Connect connects to a metadata database. As in Plotgres, SQL calls the schema plotgres,
+// whatever its name. The connection is closed when the test ends.
+func Connect(t *testing.T, databaseURL, schemaName string) *pgx.Conn {
+	t.Helper()
+	config, err := pgx.ParseConfig(databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema.Use(config, schemaName)
+	conn, err := pgx.ConnectConfig(t.Context(), config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close(context.Background()) })
+	return conn
 }
 
 // WithParameters sets connection parameters in the query of a database URL.

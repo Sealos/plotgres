@@ -200,7 +200,7 @@ describe("saving a dashboard", () => {
 describe("editing a dashboard", () => {
   const dashboard: Dashboard = {
     id: "d1", name: "Sales", description: "", refresh_seconds: null, version: 1,
-    created_by: { id: "u1", name: "Ada" }, updated_at: "", filters: [], cards: [text],
+    created_by: { id: "u1", name: "Ada" }, folder_id: "00000000-0000-4000-8000-000000000001", owner: { id: "u1", name: "Ada" }, tags: [], updated_at: "", filters: [], cards: [text],
   };
   /** Browsers ask before the page is left if the event is prevented. */
   const asks = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));

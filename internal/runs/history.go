@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/audit"
+	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/query"
 	"github.com/Sealos/plotgres/internal/questions"
 	"github.com/Sealos/plotgres/internal/retention"
@@ -104,6 +106,12 @@ type history struct {
 	readers  map[*reader]bool
 	closed   bool
 	inFlight sync.WaitGroup
+
+	// For the executions of visitors, see trim.
+	visitors  *retention.Job
+	trimEvery int64
+	visits    atomic.Int64
+	trimming  atomic.Bool
 }
 
 // reader is a request that waits for a result, from before its query has a place until it
@@ -113,8 +121,28 @@ type reader struct {
 	end context.CancelCauseFunc
 }
 
-func newHistory(db *pgxpool.Pool, logger *slog.Logger) *history {
-	return &history{db: db, logger: logger, running: map[string]bool{}, readers: map[*reader]bool{}}
+func newHistory(db *pgxpool.Pool, logger *slog.Logger, rows int) *history {
+	rule := visitorRetention(rows)
+	return &history{db: db, logger: logger, running: map[string]bool{}, readers: map[*reader]bool{},
+		visitors: retention.New(db, logger, rule), trimEvery: int64(min(max(rule.Rows/10, 1), mostUntrimmed))}
+}
+
+// mostUntrimmed is how many executions of visitors an instance adds at most before it deletes the
+// oldest ones. It does so earlier if fewer are kept.
+const mostUntrimmed = 1000
+
+// trim deletes the executions of visitors that are too many, each time that there are some more.
+// The regular clean-up comes only once an hour, and a visitor can cause many until then.
+func (h *history) trim(ctx context.Context) {
+	if h.visits.Add(1)%h.trimEvery != 0 || !h.trimming.CompareAndSwap(false, true) {
+		return
+	}
+	h.inFlight.Go(func() { // The execution of the caller is still in flight.
+		defer h.trimming.Store(false)
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordTimeout)
+		defer cancel()
+		h.visitors.Once(ctx)
+	})
 }
 
 // watchReader calls end if the access ends, until stop is called.
@@ -149,16 +177,26 @@ func (h *history) start(ctx context.Context, id string, user server.User, j job)
 	h.inFlight.Add(1)
 	h.running[id] = true
 	h.mu.Unlock()
+	var link *string
+	sql, version := &j.sql, (*int)(nil)
+	if user.Link != nil {
+		// The question has the SQL. Visitors can run it very often, and it can be long.
+		link, sql, version = &user.Link.ID, nil, &j.version
+	}
 	err := store.InTx(ctx, h.db, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `
-			INSERT INTO plotgres.executions (id, user_id, connection_id, question_id, kind, sql, scheduled) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-			id, user.ID, j.connectionID, j.questionID, j.kind, j.sql, j.scheduled)
+			INSERT INTO plotgres.executions (id, user_id, connection_id, question_id, question_version, kind, sql, scheduled, share_link_id)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+			id, user.ID, j.connectionID, j.questionID, version, j.kind, sql, j.scheduled, link)
 		if err != nil || !j.export {
 			return err
 		}
 		return recordExport(ctx, tx, j)
 	})
 	if err == nil {
+		if link != nil {
+			h.trim(ctx)
+		}
 		return nil
 	}
 	h.mu.Lock()
@@ -188,7 +226,7 @@ func recordExport(ctx context.Context, tx pgx.Tx, j job) error {
 }
 
 // finish records the outcome. Only the first call for an execution counts.
-func (h *history) finish(id string, o outcome) {
+func (h *history) finish(ctx context.Context, id string, o outcome) {
 	h.mu.Lock()
 	first := h.running[id]
 	h.mu.Unlock()
@@ -196,7 +234,7 @@ func (h *history) finish(id string, o outcome) {
 		return
 	}
 	// The request may be over, but its outcome is still worth recording.
-	ctx, cancel := context.WithTimeout(context.Background(), recordTimeout)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordTimeout)
 	defer cancel()
 	err := store.InTx(ctx, h.db, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `
@@ -345,6 +383,10 @@ func (h *history) runningIDs() []string {
 // queries reach the limit of rows first.
 const storedSQLPerRow = 2000
 
+// visitorsInHistory is the part of the history that visitors with public links can fill, as one
+// in so many. So nobody can push the queries of people out of it by opening a link again and again.
+const visitorsInHistory = 5
+
 // Retention returns how long the history is kept: this many days, at most this many
 // executions, and SQL in proportion to them. The last one has a rule of its own, because
 // it reads much more and can fail without the others.
@@ -353,7 +395,13 @@ func Retention(days, rows int) []retention.Rule {
 	bytes := rule
 	rule.Days, rule.Rows = days, rows
 	bytes.Name, bytes.Bytes, bytes.Size = "long executions", int64(rows)*storedSQLPerRow, "pg_column_size(sql)"
-	return []retention.Rule{rule, bytes}
+	return []retention.Rule{visitorRetention(rows), rule, bytes}
+}
+
+// visitorRetention is about the executions of visitors, which have no SQL.
+func visitorRetention(rows int) retention.Rule {
+	return retention.Rule{Name: "executions of public links", Table: "plotgres.executions", Time: "started_at", Except: "status = 'running'",
+		Where: "share_link_id IS NOT NULL", Rows: max(1, rows/visitorsInHistory)}
 }
 
 // entry is an execution in the history. The fields that can be nil are hidden
@@ -369,16 +417,20 @@ type entry struct {
 	Kind       *questions.Kind  `json:"kind"`
 	Connection *questions.Named `json:"connection"`
 	Question   *questions.Named `json:"question"`
-	SQL        *string          `json:"sql"`
+	// SQL is also nil if a visitor ran it. QuestionVersion is there then.
+	SQL             *string `json:"sql"`
+	QuestionVersion *int    `json:"question_version"`
 	// SQLCut is whether SQL is only the beginning.
 	SQLCut bool `json:"sql_cut"`
 	// Scheduled is whether a schedule of the user ran it.
 	Scheduled bool `json:"scheduled"`
+	// Public is whether a visitor ran it through a public link of the user.
+	Public bool `json:"public"`
 }
 
-// listOwn leaves out what schedules ran: people look for what they wrote.
+// listOwn leaves out what schedules and visitors ran: people look for what they wrote.
 func (s *Service) listOwn(w http.ResponseWriter, r *http.Request) {
-	s.list(w, r, newestFirst, "e.user_id = $1 AND NOT e.scheduled", server.CurrentUser(r.Context()).ID)
+	s.list(w, r, newestFirst, "e.user_id = $1 AND NOT e.scheduled AND e.share_link_id IS NULL", server.CurrentUser(r.Context()).ID)
 }
 
 // listAll can be filtered by user_id, connection_id and status, and sorted by
@@ -545,11 +597,11 @@ func (s *Service) each(ctx context.Context, user server.User, sql, condition, or
 	}
 	rows, err := s.db.Query(ctx, `
 		SELECT e.id, u.id, u.name, e.status, e.sqlstate, e.started_at, e.duration_ms, e.row_count, e.kind, `+sql+`,
-			c.id, c.name, q.id, q.name, q.connection_id, e.scheduled
+			c.id, c.name, q.id, q.name, q.connection_id, `+library.FolderOf("q")+`, `+library.OwnerOf("q")+`::text, e.scheduled, e.share_link_id IS NOT NULL, e.question_version
 		FROM plotgres.executions e
 		JOIN plotgres.users u ON u.id = e.user_id
 		LEFT JOIN plotgres.connections c ON c.id = e.connection_id
-		LEFT JOIN plotgres.questions q ON q.id = e.question_id
+		LEFT JOIN plotgres.questions q ON q.id = e.question_id AND q.archived_at IS NULL
 		WHERE `+condition+`
 		ORDER BY `+order, args...)
 	if err != nil {
@@ -575,12 +627,15 @@ func scanEntry(row pgx.Row, user server.User, levels access.Levels) (entry, erro
 	var (
 		e                                                                  entry
 		kind                                                               questions.Kind
-		sql                                                                string
+		sql                                                                *string
+		version                                                            *int
 		rowCount                                                           *int64
 		connectionID, connectionName, questionID, questionName, questionOn *string
+		questionFolder                                                     string
+		questionOwner                                                      *string
 	)
 	err := row.Scan(&e.ID, &e.User.ID, &e.User.Name, &e.Status, &e.SQLState, &e.StartedAt, &e.DurationMS, &rowCount, &kind, &sql,
-		&connectionID, &connectionName, &questionID, &questionName, &questionOn, &e.Scheduled)
+		&connectionID, &connectionName, &questionID, &questionName, &questionOn, &questionFolder, &questionOwner, &e.Scheduled, &e.Public, &version)
 	if err != nil {
 		return entry{}, err
 	}
@@ -597,12 +652,12 @@ func scanEntry(row pgx.Row, user server.User, levels access.Levels) (entry, erro
 			e.Connection = &questions.Named{ID: *connectionID, Name: *connectionName}
 		}
 	}
-	// The question can have moved to another connection since.
-	if questionID != nil && level.Allows(access.View) && levels.Of(*questionOn).Allows(access.View) {
-		e.Question = &questions.Named{ID: *questionID, Name: *questionName}
+	// The question can have moved to another connection since, or to a personal folder.
+	if questionID != nil && level.Allows(access.View) && levels.Of(*questionOn).Allows(access.View) && library.MaySee(user, questionFolder, *questionOwner) {
+		e.Question, e.QuestionVersion = &questions.Named{ID: *questionID, Name: *questionName}, version
 	}
 	if level.Allows(kind.Editing()) {
-		e.SQL = &sql
+		e.SQL = sql
 	}
 	return e, nil
 }

@@ -233,7 +233,7 @@ func (s *Service) checkPasswordLink(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Token string `json:"token"`
 	}
-	if !server.ReadJSON(w, r, &input) {
+	if !s.ReadPublic(w, r, &input) {
 		return
 	}
 	if err := s.checkPasswordsOn(); err != nil {
@@ -264,7 +264,7 @@ func (s *Service) choosePassword(w http.ResponseWriter, r *http.Request) {
 		// forgotten password can have connected a provider of their own.
 		Disconnect *bool `json:"disconnect_providers"`
 	}
-	if !server.ReadJSON(w, r, &input) {
+	if !s.ReadPublic(w, r, &input) {
 		return
 	}
 	if err := errors.Join(s.checkPasswordsOn(), checkPassword(input.Password)); err != nil {

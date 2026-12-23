@@ -18,7 +18,7 @@ const settled = () => act(async () => { await new Promise((resolve) => setTimeou
 function start(path: string, more: Record<string, Handler> = {}, cards: readonly Card[] = [text]) {
   const dashboard: Dashboard = {
     id: "d1", name: "Sales", description: "", refresh_seconds: null, version: 1,
-    created_by: { id: "u1", name: "Ada" }, updated_at: "2026-01-31T12:00:00Z", filters: [], cards,
+    created_by: { id: "u1", name: "Ada" }, folder_id: "00000000-0000-4000-8000-000000000001", owner: { id: "u1", name: "Ada" }, tags: [], updated_at: "2026-01-31T12:00:00Z", filters: [], cards,
   };
   const state: { role: string; dashboard: Dashboard | undefined } = { role: "editor", dashboard };
   const server = serve({
@@ -245,6 +245,33 @@ it("does not add a question after its dialog was closed", async () => {
 
 describe("unsaved changes of a dashboard", () => {
   const mine = { name: "Your unsaved changes of Mine" };
+
+  it("stay when the dashboard goes to the archive", async () => {
+    const first = start("/dashboards/d1/edit");
+    await rename("Mine");
+    first.unmount();
+    const { state, router } = start("/dashboards/d1", {
+      "DELETE /api/dashboards/d1": () => {
+        state.dashboard = undefined;
+        return new Response(null, { status: 204 });
+      },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "More for this dashboard" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete dashboard" }));
+    await waitFor(() => { expect(router.state.location.pathname).toBe("/dashboards"); });
+    expect(draftNames("u1")).toEqual(["dashboard.d1"]);
+    expect((await screen.findByRole("region", mine)).textContent).toContain("If it is in the archive, restore it");
+  });
+
+  it("send the tags from which the person began", async () => {
+    const { sent } = start("/dashboards/d1/edit", { "PUT /api/dashboards/d1": conflict });
+    fireEvent.click(await screen.findByRole("button", { name: "Name and refresh" }));
+    fireEvent.change(await screen.findByLabelText(/^Tags/), { target: { value: "new," } });
+    press("Apply");
+    press("Save");
+    await waitFor(() => { expect(sent("PUT /api/dashboards/d1")).toMatchObject([{ tags: ["new"], known_tags: [] }]); });
+  });
 
   it("can be saved as a new one after somebody deleted it", async () => {
     const created = { id: "d2", name: "Mine", description: "", refresh_seconds: null, version: 1, filters: [], cards: [], updated_at: "" };

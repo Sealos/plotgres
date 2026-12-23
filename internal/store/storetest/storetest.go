@@ -53,7 +53,7 @@ func New(t *testing.T) string {
 func prepare(t *testing.T) {
 	t.Helper()
 	template.url = testdb.Create(t)
-	metadata, err := store.Open(t.Context(), template.url)
+	metadata, err := store.Open(t.Context(), template.url, testdb.Schema())
 	if err != nil {
 		t.Fatal(err)
 	}

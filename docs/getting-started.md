@@ -128,14 +128,14 @@ The role says what someone may do in Plotgres. The access level says what they m
 
 | Role | Can |
 |---|---|
-| Viewer | open dashboards and questions, and make [alerts](daily-use.md#alerts) |
+| Viewer | open dashboards and questions, and make [alerts](daily-use.md#alerts) and [reports](daily-use.md#reports) |
 | Editor | also create and change dashboards, and questions where the level allows it, and put these questions on a [schedule](daily-use.md#schedules) |
 | Administrator | do everything, on every connection, and manage connections and users |
 
 | Level | Allows |
 |---|---|
 | None | nothing. On a dashboard, a card of this connection says "No access" |
-| View | open and run saved questions, enter values for their parameters, export the result, and make alerts. The SQL stays hidden |
+| View | open and run saved questions, enter values for their parameters, export the result, and make alerts and reports. The SQL stays hidden |
 | Explore | for editors, also see the tables and columns, and build questions without SQL. They see the SQL of those questions |
 | SQL | for editors, also write and run their own SQL, and save, change and delete questions |
 
@@ -147,7 +147,7 @@ Then **create a second administrator**. If the only one forgets the password, [n
 
 ## Remove the example
 
-First delete it in Plotgres: the questions, then the connection. A connection that still has questions cannot be deleted. Then run this in the folder of `compose.yaml`. It deletes the example database:
+First delete it in Plotgres: the dashboard and the questions, then the same in the **Archive** of the library with **Delete for good**, and then the connection. A connection that still has questions cannot be deleted. Then run this in the folder of `compose.yaml`. It deletes the example database:
 
 ```sh
 docker compose exec -T postgres psql -U plotgres --set ON_ERROR_STOP=1 \
@@ -156,6 +156,6 @@ docker compose exec -T postgres psql -U plotgres --set ON_ERROR_STOP=1 \
 
 ## Next
 
-- [Daily use](daily-use.md): shortcuts, questions without SQL, charts, filters, schedules, alerts and exports.
+- [Daily use](daily-use.md): shortcuts, questions without SQL, charts, filters, folders, schedules, alerts, reports and exports.
 - [Security](security.md): the role for your data, users and the encryption key.
 - [Back up](installation.md#back-up) before you update.

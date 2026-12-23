@@ -250,7 +250,7 @@ func TestListsFindWhatIsRareWithAnIndex(t *testing.T) {
 		// So that only the statement of this request is left.
 		a.pool.Reset()
 		a.admin.send("GET", test.path, nil).want(http.StatusOK)
-		plans := a.plans("FROM plotgres." + test.table + " e")
+		plans := a.plans("." + test.table + " e")
 		if len(plans) != 1 {
 			t.Fatalf("%s: %d statements", test.path, len(plans))
 		}
@@ -408,9 +408,13 @@ func TestAuditEvents(t *testing.T) {
 	step(nil, func() { person.run(connection, "SELECT 1") })
 	step([]string{"Bob result_exported connection=Shop"}, do(person, "POST", path+"/export", object{"sql": "SELECT 1"}, http.StatusOK))
 	step([]string{"Bob result_exported question=Orders @Shop"}, do(person, "POST", "/api/questions/"+question+"/export", object{}, http.StatusOK))
-	step([]string{"Bob question_deleted question=Orders @Shop"}, do(person, "DELETE", "/api/questions/"+question, nil, http.StatusNoContent))
+	step([]string{"Bob question_archived question=Orders @Shop"}, do(person, "DELETE", "/api/questions/"+question, nil, http.StatusNoContent))
 	step(nil, do(person, "DELETE", "/api/questions/"+question, nil, http.StatusNotFound))
-	step([]string{"Bob dashboard_deleted dashboard=Dashboard"}, do(person, "DELETE", "/api/dashboards/"+dashboard, nil, http.StatusNoContent))
+	step([]string{"Bob dashboard_archived dashboard=Dashboard"}, do(person, "DELETE", "/api/dashboards/"+dashboard, nil, http.StatusNoContent))
+	step([]string{"Admin question_restored question=Orders @Shop"}, do(admin, "POST", "/api/library/restore", these(ref("question", question)), http.StatusNoContent))
+	step([]string{"Admin question_archived question=Orders @Shop"}, do(admin, "POST", "/api/library/archive", these(ref("question", question)), http.StatusNoContent))
+	step([]string{"Admin question_deleted question=Orders @Shop"}, do(admin, "POST", "/api/library/delete", these(ref("question", question)), http.StatusNoContent))
+	step([]string{"Admin dashboard_deleted dashboard=Dashboard"}, do(admin, "POST", "/api/library/delete", these(ref("dashboard", dashboard)), http.StatusNoContent))
 	step([]string{"Admin access_removed user=Bob @Shop access:sql>"}, do(admin, "DELETE", path+"/grants/"+id, nil, http.StatusNoContent))
 	step([]string{"Admin connection_deleted connection=Shop"}, do(admin, "DELETE", path, nil, http.StatusNoContent))
 
@@ -466,7 +470,7 @@ func TestAuditEvents(t *testing.T) {
 	}
 	count := func(query string) int { return len(admin.events(query)) }
 	found := map[string]bool{}
-	for _, kind := range []string{"sign_in", "user", "access", "connection", "export", "deletion"} {
+	for _, kind := range []string{"sign_in", "user", "access", "connection", "export", "deletion", "library"} {
 		for _, event := range admin.events("?kind=" + kind) {
 			found[event["id"].(string)] = true
 		}
@@ -476,7 +480,7 @@ func TestAuditEvents(t *testing.T) {
 	}
 	// Nobody has to be signed in to fail, but the event is about Bo.
 	for query, want := range map[string]int{
-		"?kind=sign_in": 18, "?kind=access": 3, "?kind=export": 2, "?kind=deletion": 3, "?kind=connection": 5,
+		"?kind=sign_in": 18, "?kind=access": 3, "?kind=export": 2, "?kind=deletion": 6, "?kind=connection": 5,
 		"?kind=export&user_id=" + id: 2, "?kind=export&user_id=" + admin.id: 0, "?user_id=" + id: 33,
 		"?kind=user&from=" + url.QueryEscape(time.Now().Add(time.Hour).Format(time.RFC3339)): 0,
 		"?to=" + url.QueryEscape(time.Now().Add(-time.Hour).Format(time.RFC3339)):            0,
@@ -692,8 +696,20 @@ func TestSecretsStayOutOfLogsAndEvents(t *testing.T) {
 	send(person, "POST", "/api/questions/"+zebras+"/alerts", alertWhen(above, "include", mentions, "destinations", to("bo@example.com"))).want(http.StatusCreated)
 	send(person, "POST", "/api/questions/"+failing+"/alerts", alertWhen(above, "destinations", to("bo@example.com"))).want(http.StatusCreated)
 	send(person, "POST", "/api/questions/"+zebras+"/alerts", alertWhen(object{"kind": "zebra"})).want(http.StatusUnprocessableEntity)
+	// A report with both, which says why one is missing. Its try and its messages have the rest.
+	report := a.dashboard(at0(cardFor(zebras), 0, "title", "zebra"), at0(cardFor(failing), 4))["id"].(string)
+	numbers := weekly("name", "zebra", "include_files", true, "destinations", to("dee@example.com"))
+	send(person, "POST", "/api/dashboards/"+report+"/reports/preview", numbers).want(http.StatusOK)
+	send(person, "POST", "/api/dashboards/"+report+"/reports/test", numbers).want(http.StatusNoContent)
+	send(person, "POST", "/api/dashboards/"+report+"/reports", with(numbers, "filters", object{"zebra": "zebra"})).want(http.StatusUnprocessableEntity)
+	send(person, "POST", "/api/dashboards/"+report+"/reports", with(numbers, "name", "Report")).want(http.StatusCreated)
 	worker := a.due()
 	a.awaitRun(failing, "failed")
+	a.await("the report", func() bool {
+		return slices.ContainsFunc(mail.Messages(), func(m testsmtp.Message) bool {
+			return m.To == "TO:<dee@example.com>" && strings.Contains(m.Content, "zebra: 7")
+		})
+	})
 	a.await("the messages of the alerts", func() bool {
 		return slices.ContainsFunc(mail.Messages(), func(m testsmtp.Message) bool { return strings.Contains(m.Content, "zebra: 7") })
 	})
@@ -706,6 +722,18 @@ func TestSecretsStayOutOfLogsAndEvents(t *testing.T) {
 	run := "/api/dashboards/" + board["id"].(string) + "/cards/" + cardsOf(board)[0]["id"].(string) + "/run"
 	send(person, "POST", run, object{"filters": values}).want(http.StatusOK)
 	send(person, "POST", run, object{"filters": object{"zebra_other": "zebra"}}).want(http.StatusUnprocessableEntity)
+	// A public link, with which people can also enter what is secret.
+	send(a.admin, "PUT", "/api/sharing", object{"enabled": true, "embed_origins": []string{"https://zebra@example.com"}}).want(http.StatusUnprocessableEntity)
+	send(a.admin, "PUT", "/api/sharing", object{"enabled": true}).want(http.StatusOK)
+	// The audit log has the name of the dashboard, so this one has another.
+	open := send(a.admin, "POST", "/api/dashboards", object{"name": "Open", "filters": filtered["filters"],
+		"cards": []object{with(cardFor(saved), "mappings", []object{{"parameter": "zebra", "filter": "zebra"}})}}).want(http.StatusCreated).id()
+	public, _ := a.admin.share(open, object{})
+	secrets = append(secrets, public.token)
+	shown, cards := public.cards()
+	public.run(shown, cards[0], values).want(http.StatusOK)
+	public.run(shown, cards[0], object{"zebra_other": "zebra"}).want(http.StatusUnprocessableEntity)
+	(&visitor{a: a, token: "zebra"}).open().want(http.StatusNotFound)
 	send(person, "GET", "/api/zebra", nil).want(http.StatusNotFound)
 	send(person, "GET", "/api/questions/zebra?values=zebra", nil).want(http.StatusNotFound)
 	send(a.admin, "GET", "/api/audit-events?kind=zebra", nil).want(http.StatusUnprocessableEntity)

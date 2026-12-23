@@ -88,6 +88,11 @@
   list-style: none;
 }
 
+.scroller li {
+  /* How deep something is in the tree of folders. */
+  padding-left: calc(var(--level, 0) * var(--space-4));
+}
+
 .scroller a {
   position: relative;
   display: flex;
@@ -116,6 +121,12 @@
 .scroller a[aria-current] {
   background: var(--color-accent-soft);
   font-weight: 600;
+}
+
+.scroller a[data-over] {
+  outline: 2px solid var(--color-emphasis);
+  outline-offset: -2px;
+  background: var(--color-accent-soft);
 }
 
 .scroller a[aria-current] > svg {

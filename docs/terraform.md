@@ -113,7 +113,7 @@ resource "kubernetes_namespace_v1" "plotgres" {
 
 Then write `namespace = kubernetes_namespace_v1.plotgres.metadata[0].name` in the module. `prevent_destroy` makes `terraform destroy` stop with an error, because it would delete everything in the namespace. To remove only Plotgres, delete the `module` block and its `output`, and run `terraform apply`.
 
-The database user must be able to create a schema in the database. Do not use the same user for the databases you analyse.
+The database user must be able to create a schema in the database, or to create tables in one that you made for it. Do not use the same user for the databases you analyse. The schema is called `plotgres`. For [another name](configuration.md#the-schema), use the input `database_schema`.
 
 ## Create the administrator
 
@@ -173,6 +173,7 @@ Keep the state in a [backend](https://developer.hashicorp.com/terraform/language
 | `database_url` or `database_url_secret` | one is required | Address of the database, or an existing Secret with it: `{ name = "plotgres", key = "DATABASE_URL" }`. You can leave out this `key` |
 | `encryption_key` or `encryption_key_secret` | one is required | The encryption key, or an existing Secret with it: `{ name = "plotgres", key = "PLOTGRES_ENCRYPTION_KEY" }`. You can leave out this `key` |
 | `database_url_revision` | 1 | Raise it to apply a changed `database_url` |
+| `database_schema` | `plotgres` | [Schema for the tables of Plotgres](configuration.md#the-schema) |
 | `encryption_key_revision` | 1 | Raise it only to [replace the key](#replace-the-encryption-key) |
 | `namespace` | `plotgres` | Namespace of Plotgres. It must exist |
 | `plotgres_version` | that of the module | Version of Plotgres and its chart |

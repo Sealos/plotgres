@@ -59,14 +59,15 @@ type api struct {
 func newAPI(t *testing.T, change ...func(*config.Config)) *api {
 	t.Helper()
 	metadataURL, dataURL := storetest.New(t), testdb.New(t)
-	a := &api{t: t, logs: &lockedBuffer{}, metadata: connect(t, metadataURL), data: connect(t, dataURL)}
+	a := &api{t: t, logs: &lockedBuffer{}, data: connect(t, dataURL)}
 
 	cfg := config.Config{EncryptionKey: config.NewSecret(make([]byte, 32)), ExportRows: 1000, ExportMegabytes: 10, HistoryDays: 90, HistoryRows: 1000, AuditDays: 365,
-		ResultMegabytes: 1, ResultTotalMegabytes: 10, ResultDays: 30, SchedulesPerUser: 5, AlertsPerUser: 5}
+		ResultMegabytes: 1, ResultTotalMegabytes: 10, ResultDays: 30, SchedulesPerUser: 5, AlertsPerUser: 5, ReportsPerUser: 5, DatabaseSchema: testdb.Schema()}
 	for _, f := range change {
 		f(&cfg)
 	}
 	a.config, a.metadataURL = cfg, metadataURL
+	a.metadata = testdb.Connect(t, metadataURL, cfg.DatabaseSchema)
 	a.serve()
 
 	a.reader = "test_reader_" + strings.ToLower(rand.Text())
@@ -94,7 +95,7 @@ func newAPI(t *testing.T, change ...func(*config.Config)) *api {
 func (a *api) serve() {
 	t := a.t
 	t.Helper()
-	metadata, err := store.Open(t.Context(), testdb.WithParameters(t, a.metadataURL, url.Values{"connect_timeout": {"60"}}))
+	metadata, err := store.Open(t.Context(), testdb.WithParameters(t, a.metadataURL, url.Values{"connect_timeout": {"60"}}), a.config.DatabaseSchema)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +108,8 @@ func (a *api) serve() {
 	if a.modules, err = newModules(a.config, metadata, logger); err != nil {
 		t.Fatal(err)
 	}
-	srv, err := server.New(server.Options{Logger: logger, TrustedProxies: a.config.TrustedProxies, Authenticate: a.modules.authentication.Authenticate, Routes: a.modules.routes()})
+	srv, err := server.New(server.Options{Logger: logger, TrustedProxies: a.config.TrustedProxies, Authenticate: a.modules.authentication.Authenticate,
+		EmbedOrigins: a.modules.sharing.EmbedOrigins, Routes: a.modules.routes()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,6 +222,9 @@ func (p *person) start(ctx context.Context, method, path string, body any) incom
 	encoded, err := json.Marshal(body)
 	if err != nil {
 		p.a.t.Fatal(err)
+	}
+	if method == http.MethodGet {
+		encoded = nil // Routes without a session refuse one.
 	}
 	r, err := http.NewRequestWithContext(ctx, method, p.a.url+path, bytes.NewReader(encoded))
 	if err != nil {

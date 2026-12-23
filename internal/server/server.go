@@ -42,8 +42,14 @@ type Options struct {
 	Started func() bool
 	// WebApp is the built web app, or nil if the binary does not contain it.
 	WebApp fs.FS
+	// EmbedOrigins returns the sites that may show public links in a frame now, as
+	// config.Origin writes them. Nil means none, ever.
+	EmbedOrigins func(context.Context) []string
 	// Routes are the endpoints of the other modules.
 	Routes []Route
+
+	// publicBodyTime is the constant of this name if it is not set. Tests need a shorter one.
+	publicBodyTime time.Duration
 }
 
 // Server serves the API and the web app.
@@ -61,6 +67,7 @@ func New(options Options) (*Server, error) {
 }
 
 func newServer(options Options, readTimeout, writeTimeout time.Duration) (*Server, error) {
+	options.publicBodyTime = min(publicBodyTime, readTimeout)
 	handler, err := newHandler(options, writeTimeout)
 	if err != nil {
 		return nil, err
@@ -85,7 +92,7 @@ func newServer(options Options, readTimeout, writeTimeout time.Duration) (*Serve
 }
 
 func newHandler(options Options, writeTimeout time.Duration) (http.Handler, error) {
-	webApp, err := newStaticFiles(options.WebApp)
+	webApp, shared, err := newWebApp(options)
 	if err != nil {
 		return nil, err
 	}
@@ -93,21 +100,21 @@ func newHandler(options Options, writeTimeout time.Duration) (http.Handler, erro
 	if err != nil {
 		return nil, err
 	}
-	routes := slices.Concat(options.Routes, []Route{
-		{http.MethodGet, "/healthz", Public, http.HandlerFunc(health)},
-		{http.MethodGet, "/readyz", Public, ready(options.Ready, options.Logger)},
+	routes := slices.Concat(options.Routes, shared, []Route{
+		{Method: http.MethodGet, Path: "/healthz", Access: Public, Handler: http.HandlerFunc(health)},
+		{Method: http.MethodGet, Path: "/readyz", Access: Public, Handler: ready(options.Ready, options.Logger)},
 	})
 	mux, err := newMux(options, routes, []Route{
 		// Without these, unknown API paths would get the web app.
-		{"", "/api", Public, unknown},
-		{"", "/api/", Public, unknown},
-		{"", "/", Public, webApp},
+		{Path: "/api", Access: Public, Handler: unknown},
+		{Path: "/api/", Access: Public, Handler: unknown},
+		{Path: "/", Access: Public, Handler: webApp},
 	})
 	if err != nil {
 		return nil, err
 	}
 
-	handler, err := withOriginCheck(options.PublicOrigin, mux)
+	handler, err := withOriginCheck(options.PublicOrigin, routes, mux)
 	if err != nil {
 		return nil, err
 	}
@@ -116,6 +123,7 @@ func newHandler(options Options, writeTimeout time.Duration) (http.Handler, erro
 	handler = withSecurityHeaders(options.PublicOrigin, handler)
 	handler = withRecovery(options.Logger, handler)
 	handler = withLogging(options.Logger, options.TrustedProxies, writeTimeout, handler)
+	handler = withErrorPages(routes, handler)
 	return withRequestID(handler), nil
 }
 

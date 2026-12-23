@@ -61,20 +61,25 @@ func (j *Job) Run(ctx context.Context) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
-		for _, rule := range j.rules {
-			deleted, err := j.apply(ctx, rule)
-			if err != nil && ctx.Err() == nil {
-				j.logger.LogAttrs(ctx, slog.LevelError, "old records could not be deleted",
-					slog.String("records", rule.Name), slog.Int64("deleted", deleted), slog.Any("error", err))
-			} else if deleted > 0 {
-				j.logger.LogAttrs(ctx, slog.LevelInfo, "old records deleted",
-					slog.String("records", rule.Name), slog.Int64("deleted", deleted))
-			}
-		}
+		j.Once(ctx)
 		select {
 		case <-ticker.C:
 		case <-ctx.Done():
 			return
+		}
+	}
+}
+
+// Once applies the rules now.
+func (j *Job) Once(ctx context.Context) {
+	for _, rule := range j.rules {
+		deleted, err := j.apply(ctx, rule)
+		if err != nil && ctx.Err() == nil {
+			j.logger.LogAttrs(ctx, slog.LevelError, "old records could not be deleted",
+				slog.String("records", rule.Name), slog.Int64("deleted", deleted), slog.Any("error", err))
+		} else if deleted > 0 {
+			j.logger.LogAttrs(ctx, slog.LevelInfo, "old records deleted",
+				slog.String("records", rule.Name), slog.Int64("deleted", deleted))
 		}
 	}
 }

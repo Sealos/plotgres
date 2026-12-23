@@ -1,0 +1,132 @@
+import { ApiError, errorFromResponse, isAborted } from "../api/errors";
+import { toApiError } from "../api/failures";
+import { readLines } from "../api/ndjson";
+import type { Place, Visualization } from "../api/types";
+import { ResultBuilder, type ResultColumn, type ResultSet, type Value } from "../results/resultSet";
+import type { ParameterType } from "../sql/parameters";
+
+export interface SharedFilter {
+  name: string;
+  label: string;
+  type: ParameterType;
+  default_value: string | null;
+  required: boolean;
+}
+
+export interface SharedCard extends Place {
+  key: string;
+  kind: "question" | "text";
+  title: string;
+  body?: string;
+  visualization?: Visualization;
+  /** The names of the filters that act on it. */
+  filters: readonly string[];
+}
+
+export interface SharedDashboard {
+  /** Empty if the link is for one card. */
+  name: string;
+  description: string;
+  refresh_seconds: number | null;
+  version: number;
+  filters: readonly SharedFilter[];
+  cards: readonly SharedCard[];
+  /** The sites that may learn the height of the page. */
+  embed_origins: readonly string[];
+}
+
+export interface SharedAnswer {
+  result: ResultSet;
+  /** When its query ran, if it was stored. */
+  storedAt?: string;
+}
+
+type Line =
+  | readonly Value[]
+  | { stored_at: string }
+  | { state: "waiting" | "running" }
+  | { columns: readonly ResultColumn[] }
+  | { row_count: number; truncated: boolean; error?: { code: string; message: string } };
+
+/** What an answer is that asks to come again. */
+const busy = "busy";
+const mostAttempts = 5;
+
+/** Whether the link itself does not work, now or ever. */
+export const isGone = (error: unknown): boolean => error instanceof ApiError && error.code === "link_not_found";
+
+async function send(token: string, path: string, body: object | undefined, signal: AbortSignal): Promise<Response> {
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      method: body === undefined ? "GET" : "POST",
+      // Whoever is signed in at this browser makes no difference.
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
+      headers: { "Plotgres-Link": token, ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      signal,
+    });
+  } catch (cause) {
+    if (isAborted(cause, signal)) {
+      throw cause;
+    }
+    throw new ApiError("unreachable", "There is no connection. Check your network and try again.", { cause });
+  }
+  if (!response.ok) {
+    throw await errorFromResponse(response, signal);
+  }
+  return response;
+}
+
+/** Waits a moment, a little longer each time and not as long as everybody else. */
+const pause = (attempt: number, signal: AbortSignal) => new Promise<void>((resolve, reject) => {
+  const timer = setTimeout(resolve, 1000 * 2 ** attempt * (0.5 + Math.random()));
+  signal.addEventListener("abort", () => {
+    clearTimeout(timer);
+    reject(signal.reason as Error);
+  }, { once: true });
+});
+
+async function whileBusy<T>(attempt: () => Promise<T>, signal: AbortSignal): Promise<T> {
+  for (let count = 0; ; count++) {
+    try {
+      return await attempt();
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.code !== busy || count >= mostAttempts - 1) {
+        throw isAborted(error, signal) ? error : toApiError(error);
+      }
+      await pause(count, signal);
+    }
+  }
+}
+
+export const loadShared = (token: string, signal: AbortSignal): Promise<SharedDashboard> =>
+  whileBusy(async () => (await (await send(token, "/api/public/dashboard", undefined, signal)).json()) as SharedDashboard, signal);
+
+/** Runs a card. The values are those of its own filters. */
+export const runShared = (token: string, key: string, body: { version: number; filters: Readonly<Record<string, string>> }, signal: AbortSignal): Promise<SharedAnswer> =>
+  whileBusy(async () => {
+    const response = await send(token, `/api/public/cards/${encodeURIComponent(key)}/run`, body, signal);
+    let rows = new ResultBuilder([]);
+    let storedAt: string | undefined;
+    if (response.body !== null) {
+      for await (const lines of readLines(response.body, signal)) {
+        for (const line of lines as Line[]) {
+          if ("stored_at" in line) {
+            storedAt = line.stored_at;
+          } else if ("columns" in line) {
+            rows = new ResultBuilder(line.columns);
+          } else if ("row_count" in line) {
+            if (line.error !== undefined) {
+              throw new ApiError(line.error.code, line.error.message);
+            }
+            return { result: rows.snapshot(line.truncated), ...(storedAt === undefined ? {} : { storedAt }) };
+          } else if (!("state" in line)) {
+            rows.append([line]);
+          }
+        }
+      }
+    }
+    throw new ApiError("connection_lost", "The connection was lost. Try again.");
+  }, signal);

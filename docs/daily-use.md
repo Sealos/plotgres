@@ -7,9 +7,26 @@ What helps when you work with Plotgres every day. [Getting started](getting-star
 The rail at the left leads to dashboards, questions and the other pages. Beside it is a list: what else there is of the same kind, or what narrows the list on the page.
 
 - **What you opened stays in the line of tabs**, also after a reload. The current tab is the title of the page, and the buttons of the page are at the end of the line. If there is no room for all of them, a menu after them has every open tab. After twelve, the one that you opened first gives way.
-- **Go to**, with Ctrl+K, finds dashboards, questions, pages and what you can create. It starts with what you opened last, and so do the lists. Only this browser knows what that was.
+- **Go to**, with Ctrl+K, finds dashboards, questions, folders, pages and what you can create. It starts with what you opened last, and so do the lists. Only this browser knows what that was.
 - **The list of questions** says more about one of them at the right, if the window is wide enough: what it is about, its connection and author, and its SQL or its steps. Point at a question, or go to it with the arrow keys. People who may not see the SQL do not see it here either.
 - **On a phone**, the pages are at the bottom, with the rest behind **More**. A question shows its result or its SQL, and **SQL** and **Result** change between them. While a dashboard is edited, the grid is as wide as the screen. **More** also has the list of keys, for a phone or a narrow window with a keyboard.
+
+## The library
+
+**Library** has questions and dashboards together, in folders. Folders only keep things in order: who may see the data of a question is decided by its connection, in whatever folder it is.
+
+- **Folders** can be up to four levels deep. Editors create them, and rename, move or delete the open one with the menu at the top. When you delete a folder, you choose what happens to its contents: they move to the folder above, or go to the archive.
+- **To move something**, drag it onto a folder, or use **Move to a folder** in the menu of its line. For several at once, choose them with the boxes before their names.
+- **When you save something new**, Plotgres asks for the folder and suggests the one that you chose last.
+- **Personal** is a folder that only you and administrators can see. Nobody else finds what is in it, also not in the history or on a dashboard. Move something to a folder of the team to share it. Public links and reports from before it was private then work again. A dashboard that others see cannot have a private question, so Plotgres asks whether to share the question first.
+- **The owner** of something is at first the person who made it. They can move it back to their personal folder, or give it to someone else with the menu of its line. The private questions of a private dashboard go along, or as a copy if something else of the old owner needs them. The dialog says which. Reports, alerts and public links stay with the person who made them, and end when that person cannot see it any more. The dialog names them too. Administrators can do this for everyone: **Private to others** has what somebody left behind.
+- **Tags** go across folders. A question or a dashboard can have several, and those in use are suggested while you type. An administrator can rename a tag everywhere, or merge it with another one.
+- **Favourites**, **Mine** and **Recent** are other ways to look at the library. Mark a favourite with the menu of its line. Only you see yours, and only this browser knows what you opened last.
+- **Details**, in the same menu, says who owns something, who changed it last, on which dashboards a question is, and which alerts and reports depend on it. **Duplicate** makes a copy of a question, which you can change without affecting anyone. If you change a question that dashboards show, a line above the answer says how many.
+- **Archive** has what was deleted. **Restore** brings it back to where it was, with its cards, its schedule, its alerts, its reports and its public links, which stand still until then. Changes that you had not saved stay in the tab of your browser meanwhile. A private question whose dashboard was shared meanwhile needs a decision: share it too, or take it off the dashboard. The owner and administrators can also delete it there for good.
+- **The search** of the library looks into all folders inside of the open one. At the top, it also finds what is in your personal folder, which is marked as private.
+- **The search** of a list, and **Go to**, look for the words that you type in names, descriptions, tags, connections and the names of authors. If you may write SQL on a connection, they also find questions by their SQL: a table, a column or a comment.
+- **The lists** of dashboards, questions and the library can be narrowed to a folder and to tags at the same time. The address of the page has the folder, the tags and the search, so you can send it to a colleague. They see only what they may see.
 
 ## Shortcuts
 
@@ -20,7 +37,7 @@ On a Mac, use ⌘ in place of Ctrl, except for the list of suggestions. Hold Ctr
 | Ctrl+K | Go to a dashboard, a question or a page |
 | / | Search the list |
 | C | Create something |
-| G, then the first letter of a page | Go there: G and Q for questions. Alerts have L |
+| G, then the first letter of a page | Go there: G and Q for questions. Alerts have L, and the library has B |
 | 1 to 9, [ and ] | Go to an open tab, the one before or the next one |
 | W | Close the tab |
 | B | Show or hide the list or the schema at the side |
@@ -193,6 +210,46 @@ An alert runs a question at certain times, and tells people when its answer need
 - Connections that tell the database who runs a query cannot have alerts. If an administrator does not allow stored results for a connection, messages and the history have no values. If a question moves to another connection, earlier values keep the rules of the one that they came from.
 
 Only you and administrators see your alerts. Administrators see all of them under **Alerts**, and can pause one, delete it or give it to someone else. The recipients stay then.
+
+## Reports
+
+A report sends a dashboard to people regularly, by email or to Slack. Everyone who may open a dashboard can make one: choose **Reports** in its menu. All your reports are under **Reports** in the navigation.
+
+- **Filters.** A new report begins with the values that are on the screen. A field that you leave empty has the default of the dashboard, as it is on the day of the report. If a filter with a value is removed from the dashboard later, nothing is sent until you save the report again.
+- **When.** Every hour, every day, on chosen days or every month, at a time in a time zone.
+- **To whom.** Up to 10 recipients: email addresses, which need [a mail server](configuration.md#email), and [channels of Slack](configuration.md#slack) that an administrator allows. Each one gets a message of their own.
+- **Recipients may have no access to Plotgres**, and see everything that is in the report. **Preview** shows the email before you save, and **Send a test to me** sends it to your own address.
+
+**What is in an email:**
+
+| Card | In the email |
+|---|---|
+| A key figure, or a single row with up to 6 numbers | The numbers, large, with the change if the figure compares two |
+| A bar or pie chart with one series | A table with a bar beside each row. A pie begins with its largest slice |
+| A line or area chart with one series | A small line of the whole chart, and a table |
+| Everything else | A table |
+| A text | The text |
+
+- A table has the first 20 rows and 8 columns, and says how many more there are. If the dashboard has more than 6 cards, each table has fewer rows, but at least 5. Sort the question so that the important rows come first.
+- **CSV files** have all rows, up to 2 MB for each file and 4 MB for all. A file that is cut says so in its last line. They follow the rules of the [export](#export-as-csv).
+- Slack gets the numbers, the first 10 rows and 5 columns of tables, and a link, but no files.
+- **Cards that could not be included** keep their place and say why. The history has more details for you. If a database was not available, the report is tried again for about 15 minutes before it goes out without the card.
+- A report runs at most 30 questions, for 5 minutes together.
+- Each instance of Plotgres makes one report at a time, and people take turns. If the next time comes before a report could be made, or you change its schedule before, the history has it as **Missed**, with the reason.
+
+**What ends or changes a report:**
+
+- **It runs with your access**, as it is at that time. Cards that you may not see any more are missing. If none is left, nothing is sent. If you are deactivated, the report stands still until an administrator gives it to someone else.
+- **If its dashboard is deleted**, the report stands still, and goes on when someone restores the dashboard from the archive. If the dashboard is moved to a personal folder, only the reports of the owner of the dashboard are still sent, and not those of anybody else, not even of administrators.
+- **Pause** stops it, and drops what waits to be sent. So do other values of the filters. Other changes drop only the messages that they concern, such as those to a recipient whom you remove.
+- Connections that tell the database who runs a query, and those where an administrator does not allow stored results, cannot be in a report.
+- All reports of a person together send at most 200 messages a day.
+
+Only you and administrators see your reports. Administrators see all of them under **Reports**, and can pause one, delete it or give it to someone else. The recipients stay then.
+
+## Share a dashboard
+
+**Share**, above a dashboard, has the address for people with an account. If an administrator allows it, you can also make a public link for everybody else, and show the dashboard inside of another site. See [Share a dashboard](sharing.md).
 
 ## Export as CSV
 

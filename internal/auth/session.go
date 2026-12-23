@@ -158,6 +158,9 @@ func (s *Service) CheckOwnSession(tx pgx.Tx, r *http.Request) error {
 
 // checkSession is the same for a public route, which finds the user itself.
 func checkSession(ctx context.Context, tx pgx.Tx, user server.User) error {
+	if user.SessionID == "" { // For example a visitor with a public link.
+		return server.ErrSignInRequired
+	}
 	// Not by the token: it changes with the password, see renewSession.
 	tag, err := tx.Exec(ctx, "SELECT FROM plotgres.sessions s WHERE s.id = $1 AND s.user_id = $2 AND "+access.ValidSession, user.SessionID, user.ID)
 	if err != nil {
@@ -172,8 +175,9 @@ func checkSession(ctx context.Context, tx pgx.Tx, user server.User) error {
 // Recheck is an access.Recheck.
 func (s *Service) Recheck(tx pgx.Tx, r *http.Request) (context.Context, error) {
 	ctx := r.Context()
-	user := server.User{SessionID: server.CurrentUser(ctx).SessionID, Scheduled: server.CurrentUser(ctx).Scheduled}
-	err := tx.QueryRow(ctx, "SELECT id, email, name, role FROM plotgres.users WHERE id = $1 AND active FOR SHARE", server.CurrentUser(ctx).ID).
+	asked := server.CurrentUser(ctx)
+	user := server.User{SessionID: asked.SessionID, Scheduled: asked.Scheduled, Link: asked.Link}
+	err := tx.QueryRow(ctx, "SELECT id, email, name, role FROM plotgres.users WHERE id = $1 AND active FOR SHARE", asked.ID).
 		Scan(&user.ID, &user.Email, &user.Name, &user.Role)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, server.ErrSignInRequired
@@ -181,10 +185,14 @@ func (s *Service) Recheck(tx pgx.Tx, r *http.Request) (context.Context, error) {
 	if err != nil {
 		return nil, fmt.Errorf("check user: %w", err)
 	}
-	if !user.Scheduled {
-		if err := s.CheckOwnSession(tx, r); err != nil {
-			return nil, err
-		}
+	switch {
+	case user.Link != nil:
+		err = access.CheckLink(ctx, tx, user.ID, *user.Link)
+	case !user.Scheduled:
+		err = s.CheckOwnSession(tx, r)
+	}
+	if err != nil {
+		return nil, err
 	}
 	return server.WithCurrentUser(ctx, user)
 }

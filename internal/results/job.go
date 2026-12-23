@@ -10,6 +10,7 @@ import (
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/audit"
 	"github.com/Sealos/plotgres/internal/jobs"
+	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/query"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
@@ -112,6 +113,9 @@ func (j job) Run(ctx context.Context, run *jobs.Run) error {
 		err = run.Save(ctx, func(tx pgx.Tx) error {
 			// What was read must not be stored for someone who lost the access meanwhile.
 			if err := access.Require(ctx, tx, run.Owner, recorder.source.connectionID, access.View); err != nil {
+				return err
+			}
+			if err := library.RequireQuestion(ctx, tx, run.Owner, questionID); err != nil {
 				return err
 			}
 			return recorder.Complete(ctx, tx, summary)

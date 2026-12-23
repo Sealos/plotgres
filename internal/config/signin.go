@@ -17,6 +17,7 @@ const (
 	OpenID    = "oidc"
 	Google    = "google"
 	Microsoft = "microsoft"
+	SAML      = "saml"
 )
 
 // PersonalTenant is where Microsoft keeps personal accounts. Its name is consumers.
@@ -29,6 +30,8 @@ type SignIn struct {
 	// PasswordsOff refuses every password. It needs a provider.
 	PasswordsOff bool
 	Providers    []OpenIDProvider
+	// SAML is nil if it is not configured.
+	SAML *SAMLProvider
 }
 
 // OpenIDProvider is an identity provider that speaks OpenID Connect.
@@ -79,11 +82,18 @@ func signIn(getenv func(string) string) (SignIn, error) {
 			s.Providers = append(s.Providers, provider)
 		}
 	}
+	var err error
+	if s.SAML, err = samlProvider(getenv); err != nil {
+		errs = append(errs, err)
+	} else if s.SAML != nil && slices.ContainsFunc(s.Providers, func(p OpenIDProvider) bool { return p.Name == s.SAML.Name }) {
+		errs = append(errs, fmt.Errorf("two providers are called %q, so nobody could tell their buttons apart: set PLOTGRES_SAML_NAME to another name", s.SAML.Name))
+	}
 	// Otherwise nobody could connect their account to a provider: without passwords, only
 	// an email that the provider may vouch for does that.
-	if s.PasswordsOff && len(errs) == 0 && !slices.ContainsFunc(s.Providers, func(p OpenIDProvider) bool { return len(p.AllowedDomains) > 0 }) {
+	if s.PasswordsOff && len(errs) == 0 && (s.SAML == nil || len(s.SAML.AllowedDomains) == 0) &&
+		!slices.ContainsFunc(s.Providers, func(p OpenIDProvider) bool { return len(p.AllowedDomains) > 0 }) {
 		errs = append(errs, errors.New(switchName+" can be false only with a provider that can find the accounts of people by their email: "+
-			"set PLOTGRES_OIDC_ALLOWED_DOMAINS, PLOTGRES_GOOGLE_ALLOWED_DOMAINS or PLOTGRES_MICROSOFT_ALLOWED_DOMAINS"))
+			"set PLOTGRES_OIDC_ALLOWED_DOMAINS, PLOTGRES_GOOGLE_ALLOWED_DOMAINS, PLOTGRES_MICROSOFT_ALLOWED_DOMAINS or PLOTGRES_SAML_ALLOWED_DOMAINS"))
 	}
 	return s, errors.Join(errs...)
 }
@@ -130,6 +140,33 @@ func (v *variables) secret(name string) (Secret, error) {
 	return NewSecret([]byte(value)), nil
 }
 
+func (v *variables) required(name, hint string) error {
+	return fmt.Errorf("%s%s is required, because %s is set%s", v.prefix, name, v.found[0].Variable, hint)
+}
+
+// checkCommon checks what every provider has.
+func (v *variables) checkCommon(name string, domains []string, role string) (errs []error) {
+	if utf8.RuneCountInString(name) > maxProviderName || strings.ContainsFunc(name, unicode.IsControl) {
+		errs = append(errs, fmt.Errorf("%sNAME must have at most %d characters", v.prefix, maxProviderName))
+	}
+	for _, domain := range domains {
+		if !hostName.MatchString(domain) {
+			errs = append(errs, fmt.Errorf("%sALLOWED_DOMAINS must be a comma-separated list of domains such as example.com, got %q", v.prefix, domain))
+		}
+	}
+	switch role {
+	case "", "viewer", "editor":
+	case "administrator":
+		errs = append(errs, errors.New(v.prefix+"DEFAULT_ROLE cannot be administrator. Choose viewer or editor, and let an administrator change the role of a person"))
+	default:
+		errs = append(errs, fmt.Errorf("%sDEFAULT_ROLE must be viewer or editor, got %q", v.prefix, role))
+	}
+	if v.getenv("PLOTGRES_PUBLIC_URL") == "" {
+		errs = append(errs, fmt.Errorf("PLOTGRES_PUBLIC_URL is required, because %s is set: the provider sends people back to this address", v.found[0].Variable))
+	}
+	return errs
+}
+
 func openIDProvider(getenv func(string) string, id string) (provider OpenIDProvider, configured bool, err error) {
 	v := &variables{getenv: getenv, prefix: "PLOTGRES_" + strings.ToUpper(id) + "_"}
 	p := OpenIDProvider{ID: id}
@@ -162,7 +199,7 @@ func openIDProvider(getenv func(string) string, id string) (provider OpenIDProvi
 	errs := []error{secretErr}
 	require := func(name string, missing bool, hint string) {
 		if missing {
-			errs = append(errs, fmt.Errorf("%s%s is required, because %s is set%s", v.prefix, name, v.found[0].Variable, hint))
+			errs = append(errs, v.required(name, hint))
 		}
 	}
 	require("CLIENT_ID", p.ClientID == "", "")
@@ -170,9 +207,7 @@ func openIDProvider(getenv func(string) string, id string) (provider OpenIDProvi
 	if strings.ContainsFunc(p.ClientID, unicode.IsControl) {
 		errs = append(errs, errors.New(v.prefix+"CLIENT_ID has a line break or another control character"))
 	}
-	if utf8.RuneCountInString(p.Name) > maxProviderName || strings.ContainsFunc(p.Name, unicode.IsControl) {
-		errs = append(errs, fmt.Errorf("%sNAME must have at most %d characters", v.prefix, maxProviderName))
-	}
+	errs = append(errs, v.checkCommon(p.Name, p.AllowedDomains, p.DefaultRole)...)
 	if id == OpenID {
 		require("ISSUER", p.Issuer == "", ", for example https://login.example.com")
 		// Their emails need rules of their own.
@@ -185,11 +220,6 @@ func openIDProvider(getenv func(string) string, id string) (provider OpenIDProvi
 			// The value is left out because it could contain a password.
 			errs = append(errs, errors.New(v.prefix+"ISSUER must be an address that starts with https:// and has no ? or #. "+
 				"Only localhost and names that end in .localhost can have http://"))
-		}
-	}
-	for _, domain := range p.AllowedDomains {
-		if !hostName.MatchString(domain) {
-			errs = append(errs, fmt.Errorf("%sALLOWED_DOMAINS must be a comma-separated list of domains such as example.com, got %q", v.prefix, domain))
 		}
 	}
 	if id == Microsoft {
@@ -206,18 +236,8 @@ func openIDProvider(getenv func(string) string, id string) (provider OpenIDProvi
 			errs = append(errs, fmt.Errorf("%sALLOWED_DOMAINS needs the tenant of an organization in %sTENANTS: the email of a personal account proves nothing", v.prefix, v.prefix))
 		}
 	}
-	switch p.DefaultRole {
-	case "", "viewer", "editor":
-	case "administrator":
-		errs = append(errs, errors.New(v.prefix+"DEFAULT_ROLE cannot be administrator. Choose viewer or editor, and let an administrator change the role of a person"))
-	default:
-		errs = append(errs, fmt.Errorf("%sDEFAULT_ROLE must be viewer or editor, got %q", v.prefix, p.DefaultRole))
-	}
 	if id != Microsoft {
 		require("ALLOWED_DOMAINS", p.DefaultRole != "" && len(p.AllowedDomains) == 0, ": without it, anyone who has an account there could use Plotgres")
-	}
-	if getenv("PLOTGRES_PUBLIC_URL") == "" {
-		errs = append(errs, fmt.Errorf("PLOTGRES_PUBLIC_URL is required, because %s is set: the provider sends people back to this address", v.found[0].Variable))
 	}
 	return p, true, errors.Join(errs...)
 }

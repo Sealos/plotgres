@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"slices"
 	"strings"
 	"time"
 
@@ -15,10 +14,11 @@ import (
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/audit"
 	"github.com/Sealos/plotgres/internal/delivery"
-	"github.com/Sealos/plotgres/internal/email"
 	"github.com/Sealos/plotgres/internal/jobs"
+	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/questions"
+	"github.com/Sealos/plotgres/internal/recipients"
 	"github.com/Sealos/plotgres/internal/results"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
@@ -29,14 +29,14 @@ const (
 	minMinutes = 5
 	maxPause   = 30 * 24 * 60 // minutes
 	maxMute    = 366 * 24 * time.Hour
-	// maxDestinations keeps one alert from writing to many people at once.
-	maxDestinations = 10
-	pageSize        = 50
+	pageSize   = 50
 )
 
 var (
 	errIdentity = server.Invalid("alert_identity",
 		"This connection tells the database who runs a query, so each person can get other rows. An alert would tell others what only its owner may see.")
+	errPrivate = server.Invalid("alert_question_private",
+		"This question is private to someone else, and only they can have alerts on it.")
 	errDefaults = server.Invalid("alert_needs_defaults",
 		"An alert uses the default values of the parameters. Give each required parameter one first.")
 	errValue = server.Invalid("alert_value_forbidden",
@@ -62,21 +62,8 @@ func (s *Service) Routes() []server.Route {
 	}
 }
 
-// handler answers with what a function returns, or with 204 if that is nil.
 func (s *Service) handler(answer func(*http.Request) (any, error)) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, err := answer(r)
-		switch {
-		case err != nil:
-			server.WriteFailure(w, r, s.logger, err)
-		case body == nil:
-			w.WriteHeader(http.StatusNoContent)
-		case r.Method == http.MethodPost: // Something new.
-			server.WriteJSON(w, http.StatusCreated, body)
-		default:
-			server.WriteJSON(w, http.StatusOK, body)
-		}
-	})
+	return server.Answer(s.logger, answer)
 }
 
 // body is an alert as the API shows it to its owner and to administrators.
@@ -146,7 +133,7 @@ func (s *Service) describe(ctx context.Context, db access.DB, alerts []*alert) (
 	}
 	_, err = pgx.ForEachRow(rows, []any{&id, &last.ID, &last.CheckedAt, &last.State, &sealed, &last.Problem, &last.Notified, &last.Dropped, &from.connectionID, &from.forbidden}, func() error {
 		check := last
-		if byID[id].showsValue(levels, from) {
+		if byID[id].showsValue(server.CurrentUser(ctx), levels, from) {
 			check.Value = s.shown(check.ID, sealed)
 		}
 		checks[id] = check
@@ -163,7 +150,7 @@ func (s *Service) describe(ctx context.Context, db access.DB, alerts []*alert) (
 		}
 		b := body{ID: a.id, Name: a.name, Owner: state.Owner, Condition: a.condition, Schedule: state.Schedule, Repeat: a.repeat, Include: a.include,
 			Destinations: a.destinations, State: a.state, StateSince: a.stateSince, MutedUntil: a.mutedUntil, Paused: state.Paused, NextRunAt: state.NextRunAt}
-		if levels.Of(a.connectionID).Allows(access.View) {
+		if a.showsQuestion(server.CurrentUser(ctx), levels) {
 			b.Question = &questions.Named{ID: a.questionID, Name: a.questionName}
 		}
 		if last, ok := checks[a.id]; ok {
@@ -240,7 +227,7 @@ func (s *Service) listForQuestion(r *http.Request) (any, error) {
 			return err
 		}
 		b.MayIncludeValue = !forbidden
-		if refused := refusal(q, identity); refused != nil {
+		if refused := refusal(server.CurrentUser(ctx), q, identity); refused != nil {
 			b.Refusal = &refused.Message
 		}
 		found, err := list(ctx, tx, "a.question_id = $1 AND (s.owner_id = $2 OR $3)", id, user.ID, user.Role == server.RoleAdministrator)
@@ -263,7 +250,10 @@ func settingsOf(ctx context.Context, tx pgx.Tx, connectionID string) (identity, 
 }
 
 // refusal is why a question cannot have alerts, or nil.
-func refusal(q questions.Question, identity bool) *server.APIError {
+func refusal(user server.User, q questions.Question, identity bool) *server.APIError {
+	if !library.MaySend(user.ID, q.FolderID, q.Owner.ID) { // An administrator can open it.
+		return errPrivate
+	}
 	if identity {
 		return errIdentity
 	}
@@ -310,50 +300,9 @@ func (s *Service) validate(ctx context.Context, in *input) error {
 	default:
 		return server.Invalid("invalid_repeat", "The repeat must be once, every_check or after_pause.")
 	}
-	return s.validateDestinations(ctx, in)
-}
-
-func (s *Service) validateDestinations(ctx context.Context, in *input) error {
-	if len(in.Destinations) > maxDestinations {
-		return server.Invalid("too_many_destinations", fmt.Sprintf("An alert can have at most %d recipients.", maxDestinations))
-	}
-	unique := []destination{}
-	for _, d := range in.Destinations {
-		if d.Channel == delivery.Email {
-			if !s.outbox.Has(delivery.Email) {
-				return email.ErrNotConfigured
-			}
-			address, ok := email.ParseAddress(d.Recipient)
-			if !ok {
-				return server.Invalid("invalid_recipient", "Enter an email address such as name@example.com.")
-			}
-			d.Recipient = address
-		}
-		if !s.outbox.Has(d.Channel) {
-			return server.Invalid("invalid_channel", "This Plotgres cannot send messages through this channel.")
-		}
-		if accepted, err := s.outbox.Accepts(ctx, delivery.Destination(d)); err != nil {
-			return err
-		} else if !accepted {
-			return refusedRecipient(d)
-		}
-		if !slices.Contains(unique, d) {
-			unique = append(unique, d)
-		}
-	}
-	in.Destinations = unique
-	return nil
-}
-
-// refusedRecipient has a code for each channel, so that a form can tell them apart.
-func refusedRecipient(d destination) error {
-	switch {
-	case d.Channel != delivery.Slack:
-		return server.Invalid("recipient_not_allowed", "This Plotgres may not send messages to "+d.Recipient+".")
-	case d.Recipient == delivery.SlackWebhook:
-		return server.Invalid("channel_not_allowed", "This Plotgres may not send messages to the channel of the webhook any more.")
-	}
-	return server.Invalid("channel_not_allowed", "This Plotgres may not send messages to "+d.Recipient+" in Slack.")
+	var err error
+	in.Destinations, err = recipients.Check(ctx, s.outbox, in.Destinations, "An alert")
+	return err
 }
 
 // saving reads and validates an alert before save stores it.
@@ -401,7 +350,7 @@ func (s *Service) create(r *http.Request, in *input) (any, error) {
 		if err != nil {
 			return err
 		}
-		if err := record(ctx, tx, audit.AlertCreated, a, audit.Changed("recipients", "", recipients(a.destinations))); err != nil {
+		if err := record(ctx, tx, audit.AlertCreated, a, audit.Changed("recipients", "", recipients.Text(a.destinations))); err != nil {
 			return err
 		}
 		b, err = s.describeOne(ctx, tx, a)
@@ -439,7 +388,7 @@ func (s *Service) checkQuestion(ctx context.Context, tx pgx.Tx, id string, in *i
 	if err != nil {
 		return err
 	}
-	if refused := refusal(q, identity); refused != nil {
+	if refused := refusal(server.CurrentUser(ctx), q, identity); refused != nil {
 		return refused
 	}
 	if forbidden && in.Include.Value {
@@ -448,17 +397,14 @@ func (s *Service) checkQuestion(ctx context.Context, tx pgx.Tx, id string, in *i
 	return nil
 }
 
-// checkCount refuses one more alert for someone who has as many as allowed. The lock makes
-// other requests of this person wait. It is not that of their row, which recheck shares: two
-// requests that both have it could not both get more.
+// checkCount refuses one more alert for someone who has as many as allowed.
 func (s *Service) checkCount(ctx context.Context, tx pgx.Tx, user server.User) error {
-	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('plotgres alerts of ' || $1::text, 0))", user.ID); err != nil {
-		return fmt.Errorf("lock the alerts of a person: %w", err)
+	if err := jobs.LockCount(ctx, tx, kindName, user.ID); err != nil {
+		return err
 	}
-	var count int
-	err := tx.QueryRow(ctx, "SELECT count(*) FROM plotgres.schedules WHERE owner_id = $1 AND kind = $2", user.ID, kindName).Scan(&count)
+	count, err := library.CountSchedules(ctx, tx, user, "plotgres.alerts")
 	if err != nil {
-		return fmt.Errorf("count the alerts of a person: %w", err)
+		return err
 	}
 	if count >= s.perUser {
 		return &server.APIError{Status: http.StatusConflict, Code: "too_many_alerts",
@@ -556,7 +502,7 @@ func (s *Service) update(r *http.Request, in *input) (any, error) {
 		}
 		// An interval counts from when it is saved, so the same one goes on, unless it stands
 		// still because the job crashed.
-		if !sameSchedule(old.Schedule, in.Schedule) || old.Paused != nil {
+		if !old.Schedule.Same(&in.Schedule) || old.Paused != nil {
 			if err := jobs.Change(ctx, tx, before.id, in.Schedule); err != nil {
 				return err
 			}
@@ -573,7 +519,7 @@ func (s *Service) update(r *http.Request, in *input) (any, error) {
 		if b, err = s.describeOne(ctx, tx, after); err != nil {
 			return err
 		}
-		changes := changesOf(before, after, !sameSchedule(old.Schedule, b.Schedule))
+		changes := changesOf(before, after, !old.Schedule.Same(&b.Schedule))
 		if len(changes) == 0 {
 			return nil
 		}
@@ -583,11 +529,6 @@ func (s *Service) update(r *http.Request, in *input) (any, error) {
 		return nil, err
 	}
 	return b, nil
-}
-
-func sameSchedule(a, b jobs.Schedule) bool {
-	return a.Frequency == b.Frequency && a.IntervalMinutes == b.IntervalMinutes && a.Time == b.Time && slices.Equal(a.Weekdays, b.Weekdays) &&
-		a.MonthDay == b.MonthDay && a.TimeZone == b.TimeZone
 }
 
 // changesOf names what changed. The recipients are there with their values, because
@@ -605,7 +546,7 @@ func changesOf(before, after *alert, schedule bool) []audit.Change {
 			changes = append(changes, audit.Change{Field: field.name})
 		}
 	}
-	if old, now := recipients(before.destinations), recipients(after.destinations); old != now {
+	if old, now := recipients.Text(before.destinations), recipients.Text(after.destinations); old != now {
 		changes = append(changes, audit.Changed("recipients", old, now))
 	}
 	return changes
@@ -703,7 +644,7 @@ func (s *Service) try(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return err
 			}
-			if refused := refusal(q, identity); refused != nil {
+			if refused := refusal(server.CurrentUser(r.Context()), q, identity); refused != nil {
 				return refused
 			}
 			return nil
@@ -744,14 +685,7 @@ func (s *Service) try(w http.ResponseWriter, r *http.Request) {
 type historyBody struct {
 	checkBody
 	// Messages are deleted earlier than the check, after 30 days.
-	Messages []messageBody `json:"messages"`
-}
-
-type messageBody struct {
-	destination
-	Status string `json:"status"` // as in the list of deliveries
-	// Error is why it was not sent, for administrators. It can name the mail server.
-	Error *string `json:"error,omitempty"`
+	Messages []recipients.Message `json:"messages"`
 }
 
 // listChecks answers with one page, newest first. The parameter before is the next_before
@@ -790,9 +724,9 @@ func (s *Service) listChecks(r *http.Request) (any, error) {
 			FROM plotgres.alert_checks k JOIN plotgres.connections c ON c.id = k.connection_id
 			WHERE k.alert_id = $1 AND `+condition+` ORDER BY k.checked_at DESC, k.id DESC LIMIT `+fmt.Sprint(pageSize+1), args...)
 		answer.Checks, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (*historyBody, error) {
-			b, sealed, from := &historyBody{Messages: []messageBody{}}, []byte(nil), origin{}
+			b, sealed, from := &historyBody{Messages: []recipients.Message{}}, []byte(nil), origin{}
 			err := row.Scan(&b.ID, &b.CheckedAt, &b.State, &sealed, &b.Problem, &b.Notified, &b.Dropped, &from.connectionID, &from.forbidden)
-			if a.showsValue(levels, from) {
+			if a.showsValue(server.CurrentUser(ctx), levels, from) {
 				b.Value = s.shown(b.ID, sealed)
 			}
 			return b, err
@@ -812,29 +746,15 @@ func (s *Service) listChecks(r *http.Request) (any, error) {
 }
 
 func addMessages(ctx context.Context, tx pgx.Tx, checks []*historyBody) error {
-	byID, ids := map[string]*historyBody{}, []string{}
+	ids := make([]string, len(checks))
+	for i, b := range checks {
+		ids[i] = b.ID
+	}
+	messages, err := recipients.Messages(ctx, tx, delivery.Alert, ids)
 	for _, b := range checks {
-		byID[b.ID], ids = b, append(ids, b.ID)
+		b.Messages = append(b.Messages, messages[b.ID]...)
 	}
-	var (
-		id    string
-		m     messageBody
-		admin = server.CurrentUser(ctx).Role == server.RoleAdministrator
-	)
-	rows, _ := tx.Query(ctx, `
-		SELECT subject_id::text, channel, recipient, status, error FROM plotgres.deliveries
-		WHERE kind = 'alert' AND subject_id = ANY ($1::uuid[]) ORDER BY channel, recipient, id`, ids)
-	_, err := pgx.ForEachRow(rows, []any{&id, &m.Channel, &m.Recipient, &m.Status, &m.Error}, func() error {
-		if !admin {
-			m.Error = nil
-		}
-		byID[id].Messages = append(byID[id].Messages, m)
-		return nil
-	})
-	if err != nil {
-		return fmt.Errorf("list the messages of checks: %w", err)
-	}
-	return nil
+	return err
 }
 
 func record(ctx context.Context, tx pgx.Tx, action audit.Action, a *alert, changes ...audit.Change) error {

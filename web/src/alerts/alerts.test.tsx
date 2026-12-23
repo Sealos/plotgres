@@ -3,11 +3,12 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { routes as pages } from "../routes";
+import { addressesIn } from "../recipients/recipients";
 import { clearDrafts, writeDraft } from "../session/drafts";
 import { columnsLine, lastLine, ndjson, sourceLine, testQuestion } from "../test/api";
 import { type Handler, serve } from "../test/server";
 import type { Alert, CheckWithMessages, QuestionAlerts } from "./types";
-import { addressesIn, describeFinding, describeMessages, pauseOptions } from "./words";
+import { describeFinding, describeMessages, pauseOptions } from "./words";
 
 const ada = { id: "u1", name: "Ada", active: true };
 const alert: Alert = {

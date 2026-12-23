@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"embed"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
@@ -12,7 +13,10 @@ import (
 	"strconv"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Sealos/plotgres/internal/store/schema"
 )
 
 //go:embed migrations/*.sql
@@ -21,10 +25,6 @@ var migrationFiles embed.FS
 var embeddedMigrations = mustSub(migrationFiles, "migrations")
 
 var migrationName = regexp.MustCompile(`^(\d{4})_([a-z0-9_]+)\.sql$`)
-
-// migrationLock is the advisory lock key shared by every Plotgres instance. It
-// must never change, or two versions could migrate at the same time.
-const migrationLock int64 = 0x706c6f7467726573 // "plotgres"
 
 // migrationTimeouts replace the defaults of the server, database and role, which
 // are meant for ordinary queries. Migrations and the wait for another instance
@@ -87,11 +87,11 @@ func loadMigrations(files fs.FS) ([]migration, error) {
 }
 
 // migrate applies pending migrations, one transaction each.
-func migrate(ctx context.Context, pool *pgxpool.Pool, migrations []migration, logger *slog.Logger) error {
+func migrate(ctx context.Context, pool *pgxpool.Pool, schemaName string, migrations []migration, logger *slog.Logger) error {
 	for {
 		var applied *migration
 		err := InTx(ctx, pool, func(tx pgx.Tx) (err error) {
-			applied, err = applyNext(ctx, tx, migrations)
+			applied, err = applyNext(ctx, tx, schemaName, migrations)
 			return err
 		})
 		if err != nil {
@@ -107,17 +107,17 @@ func migrate(ctx context.Context, pool *pgxpool.Pool, migrations []migration, lo
 // applyNext applies the first pending migration, or returns nil if there is
 // none. The lock belongs to the transaction rather than the session, so it also
 // works through a connection pooler and cannot be left behind.
-func applyNext(ctx context.Context, tx pgx.Tx, migrations []migration) (*migration, error) {
+func applyNext(ctx context.Context, tx pgx.Tx, schemaName string, migrations []migration) (*migration, error) {
 	if _, err := tx.Exec(ctx, migrationTimeouts); err != nil {
 		return nil, fmt.Errorf("set the migration timeouts: %w", err)
 	}
-	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", migrationLock); err != nil {
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", schema.LockKey(schemaName)); err != nil {
 		return nil, fmt.Errorf("wait for the migration lock: %w", err)
 	}
 	if _, err := tx.Exec(ctx, migrationLockTimeout); err != nil {
 		return nil, fmt.Errorf("set the migration timeouts: %w", err)
 	}
-	count, err := verifyApplied(ctx, tx, migrations)
+	count, err := verifyApplied(ctx, tx, schemaName, migrations)
 	if err != nil || count == len(migrations) {
 		return nil, err
 	}
@@ -139,7 +139,7 @@ func applyNext(ctx context.Context, tx pgx.Tx, migrations []migration) (*migrati
 
 // verifyApplied checks that the database's history is a prefix of the known
 // migrations and returns its length.
-func verifyApplied(ctx context.Context, tx pgx.Tx, migrations []migration) (int, error) {
+func verifyApplied(ctx context.Context, tx pgx.Tx, schemaName string, migrations []migration) (int, error) {
 	var exists bool
 	if err := tx.QueryRow(ctx, "SELECT to_regclass('plotgres.schema_migrations') IS NOT NULL").Scan(&exists); err != nil {
 		return 0, fmt.Errorf("look for the migration history: %w", err)
@@ -150,7 +150,7 @@ func verifyApplied(ctx context.Context, tx pgx.Tx, migrations []migration) (int,
 
 	rows, err := tx.Query(ctx, "SELECT version, name, checksum FROM plotgres.schema_migrations ORDER BY version")
 	if err != nil {
-		return 0, fmt.Errorf("read the migration history: %w", err)
+		return 0, readHistoryError(err, schemaName)
 	}
 	defer rows.Close()
 
@@ -174,7 +174,16 @@ func verifyApplied(ctx context.Context, tx pgx.Tx, migrations []migration) (int,
 		count++
 	}
 	if err := rows.Err(); err != nil {
-		return 0, fmt.Errorf("read the migration history: %w", err)
+		return 0, readHistoryError(err, schemaName)
 	}
 	return count, nil
+}
+
+// readHistoryError explains the likely mistake with a schema that somebody else uses:
+// other programs have a table with this name too, but with other columns.
+func readHistoryError(err error, schemaName string) error {
+	if server := new(pgconn.PgError); errors.As(err, &server) && server.Code == "42703" { // undefined_column
+		return fmt.Errorf("the table schema_migrations in the schema %q does not belong to Plotgres, which needs a schema of its own; choose another with PLOTGRES_DATABASE_SCHEMA: %w", schemaName, err)
+	}
+	return fmt.Errorf("read the migration history: %w", err)
 }

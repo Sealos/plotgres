@@ -1,4 +1,4 @@
-package openid
+package signin
 
 import (
 	"strings"
@@ -7,7 +7,7 @@ import (
 
 func TestOnlyPagesOfPlotgresAreReturnedTo(t *testing.T) {
 	for _, path := range []string{"/", "/questions/new?connection=1#x", "/a:b", "/a//b"} {
-		if got := safePath(path); got != path {
+		if got := SafePath(path); got != path {
 			t.Errorf("%q becomes %q", path, got)
 		}
 	}
@@ -15,7 +15,7 @@ func TestOnlyPagesOfPlotgresAreReturnedTo(t *testing.T) {
 		"", "questions", "https://evil.example", "//evil.example", "///evil.example", `/\evil.example`, `\/evil.example`,
 		"/\t/evil.example", "\t//evil.example", "/\n/evil.example", "javascript:alert(1)", "/%zz", " //evil.example", "/" + strings.Repeat("x", maxReturnTo),
 	} {
-		if got := safePath(path); got != "/" {
+		if got := SafePath(path); got != "/" {
 			t.Errorf("%q becomes %q", path, got)
 		}
 	}
@@ -38,7 +38,7 @@ func TestAddressesOfAProviderNeedTLS(t *testing.T) {
 		{"/token", "http://localhost:1234", false},
 		{"", "https://login.example.com", false},
 	} {
-		if err := checkAddress(test.address, test.issuer); (err == nil) != test.ok {
+		if err := CheckAddress(test.address, test.issuer); (err == nil) != test.ok {
 			t.Errorf("%q of %q: %v", test.address, test.issuer, err)
 		}
 	}

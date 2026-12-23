@@ -27,8 +27,8 @@ const tones: Partial<Record<RunStatus, "success" | "danger" | "warning">> = { su
 const RunBadge = ({ status }: { status: RunStatus }) => <Badge tone={tones[status] ?? "neutral"}>{statusNames[status]}</Badge>;
 
 /** The name of what a schedule is about, with a link if there is a page for it. */
-const Subject = ({ item: { title, subject } }: { item: Pick<ScheduleState, "title" | "subject"> }) =>
-  subject?.kind === "question" ? <Link to={`/questions/${subject.id}`}>{title}</Link> : subject?.kind === "alert" ? <Link to="/alerts">{title}</Link> : title === "" ? "Unknown" : title;
+const Subject = ({ item: { title, subject, paused } }: { item: Pick<ScheduleState, "title" | "subject"> & Partial<Pick<ScheduleState, "paused">> }) =>
+  paused?.by === "archive" ? title : subject?.kind === "question" ? <Link to={`/questions/${subject.id}`}>{title}</Link> : subject?.kind === "alert" ? <Link to="/alerts">{title}</Link> : subject?.kind === "report" ? <Link to="/reports">{title}</Link> : title === "" ? "Unknown" : title;
 
 /** What runs regularly and as whom, and what happened. */
 export function Schedules() {
@@ -106,7 +106,7 @@ export function Schedules() {
                   >
                     {item.paused === null
                       ? <MenuItem onSelect={() => { void change(item, "pause"); }}>Pause</MenuItem>
-                      : <MenuItem onSelect={() => { void change(item, "resume"); }}>Start again</MenuItem>}
+                      : item.paused.by !== "archive" && <MenuItem onSelect={() => { void change(item, "resume"); }}>Start again</MenuItem>}
                     <MenuItem onSelect={() => { setGiving(item); }}>Give to someone else</MenuItem>
                     <MenuItem onSelect={() => { set("schedule", item.id); }}>Show its runs</MenuItem>
                   </Menu>

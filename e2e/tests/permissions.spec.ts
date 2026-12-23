@@ -43,9 +43,11 @@ test.describe("what a viewer sees", () => {
     });
     await page.goto("/questions");
     const navigation = page.getByRole("navigation", { name: "Main" });
-    await expect(navigation.getByRole("link")).toHaveText(["Dashboards", "Questions", "Alerts"]);
+    await expect(navigation.getByRole("link")).toHaveText(["Dashboards", "Questions", "Library", "Alerts", "Reports"]);
     await expect(page.getByRole("button", { name: "Create" })).toBeHidden();
-    await expect(page.getByRole("button", { name: /^Actions for/ })).toHaveCount(0);
+    await page.getByRole("button", { name: `Actions for ${question.name}` }).click();
+    await expect(page.getByRole("menuitem")).toHaveText(["Details", "Add to favourites"]);
+    await page.keyboard.press("Escape");
 
     await page.getByRole("link", { name: question.name }).click();
     await expect(page.getByText(/^2 rows in/)).toBeVisible();

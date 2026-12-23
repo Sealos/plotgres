@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
@@ -17,6 +16,7 @@ import (
 	"github.com/Sealos/plotgres/internal/auth"
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/server"
+	"github.com/Sealos/plotgres/internal/signin"
 )
 
 const (
@@ -46,7 +46,7 @@ type provider struct {
 	// they use there now, and nobody could change it.
 	choose bool
 	// person applies the rules of the provider to a verified token.
-	person func(p *provider, c claims) (proof, error)
+	person func(p *provider, c claims) (signin.Proof, error)
 	// hosts are where the server has to connect to.
 	hosts []string
 }
@@ -88,7 +88,7 @@ func newProvider(c config.OpenIDProvider, google, microsoft string) *provider {
 		p.entrance = newIssuer(c.Issuer)
 		p.issuers = []*issuer{p.entrance}
 		p.person = openIDPerson
-		p.hosts = []string{hostOf(c.Issuer)}
+		p.hosts = []string{signin.HostOf(c.Issuer)}
 	}
 	return p
 }
@@ -141,59 +141,25 @@ func (t *truth) UnmarshalJSON(value []byte) error {
 
 func (c claims) emailVerified() bool { return c.EmailVerified != nil && bool(*c.EmailVerified) }
 
-func (c claims) emailDomain() string {
-	_, domain, _ := strings.Cut(c.Email, "@")
-	return lowerASCII(domain)
-}
-
-// lowerASCII returns nothing for other letters: in lower case, some of them become ones
-// that look like those of another domain.
-func lowerASCII(text string) string {
-	if strings.ContainsFunc(text, func(r rune) bool { return r > unicode.MaxASCII }) {
-		return ""
-	}
-	return strings.ToLower(text)
-}
-
-// proof is what a verified token shows about someone, see auth.Person.
-type proof struct {
-	email, domain string
-	mayConnect    bool
-}
-
-// openIDPerson lets a provider vouch only for the domains that the operator listed.
-func openIDPerson(p *provider, c claims) (proof, error) {
-	if !c.emailVerified() {
-		if len(p.AllowedDomains) == 0 {
-			return proof{}, nil
-		}
-		return proof{}, fmt.Errorf("%w: the provider does not say that the email is verified, so the domain is unknown", auth.ErrNotAllowed)
-	}
-	domain := c.emailDomain()
-	if len(p.AllowedDomains) == 0 {
-		return proof{domain: domain}, nil
-	}
-	if !slices.Contains(p.AllowedDomains, domain) {
-		return proof{}, fmt.Errorf("%w: the domain of the email is not in the list", auth.ErrNotAllowed)
-	}
-	return proof{c.Email, domain, true}, nil
+func openIDPerson(p *provider, c claims) (signin.Proof, error) {
+	return signin.Vouch(p.AllowedDomains, c.Email, c.emailVerified())
 }
 
 // googlePerson goes by the organization of the account. An account with the email of a
 // domain can also be a private one that somebody made with this address.
-func googlePerson(p *provider, c claims) (proof, error) {
-	domain := lowerASCII(c.HostedDomain)
+func googlePerson(p *provider, c claims) (signin.Proof, error) {
+	domain := signin.LowerASCII(c.HostedDomain)
 	if len(p.AllowedDomains) == 0 {
-		return proof{domain: domain}, nil
+		return signin.Proof{Domain: domain}, nil
 	}
 	if !slices.Contains(p.AllowedDomains, domain) {
-		return proof{}, fmt.Errorf("%w: the account does not belong to a domain in the list", auth.ErrNotAllowed)
+		return signin.Proof{}, fmt.Errorf("%w: the account does not belong to a domain in the list", auth.ErrNotAllowed)
 	}
 	// An organization can have domains that are not in the list.
-	if !c.emailVerified() || !slices.Contains(p.AllowedDomains, c.emailDomain()) {
-		return proof{domain: domain}, nil
+	if !c.emailVerified() || !slices.Contains(p.AllowedDomains, signin.DomainOf(c.Email)) {
+		return signin.Proof{Domain: domain}, nil
 	}
-	return proof{c.Email, domain, true}, nil
+	return signin.Proof{Email: c.Email, Domain: domain, MayConnect: true}, nil
 }
 
 // microsoftPerson believes an email only if Microsoft says that it is confirmed. Otherwise
@@ -201,21 +167,21 @@ func googlePerson(p *provider, c claims) (proof, error) {
 // have confirmed addresses of anywhere, so without a list the email connects nobody to an
 // account that exists. The email of a personal account proves nothing about today, and
 // whoever lists consumers lets them in without one.
-func microsoftPerson(p *provider, c claims) (proof, error) {
+func microsoftPerson(p *provider, c claims) (signin.Proof, error) {
 	if c.Tenant == config.PersonalTenant {
-		return proof{}, nil
+		return signin.Proof{}, nil
 	}
 	if !c.DomainVerified {
 		if len(p.AllowedDomains) == 0 {
-			return proof{}, nil
+			return signin.Proof{}, nil
 		}
-		return proof{}, fmt.Errorf("%w: Microsoft does not say that the email is verified. The app registration needs the claims email and xms_edov", auth.ErrNotAllowed)
+		return signin.Proof{}, fmt.Errorf("%w: Microsoft does not say that the email is verified. The app registration needs the claims email and xms_edov", auth.ErrNotAllowed)
 	}
-	domain := c.emailDomain()
+	domain := signin.DomainOf(c.Email)
 	if len(p.AllowedDomains) > 0 && !slices.Contains(p.AllowedDomains, domain) {
-		return proof{}, fmt.Errorf("%w: the domain of the email is not in the list", auth.ErrNotAllowed)
+		return signin.Proof{}, fmt.Errorf("%w: the domain of the email is not in the list", auth.ErrNotAllowed)
 	}
-	return proof{c.Email, domain, len(p.AllowedDomains) > 0}, nil
+	return signin.Proof{Email: c.Email, Domain: domain, MayConnect: len(p.AllowedDomains) > 0}, nil
 }
 
 // issuer is an address that issues tokens, with what it says about itself.
@@ -269,7 +235,7 @@ func (p *provider) oauth(ctx context.Context, publicOrigin string) (*oauth2.Conf
 	}
 	endpoint := found.Endpoint()
 	// The browser goes to this one, so it could otherwise be a script.
-	if err := checkAddress(endpoint.AuthURL, p.entrance.url); err != nil {
+	if err := signin.CheckAddress(endpoint.AuthURL, p.entrance.url); err != nil {
 		return nil, metadata{}, err
 	}
 	// Trying both would send the code twice. The list says what the provider can do, and not
@@ -308,7 +274,7 @@ func (p *provider) checkResponseIssuer(m metadata, named string) error {
 }
 
 // identify exchanges a code and returns whom the token is about.
-func (p *provider) identify(ctx context.Context, publicOrigin string, f flow, answer answer) (auth.Person, error) {
+func (p *provider) identify(ctx context.Context, publicOrigin string, f signin.Flow, answer answer) (auth.Person, error) {
 	client, m, err := p.oauth(ctx, publicOrigin)
 	if err != nil {
 		return auth.Person{}, err
@@ -319,7 +285,7 @@ func (p *provider) identify(ctx context.Context, publicOrigin string, f flow, an
 	token, err := client.Exchange(ctx, answer.Code, oauth2.VerifierOption(f.Verifier))
 	if refused := new(oauth2.RetrieveError); errors.As(err, &refused) {
 		// Its text has the whole answer.
-		cause := fmt.Errorf("the provider refused the code: status %d, error %q", refused.Response.StatusCode, brief(refused.ErrorCode))
+		cause := fmt.Errorf("the provider refused the code: status %d, error %q", refused.Response.StatusCode, signin.Brief(refused.ErrorCode))
 		if refused.ErrorCode == "invalid_client" {
 			method := clientSecretBasic
 			if client.Endpoint.AuthStyle == oauth2.AuthStyleInParams {
@@ -341,7 +307,7 @@ func (p *provider) identify(ctx context.Context, publicOrigin string, f flow, an
 	if err != nil {
 		return auth.Person{}, err
 	}
-	if !same(idToken.Nonce, f.Nonce) {
+	if !signin.Same(idToken.Nonce, f.Nonce) {
 		return auth.Person{}, fmt.Errorf("%w: the token has another nonce", auth.ErrNotConfirmed)
 	}
 	var c claims
@@ -366,7 +332,7 @@ func (p *provider) identify(ctx context.Context, publicOrigin string, f flow, an
 	// The issuer as it is configured: Google can leave out https:// in its tokens.
 	return auth.Person{
 		Issuer: source.url, Subject: idToken.Subject, Name: c.Name, NewRole: server.Role(p.DefaultRole),
-		Email: shown.email, Domain: shown.domain, MayConnect: shown.mayConnect,
+		Email: shown.Email, Domain: shown.Domain, MayConnect: shown.MayConnect,
 	}, nil
 }
 

@@ -28,6 +28,7 @@ export DOCKER_PREFIX
 unexport PLOTGRES_ENCRYPTION_KEY_FILE
 export PLOTGRES_DEV_DB_PORT ?= 54329
 export PLOTGRES_DEV_OIDC_PORT ?= 5556
+export PLOTGRES_DEV_SAML_PORT ?= 5557
 export PLOTGRES_DEV_PORT ?= 8080
 export PLOTGRES_DEV_WEB_PORT ?= 5173
 export PLOTGRES_PUBLIC_URL ?= http://localhost:$(PLOTGRES_DEV_WEB_PORT)
@@ -40,6 +41,7 @@ export E2E_WEB_PORT ?= 5183
 export E2E_DB_PORT ?= 54339
 export DEMO_PORT ?= 8091
 export E2E_OIDC_PORT ?= 5566
+export E2E_SAML_PORT ?= 5567
 export E2E_URL = http://localhost:$(if $(E2E_DEV),$(E2E_WEB_PORT),$(E2E_PORT))
 COMPOSE := docker compose --project-name "$(DOCKER_PREFIX)" --file compose.dev.yaml
 
@@ -52,6 +54,7 @@ GO_DB := go
 GO_SERVER := PLOTGRES_LISTEN_ADDRESS=127.0.0.1:$(PLOTGRES_DEV_PORT) go
 DEV_DB_HOST := 127.0.0.1:$(PLOTGRES_DEV_DB_PORT)
 DEV_OIDC_HOST := localhost
+DEV_SAML_HOST := localhost
 else
 GO_IMAGE := golang:$(GO_VERSION)-alpine
 # The init process passes Ctrl-C to the whole process group, as a terminal does.
@@ -70,11 +73,13 @@ GO_DB = $(DOCKER_GO) --network "$(DOCKER_PREFIX)_default" $(addprefix --env ,$(s
 GO_SERVER = $(subst $(GO_IMAGE),--publish 127.0.0.1:$(PLOTGRES_DEV_PORT):8080 $(GO_IMAGE),$(GO_DB))
 DEV_DB_HOST := postgres:5432
 DEV_OIDC_HOST := oidc.localhost
+DEV_SAML_HOST := saml.localhost
 endif
 
 DEV_DATABASE_URL := postgres://plotgres:plotgres@$(DEV_DB_HOST)/plotgres?sslmode=disable
 export PLOTGRES_TEST_DATABASE_URL ?= $(DEV_DATABASE_URL)
 export PLOTGRES_TEST_OIDC_ISSUER ?= http://$(DEV_OIDC_HOST):$(PLOTGRES_DEV_OIDC_PORT)/dex
+export PLOTGRES_TEST_SAML_METADATA_URL ?= http://$(DEV_SAML_HOST):$(PLOTGRES_DEV_SAML_PORT)/api/saml/metadata
 
 # Group the output of parallel jobs where make supports it (not on macOS).
 PARALLEL := --no-print-directory -j$(JOBS) $(if $(filter output-sync,$(.FEATURES)),--output-sync=target)
@@ -123,19 +128,23 @@ db-up: ## Start the development PostgreSQL
 oidc-up: ## Start an OpenID Connect server for tests
 	@$(COMPOSE) up --detach --wait --quiet-pull oidc
 
+.PHONY: saml-up
+saml-up: ## Start a SAML provider for tests
+	@eval "$$(scripts/saml-keys.sh)" && $(COMPOSE) up --detach --wait --quiet-pull saml
+
 .PHONY: db-down
 db-down: ## Stop the development PostgreSQL, keeping its data
-	@$(COMPOSE) --profile oidc down
+	@$(COMPOSE) --profile oidc --profile saml down
 
 .PHONY: clean
 clean: ## Remove build output and the development containers, data and caches
-	$(COMPOSE) --profile oidc down --volumes
+	$(COMPOSE) --profile oidc --profile saml down --volumes
 	scripts/e2e.sh --down
 	docker volume rm --force "$(DOCKER_PREFIX)-go-mod" "$(DOCKER_PREFIX)-go-build" "$(DOCKER_PREFIX)-lint"
 	rm -rf bin web/dist web/demo/dist web/demo/generated website/dist website/.astro
 
 .PHONY: check
-check: db-up oidc-up $(WEB_DEPS) $(E2E_DEPS) ## Run every check, in parallel
+check: db-up oidc-up saml-up $(WEB_DEPS) $(E2E_DEPS) ## Run every check, in parallel
 	@$(MAKE) $(PARALLEL) lint-go test-unit test-integration lint-web typecheck-web test-web build-web lint-e2e
 	@echo "All checks passed."
 
@@ -150,7 +159,7 @@ test-unit: ## Run the Go tests that need no database
 	$(GO) test $(GOTESTFLAGS) ./...
 
 .PHONY: test-integration
-test-integration: db-up oidc-up ## Run all Go tests, with a real PostgreSQL and identity provider
+test-integration: db-up oidc-up saml-up ## Run all Go tests, with a real PostgreSQL and identity providers
 	$(GO_DB) test $(GOTESTFLAGS) -count=1 -tags integration ./...
 
 .PHONY: lint-web

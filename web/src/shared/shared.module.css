@@ -1,0 +1,34 @@
+/* The quiet ground of a dashboard, with its cards on it. */
+.page {
+  padding: var(--space-5);
+  background: var(--color-sunken);
+}
+
+/* By itself, it fills the window. In a frame that would keep it from getting smaller. */
+.page:not([data-embedded]) {
+  min-height: 100dvh;
+}
+
+.page[data-embedded] {
+  padding: var(--space-3);
+}
+
+.header {
+  margin-bottom: var(--space-4);
+}
+
+.header p {
+  color: var(--color-text-muted);
+  white-space: pre-line;
+}
+
+/* The height of the frame follows the cards, so theirs must not follow the frame. */
+.page[data-embedded] [data-kind] {
+  max-height: none;
+}
+
+@media (width < 48rem) {
+  .page {
+    padding: var(--space-3);
+  }
+}

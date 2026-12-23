@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/questions"
 	"github.com/Sealos/plotgres/internal/server"
@@ -534,8 +535,11 @@ type CardQuery struct {
 // is the one of the dashboard that the client shows, or nil for whichever there is: with
 // another one, the filters, their defaults or their mappings could be others than those on
 // the screen. The caller checks the user's access to the question.
-func CardToRun(ctx context.Context, tx pgx.Tx, dashboardID, cardID string, version *int) (CardQuery, error) {
+func CardToRun(ctx context.Context, tx pgx.Tx, user server.User, dashboardID, cardID string, version *int) (CardQuery, error) {
 	card := CardQuery{fed: map[string]filter{}}
+	if err := library.RequireDashboard(ctx, tx, user, dashboardID); err != nil {
+		return card, err
+	}
 	var current int
 	err := tx.QueryRow(ctx, "SELECT version FROM plotgres.dashboards WHERE id = $1", dashboardID).Scan(&current)
 	switch {
@@ -544,7 +548,7 @@ func CardToRun(ctx context.Context, tx pgx.Tx, dashboardID, cardID string, versi
 	case err != nil:
 		return card, fmt.Errorf("find the version of a dashboard: %w", err)
 	case version != nil && *version != current:
-		return card, errVersionConflict
+		return card, ErrVersionConflict
 	}
 	rows, _ := tx.Query(ctx, `
 		SELECT question_id FROM plotgres.cards
@@ -625,8 +629,10 @@ func (c CardQuery) Values(given FilterValues, declared []parameters.Parameter) (
 	return values, nil
 }
 
+const errCodeOutdatedFilter = "filter_outdated"
+
 func errOutdatedFilter(f filter) error {
-	return server.Invalid("filter_outdated", fmt.Sprintf(
+	return server.Invalid(errCodeOutdatedFilter, fmt.Sprintf(
 		"The filter %s does not fit this card any more, because its question changed. Someone who can edit the dashboard can map it again.", f.title()))
 }
 

@@ -1,18 +1,12 @@
 import type { Visualization } from "../api/types";
 import { type Column, columnNames, newPlaces } from "../builder/definition";
-import { type ColorSlot, colorSlots } from "../charts/colors";
+import { colorSlots } from "../charts/colors";
 import { combineOf, defaultCombine } from "../charts/decimal";
 import { canCombine, type ChartSpec, hasOneSeries } from "../charts/model";
 import { isNumeric, isTemporal, type ResultColumn, type ResultSet, type Value } from "../results/resultSet";
+import type { NamedChartSpec } from "./chartSpec";
 
-/** A chart that can be saved: its columns are names, never positions. */
-export interface NamedChartSpec extends ChartSpec {
-  /** Empty if none was chosen, because the chart has no use for it. */
-  x: string;
-  group?: string;
-  compare?: string;
-  series: readonly { column: string; label?: string; color?: ColorSlot }[];
-}
+export { type NamedChartSpec, toChartSpec } from "./chartSpec";
 
 export const tableVisualization: Visualization = {
   type: "table",
@@ -35,43 +29,6 @@ export const tableVisualization: Visualization = {
   date_style: "auto",
   series: [],
 };
-
-/** How a saved question is drawn, or undefined if it is a table. */
-export function toChartSpec(saved: Visualization): NamedChartSpec | undefined {
-  const { type, x_column, group_column, compare_column, combine, series } = saved;
-  if (type === "table") {
-    return undefined;
-  }
-  const format: ChartSpec["format"] = {
-    numbers: saved.number_style,
-    ...(saved.decimals === null ? {} : { decimals: saved.decimals }),
-    prefix: saved.number_prefix,
-    suffix: saved.number_suffix,
-    dates: saved.date_style,
-  };
-  return {
-    type,
-    x: x_column ?? "",
-    ...(group_column === null ? {} : { group: group_column }),
-    ...(compare_column === null ? {} : { compare: compare_column }),
-    // The default differs, so without a decision it follows the type.
-    ...(combine === defaultCombine(type) ? {} : { combine }),
-    stacked: saved.stacked,
-    ...(type === "pivot" ? { totals: saved.show_totals } : {}),
-    legend: saved.show_legend,
-    labels: saved.show_labels,
-    xTitle: saved.x_title,
-    yTitle: saved.y_title,
-    ...(saved.y_min === null ? {} : { yMin: saved.y_min }),
-    ...(saved.y_max === null ? {} : { yMax: saved.y_max }),
-    format,
-    series: series.map(({ column, label, color }) => ({
-      column,
-      ...(label === "" ? {} : { label }),
-      ...(color === null ? {} : { color: color as ColorSlot }),
-    })),
-  };
-}
 
 type Type = ChartSpec["type"];
 export const canStack = (type: Type) => type === "area" || type === "bar";

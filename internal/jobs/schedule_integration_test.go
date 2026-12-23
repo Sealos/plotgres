@@ -58,9 +58,9 @@ func TestNextTimes(t *testing.T) {
 		err = store.InTx(t.Context(), w.db, func(tx pgx.Tx) error {
 			for range strings.Fields(test.want) {
 				before := after
-				last, next, err := test.schedule.around(t.Context(), tx, time.Time{}, after)
+				last, next, _, err := test.schedule.around(t.Context(), tx, time.Time{}, after)
 				if test.schedule.Frequency == Interval {
-					last, next, err = test.schedule.around(t.Context(), tx, after, after)
+					last, next, _, err = test.schedule.around(t.Context(), tx, after, after)
 				}
 				if err != nil {
 					return err
@@ -92,7 +92,7 @@ func TestEveryDayHasOneTime(t *testing.T) {
 		err := store.InTx(t.Context(), w.db, func(tx pgx.Tx) error {
 			at := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 			for range 365 {
-				_, next, err := schedule.around(t.Context(), tx, at, at)
+				_, next, _, err := schedule.around(t.Context(), tx, at, at)
 				if err != nil {
 					return err
 				}

@@ -100,7 +100,7 @@ type setupInput struct {
 
 func (s *Service) postSetup(w http.ResponseWriter, r *http.Request) {
 	var input setupInput
-	if !server.ReadJSON(w, r, &input) {
+	if !s.ReadPublic(w, r, &input) {
 		return
 	}
 	if err := checkPasswordSize(input.Password); err != nil {

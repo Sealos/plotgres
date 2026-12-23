@@ -48,7 +48,7 @@ describe("the words for events", () => {
     [{ action: "password_email_requested", target: { kind: "user", ...bo } }, "Asked for an email with a password link to Bo"],
     [{ action: "schedule_resumed", target: { kind: "schedule", id: "s1", name: "Orders" } }, "Started the paused schedule of Orders again"],
     [{ action: "schedule_reassigned", target: { kind: "schedule", id: "s1", name: "Orders" } }, "Gave the schedule of Orders to someone else"],
-    [{ action: "share_link_created" }, "share link created"],
+    [{ action: "something_newer" }, "something newer"],
   ])("describe %o", (changes, words) => {
     expect(describeEvent(event(changes))).toBe(words);
   });
@@ -185,6 +185,14 @@ describe("the queries of everybody", () => {
     fireEvent.click(await screen.findByRole("button", { name: "SQL hidden" }));
     expect(screen.getByText(/^The SQL is hidden/)).toBeDefined();
     expect(within(screen.getByRole("table", { name: "Queries" })).getByText("1 min 30 s")).toBeDefined();
+  });
+
+  it("says where the SQL of a visitor is", async () => {
+    openAt("/activity/queries", {
+      "GET /api/executions/all": executions([entry({ status: "succeeded", duration_ms: 20, row_count: 1, sql: null, public: true, question: { id: "q1", name: "Orders" }, question_version: 3 })]),
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Query of a visitor" }));
+    expect(screen.getByText(/it is that of version 3 of the question/)).toBeDefined();
   });
 });
 

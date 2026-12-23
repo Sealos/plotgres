@@ -46,13 +46,17 @@ var delays = []time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute, tim
 // Message is what to say, in a form that each channel can show in its own way. All of it
 // is plain text, which the channel escapes.
 type Message struct {
-	Title      string
+	Title string
+	// Heading stands above the rest of a long message. It is empty for most.
+	Heading    string
 	Paragraphs []string
 	// Fields are short facts, such as a value and the condition for it.
-	Fields []Field
-	Link   *Link
+	Fields   []Field
+	Sections []Section
+	Link     *Link
 	// Note is less important than the rest.
-	Note string
+	Note  string
+	Files []File
 }
 
 // Field is a fact with its name.
@@ -109,6 +113,8 @@ const (
 	Failed Kind = "delivery_failed"
 	// Alert is to anybody, about a check of an alert. The user is the owner of the alert.
 	Alert Kind = "alert"
+	// Report is to anybody, about a run of a report. The user is the owner of the report.
+	Report Kind = "report"
 )
 
 // ofAccounts are the kinds about the account of a user, for SQL.
@@ -141,6 +147,7 @@ type Outbox struct {
 	logger    *slog.Logger
 	channels  map[string]Channel
 	composers map[Kind]Composer
+	finished  map[Kind]Finisher
 	wake      map[string]chan struct{}
 	pause     time.Duration
 	stop      time.Duration
@@ -148,7 +155,7 @@ type Outbox struct {
 
 // New returns an Outbox for the channels that are configured.
 func New(db *pgxpool.Pool, logger *slog.Logger, channels ...Channel) *Outbox {
-	o := &Outbox{db: db, logger: logger, channels: map[string]Channel{}, composers: map[Kind]Composer{}, wake: map[string]chan struct{}{}, pause: pause, stop: stopTimeout}
+	o := &Outbox{db: db, logger: logger, channels: map[string]Channel{}, composers: map[Kind]Composer{}, finished: map[Kind]Finisher{}, wake: map[string]chan struct{}{}, pause: pause, stop: stopTimeout}
 	o.Compose(Failed, composeFailed)
 	for _, channel := range channels {
 		o.channels[channel.Name()] = channel
@@ -159,6 +166,54 @@ func New(db *pgxpool.Pool, logger *slog.Logger, channels ...Channel) *Outbox {
 
 // Compose sets who writes the messages of a kind. It must be called before Run.
 func (o *Outbox) Compose(kind Kind, composer Composer) { o.composers[kind] = composer }
+
+// Finisher is told that no other attempt is made for a message, in the transaction that
+// records it.
+type Finisher func(ctx context.Context, tx pgx.Tx, r Request) error
+
+// WhenFinished sets who is told about the end of the messages of a kind. It must be called
+// before Run.
+func (o *Outbox) WhenFinished(kind Kind, finisher Finisher) { o.finished[kind] = finisher }
+
+func (o *Outbox) tellFinished(ctx context.Context, tx pgx.Tx, d claimed) error {
+	if finisher := o.finished[d.Kind]; finisher != nil {
+		return finisher(ctx, tx, d.Request)
+	}
+	return nil
+}
+
+// SendNow sends a message at once, for somebody who waits for it. There is no other attempt,
+// and it is not on the list. It returns an Error if it can say what is wrong.
+func (o *Outbox) SendNow(ctx context.Context, to Destination, message Message) error {
+	c := o.channels[to.Channel]
+	if c == nil {
+		return &Error{Reason: "This Plotgres cannot send messages through this channel.", Permanent: true}
+	}
+	ctx, cancel := context.WithTimeout(ctx, sendTimeout)
+	defer cancel()
+	return c.Send(ctx, to.Recipient, message)
+}
+
+// messagesPerDay is how many messages of one kind the work of one person makes in a day. It
+// keeps one person from filling the queue for everybody, and the inbox of somebody else.
+const messagesPerDay = 200
+
+// Room returns how many more messages of a kind may be made for a person now. Others who ask
+// for the same wait until the transaction ends. A message that was cancelled reached nobody,
+// so it does not count.
+func Room(ctx context.Context, tx pgx.Tx, kind Kind, userID string) (int, error) {
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('plotgres messages of ' || $1::text || 's of ' || $2::text, 0))", kind, userID); err != nil {
+		return 0, fmt.Errorf("lock the messages of a person: %w", err)
+	}
+	var made int
+	err := tx.QueryRow(ctx, `
+		SELECT count(*) FROM plotgres.deliveries
+		WHERE user_id = $1 AND kind = $2 AND status <> 'cancelled' AND created_at > now() - interval '1 day'`, userID, kind).Scan(&made)
+	if err != nil {
+		return 0, fmt.Errorf("count the messages of a person: %w", err)
+	}
+	return max(0, messagesPerDay-made), nil
+}
 
 // Has reports whether a channel is configured. Slack always is, because it can be connected
 // at any time: ask Accepts.
@@ -318,8 +373,8 @@ func (o *Outbox) claim(ctx context.Context, channel Channel) (d claimed, err err
 				SELECT id FROM plotgres.deliveries
 				WHERE status = 'waiting' AND channel = $1 AND next_attempt_at <= now()
 					AND NOT EXISTS (SELECT FROM plotgres.delivery_pauses WHERE channel = $1 AND until > now())
-				-- Somebody waits for the others, and one alert can have many messages.
-				ORDER BY kind = 'alert', next_attempt_at LIMIT 1 FOR UPDATE SKIP LOCKED)
+				-- Somebody waits for the others, and one alert or report can have many messages.
+				ORDER BY CASE kind WHEN 'alert' THEN 1 WHEN 'report' THEN 2 ELSE 0 END, next_attempt_at LIMIT 1 FOR UPDATE SKIP LOCKED)
 			UPDATE plotgres.deliveries d SET attempts = attempts + 1, sending = true, next_attempt_at = now() + $2::interval
 			FROM due WHERE d.id = due.id
 			RETURNING d.id, d.channel, d.user_id, coalesce(d.subject_id::text, ''), d.recipient, d.kind, d.attempts, d.expires_at <= now()`, channel.Name(), claimTime).
@@ -385,7 +440,7 @@ func (o *Outbox) fail(ctx context.Context, d claimed, cause error) error {
 // sent records what cannot be undone, so it does not matter whether the message was
 // cancelled or claimed again meanwhile.
 func (o *Outbox) sent(ctx context.Context, d claimed) error {
-	return o.update(ctx, `
+	return o.end(ctx, d, `
 		UPDATE plotgres.deliveries SET status = 'sent', sending = false, finished_at = now(), error = NULL WHERE id = $1`, d.id)
 }
 
@@ -396,19 +451,32 @@ func (o *Outbox) giveBack(ctx context.Context, d claimed) error {
 }
 
 func (o *Outbox) obsolete(ctx context.Context, d claimed) error {
-	return o.update(ctx, `
+	return o.end(ctx, d, `
 		UPDATE plotgres.deliveries SET status = 'cancelled', sending = false, finished_at = now(), error = NULL
 		WHERE id = $1 AND attempts = $2 AND status = 'waiting'`, d.id, d.attempt)
 }
 
+// end is update for a message that is finished then.
+func (o *Outbox) end(ctx context.Context, d claimed, sql string, args ...any) error {
+	return o.record(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, sql, args...); err != nil {
+			return err
+		}
+		return o.tellFinished(ctx, tx, d)
+	})
+}
+
 func (o *Outbox) update(ctx context.Context, sql string, args ...any) error {
-	ctx, cancel := context.WithTimeout(ctx, stepTimeout)
-	defer cancel()
-	err := store.InTx(ctx, o.db, func(tx pgx.Tx) error {
+	return o.record(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, sql, args...)
 		return err
 	})
-	if err != nil {
+}
+
+func (o *Outbox) record(ctx context.Context, f func(context.Context, pgx.Tx) error) error {
+	ctx, cancel := context.WithTimeout(ctx, stepTimeout)
+	defer cancel()
+	if err := store.InTx(ctx, o.db, func(tx pgx.Tx) error { return f(ctx, tx) }); err != nil {
 		return fmt.Errorf("record a delivery: %w", err)
 	}
 	return nil

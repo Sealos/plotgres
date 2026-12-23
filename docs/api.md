@@ -28,7 +28,7 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `GET /api/connections/{id}/schema`, `POST /api/connections/{id}/schema/refresh` | editor | `explore` |
 | `POST /api/connections/{id}/builder/compile`, `.../choices`, `.../json-keys` | editor | `explore` |
 | `POST /api/connections/{id}/builder/run`, `.../builder/export` | editor | `explore` |
-| `GET /api/questions`, `GET /api/questions/{id}` | any | `view` |
+| `GET /api/questions`, `GET /api/questions/{id}` | any. Private ones only for their owner and administrators, here and below | `view` |
 | `POST /api/questions`, `PUT` and `DELETE /api/questions/{id}` | editor | `sql`, or `explore` for the kind `builder` |
 | `POST /api/questions/{id}/run`, `POST /api/questions/{id}/export` | any | `view` |
 | `GET /api/questions/{id}/schedule` | any | `view` |
@@ -39,9 +39,27 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `POST /api/alerts/{id}/mute`, `.../pause`, `.../resume` | the owner | |
 | `GET /api/alerts/all` | administrator | |
 | `GET /api/dashboards`, `GET /api/dashboards/{id}` | any | |
+| `GET` and `POST /api/dashboards/{id}/reports`, `POST /api/dashboards/{id}/reports/preview`, `.../reports/test` | any | `view` for each card that is included |
+| `GET /api/reports` (one's own), `GET /api/reports/{id}`, `GET /api/reports/{id}/runs`, `DELETE /api/reports/{id}` | any, for their own. Administrators for all | |
+| `PUT /api/reports/{id}`, `POST /api/reports/{id}/pause`, `.../resume` | the owner | |
+| `GET /api/reports/all` | administrator | |
 | `POST /api/dashboards`, `PUT /api/dashboards/{id}` | editor | `view` for each question that is added, and for every card of a filter that is changed |
 | `DELETE /api/dashboards/{id}` | editor | |
 | `POST /api/dashboards/{id}/cards/{card_id}/run` | any | `view` |
+| `GET /api/folders` | any | |
+| `POST /api/folders`, `PATCH` and `DELETE /api/folders/{id}` | editor | |
+| `POST /api/library/move`, `POST /api/library/transfer` | editor. The owner or an administrator for what is or becomes private, and for a transfer | the level to edit each question |
+| `POST /api/library/archive`, `.../restore`, `.../delete` | editor. The owner or an administrator to delete for good | the level to edit each question |
+| `GET /api/library/archive`, `GET /api/library/owners` | editor | |
+| `GET /api/library/search` | any | |
+| `POST /api/library/favourite`, `GET /api/questions/{id}/usage` | any | `view` |
+| `GET /api/dashboards/{id}/usage` | any | |
+| `GET /api/library/private` | administrator | |
+| `POST /api/tags/rename` | administrator | |
+| `GET` and `POST /api/dashboards/{id}/share-links` | editor | `view` for each card that a new link would show |
+| `DELETE /api/share-links/{id}` | who made it, or an administrator | |
+| `GET /api/share-links`, `GET` and `PUT /api/sharing` | administrator | |
+| `GET /api/public/dashboard`, `POST /api/public/cards/{key}/run` | nobody needs to be signed in: the public link in the header counts | |
 | `GET /api/executions` (one's own), `POST /api/executions/{id}/cancel` | any | |
 | `GET /api/executions/all` | administrator | |
 | `GET /api/schedules`, `PUT /api/schedules/{id}/owner`, `POST /api/schedules/{id}/pause`, `POST /api/schedules/{id}/resume`, `GET /api/schedule-runs` | administrator | |
@@ -79,15 +97,18 @@ A `PUT` replaces the whole resource. Questions and dashboards send back the `ver
 
 ## Sign-in through a provider
 
-`{provider}` is `oidc`, `google` or `microsoft`. One that is not configured is 404. [Sign-in providers](sign-in.md) has the rules.
+`{provider}` is `oidc`, `google`, `microsoft` or `saml`. One that is not configured is 404. [Sign-in providers](sign-in.md) has the rules.
 
 1. `GET /api/sign-in` answers with `password`, whether passwords work, and `providers`, each with `id` and `name`.
 2. `POST /api/sign-in/{provider}` takes `{"return_to"}`, a path in Plotgres, and answers with the `url` of the provider. It sets a cookie that lasts 10 minutes. A `return_to` that leads elsewhere becomes `/`.
 3. The provider sends the browser to the page `/sign-in/{provider}/callback`, which passes `code`, `state`, `iss` and `error` on to `POST /api/sign-in/{provider}/complete`. This sets the session and answers with `return_to`. It works once, and only in the browser that started.
 
+For `saml`, the third step is different. The provider lets the browser send a form with `SAMLResponse` and `RelayState` to `POST /api/sign-in/saml/acs`. It is the only route that takes a form, and a request from another site. It checks and changes nothing, and answers with a page that leads to `/sign-in/saml/callback`. If it refuses the form, it answers with a page too, and not with JSON. This page sends `{"response", "state"}` to `POST /api/sign-in/saml/complete`. `GET /api/sign-in/saml/metadata` describes Plotgres for the provider, without a session.
+
 - `POST /api/account/identities/{provider}` takes the current `password` and starts the same way. At the end, the provider is connected to the user who asked, if the session is still theirs. It is 401 `sign_in_required` if the session ended meanwhile, and 403 `other_person` if someone else is signed in.
 - With `DELETE`, an administrator also ends the sessions of the user. The email does not connect the user again. Nobody can disconnect their own last way in, with either route: 409 `only_way_in`.
 - `has_identity` of a user says whether they can sign in through a provider with the current settings, and `connected_providers` names all that are connected. `connect_by_email` says whether their email can connect the next sign-in. It becomes false with the first connection, a disconnection, a deactivation and an activation. `PATCH /api/users/{id}` with `allow_email`, the email of the user, makes it true. It is 409 `email_changed` if the user has another email, and 409 `user_inactive` if they are deactivated and not activated by the same request. `can_allow_email` says whether that would do anything.
+- `GET /api/sign-in/settings` has a `problem` for a provider with which nobody can sign in at the moment, such as one with SAML whose metadata has expired.
 - While passwords are turned off, every route about them answers 403 `password_sign_in_off`, and `POST /api/users` answers without a `password_link`.
 
 ## Email
@@ -115,6 +136,7 @@ A `PUT` replaces the whole resource. Questions and dashboards send back the `ver
 - A changed grant applies to the next request, and to queries that run: those that the user could not start any more end with `query_canceled`. Other changed settings apply to the next request only.
 - `allow_server_programs` accepts a role that can run programs or write files on the database server. Without it, tests and queries answer 422 `refused_runs_server_programs`. If it is left out, a change keeps what is stored, and it is false for a new connection.
 - `forbid_stored_results` keeps the results of questions from being [stored](#stored-results), and deletes those that are. It can be left out in the same way.
+- `forbid_public_links` keeps its cards out of every [public link](#public-links), at once. It can be left out too.
 
 ## Schema
 
@@ -136,7 +158,7 @@ The `visualization` of a question names columns of its result. Whether the resul
 
 `cards` has all cards, on a grid of 12 columns. A card with an `id` is an existing one, and what it leaves out, apart from its place, stays as it is. Its kind and its question cannot change, so `question_id` is refused. A card without one is new: `{"kind": "question", "question_id"}` or `{"kind": "text", "body"}`. Existing cards that are not in the list are removed.
 
-The `status` of a card is `ready`, `no_access` or `question_deleted`. Unless it is `ready`, the card has only its identifier, kind and place, because even a title can reveal something.
+The `status` of a card is `ready`, `no_access`, `question_archived` or `question_deleted`. Unless it is `ready`, the card has only its identifier, kind and place, because even a title can reveal something.
 
 ### Filters
 
@@ -167,6 +189,39 @@ Some filters act on cards that a person cannot see:
 - If a filter acts only on such cards, or on cards whose question was deleted, it is not in the answer. It stays when they save, whatever they send, and mappings to it are ignored. It goes with the last card that it acts on.
 - An editor who gives another filter the same name gets 422 `filter_name_taken`. So they can learn that a hidden filter has a name, by trying it, but not its label, type, default or cards.
 - If the filter also acts on a card that they can see, it is `locked`: an editor who changes it, or its mappings, gets 403 `filter_locked`.
+
+## Folders and tags
+
+[ADR 17](adr/0017-library.md) has the reasons. `GET /api/folders` answers with all `folders`: `{"id", "name", "parent_id"}`. The first one is at the top, with `parent_id` null. It cannot be changed.
+
+- `POST /api/folders` takes `name` and `parent_id`, which is the top if it is left out. `PATCH` takes one of them or both. Names are unique in a folder, whatever their case is: 409 `folder_name_taken`. Folders are at most 4 levels deep: 422 `folder_too_deep`.
+- `DELETE /api/folders/{id}` answers 409 `folder_not_empty` if something is in it, which can be a question that you may not see. With `?contents=move`, everything in it moves to the folder above. With `?contents=archive`, the folders in it are deleted too, and everything goes to the archive that you may edit. The rest moves to the folder above.
+- Questions and dashboards have a `folder_id` and `tags`, also in the lists. `POST` accepts both. A `PUT` accepts `tags`, which stay as they are if they are left out, and ignores `folder_id`. `known_tags` has the tags from which the client began: one of them that is gone since, for example because it got another name, does not come back, and tags that were added since stay. For something new, those that nothing has that you may see are left out.
+- The folder `personal` is the one of the owner, which only they and administrators see. For everyone else, what is in it answers 404. `owner` has the owner of a question or a dashboard, who is at first its author.
+- `POST /api/library/move` puts up to 500 items into a folder, all of them or none. It needs a `folder_id`, so that nothing is shared by accident: `{"folder_id": "…", "items": [{"kind": "question", "id": "…"}, {"kind": "dashboard", "id": "…"}]}`.
+- Moving something to `personal` is for its owner and administrators, and makes them its owner: 403 `not_owner`. An administrator who takes a private dashboard gets its private questions as with a transfer, see below. It answers 409 `on_shared_dashboard` for a question on a dashboard that others see. The other way, a dashboard with private questions answers 409 `private_question`, unless `with_questions` is true, which moves these too. Adding a private question to a shared dashboard has the same code. 409 `private_to_others` is for a question that is private to another person.
+- `POST /api/library/transfer` takes the same `items`, an `owner_id` and `with_questions`. It is for the owner and administrators. Private items stay private, for the new owner. With `with_questions`, the private questions on private dashboards go along. If another private dashboard, a schedule or an alert of the old owner needs one, the new owner gets a copy, and the dashboard uses it. That is limited to 100 copies: 409 `too_many_copies`. `POST /api/library/transfer/preview` takes `items` and says before what happens: `moved` and `copied`, each with `id` and `name`. It also has what stays with the person who made it: `reports` and `alerts`, those of the user or all for an administrator, and the number of `public_links`. `GET /api/library/owners` has everyone who can be one.
+- `GET /api/library/private` has the private items of others, with their `kind` and `owner`.
+- `DELETE /api/questions/{id}`, `DELETE /api/dashboards/{id}` and, for several `items`, `POST /api/library/archive` move something to the archive. After that, every address of it answers 404. `GET /api/library/archive` has what you may restore, with `archived_at` and `archived_by`. `POST /api/library/restore` and `POST /api/library/delete`, which deletes for good and is for the owner and administrators, take `items` too. A private question can be on a dashboard that was shared while it was in the archive. Restoring it then answers 409 `restored_question_private`, unless `private_questions` is `share`, which puts it into the folder of the dashboard, or `remove`, which takes it off.
+- `POST /api/library/favourite` takes a `kind`, an `id` and `favourite`. The lists have `favourite` for whoever asks, and `updated_by`, which is null if nobody knows.
+- `GET /api/questions/{id}/usage` has the `dashboards` with the question that you may see, and its `alerts`. `GET /api/dashboards/{id}/usage` has the `reports` of a dashboard. Both have those of the user, or all for an administrator. `public_links` is the number of links to the dashboard that work, or would if public links were turned on. It is 0 for viewers.
+- `GET /api/library/search?q=…` has the `kind` and the `id` of what you may see and has all words of `q`, the best first, at most 1,000. A word can be the beginning of one. It looks at names, descriptions, tags, authors, owners, connections and, on connections where you have the level `sql`, at the SQL.
+- An item has at most 20 tags, of at most 50 characters. They are stored in lower case. `POST /api/tags/rename` takes `from` and `to`. If something has the tag `to` already, it answers 409 `tag_exists`, unless `merge` is true.
+
+## Public links
+
+[ADR 18](adr/0018-public-links.md) has the reasons.
+
+- `GET /api/sharing` answers with `enabled` and `embed_origins`, the sites that may show links in a frame. `enabled_source` and `embed_origins_source` are `environment` or `app`. `PUT` takes one or both of the first two. It is 409 `set_by_environment` for what the environment decides, and 422 `invalid_embed_origins` for what is not the origin of a site, or has a host that a content security policy cannot name: an IPv6 address, or one with an underscore.
+- `POST /api/dashboards/{id}/share-links` takes `card_id`, or null for the whole dashboard, and `expires_in_days`, or null for no end. It answers with `{"link", "token"}`. This is the only answer with the token. It is 403 `public_links_off` if there are none, 409 `private_dashboard` if the dashboard is in a personal folder, 422 `share_no_access` if the user cannot see all of it, and 422 `share_nothing` if no connection of the cards allows it. It is 422 `too_many_links` if the dashboard has 50 that did not end. The message says if other people made them.
+- `GET` of the same address answers with `enabled`, `embed_origins`, `public`, which is whether some link works, `private`, which is whether there cannot be one, and `links`: those of the user, or all for an administrator. `GET /api/share-links` has those of everybody, in pages of 50, like the history.
+- `works` of a link is false if it is too old, if its maker may not share any more, or while its dashboard is not shown to anybody through it: `stopped` is then `private` or `archive`, and otherwise null.
+
+The two routes for visitors take the token in the header `Plotgres-Link`. They never look at the session.
+
+- `GET /api/public/dashboard` answers with the name, texts, filters and cards. A card has a `key`, which only this link knows.
+- `POST /api/public/cards/{key}/run` takes `version`, that of the dashboard, and `filters`. It answers with lines as in the [result stream](#result-stream), but with less in them: `{"stored_at"}` if the result was stored, `{"state": "waiting"}` or `{"state": "running"}`, `{"columns"}`, the rows, and at the end `{"row_count", "truncated", "error"}`. If the visualization is not a table, `columns` and the rows have only the columns that it draws, and of a key figure only the first row. If the result does not have them, there are none, and the error is `card_failed`.
+- Every reason for which a link or a card is not there is 404 `link_not_found`. The other errors are 409 `dashboard_changed`, 429 `busy`, 422 `card_slow`, 422 `card_failed`, and those about the value of a filter. After the first line, they are in the last one.
 
 ## Built questions
 
@@ -280,7 +335,7 @@ Entries come newest first, at most 50 at a time, and fewer if they have more tha
 
 `GET /api/executions/all` has the queries of everyone. It takes `user_id`, `connection_id` and `status`, and `order=slowest` for those that took longest, which leaves out the ones without a duration. `status=running&order=oldest` has all running queries at once, the oldest first. Their SQL is cut after 10,000 characters, and after 200 once the entries before have more than 1 MB of it together. `sql_cut` says so. An administrator sees the SQL of everyone, because their level is `sql` on every connection.
 
-`scheduled` is true if a schedule of the user ran the query. `GET /api/executions` leaves these out.
+`public` is true if a visitor ran the query through a public link of the user. It has no `sql` then, but `question_version`, the version of the question whose SQL ran. `scheduled` is true if a schedule of the user ran the query. `GET /api/executions` leaves both out.
 
 Old entries are deleted, see [Configuration](configuration.md#history-and-audit-log).
 
@@ -327,7 +382,7 @@ Old entries are deleted, see [Configuration](configuration.md#history-and-audit-
 ```
 
 - `frequency` is `interval` with `interval_minutes` from 1 to 1440, `daily`, `weekly` with `weekdays` from 1 for Monday to 7 for Sunday, or `monthly` with `month_day`. All but the first have a `time` and a `time_zone`, which is a name from `pg_timezone_names`. `UTC+2` is refused, because PostgreSQL reads it as two hours behind UTC.
-- `paused` is null, or has `at`, `by` and a `reason` for people: the `owner` of an alert or an `administrator` paused it, or `plotgres`, because it stopped five times in a row while the job ran. The schedule then stands still until an administrator gives it to another owner or sends `POST /api/schedules/{id}/resume`. In the last case it also starts again when it is changed.
+- `paused` is null, or has `at`, `by` and a `reason` for people: the `owner` of an alert or a report or an `administrator` paused it, or `plotgres`, because it stopped five times in a row while the job ran, or it is `archive`, because what it is about is there, which ends only when somebody restores that. Otherwise the schedule stands still until an administrator gives it to another owner or sends `POST /api/schedules/{id}/resume`. If `plotgres` paused it, it also starts again when it is changed.
 - `POST /api/schedules/{id}/pause` and `resume` answer with 204, also if nothing changes. A run in progress goes on. Pausing does not stop an editor from deleting the schedule and making a new one: `forbid_stored_results` of the [connection](#connections) does.
 - `subject` is what the schedule is about. It is null for a kind that this version does not know.
 - If the owner is not `active`, the schedule stands still, and `next_run_at` can be in the past.
@@ -354,7 +409,7 @@ Old entries are deleted, see [Configuration](configuration.md#history-and-audit-
 - `repeat` is `once`, `every_check` or `after_pause` with `pause_minutes` from 5 to 43200.
 - `schedule` is that of [all schedules](#all-schedules). An interval has at least 5 minutes.
 - `destinations` can be empty, and has at most 10. `channel` is `email`, or `slack` with a `recipient` from `GET /api/slack/channels`.
-- It is refused with 422 `alert_identity` if the connection tells the database who runs a query, `alert_needs_defaults` if a required parameter has no default, `alert_value_forbidden` if `include` has the value and an administrator does not allow stored results there, and `recipient_not_allowed` or, for Slack, `channel_not_allowed` if no message may go to a recipient. It is refused with 409 `email_not_configured` without email, and `too_many_alerts` if the user has as many as [allowed](configuration.md#all-settings).
+- It is refused with 422 `alert_identity` if the connection tells the database who runs a query, `alert_question_private` if the question is private to someone else, which only an administrator can see, `alert_needs_defaults` if a required parameter has no default, `alert_value_forbidden` if `include` has the value and an administrator does not allow stored results there, and `recipient_not_allowed` or, for Slack, `channel_not_allowed` if no message may go to a recipient. It is refused with 409 `email_not_configured` without email, and `too_many_alerts` if the user has as many as [allowed](configuration.md#all-settings).
 
 The answers have the same fields, and these:
 
@@ -375,6 +430,44 @@ The answers have the same fields, and these:
 - Administrators pause and start the alerts of others, and give them to someone else, with the routes of [all schedules](#all-schedules): the identifier is the same, and `kind` is `alert`. Someone else's alert is 403 for them in `PUT`, `mute`, `pause` and `resume`, and 404 for everybody else.
 - `GET /api/alerts/{id}/checks` has the history, newest first and 50 at a time, with `next_before` as the history of queries. Each check also has `messages` with `channel`, `recipient`, `status` as in `GET /api/deliveries`, and for administrators the `error`. They are gone after 30 days.
 
+## Reports
+
+[ADR 21](adr/0021-scheduled-reports.md) describes how they work. `POST /api/dashboards/{id}/reports` makes one, and `PUT /api/reports/{id}` replaces it:
+
+```json
+{
+  "name": "Sales of the week",
+  "schedule": {"frequency": "weekly", "weekdays": [1], "time": "07:00", "time_zone": "Europe/Rome"},
+  "filters": {"country": "IT"},
+  "include_files": true,
+  "destinations": [{"channel": "email", "recipient": "ada@example.com"}, {"channel": "slack", "recipient": "#sales"}]
+}
+```
+
+- `filters` has values by the names of the [filters](#dashboards) of the dashboard. Those that are left out have their defaults. An unknown name is refused with 422 `unknown_filter`, and a missing value that a card needs with `filter_required`.
+- `schedule` is that of [all schedules](#all-schedules). An interval has at least 60 minutes.
+- `destinations` has 1 to 10, as those of [alerts](#alerts), with the same refusals. Without any, it is refused with 422 `recipients_required`.
+- It is refused with 422 `report_refused` if no card can be included, or if the dashboard is private to someone else, which only administrators learn, and with 409 `too_many_reports` if the user has as many as [allowed](configuration.md#all-settings).
+
+The answers have the same fields, and these:
+
+```json
+{
+  "id": "7c1d…", "dashboard": {"id": "4a8e…", "name": "Sales"}, "owner": {"id": "5b1e…", "name": "Ada", "active": true},
+  "paused": null, "next_run_at": "2026-02-02T06:00:00Z",
+  "last_run": {"id": "0f3c…", "ran_at": "2026-01-26T06:00:02Z", "problem": null, "missing": 1, "missed": false, "dropped": 0}
+}
+```
+
+- `problem` is why nothing was sent, `missing` how many cards could not be included, and `dropped` how many messages were not made, because the reports of the owner had made 200 within a day.
+- `missed` is true if the next time came before the report was done. `ran_at` is then when it should have run, and `problem` says why, and how many times it stands for if there were several in a row.
+- `lost_filters` is how many values the report has for filters that the user cannot see on the dashboard. Nothing is sent until the report is saved again. The lists of all reports have neither this nor `filters`.
+- `dashboard` is null if the user may not see it any more, or if it is in the archive.
+- `GET /api/dashboards/{id}/reports` has the user's `reports` of a dashboard, or all of them for an administrator. `refusal` says why there cannot be one. `channels` has `email` if it is configured, and `may_test` is whether the user can get a test.
+- `POST /api/dashboards/{id}/reports/preview` takes the same body, runs the cards as the user, and answers with `title`, `html`, `text`, the `files` with their `name` and `bytes`, and `omitted` with the `title` and `reason` of each missing card. `POST .../test` sends the same as an email to the user, and answers with 204. Both ignore the recipients and store nothing. The answer can take minutes. Another request of the same user meanwhile gets 429 `too_many_previews`.
+- `pause` and `resume` answer with 204, as those of alerts. Administrators use the routes of [all schedules](#all-schedules), where `kind` is `report`.
+- `GET /api/reports/{id}/runs` has the history, newest first and 50 at a time, with `next_before` as the history of queries. Each run also has `omitted`, where a `title` is null if the user may not see the card, and `messages` as the checks of an alert.
+
 ## Audit events
 
 `GET /api/audit-events` answers with `events`, newest first and 50 at a time, and `next_before` as the history does.
@@ -390,9 +483,9 @@ The answers have the same fields, and these:
 }
 ```
 
-- `actor` is null if nobody was signed in. `target` is null if it is the actor, and also after a failed sign-in with an unknown email. The email itself is not recorded.
+- `actor` is null if nobody was signed in. `target` is null if it is the actor, and also for a renamed tag and after a failed sign-in with an unknown email. The email itself is not recorded.
 - `connection` is the one that is involved if it is not the target, for example that of an exported question.
-- `changes` names the fields. The values are there only for `role`, `active`, `access`, `default_access`, `allow_server_programs`, the `owner` of a schedule, the `recipients` of an alert, and the method and channels for Slack.
+- `changes` names the fields. The values are there only for `role`, `active`, `access`, `default_access`, `allow_server_programs`, the `owner` of a schedule, the `recipients` of an alert or a report, the `dashboard` of a new report, a renamed `tag`, and the method and channels for Slack.
 - Names are as they were at that time, and what they belong to can be gone.
-- `user_id` finds what a user did and what was done to them. `kind` is `sign_in`, `user`, `access`, `schedule`, `alert`, `connection`, `slack`, `export` or `deletion`. `from` and `to` are times such as `2026-01-31T00:00:00Z`, and `to` itself is not included.
+- `user_id` finds what a user did and what was done to them. `kind` is `sign_in`, `user`, `access`, `schedule`, `alert`, `report`, `connection`, `slack`, `export`, `library` or `deletion`. `from` and `to` are times such as `2026-01-31T00:00:00Z`, and `to` itself is not included.
 - `internal/audit/audit.go` lists the actions. A change that changes nothing has no event.

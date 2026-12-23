@@ -10,8 +10,9 @@ import { useUnsavedChanges } from "../app/useUnsavedChanges";
 import { dropDraft, writeDraft } from "../session/drafts";
 import { useSession } from "../session/session";
 import { useKeepDraft } from "../session/useKeepDraft";
+import { noteLostTags, withoutSameTags } from "../app/TagsField";
 import { PageHeader } from "../shell/AppShell";
-import { Button, Dialog, EmptyState, IconButton, Menu, MenuItem, useToast } from "../ui";
+import { Badge, Button, Dialog, EmptyState, IconButton, Menu, MenuItem, useToast } from "../ui";
 import { AddQuestionDialog } from "./AddQuestionDialog";
 import { CardFrame, nameOf, withAnswer } from "./CardFrame";
 import { type EditedCard, type EditedDetails, idsOf, newQuestionCard, rebase, rebaseFilters, sharedName, toDashboardInput, toEdited } from "./cards";
@@ -41,6 +42,8 @@ export interface DashboardEditorProps {
   /** The dashboard does not exist any more. */
   onGone: () => void;
   onClose: () => Promise<void> | void;
+  /** Whether people without an account see what is saved, through a public link. */
+  isPublic?: boolean;
 }
 
 const gridConfig = { cols: gridColumns, rowHeight, margin: [gap, gap], containerPadding: [0, 0] } as const;
@@ -81,7 +84,7 @@ const previewsOf = (cards: readonly EditedCard[]): CardJob[] =>
   );
 
 /** Arranges the cards of a dashboard. Nothing is saved until the person says so. */
-export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop, onSaved, onGone, onClose }: DashboardEditorProps) {
+export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop, onSaved, onGone, onClose, isPublic = false }: DashboardEditorProps) {
   const { api, user } = useSession();
   const toast = useToast();
   const [before] = useState(() => ({ details: detailsOf(dashboard), cards: arrange(dashboard.cards.map(toEdited)) }));
@@ -224,13 +227,13 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
     setSaving(true);
     const signal = editing.begin();
     try {
-      const input = await inputFor(over);
+      const input = withoutSameTags(await inputFor(over), before.details.tags);
       const saved = await api.request<Dashboard>(`/api/dashboards/${dashboard.id}`, { method: "PUT", body: input });
       if (signal.aborted) {
         // The person left, and may be anywhere by now.
         dropDraft(user.id, draftName, toDashboardDraft(details, cards, version));
         onSaved(saved);
-        toast("success", `${saved.name} was saved.`);
+        toast("success", `${saved.name} was saved.${noteLostTags(input.tags, saved.tags)}`);
         return;
       }
       forget();
@@ -239,7 +242,7 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
       onSaved(saved);
       await onClose();
       const lost = (input.filters ?? []).filter(({ name }) => !saved.filters.some((filter) => filter.name === name)).map(titleOfFilter);
-      toast("success", `${saved.name} was saved.${lost.length === 0 ? "" : ` You cannot see or change these filters any more: ${lost.join(", ")}.`}`);
+      toast("success", `${saved.name} was saved.${noteLostTags(input.tags, saved.tags)}${lost.length === 0 ? "" : ` You cannot see or change these filters any more: ${lost.join(", ")}.`}`);
     } catch (error) {
       setSaving(false);
       if (over !== undefined) {
@@ -334,6 +337,7 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
         title={details.name}
         {...(details.description === "" ? {} : { description: details.description })}
         compact
+        {...(isPublic && { status: <Badge tone="warning">Public: everybody with the link sees what you save</Badge> })}
         actions={
           <>
             <Button variant="quiet" onClick={() => { void onClose(); }}>Cancel</Button>
@@ -409,7 +413,7 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
           )}
         </div>
       </div>
-      <AddQuestionDialog open={dialog === "question"} onClose={close} onAdd={addQuestion} />
+      <AddQuestionDialog open={dialog === "question"} onClose={close} onAdd={addQuestion} folderId={dashboard.folder_id} />
       <TextDialog card={writing} onClose={() => { setWriting(undefined); }} onSubmit={writeText} />
       <FiltersDialog
         open={dialog === "filters"}
@@ -472,7 +476,7 @@ function withNewest(card: EditedCard, { cards }: Dashboard): EditedCard {
   return shown;
 }
 
-const contentOf = (details: EditedDetails, cards: readonly EditedCard[]) => JSON.stringify(toDashboardInput(details, cards, 0));
+const contentOf = (details: EditedDetails, cards: readonly EditedCard[]) => JSON.stringify(toDashboardInput({ ...details, knownTags: undefined }, cards, 0));
 
-const detailsOf = ({ name, description, refresh_seconds, filters }: Dashboard): EditedDetails =>
-  ({ name, description, refresh_seconds, filters, known: idsOf(filters) });
+const detailsOf = ({ name, description, refresh_seconds, tags, filters }: Dashboard): EditedDetails =>
+  ({ name, description, refresh_seconds, tags, knownTags: tags, filters, known: idsOf(filters) });

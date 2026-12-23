@@ -51,6 +51,13 @@ type Schedule struct {
 // have 23 hours.
 func (s *Schedule) IsByDay() bool { return s.Frequency != Interval }
 
+// Same reports whether two schedules have the same times. Both must have been stored, or be
+// valid.
+func (s *Schedule) Same(other *Schedule) bool {
+	return s.Frequency == other.Frequency && s.IntervalMinutes == other.IntervalMinutes && s.Time == other.Time &&
+		slices.Equal(s.Weekdays, other.Weekdays) && s.MonthDay == other.MonthDay && s.TimeZone == other.TimeZone
+}
+
 var (
 	timeOfDay = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
 
@@ -114,23 +121,25 @@ func (s *Schedule) fields() []any {
 	return []any{&s.Frequency, &s.IntervalMinutes, &s.Time, &s.Weekdays, &s.MonthDay, &s.TimeZone}
 }
 
-// around returns the last time of the schedule until now, and the first one after it.
-// planned is one of its times that has come, from which an interval counts.
+// around returns the last time of the schedule until now, the first one after it, and how many
+// came before the last one since planned. planned is one of its times that has come, from which an
+// interval counts. Of a calendar, at most two months are counted.
 //
 // PostgreSQL turns the time of day into a point in time, because all instances then
 // agree on the rules of the time zones. It takes a time that is skipped as if the
 // clocks had not changed, and of a repeated one only the second.
-func (s *Schedule) around(ctx context.Context, tx pgx.Tx, planned, now time.Time) (last, next time.Time, err error) {
+func (s *Schedule) around(ctx context.Context, tx pgx.Tx, planned, now time.Time) (last, next time.Time, missed int, err error) {
 	if s.Frequency == Interval {
 		step := time.Duration(s.IntervalMinutes) * time.Minute
-		last = planned.Add(max(now.Sub(planned), 0) / step * step)
-		return last, last.Add(step), nil
+		missed := max(now.Sub(planned), 0) / step
+		last = planned.Add(missed * step)
+		return last, last.Add(step), int(missed), nil
 	}
 	// The setting, unlike AT TIME ZONE, does not take CET for an abbreviation without
 	// daylight saving. Rolling back restores it, also after an error.
 	savepoint, err := tx.Begin(ctx)
 	if err != nil {
-		return time.Time{}, time.Time{}, fmt.Errorf("set the time zone: %w", err)
+		return time.Time{}, time.Time{}, 0, fmt.Errorf("set the time zone: %w", err)
 	}
 	defer func() {
 		if rollback := savepoint.Rollback(ctx); rollback != nil && err == nil {
@@ -139,27 +148,27 @@ func (s *Schedule) around(ctx context.Context, tx pgx.Tx, planned, now time.Time
 	}()
 	_, err = savepoint.Exec(ctx, "SELECT set_config('TimeZone', $1, true)", s.TimeZone)
 	if invalid := new(pgconn.PgError); errors.As(err, &invalid) && invalid.Code == "22023" { // invalid_parameter_value
-		return time.Time{}, time.Time{}, errInvalidTimeZone
+		return time.Time{}, time.Time{}, 0, errInvalidTimeZone
 	}
 	if err != nil {
-		return time.Time{}, time.Time{}, fmt.Errorf("set the time zone: %w", err)
+		return time.Time{}, time.Time{}, 0, fmt.Errorf("set the time zone: %w", err)
 	}
 	// Two months in each direction always have the time, whatever the frequency.
 	err = savepoint.QueryRow(ctx, `
-		SELECT max(at) FILTER (WHERE at <= $1), min(at) FILTER (WHERE at > $1)
+		SELECT max(at) FILTER (WHERE at <= $1), min(at) FILTER (WHERE at > $1), greatest(count(*) FILTER (WHERE at >= $5 AND at <= $1) - 1, 0)
 		FROM (SELECT day, (day + $2::time)::timestamptz AS at
 			FROM (SELECT $1::timestamptz::date + n AS day FROM generate_series(-62, 62) n) days) times
 		WHERE ($3::integer[] IS NULL OR extract(isodow FROM day)::integer = ANY ($3))
 			AND ($4::integer IS NULL OR extract(day FROM day)::integer =
 				least($4, extract(day FROM date_trunc('month', day::timestamp) + interval '1 month - 1 day')::integer))`,
-		now, s.Time, s.Weekdays, orNull(s.MonthDay)).Scan(&last, &next)
+		now, s.Time, s.Weekdays, orNull(s.MonthDay), planned).Scan(&last, &next, &missed)
 	if err != nil {
-		return time.Time{}, time.Time{}, fmt.Errorf("find the next time: %w", err)
+		return time.Time{}, time.Time{}, 0, fmt.Errorf("find the next time: %w", err)
 	}
 	if last.Before(planned) { // The rules of the time zone changed.
 		last = planned
 	}
-	return last, next, nil
+	return last, next, missed, nil
 }
 
 // first returns the first time of a schedule that is saved now.
@@ -181,7 +190,7 @@ func (s *Schedule) first(ctx context.Context, tx pgx.Tx) (time.Time, error) {
 			return time.Time{}, errInvalidTimeZone
 		}
 	}
-	_, next, err := s.around(ctx, tx, now, now)
+	_, next, _, err := s.around(ctx, tx, now, now)
 	return next, err
 }
 
@@ -204,6 +213,16 @@ func Create(ctx context.Context, tx pgx.Tx, kind, ownerID string, schedule Sched
 		return "", fmt.Errorf("create a schedule: %w", err)
 	}
 	return id, nil
+}
+
+// LockCount is for whoever counts the schedules of a kind that a person has, before adding one. Other requests
+// of this person that ask the same wait until the transaction ends. The lock is not that of their row, which
+// access.Recheck shares: two requests that both have it could not both get more.
+func LockCount(ctx context.Context, tx pgx.Tx, kind, ownerID string) error {
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('plotgres ' || $1::text || 's of ' || $2::text, 0))", kind, ownerID); err != nil {
+		return fmt.Errorf("lock the schedules of a person: %w", err)
+	}
+	return nil
 }
 
 // Change replaces when a job runs. A run in progress goes on. A schedule that was paused
@@ -284,6 +303,25 @@ func pauseOwn(ctx context.Context, tx pgx.Tx, id, sql string) (bool, error) {
 		return false, fmt.Errorf("pause or resume a schedule: %w", err)
 	}
 	return tag.RowsAffected() > 0, nil
+}
+
+// Suspend keeps schedules from running while what they are about is in the archive, and Restore ends that.
+// A run in progress goes on, and cannot save anything that needs what it is about. Neither changes whether
+// a schedule is paused. If it is overdue afterwards, it runs soon.
+func Suspend(ctx context.Context, tx pgx.Tx, ids []string) error {
+	return suspend(ctx, tx, ids, "now()")
+}
+
+// Restore is the opposite of Suspend.
+func Restore(ctx context.Context, tx pgx.Tx, ids []string) error {
+	return suspend(ctx, tx, ids, "NULL")
+}
+
+func suspend(ctx context.Context, tx pgx.Tx, ids []string, at string) error {
+	if _, err := tx.Exec(ctx, "UPDATE plotgres.schedules SET suspended_at = "+at+", updated_at = now() WHERE id = ANY ($1)", ids); err != nil {
+		return fmt.Errorf("suspend or restore schedules: %w", err)
+	}
+	return nil
 }
 
 // Delete removes a schedule with its runs, and what refers to it. A run in progress is

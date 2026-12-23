@@ -80,6 +80,16 @@ refuses 'the Secret of the chart as an existing one' 'belongs to the chart' "${m
 refuses 'a certificate authority that is not checked' 'needs database.sslMode' "${minimal[@]}" --set database.url=,database.host=postgres,database.sslRootCert=/ca.crt
 refuses 'a TLS mode next to an address' 'used only with database.host' "${minimal[@]}" --set database.sslMode=verify-full
 refuses 'a user next to an address' 'used only with database.host' "${minimal[@]}" --set database.user=other
+refuses 'a reserved schema' 'database.schema must be' "${minimal[@]}" --set database.schema=pg_plotgres
+refuses 'a schema that others use' 'database.schema must be' "${minimal[@]}" --set database.schema=public
+refuses 'a schema with a long name' 'at most 63 bytes' "${minimal[@]}" --set database.schema="$(printf 'ö%.0s' {1..32})"
+contains 'accepts a schema of 63 bytes' 'kind: Deployment' "${minimal[@]}" --set database.schema="$(printf 'a%.0s' {1..63})"
+refuses 'a schema with a space at the end' 'start or end with a space' "${minimal[@]}" --set database.schema='reports '
+refuses 'a schema that is a space' 'start or end with a space' "${minimal[@]}" --set database.schema=' '
+refuses 'a schema with a line break' 'control characters' "${minimal[@]}" --set-json 'database.schema="a\nb"'
+refuses 'a schema with $$' 'or $$' "${minimal[@]}" --set database.schema='a$$b'
+contains 'keeps a variable in the name of the schema' 'value: "a$$(DATABASE_URL)"' "${minimal[@]}" --set database.schema='a$(DATABASE_URL)'
+contains 'quotes the name of the schema' 'value: "My \"BI\" data"' "${full[@]}"
 refuses 'a key name without a Secret' 'previousEncryptionKeys.existingSecret.key is used only' "${minimal[@]}" --set previousEncryptionKeys.existingSecret.key=old
 refuses 'a node port of a ClusterIP' 'used only with service.type' "${minimal[@]}" --set service.nodePort=30000
 refuses 'network rules that are off' 'restrict nothing' "${minimal[@]}" --set 'networkPolicy.ingressFrom[0].podSelector.matchLabels.a=b'
@@ -102,6 +112,9 @@ refuses 'a provider without a client' 'signIn.google also needs clientId' "${min
 refuses 'a provider without a secret' 'signIn.google needs one of clientSecret' "${minimal[@]}" --set settings.publicUrl=https://host,signIn.google.clientId=a
 refuses 'a provider without the public URL' 'signIn.google also needs settings.publicUrl' "${minimal[@]}" --set signIn.google.clientId=a,signIn.google.clientSecret=hunter2
 refuses 'administrators by default' 'defaultRole' "${minimal[@]}" --set signIn.google.defaultRole=administrator
+refuses 'metadata of SAML twice' 'only one of signIn.saml.metadataUrl' "${minimal[@]}" --set settings.publicUrl=https://host,signIn.saml.metadataUrl=https://hunter2,signIn.saml.metadataFile=/a
+refuses 'SAML without metadata' 'signIn.saml do nothing' "${minimal[@]}" --set settings.publicUrl=https://host,signIn.saml.name=a
+refuses 'SAML without the public URL' 'signIn.saml also needs settings.publicUrl' "${minimal[@]}" --set signIn.saml.metadataUrl=https://a
 refuses 'every tenant' 'tenants' "${minimal[@]}" --set 'signIn.microsoft.tenants={common}'
 refuses 'a short grace period' 'at least 10 seconds longer' "${minimal[@]}" --set preStopSleepSeconds=25
 refuses 'an ingress without a host' 'ingress.hosts' "${minimal[@]}" --set ingress.enabled=true

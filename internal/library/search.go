@@ -1,0 +1,77 @@
+package library
+
+import (
+	"fmt"
+	"net/http"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/server"
+)
+
+const (
+	maxSearch = 200 // characters
+	maxFound  = 1000
+)
+
+// plain is SQL that makes words of a text: punctuation becomes a space, as in the columns search and sql_search.
+func plain(text string) string {
+	return "regexp_replace(" + text + ", '[!-/:-@\\[-`{-~]+', ' ', 'g')"
+}
+
+func vector(text string) string {
+	return "setweight(to_tsvector('simple', " + plain(text) + "), 'B')"
+}
+
+// asked is the query for the search in $1. Each word has to begin a word of the item, in any of its texts.
+var asked = `to_tsquery('simple', (
+	SELECT string_agg('''' || word || ''':*', ' & ') FROM regexp_split_to_table(` + plain("$1::text") + `, '\s+') word WHERE word <> ''))`
+
+// find answers with what has all words of the parameter q: in its name, its description, its tags, the names of its
+// author, its owner and its connection, and in its SQL for those who may see that. The best comes first.
+//
+// It reads everything that the user may see. No index could combine these texts, and with 10,000 questions it takes
+// about 150 ms, because the words of the items are stored.
+func (s *Service) find(w http.ResponseWriter, r *http.Request) {
+	ctx, user, text := r.Context(), server.CurrentUser(r.Context()), r.URL.Query().Get("q")
+	found := []reference{}
+	err := server.CheckText("search", text, 0, maxSearch)
+	var levels access.Levels
+	if err == nil {
+		levels, err = access.All(ctx, s.db, user)
+	}
+	if err == nil {
+		rows, _ := s.db.Query(ctx, `
+			WITH asked AS MATERIALIZED (SELECT `+asked+` AS query),
+			-- Once for each, and not for each item.
+			people AS MATERIALIZED (SELECT id, `+vector("name")+` AS words FROM plotgres.users),
+			places AS MATERIALIZED (SELECT id, `+vector("name")+` AS words FROM plotgres.connections),
+			texts AS (
+				SELECT 'question' AS kind, q.id, q.search || c.words || u.words || o.words
+					|| `+vector("array_to_string("+TagsOf(Question, "q.id")+", ' ')")+`
+					|| CASE WHEN q.connection_id = ANY ($4) THEN q.sql_search ELSE '' END AS words
+				FROM plotgres.questions q
+				JOIN places c ON c.id = q.connection_id
+				JOIN people u ON u.id = q.created_by
+				JOIN people o ON o.id = `+OwnerOf("q")+`
+				WHERE q.connection_id = ANY ($3) AND `+Listed("q", "$2")+`
+				UNION ALL
+				SELECT 'dashboard', d.id, d.search || u.words || o.words || `+vector("array_to_string("+TagsOf(Dashboard, "d.id")+", ' ')")+`
+				FROM plotgres.dashboards d
+				JOIN people u ON u.id = d.created_by
+				JOIN people o ON o.id = `+OwnerOf("d")+`
+				WHERE `+Listed("d", "$2")+`)
+			SELECT kind, id::text FROM texts, asked WHERE words @@ query
+			ORDER BY ts_rank(words, query) DESC, id LIMIT `+fmt.Sprint(maxFound),
+			text, user.ID, levels.Allowing(access.View), levels.Allowing(access.SQL))
+		found, err = pgx.CollectRows(rows, pgx.RowToStructByPos[reference])
+	}
+	if err != nil {
+		s.fail(w, r, fmt.Errorf("search the library: %w", err))
+		return
+	}
+	server.WriteJSON(w, http.StatusOK, struct {
+		Items []reference `json:"items"`
+	}{found})
+}

@@ -240,6 +240,8 @@ func TestReadingAStoredResultEndsWithTheAccess(t *testing.T) {
 			"deactivated": "UPDATE plotgres.users SET active = false WHERE id = $1",
 			"signed out":  "DELETE FROM plotgres.sessions WHERE user_id = $1",
 			"no access":   "UPDATE plotgres.connection_grants SET access = 'none' WHERE user_id = $1",
+			"private":     "UPDATE plotgres.questions SET folder_id = NULL WHERE $1::uuid IS NOT NULL",
+			"archived":    "UPDATE plotgres.questions SET archived_at = now(), archived_by = created_by WHERE $1::uuid IS NOT NULL",
 		} {
 			viewer := a.person("Viewer", server.RoleViewer)
 			a.grant(connection, viewer, access.View)
@@ -257,6 +259,7 @@ func TestReadingAStoredResultEndsWithTheAccess(t *testing.T) {
 			if err == nil && !strings.Contains(string(rest[max(0, len(rest)-300):]), `"error"`) {
 				t.Errorf("%s, %s: it looks complete", route, how)
 			}
+			a.exec("UPDATE plotgres.questions SET folder_id = DEFAULT, archived_at = NULL, archived_by = NULL")
 		}
 	}
 	if got := a.executions(); got != ran {

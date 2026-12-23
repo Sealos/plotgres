@@ -1,16 +1,13 @@
-import { lazy, type ReactNode, Suspense, useMemo } from "react";
+import { type ReactNode, useMemo } from "react";
 
 import type { Card, Question } from "../api/types";
-import { Chart } from "../charts/Chart";
-import { toChartSpec } from "../questions/visualization";
+import { toChartSpec } from "../questions/chartSpec";
 import { StoredAge } from "../schedules/ScheduleStrip";
 import { ErrorBoundary, LoadingState } from "../ui";
 import { Answer } from "../workspace/QuestionWorkspace";
 import styles from "./CardFrame.module.css";
-import { Figures, isFigures } from "./Figures";
+import { CardResult } from "./CardResult";
 import { type CardRun, newestQuestion, runFor } from "./useCardRuns";
-
-const ResultsTable = lazy(async () => ({ default: (await import("../results/ResultsTable")).ResultsTable }));
 
 /** What a card shows, whether it is saved or not. */
 export type CardContent = Pick<Card, "kind" | "status" | "title" | "body" | "question">;
@@ -26,6 +23,9 @@ export function titleOf({ status, title = "", question }: CardContent): string {
   }
   if (status === "question_deleted") {
     return "Question deleted";
+  }
+  if (status === "question_archived") {
+    return "Question in the archive";
   }
   return title === "" ? (question?.name ?? "") : title;
 }
@@ -83,6 +83,9 @@ function Content({ card, run }: Pick<CardFrameProps, "card" | "run">) {
   if (card.status === "question_deleted") {
     return <p className={styles.note}>The question of this card was deleted. An editor can remove the card.</p>;
   }
+  if (card.status === "question_archived") {
+    return <p className={styles.note}>The question of this card is in the archive. An editor can restore it in the library, or remove the card.</p>;
+  }
   if (card.kind === "text") {
     return <p className={styles.text}>{card.body}</p>;
   }
@@ -98,21 +101,7 @@ function QuestionContent({ question, title, run }: { question: Question; title: 
     <Answer
       execution={run.execution}
       shape={spec === undefined ? "rows" : "bars"}
-      draw={(result) =>
-        spec === undefined && isFigures(result) ? (
-          <Figures result={result} />
-        ) : spec === undefined ? (
-          <Suspense fallback={<LoadingState>Loading the table</LoadingState>}>
-            <div className={styles.table}>
-              <ResultsTable result={result} label={title} bare />
-            </div>
-          </Suspense>
-        ) : (
-          <div className={styles.chart}>
-            <Chart result={result} spec={spec} label={title} />
-          </div>
-        )
-      }
+      draw={(result) => <CardResult result={result} spec={spec} title={title} />}
     />
   );
 }

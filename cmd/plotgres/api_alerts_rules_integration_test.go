@@ -193,7 +193,7 @@ func TestMessageSeesAChangeForWhichItWaited(t *testing.T) {
 		"another recipient":          {"SELECT FROM plotgres.alerts FOR UPDATE", "DELETE FROM plotgres.alert_destinations"},
 		"deactivated":                {"SELECT FROM plotgres.users FOR UPDATE", "UPDATE plotgres.users SET active = false"},
 	} {
-		tx, err := connect(t, a.metadataURL).Begin(t.Context())
+		tx, err := connectLike(t, a.metadata).Begin(t.Context())
 		if err == nil {
 			_, err = tx.Exec(t.Context(), change[0])
 		}

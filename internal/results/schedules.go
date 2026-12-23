@@ -13,6 +13,7 @@ import (
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/audit"
 	"github.com/Sealos/plotgres/internal/jobs"
+	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/questions"
 	"github.com/Sealos/plotgres/internal/server"
@@ -281,8 +282,7 @@ func (s *Service) checkCount(ctx context.Context, tx pgx.Tx, user server.User) e
 	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('plotgres schedules of ' || $1::text, 0))", user.ID); err != nil {
 		return fmt.Errorf("lock the schedules of a person: %w", err)
 	}
-	var count int
-	err := tx.QueryRow(ctx, "SELECT count(*) FROM plotgres.schedules WHERE owner_id = $1 AND kind = $2", user.ID, kindName).Scan(&count)
+	count, err := library.CountSchedules(ctx, tx, user, "plotgres.question_schedules")
 	if err != nil {
 		return fmt.Errorf("count the schedules of a person: %w", err)
 	}
@@ -331,6 +331,27 @@ func (s *Service) QuestionDeleted(ctx context.Context, tx pgx.Tx, questionID str
 		return err
 	}
 	return jobs.Delete(ctx, tx, scheduleID)
+}
+
+// QuestionArchived keeps the schedule for when the question comes back, but not its result.
+func (s *Service) QuestionArchived(ctx context.Context, tx pgx.Tx, questionID string) error {
+	scheduleID, err := scheduleOf(ctx, tx, questionID)
+	if err != nil || scheduleID == "" {
+		return err
+	}
+	if err := jobs.Suspend(ctx, tx, []string{scheduleID}); err != nil {
+		return err
+	}
+	return s.QuestionChanged(ctx, tx, questionID)
+}
+
+// QuestionRestored starts the schedule again.
+func (s *Service) QuestionRestored(ctx context.Context, tx pgx.Tx, questionID string) error {
+	scheduleID, err := scheduleOf(ctx, tx, questionID)
+	if err != nil || scheduleID == "" {
+		return err
+	}
+	return jobs.Restore(ctx, tx, []string{scheduleID})
 }
 
 // lockQuestion returns a question whose schedule the user may change, which needs the same

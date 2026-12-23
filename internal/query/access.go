@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/Sealos/plotgres/internal/pgdial"
+	"github.com/Sealos/plotgres/internal/store/schema"
 )
 
 // WarningCode says what a role can do that a reporting role should not.
@@ -109,8 +110,8 @@ WITH RECURSIVE session AS (
 	WHERE r.oid = session.oid OR NOT session.rolsuper AND pg_has_role(session.oid, r.oid, '%s')
 )`
 
-// exposedRelations are those that give the content of a Plotgres metadata schema:
-// its own, the views on them in any schema, the views on those, and tables
+// exposedRelations are those that give the content of a Plotgres metadata schema, that of
+// this installation or of any other: its own, the views on them in any schema, the views on those, and tables
 // related by inheritance. Without such a schema it ends at once.
 //
 // Reading a table reads its children, so every ancestor of an exposed table is
@@ -118,10 +119,9 @@ WITH RECURSIVE session AS (
 // its rows, and so do their children. But the children of a mere ancestor, such
 // as a parent that the metadata shares with other tables, hold only their own.
 const exposedRelations = `, exposed (oid, holds_rows) AS (
-	SELECT c.oid, true FROM pg_class m
-		JOIN pg_namespace n ON n.oid = m.relnamespace
-		JOIN pg_class c ON c.relnamespace = n.oid
-	WHERE m.relname = 'schema_migrations' AND n.nspname = 'plotgres' AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+	SELECT c.oid, true FROM (` + schema.Installations + `) metadata (schema)
+		JOIN pg_class c ON c.relnamespace = metadata.schema
+	WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f')
 	UNION
 	SELECT next.oid, next.holds_rows FROM exposed e CROSS JOIN LATERAL (
 		SELECT w.ev_class, false FROM pg_depend d JOIN pg_rewrite w ON w.oid = d.objid

@@ -62,6 +62,14 @@ const (
 	AlertPaused  Action = "alert_paused"
 	AlertResumed Action = "alert_resumed"
 
+	// The same for reports. A test goes to the person who makes the report.
+	ReportCreated Action = "report_created"
+	ReportChanged Action = "report_changed"
+	ReportDeleted Action = "report_deleted"
+	ReportPaused  Action = "report_paused"
+	ReportResumed Action = "report_resumed"
+	ReportTested  Action = "report_tested"
+
 	ConnectionCreated Action = "connection_created"
 	ConnectionChanged Action = "connection_changed"
 	ConnectionDeleted Action = "connection_deleted"
@@ -70,10 +78,30 @@ const (
 	SlackChanged      Action = "slack_changed"
 	SlackDisconnected Action = "slack_disconnected"
 
+	PublicLinksChanged Action = "public_links_changed" // whether there are any, and which sites may show them
+	ShareLinkCreated   Action = "share_link_created"
+	ShareLinkRevoked   Action = "share_link_revoked"
+	// PublicDashboardChanged is for a dashboard that has a public link.
+	PublicDashboardChanged Action = "public_dashboard_changed"
+
 	ResultExported Action = "result_exported"
 
 	QuestionDeleted  Action = "question_deleted"
 	DashboardDeleted Action = "dashboard_deleted"
+
+	// The archive can be undone, and deleting cannot.
+	QuestionArchived  Action = "question_archived"
+	QuestionRestored  Action = "question_restored"
+	DashboardArchived Action = "dashboard_archived"
+	DashboardRestored Action = "dashboard_restored"
+
+	// These are about a question or a dashboard.
+	LibraryShared      Action = "library_shared"       // moved from a personal folder to one of the team
+	LibraryMadePrivate Action = "library_made_private" // the other way
+	LibraryTransferred Action = "library_transferred"
+
+	FolderDeleted Action = "folder_deleted"
+	TagRenamed    Action = "tag_renamed" // or became one with another
 )
 
 // kinds group the actions, to filter by them.
@@ -84,10 +112,13 @@ var kinds = map[string][]Action{
 	"access":     {AccessGranted, AccessRemoved},
 	"schedule":   {ScheduleCreated, ScheduleChanged, ScheduleDeleted, ScheduleReassigned, SchedulePaused, ScheduleResumed},
 	"alert":      {AlertCreated, AlertChanged, AlertDeleted, AlertMuted, AlertUnmuted, AlertPaused, AlertResumed},
+	"report":     {ReportCreated, ReportChanged, ReportDeleted, ReportPaused, ReportResumed, ReportTested},
 	"connection": {ConnectionCreated, ConnectionChanged, ConnectionDeleted},
 	"slack":      {SlackConnected, SlackChanged, SlackDisconnected},
+	"sharing":    {PublicLinksChanged, ShareLinkCreated, ShareLinkRevoked, PublicDashboardChanged},
 	"export":     {ResultExported},
-	"deletion":   {ConnectionDeleted, QuestionDeleted, DashboardDeleted, ScheduleDeleted, AlertDeleted},
+	"deletion":   {ConnectionDeleted, QuestionArchived, DashboardArchived, QuestionDeleted, DashboardDeleted, ScheduleDeleted, AlertDeleted, ReportDeleted, FolderDeleted},
+	"library":    {QuestionArchived, QuestionRestored, DashboardArchived, DashboardRestored, LibraryShared, LibraryMadePrivate, LibraryTransferred, FolderDeleted, TagRenamed},
 }
 
 // Named is something at the time of the event.
@@ -114,11 +145,17 @@ func Question(id, name string) *Target { return &Target{"question", Named{id, na
 // Dashboard is a target.
 func Dashboard(id, name string) *Target { return &Target{"dashboard", Named{id, name}} }
 
+// Folder is a target.
+func Folder(id, name string) *Target { return &Target{"folder", Named{id, name}} }
+
 // Schedule is a target.
 func Schedule(id, name string) *Target { return &Target{"schedule", Named{id, name}} }
 
 // Alert is a target. It has the identifier of its schedule.
 func Alert(id, name string) *Target { return &Target{"alert", Named{id, name}} }
+
+// Report is a target. It has the identifier of its schedule.
+func Report(id, name string) *Target { return &Target{"report", Named{id, name}} }
 
 // Change is a field that has a new value. The values are nil unless they decide what
 // someone may do, or where data goes. Never give those of a secret, or of what could contain one.

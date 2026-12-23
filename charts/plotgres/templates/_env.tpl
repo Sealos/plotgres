@@ -16,6 +16,11 @@ a test there fails if one is missing. Secret values are only referenced.
 {{- else }}
   {{- include "plotgres.secretRef" (list .existingSecret $secret "DATABASE_URL") | nindent 2 }}
 {{- end }}
+{{- with .schema }}
+{{- /* Kubernetes would replace $(NAME) with another variable. */}}
+- name: PLOTGRES_DATABASE_SCHEMA
+  value: {{ . | replace "$(" "$$(" | quote }}
+{{- end }}
 {{- end }}
 {{- with .Values.encryptionKey }}
 {{- if .file }}
@@ -88,6 +93,18 @@ a test there fails if one is missing. Secret values are only referenced.
 {{- with .alertsPerUser }}
 - name: PLOTGRES_ALERTS_PER_USER
   value: {{ int64 . | quote }}
+{{- end }}
+{{- with .reportsPerUser }}
+- name: PLOTGRES_REPORTS_PER_USER
+  value: {{ int64 . | quote }}
+{{- end }}
+{{- if kindIs "bool" .publicLinks }}
+- name: PLOTGRES_PUBLIC_LINKS
+  value: {{ .publicLinks | quote }}
+{{- end }}
+{{- with .embedOrigins }}
+- name: PLOTGRES_EMBED_ORIGINS
+  value: {{ join "," . | quote }}
 {{- end }}
 {{- with .logLevel }}
 - name: PLOTGRES_LOG_LEVEL
@@ -179,6 +196,44 @@ a test there fails if one is missing. Secret values are only referenced.
   {{- include "plotgres.secretRef" (list .existingSecret $secret "PLOTGRES_MICROSOFT_CLIENT_SECRET") | nindent 2 }}
 {{- end }}
 {{- end }}
+{{- with $signIn.saml }}
+{{- with .metadataUrl }}
+- name: PLOTGRES_SAML_METADATA_URL
+  value: {{ . | quote }}
+{{- end }}
+{{- with .metadataFile }}
+- name: PLOTGRES_SAML_METADATA_FILE
+  value: {{ . | quote }}
+{{- end }}
+{{- with .entityId }}
+- name: PLOTGRES_SAML_ENTITY_ID
+  value: {{ . | quote }}
+{{- end }}
+{{- with .name }}
+- name: PLOTGRES_SAML_NAME
+  value: {{ . | quote }}
+{{- end }}
+{{- with .emailAttribute }}
+- name: PLOTGRES_SAML_EMAIL_ATTRIBUTE
+  value: {{ . | quote }}
+{{- end }}
+{{- with .nameAttribute }}
+- name: PLOTGRES_SAML_NAME_ATTRIBUTE
+  value: {{ . | quote }}
+{{- end }}
+{{- with .idAttribute }}
+- name: PLOTGRES_SAML_ID_ATTRIBUTE
+  value: {{ . | quote }}
+{{- end }}
+{{- with .allowedDomains }}
+- name: PLOTGRES_SAML_ALLOWED_DOMAINS
+  value: {{ join "," . | quote }}
+{{- end }}
+{{- with .defaultRole }}
+- name: PLOTGRES_SAML_DEFAULT_ROLE
+  value: {{ . | quote }}
+{{- end }}
+{{- end }}
 {{- with include "plotgres.smtp" . | fromYaml }}
 {{- with .host }}
 - name: PLOTGRES_SMTP_HOST
@@ -245,6 +300,7 @@ a test there fails if one is missing. Secret values are only referenced.
 {{- define "plotgres.settingNames" -}}
 DATABASE_URL: database
 PGPASSWORD: database.password or database.passwordSecret
+PLOTGRES_DATABASE_SCHEMA: database.schema
 PLOTGRES_ENCRYPTION_KEY: encryptionKey
 PLOTGRES_ENCRYPTION_KEY_FILE: encryptionKey.file
 PLOTGRES_PREVIOUS_ENCRYPTION_KEYS: previousEncryptionKeys
@@ -262,6 +318,9 @@ PLOTGRES_RESULT_TOTAL_MEGABYTES: settings.resultTotalMegabytes
 PLOTGRES_RESULT_DAYS: settings.resultDays
 PLOTGRES_SCHEDULES_PER_USER: settings.schedulesPerUser
 PLOTGRES_ALERTS_PER_USER: settings.alertsPerUser
+PLOTGRES_REPORTS_PER_USER: settings.reportsPerUser
+PLOTGRES_PUBLIC_LINKS: settings.publicLinks
+PLOTGRES_EMBED_ORIGINS: settings.embedOrigins
 PLOTGRES_LOG_LEVEL: settings.logLevel
 PLOTGRES_LISTEN_ADDRESS: settings.listenAddress
 PLOTGRES_PASSWORD_SIGN_IN: signIn.passwords
@@ -283,6 +342,15 @@ PLOTGRES_MICROSOFT_ALLOWED_DOMAINS: signIn.microsoft.allowedDomains
 PLOTGRES_MICROSOFT_DEFAULT_ROLE: signIn.microsoft.defaultRole
 PLOTGRES_MICROSOFT_CLIENT_SECRET: signIn.microsoft.clientSecret or signIn.microsoft.existingSecret
 PLOTGRES_MICROSOFT_CLIENT_SECRET_FILE: signIn.microsoft.clientSecretFile
+PLOTGRES_SAML_METADATA_URL: signIn.saml.metadataUrl
+PLOTGRES_SAML_METADATA_FILE: signIn.saml.metadataFile
+PLOTGRES_SAML_ENTITY_ID: signIn.saml.entityId
+PLOTGRES_SAML_NAME: signIn.saml.name
+PLOTGRES_SAML_EMAIL_ATTRIBUTE: signIn.saml.emailAttribute
+PLOTGRES_SAML_NAME_ATTRIBUTE: signIn.saml.nameAttribute
+PLOTGRES_SAML_ID_ATTRIBUTE: signIn.saml.idAttribute
+PLOTGRES_SAML_ALLOWED_DOMAINS: signIn.saml.allowedDomains
+PLOTGRES_SAML_DEFAULT_ROLE: signIn.saml.defaultRole
 PLOTGRES_SMTP_HOST: smtp.host
 PLOTGRES_SMTP_PORT: smtp.port
 PLOTGRES_SMTP_TLS: smtp.tls

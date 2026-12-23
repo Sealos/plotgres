@@ -3,18 +3,23 @@ import { useLocation, useParams, useSearchParams } from "react-router";
 
 import type { Dashboard } from "../api/types";
 import { type Resource, useResource } from "../api/useResource";
+import { ArchiveNote } from "../app/ArchiveNote";
 import { DeleteDialog } from "../app/DeleteDialog";
+import { FilingItems, useItemActions } from "../app/ItemActions";
 import { usePageNavigate } from "../app/late";
 import { LinkButton } from "../app/LinkButton";
 import { ResourceView } from "../app/ResourceView";
 import { NotFoundPage } from "../pages/NotFoundPage";
-import { dropDraft, readDraft } from "../session/drafts";
+import { ReportsDialog } from "../reports/ReportsDialog";
+import { hasNewerDraft, readDraft } from "../session/drafts";
 import { describeAge, withinSentence } from "../schedules/words";
 import { useSession } from "../session/session";
+import { ShareDialog } from "../sharing/ShareDialog";
+import { dashboardLinksPath, type DashboardSharing } from "../sharing/types";
 import { PageHeader } from "../shell/AppShell";
 import { useShortcuts } from "../shell/shortcuts";
 import type { ParameterInput } from "../sql/parameters";
-import { Button, EmptyState, IconButton, LoadingState, Menu, MenuItem, useWide } from "../ui";
+import { Badge, Button, EmptyState, IconButton, LoadingState, Menu, MenuItem, useWide } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 import type { DashboardEditorProps } from "./DashboardEditor";
 import styles from "./DashboardPage.module.css";
@@ -23,8 +28,9 @@ import { dashboardDraftName, parseDashboardDraft } from "./draft";
 import { FilterBar } from "./FilterBar";
 import { givenTo, toFields, valuesFor, valuesIn, withValuesIn } from "./filters";
 import { UnsavedDashboard } from "./UnsavedDashboard";
-import { asFresh, type CardJob, sameValues, useCardRuns } from "./useCardRuns";
+import { asFresh, type CardJob, useCardRuns } from "./useCardRuns";
 import { useAutoRefresh } from "./useAutoRefresh";
+import { sameValues } from "./values";
 
 const DashboardEditor = lazy(async () => ({ default: (await import("./DashboardEditor")).DashboardEditor }));
 
@@ -110,8 +116,15 @@ function OpenDashboard({
   const wide = useWide();
   const { runs, start, stop, cancel, running, finishedAt } = useCardRuns();
   const [deleting, setDeleting] = useState(false);
+  const [reporting, setReporting] = useState(false);
   const refresh = useRef<HTMLButtonElement>(null);
   const canEdit = user.role !== "viewer";
+  const sharing = useResource<DashboardSharing>(canEdit ? dashboardLinksPath(dashboard.id) : undefined);
+  const { act, dialogs } = useItemActions(() => {
+    resource.reload();
+    sharing.reload(); // A private dashboard has no public links.
+  });
+  const [isSharing, setIsSharing] = useState(false);
   const path = `/dashboards/${dashboard.id}`;
   const draftName = dashboardDraftName(dashboard.id);
   /** What was unsaved when somebody confirmed the deletion. */
@@ -194,6 +207,7 @@ function OpenDashboard({
           onStop={stop}
           onSaved={resource.replace}
           onGone={resource.reload}
+          isPublic={sharing.data?.public === true}
           onClose={() => navigate(path + search)}
         />
       </Suspense>
@@ -208,6 +222,7 @@ function OpenDashboard({
         compact
         status={
           <span className={styles.updated}>
+            {sharing.data?.public === true && <><Badge tone="warning">Public</Badge> </>}
             {refreshing ? "Refreshing" : finishedAt !== undefined && `Updated ${clock.format(finishedAt)}`}
             {/* A phone has no room for it, and each card says it too. */}
             {wide && !refreshing && oldest !== undefined && `, oldest result ${withinSentence(describeAge(oldest))}`}
@@ -226,18 +241,21 @@ function OpenDashboard({
             ) : (
               <IconButton ref={refresh} icon="refresh" label="Refresh" pending={resource.loading} onClick={resource.reload} />
             )}
-            {canEdit && (
-              <>
-                {wide && <LinkButton to={`${path}/edit${search}`} keys="E">Edit</LinkButton>}
-                <Menu
-                  label="Dashboard"
-                  trigger={(props) => <IconButton {...props} icon="more" label="More for this dashboard" />}
-                >
-                  {!wide && <MenuItem onSelect={() => { void navigate(`${path}/edit${search}`); }}>Edit</MenuItem>}
-                  <MenuItem danger onSelect={() => { setDeleting(true); }}>Delete</MenuItem>
-                </Menu>
-              </>
+            {wide ? (
+              <Button variant="quiet" onClick={() => { setIsSharing(true); }}>Share</Button>
+            ) : (
+              <IconButton icon="link" label="Share" onClick={() => { setIsSharing(true); }} />
             )}
+            {canEdit && wide && <LinkButton to={`${path}/edit${search}`} keys="E">Edit</LinkButton>}
+            <Menu
+              label="Dashboard"
+              trigger={(props) => <IconButton {...props} icon="more" label="More for this dashboard" />}
+            >
+              {canEdit && !wide && <MenuItem onSelect={() => { void navigate(`${path}/edit${search}`); }}>Edit</MenuItem>}
+              <FilingItems item={{ kind: "dashboard", id: dashboard.id, name: dashboard.name, owner: dashboard.owner, folder_id: dashboard.folder_id }} canChange={canEdit} onAct={act} />
+              <MenuItem onSelect={() => { setReporting(true); }}>Reports</MenuItem>
+              {canEdit && <MenuItem danger onSelect={() => { setDeleting(true); }}>Delete</MenuItem>}
+            </Menu>
           </>
         }
       />
@@ -262,13 +280,17 @@ function OpenDashboard({
           <DashboardView cards={dashboard.cards} runs={runs} onRunNow={(key) => { start(jobs.filter((job) => job.key === key).map(asFresh)); }} />
         </div>
       )}
+      {dialogs}
+      {reporting && <ReportsDialog dashboardId={dashboard.id} values={values} onClose={() => { setReporting(false); }} />}
+      <ShareDialog open={isSharing} dashboard={dashboard} sharing={canEdit ? sharing : undefined} onClose={() => { setIsSharing(false); }} />
       <DeleteDialog
         kind="dashboard"
+        done="is in the archive now."
         item={deleting ? { path: `/api/dashboards/${dashboard.id}`, name: dashboard.name } : undefined}
         onClose={() => { setDeleting(false); }}
         onDeleted={() => {
-          dropDraft(user.id, draftName, deleted);
-          if (readDraft(user.id, draftName) === null) {
+          // It is still there if the dashboard comes back from the archive.
+          if (!hasNewerDraft(user.id, draftName, deleted)) {
             void navigate("/dashboards", { replace: true });
           } else {
             // The person went on to edit it, which the page then offers as a new one.
@@ -276,7 +298,7 @@ function OpenDashboard({
           }
         }}
       >
-        <p>Its questions stay. The arrangement and its texts are lost, which cannot be undone.</p>
+        <ArchiveNote questions={0} dashboards={1} />
       </DeleteDialog>
     </>
   );

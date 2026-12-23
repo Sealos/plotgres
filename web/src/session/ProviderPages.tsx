@@ -9,6 +9,7 @@ import { LoadingState } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 import { startedAt } from "./goTo";
 import { ProviderLinks, ProvidersFailed } from "./ProviderLinks";
+import { forgetSamlAnswer, samlAnswer } from "./samlAnswer";
 import { anyone, useSignInMethods } from "./useSignInMethods";
 
 /** Runs something once, also where React runs effects twice, because an answer of a provider works once. */
@@ -52,10 +53,11 @@ export function ProviderCallbackPage() {
   const { provider = "" } = useParams();
   const [search] = useSearchParams();
   const navigate = useNavigate();
-  const [answer] = useState(() => Object.fromEntries(["code", "state", "iss", "error"].map((name) => [name, search.get(name) ?? ""])));
+  const [answer] = useState<Record<string, string>>(() => provider === "saml" ? samlAnswer() : Object.fromEntries(["code", "state", "iss", "error"].map((name) => [name, search.get(name) ?? ""])));
   const error = useOnce(useCallback(async () => {
-    // The code must not stay in the history of the browser.
+    // The code must not stay in the history of the browser, nor the answer in its storage.
     window.history.replaceState(window.history.state, "", window.location.pathname);
+    forgetSamlAnswer();
     const { return_to: returnTo } = await anyone.request<{ return_to: string }>(`/api/sign-in/${encodeURIComponent(provider)}/complete`, {
       method: "POST",
       body: answer,

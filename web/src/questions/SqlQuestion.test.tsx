@@ -3,6 +3,7 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Question } from "../api/types";
+import { topFolder } from "../app/folders";
 import { SessionContext } from "../session/session";
 import { columnsLine, lastLine, ndjson, testQuestion, testSession } from "../test/api";
 import { ToastProvider } from "../ui";
@@ -26,6 +27,7 @@ beforeEach(() => {
   routes = {
     "GET /api/connections/c1/schema": () => Response.json({ loaded_at: "", schemas: [] }),
     "POST /api/connections/c1/run": () => ndjson([columnsLine(["n", "integer"]), ["1"], lastLine]),
+    "GET /api/folders": () => Response.json({ folders: [{ id: topFolder, name: "Team", parent_id: null }] }),
   };
   vi.stubGlobal("fetch", vi.fn((path: string, { method = "GET", body }: RequestInit = {}) => {
     const route = `${method} ${path}`;
@@ -83,6 +85,7 @@ it("asks for a name before it saves a new question, and keeps the screen", async
   routes["POST /api/questions"] = () => Response.json(saved, { status: 201 });
   const { onCreated, router } = open();
   press("Save");
+  await screen.findByLabelText("Folder");
   press("Save question");
   expect(await screen.findByText(/Give the question a name/)).toBeDefined();
   fireEvent.input(screen.getByLabelText("Name"), { target: { value: " Two " } });
@@ -218,8 +221,8 @@ it("asks for another connection if that of a draft is gone, and sends nothing un
   press("Run");
   press("Save");
   expect((await screen.findAllByText(/Choose another connection first/)).length).toBeGreaterThan(0);
-  // The alerts on it are read, and nothing is asked or changed.
-  expect(requests.filter(({ route }) => route !== "GET /api/questions/q1/alerts")).toEqual([]);
+  // Its alerts and its dashboards are read, and nothing is asked or changed.
+  expect(requests.filter(({ route }) => !["GET /api/questions/q1/alerts", "GET /api/questions/q1/usage"].includes(route))).toEqual([]);
   // Also if it is the only one, or the first.
   fireEvent.change(select, { target: { value: "c1" } });
   press("Save");
@@ -354,5 +357,67 @@ describe("a chart whose columns are gone", () => {
     open(testQuestion({ visualization: chart }));
     await screen.findByText(/^1 row in/);
     expect(isShown("Chart")).toBe("true");
+  });
+});
+
+it("suggests the personal folder for a copy of something private", async () => {
+  localStorage.setItem("plotgres.folder.u1", "00000000-0000-4000-8000-000000000001");
+  open(testQuestion({ folder_id: "personal" }));
+  press("More for this question");
+  fireEvent.click(screen.getByRole("menuitem", { name: "Save as a new question" }));
+  expect((await screen.findByLabelText<HTMLSelectElement>("Folder")).value).toBe("personal");
+});
+
+describe("saving into a folder", () => {
+  const saveAsNew = async () => {
+    fireEvent.click(screen.getByRole("button", { name: "More for this question" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Save as a new question" }));
+    return screen.findByRole<HTMLButtonElement>("button", { name: "Save question" });
+  };
+
+  it("waits until the folders are loaded, and never becomes private because of that", async () => {
+    let fails = true;
+    const folders = routes["GET /api/folders"];
+    routes["GET /api/folders"] = (body) => (fails || folders === undefined ? Response.json({ error: { code: "internal_error", message: "It broke." } }, { status: 500 }) : folders(body));
+    routes["POST /api/questions"] = () => Response.json(testQuestion({ id: "q2" }), { status: 201 });
+    open(testQuestion());
+    const save = await saveAsNew();
+    expect(save.disabled).toBe(true);
+    expect(await screen.findByText(/The folders could not be loaded, so nothing can be saved yet. It broke/)).toBeDefined();
+    fireEvent.click(save);
+    fails = false;
+    press("Try again");
+    expect((await screen.findByLabelText<HTMLSelectElement>("Folder")).value).toBe(topFolder);
+    expect(sent("POST /api/questions")).toEqual([]);
+    press("Save question");
+    await waitFor(() => { expect(sent("POST /api/questions")).toMatchObject([{ folder_id: topFolder }]); });
+  });
+});
+
+describe("tags of a draft", () => {
+  it("that got another name meanwhile are left out by the server, and the person learns it", async () => {
+    sessionStorage.setItem(`${draftKey}q1`, JSON.stringify({ connectionId: "c1", name: "Orders", sql: "select 2", version: 3, tags: ["cash", "new"], knownTags: ["cash"] }));
+    routes["PUT /api/questions/q1"] = () => Response.json(testQuestion({ sql: "select 2", version: 4, tags: ["money", "new"] }));
+    open(testQuestion({ tags: ["money"] }));
+    await screen.findByText("Not saved");
+    press("Save");
+    expect((await screen.findAllByText("Orders was saved. Without a tag that was renamed or removed meanwhile: cash.")).length).toBeGreaterThan(0);
+    expect(sent("PUT /api/questions/q1")).toMatchObject([{ tags: ["cash", "new"], known_tags: ["cash"] }]);
+    // The next change begins from the tags of now.
+    changeConnection();
+    press("Save");
+    await waitFor(() => { expect(sent("PUT /api/questions/q1")).toHaveLength(2); });
+    expect(sent("PUT /api/questions/q1")[1]).not.toHaveProperty("tags");
+  });
+
+  it("are not sent if only an administrator changed them", async () => {
+    sessionStorage.setItem(`${draftKey}q1`, JSON.stringify({ connectionId: "c1", name: "Orders", sql: "select 2", version: 3, tags: ["cash"], knownTags: ["cash"] }));
+    routes["PUT /api/questions/q1"] = () => Response.json(testQuestion({ sql: "select 2", version: 4, tags: ["money"] }));
+    open(testQuestion({ tags: ["money"] }));
+    await screen.findByText("Not saved");
+    press("Save");
+    await waitFor(() => { expect(sent("PUT /api/questions/q1")).toHaveLength(1); });
+    expect(sent("PUT /api/questions/q1")[0]).not.toHaveProperty("tags");
+    await waitFor(() => { expect(screen.queryByText("Not saved")).toBeNull(); });
   });
 });

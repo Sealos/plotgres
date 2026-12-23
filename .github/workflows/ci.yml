@@ -63,7 +63,7 @@ jobs:
         # The oldest supported version and the one used in development.
         postgres: [14, 18]
         # The tests of the program as a whole take about as long as all others.
-        part: [program, packages]
+        part: [program, packages, 'program, another schema', 'packages, another schema']
     services:
       postgres:
         image: postgres:${{ matrix.postgres }}-alpine
@@ -90,6 +90,7 @@ jobs:
     env:
       PLOTGRES_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:54329/postgres?sslmode=disable
       PLOTGRES_TEST_OIDC_ISSUER: http://localhost:5556/dex
+      PLOTGRES_TEST_SAML_METADATA_URL: http://localhost:5557/api/saml/metadata
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -103,8 +104,8 @@ jobs:
           go-version-file: go.mod
           cache-dependency-path: go.sum # As in the job "unit".
       # Not a service, because its configuration is in the repository.
-      - if: steps.changes.outputs.code == 'true' && matrix.part == 'packages'
-        run: make oidc-up
+      - if: steps.changes.outputs.code == 'true' && startsWith(matrix.part, 'packages')
+        run: make oidc-up saml-up
       - if: steps.changes.outputs.code == 'true'
         # Most tests wait, for PostgreSQL or for a time limit, so more of them than there
         # are processors run at once in each package.
@@ -112,12 +113,17 @@ jobs:
           case $PART in
             program) part=./cmd/plotgres ;;
             packages) part=$(go list -tags integration ./... | grep --invert-match '/cmd/plotgres$') ;;
+            'program, another schema') part=./cmd/plotgres ;;
+            # The other packages do not depend on the name, or test several themselves.
+            'packages, another schema') part='./internal/store ./internal/auth ./internal/openid ./internal/saml ./internal/jobs ./internal/delivery' ;;
             *) echo "::error::Nothing says what $PART is."; exit 1 ;;
           esac
           # shellcheck disable=SC2086 # One argument for each package.
           go test -race -count=1 -parallel 8 -tags integration $part
         env:
           PART: ${{ matrix.part }}
+          # A name of the metadata schema that needs quotes.
+          PLOTGRES_TEST_DATABASE_SCHEMA: ${{ endsWith(matrix.part, 'another schema') && 'My "BI" data' || '' }}
 
   # Fails if any part failed, was cancelled or did not run. It must always run itself,
   # because GitHub takes a skipped job for a success.

@@ -29,6 +29,11 @@ database:
     name: ""
     key: password
 
+  # PLOTGRES_DATABASE_SCHEMA: the schema for the tables of Plotgres, however you give the
+  # address. Default: plotgres. If you change it later, rename the schema first, as in
+  # docs/configuration.md. Otherwise Plotgres starts without its data.
+  schema: ""
+
 # -- Encryption key --------------------------------------------------------------
 # Encrypts the passwords of the databases you connect. Required, and never
 # generated: without it, those passwords cannot be read again. Create one with
@@ -95,6 +100,16 @@ settings:
   schedulesPerUser: null
   # PLOTGRES_ALERTS_PER_USER: how many alerts one person can have. Default: 20.
   alertsPerUser: null
+  # PLOTGRES_REPORTS_PER_USER: how many scheduled reports one person can have. Default: 20.
+  reportsPerUser: null
+  # PLOTGRES_PUBLIC_LINKS: true allows public links of dashboards, for people without an
+  # account, and false forbids them. Default: an administrator decides in Plotgres, where
+  # they are off at first.
+  publicLinks: null
+  # PLOTGRES_EMBED_ORIGINS: sites that may show public links in a frame, for example
+  # https://intranet.example.com, or only "none" to forbid it. Default: an administrator
+  # decides in Plotgres.
+  embedOrigins: []
   # PLOTGRES_LOG_LEVEL: debug, info, warn or error. Default: info.
   logLevel: ""
   # PLOTGRES_LISTEN_ADDRESS: port in the container, as ":8080", which is the default,
@@ -172,6 +187,32 @@ signIn:
       key: PLOTGRES_MICROSOFT_CLIENT_SECRET
     # PLOTGRES_MICROSOFT_CLIENT_SECRET_FILE: path in the container, see extraVolumes.
     clientSecretFile: ""
+  # A provider with SAML 2.0. It has no secrets. What the provider needs to know is at
+  # settings.publicUrl with /api/sign-in/saml/metadata at the end.
+  saml:
+    # PLOTGRES_SAML_METADATA_URL: where the provider describes itself. Set this or the file.
+    metadataUrl: ""
+    # PLOTGRES_SAML_METADATA_FILE: path in the container, see extraVolumes. A changed file is
+    # read again within an hour.
+    metadataFile: ""
+    # PLOTGRES_SAML_ENTITY_ID: what Plotgres is called at the provider. Default: the address
+    # above.
+    entityId: ""
+    # PLOTGRES_SAML_NAME: for the button, after "Sign in with". Default: single sign-on.
+    name: ""
+    # PLOTGRES_SAML_EMAIL_ATTRIBUTE, PLOTGRES_SAML_NAME_ATTRIBUTE: names of the attributes
+    # with the email and the name of a person. Default: email and name.
+    emailAttribute: ""
+    nameAttribute: ""
+    # PLOTGRES_SAML_ID_ATTRIBUTE: name of an attribute that never changes and is never given
+    # to someone else. Empty: people are known by their persistent NameID.
+    idAttribute: ""
+    # PLOTGRES_SAML_ALLOWED_DOMAINS: only people with an email in these domains can sign in,
+    # and the email connects them to their account.
+    allowedDomains: []
+    # PLOTGRES_SAML_DEFAULT_ROLE: viewer or editor, for people who sign in for the first
+    # time. Empty: only people whom an administrator added can sign in.
+    defaultRole: ""
 
 # -- Email -----------------------------------------------------------------------
 # For links to choose a password. Optional: without a host, Plotgres sends no email and

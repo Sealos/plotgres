@@ -72,12 +72,17 @@ const (
 	ByOwner         Pauser = "owner"
 	ByAdministrator Pauser = "administrator"
 	ByPlotgres      Pauser = "plotgres"
+	// ByArchive ends when somebody restores what the schedule is about.
+	ByArchive Pauser = "archive"
 )
 
 const (
-	crashReason = "Plotgres stopped several times in a row while this ran. Perhaps it needs too much memory."
-	adminReason = "An administrator paused it."
-	ownerReason = "The owner paused it."
+	crashReason   = "Plotgres stopped several times in a row while this ran. Perhaps it needs too much memory."
+	adminReason   = "An administrator paused it."
+	ownerReason   = "The owner paused it."
+	archiveReason = "Its question is in the archive."
+	// dashboardArchiveReason is for a report, which is about a dashboard.
+	dashboardArchiveReason = "Its dashboard is in the archive."
 )
 
 // State is a schedule with what it did last, as the API shows it.
@@ -168,7 +173,7 @@ func LastEnded(ctx context.Context, db access.DB, id string) (*LastRun, error) {
 
 func states(ctx context.Context, db access.DB, all bool, ids []string) ([]State, error) {
 	rows, _ := db.Query(ctx, `
-		SELECT s.id::text, s.kind, u.id::text, u.name, u.active, s.next_run_at, s.paused_at, s.paused_by_owner, s.losses,
+		SELECT s.id::text, s.kind, u.id::text, u.name, u.active, s.next_run_at, s.paused_at, s.paused_by_owner, s.suspended_at, s.losses,
 			r.id::text, r.status, r.failures, r.scheduled_for, r.started_at, r.ended_at, r.error, `+scheduleColumns+`
 		FROM plotgres.schedules s
 		JOIN plotgres.users u ON u.id = s.owner_id
@@ -184,10 +189,11 @@ func states(ctx context.Context, db access.DB, all bool, ids []string) ([]State,
 			scheduledFor, startedAt *time.Time
 			pausedAt                *time.Time
 			byOwner                 bool
+			suspendedAt             *time.Time
 			losses                  int
 			run                     LastRun
 		)
-		err := row.Scan(append([]any{&b.ID, &b.Kind, &b.Owner.ID, &b.Owner.Name, &b.Owner.Active, &b.NextRunAt, &pausedAt, &byOwner, &losses,
+		err := row.Scan(append([]any{&b.ID, &b.Kind, &b.Owner.ID, &b.Owner.Name, &b.Owner.Active, &b.NextRunAt, &pausedAt, &byOwner, &suspendedAt, &losses,
 			&runID, &status, &failures, &scheduledFor, &startedAt, &run.EndedAt, &run.Error}, b.Schedule.fields()...)...)
 		if pausedAt != nil {
 			b.Paused = &Pause{*pausedAt, ByPlotgres, crashReason}
@@ -196,6 +202,12 @@ func states(ctx context.Context, db access.DB, all bool, ids []string) ([]State,
 				b.Paused.By, b.Paused.Reason = ByOwner, ownerReason
 			case losses == 0:
 				b.Paused.By, b.Paused.Reason = ByAdministrator, adminReason
+			}
+		}
+		if suspendedAt != nil {
+			b.Paused = &Pause{*suspendedAt, ByArchive, archiveReason}
+			if b.Kind == "report" {
+				b.Paused.Reason = dashboardArchiveReason
 			}
 		}
 		if err == nil && runID != nil {

@@ -227,30 +227,30 @@ func (s *Service) forgotPassword(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Email string `json:"email"`
 	}
-	if !server.ReadJSON(w, r, &input) {
-		return
-	}
 	if err := s.checkPasswordsOn(); err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	address := normalizeEmail(input.Email)
 	if !s.outbox.Has(delivery.Email) {
 		s.fail(w, r, errNoEmail)
 		return
 	}
-	if !validEmail(address) {
-		s.fail(w, r, errInvalidEmail)
-		return
-	}
-	finish, retryAfter, refusal := s.resets.start(addressKey(server.ClientIP(r.Context())), parallelPerAddress)
+	finish, retryAfter, refusal := s.resets.start(AddressKey(server.ClientIP(r.Context())), parallelPerAddress)
 	if refusal != nil {
 		s.warn(r, "request for a new password refused", slog.String("reason", errTooManyResets.Code))
 		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(retryAfter.Seconds()))))
 		s.fail(w, r, errTooManyResets)
 		return
 	}
-	finish(true) // Every request counts.
+	finish(true) // Every request counts, before anything of it is read.
+	if !server.ReadJSON(w, r, &input) {
+		return
+	}
+	address := normalizeEmail(input.Email)
+	if !validEmail(address) {
+		s.fail(w, r, errInvalidEmail)
+		return
+	}
 	select {
 	case s.forgotten <- forgottenPassword{context.WithoutCancel(r.Context()), address}:
 		w.WriteHeader(http.StatusNoContent)

@@ -3,6 +3,7 @@ import { useState } from "react";
 import { describeError } from "../api/failures";
 import type { Question } from "../api/types";
 import { useResource } from "../api/useResource";
+import { personalFolder } from "../app/folders";
 import { TimeAgo } from "../app/TimeAgo";
 import { describeDefinition } from "../builder/words";
 import { Button, Dialog } from "../ui";
@@ -15,7 +16,8 @@ interface ConflictDialogProps<D extends Draft> {
   onClose: () => void;
   onLoad: (newest: Question) => void;
   onOverwrite: (mine: D) => Promise<void>;
-  onSaveCopy: (mine: D) => Promise<void>;
+  /** With the folder in which the question is now. */
+  onSaveCopy: (mine: D, folderId: string) => Promise<void>;
 }
 
 /** Someone else saved a newer version: the person decides which one stays. */
@@ -72,7 +74,7 @@ function Choices<D extends Draft>({ questionId, mine, onClose, onLoad, onOverwri
       )}
       <div role="alert">{error !== undefined && <p>{`Not saved. ${error}`}</p>}</div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-2)" }}>
-        <Button variant="primary" pending={pending} onClick={() => { attempt(onSaveCopy(mine)); }} data-autofocus>
+        <Button variant="primary" pending={pending} onClick={() => { attempt(onSaveCopy(mine, data?.folder_id ?? personalFolder)); }} data-autofocus>
           Save mine as a new question
         </Button>
         <Button

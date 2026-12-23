@@ -9,6 +9,7 @@ import { PageSection } from "../app/PageSection";
 import { ResourceView } from "../app/ResourceView";
 import { RowName } from "../app/RowName";
 import { TimeAgo } from "../app/TimeAgo";
+import { inDemo } from "../demo";
 import { NotFoundPage } from "../pages/NotFoundPage";
 import { useSession } from "../session/session";
 import { PageHeader } from "../shell/AppShell";
@@ -16,6 +17,7 @@ import { Badge, Button, EmptyState, Form, type FormErrors, ListTable, useToast }
 import { usePageTitle } from "../ui/usePageTitle";
 import { type DeliveryPage, describeKind, describeRecipient, statusNames } from "./deliveries";
 import { type EmailAnswer, emailPath } from "./email";
+import { PublicLinkSettings } from "./PublicLinkSettings";
 import styles from "./settings.module.css";
 import { SignInSettings } from "./SignInSettings";
 import { SlackSettings } from "./SlackSettings";
@@ -31,7 +33,7 @@ function Settings() {
   const email = useResource<EmailAnswer>(emailPath);
   return (
     <>
-      <PageHeader title="Settings" description="Set by the environment variables of the server. To change them, change those and start it again. Only Slack can also be connected here." />
+      <PageHeader title="Settings" description="Set by the environment variables of the server. To change them, change those and start it again. Slack and public links can also be set here." />
       <SignInSettings />
       <ResourceView resource={email} loading="Loading the settings for email" failed="The settings for email could not be loaded">
         {({ settings }) => (
@@ -50,6 +52,7 @@ function Settings() {
         )}
       </ResourceView>
       <SlackSettings />
+      {!inDemo && <PublicLinkSettings />}
       <h2 className={styles.heading}>Messages</h2>
       <Messages />
     </>

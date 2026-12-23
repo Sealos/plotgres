@@ -19,6 +19,8 @@ import (
 	"unicode"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Sealos/plotgres/internal/store/schema"
 )
 
 const (
@@ -27,12 +29,16 @@ const (
 	// maxDays is 100 years, for people who want to keep everything. PostgreSQL cannot
 	// go back much further than a few thousand.
 	maxDays = 36_500
+
+	databaseSchemaVariable = "PLOTGRES_DATABASE_SCHEMA"
 )
 
 // Config is a complete, validated configuration.
 type Config struct {
-	DatabaseURL   Secret
-	EncryptionKey Secret
+	DatabaseURL Secret
+	// DatabaseSchema is the schema of that database where Plotgres keeps its data.
+	DatabaseSchema string
+	EncryptionKey  Secret
 	// PreviousEncryptionKeys only decrypt, so that the key can be replaced.
 	PreviousEncryptionKeys []Secret
 	// AllowedHosts and AllowedNetworks restrict where connections can go. If both
@@ -61,12 +67,16 @@ type Config struct {
 	SchedulesPerUser int
 	// AlertsPerUser is how many alerts one person can have.
 	AlertsPerUser int
-	SignIn        SignIn
-	LogLevel      slog.Level
+	// ReportsPerUser is how many scheduled reports one person can have.
+	ReportsPerUser int
+	SignIn         SignIn
+	LogLevel       slog.Level
 	// SMTP is nil if Plotgres sends no email.
 	SMTP *SMTP
 	// Slack is nil if the environment does not set it.
 	Slack *Slack
+	// Sharing is about public links of dashboards.
+	Sharing Sharing
 }
 
 // SMTPTLS says how a connection to the SMTP server is encrypted. No mode falls back
@@ -98,7 +108,7 @@ type SMTP struct {
 func Load(getenv func(string) string) (Config, error) {
 	var (
 		cfg  Config
-		errs [22]error
+		errs [25]error
 	)
 	cfg.DatabaseURL, errs[0] = databaseURL(getenv)
 	cfg.EncryptionKey, errs[1] = encryptionKey(getenv)
@@ -124,6 +134,9 @@ func Load(getenv func(string) string) (Config, error) {
 	cfg.SMTP, errs[19] = smtp(getenv)
 	cfg.Slack, errs[20] = slack(getenv)
 	cfg.AlertsPerUser, errs[21] = positiveNumber(getenv, "PLOTGRES_ALERTS_PER_USER", 20, math.MaxInt32)
+	cfg.ReportsPerUser, errs[22] = positiveNumber(getenv, "PLOTGRES_REPORTS_PER_USER", 20, math.MaxInt32)
+	cfg.DatabaseSchema, errs[23] = databaseSchema(getenv)
+	cfg.Sharing, errs[24] = sharing(getenv)
 
 	if err := errors.Join(errs[:]...); err != nil {
 		return Config{}, err
@@ -161,6 +174,28 @@ func databaseURL(getenv func(string) string) (Secret, error) {
 		return Secret{}, errors.New("DATABASE_URL is not a valid PostgreSQL URL; special characters in the password must be percent-encoded")
 	}
 	return NewSecret([]byte(value)), nil
+}
+
+func databaseSchema(getenv func(string) string) (string, error) {
+	name := getenv(databaseSchemaVariable)
+	if name == "" {
+		return schema.Default, nil
+	}
+	if err := schema.Check(name); err != nil {
+		return "", fmt.Errorf("%s %w. Remove it to use the default, %s", databaseSchemaVariable, err, schema.Default)
+	}
+	return name, nil
+}
+
+// Getenv is os.Getenv, except that a name of the schema that is set but empty arrives as
+// a space, which Load refuses. Elsewhere, empty means the default. But here, a mistake such
+// as a variable that is not filled in would start Plotgres without its data.
+func Getenv(name string) string {
+	value, set := os.LookupEnv(name)
+	if set && value == "" && name == databaseSchemaVariable {
+		return " "
+	}
+	return value
 }
 
 func encryptionKey(getenv func(string) string) (Secret, error) {

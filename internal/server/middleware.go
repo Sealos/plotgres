@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"fmt"
@@ -15,9 +16,10 @@ import (
 
 const (
 	maxBodySize = 1 << 20
-	// maxPublicBodySize applies to Public routes, because anyone can send many
-	// such bodies at once. It is enough for a form.
+	// maxPublicBodySize and publicBodyTime apply to routes that need no session, because
+	// anyone can send many such bodies at once. They are enough for a form.
 	maxPublicBodySize = 16 << 10
+	publicBodyTime    = 10 * time.Second
 
 	// contentSecurityPolicy allows only same-origin files, except for inline
 	// styles: ECharts tooltips use style attributes and CodeMirror adds a <style>
@@ -33,7 +35,7 @@ const (
 		"connect-src 'self'; " +
 		"base-uri 'none'; " +
 		"form-action 'self'; " +
-		"frame-ancestors 'none'"
+		noFrames
 )
 
 type contextKey int
@@ -43,6 +45,7 @@ const (
 	clientIPKey
 	userKey
 	policyKey
+	errorPageKey
 )
 
 // RequestID identifies the request in log entries and in error answers.
@@ -213,6 +216,23 @@ func withSecurityHeaders(publicOrigin string, next http.Handler) http.Handler {
 	})
 }
 
+// withErrorPages lets WriteError answer with the page of a route, whatever refuses the
+// request. It is outside of withLogging, which needs the request that the mux gets.
+func withErrorPages(routes []Route, next http.Handler) http.Handler {
+	pages := map[string]func(*APIError, string) string{}
+	for _, route := range routes {
+		if route.ErrorPage != nil {
+			pages[route.Path] = route.ErrorPage
+		}
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if page := pages[r.URL.Path]; page != nil {
+			r = r.WithContext(context.WithValue(r.Context(), errorPageKey, page))
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 func writeBodyTooLarge(w http.ResponseWriter, r *http.Request) {
 	WriteError(w, r, http.StatusRequestEntityTooLarge, "body_too_large", "The request is too large.")
 }
@@ -232,4 +252,34 @@ func withBodyLimit(limit int64, next http.Handler) http.Handler {
 		r.Body = http.MaxBytesReader(original, r.Body, limit)
 		next.ServeHTTP(w, r)
 	})
+}
+
+// limitPublicBody bounds what someone without a session can send, and for how long. Nothing is
+// read here: the handler does that, once its own limits let the request in. One for larger bodies
+// can replace the deadline. GET has no body.
+func (o Options) limitPublicBody(size int64, next http.Handler) http.Handler {
+	limit := cmp.Or(o.publicBodyTime, publicBodyTime)
+	limited := withBodyLimit(size, next)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.ContentLength == 0 { // It is -1 if the length is not known.
+			next.ServeHTTP(w, r)
+			return
+		}
+		if r.Method == http.MethodGet || r.Method == http.MethodHead {
+			closeAfter(w)
+			writeBodyTooLarge(w, r)
+			return
+		}
+		// Only while there is a body: net/http removes the deadline at its end. Later it would
+		// end the request. Test recorders do not support deadlines.
+		_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(limit))
+		limited.ServeHTTP(w, r)
+	})
+}
+
+// closeAfter makes the answer the last one of the connection. Otherwise net/http would wait for
+// the rest of the body, before it sends the answer and after it.
+func closeAfter(w http.ResponseWriter) {
+	w.Header().Set("Connection", "close")
+	_ = http.NewResponseController(w).SetReadDeadline(time.Now())
 }

@@ -17,6 +17,7 @@ import (
 
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/pgdial"
+	"github.com/Sealos/plotgres/internal/signin"
 	"github.com/Sealos/plotgres/internal/store/storetest"
 )
 
@@ -882,7 +883,7 @@ func TestRequestsToTheProvider(t *testing.T) {
 		"a script instead of the page":      {object{"authorization_endpoint": "javascript:alert(1)"}},
 		"a page without TLS":                {object{"authorization_endpoint": "http://login.example.com/"}},
 		"metadata of another issuer":        {object{"issuer": "https://other.example"}},
-		"an answer of more than a megabyte": {object{"x": strings.Repeat("x", maxResponseSize)}},
+		"an answer of more than a megabyte": {object{"x": strings.Repeat("x", signin.MaxResponseSize)}},
 	} {
 		i.set(func() { i.metadata = test.metadata })
 		a := openApp(t, databaseURL, with(openID(i.url)), "", "", pgdial.NewDialer(nil, nil))

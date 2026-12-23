@@ -65,7 +65,7 @@ func openApp(t *testing.T, databaseURL, publicOrigin string, channels ...deliver
 	// These tests create many databases at once, which can keep a busy machine
 	// from answering within the default time.
 	databaseURL = testdb.WithParameters(t, databaseURL, url.Values{"connect_timeout": {"60"}})
-	metadata, err := store.Open(t.Context(), databaseURL)
+	metadata, err := store.Open(t.Context(), databaseURL, testdb.Schema())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,6 +129,9 @@ func (c *client) send(method, path string, body any, headers ...string) response
 	encoded, err := json.Marshal(body)
 	if err != nil {
 		c.app.t.Fatal(err)
+	}
+	if method == http.MethodGet {
+		encoded = nil // Routes without a session refuse one.
 	}
 	r := httptest.NewRequest(method, path, bytes.NewReader(encoded))
 	r.RemoteAddr = c.address + ":1234"
@@ -257,7 +260,7 @@ func (a *app) watchHashing(during func()) *hashing {
 func (a *app) running(address string) int {
 	a.addresses.mu.Lock()
 	defer a.addresses.mu.Unlock()
-	if element, ok := a.addresses.entries[addressKey(address)]; ok {
+	if element, ok := a.addresses.entries[AddressKey(address)]; ok {
 		return element.Value.(*attempts).running
 	}
 	return 0

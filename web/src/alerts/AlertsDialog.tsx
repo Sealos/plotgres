@@ -3,10 +3,11 @@ import { useState } from "react";
 import { useResource } from "../api/useResource";
 import { ResourceView } from "../app/ResourceView";
 import { useUnsavedChanges } from "../app/useUnsavedChanges";
+import type { SlackChannels } from "../recipients/recipients";
 import { Dialog, LoadingState } from "../ui";
 import { AlertForm } from "./AlertForm";
 import { AlertList, NewAlert } from "./AlertList";
-import type { Alert, QuestionAlerts, SlackChannels } from "./types";
+import type { Alert, QuestionAlerts } from "./types";
 
 export const alertsPath = (questionId: string) => `/api/questions/${questionId}/alerts`;
 

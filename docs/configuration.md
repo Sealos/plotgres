@@ -9,6 +9,7 @@ Two settings are required: the address of its database and the encryption key. I
 | Variable | Default | Meaning |
 |---|---|---|
 | `DATABASE_URL` | required | Database where Plotgres keeps its own data. PostgreSQL 14 or later |
+| `PLOTGRES_DATABASE_SCHEMA` | `plotgres` | [Schema](#the-schema) of that database for the tables of Plotgres |
 | `PLOTGRES_ENCRYPTION_KEY` | required, or the file | 32 bytes in base64. Create it with `openssl rand -base64 32` |
 | `PLOTGRES_ENCRYPTION_KEY_FILE` | none | Path of a file that contains the key. Set this or the variable above, not both |
 | `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS` | none | Comma-separated keys that can still decrypt, after you [replaced the encryption key](security.md#the-encryption-key) |
@@ -27,6 +28,9 @@ Two settings are required: the address of its database and the encryption key. I
 | `PLOTGRES_RESULT_DAYS` | 35 | Days that a stored result is kept, unless a newer one replaces it |
 | `PLOTGRES_SCHEDULES_PER_USER` | 50 | Scheduled questions that one person can have |
 | `PLOTGRES_ALERTS_PER_USER` | 20 | [Alerts](daily-use.md#alerts) that one person can have |
+| `PLOTGRES_REPORTS_PER_USER` | 20 | [Reports](daily-use.md#reports) that one person can have |
+| `PLOTGRES_PUBLIC_LINKS` | an administrator decides, off at first | `true` allows [public links](sharing.md) of dashboards, for people without an account. `false` forbids them, and stops those that exist |
+| `PLOTGRES_EMBED_ORIGINS` | an administrator decides, none at first | Comma-separated sites that may show public links in a frame, for example `https://intranet.example.com, https://www.example.com:8443`. No path, no `*`, no IPv6 address and no host with an underscore. `none` forbids it |
 | `PLOTGRES_PASSWORD_SIGN_IN` | `true` | `false` [turns off passwords](sign-in.md#turn-off-passwords). It needs one of the providers below |
 | `PLOTGRES_SMTP_HOST` | none | Server that takes [email](#email), only its name. Without it, Plotgres sends none |
 | `PLOTGRES_SMTP_PORT` | 587 | Port of that server. The default is 465 with `PLOTGRES_SMTP_TLS=tls`, and 25 with `disable` |
@@ -68,6 +72,15 @@ All of these are optional. [Sign-in providers](sign-in.md) explains them step by
 | `PLOTGRES_MICROSOFT_TENANTS` | required | Comma-separated directory (tenant) IDs whose people can sign in. `consumers` stands for personal accounts |
 | `PLOTGRES_MICROSOFT_ALLOWED_DOMAINS` | everyone in the tenants | Comma-separated domains. Only people with a verified email there can sign in, and the email connects them to their account. [Set it if the directory has guests](sign-in.md#microsoft) |
 | `PLOTGRES_MICROSOFT_DEFAULT_ROLE` | none | `viewer` or `editor`, for people who sign in for the first time. Without it, only people whom an administrator added can sign in |
+| `PLOTGRES_SAML_METADATA_URL` | required, or the file | Address where a provider with [SAML](sign-in.md#saml) describes itself. Plotgres reads it again every hour |
+| `PLOTGRES_SAML_METADATA_FILE` | none | Path of a file with the same. Set this or the variable above, not both |
+| `PLOTGRES_SAML_ENTITY_ID` | address of the metadata of Plotgres | What Plotgres is called at the provider: an address or another URI |
+| `PLOTGRES_SAML_NAME` | `single sign-on` | Name on the button, after "Sign in with" |
+| `PLOTGRES_SAML_EMAIL_ATTRIBUTE` | `email` | Name of the attribute with the email |
+| `PLOTGRES_SAML_NAME_ATTRIBUTE` | `name` | Name of the attribute with the name of the person |
+| `PLOTGRES_SAML_ID_ATTRIBUTE` | none | Name of an attribute that never changes and is never given to someone else. Without it, people are known by their [persistent NameID](sign-in.md#who-someone-is) |
+| `PLOTGRES_SAML_ALLOWED_DOMAINS` | everyone | Comma-separated domains. Only people with an email there can sign in |
+| `PLOTGRES_SAML_DEFAULT_ROLE` | none | `viewer` or `editor`, for people who sign in for the first time. Without it, only people whom an administrator added can sign in. Needs the domains |
 
 These are all the settings of the server. The limits of queries are not here: an administrator sets them for each connection, in Plotgres.
 
@@ -155,6 +168,37 @@ The image contains the public certificate authorities. If your server uses a pri
 
 This database is for Plotgres itself. You connect the databases that you want to explore in Plotgres itself, with another role: see [a read-only role](security.md#a-read-only-role-for-your-data).
 
+## The schema
+
+Plotgres keeps its tables in a schema of its own, called `plotgres`. Most people never need another name. Set `PLOTGRES_DATABASE_SCHEMA` if your server has rules for names, or if two installations share one database. Each then needs its own name, and nothing else has to be done.
+
+- Write the name as it is, without quotes around it for PostgreSQL. Capital letters and spaces count: `Reports` is not `reports`.
+- It can have up to 63 bytes. `public`, `information_schema` and names that start with `pg_` are refused, and also an empty value, a space at the start or the end, control characters and `$$`.
+- Do not use a schema that has tables of another program. Plotgres refuses connections whose role can read anything in its schema.
+
+**Every Plotgres that connects to this database needs a version that has this setting.** Version 0.2.0 and older recognise the data of a Plotgres only if its schema is called `plotgres`. They do not refuse a role that can read a schema with another name, and they show its tables. People who write SQL there could then read what is in it: the hashes of passwords and sessions, the email addresses of users, saved questions, and the history of queries. Passwords of connections and stored results are encrypted. This is about other installations in the same database, and about those elsewhere that have a connection to it. Update them first. An older version also ignores the setting, so before you go back to one, rename the schema to `plotgres` again.
+
+Plotgres creates the schema if its role may. Otherwise create it as an administrator, here for the role `plotgres`. To run Plotgres, it needs no other right in the database:
+
+```sql
+CREATE SCHEMA reports;
+GRANT USAGE, CREATE ON SCHEMA reports TO plotgres;
+```
+
+If this role should also [restore backups](installation.md#restore-a-backup), make it the owner instead, with `CREATE SCHEMA reports AUTHORIZATION plotgres`. For the restore itself, it must also be allowed to create schemas.
+
+### Rename the schema
+
+If you only change the setting, Plotgres makes a new schema and starts empty. It then warns in the log that the database has the data of another Plotgres, at each start until the first user exists. Nothing is lost: set the old name again.
+
+To keep your data, [make a backup](installation.md#back-up) and stop Plotgres, every instance of it. Rename the schema, as its owner with the right to create schemas in the database, or as a superuser. A name with capital letters, spaces or other special characters needs double quotes here:
+
+```sql
+ALTER SCHEMA plotgres RENAME TO reports;
+```
+
+Then change the setting, and start Plotgres again. If PostgreSQL says that the new schema already exists, Plotgres has made it when it started with the new setting. If nobody has used it, delete it first with `DROP SCHEMA reports CASCADE`. **This deletes everything in it**, so check twice that it is not the one with your data.
+
 ## The encryption key
 
 The key protects the passwords of the databases that you connect. [Security](security.md#the-encryption-key) explains how to keep it safe. To read it from a file, for example a Docker secret, use [`PLOTGRES_ENCRYPTION_KEY_FILE`](#add-or-change-a-setting).
@@ -185,7 +229,7 @@ If an address is refused, the message tells administrators why and what helps.
 
 ## Email
 
-With an SMTP server, Plotgres sends new users the link to choose a password, and people who forgot theirs can ask for a link at the sign-in. [Alerts](daily-use.md#alerts) can go to email addresses too. Without one, administrators hand over the links, and alerts can go only to [Slack](#slack). While [passwords are turned off](sign-in.md#turn-off-passwords), new users get a message that says how to sign in, and no one gets a link to choose a password. Every provider of email has an SMTP server, so no particular one is needed.
+With an SMTP server, Plotgres sends new users the link to choose a password, and people who forgot theirs can ask for a link at the sign-in. [Alerts](daily-use.md#alerts) and [reports](daily-use.md#reports) can go to email addresses too. Without one, administrators hand over the links, and alerts and reports can go only to [Slack](#slack). While [passwords are turned off](sign-in.md#turn-off-passwords), new users get a message that says how to sign in, and no one gets a link to choose a password. Every provider of email has an SMTP server, so no particular one is needed.
 
 Four settings are usually enough, besides the [public address](#the-public-address):
 
@@ -208,7 +252,7 @@ Set `PLOTGRES_SMTP_ALLOWED_DOMAINS` if only addresses of your organization shoul
 
 ## Slack
 
-Plotgres can send messages to channels of a Slack workspace. [Alerts](daily-use.md#alerts) use it. There are two ways, and you need one:
+Plotgres can send messages to channels of a Slack workspace. [Alerts](daily-use.md#alerts) and [reports](daily-use.md#reports) use it. There are two ways, and you need one:
 
 | | Incoming webhook | Bot token |
 |---|---|---|
@@ -247,7 +291,7 @@ Plotgres stores every query that somebody runs, and what people do: who signed i
 
 - **The history** is kept for 90 days, and has at most 500,000 queries. A dashboard with 10 cards that refreshes every minute for 8 hours a day writes 4,800 a day, so it reaches both limits at about the same time. 500,000 queries of 400 characters take about 400 MB in the database of Plotgres. Whichever limit is stricter counts. The SQL of all queries together can take 2,000 bytes for each query of the second limit, so 1 GB by default. If long queries need more, the oldest ones are deleted earlier. Between two rounds of deleting, the history can grow beyond its limits.
 - **The audit log** is kept for a year, because people often ask only months later who changed something. It has no limit on its size, except that only the newest 100,000 failed sign-ins stay: strangers can cause those.
-- Runs of [schedules](adr/0011-scheduled-jobs.md), and checks of [alerts](daily-use.md#alerts), have the same limits as the history, each counted separately. 20 alerts that are checked every 5 minutes write 5,760 of both a day.
+- Runs of [schedules](adr/0011-scheduled-jobs.md), checks of [alerts](daily-use.md#alerts) and runs of [reports](daily-use.md#reports) have the same limits as the history, each counted separately. 20 alerts that are checked every 5 minutes write 5,760 of the first two a day.
 - To keep days practically for ever, set 36500, which is 100 years. 0 is refused.
 - PostgreSQL uses the space of deleted entries for new ones. It does not give it back to the disk by itself.
 

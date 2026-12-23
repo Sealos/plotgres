@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"net/http"
@@ -21,9 +22,12 @@ const (
 	Editor
 	// Administrator routes accept administrators only.
 	Administrator
+	// PublicLink routes are for visitors with a public link, which the handler checks. They
+	// never look at the session.
+	PublicLink
 )
 
-func (a Access) valid() bool { return a >= Public && a <= Administrator }
+func (a Access) valid() bool { return a >= Public && a <= PublicLink }
 
 // Route is the only way to expose a handler.
 type Route struct {
@@ -34,6 +38,16 @@ type Route struct {
 	Path    string
 	Access  Access
 	Handler http.Handler
+	// FormFromAnySite is for a form that a page of another site sends, which is refused
+	// everywhere else. The handler must change nothing, and trust nothing in it. The
+	// browser sends no cookies of Plotgres with it.
+	FormFromAnySite bool
+	// ErrorPage makes a page of HTML out of a refusal, for a route with FormFromAnySite: the
+	// browser shows whatever it answers. Without it, a refusal is JSON.
+	ErrorPage func(refused *APIError, requestID string) string
+	// MaxBody replaces the limit for the body of a Public route. The handler has to limit
+	// how many such bodies are read at once.
+	MaxBody int64
 }
 
 func (r Route) pattern() string { return strings.TrimSpace(r.Method + " " + r.Path) }
@@ -46,6 +60,10 @@ func (r Route) validate() error {
 		return fmt.Errorf("route %q does not declare an access policy", r.pattern())
 	case r.Handler == nil:
 		return fmt.Errorf("route %q has no handler", r.pattern())
+	case r.FormFromAnySite && (r.Access != Public || r.Method != http.MethodPost):
+		return fmt.Errorf("route %q takes a form from any site, so it must be public and POST", r.pattern())
+	case r.ErrorPage != nil && !r.FormFromAnySite:
+		return fmt.Errorf("route %q has a page for errors, but takes no form", r.pattern())
 	}
 	return nil
 }
@@ -69,15 +87,19 @@ func newMux(options Options, routes, fallbacks []Route) (*http.ServeMux, error) 
 	for _, route := range routes {
 		handler := route.Handler
 		if changesState(route.Method) {
-			handler = requireJSON(handler)
-			if route.Access == Public {
-				handler = withBodyLimit(maxPublicBodySize, handler)
+			mediaType := "application/json"
+			if route.FormFromAnySite {
+				mediaType = "application/x-www-form-urlencoded"
 			}
+			handler = requireType(mediaType, handler)
+		}
+		if route.Access == Public || route.Access == PublicLink {
+			handler = options.limitPublicBody(cmp.Or(route.MaxBody, maxPublicBodySize), handler)
 		}
 		mux.Handle(route.pattern(), options.authorize(route.Access, handler))
 	}
 	for _, route := range fallbacks {
-		mux.Handle(route.pattern(), options.authorize(route.Access, route.Handler))
+		mux.Handle(route.pattern(), options.authorize(route.Access, options.limitPublicBody(maxPublicBodySize, route.Handler)))
 	}
 	return mux, nil
 }
