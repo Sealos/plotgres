@@ -38,4 +38,4 @@ createServer((request, response) => {
     ...(file.includes(".worker-") ? { "Content-Security-Policy": workerPolicy } : {}),
   });
   createReadStream(file).pipe(response);
-}).listen(Number(process.env.DEMO_PORT ?? "8301"), "127.0.0.1");
+}).listen(Number(process.env.DEMO_PORT ?? "8091"), "127.0.0.1");

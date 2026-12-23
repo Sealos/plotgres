@@ -139,7 +139,7 @@ func (s *session) greet() error {
 
 func (s *session) run() error {
 	for {
-		batch, err := s.read()
+		batch, ends, err := s.read()
 		if err != nil {
 			return err
 		}
@@ -156,7 +156,7 @@ func (s *session) run() error {
 				}
 			}
 		}
-		if err := s.execute(batch, s.conn); err != nil {
+		if err := s.execute(batch, ends, s.conn); err != nil {
 			return err
 		}
 		if s.status == idle && !s.exclusive {
@@ -165,33 +165,34 @@ func (s *session) run() error {
 	}
 }
 
-// read returns messages up to one that PostgreSQL answers at once.
-func (s *session) read() ([]byte, error) {
-	var batch []byte
+// read returns messages up to one that PostgreSQL answers at once, and whether that
+// ends with ReadyForQuery.
+func (s *session) read() (batch []byte, ends bool, err error) {
 	for {
 		head, err := s.in.Peek(5)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		kind, size := head[0], 1+int(binary.BigEndian.Uint32(head[1:]))
 		start := len(batch)
 		batch = append(batch, make([]byte, size)...)
 		if _, err := io.ReadFull(s.in, batch[start:]); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		switch kind {
 		case 'X': // Terminate
-			return nil, io.EOF
+			return nil, false, io.EOF
 		case 'Q', 'S', 'H': // Query, Sync, Flush
-			return batch, nil
+			return batch, kind != 'H', nil
 		}
 	}
 }
 
 var errCanceled = errors.New("the query was cancelled")
 
-// execute gives a message to PGlite and passes the answer on while it arrives.
-func (s *session) execute(message []byte, to io.Writer) error {
+// execute gives messages to PGlite and passes the answer on while it arrives. ends is
+// whether PostgreSQL says at the end that it is ready for the next one.
+func (s *session) execute(message []byte, ends bool, to io.Writer) error {
 	// JavaScript waits for the callback, so it must not wait for the reader.
 	chunks := newQueue()
 	written := make(chan error, 1)
@@ -229,8 +230,13 @@ func (s *session) execute(message []byte, to io.Writer) error {
 		s.status = idle // Whatever was open is gone.
 		return fmt.Errorf("PGlite: %w", err)
 	}
-	if len(tail) == 6 && tail[0] == 'Z' { // ReadyForQuery is always the last message.
+	if len(tail) == 6 && string(tail[:5]) == "Z\x00\x00\x00\x05" { // ReadyForQuery is always the last message.
 		s.status = tail[5]
+	} else if ends {
+		// PGlite hides that it crashed, for example because its stack was full.
+		s.status = idle
+		s.host.Call("restart", s.index)
+		return errors.New("PGlite crashed")
 	}
 	return <-written
 }
@@ -241,7 +247,7 @@ func (s *session) own(sql string) error {
 	if err != nil {
 		return err
 	}
-	return s.execute(message, io.Discard)
+	return s.execute(message, true, io.Discard)
 }
 
 // pass lets the next connection work.

@@ -9,6 +9,11 @@ const scope = self as unknown as WorkerScope<ToDatabase, FromDatabase>;
 const storeAfter = 300;
 
 let database: PGlite;
+/**
+ * Nothing is stored before somebody asks for it the first time, when the example is
+ * complete. Otherwise leaving during the first start would leave half of it.
+ */
+let complete = false;
 /** Undefined if they are only in memory. */
 let kept: PatientFiles | undefined;
 let timer: ReturnType<typeof setTimeout>;
@@ -88,6 +93,7 @@ scope.onmessage = ({ data }) => {
       return;
     }
     if (data.type === "store") {
+      complete = true;
       if (kept !== undefined) {
         await store(kept);
       }
@@ -104,7 +110,7 @@ scope.onmessage = ({ data }) => {
       },
     });
     scope.postMessage({ type: "done" });
-    if (kept !== undefined) {
+    if (kept !== undefined && complete) {
       storeLater(kept);
     }
   };

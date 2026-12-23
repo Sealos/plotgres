@@ -148,7 +148,13 @@ async function start(persistent: boolean, timeZone: string) {
         throw error;
       }
     },
-    restart: (index) => { databases[index]?.restart(); },
+    restart: (index) => {
+      if (index === 0) {
+        scope.postMessage({ type: "failed", reason: "The database of Plotgres crashed." });
+      } else {
+        databases[index]?.restart();
+      }
+    },
   };
   const globals = globalThis as unknown as GoGlobals;
   globals.plotgresDemo = host;
@@ -188,7 +194,14 @@ scope.onmessage = ({ data }) => {
       running.set(
         id,
         send(method, path, headers, body, {
-          onHead: (status, received) => { scope.postMessage({ type: "head", id, status, headers: received }); },
+          onHead: (status, received) => {
+            const head = () => { scope.postMessage({ type: "head", id, status, headers: received }); };
+            if (status === 204 && changesSomething(method, path)) {
+              void metadata.stored().then(head); // The app does not wait for the end of such an answer.
+            } else {
+              head();
+            }
+          },
           onData: (bytes) => { scope.postMessage({ type: "data", id, bytes }, [bytes.buffer]); },
           onEnd: (error) => {
             running.delete(id);
