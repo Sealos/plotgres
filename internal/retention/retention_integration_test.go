@@ -187,14 +187,18 @@ func TestRunStartsAtOnceAndGoesOnAfterAFailure(t *testing.T) {
 		defer close(done)
 		j.Run(ctx)
 	}()
-	for deadline := time.Now().Add(20 * time.Second); left(t, db) != "0-4"; time.Sleep(10 * time.Millisecond) {
+	// The line comes after the deletion. Stopping between the two would leave it out.
+	for deadline := time.Now().Add(20 * time.Second); !strings.Contains(logs.String(), `"records":"things","deleted":90`); time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
-			t.Fatalf("left %s", left(t, db))
+			t.Fatalf("left %s, log = %s", left(t, db), logs.String())
 		}
 	}
 	stop()
 	<-done
-	if got := logs.String(); !strings.Contains(got, `"records":"nothing"`) || !strings.Contains(got, `"records":"things","deleted":90`) {
+	if got := left(t, db); got != "0-4" {
+		t.Errorf("left %s", got)
+	}
+	if got := logs.String(); !strings.Contains(got, `"records":"nothing"`) {
 		t.Errorf("log = %s", got)
 	}
 }

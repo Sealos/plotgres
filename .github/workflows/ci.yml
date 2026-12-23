@@ -55,7 +55,7 @@ jobs:
   integration:
     name: integration (PostgreSQL ${{ matrix.postgres }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 8
     strategy:
       fail-fast: false
       matrix:
@@ -101,7 +101,9 @@ jobs:
       - if: steps.changes.outputs.code == 'true'
         run: make oidc-up
       - if: steps.changes.outputs.code == 'true'
-        run: go test -race -count=1 -tags integration ./...
+        # Most tests wait, for PostgreSQL or for a time limit, so more of them than there
+        # are processors run at once in each package.
+        run: go test -race -count=1 -parallel 8 -tags integration ./...
 
   web:
     runs-on: ubuntu-24.04

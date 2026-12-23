@@ -64,6 +64,8 @@ func TestSchemaFailures(t *testing.T) {
 	a.await("a schema that takes longer than the limit of the role", func() bool {
 		return editor.send("GET", "/api/connections/"+impatient+"/schema", nil).status == http.StatusOK
 	})
+	// Every new session would begin with it, and the rest is not about it.
+	a.execData("ALTER ROLE " + a.reader + " RESET statement_timeout")
 
 	unreachable := a.connection("password", "wrong")
 	a.grant(unreachable, editor, access.Explore)
