@@ -1,8 +1,8 @@
 # Installation
 
-Plotgres is one container. It needs one PostgreSQL database, version 14 or later, where it keeps its own data: users, connections, questions and dashboards. Nothing else has to be installed.
+Plotgres is one container. It needs one PostgreSQL database, version 14 or later, where it keeps its own data: users, connections, questions, dashboards and the results of scheduled questions. Nothing else has to be installed.
 
-> **Plotgres is young**, and its security review has not happened yet. [Make backups](#back-up). The [roadmap](roadmap.md#what-is-missing) says what is missing.
+> **Plotgres is young.** The project reviewed its own code for security before version 0.2.0 and fixed what it found, but nobody outside has audited it. [Make backups](#back-up). The [roadmap](roadmap.md#what-is-missing) says what is missing.
 
 The image `latest` is the newest [release](https://github.com/Sealos/plotgres/releases). It does not change on your machine until you [update](#update). To stay on one version, write its number instead, for example `0.1.0`.
 
@@ -215,7 +215,7 @@ Keep the answer with the backup. It starts with `ghcr.io/sealos/plotgres@sha256:
 
 **2. [Make a backup](#back-up)**, and check that it is complete.
 
-**3. Update.** Read the [release notes](https://github.com/Sealos/plotgres/releases) first. If your image has a number or `@sha256:` instead of `latest`, write the new version there, or nothing is updated. With `docker run`, do so in both commands.
+**3. Update.** Read the [release notes](https://github.com/Sealos/plotgres/releases) first, and from 0.1.0 also [what changes](security.md#update-from-version-010). If your image has a number or `@sha256:` instead of `latest`, write the new version there, or nothing is updated. With `docker run`, do so in both commands.
 
 With Compose:
 

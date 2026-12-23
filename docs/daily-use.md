@@ -70,7 +70,7 @@ If a table or a column was renamed or removed, the question says which one is mi
 
 ## Parameters
 
-In SQL, write `{{name}}` where a value goes, without quotes. A field for it appears below the editor. **Parameters**, above the editor, sets its label, type and default. A new parameter is a text and optional.
+In SQL, write `{{name}}` where a value goes, without quotes. A field for it appears below the editor. **Parameters**, below the editor, sets its label, type and default. A new parameter is a text and optional.
 
 - **A parameter is a value.** It cannot be a table, a column or a part of a name. `orders_{{year}}` does not work.
 - **It does nothing inside quotes.** Write `now() - {{days}} * interval '1 day'`, not `interval '{{days}} days'`. To search in a text, write `name ILIKE '%' || {{word}} || '%'`.
@@ -167,7 +167,7 @@ Administrators see all schedules under **Activity**, with their runs and failure
 
 ## Alerts
 
-An alert runs a question at certain times, and tells people when its answer needs attention. Everyone who may open a saved question can make one: choose **Alerts** in its menu. All your alerts are under **Alerts** in the navigation.
+An alert runs a question at certain times, and tells people when its answer needs attention. Everyone who may open a saved question can make one: choose **Alerts** in its menu, or press the bell if you cannot change the question. All your alerts are under **Alerts** in the navigation.
 
 **Choose what to look for:**
 
@@ -196,7 +196,7 @@ Only you and administrators see your alerts. Administrators see all of them unde
 
 ## Export as CSV
 
-The button with the arrow runs the question again and saves the whole result, not only the rows on the screen. If the result on the screen was stored by a schedule, the file has exactly that one, unless it was cut at a limit. Everyone who may open a question may also export it.
+**Export as CSV**, above the result, runs the question again and saves the whole result, not only the rows on the screen. If the result on the screen was stored by a schedule, the file has exactly that one, unless it was cut at a limit. Everyone who may open a question may also export it.
 
 - **An export has its own limits**: 1,000,000 rows or 1,000 MB, unless [the server is set differently](configuration.md#all-settings). The time limit of the connection applies too.
 - **Look at the last row.** If it starts with `INCOMPLETE:`, the export reached a limit and rows are missing. If an export fails, you get an error, and normally no file.
@@ -205,7 +205,7 @@ The button with the arrow runs the question again and saves the whole result, no
 
 ## Query plans
 
-**Explain**, above the editor, shows how PostgreSQL answers a query. It explains the selected SQL, or everything.
+**Explain**, below the editor, shows how PostgreSQL answers a query. It explains the selected SQL, or everything.
 
 - **Explain** only estimates. The query does not run.
 - **Explain with ANALYZE** runs the query and measures each step. It takes as long as the query.
@@ -217,7 +217,7 @@ The plan is a table. Each step stands above the steps whose rows it uses. **Own 
 
 ## Your recent queries
 
-The button with the clock lists what you ran, newest first, with the result and the time of each query. Choose one to put its SQL back into the editor. It replaces what is there. From a question that is built, it opens as a new one.
+**Recent queries** lists what you ran, newest first, with the result and the time of each query. Choose one to put its SQL back into the editor. It replaces what is there. From a question that is built, it opens as a new one.
 
 - You see only your own queries. Those whose SQL you may not see any more are not in the list.
 - The history has the SQL, but neither the results nor the values of parameters.
