@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { use, useEffect, useState } from "react";
 
 import { withQuery } from "../activity/useFilters";
-import type { ConnectionSummary, HistoryEntry, QuestionKind } from "../api/types";
+import type { HistoryEntry, QuestionKind } from "../api/types";
+import { ConnectionsContext } from "../app/connections";
 import { PagedView } from "../app/PagedView";
 import { SearchField } from "../app/SearchField";
 import { type HistoryPage, RunFacts } from "../runs/history";
@@ -20,8 +21,6 @@ export interface PastQuery {
 interface HistoryDialogProps {
   open: boolean;
   onClose: () => void;
-  /** Those that somebody can choose from, to see only what ran there. */
-  connections: readonly ConnectionSummary[];
   /** Absent for people who may not write SQL, and so can only look. */
   onChoose: ((query: PastQuery) => void) | undefined;
   /** What choosing one does, if that is not what people expect. */
@@ -43,7 +42,8 @@ const pause = 300;
 const longest = 200;
 
 function History(props: Omit<HistoryDialogProps, "open" | "onClose">) {
-  const { connections } = props;
+  // Also those where this person may only look at tables now.
+  const connections = use(ConnectionsContext)?.data?.connections ?? [];
   const [text, setText] = useState("");
   const [asked, setAsked] = useState("");
   const [connection, setConnection] = useState("");

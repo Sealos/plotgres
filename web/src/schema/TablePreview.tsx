@@ -1,9 +1,10 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 
+import type { ResultSet } from "../results/resultSet";
 import { useRun } from "../runs/useRun";
 import { type CatalogTable, kindNames } from "../sql/catalog";
 import { Button, Dialog, EmptyState, LoadingState } from "../ui";
-import { type Execution, resultOf } from "../workspace/execution";
+import type { Execution } from "../workspace/execution";
 import { Answer } from "../workspace/QuestionWorkspace";
 import styles from "./TablePreview.module.css";
 
@@ -34,11 +35,10 @@ function Rows({ connectionId, schema, table: { name, kind } }: Previewed & { con
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(ask, []);
   const running = execution.state === "running" || execution.state === "idle";
-  const rowCount = resultOf(execution)?.rowCount;
   return (
     <div className={styles.preview}>
       <div className={styles.line}>
-        <p role="status">{execution.state === "succeeded" ? factsOf(kindNames[kind], schema, rowCount) : `From the ${kindNames[kind]} ${schema}.${name}.`}</p>
+        <p role="status">{execution.state === "succeeded" ? factsOf(kindNames[kind], schema, execution.result) : `From the ${kindNames[kind]} ${schema}.${name}.`}</p>
         <Button onClick={running ? cancel : ask}>{running ? "Cancel" : "Read again"}</Button>
       </div>
       <div className={styles.rows}>
@@ -59,8 +59,12 @@ function Rows({ connectionId, schema, table: { name, kind } }: Previewed & { con
   );
 }
 
-const factsOf = (kind: string, schema: string, rows = 0) =>
-  rows === 0 ? `This ${kind} in ${schema} has no rows that the connection can read.` : `${rows.toLocaleString("en")} ${rows === 1 ? "row" : "rows"} of this ${kind} in ${schema}, in no particular order.`;
+function factsOf(kind: string, schema: string, { rowCount: rows, truncated }: ResultSet): string {
+  if (rows === 0) {
+    return truncated ? `The first row of this ${kind} in ${schema} is larger than the connection allows.` : `This ${kind} in ${schema} has no rows that the connection can read.`;
+  }
+  return `${rows.toLocaleString("en")} ${rows === 1 ? "row" : "rows"} of this ${kind} in ${schema}, in no particular order.${truncated ? " The limits of the connection allow no more." : ""}`;
+}
 
 /** PostgreSQL calls it object_not_in_prerequisite_state. */
 const isUnfilled = (kind: CatalogTable["kind"], execution: Execution) =>

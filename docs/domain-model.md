@@ -111,7 +111,7 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `filter_mappings` | card_id, parameter_name, dashboard_id, filter_id |
 | `share_links` | token_hash, dashboard_id, card_id (null for the whole dashboard), created_by, expires_at |
 | `embed_origins` | origin, position. The sites that may show public links |
-| `executions` | user_id, share_link_id, connection_id, question_id, question_version (only of visitors), kind, sql (not of visitors), status, sqlstate, row_count, duration_ms, started_at, last_seen_at, cancel_requested_at, scheduled |
+| `executions` | user_id, share_link_id, connection_id, question_id, question_version (only of visitors), kind, sql (not of visitors), status, sqlstate, row_count, duration_ms, started_at, last_seen_at, cancel_requested_at, scheduled, private_to (the owner of a private question that was deleted) |
 | `schedules` | kind, owner_id, frequency (`interval`, `daily`, `weekly` or `monthly`), interval_minutes, time_of_day, weekdays, month_day, time_zone, next_run_at, due_at, losses, claimed_at, paused_at, paused_by_owner, suspended_at |
 | `schedule_runs` | schedule_id, owner_id, scheduled_for, status, claims, failures, started_at, ended_at, error |
 | `question_schedules` | schedule_id, question_id (one schedule each) |
@@ -210,7 +210,7 @@ Further rules:
 - Editing a question needs the level for its kind on both its current and its new connection. Any such editor may edit it, not only its author.
 - The schema browser and the query builder do not offer `pg_catalog`, `information_schema` or other system schemas, because `pg_stat_activity` would reveal other people's SQL to someone with only `explore`.
 - An error of PostgreSQL can quote the query, so someone who may not see the SQL of a question gets only a general message and the SQLSTATE.
-- History shows the SQL of an execution only if the user's current level allows it for that execution's `kind`: `explore` for builder runs, `sql` for SQL runs. The question's name is shown only with `view`. If the question is private to someone else now, neither is shown. The search in the own history finds only what is shown. Otherwise the entry shows just its time, duration and outcome.
+- History shows the SQL of an execution only if the user's current level allows it for that execution's `kind`: `explore` for builder runs, `sql` for SQL runs. The question's name is shown only with `view`. Otherwise the entry shows just its time, duration and outcome. If the question is private to someone else now, its name and its SQL are hidden, also after it was deleted for good. The search in the own history finds only what is shown.
 - Every request through a public link checks that public links are enabled, the link has not ended, its dashboard is neither private nor in the archive, and its creator is still an active editor or administrator. Turning the setting off therefore stops existing links.
 - A visitor has the role `viewer`, whoever made the link, and is never an administrator. A public link runs with its creator's current access, but never with more than `view`. If the creator loses access to a connection, its cards are left out. A link that has no question left to show does not work.
 - A request through a public link can set only the dashboard's filters. Every other parameter keeps its default.

@@ -164,9 +164,10 @@ func TestSQLOfPrivateQuestionsIsHiddenInTheHistory(t *testing.T) {
 	colleague.send("POST", "/api/questions/"+question+"/run", object{}).want(http.StatusOK)
 	path := "/api/connections/" + connection + "/run"
 	colleague.send("POST", path, object{"sql": "SELECT 1 AS margin", "question_id": question}).want(http.StatusOK)
+	colleague.send("POST", path, object{"sql": "EXPLAIN (FORMAT JSON, VERBOSE) SELECT 1 AS margin", "question_id": question}).want(http.StatusOK)
 	colleague.send("POST", path, object{"sql": "SELECT 2 AS margin", "question_id": question}).want(http.StatusOK)
 	colleague.send("POST", path, object{"sql": "SELECT 3 AS margin", "question_id": "x"}).want(http.StatusOK)
-	if got := colleague.recall("plan", ""); got != "SELECT 1 AS margin; SELECT 1 AS margin" {
+	if got := colleague.recall("plan", ""); got != "EXPLAIN (FORMAT JSON, VERBOSE) SELECT 1 AS margin; SELECT 1 AS margin; SELECT 1 AS margin" {
 		t.Errorf("the runs of the question are %s", got)
 	}
 
@@ -185,6 +186,17 @@ func TestSQLOfPrivateQuestionsIsHiddenInTheHistory(t *testing.T) {
 	owner.send("POST", "/api/questions/"+question+"/run", object{}).want(http.StatusOK)
 	if got := owner.recall("plan", ""); got != "SELECT 1 AS margin" {
 		t.Errorf("the owner finds %s", got)
+	}
+	// Also once it is deleted for good.
+	owner.destroy("question", question)
+	if got := colleague.recall("margin", ""); got != "SELECT 1 AS margin -- mine; SELECT 2 AS margin; SELECT 3 AS margin" {
+		t.Errorf("after the deletion the colleague finds %s", got)
+	}
+	if got := colleague.recall("", connection); strings.Contains(got, "SELECT 1 AS margin;") || strings.Contains(got, "EXPLAIN") {
+		t.Errorf("after the deletion the list has %s", got)
+	}
+	if got := owner.recall("margin", ""); got != "SELECT 1 AS margin" {
+		t.Errorf("after the deletion the owner finds %s", got)
 	}
 }
 

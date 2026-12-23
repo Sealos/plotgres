@@ -1,7 +1,6 @@
 package runs
 
 import (
-	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -179,7 +178,7 @@ func (h *history) start(ctx context.Context, id string, user server.User, j job)
 	h.running[id] = true
 	h.mu.Unlock()
 	var link *string
-	sql, version, question := &j.sql, (*int)(nil), cmp.Or(j.questionID, j.recordedAs)
+	sql, version := &j.sql, (*int)(nil)
 	if user.Link != nil {
 		// The question has the SQL. Visitors can run it very often, and it can be long.
 		link, sql, version = &user.Link.ID, nil, &j.version
@@ -187,8 +186,8 @@ func (h *history) start(ctx context.Context, id string, user server.User, j job)
 	err := store.InTx(ctx, h.db, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `
 			INSERT INTO plotgres.executions (id, user_id, connection_id, question_id, question_version, kind, sql, scheduled, share_link_id)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-			id, user.ID, j.connectionID, question, version, j.kind, sql, j.scheduled, link)
+			VALUES ($1, $2, $3, coalesce($4, (SELECT id FROM plotgres.questions WHERE id = $10)), $5, $6, $7, $8, $9)`,
+			id, user.ID, j.connectionID, j.questionID, version, j.kind, sql, j.scheduled, link, j.recordedAs)
 		if err != nil || !j.export {
 			return err
 		}
@@ -608,7 +607,7 @@ func (s *Service) each(ctx context.Context, user server.User, sql, condition, or
 	}
 	rows, err := s.db.Query(ctx, `
 		SELECT e.id, u.id, u.name, e.status, e.sqlstate, e.started_at, e.duration_ms, e.row_count, e.kind, `+sql+`,
-			c.id, c.name, q.id, q.name, q.archived_at IS NOT NULL, q.connection_id, `+library.FolderOf("q")+`, `+library.OwnerOf("q")+`::text, e.scheduled, e.share_link_id IS NOT NULL, e.question_version
+			c.id, c.name, q.id, q.name, q.archived_at IS NOT NULL, q.connection_id, `+library.FolderOf("q")+`, `+library.OwnerOf("q")+`::text, e.scheduled, e.share_link_id IS NOT NULL, e.question_version, e.private_to::text
 		FROM plotgres.executions e
 		JOIN plotgres.users u ON u.id = e.user_id
 		LEFT JOIN plotgres.connections c ON c.id = e.connection_id
@@ -643,11 +642,11 @@ func scanEntry(row pgx.Row, user server.User, levels access.Levels) (entry, erro
 		rowCount                                                           *int64
 		connectionID, connectionName, questionID, questionName, questionOn *string
 		questionFolder                                                     string
-		questionOwner                                                      *string
+		questionOwner, privateTo                                           *string
 		questionArchived                                                   bool
 	)
 	err := row.Scan(&e.ID, &e.User.ID, &e.User.Name, &e.Status, &e.SQLState, &e.StartedAt, &e.DurationMS, &rowCount, &kind, &sql,
-		&connectionID, &connectionName, &questionID, &questionName, &questionArchived, &questionOn, &questionFolder, &questionOwner, &e.Scheduled, &e.Public, &version)
+		&connectionID, &connectionName, &questionID, &questionName, &questionArchived, &questionOn, &questionFolder, &questionOwner, &e.Scheduled, &e.Public, &version, &privateTo)
 	if err != nil {
 		return entry{}, err
 	}
@@ -667,6 +666,9 @@ func scanEntry(row pgx.Row, user server.User, levels access.Levels) (entry, erro
 	// The question can have moved to another connection since, or to a personal folder. If it is private to
 	// someone else now, so is what it asks. mayFind has the same rules for the search.
 	maySeeQuestion := questionID == nil || library.MaySee(user, questionFolder, *questionOwner)
+	if privateTo != nil { // It was private when it was deleted.
+		maySeeQuestion = library.MaySee(user, library.Personal, *privateTo)
+	}
 	if questionID != nil && maySeeQuestion && !questionArchived && level.Allows(access.View) && levels.Of(*questionOn).Allows(access.View) {
 		e.Question, e.QuestionVersion = &questions.Named{ID: *questionID, Name: *questionName}, version
 	}

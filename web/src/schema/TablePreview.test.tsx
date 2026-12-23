@@ -62,6 +62,16 @@ it("stops the query when it is closed or cancelled", async () => {
   expect(await screen.findByText("This table in My data has no rows that the connection can read.")).toBeDefined();
 });
 
+it("does not call a table empty whose rows are too large", async () => {
+  answer = () => ndjson([columnsLine(["n", "bytea"]), { row_count: 0, duration_ms: 1, truncated: true, truncation_reason: "row_too_large" }]);
+  const { unmount } = open(table("table"));
+  expect(await screen.findByText("The first row of this table in My data is larger than the connection allows.")).toBeDefined();
+  unmount();
+  answer = () => ndjson([columnsLine(["n", "integer"]), ["1"], { ...lastLine, truncated: true }]);
+  open(table("table"));
+  expect(await screen.findByText(/^1 row of this table .* The limits of the connection allow no more\.$/)).toBeDefined();
+});
+
 it("explains a materialized view that was never filled, and no other failure", async () => {
   answer = () => ndjson([failure("55000")]);
   const { unmount } = open(table("materialized_view"));

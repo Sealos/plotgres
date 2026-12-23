@@ -199,7 +199,6 @@ export function SqlQuestion(props: QuestionEditorProps) {
       <HistoryDialog
         open={dialog === "history"}
         onClose={() => { setDialog(undefined); }}
-        connections={connections}
         onChoose={({ sql, kind, connectionId: ranOn }) => {
           setDialog(undefined);
           const known = connections.some(({ id }) => id === ranOn);

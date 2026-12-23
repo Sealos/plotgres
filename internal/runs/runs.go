@@ -10,6 +10,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync"
 
@@ -95,11 +96,11 @@ type job struct {
 	version      int // of the question
 	// recordedAs is the saved question that somebody ran from its editor, if it asks exactly this. Only
 	// the history needs it: the text that was sent is what runs.
-	recordedAs *string
-	dashboardID  string
-	name         string // of the exported file
-	kind         questions.Kind
-	sql          string
+	recordedAs  *string
+	dashboardID string
+	name        string // of the exported file
+	kind        questions.Kind
+	sql         string
 	// showSQL is whether the user may see the SQL, and so errors that quote it. When the
 	// execution starts, it becomes what is true then.
 	showSQL bool
@@ -179,9 +180,14 @@ func (s *Service) adHoc(w http.ResponseWriter, r *http.Request) (j job, ok bool,
 	if j.statements, err = template.Bind(in.Parameters, in.Values); err != nil {
 		return job{}, false, err
 	}
-	err = s.recordAs(r, &j, in.QuestionID, func(q questions.Question) bool { return q.SQL != nil && *q.SQL == in.SQL })
+	err = s.recordAs(r, &j, in.QuestionID, func(q questions.Question) bool { return q.SQL != nil && *q.SQL == withoutExplain(in.SQL) })
 	return j, err == nil, err
 }
+
+var explainPrefix = regexp.MustCompile(`^EXPLAIN \([A-Z, ]+\) `)
+
+// withoutExplain is what the web app asks the plan of, see web/src/questions/explain.ts.
+func withoutExplain(sql string) string { return explainPrefix.ReplaceAllString(sql, "") }
 
 // recordAs names the saved question in the history, if the user may see it and it asks the same as the job.
 // Otherwise the query is one that belongs to no question, and nothing says why.
@@ -230,7 +236,9 @@ func (s *Service) adHocBuilder(w http.ResponseWriter, r *http.Request) (job, boo
 	if err != nil {
 		return job{}, false, err
 	}
-	err = s.recordAs(r, &j, in.QuestionID, func(q questions.Question) bool { return q.Definition != nil && sameDefinition(*q.Definition, *in.Definition) })
+	err = s.recordAs(r, &j, in.QuestionID, func(q questions.Question) bool {
+		return q.Definition != nil && sameDefinition(*q.Definition, *in.Definition)
+	})
 	return j, err == nil, err
 }
 

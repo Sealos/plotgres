@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import type { HistoryEntry } from "../api/types";
+import { ConnectionsContext } from "../app/connections";
 import { SessionContext } from "../session/session";
 import { testSession } from "../test/api";
 import { ToastProvider } from "../ui";
@@ -33,10 +34,11 @@ afterEach(() => {
 const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(400); });
 const type = (text: string) => { fireEvent.change(screen.getByRole("searchbox", { name: "Search SQL and questions" }), { target: { value: text } }); };
 
-async function open(props: Partial<Parameters<typeof HistoryDialog>[0]> = {}) {
+async function open(items = connections) {
+  const resource = { data: { connections: items }, error: undefined, loading: false, reload: vi.fn(), replace: vi.fn(), fail: vi.fn() };
   render(
     <ToastProvider>
-      <SessionContext value={testSession()}><HistoryDialog open connections={connections} onClose={vi.fn()} onChoose={vi.fn()} {...props} /></SessionContext>
+      <SessionContext value={testSession()}><ConnectionsContext value={resource}><HistoryDialog open onClose={vi.fn()} onChoose={vi.fn()} /></ConnectionsContext></SessionContext>
     </ToastProvider>,
   );
   await settle();
@@ -74,6 +76,6 @@ it("shows what ran on one connection, and says if there is nothing", async () =>
 });
 
 it("offers no choice of a connection if there is only one", async () => {
-  await open({ connections: connections.slice(0, 1) });
+  await open(connections.slice(0, 1));
   expect(screen.queryByLabelText("Connection")).toBeNull();
 });

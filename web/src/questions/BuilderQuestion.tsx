@@ -355,7 +355,6 @@ export function BuilderQuestion(props: QuestionEditorProps) {
       <HistoryDialog
         open={dialog === "history"}
         onClose={() => { setDialog(undefined); }}
-        connections={connections}
         onChoose={
           connections.some(({ access }) => canEdit("sql", access))
             ? ({ sql, kind, connectionId: ranOn, questionId }) => {
