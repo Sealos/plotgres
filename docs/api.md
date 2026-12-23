@@ -18,6 +18,7 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `GET /api/users/{id}/connections` | administrator | |
 | `GET /api/sign-in`, `POST /api/sign-in/{provider}`, `POST /api/sign-in/{provider}/complete` | nobody needs to be signed in | |
 | `GET /api/account/identities`, `POST /api/account/identities/{provider}`, `DELETE /api/account/identities/{id}` | any, for their own | |
+| `GET`, `POST /api/groups`, `PUT`, `DELETE /api/groups/{id}`, `PUT /api/group-settings` | administrator | |
 | `GET /api/sign-in/settings` | administrator | |
 | `GET /api/users/{id}/identities`, `DELETE /api/users/{id}/identities/{identity_id}` | administrator | |
 | `GET /api/connections`, `GET /api/connections/{id}` | any | `view` |
@@ -110,6 +111,19 @@ For `saml`, the third step is different. The provider lets the browser send a fo
 - `has_identity` of a user says whether they can sign in through a provider with the current settings, and `connected_providers` names all that are connected. `connect_by_email` says whether their email can connect the next sign-in. It becomes false with the first connection, a disconnection, a deactivation and an activation. `PATCH /api/users/{id}` with `allow_email`, the email of the user, makes it true. It is 409 `email_changed` if the user has another email, and 409 `user_inactive` if they are deactivated and not activated by the same request. `can_allow_email` says whether that would do anything.
 - `GET /api/sign-in/settings` has a `problem` for a provider with which nobody can sign in at the moment, such as one with SAML whose metadata has expired.
 - While passwords are turned off, every route about them answers 403 `password_sign_in_off`, and `POST /api/users` answers without a `password_link`.
+
+### Groups
+
+[Groups](sign-in.md#groups) at a provider give a role and access. These routes are for administrators.
+
+- `GET /api/groups` answers with `providers`, those whose groups are read, and `groups`. Each of these has `id`, `provider`, `group` (its name), `role` or null, `role_from_environment`, `members` (how many people were in it at their last sign-in) and `access`, a list of `connection_id`, `name` and `access`. `session_hours` is null without a limit. `unread` are people whose groups could not be read at their last sign-in, and `kept` those who are administrator only because nobody else could sign in as one.
+- `POST /api/groups` takes `{"provider", "group", "role", "access": [{"connection_id", "access"}]}`, with a `role`, `access`, or both. It is 409 `group_taken` if the group is there already, and 422 `administrators_not_allowed` for the role administrator without the setting of the server.
+- `PUT /api/groups/{id}` replaces `role` and `access`, and `DELETE` removes the group. Both apply at once to its members. They are 409 `role_from_environment` for a role that the server was started with, and 409 `last_administrator` if nobody could administer Plotgres afterwards.
+- `PUT /api/group-settings` takes `{"session_hours"}`, from 1 to 720, or null.
+- A user has `role_groups`, the groups that give their role, `role_by_hand`, the role that an administrator gave while something else decides, `role_held`, why a role stays although no group gives it any more, and `group_account`, which is `active` or `ended` for someone with an account only because of a group. Changing the `role` is 409 `role_from_group` while a group decides.
+- An identity has `groups_read_at`, `group_count` and `groups_problem`: `unreadable`, `too_many`, `not_sent` or `not_answered`.
+- `GET /api/users/{id}/connections` has `groups` for each connection, and `GET /api/connections/{id}/grants` has `groups` and `members`. They are apart from the grants.
+- A sign-in is 403 `no_group` for someone whose account ended with their last group.
 
 ## Email
 

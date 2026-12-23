@@ -231,6 +231,13 @@ curl -b cookies localhost:8080/api/account
 - Names of providers are only shown. Look for a provider by its ID or its issuer.
 - The tests use two providers. A real one, [Dex](https://dexidp.io), runs in a container, configured by `e2e/openid/dex.yaml`, for the integration and end-to-end tests. For what no real one does, such as wrong tokens and the claims of Google and Microsoft, `internal/openid` has a server that signs whatever a test wants.
 
+[ADR 24](adr/0024-groups-of-providers.md) has the reasons for groups.
+
+- `auth.Person.Groups` is nil if groups are not read. If they are not known, set `Problem`, and never give a part of them. No names at all means that the person is in no group.
+- `internal/auth/groups.go` stores who is in which group, and `roles.go` decides the role. Whatever ends a group or an identity calls `settleRoles` in the same transaction, after `lockAdministrators`. `users.role` is always the role that applies, so nothing else has to know about groups.
+- `internal/access` adds what groups give to each level. Nothing else may read `connection_grants` to decide something.
+- Dex sends groups for `greta@example.org`, with the scope `groups`. For Microsoft Graph and for wrong claims, the server in `internal/openid` answers what a test wants.
+
 [ADR 20](adr/0020-saml.md) has the reasons for SAML.
 
 - `inspect` in `internal/saml/document.go` refuses what no plain answer has, before the library sees it. If a real provider needs more, allow exactly that, and add the document to the tests.

@@ -21,6 +21,8 @@ function openAt(path: string, routesOfServer: Record<string, Handler>, role = "a
     "GET /api/email": () => Response.json({ settings }),
     "GET /api/slack": () => Response.json({ settings: null }),
     "GET /api/sign-in/settings": () => Response.json({ password: true, providers: [] }),
+    "GET /api/groups": () => Response.json({ providers: [], groups: [], session_hours: null, unread: [], kept: [] }),
+    "GET /api/connections": () => Response.json({ connections: [{ id: "c1", name: "Shop", access: "sql" }, { id: "c2", name: "Stock", access: "sql" }] }),
     "GET /api/deliveries": () => Response.json({ deliveries: [], next_before: null }),
     ...routesOfServer,
   });

@@ -30,3 +30,13 @@
 .choice {
   margin-top: var(--space-3);
 }
+
+.aside {
+  display: block;
+  color: var(--color-text-muted);
+}
+
+.problem {
+  display: block;
+  color: var(--color-danger);
+}

@@ -1,10 +1,12 @@
 import { useState } from "react";
+import { Link } from "react-router";
 
-import type { AccessLevel, ConnectionDetails, Grant, UserAccount } from "../api/types";
+import type { AccessLevel, ConnectionDetails, Grants, UserAccount } from "../api/types";
 import { useResource } from "../api/useResource";
 import { ResourceView } from "../app/ResourceView";
 import { roleNames } from "../shell/navigation";
 import { Button, EmptyState, FormFields, ListTable, Select, textOf } from "../ui";
+import { useProviderName } from "../users/groups";
 import { accessNames, levelsFor } from "./access";
 import styles from "./AccessEditor.module.css";
 import { LevelField } from "./LevelField";
@@ -12,8 +14,9 @@ import { useGrantChange } from "./useGrantChange";
 
 /** Who may do what with a connection, beside its default. */
 export function AccessEditor({ connection }: { connection: ConnectionDetails }) {
-  const grants = useResource<{ grants: readonly Grant[] }>(`/api/connections/${connection.id}/grants`);
+  const grants = useResource<Grants>(`/api/connections/${connection.id}/grants`);
   const users = useResource<{ users: readonly UserAccount[] }>("/api/users");
+  const providerName = useProviderName();
   const [chosen, setChosen] = useState("");
   const { pending, region, change: changeGrant } = useGrantChange(grants.reload);
 
@@ -34,7 +37,7 @@ export function AccessEditor({ connection }: { connection: ConnectionDetails }) 
         here. Viewers never get more than View, and administrators can always do everything.
       </p>
       <ResourceView resource={grants} loading="Loading the access" failed="The access could not be loaded">
-        {({ grants: items }) => {
+        {({ grants: items, groups = [], members = [] }) => {
           const candidates = (users.data?.users ?? []).filter(
             ({ id, role, active }) => active && role !== "administrator" && !items.some((grant) => grant.user_id === id),
           );
@@ -74,7 +77,7 @@ export function AccessEditor({ connection }: { connection: ConnectionDetails }) 
                 </form>
               )}
               {items.length === 0 ? (
-                <EmptyState title="No exceptions">Everyone has the default access.</EmptyState>
+                <EmptyState title="No exceptions">{groups.length === 0 ? "Everyone has the default access." : "Nobody has an access of their own. The groups below give some."}</EmptyState>
               ) : (
                 <ListTable
                   label="Users with their own access"
@@ -110,6 +113,33 @@ export function AccessEditor({ connection }: { connection: ConnectionDetails }) 
                     },
                   ]}
                 />
+              )}
+              {groups.length > 0 && (
+                <>
+                  <h2>Through groups</h2>
+                  <p>Groups at a sign-in provider give at least this access, beside what is above. The highest counts. <Link to="/settings#groups">Change what groups give</Link></p>
+                  <ListTable
+                    label="Groups with access"
+                    items={groups}
+                    keyOf={({ id }) => id}
+                    columns={[
+                      { header: "Group", cell: ({ group, provider }) => <>{group} <span className={styles.email}>{providerName(provider)}</span></> },
+                      { header: "Access", cell: ({ access }) => accessNames[access] },
+                    ]}
+                  />
+                  {members.length > 0 && (
+                    <ListTable
+                      label="People in these groups"
+                      items={members}
+                      keyOf={({ id, user_id, provider }) => `${id} ${user_id} ${provider}`}
+                      columns={[
+                        { header: "User", cell: ({ user_id, name, email }) => <><Link to={`/users/${user_id}/access`}>{name}</Link> <span className={styles.email}>{email}</span></> },
+                        { header: "Role", cell: ({ role }) => roleNames[role], wideOnly: true },
+                        { header: "Because of", cell: ({ group, access }) => `${group}: ${accessNames[access]}` },
+                      ]}
+                    />
+                  )}
+                </>
               )}
             </>
           );

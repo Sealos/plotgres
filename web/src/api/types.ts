@@ -31,7 +31,30 @@ export interface UserAccount extends Account {
   connect_by_email: boolean;
   /** Whether allowing that would do anything. */
   can_allow_email: boolean;
+  /** The groups that give the role. Servers before 0.3 have none of these four. */
+  role_groups?: readonly ProviderGroup[];
+  /** The role that was given by hand, while something else decides. null if it is the one that they have. */
+  role_by_hand?: Role | null;
+  /** Why the role stays although no group gives it any more: `last_administrator`, or the provider that has to confirm it. */
+  role_held?: string | null;
+  /** Set if they have an account only because of a group: active, or ended when they left the last one. */
+  group_account?: "active" | "ended" | null;
 }
+
+/** A group at a sign-in provider. Its name is text of the provider. */
+export interface ProviderGroup {
+  /** The identifier of the provider, such as oidc. */
+  provider: string;
+  group: string;
+}
+
+/** What such a group gives on a connection. */
+export interface GroupGrant extends ProviderGroup {
+  id: string;
+  access: AccessLevel;
+}
+
+export type GroupProblem = "unreadable" | "too_many" | "not_sent" | "not_answered";
 
 export interface SignInProvider {
   /** oidc, google or microsoft. */
@@ -53,6 +76,11 @@ export interface Identity {
   issuer: string;
   created_at: string;
   last_used_at: string | null;
+  /** When the provider last said in which groups they are, and how many it named. null if it never did. */
+  groups_read_at?: string | null;
+  group_count?: number | null;
+  /** Why they could not be read at the last sign-in. */
+  groups_problem?: string | null;
 }
 
 export interface OwnSignIn extends SignInMethods {
@@ -128,6 +156,8 @@ export interface UserConnection extends Named {
   default_access: AccessLevel;
   /** null if the default applies. */
   grant: AccessLevel | null;
+  /** Those of the user at sign-in providers that give something here. */
+  groups?: readonly GroupGrant[];
   access: AccessLevel;
 }
 
@@ -210,6 +240,14 @@ export interface Grant {
   email: string;
   role: Role;
   access: AccessLevel;
+}
+
+/** Who may use a connection beside its default: by hand, and through groups at sign-in providers. */
+export interface Grants {
+  grants: readonly Grant[];
+  groups?: readonly GroupGrant[];
+  /** One for each person and group. */
+  members?: readonly (Grant & ProviderGroup & { id: string })[];
 }
 
 export interface Parameter {

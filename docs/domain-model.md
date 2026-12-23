@@ -10,10 +10,11 @@ This document defines Plotgres vocabulary, metadata schema and permission rules.
 | **Password link** | A secret URL with which a user chooses a password. It works once and expires. An administrator hands it over, or Plotgres sends it. |
 | **Provider** | A service outside of Plotgres that confirms who someone is, such as Google. |
 | **Identity** | What a provider calls a user: its issuer and a subject. With it, the user signs in without a password. |
+| **Group** | A group at a provider. Administrators, or the settings of the server, say what it gives: a role, and access levels on connections. |
 | **Delivery** | A message to a person or to a channel of Slack, which is sent in the background. It has an **owner**: the person who gets it, or whose work it reports. |
 | **Connection** | A PostgreSQL database Plotgres can query, with its credentials and limits. |
 | **Access level** | What a user may do with a connection: `none`, `view`, `explore` or `sql`. Each level includes the previous ones. |
-| **Grant** | An access level given to one user on one connection. Overrides the connection's default level. |
+| **Grant** | An access level given to one user on one connection, by an administrator. Overrides the connection's default level. What a group gives is no grant. |
 | **Question** | A saved query on one connection, plus one visualization. Written in SQL or built visually. |
 | **Parameter** | A typed, named input of a question. |
 | **Visualization** | How a question's result is drawn. |
@@ -47,6 +48,8 @@ erDiagram
     USER ||--o{ SESSION : has
     USER ||--o| PASSWORD_LINK : "chooses a password with"
     USER ||--o{ IDENTITY : "signs in with"
+    IDENTITY }o--o{ GROUP : "is in"
+    GROUP }o--o{ CONNECTION : "gives access to"
     USER ||--o{ PASSWORD_RESET_LINK : "asks for"
     USER ||--o{ DELIVERY : "is told by"
     USER ||--o{ GRANT : receives
@@ -78,7 +81,7 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 
 | Table | Main columns |
 |---|---|
-| `users` | email (unique, case-insensitive), name, password_hash (null until one is chosen), role, active, connect_by_email, last_sign_in_at |
+| `users` | email (unique, case-insensitive), name, password_hash (null until one is chosen), role, role_by_hand (the one that an administrator gave, while a group decides), role_held (why the role stays although no group gives it any more), group_account (`active` or `ended`, for accounts that exist only because of a group), active, connect_by_email, last_sign_in_at |
 | `sessions` | token_hash, user_id, expires_at, last_seen_at |
 | `password_links` | user_id (one link each), token_hash, expires_at |
 | `password_reset_links` | the same, for links that someone asked for at the sign-in. A user can have several |
@@ -86,7 +89,10 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `slack_workspace` | method, ciphertext, key_id, updated_at. At most one row |
 | `slack_channels` | channel, position, is_default |
 | `deliveries` | channel, kind, user_id, subject_id, recipient, status, attempts, sending, next_attempt_at, expires_at, finished_at, error |
-| `user_identities` | user_id, issuer, subject (unique together), domain, last_used_at. One for each user and issuer |
+| `user_identities` | user_id, issuer, subject (unique together), domain, last_used_at, groups_read_at, group_count, groups_problem. One for each user and issuer |
+| `group_mappings` | provider, group_name (unique together), role (or null), role_from_environment |
+| `group_mapping_access` | mapping_id, connection_id, access (never `none`) |
+| `identity_groups` | identity_id, mapping_id. Which mapped groups a person was in at their last sign-in. Others are not stored |
 | `saml_answers` | id of a request to a provider with SAML, used_at. Kept for a day, so that no answer works twice |
 | `saml_provider` | metadata_url, issuer: what the provider with SAML was called last. At most one row |
 | `connections` | name, host, port, database, username, password_ciphertext, key_id, tls_mode, ca_certificate, max_connections, statement_timeout_seconds, row_limit, byte_limit_megabytes, time_zone, default_access, expose_user_identity, allow_server_programs, forbid_stored_results, forbid_public_links, source_version |
@@ -128,7 +134,7 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `report_contents` | run_id, position, connection_id, question_id (not a foreign key), only_name, created_at, data (encrypted). Only until the last message is sent |
 | `audit_events` | occurred_at, action, actor_id, actor_name, target_kind, target_id, target_name, connection_id, connection_name, ip_address |
 | `audit_event_changes` | event_id, position, field, old_value, new_value |
-| `instance_settings` | one row: public_links_enabled, setup_token_hash |
+| `instance_settings` | one row: public_links_enabled, setup_token_hash, group_session_hours |
 
 Rules that the schema alone does not express:
 
@@ -136,6 +142,7 @@ Rules that the schema alone does not express:
 - A `jsonb` path yields text, so `json_type` records the type to cast it to before filtering or aggregating.
 - A definition names tables and columns. Their OIDs would be others after the database is restored from a dump. If one is gone, the question says which, and an editor can repair it.
 - Window functions need no extra columns: they are ordered by the question's time bucket and partitioned by its other groups.
+- `role` of a user is always the one that applies. `role_by_hand` keeps the other one while something else decides. See [ADR 24](adr/0024-groups-of-providers.md).
 - An execution with a `share_link_id` was run by a visitor, with the access of `user_id`, who made the link. The link can be gone by now. It has the version of the question in place of the SQL.
 - A public link that ended is deleted a week later, and one that is withdrawn at once. It is also deleted with its card, its maker and its dashboard, if that is deleted for good. While the dashboard is private or in the archive, the link only stops.
 - Parameter values are not stored in `executions`, because they may be personal data.
@@ -161,7 +168,7 @@ Rules that the schema alone does not express:
 
 ## Permissions
 
-The effective access level of a user on a connection is the grant if there is one, otherwise the connection's default, then capped by role:
+The effective access level of a user on a connection is the grant if there is one, otherwise the connection's default. If a group of theirs gives more, it is that. Then it is capped by role:
 
 | Role | Highest access level | Manages instance |
 |---|---|---|
@@ -202,10 +209,12 @@ The effective access level of a user on a connection is the grant if there is on
 | Create a public link | if the dashboard is not private, editor with `view` on every connection of what it shows, when public links are enabled |
 | See whether a dashboard has a public link that works | editor |
 | List and withdraw public links | the link's creator, or an administrator |
-| Manage connections, users, grants and settings; see all history, schedules and audit events; change the owner of a schedule, an alert or a report, pause it and start it again; delete an alert or a report; cancel anyone's query | administrator |
+| Manage connections, users, grants, groups and settings; see all history, schedules and audit events; change the owner of a schedule, an alert or a report, pause it and start it again; delete an alert or a report; cancel anyone's query | administrator |
 
 Further rules:
 
+- A role that a group gives cannot be changed by hand while it does. A group can give the role administrator only if the operator allows it.
+- A sign-in never takes the role from the last administrator who can sign in.
 - Resources a user cannot access answer `404`, the same as missing ones. `403` is used only when the user can see a resource but not perform the operation.
 - Editing a question needs the level for its kind on both its current and its new connection. Any such editor may edit it, not only its author.
 - The schema browser and the query builder do not offer `pg_catalog`, `information_schema` or other system schemas, because `pg_stat_activity` would reveal other people's SQL to someone with only `explore`.

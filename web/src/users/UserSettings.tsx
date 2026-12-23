@@ -13,9 +13,10 @@ import { useSession } from "../session/session";
 import { useSignInMethods } from "../session/useSignInMethods";
 import { useCanEmail } from "../settings/email";
 import { LastMessage } from "../settings/LastMessage";
-import type { Role } from "../shell/navigation";
+import { type Role, roleNames } from "../shell/navigation";
 import { Button, Checkbox, ConfirmDialog, Form, type FormErrors, requireFields, Select, TextField, useToast } from "../ui";
 import { Identities } from "./Identities";
+import { describeGroup, useProviderName } from "./groups";
 import { type NewPasswordLink, PasswordLinkDialog } from "./PasswordLinkDialog";
 import { roleOptions, UserStatus, userErrorFields } from "./users";
 import styles from "./users.module.css";
@@ -62,6 +63,9 @@ function DetailsForm({ user, own, onChanged, onRefused }: UserSettingsProps & { 
   const [shown, setShown] = useState(() => detailsOf(user));
   const [values, setValues] = useState(shown);
   const passwords = useSignInMethods().methods?.password !== false;
+  const providerName = useProviderName();
+  // A group decides, unless its role is only held: see docs/sign-in.md.
+  const fromGroup = (user.role_by_hand ?? null) !== null && (user.role_held ?? null) === null;
   const { dialog } = useUnsavedChanges(detailFields.some((field) => values[field] !== shown[field]));
 
   async function save() {
@@ -107,16 +111,29 @@ function DetailsForm({ user, own, onChanged, onRefused }: UserSettingsProps & { 
         <Select
           name="role"
           label="Role"
-          value={values.role}
+          value={fromGroup ? user.role : values.role}
+          disabled={fromGroup}
           onChange={({ target }) => { setValues({ ...values, role: target.value as Role }); }}
           options={roleOptions}
-          hint={own ? "If you give up your role, you cannot come back to this page." : "Applies at once, also where they are signed in."}
+          hint={fromGroup || user.role_held ? <WhyRole user={user} providerName={providerName} /> : own ? "If you give up your role, you cannot come back to this page." : "Applies at once, also where they are signed in."}
         />
         <div><Button type="submit" variant="primary" pending={pending}>Save</Button></div>
       </Form>
       {dialog}
     </>
   );
+}
+
+/** Why the role is another one than was given by hand. */
+function WhyRole({ user: { role_by_hand: byHand, role_held: held, role_groups: groups = [] }, providerName }: { user: UserAccount; providerName: (id: string) => string }) {
+  const before = byHand ? ` The role by hand is ${roleNames[byHand]}.` : "";
+  if (held === "last_administrator") {
+    return `No group makes them administrator any more. The role stays, because nobody else can sign in as one, and ends when they sign in after someone else can.${before}`;
+  }
+  if (held) {
+    return `A group at ${providerName(held)} gave this role, and has not been confirmed since. It stays until they sign in there again, or you choose one.${before}`;
+  }
+  return `It comes from the group ${groups.map((group) => describeGroup(group, providerName)).join(", ")}, so it cannot be changed here. It ends when they sign in and are not in the group any more.${before}`;
 }
 
 type Action = "link" | "invite" | "sessions" | "deactivate" | "connect";
@@ -290,6 +307,8 @@ function SignInSection({ user, onChanged, onOutdated, onRefused }: UserSettingsP
             : hasPassword
             ? "This user can sign in."
             : "This user has not chosen a password yet. A link works for 24 hours, and until you change the email or the role. If it is lost or does not work, make a new one."
+          : user.group_account === "ended"
+          ? "This user had an account only because of a group at a sign-in provider, and is in none any more. If they come back to one, they can sign in again. To prevent that, choose Deactivate."
           : "This user cannot sign in. What they made is still there."}{" "}
         {lastSignIn === null ? "No sign-in is recorded. Sign-ins from before Plotgres was updated can be missing." : <>Last sign-in: <TimeAgo time={lastSignIn} />.</>}
       </p>
@@ -304,12 +323,15 @@ function SignInSection({ user, onChanged, onOutdated, onRefused }: UserSettingsP
             <Button variant="danger" onClick={ask("deactivate")}>Deactivate</Button>
           </>
         ) : (
-          <Button
-            pending={pending}
-            onClick={() => { void activate(); }}
-          >
-            Activate
-          </Button>
+          <>
+            <Button
+              pending={pending}
+              onClick={() => { void activate(); }}
+            >
+              Activate
+            </Button>
+            {user.group_account === "ended" && <Button variant="danger" onClick={ask("deactivate")}>Deactivate</Button>}
+          </>
         )}
       </div>
       {connected.length > 0 && <Identities key={connected.length} user={user} onRemoved={onOutdated} onRefused={onRefused} />}

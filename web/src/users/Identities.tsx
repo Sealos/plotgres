@@ -9,6 +9,8 @@ import { ResourceView } from "../app/ResourceView";
 import { TimeAgo } from "../app/TimeAgo";
 import { useSession } from "../session/session";
 import { Button, ConfirmDialog, ListTable, useToast } from "../ui";
+import { describeProblem } from "./groups";
+import styles from "./users.module.css";
 
 interface IdentitiesProps {
   user: UserAccount;
@@ -52,6 +54,7 @@ export function Identities({ user: { id, name }, onRemoved, onRefused }: Identit
             keyOf={(identity) => identity.id}
             columns={[
               { header: "Provider", cell: nameOf },
+              ...(items.some(({ groups_read_at: read, groups_problem: problem }) => (read ?? problem ?? null) !== null) ? [{ header: "Groups", cell: (identity: Identity) => <GroupsOf identity={identity} /> }] : []),
               { header: "Last used", cell: ({ last_used_at: time }) => (time === null ? "Never" : <TimeAgo time={time} />) },
               {
                 header: "Disconnect",
@@ -93,5 +96,15 @@ export function Identities({ user: { id, name }, onRemoved, onRefused }: Identit
         );
       }}
     </ResourceView>
+  );
+}
+
+/** When a provider last said in which groups the person is, or why not. */
+function GroupsOf({ identity: { groups_read_at: read, group_count: count, groups_problem: problem } }: { identity: Identity }) {
+  return (
+    <>
+      {read ? <>{count === 1 ? "1 group" : `${String(count)} groups`}, <TimeAgo time={read} /></> : "Never read"}
+      {problem && <span className={styles.problem}>Not read at the last sign-in: {describeProblem(problem)}. What they had stays.</span>}
+    </>
   );
 }

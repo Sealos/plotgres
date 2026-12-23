@@ -300,6 +300,16 @@ An administrator adds users. With a [default role for a sign-in provider](sign-i
 
 People can also sign in [through Google, Microsoft or another provider](sign-in.md). Then whoever administers the provider can sign in as anyone of the domains that you listed.
 
+### Groups at a sign-in provider
+
+If you let [groups at a provider](sign-in.md#groups) decide about roles and access, whoever manages these groups decides who can read your data.
+
+- Groups can make someone an administrator only if you allow it for that provider, with a setting of the server.
+- What a group gave ends when the person signs in the next time without it. Until then, a session goes on for up to 30 days, unless you choose a shorter time under **Settings**. To take access away at once, deactivate the person or end their sessions.
+- The groups are read only from what the provider signed or answered about this person. If they cannot be read, nothing changes, and administrators see it.
+- Plotgres stores only which of the groups in your list a person is in, and how many others there were. The names of others are not stored and not logged.
+- The last administrator who can sign in keeps the role, whatever the groups say.
+
 ### Links by email
 
 With email, everyone can ask for a link for a forgotten password at the sign-in.
@@ -322,6 +332,7 @@ A query or an export that runs is stopped within about a second, on every instan
 - they are deactivated, or their role or access level is too low now
 - the session that started it ended: they signed out, or changed their password in another browser, or signed in again there, or an administrator ended the session or reset the password, or it [reached its limit](#what-plotgres-does)
 - the connection was deleted
+- they signed in again without the group that gave them the access or the role, or an administrator changed what the group gives
 
 The same holds while Plotgres reads the tables and columns of a connection, or the keys in a JSON column, for someone who builds a question. Who changes their own password stays signed in at that browser, and what its tabs run goes on.
 
@@ -345,7 +356,7 @@ Plotgres records each query: who ran it, when, the SQL and the outcome, but not 
 
 The values of the filters of a dashboard are in the address of the page. Plotgres does not log addresses with their values, but browsers keep them, and your reverse proxy probably logs them. See [Daily use](daily-use.md#filters-of-a-dashboard).
 
-The audit log, also under **Activity**, says who signed in or failed to, who asked for a new password, who changed users, connections, access, schedules, alerts, reports, public links and the settings for Slack, who started an export or deleted something, and who shared a private question or dashboard, made one private or gave it to another owner, with the time and the address. Of a changed connection it names the fields that changed, with the old and the new value only for the default access and for allowing a user that can control the server. It never has a password. An administrator of PostgreSQL can change it, so copy it elsewhere if you need proof against them.
+The audit log, also under **Activity**, says who signed in or failed to, who asked for a new password, who changed users, connections, access, what groups give, schedules, alerts, reports, public links and the settings for Slack, who started an export or deleted something, and who shared a private question or dashboard, made one private or gave it to another owner, with the time and the address. Of a changed connection it names the fields that changed, with the old and the new value only for the default access and for allowing a user that can control the server. It never has a password. An administrator of PostgreSQL can change it, so copy it elsewhere if you need proof against them.
 
 These are not in the audit log: a new or changed question or dashboard, unless the dashboard is public, and a query that someone cancelled. The history shows that a query was cancelled, and the server log says by whom.
 
