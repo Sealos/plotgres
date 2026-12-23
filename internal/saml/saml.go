@@ -134,7 +134,7 @@ func (p *Provider) Methods() []auth.Provider {
 		return nil
 	}
 	return []auth.Provider{{
-		ID: config.SAML, Name: p.config.Name, RedirectURL: p.acsURL.String(), Settings: p.config.Settings,
+		ID: config.SAML, Name: p.config.Name, RedirectURL: p.acsURL.String(), Settings: p.config.Settings, Groups: p.config.Groups,
 		EntityID: p.entityID, MetadataURL: p.metadataURL.String(), Problem: p.source.problem,
 		Issuers: []auth.Issuer{{Domains: p.config.AllowedDomains, Current: func() string {
 			if issuer := p.source.issuer.Load(); issuer != nil {
@@ -470,7 +470,11 @@ func (s *Service) identify(ctx context.Context, f signin.Flow, response string) 
 	if assertion.ID != found.assertionID {
 		return auth.Person{}, fmt.Errorf("%w: another assertion was verified than the one of the answer", auth.ErrNotConfirmed)
 	}
-	return s.provider.person(assertion)
+	person, err := s.provider.person(assertion)
+	if err == nil && person.Groups != nil && person.Groups.Problem != "" {
+		s.flows.LogGroups(ctx, config.SAML, fmt.Errorf("the attribute %q: %s. The provider sends %q", s.provider.config.Groups.Source, person.Groups.Problem, readAttributes(assertion).names()))
+	}
+	return person, err
 }
 
 // parsing runs work that takes much memory, when few others do. Never wait for the provider

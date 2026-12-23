@@ -45,6 +45,21 @@ const (
 	AccessGranted Action = "access_granted"
 	AccessRemoved Action = "access_removed"
 
+	// These are about groups at a sign-in provider. GroupJoined and GroupLeft are for a person who
+	// gets or loses what a group gives.
+	GroupMappingCreated  Action = "group_mapping_created"
+	GroupMappingChanged  Action = "group_mapping_changed"
+	GroupMappingDeleted  Action = "group_mapping_deleted"
+	GroupSettingsChanged Action = "group_settings_changed"
+	GroupJoined          Action = "group_joined"
+	GroupLeft            Action = "group_left"
+	GroupRoleChanged     Action = "group_role_changed"
+	// GroupRoleKept is for a role that stays although no group gives it any more.
+	GroupRoleKept Action = "group_role_kept"
+	// GroupAccountEnded is for someone who had an account only because of a group.
+	GroupAccountEnded    Action = "group_account_ended"
+	GroupAccountReturned Action = "group_account_returned"
+
 	ScheduleCreated    Action = "schedule_created"
 	ScheduleChanged    Action = "schedule_changed"
 	ScheduleDeleted    Action = "schedule_deleted"
@@ -108,8 +123,9 @@ const (
 var kinds = map[string][]Action{
 	"sign_in": {SignedIn, SignInFailed, SignedOut, SessionsEnded},
 	"user": {SetupCompleted, UserCreated, UserChanged, PasswordChanged, PasswordSet, PasswordLinkCreated, PasswordEmailAsked, InvitationAsked, PasswordForgotten, PasswordReset, PasswordChosen,
-		AccountStarted, IdentityAdded, IdentityRemoved},
-	"access":     {AccessGranted, AccessRemoved},
+		AccountStarted, IdentityAdded, IdentityRemoved, GroupRoleChanged, GroupRoleKept, GroupAccountEnded, GroupAccountReturned},
+	"access": {AccessGranted, AccessRemoved, GroupMappingCreated, GroupMappingChanged, GroupMappingDeleted, GroupSettingsChanged, GroupJoined, GroupLeft,
+		GroupRoleChanged, GroupRoleKept, GroupAccountEnded, GroupAccountReturned},
 	"schedule":   {ScheduleCreated, ScheduleChanged, ScheduleDeleted, ScheduleReassigned, SchedulePaused, ScheduleResumed},
 	"alert":      {AlertCreated, AlertChanged, AlertDeleted, AlertMuted, AlertUnmuted, AlertPaused, AlertResumed},
 	"report":     {ReportCreated, ReportChanged, ReportDeleted, ReportPaused, ReportResumed, ReportTested},
@@ -144,6 +160,9 @@ func Question(id, name string) *Target { return &Target{"question", Named{id, na
 
 // Dashboard is a target.
 func Dashboard(id, name string) *Target { return &Target{"dashboard", Named{id, name}} }
+
+// Group is a target: a group at a sign-in provider that gives something.
+func Group(id, name string) *Target { return &Target{"group", Named{id, name}} }
 
 // Folder is a target.
 func Folder(id, name string) *Target { return &Target{"folder", Named{id, name}} }

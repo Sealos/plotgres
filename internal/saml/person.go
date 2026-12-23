@@ -13,6 +13,7 @@ import (
 	"github.com/crewjam/saml"
 
 	"github.com/Sealos/plotgres/internal/auth"
+	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/signin"
 )
@@ -60,6 +61,7 @@ func (p *Provider) person(assertion *saml.Assertion) (auth.Person, error) {
 		name = names[0]
 	}
 	return auth.Person{
+		ProviderID: config.SAML, Groups: p.groups(assertion),
 		Issuer: issuerPrefix + assertion.Issuer.Value, Subject: subject, Name: name, NewRole: server.Role(p.config.DefaultRole),
 		Email: proof.Email, Domain: proof.Domain, MayConnect: proof.MayConnect,
 	}, nil
@@ -108,6 +110,42 @@ func identifier(kind, value string) (string, error) {
 		return "", errors.New("the identifier of the person is too long")
 	}
 	return whole, nil
+}
+
+// linkSuffix is what Microsoft adds to the name of the attribute in place of more than 150 groups.
+const linkSuffix = ".link"
+
+// groups returns nil if groups are not read. Their names are taken as they are, also with spaces
+// around them: " admins" is another group than "admins". Without the attribute there are none, as
+// most providers mean it.
+func (p *Provider) groups(assertion *saml.Assertion) *auth.Groups {
+	source := p.config.Groups.Source
+	if source == "" {
+		return nil
+	}
+	found := &auth.Groups{At: assertion.IssueInstant}
+	for _, statement := range assertion.AttributeStatements {
+		for _, attribute := range statement.Attributes {
+			if attribute.Name == source+linkSuffix {
+				found.Problem = auth.GroupsNotSent
+			}
+			if attribute.Name != source {
+				continue
+			}
+			for _, value := range attribute.Values {
+				switch {
+				case value.NameID != nil:
+					found.Problem = auth.GroupsUnreadable
+				case value.Value != "" && !value.Nil:
+					found.Names = append(found.Names, value.Value)
+				}
+			}
+		}
+	}
+	if len(found.Names) > auth.MaxGroups {
+		found.Problem = auth.GroupsTooMany
+	}
+	return found
 }
 
 // attributes are the values by the name of the attribute.

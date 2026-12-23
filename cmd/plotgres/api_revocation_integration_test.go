@@ -339,12 +339,17 @@ func TestLateBodiesDoNothing(t *testing.T) {
 			"not used":    {neglect, http.StatusUnauthorized, false},
 			"lower role":  {"UPDATE plotgres.users SET role = 'viewer' WHERE id = $1", http.StatusForbidden, request.viewer},
 			"no access":   {"UPDATE plotgres.connection_grants SET access = 'none' WHERE user_id = $1", http.StatusNotFound, !request.data},
+			"no group":    {leaveGroups, http.StatusNotFound, !request.data},
 		} {
 			if end.skip {
 				continue
 			}
 			person := a.person("Person", server.RoleEditor)
-			a.grant(connection, person, access.SQL)
+			if end.sql == leaveGroups {
+				a.inGroup(connection, person, access.SQL)
+			} else {
+				a.grant(connection, person, access.SQL)
+			}
 			before := scan[string](t, a.metadata, state)
 			got := person.sendLate(request.method, request.path, request.body, func() { a.exec(end.sql, person.id) })
 			if got.status != end.status {

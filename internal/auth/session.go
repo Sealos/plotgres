@@ -211,6 +211,23 @@ func (s *Service) asOneself(r *http.Request, change func(tx pgx.Tx) error) error
 	})
 }
 
+// asOneselfWithRole is asOneself for a change that can also change the role.
+func (s *Service) asOneselfWithRole(r *http.Request, change func(tx pgx.Tx) error) error {
+	ctx := r.Context()
+	return store.InTx(ctx, s.db, func(tx pgx.Tx) error {
+		if _, err := lockAdministrators(ctx, tx); err != nil {
+			return err
+		}
+		if err := lockUser(ctx, tx, server.CurrentUser(ctx).ID); err != nil {
+			return err
+		}
+		if err := s.CheckOwnSession(tx, r); err != nil {
+			return err
+		}
+		return change(tx)
+	})
+}
+
 // Authenticate finds the user of the request's session.
 func (s *Service) Authenticate(r *http.Request) (server.User, error) {
 	cookie, err := r.Cookie(s.cookieName())

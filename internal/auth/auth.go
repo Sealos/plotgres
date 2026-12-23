@@ -105,6 +105,12 @@ func (s *Service) Routes() []server.Route {
 		{Method: http.MethodDelete, Path: "/api/users/{id}/sessions", Access: server.Administrator, Handler: http.HandlerFunc(s.endUserSessions)},
 		{Method: http.MethodGet, Path: "/api/users/{id}/identities", Access: server.Administrator, Handler: http.HandlerFunc(s.listIdentities)},
 		{Method: http.MethodDelete, Path: "/api/users/{id}/identities/{identity_id}", Access: server.Administrator, Handler: http.HandlerFunc(s.removeIdentity)},
+
+		{Method: http.MethodGet, Path: "/api/groups", Access: server.Administrator, Handler: http.HandlerFunc(s.listMappings)},
+		{Method: http.MethodPost, Path: "/api/groups", Access: server.Administrator, Handler: http.HandlerFunc(s.createMapping)},
+		{Method: http.MethodPut, Path: "/api/groups/{id}", Access: server.Administrator, Handler: http.HandlerFunc(s.updateMapping)},
+		{Method: http.MethodDelete, Path: "/api/groups/{id}", Access: server.Administrator, Handler: http.HandlerFunc(s.deleteMapping)},
+		{Method: http.MethodPut, Path: "/api/group-settings", Access: server.Administrator, Handler: http.HandlerFunc(s.putGroupSettings)},
 	}
 }
 
@@ -132,12 +138,24 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request) {
 	var session string
 	if err == nil {
 		err = store.InTx(ctx, s.db, func(tx pgx.Tx) (err error) {
+			old, err := s.prepareGroups(ctx, tx, user.ID)
+			if err != nil {
+				return err
+			}
 			// First, because it locks the user. Revocations lock the user and then
 			// the sessions, and the opposite order could deadlock with them.
 			if session, err = createSession(ctx, tx, user.ID, passwordHash); err != nil {
 				return err
 			}
 			if err := s.endReplacedSession(tx, r); err != nil {
+				return err
+			}
+			if old {
+				if _, err := s.applyGroups(ctx, tx, &user, Person{}); err != nil {
+					return err
+				}
+			}
+			if err := limitSessions(ctx, tx, &user.ID); err != nil {
 				return err
 			}
 			return audit.Record(ctx, tx, audit.Event{Action: audit.SignedIn, Actor: &audit.Named{ID: user.ID, Name: user.Name}})
@@ -291,6 +309,9 @@ func (s *Service) changePassword(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 			if session, err = s.renewSession(tx, r); err != nil {
+				return err
+			}
+			if err := limitSessions(ctx, tx, &user.ID); err != nil {
 				return err
 			}
 			return audit.Record(ctx, tx, audit.Event{Action: audit.PasswordChanged, Actor: audit.CurrentUser(ctx)})

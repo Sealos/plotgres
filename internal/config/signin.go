@@ -51,6 +51,8 @@ type OpenIDProvider struct {
 	// DefaultRole is editor or viewer, for people who sign in for the first time. If it
 	// is empty, only people whom an administrator added can sign in.
 	DefaultRole string
+	// Groups is empty for Google, which does not say in which groups people are.
+	Groups Groups
 	// Settings are the variables that were set, to show them.
 	Settings []Setting
 }
@@ -191,12 +193,19 @@ func openIDProvider(getenv func(string) string, id string) (provider OpenIDProvi
 		p.AllowedDomains = v.list("ALLOWED_DOMAINS")
 	}
 	p.DefaultRole = v.text("DEFAULT_ROLE")
+	var groupErrs []error
+	if id != Google {
+		p.Groups, groupErrs = v.groups("GROUPS_CLAIM", id == Microsoft)
+	}
+	if id == OpenID {
+		p.Groups.Scope = v.text("GROUPS_SCOPE")
+	}
 	p.Settings = v.found
 	if len(v.found) == 0 {
 		return OpenIDProvider{}, false, nil
 	}
 
-	errs := []error{secretErr}
+	errs := append(groupErrs, secretErr)
 	require := func(name string, missing bool, hint string) {
 		if missing {
 			errs = append(errs, v.required(name, hint))
@@ -220,6 +229,15 @@ func openIDProvider(getenv func(string) string, id string) (provider OpenIDProvi
 			// The value is left out because it could contain a password.
 			errs = append(errs, errors.New(v.prefix+"ISSUER must be an address that starts with https:// and has no ? or #. "+
 				"Only localhost and names that end in .localhost can have http://"))
+		}
+	}
+	switch {
+	case id == Microsoft && !slices.Contains([]string{"", MicrosoftGroups, MicrosoftRoles}, p.Groups.Source):
+		errs = append(errs, fmt.Errorf("%sGROUPS_CLAIM must be groups, or roles for the app roles of the registration, got %q", v.prefix, p.Groups.Source))
+	case id == OpenID:
+		errs = append(errs, v.checkSource("GROUPS_CLAIM", p.Groups.Source), v.checkSource("GROUPS_SCOPE", p.Groups.Scope))
+		if p.Groups.Scope != "" && p.Groups.Source == "" {
+			require("GROUPS_CLAIM", true, ". It names what has the groups of a person")
 		}
 	}
 	if id == Microsoft {

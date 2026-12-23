@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"sync"
@@ -113,7 +114,7 @@ func TestGoodAnswers(t *testing.T) {
 			a := i.good(s.provider, requestID(f))
 			change(&a)
 			person, err := s.identify(t.Context(), f, encode(i.respond(a)))
-			want := auth.Person{Issuer: "saml:" + i.entityID, Subject: "persistent ada", Email: "ada@example.com", Domain: "example.com", MayConnect: true, Name: "Ada"}
+			want := auth.Person{Issuer: "saml:" + i.entityID, Subject: "persistent ada", Email: "ada@example.com", Domain: "example.com", MayConnect: true, Name: "Ada", ProviderID: config.SAML}
 			if err != nil || person != want {
 				t.Fatalf("got %+v, %v", person, err)
 			}
@@ -631,6 +632,54 @@ func TestMetadataThatHasExpired(t *testing.T) {
 			provider.source.refresh(t.Context())
 			if _, err := provider.source.get(t.Context(), false); err != nil || method.Problem() != "" {
 				t.Errorf("got %v and %q", err, method.Problem())
+			}
+		})
+	}
+}
+
+func TestGroupsOfAnAnswer(t *testing.T) {
+	i := newIDP(t)
+	const source = "http://schemas.microsoft.com/ws/2008/06/identity/claims/groups"
+	s := newService(t, i, func(c *config.SAMLProvider) { c.Groups.Source = source })
+	attribute := func(name, values string) string {
+		return `<saml:AttributeStatement><saml:Attribute Name="` + name + `">` + values + `</saml:Attribute></saml:AttributeStatement>`
+	}
+	value := func(texts ...string) (all string) {
+		for _, text := range texts {
+			all += "<saml:AttributeValue>" + text + "</saml:AttributeValue>"
+		}
+		return all
+	}
+	for name, test := range map[string]struct {
+		more string
+		want auth.Groups
+	}{
+		"several":              {attribute(source, value("a", "b")), auth.Groups{Names: []string{"a", "b"}}},
+		"each on its own":      {attribute(source, value("a")) + attribute(source, value("b")), auth.Groups{Names: []string{"a", "b"}}},
+		"exactly as they are":  {attribute(source, value(" Admins", "admins ", "cn=a,ou=b", "&lt;b&gt;")), auth.Groups{Names: []string{" Admins", "admins ", "cn=a,ou=b", "<b>"}}},
+		"no attribute":         {"", auth.Groups{}},
+		"an attribute without": {attribute(source, ""), auth.Groups{}},
+		"an empty value":       {attribute(source, value("")), auth.Groups{}},
+		"another attribute":    {attribute("groups", value("a")), auth.Groups{}},
+		"another case":         {attribute(strings.ToUpper(source), value("a")), auth.Groups{}},
+		"only a link to them":  {attribute(source+".link", value("https://graph.example/a")), auth.Groups{Problem: auth.GroupsNotSent}},
+		"a person and no text": {attribute(source, "<saml:AttributeValue><saml:NameID>a</saml:NameID></saml:AttributeValue>"), auth.Groups{Problem: auth.GroupsUnreadable}},
+		"a link beside some":   {attribute(source, value("a")) + attribute(source+".link", value("x")), auth.Groups{Names: []string{"a"}, Problem: auth.GroupsNotSent}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFlow()
+			a := i.good(s.provider, requestID(f))
+			a.more = test.more
+			person, err := s.identify(t.Context(), f, encode(i.respond(a)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if person.Groups.At.IsZero() {
+				t.Error("nobody knows when it was said")
+			}
+			test.want.At = person.Groups.At
+			if !reflect.DeepEqual(*person.Groups, test.want) {
+				t.Errorf("got %+v", *person.Groups)
 			}
 		})
 	}

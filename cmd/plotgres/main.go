@@ -103,6 +103,10 @@ func serve(ctx context.Context, getenv func(string) string, logs io.Writer) erro
 			return err
 		}
 		app.samlProvider.Load(ctx)
+		// It has to know what the providers are called.
+		if err := app.authentication.ApplyGroupSettings(ctx); err != nil {
+			return err
+		}
 		app.authentication.WarnIfLockedOut(ctx)
 		started.Store(true)
 		return nil
