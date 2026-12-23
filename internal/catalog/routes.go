@@ -25,12 +25,13 @@ type Service struct {
 	queries     *engine.Manager
 	recheck     access.Recheck
 	cache       *Cache
+	reads       *readsCache
 }
 
 // New returns a Service with an empty cache.
 func New(db *pgxpool.Pool, logger *slog.Logger, connections *connections.Service, queries *engine.Manager,
 	recheck access.Recheck) *Service {
-	return &Service{db, logger, connections, queries, recheck, NewCache()}
+	return &Service{db, logger, connections, queries, recheck, NewCache(), newReadsCache()}
 }
 
 // Routes returns the endpoints of this package.
@@ -39,7 +40,7 @@ func (s *Service) Routes() []server.Route {
 		{Method: http.MethodPost, Path: "/api/connections/{id}/builder/json-keys", Access: server.Editor, Handler: http.HandlerFunc(s.jsonKeys)},
 		{Method: http.MethodGet, Path: "/api/connections/{id}/schema", Access: server.Editor, Handler: s.handler((*Cache).Get)},
 		{Method: http.MethodGet, Path: "/api/connections/{id}/materialized-view", Access: server.Editor, Handler: http.HandlerFunc(s.materializedView)},
-		{Method: http.MethodPost, Path: "/api/connections/{id}/schema/refresh", Access: server.Editor, Handler: s.handler((*Cache).Refresh)},
+		{Method: http.MethodPost, Path: "/api/connections/{id}/schema/refresh", Access: server.Editor, Handler: s.handler(s.readAgain)},
 	}
 }
 
@@ -87,7 +88,13 @@ func (s *Service) Load(r *http.Request, connectionID string) (*Catalog, error) {
 
 // Renew is Load, but reads it from the database again.
 func (s *Service) Renew(r *http.Request, connectionID string) (*Catalog, error) {
-	return s.load(r, connectionID, (*Cache).Refresh)
+	return s.load(r, connectionID, s.readAgain)
+}
+
+// readAgain is what Refresh of the cache is for a connection. What queries read can be different then too.
+func (s *Service) readAgain(c *Cache, ctx context.Context, key string, load LoadFunc) (*Catalog, error) {
+	s.reads.forget(key)
+	return c.Refresh(ctx, key, load)
 }
 
 func (s *Service) load(r *http.Request, id string, read func(*Cache, context.Context, string, LoadFunc) (*Catalog, error)) (*Catalog, error) {
