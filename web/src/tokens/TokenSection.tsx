@@ -7,6 +7,7 @@ import { exactTime } from "../app/time";
 import { inDemo } from "../demo";
 import { useSession } from "../session/session";
 import { Button, Dialog } from "../ui";
+import { McpConnection } from "./McpConnection";
 import { NewestToken, NewPersonalToken } from "./NewToken";
 import { TokenTable } from "./TokenTable";
 import styles from "./tokens.module.css";
@@ -30,26 +31,33 @@ export function TokenSection() {
     setCreated(undefined);
   };
   return (
-    <PageSection ref={region} id="tokens" title="Access tokens" description="With a token, a program uses Plotgres with your access. They all end when your password changes.">
-      {!data.enabled && (
-        <p>
-          Access tokens are turned off. {user.role === "administrator"
-            ? <>You can allow them in the <Link to="/settings#api">settings</Link>.</>
-            : "An administrator can allow them in the settings."}
-        </p>
+    <>
+      <PageSection ref={region} id="tokens" title="Access tokens" description="With a token, a program uses Plotgres with your access. They all end when your password changes.">
+        {!data.enabled && (
+          <p>
+            Access tokens are turned off. {user.role === "administrator"
+              ? <>You can allow them in the <Link to="/settings#api">settings</Link>.</>
+              : "An administrator can allow them in the settings."}
+          </p>
+        )}
+        {pausing !== undefined && <Pause token={pausing} hasPassword={data.needs_password} />}
+        {data.tokens.length > 0 && (
+          <TokenTable label="Your access tokens" tokens={data.tokens} path={ownTokensPath} enabled={data.enabled} onRevoked={() => { own.reload(); region.current?.focus(); }} />
+        )}
+        {data.enabled && data.tokens.length === 0 && <p className={styles.muted}>You have no tokens.</p>}
+        {data.enabled && <div><Button icon="plus" onClick={() => { setAdding(true); }}>New token</Button></div>}
+        <Dialog open={adding} title={created === undefined ? "New access token" : "Your new token"} onClose={close}>
+          {created === undefined
+            ? <NewPersonalToken path={ownTokensPath} maxDays={data.max_days} needsPassword={data.needs_password} onCreated={(token) => { setCreated(token); own.reload(); }} />
+            : <NewestToken created={created} mcp={data.mcp} onDone={close} />}
+        </Dialog>
+      </PageSection>
+      {data.mcp && (
+        <PageSection id="mcp" title="Connect an AI application" description="An application such as Claude can find questions, run them and build dashboards for you, with one of your tokens.">
+          <McpConnection />
+        </PageSection>
       )}
-      {pausing !== undefined && <Pause token={pausing} hasPassword={data.needs_password} />}
-      {data.tokens.length > 0 && (
-        <TokenTable label="Your access tokens" tokens={data.tokens} path={ownTokensPath} enabled={data.enabled} onRevoked={() => { own.reload(); region.current?.focus(); }} />
-      )}
-      {data.enabled && data.tokens.length === 0 && <p className={styles.muted}>You have no tokens.</p>}
-      {data.enabled && <div><Button icon="plus" onClick={() => { setAdding(true); }}>New token</Button></div>}
-      <Dialog open={adding} title={created === undefined ? "New access token" : "Your new token"} onClose={close}>
-        {created === undefined
-          ? <NewPersonalToken path={ownTokensPath} maxDays={data.max_days} needsPassword={data.needs_password} onCreated={(token) => { setCreated(token); own.reload(); }} />
-          : <NewestToken created={created} mcp={data.mcp} onDone={close} />}
-      </Dialog>
-    </PageSection>
+    </>
   );
 }
 

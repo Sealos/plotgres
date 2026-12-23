@@ -19,14 +19,15 @@ export interface ApiSettings {
   needs_password: boolean;
 }
 
-export type Scope = "library:read" | "library:write" | "schema:read" | "sql:run";
+export type Scope = "library:read" | "library:write" | "schema:read" | "sql:run" | "schedule:write";
 
-/** What a token may be used for, in words, with whether a viewer can have it. */
-export const scopes: readonly { value: Scope; label: string; hint: string; forViewers: boolean }[] = [
+/** What a token may be used for, in words, with whether a viewer can have it. What is only for people is useless for a service token. */
+export const scopes: readonly { value: Scope; label: string; hint: string; forViewers: boolean; onlyForPeople?: true }[] = [
   { value: "library:read", label: "Open and run questions and dashboards", hint: "Reads their results too, also as files.", forViewers: true },
-  { value: "library:write", label: "Change questions and dashboards", hint: "Their names, descriptions and tags. For the SQL of a question, it needs Run SQL too.", forViewers: false },
+  { value: "library:write", label: "Change questions and dashboards", hint: "Also cards, filters and folders, and new dashboards. To make a question or change what it asks, it needs Run SQL too.", forViewers: false },
   { value: "schema:read", label: "Read tables and columns", hint: "Their names, types and comments, and not what is in them.", forViewers: false },
-  { value: "sql:run", label: "Run SQL", hint: "Reads everything that the database user of a connection can read.", forViewers: false },
+  { value: "sql:run", label: "Run SQL", hint: "Reads everything that the database user of a connection can read. Building questions without SQL needs it too.", forViewers: false },
+  { value: "schedule:write", label: "Schedule questions and make alerts", hint: "They go on when the token has ended. Alerts that a token makes tell only you.", forViewers: false, onlyForPeople: true },
 ];
 
 export const scopeName = (scope: string) => scopes.find(({ value }) => value === scope)?.label ?? scope;
