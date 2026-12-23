@@ -462,7 +462,8 @@ func (m *Manager) Begin(ctx context.Context, id, principal string) (context.Cont
 
 // Leave gives the slot back, once the session is reset. The next Run asks for one again,
 // and so does Borrow with the context of Begin. Both go before everyone who came later than
-// this execution. Without Leave, it would wait for itself in Borrow.
+// this execution and still waits then. Someone who waits already can get the slot in between.
+// Without Leave, it would wait for itself in Borrow.
 func (e *Execution) Leave() {
 	if !e.holds {
 		return

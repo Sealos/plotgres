@@ -433,12 +433,18 @@ func (s *Service) execute(f *flight, user server.User, j job, connection query.C
 	defer context.AfterFunc(ctx, f.land)()
 
 	// The history has only what got a place, so that running means running.
-	admitted := func() error {
+	record := func() error {
 		if !f.placed {
 			if err := s.history.start(ctx, id, user, j); err != nil {
 				return err
 			}
 			f.placed = true
+		}
+		return nil
+	}
+	admitted := func() error {
+		if err := record(); err != nil {
+			return err
 		}
 		f.tell(running)
 		return nil
@@ -496,7 +502,7 @@ func (s *Service) execute(f *flight, user server.User, j job, connection query.C
 	err = execution.End(ctx, err)
 	if !f.placed && ctx.Err() == nil && !errors.As(err, new(*query.BusyError)) && !errors.As(err, new(*server.APIError)) {
 		// It was refused without waiting, such as COPY, which people look for in the history.
-		if startErr := admitted(); startErr != nil {
+		if startErr := record(); startErr != nil {
 			err = startErr
 		}
 	}

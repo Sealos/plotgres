@@ -175,7 +175,9 @@ export function useCardRuns() {
       setRuns((before) => {
         const next = new Map(before);
         for (const { key, question, values } of jobs) {
-          const last = before.get(key);
+          const known = before.get(key);
+          // The card does not show an answer to an earlier version, so there is none to keep.
+          const last = runFor(known, newestQuestion(question, known));
           const hasAnswer = last?.execution.state === "succeeded" || last?.execution.state === "failed";
           next.set(key, hasAnswer ? { ...last, refreshing: true, outdated: !sameValues(last.about.values, values) } : {
             // One that is still in the queue here waits like one that the server lets wait.
