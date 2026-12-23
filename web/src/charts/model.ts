@@ -1,3 +1,4 @@
+import { writePeriod } from "../results/readable";
 import { headingOf, isNumeric, isTemporal, type Period, type ResultColumn, type ResultSet, type Value } from "../results/resultSet";
 import { assignColors, type ColorSlot, colorSlots, colorsInOrder } from "./colors";
 import { averageDigits, combineOf, type Combine, combineValues, compareNumbers, decimalsOf } from "./decimal";
@@ -93,6 +94,8 @@ export interface SeriesChart {
   rows: readonly number[];
   /** The position of the period that was not over when the query ran, if there is one. */
   goingOn: number | undefined;
+  /** Names the period that begins at a position, also one that only the dates of SQL tell: "Dec 2026" and not its first day. */
+  periodText: (index: number) => string;
   /** Whether a line through every point would be a solid block. Then it shows averages of neighbours. */
   isDense: boolean;
   labels: boolean;
@@ -842,6 +845,10 @@ function prepareSeries(result: ResultSet, located: Located, chosen: SeriesChart[
       type,
       stacked,
       goingOn: goingOn < 0 ? undefined : goingOn,
+      periodText: (index) => {
+        const text = texts[order[index] ?? -1] ?? null;
+        return text === null ? nullLabel : `${period === "week" ? "the week of " : ""}${writePeriod(text, period)}`;
+      },
       isDense: isBlock,
       xAxis,
       xLabel: xName,
@@ -970,7 +977,7 @@ export function latestOf(chart: Drawing): { value: string; at: string; before?: 
   const last = chart.x.length - 1;
   const at = (index: number) => {
     const value = chart.series[0]?.valueAt(index);
-    return value === undefined || value === null ? undefined : { value: chart.format.number(value), at: chart.xText(index) };
+    return value === undefined || value === null ? undefined : { value: chart.format.number(value), at: chart.goingOn === last ? chart.periodText(index) : chart.xText(index) };
   };
   // One point is no history.
   const latest = last < 1 ? undefined : at(last);
@@ -981,7 +988,7 @@ export function latestOf(chart: Drawing): { value: string; at: string; before?: 
 
 /** Says that a period is not over yet, or is an empty text. */
 export const goingOnNote = (chart: Drawing) =>
-  chart.type === "pie" || chart.goingOn === undefined ? "" : `${chart.xText(chart.goingOn)} is not over yet, so its values can still change.`;
+  chart.type === "pie" || chart.goingOn === undefined ? "" : `${chart.periodText(chart.goingOn).replace(/^t/, "T")} is not over yet, so its values can still change.`;
 
 /** Whether only slices of zero are visible, so that a pie has nothing to draw. */
 export function isBlank(chart: Drawing, hidden: ReadonlySet<string>): boolean {

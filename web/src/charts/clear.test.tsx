@@ -39,6 +39,14 @@ describe("a period that is not over yet", () => {
     expect(describeChart(chart, new Set())).toContain("Line chart of Number of rows by Month of ordered at, with 3 points. Dec 2026 is not over yet");
   });
 
+  it("is named as a period also in SQL, where the dates tell it", () => {
+    const { chart } = prepared(resultOf([{ name: "month", type: "date" }, count], [["2026-10-01", "1"], ["2026-11-01", "2"], ["2026-12-01", "3"]], during), { ...line, x: "month" });
+    expect(goingOnNote(chart)).toMatch(/^Dec 2026 is not over yet/);
+    expect(latestOf(chart)?.before?.at).toBe("Nov 2026");
+    const weeks = prepared(resultOf([{ name: "week", type: "date" }, count], [["2026-12-07", "1"], ["2026-12-14", "2"], ["2026-12-21", "3"]], during), { ...line, x: "week" }).chart;
+    expect(goingOnNote(weeks)).toMatch(/^The week of .*21.* is not over yet/);
+  });
+
   it("is over when the next one began, and unknown in a result that was cut", () => {
     const after = prepared(resultOf([month, count], months, { ...during, askedAt: at("2027-01-01T00:00:00Z") }), line).chart;
     expect(after.goingOn).toBeUndefined();
