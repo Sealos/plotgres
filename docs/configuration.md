@@ -61,6 +61,12 @@ All of these are optional. [Sign-in providers](sign-in.md) explains them step by
 | `PLOTGRES_OIDC_NAME` | `single sign-on` | Name on the button, after "Sign in with" |
 | `PLOTGRES_OIDC_ALLOWED_DOMAINS` | everyone | Comma-separated domains. Only people with a verified email there can sign in |
 | `PLOTGRES_OIDC_DEFAULT_ROLE` | none | `viewer` or `editor`, for people who sign in for the first time. Without it, only people whom an administrator added can sign in. Needs the domains |
+| `PLOTGRES_OIDC_GROUPS_CLAIM` | none | Claim with [the groups](sign-in.md#groups) of a person, such as `groups`, or `/realm_access/roles` for one inside of another. Without it, groups are not read |
+| `PLOTGRES_OIDC_GROUPS_SCOPE` | none | A scope that the provider needs to send groups. Dex, for example, needs `groups` |
+| `PLOTGRES_OIDC_VIEWER_GROUPS` | none | Names of groups, separated by semicolons. Their people are viewers |
+| `PLOTGRES_OIDC_EDITOR_GROUPS` | none | Names of groups, separated by semicolons. Their people are editors |
+| `PLOTGRES_OIDC_ADMINISTRATOR_GROUPS` | none | The same for administrators. Needs the next one |
+| `PLOTGRES_OIDC_ADMINISTRATORS_FROM_GROUPS` | `false` | `true` lets groups make people administrators, here and in the app. [Whoever manages the groups then decides about that](sign-in.md#administrators-from-groups) |
 | `PLOTGRES_GOOGLE_CLIENT_ID` | required | Client ID from the Google Cloud console |
 | `PLOTGRES_GOOGLE_CLIENT_SECRET` | required, or the file | Client secret |
 | `PLOTGRES_GOOGLE_CLIENT_SECRET_FILE` | none | Path of a file that contains it. Set this or the variable above, not both |
@@ -72,6 +78,11 @@ All of these are optional. [Sign-in providers](sign-in.md) explains them step by
 | `PLOTGRES_MICROSOFT_TENANTS` | required | Comma-separated directory (tenant) IDs whose people can sign in. `consumers` stands for personal accounts |
 | `PLOTGRES_MICROSOFT_ALLOWED_DOMAINS` | everyone in the tenants | Comma-separated domains. Only people with a verified email there can sign in, and the email connects them to their account. [Set it if the directory has guests](sign-in.md#microsoft) |
 | `PLOTGRES_MICROSOFT_DEFAULT_ROLE` | none | `viewer` or `editor`, for people who sign in for the first time. Without it, only people whom an administrator added can sign in |
+| `PLOTGRES_MICROSOFT_GROUPS_CLAIM` | none | `groups` or `roles`: the claim with [the groups](sign-in.md#groups) of a person. Without it, groups are not read |
+| `PLOTGRES_MICROSOFT_VIEWER_GROUPS` | none | Object IDs of groups, separated by semicolons. Their people are viewers |
+| `PLOTGRES_MICROSOFT_EDITOR_GROUPS` | none | Object IDs of groups, separated by semicolons. Their people are editors |
+| `PLOTGRES_MICROSOFT_ADMINISTRATOR_GROUPS` | none | The same for administrators. Needs the next one |
+| `PLOTGRES_MICROSOFT_ADMINISTRATORS_FROM_GROUPS` | `false` | `true` lets groups make people administrators, here and in the app. [Whoever manages the groups then decides about that](sign-in.md#administrators-from-groups) |
 | `PLOTGRES_SAML_METADATA_URL` | required, or the file | Address where a provider with [SAML](sign-in.md#saml) describes itself. Plotgres reads it again every hour |
 | `PLOTGRES_SAML_METADATA_FILE` | none | Path of a file with the same. Set this or the variable above, not both |
 | `PLOTGRES_SAML_ENTITY_ID` | address of the metadata of Plotgres | What Plotgres is called at the provider: an address or another URI |
@@ -81,6 +92,11 @@ All of these are optional. [Sign-in providers](sign-in.md) explains them step by
 | `PLOTGRES_SAML_ID_ATTRIBUTE` | none | Name of an attribute that never changes and is never given to someone else. Without it, people are known by their [persistent NameID](sign-in.md#who-someone-is) |
 | `PLOTGRES_SAML_ALLOWED_DOMAINS` | everyone | Comma-separated domains. Only people with an email there can sign in |
 | `PLOTGRES_SAML_DEFAULT_ROLE` | none | `viewer` or `editor`, for people who sign in for the first time. Without it, only people whom an administrator added can sign in. Needs the domains |
+| `PLOTGRES_SAML_GROUPS_ATTRIBUTE` | none | Name of the attribute with [the groups](sign-in.md#groups) of a person. Without it, groups are not read |
+| `PLOTGRES_SAML_VIEWER_GROUPS` | none | Names of groups, separated by semicolons. Their people are viewers |
+| `PLOTGRES_SAML_EDITOR_GROUPS` | none | Names of groups, separated by semicolons. Their people are editors |
+| `PLOTGRES_SAML_ADMINISTRATOR_GROUPS` | none | The same for administrators. Needs the next one |
+| `PLOTGRES_SAML_ADMINISTRATORS_FROM_GROUPS` | `false` | `true` lets groups make people administrators, here and in the app. [Whoever manages the groups then decides about that](sign-in.md#administrators-from-groups) |
 
 These are all the settings of the server. The limits of queries are not here: an administrator sets them for each connection, in Plotgres.
 

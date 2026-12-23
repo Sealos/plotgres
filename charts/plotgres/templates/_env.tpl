@@ -142,6 +142,30 @@ a test there fails if one is missing. Secret values are only referenced.
 - name: PLOTGRES_OIDC_DEFAULT_ROLE
   value: {{ . | quote }}
 {{- end }}
+{{- with .groupsClaim }}
+- name: PLOTGRES_OIDC_GROUPS_CLAIM
+  value: {{ . | quote }}
+{{- end }}
+{{- with .groupsScope }}
+- name: PLOTGRES_OIDC_GROUPS_SCOPE
+  value: {{ . | quote }}
+{{- end }}
+{{- with .viewerGroups }}
+- name: PLOTGRES_OIDC_VIEWER_GROUPS
+  value: {{ join ";" . | replace "$(" "$$(" | quote }}
+{{- end }}
+{{- with .editorGroups }}
+- name: PLOTGRES_OIDC_EDITOR_GROUPS
+  value: {{ join ";" . | replace "$(" "$$(" | quote }}
+{{- end }}
+{{- with .administratorGroups }}
+- name: PLOTGRES_OIDC_ADMINISTRATOR_GROUPS
+  value: {{ join ";" . | replace "$(" "$$(" | quote }}
+{{- end }}
+{{- if kindIs "bool" .administratorsFromGroups }}
+- name: PLOTGRES_OIDC_ADMINISTRATORS_FROM_GROUPS
+  value: {{ .administratorsFromGroups | quote }}
+{{- end }}
 {{- if .clientSecretFile }}
 - name: PLOTGRES_OIDC_CLIENT_SECRET_FILE
   value: {{ .clientSecretFile | quote }}
@@ -188,6 +212,26 @@ a test there fails if one is missing. Secret values are only referenced.
 - name: PLOTGRES_MICROSOFT_DEFAULT_ROLE
   value: {{ . | quote }}
 {{- end }}
+{{- with .groupsClaim }}
+- name: PLOTGRES_MICROSOFT_GROUPS_CLAIM
+  value: {{ . | quote }}
+{{- end }}
+{{- with .viewerGroups }}
+- name: PLOTGRES_MICROSOFT_VIEWER_GROUPS
+  value: {{ join ";" . | replace "$(" "$$(" | quote }}
+{{- end }}
+{{- with .editorGroups }}
+- name: PLOTGRES_MICROSOFT_EDITOR_GROUPS
+  value: {{ join ";" . | replace "$(" "$$(" | quote }}
+{{- end }}
+{{- with .administratorGroups }}
+- name: PLOTGRES_MICROSOFT_ADMINISTRATOR_GROUPS
+  value: {{ join ";" . | replace "$(" "$$(" | quote }}
+{{- end }}
+{{- if kindIs "bool" .administratorsFromGroups }}
+- name: PLOTGRES_MICROSOFT_ADMINISTRATORS_FROM_GROUPS
+  value: {{ .administratorsFromGroups | quote }}
+{{- end }}
 {{- if .clientSecretFile }}
 - name: PLOTGRES_MICROSOFT_CLIENT_SECRET_FILE
   value: {{ .clientSecretFile | quote }}
@@ -232,6 +276,26 @@ a test there fails if one is missing. Secret values are only referenced.
 {{- with .defaultRole }}
 - name: PLOTGRES_SAML_DEFAULT_ROLE
   value: {{ . | quote }}
+{{- end }}
+{{- with .groupsAttribute }}
+- name: PLOTGRES_SAML_GROUPS_ATTRIBUTE
+  value: {{ . | quote }}
+{{- end }}
+{{- with .viewerGroups }}
+- name: PLOTGRES_SAML_VIEWER_GROUPS
+  value: {{ join ";" . | replace "$(" "$$(" | quote }}
+{{- end }}
+{{- with .editorGroups }}
+- name: PLOTGRES_SAML_EDITOR_GROUPS
+  value: {{ join ";" . | replace "$(" "$$(" | quote }}
+{{- end }}
+{{- with .administratorGroups }}
+- name: PLOTGRES_SAML_ADMINISTRATOR_GROUPS
+  value: {{ join ";" . | replace "$(" "$$(" | quote }}
+{{- end }}
+{{- if kindIs "bool" .administratorsFromGroups }}
+- name: PLOTGRES_SAML_ADMINISTRATORS_FROM_GROUPS
+  value: {{ .administratorsFromGroups | quote }}
 {{- end }}
 {{- end }}
 {{- with include "plotgres.smtp" . | fromYaml }}
@@ -329,6 +393,12 @@ PLOTGRES_OIDC_CLIENT_ID: signIn.oidc.clientId
 PLOTGRES_OIDC_NAME: signIn.oidc.name
 PLOTGRES_OIDC_ALLOWED_DOMAINS: signIn.oidc.allowedDomains
 PLOTGRES_OIDC_DEFAULT_ROLE: signIn.oidc.defaultRole
+PLOTGRES_OIDC_GROUPS_CLAIM: signIn.oidc.groupsClaim
+PLOTGRES_OIDC_GROUPS_SCOPE: signIn.oidc.groupsScope
+PLOTGRES_OIDC_VIEWER_GROUPS: signIn.oidc.viewerGroups
+PLOTGRES_OIDC_EDITOR_GROUPS: signIn.oidc.editorGroups
+PLOTGRES_OIDC_ADMINISTRATOR_GROUPS: signIn.oidc.administratorGroups
+PLOTGRES_OIDC_ADMINISTRATORS_FROM_GROUPS: signIn.oidc.administratorsFromGroups
 PLOTGRES_OIDC_CLIENT_SECRET: signIn.oidc.clientSecret or signIn.oidc.existingSecret
 PLOTGRES_OIDC_CLIENT_SECRET_FILE: signIn.oidc.clientSecretFile
 PLOTGRES_GOOGLE_CLIENT_ID: signIn.google.clientId
@@ -340,6 +410,11 @@ PLOTGRES_MICROSOFT_CLIENT_ID: signIn.microsoft.clientId
 PLOTGRES_MICROSOFT_TENANTS: signIn.microsoft.tenants
 PLOTGRES_MICROSOFT_ALLOWED_DOMAINS: signIn.microsoft.allowedDomains
 PLOTGRES_MICROSOFT_DEFAULT_ROLE: signIn.microsoft.defaultRole
+PLOTGRES_MICROSOFT_GROUPS_CLAIM: signIn.microsoft.groupsClaim
+PLOTGRES_MICROSOFT_VIEWER_GROUPS: signIn.microsoft.viewerGroups
+PLOTGRES_MICROSOFT_EDITOR_GROUPS: signIn.microsoft.editorGroups
+PLOTGRES_MICROSOFT_ADMINISTRATOR_GROUPS: signIn.microsoft.administratorGroups
+PLOTGRES_MICROSOFT_ADMINISTRATORS_FROM_GROUPS: signIn.microsoft.administratorsFromGroups
 PLOTGRES_MICROSOFT_CLIENT_SECRET: signIn.microsoft.clientSecret or signIn.microsoft.existingSecret
 PLOTGRES_MICROSOFT_CLIENT_SECRET_FILE: signIn.microsoft.clientSecretFile
 PLOTGRES_SAML_METADATA_URL: signIn.saml.metadataUrl
@@ -351,6 +426,11 @@ PLOTGRES_SAML_NAME_ATTRIBUTE: signIn.saml.nameAttribute
 PLOTGRES_SAML_ID_ATTRIBUTE: signIn.saml.idAttribute
 PLOTGRES_SAML_ALLOWED_DOMAINS: signIn.saml.allowedDomains
 PLOTGRES_SAML_DEFAULT_ROLE: signIn.saml.defaultRole
+PLOTGRES_SAML_GROUPS_ATTRIBUTE: signIn.saml.groupsAttribute
+PLOTGRES_SAML_VIEWER_GROUPS: signIn.saml.viewerGroups
+PLOTGRES_SAML_EDITOR_GROUPS: signIn.saml.editorGroups
+PLOTGRES_SAML_ADMINISTRATOR_GROUPS: signIn.saml.administratorGroups
+PLOTGRES_SAML_ADMINISTRATORS_FROM_GROUPS: signIn.saml.administratorsFromGroups
 PLOTGRES_SMTP_HOST: smtp.host
 PLOTGRES_SMTP_PORT: smtp.port
 PLOTGRES_SMTP_TLS: smtp.tls
