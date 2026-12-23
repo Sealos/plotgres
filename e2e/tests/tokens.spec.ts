@@ -39,7 +39,7 @@ test.describe("as an administrator", () => {
 
   test("allows the API, and gives a program a token of its own", async ({ page, library }) => {
     const connection = await library.connection();
-    const question = await library.question(connection, "select country, count(*) as customers from customers group by country order by 2 desc, 1 limit 3", { name: unique("Countries") });
+    const question = await library.question(connection, "/* for a program */ select country, count(*) as customers from customers group by country order by 2 desc, 1 limit 3", { name: unique("Countries") });
     const name = unique("Warehouse");
     await page.goto("/settings#api");
     const section = page.getByRole("region", { name: "API and MCP server" });
@@ -80,7 +80,7 @@ test.describe("as an administrator", () => {
     await expect(row).not.toContainText("Never");
     await screenshot(page, "api-settings");
     await page.goto("/activity/queries");
-    await page.getByRole("button", { name: /select country/ }).first().click();
+    await page.getByRole("button", { name: /for a program/ }).first().click();
     await expect(page.getByRole("dialog")).toContainText(name);
     await screenshot(page, "query-of-a-token");
 
