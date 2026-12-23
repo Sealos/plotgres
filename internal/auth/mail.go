@@ -243,7 +243,7 @@ func (s *Service) forgotPassword(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, errInvalidEmail)
 		return
 	}
-	finish, retryAfter, refusal := s.resets.start(addressKey(server.ClientIP(r.Context())), parallelPerAddress)
+	finish, retryAfter, refusal := s.resets.start(AddressKey(server.ClientIP(r.Context())), parallelPerAddress)
 	if refusal != nil {
 		s.warn(r, "request for a new password refused", slog.String("reason", errTooManyResets.Code))
 		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(retryAfter.Seconds()))))

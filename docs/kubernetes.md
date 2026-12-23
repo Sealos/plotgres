@@ -154,6 +154,15 @@ Each setting of Plotgres has a value. Those you leave empty are not passed on, s
 | `signIn.microsoft.tenants` | `PLOTGRES_MICROSOFT_TENANTS` | none | Directory (tenant) IDs. Required |
 | `signIn.microsoft.allowedDomains` | `PLOTGRES_MICROSOFT_ALLOWED_DOMAINS` | everyone in the tenants | Domains whose people can sign in |
 | `signIn.microsoft.defaultRole` | `PLOTGRES_MICROSOFT_DEFAULT_ROLE` | none | `viewer` or `editor`, for people who sign in for the first time |
+| `signIn.saml.metadataUrl` | `PLOTGRES_SAML_METADATA_URL` | none | Where a provider with SAML describes itself |
+| `signIn.saml.metadataFile` | `PLOTGRES_SAML_METADATA_FILE` | none | Path of a file with the same, in place of the address |
+| `signIn.saml.entityId` | `PLOTGRES_SAML_ENTITY_ID` | address of the metadata of Plotgres | What Plotgres is called at the provider |
+| `signIn.saml.name` | `PLOTGRES_SAML_NAME` | single sign-on | Name on the button |
+| `signIn.saml.emailAttribute` | `PLOTGRES_SAML_EMAIL_ATTRIBUTE` | `email` | Attribute with the email |
+| `signIn.saml.nameAttribute` | `PLOTGRES_SAML_NAME_ATTRIBUTE` | `name` | Attribute with the name |
+| `signIn.saml.idAttribute` | `PLOTGRES_SAML_ID_ATTRIBUTE` | the persistent NameID | Attribute by which people are known |
+| `signIn.saml.allowedDomains` | `PLOTGRES_SAML_ALLOWED_DOMAINS` | everyone | Domains whose people can sign in |
+| `signIn.saml.defaultRole` | `PLOTGRES_SAML_DEFAULT_ROLE` | none | `viewer` or `editor`, for people who sign in for the first time |
 | `smtp.host` | `PLOTGRES_SMTP_HOST` | none | Server that takes [email](configuration.md#email). Without it, Plotgres sends none. Also needs `settings.publicUrl` |
 | `smtp.port` | `PLOTGRES_SMTP_PORT` | 587, or by `smtp.tls` | Its port |
 | `smtp.tls` | `PLOTGRES_SMTP_TLS` | `starttls` | `starttls`, `tls` or `disable` |
@@ -214,7 +223,29 @@ slack:
   defaultChannel: "#alerts"
 ```
 
-For a webhook, set only `slack.webhookUrlSecret`. If `networkPolicy.egress` is set, it must also allow port 443 to `slack.com` and `hooks.slack.com`. A NetworkPolicy knows no names and Slack has no fixed addresses, so that means port 443 to every public address.
+For a webhook, set only `slack.webhookUrlSecret`. A provider with SAML needs no secret. If it has no address for its metadata, put the file into a ConfigMap:
+
+```sh
+kubectl --namespace plotgres create configmap plotgres-saml --from-file metadata.xml
+```
+
+```yaml
+settings:
+  publicUrl: https://plotgres.example.com
+signIn:
+  saml:
+    metadataFile: /etc/plotgres/saml/metadata.xml
+    allowedDomains: [example.com]
+extraVolumes:
+  - name: saml
+    configMap: { name: plotgres-saml }
+extraVolumeMounts:
+  - name: saml
+    mountPath: /etc/plotgres/saml
+    readOnly: true
+```
+
+If `networkPolicy.egress` is set, it must also allow port 443 to `slack.com` and `hooks.slack.com`. A NetworkPolicy knows no names and Slack has no fixed addresses, so that means port 443 to every public address.
 
 ### Secrets
 

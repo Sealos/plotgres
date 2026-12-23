@@ -109,6 +109,31 @@ func TestOriginCheck(t *testing.T) {
 	}
 }
 
+func TestFormFromAnySite(t *testing.T) {
+	form := Route{Method: "POST", Path: "/api/form", Access: Public, Handler: http.HandlerFunc(ok), FormFromAnySite: true, MaxBody: maxPublicBodySize + 1}
+	handler := testHandler(t, testOptions(form, Route{Method: "POST", Path: "/api/x", Access: Public, Handler: http.HandlerFunc(ok)}))
+	evil := []string{"Origin", "https://evil.example", "Sec-Fetch-Site", "cross-site", "Content-Type", "application/x-www-form-urlencoded"}
+	if w := request(handler, "POST", "/api/form", evil...); w.Code != http.StatusOK {
+		t.Errorf("the form is refused with %d: %s", w.Code, w.Body)
+	}
+	assertError(t, request(handler, "POST", "/api/form", "Content-Type", "application/json"), http.StatusUnsupportedMediaType, "form_required")
+	for _, path := range []string{"/api/x", "/api/form/", "/api/form/x", "/api/%66orm/", "/api/FORM"} {
+		if w := request(handler, "POST", path, evil...); w.Code != http.StatusForbidden {
+			t.Errorf("%s takes a form from another site: %d", path, w.Code)
+		}
+	}
+	assertError(t, request(handler, "DELETE", "/api/form", evil...), http.StatusForbidden, "cross_origin")
+
+	for _, wrong := range []Route{
+		{Method: "POST", Path: "/api/form", Access: SignedIn, Handler: http.HandlerFunc(ok), FormFromAnySite: true},
+		{Method: "PUT", Path: "/api/form", Access: Public, Handler: http.HandlerFunc(ok), FormFromAnySite: true},
+	} {
+		if _, err := New(testOptions(wrong)); err == nil {
+			t.Errorf("%+v is accepted", wrong)
+		}
+	}
+}
+
 func TestStateChangingRequestsMustBeJSON(t *testing.T) {
 	for _, method := range []string{"POST", "PUT", "PATCH", "DELETE"} {
 		handler := testHandler(t, testOptions(Route{Method: method, Path: "/api/x", Access: Public, Handler: http.HandlerFunc(ok)}))

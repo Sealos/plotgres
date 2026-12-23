@@ -16,13 +16,19 @@ func changesState(method string) bool {
 }
 
 // withOriginCheck stops other sites from sending requests with the user's
-// cookies. It covers every address, so no route can forget it.
-func withOriginCheck(publicOrigin string, next http.Handler) (http.Handler, error) {
+// cookies. It covers every address, so no route can forget it. Only one with
+// FormFromAnySite is left out.
+func withOriginCheck(publicOrigin string, routes []Route, next http.Handler) (http.Handler, error) {
 	protection := http.NewCrossOriginProtection()
 	if publicOrigin != "" {
 		// Needed behind a proxy that changes the Host header.
 		if err := protection.AddTrustedOrigin(publicOrigin); err != nil {
 			return nil, err
+		}
+	}
+	for _, route := range routes {
+		if route.FormFromAnySite {
+			protection.AddInsecureBypassPattern(route.pattern())
 		}
 	}
 	plainHTTP := strings.HasPrefix(publicOrigin, "http://")
@@ -44,13 +50,17 @@ func withOriginCheck(publicOrigin string, next http.Handler) (http.Handler, erro
 	}), nil
 }
 
-// requireJSON applies to every state-changing request, even without a body,
-// because an HTML form cannot send this type.
-func requireJSON(next http.Handler) http.Handler {
+// requireType applies to every state-changing request, even without a body. The type is
+// JSON, because an HTML form cannot send it, except for a route with FormFromAnySite.
+func requireType(expected string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-		if err != nil || mediaType != "application/json" {
-			WriteError(w, r, http.StatusUnsupportedMediaType, "json_required", "Send the request with the content type application/json.")
+		if err != nil || mediaType != expected {
+			code := "json_required"
+			if expected != "application/json" {
+				code = "form_required"
+			}
+			WriteError(w, r, http.StatusUnsupportedMediaType, code, "Send the request with the content type "+expected+".")
 			return
 		}
 		next.ServeHTTP(w, r)

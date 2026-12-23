@@ -354,6 +354,7 @@ Old entries of both are deleted. [How long they are kept](configuration.md#histo
 - **Passwords** of users are stored as Argon2id hashes. They need at least 12 characters.
 - **Sessions** end after 7 days without use, and 30 days after signing in. The database holds only a hash of each session token, and of each link to choose a password.
 - **Providers** have to sign who someone is, for this browser and this sign-in. An email connects someone to an account only if the provider verified it and you listed its domain, and only once for each account.
+- **SAML** answers are accepted only for a request that Plotgres made in the same browser, once and for 10 minutes. The signature must cover what is read, and unusual documents are refused. [ADR 20](adr/0020-saml.md) has the list.
 - **Guessing passwords** gets slower after several failed attempts, for each address and for each account. No account is ever locked. An attacker with very many addresses can still keep sign-in busy. The limits are in [Development](development.md#users-and-sessions).
 - **The first administrator** needs a one-time token from the log.
 - **Requests from other sites** are refused, and the browser may load only files that come from Plotgres itself.

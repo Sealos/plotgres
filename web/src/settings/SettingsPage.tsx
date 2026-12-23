@@ -9,6 +9,7 @@ import { PageSection } from "../app/PageSection";
 import { ResourceView } from "../app/ResourceView";
 import { RowName } from "../app/RowName";
 import { TimeAgo } from "../app/TimeAgo";
+import { inDemo } from "../demo";
 import { NotFoundPage } from "../pages/NotFoundPage";
 import { useSession } from "../session/session";
 import { PageHeader } from "../shell/AppShell";
@@ -51,7 +52,7 @@ function Settings() {
         )}
       </ResourceView>
       <SlackSettings />
-      <PublicLinkSettings />
+      {!inDemo && <PublicLinkSettings />}
       <h2 className={styles.heading}>Messages</h2>
       <Messages />
     </>

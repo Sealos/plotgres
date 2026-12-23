@@ -31,7 +31,7 @@ This starts PostgreSQL, the server and the web app. Open http://localhost:5173. 
 | `make lint-chart` | Checks the Helm chart without a cluster. Needs Helm |
 | `make test-chart` | Installs the chart with a new image into a new kind cluster, and deletes the cluster. Needs Helm, kubectl and kind |
 | `make test-terraform` | Checks the Terraform module and its examples without a cluster. Needs Terraform, or OpenTofu with `TERRAFORM=tofu` |
-| `make oidc-up` | Starts an identity provider for `make test-integration`, or to [try one](#sign-in-providers) |
+| `make oidc-up`, `make saml-up` | Start an identity provider for `make test-integration`, or to [try one](#sign-in-providers) |
 | `make db-down` | Stops the development PostgreSQL and keeps its data |
 | `make clean` | Removes build output and every development container, volume and cache |
 
@@ -45,7 +45,8 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `PLOTGRES_DEV_WEB_PORT` | 5173 | Port of the web app |
 | `PLOTGRES_DEV_DB_PORT` | 54329 | Host port of PostgreSQL |
 | `PLOTGRES_DEV_OIDC_PORT` | 5556 | Host port of the identity provider |
-| `DOCKER_PREFIX` | `plotgres-dev` | Prefix of containers and volumes: lower-case letters, digits, hyphens and underscores, but not `_e2e` at the end. Change it, and the four ports, to run two checkouts side by side |
+| `PLOTGRES_DEV_SAML_PORT` | 5557 | Host port of the one with SAML |
+| `DOCKER_PREFIX` | `plotgres-dev` | Prefix of containers and volumes: lower-case letters, digits, hyphens and underscores, but not `_e2e` at the end. Change it, and the five ports, to run two checkouts side by side |
 | `JOBS` | 4 | Parallel jobs of `make check` |
 
 ## Layout
@@ -54,7 +55,9 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 |---|---|
 | `cmd/plotgres` | The program: reads the configuration, connects the packages, runs the server or the health check |
 | `internal/auth` | Setup, sign-in, sessions and users |
+| `internal/signin` | What sign-in providers of every protocol share: the sign-in that a browser started, requests to the provider, the rule for emails |
 | `internal/openid` | Signing in through Google, Microsoft and other providers with OpenID Connect |
+| `internal/saml` | Signing in with SAML 2.0 |
 | `internal/delivery` | Messages to people: the table, retries and the list. Independent of email |
 | `internal/email` | Sends messages with SMTP, shows its settings and tests them |
 | `internal/slack` | Sends messages to channels of Slack, and stores, shows and tests its settings |
@@ -138,7 +141,7 @@ server.Route{
 - Add the route to the table in `cmd/plotgres/api_access_integration_test.go`, which tests it for every role and level and fails if one is missing, and to [the API](api.md).
 - `server.CurrentUser(r.Context())` is the user who sent the request. It panics on a `Public` route, which has no user.
 - Read something that is spread over tables with `store.InSnapshot`. Use `store.InTx` for changes. It works the same whatever isolation level the database defaults to.
-- `GET` handlers must not change anything. Every other method is refused with 403 when it comes from another site, and with 415 unless its content type is `application/json`, even without a body.
+- `GET` handlers must not change anything. Every other method is refused with 403 when it comes from another site, and with 415 unless its content type is `application/json`, even without a body. `FormFromAnySite` lifts both for one route. Only the answers of SAML have it: such a handler must change nothing.
 - A body can arrive half a minute after the session was checked. A change therefore calls `access.Recheck` first in its transaction, and goes on with the context that it returns. Changes to users and connections have their own `asAdministrator` and `asOneself`.
 - What reads from a data server for somebody, and is not a query in the history, goes through `Recheck.Read`. It checks the access, and stops the reading when the access ends. Use the request that it gives, also to decide what the person may see.
 - Read the body with `server.ReadJSON`, and answer errors with `server.WriteFailure`. Return a `server.APIError` for expected ones. For any other, it logs the cause and hides it from the client. Start other log entries with `server.RequestAttrs`.
@@ -222,7 +225,14 @@ curl -b cookies localhost:8080/api/account
 - Names of providers are only shown. Look for a provider by its ID or its issuer.
 - The tests use two providers. A real one, [Dex](https://dexidp.io), runs in a container, configured by `e2e/openid/dex.yaml`, for the integration and end-to-end tests. For what no real one does, such as wrong tokens and the claims of Google and Microsoft, `internal/openid` has a server that signs whatever a test wants.
 
-To try it with `make dev`, start Dex and pass the settings. Sign in as `nele@example.org` with `made-up password`:
+[ADR 20](adr/0020-saml.md) has the reasons for SAML.
+
+- `inspect` in `internal/saml/document.go` refuses what no plain answer has, before the library sees it. If a real provider needs more, allow exactly that, and add the document to the tests.
+- `internal/saml/attacks_test.go` has one test for each known attack. They need no database. An update of `crewjam/saml` must pass them, and its advisories are worth reading.
+- `internal/saml/idp_test.go` signs whatever a test wants. A real provider, [Mock SAML](https://github.com/ory/mocksaml), runs in a container for the integration and end-to-end tests. It has other code for signatures, lets anyone in as anyone, and gets a new key at each start.
+- To try it with `make dev`, run `make saml-up` and set `PLOTGRES_SAML_METADATA_URL=http://saml.localhost:5557/api/saml/metadata`, `PLOTGRES_SAML_ID_ATTRIBUTE=id`, `PLOTGRES_SAML_ALLOWED_DOMAINS=example.org` and `PLOTGRES_SAML_DEFAULT_ROLE=viewer`.
+
+To try OpenID Connect with `make dev`, start Dex and pass the settings. Sign in as `nele@example.org` with `made-up password`:
 
 ```sh
 make oidc-up
@@ -280,7 +290,7 @@ New screens and endpoints come with end-to-end tests. They run the production im
 
 `ARGS` goes to Playwright: `make e2e ARGS='tests/session.spec.ts --headed'`. The tests use the installed Google Chrome, and Playwright's own Chromium when `CI` is set.
 
-To run several environments at the same time, give each its own `DOCKER_PREFIX` and ports: `E2E_PORT` (8090), `E2E_DB_PORT` (54339), `E2E_OIDC_PORT` (5566) and, with `DEV=1`, `E2E_WEB_PORT` (5183). `E2E_IMAGE` runs an existing image instead of building one.
+To run several environments at the same time, give each its own `DOCKER_PREFIX` and ports: `E2E_PORT` (8090), `E2E_DB_PORT` (54339), `E2E_OIDC_PORT` (5566), `E2E_SAML_PORT` (5567) and, with `DEV=1`, `E2E_WEB_PORT` (5183). `E2E_IMAGE` runs an existing image instead of building one.
 
 ### Results
 

@@ -4,11 +4,11 @@ Status: accepted
 
 ## Context
 
-Organizations want to sign in with the accounts that they have at Google, at Microsoft or at a provider of their own. SAML will follow. Such a sign-in is a common way to take over accounts: through an email that the provider did not verify, an answer that belongs to another browser, or a token of another tenant.
+Organizations want to sign in with the accounts that they have at Google, at Microsoft or at a provider of their own. SAML followed later, see [ADR 20](0020-saml.md). Such a sign-in is a common way to take over accounts: through an email that the provider did not verify, an answer that belongs to another browser, or a token of another tenant.
 
 ## Decision
 
-**Two parts.** `internal/openid` finds out who someone is. `internal/auth` decides which account they get: identities, connecting, new people and the default role. SAML will be another package beside `openid` that hands over the same `auth.Person`. Google and Microsoft are presets of `openid`: some addresses, and a function that applies their rules to a verified token.
+**Two parts.** `internal/openid` finds out who someone is. `internal/auth` decides which account they get: identities, connecting, new people and the default role. SAML is another package beside `openid`, which hands over the same `auth.Person`. Google and Microsoft are presets of `openid`: some addresses, and a function that applies their rules to a verified token.
 
 **Libraries.** `github.com/coreos/go-oidc/v3` reads the metadata of a provider, keeps its keys and verifies tokens. It uses `github.com/go-jose/go-jose/v4` for signatures and `golang.org/x/oauth2` for the flow. Signatures are not a place for code of our own. With all the code of this decision, the binary grows by 0.5 MB, from 13.0 to 13.5 MB without the web app. go-oidc leaves the nonce, the authorized party and the limits of requests to us.
 

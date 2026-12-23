@@ -34,14 +34,27 @@ type Provider struct {
 	Issuers []Issuer
 	// RedirectURL is what has to be registered at the provider.
 	RedirectURL string
-	Settings    []config.Setting
+	// EntityID is the name of Plotgres at a provider with SAML, and MetadataURL is where the
+	// provider can read what it has to know. Both are empty for others.
+	EntityID, MetadataURL string
+	Settings              []config.Setting
 }
 
 // Issuer is whose people a provider can sign in.
 type Issuer struct {
 	URL string
+	// Current replaces URL if the provider says itself what it is called. It returns nothing
+	// as long as that is not known.
+	Current func() string
 	// Domains are those whose people are let in. Empty means everyone.
 	Domains []string
+}
+
+func (i Issuer) name() string {
+	if i.Current != nil {
+		return i.Current()
+	}
+	return i.URL
 }
 
 // accepts reports whether the provider lets someone in who has this domain. It is empty if
@@ -55,7 +68,7 @@ func (i Issuer) accepts(domain string) bool {
 func (m Methods) find(issuer string) (*Provider, Issuer) {
 	for n := range m.Providers {
 		for _, i := range m.Providers[n].Issuers {
-			if i.URL == issuer {
+			if i.name() == issuer {
 				return &m.Providers[n], i
 			}
 		}
@@ -87,7 +100,7 @@ func (m Methods) connecting(email string, connected []string) (names []string) {
 	}
 	for _, p := range m.Providers {
 		if slices.ContainsFunc(p.Issuers, func(i Issuer) bool {
-			return slices.Contains(i.Domains, domain) && !slices.Contains(connected, i.URL)
+			return slices.Contains(i.Domains, domain) && !slices.Contains(connected, i.name())
 		}) {
 			names = append(names, p.Name)
 		}
@@ -493,11 +506,13 @@ func (s *Service) getMethodSettings(w http.ResponseWriter, _ *http.Request) {
 	type settingsBody struct {
 		providerBody
 		RedirectURL string           `json:"redirect_url"`
+		EntityID    string           `json:"entity_id,omitempty"`
+		MetadataURL string           `json:"metadata_url,omitempty"`
 		Settings    []config.Setting `json:"settings"`
 	}
 	providers := []settingsBody{}
 	for _, p := range s.methods.Providers {
-		providers = append(providers, settingsBody{providerBody{p.ID, p.Name}, p.RedirectURL, p.Settings})
+		providers = append(providers, settingsBody{providerBody{p.ID, p.Name}, p.RedirectURL, p.EntityID, p.MetadataURL, p.Settings})
 	}
 	server.WriteJSON(w, http.StatusOK, struct {
 		Password  bool           `json:"password"`
@@ -528,7 +543,7 @@ func (s *Service) getOwnMethods(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, p := range s.methods.Providers {
 		free := slices.ContainsFunc(p.Issuers, func(issuer Issuer) bool {
-			return !slices.ContainsFunc(body.Identities, func(identity identityBody) bool { return identity.Issuer == issuer.URL })
+			return !slices.ContainsFunc(body.Identities, func(identity identityBody) bool { return identity.Issuer == issuer.name() })
 		})
 		body.Providers = append(body.Providers, ownProvider{providerBody{p.ID, p.Name}, free})
 	}

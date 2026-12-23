@@ -50,7 +50,7 @@ func (s *staticFiles) sharedPages(options Options) []Route {
 		return options.EmbedOrigins(ctx)
 	}
 	return []Route{
-		{http.MethodGet, sharedPath, PublicLink, serve(nobody)},
-		{http.MethodGet, embedPath, PublicLink, serve(embedders)},
+		{Method: http.MethodGet, Path: sharedPath, Access: PublicLink, Handler: serve(nobody)},
+		{Method: http.MethodGet, Path: embedPath, Access: PublicLink, Handler: serve(embedders)},
 	}
 }

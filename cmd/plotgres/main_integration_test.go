@@ -11,6 +11,8 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -108,6 +110,29 @@ func startLogging(ctx context.Context, t *testing.T, databaseURL string, sink io
 		return response.StatusCode
 	}
 	return status, result
+}
+
+func TestMetadataOfSAMLIsCheckedAtTheStart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "metadata.xml")
+	if err := os.WriteFile(path, []byte("<html></html>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	usual := environment(t, testdb.New(t))
+	for file, want := range map[string]string{path: "not metadata of SAML 2.0", path + ".missing": "no such file"} {
+		err := run(t.Context(), nil, func(name string) string {
+			switch name {
+			case "PLOTGRES_PUBLIC_URL":
+				return "https://plotgres.example"
+			case "PLOTGRES_SAML_METADATA_FILE":
+				return file
+			default:
+				return usual(name)
+			}
+		}, io.Discard, io.Discard)
+		if err == nil || !strings.Contains(err.Error(), "invalid configuration") || !strings.Contains(err.Error(), "PLOTGRES_SAML_METADATA_FILE") || !strings.Contains(err.Error(), want) {
+			t.Errorf("got %v, want %q", err, want)
+		}
+	}
 }
 
 func awaitReady(t *testing.T, status func(string) int) {

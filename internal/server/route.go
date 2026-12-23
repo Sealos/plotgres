@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"net/http"
@@ -37,6 +38,13 @@ type Route struct {
 	Path    string
 	Access  Access
 	Handler http.Handler
+	// FormFromAnySite is for a form that a page of another site sends, which is refused
+	// everywhere else. The handler must change nothing, and trust nothing in it. The
+	// browser sends no cookies of Plotgres with it.
+	FormFromAnySite bool
+	// MaxBody replaces the limit for the body of a Public route. The handler has to limit
+	// how many such bodies are read at once.
+	MaxBody int64
 }
 
 func (r Route) pattern() string { return strings.TrimSpace(r.Method + " " + r.Path) }
@@ -49,6 +57,8 @@ func (r Route) validate() error {
 		return fmt.Errorf("route %q does not declare an access policy", r.pattern())
 	case r.Handler == nil:
 		return fmt.Errorf("route %q has no handler", r.pattern())
+	case r.FormFromAnySite && (r.Access != Public || r.Method != http.MethodPost):
+		return fmt.Errorf("route %q takes a form from any site, so it must be public and POST", r.pattern())
 	}
 	return nil
 }
@@ -72,9 +82,13 @@ func newMux(options Options, routes, fallbacks []Route) (*http.ServeMux, error) 
 	for _, route := range routes {
 		handler := route.Handler
 		if changesState(route.Method) {
-			handler = requireJSON(handler)
+			mediaType := "application/json"
+			if route.FormFromAnySite {
+				mediaType = "application/x-www-form-urlencoded"
+			}
+			handler = requireType(mediaType, handler)
 			if route.Access == Public || route.Access == PublicLink {
-				handler = withBodyLimit(maxPublicBodySize, handler)
+				handler = withBodyLimit(cmp.Or(route.MaxBody, maxPublicBodySize), handler)
 			}
 		}
 		mux.Handle(route.pattern(), options.authorize(route.Access, handler))

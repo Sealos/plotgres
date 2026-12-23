@@ -18,6 +18,8 @@ import (
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/openid"
+	"github.com/Sealos/plotgres/internal/pgdial"
+	"github.com/Sealos/plotgres/internal/saml"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
 	"github.com/Sealos/plotgres/web"
@@ -100,6 +102,7 @@ func serve(ctx context.Context, getenv func(string) string, logs io.Writer) erro
 		if err := app.authentication.PrepareSetup(ctx); err != nil {
 			return err
 		}
+		app.samlProvider.Load(ctx)
 		app.authentication.WarnIfLockedOut(ctx)
 		started.Store(true)
 		return nil
@@ -118,8 +121,13 @@ func printPasswordLink(ctx context.Context, email string, getenv func(string) st
 	defer metadata.Close()
 	logger := slog.New(slog.DiscardHandler)
 	// It has no channel, because this command sends nothing.
+	samlProvider, err := saml.NewProvider(cfg.SignIn.SAML, logger, pgdial.NewDialer(cfg.AllowedHosts, cfg.AllowedNetworks), cfg.PublicOrigin)
+	if err != nil {
+		return err
+	}
+	samlProvider.Load(ctx) // Only for its name, so it does not matter if it fails.
 	authentication := auth.New(metadata.Pool(), logger, cfg.PublicOrigin, delivery.New(metadata.Pool(), logger), auth.Methods{
-		PasswordsOff: cfg.SignIn.PasswordsOff, Providers: openid.Providers(cfg.SignIn.Providers).Methods(cfg.PublicOrigin),
+		PasswordsOff: cfg.SignIn.PasswordsOff, Providers: append(openid.Providers(cfg.SignIn.Providers).Methods(cfg.PublicOrigin), samlProvider.Methods()...),
 	})
 	recovery, err := authentication.RecoverAdministrator(ctx, email)
 	if err != nil {
