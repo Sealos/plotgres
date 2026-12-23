@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"slices"
 	"time"
@@ -68,12 +69,14 @@ const (
 
 // State is a schedule with what it did last, as the API shows it.
 type State struct {
-	ID        string    `json:"id"`
-	Kind      string    `json:"kind"`
-	Title     string    `json:"title"`
-	Owner     Owner     `json:"owner"`
-	Schedule  Schedule  `json:"schedule"`
-	NextRunAt time.Time `json:"next_run_at"`
+	ID    string `json:"id"`
+	Kind  string `json:"kind"`
+	Title string `json:"title"`
+	// Subject is what it is about, or nil for a kind of a newer version.
+	Subject   *audit.Target `json:"subject"`
+	Owner     Owner         `json:"owner"`
+	Schedule  Schedule      `json:"schedule"`
+	NextRunAt time.Time     `json:"next_run_at"`
 	// Paused is nil unless the schedule waits for someone to act.
 	Paused *Pause `json:"paused"`
 	// LastRun can still be running. It is nil before the first one.
@@ -101,9 +104,11 @@ func (s *Service) schedules(ctx context.Context) ([]State, error) {
 	for _, b := range schedules {
 		ids[b.Kind] = append(ids[b.Kind], b.ID)
 	}
-	titles, err := s.titles(ctx, s.db, ids)
+	subjects, err := s.subjects(ctx, s.db, ids)
 	for i := range schedules {
-		schedules[i].Title = titles[schedules[i].ID]
+		if subject, known := subjects[schedules[i].ID]; known {
+			schedules[i].Title, schedules[i].Subject = subject.Name, &subject
+		}
 	}
 	return schedules, err
 }
@@ -161,31 +166,30 @@ func states(ctx context.Context, db access.DB, only *string) ([]State, error) {
 	return schedules, nil
 }
 
-// titles asks each kind for those of its schedules. A kind of a newer version has none.
-func (s *Service) titles(ctx context.Context, db access.DB, ids map[string][]string) (map[string]string, error) {
-	all := map[string]string{}
+// subjects asks each kind for those of its schedules. A kind of a newer version has none.
+func (s *Service) subjects(ctx context.Context, db access.DB, ids map[string][]string) (map[string]audit.Target, error) {
+	all := map[string]audit.Target{}
 	for name, ids := range ids {
 		kind, known := s.kinds[name]
 		if !known {
 			continue
 		}
-		titles, err := kind.Titles(ctx, db, ids)
+		subjects, err := kind.Subjects(ctx, db, ids)
 		if err != nil {
-			return nil, fmt.Errorf("name the schedules of %s: %w", name, err)
+			return nil, fmt.Errorf("find what the schedules of %s are about: %w", name, err)
 		}
-		for id, title := range titles {
-			all[id] = title
-		}
+		maps.Copy(all, subjects)
 	}
 	return all, nil
 }
 
 type historyBody struct {
 	LastRun
-	ScheduleID string `json:"schedule_id"`
-	Kind       string `json:"kind"`
-	Title      string `json:"title"`
-	Owner      Owner  `json:"owner"` // of the last attempt
+	ScheduleID string        `json:"schedule_id"`
+	Kind       string        `json:"kind"`
+	Title      string        `json:"title"`
+	Subject    *audit.Target `json:"subject"`
+	Owner      Owner         `json:"owner"` // of the last attempt
 }
 
 // listRuns answers with one page, newest first. It can be filtered by schedule_id and
@@ -256,9 +260,11 @@ func (s *Service) history(r *http.Request) ([]historyBody, error) {
 			ids[b.Kind] = append(ids[b.Kind], b.ScheduleID)
 		}
 	}
-	titles, err := s.titles(r.Context(), s.db, ids)
+	subjects, err := s.subjects(r.Context(), s.db, ids)
 	for i := range runs {
-		runs[i].Title = titles[runs[i].ScheduleID]
+		if subject, known := subjects[runs[i].ScheduleID]; known {
+			runs[i].Title, runs[i].Subject = subject.Name, &subject
+		}
 	}
 	return runs, err
 }
@@ -373,11 +379,11 @@ func (s *Service) changeOwner(ctx context.Context, tx pgx.Tx, id, ownerID string
 }
 
 func (s *Service) audit(ctx context.Context, tx pgx.Tx, action audit.Action, id, kind string, changes ...audit.Change) error {
-	titles, err := s.titles(ctx, tx, map[string][]string{kind: {id}})
+	subjects, err := s.subjects(ctx, tx, map[string][]string{kind: {id}})
 	if err != nil {
 		return err
 	}
 	return audit.Record(ctx, tx, audit.Event{
-		Action: action, Actor: audit.CurrentUser(ctx), Target: audit.Schedule(id, titles[id]), Changes: changes,
+		Action: action, Actor: audit.CurrentUser(ctx), Target: audit.Schedule(id, subjects[id].Name), Changes: changes,
 	})
 }

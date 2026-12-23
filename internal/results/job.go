@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/audit"
 	"github.com/Sealos/plotgres/internal/jobs"
 	"github.com/Sealos/plotgres/internal/query"
 	"github.com/Sealos/plotgres/internal/server"
@@ -53,21 +54,21 @@ func (s *Service) Job(runner Runner) jobs.Kind { return job{s, runner} }
 
 func (job) Name() string { return kindName }
 
-func (job) Titles(ctx context.Context, db access.DB, scheduleIDs []string) (map[string]string, error) {
+func (job) Subjects(ctx context.Context, db access.DB, scheduleIDs []string) (map[string]audit.Target, error) {
 	rows, _ := db.Query(ctx, `
-		SELECT s.schedule_id::text, q.name
+		SELECT s.schedule_id::text, q.id::text, q.name
 		FROM plotgres.question_schedules s JOIN plotgres.questions q ON q.id = s.question_id
 		WHERE s.schedule_id = ANY ($1)`, scheduleIDs)
-	titles := map[string]string{}
-	var id, name string
-	_, err := pgx.ForEachRow(rows, []any{&id, &name}, func() error {
-		titles[id] = name
+	subjects := map[string]audit.Target{}
+	var id, questionID, name string
+	_, err := pgx.ForEachRow(rows, []any{&id, &questionID, &name}, func() error {
+		subjects[id] = *audit.Question(questionID, name)
 		return nil
 	})
 	if err != nil {
 		return nil, fmt.Errorf("find the questions of schedules: %w", err)
 	}
-	return titles, nil
+	return subjects, nil
 }
 
 func (j job) Run(ctx context.Context, run *jobs.Run) error {

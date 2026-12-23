@@ -48,12 +48,14 @@ func (a *api) storedResults() int {
 }
 
 // due lets the next time of every schedule come, which is after every result so far. A new
-// instance sees it at once.
-func (a *api) due() {
+// instance sees it at once, and is returned.
+func (a *api) due() *api {
 	a.t.Helper()
 	a.exec("UPDATE plotgres.question_results SET started_at = started_at - interval '1 hour'")
 	a.exec("UPDATE plotgres.schedules SET next_run_at = now() - interval '1 second', due_at = now() - interval '1 second'")
-	a.another().work()
+	b := a.another()
+	b.work()
+	return b
 }
 
 func (a *api) awaitRun(question, status string) object {
@@ -229,7 +231,8 @@ func TestScheduleRunsAtOneInstance(t *testing.T) {
 		t.Errorf("schedule = %v", schedule)
 	}
 	all := a.admin.send("GET", "/api/schedules", nil).decode()["schedules"].([]any)
-	if len(all) != 1 || all[0].(object)["title"] != "Question" || all[0].(object)["kind"] != "question_result" {
+	if len(all) != 1 || all[0].(object)["title"] != "Question" || all[0].(object)["kind"] != "question_result" ||
+		all[0].(object)["subject"].(object)["id"] != question {
 		t.Errorf("schedules = %v", all)
 	}
 }
