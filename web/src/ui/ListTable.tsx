@@ -130,9 +130,9 @@ export function ListTable<Item>({ label, items, groups, keyOf, columns, edge = f
           <LongList count={count} size={lineHeight} list={table} onEnd={onEnd}>
             {({ first: from, last: to, before, after, measure }) => (
               <>
-                {before > 0 && <Room height={before} />}
+                {before > 0 && <Room height={before} columns={columns.length} />}
                 {body(from, to, measure)}
-                {after > 0 && <Room height={after} />}
+                {after > 0 && <Room height={after} columns={columns.length} />}
               </>
             )}
           </LongList>
@@ -146,4 +146,6 @@ export function ListTable<Item>({ label, items, groups, keyOf, columns, edge = f
 const lineHeight = 40;
 
 /** The place of lines that are not drawn. */
-const Room = ({ height }: { height: number }) => <tbody aria-hidden="true" className={styles.room}><tr><td style={{ height }} /></tr></tbody>;
+const Room = ({ height, columns }: { height: number; columns: number }) => (
+  <tbody aria-hidden="true" className={styles.room}><tr><td colSpan={columns} style={{ height }} /></tr></tbody>
+);
