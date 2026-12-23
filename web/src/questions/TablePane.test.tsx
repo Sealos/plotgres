@@ -130,7 +130,7 @@ it("leads to other sites and to dashboards with the value as a filter", async ()
 });
 it("takes a dragged column to the place of another one, also the last", async () => {
   const { headings } = await show();
-  const row = (name: string) => screen.getByRole("button", { name }).parentElement as HTMLElement;
+  const row = (name: string) => screen.getByRole("button", { name }).closest("li > div") ?? document.body;
   const dataTransfer = { effectAllowed: "" };
   fireEvent.dragStart(row("id"), { dataTransfer });
   fireEvent.dragOver(row("day"), { dataTransfer });
