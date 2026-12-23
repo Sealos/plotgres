@@ -1,0 +1,53 @@
+[
+  { "text": "", "blocks": [] },
+  { "text": " \n\t\n", "blocks": [] },
+  { "text": "Sales by month", "blocks": [{ "kind": "paragraph", "lines": [[{ "text": "Sales by month" }]] }] },
+  { "text": "One\r\ntwo\n\nthree", "blocks": [{ "kind": "paragraph", "lines": [[{ "text": "One\ntwo" }]] }, { "kind": "paragraph", "lines": [[{ "text": "three" }]] }] },
+  { "text": "# Sales\n## By month\n### Notes\n##### Deeper\nText\n#no\n#", "blocks": [
+    { "kind": "heading", "level": 1, "lines": [[{ "text": "Sales" }]] },
+    { "kind": "heading", "level": 2, "lines": [[{ "text": "By month" }]] },
+    { "kind": "heading", "level": 3, "lines": [[{ "text": "Notes" }]] },
+    { "kind": "heading", "level": 3, "lines": [[{ "text": "Deeper" }]] },
+    { "kind": "paragraph", "lines": [[{ "text": "Text\n#no\n#" }]] }
+  ] },
+  { "text": "Read:\n- one\n* two\n  more\n- **three**\nAfter\n- again", "blocks": [
+    { "kind": "paragraph", "lines": [[{ "text": "Read:" }]] },
+    { "kind": "bullets", "lines": [[{ "text": "one" }], [{ "text": "two\nmore" }], [{ "text": "three", "bold": true }]] },
+    { "kind": "paragraph", "lines": [[{ "text": "After" }]] },
+    { "kind": "bullets", "lines": [[{ "text": "again" }]] }
+  ] },
+  { "text": "1. one\n2. two\n\n3. three\n- other\n2026. A year\n007. Bond", "blocks": [
+    { "kind": "numbers", "start": 1, "lines": [[{ "text": "one" }], [{ "text": "two" }]] },
+    { "kind": "numbers", "start": 3, "lines": [[{ "text": "three" }]] },
+    { "kind": "bullets", "lines": [[{ "text": "other" }]] },
+    { "kind": "paragraph", "lines": [[{ "text": "2026. A year" }]] },
+    { "kind": "numbers", "start": 7, "lines": [[{ "text": "Bond" }]] }
+  ] },
+  { "text": "**bold** *italic* ***both*** `a*b*` 5 * 3 * 2 ** no **", "blocks": [{ "kind": "paragraph", "lines": [[
+    { "text": "bold", "bold": true }, { "text": " " }, { "text": "italic", "italic": true }, { "text": " " }, { "text": "both", "bold": true, "italic": true },
+    { "text": " " }, { "text": "a*b*", "code": true }, { "text": " 5 * 3 * 2 ** no **" }
+  ]] }] },
+  { "text": "**a *b* c** *a **b** c* **a `**` b** *open **open `open", "blocks": [{ "kind": "paragraph", "lines": [[
+    { "text": "a ", "bold": true }, { "text": "b", "bold": true, "italic": true }, { "text": " c", "bold": true }, { "text": " " },
+    { "text": "a ", "italic": true }, { "text": "b", "bold": true, "italic": true }, { "text": " c", "italic": true }, { "text": " " },
+    { "text": "a ", "bold": true }, { "text": "**", "bold": true, "code": true }, { "text": " b", "bold": true }, { "text": " *open **open `open" }
+  ]] }] },
+  { "text": "\\*no\\* \\# \\a \\\\ snake_case_name ****x****", "blocks": [{ "kind": "paragraph", "lines": [[{ "text": "*no* # \\a \\ snake_case_name ****x****" }]] }] },
+  { "text": "[Docs](https://example.com/a_(b)?c=d#e) and [**all** orders](/dashboards/1?country=Italy), [mail](mailto:a@example.com)", "blocks": [{ "kind": "paragraph", "lines": [[
+    { "text": "Docs", "link": "https://example.com/a_(b)?c=d#e" }, { "text": " and " },
+    { "text": "all", "bold": true, "link": "/dashboards/1?country=Italy" }, { "text": " orders", "link": "/dashboards/1?country=Italy" },
+    { "text": ", " }, { "text": "mail", "link": "mailto:a@example.com" }
+  ]] }] },
+  { "text": "**[x](HTTPS://Example.com)** [a [b](/c) [e\\]f](/) [Köln](https://de.example.org/Köln)", "blocks": [{ "kind": "paragraph", "lines": [[
+    { "text": "x", "bold": true, "link": "HTTPS://Example.com" }, { "text": " [a " }, { "text": "b", "link": "/c" }, { "text": " " }, { "text": "e]f", "link": "/" },
+    { "text": " " }, { "text": "Köln", "link": "https://de.example.org/Köln" }
+  ]] }] },
+  { "text": "[a](javascript:alert(1))", "blocks": [{ "kind": "paragraph", "lines": [[{ "text": "[a](javascript:alert(1))" }]] }] },
+  { "text": "[a](JaVaScRiPt:alert(1)) [b](data:text/html,x) [c](vbscript:x) [d](//evil.example) [e](/\\evil.example) [f](https://good.example@evil.example) [g](page) [h]() [](/x) [i](ftp://x) [j](/a b) [k](https://) [l](blob:x)", "blocks": [{ "kind": "paragraph", "lines": [[
+    { "text": "[a](JaVaScRiPt:alert(1)) [b](data:text/html,x) [c](vbscript:x) [d](//evil.example) [e](/\\evil.example) [f](https://good.example@evil.example) [g](page) [h]() [](/x) [i](ftp://x) [j](/a b) [k](https://) [l](blob:x)" }
+  ]] }] },
+  { "text": "[a](java\tscript:x) [b](\u0001javascript:x) [c](https://x/\"onclick=\"y)", "blocks": [{ "kind": "paragraph", "lines": [[{ "text": "[a](java\tscript:x) [b](\u0001javascript:x) [c](https://x/\"onclick=\"y)" }]] }] },
+  { "text": "<script>alert(1)</script> <img src=x onerror=alert(1)> &lt;b&gt; ![x](https://example.com/x.png)", "blocks": [{ "kind": "paragraph", "lines": [[
+    { "text": "<script>alert(1)</script> <img src=x onerror=alert(1)> &lt;b&gt; !" }, { "text": "x", "link": "https://example.com/x.png" }
+  ]] }] }
+]
