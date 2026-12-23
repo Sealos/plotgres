@@ -282,6 +282,9 @@ export interface Visualization {
   x_column: string | null;
   group_column: string | null;
   compare_column: string | null;
+  latitude_column: string | null;
+  longitude_column: string | null;
+  size_column: string | null;
   combine: Combine;
   stacked: boolean;
   show_legend: boolean;

@@ -9,7 +9,7 @@ import { headingOf, isNumeric, isTemporal, type ResultColumn, type ResultSet } f
 import { visualizationIcons, visualizationNames } from "../app/library";
 import { Button, Checkbox, EmptyState, Icon, Select, type SelectOption, TextField, useWide } from "../ui";
 import styles from "./ChartPane.module.css";
-import { canGroup, canStack, hasAxes, type NamedChartSpec, namedColumns, suggestChart, withoutHidden } from "./visualization";
+import { canGroup, canStack, hasAxes, type NamedChartSpec, namedColumns, suggestChart, suggestMap, suggestSeries, withoutHidden } from "./visualization";
 
 const chartTypes: readonly { value: ChartType; label: string }[] = [
   { value: "line", label: "Line" },
@@ -19,6 +19,7 @@ const chartTypes: readonly { value: ChartType; label: string }[] = [
   { value: "scatter", label: "Scatter" },
   { value: "kpi", label: "KPI" },
   { value: "pivot", label: "Pivot" },
+  { value: "map", label: "Map" },
 ];
 
 const combinations: readonly { value: Combine; label: string }[] = [
@@ -113,13 +114,15 @@ function Data({ result, spec, onChange }: SettingsProps) {
   const chosen = spec.series.map(({ column }) => column);
   // What the result lost stays visible, so that it can be replaced.
   const having = (name: string | undefined, names: readonly string[]) => (name === undefined || name === "" || names.includes(name) ? names : [name, ...names]);
-  const seriesOptions = [...chosen.filter((name) => !numeric.includes(name)), ...numeric];
+  const drawable = type === "map" ? named.filter((name) => ![spec.x, spec.latitude, spec.longitude].includes(name)) : numeric;
+  const seriesOptions = [...chosen.filter((name) => !drawable.includes(name)), ...drawable];
   const change = (changes: Partial<NamedChartSpec>) => { onChange(withoutHidden({ ...spec, ...changes })); };
   /** Changes a column that can be absent. */
-  const choose = (key: "group" | "compare", name: string) => {
+  const choose = (key: "group" | "compare" | "size", name: string) => {
     onChange(withoutHidden(withOptional(spec, key, name === "" ? undefined : name)));
   };
   const isPivot = type === "pivot";
+  const isMap = type === "map";
   const known = new Map(spec.series.map((series) => [series.column, series]));
   const isSingle = hasOneSeries(spec);
 
@@ -136,6 +139,15 @@ function Data({ result, spec, onChange }: SettingsProps) {
               aria-label={visualizationNames[next]}
               checked={type === next}
               onChange={() => {
+                if (next === "map" || type === "map") {
+                  // Its columns have other roles, so nothing of them stays.
+                  const { format = {}, legend = true } = spec;
+                  const start = next === "map"
+                    ? (suggestMap(result) ?? { x: "", series: named.slice(0, 8).map((column) => ({ column })) })
+                    : (suggestSeries(result) ?? { x: "", series: [] });
+                  onChange({ ...start, type: next, format, legend });
+                  return;
+                }
                 // A card has no axis, so what comes after it needs one.
                 const x = next !== "kpi" && spec.x === "" ? (suggestChart(result)?.x ?? "") : spec.x;
                 change({ type: next, x, stacked: spec.stacked === true && canStack(next) });
@@ -146,7 +158,8 @@ function Data({ result, spec, onChange }: SettingsProps) {
           </label>
         ))}
       </fieldset>
-      {type !== "kpi" && (
+      {type === "map" && <Places result={result} spec={spec} onChange={onChange} />}
+      {type !== "kpi" && type !== "map" && (
         <Select
           name="chart-x"
           label={type === "pie" ? "Slices" : isPivot ? "Rows" : "Horizontal axis"}
@@ -161,10 +174,19 @@ function Data({ result, spec, onChange }: SettingsProps) {
       {canGroup(type) && (
         <Select
           name="chart-group"
-          label={isPivot ? "Columns" : "Group by"}
+          label={isPivot ? "Columns" : isMap ? "Colour by" : "Group by"}
           value={spec.group ?? ""}
           options={[none, ...toOptions(having(spec.group, named.filter((name) => name !== spec.x)))]}
           onChange={(event) => { choose("group", event.target.value); }}
+        />
+      )}
+      {isMap && (
+        <Select
+          name="chart-size"
+          label="Size by"
+          value={spec.size ?? ""}
+          options={[none, ...toOptions(having(spec.size, numeric))]}
+          onChange={(event) => { choose("size", event.target.value); }}
         />
       )}
       {isSingle ? (
@@ -180,7 +202,7 @@ function Data({ result, spec, onChange }: SettingsProps) {
         />
       ) : (
         <fieldset className={styles.series} aria-labelledby={`${id}-values`}>
-          <div id={`${id}-values`} className={styles.heading}>Values</div>
+          <div id={`${id}-values`} className={styles.heading}>{isMap ? "Shown of a place" : "Values"}</div>
           {seriesOptions.map((name) => (
             <Checkbox
               key={name}
@@ -188,7 +210,7 @@ function Data({ result, spec, onChange }: SettingsProps) {
               label={heading(name)}
               checked={chosen.includes(name)}
               // A chart without values cannot be saved.
-              disabled={chosen.length === 1 && chosen[0] === name}
+              disabled={!isMap && chosen.length === 1 && chosen[0] === name}
               onChange={(event) => {
                 // In the order of the result, not of the clicks.
                 const next = seriesOptions.filter((other) => (other === name ? event.target.checked : known.has(other)));
@@ -228,6 +250,42 @@ function Data({ result, spec, onChange }: SettingsProps) {
   );
 }
 
+/** Where the places of a map come from: one column, or two with numbers. */
+function Places({ result: { columns }, spec, onChange }: SettingsProps) {
+  const heading = headingsOf(columns);
+  const named = namedColumns(columns);
+  const inTwo = spec.x === "" || spec.latitude !== undefined || spec.longitude !== undefined;
+  const { latitude, longitude, ...others } = spec;
+  const select = (name: string, label: string, value: string, from: readonly ResultColumn[], choose: (value: string) => void, more: readonly SelectOption[] = []) => {
+    const names = from.map((column) => column.name);
+    // What the result lost stays visible, so that it can be replaced.
+    const all = value === "" || names.includes(value) ? names : [value, ...names];
+    return (
+      <Select
+        name={name}
+        label={label}
+        value={value}
+        options={[...(value === "" && more.length === 0 ? [{ value: "", label: "Choose a column" }] : []), ...more, ...all.map((column) => ({ value: column, label: heading(column) }))]}
+        onChange={(event) => { choose(event.target.value); }}
+      />
+    );
+  };
+  const numeric = named.filter(({ type }) => isNumeric(type));
+  return (
+    <>
+      {select("chart-x", "Places", inTwo ? "" : spec.x, named.filter(({ type }) => !isNumeric(type) && !isTemporal(type)), (x) => {
+        onChange(x === "" ? { ...others, x: "", latitude: latitude ?? "", longitude: longitude ?? "" } : { ...others, x });
+      }, [{ value: "", label: "Latitude and longitude" }])}
+      {inTwo && (
+        <>
+          {select("chart-latitude", "Latitude", latitude ?? "", numeric, (next) => { onChange({ ...spec, latitude: next }); })}
+          {select("chart-longitude", "Longitude", longitude ?? "", numeric, (next) => { onChange({ ...spec, longitude: next }); })}
+        </>
+      )}
+    </>
+  );
+}
+
 /** What is changed rarely. */
 function Details({ result: { columns }, spec, onChange }: SettingsProps) {
   const { type, series, format = {} } = spec;
@@ -236,9 +294,10 @@ function Details({ result: { columns }, spec, onChange }: SettingsProps) {
   const choices = useMemo(() => formatChoices(), []);
   const heading = headingsOf(columns);
   const isDrawn = hasAxes(type) || type === "pie";
+  const isMap = type === "map";
   // Groups are named by their values, and everything that shows one series has one name.
-  const named = hasAxes(type) && spec.group !== undefined ? [] : type === "kpi" ? series.slice(0, 1) : type === "pie" ? [] : series;
-  const positions = [spec.x, ...(canGroup(type) && spec.group !== undefined ? [spec.group] : [])];
+  const named = hasAxes(type) && spec.group !== undefined ? [] : type === "kpi" ? series.slice(0, 1) : type === "pie" || isMap ? [] : series;
+  const positions = [spec.x, ...(canGroup(type) && spec.group !== undefined ? [spec.group] : []), ...(isMap ? series.map(({ column }) => column) : [])];
   const hasDates = type !== "kpi" && columns.some(({ name, type: columnType }) => positions.includes(name) && isTemporal(columnType));
 
   return (
@@ -255,6 +314,9 @@ function Details({ result: { columns }, spec, onChange }: SettingsProps) {
             onChange={(event) => { change({ labels: event.target.checked }); }}
           />
         </Fold>
+      )}
+      {isMap && spec.group !== undefined && (
+        <Checkbox name="chart-legend" label="Legend" checked={spec.legend !== false} onChange={(event) => { change({ legend: event.target.checked }); }} />
       )}
       {type === "pivot" && (
         <Checkbox

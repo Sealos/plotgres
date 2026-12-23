@@ -9,6 +9,9 @@ export interface NamedChartSpec extends ChartSpec {
   x: string;
   group?: string;
   compare?: string;
+  latitude?: string;
+  longitude?: string;
+  size?: string;
   series: readonly { column: string; label?: string; color?: ColorSlot }[];
 }
 
@@ -30,6 +33,9 @@ export function toChartSpec(saved: Visualization): NamedChartSpec | undefined {
     x: x_column ?? "",
     ...(group_column === null ? {} : { group: group_column }),
     ...(compare_column === null ? {} : { compare: compare_column }),
+    ...(saved.latitude_column === null ? {} : { latitude: saved.latitude_column }),
+    ...(saved.longitude_column === null ? {} : { longitude: saved.longitude_column }),
+    ...(saved.size_column === null ? {} : { size: saved.size_column }),
     // The default differs, so without a decision it follows the type.
     ...(combine === defaultCombine(type) ? {} : { combine }),
     stacked: saved.stacked,

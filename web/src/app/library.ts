@@ -72,6 +72,7 @@ export const visualizationNames: Record<VisualizationType, string> = {
   scatter: "Scatter chart",
   kpi: "KPI card",
   pivot: "Pivot table",
+  map: "Map",
 };
 
 export const visualizationIcons: Record<VisualizationType, IconName> = {
@@ -83,6 +84,7 @@ export const visualizationIcons: Record<VisualizationType, IconName> = {
   scatter: "chart-scatter",
   kpi: "figure",
   pivot: "pivot",
+  map: "map",
 };
 
 /** What the lists can be narrowed to, in the address: { type: "bar" }. */

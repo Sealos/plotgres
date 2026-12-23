@@ -4,10 +4,11 @@ import { isOldestFirst, latestRow, momentOf, timeColumn } from "../results/timel
 import { assignColors, type ColorSlot, colorSlots, colorsInOrder } from "./colors";
 import { averageDigits, combineOf, type Combine, combineValues, compareNumbers, decimalsOf } from "./decimal";
 import { areDatesTooShort, areDays, browserLanguage, categoryLabels, createFormat, type Format, type FormatSpec, nullLabel, parseTime } from "./format";
+import { type MapChart, prepareMap } from "./mapModel";
 import { periodOf, periodToSummarize } from "./periods";
 import { type Cells, crossTable, type Heading, inOrder, nameOf, sharedCells } from "./table";
 
-export type ChartType = "line" | "area" | "bar" | "pie" | "scatter" | "kpi" | "pivot";
+export type ChartType = "line" | "area" | "bar" | "pie" | "scatter" | "kpi" | "pivot" | "map";
 
 /**
  * A result column by name, as in a saved question, or by position, counted from 0.
@@ -25,14 +26,20 @@ export interface SeriesSpec {
 export interface ChartSpec {
   type: ChartType;
   /**
-   * The result column with the positions, the names of the slices or the rows of a pivot table.
-   * A KPI card has no use for it.
+   * The result column with the positions, the names of the slices, the rows of a pivot table or
+   * the places of a map. A KPI card has no use for it, nor a map with a latitude.
    */
   x: ColumnReference;
   /** Splits the values into a series, or a column of a pivot table, for each value of this column. */
   group?: ColumnReference;
   /** What a KPI card compares its value with. */
   compare?: ColumnReference;
+  /** Those of a map that has no column with whole places. */
+  latitude?: ColumnReference;
+  longitude?: ColumnReference;
+  /** How large the points of a map are, and how wide its lines. */
+  size?: ColumnReference;
+  /** Of a map, what people read of a place. */
   series: readonly SeriesSpec[];
   /** Areas and bars only. */
   stacked?: boolean;
@@ -53,7 +60,7 @@ export interface ChartSpec {
 
 /** Whether only the first of its series is shown. */
 export const hasOneSeries = ({ type, group }: Pick<ChartSpec, "type" | "group">) =>
-  type === "kpi" || type === "pie" || (type !== "pivot" && group !== undefined);
+  type === "kpi" || type === "pie" || (type !== "pivot" && type !== "map" && group !== undefined);
 
 export interface Series {
   /** Stays the same when the result is refreshed. */
@@ -156,7 +163,7 @@ export type PreparedChart =
   /** Until every row is here, because sums of some of them would look like those of all. */
   | { state: "waiting" }
   | { state: "incompatible"; reason: string }
-  | { state: "ready"; chart: Drawing | KpiCard | PivotTable; notes: readonly string[]; advice?: Advice };
+  | { state: "ready"; chart: Drawing | KpiCard | PivotTable | MapChart; notes: readonly string[]; advice?: Advice };
 
 /** What is wrong with the choice of columns, and what probably makes it right. */
 export interface Advice {
@@ -246,14 +253,76 @@ interface LocatedSeries {
 
 const incompatible = (reason: string): PreparedChart => ({ state: "incompatible", reason });
 
+const namesakes = ({ columns }: ResultSet, name: string) => columns.filter((column) => column.name === name).length;
+
+/** Says which of these columns the result does not have, or has more than once. */
+function missingColumn(result: ResultSet, references: readonly (ColumnReference | undefined)[]): string | undefined {
+  for (const reference of references) {
+    if (reference === undefined) {
+      continue;
+    }
+    const matches = typeof reference === "number" ? (result.columns[reference] ? 1 : 0) : namesakes(result, reference);
+    if (matches === 0) {
+      const what = typeof reference === "number" ? `column ${String(reference + 1)}` : `column named "${reference}"`;
+      return `The result has no ${what}. Choose another one.`;
+    }
+    if (matches > 1) {
+      return `The result has ${String(matches)} columns named "${String(reference)}". Give them different names with AS.`;
+    }
+  }
+  return undefined;
+}
+
+function locateColumn(result: ResultSet, reference: ColumnReference): LocatedColumn {
+  const column = typeof reference === "number" ? reference : result.columns.findIndex(({ name }) => name === reference);
+  const { name = "", type = "", title, period } = result.columns[column] ?? {};
+  return { column, name: namesakes(result, name) > 1 ? `${name} (column ${String(column + 1)})` : (title ?? name), type, period };
+}
+
+/** The part of prepareChart for a map, whose series can be of any type. */
+function prepareMapChart(result: ResultSet, spec: ChartSpec, known: Map<string, ColorSlot>): PreparedChart {
+  const { latitude, longitude, group, size, series } = spec;
+  const isPair = latitude !== undefined || longitude !== undefined;
+  if (isPair ? latitude === undefined || longitude === undefined || latitude === "" || longitude === "" : spec.x === "") {
+    return incompatible("Choose the column with the places, or one with the latitude and one with the longitude.");
+  }
+  const problem = missingColumn(result, [...(isPair ? [latitude, longitude] : [spec.x]), group, size, ...series.map(({ column }) => column)]);
+  if (problem !== undefined) {
+    return incompatible(problem);
+  }
+  const optional = (reference: ColumnReference | undefined) => (reference === undefined ? undefined : locateColumn(result, reference));
+  const pair = [optional(latitude), optional(longitude)] as const;
+  const textual = [...pair, optional(size)].find((column) => column !== undefined && !isNumeric(column.type));
+  if (textual !== undefined) {
+    return incompatible(`"${textual.name}" is ${textual.type}, and a map needs numbers there. Cast it to numeric or choose another column.`);
+  }
+  // Drawing all of them again for each part of the rows would take longer than the query.
+  if (result.partial === true) {
+    return { state: "waiting" };
+  }
+  if (result.rowCount === 0) {
+    return result.truncated ? incompatible("The first row is too large to be loaded.") : { state: "empty" };
+  }
+  const prepared = prepareMap(result, {
+    place: pair[0] !== undefined && pair[1] !== undefined ? [pair[0], pair[1]] : locateColumn(result, spec.x),
+    group: optional(group),
+    size: optional(size),
+    details: series.map(({ column, label }) => ({ ...locateColumn(result, column), ...(label === undefined ? {} : { name: label }) })),
+    format: createFormat(spec.format),
+    known,
+  });
+  return "reason" in prepared ? incompatible(prepared.reason) : { state: "ready", ...prepared };
+}
+
 /**
  * Decides what can be drawn, and says in words what cannot. `known` has the colours that
  * names had before, see assignColors.
  */
 export function prepareChart(result: ResultSet, spec: ChartSpec, known = new Map<string, ColorSlot>()): PreparedChart {
-  const { columns } = result;
+  if (spec.type === "map") {
+    return prepareMapChart(result, spec, known);
+  }
   const { type } = spec;
-  const namesakes = (name: string) => columns.filter((column) => column.name === name).length;
   const x = type === "kpi" ? undefined : spec.x;
   const group = type === "kpi" || type === "pie" ? undefined : spec.group;
   const compare = type === "kpi" ? spec.compare : undefined;
@@ -263,26 +332,11 @@ export function prepareChart(result: ResultSet, spec: ChartSpec, known = new Map
   }
   // A column that is not shown may be missing.
   const shown = spec.series.slice(0, hasOneSeries(spec) ? 1 : type === "pivot" ? undefined : colorSlots.length);
-  for (const reference of [x, group, compare, ...shown.map(({ column }) => column)]) {
-    if (reference === undefined) {
-      continue;
-    }
-    const matches = typeof reference === "number" ? (columns[reference] ? 1 : 0) : namesakes(reference);
-    if (matches === 0) {
-      const what = typeof reference === "number" ? `column ${String(reference + 1)}` : `column named "${reference}"`;
-      return incompatible(`The result has no ${what}. Choose another one.`);
-    }
-    if (matches > 1) {
-      return incompatible(
-        `The result has ${String(matches)} columns named "${String(reference)}". Give them different names with AS.`,
-      );
-    }
+  const problem = missingColumn(result, [x, group, compare, ...shown.map(({ column }) => column)]);
+  if (problem !== undefined) {
+    return incompatible(problem);
   }
-  const locate = (reference: ColumnReference): LocatedColumn => {
-    const column = typeof reference === "number" ? reference : columns.findIndex(({ name }) => name === reference);
-    const { name = "", type = "", title, period } = columns[column] ?? {};
-    return { column, name: namesakes(name) > 1 ? `${name} (column ${String(column + 1)})` : (title ?? name), type, period };
-  };
+  const locate = (reference: ColumnReference) => locateColumn(result, reference);
 
   const series = shown.map((item) => ({ ...item, ...locate(item.column) }));
   const comparison = compare === undefined ? undefined : locate(compare);
@@ -329,7 +383,7 @@ export function prepareChart(result: ResultSet, spec: ChartSpec, known = new Map
 }
 
 /** Whether several rows can end up in one place. */
-export const canCombine = ({ type, group }: ChartSpec) => type === "pivot" || (type !== "kpi" && type !== "pie" && type !== "scatter" && group !== undefined);
+export const canCombine = ({ type, group }: ChartSpec) => type === "pivot" || (type !== "map" && type !== "kpi" && type !== "pie" && type !== "scatter" && group !== undefined);
 
 /** The digits after the point of the value that has the most. */
 function mostDecimals(result: ResultSet, series: readonly LocatedColumn[]): number {
