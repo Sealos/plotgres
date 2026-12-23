@@ -292,6 +292,7 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
         open={declaring}
         wide
         title="Parameters"
+        loses={false}
         onClose={() => { setDeclaring(false); }}
         actions={<Button variant="primary" onClick={() => { setDeclaring(false); }}>Done</Button>}
       >

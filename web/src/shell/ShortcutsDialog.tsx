@@ -8,7 +8,7 @@ export function ShortcutsDialog({ open, onClose }: { open: boolean; onClose: () 
   const isOn = useSingleKeys();
   const wide = useWide();
   return (
-    <Dialog open={open} wide title="Keyboard" onClose={onClose}>
+    <Dialog open={open} wide title="Keyboard" loses={false} onClose={onClose}>
       <div className={styles.groups}>
         {shortcuts.filter(({ onlyWide }) => wide || onlyWide !== true).map(({ title, keys }) => (
           <section key={title} className={styles.group}>

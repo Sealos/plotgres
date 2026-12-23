@@ -27,6 +27,53 @@ test.describe("as an editor", () => {
     await expect(tabs(page)).toHaveText([second.name]);
   });
 
+  test("a click outside closes a dialog, and asks if something was entered", async ({ page }) => {
+    await page.goto("/dashboards");
+    const dialog = page.getByRole("dialog", { name: "New dashboard" });
+    const open = () => page.getByRole("main").getByRole("button", { name: "New dashboard" }).first().click();
+    const clickOutside = () => page.mouse.click(5, 5);
+    await open();
+    await expect(dialog).toBeVisible();
+    await clickOutside();
+    await expect(dialog).toBeHidden();
+
+    await open();
+    const name = dialog.getByLabel("Name", { exact: true });
+    await name.fill("Not lost");
+    // The end of a selection is no click.
+    const box = await name.boundingBox();
+    await page.mouse.move((box?.x ?? 0) + 40, (box?.y ?? 0) + 10);
+    await page.mouse.down();
+    await page.mouse.move(5, 5);
+    await page.mouse.up();
+    await expect(dialog).toBeVisible();
+    await clickOutside();
+    const question = page.getByRole("alertdialog", { name: "Close without saving?" });
+    await question.getByRole("button", { name: "Cancel" }).click();
+    await expect(name).toHaveValue("Not lost");
+    await expect(name).toBeFocused();
+    await clickOutside();
+    await question.getByRole("button", { name: "Close anyway" }).click();
+    await expect(dialog).toBeHidden();
+
+    // With a menu open in the dialog, the first click outside closes only the menu.
+    await open();
+    await dialog.evaluate((element) => {
+      const added = document.createElement("div");
+      added.popover = "auto";
+      added.textContent = "An open menu";
+      element.append(added);
+      added.showPopover();
+    });
+    const menu = page.getByText("An open menu");
+    await expect(menu).toBeVisible();
+    await clickOutside();
+    await expect(menu).toBeHidden();
+    await expect(dialog).toBeVisible();
+    await clickOutside();
+    await expect(dialog).toBeHidden();
+  });
+
   test("the hint in the search for tables fits the narrowest pane", async ({ page, library }) => {
     await page.goto(`/questions/new?connection=${(await library.connection({ default_access: "sql" })).id}`);
     const edge = page.getByRole("separator", { name: "Width of the schema" });
