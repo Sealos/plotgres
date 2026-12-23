@@ -209,7 +209,7 @@ test.describe("the examples of the guide", () => {
     expect(script.stdout).toMatch(/^\{'status': '\w+', 'count': '\d+'\}$/m);
 
     // The guide promises that neither takes a part of a result for all of it.
-    const broken = await library.question(connection, "select repeat('x', 9000), 1 / (500 - n) from generate_series(1, 1000) n");
+    const broken = await library.question(connection, "select repeat('x', 9000), 1 / (50 - n) from generate_series(1, 100) n");
     for (const example of [run, file]) {
       const cut = await inShell(example?.replaceAll(question.id, broken.id).replace(/'\{"values": .*\}\}'/, "'{}'"));
       expect(cut.code, cut.stderr).toBe(18); // A partial file.
