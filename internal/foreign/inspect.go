@@ -21,6 +21,8 @@ const (
 	// maxTried is how many tables a check reads, and maxServers how many servers are listed.
 	maxTried   = 50
 	maxServers = 100
+	// maxAnalyzed is how many tables the statement for ANALYZE names.
+	maxAnalyzed = "50"
 )
 
 // Server is a foreign server of postgres_fdw in the database of a connection.
@@ -42,6 +44,8 @@ type Server struct {
 	unmapped string
 	// uncounted has the names of some tables of which PostgreSQL knows no number of rows, for SQL.
 	uncounted string
+	// moreUncounted is how many others there are.
+	moreUncounted int
 }
 
 // serversSQL reads only the options that it names, because others can hold secrets. It never
@@ -63,7 +67,8 @@ SELECT s.srvname, coalesce(` + query.ServerOption("host") + `, ` + query.ServerO
 	coalesce(bool_or(f.writable), false),
 	pg_has_role(s.srvowner, 'USAGE'),
 	coalesce(min(f.owner) FILTER (WHERE NOT f.is_mapped), ''),
-	coalesce(array_to_string((array_agg(f.name ORDER BY f.name) FILTER (WHERE f.reltuples < 0))[1:10], ', '), '')
+	coalesce(array_to_string((array_agg(f.name ORDER BY f.name) FILTER (WHERE f.reltuples < 0))[1:` + maxAnalyzed + `], ', '), ''),
+	greatest(count(*) FILTER (WHERE f.reltuples < 0) - ` + maxAnalyzed + `, 0)
 FROM pg_foreign_server s
 JOIN pg_foreign_data_wrapper w ON w.oid = s.srvfdw AND w.fdwname = 'postgres_fdw'
 LEFT JOIN LATERAL (
@@ -179,6 +184,9 @@ func (s session) servers(ctx context.Context, only string) ([]Server, error) {
 			*flag = row[6+at] == "t"
 		}
 		found.unmapped, found.uncounted = row[16], row[17]
+		if found.moreUncounted, err = strconv.Atoi(row[18]); err != nil {
+			return nil, fmt.Errorf("list foreign servers: %w", err)
+		}
 		servers[i] = found
 	}
 	return servers, nil

@@ -243,7 +243,7 @@ function Setup({ connection, other, onChecked }: { connection: ConnectionDetails
             <div className={styles.form}>
               <TextField {...plain} name="server" label="Foreign server" defaultValue={names.server} hint="How this database calls the other one." />
               <TextField {...plain} name="remoteRole" label="New user on the other server" optional hint="If you leave it empty, each setup gets a new name. The user may read the chosen tables, and what every user there may." />
-              <TextField {...plain} name="setup" label="Code of an earlier setup" optional hint="Only to get the SQL that undoes it once more. It is in the comment of its foreign server. Enter the names and tables of that time too." />
+              <TextField {...plain} name="setup" label="Code of an earlier setup" optional hint="Only to get the SQL that undoes it once more. It is in the comments of its foreign server and of its user on the other server. Enter the names and tables of that time too." />
             </div>
           </details>
         </div>

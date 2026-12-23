@@ -87,6 +87,7 @@ func TestAdviceOfTheCheck(t *testing.T) {
 		"no time limit": {func(s *Server, _ *facts) { s.limitsConnecting = false }, "machine or the network to it is gone",
 			"only its PostgreSQL does not answer, no such setting helps", ""},
 		"unknown rows":            {func(s *Server, _ *facts) { s.uncounted = `"a".b` }, "does not know how many rows", `ANALYZE "a".b;`, "as a whole"},
+		"many unknown rows":       {func(s *Server, _ *facts) { s.uncounted, s.moreUncounted = `"a".b`, 3 }, "does not know how many rows", "Then check again, for the other 3 tables.", ""},
 		"unknown rows, before 16": {func(s *Server, f *facts) { s.uncounted, f.version = `"a".b`, 150000 }, "does not know how many rows", "as a whole", ""},
 		"unmapped owner":          {func(s *Server, _ *facts) { s.unmapped, s.uncounted = "boss", "a.b" }, "boss owns foreign tables", "Give the tables an owner", "ANALYZE a.b"},
 	} {

@@ -165,9 +165,7 @@ func (s *Service) write(w http.ResponseWriter, r *http.Request) {
 // checkMetadata refuses to write SQL that opens a way to the data of a Plotgres.
 func (s *Service) checkMetadata(in Setup) error {
 	for _, remote := range in.Schemas {
-		// The database server of the connection can itself be the one with the metadata.
-		isOurs := s.metadata.Is(in.Host, in.Port, in.Database) || isLoopback(in.Host) && in.Database == s.metadata.Database
-		if remote.Name == schema.Default || remote.Name == s.metadata.Schema && isOurs {
+		if remote.Name == schema.Default || remote.Name == s.metadata.Schema && s.metadata.Is(in.Host, in.Port, in.Database) {
 			return server.Invalid("foreign_metadata", fmt.Sprintf("The schema %s has the data of Plotgres itself, such as password hashes. "+
 				"It must not be reachable from a connection.", remote.Name))
 		}
@@ -183,8 +181,11 @@ func isLoopback(host string) bool {
 func (s *Service) notices(in Setup, found facts) []string {
 	notices := []string{}
 	add := func(text string, arguments ...any) { notices = append(notices, fmt.Sprintf(text, arguments...)) }
-	if s.metadata.Is(in.Host, in.Port, in.Database) {
+	switch {
+	case s.metadata.Is(in.Host, in.Port, in.Database):
 		add("Plotgres stores its own data in this database, in the schema %s. Never give the new user access to it.", s.metadata.Schema)
+	case isLoopback(in.Host) && in.Database == s.metadata.Database:
+		add("If the database server of this connection is also that of Plotgres, then Plotgres stores its own data in this database, in the schema %s. Never give the new user access to it.", s.metadata.Schema)
 	}
 	if !found.installed && !found.available {
 		add("The database server of this connection does not have the extension postgres_fdw. Install the additional modules of PostgreSQL there first, or allow it in the settings of your provider.")

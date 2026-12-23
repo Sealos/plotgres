@@ -51,7 +51,7 @@ These facts were tried out with PostgreSQL 14 and 18 in both directions, and for
 **Our own data counts as elsewhere.** A role is refused if it can read a foreign table that shows the metadata of a Plotgres, as with a table or a view. It is recognised by:
 
 1. the schema name `plotgres` on the other server, which is reserved here too
-2. the schema of this installation, on a foreign server with the host, port and database of `DATABASE_URL`, or on one that leads back to the data server itself and a database with this name. That is a server without a host, with a socket or with a local address, and the port of the data server.
+2. the schema of this installation, on a foreign server with the host, port and database of `DATABASE_URL`, or on one that leads back to the data server itself and a database with this name. That is a server without a host, with a socket or with a local address, and the port of the data server. Both servers then say which one they are, by the identifier of their files. If the data server does not let the role ask, it is only a warning.
 3. columns that no other program has, such as `setup_token_hash` in `instance_settings`. One such table gives away the others of the same server and schema.
 
 It is only a warning where it cannot be known: the foreign server leads, or may lead, to the database of the metadata, or to a schema with the same name elsewhere, or the table is called `share_links` and has a `token_hash` and a `dashboard_id`, as in other programs with dashboards. A table in the same database is allowed for local tables too. A schema with the same name can be anything, for example `reports`. Refusing every table `users` with a `password_hash` would lock out ordinary programs.

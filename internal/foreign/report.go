@@ -153,6 +153,9 @@ func (r *Report) settings(server Server, f facts) {
 				"Views and materialized views need a mapping for their own owner.")
 	case server.uncounted != "":
 		advice := "An administrator can run this in the database of this connection, and again when the numbers have changed much: ANALYZE " + server.uncounted + ";"
+		if server.moreUncounted > 0 {
+			advice += fmt.Sprintf(" Then check again, for the other %s.", count(server.moreUncounted, "table"))
+		}
 		if f.version < 160000 {
 			advice += " This version of PostgreSQL then reads each of these tables as a whole."
 		}

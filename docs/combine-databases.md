@@ -34,7 +34,7 @@ Each setup has a code of its own, such as `k3f9x2ab`. It is part of the name of 
 
 **How to undo it** has SQL for both sides. **Keep it when you set this up.** The first part stops, and changes nothing, if a view still uses the tables.
 
-Everything that a setup makes has a comment with its code, and the undo looks for that. If a name belongs to something else, because the setup failed or somebody else made it, the undo stops and changes nothing. If you have lost the SQL, enter the same names and tables again, with the code in **More names**. This shows it: `SELECT obj_description(oid, 'pg_foreign_server') FROM pg_foreign_server;`
+Everything that a setup makes has a comment with its code, and the undo looks for that. If a name belongs to something else, because the setup failed or somebody else made it, the undo stops and changes nothing. If you have lost the SQL, enter the same names and tables again, with the code in **More names**. `\des+` in `psql` shows it for the foreign server, and `\du+` for the user on the other server, which is all there is if part 2 failed.
 
 ### What the new user can do
 
@@ -70,7 +70,8 @@ Each script sets its own `search_path`, because others can have put functions, o
 
 - **A type does not exist.** Create the same type, such as an enum, in the database of the connection first, or leave out the table.
 - **A collation does not exist.** Write `OPTIONS (import_collate 'false')` at the end of `IMPORT FOREIGN SCHEMA`. Comparing and sorting texts can then differ between the two servers.
-- **Permission denied.** `CREATE EXTENSION` needs a superuser, or a role to which your provider allows it. For the rest, a role is enough that has `CREATEROLE`, `CREATE` on the database and `USAGE` on the foreign data wrapper `postgres_fdw`.
+- **Permission denied for a schema.** A type of the tables is in a schema of this database that not everybody may use. The import runs as [the owner of the tables](#who-owns-the-tables), so add `GRANT USAGE ON SCHEMA … TO …_owner;` before `SET LOCAL ROLE`.
+- **Permission denied for something else.** `CREATE EXTENSION` needs a superuser, or a role to which your provider allows it. For the rest, a role is enough that has `CREATEROLE`, `CREATE` on the database and `USAGE` on the foreign data wrapper `postgres_fdw`.
 
 ## Use it
 
@@ -101,9 +102,9 @@ COMMIT;
 ```
 
 - An administrator can refresh it with `REFRESH MATERIALIZED VIEW`. PostgreSQL then acts as the owner of the view.
-- If the view also reads tables of this database, grant the owner `USAGE` on their schema and `SELECT` on them.
+- If the view also reads tables of this database, grant the owner `USAGE` on their schema and `SELECT` on them. The undo takes that back.
 - Whoever may read the view needs no user mapping. From PostgreSQL 15 on, a view with `security_invoker = true` uses that of whoever is asking.
-- Drop these views before you undo the setup.
+- Drop these views before you undo the setup. It stops as long as the owner has any.
 
 ### If the other table changes
 
@@ -139,7 +140,7 @@ This ends when the time limit ends the queries, and begins again at their next t
 A foreign table can lead to the database where Plotgres keeps its own data, with the hashes of passwords. Plotgres refuses a connection whose role can read such a table, if it recognises it:
 
 - in a schema called `plotgres` on any server
-- in the schema of this Plotgres, if the foreign server has the same host, port and database as `DATABASE_URL`, or has no host or a local one and leads back to the same database server, which has a database with this name
+- in the schema of this Plotgres, if the foreign server has the same host, port and database as `DATABASE_URL`, or if it leads back to its own database server, and that is also the one of Plotgres
 - by columns that only a Plotgres has, whatever the schema is called
 
 **Test connection** only warns where it can also be something else: another table in the database of Plotgres, a schema with the same name elsewhere, a server that may lead to this database, such as one with the option `service`, or a table with columns that other programs can have too, such as public links. Another name for the same host, or a view on the other server, cannot be recognised from here. So never give the user on the other server access to the data of a Plotgres.

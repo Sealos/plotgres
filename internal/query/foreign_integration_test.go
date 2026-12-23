@@ -3,6 +3,7 @@
 package query
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -54,6 +55,9 @@ func TestForeignTablesOfMetadata(t *testing.T) {
 		"this machine":              {"host 'localhost', dbname '{here}'", own, false, true, false},
 		"address of this machine":   {"hostaddr '127.0.0.1', dbname '{here}'", own, false, true, false},
 		"second host is the socket": {"host 'other.example.com,', dbname '{here}'", own, false, true, false},
+		"all addresses":             {"hostaddr '0.0.0.0', dbname '{here}'", own, false, true, false},
+		"long loopback address":     {"host '0:0:0:0:0:0:0:1', dbname '{here}'", own, false, true, false},
+		"socket of another server":  {"dbname '{here}'", own, false, false, true},
 		"socket, other schema":      {"dbname '{here}'", harmless, false, false, true},
 		"socket, no database":       {"host 'localhost'", harmless, false, false, true},
 		"socket, other database":    {"dbname 'postgres'", harmless, false, false, false},
@@ -75,7 +79,14 @@ func TestForeignTablesOfMetadata(t *testing.T) {
 			if !test.ungrant {
 				d.exec("SET search_path = public, plotgres", "GRANT SELECT ON t TO "+d.reader)
 			}
-			m := newManager(t, func(o *Options) { o.Metadata = metadata })
+			m := newManager(t, func(o *Options) {
+				o.Metadata = metadata
+				if name != "socket of another server" {
+					o.MetadataSystem = func(context.Context) (string, error) {
+						return d.scalar("SELECT system_identifier::text FROM pg_control_system()"), nil
+					}
+				}
+			})
 			report, err := d.check(m, false)
 			if test.refused {
 				if refusal(err) != RefusedMetadata {

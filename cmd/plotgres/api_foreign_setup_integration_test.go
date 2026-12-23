@@ -203,7 +203,11 @@ func TestTwoForeignDatabasesFromBeginningToEnd(t *testing.T) {
 	}
 
 	s.refused(s.data, first["undo_here"].(string), "depend on it")
+	// The guide says to grant this for views that also read tables of this database.
+	s.execData(fmt.Sprintf("GRANT SELECT ON items TO %[1]s; GRANT USAGE, CREATE ON SCHEMA public TO %[1]s; SET ROLE %[1]s; CREATE VIEW public.local AS SELECT 1 AS n; RESET ROLE", owner))
 	s.execData("DROP VIEW " + quoted("other's data", "total") + "; DROP MATERIALIZED VIEW " + quoted("other's data", "number"))
+	s.refused(s.data, first["undo_here"].(string), "still owns something else")
+	s.execData("DROP VIEW public.local")
 	s.execData(first["undo_here"].(string))
 	s.there(first["undo_there"].(string))
 	if total("second") != "780" || s.adviceOf("second", unknown) == "" {
@@ -279,6 +283,7 @@ func TestForeignDatabaseWithoutASuperuser(t *testing.T) {
 	s := newForeignScene(t)
 	admin := "test_admin_" + newCode()
 	s.execData(fmt.Sprintf(`CREATE EXTENSION postgres_fdw;
+		COMMENT ON EXTENSION postgres_fdw IS 'Installed by the SQL of Plotgres';
 		CREATE ROLE %[1]s LOGIN CREATEROLE PASSWORD 'made-up';
 		GRANT CREATE ON DATABASE %[2]s TO %[1]s;
 		GRANT USAGE ON FOREIGN DATA WRAPPER postgres_fdw TO %[1]s`, admin, quoted(s.data.Config().Database)))

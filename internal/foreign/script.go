@@ -438,7 +438,24 @@ END
 	fmt.Fprintf(&b, "DROP USER MAPPING IF EXISTS FOR %s SERVER %s;\n", name(h.role), server)
 	fmt.Fprintf(&b, "DROP USER MAPPING IF EXISTS FOR %s SERVER %s;\n", owner, server)
 	fmt.Fprintf(&b, "DROP SERVER %s;\n", server)
-	fmt.Fprintf(&b, "DROP ROLE %s;\n\n", owner)
+	fmt.Fprintf(&b, `-- What somebody granted to the owner later goes too, but nothing that it owns.
+DO %[1]s
+BEGIN
+    IF EXISTS (
+        SELECT FROM pg_catalog.pg_shdepend d
+        JOIN pg_catalog.pg_roles r ON r.oid OPERATOR(pg_catalog.=) d.refobjid
+        WHERE d.refclassid OPERATOR(pg_catalog.=) 'pg_catalog.pg_authid'::pg_catalog.regclass
+            AND d.deptype OPERATOR(pg_catalog.=) 'o' AND r.rolname OPERATOR(pg_catalog.=) %[2]s
+    ) THEN
+        RAISE EXCEPTION 'The owner of the tables still owns something else, so nothing was changed.'
+            USING HINT = 'Drop it, such as a view, or give it another owner.';
+    END IF;
+END
+%[1]s;
+DROP OWNED BY %[3]s;
+DROP ROLE %[3]s;
+
+`, undoTag, literal(s.owner()), owner)
 	fmt.Fprintf(&b, `-- The extension goes with the last server, if SQL of Plotgres installed it.
 DO %[1]s
 BEGIN
@@ -449,8 +466,8 @@ BEGIN
     ) THEN
         DROP EXTENSION postgres_fdw;
     END IF;
-EXCEPTION WHEN dependent_objects_still_exist THEN
-    NULL; -- Something else uses it.
+EXCEPTION WHEN dependent_objects_still_exist OR insufficient_privilege THEN
+    NULL; -- Something else uses it, or somebody else installed it.
 END
 %[1]s;
 `, undoTag, extensionComment)

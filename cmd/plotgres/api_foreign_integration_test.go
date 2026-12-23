@@ -535,7 +535,6 @@ func TestForeignSetupIsChecked(t *testing.T) {
 		"a Plotgres":             {[]any{"schemas", []object{{"name": "plotgres"}}}, "foreign_metadata"},
 		"this Plotgres": {[]any{"host", metadata.Host, "port", metadata.Port, "database", metadata.Database,
 			"schemas", []object{{"name": testdb.Schema()}}}, "foreign_metadata"},
-		"this Plotgres on the server itself": {[]any{"host", "localhost", "database", metadata.Database, "schemas", []object{{"name": testdb.Schema()}}}, "foreign_metadata"},
 	} {
 		s.t.Run(name, func(t *testing.T) {
 			s.admin.send("POST", s.path("/sql"), with(s.setup, test.changes...)).wantError(http.StatusUnprocessableEntity, test.code)
@@ -546,6 +545,9 @@ func TestForeignSetupIsChecked(t *testing.T) {
 	}
 	if got := notices("host", metadata.Host, "port", metadata.Port, "database", metadata.Database); !strings.Contains(got, "stores its own data") {
 		t.Errorf("the database of the metadata gives %s", got)
+	}
+	if got := notices("host", "localhost", "database", metadata.Database); !strings.Contains(got, "is also that of Plotgres") {
+		t.Errorf("this machine and the name of the database give %s", got)
 	}
 	s.combine()
 	if got := notices(); !strings.Contains(got, "already has a foreign server") || !strings.Contains(got, "already has a schema") || !strings.Contains(got, "without encryption") {

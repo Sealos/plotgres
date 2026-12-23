@@ -260,19 +260,42 @@ func (in inspector) row(ctx context.Context, sql string, columns int, parameters
 	return rows[0], nil
 }
 
-func (in inspector) aboutRoles(ctx context.Context, sql string, columns int) ([]string, error) {
+// aboutRoles runs refusalSQL or warningSQL. isOurs is whether to take this server for the one
+// that stores the metadata. It matters only for foreign tables that lead back to this server.
+func (in inspector) aboutRoles(ctx context.Context, sql string, columns int, isOurs bool) ([]string, error) {
+	answer := "no"
+	if isOurs {
+		answer = "yes"
+	}
 	privilege := "MEMBER"
 	if in.version >= 160000 {
 		privilege = "SET"
 	}
-	return in.row(ctx, fmt.Sprintf(sql, privilege), columns, in.metadata.parameters()...)
+	return in.row(ctx, fmt.Sprintf(sql, privilege), columns, append(in.metadata.parameters(), answer)...)
 }
 
 // refusal returns a *RefusedError if the connection must not be used.
 func (in inspector) refusal(ctx context.Context, c Connection, metadataSystem func(context.Context) (string, error)) error {
-	roles, err := in.aboutRoles(ctx, refusalSQL, 4)
+	roles, err := in.aboutRoles(ctx, refusalSQL, 4, true)
 	if err != nil {
 		return err
+	}
+	if roles[0] != "" {
+		// Which server this is matters only if nothing else gives the metadata away. If it stays
+		// unknown, there is a warning.
+		others, err := in.aboutRoles(ctx, refusalSQL, 4, false)
+		if err != nil {
+			return err
+		}
+		if others[0] == "" {
+			same, _, err := in.isMetadataServer(ctx, metadataSystem)
+			if err != nil {
+				return err
+			}
+			if !same {
+				roles = others
+			}
+		}
 	}
 	metadata, files, programs, bypass := roles[0], roles[1], roles[2], roles[3]
 	if metadata != "" {
@@ -284,22 +307,37 @@ func (in inspector) refusal(ctx context.Context, c Connection, metadataSystem fu
 	if files == "" {
 		return nil
 	}
-	expected, err := metadataSystem(ctx)
+	same, known, err := in.isMetadataServer(ctx, metadataSystem)
 	if err != nil {
-		return pgdial.NewError(pgdial.Unchecked, fmt.Errorf("identify the metadata server: %w", err))
-	}
-	system, err := in.row(ctx, "SELECT system_identifier::text FROM pg_control_system()", 1)
-	if server := new(pgconn.PgError); err != nil && (!errors.As(err, &server) || server.Code != "42501") {
 		return err
 	}
 	// A server that does not say which one it is could be the same.
-	if err != nil || system[0] == expected {
+	if same || !known {
 		return &RefusedError{RefusedServerFiles, files}
 	}
 	if programs != "" && !c.AllowServerPrograms {
 		return &RefusedError{RefusedServerPrograms, programs}
 	}
 	return nil
+}
+
+// isMetadataServer compares this server with the one that stores the metadata. It is not known
+// if this one does not let the role ask.
+func (in inspector) isMetadataServer(ctx context.Context, metadataSystem func(context.Context) (string, error)) (same, known bool, err error) {
+	expected, err := metadataSystem(ctx)
+	if err != nil {
+		return false, false, pgdial.NewError(pgdial.Unchecked, fmt.Errorf("identify the metadata server: %w", err))
+	}
+	// A refusal would otherwise end the transaction, in which more is asked.
+	allowed, err := in.row(ctx, "SELECT has_function_privilege('pg_control_system()', 'EXECUTE')::text", 1)
+	if err != nil || allowed[0] != "true" {
+		return false, false, err
+	}
+	system, err := in.row(ctx, "SELECT system_identifier::text FROM pg_control_system()", 1)
+	if err != nil {
+		return false, false, err
+	}
+	return system[0] == expected, true, nil
 }
 
 // checkTimeZone returns ErrTimeZone if the server refuses the time zone. Each
@@ -316,7 +354,7 @@ func (in inspector) checkTimeZone(ctx context.Context, name string) error {
 }
 
 func (in inspector) warnings(ctx context.Context, exposesIdentity bool) ([]Warning, error) {
-	roles, err := in.aboutRoles(ctx, warningSQL, len(warningCodes))
+	roles, err := in.aboutRoles(ctx, warningSQL, len(warningCodes), false)
 	if err != nil {
 		return nil, err
 	}

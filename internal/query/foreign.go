@@ -148,7 +148,8 @@ func option(options, name string) string {
 // A server without a host, or with a local one, leads to the machine of the data server. Only
 // here is it known which that is: with the port of this server, it is this server.
 //
-// The parameters are those of Metadata.
+// The parameters are those of Metadata, and whether the data server also stores the metadata:
+// see inspector.aboutRoles.
 var foreignTables = `, foreign_tables AS MATERIALIZED (
 	SELECT c.oid, s.oid AS server, names.schema,
 		(names.schema = '` + schema.Default + `' OR names.schema = $4::text AND place.is_ours) AS by_name,
@@ -171,7 +172,7 @@ var foreignTables = `, foreign_tables AS MATERIALIZED (
 		` + ServerOption("service") + ` IS NOT NULL AS by_service, -- A file on the server says where.
 		` + ServerOption("dbname") + ` AS database) option
 	CROSS JOIN LATERAL (SELECT
-		option.used = '{}' OR EXISTS (SELECT FROM unnest(option.used) h WHERE btrim(h) ~ '^(|[/@].*|localhost|127[.][0-9.]+|::1)$') AS local,
+		option.used = '{}' OR EXISTS (SELECT FROM unnest(option.used) h WHERE btrim(h) ~ '^(|[/@].*|localhost[.]?|(::ffff:)?127[.][0-9.]+|0[.]0[.]0[.]0|[0:]*:[0:]*1?)$') AS local,
 		coalesce($2::text = ANY (option.ports), option.ports IS NULL AND $2::text = '5432') AS our_port,
 		coalesce(current_setting('port') = ANY (option.ports), true) AS this_port,
 		EXISTS (SELECT FROM pg_database d WHERE d.datname = $3::text) AS database_here) known
@@ -181,7 +182,7 @@ var foreignTables = `, foreign_tables AS MATERIALIZED (
 		option.by_service OR known.local AND known.our_port AND NOT known.this_port AS unknown) address
 	-- Without a database, it is the one with the name of the user there.
 	CROSS JOIN LATERAL (SELECT
-		coalesce((address.by_address OR address.by_this_server) AND option.database = $3::text, false) AS is_ours,
+		coalesce((address.by_address OR address.by_this_server AND $5::text = 'yes') AND option.database = $3::text, false) AS is_ours,
 		(address.by_address OR address.by_this_server OR address.unknown) AND coalesce(option.database = $3::text, true) AS can_be_ours) place
 )`
 
