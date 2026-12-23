@@ -206,7 +206,7 @@ func (c *comparison) build() {
 							p.id, c.connection, o.id)
 					} else {
 						o.id = insert("INSERT INTO plotgres.dashboards (name, created_by) VALUES ($1, $2) RETURNING id::text", o.name, stranger.id)
-						c.exec("INSERT INTO plotgres.cards (dashboard_id, kind, body, title, x, y, width, height) VALUES ($1, 'text', 'Text', '', 0, 0, 6, 4)", o.id)
+						c.exec("INSERT INTO plotgres.cards (dashboard_id, kind, format, body, title, x, y, width, height) VALUES ($1, 'text', 'plain', 'Text', '', 0, 0, 6, 4)", o.id)
 					}
 					owner := stranger.id
 					if where == own {

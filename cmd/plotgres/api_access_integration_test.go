@@ -167,6 +167,7 @@ var policies = map[string]policy{
 	"PUT /api/dashboards/{id}": {server.Editor, access.View, 200, func(_ *api, s scene) request {
 		return request{"/api/dashboards/" + s.dashboard, object{"name": "New", "version": 1, "cards": []object{cardFor(s.question)}}}
 	}},
+	"POST /api/dashboards/{id}/copy":                {server.Editor, "", 201, at("/api/dashboards/{dashboard}/copy", object{"name": "Copy", "folder_id": library.Personal})},
 	"DELETE /api/dashboards/{id}":                   {server.Editor, "", 204, at("/api/dashboards/{dashboard}", nil)},
 	"POST /api/dashboards/{id}/cards/{card_id}/run": {server.SignedIn, access.View, 200, at("/api/dashboards/{dashboard}/cards/{card}/run", object{})},
 	"GET /api/folders":                              {server.SignedIn, "", 200, at("/api/folders", nil)},

@@ -320,6 +320,7 @@ var lateRequests = map[string]lateRequest{
 	"PUT /api/dashboards/{id}": {private: true, make: func(l *lateScene, _ *person) request {
 		return request{"/api/dashboards/" + l.dashboard()["id"].(string), object{"name": "New", "version": 1, "cards": []object{cardFor(l.question(l.connection, "SELECT 1"))}}}
 	}},
+	"POST /api/dashboards/{id}/copy":                {private: true, make: onDashboard("/copy", object{"name": "New", "folder_id": library.Personal})},
 	"DELETE /api/dashboards/{id}":                   {private: true, make: onDashboard("", nil)},
 	"POST /api/dashboards/{id}/cards/{card_id}/run": {private: true, make: onDashboard("/cards/{card}/run", object{})},
 	"POST /api/dashboards/{id}/share-links":         {private: true, more: noCards, make: onDashboard("/share-links", object{})},
