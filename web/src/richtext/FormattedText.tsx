@@ -9,23 +9,29 @@ export type TextLink = ComponentType<{ address: string; children: ReactNode }>;
 /** In a new tab of the browser. The page that opens cannot reach this one, and does not learn its address. */
 const OutsideLink: TextLink = ({ address, children }) => <a href={address} target="_blank" rel="noopener noreferrer">{children}</a>;
 
-/** A text with the part of Markdown that parse.ts knows. Only elements are made here, so it cannot bring any HTML. */
-export function FormattedText({ text, link = OutsideLink }: { text: string; link?: TextLink }) {
-  const blocks = useMemo(() => parse(text), [text]);
-  // The order never changes without the text.
-  return <div className={styles.text}>{blocks.map((block, index) => <BlockView key={index} block={block} link={link} />)}</div>;
+interface FormattedTextProps {
+  text: string;
+  link?: TextLink;
+  /** Whether a heading of the second level stands above it, such as the title of its card. */
+  titled?: boolean;
 }
 
-/** Below the name of the dashboard and the title of a card. */
-const headings = ["h3", "h4", "h5"] as const;
+/** A text with the part of Markdown that parse.ts knows. Only elements are made here, so it cannot bring any HTML. */
+export function FormattedText({ text, link = OutsideLink, titled = false }: FormattedTextProps) {
+  const blocks = useMemo(() => parse(text), [text]);
+  // Screen readers count the levels that are there, whatever size their author chose.
+  const levels = [...new Set(blocks.flatMap(({ level }) => level ?? []))].sort();
+  // The order never changes without the text.
+  return <div className={styles.text}>{blocks.map((block, index) => <BlockView key={index} block={block} link={link} heading={headings[levels.indexOf(block.level ?? 0) + (titled ? 1 : 0)]} />)}</div>;
+}
 
-function BlockView({ block: { kind, level = 1, start, lines }, link }: { block: Block; link: TextLink }) {
+const headings = ["h2", "h3", "h4", "h5"] as const;
+
+function BlockView({ block: { kind, level, start, lines }, link, heading: Heading = "h5" }: { block: Block; link: TextLink; heading: (typeof headings)[number] | undefined }) {
   const items = lines.map((line, index) => ({ index, content: <Line line={line} link={link} /> }));
   switch (kind) {
-    case "heading": {
-      const Heading = headings[level - 1] ?? "h5";
-      return <Heading>{items[0]?.content}</Heading>;
-    }
+    case "heading":
+      return <Heading data-level={level}>{items[0]?.content}</Heading>;
     case "bullets":
       return <ul>{items.map(({ index, content }) => <li key={index}>{content}</li>)}</ul>;
     case "numbers":

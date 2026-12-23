@@ -56,7 +56,7 @@ describe("tabs of a dashboard", () => {
     fireEvent.keyDown(await tab("Orders"), { key: "ArrowRight" });
     expect(await screen.findByRole("region", { name: "By team" })).toBeDefined();
     expect(router.state.location.search).toBe("?tab-id=t2");
-    expect(screen.getByRole("heading", { name: "Read this", level: 3 })).toBeDefined();
+    expect(screen.getByRole("heading", { name: "Read this", level: 2 })).toBeDefined();
     expect(screen.getByRole("link", { name: "Other" }).getAttribute("href")).toBe("/dashboards/d2");
     await waitFor(() => { expect(sent(runOf("b"))).toHaveLength(1); });
     await screen.findByRole("grid");

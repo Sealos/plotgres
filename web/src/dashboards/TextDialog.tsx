@@ -67,7 +67,7 @@ export function TextDialog({ card, onClose, onSubmit }: TextDialogProps) {
               hint="# Heading, ## smaller, - list, 1. list, **bold**, *italic*, `code`, [name](https://example.com) or [name](/dashboards/…)"
             />
             {formatted && body.trim() !== "" && (
-              <section aria-label="Preview" className={styles.preview}><FormattedText text={body} /></section>
+              <section aria-label="Preview" className={styles.preview}><FormattedText text={body} titled /></section>
             )}
           </>
         )}

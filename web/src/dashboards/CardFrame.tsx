@@ -96,7 +96,7 @@ function Content({ card, run, ask = [] }: Pick<CardFrameProps, "card" | "run" | 
   }
   if (card.kind === "text") {
     return card.format === "markdown"
-      ? <div className={styles.formatted}><FormattedText text={card.body ?? ""} link={PageLink} /></div>
+      ? <div className={styles.formatted}><FormattedText text={card.body ?? ""} link={PageLink} titled={titleOf(card) !== ""} /></div>
       : <p className={styles.text}>{card.body}</p>;
   }
   return card.question === undefined ? null : <QuestionContent question={card.question} title={nameOf(card)} run={run} />;

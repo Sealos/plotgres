@@ -54,6 +54,9 @@ export interface DashboardEditorProps {
   isPublic?: boolean;
 }
 
+/** The rows that a new text probably needs. Three lines fit into one. */
+const heightOf = (text: string) => Math.min(8, 1 + Math.ceil(text.split("\n").reduce((lines, line) => lines + 1 + Math.floor(line.length / 80), 0) / 3));
+
 const noTabs: readonly EditedTab[] = [];
 /** As many as the server takes. */
 const mostTabs = 20;
@@ -225,7 +228,7 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
         title,
         body,
         format,
-        place: freePlace(onOpen.map((other) => other.place), 6, 2),
+        place: freePlace(onOpen.map((other) => other.place), 6, heightOf(body)),
       }]);
       return;
     }
