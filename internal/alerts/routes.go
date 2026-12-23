@@ -35,6 +35,8 @@ const (
 var (
 	errIdentity = server.Invalid("alert_identity",
 		"This connection tells the database who runs a query, so each person can get other rows. An alert would tell others what only its owner may see.")
+	errPrivate = server.Invalid("alert_question_private",
+		"This question is private to someone else, and only they can have alerts on it.")
 	errDefaults = server.Invalid("alert_needs_defaults",
 		"An alert uses the default values of the parameters. Give each required parameter one first.")
 	errValue = server.Invalid("alert_value_forbidden",
@@ -225,7 +227,7 @@ func (s *Service) listForQuestion(r *http.Request) (any, error) {
 			return err
 		}
 		b.MayIncludeValue = !forbidden
-		if refused := refusal(q, identity); refused != nil {
+		if refused := refusal(server.CurrentUser(ctx), q, identity); refused != nil {
 			b.Refusal = &refused.Message
 		}
 		found, err := list(ctx, tx, "a.question_id = $1 AND (s.owner_id = $2 OR $3)", id, user.ID, user.Role == server.RoleAdministrator)
@@ -248,7 +250,10 @@ func settingsOf(ctx context.Context, tx pgx.Tx, connectionID string) (identity, 
 }
 
 // refusal is why a question cannot have alerts, or nil.
-func refusal(q questions.Question, identity bool) *server.APIError {
+func refusal(user server.User, q questions.Question, identity bool) *server.APIError {
+	if !library.MaySend(user.ID, q.FolderID, q.Owner.ID) { // An administrator can open it.
+		return errPrivate
+	}
 	if identity {
 		return errIdentity
 	}
@@ -383,7 +388,7 @@ func (s *Service) checkQuestion(ctx context.Context, tx pgx.Tx, id string, in *i
 	if err != nil {
 		return err
 	}
-	if refused := refusal(q, identity); refused != nil {
+	if refused := refusal(server.CurrentUser(ctx), q, identity); refused != nil {
 		return refused
 	}
 	if forbidden && in.Include.Value {
@@ -639,7 +644,7 @@ func (s *Service) try(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return err
 			}
-			if refused := refusal(q, identity); refused != nil {
+			if refused := refusal(server.CurrentUser(r.Context()), q, identity); refused != nil {
 				return refused
 			}
 			return nil

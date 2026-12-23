@@ -409,7 +409,7 @@ Old entries are deleted, see [Configuration](configuration.md#history-and-audit-
 - `repeat` is `once`, `every_check` or `after_pause` with `pause_minutes` from 5 to 43200.
 - `schedule` is that of [all schedules](#all-schedules). An interval has at least 5 minutes.
 - `destinations` can be empty, and has at most 10. `channel` is `email`, or `slack` with a `recipient` from `GET /api/slack/channels`.
-- It is refused with 422 `alert_identity` if the connection tells the database who runs a query, `alert_needs_defaults` if a required parameter has no default, `alert_value_forbidden` if `include` has the value and an administrator does not allow stored results there, and `recipient_not_allowed` or, for Slack, `channel_not_allowed` if no message may go to a recipient. It is refused with 409 `email_not_configured` without email, and `too_many_alerts` if the user has as many as [allowed](configuration.md#all-settings).
+- It is refused with 422 `alert_identity` if the connection tells the database who runs a query, `alert_question_private` if the question is private to someone else, which only an administrator can see, `alert_needs_defaults` if a required parameter has no default, `alert_value_forbidden` if `include` has the value and an administrator does not allow stored results there, and `recipient_not_allowed` or, for Slack, `channel_not_allowed` if no message may go to a recipient. It is refused with 409 `email_not_configured` without email, and `too_many_alerts` if the user has as many as [allowed](configuration.md#all-settings).
 
 The answers have the same fields, and these:
 

@@ -138,6 +138,7 @@ func TestAQuestionBecomesPrivate(t *testing.T) {
 	owner, colleague := a.sql(connection, "Owner"), a.sql(connection, "Colleague")
 	question := owner.send("POST", "/api/questions", questionOn(connection, "SELECT n FROM counter", "name", "Secret question")).want(http.StatusCreated).id()
 	alert := colleague.alert(question, alertWhen(above10, "destinations", to("bo@example.com"), "include", object{"question": true, "condition": false, "value": true}))
+	ofAdmin, ofOwner := a.admin.alert(question, alertWhen(above10)), owner.alert(question, alertWhen(above10))
 	colleague.send("POST", "/api/questions/"+question+"/run", object{}).want(http.StatusOK)
 	other := colleague.dashboardIn(library.Personal, cardFor(question))
 
@@ -158,10 +159,23 @@ func TestAQuestionBecomesPrivate(t *testing.T) {
 	if last := a.check(alert); last["state"] != "failed" || last["notified"] != false || last["value"] != nil {
 		t.Errorf("the check found %v", last)
 	}
+	// An administrator can still open it, but not send it to others.
+	if last := a.check(ofAdmin); last["state"] != "failed" || last["notified"] != false || last["value"] != nil || !strings.Contains(last["problem"].(string), "private to someone else") {
+		t.Errorf("the check of the administrator found %v", last)
+	}
+	a.admin.send("POST", "/api/questions/"+question+"/alerts", alertWhen(above10)).wantError(http.StatusUnprocessableEntity, "alert_question_private")
+	if refusal, _ := a.admin.send("GET", "/api/questions/"+question+"/alerts", nil).want(http.StatusOK).decode()["refusal"].(string); !strings.Contains(refusal, "private to someone else") {
+		t.Errorf("an administrator reads %q", refusal)
+	}
+	if last := a.check(ofOwner); last["state"] != "triggered" {
+		t.Errorf("the check of the owner found %v", last)
+	}
 	// Who may see it then sees everything again.
 	owner.send("POST", "/api/library/move", moveTo(library.Top, ref("question", question))).want(http.StatusNoContent)
-	if last := a.check(alert); last["state"] != "triggered" {
-		t.Errorf("the check found %v", last)
+	for _, id := range []string{alert, ofAdmin} {
+		if last := a.check(id); last["state"] != "triggered" {
+			t.Errorf("the check found %v", last)
+		}
 	}
 	events := a.admin.send("GET", "/api/audit-events?kind=library", nil).body
 	if !strings.Contains(events, `"library_made_private"`) || !strings.Contains(events, `"library_shared"`) {

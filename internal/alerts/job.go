@@ -104,6 +104,9 @@ func (s *Service) check(ctx context.Context, run *jobs.Run, a *alert) (finding, 
 	if a.identity {
 		return failed("%s", errIdentity.Message), nil
 	}
+	if a.isPrivateToOthers(run.Owner) {
+		return failed("%s", errPrivate.Message), nil
+	}
 	seen := &observation{column: a.condition.Column}
 	summary, err := s.runner.RunForJob(ctx, run.Owner, a.questionID, func(*results.Source) (query.Consumer, error) { return seen, nil })
 	if err == nil {
@@ -165,6 +168,9 @@ func (s *Service) record(ctx context.Context, tx pgx.Tx, run *jobs.Run, before *
 	switch {
 	case errors.Is(err, access.ErrNotFound):
 		*found, mayTell = failed(noAccess), false
+		if a.isPrivateToOthers(run.Owner) {
+			*found = failed("%s", errPrivate.Message)
+		}
 	case err != nil:
 		return nil, err
 	case a.identity: // Somebody turned it on after the check began, perhaps before the query did.

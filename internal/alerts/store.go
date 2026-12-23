@@ -65,9 +65,15 @@ func (a *alert) telling(d destination) telling {
 	}
 }
 
-// requireQuestion returns access.ErrNotFound if the owner of the alert may not see its question any more.
+// isPrivateToOthers reports whether an administrator can see the question, but not tell others about it.
+func (a *alert) isPrivateToOthers(owner server.User) bool {
+	return !a.archived && library.MaySee(owner, a.questionFolder, a.questionOwner) && !library.MaySend(owner.ID, a.questionFolder, a.questionOwner)
+}
+
+// requireQuestion returns access.ErrNotFound if the owner of the alert may not tell others about its question
+// any more. An administrator can see what is private to someone else, but not send it.
 func (a *alert) requireQuestion(ctx context.Context, db access.DB, owner server.User) error {
-	if a.archived || !library.MaySee(owner, a.questionFolder, a.questionOwner) {
+	if a.archived || !library.MaySend(owner.ID, a.questionFolder, a.questionOwner) {
 		return access.ErrNotFound
 	}
 	return access.Require(ctx, db, owner, a.connectionID, access.View)
