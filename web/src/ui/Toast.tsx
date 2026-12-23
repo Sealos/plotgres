@@ -67,8 +67,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const show = useCallback<ShowToast>((tone, message, { passes = tone === "success" } = {}) => {
     nextId.current += 1;
     const toast = { id: nextId.current, countDown: createCountdown(duration), tone, message, passes };
-    setToasts((current) => [...current.filter((other) => other.tone !== tone || other.message !== message), toast]);
-    setWaiting((current) => [...current, toast]);
+    const others = (current: readonly Toast[]) => current.filter((other) => other.tone !== tone || other.message !== message);
+    setToasts((current) => [...others(current), toast]);
+    setWaiting((current) => [...others(current), toast]);
+    setAnnounced(others);
   }, []);
   const dismiss = useCallback((id: number) => {
     const others = (current: readonly Toast[]) => current.filter((toast) => toast.id !== id);

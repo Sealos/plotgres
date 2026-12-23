@@ -92,6 +92,13 @@ test.describe("as an editor", () => {
     await page.getByRole("main").getByRole("button", { name: "Cancel" }).first().click();
     await expect(page).toHaveURL(/\?country=IT$/);
     await expect(filters(page).getByLabel(/^Country/)).toHaveValue("IT");
+
+    // So does the way to a question.
+    await card(page, countries.name).getByRole("link", { name: countries.name }).press("Enter");
+    await expect(page).toHaveURL(/\/questions\/[^/?]+\?.*country=IT$/);
+    await expect(page.getByLabel(/^Country/)).toHaveValue("IT");
+    await expect(page.getByRole("gridcell", { name: "IT", exact: true })).toBeVisible();
+    await expect(page.getByRole("gridcell", { name: "ES", exact: true })).toBeHidden();
   });
 
   test("a card whose question lost the parameter says so, and can be repaired", async ({ page, library, browserErrors }) => {

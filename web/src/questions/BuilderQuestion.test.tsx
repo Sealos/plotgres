@@ -524,7 +524,7 @@ it("offers to continue in SQL only to people who may write it, as another questi
   open(built());
   fireEvent.click(await screen.findByRole("tab", { name: "SQL" }));
   expect((await screen.findByRole("group", { name: "SQL" })).textContent).toBe("SELECT n");
-  expect(screen.getByText("SELECT").dataset["kind"]).toBe("keyword");
+  expect(screen.getByText("SELECT").dataset.kind).toBe("keyword");
   expect(screen.queryByRole("button", { name: "Continue in SQL" })).toBeNull();
 });
 
