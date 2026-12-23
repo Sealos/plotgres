@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useSession } from "../session/session";
+import { nowWaiting, type Running } from "../workspace/execution";
 import { type Answer, type Asked, ranFrom } from "./answer";
 import { type Outcome, run, type RunRequest } from "./run";
 
@@ -23,20 +24,25 @@ export function useRun() {
       running.current?.abort();
       const controller = new AbortController();
       running.current = controller;
-      const startedAt = performance.now();
-      setAnswer({ execution: { state: "running", startedAt }, about });
+      let execution: Running = { state: "running", startedAt: performance.now() };
+      const show = (next: Running) => {
+        execution = next;
+        if (running.current === controller) {
+          setAnswer({ execution, about });
+        }
+      };
+      show(execution);
       const outcome = await run(api, request, controller.signal, {
         onSource: (source) => {
           about = ranFrom(asked, source);
-          if (running.current === controller) {
-            setAnswer({ execution: { state: "running", startedAt }, about });
+          show(execution);
+        },
+        onState: (waiting) => {
+          if (waiting !== execution.waiting) {
+            show(nowWaiting(execution, waiting));
           }
         },
-        onProgress: (result) => {
-          if (running.current === controller) {
-            setAnswer({ execution: { state: "running", startedAt, result }, about });
-          }
-        },
+        onProgress: (result) => { show({ ...execution, result }); },
       });
       if (running.current !== controller) {
         return undefined;
