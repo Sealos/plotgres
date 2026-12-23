@@ -8,6 +8,8 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/builder"
+	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
@@ -24,49 +26,101 @@ func (s *Service) Get(r *http.Request, id string) (q Question, err error) {
 	return q, err
 }
 
-// Draft is a new question that is written in SQL. It is shown as a table.
+// Draft is a new question. It is written in SQL, or has a definition.
 type Draft struct {
-	ConnectionID string
-	Name         string
-	Description  string
-	SQL          string
-	Parameters   []parameters.Parameter
-	// FolderID is empty for the folder at the top.
+	ConnectionID  string
+	Name          string
+	Description   string
+	SQL           *string
+	Definition    *builder.Definition
+	Parameters    []parameters.Parameter
+	Visualization Visualization
+	// FolderID has to be there to save it, and can be library.Personal.
 	FolderID string
 	Tags     []string
 }
 
-var errNobodyToOwn = &server.APIError{Status: http.StatusForbidden, Code: "person_required",
-	Message: "A question belongs to a person, and a service token is nobody. Use a personal token to create one."}
+func (d Draft) input() (input, error) {
+	in := input{
+		ConnectionID: d.ConnectionID, Name: d.Name, Description: d.Description, Kind: KindSQL, SQL: d.SQL, Definition: d.Definition,
+		Parameters: slices.Clone(d.Parameters), Visualization: d.Visualization, FolderID: d.FolderID, Tags: &d.Tags,
+	}
+	if (d.SQL == nil) == (d.Definition == nil) {
+		return in, server.Invalid("invalid_kind", "A question has either sql or a definition.")
+	}
+	if d.Definition != nil {
+		in.Kind = KindBuilder
+	}
+	for i, p := range in.Parameters {
+		in.Parameters[i].Choices = p.Choices.Instead(nil)
+	}
+	return in, nil
+}
 
 var errNobodyToName = server.Invalid("person_required",
 	"This connection tells the database who runs a query, and a service token is nobody. Use a personal token to change what the question asks.")
 
-// Create saves a draft for the person who sent the request.
+// Check reports what is wrong with a draft, as far as that can be known without the database. The name can be missing.
+func (d Draft) Check() error {
+	if d.Name == "" {
+		d.Name = "Draft"
+	}
+	in, err := d.input()
+	if err != nil {
+		return err
+	}
+	return in.validate()
+}
+
+// Create saves a draft for the person who sent the request. Whoever may save a question that asks something new, and
+// run it, can read everything that the connection can. So this needs the scope for that, also without SQL.
 func (s *Service) Create(r *http.Request, d Draft) (Question, error) {
 	if server.CurrentUser(r.Context()).IsService() {
-		return Question{}, errNobodyToOwn
+		return Question{}, server.ErrPersonRequired("A question")
 	}
-	return s.store(r, "", input{
-		ConnectionID: d.ConnectionID, Name: d.Name, Description: d.Description, Kind: KindSQL, SQL: &d.SQL, Parameters: d.Parameters,
-		Visualization: Visualization{Type: Table}, FolderID: d.FolderID, Tags: &d.Tags,
-	}, "question created", insert)
+	if err := server.RequireScope(r.Context(), server.ScopeRunSQL); err != nil {
+		return Question{}, err
+	}
+	if d.FolderID == "" {
+		return Question{}, library.ErrNoPlace
+	}
+	in, err := d.input()
+	if err != nil {
+		return Question{}, err
+	}
+	return s.store(r, "", in, "question created", insert)
 }
 
 // Edit is what changes about a question. What is nil stays.
 type Edit struct {
 	// Version is the one that was read before.
-	Version     int
-	Name        *string
-	Description *string
-	Tags        *[]string
-	SQL         *string
-	// Parameters have no lists of values. Those that keep their name keep theirs.
+	Version       int
+	Name          *string
+	Description   *string
+	Tags          *[]string
+	SQL           *string
+	Definition    *builder.Definition
+	Visualization *Visualization
+	// Parameters without a list of values keep the one that a parameter with the same name has, see
+	// parameters.Choices.Instead.
 	Parameters *[]parameters.Parameter
+}
+
+// asks reports whether it can change what the question asks.
+func (e Edit) asks() bool { return e.SQL != nil || e.Definition != nil || e.Parameters != nil }
+
+// onlyTags reports whether nobody who gets the results of the question notices.
+func (e Edit) onlyTags() bool {
+	return !e.asks() && e.Name == nil && e.Description == nil && e.Visualization == nil
 }
 
 // Change edits a question.
 func (s *Service) Change(r *http.Request, id string, e Edit) (Question, error) {
+	if e.asks() {
+		if err := server.RequireScope(r.Context(), server.ScopeRunSQL); err != nil {
+			return Question{}, err
+		}
+	}
 	var q Question
 	err := store.InSnapshot(r.Context(), s.db, func(tx pgx.Tx) (err error) {
 		var level access.Level
@@ -94,16 +148,28 @@ func (s *Service) Change(r *http.Request, id string, e Edit) (Question, error) {
 	if e.SQL != nil {
 		in.SQL = e.SQL
 	}
+	if e.Definition != nil {
+		in.Definition = e.Definition
+	}
+	if e.Visualization != nil {
+		in.Visualization = *e.Visualization
+	}
 	if e.Parameters != nil {
 		in.Parameters = slices.Clone(*e.Parameters)
 		for i := range in.Parameters {
 			p := &in.Parameters[i]
+			var before *parameters.Choices
 			if at := slices.IndexFunc(q.Parameters, func(before parameters.Parameter) bool { return before.Name == p.Name }); at >= 0 {
-				p.Choices = q.Parameters[at].Choices
+				before = q.Parameters[at].Choices
 			}
+			p.Choices = p.Choices.Instead(before)
 		}
 	}
 	return s.store(r, id, in, "question updated", func(ctx context.Context, tx pgx.Tx, in input) (string, error) {
-		return s.replace(ctx, tx, id, in)
+		id, err := s.replace(ctx, tx, id, in)
+		if err == nil && !e.onlyTags() {
+			err = library.KeepInside(ctx, tx, library.Question, id)
+		}
+		return id, err
 	})
 }

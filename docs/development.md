@@ -224,7 +224,11 @@ server.Route{
 - What ends all sessions of a person has to end their tokens. `revokeSessions` does both.
 - `internal/access/tokens.go` is the only place that decides whether a token works: `TokenState`. Whatever else has to end or pause a token belongs there. Requests, changes and what runs all ask it.
 - With `InspectsToken`, a route has limits of its own, so that it also answers a token that is at those for its other requests.
-- A tool of the MCP server needs a scope and the sentence `asData` in its description. It must not change anything. It returns an `answer` made of parts, with `long` or `list` for whatever can be long. `answer.encode` marks it as data and keeps the limit in bytes, for every tool. `encodeError` does so for errors.
+- **What programs build** is in `internal/publicapi/building.go`: the types and one method for each operation. The addresses and the tools of the MCP server both use them, so neither has rules of its own. The rules are in `questions`, `dashboards`, `library`, `results` and `alerts`, in the file `api.go` where there is one.
+- What a token must not change is in `library.KeepInside`: whatever leaves Plotgres by itself. If there is another way in which something leaves it, such as a new kind of message, add it there. `TestATokenPublishesNothing` tries each way. `keepForOthers` beside it has what others lose when something becomes private: add new ways to use a question there.
+- Whoever can save a question that asks something new, and run it, can read everything. So all that does this needs `sql:run`: call `server.RequireScope`.
+- The tag `input` is for the schema of a tool: `optional` for what only answers always have, and `-` for what a program cannot send.
+- A tool of the MCP server needs its scopes, what it `does` and the sentence `asData` in its description. It returns an `answer` made of parts, with `long` or `list` for whatever can be long. `answer.encode` marks it as data and keeps the limit in bytes, for every tool. `encodeError` does so for errors.
 - The end-to-end tests run every example of `docs/public-api.md` with `curl` and `python3`, in `e2e/tests/tokens.spec.ts`. They replace the address, the token and the identifier of the question that stand there.
 - `TestTokensWorkNowhereElse` sends a token to every other route. The rest of what must not be possible is in the tests that begin with `Attack`.
 

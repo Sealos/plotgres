@@ -104,7 +104,13 @@ func operationID(method, path string) string {
 	return strings.ToLower(method) + "_" + name
 }
 
-// schemaFor describes a type as encoding/json writes it. Structs become components, by their names.
+// InputSchema describes what a tool of the MCP server takes, which is what an address here takes too. It stands for
+// itself, because not every client follows references.
+func InputSchema(in any) map[string]any { return structSchema(reflect.TypeOf(in), nil) }
+
+// schemaFor describes a type as encoding/json writes it. Structs become components, by their names. Without schemas,
+// they are described where they are, as input: what only answers have is left out, and what they always have is optional
+// if the tag input says so.
 func schemaFor(t reflect.Type, schemas object) object {
 	if texts := enums[t]; texts != nil {
 		return object{"type": "string", "enum": texts}
@@ -139,6 +145,9 @@ func schemaFor(t reflect.Type, schemas object) object {
 	case reflect.Float64:
 		return object{"type": "number"}
 	case reflect.Struct:
+		if schemas == nil {
+			return structSchema(t, nil)
+		}
 		if schemas[t.Name()] == nil {
 			schemas[t.Name()] = object{} // Before its fields, which can have the same type.
 			schemas[t.Name()] = structSchema(t, schemas)
@@ -158,7 +167,13 @@ func structSchema(t reflect.Type, schemas object) object {
 		if name == "" || name == "-" {
 			panic("a field without a name in " + t.String())
 		}
-		described := object{}
+		described, forInput := object{}, ""
+		if schemas == nil {
+			forInput = field.Tag.Get("input")
+		}
+		if forInput == "-" {
+			continue
+		}
 		optional := strings.Contains(options, "omitempty")
 		fieldType := field.Type
 		if optional && fieldType.Kind() == reflect.Pointer {
@@ -181,12 +196,15 @@ func structSchema(t reflect.Type, schemas object) object {
 			described["description"] = doc
 		}
 		properties[name] = described
-		if !optional {
+		if !optional && forInput != "optional" {
 			required = append(required, name)
 		}
 	}
 	slices.Sort(required)
 	described := object{"type": "object", "properties": properties}
+	if schemas == nil {
+		described["additionalProperties"] = false
+	}
 	if len(required) > 0 {
 		described["required"] = required
 	}

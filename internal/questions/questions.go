@@ -92,6 +92,8 @@ type Question struct {
 	Archived bool `json:"-"`
 	// UpdatedBy is who changed it last, or nil if nobody knows.
 	UpdatedBy *Named `json:"updated_by"`
+	// UpdatedWithToken is whether a program did it, with an access token.
+	UpdatedWithToken bool `json:"updated_with_token"`
 }
 
 // UsedParameters leaves out the parameters that nothing uses, such as those in a part of the
@@ -193,7 +195,7 @@ func find(ctx context.Context, db access.DB, withSQL bool, ids ...string) (map[s
 	found := make(map[string]Question, len(ids))
 	rows, _ := db.Query(ctx, `
 		SELECT q.id, c.id, c.name, q.name, q.description, q.kind, CASE WHEN $2 THEN q.sql END, q.version, u.id, u.name, `+library.FolderOf("q")+`, o.id, o.name, `+library.TagsOf(library.Question, "q.id")+`, q.created_at, q.updated_at,
-			EXISTS (SELECT FROM plotgres.question_schedules s WHERE s.question_id = q.id), q.archived_at IS NOT NULL, e.id, e.name, `+visualizationColumns+`
+			EXISTS (SELECT FROM plotgres.question_schedules s WHERE s.question_id = q.id), q.archived_at IS NOT NULL, e.id, e.name, q.updated_with_token, `+visualizationColumns+`
 		FROM plotgres.questions q
 		JOIN plotgres.connections c ON c.id = q.connection_id
 		JOIN plotgres.users u ON u.id = q.created_by
@@ -206,7 +208,7 @@ func find(ctx context.Context, db access.DB, withSQL bool, ids ...string) (map[s
 		editorID, editorName *string
 	)
 	_, err := pgx.ForEachRow(rows, append([]any{&q.ID, &q.Connection.ID, &q.Connection.Name, &q.Name, &q.Description, &q.Kind, &q.SQL,
-		&q.Version, &q.CreatedBy.ID, &q.CreatedBy.Name, &q.FolderID, &q.Owner.ID, &q.Owner.Name, &q.Tags, &q.CreatedAt, &q.UpdatedAt, &q.Scheduled, &q.Archived, &editorID, &editorName}, q.Visualization.fields()...), func() error {
+		&q.Version, &q.CreatedBy.ID, &q.CreatedBy.Name, &q.FolderID, &q.Owner.ID, &q.Owner.Name, &q.Tags, &q.CreatedAt, &q.UpdatedAt, &q.Scheduled, &q.Archived, &editorID, &editorName, &q.UpdatedWithToken}, q.Visualization.fields()...), func() error {
 		q.Parameters, q.Visualization.Series = []parameters.Parameter{}, []Series{}
 		q.UpdatedBy = NamedOrNil(editorID, editorName)
 		found[q.ID] = q
@@ -296,6 +298,7 @@ type Listed struct {
 	Tags              []string     `json:"tags"`
 	UpdatedAt         time.Time    `json:"updated_at"`
 	UpdatedBy         *Named       `json:"updated_by"`
+	UpdatedWithToken  bool         `json:"updated_with_token"`
 	// Favourite is whether the user who asks marked it.
 	Favourite bool `json:"favourite"`
 }
@@ -307,7 +310,7 @@ func (s *Service) List(ctx context.Context, user server.User) ([]Listed, error) 
 		return nil, err
 	}
 	rows, _ := s.db.Query(ctx, `
-		SELECT q.id, c.id, c.name, q.name, q.description, q.kind, v.type, u.id, u.name, `+library.FolderOf("q")+`, o.id, o.name, `+library.TagsOf(library.Question, "q.id")+`, q.updated_at, e.id, e.name, `+library.FavouriteOf(library.Question, "q.id", "$2")+`
+		SELECT q.id, c.id, c.name, q.name, q.description, q.kind, v.type, u.id, u.name, `+library.FolderOf("q")+`, o.id, o.name, `+library.TagsOf(library.Question, "q.id")+`, q.updated_at, e.id, e.name, q.updated_with_token, `+library.FavouriteOf(library.Question, "q.id", "$2")+`
 		FROM plotgres.questions q
 		JOIN plotgres.connections c ON c.id = q.connection_id
 		JOIN plotgres.users u ON u.id = q.created_by
@@ -319,7 +322,7 @@ func (s *Service) List(ctx context.Context, user server.User) ([]Listed, error) 
 	questions, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (q Listed, err error) {
 		var editorID, editorName *string
 		err = row.Scan(&q.ID, &q.Connection.ID, &q.Connection.Name, &q.Name, &q.Description, &q.Kind, &q.VisualizationType,
-			&q.CreatedBy.ID, &q.CreatedBy.Name, &q.FolderID, &q.Owner.ID, &q.Owner.Name, &q.Tags, &q.UpdatedAt, &editorID, &editorName, &q.Favourite)
+			&q.CreatedBy.ID, &q.CreatedBy.Name, &q.FolderID, &q.Owner.ID, &q.Owner.Name, &q.Tags, &q.UpdatedAt, &editorID, &editorName, &q.UpdatedWithToken, &q.Favourite)
 		q.UpdatedBy = NamedOrNil(editorID, editorName)
 		q.Access = levels.Of(q.Connection.ID)
 		return q, err
@@ -520,9 +523,9 @@ func insert(ctx context.Context, tx pgx.Tx, in input) (id string, err error) {
 		return "", err
 	}
 	err = tx.QueryRow(ctx, `
-		INSERT INTO plotgres.questions (connection_id, name, description, kind, sql, folder_id, created_by, owner_id)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $7) RETURNING id`,
-		in.ConnectionID, in.Name, in.Description, in.Kind, in.SQL, folderID, server.CurrentUser(ctx).ID).Scan(&id)
+		INSERT INTO plotgres.questions (connection_id, name, description, kind, sql, folder_id, created_by, owner_id, updated_with_token)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8) RETURNING id`,
+		in.ConnectionID, in.Name, in.Description, in.Kind, in.SQL, folderID, server.CurrentUser(ctx).ID, server.CurrentToken(ctx) != nil).Scan(&id)
 	return id, err
 }
 
@@ -564,9 +567,9 @@ func (s *Service) replace(ctx context.Context, tx pgx.Tx, id string, in input) (
 	}
 	_, err = tx.Exec(ctx, `
 			UPDATE plotgres.questions
-			SET connection_id = $2, name = $3, description = $4, sql = $5, version = version + 1, updated_at = now(), updated_by = $7,
+			SET connection_id = $2, name = $3, description = $4, sql = $5, version = version + 1, updated_at = now(), updated_by = $7, updated_with_token = $8,
 				query_version = query_version + CASE WHEN $6 THEN 0 ELSE 1 END
-			WHERE id = $1`, q.ID, in.ConnectionID, in.Name, in.Description, in.SQL, same, server.CurrentUser(ctx).PersonID())
+			WHERE id = $1`, q.ID, in.ConnectionID, in.Name, in.Description, in.SQL, same, server.CurrentUser(ctx).PersonID(), server.CurrentToken(ctx) != nil)
 	if err == nil && !same {
 		err = s.results.QuestionChanged(ctx, tx, q.ID)
 	}
@@ -591,8 +594,8 @@ func Copy(ctx context.Context, tx pgx.Tx, id, ownerID string) (string, error) {
 	}
 	var copied string
 	err = tx.QueryRow(ctx, `
-		INSERT INTO plotgres.questions (connection_id, name, description, kind, sql, folder_id, created_by, updated_by, owner_id)
-		SELECT connection_id, name, description, kind, sql, NULL, created_by, `+library.EditorOf("q")+`, $2 FROM plotgres.questions q WHERE id = $1 RETURNING id::text`,
+		INSERT INTO plotgres.questions (connection_id, name, description, kind, sql, folder_id, created_by, updated_by, updated_with_token, owner_id)
+		SELECT connection_id, name, description, kind, sql, NULL, created_by, `+library.EditorOf("q")+`, updated_with_token, $2 FROM plotgres.questions q WHERE id = $1 RETURNING id::text`,
 		id, ownerID).Scan(&copied)
 	if err == nil {
 		err = writeParts(ctx, tx, copied, input{Definition: q.Definition, Parameters: q.Parameters, Visualization: q.Visualization})

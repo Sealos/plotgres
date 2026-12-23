@@ -7,6 +7,7 @@ import { PagedView } from "../app/PagedView";
 import { PageSection } from "../app/PageSection";
 import { ResourceView } from "../app/ResourceView";
 import { useSession } from "../session/session";
+import { McpConnection } from "../tokens/McpConnection";
 import { NewestToken, NewServiceToken } from "../tokens/NewToken";
 import { TokenTable } from "../tokens/TokenTable";
 import { allTokensPath, type ApiSettings as Settings, apiSettingsPath, type CreatedToken, type Token, type TokenPage } from "../tokens/types";
@@ -35,6 +36,7 @@ export function ApiSettings() {
             description="With an access token, programs run questions and SQL. Everyone makes tokens with their own access in their account. Service tokens, which belong to nobody, are made here."
           >
             <SettingsForm key={JSON.stringify(settings)} settings={settings} onChange={loaded.replace} />
+            {settings.enabled && settings.mcp && <McpConnection titled />}
             <PagedView<TokenPage, Token>
               key={changes}
               path={allTokensPath}
@@ -108,7 +110,7 @@ function SettingsForm({ settings, onChange }: { settings: Settings; onChange: (s
           label="Allow the MCP server"
           defaultChecked={settings.mcp}
           disabled={isMcpFixed}
-          hint={isMcpFixed ? byServer("PLOTGRES_MCP") : "Lets AI applications read data with a token. It needs access tokens too. What they read goes to the company behind the application."}
+          hint={isMcpFixed ? byServer("PLOTGRES_MCP") : "Lets AI applications read data with a token, and build questions and dashboards if the token allows it. It needs access tokens too. What they read goes to the company behind the application."}
         />
         <TextField
           name="max_days"

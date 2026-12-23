@@ -1,0 +1,697 @@
+package publicapi
+
+import (
+	"net/http"
+	"time"
+
+	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/alerts"
+	"github.com/Sealos/plotgres/internal/builder"
+	"github.com/Sealos/plotgres/internal/dashboards"
+	"github.com/Sealos/plotgres/internal/jobs"
+	"github.com/Sealos/plotgres/internal/library"
+	"github.com/Sealos/plotgres/internal/parameters"
+	"github.com/Sealos/plotgres/internal/questions"
+	"github.com/Sealos/plotgres/internal/runs"
+	"github.com/Sealos/plotgres/internal/server"
+)
+
+// What programs make is described here, with the operations for it. The MCP server has tools for the same operations
+// and describes them with the same types, so that both do the same. The rules are those of the packages that own the
+// questions, the dashboards and the rest.
+
+// source is a table with a name for this use of it.
+type source struct {
+	Alias  string `json:"alias,omitempty" doc:"What the columns call it. Without one, it is the name of the table."`
+	Schema string `json:"schema"`
+	Table  string `json:"table"`
+}
+
+type join struct {
+	Type         builder.JoinType `json:"type" enum:"inner,left"`
+	LeftAlias    string           `json:"left_alias,omitempty" doc:"The table to which this one is joined: the source, or an earlier join. Without one, it is the source."`
+	Alias        string           `json:"alias,omitempty" doc:"What the columns call this table. Without one, it is the name of the table."`
+	Schema       string           `json:"schema"`
+	Table        string           `json:"table"`
+	LeftColumns  []string         `json:"left_columns" doc:"Together with right_columns, pairs that must be equal."`
+	RightColumns []string         `json:"right_columns"`
+}
+
+// field is a column of a table, or something inside of a JSON column.
+type field struct {
+	Alias       string           `json:"alias,omitempty" doc:"The table that has the column. Without one, it is the source."`
+	Column      string           `json:"column,omitempty" doc:"Only the aggregate count can be without a column: then it counts rows."`
+	JSONPath    []string         `json:"json_path,omitempty" doc:"The keys to a value inside of a json or jsonb column. It needs json_type."`
+	JSONType    builder.JSONType `json:"json_type,omitempty" enum:"text,number,boolean,date,timestamp"`
+	JSONLenient bool             `json:"json_lenient,omitempty" doc:"Makes a value that does not fit json_type empty, in place of an error."`
+}
+
+type definedColumn struct {
+	field
+	TimeBucket     builder.TimeBucket     `json:"time_bucket,omitempty" enum:"hour,day,week,month,quarter,year"`
+	EachElement    bool                   `json:"each_element,omitempty" doc:"Makes a group for each element of an array."`
+	Aggregate      builder.Aggregate      `json:"aggregate,omitempty" enum:"count,count_distinct,sum,average,minimum,maximum" doc:"If any column has one, those without form the groups."`
+	WindowFunction builder.WindowFunction `json:"window_function,omitempty" enum:"running_total,change,change_percent,percent_of_total,percent_of_period,rank" doc:"Compares the aggregate with other groups."`
+	Label          string                 `json:"label,omitempty" doc:"The name of the column in the result. Give one to each column that a visualization names."`
+}
+
+type condition struct {
+	field
+	Operator  builder.Operator `json:"operator" enum:"equals,not_equals,in,not_in,less,less_or_equal,greater,greater_or_equal,between,in_period,contains,not_contains,starts_with,ends_with,includes,not_includes,is_empty,is_not_empty"`
+	Operands  []string         `json:"operands,omitempty" doc:"Always texts, such as 12.5 or 2026-01-31. between has two, in and not_in one or more, in_period a word such as last-7-days, is_empty and is_not_empty none."`
+	Parameter string           `json:"parameter,omitempty" doc:"The parameter of the question that gives the value, in place of operands. Without a value, the filter is skipped."`
+}
+
+type sorting struct {
+	Column     int  `json:"column" doc:"The position in columns, from 0."`
+	Descending bool `json:"descending,omitempty"`
+}
+
+type definition struct {
+	Source      source          `json:"source"`
+	Joins       []join          `json:"joins,omitempty"`
+	Columns     []definedColumn `json:"columns" doc:"The columns of the result."`
+	Filters     []condition     `json:"filters,omitempty" doc:"All of them must be true."`
+	Sorts       []sorting       `json:"sorts,omitempty"`
+	RowLimit    int             `json:"row_limit,omitempty"`
+	FillPeriods bool            `json:"fill_periods,omitempty" doc:"Adds the periods without rows. It needs exactly one time_bucket, and an aggregate."`
+}
+
+func (f field) internal(source string) builder.Field {
+	if f.Alias == "" && f.Column != "" {
+		f.Alias = source
+	}
+	return builder.Field(f)
+}
+
+func or(text, otherwise string) string {
+	if text == "" {
+		return otherwise
+	}
+	return text
+}
+
+func (d *definition) internal() *builder.Definition {
+	if d == nil {
+		return nil
+	}
+	from := or(d.Source.Alias, d.Source.Table)
+	built := &builder.Definition{Source: builder.Source{Alias: from, Schema: d.Source.Schema, Table: d.Source.Table}, RowLimit: d.RowLimit, FillPeriods: d.FillPeriods}
+	for _, j := range d.Joins {
+		j.LeftAlias, j.Alias = or(j.LeftAlias, from), or(j.Alias, j.Table)
+		built.Joins = append(built.Joins, builder.Join(j))
+	}
+	for _, c := range d.Columns {
+		built.Columns = append(built.Columns, builder.Column{Field: c.internal(from), TimeBucket: c.TimeBucket, EachElement: c.EachElement,
+			Aggregate: c.Aggregate, WindowFunction: c.WindowFunction, Label: c.Label})
+	}
+	for _, f := range d.Filters {
+		built.Filters = append(built.Filters, builder.Filter{Field: f.internal(from), Operator: f.Operator, Operands: f.Operands, Parameter: f.Parameter})
+	}
+	for _, s := range d.Sorts {
+		built.Sorts = append(built.Sorts, builder.Sort(s))
+	}
+	return built
+}
+
+func definitionOf(d *builder.Definition) *definition {
+	if d == nil {
+		return nil
+	}
+	shown := &definition{Source: source(d.Source), Columns: []definedColumn{}, RowLimit: d.RowLimit, FillPeriods: d.FillPeriods}
+	for _, j := range d.Joins {
+		shown.Joins = append(shown.Joins, join(j))
+	}
+	for _, c := range d.Columns {
+		shown.Columns = append(shown.Columns, definedColumn{field(c.Field), c.TimeBucket, c.EachElement, c.Aggregate, c.WindowFunction, c.Label})
+	}
+	for _, f := range d.Filters {
+		shown.Filters = append(shown.Filters, condition{field(f.Field), f.Operator, f.Operands, f.Parameter})
+	}
+	for _, s := range d.Sorts {
+		shown.Sorts = append(shown.Sorts, sorting(s))
+	}
+	return shown
+}
+
+type series struct {
+	Column string `json:"column" doc:"A column of the result with numbers."`
+	Label  string `json:"label,omitempty"`
+	Color  *int   `json:"color,omitempty" doc:"A place in the palette, from 1 to 8. Without one, it is chosen."`
+}
+
+type visualization struct {
+	Type questions.ChartType `json:"type" enum:"table,line,area,bar,pie,scatter,kpi,pivot" doc:"kpi is one large number, from the first row."`
+	// The names of columns are those of the result, so nobody checks them when a question is saved.
+	XColumn       *string  `json:"x_column,omitempty" doc:"The column of the horizontal axis, of the names of a pie, or of the rows of a pivot. Every type but table and kpi needs one."`
+	GroupColumn   *string  `json:"group_column,omitempty" doc:"Splits the values into one series for each of its values. For a pivot, it has the columns."`
+	CompareColumn *string  `json:"compare_column,omitempty" doc:"Only for kpi: the column with the number to compare with."`
+	Combine       string   `json:"combine,omitempty" enum:"none,sum,average,min,max" doc:"What becomes of several rows for the same place of a chart with groups or of a pivot."`
+	Stacked       bool     `json:"stacked,omitempty" doc:"Only for area and bar."`
+	ShowLegend    *bool    `json:"show_legend,omitempty" doc:"True unless you say otherwise."`
+	ShowLabels    bool     `json:"show_labels,omitempty"`
+	ShowTotals    bool     `json:"show_totals,omitempty" doc:"Of a pivot."`
+	XTitle        string   `json:"x_title,omitempty"`
+	YTitle        string   `json:"y_title,omitempty"`
+	YMin          *float64 `json:"y_min,omitempty"`
+	YMax          *float64 `json:"y_max,omitempty"`
+	NumberStyle   string   `json:"number_style,omitempty" enum:"auto,plain,compact,percent"`
+	Decimals      *int     `json:"decimals,omitempty"`
+	NumberPrefix  string   `json:"number_prefix,omitempty" doc:"Such as €."`
+	NumberSuffix  string   `json:"number_suffix,omitempty"`
+	DateStyle     string   `json:"date_style,omitempty" enum:"auto,iso,short,long,month,year"`
+	Series        []series `json:"series,omitempty" doc:"The columns with the values to draw. Every type but table needs at least one. With group_column, only the first one counts."`
+}
+
+func (v visualization) internal() questions.Visualization {
+	drawn := questions.Visualization{Type: v.Type, XColumn: v.XColumn, GroupColumn: v.GroupColumn, CompareColumn: v.CompareColumn, Combine: v.Combine,
+		Stacked: v.Stacked, ShowLegend: v.ShowLegend == nil || *v.ShowLegend, ShowLabels: v.ShowLabels, ShowTotals: v.ShowTotals, XTitle: v.XTitle, YTitle: v.YTitle,
+		YMin: v.YMin, YMax: v.YMax, NumberStyle: v.NumberStyle, Decimals: v.Decimals, NumberPrefix: v.NumberPrefix, NumberSuffix: v.NumberSuffix, DateStyle: v.DateStyle}
+	for _, s := range v.Series {
+		drawn.Series = append(drawn.Series, questions.Series(s))
+	}
+	return drawn
+}
+
+func visualizationOf(v questions.Visualization) visualization {
+	shown := visualization{Type: v.Type, XColumn: v.XColumn, GroupColumn: v.GroupColumn, CompareColumn: v.CompareColumn, Combine: v.Combine,
+		Stacked: v.Stacked, ShowLegend: &v.ShowLegend, ShowLabels: v.ShowLabels, ShowTotals: v.ShowTotals, XTitle: v.XTitle, YTitle: v.YTitle,
+		YMin: v.YMin, YMax: v.YMax, NumberStyle: v.NumberStyle, Decimals: v.Decimals, NumberPrefix: v.NumberPrefix, NumberSuffix: v.NumberSuffix, DateStyle: v.DateStyle}
+	for _, s := range v.Series {
+		shown.Series = append(shown.Series, series(s))
+	}
+	return shown
+}
+
+// orTable is how a question is shown if nobody says it.
+func (v *visualization) orTable() questions.Visualization {
+	if v == nil {
+		return questions.Visualization{Type: questions.Table}
+	}
+	return v.internal()
+}
+
+type choice struct {
+	Value string `json:"value"`
+	Label string `json:"label" doc:"What people read. It can be the same."`
+}
+
+type dependency struct {
+	On     string `json:"on" doc:"The name of another parameter, or of another filter for a list of a filter."`
+	Target string `json:"target" doc:"The column of the table that has its value, or the parameter of the question that gets it."`
+}
+
+// choices are the values that people can choose from.
+type choices struct {
+	From         parameters.ChoicesFrom `json:"from" enum:"none,values,column,question" doc:"Where the values come from. none takes the list away."`
+	Only         bool                   `json:"only,omitempty" doc:"Refuses every other value."`
+	Values       []choice               `json:"values,omitempty" doc:"For values."`
+	ConnectionID string                 `json:"connection_id,omitempty" doc:"For column, and only for a filter of a dashboard. A question has its own."`
+	Schema       string                 `json:"schema,omitempty" doc:"For column."`
+	Table        string                 `json:"table,omitempty" doc:"For column."`
+	QuestionID   string                 `json:"question_id,omitempty" doc:"For question. Its first column has the values, and the second one what people read, unless you name others."`
+	ValueColumn  string                 `json:"value_column,omitempty" doc:"For column it is needed."`
+	LabelColumn  string                 `json:"label_column,omitempty"`
+	DependsOn    []dependency           `json:"depends_on,omitempty" doc:"Makes the list shorter by what is chosen elsewhere."`
+}
+
+func (c *choices) internal() *parameters.Choices {
+	if c == nil {
+		return nil
+	}
+	list := &parameters.Choices{From: c.From, Only: c.Only, ConnectionID: c.ConnectionID, Schema: c.Schema, Table: c.Table, QuestionID: c.QuestionID,
+		ValueColumn: c.ValueColumn, LabelColumn: c.LabelColumn}
+	for _, v := range c.Values {
+		list.Values = append(list.Values, parameters.Choice(v))
+	}
+	for _, d := range c.DependsOn {
+		list.DependsOn = append(list.DependsOn, parameters.Dependency(d))
+	}
+	return list
+}
+
+// choicesOf is nil if the person may use the list, and not know where it comes from.
+func choicesOf(list *parameters.Choices) *choices {
+	if list == nil || list.Hidden {
+		return nil
+	}
+	shown := &choices{From: list.From, Only: list.Only, ConnectionID: list.ConnectionID, Schema: list.Schema, Table: list.Table, QuestionID: list.QuestionID,
+		ValueColumn: list.ValueColumn, LabelColumn: list.LabelColumn}
+	for _, v := range list.Values {
+		shown.Values = append(shown.Values, choice(v))
+	}
+	for _, d := range list.DependsOn {
+		shown.DependsOn = append(shown.DependsOn, dependency(d))
+	}
+	return shown
+}
+
+type newQuestion struct {
+	ConnectionID  string         `json:"connection_id"`
+	Name          string         `json:"name"`
+	Description   string         `json:"description,omitempty" doc:"What it is for, and how it computes something."`
+	SQL           *string        `json:"sql,omitempty" doc:"One SELECT statement of PostgreSQL. {{name}} is the value of a parameter, and [[ AND country = {{country}} ]] is left out while it has none. Give either this or a definition."`
+	Definition    *definition    `json:"definition,omitempty" doc:"A question that is built without SQL. People can change it without SQL later."`
+	Parameters    []parameter    `json:"parameters,omitempty" doc:"Declares each parameter that the SQL or the definition uses."`
+	Visualization *visualization `json:"visualization,omitempty" doc:"How the result is drawn. Without one, it is a table."`
+	FolderID      string         `json:"folder_id" doc:"The identifier of a folder, or personal for the personal folder. In a folder, everybody with access to the connection sees it."`
+	Tags          []string       `json:"tags,omitempty"`
+}
+
+func (in newQuestion) draft() questions.Draft {
+	return questions.Draft{ConnectionID: in.ConnectionID, Name: in.Name, Description: in.Description, SQL: in.SQL, Definition: in.Definition.internal(),
+		Parameters: internalParameters(in.Parameters), Visualization: in.Visualization.orTable(), FolderID: in.FolderID, Tags: in.Tags}
+}
+
+type questionChange struct {
+	Version       int            `json:"version" doc:"The version that you read. If there is a newer one, the answer is 409."`
+	Name          *string        `json:"name,omitempty"`
+	Description   *string        `json:"description,omitempty"`
+	Tags          *[]string      `json:"tags,omitempty" doc:"All of them."`
+	SQL           *string        `json:"sql,omitempty" doc:"Only for a question of the kind sql. Needs the scope sql:run too."`
+	Definition    *definition    `json:"definition,omitempty" doc:"All of it. Only for a question of the kind builder. Needs the scope sql:run too."`
+	Parameters    *[]parameter   `json:"parameters,omitempty" doc:"All of them. One that keeps its name keeps its list of values, unless it has choices. Needs the scope sql:run too."`
+	Visualization *visualization `json:"visualization,omitempty" doc:"All of it: what is left out gets its usual value."`
+}
+
+// Exported for the MCP server, whose tools take the same.
+type (
+	Dashboard       = dashboard
+	Choices         = choices
+	NewQuestion     = newQuestion
+	QuestionChange  = questionChange
+	NewDashboard    = newDashboard
+	DashboardChange = dashboardChange
+	NewFolder       = newFolder
+	Moving          = moving
+	Schedule        = schedule
+	NewAlert        = newAlert
+	SQLRun          = sqlRun
+)
+
+// Question returns a question.
+func (s *Service) Question(r *http.Request, id string) (question, error) {
+	q, err := s.questions.Get(r, id)
+	return s.questionOf(q), err
+}
+
+// CreateQuestion saves a new question.
+func (s *Service) CreateQuestion(r *http.Request, in NewQuestion) (question, error) {
+	q, err := s.questions.Create(r, in.draft())
+	return s.questionOf(q), err
+}
+
+// ChangeQuestion edits a question.
+func (s *Service) ChangeQuestion(r *http.Request, id string, in QuestionChange) (question, error) {
+	edit := questions.Edit{Version: in.Version, Name: in.Name, Description: in.Description, Tags: in.Tags, SQL: in.SQL, Definition: in.Definition.internal()}
+	if in.Parameters != nil {
+		declared := internalParameters(*in.Parameters)
+		edit.Parameters = &declared
+	}
+	if in.Visualization != nil {
+		drawn := in.Visualization.internal()
+		edit.Visualization = &drawn
+	}
+	q, err := s.questions.Change(r, id, edit)
+	return s.questionOf(q), err
+}
+
+// AskFor is what a program runs without saving it.
+func AskFor(connectionID string, in SQLRun) runs.Ask {
+	return runs.Ask{ConnectionID: connectionID, SQL: in.SQL, Definition: in.Definition.internal(), Parameters: unsavedParameters(in.Parameters), Values: in.Values}
+}
+
+// unsavedParameters are those of something that is not saved, so there are no lists from before. A list from nothing is
+// then no list.
+func unsavedParameters(given []parameter) []parameters.Parameter {
+	declared := internalParameters(given)
+	for i, p := range declared {
+		declared[i].Choices = p.Choices.Instead(nil)
+	}
+	return declared
+}
+
+// trial is a question that a program tries before it saves it.
+type trial struct {
+	ConnectionID  string            `json:"connection_id"`
+	SQL           *string           `json:"sql,omitempty" doc:"As in create_question."`
+	Definition    *definition       `json:"definition,omitempty" doc:"As in create_question, in place of sql."`
+	Parameters    []parameter       `json:"parameters,omitempty" doc:"As in create_question."`
+	Values        parameters.Values `json:"values,omitempty" doc:"Values of the parameters by name, always as text. What is left out has its default."`
+	Visualization *visualization    `json:"visualization,omitempty" doc:"As in create_question. The answer says if it names a column that the result does not have."`
+
+	// What says nothing about the result is checked too, so that the arguments of create_question fit.
+	Name        string   `json:"name,omitempty" doc:"As in create_question. It and the next ones change nothing about the result. Whether the folder exists is only checked when the question is saved."`
+	Description string   `json:"description,omitempty"`
+	FolderID    string   `json:"folder_id,omitempty"`
+	Tags        []string `json:"tags,omitempty"`
+}
+
+// Trial is exported as the types above.
+type Trial = trial
+
+// Ask returns what to run, or what CreateQuestion would refuse, as far as that can be known without the database.
+func (t trial) Ask() (runs.Ask, error) {
+	draft := newQuestion{ConnectionID: t.ConnectionID, Name: t.Name, Description: t.Description, SQL: t.SQL, Definition: t.Definition, Parameters: t.Parameters,
+		Visualization: t.Visualization, FolderID: t.FolderID, Tags: t.Tags}.draft()
+	id, err := access.ParseID(t.ConnectionID)
+	if err == nil {
+		err = draft.Check()
+	}
+	ask := runs.Ask{ConnectionID: id, Definition: draft.Definition, Parameters: unsavedParameters(t.Parameters), Values: t.Values}
+	if draft.SQL != nil {
+		ask.SQL = *draft.SQL
+	}
+	return ask, err
+}
+
+// Columns are the names that the visualization needs in the result.
+func (t trial) Columns() []string {
+	if t.Visualization == nil {
+		return nil
+	}
+	var names []string
+	for _, name := range []*string{t.Visualization.XColumn, t.Visualization.GroupColumn, t.Visualization.CompareColumn} {
+		if name != nil {
+			names = append(names, *name)
+		}
+	}
+	for _, s := range t.Visualization.Series {
+		names = append(names, s.Column)
+	}
+	return names
+}
+
+type cardPlace struct {
+	X      int `json:"x" doc:"The first of the 12 columns, from 0."`
+	Y      int `json:"y" doc:"The first row, from 0. If you send a place, all cards move up as far as they can, and none covers another one."`
+	Width  int `json:"width" doc:"In columns."`
+	Height int `json:"height" doc:"In rows."`
+}
+
+// cardSize is how programs place a card.
+type cardSize struct {
+	Width  dashboards.Width  `json:"width,omitempty" enum:"quarter,third,half,two_thirds,three_quarters,full" doc:"How much of the width of the dashboard it takes. Cards flow from the left to the right as words do, so two of half are side by side. Without it, a key figure takes a quarter, any other question half, and a text all."`
+	Height dashboards.Height `json:"height,omitempty" enum:"small,medium,large"`
+	Place  *cardPlace        `json:"place,omitempty" doc:"Exactly where it is, in place of width and height. Usually these two are enough."`
+}
+
+func (s cardSize) internal() dashboards.Size {
+	size := dashboards.Size{Width: s.Width, Height: s.Height}
+	if s.Place != nil {
+		place := dashboards.Place(*s.Place)
+		size.Place = &place
+	}
+	return size
+}
+
+type newCard struct {
+	QuestionID *string `json:"question_id,omitempty" doc:"Shows this question. Give either this or a text."`
+	Text       *string `json:"text,omitempty" doc:"Shows this text, in Markdown."`
+	Title      string  `json:"title,omitempty" doc:"Without one, a question has its name."`
+	cardSize
+	Parameters map[string]string `json:"parameters,omitempty" doc:"For each parameter of the question that a filter gives its value, the name of the filter, such as {\"country\": \"country\"}. The types of both must be the same."`
+}
+
+type cardChange struct {
+	ID    string  `json:"id"`
+	Title *string `json:"title,omitempty"`
+	Text  *string `json:"text,omitempty"`
+	cardSize
+	Parameters *map[string]string `json:"parameters,omitempty" doc:"All of them: for each parameter of the question that a filter gives its value, the name of the filter."`
+}
+
+type newDashboard struct {
+	Name           string    `json:"name"`
+	Description    string    `json:"description,omitempty"`
+	RefreshSeconds *int      `json:"refresh_seconds,omitempty" doc:"How often it runs its questions again while somebody looks at it, from 10. Without it, it does not."`
+	Filters        []filter  `json:"filters,omitempty" doc:"Inputs for the whole dashboard. A filter does nothing until a card names it in parameters."`
+	Cards          []newCard `json:"cards,omitempty" doc:"In the order in which people read them."`
+	FolderID       string    `json:"folder_id" doc:"The identifier of a folder, or personal for the personal folder. In a folder, everybody sees it. A private question can only be on a private dashboard."`
+	Tags           []string  `json:"tags,omitempty"`
+}
+
+type dashboardChange struct {
+	Version        int          `json:"version" doc:"The version that you read. If there is a newer one, the answer is 409."`
+	Name           *string      `json:"name,omitempty"`
+	Description    *string      `json:"description,omitempty"`
+	Tags           *[]string    `json:"tags,omitempty" doc:"All of them."`
+	RefreshSeconds *int         `json:"refresh_seconds,omitempty" doc:"0 for never."`
+	SetFilters     []filter     `json:"set_filters,omitempty" doc:"Adds filters. One with the name of a filter that is there takes its place, and stays connected to the cards."`
+	RemoveFilters  []string     `json:"remove_filters,omitempty" doc:"The names of filters to remove."`
+	AddCards       []newCard    `json:"add_cards,omitempty" doc:"They come below the others."`
+	ChangeCards    []cardChange `json:"change_cards,omitempty" doc:"Changes cards, by their identifiers. What is left out stays."`
+	RemoveCards    []string     `json:"remove_cards,omitempty" doc:"The identifiers of cards to remove. Their questions stay."`
+	OrderCards     []string     `json:"order_cards,omitempty" doc:"The identifiers of cards in a new order. All cards get new places, so none of change_cards can have a place, and those that are not named come after these. New cards have no identifier yet, so they need a second change."`
+}
+
+func (f filter) internal() dashboards.FilterDraft {
+	return dashboards.FilterDraft{Name: f.Name, Label: f.Label, Type: f.Type, DefaultValue: f.DefaultValue, Multiple: f.Multiple, DefaultValues: f.DefaultValues, Choices: f.Choices.internal()}
+}
+
+func internalFilters(given []filter) []dashboards.FilterDraft {
+	drafts := make([]dashboards.FilterDraft, len(given))
+	for i, f := range given {
+		drafts[i] = f.internal()
+	}
+	return drafts
+}
+
+func internalCards(given []newCard) []dashboards.CardDraft {
+	drafts := make([]dashboards.CardDraft, len(given))
+	for i, c := range given {
+		drafts[i] = dashboards.CardDraft{QuestionID: c.QuestionID, Text: c.Text, Title: c.Title, Size: c.internal(), Parameters: c.Parameters}
+	}
+	return drafts
+}
+
+// Dashboard returns a dashboard.
+func (s *Service) Dashboard(r *http.Request, id string) (dashboard, error) {
+	d, err := s.dashboards.Get(r, id)
+	return s.dashboardOf(d), err
+}
+
+// CreateDashboard saves a new dashboard.
+func (s *Service) CreateDashboard(r *http.Request, in NewDashboard) (dashboard, error) {
+	d, err := s.dashboards.Create(r, dashboards.Draft{Name: in.Name, Description: in.Description, RefreshSeconds: in.RefreshSeconds,
+		Filters: internalFilters(in.Filters), Cards: internalCards(in.Cards), FolderID: in.FolderID, Tags: in.Tags})
+	return s.dashboardOf(d), err
+}
+
+// ChangeDashboard edits a dashboard.
+func (s *Service) ChangeDashboard(r *http.Request, id string, in DashboardChange) (dashboard, error) {
+	edit := dashboards.Edit{Version: in.Version, Name: in.Name, Description: in.Description, Tags: in.Tags, RefreshSeconds: in.RefreshSeconds,
+		SetFilters: internalFilters(in.SetFilters), RemoveFilters: in.RemoveFilters, AddCards: internalCards(in.AddCards), RemoveCards: in.RemoveCards, Order: in.OrderCards}
+	for _, c := range in.ChangeCards {
+		edit.ChangeCards = append(edit.ChangeCards, dashboards.CardEdit{ID: c.ID, Title: c.Title, Text: c.Text, Size: c.internal(), Parameters: c.Parameters})
+	}
+	d, err := s.dashboards.Change(r, id, edit)
+	return s.dashboardOf(d), err
+}
+
+type folder struct {
+	ID       string  `json:"id"`
+	Name     string  `json:"name"`
+	ParentID *string `json:"parent_id" doc:"The folder in which it is. Null only for the one at the top."`
+}
+
+type folderList struct {
+	Folders []folder `json:"folders"`
+}
+
+type newFolder struct {
+	Name     string  `json:"name"`
+	ParentID *string `json:"parent_id,omitempty" doc:"The folder in which it is made. Without one, it is at the top."`
+}
+
+// Folders returns all folders of the team.
+func (s *Service) Folders(r *http.Request) ([]folder, error) {
+	found, err := s.library.Folders(r.Context())
+	shown := make([]folder, len(found))
+	for i, f := range found {
+		shown[i] = folder(f)
+	}
+	return shown, err
+}
+
+// CreateFolder makes a folder.
+func (s *Service) CreateFolder(r *http.Request, in NewFolder) (folder, error) {
+	made, err := s.library.CreateFolder(r, in.Name, in.ParentID)
+	return folder(made), err
+}
+
+type itemReference struct {
+	Kind library.Kind `json:"kind" enum:"question,dashboard"`
+	ID   string       `json:"id"`
+}
+
+type moving struct {
+	Items         []itemReference `json:"items"`
+	FolderID      string          `json:"folder_id" doc:"The identifier of a folder, or personal for the personal folder. To move something out of the personal folder shows it to everybody who may use its connection. What others depend on does not move into it."`
+	WithQuestions bool            `json:"with_questions,omitempty" doc:"Moves the private questions on private dashboards along."`
+}
+
+// Move puts questions and dashboards into a folder.
+func (s *Service) Move(r *http.Request, in Moving) error {
+	items := make([]library.Reference, len(in.Items))
+	for i, item := range in.Items {
+		items[i] = library.Reference(item)
+	}
+	return s.library.Move(r, items, in.FolderID, in.WithQuestions)
+}
+
+type schedule struct {
+	Frequency       jobs.Frequency `json:"frequency" enum:"interval,daily,weekly,monthly"`
+	IntervalMinutes int            `json:"interval_minutes,omitempty" doc:"Only for interval, from 5 to 1440."`
+	Time            string         `json:"time,omitempty" doc:"The time of day, such as 08:30, for every frequency but interval."`
+	Weekdays        []int          `json:"weekdays,omitempty" doc:"Only for weekly: from 1 for Monday to 7 for Sunday."`
+	MonthDay        int            `json:"month_day,omitempty" doc:"Only for monthly. A shorter month has it on its last day."`
+	TimeZone        string         `json:"time_zone,omitempty" doc:"The time zone of the time, such as Europe/Rome."`
+}
+
+type scheduleState struct {
+	Schedule  *schedule  `json:"schedule" doc:"Null if there is none."`
+	Owner     *named     `json:"owner" doc:"The person whose access it uses."`
+	NextRunAt *time.Time `json:"next_run_at"`
+	StoredAt  *time.Time `json:"stored_at" doc:"From when the stored result is."`
+}
+
+// QuestionSchedule returns when a question runs by itself.
+func (s *Service) QuestionSchedule(r *http.Request, id string) (scheduleState, error) {
+	found, err := s.results.Get(r, id)
+	state := scheduleState{NextRunAt: found.NextRunAt}
+	if found.Schedule != nil {
+		shown := schedule(*found.Schedule)
+		state.Schedule = &shown
+	}
+	if found.Owner != nil {
+		state.Owner = &named{found.Owner.ID, found.Owner.Name}
+	}
+	if found.Result != nil {
+		state.StoredAt = &found.Result.At
+	}
+	return state, err
+}
+
+// ScheduleQuestion says when a question runs by itself.
+func (s *Service) ScheduleQuestion(r *http.Request, id string, in Schedule) (scheduleState, error) {
+	if _, err := s.results.Put(r, id, jobs.Schedule(in)); err != nil {
+		return scheduleState{}, err
+	}
+	return s.QuestionSchedule(r, id)
+}
+
+type alertCondition struct {
+	Kind     alerts.ConditionKind `json:"kind" enum:"above,below,outside,rows,no_rows,failure" doc:"above, below and outside compare a number in the first row, or in the latest one with latest_by. rows and no_rows look at whether there are any, and failure at whether the question fails."`
+	Column   string               `json:"column,omitempty" doc:"The column with the number, for the first three kinds."`
+	LatestBy string               `json:"latest_by,omitempty" doc:"A column of dates or times. The row with the latest one up to now is compared, in place of the first row. Use it for values over time, because their first row is often the oldest."`
+	Lower    *string              `json:"lower,omitempty" doc:"A number as a text, for below and outside."`
+	Upper    *string              `json:"upper,omitempty" doc:"A number as a text, for above and outside."`
+}
+
+type repetition struct {
+	Kind         alerts.Repeat `json:"kind" enum:"once,every_check,after_pause" doc:"once tells you when it begins and when it is over."`
+	PauseMinutes int           `json:"pause_minutes,omitempty" doc:"Only for after_pause, from 5."`
+}
+
+type newAlert struct {
+	Name      string         `json:"name"`
+	Condition alertCondition `json:"condition"`
+	Schedule  schedule       `json:"schedule" doc:"When it looks."`
+	Repeat    *repetition    `json:"repeat,omitempty" doc:"How often it tells you. Without it, once."`
+	Email     bool           `json:"email,omitempty" doc:"Sends an email to the address of your account. Without it, the alert is only shown in Plotgres. A token can make no alert for others."`
+	Value     bool           `json:"value,omitempty" doc:"Whether the email has the value too."`
+}
+
+type alert struct {
+	ID        string         `json:"id"`
+	Name      string         `json:"name"`
+	Condition alertCondition `json:"condition"`
+	Schedule  schedule       `json:"schedule"`
+	State     *alerts.State  `json:"state" enum:"normal,triggered,failed" doc:"Null before the first check."`
+	NextRunAt time.Time      `json:"next_run_at"`
+	URL       string         `json:"url" doc:"The address of the page with your alerts. If the server has no PLOTGRES_PUBLIC_URL, it is only the path."`
+}
+
+type alertList struct {
+	Alerts []alert `json:"alerts"`
+}
+
+func (s *Service) alertOf(a alerts.Alert) alert {
+	return alert{a.ID, a.Name, alertCondition(a.Condition), schedule(a.Schedule), a.State, a.NextRunAt, s.origin + "/alerts"}
+}
+
+// CreateAlert makes an alert for the person of the token.
+func (s *Service) CreateAlert(r *http.Request, questionID string, in NewAlert) (alert, error) {
+	draft := alerts.Draft{Name: in.Name, Condition: alerts.Condition(in.Condition), Schedule: jobs.Schedule(in.Schedule), Repeat: alerts.Repetition{Kind: alerts.Once}, ByEmail: in.Email, WithValue: in.Value}
+	if in.Repeat != nil {
+		draft.Repeat = alerts.Repetition(*in.Repeat)
+	}
+	made, err := s.alerts.Create(r, questionID, draft)
+	return s.alertOf(made), err
+}
+
+// Alerts returns the alerts of the person of the token on a question.
+func (s *Service) Alerts(r *http.Request, questionID string) ([]alert, error) {
+	found, err := s.alerts.OnQuestion(r, questionID)
+	shown := make([]alert, len(found))
+	for i, a := range found {
+		shown[i] = s.alertOf(a)
+	}
+	return shown, err
+}
+
+// on answers with what do returns about the item in the path. in has the body, unless it is a GET.
+func on[In, Out any](s *Service, status int, do func(*http.Request, string, In) (Out, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var in In
+		if r.Method != http.MethodGet && !server.ReadJSON(w, r, &in) {
+			return
+		}
+		id, err := access.PathID(r, "id")
+		var out Out
+		if err == nil {
+			out, err = do(r, id, in)
+		}
+		s.answer(w, r, status, out, err)
+	}
+}
+
+// with is on without an item in the path.
+func with[In, Out any](s *Service, status int, do func(*http.Request, In) (Out, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var in In
+		if r.Method != http.MethodGet && !server.ReadJSON(w, r, &in) {
+			return
+		}
+		out, err := do(r, in)
+		s.answer(w, r, status, out, err)
+	}
+}
+
+// read is an operation that needs nothing but the identifier.
+func read[Out any](do func(*http.Request, string) (Out, error)) func(*http.Request, string, struct{}) (Out, error) {
+	return func(r *http.Request, id string, _ struct{}) (Out, error) { return do(r, id) }
+}
+
+func (s *Service) listFolders(r *http.Request, _ struct{}) (folderList, error) {
+	found, err := s.Folders(r)
+	return folderList{found}, err
+}
+
+func (s *Service) listAlerts(r *http.Request, id string) (alertList, error) {
+	found, err := s.Alerts(r, id)
+	return alertList{found}, err
+}
+
+func (s *Service) move(w http.ResponseWriter, r *http.Request) {
+	var in moving
+	if !server.ReadJSON(w, r, &in) {
+		return
+	}
+	if err := s.Move(r, in); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}

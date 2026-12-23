@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { expect, it } from "vitest";
 
@@ -53,7 +53,16 @@ it("makes a token, shows it once and revokes it", async () => {
   press("Create token");
   expect((await screen.findByLabelText<HTMLInputElement>("Token Nightly export")).value).toBe("plotgres_pat_SECRET");
   expect(sent("POST /api/account/tokens")).toEqual([{ name: "Nightly export", scopes: ["library:read", "sql:run"], expires_in_days: 30, password: "a long password" }]);
-  expect(screen.getByText(/\/api\/mcp/)).toBeDefined();
+  // Right after it was made, the token is in what people copy.
+  const connection = within(screen.getByRole("dialog"));
+  expect(connection.getByLabelText<HTMLTextAreaElement>("Command for Claude Code").value)
+    .toBe(`claude mcp add --transport http plotgres ${window.location.origin}/api/mcp --header "Authorization: Bearer plotgres_pat_SECRET"`);
+  // It would stay in the history of the shell, so there is a command without it too.
+  expect(connection.getByText(/stays in the history of your shell/)).toBeDefined();
+  const asking = connection.getByLabelText<HTMLTextAreaElement>("Command that asks for the token").value;
+  expect(asking).toBe(`read -rs TOKEN && claude mcp add --transport http plotgres ${window.location.origin}/api/mcp --header "Authorization: Bearer $TOKEN"`);
+  expect(JSON.parse(connection.getByLabelText<HTMLTextAreaElement>("Configuration for other applications").value))
+    .toEqual({ mcpServers: { plotgres: { type: "http", url: `${window.location.origin}/api/mcp`, headers: { Authorization: "Bearer plotgres_pat_SECRET" } } } });
   press("Done");
   await waitFor(() => { expect(screen.queryByDisplayValue("plotgres_pat_SECRET")).toBeNull(); });
 
@@ -74,6 +83,40 @@ it("keeps what was entered when the password is wrong, and offers a viewer only 
   press("Create token");
   expect(await screen.findByText("The current password is wrong.")).toBeDefined();
   expect(screen.getByLabelText<HTMLInputElement>("Name", { selector: "input" }).value).toBe("Script");
+});
+
+it("shows the address of the MCP server at any time while it is on, with a placeholder for the token", async () => {
+  let current: OwnTokens = { ...own, mcp: false };
+  open("/account", "editor", { "GET /api/account/tokens": () => Response.json(current) });
+  expect(await screen.findByRole("button", { name: "New token" })).toBeDefined();
+  expect(screen.queryByLabelText("Address of the MCP server")).toBeNull();
+  cleanup();
+  current = own;
+  open("/account", "editor", { "GET /api/account/tokens": () => Response.json(current) });
+  expect((await screen.findByLabelText<HTMLInputElement>("Address of the MCP server")).value).toBe(`${window.location.origin}/api/mcp`);
+  expect(screen.getByLabelText<HTMLTextAreaElement>("Command for Claude Code").value).toContain("Bearer YOUR_TOKEN");
+  expect(document.body.textContent).toContain("OAuth");
+  expect(document.body.textContent).toContain("inside a company network");
+});
+
+it("promises to build only to those who may", async () => {
+  open("/account", "viewer", { "GET /api/account/tokens": () => Response.json(own) });
+  expect(await screen.findByText("An application such as Claude can find questions and run them for you, with one of your tokens.")).toBeDefined();
+  cleanup();
+  open("/account", "editor", { "GET /api/account/tokens": () => Response.json(own) });
+  expect(await screen.findByText(/run them and build dashboards for you/)).toBeDefined();
+});
+
+it("shows administrators the address in the settings, and offers a service token nothing that is for people", async () => {
+  open("/settings", "administrator", {
+    "GET /api/api-settings": () => Response.json({ ...settings, enabled: true, mcp: true }),
+    "GET /api/tokens": () => Response.json({ tokens: [], next_before: null }),
+  });
+  expect((await screen.findByLabelText<HTMLInputElement>("Address of the MCP server")).value).toBe(`${window.location.origin}/api/mcp`);
+  press("New service token");
+  type("Role", "editor");
+  expect(screen.getByLabelText("Change questions and dashboards")).toBeDefined();
+  expect(screen.queryByLabelText("Schedule questions and make alerts")).toBeNull();
 });
 
 it("says nothing about tokens while nobody may have one, except to who can change that", async () => {

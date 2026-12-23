@@ -43,6 +43,103 @@
         ],
         "type": "object"
       },
+      "alert": {
+        "properties": {
+          "condition": {
+            "$ref": "#/components/schemas/alertCondition"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "next_run_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "schedule": {
+            "$ref": "#/components/schemas/schedule"
+          },
+          "state": {
+            "description": "Null before the first check.",
+            "enum": [
+              "normal",
+              "triggered",
+              "failed",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url": {
+            "description": "The address of the page with your alerts. If the server has no PLOTGRES_PUBLIC_URL, it is only the path.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "condition",
+          "id",
+          "name",
+          "next_run_at",
+          "schedule",
+          "state",
+          "url"
+        ],
+        "type": "object"
+      },
+      "alertCondition": {
+        "properties": {
+          "column": {
+            "description": "The column with the number, for the first three kinds.",
+            "type": "string"
+          },
+          "kind": {
+            "description": "above, below and outside compare a number in the first row, or in the latest one with latest_by. rows and no_rows look at whether there are any, and failure at whether the question fails.",
+            "enum": [
+              "above",
+              "below",
+              "outside",
+              "rows",
+              "no_rows",
+              "failure"
+            ],
+            "type": "string"
+          },
+          "latest_by": {
+            "description": "A column of dates or times. The row with the latest one up to now is compared, in place of the first row. Use it for values over time, because their first row is often the oldest.",
+            "type": "string"
+          },
+          "lower": {
+            "description": "A number as a text, for below and outside.",
+            "type": "string"
+          },
+          "upper": {
+            "description": "A number as a text, for above and outside.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
+      "alertList": {
+        "properties": {
+          "alerts": {
+            "items": {
+              "$ref": "#/components/schemas/alert"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "alerts"
+        ],
+        "type": "object"
+      },
       "card": {
         "properties": {
           "filters": {
@@ -61,6 +158,16 @@
               "text"
             ],
             "type": "string"
+          },
+          "parameters": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The name of the filter for each parameter of the question that gets its value from one.",
+            "type": "object"
+          },
+          "place": {
+            "$ref": "#/components/schemas/cardPlace"
           },
           "question": {
             "anyOf": [
@@ -97,10 +204,87 @@
           "filters",
           "id",
           "kind",
+          "parameters",
+          "place",
           "question",
           "status",
           "text",
           "title"
+        ],
+        "type": "object"
+      },
+      "cardChange": {
+        "properties": {
+          "height": {
+            "enum": [
+              "small",
+              "medium",
+              "large"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "parameters": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "All of them: for each parameter of the question that a filter gives its value, the name of the filter.",
+            "type": "object"
+          },
+          "place": {
+            "$ref": "#/components/schemas/cardPlace",
+            "description": "Exactly where it is, in place of width and height. Usually these two are enough."
+          },
+          "text": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "width": {
+            "description": "How much of the width of the dashboard it takes. Cards flow from the left to the right as words do, so two of half are side by side. Without it, a key figure takes a quarter, any other question half, and a text all.",
+            "enum": [
+              "quarter",
+              "third",
+              "half",
+              "two_thirds",
+              "three_quarters",
+              "full"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "cardPlace": {
+        "properties": {
+          "height": {
+            "description": "In rows.",
+            "type": "integer"
+          },
+          "width": {
+            "description": "In columns.",
+            "type": "integer"
+          },
+          "x": {
+            "description": "The first of the 12 columns, from 0.",
+            "type": "integer"
+          },
+          "y": {
+            "description": "The first row, from 0. If you send a place, all cards move up as far as they can, and none covers another one.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "height",
+          "width",
+          "x",
+          "y"
         ],
         "type": "object"
       },
@@ -127,6 +311,81 @@
         },
         "type": "object"
       },
+      "choice": {
+        "properties": {
+          "label": {
+            "description": "What people read. It can be the same.",
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "value"
+        ],
+        "type": "object"
+      },
+      "choices": {
+        "properties": {
+          "connection_id": {
+            "description": "For column, and only for a filter of a dashboard. A question has its own.",
+            "type": "string"
+          },
+          "depends_on": {
+            "description": "Makes the list shorter by what is chosen elsewhere.",
+            "items": {
+              "$ref": "#/components/schemas/dependency"
+            },
+            "type": "array"
+          },
+          "from": {
+            "description": "Where the values come from. none takes the list away.",
+            "enum": [
+              "none",
+              "values",
+              "column",
+              "question"
+            ],
+            "type": "string"
+          },
+          "label_column": {
+            "type": "string"
+          },
+          "only": {
+            "description": "Refuses every other value.",
+            "type": "boolean"
+          },
+          "question_id": {
+            "description": "For question. Its first column has the values, and the second one what people read, unless you name others.",
+            "type": "string"
+          },
+          "schema": {
+            "description": "For column.",
+            "type": "string"
+          },
+          "table": {
+            "description": "For column.",
+            "type": "string"
+          },
+          "value_column": {
+            "description": "For column it is needed.",
+            "type": "string"
+          },
+          "values": {
+            "description": "For values.",
+            "items": {
+              "$ref": "#/components/schemas/choice"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "from"
+        ],
+        "type": "object"
+      },
       "column": {
         "properties": {
           "name": {
@@ -141,6 +400,77 @@
         "required": [
           "name",
           "type"
+        ],
+        "type": "object"
+      },
+      "condition": {
+        "properties": {
+          "alias": {
+            "description": "The table that has the column. Without one, it is the source.",
+            "type": "string"
+          },
+          "column": {
+            "description": "Only the aggregate count can be without a column: then it counts rows.",
+            "type": "string"
+          },
+          "json_lenient": {
+            "description": "Makes a value that does not fit json_type empty, in place of an error.",
+            "type": "boolean"
+          },
+          "json_path": {
+            "description": "The keys to a value inside of a json or jsonb column. It needs json_type.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "json_type": {
+            "enum": [
+              "text",
+              "number",
+              "boolean",
+              "date",
+              "timestamp"
+            ],
+            "type": "string"
+          },
+          "operands": {
+            "description": "Always texts, such as 12.5 or 2026-01-31. between has two, in and not_in one or more, in_period a word such as last-7-days, is_empty and is_not_empty none.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "operator": {
+            "enum": [
+              "equals",
+              "not_equals",
+              "in",
+              "not_in",
+              "less",
+              "less_or_equal",
+              "greater",
+              "greater_or_equal",
+              "between",
+              "in_period",
+              "contains",
+              "not_contains",
+              "starts_with",
+              "ends_with",
+              "includes",
+              "not_includes",
+              "is_empty",
+              "is_not_empty"
+            ],
+            "type": "string"
+          },
+          "parameter": {
+            "description": "The parameter of the question that gives the value, in place of operands. Without a value, the filter is skipped.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operator"
         ],
         "type": "object"
       },
@@ -200,11 +530,22 @@
             },
             "type": "array"
           },
+          "folder_id": {
+            "description": "The folder in which it is, or personal.",
+            "type": "string"
+          },
           "id": {
             "type": "string"
           },
           "name": {
             "type": "string"
+          },
+          "refresh_seconds": {
+            "description": "How often it runs its questions again while somebody looks at it, or null.",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "tags": {
             "items": {
@@ -216,6 +557,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "url": {
+            "description": "The address of its page. If the server has no PLOTGRES_PUBLIC_URL, it is only the path, such as /dashboards/ and the identifier.",
+            "type": "string"
+          },
           "version": {
             "description": "Increases with every change. Send it back with a change.",
             "type": "integer"
@@ -225,23 +570,73 @@
           "cards",
           "description",
           "filters",
+          "folder_id",
           "id",
           "name",
+          "refresh_seconds",
           "tags",
           "updated_at",
+          "url",
           "version"
         ],
         "type": "object"
       },
       "dashboardChange": {
         "properties": {
+          "add_cards": {
+            "description": "They come below the others.",
+            "items": {
+              "$ref": "#/components/schemas/newCard"
+            },
+            "type": "array"
+          },
+          "change_cards": {
+            "description": "Changes cards, by their identifiers. What is left out stays.",
+            "items": {
+              "$ref": "#/components/schemas/cardChange"
+            },
+            "type": "array"
+          },
           "description": {
             "type": "string"
           },
           "name": {
             "type": "string"
           },
+          "order_cards": {
+            "description": "The identifiers of cards in a new order. All cards get new places, so none of change_cards can have a place, and those that are not named come after these. New cards have no identifier yet, so they need a second change.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "refresh_seconds": {
+            "description": "0 for never.",
+            "type": "integer"
+          },
+          "remove_cards": {
+            "description": "The identifiers of cards to remove. Their questions stay.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "remove_filters": {
+            "description": "The names of filters to remove.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "set_filters": {
+            "description": "Adds filters. One with the name of a filter that is there takes its place, and stays connected to the cards.",
+            "items": {
+              "$ref": "#/components/schemas/filter"
+            },
+            "type": "array"
+          },
           "tags": {
+            "description": "All of them.",
             "items": {
               "type": "string"
             },
@@ -310,6 +705,145 @@
         ],
         "type": "object"
       },
+      "definedColumn": {
+        "properties": {
+          "aggregate": {
+            "description": "If any column has one, those without form the groups.",
+            "enum": [
+              "count",
+              "count_distinct",
+              "sum",
+              "average",
+              "minimum",
+              "maximum"
+            ],
+            "type": "string"
+          },
+          "alias": {
+            "description": "The table that has the column. Without one, it is the source.",
+            "type": "string"
+          },
+          "column": {
+            "description": "Only the aggregate count can be without a column: then it counts rows.",
+            "type": "string"
+          },
+          "each_element": {
+            "description": "Makes a group for each element of an array.",
+            "type": "boolean"
+          },
+          "json_lenient": {
+            "description": "Makes a value that does not fit json_type empty, in place of an error.",
+            "type": "boolean"
+          },
+          "json_path": {
+            "description": "The keys to a value inside of a json or jsonb column. It needs json_type.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "json_type": {
+            "enum": [
+              "text",
+              "number",
+              "boolean",
+              "date",
+              "timestamp"
+            ],
+            "type": "string"
+          },
+          "label": {
+            "description": "The name of the column in the result. Give one to each column that a visualization names.",
+            "type": "string"
+          },
+          "time_bucket": {
+            "enum": [
+              "hour",
+              "day",
+              "week",
+              "month",
+              "quarter",
+              "year"
+            ],
+            "type": "string"
+          },
+          "window_function": {
+            "description": "Compares the aggregate with other groups.",
+            "enum": [
+              "running_total",
+              "change",
+              "change_percent",
+              "percent_of_total",
+              "percent_of_period",
+              "rank"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "definition": {
+        "properties": {
+          "columns": {
+            "description": "The columns of the result.",
+            "items": {
+              "$ref": "#/components/schemas/definedColumn"
+            },
+            "type": "array"
+          },
+          "fill_periods": {
+            "description": "Adds the periods without rows. It needs exactly one time_bucket, and an aggregate.",
+            "type": "boolean"
+          },
+          "filters": {
+            "description": "All of them must be true.",
+            "items": {
+              "$ref": "#/components/schemas/condition"
+            },
+            "type": "array"
+          },
+          "joins": {
+            "items": {
+              "$ref": "#/components/schemas/join"
+            },
+            "type": "array"
+          },
+          "row_limit": {
+            "type": "integer"
+          },
+          "sorts": {
+            "items": {
+              "$ref": "#/components/schemas/sorting"
+            },
+            "type": "array"
+          },
+          "source": {
+            "$ref": "#/components/schemas/source"
+          }
+        },
+        "required": [
+          "columns",
+          "source"
+        ],
+        "type": "object"
+      },
+      "dependency": {
+        "properties": {
+          "on": {
+            "description": "The name of another parameter, or of another filter for a list of a filter.",
+            "type": "string"
+          },
+          "target": {
+            "description": "The column of the table that has its value, or the parameter of the question that gets it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "on",
+          "target"
+        ],
+        "type": "object"
+      },
       "errorBody": {
         "properties": {
           "error": {
@@ -373,7 +907,12 @@
       },
       "filter": {
         "properties": {
+          "choices": {
+            "$ref": "#/components/schemas/choices",
+            "description": "What people can choose from. It is left out if you may not know where the values come from. If you leave it out in a change, the list stays."
+          },
           "default_value": {
+            "description": "As text.",
             "type": [
               "string",
               "null"
@@ -387,6 +926,7 @@
             "type": "array"
           },
           "label": {
+            "description": "What people read in place of the name.",
             "type": "string"
           },
           "multiple": {
@@ -398,10 +938,11 @@
             "type": "string"
           },
           "only_listed": {
-            "description": "Whether it takes only the values of its list. Any other one is refused with value_not_listed. Lists are made in the app, so what is sent here changes nothing.",
+            "description": "Whether it takes only the values of its list. Any other one is refused with value_not_listed. It is only in answers: to change it, send choices.",
             "type": "boolean"
           },
           "type": {
+            "description": "The same as that of the parameters that get its value.",
             "enum": [
               "text",
               "integer",
@@ -423,6 +964,43 @@
         ],
         "type": "object"
       },
+      "folder": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "parent_id": {
+            "description": "The folder in which it is. Null only for the one at the top.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "parent_id"
+        ],
+        "type": "object"
+      },
+      "folderList": {
+        "properties": {
+          "folders": {
+            "items": {
+              "$ref": "#/components/schemas/folder"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "folders"
+        ],
+        "type": "object"
+      },
       "foreignKey": {
         "properties": {
           "columns": {
@@ -441,6 +1019,94 @@
         ],
         "type": "object"
       },
+      "itemReference": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "question",
+              "dashboard"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "join": {
+        "properties": {
+          "alias": {
+            "description": "What the columns call this table. Without one, it is the name of the table.",
+            "type": "string"
+          },
+          "left_alias": {
+            "description": "The table to which this one is joined: the source, or an earlier join. Without one, it is the source.",
+            "type": "string"
+          },
+          "left_columns": {
+            "description": "Together with right_columns, pairs that must be equal.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "right_columns": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "schema": {
+            "type": "string"
+          },
+          "table": {
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "inner",
+              "left"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "left_columns",
+          "right_columns",
+          "schema",
+          "table",
+          "type"
+        ],
+        "type": "object"
+      },
+      "moving": {
+        "properties": {
+          "folder_id": {
+            "description": "The identifier of a folder, or personal for the personal folder. To move something out of the personal folder shows it to everybody who may use its connection. What others depend on does not move into it.",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/itemReference"
+            },
+            "type": "array"
+          },
+          "with_questions": {
+            "description": "Moves the private questions on private dashboards along.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "folder_id",
+          "items"
+        ],
+        "type": "object"
+      },
       "named": {
         "properties": {
           "id": {
@@ -456,29 +1122,115 @@
         ],
         "type": "object"
       },
-      "newQuestion": {
+      "newAlert": {
         "properties": {
-          "connection_id": {
+          "condition": {
+            "$ref": "#/components/schemas/alertCondition"
+          },
+          "email": {
+            "description": "Sends an email to the address of your account. Without it, the alert is only shown in Plotgres. A token can make no alert for others.",
+            "type": "boolean"
+          },
+          "name": {
             "type": "string"
+          },
+          "repeat": {
+            "$ref": "#/components/schemas/repetition",
+            "description": "How often it tells you. Without it, once."
+          },
+          "schedule": {
+            "$ref": "#/components/schemas/schedule",
+            "description": "When it looks."
+          },
+          "value": {
+            "description": "Whether the email has the value too.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "condition",
+          "name",
+          "schedule"
+        ],
+        "type": "object"
+      },
+      "newCard": {
+        "properties": {
+          "height": {
+            "enum": [
+              "small",
+              "medium",
+              "large"
+            ],
+            "type": "string"
+          },
+          "parameters": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "For each parameter of the question that a filter gives its value, the name of the filter, such as {\"country\": \"country\"}. The types of both must be the same.",
+            "type": "object"
+          },
+          "place": {
+            "$ref": "#/components/schemas/cardPlace",
+            "description": "Exactly where it is, in place of width and height. Usually these two are enough."
+          },
+          "question_id": {
+            "description": "Shows this question. Give either this or a text.",
+            "type": "string"
+          },
+          "text": {
+            "description": "Shows this text, in Markdown.",
+            "type": "string"
+          },
+          "title": {
+            "description": "Without one, a question has its name.",
+            "type": "string"
+          },
+          "width": {
+            "description": "How much of the width of the dashboard it takes. Cards flow from the left to the right as words do, so two of half are side by side. Without it, a key figure takes a quarter, any other question half, and a text all.",
+            "enum": [
+              "quarter",
+              "third",
+              "half",
+              "two_thirds",
+              "three_quarters",
+              "full"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "newDashboard": {
+        "properties": {
+          "cards": {
+            "description": "In the order in which people read them.",
+            "items": {
+              "$ref": "#/components/schemas/newCard"
+            },
+            "type": "array"
           },
           "description": {
             "type": "string"
           },
+          "filters": {
+            "description": "Inputs for the whole dashboard. A filter does nothing until a card names it in parameters.",
+            "items": {
+              "$ref": "#/components/schemas/filter"
+            },
+            "type": "array"
+          },
           "folder_id": {
-            "description": "The identifier of a folder, or personal for the personal folder. Without it, the question is in the folder at the top, where everybody with access to the connection sees it.",
+            "description": "The identifier of a folder, or personal for the personal folder. In a folder, everybody sees it. A private question can only be on a private dashboard.",
             "type": "string"
           },
           "name": {
             "type": "string"
           },
-          "parameters": {
-            "items": {
-              "$ref": "#/components/schemas/parameter"
-            },
-            "type": "array"
-          },
-          "sql": {
-            "type": "string"
+          "refresh_seconds": {
+            "description": "How often it runs its questions again while somebody looks at it, from 10. Without it, it does not.",
+            "type": "integer"
           },
           "tags": {
             "items": {
@@ -488,15 +1240,83 @@
           }
         },
         "required": [
+          "folder_id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "newFolder": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "parent_id": {
+            "description": "The folder in which it is made. Without one, it is at the top.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "newQuestion": {
+        "properties": {
+          "connection_id": {
+            "type": "string"
+          },
+          "definition": {
+            "$ref": "#/components/schemas/definition",
+            "description": "A question that is built without SQL. People can change it without SQL later."
+          },
+          "description": {
+            "description": "What it is for, and how it computes something.",
+            "type": "string"
+          },
+          "folder_id": {
+            "description": "The identifier of a folder, or personal for the personal folder. In a folder, everybody with access to the connection sees it.",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "parameters": {
+            "description": "Declares each parameter that the SQL or the definition uses.",
+            "items": {
+              "$ref": "#/components/schemas/parameter"
+            },
+            "type": "array"
+          },
+          "sql": {
+            "description": "One SELECT statement of PostgreSQL. {{name}} is the value of a parameter, and [[ AND country = {{country}} ]] is left out while it has none. Give either this or a definition.",
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "visualization": {
+            "$ref": "#/components/schemas/visualization",
+            "description": "How the result is drawn. Without one, it is a table."
+          }
+        },
+        "required": [
           "connection_id",
-          "name",
-          "sql"
+          "folder_id",
+          "name"
         ],
         "type": "object"
       },
       "parameter": {
         "properties": {
+          "choices": {
+            "$ref": "#/components/schemas/choices",
+            "description": "What people can choose from. It is left out if you may not know where the values come from. If you leave it out in a change, the list stays."
+          },
           "default_value": {
+            "description": "As text. A dashboard and a schedule run a question with its defaults.",
             "type": [
               "string",
               "null"
@@ -510,6 +1330,7 @@
             "type": "array"
           },
           "label": {
+            "description": "What people read in place of the name.",
             "type": "string"
           },
           "multiple": {
@@ -521,10 +1342,11 @@
             "type": "string"
           },
           "only_listed": {
-            "description": "Whether it takes only the values of its list. Any other one is refused with value_not_listed. Lists are made in the app, so what is sent here changes nothing.",
+            "description": "Whether it takes only the values of its list. Any other one is refused with value_not_listed. It is only in answers: to change it, send choices.",
             "type": "boolean"
           },
           "required": {
+            "description": "Whether it cannot be NULL.",
             "type": "boolean"
           },
           "type": {
@@ -573,7 +1395,22 @@
           "connection": {
             "$ref": "#/components/schemas/named"
           },
+          "definition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/definition"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null if it was written in SQL, or if the token may not see it, which needs the access explore."
+          },
           "description": {
+            "type": "string"
+          },
+          "folder_id": {
+            "description": "The folder in which it is, or personal.",
             "type": "string"
           },
           "id": {
@@ -613,14 +1450,23 @@
             "format": "date-time",
             "type": "string"
           },
+          "url": {
+            "description": "The address of its page. If the server has no PLOTGRES_PUBLIC_URL, it is only the path, such as /dashboards/ and the identifier.",
+            "type": "string"
+          },
           "version": {
             "description": "Increases with every change. Send it back with a change.",
             "type": "integer"
+          },
+          "visualization": {
+            "$ref": "#/components/schemas/visualization"
           }
         },
         "required": [
           "connection",
+          "definition",
           "description",
+          "folder_id",
           "id",
           "kind",
           "name",
@@ -628,12 +1474,18 @@
           "sql",
           "tags",
           "updated_at",
-          "version"
+          "url",
+          "version",
+          "visualization"
         ],
         "type": "object"
       },
       "questionChange": {
         "properties": {
+          "definition": {
+            "$ref": "#/components/schemas/definition",
+            "description": "All of it. Only for a question of the kind builder. Needs the scope sql:run too."
+          },
           "description": {
             "type": "string"
           },
@@ -641,7 +1493,7 @@
             "type": "string"
           },
           "parameters": {
-            "description": "All of them. One that keeps its name keeps its list of values, which only the app can change. Needs the scope sql:run too.",
+            "description": "All of them. One that keeps its name keeps its list of values, unless it has choices. Needs the scope sql:run too.",
             "items": {
               "$ref": "#/components/schemas/parameter"
             },
@@ -652,6 +1504,7 @@
             "type": "string"
           },
           "tags": {
+            "description": "All of them.",
             "items": {
               "type": "string"
             },
@@ -660,6 +1513,10 @@
           "version": {
             "description": "The version that you read. If there is a newer one, the answer is 409.",
             "type": "integer"
+          },
+          "visualization": {
+            "$ref": "#/components/schemas/visualization",
+            "description": "All of it: what is left out gets its usual value."
           }
         },
         "required": [
@@ -778,6 +1635,27 @@
         ],
         "type": "object"
       },
+      "repetition": {
+        "properties": {
+          "kind": {
+            "description": "once tells you when it begins and when it is over.",
+            "enum": [
+              "once",
+              "every_check",
+              "after_pause"
+            ],
+            "type": "string"
+          },
+          "pause_minutes": {
+            "description": "Only for after_pause, from 5.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
       "result": {
         "properties": {
           "columns": {
@@ -864,6 +1742,94 @@
         ],
         "type": "object"
       },
+      "schedule": {
+        "properties": {
+          "frequency": {
+            "enum": [
+              "interval",
+              "daily",
+              "weekly",
+              "monthly"
+            ],
+            "type": "string"
+          },
+          "interval_minutes": {
+            "description": "Only for interval, from 5 to 1440.",
+            "type": "integer"
+          },
+          "month_day": {
+            "description": "Only for monthly. A shorter month has it on its last day.",
+            "type": "integer"
+          },
+          "time": {
+            "description": "The time of day, such as 08:30, for every frequency but interval.",
+            "type": "string"
+          },
+          "time_zone": {
+            "description": "The time zone of the time, such as Europe/Rome.",
+            "type": "string"
+          },
+          "weekdays": {
+            "description": "Only for weekly: from 1 for Monday to 7 for Sunday.",
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "frequency"
+        ],
+        "type": "object"
+      },
+      "scheduleState": {
+        "properties": {
+          "next_run_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "owner": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/named"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The person whose access it uses."
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/schedule"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null if there is none."
+          },
+          "stored_at": {
+            "description": "From when the stored result is.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "next_run_at",
+          "owner",
+          "schedule",
+          "stored_at"
+        ],
+        "type": "object"
+      },
       "schema": {
         "properties": {
           "loaded_at": {
@@ -912,16 +1878,74 @@
         ],
         "type": "object"
       },
+      "series": {
+        "properties": {
+          "color": {
+            "description": "A place in the palette, from 1 to 8. Without one, it is chosen.",
+            "type": "integer"
+          },
+          "column": {
+            "description": "A column of the result with numbers.",
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "column"
+        ],
+        "type": "object"
+      },
+      "sorting": {
+        "properties": {
+          "column": {
+            "description": "The position in columns, from 0.",
+            "type": "integer"
+          },
+          "descending": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "column"
+        ],
+        "type": "object"
+      },
+      "source": {
+        "properties": {
+          "alias": {
+            "description": "What the columns call it. Without one, it is the name of the table.",
+            "type": "string"
+          },
+          "schema": {
+            "type": "string"
+          },
+          "table": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "schema",
+          "table"
+        ],
+        "type": "object"
+      },
       "sqlRun": {
         "properties": {
+          "definition": {
+            "$ref": "#/components/schemas/definition",
+            "description": "A question without SQL, in place of sql."
+          },
           "parameters": {
-            "description": "Declares each {{name}} in the SQL.",
+            "description": "Declares each parameter that the SQL or the definition uses.",
             "items": {
               "$ref": "#/components/schemas/parameter"
             },
             "type": "array"
           },
           "sql": {
+            "description": "One SELECT statement.",
             "type": "string"
           },
           "values": {
@@ -939,9 +1963,6 @@
             "type": "object"
           }
         },
-        "required": [
-          "sql"
-        ],
         "type": "object"
       },
       "table": {
@@ -994,11 +2015,120 @@
           "schema"
         ],
         "type": "object"
+      },
+      "visualization": {
+        "properties": {
+          "combine": {
+            "description": "What becomes of several rows for the same place of a chart with groups or of a pivot.",
+            "enum": [
+              "none",
+              "sum",
+              "average",
+              "min",
+              "max"
+            ],
+            "type": "string"
+          },
+          "compare_column": {
+            "description": "Only for kpi: the column with the number to compare with.",
+            "type": "string"
+          },
+          "date_style": {
+            "enum": [
+              "auto",
+              "iso",
+              "short",
+              "long",
+              "month",
+              "year"
+            ],
+            "type": "string"
+          },
+          "decimals": {
+            "type": "integer"
+          },
+          "group_column": {
+            "description": "Splits the values into one series for each of its values. For a pivot, it has the columns.",
+            "type": "string"
+          },
+          "number_prefix": {
+            "description": "Such as €.",
+            "type": "string"
+          },
+          "number_style": {
+            "enum": [
+              "auto",
+              "plain",
+              "compact",
+              "percent"
+            ],
+            "type": "string"
+          },
+          "number_suffix": {
+            "type": "string"
+          },
+          "series": {
+            "description": "The columns with the values to draw. Every type but table needs at least one. With group_column, only the first one counts.",
+            "items": {
+              "$ref": "#/components/schemas/series"
+            },
+            "type": "array"
+          },
+          "show_labels": {
+            "type": "boolean"
+          },
+          "show_legend": {
+            "description": "True unless you say otherwise.",
+            "type": "boolean"
+          },
+          "show_totals": {
+            "description": "Of a pivot.",
+            "type": "boolean"
+          },
+          "stacked": {
+            "description": "Only for area and bar.",
+            "type": "boolean"
+          },
+          "type": {
+            "description": "kpi is one large number, from the first row.",
+            "enum": [
+              "table",
+              "line",
+              "area",
+              "bar",
+              "pie",
+              "scatter",
+              "kpi",
+              "pivot"
+            ],
+            "type": "string"
+          },
+          "x_column": {
+            "description": "The column of the horizontal axis, of the names of a pie, or of the rows of a pivot. Every type but table and kpi needs one.",
+            "type": "string"
+          },
+          "x_title": {
+            "type": "string"
+          },
+          "y_max": {
+            "type": "number"
+          },
+          "y_min": {
+            "type": "number"
+          },
+          "y_title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "type": "object"
       }
     },
     "securitySchemes": {
       "token": {
-        "description": "An access token of Plotgres, which begins with plotgres_pat_ or plotgres_svc_. Its scopes: library:read, library:write, schema:read, sql:run.",
+        "description": "An access token of Plotgres, which begins with plotgres_pat_ or plotgres_svc_. Its scopes: library:read, library:write, schema:read, sql:run, schedule:write.",
         "scheme": "bearer",
         "type": "http"
       }
@@ -1035,7 +2165,7 @@
     },
     "/connections/{id}/run": {
       "post": {
-        "description": "Needs the access sql. With the header Accept: text/csv, the answer is a CSV file, with the limits of an export. An error before the first row has an HTTP status. If the query fails after that, the connection is cut, so that a part is never taken for all of it. Needs the scope sql:run.",
+        "description": "Needs the access sql, or explore for a definition. With the header Accept: text/csv, the answer is a CSV file, with the limits of an export. An error before the first row has an HTTP status. If the query fails after that, the connection is cut, so that a part is never taken for all of it. Needs the scope sql:run.",
         "operationId": "post_connections_id_run",
         "parameters": [
           {
@@ -1078,7 +2208,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Run SQL"
+        "summary": "Run SQL, or a definition without SQL, that is not saved"
       }
     },
     "/connections/{id}/schema": {
@@ -1160,6 +2290,36 @@
           }
         },
         "summary": "List dashboards"
+      },
+      "post": {
+        "description": "Needs a personal token. Without folder_id, the answer is folder_required. Needs the scope library:write.",
+        "operationId": "post_dashboards",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/newDashboard"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/dashboard"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Create a dashboard"
       }
     },
     "/dashboards/{id}": {
@@ -1195,7 +2355,7 @@
         "summary": "Read a dashboard"
       },
       "patch": {
-        "description": "What is left out stays. Needs the scope library:write.",
+        "description": "What is left out stays. What also leaves Plotgres by itself, through a public link, or a report or an alert that is of somebody else or tells others, cannot be changed with a token, except for its tags: that is 409 with goes_out. Needs the scope library:write.",
         "operationId": "patch_dashboards_id",
         "parameters": [
           {
@@ -1233,7 +2393,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Change the name, the description or the tags of a dashboard"
+        "summary": "Change a dashboard, with its cards and filters"
       }
     },
     "/dashboards/{id}/cards/{card_id}/run": {
@@ -1341,6 +2501,83 @@
         "summary": "Cancel a query that this token runs"
       }
     },
+    "/folders": {
+      "get": {
+        "description": "Needs the scope library:read.",
+        "operationId": "get_folders",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/folderList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "List the folders"
+      },
+      "post": {
+        "description": "Needs the scope library:write.",
+        "operationId": "post_folders",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/newFolder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/folder"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Create a folder"
+      }
+    },
+    "/library/move": {
+      "post": {
+        "description": "All of them move, or none. What others depend on does not move into the personal folder: that is 409 with others_depend. Needs the scope library:write.",
+        "operationId": "post_library_move",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/moving"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Move questions and dashboards into a folder"
+      }
+    },
     "/openapi.json": {
       "get": {
         "description": "Needs any scope.",
@@ -1411,7 +2648,7 @@
         "summary": "List questions"
       },
       "post": {
-        "description": "Needs a personal token with the scope sql:run too, and the access sql. Needs the scope library:write and sql:run.",
+        "description": "Needs a personal token with the scope sql:run too, and the access sql, or explore for a definition. Without folder_id, the answer is folder_required. Needs the scope library:write and sql:run.",
         "operationId": "post_questions",
         "requestBody": {
           "content": {
@@ -1438,7 +2675,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Create a question that is written in SQL"
+        "summary": "Create a question, in SQL or with a definition"
       }
     },
     "/questions/{id}": {
@@ -1474,7 +2711,7 @@
         "summary": "Read a question"
       },
       "patch": {
-        "description": "What is left out stays. Needs the access sql, or explore for the kind builder. Needs the scope library:write.",
+        "description": "What is left out stays. Needs the access sql, or explore for the kind builder. What also leaves Plotgres by itself, through a public link, or a report or an alert that is of somebody else or tells others, cannot be changed with a token, except for its tags: that is 409 with goes_out. Needs the scope library:write.",
         "operationId": "patch_questions_id",
         "parameters": [
           {
@@ -1513,6 +2750,80 @@
           }
         },
         "summary": "Change a question"
+      }
+    },
+    "/questions/{id}/alerts": {
+      "get": {
+        "description": "Needs the scope schedule:write.",
+        "operationId": "get_questions_id_alerts",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/alertList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "List your alerts on a question"
+      },
+      "post": {
+        "description": "Needs a personal token. It goes on when the token has ended. Needs the scope schedule:write.",
+        "operationId": "post_questions_id_alerts",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/newAlert"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/alert"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Create an alert for yourself"
       }
     },
     "/questions/{id}/run": {
@@ -1561,6 +2872,80 @@
           }
         },
         "summary": "Run a question"
+      }
+    },
+    "/questions/{id}/schedule": {
+      "get": {
+        "description": "Needs the scope library:read.",
+        "operationId": "get_questions_id_schedule",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/scheduleState"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Read when a question runs by itself"
+      },
+      "put": {
+        "description": "Needs a personal token, and the access sql, or explore for the kind builder. It goes on when the token has ended. A schedule of somebody else is not changed. Needs the scope schedule:write.",
+        "operationId": "put_questions_id_schedule",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/schedule"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/scheduleState"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Run a question by itself, and store its result"
       }
     }
   },

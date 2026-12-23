@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { toFormErrors } from "../api/failures";
 import type { AccessLevel, ConnectionSummary } from "../api/types";
@@ -7,6 +7,7 @@ import { useSession } from "../session/session";
 import { type Role } from "../shell/navigation";
 import { CopyField } from "../sharing/CopyField";
 import { Button, Checkbox, Form, type FormErrors, FormFields, PasswordField, requireFields, Select, textOf, TextField } from "../ui";
+import { McpConnection } from "./McpConnection";
 import styles from "./tokens.module.css";
 import { type CreatedToken, endsWithin, type Scope, scopes, usualEnd } from "./types";
 
@@ -20,11 +21,11 @@ function validate(values: FormData) {
 }
 
 /** What it may be used for. Nothing more than reading is chosen at first. Without any choice, Form says so at the top. */
-function ScopeFields({ role }: { role: Role }) {
+function ScopeFields({ role, service = false }: { role: Role; service?: boolean }) {
   return (
     <fieldset className={styles.scopes}>
       <legend>What it may be used for</legend>
-      {scopes.filter(({ forViewers }) => forViewers || role !== "viewer").map(({ value, label, hint }) => (
+      {scopes.filter(({ forViewers, onlyForPeople }) => (forViewers || role !== "viewer") && !(service && onlyForPeople)).map(({ value, label, hint }) => (
         <Checkbox key={value} name={value} label={label} hint={hint} defaultChecked={value === "library:read"} />
       ))}
     </fieldset>
@@ -130,7 +131,7 @@ export function NewServiceToken({ path, maxDays, needsPassword, connections, onC
           />
           <Select name="expires" label="It expires" defaultValue={usualEnd(maxDays)} options={endsWithin(maxDays)} />
         </div>
-        <ScopeFields key={role} role={role} />
+        <ScopeFields key={role} role={role} service />
         <div className={styles.choices}>
           {connections.map(({ id, name }) => (
             <Select key={`${id} ${role}`} name={`access-${id}`} label={`Access to ${name}`} defaultValue="none" options={levels[role].map((level) => ({ value: level, label: accessNames[level] }))} />
@@ -147,18 +148,24 @@ export function NewServiceToken({ path, maxDays, needsPassword, connections, onC
 /** The only time that a token is shown: the server has just its hash. */
 export function NewestToken({ created: { token, secret }, mcp, onDone }: { created: CreatedToken; mcp: boolean; onDone: () => void }) {
   const { origin } = window.location;
+  const top = useRef<HTMLDivElement>(null);
+  // The dialog can still be where the form before was scrolled to.
+  useEffect(() => { top.current?.scrollIntoView({ block: "end" }); }, []);
   return (
     <>
-      <CopyField
-        name="secret"
-        label={`Token ${token.name}`}
-        value={secret}
-        hint="Copy it now. It is not shown again. Whoever has it can use it, so keep it as you keep a password."
-        copy="Copy token"
-        copied="The token was copied."
-        primary
-      />
-      <p>Programs send it in the header <code>Authorization: Bearer</code> to addresses below <code>{origin}/api/v1</code>.{mcp && <> AI applications use the MCP server at <code>{origin}/api/mcp</code>.</>}</p>
+      <div ref={top} className={styles.connection}>
+        <CopyField
+          name="secret"
+          label={`Token ${token.name}`}
+          value={secret}
+          hint="Copy it now. It is not shown again. Whoever has it can use it, so keep it as you keep a password."
+          copy="Copy token"
+          copied="The token was copied."
+          primary
+        />
+      </div>
+      <p>Programs send it in the header <code>Authorization: Bearer</code> to addresses below <code>{origin}/api/v1</code>.</p>
+      {mcp && <McpConnection titled secret={secret} />}
       <div><Button onClick={onDone}>Done</Button></div>
     </>
   );
