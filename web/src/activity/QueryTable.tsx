@@ -18,6 +18,9 @@ const ofVisitor = ({ question, question_version }: HistoryEntry) =>
     ? "A visitor with a public link ran it. The history does not keep the SQL of visitors."
     : `A visitor with a public link ran it. The history does not keep the SQL of visitors: it is that of version ${String(question_version)} of the question.`;
 
+/** Who ran a query. A service token is no person. */
+export const whoRan = ({ user, token }: HistoryEntry) => user?.name ?? `the service token ${token?.name ?? ""}`;
+
 interface QueryTableProps {
   label: string;
   entries: readonly HistoryEntry[];
@@ -47,7 +50,7 @@ export function QueryTable({ label, entries, columns, empty }: QueryTableProps) 
         keyOf={({ id }) => id}
         columns={[
           { header: "Query", cell: (entry) => <QueryCell entry={entry} onOpen={() => { setShown(entry); }} /> },
-          { header: "Person", cell: ({ user }) => user.name, wideOnly: true },
+          { header: "Person", cell: ({ user }) => user?.name ?? "Service token", wideOnly: true },
           { header: "Connection", cell: ({ connection }) => connection?.name ?? "Deleted", wideOnly: true },
           ...columns,
         ]}
@@ -59,7 +62,7 @@ export function QueryTable({ label, entries, columns, empty }: QueryTableProps) 
   );
 }
 
-function QueryCell({ entry: { sql, user, connection, question, started_at, scheduled, public: isPublic }, onOpen }: { entry: HistoryEntry; onOpen: () => void }) {
+function QueryCell({ entry: { sql, user, token, connection, question, started_at, scheduled, public: isPublic }, onOpen }: { entry: HistoryEntry; onOpen: () => void }) {
   const query = sql === null ? undefined : withoutExplain(sql);
   return (
     <>
@@ -69,9 +72,10 @@ function QueryCell({ entry: { sql, user, connection, question, started_at, sched
       {query?.explained === true && <Badge>Plan</Badge>}
       {scheduled === true && <Badge>Scheduled</Badge>}
       {isPublic === true && <Badge>Public link</Badge>}
+      {token != null && <Badge>Token {token.name}</Badge>}
       {question !== null && <span className={styles.detail}>{question.name}</span>}
       <span className={styles.phoneFacts}>
-        <span>{user.name}</span>
+        <span>{user?.name ?? "Service token"}</span>
         {connection !== null && <span>{connection.name}</span>}
         <TimeAgo time={started_at} />
       </span>
@@ -80,9 +84,10 @@ function QueryCell({ entry: { sql, user, connection, question, started_at, sched
 }
 
 function Details({ entry }: { entry: HistoryEntry }) {
-  const { sql, sql_cut, user, connection, question, status, sqlstate, started_at, duration_ms, row_count } = entry;
+  const { sql, sql_cut, user, token, connection, question, status, sqlstate, started_at, duration_ms, row_count } = entry;
   const facts: [string, ReactNode][] = [
-    ["Person", user.name],
+    ["Person", user?.name ?? "None"],
+    ...(token == null ? [] : [["Token", token.name] satisfies [string, ReactNode]]),
     ["Connection", connection?.name ?? "Deleted"],
     ...(question === null ? [] : [["Question", <Link key="question" to={`/questions/${question.id}`}>{question.name}</Link>] satisfies [string, ReactNode]]),
     ["Status", sqlstate === null ? statusNames[status] : `${statusNames[status]}, SQLSTATE ${sqlstate}`],

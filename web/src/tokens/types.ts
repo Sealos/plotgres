@@ -1,0 +1,76 @@
+import type { AccessLevel, Named } from "../api/types";
+import type { Role } from "../shell/navigation";
+
+type Source = "environment" | "app";
+
+/** Whether there are access tokens and the MCP server, and for how long a token can work. */
+export interface ApiSettings {
+  enabled: boolean;
+  /** Who decided it: the environment of the server, or an administrator here. */
+  enabled_source: Source;
+  max_days: number;
+  max_days_source: Source;
+  mcp: boolean;
+  mcp_source: Source;
+}
+
+export type Scope = "library:read" | "library:write" | "schema:read" | "sql:run";
+
+/** What a token may be used for, in words, with whether a viewer can have it. */
+export const scopes: readonly { value: Scope; label: string; hint: string; forViewers: boolean }[] = [
+  { value: "library:read", label: "Open and run questions and dashboards", hint: "Reads their results too, also as files.", forViewers: true },
+  { value: "library:write", label: "Change questions and dashboards", hint: "Their names, descriptions and tags. For the SQL of a question, it needs Run SQL too.", forViewers: false },
+  { value: "schema:read", label: "Read tables and columns", hint: "Their names, types and comments, and not what is in them.", forViewers: false },
+  { value: "sql:run", label: "Run SQL", hint: "Reads everything that the database user of a connection can read.", forViewers: false },
+];
+
+export const scopeName = (scope: string) => scopes.find(({ value }) => value === scope)?.label ?? scope;
+
+/** An access token, without its secret: that is only in the answer that made it. */
+export interface Token {
+  id: string;
+  name: string;
+  scopes: readonly string[];
+  /** The person whose access it has. null for a service token. */
+  user: Named | null;
+  /** Only of a service token. */
+  role: Role | null;
+  grants: readonly { connection: Named; access: AccessLevel }[];
+  created_by: Named | null;
+  created_at: string;
+  expires_at: string;
+  last_used_at: string | null;
+  expired: boolean;
+}
+
+export interface OwnTokens {
+  enabled: boolean;
+  mcp: boolean;
+  max_days: number;
+  /** Whether a new token needs the password of the person. */
+  needs_password: boolean;
+  tokens: readonly Token[];
+}
+
+export interface TokenPage {
+  tokens: readonly Token[];
+  next_before: string | null;
+}
+
+export interface CreatedToken {
+  token: Token;
+  secret: string;
+}
+
+export const apiSettingsPath = "/api/api-settings";
+export const ownTokensPath = "/api/account/tokens";
+export const allTokensPath = "/api/tokens";
+
+/** How long a token can work, up to what an administrator allows. */
+export function endsWithin(maxDays: number): { value: string; label: string }[] {
+  const days = [7, 30, 90, 180, 365].filter((choice) => choice < maxDays);
+  return [...days, maxDays].map((choice) => ({ value: String(choice), label: `After ${String(choice)} ${choice === 1 ? "day" : "days"}` }));
+}
+
+/** The one that is chosen at first: a month, or less if that is not allowed. */
+export const usualEnd = (maxDays: number) => String(Math.min(30, maxDays));

@@ -1,0 +1,142 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { createMemoryRouter, RouterProvider } from "react-router";
+import { expect, it } from "vitest";
+
+import { describeChange, describeEvent } from "../activity/audit";
+import { routes } from "../routes";
+import { type Handler, serve } from "../test/server";
+import { type ApiSettings, endsWithin, type OwnTokens, type Token } from "./types";
+
+const token: Token = {
+  id: "t1", name: "Nightly export", scopes: ["library:read"], user: { id: "u1", name: "Ada" }, role: null, grants: [], created_by: { id: "u1", name: "Ada" },
+  created_at: "2026-01-31T12:00:00Z", expires_at: "2026-03-01T12:00:00Z", last_used_at: null, expired: false,
+};
+const service: Token = { ...token, id: "t2", name: "Warehouse", user: null, role: "editor", grants: [{ connection: { id: "c1", name: "Shop" }, access: "view" }] };
+const own: OwnTokens = { enabled: true, mcp: true, max_days: 90, needs_password: true, tokens: [] };
+const settings: ApiSettings = { enabled: false, enabled_source: "app", max_days: 90, max_days_source: "app", mcp: false, mcp_source: "app" };
+
+function open(address: string, role: string, more: Record<string, Handler>) {
+  const server = serve({
+    "GET /api/account": () => Response.json({ id: "u1", name: "Ada", email: "ada@example.com", role }),
+    "GET /api/account/sessions": () => Response.json({ sessions: [] }),
+    "GET /api/account/identities": () => Response.json({ password: true, has_password: true, providers: [], identities: [] }),
+    "GET /api/connections": () => Response.json({ connections: [{ id: "c1", name: "Shop", access: "sql" }] }),
+    ...more,
+  });
+  render(<RouterProvider router={createMemoryRouter(routes, { initialEntries: [address] })} />);
+  return server;
+}
+const press = (name: string) => { fireEvent.click(screen.getByRole("button", { name })); };
+const type = (label: string, value: string) => { fireEvent.change(screen.getByLabelText(label, { selector: "input, select" }), { target: { value } }); };
+
+it("makes a token, shows it once and revokes it", async () => {
+  let tokens: readonly Token[] = [];
+  const { sent } = open("/account", "editor", {
+    "GET /api/account/tokens": () => Response.json({ ...own, tokens }),
+    "POST /api/account/tokens": () => {
+      tokens = [token];
+      return Response.json({ token, secret: "plotgres_pat_SECRET" }, { status: 201 });
+    },
+    "DELETE /api/account/tokens/t1": () => {
+      tokens = [];
+      return new Response(null, { status: 204 });
+    },
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "New token" }));
+  type("Name", "Nightly export");
+  fireEvent.click(screen.getByLabelText("Open and run questions and dashboards"));
+  type("Your password in Plotgres", "a long password");
+  press("Create token");
+  expect(await screen.findByText("Choose what the token may be used for.")).toBeDefined();
+  fireEvent.click(screen.getByLabelText("Open and run questions and dashboards"));
+  fireEvent.click(screen.getByLabelText("Run SQL"));
+  press("Create token");
+  expect((await screen.findByLabelText<HTMLInputElement>("Token Nightly export")).value).toBe("plotgres_pat_SECRET");
+  expect(sent("POST /api/account/tokens")).toEqual([{ name: "Nightly export", scopes: ["library:read", "sql:run"], expires_in_days: 30, password: "a long password" }]);
+  expect(screen.getByText(/\/api\/mcp/)).toBeDefined();
+  press("Done");
+  await waitFor(() => { expect(screen.queryByDisplayValue("plotgres_pat_SECRET")).toBeNull(); });
+
+  fireEvent.click(await screen.findByRole("button", { name: "Revoke the token Nightly export" }));
+  press("Revoke token");
+  expect(await screen.findByText("You have no tokens.")).toBeDefined();
+});
+
+it("keeps what was entered when the password is wrong, and offers a viewer only reading", async () => {
+  open("/account", "viewer", {
+    "GET /api/account/tokens": () => Response.json(own),
+    "POST /api/account/tokens": () => Response.json({ error: { code: "wrong_password", message: "The current password is wrong." } }, { status: 403 }),
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "New token" }));
+  expect(screen.queryByLabelText("Run SQL")).toBeNull();
+  type("Name", "Script");
+  type("Your password in Plotgres", "wrong");
+  press("Create token");
+  expect(await screen.findByText("The current password is wrong.")).toBeDefined();
+  expect(screen.getByLabelText<HTMLInputElement>("Name", { selector: "input" }).value).toBe("Script");
+});
+
+it("says nothing about tokens while nobody may have one, except to who can change that", async () => {
+  open("/account", "editor", { "GET /api/account/tokens": () => Response.json({ ...own, enabled: false }) });
+  expect(await screen.findByText("Where you are signed in")).toBeDefined();
+  expect(screen.queryByText("Access tokens")).toBeNull();
+});
+
+it("lets an administrator allow tokens and make one for nobody", async () => {
+  let current = settings;
+  let tokens: readonly Token[] = [token];
+  const { sent } = open("/settings", "administrator", {
+    "GET /api/api-settings": () => Response.json(current),
+    "PUT /api/api-settings": (body) => {
+      current = { ...current, ...(body as Partial<ApiSettings>) };
+      return Response.json(current);
+    },
+    "GET /api/tokens": () => Response.json({ tokens, next_before: null }),
+    "POST /api/tokens": () => {
+      tokens = [service, token];
+      return Response.json({ token: service, secret: "plotgres_svc_SECRET" }, { status: 201 });
+    },
+  });
+  const list = await screen.findByRole("table", { name: "Access tokens" });
+  expect(within(list).getByText("Of Ada")).toBeDefined();
+  expect(within(list).getByText("Turned off")).toBeDefined();
+  expect(screen.queryByRole("button", { name: "New service token" })).toBeNull();
+  fireEvent.click(screen.getByLabelText("Allow access tokens"));
+  type("Longest time of a token, in days", "20");
+  const form = screen.getByLabelText("Allow access tokens").closest("form");
+  fireEvent.click(within(form ?? document.body).getByRole("button", { name: "Save" }));
+  fireEvent.click(await screen.findByRole("button", { name: "New service token" }));
+  expect(sent("PUT /api/api-settings")).toEqual([{ enabled: true, max_days: 20, mcp: false }]);
+
+  type("Name", "Warehouse");
+  type("Role", "editor");
+  type("Access to Shop", "sql");
+  fireEvent.click(screen.getByLabelText("Run SQL"));
+  press("Create token");
+  expect(await screen.findByDisplayValue("plotgres_svc_SECRET")).toBeDefined();
+  expect(sent("POST /api/tokens")).toEqual([{ name: "Warehouse", role: "editor", scopes: ["library:read", "sql:run"], expires_in_days: 20, grants: [{ connection_id: "c1", access: "sql" }] }]);
+  press("Done");
+  expect(await screen.findByText("Service token, editor, made by Ada")).toBeDefined();
+});
+
+it("does not offer what the server decided", async () => {
+  open("/settings", "administrator", {
+    "GET /api/api-settings": () => Response.json({ ...settings, enabled_source: "environment", max_days_source: "environment", mcp_source: "environment" }),
+    "GET /api/tokens": () => Response.json({ tokens: [], next_before: null }),
+  });
+  expect((await screen.findByLabelText<HTMLInputElement>("Allow access tokens")).disabled).toBe(true);
+  expect(screen.getByText("PLOTGRES_MCP")).toBeDefined();
+});
+
+it("offers no end later than what is allowed", () => {
+  expect(endsWithin(90).map(({ value }) => value)).toEqual(["7", "30", "90"]);
+  expect(endsWithin(1)).toEqual([{ value: "1", label: "After 1 day" }]);
+  expect(endsWithin(400).at(-1)?.value).toBe("400");
+});
+
+it("describes what happened to tokens", () => {
+  const event = { id: "e", occurred_at: "", actor: null, connection: null, ip_address: null, changes: [] };
+  expect(describeEvent({ ...event, action: "token_created", target: { kind: "token", id: "t1", name: "Nightly" } })).toBe("Made the access token Nightly");
+  expect(describeChange({ field: "scopes", old: null, new: "library:read, sql:run" })).toBe("Used for: Open and run questions and dashboards, Run SQL");
+  expect(describeChange({ field: "mcp", old: "false", new: "true" })).toBe("MCP server: from no to yes");
+});

@@ -17,6 +17,7 @@ import { Badge, Button, EmptyState, Form, type FormErrors, ListTable, useToast }
 import { usePageTitle } from "../ui/usePageTitle";
 import { type DeliveryPage, describeKind, describeRecipient, statusNames } from "./deliveries";
 import { type EmailAnswer, emailPath } from "./email";
+import { ApiSettings } from "./ApiSettings";
 import { PublicLinkSettings } from "./PublicLinkSettings";
 import styles from "./settings.module.css";
 import { SignInSettings } from "./SignInSettings";
@@ -33,7 +34,7 @@ function Settings() {
   const email = useResource<EmailAnswer>(emailPath);
   return (
     <>
-      <PageHeader title="Settings" description="Set by the environment variables of the server. To change them, change those and start it again. Slack and public links can also be set here." />
+      <PageHeader title="Settings" description="Set by the environment variables of the server. To change them, change those and start it again. Slack, public links and the API can also be set here." />
       <SignInSettings />
       <ResourceView resource={email} loading="Loading the settings for email" failed="The settings for email could not be loaded">
         {({ settings }) => (
@@ -53,6 +54,7 @@ function Settings() {
       </ResourceView>
       <SlackSettings />
       {!inDemo && <PublicLinkSettings />}
+      {!inDemo && <ApiSettings />}
       <h2 className={styles.heading}>Messages</h2>
       <Messages />
     </>
