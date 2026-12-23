@@ -51,8 +51,26 @@ test.describe("as an editor", () => {
     const question = page.getByRole("alertdialog", { name: "Close without saving?" });
     await question.getByRole("button", { name: "Cancel" }).click();
     await expect(name).toHaveValue("Not lost");
+    await expect(name).toBeFocused();
     await clickOutside();
     await question.getByRole("button", { name: "Close anyway" }).click();
+    await expect(dialog).toBeHidden();
+
+    // With a menu open in the dialog, the first click outside closes only the menu.
+    await open();
+    await dialog.evaluate((element) => {
+      const added = document.createElement("div");
+      added.popover = "auto";
+      added.textContent = "An open menu";
+      element.append(added);
+      added.showPopover();
+    });
+    const menu = page.getByText("An open menu");
+    await expect(menu).toBeVisible();
+    await clickOutside();
+    await expect(menu).toBeHidden();
+    await expect(dialog).toBeVisible();
+    await clickOutside();
     await expect(dialog).toBeHidden();
   });
 

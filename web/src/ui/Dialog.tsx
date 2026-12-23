@@ -38,7 +38,10 @@ export function Dialog({ open, onClose, title, wide = false, bare = false, dismi
   const [asking, setAsking] = useState(false);
   /** The fields that somebody changed. Those that are gone were given up or accepted. */
   const changed = useRef(new Set<Element>());
-  /** Whether the press began outside. Otherwise it ends a selection of text, for example. */
+  /**
+   * Whether the press began outside. Otherwise it ends a selection of text, for example. The
+   * first press outside of an open menu only closes that.
+   */
   const pressedOutside = useRef(false);
   const titleId = useId();
 
@@ -56,6 +59,7 @@ export function Dialog({ open, onClose, title, wide = false, bare = false, dismi
     return () => {
       element.close();
       removeOpenDialog();
+      setAsking(false); // Whoever opened it can also close it while it asks.
     };
   }, [open]);
 
@@ -80,9 +84,19 @@ export function Dialog({ open, onClose, title, wide = false, bare = false, dismi
             changed.current.add(target);
           }
         }}
-        onPointerDown={(event) => { pressedOutside.current = isOutside(event); }}
+        onPointerDown={(event) => {
+          pressedOutside.current = isOutside(event) && event.currentTarget.querySelector('[popover="auto"]:popover-open') === null;
+        }}
+        onMouseDown={(event) => {
+          if (isOutside(event)) {
+            event.preventDefault(); // The field keeps the focus, for whoever goes on.
+          }
+        }}
         onClick={(event) => {
-          if (dismissible && pressedOutside.current && isOutside(event)) {
+          // Not the second click of a double click on what opened it, and not while something is
+          // saved or deleted, because nobody would learn that it failed.
+          const isBusy = event.currentTarget.querySelector('button[aria-busy="true"]') !== null;
+          if (dismissible && pressedOutside.current && isOutside(event) && event.detail < 2 && !isBusy) {
             clickOutside();
           }
           pressedOutside.current = false;
@@ -122,7 +136,7 @@ export function Dialog({ open, onClose, title, wide = false, bare = false, dismi
         <ConfirmDialog
           open
           danger
-          title="Close without saving?"
+          title={typeof loses === "string" ? "Close this?" : "Close without saving?"}
           confirmLabel="Close anyway"
           onCancel={() => { setAsking(false); }}
           onConfirm={() => {
@@ -173,6 +187,7 @@ export function ConfirmDialog({
       open={open}
       onClose={onCancel}
       title={title}
+      loses={false}
       role="alertdialog"
       actions={
         <>

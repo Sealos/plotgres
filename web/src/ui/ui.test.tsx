@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   Button,
+  ConfirmDialog,
   Dialog,
   ErrorBoundary,
   Form,
@@ -205,6 +206,41 @@ describe("a click outside a dialog", () => {
     enter("Name");
     clickOutside(asks.dialog);
     expect(asks.onClose).toHaveBeenCalledOnce();
+  });
+
+  it("works again after its owner closed it while it asked", () => {
+    const onClose = vi.fn();
+    const dialogWhen = (open: boolean) => <Dialog open={open} onClose={onClose} title="Rename"><input aria-label="Name" /></Dialog>;
+    const { rerender } = render(dialogWhen(true));
+    enter("Name");
+    clickOutside(screen.getByRole("dialog", { name: "Rename" }));
+    expect(screen.getByRole("alertdialog")).toBeDefined();
+    rerender(dialogWhen(false));
+    rerender(dialogWhen(true));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    enter("Name");
+    clickOutside(screen.getByRole("dialog", { name: "Rename" }));
+    expect(screen.getByRole("alertdialog")).toBeDefined();
+  });
+
+  it("does nothing while something is saved, nor as the second click of a double click", () => {
+    const { onClose, dialog } = show({ children: <Button pending>Save</Button> });
+    clickOutside(dialog);
+    expect(onClose).not.toHaveBeenCalled();
+    cleanup();
+    const opened = show();
+    fireEvent.pointerDown(opened.dialog, { clientX: 5, clientY: 5 });
+    fireEvent.click(opened.dialog, { clientX: 5, clientY: 5, detail: 2 });
+    expect(opened.onClose).not.toHaveBeenCalled();
+  });
+
+  it("answers a question with no, without another question about its boxes", () => {
+    const onCancel = vi.fn();
+    render(<ConfirmDialog open title="Reset?" confirmLabel="Reset" onCancel={onCancel} onConfirm={vi.fn()}><input type="checkbox" aria-label="By email" /></ConfirmDialog>);
+    fireEvent.input(screen.getByLabelText("By email"));
+    clickOutside(screen.getByRole("alertdialog", { name: "Reset?" }));
+    expect(onCancel).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("alertdialog", { name: "Close without saving?" })).toBeNull();
   });
 
   it("does nothing at the end of a selection that began inside, or if only the content can close it", () => {
