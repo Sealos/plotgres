@@ -93,6 +93,18 @@ describe("answers of cards", () => {
     await waitFor(() => { expect(sent(card)).toHaveLength(3); });
   });
 
+  it("show that they were cancelled if their answer was for an earlier version", async () => {
+    const card = "POST /api/dashboards/d1/cards/a/run";
+    const { routes, state, dashboard, sent } = start("/dashboards/d1", { [card]: () => rows("2") }, [asking(testQuestion())]);
+    expect(await screen.findByRole("grid")).toBeDefined();
+    routes[card] = () => new Promise(() => undefined);
+    state.dashboard = { ...dashboard, cards: [asking(testQuestion({ version: 4 }))] };
+    press("Refresh");
+    await waitFor(() => { expect(sent(card)).toHaveLength(2); });
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    expect(screen.getByText("Cancelled")).toBeDefined();
+  });
+
   const january = asking(testQuestion({ name: "January" }));
   const february = testQuestion({ name: "February", version: 4 });
 

@@ -93,6 +93,8 @@ func TestSignsOfLife(t *testing.T) {
 		expect := func(want ...string) {
 			t.Helper()
 			synctest.Wait()
+			b.mu.Lock() // The timers write to the recorder too.
+			defer b.mu.Unlock()
 			if got := recorder.Body.String(); got != strings.Join(append(want, ""), "\n") {
 				t.Errorf("got %s", got)
 			}
