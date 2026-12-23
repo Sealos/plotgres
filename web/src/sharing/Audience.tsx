@@ -61,7 +61,7 @@ export function Audience({ dashboard }: { dashboard: Dashboard }) {
   const missing = ({ connection, cards, filters = [], count }: Blind) => {
     const does = count === 1 ? "does" : "do";
     const lists = dashboard.filters.filter(({ id }) => id !== undefined && filters.includes(id));
-    const named = lists.map(({ name, label = "" }) => (label.trim() === "" ? name : label)).join(", ");
+    const named = lists.map(({ name, label }) => (label.trim() === "" ? name : label)).join(", ");
     const only = lists.some(({ choices }) => choices?.only === true) ? " Where only values of the list are accepted, they have only the default." : " They can still type a value.";
     if (cards.length === 0) {
       return ` with an account ${does} not get the values to choose from in ${named}, because they come from ${connection.name}.${only}`;

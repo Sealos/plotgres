@@ -187,6 +187,14 @@ describe("the queries of everybody", () => {
     expect(within(screen.getByRole("table", { name: "Queries" })).getByText("1 min 30 s")).toBeDefined();
   });
 
+  it("tells the queries of lists from those that people ran", async () => {
+    openAt("/activity/queries", { "GET /api/executions/all": executions([entry({ sql: "select 1" }), entry({ id: "x2", sql: "select city", for_list: true })]) });
+    const table = within(await screen.findByRole("table", { name: "Queries" }));
+    expect(table.getAllByText("List of values")).toHaveLength(1);
+    fireEvent.click(table.getByRole("button", { name: "select city" }));
+    expect(screen.getByText(/^It read the values of a list from which people choose/)).toBeDefined();
+  });
+
   it("says where the SQL of a visitor is", async () => {
     openAt("/activity/queries", {
       "GET /api/executions/all": executions([entry({ status: "succeeded", duration_ms: 20, row_count: 1, sql: null, public: true, question: { id: "q1", name: "Orders" }, question_version: 3 })]),
