@@ -10,7 +10,7 @@ import { Button, Dialog } from "../ui";
 import { NewestToken, NewPersonalToken } from "./NewToken";
 import { TokenTable } from "./TokenTable";
 import styles from "./tokens.module.css";
-import { type CreatedToken, type OwnTokens, ownTokensPath, type Token } from "./types";
+import { type CreatedToken, type OwnTokens, ownTokensPath, type Token, willPause } from "./types";
 
 /** One's own access tokens. Nothing if there are none and nobody but an administrator could change that. */
 export function TokenSection() {
@@ -24,7 +24,7 @@ export function TokenSection() {
   if (inDemo || data === undefined || (!data.enabled && data.tokens.length === 0 && user.role !== "administrator")) {
     return null;
   }
-  const pausing = data.enabled ? data.tokens.find(({ expired, pauses_at }) => !expired && pauses_at !== null) : undefined;
+  const pausing = data.enabled ? data.tokens.find(willPause) : undefined;
   const close = () => {
     setAdding(false);
     setCreated(undefined);

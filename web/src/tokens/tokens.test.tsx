@@ -178,3 +178,9 @@ it("describes what happened to tokens", () => {
   expect(describeChange({ field: "scopes", old: null, new: "library:read, sql:run" })).toBe("Used for: Open and run questions and dashboards, Run SQL");
   expect(describeChange({ field: "mcp", old: "false", new: "true" })).toBe("MCP server: from no to yes");
 });
+
+it("says nothing about a pause after the end of a token", async () => {
+  open("/account", "editor", { "GET /api/account/tokens": () => Response.json({ ...own, needs_password: false, tokens: [{ ...token, pauses_at: "2026-04-01T12:00:00Z" }] }) });
+  expect(await screen.findByText(/^Expires /)).toBeDefined();
+  expect(screen.queryByText(/pause/i)).toBeNull();
+});

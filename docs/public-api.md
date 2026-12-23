@@ -39,11 +39,16 @@ Somebody who signs in only through a provider, such as your company's, cannot si
 - What a token runs at that moment stops, and every request gets the status 401 with the code `token_paused`.
 - They work again as soon as the person signs in to Plotgres. Nothing has to be made again. The account of the person says when their tokens pause, and an administrator sees it in the list of all tokens.
 - If nobody can sign in with a password on your server, this is so for everyone.
-- An administrator can choose another number of days. **0 turns it off. Then the token of somebody who was removed only at the provider goes on until it expires.**
+- An administrator can choose another number of days. A session lasts up to 30 days, so with fewer days a token can pause while its person still uses Plotgres in the browser. Signing out and in again helps. **0 turns it off. Then the token of somebody who was removed only at the provider goes on until it expires.**
 
 **It does not help for people with a password.** They can sign in without the provider, so nothing tells Plotgres that they left. Deactivate them.
 
 A program that has to run without a person, such as one every night, needs a service token. It never pauses.
+
+Two things go on when a person leaves, so look at them too:
+
+- **Service tokens** belong to nobody. If the person knew the secret of one, revoke it and make another one.
+- **Public links** that the person made work until the person is deactivated. The pause is only for tokens.
 
 ### Service tokens
 
