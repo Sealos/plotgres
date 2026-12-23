@@ -22,6 +22,11 @@ const (
 	// cancelGrace is how long a query can go on after it was cancelled. Most end by
 	// themselves, for example when only the row limit was reached.
 	cancelGrace = 700 * time.Millisecond
+
+	// turnLimit is how long somebody who connects waits while another connection has its
+	// turn. After that the server is full, which says more than the time limit of Plotgres
+	// for connecting.
+	turnLimit = 7 * time.Second
 )
 
 // database is a PostgreSQL server for the rest of the program, in front of PGlite.
@@ -116,8 +121,33 @@ func (d *database) stop(id uint32) {
 	}
 }
 
-// greet accepts whoever connects: nobody else can reach this address.
+// isFree waits until no other connection has its turn, and reports whether that came in time.
+func (d *database) isFree() bool {
+	if d.exclusive {
+		return true // The metadata has only one connection.
+	}
+	select {
+	case d.turn <- struct{}{}:
+		<-d.turn
+		return true
+	case <-time.After(turnLimit):
+		return false
+	}
+}
+
+// greet accepts whoever connects, unless others keep the server busy: nobody else can
+// reach this address.
 func (s *session) greet() error {
+	if !s.isFree() {
+		full := &pgproto3.ErrorResponse{
+			Severity: "FATAL", SeverityUnlocalized: "FATAL", Code: "53300", Message: "sorry, too many clients already",
+		}
+		answer, err := full.Encode(nil)
+		if err == nil {
+			_, err = s.conn.Write(answer)
+		}
+		return errors.Join(errors.New("another connection has its turn for too long"), err)
+	}
 	id := binary.BigEndian.AppendUint32(nil, s.id)
 	var answer []byte
 	for _, message := range []pgproto3.BackendMessage{

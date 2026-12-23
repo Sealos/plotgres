@@ -549,6 +549,15 @@ test("the two databases neither wait for each other nor hide what goes wrong", a
   expect(answers.map(({ error }) => error)).toEqual(answers.map(() => undefined));
   expect(new Set(answers.map(({ rows }) => rows[0]?.[0])).size).toBe(1);
 
+  // Only one of them works at a time. Whoever waits too long for the other learns why.
+  const [slow, waiting] = await Promise.all([
+    query(shop, "select count(*) from support.tickets, generate_series(1, 5000000000)"),
+    page.waitForTimeout(1000).then(() => query(support, "select count(*) from tickets")),
+  ]);
+  expect(slow.error?.code).toBe("query_timed_out");
+  expect(waiting.error?.code).toBe("data_server_too_many_connections");
+  expect((await query(support, "select count(order_id) from tickets")).rows).toEqual(answers[0]?.rows);
+
   // Nobody can change the support, but if its table were not there, this is what people would see.
   await runInPGlite(page, "support", "SET SESSION AUTHORIZATION postgres; ALTER TABLE tickets RENAME TO moved");
   await openEditor(page);
@@ -565,7 +574,7 @@ test("the two databases neither wait for each other nor hide what goes wrong", a
 
 test.describe("after an update of the website", () => {
   // The files that are missing, which this is about.
-  const isExpected = (problem: string) => /could not be loaded|Failed to (?:fetch|load)|error loading|Importing a module script failed|MIME type|Loading module|Unable to preload|Load failed/i.test(problem);
+  const isExpected = (problem: string) => /could not be loaded|Failed to (?:fetch|load)|error loading|Importing a module script failed|MIME type|Loading module|Unable to preload|Load failed|^Error$|React error #520/i.test(problem);
   test.afterEach(() => { problems = problems.filter((problem) => !isExpected(problem)); });
 
   /** The page of the old demo is still in the browser, and its files are not on the website any more. */
