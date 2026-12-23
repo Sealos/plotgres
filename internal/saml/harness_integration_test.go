@@ -117,6 +117,9 @@ func (b *browser) send(method, path string, body any) reply {
 	if err != nil {
 		b.a.t.Fatal(err)
 	}
+	if method == http.MethodGet {
+		encoded = nil // Routes without a session refuse one.
+	}
 	r := httptest.NewRequest(method, testOrigin+path, bytes.NewReader(encoded))
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Origin", testOrigin)
