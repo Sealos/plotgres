@@ -131,6 +131,88 @@ test.describe("as an editor", () => {
   });
 });
 
+test.describe("an assistant that builds", () => {
+  test.use({ role: "administrator" });
+
+  test("makes a dashboard that its person opens, filters and finds changed", async ({ page, browser, library, sessionOf }) => {
+    await library.send("PUT", "/api/api-settings", { enabled: true, mcp: true });
+    const connection = await library.connection();
+    const name = unique("Assistant");
+
+    // The person makes the token, and copies the command with it.
+    await page.goto("/account");
+    await expect(page.getByLabel("Address of the MCP server")).toHaveValue(`${url}/api/mcp`);
+    await expect(page.getByLabel("Command for Claude Code")).toHaveValue(/Bearer YOUR_TOKEN/);
+    await screenshot(page, "account-connect");
+    await page.getByRole("region", { name: "Access tokens" }).getByRole("button", { name: "New token" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Name", { exact: true }).fill(name);
+    for (const scope of ["Change questions and dashboards", "Read tables and columns", "Run SQL"]) {
+      await dialog.getByLabel(scope, { exact: true }).check();
+    }
+    await dialog.getByRole("textbox", { name: "Your password in Plotgres" }).fill(accounts.administrator.password);
+    await screenshot(page, "new-token-scopes");
+    await dialog.getByRole("button", { name: "Create token" }).click();
+    const secret = await secretIn(page, name);
+    await expect(dialog.getByLabel("Command for Claude Code")).toHaveValue(`claude mcp add --transport http plotgres ${url}/api/mcp --header "Authorization: Bearer ${secret}"`);
+    await screenshot(page, "token-with-command");
+    await dialog.getByRole("button", { name: "Done" }).click();
+
+    const robot = await program(page, secret);
+    let calls = 0;
+    const use = async (tool: string, given: Record<string, unknown>) => {
+      const response = await robot.post("/api/mcp", { data: { jsonrpc: "2.0", id: ++calls, method: "tools/call", params: { name: tool, arguments: given } } });
+      const { result } = await response.json() as { result: { isError: boolean; content: { text: string }[] } };
+      const text = result.content[0]?.text ?? "";
+      expect(result.isError, `${tool}: ${text}`).toBe(false);
+      return JSON.parse(text) as Record<string, unknown> & { id: string; url: string; version: number; tables: { name: string }[]; cards: { id: string }[] };
+    };
+
+    expect((await use("get_schema", { connection_id: connection.id })).tables.map((table) => table.name)).toContain("public.customers");
+    await use("run_sql", { connection_id: connection.id, sql: "select country, count(*) from customers group by 1 limit 5" });
+    const byCountry = {
+      connection_id: connection.id,
+      sql: "select trim(country) as country, count(*) as customers from customers where true [[ and country = {{country}} ]] group by 1 order by 2 desc, 1 limit 8",
+      parameters: [{ name: "country", type: "text" }],
+      visualization: { type: "bar", x_column: "country", series: [{ column: "customers" }] },
+    };
+    expect(await use("try_question", byCountry)).not.toHaveProperty("cut");
+    const bars = await use("create_question", { ...byCountry, name: unique("Customers by country"), folder_id: "personal" });
+    const count = await use("create_question", {
+      connection_id: connection.id, name: unique("Number of customers"), folder_id: "personal",
+      definition: { source: { schema: "public", table: "customers" }, columns: [{ aggregate: "count", label: "customers" }], filters: [{ column: "country", operator: "equals", parameter: "country" }] },
+      parameters: [{ name: "country", type: "text" }],
+      visualization: { type: "kpi", series: [{ column: "customers" }] },
+    });
+    const board = await use("create_dashboard", {
+      name: unique("Customers"), folder_id: "personal", filters: [{ name: "country", label: "Country", type: "text" }],
+      cards: [
+        { text: "Where our customers are." },
+        { question_id: count.id, title: "All customers", parameters: { country: "country" } },
+        { question_id: bars.id, title: "By country", width: "two_thirds", parameters: { country: "country" } },
+      ],
+    });
+
+    await page.goto(board.url);
+    await expect(page.getByText("Where our customers are.")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "By country" })).toBeVisible();
+    await expect(page.getByLabel("Country", { exact: true })).toBeVisible();
+    await expect(page.getByRole("img", { name: /^Bar chart/ })).toBeVisible();
+    await screenshot(page, "dashboard-of-an-assistant");
+
+    const first = board.cards[0]?.id ?? "";
+    await use("change_dashboard", { id: board.id, version: board.version, change_cards: [{ id: first, text: "Changed by the assistant." }], add_cards: [{ question_id: bars.id, title: "Once more", width: "full" }] });
+    await page.reload();
+    await expect(page.getByText("Changed by the assistant.")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Once more" })).toBeVisible();
+
+    // It is private to the person until they share it.
+    const editor = await browser.newContext({ baseURL: url, storageState: await sessionOf("editor") });
+    expect((await editor.request.get(`/api/dashboards/${board.id}`)).status()).toBe(404);
+    await editor.close();
+  });
+});
+
 /** Runs a program as someone who copied it from the guide. */
 function runExample(command: string, args: readonly string[], cwd: string, env: Record<string, string>): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
@@ -156,7 +238,7 @@ test.describe("the examples of the guide", () => {
     const request = await playwright.request.newContext({ baseURL: url, storageState: signedOut });
     expect((await request.post("/api/session", { data: { email: person.email, password: person.password } })).status()).toBe(200);
     const made = await request.post("/api/account/tokens", {
-      data: { name: "Guide", scopes: ["library:read", "sql:run"], expires_in_days: 1, password: person.password },
+      data: { name: "Guide", scopes: ["library:read", "library:write", "sql:run"], expires_in_days: 1, password: person.password },
     });
     const { secret } = await made.json() as { secret: string };
     await request.dispose();
@@ -175,11 +257,11 @@ test.describe("the examples of the guide", () => {
       expect(guide).toContain(placeholder);
     }
     const of = (wanted: string) => examples.filter(({ language }) => language === wanted).map(({ code }) => code);
-    const [find, run, file, ...others] = of("sh");
+    const [find, run, file, make, ...others] = of("sh");
     const [program, ...otherPrograms] = of("python");
     const [document, settings, ...otherDocuments] = of("json");
     // A new example has to be tried here too.
-    expect([find, run, file, program, document, settings].every((example) => example !== undefined)).toBe(true);
+    expect([find, run, file, make, program, document, settings].every((example) => example !== undefined)).toBe(true);
     expect([...others, ...otherPrograms, ...otherDocuments]).toEqual([]);
     expect(new Set(examples.map(({ language }) => language))).toEqual(new Set(["sh", "json", "python"]));
 
@@ -208,6 +290,12 @@ test.describe("the examples of the guide", () => {
     expect(script.code, script.stderr).toBe(0);
     expect(script.stdout).toMatch(/^\{'status': '\w+', 'count': '\d+'\}$/m);
 
+    const making = await inShell(make);
+    expect(making.code, making.stdout + making.stderr).toBe(0);
+    const board = JSON.parse(making.stdout) as { url: string; cards: { parameters: Record<string, string>; place: { width: number } }[] };
+    expect(board.url).toMatch(/\/dashboards\/[0-9a-f-]{36}$/);
+    expect(board.cards.map(({ parameters, place }) => [parameters, place.width])).toEqual([[{}, 12], [{ since: "since" }, 12]]);
+
     // The guide promises that neither takes a part of a result for all of it.
     const broken = await library.question(connection, "select repeat('x', 9000), 1 / (50 - n) from generate_series(1, 100) n");
     for (const example of [run, file]) {
@@ -219,7 +307,10 @@ test.describe("the examples of the guide", () => {
     const { mcpServers } = JSON.parse(settings ?? "") as { mcpServers: { plotgres: { url: string; headers: Record<string, string> } } };
     const context = await playwright.request.newContext({ storageState: signedOut });
     const tools = await context.post(mcpServers.plotgres.url, { headers: mcpServers.plotgres.headers, data: { jsonrpc: "2.0", id: 1, method: "tools/list" } });
-    expect(((await tools.json()) as { result: { tools: { name: string }[] } }).result.tools.map(({ name }) => name)).toEqual(["search", "get_question", "get_dashboard", "run_question", "list_connections", "run_sql"]);
+    expect(((await tools.json()) as { result: { tools: { name: string }[] } }).result.tools.map(({ name }) => name)).toEqual([
+      "search", "get_question", "get_dashboard", "run_question", "list_connections", "run_sql", "try_question", "create_question", "change_question",
+      "create_dashboard", "change_dashboard", "list_folders", "create_folder", "move_items",
+    ]);
     await context.dispose();
   });
 });

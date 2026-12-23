@@ -445,6 +445,7 @@ func (s *Service) openList(r *http.Request, owner listOwner, p parameters.Parame
 			}
 		}
 		return &list{loadedList: loaded}, nil
+	case parameters.FromNothing: // It is never stored.
 	}
 	return nil, errNoList
 }

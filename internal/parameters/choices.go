@@ -174,6 +174,8 @@ func (p Parameter) checkChoices(declared []Parameter) error {
 			return invalidChoices(p, "needs a table and a column.")
 		}
 	case FromQuestion: // Without one, it was deleted.
+	case FromNothing:
+		fallthrough
 	default:
 		return invalidChoices(p, "must come from values, a column or a question.")
 	}

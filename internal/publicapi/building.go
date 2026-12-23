@@ -102,11 +102,11 @@ func (d *definition) internal() *builder.Definition {
 		built.Joins = append(built.Joins, builder.Join(j))
 	}
 	for _, c := range d.Columns {
-		built.Columns = append(built.Columns, builder.Column{Field: c.field.internal(from), TimeBucket: c.TimeBucket, EachElement: c.EachElement,
+		built.Columns = append(built.Columns, builder.Column{Field: c.internal(from), TimeBucket: c.TimeBucket, EachElement: c.EachElement,
 			Aggregate: c.Aggregate, WindowFunction: c.WindowFunction, Label: c.Label})
 	}
 	for _, f := range d.Filters {
-		built.Filters = append(built.Filters, builder.Filter{Field: f.field.internal(from), Operator: f.Operator, Operands: f.Operands, Parameter: f.Parameter})
+		built.Filters = append(built.Filters, builder.Filter{Field: f.internal(from), Operator: f.Operator, Operands: f.Operands, Parameter: f.Parameter})
 	}
 	for _, s := range d.Sorts {
 		built.Sorts = append(built.Sorts, builder.Sort(s))
@@ -289,19 +289,19 @@ type (
 )
 
 // Question returns a question.
-func (s *Service) Question(r *http.Request, id string) (question, error) { //nolint:revive // See the types above.
+func (s *Service) Question(r *http.Request, id string) (question, error) {
 	q, err := s.questions.Get(r, id)
 	return s.questionOf(q), err
 }
 
 // CreateQuestion saves a new question.
-func (s *Service) CreateQuestion(r *http.Request, in NewQuestion) (question, error) { //nolint:revive // As above.
+func (s *Service) CreateQuestion(r *http.Request, in NewQuestion) (question, error) {
 	q, err := s.questions.Create(r, in.draft())
 	return s.questionOf(q), err
 }
 
 // ChangeQuestion edits a question.
-func (s *Service) ChangeQuestion(r *http.Request, id string, in QuestionChange) (question, error) { //nolint:revive // As above.
+func (s *Service) ChangeQuestion(r *http.Request, id string, in QuestionChange) (question, error) {
 	edit := questions.Edit{Version: in.Version, Name: in.Name, Description: in.Description, Tags: in.Tags, SQL: in.SQL, Definition: in.Definition.internal()}
 	if in.Parameters != nil {
 		declared := internalParameters(*in.Parameters)
@@ -442,30 +442,30 @@ func internalFilters(given []filter) []dashboards.FilterDraft {
 func internalCards(given []newCard) []dashboards.CardDraft {
 	drafts := make([]dashboards.CardDraft, len(given))
 	for i, c := range given {
-		drafts[i] = dashboards.CardDraft{QuestionID: c.QuestionID, Text: c.Text, Title: c.Title, Size: c.cardSize.internal(), Parameters: c.Parameters}
+		drafts[i] = dashboards.CardDraft{QuestionID: c.QuestionID, Text: c.Text, Title: c.Title, Size: c.internal(), Parameters: c.Parameters}
 	}
 	return drafts
 }
 
 // Dashboard returns a dashboard.
-func (s *Service) Dashboard(r *http.Request, id string) (dashboard, error) { //nolint:revive // As above.
+func (s *Service) Dashboard(r *http.Request, id string) (dashboard, error) {
 	d, err := s.dashboards.Get(r, id)
 	return s.dashboardOf(d), err
 }
 
 // CreateDashboard saves a new dashboard.
-func (s *Service) CreateDashboard(r *http.Request, in NewDashboard) (dashboard, error) { //nolint:revive // As above.
+func (s *Service) CreateDashboard(r *http.Request, in NewDashboard) (dashboard, error) {
 	d, err := s.dashboards.Create(r, dashboards.Draft{Name: in.Name, Description: in.Description, RefreshSeconds: in.RefreshSeconds,
 		Filters: internalFilters(in.Filters), Cards: internalCards(in.Cards), FolderID: in.FolderID, Tags: in.Tags})
 	return s.dashboardOf(d), err
 }
 
 // ChangeDashboard edits a dashboard.
-func (s *Service) ChangeDashboard(r *http.Request, id string, in DashboardChange) (dashboard, error) { //nolint:revive // As above.
+func (s *Service) ChangeDashboard(r *http.Request, id string, in DashboardChange) (dashboard, error) {
 	edit := dashboards.Edit{Version: in.Version, Name: in.Name, Description: in.Description, Tags: in.Tags, RefreshSeconds: in.RefreshSeconds,
 		SetFilters: internalFilters(in.SetFilters), RemoveFilters: in.RemoveFilters, AddCards: internalCards(in.AddCards), RemoveCards: in.RemoveCards, Order: in.OrderCards}
 	for _, c := range in.ChangeCards {
-		edit.ChangeCards = append(edit.ChangeCards, dashboards.CardEdit{ID: c.ID, Title: c.Title, Text: c.Text, Size: c.cardSize.internal(), Parameters: c.Parameters})
+		edit.ChangeCards = append(edit.ChangeCards, dashboards.CardEdit{ID: c.ID, Title: c.Title, Text: c.Text, Size: c.internal(), Parameters: c.Parameters})
 	}
 	d, err := s.dashboards.Change(r, id, edit)
 	return s.dashboardOf(d), err
@@ -487,7 +487,7 @@ type newFolder struct {
 }
 
 // Folders returns all folders of the team.
-func (s *Service) Folders(r *http.Request) ([]folder, error) { //nolint:revive // As above.
+func (s *Service) Folders(r *http.Request) ([]folder, error) {
 	found, err := s.library.Folders(r.Context())
 	shown := make([]folder, len(found))
 	for i, f := range found {
@@ -497,7 +497,7 @@ func (s *Service) Folders(r *http.Request) ([]folder, error) { //nolint:revive /
 }
 
 // CreateFolder makes a folder.
-func (s *Service) CreateFolder(r *http.Request, in NewFolder) (folder, error) { //nolint:revive // As above.
+func (s *Service) CreateFolder(r *http.Request, in NewFolder) (folder, error) {
 	made, err := s.library.CreateFolder(r, in.Name, in.ParentID)
 	return folder(made), err
 }
@@ -539,7 +539,7 @@ type scheduleState struct {
 }
 
 // QuestionSchedule returns when a question runs by itself.
-func (s *Service) QuestionSchedule(r *http.Request, id string) (scheduleState, error) { //nolint:revive // As above.
+func (s *Service) QuestionSchedule(r *http.Request, id string) (scheduleState, error) {
 	found, err := s.results.Get(r, id)
 	state := scheduleState{NextRunAt: found.NextRunAt}
 	if found.Schedule != nil {
@@ -556,7 +556,7 @@ func (s *Service) QuestionSchedule(r *http.Request, id string) (scheduleState, e
 }
 
 // ScheduleQuestion says when a question runs by itself.
-func (s *Service) ScheduleQuestion(r *http.Request, id string, in Schedule) (scheduleState, error) { //nolint:revive // As above.
+func (s *Service) ScheduleQuestion(r *http.Request, id string, in Schedule) (scheduleState, error) {
 	if _, err := s.results.Put(r, id, jobs.Schedule(in)); err != nil {
 		return scheduleState{}, err
 	}
@@ -603,7 +603,7 @@ func (s *Service) alertOf(a alerts.Alert) alert {
 }
 
 // CreateAlert makes an alert for the person of the token.
-func (s *Service) CreateAlert(r *http.Request, questionID string, in NewAlert) (alert, error) { //nolint:revive // As above.
+func (s *Service) CreateAlert(r *http.Request, questionID string, in NewAlert) (alert, error) {
 	draft := alerts.Draft{Name: in.Name, Condition: alerts.Condition(in.Condition), Schedule: jobs.Schedule(in.Schedule), Repeat: alerts.Repetition{Kind: alerts.Once}, ByEmail: in.Email, WithValue: in.Value}
 	if in.Repeat != nil {
 		draft.Repeat = alerts.Repetition(*in.Repeat)
@@ -613,7 +613,7 @@ func (s *Service) CreateAlert(r *http.Request, questionID string, in NewAlert) (
 }
 
 // Alerts returns the alerts of the person of the token on a question.
-func (s *Service) Alerts(r *http.Request, questionID string) ([]alert, error) { //nolint:revive // As above.
+func (s *Service) Alerts(r *http.Request, questionID string) ([]alert, error) {
 	found, err := s.alerts.OnQuestion(r, questionID)
 	shown := make([]alert, len(found))
 	for i, a := range found {
