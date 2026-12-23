@@ -276,7 +276,9 @@ func isNumeric(name string) bool {
 	return slices.Contains([]string{"smallint", "integer", "bigint", "numeric", "real", "double precision"}, name)
 }
 
-func isTemporal(name string) bool { return name == "date" || strings.HasPrefix(name, "timestamp") && !strings.HasSuffix(name, "[]") }
+func isTemporal(name string) bool {
+	return name == "date" || strings.HasPrefix(name, "timestamp") && !strings.HasSuffix(name, "[]")
+}
 
 // section shows the result as figures if that is possible, and as a table otherwise.
 func (t *table) section(title string, summary query.Summary) delivery.Section {
