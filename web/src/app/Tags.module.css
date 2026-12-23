@@ -1,9 +1,8 @@
 .tags {
   display: inline-flex;
-  flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-1);
-  max-width: 16rem;
-  white-space: normal;
+  font-size: var(--text-small);
 }
 
 .tags a {
@@ -17,7 +16,10 @@
   font-size: var(--text-small);
   font-weight: 450;
   line-height: 1.6;
-  overflow-wrap: anywhere;
+  max-width: 10rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   text-decoration: none;
 }
 
