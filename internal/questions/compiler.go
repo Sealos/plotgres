@@ -140,13 +140,14 @@ func (c *Compiler) Build(r *http.Request, connectionID string, d builder.Definit
 	if err != nil {
 		return Built{}, err
 	}
-	given := map[string]string{}
+	given := map[string][]string{}
 	for name, value := range resolved {
 		if value != nil { // Without a value, the filter is skipped.
-			given[name] = value[0]
+			given[name] = value
 		}
 	}
-	statement, err := bind(query, given)
+	query.FirstWeekday = calendar.FirstWeekday
+	statement, err := bind(query, given, calendar)
 	if err != nil {
 		return Built{}, err
 	}
@@ -157,8 +158,8 @@ func (c *Compiler) Build(r *http.Request, connectionID string, d builder.Definit
 	return built, nil
 }
 
-func bind(query *builder.Query, given map[string]string) (builder.Statement, error) {
-	statement, err := query.Bind(given)
+func bind(query *builder.Query, given map[string][]string, calendar parameters.Calendar) (builder.Statement, error) {
+	statement, err := query.BindAll(given, calendar)
 	if problems := (builder.Errors)(nil); errors.As(err, &problems) {
 		name := strings.TrimPrefix(problems[0].Part, "parameters.")
 		return statement, server.Invalid("invalid_parameter_value", fmt.Sprintf("The value of %s %s.", name, problems[0].Message))
@@ -171,18 +172,15 @@ func bind(query *builder.Query, given map[string]string) (builder.Statement, err
 func builderParameters(declared []parameters.Parameter) []builder.Parameter {
 	types := map[parameters.Type]builder.ParameterType{
 		parameters.Integer: builder.ParameterNumber, parameters.Number: builder.ParameterNumber, parameters.Boolean: builder.ParameterBoolean,
-		parameters.Date: builder.ParameterDate, parameters.Timestamp: builder.ParameterTimestamp, parameters.Period: "period",
+		parameters.Date: builder.ParameterDate, parameters.Timestamp: builder.ParameterTimestamp, parameters.Period: builder.ParameterPeriod,
 	}
 	converted := make([]builder.Parameter, len(declared))
 	for i, p := range declared {
 		t, ok := types[p.Type]
-		if p.Multiple {
-			t, ok = "several", true
-		}
 		if !ok {
 			t = builder.ParameterText // Also a UUID.
 		}
-		converted[i] = builder.Parameter{Name: p.Name, Type: t}
+		converted[i] = builder.Parameter{Name: p.Name, Type: t, Multiple: p.Multiple}
 	}
 	return converted
 }
@@ -269,6 +267,13 @@ func (s *Service) compile(r *http.Request, connectionID string, in builderInput)
 	}
 	for _, warning := range query.Warnings {
 		answer.Warnings = append(answer.Warnings, notice(warning))
+	}
+	if len(in.Definition.UsesPeriods()) > 0 {
+		now, err := s.calendars.Of(r.Context(), s.db, connectionID)
+		if err != nil {
+			return nil, err
+		}
+		query.FirstWeekday = now.FirstWeekday
 	}
 	sql := query.SQL()
 	answer.Columns, answer.SQL = query.Columns, &sql

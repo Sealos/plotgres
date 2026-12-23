@@ -109,7 +109,10 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `cards` | dashboard_id, kind (`question` or `text`), question_id, title, body, x, y, width, height |
 | `dashboard_filters` | id, dashboard_id, name, position, label, type, default_value, multiple, default_values |
 | `filter_mappings` | card_id, parameter_name, dashboard_id, filter_id |
-| `share_links` | token_hash, dashboard_id, card_id (null for the whole dashboard), created_by, expires_at |
+| `choice_lists` | question_id and parameter_name, or filter_id, source (`values`, `column` or `question`), only_listed, connection_id, schema_name, table_name, list_question_id, value_column, label_column |
+| `choice_values` | list_id, position, value, label |
+| `choice_dependencies` | list_id, position, depends_on (the name of a parameter or filter), target |
+| `share_links` | token_hash, dashboard_id, card_id (null for the whole dashboard), created_by, expires_at, show_lists |
 | `embed_origins` | origin, position. The sites that may show public links |
 | `executions` | user_id, share_link_id, connection_id, question_id, question_version (only of visitors), kind, sql (not of visitors), status, sqlstate, row_count, duration_ms, started_at, last_seen_at, cancel_requested_at, scheduled |
 | `schedules` | kind, owner_id, frequency (`interval`, `daily`, `weekly` or `monthly`), interval_minutes, time_of_day, weekdays, month_day, time_zone, next_run_at, due_at, losses, claimed_at, paused_at, paused_by_owner, suspended_at |

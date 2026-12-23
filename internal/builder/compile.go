@@ -5,9 +5,11 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/Sealos/plotgres/internal/catalog"
+	"github.com/Sealos/plotgres/internal/parameters"
 )
 
 // Limits of a definition.
@@ -65,6 +67,8 @@ type Query struct {
 	// margin is the start of the lines with conditions, which can be inside of a WITH.
 	margin     string
 	parameters map[string]bool
+	// FirstWeekday is with which day a week begins for SQL. Compile makes it a Monday.
+	FirstWeekday time.Weekday
 }
 
 // Statement is SQL to run. Values belong to $1, $2 and so on, in PostgreSQL's text
@@ -93,6 +97,7 @@ type compiler struct {
 	errors     Errors
 	relations  map[string]relation
 	parameters map[string]ParameterType
+	several    map[string]bool // the parameters that can have several values
 }
 
 // expression is a field as SQL.
@@ -106,7 +111,7 @@ type expression struct {
 // Compile checks a definition and prepares its SQL. The error is of type Errors if
 // the definition is at fault.
 func Compile(c *catalog.Catalog, d Definition) (*Query, error) {
-	b := &compiler{catalog: c, definition: d, relations: map[string]relation{}, parameters: map[string]ParameterType{}}
+	b := &compiler{catalog: c, definition: d, relations: map[string]relation{}, parameters: map[string]ParameterType{}, several: map[string]bool{}}
 	if b.checkPaths(); len(b.errors) > 0 {
 		return nil, b.errors
 	}
@@ -115,7 +120,7 @@ func Compile(c *catalog.Catalog, d Definition) (*Query, error) {
 	if len(d.Joins) > maxJoins || len(d.Parameters) > maxParameters {
 		return nil, b.errors // What refers to them would seem to be wrong too.
 	}
-	query := &Query{parameters: map[string]bool{}}
+	query := &Query{parameters: map[string]bool{}, FirstWeekday: time.Monday}
 	for name := range b.parameters {
 		query.parameters[name] = true
 	}
@@ -157,6 +162,16 @@ func Compile(c *catalog.Catalog, d Definition) (*Query, error) {
 // Bind gives the statement to run. A parameter that is not in values has no value,
 // so its filters are skipped. An empty text is a value. The error is of type Errors.
 func (q *Query) Bind(values map[string]string) (Statement, error) {
+	lists := make(map[string][]string, len(values))
+	for name, value := range values {
+		lists[name] = []string{value}
+	}
+	return q.BindAll(lists, parameters.Calendar{})
+}
+
+// BindAll is Bind for parameters that can have several values. The calendar says what periods mean, also
+// fixed ones.
+func (q *Query) BindAll(values map[string][]string, calendar parameters.Calendar) (Statement, error) {
 	var problems Errors
 	for name := range values {
 		if !q.parameters[name] {
@@ -166,14 +181,16 @@ func (q *Query) Bind(values map[string]string) (Statement, error) {
 	var active []condition
 	for _, c := range q.conditions {
 		if c.parameter != "" {
-			value, given := values[c.parameter]
-			if !given {
+			given := values[c.parameter]
+			if len(given) == 0 {
 				continue
 			}
-			if err := c.valueType.checkParameter(c.parameterType, value); err != nil {
-				problem := Error{Part: "parameters." + c.parameter, Message: err.Error()}
-				if !slices.Contains(problems, problem) {
-					problems = append(problems, problem)
+			for _, value := range given {
+				if err := c.valueType.checkParameter(c.parameterType, value); err != nil {
+					problem := Error{Part: "parameters." + c.parameter, Message: err.Error()}
+					if !slices.Contains(problems, problem) {
+						problems = append(problems, problem)
+					}
 				}
 			}
 		}
@@ -188,7 +205,16 @@ func (q *Query) Bind(values map[string]string) (Statement, error) {
 	statement.SQL = q.write(active, q.gaps, func(o operand) string {
 		value := o.value
 		if o.parameter != "" {
-			value = values[o.parameter]
+			value = values[o.parameter][0]
+		}
+		switch {
+		case o.several:
+			value = parameters.Value(values[o.parameter]).Array()
+		case o.period:
+			bounds, _ := parameters.PeriodBounds(value, calendar)
+			if value = bounds.Start; o.isEnd {
+				value = bounds.End
+			}
 		}
 		// Each use has its own number, because one number has only one type.
 		statement.Values = append(statement.Values, value)
@@ -205,8 +231,15 @@ func (q *Query) Bind(values map[string]string) (Statement, error) {
 // and leave alone those inside quotes, also double ones.
 func (q *Query) SQL() string {
 	return q.write(q.conditions, "", func(o operand) string {
-		if o.parameter != "" {
+		switch {
+		case o.parameter != "" && o.period && o.isEnd:
+			return "{{" + o.parameter + ".end}}"
+		case o.parameter != "" && o.period:
+			return "{{" + o.parameter + ".start}}"
+		case o.parameter != "":
 			return "{{" + o.parameter + "}}"
+		case o.period:
+			return periodSQL(o.value, o.isEnd, q.FirstWeekday)
 		}
 		return o.literal
 	})
@@ -301,11 +334,11 @@ func (b *compiler) checkParameters() {
 			continue
 		}
 		switch p.Type {
-		case ParameterText, ParameterNumber, ParameterBoolean, ParameterDate, ParameterTimestamp:
+		case ParameterText, ParameterNumber, ParameterBoolean, ParameterDate, ParameterTimestamp, ParameterPeriod:
 		default:
 			b.fail(part+".type", "is not a known type")
 		}
-		b.parameters[p.Name] = p.Type
+		b.parameters[p.Name], b.several[p.Name] = p.Type, p.Multiple
 	}
 }
 
@@ -585,8 +618,12 @@ func (b *compiler) checkFilterParameter(part string, f Filter, option OperatorOp
 	switch {
 	case !exists:
 		b.fail(part+".parameter", "is not a parameter of the question")
-	case option.Operands != OneOperand:
+	case len(option.ParameterTypes) == 0:
 		b.fail(part+".parameter", "cannot be used with this operator")
+	case option.Several && !b.several[f.Parameter]:
+		b.fail(part+".parameter", "must be one that can have several values")
+	case !option.Several && b.several[f.Parameter]:
+		b.fail(part+".parameter", "can have several values, and this operator takes one")
 	case !slices.Contains(option.ParameterTypes, t):
 		b.fail(part+".parameter", "has the type %s, which does not fit the column", t)
 	case len(f.Operands) > 0:
@@ -627,6 +664,13 @@ func (b *compiler) checkOperands(part string, f Filter, option OperatorOption, t
 	}
 	ok := true
 	for i, value := range f.Operands {
+		if f.Operator == InPeriod {
+			if _, valid := parameters.PeriodBounds(value, parameters.Calendar{}); !valid {
+				b.fail(fmt.Sprintf("%s.operands[%d]", part, i), "must be a period, such as last-7-days or 2026-01-01..2026-01-31")
+				ok = false
+			}
+			continue
+		}
 		err := operandType.check(value)
 		if err == nil && t.category == catalog.CategoryRange {
 			// A range of integers contains no 1.5, and one of times no whole day.

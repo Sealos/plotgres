@@ -238,3 +238,59 @@ func TestPeriodsInAlertsAndReports(t *testing.T) {
 		wantTexts(t, "the report", readable(t, messages[i]), []string{"Last week (" + monday.days + ")", monday.since, "period=last-week"}, []string{"filters=", "Last 7 days"})
 	}
 }
+
+// The builder has the same periods and lists in its own filters, fixed or asked for.
+func TestPeriodsAndSeveralValuesInTheBuilder(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.execData(`CREATE TABLE visits AS SELECT day::date AS day, (ARRAY['IT','DE','FR'])[1 + extract(day FROM day)::int % 3] AS country
+		FROM generate_series('2026-12-01'::timestamp, '2026-12-31', '1 day') day; GRANT SELECT ON visits TO ` + a.reader)
+	id := a.connection("time_zone", "Europe/Rome", "first_weekday", "sunday")
+	c := a.clockAt("2026-12-23T12:00:00Z")
+	definition := func(filters ...object) object {
+		return object{"source": object{"alias": "v", "schema": "public", "table": "visits"}, "filters": filters,
+			"columns": []object{column("v", "day", "aggregate", "minimum"), {"aggregate": "count"}}}
+	}
+	fixed := object{"alias": "v", "column": "day", "operator": "in_period", "operands": []string{"last-week"}}
+	question := a.admin.send("POST", "/api/questions", builtOn(id, definition(fixed))).want(http.StatusCreated).id()
+	a.admin.schedule(question, daily)
+	see := func() string {
+		r := a.admin.see(question)
+		return fmt.Sprint(rowsOf(r), " ", r.source["stored"] != nil)
+	}
+	for _, step := range []struct{ at, want string }{
+		{"2026-12-23T12:00:00Z", "2026-12-13 7 false"}, {"2026-12-26T22:59:59Z", "2026-12-13 7 true"}, {"2026-12-26T23:00:00Z", "2026-12-20 7 false"}, {"2026-12-28T00:00:00Z", "2026-12-20 7 true"},
+	} {
+		c.set(a, step.at)
+		if got := see(); got != step.want {
+			t.Errorf("at %s: %s, want %s", step.at, got, step.want)
+		}
+	}
+	compiled := a.admin.send("POST", "/api/connections/"+id+"/builder/compile", object{"definition": definition(fixed)}).want(http.StatusOK).decode()
+	if sql := fmt.Sprint(compiled["sql"]); !strings.Contains(sql, "date_trunc('week', current_date + 1)::date - 8") {
+		t.Errorf("the SQL does not follow the first day of the week: %s", sql)
+	}
+	if got := a.lastExecution()["sql"]; !strings.Contains(fmt.Sprint(got), "current_date") {
+		t.Errorf("the history has %v", got)
+	}
+
+	c.set(a, "2026-12-23T12:00:00Z")
+	asked := a.admin.send("POST", "/api/questions", builtOn(id, definition(
+		object{"alias": "v", "column": "day", "operator": "in_period", "parameter": "period"}, object{"alias": "v", "column": "country", "operator": "in", "parameter": "countries"}),
+		"parameters", []object{periodOf("period"), several("countries", "text", "choices", object{"from": "column", "schema": "public", "table": "visits", "value_column": "country"})})).want(http.StatusCreated).id()
+	board := a.admin.send("POST", "/api/dashboards", object{"name": "Board", "filters": []object{filter("period", "period"), with(filter("country", "text"), "multiple", true)},
+		"cards": []object{with(cardFor(asked), "mappings", feeds("countries", "country", "period", "period"))}}).want(http.StatusCreated).decode()
+	card := runPath(board, cardsOf(board)[0])
+	for want, filters := range map[string]object{
+		"2026-12-01 31": {}, "2026-12-16 7": {"period": "last-7-days"}, "2026-12-16 5": {"period": "last-7-days", "country": []string{"IT", "DE"}}, "2026-12-02 10": {"country": "FR"},
+	} {
+		if got := a.admin.rowOf(card, filters); got != want {
+			t.Errorf("%v: %s, want %s", filters, got, want)
+		}
+	}
+	if got := a.admin.send("POST", listPath(asked, "countries"), object{}).listed("choices"); got != "DE FR IT" {
+		t.Errorf("the list of a built question is %q", got)
+	}
+	a.admin.send("POST", "/api/questions", builtOn(id, definition(object{"alias": "v", "column": "day", "operator": "in_period", "operands": []string{"last-weeks"}}))).
+		wantError(http.StatusUnprocessableEntity, "invalid_definition")
+}

@@ -22,6 +22,9 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `GET /api/users/{id}/identities`, `DELETE /api/users/{id}/identities/{identity_id}` | administrator | |
 | `GET /api/connections`, `GET /api/connections/{id}` | any | `view` |
 | `POST /api/connections`, `PUT` and `DELETE /api/connections/{id}` | administrator | |
+| `POST /api/questions/{id}/parameters/{name}/choices` | any | `view` |
+| `POST /api/dashboards/{id}/filters/{filter_id}/choices` | any | `view` on the connection of the list |
+| `POST /api/choices` | editor | `explore` for a column |
 | `POST /api/connections/test`, `POST /api/connections/{id}/test` | administrator | |
 | `GET /api/connections/{id}/grants`, `PUT` and `DELETE /api/connections/{id}/grants/{user_id}` | administrator | |
 | `POST /api/connections/{id}/run`, `POST /api/connections/{id}/export` | editor | `sql` |
@@ -60,7 +63,7 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `GET` and `POST /api/dashboards/{id}/share-links` | editor | `view` for each card that a new link would show |
 | `DELETE /api/share-links/{id}` | who made it, or an administrator | |
 | `GET /api/share-links`, `GET` and `PUT /api/sharing` | administrator | |
-| `GET /api/public/dashboard`, `POST /api/public/cards/{key}/run` | nobody needs to be signed in: the public link in the header counts | |
+| `GET /api/public/dashboard`, `POST /api/public/cards/{key}/run`, `POST /api/public/filters/{name}/choices` | nobody needs to be signed in: the public link in the header counts | |
 | `GET /api/executions` (one's own), `POST /api/executions/{id}/cancel` | any | |
 | `GET /api/executions/all` | administrator | |
 | `GET /api/schedules`, `PUT /api/schedules/{id}/owner`, `POST /api/schedules/{id}/pause`, `POST /api/schedules/{id}/resume`, `GET /api/schedule-runs` | administrator | |
@@ -217,7 +220,7 @@ Some filters act on cards that a person cannot see:
 [ADR 18](adr/0018-public-links.md) has the reasons.
 
 - `GET /api/sharing` answers with `enabled` and `embed_origins`, the sites that may show links in a frame. `enabled_source` and `embed_origins_source` are `environment` or `app`. `PUT` takes one or both of the first two. It is 409 `set_by_environment` for what the environment decides, and 422 `invalid_embed_origins` for what is not the origin of a site, or has a host that a content security policy cannot name: an IPv6 address, or one with an underscore.
-- `POST /api/dashboards/{id}/share-links` takes `card_id`, or null for the whole dashboard, and `expires_in_days`, or null for no end. It answers with `{"link", "token"}`. This is the only answer with the token. It is 403 `public_links_off` if there are none, 409 `private_dashboard` if the dashboard is in a personal folder, 422 `share_no_access` if the user cannot see all of it, and 422 `share_nothing` if no connection of the cards allows it. It is 422 `too_many_links` if the dashboard has 50 that did not end. The message says if other people made them.
+- `POST /api/dashboards/{id}/share-links` takes `card_id`, or null for the whole dashboard, and `expires_in_days`, or null for no end. With `"show_lists": true`, visitors get the [lists](#lists-of-values) of the filters. It answers with `{"link", "token"}`. This is the only answer with the token. It is 403 `public_links_off` if there are none, 409 `private_dashboard` if the dashboard is in a personal folder, 422 `share_no_access` if the user cannot see all of it, and 422 `share_nothing` if no connection of the cards allows it. It is 422 `too_many_links` if the dashboard has 50 that did not end. The message says if other people made them.
 - `GET` of the same address answers with `enabled`, `embed_origins`, `public`, which is whether some link works, `private`, which is whether there cannot be one, and `links`: those of the user, or all for an administrator. `GET /api/share-links` has those of everybody, in pages of 50, like the history.
 - `works` of a link is false if it is too old, if its maker may not share any more, or while its dashboard is not shown to anybody through it: `stopped` is then `private` or `archive`, and otherwise null.
 
@@ -241,6 +244,7 @@ A question has the `kind` `sql`, with its `sql`, or `builder`, with a `definitio
 ```
 
 - Its `parameters` are those of the question and not part of the definition. A filter names one in `parameter`. If it has no value, the filter is left out.
+- The operator `in_period` is for dates and times. Its operand, or its parameter of the type `period`, is a [period](#parameters). `in` and `not_in` can take a parameter that is `multiple`.
 - `json_lenient` in a column or a filter makes a value inside JSON empty if it does not fit its `json_type`. Without it, such a value fails the query.
 - `each_element` in a column makes a group for each value of a list. `fill_periods` in the definition adds the periods without rows between two that have some and are at most 1,000 periods apart, if all periods and groups together are at most a million. It does nothing unless exactly one column has a `time_bucket` and another one an `aggregate`.
 - The definition is compiled against what the role of the connection can read. A question that does not work is not saved: 422 `invalid_definition` says why. This is not checked again if a change keeps the connection, the definition and the parameters, such as a new name. One that stops working, because a table or a column is gone, can still be read and gets the same error when it runs. Only someone with `explore` is told the names.
@@ -267,6 +271,7 @@ SQL contains `{{name}}`. Strings, quoted identifiers, dollar quoting and comment
 - Values are sent as text by name: `{"values": {"since": "2026-02-01"}}`. A parameter that is absent has its default. `null` is NULL, which a required parameter refuses.
 - A `period` is used as `{{name.start}}` and `{{name.end}}`, and in no other way. Its value is one of `today`, `yesterday`, `this-week` and `last-week`, the same with `month`, `quarter` and `year`, `last-7-days` with any number up to 9999 and `days`, `weeks`, `months`, `quarters` or `years`, or two days such as `2026-01-01..2026-01-31`, of which one can be missing. `last-7-days` ends before today. `last-7-days-including-current` ends with it. PostgreSQL gets the first day and the one after the last, as dates without a time, or `-infinity` and `infinity`. The server works them out when it gets the request, in the time zone of the connection. For a saved question, the first line of the answer has them in `periods`: `{"name": {"start": "2026-12-16", "end": "2026-12-23"}}`.
 - With `"multiple": true`, a parameter can have up to 1,000 values. Its default is then in `default_values`, a list of texts, and `default_value` is null. In `values`, send a list: `{"countries": ["IT", "DE"]}`. A text is a list of one, and an empty list is no value. PostgreSQL gets one array, for `country = ANY({{countries}})`. `IN ({{countries}})` and `= {{countries}}` are refused with 422 `invalid_parameters`, because PostgreSQL would silently find nothing. A `boolean` or a `period` has only one value.
+- `choices` is the list from which people choose, for every type but `boolean` and `period`. See [lists of values](#lists-of-values).
 - `[[ AND country = {{country}} ]]` is an optional part: it is left out while one of its parameters is NULL. It needs a parameter, and cannot be inside of another one. `[[` right after `ARRAY` or inside of brackets is an array, as in PostgreSQL. A mistake is 422 `invalid_placeholder`. The position of an error is that in the SQL as it was sent.
 - The body of `/api/connections/{id}/run` is `{"sql", "parameters", "values"}`. For a saved question it is `{"values"}`, or `{}`. A card has [filters](#filters) instead. Both can have [`stored`](#stored-results).
 
@@ -274,6 +279,25 @@ SQL contains `{{name}}`. Strings, quoted identifiers, dollar quoting and comment
   - 100 parameters and 1,000 places in the SQL, otherwise 422 `invalid_placeholder`;
   - 1,000,000 bytes for the values of all places together, otherwise 422 `parameter_values_too_large`;
   - 50,000 bytes for all default values together, otherwise 422 `invalid_parameters`.
+
+### Lists of values
+
+A parameter or a filter can have `choices`:
+
+```json
+{"from": "column", "schema": "public", "table": "places", "value_column": "city", "label_column": "", "only": true,
+ "depends_on": [{"on": "country", "target": "country_code"}]}
+```
+
+- `from` is `values`, `column` or `question`. With `values`, `values` has up to 1,000 of `{"value", "label"}`, at most 100,000 bytes in all lists of a question or a dashboard. With `question`, there is a `question_id`, and `value_column` and `label_column` are optional: without them, the first two columns count. A filter with a column also has a `connection_id`. A parameter has the connection of its question.
+- With `only`, a value that is not in the list is refused with 422 `value_not_listed`, except for the default.
+- `depends_on` names other parameters, or filters by their names. `target` is the column of the same table that has their value, or the parameter of the question that gets it. One without a value narrows nothing. A circle is refused.
+- Whoever saves a list from a column needs `explore` on its connection, and for one from a question they need to see that question. Otherwise the answer is 403, or 422 `invalid_choices`. This is not checked again for a list that stays as it is.
+- Someone who may not know where a list comes from gets `{"from": "", "hidden": true}`, with `only`, `has_labels` and the names in `depends_on`. An editor who sends this back keeps the list.
+- `POST /api/questions/{id}/parameters/{name}/choices` and `POST /api/dashboards/{id}/filters/{filter_id}/choices` search a list. They take `{"search", "selected", "refresh"}` and the values it depends on, in `values` or `filters`. They answer with at most 100 `choices`, `more` if there are others, and in `selected` those of the asked values that are in the list, with their labels. `refresh` does not use what this person read in the last two minutes.
+- `POST /api/choices` does it for a list that is not saved: it takes `parameters`, all of them, and in `parameter` the name of one. It needs `explore` on the connection of a column.
+- `POST /api/public/filters/{name}/choices` is for visitors, with `filters`, if the link has `show_lists`.
+- The queries behind lists count within the limits of the connection, and are in the history. If a list cannot be read, the answer is 422 `choices_failed`.
 
 ## Result stream
 

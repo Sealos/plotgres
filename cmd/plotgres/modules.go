@@ -164,7 +164,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 	}
 	m.library = library.New(db, logger, authentication.Recheck, func(kind string) access.Level { return questions.Kind(kind).Editing() }, kept{stored})
 	m.catalog = catalog.New(db, logger, m.connections, queries, authentication.Recheck)
-	m.questions = questions.New(db, logger, authentication.Recheck, m.catalog, kept{stored})
+	m.questions = questions.New(db, logger, authentication.Recheck, m.catalog, kept{stored}, calendars)
 	m.runs = runs.New(db, logger, m.connections, queries, authentication.Recheck, m.questions.Compiler(), calendars, stored, runs.ExportLimits{
 		Rows: int64(cfg.ExportRows), Bytes: int64(cfg.ExportMegabytes) * bytesPerMegabyte,
 	}, cfg.HistoryRows)

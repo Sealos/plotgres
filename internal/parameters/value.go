@@ -87,6 +87,9 @@ func (v Value) unique() Value {
 
 var arrayEscaper = strings.NewReplacer(`\`, `\\`, `"`, `\"`)
 
+// Array writes several values as PostgreSQL gets them.
+func (v Value) Array() string { return v.array() }
+
 // array writes the values as one array of PostgreSQL. All of them are quoted, so that none can be
 // taken for NULL or for a part of the array.
 func (v Value) array() string {

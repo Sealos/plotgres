@@ -56,6 +56,31 @@ A parameter with several values is one array: `country = ANY({{countries}})`.
 - At most 1,000 values, each as long as a single one can be, and all within the limits that exist.
 - They are stored as typed arrays, or as one row for each value of a report. The address repeats the name.
 
+## Lists to choose from
+
+A list is written by hand, or comes from a column or from a saved question. It belongs to a parameter or to a filter. A filter that is made for a parameter starts with a copy of its list, and has its own from then on.
+
+**Who sees the values**
+
+- Each time that somebody opens a list or types in its search, their access is checked as for a run: to the question or the dashboard, and to what gives the list. A list from a question needs access to that question too. Somebody without it can still type a value.
+- A list from a column shows what no question may show. So only someone who may explore the connection can offer one, as they could offer a question with the same values. The builder makes the SQL, so the system catalogs and everything that the builder does not offer are out of reach.
+- People who may not explore the connection learn that there is a list, and not from which table. An editor among them can change the rest of the dashboard, and the list stays.
+- A public link shows no list unless its maker allows it. The audit log has that.
+
+**The cache.** What was read is kept for two minutes, at most 16 MB in each instance, for the same person or link, the same SQL with the same values and the same settings of the connection. It is never shared between people, because row-level security can give each of them other rows. The check of the access comes before the cache.
+
+**Long lists.** At most 5,000 values are read. If a column has more, the database searches it. The answer of a question is not searched by the database, because its SQL would have to be put into another query, which breaks with some of the SQL that people write. It ends there, and the page says that there are more.
+
+**Other values are accepted**, unless the author says otherwise. A list helps to write a value, and is no protection by itself: what somebody may see depends on their access. With "only values of this list", each run looks the value up, for people, jobs and visitors alike. The default is what the author wrote, so it is not looked up. Then dashboards and schedules need no other query.
+
+**Depending lists.** The author says which column, or which parameter of the question, has the value of another field. Nothing is taken from foreign keys, which many databases do not have. When a value changes, what the lists that depend on it do not offer any more is taken away, and a note says so. Otherwise a dashboard would show nothing for a city in the wrong country. A strict list on a card is narrowed only by filters that also act on that card, because a card hears of no others.
+
+## The builder
+
+- "Is within" takes a period, and "is any of" and "is none of" take a parameter with several values. The SQL that people see has `current_date` in it, so that it means the same when it is continued as a SQL question. What runs has the days themselves, so that a stored result knows which days it is about.
+- A filter without a value is left out, as before.
+- Groups by week still begin on Monday, whatever the connection says. To change that would change the answers of saved questions, and needs its own decision.
+
 ## The bar of filters
 
 - What is chosen counts at once, and what is typed with Enter or when the field is left. Half a word is no value.

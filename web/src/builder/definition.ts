@@ -46,7 +46,7 @@ export interface Column extends Field {
 }
 
 export type Operator =
-  | "equals" | "not_equals" | "in" | "not_in" | "less" | "less_or_equal" | "greater" | "greater_or_equal" | "between"
+  | "equals" | "not_equals" | "in" | "not_in" | "less" | "less_or_equal" | "greater" | "greater_or_equal" | "between" | "in_period"
   | "contains" | "not_contains" | "starts_with" | "ends_with" | "includes" | "not_includes" | "is_empty" | "is_not_empty";
 
 export interface Filter extends Field {

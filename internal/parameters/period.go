@@ -144,6 +144,20 @@ func (p period) bounds(c Calendar) Bounds {
 	return Bounds{start.Format(time.DateOnly), end.Format(time.DateOnly)}
 }
 
+// Recent is a period that is counted from the present day.
+type Recent struct {
+	Unit string // day, week, month, quarter or year
+	// Count is how many of them there are, and Current whether the present one is the last.
+	Count   int
+	Current bool
+}
+
+// ReadRecent returns false for a value that is no period, or that has its days itself.
+func ReadRecent(value string) (Recent, bool) {
+	p, ok := readPeriod(value)
+	return Recent{string(p.unit), p.count, p.current}, ok && p.unit != ""
+}
+
 // PeriodBounds returns what a period means. It returns false if the value is none.
 func PeriodBounds(value string, c Calendar) (Bounds, bool) {
 	p, ok := readPeriod(value)

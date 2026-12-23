@@ -18,13 +18,14 @@ import { tableVisualization } from "./visualization";
 const operators = [
   { operator: "equals", operands: "one", parameter_types: ["text"] },
   { operator: "contains", operands: "one", parameter_types: ["text"] },
-  { operator: "in", operands: "many" },
+  { operator: "in", operands: "many", parameter_types: ["text"], several: true },
   { operator: "is_empty", operands: "none" },
 ];
 const types = {
   1: { operators: [{ operator: "equals", operands: "one", parameter_types: ["number"] }], aggregates: [{ aggregate: "count" }, { aggregate: "sum", window_functions: ["running_total"] }], sortable: true },
   2: { operators, aggregates: [{ aggregate: "count" }], sortable: true },
   3: { operators: [{ operator: "in", operands: "many" }], aggregates: [{ aggregate: "count" }], sortable: true },
+  5: { operators: [{ operator: "in_period", operands: "one", parameter_types: ["period"] }, { operator: "equals", operands: "one", parameter_types: ["date"] }], aggregates: [{ aggregate: "count" }], sortable: true },
   4: { operators: [{ operator: "is_empty", operands: "none" }], aggregates: [{ aggregate: "count" }], json_path: true },
 };
 const jsonTypes = {
@@ -38,12 +39,12 @@ const catalog = {
     tables: [
       {
         name: "orders", kind: "table", primary_key: ["id"],
-        columns: [["id", "integer", 1], ["city", "text", 2], ["state", "state", 3], ["place", "text", 2], ["details", "jsonb", 4]].map(([name, type, type_oid], index) => ({ name, type, type_oid, position: index + 1 })),
+        columns: [["id", "integer", 1], ["city", "text", 2], ["state", "state", 3], ["place", "text", 2], ["details", "jsonb", 4], ["at", "date", 5]].map(([name, type, type_oid], index) => ({ name, type, type_oid, position: index + 1 })),
       },
       { name: "customers", kind: "table", columns: [] },
     ],
   }],
-  types: { 1: { category: "number" }, 2: { category: "text" }, 3: { category: "enum", values: ["new", "paid"] }, 4: { category: "jsonb" } },
+  types: { 1: { category: "number" }, 2: { category: "text" }, 3: { category: "enum", values: ["new", "paid"] }, 4: { category: "jsonb" }, 5: { category: "date" } },
 };
 const chooses = (changes: Partial<Choices> = {}) =>
   Response.json({ joins: [], multiplying_joins: [], types, json_types: jsonTypes, rows: [{ aggregate: "count", window_functions: [] }], ...changes });
@@ -250,10 +251,44 @@ it("saves and runs with a value that is still being typed", async () => {
   open(built({ filters: [{ alias: "orders", column: "city", operator: "in", operands: ["Rome"] }] }));
   await settled();
   press(/^city is any of Rome/);
-  const field = screen.getByLabelText("Values");
+  press("Values: Rome");
+  const field = await screen.findByRole("combobox", { name: /for Values$/ });
   fireEvent.change(field, { target: { value: "Oslo" } });
   fireEvent.keyDown(field, { key: "Enter", ctrlKey: true });
   await waitFor(() => { expect(ran()[1]?.filters).toMatchObject([{ operands: ["Rome", "Oslo"] }]); });
+});
+
+it("filters by a period, and asks for it", async () => {
+  open(built());
+  await settled();
+  await pick("Add a filter", /^at/);
+  expect(await screen.findByText("Enter a value to apply this filter.")).toBeDefined();
+  press("Period: No value");
+  press("Last 7 days");
+  await waitFor(() => { expect(ran().at(-1)?.filters).toMatchObject([{ column: "at", operator: "in_period", operands: ["last-7-days"] }]); });
+  expect(screen.getByRole("button", { name: /^at is within last 7 days/ })).toBeDefined();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Ask for this value each time" }));
+  await waitFor(() => { expect(ran().at(-1)?.filters).toMatchObject([{ operator: "in_period", parameter: "at" }]); });
+  expect(server.sent(run).at(-1)).toMatchObject({ parameters: [{ name: "at", type: "period", default_value: "last-7-days" }], values: { at: "last-7-days" } });
+});
+
+it("asks for several values of a column", async () => {
+  server.routes["POST /api/choices"] = () => Response.json({ choices: [{ value: "Oslo", label: "Oslo" }, { value: "Rome", label: "Rome" }], selected: [], more: false });
+  open(built({ filters: [{ alias: "orders", column: "city", operator: "in", operands: ["Rome"] }] }));
+  await settled();
+  press(/^city is any of Rome/);
+  press("Values: Rome");
+  fireEvent.click(await screen.findByRole("option", { name: "Oslo" }));
+  press("Done");
+  await waitFor(() => { expect(ran().at(-1)?.filters).toMatchObject([{ operands: ["Rome", "Oslo"] }]); });
+  expect(server.sent("POST /api/choices")[0]).toMatchObject({ parameters: [{ choices: { from: "column", connection_id: "c1", table: "orders", value_column: "city" } }] });
+  fireEvent.click(screen.getByRole("checkbox", { name: "Ask for this value each time" }));
+  await waitFor(() => {
+    expect(server.sent(run).at(-1)).toMatchObject({ parameters: [{ name: "city", multiple: true, default_values: ["Rome", "Oslo"] }], values: { city: ["Rome", "Oslo"] } });
+  });
+  // Another condition with one value cannot take a list, so the first default stays as a value.
+  fireEvent.change(screen.getByLabelText("Condition"), { target: { value: "equals" } });
+  await waitFor(() => { expect(ran().at(-1)?.filters).toMatchObject([{ operator: "equals", operands: ["Rome"] }]); });
 });
 
 it("does not take an answer about an earlier definition for one about this", async () => {

@@ -1,4 +1,5 @@
 import { type ClipboardEvent, type KeyboardEvent, useCallback, useEffect, useId, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { isAborted } from "../api/errors";
 import { describeError } from "../api/failures";
@@ -42,6 +43,14 @@ export function ListField({ name, label, type, value, multiple, source, fallback
   const labels = useLabels(source, valuesIn(value === "" ? (fallback ?? "") : value, multiple));
   const shown = valuesIn(value === "" ? (fallback ?? "") : value, multiple).map((each) => labels.get(each) ?? each);
   const text = shown.length === 0 ? "No value" : shown.length > 3 ? `${shown.slice(0, 2).join(", ")} +${String(shown.length - 2)}` : shown.join(", ");
+  /** Tells what was chosen, once. */
+  const commit = () => {
+    const next = draft.current;
+    draft.current = undefined;
+    if (next !== undefined && next !== value) {
+      onChange(next);
+    }
+  };
   const close = () => { popover.current?.togglePopover(false); };
   return (
     <Field name={name} label={label} optional={optional} error={error} hint={hint}>
@@ -75,10 +84,8 @@ export function ListField({ name, label, type, value, multiple, source, fallback
             onToggle={(event) => {
               const isOpen = event.newState === "open";
               setOpen(isOpen);
-              const next = draft.current;
-              draft.current = undefined;
-              if (!isOpen && next !== undefined && next !== value) {
-                onChange(next);
+              if (!isOpen) {
+                commit();
               }
             }}
           >
@@ -96,6 +103,7 @@ export function ListField({ name, label, type, value, multiple, source, fallback
                 onChange={(next, done) => {
                   draft.current = next === undefined ? "" : fromSentValue(next, multiple);
                   if (done) {
+                    commit(); // Not only when the browser says that it is closed, which it does later.
                     close();
                   }
                 }}
@@ -198,6 +206,12 @@ function Panel({ label, type, chosen: chosenBefore, multiple, source, labels, cl
     }
   };
   const onKeyDown = (event: KeyboardEvent) => {
+    if ((event.ctrlKey || event.metaKey) && (event.key === "Enter" || event.key === "s")) {
+      // The keys run or save what is on the screen, also what is only typed so far.
+      const isNew = typed !== "" && wrong === undefined && source?.only !== true && !chosen.includes(typed);
+      flushSync(() => { onChange(isNew ? (multiple ? [...chosen, typed] : [typed]) : chosen.length === 0 ? undefined : chosen, true); });
+      return;
+    }
     if (event.key === "ArrowDown") {
       moveTo(activeIndex + 1);
     } else if (event.key === "ArrowUp") {

@@ -73,15 +73,10 @@ type Source struct {
 	calendar parameters.Calendar
 }
 
-// AskedOn adds the day for which the periods among the default values of a question are asked. It
-// must be the calendar with which the question runs.
-func (s Source) AskedOn(calendar parameters.Calendar, declared []parameters.Parameter) *Source {
-	s.periods, s.calendar = nil, calendar
-	for _, p := range declared {
-		if p.Type == parameters.Period && p.DefaultValue != nil {
-			s.periods = append(s.periods, *p.DefaultValue)
-		}
-	}
+// AskedOn adds the day for which the periods of a question are asked, see questions.Question.Periods.
+// It must be the calendar with which the question runs.
+func (s Source) AskedOn(calendar parameters.Calendar, periods []string) *Source {
+	s.periods, s.calendar = periods, calendar
 	return &s
 }
 

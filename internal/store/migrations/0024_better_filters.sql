@@ -81,3 +81,9 @@ CREATE TABLE plotgres.choice_dependencies (
 
 -- A list shows all of its values, so whoever makes a public link has to allow it.
 ALTER TABLE plotgres.share_links ADD COLUMN show_lists boolean NOT NULL DEFAULT false;
+
+ALTER TABLE plotgres.builder_filters
+    DROP CONSTRAINT builder_filters_operator_check,
+    ADD CONSTRAINT builder_filters_operator_check
+        CHECK (operator IN ('equals', 'not_equals', 'in', 'not_in', 'less', 'less_or_equal', 'greater', 'greater_or_equal', 'between', 'in_period',
+            'contains', 'not_contains', 'starts_with', 'ends_with', 'includes', 'not_includes', 'is_empty', 'is_not_empty'));

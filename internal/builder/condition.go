@@ -49,6 +49,22 @@ func filterSQL(expression string, t valueType, f Filter, p ParameterType) []any 
 	if t.category == catalog.CategoryEnum && t.domain {
 		expression += "::text" // PostgreSQL cannot compare a domain over an enum.
 	}
+	if f.Operator == InPeriod {
+		side := func(isEnd bool) operand {
+			o := operand{parameter: f.Parameter, period: true, isEnd: isEnd}
+			if f.Parameter == "" {
+				o.value = f.Operands[0]
+			}
+			return o
+		}
+		return []any{expression, " >= ", side(false), " AND ", expression, " < ", side(true)}
+	}
+	if f.Parameter != "" && f.Operator == In {
+		return []any{expression, " = ANY (", operand{parameter: f.Parameter, several: true}, ")"}
+	}
+	if f.Parameter != "" && f.Operator == NotIn {
+		return []any{"(", expression, " <> ALL (", operand{parameter: f.Parameter, several: true}, ") OR ", expression, " IS NULL)"}
+	}
 	if t.category == catalog.CategoryTimestamp && f.Operator != Between {
 		if p == ParameterDate || p == "" && isDate(f.Operands[0]) {
 			return daySQL(expression, f)

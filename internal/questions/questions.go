@@ -20,6 +20,7 @@ import (
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/audit"
 	"github.com/Sealos/plotgres/internal/builder"
+	"github.com/Sealos/plotgres/internal/calendar"
 	"github.com/Sealos/plotgres/internal/choices"
 	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/parameters"
@@ -109,6 +110,21 @@ func (q Question) UsedParameters() ([]parameters.Parameter, error) {
 	return used, nil
 }
 
+// Periods returns those that the question asks for with its default values, also in the filters of a
+// built one. Its answer is about other days when they mean others. The question must come from Open.
+func (q Question) Periods() []string {
+	var all []string
+	if q.Definition != nil {
+		all = q.Definition.UsesPeriods()
+	}
+	for _, p := range q.Parameters {
+		if value := p.Default(); p.Type == parameters.Period && value != nil {
+			all = append(all, value[0])
+		}
+	}
+	return all
+}
+
 // For adds the user's level, and removes what it does not allow to see.
 func (q Question) For(level access.Level) Question {
 	q.Access = level
@@ -131,6 +147,8 @@ type Service struct {
 	recheck  access.Recheck
 	compiler *Compiler
 	results  Results
+	// calendars say with which day weeks begin, for the SQL that people see.
+	calendars *calendar.Source
 }
 
 // Results is told when what is stored for a question is not its answer any more, in the
@@ -141,8 +159,8 @@ type Results interface {
 }
 
 // New returns a Service.
-func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck, catalogs Catalogs, results Results) *Service {
-	return &Service{db, logger, recheck, newCompiler(catalogs), results}
+func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck, catalogs Catalogs, results Results, calendars *calendar.Source) *Service {
+	return &Service{db, logger, recheck, newCompiler(catalogs), results, calendars}
 }
 
 // Compiler returns what turns built questions into SQL.
@@ -433,13 +451,13 @@ func (s *Service) compileBuilt(r *http.Request, in input) error {
 		return err
 	}
 	// Dashboards run it with its defaults, so these have to fit the columns too.
-	defaults := map[string]string{}
+	defaults := map[string][]string{}
 	for _, p := range in.Parameters {
 		if value := p.Default(); value != nil {
-			defaults[p.Name] = value[0]
+			defaults[p.Name] = value
 		}
 	}
-	_, err = bind(query, defaults)
+	_, err = bind(query, defaults, parameters.Calendar{Today: time.Now()})
 	return err
 }
 

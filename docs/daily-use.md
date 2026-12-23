@@ -75,13 +75,13 @@ Questions and changes to a dashboard that you did not save stay in the browser t
 **Create**, then **Question**, asks for a table and shows its first 1,000 rows. The panel on the left changes the question, from top to bottom, and the answer follows:
 
 - **Table** adds others. Those that a foreign key connects come first. If it says that rows are repeated, counts and sums of the first table can be too high: the place where this happens has a warning.
-- **Filter** keeps the rows that fit. Without a value it does nothing yet.
+- **Filter** keeps the rows that fit. Without a value it does nothing yet. A date starts with **is within**, which takes a [period](#periods) such as the last 7 days. For **is**, **is not**, **is any of** and **is none of**, the values that the column has can be chosen.
 - **Summarize** counts and calculates, and **For each** says for what: each country, or each month. The first calculation replaces the list of rows.
 - **Show it as**, in a calculation, compares its results: a running total, the change since the period before, a percentage, or a rank. A sentence below says how it treats groups and gaps.
 - **Show every month, also without rows**, in a group by time, adds the months that have none, with 0 for counts and sums. A change turns this on, because it compares only with the month right before, and is empty if that one is missing. It works for hours, days, weeks, quarters and years too. A gap of more than 1,000 of them stays open, so that one wrong date does no harm, and nothing is added if there would be more than a million rows. The result then says **Some periods without rows are missing**.
 - **A list** in **For each**, such as tags, makes a group for each of its values. An order with three tags is in three groups, so the groups together can be more than the total.
 - **A value inside JSON** can be used like a column. Plotgres suggests names from some of the rows. Choose how to read it: as a text, number, date, or true or false. The list says how it will read each one, and how many of the values that it saw do not fit. A value that is something else is left empty, unless you want an error.
-- **Ask for this value each time**, in a filter, makes a field of it. If the field is empty and has no default, the filter is left out.
+- **Ask for this value each time**, in a filter, makes a field of it. With **is any of** and **is none of**, the field takes [several values](#several-values), and with **is within** a period. It can have a [list to choose from](#lists-to-choose-from). If the field is empty and has no default, the filter is left out.
 
 If an answer takes more than four seconds, later changes wait until you press **Run**. Ctrl+Enter runs and Ctrl+S saves, as in the SQL editor.
 
@@ -150,6 +150,23 @@ SELECT * FROM orders WHERE country = ANY({{countries}})
 - A list has at most 1,000 values. Texts, numbers, dates, times and UUIDs can have several.
 - The values count together, once you close the list. You can paste them, one on each line.
 
+### Lists to choose from
+
+Under **Choose from**, where you set the type of a parameter, people get a list in place of an empty field:
+
+- **A list written here:** one value on each line. To show something else than the value, write `IT = Italy`.
+- **The values of a column:** the different values that it has now. Another column can have what people read, for example the name for an ID.
+- **The result of a question:** its first column has the values and the second one what people read. You can also name the columns.
+
+How they work:
+
+- **People see only what they may see.** A list from a question is there only for people who can open that question, and a list from a column needs access to its connection. This is checked each time. Only someone who may explore a connection can offer its columns.
+- **A list is kept for two minutes** for the person who opened it. **Load again** reads it at once.
+- **Long lists are searched by typing.** 100 values are shown at a time. A column of texts is searched completely. Of a question, and of other columns, the first 5,000 values count.
+- **Other values can be typed too**, unless **Only values of this list** is on. Then every other value is refused, also in the address, in exports and in public links. The default always works.
+- **Narrowed by:** a list can follow another value, such as the cities of the chosen country. Choose which column, or which parameter of the question, has that value. If you change the country, cities that are not in the list any more are taken away, and a note says so.
+- **A public link** shows lists only if you allow it when you make the link, because a list shows all of its values.
+
 ## Filters of a dashboard
 
 A filter is a field above the cards. Its value goes to parameters of the questions below, so one date can change all of them.
@@ -161,6 +178,8 @@ An editor adds one with **Edit**, then **Filters**. Plotgres suggests the parame
 - **An empty field** uses the default of the filter. Without a default, each question does what it does without the filter: it uses its own default, or `NULL`.
 - **A filter with several values** fits only parameters that can have several. The address has them one after the other: `?country=IT&country=DE`.
 - **If a question changes** and loses the parameter, or its type changes, its card says so as soon as the filter has a value. The other cards go on. Open **Filters** and choose again.
+
+A filter has its own list to choose from. If you make it from a parameter that has one, it starts with that list.
 
 The values are in the address of the page, for example `?since=2026-01-01&country=Italy`. They stay after a reload, and the Back button returns to the values before. Copy the address to send someone the dashboard as you see it.
 

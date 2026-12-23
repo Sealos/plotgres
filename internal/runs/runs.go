@@ -190,7 +190,7 @@ func (s *Service) adHoc(w http.ResponseWriter, r *http.Request) (j job, ok bool,
 	if err := template.Check(in.Parameters); err != nil {
 		return job{}, false, err
 	}
-	now, err := s.calendar(r.Context(), &j, in.Parameters, in.Values)
+	now, err := s.calendar(r.Context(), &j, in.Parameters, in.Values, false)
 	if err != nil {
 		return job{}, false, err
 	}
@@ -217,7 +217,7 @@ func (s *Service) adHocBuilder(w http.ResponseWriter, r *http.Request) (job, boo
 		if err := questions.CheckDefinition(in.Definition, in.Parameters); err != nil {
 			return err
 		}
-		now, err := s.calendar(r.Context(), &j, in.Parameters, in.Values)
+		now, err := s.calendar(r.Context(), &j, in.Parameters, in.Values, len(in.Definition.UsesPeriods()) > 0)
 		if err != nil {
 			return err
 		}
@@ -227,9 +227,9 @@ func (s *Service) adHocBuilder(w http.ResponseWriter, r *http.Request) (job, boo
 }
 
 // calendar says what the periods among the values of a job mean, and notes it in the job. It is
-// empty if there are none.
-func (s *Service) calendar(ctx context.Context, j *job, declared []parameters.Parameter, values parameters.Values) (parameters.Calendar, error) {
-	if !parameters.HasPeriods(declared) {
+// empty if there are none, and the job has no others.
+func (s *Service) calendar(ctx context.Context, j *job, declared []parameters.Parameter, values parameters.Values, hasOthers bool) (parameters.Calendar, error) {
+	if !hasOthers && !parameters.HasPeriods(declared) {
 		return parameters.Calendar{}, nil
 	}
 	resolved, err := parameters.Resolve(declared, values)
@@ -385,12 +385,12 @@ func (s *Service) saved(r *http.Request, find func(pgx.Tx) (string, valuesFor, e
 			return job{}, false, err
 		}
 	}
-	now, err := s.calendar(r.Context(), &j, q.Parameters, values)
+	now, err := s.calendar(r.Context(), &j, q.Parameters, values, len(q.Periods()) > 0)
 	if err != nil {
 		return job{}, false, err
 	}
 	if source != nil && areDefaults(q.Parameters, values) {
-		j.source = source.AskedOn(now, q.Parameters)
+		j.source = source.AskedOn(now, q.Periods())
 	}
 	if q.Kind == questions.KindBuilder {
 		err := s.recheck.Read(r, s.db, j.need(), func(r *http.Request, level access.Level) error {
