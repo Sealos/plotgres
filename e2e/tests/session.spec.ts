@@ -123,7 +123,7 @@ test("signing out takes unsaved SQL from the other tabs too", async ({ page, lib
   await page.getByLabel("Password", { exact: true }).fill(person.password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.getByRole("link", { name: "Questions" }).click();
-  await expect(page.getByRole("heading", { name: "Questions" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Questions", exact: true })).toBeVisible();
   await expect(page.getByText("select 42 as answer")).toHaveCount(0);
 });
 
