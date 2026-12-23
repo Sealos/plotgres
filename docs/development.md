@@ -77,6 +77,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/pgdial` | Connections to data servers: allowed addresses, TLS and error categories |
 | `internal/query` | Runs SQL on data servers: pools, limits, streaming, cancellation and the check of the role |
 | `internal/testdb` | A database for each integration test |
+| `internal/store/storetest` | The same with every migration, for tests that need metadata |
 | `internal/demo`, `web/demo` | The demo in the browser. See [the demo](#the-demo) |
 | `internal/testsmtp` | An SMTP server for tests, which can also misbehave |
 | `internal/testslack` | The same for Slack. No test may reach the real one |
@@ -225,6 +226,15 @@ Add the next numbered file to `internal/store/migrations`, for example `0003_cre
 
 Files that need PostgreSQL start with `//go:build integration`. Call `testdb.New(t)` to get the URL of an empty database that is dropped when the test ends. Such tests can use `t.Parallel()`. Tests of the API as a whole are in `cmd/plotgres/api_*_integration_test.go`: `newAPI(t)` starts everything behind a real HTTP server, with one database for the metadata and one to query.
 
+Most of the time of these tests is waiting, so what they wait for counts:
+
+- `storetest.New(t)` returns a metadata database that has every migration already. The migrations run once in each package, and each test gets a copy. The package needs `func TestMain(m *testing.M) { storetest.Main(m) }`. Use `testdb.New(t)` for the databases that people query, and where the migrations are what is tested.
+- Wait for a signal, such as a line in the log or a row, with `await`, and never for a time. A time is right only to show that something does *not* happen.
+- PostgreSQL sends rows when it has 8 kB of them. A slow query with short rows seems to hang until then: add `repeat('x', 9000)`.
+- Failed sign-ins to one account wait longer each time, up to 8 seconds. Use a new e-mail address for each.
+- Each session of a role starts with the settings of the role. Take back a short `statement_timeout` before the test goes on to something else.
+- A test that measures memory must not use `t.Parallel()`. Everything else should.
+
 Tests of the web app wait for what they expect, with `findBy…` or `waitFor`, and never for a time: the limits in `vite.config.ts` and `test/setup.ts` only stop what hangs. Effects can run after what they belong to has appeared. That something is fast enough is measured with `test/growth.ts`, which counts only the processor time of the test.
 
 ## End-to-end tests
@@ -339,6 +349,14 @@ If a scan cannot run, a pull request only gets a warning, unless it changes the 
 ## What CI runs
 
 A new commit in a pull request stops the runs for the commit before it. If a pull request changes only `docs`, `website` or Markdown files at the top, the jobs for images, end-to-end tests, integration tests and the chart end after a few seconds. They still report success, because pull requests wait for them. `scripts/changes.sh` decides this. The demo is built and tested in the workflow of the website, only if something changed that it is made of or tested with. A push to `master` that changes only documents publishes the demo that was tested before, from the cache. All other jobs always run for pushes to `master`.
+
+The integration tests run in four jobs: `program` has those of `cmd/plotgres`, and `packages` all others, each with PostgreSQL 14 and 18. A new package is part of `packages` by itself. Pull requests wait for `integration (PostgreSQL 14)` and `integration (PostgreSQL 18)`, which run no tests: both fail unless every part succeeded. Do not rename them. A new kind of run belongs in the matrix of `integration-part`, where it counts too. For a new `part`, say in the last step which packages it has.
+
+- Their PostgreSQL does not wait for the disk (`fsync=off` and similar), does not compile queries (`jit=off`) and accepts 300 connections. This is only for tests: a crash destroys the data. `make db-up` has the connections, but keeps its data safe, so the tests are slower there. If that is a problem, start a PostgreSQL with the settings in `ci.yml` and set `PLOTGRES_TEST_DATABASE_URL`.
+- 8 tests run at once in each package, because most tests wait.
+- The machines of GitHub differ: the same tests can take almost twice as long on another one, and `timeout-minutes` leaves room for that. If the jobs come near it, look for what waits with `go test -json` before you raise it.
+
+If a run is complete but GitHub still shows one of its jobs in progress, and the steps of the job are all done, GitHub lost its end. Run the workflow again. Nothing in the workflow causes this.
 
 ## Website
 

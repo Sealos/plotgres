@@ -31,8 +31,11 @@ import (
 	"github.com/Sealos/plotgres/internal/secret"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
+	"github.com/Sealos/plotgres/internal/store/storetest"
 	"github.com/Sealos/plotgres/internal/testdb"
 )
+
+func TestMain(m *testing.M) { storetest.Main(m) }
 
 const (
 	clientID     = "plotgres"
@@ -199,7 +202,7 @@ type app struct {
 
 func newApp(t *testing.T, methods config.SignIn, google, microsoft string) *app {
 	t.Helper()
-	return openApp(t, testdb.New(t), methods, google, microsoft, pgdial.NewDialer(nil, nil))
+	return openApp(t, storetest.New(t), methods, google, microsoft, pgdial.NewDialer(nil, nil))
 }
 
 func openApp(t *testing.T, databaseURL string, methods config.SignIn, google, microsoft string, dialer *pgdial.Dialer) *app {

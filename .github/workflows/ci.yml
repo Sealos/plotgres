@@ -47,10 +47,14 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          # A cache of its own, apart from the one of the job "lint", which has nothing
+          # that was compiled with -race. The first job that ends saves it.
+          cache-dependency-path: go.sum
       - run: make test-unit GOTESTFLAGS=-race
 
-  integration:
-    name: integration (PostgreSQL ${{ matrix.postgres }})
+  # Pull requests wait for the job "integration" below, which collects the results.
+  integration-part:
+    name: ${{ matrix.part }} with PostgreSQL ${{ matrix.postgres }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
@@ -58,12 +62,24 @@ jobs:
       matrix:
         # The oldest supported version and the one used in development.
         postgres: [14, 18]
+        # The tests of the program as a whole take about as long as all others.
+        part: [program, packages]
     services:
       postgres:
         image: postgres:${{ matrix.postgres }}-alpine
         env:
           POSTGRES_PASSWORD: postgres
         ports: ["127.0.0.1:54329:5432"]
+        # The tests make and drop hundreds of databases. Without these, most of their
+        # time is waiting for the disk, for data that nobody needs after a crash. The
+        # packages run at the same time and share the connections. Compiling queries
+        # (jit) takes longer than it saves with so little data.
+        command: >-
+          -c fsync=off
+          -c synchronous_commit=off
+          -c full_page_writes=off
+          -c max_connections=300
+          -c jit=off
         # The runner prints the log of the server at the end. The tests make it so
         # long that this took more time than the tests, so only the end is kept.
         options: >-
@@ -85,11 +101,42 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          cache-dependency-path: go.sum # As in the job "unit".
       # Not a service, because its configuration is in the repository.
-      - if: steps.changes.outputs.code == 'true'
+      - if: steps.changes.outputs.code == 'true' && matrix.part == 'packages'
         run: make oidc-up
       - if: steps.changes.outputs.code == 'true'
-        run: go test -race -count=1 -tags integration ./...
+        # Most tests wait, for PostgreSQL or for a time limit, so more of them than there
+        # are processors run at once in each package.
+        run: |
+          case $PART in
+            program) part=./cmd/plotgres ;;
+            packages) part=$(go list -tags integration ./... | grep --invert-match '/cmd/plotgres$') ;;
+            *) echo "::error::Nothing says what $PART is."; exit 1 ;;
+          esac
+          # shellcheck disable=SC2086 # One argument for each package.
+          go test -race -count=1 -parallel 8 -tags integration $part
+        env:
+          PART: ${{ matrix.part }}
+
+  # Fails if any part failed, was cancelled or did not run. It must always run itself,
+  # because GitHub takes a skipped job for a success.
+  integration:
+    name: integration (PostgreSQL ${{ matrix.postgres }})
+    if: always()
+    needs: integration-part
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: [14, 18]
+    steps:
+      - env:
+          RESULT: ${{ needs.integration-part.result }}
+        run: |
+          echo "All parts together: $RESULT"
+          [[ $RESULT == success ]]
 
   web:
     runs-on: ubuntu-24.04
