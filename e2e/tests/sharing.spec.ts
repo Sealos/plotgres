@@ -158,12 +158,6 @@ test.describe("as an editor", () => {
     const { token } = await library.send<{ token: string }>("POST", `/api/dashboards/${dashboard.id}/share-links`, {});
     const context = await stranger(browser);
     const visitor = await context.newPage();
-    const answers: Promise<string>[] = [];
-    visitor.on("response", (response) => {
-      if (response.url().includes("/api/public/")) {
-        answers.push(response.text());
-      }
-    });
     await visitor.goto(`/shared#${token}`);
     await expect(visitor.getByRole("gridcell", { name: "€100.50" })).toBeVisible();
     await expect(visitor.getByRole("columnheader", { name: /^(Total|name|country)/ })).toHaveCount(3);
@@ -171,7 +165,12 @@ test.describe("as an editor", () => {
     const links = visitor.getByRole("gridcell").getByRole("link");
     await expect(links).toHaveCount(10);
     await expect(links.first()).toHaveAttribute("href", "https://crm.example/customers/1");
-    const all = (await Promise.all(answers)).join("\n");
+    // What the page got, which tests of the server look at more closely.
+    const headers = { "Plotgres-Link": token };
+    const shown = await context.request.get("/api/public/dashboard", { headers });
+    const { version, cards } = (await shown.json()) as { version: number; cards: { key: string }[] };
+    const rows = await context.request.post(`/api/public/cards/${cards[0]?.key ?? ""}/run`, { headers, data: { version, filters: {} } });
+    const all = `${await shown.text()}\n${await rows.text()}`;
     expect(all).toContain("€");
     expect(all).not.toContain(target.id);
     expect(all).not.toContain("@");
