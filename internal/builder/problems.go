@@ -40,8 +40,15 @@ var subjects = map[string]string{
 	"operands":        "The filter",
 	"parameter":       "The parameter",
 	"row_limit":       "The number of rows",
+	"formulas":        "The list of formulas",
+	"formula":         "The formula",
+	"number":          "The number",
+	"group":           "The group",
 	"each_element":    "Each value of a list",
 }
+
+// formulaSubjects are other words for the parts of a formula.
+var formulaSubjects = map[string]string{"operands": "The formula", "operator": "The operator", "formulas": "The formula"}
 
 // elements are the same for one entry of a list.
 var elements = map[string]string{"operands": "The value", "left_columns": "The column", "right_columns": "The column", "json_path": "The key"}
@@ -58,6 +65,9 @@ func (e Error) Sentence() string {
 	if names[2] != "" {
 		subject, ok = elements[names[1]]
 	}
+	if inFormula := formulaSubjects[names[1]]; inFormula != "" && strings.HasPrefix(e.Part, "formulas[") && (names[2] == "" || names[1] == "formulas") {
+		subject, ok = inFormula, true
+	}
 	if !ok {
 		subject = "This"
 	}
@@ -67,7 +77,7 @@ func (e Error) Sentence() string {
 	return subject + " " + e.Message + "."
 }
 
-var placePattern = regexp.MustCompile(`^(joins|columns|filters|sorts|parameters)\[(\d+)\]`)
+var placePattern = regexp.MustCompile(`^(joins|formulas|columns|filters|sorts|parameters)\[(\d+)\]`)
 
 // Explain says what is wrong, and where, for people who do not see the part.
 func (e Error) Explain() string {
@@ -79,7 +89,7 @@ func (e Error) Explain() string {
 	if err != nil {
 		return e.Sentence()
 	}
-	kind := map[string]string{"joins": "Joined table", "columns": "Column", "filters": "Filter", "sorts": "Sort", "parameters": "Parameter"}[place[1]]
+	kind := map[string]string{"joins": "Joined table", "formulas": "Formula", "columns": "Column", "filters": "Filter", "sorts": "Sort", "parameters": "Parameter"}[place[1]]
 	return fmt.Sprintf("%s %d: %s", kind, index+1, e.Sentence())
 }
 

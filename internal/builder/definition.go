@@ -6,7 +6,9 @@
 //
 // # Meaning of a question
 //
-//   - Filters are combined with AND. A filter whose parameter has no value is skipped.
+//   - A row has to match all filters, or with MatchAny one of them. Filters with the same
+//     Group count as one, for which it is the other way round. A filter whose parameter has no
+//     value is skipped, and so is a group of which nothing is left.
 //   - "Is not", "is none of", "does not contain" and "does not include" keep rows
 //     without a value: a customer without a country is not from Italy. SQL alone
 //     would drop them. Every other filter except "is empty" drops them.
@@ -30,6 +32,18 @@
 //     questions from before version 0.3.0 work, whose SQL must not change.
 //   - EachElement puts a row into the group of every element of its array, as often as the
 //     element is there. Rows with an empty array or without one are in no group.
+//
+// # Formulas
+//
+// A formula is worked out for each row, from the left to the right: 2 plus 3 times 4 is 20. The SQL has
+// parentheses where PostgreSQL would do it differently.
+//
+//   - Whole numbers and decimal ones give a numeric: nothing overflows, and 1 divided by 2 is 0.5. If one of them is a
+//     real or a double precision, the result is a double precision, with its rounding.
+//   - Dividing by zero gives an empty value, and does not stop the query.
+//   - If one value is empty, the result is, unless EmptyAsZero is set for it.
+//   - A formula in an aggregate is worked out first: the sum of price times quantity is the revenue. To calculate with
+//     sums, use the question as the source of another one.
 //
 // # Window functions
 //
@@ -68,7 +82,9 @@
 // # Safety
 //
 // Names are quoted, and values never become part of the SQL that runs. The path in a
-// jsonb column is a name, and is written as a quoted literal. Tables are always
+// jsonb column is a name, and is written as a quoted literal. A number in a formula is written as
+// it is, after a check that it has only digits, a point and a minus: PostgreSQL would take two
+// parameters in the same expression for different ones, and could not group by it. Tables are always
 // written with their schema. Functions and operators are not, which keeps the SQL
 // readable: PostgreSQL finds them through the search_path of the connection's role. A
 // citext column therefore compares like text, with case, if the schema of the extension
@@ -79,11 +95,15 @@ package builder
 // docs/domain-model.md: slices are child tables, and the index is the position.
 // Every text field may be empty where that is documented.
 type Definition struct {
-	Source  Source   `json:"source"`
-	Joins   []Join   `json:"joins,omitempty"`
-	Columns []Column `json:"columns"`
-	Filters []Filter `json:"filters,omitempty"`
-	Sorts   []Sort   `json:"sorts,omitempty"`
+	Source Source `json:"source"`
+	Joins  []Join `json:"joins,omitempty"`
+	// Formulas can use those before them.
+	Formulas []Formula `json:"formulas,omitempty"`
+	Columns  []Column  `json:"columns"`
+	Filters  []Filter  `json:"filters,omitempty"`
+	// MatchAny keeps the rows that match one of the filters, and not only those that match all.
+	MatchAny bool   `json:"match_any,omitempty"`
+	Sorts    []Sort `json:"sorts,omitempty"`
 	// RowLimit is zero for no limit besides the one of the connection.
 	RowLimit int `json:"row_limit,omitempty"`
 	// FillPeriods adds the periods of the only time bucket that have no rows, see above.
@@ -135,7 +155,7 @@ const (
 
 // Field is a column of a table, or a value inside a json or jsonb column. JSONPath
 // holds keys, or indexes of arrays, and goes together with JSONType. JSONLenient makes a
-// value that does not fit the type empty.
+// value that does not fit the type empty. With the name of a Formula, there is nothing else.
 type Field struct {
 	Alias    string   `json:"alias,omitempty"`
 	Column   string   `json:"column,omitempty"`
@@ -143,6 +163,8 @@ type Field struct {
 	JSONType JSONType `json:"json_type,omitempty"`
 
 	JSONLenient bool `json:"json_lenient,omitempty"`
+
+	Formula string `json:"formula,omitempty"`
 }
 
 // Aggregate summarises the rows of a group.
@@ -234,6 +256,8 @@ type Filter struct {
 	Operator  Operator `json:"operator"`
 	Operands  []string `json:"operands,omitempty"`
 	Parameter string   `json:"parameter,omitempty"`
+	// Group is the same number for filters that belong together, or zero.
+	Group int `json:"group,omitempty"`
 	// Match is only for lists of values, which this server makes itself. A definition from outside cannot have it.
 	Match Match `json:"-"`
 }

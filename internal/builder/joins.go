@@ -268,10 +268,6 @@ func (b *compiler) warnings() []Warning {
 		if c.Aggregate != Count && c.Aggregate != Sum && c.Aggregate != Average {
 			continue
 		}
-		start := c.Alias
-		if start == "" {
-			start = b.definition.Source.Alias // Counting rows means those of the source.
-		}
 		if at := slices.IndexFunc(b.definition.Columns, func(c Column) bool { return c.EachElement }); at >= 0 &&
 			(c.WindowFunction == PercentOfTotal || c.WindowFunction == PercentOfPeriod) {
 			warnings = append(warnings, Warning{
@@ -280,12 +276,17 @@ func (b *compiler) warnings() []Warning {
 					b.definition.Columns[at].Column),
 			})
 		}
-		if other := b.multipliedBy(start, ""); other != "" {
-			warnings = append(warnings, Warning{
-				Part: fmt.Sprintf("columns[%d]", i),
-				Message: fmt.Sprintf("Rows of %s can count more than once, because several rows of %s can match each of them.",
-					start, other),
-			})
+		// A formula over several tables has a value for each pair of their rows, so only others can repeat it.
+		tables := b.tablesOf(c)
+		for _, start := range tables {
+			if other := b.multipliedBy(start, "", tables); other != "" {
+				warnings = append(warnings, Warning{
+					Part: fmt.Sprintf("columns[%d]", i),
+					Message: fmt.Sprintf("Rows of %s can count more than once, because several rows of %s can match each of them.",
+						start, other),
+				})
+				break
+			}
 		}
 	}
 	return warnings
@@ -319,16 +320,16 @@ func hasColumns(table *catalog.Table, names []string) bool {
 }
 
 // multipliedBy returns an alias whose rows can repeat those of start, or nothing. The
-// walk does not go back to where it came from.
-func (b *compiler) multipliedBy(start, from string) string {
+// walk does not go back to where it came from, and ends at the tables that belong together.
+func (b *compiler) multipliedBy(start, from string, together []string) string {
 	step := func(next string, columns, startColumns []string) string {
-		if next == from {
+		if next == from || slices.Contains(together, next) {
 			return ""
 		}
 		if !isUnique(b.catalog, b.relations[next].table, columns, b.relations[start].table, startColumns) {
 			return next
 		}
-		return b.multipliedBy(next, start)
+		return b.multipliedBy(next, start, together)
 	}
 	if join := b.relations[start].join; join != nil {
 		if found := step(join.LeftAlias, join.LeftColumns, join.RightColumns); found != "" {

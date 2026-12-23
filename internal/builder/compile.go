@@ -64,6 +64,7 @@ type Query struct {
 	head, tail, gaps, end string
 
 	conditions []condition
+	matchAny   bool
 	// margin is the start of the lines with conditions, which can be inside of a WITH.
 	margin     string
 	parameters map[string]bool
@@ -97,7 +98,8 @@ type compiler struct {
 	errors     Errors
 	relations  map[string]relation
 	parameters map[string]ParameterType
-	several    map[string]bool // the parameters that can have several values
+	several    map[string]bool  // the parameters that can have several values
+	formulas   map[string]*term // nil for one that is wrong
 }
 
 // expression is a field as SQL.
@@ -111,7 +113,8 @@ type expression struct {
 // Compile checks a definition and prepares its SQL. The error is of type Errors if
 // the definition is at fault.
 func Compile(c *catalog.Catalog, d Definition) (*Query, error) {
-	b := &compiler{catalog: c, definition: d, relations: map[string]relation{}, parameters: map[string]ParameterType{}, several: map[string]bool{}}
+	b := &compiler{catalog: c, definition: d, relations: map[string]relation{}, parameters: map[string]ParameterType{}, several: map[string]bool{},
+		formulas: map[string]*term{}}
 	if b.checkPaths(); len(b.errors) > 0 {
 		return nil, b.errors
 	}
@@ -124,8 +127,9 @@ func Compile(c *catalog.Catalog, d Definition) (*Query, error) {
 	for name := range b.parameters {
 		query.parameters[name] = true
 	}
+	b.checkFormulas()
 	list := b.columns(query)
-	query.conditions = b.filters()
+	query.conditions, query.matchAny = b.filters(), d.MatchAny
 	order := b.sorts(query.Columns, list.nullable)
 	if d.RowLimit < 0 || d.RowLimit > maxRowLimit {
 		b.fail("row_limit", "must be between 0 and %d", maxRowLimit)
@@ -268,19 +272,15 @@ func (q *Query) SQL() string {
 func (q *Query) write(conditions []condition, gaps string, writeOperand func(operand) string) string {
 	var sql strings.Builder
 	sql.WriteString(q.head)
-	for i, c := range conditions {
+	for i, part := range where(conditions, q.matchAny, "\n"+q.margin) {
 		if i == 0 {
 			sql.WriteString("\n" + q.margin + "WHERE ")
-		} else {
-			sql.WriteString("\n" + q.margin + "  AND ")
 		}
-		for _, part := range c.parts {
-			switch part := part.(type) {
-			case string:
-				sql.WriteString(part)
-			case operand:
-				sql.WriteString(writeOperand(part))
-			}
+		switch part := part.(type) {
+		case string:
+			sql.WriteString(part)
+		case operand:
+			sql.WriteString(writeOperand(part))
 		}
 	}
 	sql.WriteString(q.tail + gaps + q.end)
@@ -310,6 +310,10 @@ func CheckSize(d Definition) Errors {
 	b := &compiler{definition: d}
 	b.checkPaths()
 	b.tooMany("joins", len(d.Joins), maxJoins)
+	b.tooMany("formulas", len(d.Formulas), maxFormulas)
+	for i, f := range d.Formulas[:min(len(d.Formulas), maxFormulas)] {
+		b.tooMany(fmt.Sprintf("formulas[%d].operands", i), len(f.Operands), maxFormulaOperands)
+	}
 	b.tooMany("columns", len(d.Columns), maxColumns)
 	b.tooMany("filters", len(d.Filters), maxFilters)
 	b.tooMany("sorts", len(d.Sorts), maxColumns)
@@ -326,6 +330,11 @@ func (b *compiler) checkPaths() {
 			bytes += len(key)
 		}
 	}
+	for _, f := range b.definition.Formulas {
+		for _, o := range f.Operands {
+			count(o.Field)
+		}
+	}
 	for _, c := range b.definition.Columns {
 		count(c.Field)
 	}
@@ -333,7 +342,7 @@ func (b *compiler) checkPaths() {
 		count(f.Field)
 	}
 	if bytes > maxPathBytes {
-		b.fail("json_path", "must have at most %d bytes in all columns and filters together", maxPathBytes)
+		b.fail("json_path", "must have at most %d bytes in all columns, filters and formulas together", maxPathBytes)
 	}
 }
 
@@ -503,6 +512,18 @@ var arrayIndex = regexp.MustCompile(`^-?\d+$`)
 
 // field checks a field and writes it as SQL.
 func (b *compiler) field(part string, f Field) (expression, bool) {
+	if f.Formula != "" {
+		found, exists := b.formulas[f.Formula]
+		switch {
+		case !exists:
+			b.fail(part+".formula", "does not exist in the question")
+		case f.Alias != "" || f.Column != "" || len(f.JSONPath) > 0 || f.JSONType != "" || f.JSONLenient:
+			b.fail(part+".formula", "cannot be combined with a column")
+		case found != nil:
+			return found.expression, true
+		}
+		return expression{}, false
+	}
 	r, exists := b.relations[f.Alias]
 	if !exists {
 		b.fail(part+".alias", "is not a table of the question")
@@ -605,13 +626,17 @@ func (b *compiler) filters() []condition {
 	var conditions []condition
 	for i, f := range b.definition.Filters {
 		part := fmt.Sprintf("filters[%d]", i)
+		if f.Group < 0 || f.Group > maxFilters {
+			b.fail(part+".group", "must be between 0 and %d", maxFilters)
+			continue
+		}
 		e, ok := b.field(part, f.Field)
 		if !ok {
 			continue
 		}
 		if f.Match != "" {
 			if b.checkTexts(part, f) {
-				conditions = append(conditions, condition{parts: matchingSQL(e.sql, e.t, f), valueType: e.t})
+				conditions = append(conditions, condition{parts: matchingSQL(e.sql, e.t, f), valueType: e.t, group: f.Group})
 			}
 			continue
 		}
@@ -621,7 +646,7 @@ func (b *compiler) filters() []condition {
 			b.fail(part+".operator", "does not fit the type of the column")
 			continue
 		}
-		c := condition{parameter: f.Parameter, valueType: e.t}
+		c := condition{parameter: f.Parameter, valueType: e.t, group: f.Group}
 		if element, ok := e.t.elementType(); ok {
 			c.valueType = element
 		}

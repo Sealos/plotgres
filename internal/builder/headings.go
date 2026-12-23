@@ -59,7 +59,7 @@ func headings(d Definition, withPaths bool) []Heading {
 
 // plainName is what names makes the name of a column from, as column and windows give it.
 func plainName(c Column) string {
-	name := c.Column
+	name := c.Column + c.Formula
 	if len(c.JSONPath) > 0 {
 		name = c.JSONPath[len(c.JSONPath)-1]
 	}
@@ -69,7 +69,7 @@ func plainName(c Column) string {
 	case c.Aggregate == "":
 		return name
 	}
-	if whole := string(c.Aggregate); c.Column == "" {
+	if whole := string(c.Aggregate); c.Column == "" && c.Formula == "" {
 		name = whole
 	} else {
 		name = whole + "_" + name
@@ -81,12 +81,12 @@ func plainName(c Column) string {
 }
 
 func titleOf(c Column) string {
-	field := strings.TrimSpace(strings.ReplaceAll(strings.Join(append([]string{c.Column}, c.JSONPath...), " › "), "_", " "))
+	field := strings.TrimSpace(strings.ReplaceAll(strings.Join(append([]string{c.Column + c.Formula}, c.JSONPath...), " › "), "_", " "))
 	switch {
 	case c.TimeBucket != "":
 		period := string(c.TimeBucket)
 		return strings.ToUpper(period[:1]) + period[1:] + " of " + field
-	case c.Column == "":
+	case c.Column == "" && c.Formula == "":
 		return "Number of rows" + windowTitles[c.WindowFunction]
 	}
 	return aggregateTitles[c.Aggregate] + field + windowTitles[c.WindowFunction]

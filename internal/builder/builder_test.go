@@ -634,6 +634,8 @@ func TestDefinitionIsFlat(t *testing.T) {
 			f := fields.Field(i)
 			kind := f.Type
 			switch {
+			case path+f.Name == "Formulas.Operands": // It has a table of its own.
+				check(path+f.Name+".", kind.Elem(), depth)
 			case f.Anonymous || kind.Kind() == reflect.Struct && depth == 0:
 				check(path+f.Name+".", kind, depth+1)
 			case kind.Kind() == reflect.Slice && kind.Elem().Kind() == reflect.Struct && depth == 0:

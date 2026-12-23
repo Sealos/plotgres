@@ -57,7 +57,11 @@ func TestConstraintsKeepInvalidStatesOut(t *testing.T) {
 		INSERT INTO plotgres.builder_columns (question_id, position, aggregate)
 			VALUES ('00000000-0000-0000-0000-000000000006', 1, 'count');
 		INSERT INTO plotgres.builder_filters (question_id, position, source_alias, column_name, operator)
-			VALUES ('00000000-0000-0000-0000-000000000006', 1, 't', 'c', 'is_empty');`
+			VALUES ('00000000-0000-0000-0000-000000000006', 1, 't', 'c', 'is_empty');
+		INSERT INTO plotgres.builder_formulas (question_id, position, name)
+			VALUES ('00000000-0000-0000-0000-000000000006', 1, 'f');
+		INSERT INTO plotgres.builder_formula_operands (question_id, formula_position, position, number, json_lenient, empty_as_zero)
+			VALUES ('00000000-0000-0000-0000-000000000006', 1, 1, '1.50', false, false);`
 	conn, err := pool.Acquire(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -103,6 +107,15 @@ func TestConstraintsKeepInvalidStatesOut(t *testing.T) {
 		"UPDATE plotgres.builder_filters SET operator = 'like'":                                                "23514",
 		"UPDATE plotgres.builder_filters SET parameter_name = 'p'":                                             "23503",
 		"UPDATE plotgres.builder_filters SET json_path = '{}'":                                                 "23514",
+		"UPDATE plotgres.builder_columns SET formula_name = 'g'":                                              "23503",
+		"UPDATE plotgres.builder_columns SET formula_name = 'f', source_alias = 't', column_name = 'c'":        "23514",
+		"UPDATE plotgres.builder_filters SET formula_name = 'f'":                                               "23514",
+		"UPDATE plotgres.builder_filters SET group_number = 0":                                                 "23514",
+		"UPDATE plotgres.builder_formula_operands SET number = '1; SELECT'":                                    "23514",
+		"UPDATE plotgres.builder_formula_operands SET number = NULL":                                           "23514",
+		"UPDATE plotgres.builder_formula_operands SET operator = 'plus'":                                       "23514",
+		"UPDATE plotgres.builder_formula_operands SET formula_name = 'f'":                                      "23514",
+		"UPDATE plotgres.builder_formula_operands SET source_alias = 't'":                                      "23514",
 		"UPDATE plotgres.dashboard_filters SET name = '1'":                                                     "23514",
 		"UPDATE plotgres.dashboard_filters SET type = 'money'":                                                 "23514",
 		"UPDATE plotgres.dashboard_filters SET default_value = ''":                                             "23514",

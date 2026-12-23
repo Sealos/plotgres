@@ -93,7 +93,7 @@ func (b *compiler) checkElements(aggregated bool) {
 
 // isPlain says that PostgreSQL names the column of the result like that of the table.
 func isPlain(c Column) bool {
-	return c.TimeBucket == "" && c.Aggregate == "" && len(c.JSONPath) == 0 && !c.EachElement
+	return c.Formula == "" && c.TimeBucket == "" && c.Aggregate == "" && len(c.JSONPath) == 0 && !c.EachElement
 }
 
 func (b *compiler) column(part string, c Column, aggregated bool) expression {
@@ -108,7 +108,7 @@ func (b *compiler) column(part string, c Column, aggregated bool) expression {
 		b.fail(part+".each_element", "cannot be combined with a time period or a calculation")
 		return expression{}
 	}
-	if c.Alias == "" && c.Column == "" && len(c.JSONPath) == 0 && c.JSONType == "" && !c.JSONLenient && !c.EachElement {
+	if c.Alias == "" && c.Column == "" && len(c.JSONPath) == 0 && c.JSONType == "" && !c.JSONLenient && !c.EachElement && c.Formula == "" {
 		if c.Aggregate != Count {
 			b.fail(part+".column", "is required, except to count rows")
 			return expression{}

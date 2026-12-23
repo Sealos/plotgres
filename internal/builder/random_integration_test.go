@@ -213,6 +213,36 @@ func randomDefinition(r *rand.Rand, c *catalog.Catalog) (Definition, map[string]
 		}
 		return f, columnType(c, column), options
 	}
+	// Names of formulas can be those of columns.
+	for i := range r.IntN(3) {
+		formula := Formula{Name: hostile[i]}
+		for at := range 2 + r.IntN(3) {
+			operand := FormulaOperand{Number: pick(r, []string{"0.5", "-2", "0", "7"}), EmptyAsZero: r.IntN(2) == 0}
+			if at > 0 {
+				if operand.Operator = pick(r, []Arithmetic{Plus, Minus, Times, Divide}); operand.Operator == Divide && operand.Number == "0" {
+					operand.Number = "1"
+				}
+			}
+			if i > 0 && r.IntN(4) == 0 {
+				operand.Number, operand.Formula = "", hostile[i-1]
+			} else if r.IntN(3) > 0 {
+				for operand.Number != "" {
+					if f, t, _ := randomField(); t.category == catalog.CategoryNumber {
+						operand.Number, operand.Field = "", f
+					}
+				}
+			}
+			formula.Operands = append(formula.Operands, operand)
+		}
+		d.Formulas = append(d.Formulas, formula)
+	}
+	randomColumn := randomField
+	randomField = func() (Field, valueType, Options) {
+		if len(d.Formulas) > 0 && r.IntN(4) == 0 {
+			return Field{Formula: pick(r, d.Formulas).Name}, jsonTypes[JSONNumber], OptionsForJSON(JSONNumber)
+		}
+		return randomColumn()
+	}
 	aggregated, bucketed, elements := r.IntN(2) == 0, false, false
 	if aggregated && r.IntN(2) == 0 {
 		for !bucketed {
@@ -263,10 +293,11 @@ func randomDefinition(r *rand.Rand, c *catalog.Catalog) (Definition, map[string]
 	}
 
 	values := map[string]string{}
-	for range r.IntN(4) {
+	d.MatchAny = r.IntN(3) == 0
+	for range r.IntN(6) {
 		f, ct, options := randomField()
 		option := pick(r, options.Operators)
-		filter := Filter{Field: f, Operator: option.Operator}
+		filter := Filter{Field: f, Operator: option.Operator, Group: r.IntN(3)}
 		operandType := ct
 		if element, ok := ct.elementType(); ok {
 			operandType = element
