@@ -56,6 +56,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/openid` | Signing in through Google, Microsoft and other providers with OpenID Connect |
 | `internal/delivery` | Messages to people: the table, retries and the list. Independent of email |
 | `internal/email` | Sends messages with SMTP, shows its settings and tests them |
+| `internal/slack` | Sends messages to channels of Slack, and stores, shows and tests its settings |
 | `internal/config` | Environment variables and their validation |
 | `internal/access` | The access level of a user on a connection. Every handler that touches one asks it |
 | `internal/connections` | Stored connections, their tests and grants |
@@ -75,6 +76,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/query` | Runs SQL on data servers: pools, limits, streaming, cancellation and the check of the role |
 | `internal/testdb` | A database for each integration test |
 | `internal/testsmtp` | An SMTP server for tests, which can also misbehave |
+| `internal/testslack` | The same for Slack. No test may reach the real one |
 | `e2e` | End-to-end tests and the sample database |
 | `charts/plotgres` | Helm chart |
 | `terraform` | Terraform module that installs the chart, its examples and tests |
@@ -135,7 +137,7 @@ server.Route{
 - A request that was cut off is logged as `request aborted`, without a status.
 - PostgreSQL can use one plan of a prepared statement for all values of its parameters. That plan has no use for a partial index, and is slow for values that are rare. Write a constant, such as a status, into the SQL. `TestListsFindWhatIsRareWithAnIndex` checks the lists.
 - Record what administrators would want to know later with `audit.Record`, in the transaction of the change. A new action needs a kind in `internal/audit/audit.go` and words in `web/src/activity/audit.ts`. Never give it the value of something that can be a secret.
-- To tell someone something, add a kind to `internal/delivery` and a composer that writes the message when it is sent, then call `Outbox.Add` in the transaction of the change and `Outbox.Wake` after it. Never store what the message says. Another way to send is a `delivery.Channel`, given to `delivery.New` in `modules.go`.
+- To tell someone something, add a kind to `internal/delivery` and a composer that writes the message when it is sent, then call `Outbox.Add` in the transaction of the change and `Outbox.Wake` after it. Never store what the message says: if it is about more than the user, name that in `Request.SubjectID`, which the composer gets. `Outbox.Accepts` tells whether a `Destination`, an address or a channel of Slack, may be used now. Ask it before the transaction. When a message to Slack fails for good, `Request.UserID` is who gets an email about it. Another way to send is a `delivery.Channel`, given to `delivery.New` in `modules.go`.
 - A table that only grows needs a `retention.Rule`, see `cmd/plotgres/modules.go`.
 - Logs contain the route pattern, not the path, because paths can contain secrets such as share tokens. Do not log query strings, bodies, credentials, SQL or values. `TestSecretsStayOutOfLogsAndEvents` sends a marker through the main flows and looks for it: add new flows there.
 

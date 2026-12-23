@@ -62,6 +62,12 @@ smtp:
   passwordSecret:
     name: keys
     key: smtp
+slack:
+  botTokenSecret:
+    name: keys
+    key: slack
+  defaultChannel: "#alerts"
+  channels: ["#sales", C0123456789]
 extraEnv:
   - name: GOMEMLIMIT
     value: 200MiB

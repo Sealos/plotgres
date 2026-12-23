@@ -90,7 +90,18 @@ export interface EmailSettings {
   allowed_domains: readonly string[];
 }
 
-/** A message to a person, which can still be waiting. */
+/** Where messages to Slack go. The token or the address of the webhook is never here. */
+export interface SlackSettings {
+  /** An administrator can only change what was set in the app. */
+  source: "environment" | "app";
+  method: "webhook" | "bot_token";
+  /** Empty for a webhook, whose channel only Slack knows. */
+  default_channel: string;
+  /** Includes the default one. */
+  channels: readonly string[];
+}
+
+/** A message to a person or a channel, which can still be waiting. */
 export interface Delivery {
   id: string;
   channel: string;

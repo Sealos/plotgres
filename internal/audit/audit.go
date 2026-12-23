@@ -56,6 +56,10 @@ const (
 	ConnectionChanged Action = "connection_changed"
 	ConnectionDeleted Action = "connection_deleted"
 
+	SlackConnected    Action = "slack_connected"
+	SlackChanged      Action = "slack_changed"
+	SlackDisconnected Action = "slack_disconnected"
+
 	ResultExported Action = "result_exported"
 
 	QuestionDeleted  Action = "question_deleted"
@@ -70,6 +74,7 @@ var kinds = map[string][]Action{
 	"access":     {AccessGranted, AccessRemoved},
 	"schedule":   {ScheduleCreated, ScheduleChanged, ScheduleDeleted, ScheduleReassigned, SchedulePaused, ScheduleResumed},
 	"connection": {ConnectionCreated, ConnectionChanged, ConnectionDeleted},
+	"slack":      {SlackConnected, SlackChanged, SlackDisconnected},
 	"export":     {ResultExported},
 	"deletion":   {ConnectionDeleted, QuestionDeleted, DashboardDeleted, ScheduleDeleted},
 }

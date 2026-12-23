@@ -82,7 +82,37 @@ What the schema cannot check, or could only report by printing a secret value.
 {{- end }}
 {{- end }}
 
-{{- range $path, $file := dict "encryptionKey.file" .Values.encryptionKey.file "previousEncryptionKeys.file" .Values.previousEncryptionKeys.file "smtp.passwordFile" $smtp.passwordFile }}
+{{- $slack := include "plotgres.slack" . | fromYaml }}
+{{- with $slack }}
+{{- $webhooks := compact (list .webhookUrl .webhookUrlSecret.name .webhookUrlFile) | len }}
+{{- $tokens := compact (list .botToken .botTokenSecret.name .botTokenFile) | len }}
+{{- if gt $webhooks 1 }}
+{{- fail "\n\nSet only one of slack.webhookUrl, slack.webhookUrlSecret.name and slack.webhookUrlFile." }}
+{{- end }}
+{{- if gt $tokens 1 }}
+{{- fail "\n\nSet only one of slack.botToken, slack.botTokenSecret.name and slack.botTokenFile." }}
+{{- end }}
+{{- if and $webhooks $tokens }}
+{{- fail "\n\nSet either a webhook or a bot token below slack, not both." }}
+{{- end }}
+{{- if and .webhookUrl (not (regexMatch "^https://hooks\\.slack\\.com/services/[A-Za-z0-9]+/[A-Za-z0-9]+/[A-Za-z0-9]+$" (include "plotgres.secretValue" .webhookUrl))) }}
+{{- fail "\n\nslack.webhookUrl must be the address of an incoming webhook, which starts with https://hooks.slack.com/services/" }}
+{{- end }}
+{{- if and .botToken (not (regexMatch "^xoxb-[A-Za-z0-9-]+$" (include "plotgres.secretValue" .botToken))) }}
+{{- fail "\n\nslack.botToken must be the bot token of a Slack app, which starts with xoxb-" }}
+{{- end }}
+{{- if and $tokens (not .defaultChannel) }}
+{{- fail "\n\nA bot token for Slack also needs slack.defaultChannel, such as \"#alerts\"." }}
+{{- end }}
+{{- if and (or .defaultChannel .channels) (not $tokens) }}
+{{- fail "\n\nslack.defaultChannel and slack.channels only work with a bot token. A webhook has one channel, which was chosen in Slack." }}
+{{- end }}
+{{- if and (or $webhooks $tokens) (not $.Values.settings.publicUrl) }}
+{{- fail "\n\nslack also needs settings.publicUrl, because the links in the messages start with it." }}
+{{- end }}
+{{- end }}
+
+{{- range $path, $file := dict "encryptionKey.file" .Values.encryptionKey.file "previousEncryptionKeys.file" .Values.previousEncryptionKeys.file "smtp.passwordFile" $smtp.passwordFile "slack.webhookUrlFile" $slack.webhookUrlFile "slack.botTokenFile" $slack.botTokenFile }}
 {{- /* A key can begin with a slash too, but always ends with an equals sign. */}}
 {{- if and $file (not (regexMatch "^/[^=,\\s]+$" $file)) }}
 {{- fail (printf "\n\n%s must be the absolute path of a file in the container, without = , or spaces, and not the key itself." $path) }}
@@ -135,6 +165,8 @@ What the schema cannot check, or could only report by printing a secret value.
   "signIn.google.existingSecret" (list ($signIn.google | default dict).existingSecret "PLOTGRES_GOOGLE_CLIENT_SECRET")
   "signIn.microsoft.existingSecret" (list ($signIn.microsoft | default dict).existingSecret "PLOTGRES_MICROSOFT_CLIENT_SECRET")
   "smtp.passwordSecret" (list $smtp.passwordSecret "PLOTGRES_SMTP_PASSWORD")
+  "slack.webhookUrlSecret" (list $slack.webhookUrlSecret "PLOTGRES_SLACK_WEBHOOK_URL")
+  "slack.botTokenSecret" (list $slack.botTokenSecret "PLOTGRES_SLACK_BOT_TOKEN")
 }}
 {{- $secret := index $given 0 | default dict }}
 {{- if and (not $secret.name) $secret.key (ne $secret.key (index $given 1)) }}

@@ -21,6 +21,7 @@ import (
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/server"
+	"github.com/Sealos/plotgres/internal/testslack"
 	"github.com/Sealos/plotgres/internal/testsmtp"
 )
 
@@ -614,8 +615,23 @@ func TestSecretsStayOutOfLogsAndEvents(t *testing.T) {
 		secrets = append(secrets, rest[:43])
 	}
 	settings := send(a.admin, "GET", "/api/email", nil).want(http.StatusOK).body
+	workspace := new(testslack.Server).Start(t)
+	a.useSlack(workspace)
+	send(a.admin, "PUT", "/api/slack", object{"method": "webhook", "secret": "https://zebra.example.com/"}).want(http.StatusUnprocessableEntity)
+	for _, connect := range []object{
+		{"method": "webhook", "secret": "https://hooks.slack.com/services/T/B/zebra"},
+		{"method": "bot_token", "secret": "xoxb-zebra", "default_channel": "alerts"},
+	} {
+		settings += send(a.admin, "PUT", "/api/slack", connect).want(http.StatusOK).body
+		workspace.Say(nil)
+		send(a.admin, "POST", "/api/slack/test", object{}).want(http.StatusNoContent)
+		workspace.Say(&testslack.Answer{Status: http.StatusNotFound, Body: "T/B/zebra"})
+		send(a.admin, "POST", "/api/slack/test", object{}).want(http.StatusUnprocessableEntity)
+	}
+	workspace.Say(nil)
+	settings += send(a.admin, "GET", "/api/slack", nil).want(http.StatusOK).body
 	list := send(a.admin, "GET", "/api/deliveries", nil).want(http.StatusOK).body
-	for _, secret := range append(secrets[len(secrets)-2:], "zebra-smtp") {
+	for _, secret := range append(secrets[len(secrets)-2:], "zebra-smtp", "/B/zebra", "xoxb") {
 		if strings.Contains(settings+list, secret) {
 			t.Errorf("a secret is in %s %s", settings, list)
 		}

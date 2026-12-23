@@ -16,11 +16,19 @@ New users and people who forgot their password need a link. Alerts and reports w
 - **A request for such a link is answered before Plotgres looks for the account.** The work waits in memory, with a limit. If the server stops in that moment, the person has to ask again.
 - **Email uses SMTP and the standard library**, with STARTTLS or TLS. Plotgres stops if the server does not offer what is configured. The settings are environment variables only, so nobody who takes over an administrator can send the email, with its links, through a server of their own.
 
+- **Slack is a second channel of the same table**, through an incoming webhook or `chat.postMessage` with a bot token. Slack says how long to wait when there were too many messages. This holds for the workspace, so every message to Slack then waits, on all instances. Errors that need someone to act, such as a revoked token or an archived channel, are final, and all that Plotgres does not know are too.
+- **Text for Slack is plain text blocks**, in which Slack formats and links nothing, and `&`, `<` and `>` are escaped as well. Only the link of a message is written in the markup of Slack.
+- **An administrator can connect Slack in the app**, unlike the SMTP server. No link that opens an account goes to Slack, so whoever takes over an administrator gains only what they could read anyway. The settings of the environment win.
+- **The owner of a message to Slack learns by email that it failed for good**, at most once a day for each channel. Nobody in the channel could tell them.
+- A message names what it is about in `subject_id`, without a foreign key, because each kind has a table of its own. The composer finds out whether it still exists.
+
 ## Alternatives
 
 - **Store the text, encrypted with the key for passwords.** A backup alone would reveal nothing. But the link would still exist in two places for as long as the server of the recipient is away, and the key would open it.
 - **Send within the request.** Needs no table. But a slow server blocks the administrator, a failure is lost, and the time of the answer tells whether there is an account.
 - **`LISTEN` and `NOTIFY`.** Not needed: the instance that adds a message wakes itself, and looks for others every 30 seconds. [ADR 10](0010-operations.md) has more reasons.
+- **A library for Slack.** It is one request with a small JSON object.
+- **Buttons in Slack for the link.** Slack sends every press to the app, which would need a public address for that.
 - **The interfaces of email providers.** Each one is different, and all of them have SMTP.
 
 ## Consequences
@@ -28,4 +36,4 @@ New users and people who forgot their password need a link. Alerts and reports w
 - Whoever reads the table sees who was invited and who forgot a password, but gets no link.
 - If a mail server takes a message but its answer gets lost, the person gets two messages, and only the link in the newer one works.
 - A password that an administrator resets by email is gone at once, also if the message cannot be sent. The page of the user says so, and the administrator can hand over a link instead.
-- A new kind of message with other content, such as an alert, needs a column that refers to it.
+- Whoever deletes what a message is about need not look for messages: the composer cancels them.

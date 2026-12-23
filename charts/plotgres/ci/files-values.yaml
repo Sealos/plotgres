@@ -26,6 +26,9 @@ smtp:
   from: plotgres@example.com
   username: plotgres
   passwordFile: /run/secrets/plotgres/smtp
+slack:
+  botTokenFile: /run/secrets/plotgres/slack
+  defaultChannel: "#alerts"
 extraVolumes:
   - name: keys
     secret: { secretName: keys }

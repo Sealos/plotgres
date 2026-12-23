@@ -36,12 +36,16 @@ openssl rand -base64 32
 
 **Make a backup of the key, and keep it apart from the backups of the database.** Someone who has both can read the passwords. Someone who has only one cannot.
 
-- If you lose the key, you have to enter the password of every connection again. Everything else survives.
+- The key also protects what [connects Slack](configuration.md#slack), if an administrator entered that in Plotgres.
+- If you lose the key, you have to enter the password of every connection again, and connect Slack again. Everything else survives.
 - Do not commit the key to a Git repository, also not to a private one.
-- To replace the key, set the new one, and move the old one to `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS`, which you have to [add as a setting](configuration.md#add-or-change-a-setting). A stored password gets the new key when its connection is saved again. Keep the old key until you saved every connection. This command, in the database of Plotgres, shows which connections share a key. When it gives one row, no password needs the old key any more:
+- To replace the key, set the new one, and move the old one to `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS`, which you have to [add as a setting](configuration.md#add-or-change-a-setting). A stored password gets the new key when its connection is saved again. Keep the old key until you saved every connection, and the settings for Slack if they were entered in Plotgres. If environment variables set up Slack since then, the earlier settings are still stored: `DELETE FROM plotgres.slack_channels; DELETE FROM plotgres.slack_workspace;` removes them. This command, in the database of Plotgres, shows which connections share a key. When it gives one row, no password needs the old key any more:
 
   ```sql
-  SELECT key_id, string_agg(name, ', ') AS connections FROM plotgres.connections WHERE key_id IS NOT NULL GROUP BY key_id;
+  SELECT key_id, string_agg(name, ', ') AS connections FROM (
+    SELECT key_id, name FROM plotgres.connections WHERE key_id IS NOT NULL
+    UNION ALL SELECT key_id, '(Slack)' FROM plotgres.slack_workspace
+  ) AS encrypted GROUP BY key_id;
   ```
 
 [ADR 6](adr/0006-credential-encryption.md) describes the encryption.
@@ -293,7 +297,7 @@ Plotgres records each query: who ran it, when, the SQL and the outcome, but not 
 
 The values of the filters of a dashboard are in the address of the page. Plotgres does not log addresses with their values, but browsers keep them, and your reverse proxy probably logs them. See [Daily use](daily-use.md#filters-of-a-dashboard).
 
-The audit log, also under **Activity**, says who signed in or failed to, who asked for a new password, who changed users, connections, access and schedules, and who started an export or deleted something, with the time and the address. Of a changed connection it names the fields that changed, with the old and the new value only for the default access and for allowing a user that can control the server. It never has a password. An administrator of PostgreSQL can change it, so copy it elsewhere if you need proof against them.
+The audit log, also under **Activity**, says who signed in or failed to, who asked for a new password, who changed users, connections, access, schedules and the settings for Slack, and who started an export or deleted something, with the time and the address. Of a changed connection it names the fields that changed, with the old and the new value only for the default access and for allowing a user that can control the server. It never has a password. An administrator of PostgreSQL can change it, so copy it elsewhere if you need proof against them.
 
 These are not in the audit log: a new or changed question or dashboard, and a query that someone cancelled. The history shows that a query was cancelled, and the server log says by whom.
 
@@ -308,6 +312,7 @@ Old entries of both are deleted. [How long they are kept](configuration.md#histo
 - **The first administrator** needs a one-time token from the log.
 - **Requests from other sites** are refused, and the browser may load only files that come from Plotgres itself.
 - **HTTPS** stays on. If [`PLOTGRES_PUBLIC_URL`](configuration.md#the-public-address) starts with `https://`, browsers are told to open this host only with HTTPS for a year.
+- **Messages to Slack** go only to Slack's own hosts, over TLS with a checked certificate and without following redirects. Values in them cannot mention anyone or make links. Whoever is in the channel can read them, also without an account in Plotgres.
 - **The container** runs as an unprivileged user, has no shell, and works with a read-only file system.
 
 ## Update from version 0.1.0

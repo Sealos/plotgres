@@ -188,7 +188,7 @@ func TestRecipientsOfOtherDomains(t *testing.T) {
 	for address, want := range map[string]bool{
 		"a@example.com": true, "a@EXAMPLE.com": true, "a@sub.example.com": false, "a@example.com.evil.test": false, "a@evilexample.com": false, "": false,
 	} {
-		if sender.Accepts(address) != want {
+		if sender.accepts(address) != want {
 			t.Errorf("Accepts(%q) = %v", address, !want)
 		}
 	}
@@ -237,6 +237,12 @@ func TestMessage(t *testing.T) {
 	if _, err := header.Date(); err != nil || !strings.HasSuffix(header.Get("Message-ID"), "@example.com>") {
 		t.Errorf("header = %v, %v", header, err)
 	}
+	withFields := message
+	withFields.Fields = []delivery.Field{{Name: "Value", Value: "<b>12</b>"}, {Name: "Condition", Value: "above 10"}}
+	if _, text, html := read(t, write(mail.Address{Address: "plotgres@example.com"}, recipient, withFields, time.Now())); !strings.Contains(text, "Some text.\r\n\r\nValue: <b>12</b>\r\nCondition: above 10\r\n\r\nOpen it") ||
+		!strings.Contains(html, "&lt;b&gt;12&lt;/b&gt;</td>") {
+		t.Errorf("with fields: %s\n%s", text, html)
+	}
 	want := "Hello Bo,\r\n\r\nSome text.\r\n\r\nOpen it:\r\nhttps://plotgres.example.com/x#token\r\n\r\nA note.\r\n"
 	if text != want {
 		t.Errorf("text = %q", text)
@@ -251,7 +257,7 @@ func TestAMessageCannotBeInjected(t *testing.T) {
 	t.Parallel()
 	const hostile = "a\r\nBcc: evil@example.org\r\n\r\n<script>alert(1)</script>\" onclick=\"x\r\n.\r\nMAIL FROM:<x>"
 	content := write(mail.Address{Name: hostile, Address: "plotgres@example.com"}, recipient, delivery.Message{
-		Title: hostile, Paragraphs: []string{hostile}, Link: &delivery.Link{Label: hostile, URL: hostile}, Note: hostile,
+		Title: hostile, Paragraphs: []string{hostile}, Fields: []delivery.Field{{Name: hostile, Value: hostile}}, Link: &delivery.Link{Label: hostile, URL: hostile}, Note: hostile,
 	}, time.Now())
 	header, text, html := read(t, content)
 	if len(header) != 8 || header.Get("Bcc") != "" {

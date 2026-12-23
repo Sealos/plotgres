@@ -10,7 +10,7 @@ This document defines Plotgres vocabulary, metadata schema and permission rules.
 | **Password link** | A secret URL with which a user chooses a password. It works once and expires. An administrator hands it over, or Plotgres sends it. |
 | **Provider** | A service outside of Plotgres that confirms who someone is, such as Google. |
 | **Identity** | What a provider calls a user: its issuer and a subject. With it, the user signs in without a password. |
-| **Delivery** | A message to a person, which is sent in the background. Email is the only channel so far. |
+| **Delivery** | A message to a person or to a channel of Slack, which is sent in the background. It has an **owner**: the person who gets it, or whose work it reports. |
 | **Connection** | A PostgreSQL database Plotgres can query, with its credentials and limits. |
 | **Access level** | What a user may do with a connection: `none`, `view`, `explore` or `sql`. Each level includes the previous ones. |
 | **Grant** | An access level given to one user on one connection. Overrides the connection's default level. |
@@ -63,7 +63,10 @@ All tables live in the `plotgres` schema of the metadata database. Primary keys 
 | `sessions` | token_hash, user_id, expires_at, last_seen_at |
 | `password_links` | user_id (one link each), token_hash, expires_at |
 | `password_reset_links` | the same, for links that someone asked for at the sign-in. A user can have several |
-| `deliveries` | channel, kind, user_id, recipient, status, attempts, sending, next_attempt_at, expires_at, finished_at, error |
+| `delivery_pauses` | channel, until |
+| `slack_workspace` | method, ciphertext, key_id, updated_at. At most one row |
+| `slack_channels` | channel, position, is_default |
+| `deliveries` | channel, kind, user_id, subject_id, recipient, status, attempts, sending, next_attempt_at, expires_at, finished_at, error |
 | `user_identities` | user_id, issuer, subject (unique together), domain, last_used_at. One for each user and issuer |
 | `connections` | name, host, port, database, username, password_ciphertext, key_id, tls_mode, ca_certificate, max_connections, statement_timeout_seconds, row_limit, byte_limit_megabytes, time_zone, default_access, expose_user_identity, allow_server_programs, forbid_stored_results, source_version |
 | `connection_grants` | connection_id, user_id, access |

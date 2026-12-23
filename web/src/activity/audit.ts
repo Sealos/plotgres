@@ -9,6 +9,7 @@ export const eventKinds = [
   { value: "access", label: "Access" },
   { value: "schedule", label: "Schedules" },
   { value: "connection", label: "Connections" },
+  { value: "slack", label: "Slack" },
   { value: "export", label: "Exports" },
   { value: "deletion", label: "Deletions" },
 ];
@@ -44,6 +45,9 @@ const sentences: Record<string, (target: string | undefined, connection: string 
   connection_created: (target) => `Added the connection ${target ?? ""}`,
   connection_changed: (target) => `Changed the connection ${target ?? ""}`,
   connection_deleted: (target) => `Deleted the connection ${target ?? ""}`,
+  slack_connected: () => "Connected Slack",
+  slack_changed: () => "Changed the settings for Slack",
+  slack_disconnected: () => "Disconnected Slack",
   result_exported: (target, connection) =>
     connection === undefined ? `Started an export of a query on ${target ?? ""}` : `Started an export of ${target ?? ""} from ${connection}`,
   question_deleted: (target, connection) => `Deleted the question ${target ?? ""} on ${connection ?? ""}`,
@@ -73,6 +77,10 @@ const fieldNames: Record<string, string> = {
   expose_user_identity: "Telling the database who runs a query",
   forbid_stored_results: "Not storing results",
   allow_server_programs: "Allowing a user that can control the database server",
+  slack_method: "Connected with",
+  slack_default_channel: "Default channel",
+  slack_channels: "Channels that may be used",
+  slack_secret: "Token or address of the webhook",
 };
 
 const nameOfField = (field: string) => {
@@ -81,8 +89,11 @@ const nameOfField = (field: string) => {
 };
 
 function nameOfValue(field: string, value: string): string {
-  if (field === "owner") {
+  if (["owner", "slack_default_channel", "slack_channels"].includes(field)) {
     return value; // A name, whatever it is.
+  }
+  if (field === "slack_method") {
+    return value === "webhook" ? "a webhook" : "a bot token";
   }
   if (["active", "connect_by_email", "allow_server_programs"].includes(field)) {
     return value === "true" ? "yes" : "no";

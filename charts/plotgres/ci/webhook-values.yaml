@@ -1,0 +1,9 @@
+# Slack through a webhook, which excludes the bot token of the other files.
+database:
+  url: postgres://plotgres:made-up@postgres:5432/plotgres?sslmode=disable
+encryptionKey:
+  value: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+settings:
+  publicUrl: https://plotgres.example.com
+slack:
+  webhookUrl: https://hooks.slack.com/services/T000/B000/madeup
