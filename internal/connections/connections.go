@@ -604,6 +604,8 @@ func changesOf(before, after record, password *string) []audit.Change {
 			changes = append(changes, audit.Changed(field, string(before.DefaultAccess), string(after.DefaultAccess)))
 		case field == "forbid_public_links":
 			changes = append(changes, audit.Changed(field, strconv.FormatBool(before.ForbidPublicLinks), strconv.FormatBool(after.ForbidPublicLinks)))
+		case field == "forbid_value_suggestions":
+			changes = append(changes, audit.Changed(field, strconv.FormatBool(before.ForbidValueSuggestions), strconv.FormatBool(after.ForbidValueSuggestions)))
 		case field == "allow_server_programs":
 			changes = append(changes, audit.Changed(field, strconv.FormatBool(before.AllowServerPrograms), strconv.FormatBool(after.AllowServerPrograms)))
 		default:
