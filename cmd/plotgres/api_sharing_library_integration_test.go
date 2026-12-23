@@ -43,6 +43,16 @@ func TestPublicLinksFollowTheLibrary(t *testing.T) {
 		t.Errorf("a link that works is stopped by %v, and %v links are counted, for a viewer %v", stopped(), usage(s.editor), usage(viewer))
 	}
 	s.admin.send("POST", "/api/library/move", moveTo(library.Personal, ref("dashboard", s.dashboardID))).want(http.StatusNoContent)
+	var kept []object
+	for _, c := range cardsOf(s.dashboard) {
+		kept = append(kept, keep(c))
+	}
+	// Nobody without an account sees what changes there, so it is no change of something public.
+	s.admin.send("PUT", path, object{"name": "Sales", "version": 1, "cards": kept}).want(http.StatusOK)
+	s.admin.send("PUT", "/api/questions/"+s.hiddenQuestion, questionOn(s.people, "SELECT 'salary' AS zebra", "name", "Zebra salaries", "version", 1)).want(http.StatusOK)
+	if n := scan[int](t, s.metadata, "SELECT count(*) FROM plotgres.audit_events WHERE action = 'public_dashboard_changed'"); n != 0 {
+		t.Errorf("%d changes of a public dashboard are recorded", n)
+	}
 	if stopped() != "private" || usage(s.admin) != 0.0 {
 		t.Errorf("a link to a private dashboard is stopped by %v, and %v links are counted", stopped(), usage(s.admin))
 	}

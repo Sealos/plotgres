@@ -10,7 +10,6 @@ import (
 
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/audit"
-	"github.com/Sealos/plotgres/internal/dashboards"
 	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/email"
 	"github.com/Sealos/plotgres/internal/server"
@@ -91,7 +90,7 @@ func (s *Service) trial(w http.ResponseWriter, r *http.Request, sends bool,
 		defer leave()
 		what := content{dashboardID: id, files: in.IncludeFiles, timeZone: in.Schedule.TimeZone}
 		err = store.InSnapshot(r.Context(), s.db, func(tx pgx.Tx) error {
-			dashboard, err := dashboards.Show(r.Context(), tx, server.CurrentUser(r.Context()), id)
+			dashboard, err := show(r.Context(), tx, id)
 			if err != nil {
 				return err // Before the rest, so that nobody learns anything about a hidden one.
 			}

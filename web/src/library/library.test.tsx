@@ -133,6 +133,7 @@ describe("folders", () => {
     const dialog = await screen.findByRole("alertdialog", { name: "Delete the folder Italy?" });
     expect(within(dialog).getByRole<HTMLInputElement>("radio", { name: "Move everything in it to Sales" }).checked).toBe(true);
     fireEvent.click(within(dialog).getByRole("radio", { name: /into the archive/ }));
+    expect(dialog.textContent).toContain("Its public links stop at once");
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete folder" }));
     await waitFor(() => { expect(requests).toEqual([{ method: "DELETE", path: `/api/folders/${italy}?contents=archive`, body: undefined }]); });
     await waitFor(() => { expect(router.state.location.search).toBe(`?folder=${sales}`); });

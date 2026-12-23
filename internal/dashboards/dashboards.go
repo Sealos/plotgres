@@ -298,10 +298,12 @@ func (s *Service) save(w http.ResponseWriter, r *http.Request, status int, event
 	server.WriteJSON(w, status, saved)
 }
 
-// isPublic reports whether a dashboard has a public link. Its changes are then in the audit log,
-// because people without an account see them.
+// isPublic reports whether a dashboard has a public link, and is neither private nor in the
+// archive. Its changes are then in the audit log, because people without an account see them.
 func isPublic(ctx context.Context, tx pgx.Tx, id string) (public bool, err error) {
-	if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT FROM plotgres.share_links WHERE dashboard_id = $1)", id).Scan(&public); err != nil {
+	if err := tx.QueryRow(ctx, `
+		SELECT EXISTS (SELECT FROM plotgres.share_links l JOIN plotgres.dashboards d ON d.id = l.dashboard_id
+		WHERE d.id = $1 AND d.folder_id IS NOT NULL AND d.archived_at IS NULL)`, id).Scan(&public); err != nil {
 		return false, fmt.Errorf("find the public links of a dashboard: %w", err)
 	}
 	return public, nil

@@ -3,6 +3,7 @@ import { useState } from "react";
 import { describeError, toFormErrors } from "../api/failures";
 import { toApiError } from "../api/failures";
 import type { Folder } from "../api/types";
+import { ArchiveNote } from "../app/ArchiveNote";
 import { deepest, folderOptions, isWithin, nameOfFolder, pathTo, topFolder } from "../app/folders";
 import { useFolders, useKnownTags } from "../app/library";
 import { useReloadLibrary } from "../app/moving";
@@ -137,6 +138,7 @@ function DeleteFolder({ folder, open, onClose, onLeave }: Omit<FolderDialogsProp
           <span>Delete the folders in it too, and put all questions and dashboards into the archive</span>
         </label>
       </fieldset>
+      {contents === "archive" && <ArchiveNote hasQuestion hasDashboard />}
       <p>The folder can have questions that you may not see or change. They move to {nameOfFolder(folders, parent)} in any case.</p>
     </ConfirmDialog>
   );

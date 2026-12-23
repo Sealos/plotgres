@@ -193,7 +193,7 @@ func (s *Service) listForDashboard(r *http.Request) (any, error) {
 		return nil, err
 	}
 	err = store.InSnapshot(ctx, s.db, func(tx pgx.Tx) error {
-		dashboard, err := dashboards.Show(ctx, tx, user, id)
+		dashboard, err := show(ctx, tx, id)
 		if err != nil {
 			return err
 		}
@@ -300,7 +300,7 @@ func see(ctx context.Context, tx pgx.Tx, id string) (dashboards.Shown, error) {
 	if _, err := tx.Exec(ctx, "SELECT FROM plotgres.dashboards WHERE id = $1 FOR SHARE", id); err != nil {
 		return dashboards.Shown{}, fmt.Errorf("lock a dashboard: %w", err)
 	}
-	return dashboards.Show(ctx, tx, server.CurrentUser(ctx), id)
+	return show(ctx, tx, id)
 }
 
 func (s *Service) create(r *http.Request, in *input) (any, error) {
@@ -401,7 +401,7 @@ func (s *Service) get(r *http.Request) (any, error) {
 			b, err = s.describeOne(r.Context(), tx, found, nil)
 			return err
 		}
-		dashboard, err := dashboards.Show(r.Context(), tx, server.CurrentUser(r.Context()), found.dashboardID)
+		dashboard, err := show(r.Context(), tx, found.dashboardID)
 		if err != nil {
 			return err
 		}
@@ -452,7 +452,7 @@ func (s *Service) change(r *http.Request, event string, ownerOnly bool, f func(c
 func (s *Service) update(r *http.Request, in *input) (any, error) {
 	var b body
 	err := s.change(r, "report changed", true, func(ctx context.Context, tx pgx.Tx, before *report) error {
-		dashboard, err := dashboards.Show(ctx, tx, server.CurrentUser(ctx), before.dashboardID)
+		dashboard, err := show(ctx, tx, before.dashboardID)
 		if err != nil {
 			return err
 		}
@@ -622,7 +622,7 @@ func (s *Service) addDetails(ctx context.Context, tx pgx.Tx, of *report, all []*
 	var dashboard dashboards.Shown // Without its cards, nothing has a title.
 	if of.showsDashboard(server.CurrentUser(ctx)) {
 		var err error
-		if dashboard, err = dashboards.Show(ctx, tx, server.CurrentUser(ctx), of.dashboardID); err != nil {
+		if dashboard, err = show(ctx, tx, of.dashboardID); err != nil {
 			return err
 		}
 	}

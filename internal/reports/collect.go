@@ -65,6 +65,19 @@ const (
 	whyLate      = "The other cards took too long."
 )
 
+// show returns a dashboard as the current user may send it. That is as they see it, except for questions that
+// are private to someone else: an administrator can open them, but not send them.
+func show(ctx context.Context, tx pgx.Tx, id string) (dashboards.Shown, error) {
+	user := server.CurrentUser(ctx)
+	dashboard, err := dashboards.Show(ctx, tx, user, id)
+	for i, c := range dashboard.Cards {
+		if c.Question != nil && !library.MaySend(user.ID, c.Question.FolderID, c.Question.Owner.ID) {
+			dashboard.Cards[i] = dashboards.ShownCard{ID: c.ID, Hidden: true}
+		}
+	}
+	return dashboard, err
+}
+
 // content is what to send.
 type content struct {
 	dashboardID string
@@ -140,7 +153,7 @@ func (v viewer) maySee(o origin, rule rules) bool {
 		return true
 	}
 	q, exists := v.questions[o.questionID]
-	return exists && q.MaySee(v.user, v.levels.Of(q.Connection.ID)) &&
+	return exists && q.MaySee(v.user, v.levels.Of(q.Connection.ID)) && library.MaySend(v.user.ID, q.FolderID, q.Owner.ID) &&
 		v.levels.Of(o.connectionID).Allows(access.View) && (o.onlyName || rule.refusal() == "")
 }
 
@@ -307,7 +320,7 @@ func (s *Service) collect(r *http.Request, scheduled bool, what content, most ti
 		begin     head
 	)
 	err := store.InSnapshot(ctx, s.db, func(tx pgx.Tx) (err error) {
-		if dashboard, err = dashboards.Show(ctx, tx, server.CurrentUser(ctx), what.dashboardID); errors.Is(err, access.ErrNotFound) {
+		if dashboard, err = show(ctx, tx, what.dashboardID); errors.Is(err, access.ErrNotFound) {
 			return &jobs.Failure{Message: "The dashboard is private to someone else now, or was deleted.", Final: true}
 		} else if err != nil {
 			return err

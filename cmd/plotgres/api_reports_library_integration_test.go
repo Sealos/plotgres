@@ -135,6 +135,25 @@ func TestReportsOfAPrivateDashboard(t *testing.T) {
 	a.awaitMail(mail, "bo Mine", "bo Mine", "bo Mine", "bo Theirs", "bo Admins")
 }
 
+// An administrator can take a private dashboard without its private question, and may still not send that.
+func TestAReportHasNoQuestionThatIsPrivateToOthers(t *testing.T) {
+	t.Parallel()
+	mail := (&testsmtp.Server{}).Start(t)
+	a := newAPI(t, withMail(mail))
+	connection := a.connection()
+	owner := a.sql(connection, "Owner")
+	question := owner.questionIn(library.Personal, connection)
+	dashboard := owner.dashboardIn(library.Personal, cardFor(question), at0(cardFor(a.question(connection, "SELECT 2 AS left_over")), 4))
+	a.admin.send("POST", "/api/library/transfer", object{"items": []object{ref("dashboard", dashboard)}, "owner_id": a.admin.id}).want(http.StatusNoContent)
+	id := a.admin.report(dashboard, weekly())
+	if run := a.deliver(id); run["problem"] != nil || run["missing"] != 1.0 {
+		t.Errorf("the run is %v", run)
+	}
+	a.post()
+	a.awaitMail(mail, "bo Weekly numbers")
+	wantTexts(t, "the email", readable(t, mail.Messages()[0]), []string{"left_over", "A card that cannot be shown"}, []string{"n: 1"})
+}
+
 // A question in the archive is missing in a report, and what waited with its rows is not sent.
 func TestAQuestionLeavesAReport(t *testing.T) {
 	t.Parallel()

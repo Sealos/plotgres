@@ -596,7 +596,7 @@ func recordPublicChange(ctx context.Context, tx pgx.Tx, id, name string) error {
 	rows, _ := tx.Query(ctx, `
 		SELECT d.id::text, d.name FROM plotgres.dashboards d
 		WHERE EXISTS (SELECT FROM plotgres.cards c WHERE c.dashboard_id = d.id AND c.question_id = $1)
-			AND EXISTS (SELECT FROM plotgres.share_links l WHERE l.dashboard_id = d.id)
+			AND EXISTS (SELECT FROM plotgres.share_links l WHERE l.dashboard_id = d.id) AND d.folder_id IS NOT NULL AND d.archived_at IS NULL
 		ORDER BY d.id`, id)
 	found, err := pgx.CollectRows(rows, pgx.RowToStructByPos[dashboard])
 	if err != nil {

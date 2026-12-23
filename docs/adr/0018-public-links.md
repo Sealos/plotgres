@@ -74,5 +74,5 @@ People want to show a dashboard to others who have no account, and inside of oth
 - On connections with two or three places, visitors and schedules share the one that background work has. A schedule there can fail while many people look, and is tried again.
 - The links of someone who was deactivated work again after they are activated. After an account was taken over, withdraw them.
 - The history is cleaned up once an hour, so between two times visitors can fill more than their part.
-- When a dashboard gets rules of its own for who may see it, `access.ValidLink` or `dashboards.OpenForVisitor` has to know them.
+- When a dashboard gets another rule for who may see it, `access.ValidLink` or `dashboards.OpenForVisitor` has to know it, as they know personal folders and the archive.
 - During an update, an instance of an older version does not know the setting for a connection. It has no public links either.
