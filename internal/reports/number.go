@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/Sealos/plotgres/internal/questions"
+	"github.com/Sealos/plotgres/internal/timeline"
 )
 
 // numberStyle is how a number is written, as in the charts of the web app, but always in English.
@@ -210,22 +211,9 @@ func (s numberStyle) compare(now, before *string, name string) string {
 	return text + " from " + s.write(*before) + ", " + name
 }
 
-// Numbers that name something, such as an order or a year, are no amounts. These are the rules
-// of web/src/results/resultSet.ts.
-var (
-	twoWords    = regexp.MustCompile(`([a-z\d])([A-Z])`)
-	reference   = regexp.MustCompile(`(?i)(id|zip|code|year)$|(^|[^a-z])(ids|number|no|nr|phone|version)$`)
-	noReference = regexp.MustCompile(`(?i)(^|[^a-z])(bid|aid|valid|invalid|void|solid|liquid|fluid|grid|hybrid|covid|gzip)$|paid$|per[^a-z]?year$`)
-)
-
-func isReference(name string) bool {
-	words := twoWords.ReplaceAllString(strings.TrimSpace(name), "${1}_${2}")
-	return reference.MatchString(words) && !noReference.MatchString(words)
-}
-
 // styleOfColumn is how the numbers of a column are written.
 func styleOfColumn(name string, inTable bool) numberStyle {
-	if isReference(name) {
+	if timeline.IsReference(name) {
 		return numberStyle{kind: "plain"}
 	}
 	return numberStyle{fromFiveDigits: inTable}

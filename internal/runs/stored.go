@@ -22,6 +22,7 @@ import (
 	"github.com/Sealos/plotgres/internal/results"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
+	"github.com/Sealos/plotgres/internal/timeline"
 )
 
 // areDefaults reports whether these values are the ones that a schedule uses.
@@ -83,7 +84,7 @@ func (s *Service) deliverStored(w http.ResponseWriter, asked *http.Request, j *j
 	})
 	switch {
 	case out != nil:
-		out.end(j.stored.Summary, s.explainStored(asked, err))
+		out.end(j.order.Complete(j.stored.Summary), s.explainStored(asked, err))
 	case err != nil:
 		s.refuse(w, asked, *j, err)
 	default:
@@ -234,6 +235,13 @@ func (s *Service) runWhole(asked *http.Request, find func(pgx.Tx) (string, value
 	if err != nil {
 		return query.Summary{}, err
 	}
+	if aware, ok := consumer.(timeline.Aware); ok {
+		now, err := s.momentOf(ctx, j.connectionID)
+		if err != nil {
+			return query.Summary{}, err
+		}
+		aware.About(timeline.Run{Now: now, Visualization: j.visualization})
+	}
 	user := server.CurrentUser(r.Context())
 	watched, end := context.WithCancelCause(r.Context())
 	defer end(nil)
@@ -259,6 +267,19 @@ func (s *Service) runWhole(asked *http.Request, find func(pgx.Tx) (string, value
 	j.showSQL, j.showDatabase = false, false
 	anyone := server.WithOwner(ctx, server.User{ID: user.ID, Role: server.RoleViewer})
 	return f.summary, failedJob(s.explain(r.WithContext(anyone), j, f.statement, f.id, f.err), f.err)
+}
+
+// momentOf returns now, also in the time zone of a connection.
+func (s *Service) momentOf(ctx context.Context, connectionID string) (timeline.Moment, error) {
+	var instant, clock time.Time
+	err := s.db.QueryRow(ctx, "SELECT now(), now() AT TIME ZONE time_zone FROM plotgres.connections WHERE id = $1", connectionID).Scan(&instant, &clock)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return timeline.Moment{}, access.ErrNotFound
+	}
+	if err != nil {
+		return timeline.Moment{}, fmt.Errorf("find the time of a connection: %w", err)
+	}
+	return timeline.At(instant, clock), nil
 }
 
 // refusedJob explains why a job did not start, or could not go on.

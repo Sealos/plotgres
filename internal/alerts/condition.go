@@ -31,8 +31,8 @@ type Condition struct {
 	Kind ConditionKind `json:"kind"`
 	// Column is the one whose value is compared, for the first three kinds.
 	Column string `json:"column,omitempty"`
-	// LatestBy is a column of dates or times. The row with the latest one is compared, or the first
-	// row if it is empty.
+	// LatestBy is a column of dates or times. The row with the latest one up to now is compared, or
+	// the first row if it is empty. See the package timeline.
 	LatestBy string `json:"latest_by,omitempty"`
 	// Lower and Upper are decimal numbers. Below has the lower one, Above the upper one and
 	// Outside both. A value that equals one of them is still normal.
@@ -170,24 +170,32 @@ func (c *Condition) judge(o *observation, summary query.Summary) finding {
 		return failed("The column %s has no numbers. Convert it in the query, for example with ::numeric.", quoted(c.Column))
 	}
 	if c.LatestBy != "" {
-		if problem := o.whyNoLatest(c.LatestBy, summary); problem != "" {
-			return finding{state: Failed, problem: problem}
+		if problem := o.columnProblem(c.LatestBy); problem != "" {
+			return failed("%s", problem)
 		}
 	}
 	if o.rows == 0 {
-		return failed("The question returned no row, so there is no number to compare.")
+		return failed("The question returned no row, so there is no number to compare. If that is normal, let it return 0, for example with count, or choose a condition about rows.")
 	}
-	read, row := o.first, "first"
+	read, row, oldestBy := o.first, "first", ""
 	if c.LatestBy != "" {
-		read, row = o.latest.row, "latest"
+		var problem string
+		if read, problem = o.readLatest(c.LatestBy, summary); problem != "" {
+			return failed("%s", problem)
+		}
+		row = "latest"
+	} else if summary.Truncation == query.Complete && !summary.Limited {
+		oldestBy = o.oldestBy() // Also if there is no number, such as a change in the first period.
+	}
+	failed := func(format string, args ...any) finding {
+		found := failed(format, args...)
+		found.oldestBy = oldestBy
+		return found
 	}
 	if read.value == nil {
 		return failed("The column %s is NULL in the %s row, so there is no number to compare.", quoted(c.Column), row)
 	}
-	found := finding{date: read.date}
-	if c.LatestBy == "" && summary.Truncation == query.Complete {
-		found.oldestBy = o.oldestBy()
-	}
+	found := finding{date: read.date, oldestBy: oldestBy}
 	value := *read.value
 	switch value {
 	case "NaN":

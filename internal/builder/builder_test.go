@@ -219,6 +219,16 @@ func TestHeadings(t *testing.T) {
 	}}), want)
 }
 
+// Where a value is in a document is nothing for people outside.
+func TestHeadingsForVisitors(t *testing.T) {
+	t.Parallel()
+	price := field("orders", "metadata", "billing", "unit_price")
+	price.JSONType = JSONNumber
+	d := Definition{Columns: []Column{{Field: price, Aggregate: Sum}}}
+	equal(t, "headings", HeadingsForVisitors(d), []Heading{{"sum_unit_price", "Sum of unit price", ""}})
+	equal(t, "headings of others", Headings(d), []Heading{{"sum_unit_price", "Sum of metadata › billing › unit price", ""}})
+}
+
 func TestSmallSQL(t *testing.T) {
 	t.Parallel()
 	number := field("orders", "raw", "price")

@@ -49,14 +49,21 @@ type Table struct {
 	// LatestLast is for a time series with the oldest first. If there is no room for all rows, the
 	// last ones are shown, and Rows has those already.
 	LatestLast bool
+	// Later is how many of all rows are after now, so that they are not the latest. They are at the end of Rows, or
+	// left out if there is no room for all.
+	Later int64
 }
 
 // shown returns the rows for a channel that has room for this many.
 func (t *Table) shown(rows int) [][]string {
-	if rows = min(rows, len(t.Rows)); t.LatestLast {
-		return t.Rows[len(t.Rows)-rows:]
+	if !t.LatestLast || rows >= len(t.Rows) {
+		return t.Rows[:min(rows, len(t.Rows))]
 	}
-	return t.Rows[:rows]
+	begun := t.Rows
+	if int64(len(t.Rows)) == t.Total {
+		begun = t.Rows[:t.Total-t.Later]
+	}
+	return begun[max(0, len(begun)-rows):]
 }
 
 // Column is a column of a Table. Those with numbers are aligned to the right.
@@ -82,12 +89,13 @@ func (t *Table) Rest(rows, columns int) string {
 		parts = append(parts, "There are no rows.")
 	case t.AtLeast:
 		parts = append(parts, fmt.Sprintf("The first %d of more than %d rows.", min(rows, len(t.Rows)), t.Total))
-	case int64(min(rows, len(t.Rows))) < t.Total:
-		end := "first"
-		if t.LatestLast {
-			end = "last"
-		}
-		parts = append(parts, fmt.Sprintf("The %s %d of %d rows.", end, min(rows, len(t.Rows)), t.Total))
+	case int64(min(rows, len(t.Rows))) == t.Total:
+	case t.LatestLast && t.Later > 0:
+		parts = append(parts, fmt.Sprintf("The last %d of %d rows up to now. %d with a later date are not shown.", len(t.shown(rows)), t.Total-t.Later, t.Later))
+	case t.LatestLast:
+		parts = append(parts, fmt.Sprintf("The last %d of %d rows.", len(t.shown(rows)), t.Total))
+	default:
+		parts = append(parts, fmt.Sprintf("The first %d of %d rows.", min(rows, len(t.Rows)), t.Total))
 	}
 	if hidden := t.HiddenColumns + max(0, len(t.Columns)-columns); hidden == 1 {
 		parts = append(parts, "1 more column is not shown.")

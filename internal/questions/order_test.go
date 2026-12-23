@@ -1,0 +1,64 @@
+package questions
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/Sealos/plotgres/internal/builder"
+	"github.com/Sealos/plotgres/internal/query"
+)
+
+func TestOrderOfSQL(t *testing.T) {
+	for sql, want := range map[string]Order{
+		"SELECT 1":                               {},
+		"SELECT day, n FROM t ORDER BY day DESC": {column: "day"},
+		"SELECT day, n FROM t\nORDER BY Day desc nulls last, n\nLIMIT 12;\n":     {Limit: 12, column: "day"},
+		`SELECT day AS "The ""day""" FROM t ORDER BY "The ""day""" DESC LIMIT 5`: {Limit: 5, column: `The "day"`},
+		"SELECT day, n FROM t ORDER BY 1 DESC FETCH FIRST 3 ROWS ONLY":           {Limit: 3, position: 1},
+		"SELECT day, n FROM t ORDER BY region, day DESC LIMIT 12":                {Limit: 12},
+		"SELECT day, n FROM t ORDER BY day LIMIT 12":                             {Limit: 12},
+		"SELECT day, n FROM t ORDER BY t.day DESC":                               {}, // It can be another column than that of the result.
+		"SELECT day, n FROM t ORDER BY date_trunc('day', at) DESC LIMIT 2":       {Limit: 2},
+		"SELECT day, n FROM t ORDER BY day DESC LIMIT 2 OFFSET 4":                {},
+		"SELECT day, n FROM t ORDER BY day DESC OFFSET 4 LIMIT 2":                {Limit: 2},
+		"SELECT * FROM (SELECT day FROM t ORDER BY day DESC LIMIT 12) x":         {},
+		"SELECT day, rank() OVER (ORDER BY day DESC) FROM t":                     {},
+		"SELECT day FROM t -- ORDER BY day DESC":                                 {},
+		"SELECT day FROM t -- LIMIT 5":                                           {},
+		"SELECT day FROM t ORDER BY day DESC -- not region":                      {},
+		"SELECT day FROM t ORDER BY day /* DESC */ DESC":                         {},
+		"SELECT day FROM t WHERE x = 'ORDER BY day DESC LIMIT 3'":                {},
+		"SELECT day FROM t ORDER BY day DESC LIMIT {{n}}":                        {},
+	} {
+		if got := OrderOfSQL(sql); got != want {
+			t.Errorf("%s: %+v, want %+v", sql, got, want)
+		}
+	}
+}
+
+func TestOrderOfDefinition(t *testing.T) {
+	month := builder.Column{Field: builder.Field{Alias: "o", Column: "at"}, TimeBucket: builder.Month}
+	d := builder.Definition{Columns: []builder.Column{{Aggregate: builder.Count}, month}, Sorts: []builder.Sort{{Column: 1, Descending: true}, {Column: 0}}, RowLimit: 10}
+	columns := []query.Column{{Name: "count"}, {Name: "at_month"}}
+	o := OrderOfDefinition(d)
+	o.Mark(columns)
+	if columns[0].NewestFirst || !columns[1].NewestFirst {
+		t.Errorf("sorted by %+v", columns)
+	}
+	for rows, want := range map[int64]bool{9: false, 10: true} {
+		if got := o.Complete(query.Summary{Rows: rows}).Limited; got != want {
+			t.Errorf("%d rows: %t", rows, got)
+		}
+	}
+	d.Sorts = slices.Insert(d.Sorts, 0, builder.Sort{Column: 0, Descending: true})
+	columns[1].NewestFirst = false
+	OrderOfDefinition(d).Mark(columns)
+	if columns[1].NewestFirst {
+		t.Error("sorted by something else first")
+	}
+	twice := []query.Column{{Name: "day"}, {Name: "day"}}
+	OrderOfSQL("SELECT 1 ORDER BY day DESC").Mark(twice)
+	if twice[0].NewestFirst || twice[1].NewestFirst {
+		t.Error("nobody knows which of two columns is meant")
+	}
+}

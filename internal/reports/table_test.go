@@ -3,12 +3,15 @@ package reports
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/query"
 	"github.com/Sealos/plotgres/internal/questions"
+	"github.com/Sealos/plotgres/internal/timeline"
 )
 
 func tableOf(t *testing.T, v questions.Visualization, columns []query.Column, rows ...[]*string) *table {
@@ -303,5 +306,83 @@ func TestValuesOfChartsHaveTheirFormat(t *testing.T) {
 	note := sectionOf(t, drawn(questions.Line, "day", "n"), days, []string{"2026-01-01", "9007199254740993"}, []string{"2026-01-02", "9007199254740992"}, []string{"2026-01-03", "9007199254740993"}).TrendNote
 	if !strings.HasSuffix(note, "Lowest 9,007,199,254,740,992, highest 9,007,199,254,740,993.") {
 		t.Error(note)
+	}
+}
+
+// now is in the middle of December.
+var now = timeline.At(time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC), time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC))
+
+func sectionNow(t *testing.T, v questions.Visualization, summary query.Summary, columns []query.Column, rows ...[2]string) delivery.Section {
+	t.Helper()
+	table := newTable(&questions.Question{Visualization: v}, 3)
+	table.About(timeline.Run{Now: now, Visualization: v})
+	if err := table.Columns(t.Context(), columns); err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range rows {
+		values := [][]byte{nil, []byte(row[1])}
+		if row[0] != "" {
+			values[0] = []byte(row[0])
+		}
+		if err := table.Row(t.Context(), values); err != nil {
+			t.Fatal(err)
+		}
+	}
+	summary.Rows = int64(len(rows))
+	return table.section("", summary)
+}
+
+func TestTheLatestRowsAreUpToNow(t *testing.T) {
+	columns := []query.Column{{Name: "due", Type: "date"}, {Name: "amount", Type: "numeric"}}
+	row := func(day string) [2]string { return [2]string{day, strings.TrimLeft(day[8:], "0")} }
+	due := [][2]string{row("2026-12-01"), row("2026-12-02"), row("2026-12-03"), row("2026-12-23"), row("2026-12-24"), row("2026-12-25")}
+	for name, test := range map[string]struct {
+		summary query.Summary
+		rows    [][2]string
+		shown   string
+		note    string
+	}{
+		"with later ones":         {query.Summary{}, due, "[2 3 23]", "The last 3 of 4 rows up to now. 2 with a later date are not shown."},
+		"with one without a date": {query.Summary{}, append(slices.Clone(due), [2]string{"", "0"}), "[2 3 23]", "The last 3 of 4 rows up to now. 3 with a later date are not shown."},
+		"all fit":                 {query.Summary{}, due[3:], "[23 24 25]", ""},
+		"only later ones":         {query.Summary{}, [][2]string{row("2026-12-24"), row("2026-12-25"), row("2026-12-26"), row("2026-12-27")}, "[24 25 26]", "The first 3 of 4 rows."},
+		"with infinity":           {query.Summary{}, append(slices.Clone(due), [2]string{"infinity", "0"}), "[1 2 3]", "The first 3 of 7 rows."},
+		"at the limit":            {query.Summary{Limited: true}, due[:4], "[1 2 3]", "The first 3 of 4 rows."},
+	} {
+		got := sectionNow(t, questions.Visualization{Type: questions.Table}, test.summary, columns, test.rows...).Table
+		shown := []string{}
+		for _, row := range got.Rows {
+			shown = append(shown, row[1])
+		}
+		if note := got.Rest(3, 8); fmt.Sprint(shown) != test.shown || note != test.note {
+			t.Errorf("%s: %v %q, want %s %q", name, shown, note, test.shown, test.note)
+		}
+	}
+}
+
+func TestReportsMarkWhatIsNotOver(t *testing.T) {
+	month, n := query.Column{Name: "month", Type: "date", Period: "month"}, query.Column{Name: "n", Type: "numeric"}
+	months := [][2]string{{"2026-10-01", "5"}, {"2026-11-01", "9"}, {"2026-12-01", "4"}, {"2027-01-01", "0"}}
+	for want, test := range map[string]struct {
+		column query.Column
+		rows   [][2]string
+	}{
+		"From 5 (Oct 2026) to 4 (Dec 2026, not over yet). Lowest 4, highest 9.":                         {month, months[:3]},
+		"From 5 (Oct 2026) to 0 (Jan 2027). Up to now 4 (Dec 2026, not over yet). Lowest 0, highest 9.": {month, months},
+		"From 5 (2026-10-01) to 4 (2026-12-01, not over yet). Lowest 4, highest 9.":                     {query.Column{Name: "month", Type: "date"}, months[:3]},
+		"From 5 (2026-10-02) to 4 (2026-12-01). Lowest 4, highest 9.":                                   {query.Column{Name: "month", Type: "date"}, [][2]string{{"2026-10-02", "5"}, {"2026-11-01", "9"}, {"2026-12-01", "4"}}},
+	} {
+		if got := sectionNow(t, drawn(questions.Line, "month", "n"), query.Summary{}, []query.Column{test.column, n}, test.rows...).TrendNote; got != want {
+			t.Errorf("the trend is %q, want %q", got, want)
+		}
+	}
+	kpi := questions.Visualization{Type: questions.KPI, Series: []questions.Series{{Column: "n"}}}
+	for want, rows := range map[string][][2]string{
+		"From the first of 3 rows, which is the oldest.":                                      months[:3],
+		"From the first of 2 rows. Dec 2026 is not over yet, so its values can still change.": {months[2], months[1]},
+	} {
+		if got := sectionNow(t, kpi, query.Summary{}, []query.Column{month, n}, rows...).Note; got != want {
+			t.Errorf("the note is %q, want %q", got, want)
+		}
 	}
 }

@@ -120,7 +120,7 @@ func forgetValues(ctx context.Context, tx pgx.Tx, which, id string) error {
 		FROM plotgres.alerts a
 		JOIN plotgres.questions q ON q.id = a.question_id
 		JOIN plotgres.connections present ON present.id = q.connection_id, plotgres.connections read
-		WHERE k.alert_id = a.schedule_id AND read.id = k.connection_id AND k.value IS NOT NULL
+		WHERE k.alert_id = a.schedule_id AND read.id = k.connection_id AND (k.value IS NOT NULL OR k.row_date IS NOT NULL)
 			AND (read.forbid_stored_results OR present.forbid_stored_results) AND `+which, id)
 	if err != nil {
 		return fmt.Errorf("delete the values of checks: %w", err)

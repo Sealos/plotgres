@@ -1,0 +1,136 @@
+//go:build integration
+
+package main
+
+import (
+	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+)
+
+// Rows after now are not the latest, by the clock of the connection.
+func TestTheLatestRowIsUpToNow(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	const clocks = "SELECT now() AT TIME ZONE 'UTC' + (2 * n - 1) * interval '30 minutes' AS at, n FROM generate_series(-1, 2) n"
+	latest := object{"kind": "above", "column": "n", "upper": "100", "latest_by": "at"}
+	try := func(zone, sql string) object {
+		question := a.question(a.connection("time_zone", zone), sql)
+		return a.admin.send("POST", "/api/questions/"+question+"/alerts/test", object{"condition": latest}).want(http.StatusOK).decode()
+	}
+	for zone, want := range map[string]string{"UTC": "0", "Pacific/Kiritimati": "2"} {
+		if got := try(zone, clocks); got["value"] != want || got["state"] != "normal" || got["series_by"] != "at" {
+			t.Errorf("in %s: %v, want %s", zone, got, want)
+		}
+	}
+	for sql, want := range map[string]string{
+		clocks: "is after now",
+		"SELECT at, n FROM (VALUES (date '2026-01-01', 1), ('infinity', 2)) x (at, n)": "still valid",
+		clocks + " LIMIT 4": "as its own limit allows",
+	} {
+		if got := try("Etc/GMT+12", sql); got["state"] != "failed" || !strings.Contains(got["problem"].(string), want) {
+			t.Errorf("%s: %v", sql, got)
+		}
+	}
+	if got := try("UTC", "SELECT 0 AS n, max(at) AS at FROM (SELECT now() AS at LIMIT 0) x"); got["state"] != "normal" || got["value"] != "0" || got["series_by"] != nil {
+		t.Errorf("a count of nothing: %v", got)
+	}
+}
+
+// A result says that its question has a limit, and that the latest rows are there all the same.
+func TestResultsTellTheOrderAndTheLimit(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.createItems()
+	connection := a.connection()
+	month := column("items", "made_at", "time_bucket", "month")
+	built := func(sorts []object, limit int) string {
+		return a.admin.send("POST", "/api/questions", builtOn(connection, object{"source": items, "columns": []object{month, {"aggregate": "count"}}, "sorts": sorts, "row_limit": limit})).want(http.StatusCreated).id()
+	}
+	for name, test := range map[string]struct {
+		question string
+		want     string
+	}{
+		"built, with the newest first": {built([]object{{"column": 0, "descending": true}}, 2), "true true"},
+		"built, with the oldest first": {built([]object{{"column": 0}}, 2), "<nil> true"},
+		"built, below its limit":       {built([]object{{"column": 1, "descending": true}, {"column": 0, "descending": true}}, 1000), "<nil> <nil>"},
+		"SQL":                          {a.question(connection, "SELECT made_at, id FROM items ORDER BY made_at DESC LIMIT 2"), "true true"},
+		"SQL without a limit":          {a.question(connection, "SELECT made_at, id FROM items ORDER BY id"), "<nil> <nil>"},
+	} {
+		schedule := func() { a.admin.schedule(test.question, daily) } // Then the second answer is a stored one.
+		for _, prepare := range []func(){func() {}, schedule} {
+			prepare()
+			for range 2 {
+				got := parse(t, a.admin.send("POST", "/api/questions/"+test.question+"/run", object{"stored": true}).want(http.StatusOK).body)
+				if is := fmt.Sprint(got.columns[0]["newest_first"], " ", got.last["limited"]); is != test.want {
+					t.Errorf("%s: %s, want %s", name, is, test.want)
+				}
+			}
+		}
+	}
+}
+
+// The owner says once that the first row is meant, and the alert goes on as before.
+func TestAnAlertThatMeansTheFirstRow(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	question := a.question(a.connection(), "SELECT day::date, CASE WHEN day > '2026-01-01' THEN 5 END AS n FROM generate_series(timestamp '2026-01-01', '2026-01-03', '1 day') day")
+	first := object{"kind": "above", "column": "n", "upper": "1"}
+	id := a.admin.alert(question, alertWhen(first))
+	// The first number is NULL, as that of a change is.
+	a.check(id)
+	if got := a.admin.alertOf(id); got["oldest_by"] != "day" || got["first_row_meant"] != false || got["state"] != "failed" {
+		t.Errorf("the alert is %v", got)
+	}
+	for _, meant := range []bool{true, false} {
+		got := a.admin.send("PUT", "/api/alerts/"+id, alertWhen(first, "first_row_meant", meant)).want(http.StatusOK).decode()
+		if got["first_row_meant"] != meant || got["oldest_by"] != "day" || got["state"] != "failed" {
+			t.Errorf("%t: %v", meant, got)
+		}
+	}
+	latest := with(first, "latest_by", "day")
+	if got := a.admin.send("PUT", "/api/alerts/"+id, alertWhen(latest, "first_row_meant", true)).want(http.StatusOK).decode(); got["first_row_meant"] != false {
+		t.Errorf("the latest row: %v", got)
+	}
+}
+
+// The date of a row goes with the value, also where only the date is left.
+func TestDatesOfRowsAreForgottenToo(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	connection := a.connection()
+	id := a.admin.alert(a.question(connection, "SELECT day::date, 1 AS n FROM generate_series(timestamp '2026-01-01', '2026-01-03', '1 day') day"),
+		alertWhen(object{"kind": "above", "column": "n", "upper": "1", "latest_by": "day"}))
+	a.check(id)
+	if got := scan[int](t, a.metadata, "SELECT count(row_date) FROM plotgres.alert_checks"); got != 1 {
+		t.Fatalf("%d dates", got)
+	}
+	a.exec("UPDATE plotgres.alert_checks SET value = NULL")
+	a.admin.send("PUT", "/api/connections/"+connection, with(a.settings, "forbid_stored_results", true)).want(http.StatusOK)
+	if got := scan[int](t, a.metadata, "SELECT count(row_date) FROM plotgres.alert_checks"); got != 0 {
+		t.Errorf("%d dates are left", got)
+	}
+}
+
+// Visitors read what a value is called, and not where it is in a document.
+func TestVisitorsDoNotSeePathsOfJSON(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.allowLinks()
+	a.execData(`CREATE TABLE bills (id int, metadata jsonb)`)
+	a.execData(`INSERT INTO bills VALUES (1, '{"billing": {"amount": 5}}')`)
+	a.execData("GRANT SELECT ON bills TO " + a.reader)
+	bills := object{"alias": "bills", "schema": "public", "table": "bills"}
+	question := a.admin.send("POST", "/api/questions", builtOn(a.connection(), object{"source": bills, "columns": []object{
+		column("bills", "metadata", "json_path", []string{"billing", "amount"}, "json_type", "number", "aggregate", "sum")}})).want(http.StatusCreated).id()
+	own := parse(t, a.admin.send("POST", "/api/questions/"+question+"/run", object{}).want(http.StatusOK).body)
+	if own.columns[0]["title"] != "Sum of metadata › billing › amount" {
+		t.Errorf("a person reads %v", own.columns)
+	}
+	link, _ := a.admin.share(a.dashboard(cardFor(question))["id"].(string), object{})
+	dashboard, cards := link.cards()
+	if got := link.run(dashboard, cards[0], object{}).want(http.StatusOK).body; !strings.Contains(got, `"title":"Sum of amount"`) || strings.Contains(got, "billing") {
+		t.Errorf("a visitor reads %s", got)
+	}
+}

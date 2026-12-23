@@ -51,7 +51,9 @@ type alert struct {
 	// titles are what people read in place of the names of columns, where these differ.
 	titles map[string]string
 	// oldestBy is a column by which the first row was the oldest at the last check, see finding.
-	oldestBy       string
+	oldestBy string
+	// firstRowMeant is whether the owner knows that, and wants the first row.
+	firstRowMeant  bool
 	conditionSince time.Time
 	repeat         repetition
 	include        inclusion
@@ -109,7 +111,7 @@ func find(ctx context.Context, db access.DB, id string) (*alert, error) {
 func list(ctx context.Context, db access.DB, condition string, args ...any) ([]*alert, error) {
 	rows, _ := db.Query(ctx, `
 		SELECT a.schedule_id::text, a.name, q.id::text, q.name, `+library.FolderOf("q")+`, `+library.OwnerOf("q")+`::text, q.archived_at IS NOT NULL, c.id::text, c.name, c.expose_user_identity, c.forbid_stored_results,
-			a.condition, coalesce(a.column_name, ''), coalesce(a.latest_by, ''), coalesce(a.oldest_by, ''), a.lower_bound::text, a.upper_bound::text, a.condition_since,
+			a.condition, coalesce(a.column_name, ''), coalesce(a.latest_by, ''), coalesce(a.oldest_by, ''), a.first_row_meant, a.lower_bound::text, a.upper_bound::text, a.condition_since,
 			a.repeat, coalesce(a.pause_minutes, 0), a.include_question, a.include_condition, a.include_value,
 			a.state, a.state_since, CASE WHEN a.muted_until > now() THEN a.muted_until END, s.frequency
 		FROM plotgres.alerts a
@@ -121,7 +123,7 @@ func list(ctx context.Context, db access.DB, condition string, args ...any) ([]*
 	found, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*alert, error) {
 		a := &alert{destinations: []destination{}, known: map[destination]knowledge{}}
 		err := row.Scan(&a.id, &a.name, &a.questionID, &a.questionName, &a.questionFolder, &a.questionOwner, &a.archived, &a.connectionID, &a.connectionName, &a.identity, &a.forbidden,
-			&a.condition.Kind, &a.condition.Column, &a.condition.LatestBy, &a.oldestBy, &a.condition.Lower, &a.condition.Upper, &a.conditionSince,
+			&a.condition.Kind, &a.condition.Column, &a.condition.LatestBy, &a.oldestBy, &a.firstRowMeant, &a.condition.Lower, &a.condition.Upper, &a.conditionSince,
 			&a.repeat.Kind, &a.repeat.PauseMinutes, &a.include.Question, &a.include.Condition, &a.include.Value,
 			&a.state, &a.stateSince, &a.mutedUntil, &a.schedule.Frequency)
 		if !a.condition.compares() {
@@ -178,14 +180,14 @@ func write(ctx context.Context, tx pgx.Tx, id, questionID string, in *input) err
 	}
 	batch := &pgx.Batch{}
 	batch.Queue(`
-		INSERT INTO plotgres.alerts AS a (schedule_id, question_id, name, condition, column_name, latest_by, lower_bound, upper_bound, repeat, pause_minutes,
+		INSERT INTO plotgres.alerts AS a (schedule_id, question_id, name, condition, column_name, latest_by, first_row_meant, lower_bound, upper_bound, repeat, pause_minutes,
 			include_question, include_condition, include_value)
-		VALUES ($1, $2, $3, $4, nullif($5, ''), nullif($6, ''), $7::text::numeric, $8::text::numeric, $9, $10, $11, $12, $13)
-		ON CONFLICT (schedule_id) DO UPDATE SET name = excluded.name, condition = excluded.condition, column_name = excluded.column_name, latest_by = excluded.latest_by,
+		VALUES ($1, $2, $3, $4, nullif($5, ''), nullif($6, ''), $14, $7::text::numeric, $8::text::numeric, $9, $10, $11, $12, $13)
+		ON CONFLICT (schedule_id) DO UPDATE SET name = excluded.name, condition = excluded.condition, column_name = excluded.column_name, latest_by = excluded.latest_by, first_row_meant = excluded.first_row_meant,
 			oldest_by = CASE WHEN excluded.latest_by IS NULL THEN a.oldest_by END,
 			lower_bound = excluded.lower_bound, upper_bound = excluded.upper_bound, repeat = excluded.repeat, pause_minutes = excluded.pause_minutes,
 			include_question = excluded.include_question, include_condition = excluded.include_condition, include_value = excluded.include_value`,
-		id, questionID, in.Name, c.Kind, c.Column, c.LatestBy, c.Lower, c.Upper, in.Repeat.Kind, pause, i.Question, i.Condition, i.Value)
+		id, questionID, in.Name, c.Kind, c.Column, c.LatestBy, c.Lower, c.Upper, in.Repeat.Kind, pause, i.Question, i.Condition, i.Value, in.FirstRowMeant && c.compares() && c.LatestBy == "")
 	channels, names := make([]string, len(in.Destinations)), make([]string, len(in.Destinations))
 	for i, d := range in.Destinations {
 		channels[i], names[i] = d.Channel, d.Recipient

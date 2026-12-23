@@ -8,18 +8,85 @@ import (
 	"time"
 )
 
-// layouts are how PostgreSQL writes dates and times. Each one also reads fractions of a second.
+// layouts are how PostgreSQL writes dates and times. Each one also reads fractions of a second. Those from
+// firstOffset have an offset.
 var layouts = []string{"2006-01-02", "2006-01-02 15:04:05", "2006-01-02 15:04:05-07", "2006-01-02 15:04:05-07:00", "2006-01-02 15:04:05-07:00:00"}
 
-// Time returns the moment of a date or a time of PostgreSQL. Infinity and years before 1 or after
-// 9999 have none.
-func Time(text string) (time.Time, bool) {
-	for _, layout := range layouts {
+const firstOffset = 2
+
+// Stamp is a date or a time of PostgreSQL. Without an offset, At is as if it were in UTC.
+type Stamp struct {
+	At        time.Time
+	HasOffset bool
+}
+
+// Clock is what a clock showed at the time, as if that were UTC.
+func (s Stamp) Clock() time.Time {
+	at := s.At
+	return time.Date(at.Year(), at.Month(), at.Day(), at.Hour(), at.Minute(), at.Second(), at.Nanosecond(), time.UTC)
+}
+
+// Parse reads a date or a time of PostgreSQL. Infinity and years before 1 or after 9999 are none.
+func Parse(text string) (Stamp, bool) {
+	for i, layout := range layouts {
 		if at, err := time.Parse(layout, text); err == nil {
-			return at, true
+			return Stamp{at, i >= firstOffset}, true
 		}
 	}
-	return time.Time{}, false
+	return Stamp{}, false
+}
+
+// Time returns the moment of a date or a time. See Parse.
+func Time(text string) (time.Time, bool) {
+	stamp, ok := Parse(text)
+	return stamp.At, ok
+}
+
+// Periods are the values of builder.TimeBucket, the longest first.
+var periods = []string{"year", "quarter", "month", "week", "day", "hour"}
+
+// Start returns the beginning of the period in which a clock shows this time, as if it were UTC.
+func Start(clock time.Time, period string) time.Time {
+	year, month, day := clock.Date()
+	switch period {
+	case "hour":
+		return clock.Truncate(time.Hour)
+	case "week":
+		day -= (int(clock.Weekday()) + 6) % 7
+	case "month":
+		day = 1
+	case "quarter":
+		month, day = month-(month-1)%3, 1
+	case "year":
+		month, day = time.January, 1
+	}
+	return time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
+}
+
+// PeriodOf returns what dates in order were probably cut to, or an empty text: they are all the start of a
+// period, there are three or more, and two follow each other. GROUP BY date_trunc is how a
+// series is made. web/src/charts/periods.ts has the same rule.
+func PeriodOf(texts []string) string {
+	var clocks []time.Time
+	for _, text := range texts {
+		if stamp, ok := Parse(text); ok && (len(clocks) == 0 || !stamp.Clock().Equal(clocks[len(clocks)-1])) {
+			clocks = append(clocks, stamp.Clock())
+		}
+	}
+	if len(clocks) < 3 {
+		return ""
+	}
+	for _, period := range periods {
+		starts, follow := true, false
+		for i, clock := range clocks {
+			starts = starts && Start(clock, period).Equal(clock)
+			follow = follow || i > 0 && Start(clock.Add(-time.Nanosecond), period).Equal(clocks[i-1])
+		}
+		if starts && follow {
+			return period
+		}
+	}
+	return ""
 }
 
 // Midnight is the time in what date_trunc makes, which says nothing.

@@ -129,6 +129,9 @@ type Column struct {
 	// Title and Period are for people. This package leaves them empty, and only built questions
 	// have them. See builder.Heading.
 	Title, Period string
+	// NewestFirst is whether the question sorts by this column before anything else, downwards. A
+	// result that was cut then has the latest dates. It is false if that is not certain.
+	NewestFirst bool
 }
 
 // Heading is what people read above the column.
@@ -178,6 +181,9 @@ type Summary struct {
 	// HasGaps means that a built question should show periods without rows, and some are
 	// missing because there would be too many. A Manager does not know it: runs sets it.
 	HasGaps bool
+	// Limited means that the result has as many rows as the question itself returns at most, so
+	// others may be left out. It is not Truncation, which is a limit of Plotgres. runs sets it too.
+	Limited bool
 }
 
 // Options configure a Manager. Zero values have defaults for a server with 1 GB

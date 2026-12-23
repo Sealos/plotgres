@@ -2,6 +2,7 @@ package reports
 
 import (
 	"encoding/json"
+	"github.com/Sealos/plotgres/internal/timeline"
 	"os"
 	"strings"
 	"testing"
@@ -98,7 +99,7 @@ func TestNumbersThatAreTooLongStay(t *testing.T) {
 
 func TestReferences(t *testing.T) {
 	for name, want := range map[string]bool{"order_id": true, "orderID": true, "year": true, "no": true, "casino": false, "amount_paid": false, "sales_per_year": false, "highestBid": false} {
-		if got := isReference(name); got != want {
+		if got := timeline.IsReference(name); got != want {
 			t.Errorf("%s: %v", name, got)
 		}
 	}

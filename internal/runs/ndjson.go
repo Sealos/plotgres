@@ -35,6 +35,8 @@ type columnBody struct {
 	// Title is what people read in place of the name, and Period what its dates were cut to.
 	Title  string `json:"title,omitempty"`
 	Period string `json:"period,omitempty"`
+	// NewestFirst is whether the question sorts by it before anything else, downwards.
+	NewestFirst bool `json:"newest_first,omitempty"`
 }
 
 // begin sends the status before the outcome is known, so that the client and every proxy see
@@ -80,7 +82,7 @@ func (o *ndjson) Columns(ctx context.Context, columns []query.Column) error {
 	o.batches.watch(ctx)
 	described := make([]columnBody, len(columns))
 	for i, column := range o.job.titled(columns) {
-		described[i] = columnBody{column.Name, column.Type, column.Title, column.Period}
+		described[i] = columnBody{column.Name, column.Type, column.Title, column.Period, column.NewestFirst}
 	}
 	return o.line(struct {
 		ExecutionID string       `json:"execution_id,omitempty"`
@@ -147,8 +149,9 @@ func (o *ndjson) end(summary query.Summary, failed *failure) {
 		Truncated        bool             `json:"truncated"`
 		TruncationReason query.Truncation `json:"truncation_reason,omitempty"`
 		HasGaps          bool             `json:"has_gaps,omitempty"`
+		Limited          bool             `json:"limited,omitempty"`
 		Error            *failure         `json:"error,omitempty"`
-	}{summary.Rows, milliseconds(summary.Duration), summary.Truncation != query.Complete, summary.Truncation, summary.HasGaps, failed}
+	}{summary.Rows, milliseconds(summary.Duration), summary.Truncation != query.Complete, summary.Truncation, summary.HasGaps, summary.Limited, failed}
 	// An error means that the client is gone.
 	_ = o.line(last)
 	o.batches.finish()

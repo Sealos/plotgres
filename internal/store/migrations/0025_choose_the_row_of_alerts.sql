@@ -5,6 +5,8 @@ ALTER TABLE plotgres.alerts
     -- By which column the first row was the oldest one at the last check, if it was. Then the alert
     -- is probably not what its owner meant, and the app says so.
     ADD COLUMN oldest_by text CHECK (oldest_by <> ''),
+    -- Whether the owner said that the first row is meant, also if it is the oldest.
+    ADD COLUMN first_row_meant boolean NOT NULL DEFAULT false,
     ADD CHECK (latest_by IS NULL OR oldest_by IS NULL);
 
 -- The date of the row that was read, for people. Encrypted, as the value. No constraint ties it to

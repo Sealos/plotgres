@@ -83,6 +83,8 @@ type body struct {
 	// OldestBy is a column by which the first row was the oldest at the last check, or nil. Then
 	// the latest one by it is probably meant.
 	OldestBy *string `json:"oldest_by"`
+	// FirstRowMeant is whether the owner wants the first row all the same.
+	FirstRowMeant bool `json:"first_row_meant"`
 	// State is nil before the first check of this condition.
 	State      *State      `json:"state"`
 	StateSince *time.Time  `json:"state_since"`
@@ -157,7 +159,7 @@ func (s *Service) describe(ctx context.Context, db access.DB, alerts []*alert) (
 			continue // Deleted since.
 		}
 		b := body{ID: a.id, Name: a.name, Owner: state.Owner, Condition: a.condition, Schedule: state.Schedule, Repeat: a.repeat, Include: a.include,
-			Destinations: a.destinations, Titles: map[string]string{}, OldestBy: textOrNil(a.oldestBy), State: a.state, StateSince: a.stateSince, MutedUntil: a.mutedUntil, Paused: state.Paused, NextRunAt: state.NextRunAt}
+			Destinations: a.destinations, Titles: map[string]string{}, OldestBy: textOrNil(a.oldestBy), FirstRowMeant: a.firstRowMeant, State: a.state, StateSince: a.stateSince, MutedUntil: a.mutedUntil, Paused: state.Paused, NextRunAt: state.NextRunAt}
 		for _, name := range []string{a.condition.Column, a.condition.LatestBy, a.oldestBy} {
 			if title := a.titles[name]; title != "" {
 				b.Titles[name] = title
@@ -288,6 +290,8 @@ type input struct {
 	Repeat       repetition    `json:"repeat"`
 	Include      inclusion     `json:"include"`
 	Destinations []destination `json:"destinations"`
+	// FirstRowMeant says that the first row is meant, also if it is the oldest one.
+	FirstRowMeant bool `json:"first_row_meant"`
 }
 
 // validate checks everything that needs no database. The schedule is checked by jobs, except
@@ -557,7 +561,7 @@ func changesOf(before, after *alert, schedule bool) []audit.Change {
 		changed bool
 	}{
 		{"name", before.name != after.name}, {"condition", !before.condition.same(&after.condition)}, {"schedule", schedule},
-		{"repeat", before.repeat != after.repeat}, {"include", before.include != after.include},
+		{"first_row", before.firstRowMeant != after.firstRowMeant && before.condition.same(&after.condition)}, {"repeat", before.repeat != after.repeat}, {"include", before.include != after.include},
 	} {
 		if field.changed {
 			changes = append(changes, audit.Change{Field: field.name})
@@ -639,6 +643,9 @@ type tryBody struct {
 	Fields  []field  `json:"fields"`
 	// OldestBy is that of an alert.
 	OldestBy *string `json:"oldest_by"`
+	// SeriesBy is the column of dates by which the result is a time series, or nil. Then a new alert
+	// reads the latest row by it, unless somebody chooses another one.
+	SeriesBy *string `json:"series_by"`
 }
 
 type field struct {
@@ -702,7 +709,7 @@ func (s *Service) try(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	b := tryBody{State: found.state, Value: textOrNil(found.value), Date: textOrNil(found.date), Problem: textOrNil(found.problem),
-		Columns: []string{}, Fields: []field{}, OldestBy: textOrNil(found.oldestBy)}
+		Columns: []string{}, Fields: []field{}, OldestBy: textOrNil(found.oldestBy), SeriesBy: textOrNil(seen.seriesBy())}
 	for _, column := range seen.columns {
 		b.Columns, b.Fields = append(b.Columns, column.Name), append(b.Fields, field{column.Name, column.Type, column.Title, column.Period})
 	}

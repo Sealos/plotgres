@@ -123,6 +123,8 @@ type job struct {
 	visitor bool
 	// headings are those of a built question.
 	headings []builder.Heading
+	// order is what the question says of its rows.
+	order questions.Order
 	// timeZone is that of the connection, in which a month begins and ends. It is there only for a stream.
 	timeZone string
 	// visualization is how the question is drawn.
@@ -182,7 +184,7 @@ func (s *Service) adHoc(w http.ResponseWriter, r *http.Request) (j job, ok bool,
 	if err := access.Require(r.Context(), s.db, server.CurrentUser(r.Context()), id, questions.KindSQL.Editing()); err != nil {
 		return job{}, false, err
 	}
-	j = job{connectionID: id, name: "result", kind: questions.KindSQL, sql: in.SQL, showSQL: true, showDatabase: true}
+	j = job{connectionID: id, name: "result", kind: questions.KindSQL, sql: in.SQL, showSQL: true, showDatabase: true, order: questions.OrderOfSQL(in.SQL)}
 	template, err := questions.ParseSQL(in.SQL)
 	if err != nil {
 		return job{}, false, err
@@ -246,7 +248,7 @@ func (s *Service) adHocBuilder(w http.ResponseWriter, r *http.Request) (job, boo
 		if err := questions.CheckDefinition(in.Definition, in.Parameters); err != nil {
 			return err
 		}
-		j.headings = builder.Headings(*in.Definition)
+		j.headings, j.order = builder.Headings(*in.Definition), questions.OrderOfDefinition(*in.Definition)
 		return s.build(r, &j, func(r *http.Request, renew bool) (questions.Built, error) {
 			return s.compiler.Build(r, id, *in.Definition, in.Parameters, in.Values, renew)
 		})
@@ -305,13 +307,11 @@ func (s *Service) build(r *http.Request, j *job, build func(r *http.Request, ren
 	return nil
 }
 
-// titled adds the headings of a built question to the columns of its result. The names are
-// unique there.
+// titled adds the headings of a built question to the columns of its result, whose names are
+// unique there, and what is known of its order. It needs all columns.
 func (j job) titled(columns []query.Column) []query.Column {
-	if len(j.headings) == 0 {
-		return columns
-	}
 	columns = slices.Clone(columns)
+	j.order.Mark(columns)
 	for i := range columns {
 		if at := slices.IndexFunc(j.headings, func(h builder.Heading) bool { return h.Name == columns[i].Name }); at >= 0 {
 			columns[i].Title, columns[i].Period = j.headings[at].Title, string(j.headings[at].Period)
@@ -425,14 +425,17 @@ func (s *Service) saved(r *http.Request, find func(pgx.Tx) (string, valuesFor, e
 	if q.Kind == questions.KindBuilder {
 		err := s.recheck.Read(r, s.db, j.need(), func(r *http.Request, level access.Level) error {
 			j.setLevel(level)
-			j.headings = builder.Headings(*q.Definition)
+			j.headings, j.order = builder.Headings(*q.Definition), questions.OrderOfDefinition(*q.Definition)
+			if server.CurrentUser(r.Context()).Link != nil {
+				j.headings = builder.HeadingsForVisitors(*q.Definition)
+			}
 			return s.build(r, &j, func(r *http.Request, renew bool) (questions.Built, error) {
 				return s.compiler.Build(r, q.Connection.ID, *q.Definition, q.Parameters, values, renew)
 			})
 		})
 		return j, err == nil, err
 	}
-	j.sql = *q.SQL
+	j.sql, j.order = *q.SQL, questions.OrderOfSQL(*q.SQL)
 	template, err := parameters.Parse(j.sql)
 	if err != nil {
 		return job{}, false, err
@@ -706,7 +709,7 @@ func (s *Service) execute(f *flight, user server.User, j job, connection query.C
 	if recorder != nil && err == nil {
 		recorder.Save(summary) // Also before anyone sees the end.
 	}
-	f.statement, f.summary, f.err = statement, summary, err
+	f.statement, f.summary, f.err = statement, j.order.Complete(summary), err
 }
 
 // identityOf is who the database hears of. A visitor is nobody, and then query refuses a

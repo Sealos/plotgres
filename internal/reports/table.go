@@ -7,13 +7,13 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 	"unicode"
 
 	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/query"
 	"github.com/Sealos/plotgres/internal/questions"
 	"github.com/Sealos/plotgres/internal/readable"
+	"github.com/Sealos/plotgres/internal/timeline"
 )
 
 const (
@@ -39,13 +39,13 @@ type table struct {
 	rows     [][]*string // the first columns only
 	count    int
 	points   []point
-	// timeline is the column of a time series, or -1. Its rows come with the oldest first as long
-	// as rising is true. Then last has the latest ones.
-	timeline int
-	rising   bool
-	date     time.Time // of the last row that has one
-	moved    bool      // whether any date is later than the first
-	last     [][]*string
+	// timeline is the column of a time series, or -1, and dates follow it, or are nil. As long as its rows
+	// come with the oldest first, last has the latest ones up to now, and next the first ones after now.
+	timeline   int
+	dates      *timeline.Dates
+	run        timeline.Run
+	last, next [][]*string
+	begun      int // rows up to the first one after now
 	// hasTimes is whether any position of a trend has a time that says something.
 	hasTimes bool
 	// longest is the largest value of a bar chart or a pie, and negative whether one is below zero.
@@ -55,17 +55,22 @@ type table struct {
 
 type point struct {
 	at, text string
+	date     string // as PostgreSQL wrote it, on an axis of dates
 	// order is where it is on the axis. It is the same for all if their names are no positions.
 	order, value float64
 }
 
 func newTable(q *questions.Question, most int) *table { return &table{question: q, most: most} }
 
+// About implements timeline.Aware.
+func (t *table) About(run timeline.Run) { t.run = run }
+
 // Columns implements query.Consumer. It can be called again as long as there was no row.
 func (t *table) Columns(_ context.Context, columns []query.Column) error {
 	t.columns = slices.Clone(columns)
-	t.timeline = t.findTimeline()
-	t.rising = t.timeline >= 0
+	if t.timeline = timeline.Column(t.question.Visualization, columns); t.timeline >= 0 {
+		t.dates = timeline.Follow(t.run.Now, columns[t.timeline])
+	}
 	return nil
 }
 
@@ -103,50 +108,33 @@ func (t *table) keep(values [][]byte) {
 
 // follow keeps the last rows as long as they are the latest ones.
 func (t *table) follow(values [][]byte) {
-	if !t.rising {
+	if t.dates == nil {
+		return
+	}
+	t.dates.Add(values[t.timeline])
+	if t.dates.Endless > 0 || !t.dates.IsRising() {
+		t.last, t.next = nil, nil
 		return
 	}
 	// Rows without a date have no place in time. They stay where the question has them.
-	if at, ok := readable.Time(string(values[t.timeline])); ok {
-		if at.Before(t.date) { // The first one is after the zero time.
-			t.rising, t.last = false, nil
-			return
+	if t.dates.Later > 0 {
+		if len(t.next) < t.most {
+			t.next = append(t.next, t.textsOf(values))
 		}
-		t.moved = t.moved || !t.date.IsZero() && at.After(t.date)
-		t.date = at
+		return
 	}
+	t.begun++
 	if t.last = append(t.last, t.textsOf(values)); len(t.last) > t.most {
 		t.last[0] = nil
 		t.last = t.last[1:]
 	}
 }
 
-// findTimeline returns the column by which the result is a time series, or -1. A list of things that have
-// a date is none: of invoices by their due date, the first ones matter. So it has to be the axis of a
-// chart, a date that the builder cut to a period, or the only column besides amounts.
-func (t *table) findTimeline() int {
-	v := t.question.Visualization
-	if v.Type == questions.Pie || v.Type == questions.KPI {
-		return -1
-	}
-	if at := t.indexOf(v.XColumn); v.Type != questions.Table && at >= 0 && isTemporal(t.columns[at].Type) {
-		return at
-	}
-	found := -1
-	for i, column := range t.columns {
-		switch {
-		case isTemporal(column.Type) && column.Period != "":
-			return i
-		case isTemporal(column.Type) && found < 0:
-			found = i
-		case !isNumeric(column.Type) || isReference(column.Name):
-			found = len(t.columns) // Something else than amounts.
-		}
-	}
-	if found == len(t.columns) {
-		return -1
-	}
-	return found
+// endsWithLatest reports whether the last rows are the latest. In a result that was cut they are not, and
+// neither in one that the question itself cut.
+func (t *table) endsWithLatest(summary query.Summary) bool {
+	return t.dates != nil && t.dates.Rises() && t.question.Visualization.Type != questions.Pie && len(t.last) > 0 &&
+		summary.Truncation == query.Complete && !summary.Limited
 }
 
 // textsOf returns the values of a row that can be shown.
@@ -156,7 +144,7 @@ func (t *table) textsOf(values [][]byte) []*string {
 		// A figure or a bar can be of a column that the table does not show.
 		if value != nil && (i < maxColumns || t.isDrawn(i)) {
 			text := string(value) // A number that is cut would be another one.
-			if !isNumeric(t.columns[i].Type) || len(value) > maxDigits {
+			if !timeline.IsNumeric(t.columns[i].Type) || len(value) > maxDigits {
 				text = oneLine(value)
 			}
 			row[i] = &text
@@ -179,10 +167,11 @@ func (t *table) addPoint(at, text []byte, axis string) {
 	p := point{at: oneLine(at), text: string(text)}
 	placed := true
 	switch {
-	case isNumeric(axis):
+	case timeline.IsNumeric(axis):
 		p.order, placed = toNumber(at)
-	case isTemporal(axis):
+	case timeline.IsTemporal(axis):
 		p.order, placed = toTime(string(at))
+		p.date = string(at)
 		t.hasTimes = t.hasTimes || at != nil && axis != "date" && !midnight.Match(at)
 	case at == nil:
 		p.at = nullText
@@ -240,7 +229,7 @@ func (t *table) indexOf(name *string) int {
 
 // numbersOf is indexOf for a column that must have numbers.
 func (t *table) numbersOf(name *string) int {
-	if i := t.indexOf(name); i >= 0 && isNumeric(t.columns[i].Type) {
+	if i := t.indexOf(name); i >= 0 && timeline.IsNumeric(t.columns[i].Type) {
 		return i
 	}
 	return -1
@@ -272,14 +261,6 @@ func (t *table) trendOf() (series, at int)  { return t.single(questions.Line, qu
 func (t *table) barsOf() (series, at int)   { return t.single(questions.Bar, questions.Pie) }
 func (t *table) slicesOf() (series, at int) { return t.single(questions.Pie) }
 
-func isNumeric(name string) bool {
-	return slices.Contains([]string{"smallint", "integer", "bigint", "numeric", "real", "double precision"}, name)
-}
-
-func isTemporal(name string) bool {
-	return name == "date" || strings.HasPrefix(name, "timestamp") && !strings.HasSuffix(name, "[]")
-}
-
 // section shows the result, and says if periods without rows are missing in it.
 func (t *table) section(title string, summary query.Summary) delivery.Section {
 	s := t.content(summary)
@@ -296,22 +277,31 @@ func (t *table) content(summary query.Summary) delivery.Section {
 	if s.Figures = t.figures(); len(s.Figures) > 0 {
 		if summary.Truncation != query.Complete {
 			s.Note = "From the first of more than " + rowsInWords(t.count) + "."
+		} else if t.count > 1 && t.dates != nil && t.dates.FirstIsOldest() {
+			s.Note = "From the first of " + rowsInWords(t.count) + ", which is the oldest."
 		} else if t.count > 1 {
 			s.Note = "From the first of " + rowsInWords(t.count) + "."
+		}
+		if t.dates != nil && t.rows[0][t.timeline] != nil {
+			if at := *t.rows[0][t.timeline]; t.dates.IsGoingOn(at) {
+				s.Note = strings.TrimSpace(s.Note + " " + readable.Date(at, t.columns[t.timeline].Period) + " is not over yet, so its values can still change.")
+			}
 		}
 		return s
 	}
 	s.Trend, s.TrendNote = t.trend(summary)
-	// In a result that was cut, the last rows are not the latest.
-	latestLast := t.rising && t.moved && summary.Truncation == query.Complete
+	latestLast, later := t.endsWithLatest(summary), 0
 	if latestLast {
-		t.rows = t.last
+		later = t.count - t.begun
+		if t.rows = t.last; t.count <= t.most {
+			t.rows = append(t.last, t.next...)
+		}
 	}
-	s.Table = &delivery.Table{Rows: [][]string{}, Total: summary.Rows, AtLeast: summary.Truncation != query.Complete, HiddenColumns: max(0, len(t.columns)-maxColumns), LatestLast: latestLast}
+	s.Table = &delivery.Table{Rows: [][]string{}, Total: summary.Rows, AtLeast: summary.Truncation != query.Complete, HiddenColumns: max(0, len(t.columns)-maxColumns), LatestLast: latestLast, Later: int64(later)}
 	shown := t.columns[:min(len(t.columns), maxColumns)]
 	write := make([]func(string) string, len(shown))
 	for i, column := range shown {
-		s.Table.Columns = append(s.Table.Columns, delivery.Column{Name: oneLine([]byte(column.Heading())), Right: isNumeric(column.Type) || column.Type == "money"})
+		s.Table.Columns = append(s.Table.Columns, delivery.Column{Name: oneLine([]byte(column.Heading())), Right: timeline.IsNumeric(column.Type) || column.Type == "money"})
 		write[i] = t.writer(i)
 	}
 	for _, row := range t.rows {
@@ -340,9 +330,9 @@ var midnight = readable.Midnight
 func (t *table) writer(column int) func(string) string {
 	c := t.columns[column]
 	switch {
-	case isNumeric(c.Type) && t.isSeries(column):
+	case timeline.IsNumeric(c.Type) && t.isSeries(column):
 		return styleOf(t.question.Visualization).write // As beside the bars, and in the trend.
-	case isNumeric(c.Type) && column != t.indexOf(t.question.Visualization.XColumn): // Those are names.
+	case timeline.IsNumeric(c.Type) && column != t.indexOf(t.question.Visualization.XColumn): // Those are names.
 		return styleOfColumn(c.Name, true).write
 	case c.Type == "boolean":
 		return func(text string) string {
@@ -351,9 +341,9 @@ func (t *table) writer(column int) func(string) string {
 			}
 			return "false"
 		}
-	case isTemporal(c.Type) && c.Period != "":
+	case timeline.IsTemporal(c.Type) && c.Period != "":
 		return func(text string) string { return readable.Date(text, c.Period) }
-	case isTemporal(c.Type) && !slices.ContainsFunc(t.rows, func(row []*string) bool { return row[column] != nil && !midnight.MatchString(*row[column]) }):
+	case timeline.IsTemporal(c.Type) && !slices.ContainsFunc(t.rows, func(row []*string) bool { return row[column] != nil && !midnight.MatchString(*row[column]) }):
 		return withoutMidnight
 	}
 	return func(text string) string { return text }
@@ -384,7 +374,7 @@ func (t *table) figures() []delivery.Figure {
 		}
 		return []delivery.Figure{f}
 	}
-	if v.Type != questions.Table || t.count != 1 || len(t.columns) > maxFigures || slices.ContainsFunc(t.columns, func(c query.Column) bool { return !isNumeric(c.Type) }) {
+	if v.Type != questions.Table || t.count != 1 || len(t.columns) > maxFigures || slices.ContainsFunc(t.columns, func(c query.Column) bool { return !timeline.IsNumeric(c.Type) }) {
 		return nil
 	}
 	figures := make([]delivery.Figure, len(t.columns))
@@ -426,7 +416,7 @@ func (t *table) inOrder() []point {
 	for i := range points {
 		if period := t.columns[at].Period; period != "" {
 			points[i].at = readable.Date(points[i].at, period)
-		} else if isTemporal(t.columns[at].Type) && !t.hasTimes {
+		} else if timeline.IsTemporal(t.columns[at].Type) && !t.hasTimes {
 			points[i].at = withoutMidnight(points[i].at)
 		}
 	}
@@ -458,8 +448,38 @@ func (t *table) trend(summary query.Summary) (line, note string) {
 	}
 	style, first, last := styleOf(t.question.Visualization), points[0], points[len(points)-1]
 	write := func(p point) string { return delivery.Shorten(style.write(p.text), maxCell) }
-	return line, "From " + write(first) + " (" + first.at + ") to " + write(last) + " (" + last.at +
-		"). Lowest " + write(slices.MinFunc(points, byValue)) + ", highest " + write(slices.MaxFunc(points, byValue)) + "."
+	when := t.whenOf(points)
+	upToNow := ""
+	if at := slices.IndexFunc(points, func(p point) bool { return t.isLater(p) }); at > 0 {
+		upToNow = " Up to now " + write(points[at-1]) + " (" + when(points[at-1]) + ")."
+	}
+	return line, "From " + write(first) + " (" + when(first) + ") to " + write(last) + " (" + when(last) +
+		")." + upToNow + " Lowest " + write(slices.MinFunc(points, byValue)) + ", highest " + write(slices.MaxFunc(points, byValue)) + "."
+}
+
+// isLater reports whether a point is after now.
+func (t *table) isLater(p point) bool {
+	date, ok := readable.Parse(p.date)
+	return ok && !t.run.Now.HasBegun(date)
+}
+
+// whenOf returns how the points are named, which says of a period that it is not over. The points are in order.
+func (t *table) whenOf(points []point) func(point) string {
+	_, at := t.trendOf()
+	period := t.columns[at].Period
+	if period == "" {
+		dates := make([]string, len(points))
+		for i, p := range points {
+			dates[i] = p.date
+		}
+		period = readable.PeriodOf(dates)
+	}
+	return func(p point) string {
+		if date, ok := readable.Parse(p.date); ok && t.run.Now.IsGoingOn(date, period) {
+			return p.at + ", not over yet"
+		}
+		return p.at
+	}
 }
 
 // byValue also tells numbers apart that are the same after they were rounded for their position.

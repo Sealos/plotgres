@@ -54,7 +54,7 @@ func (s *Service) RunForVisitor(w http.ResponseWriter, r *http.Request, visit Vi
 	}
 	b := newBatches(w)
 	defer b.end()
-	out := &forVisitor{ndjson: ndjson{w: w, r: r, batches: b, job: job{headings: j.headings}}, visualization: j.visualization.Drawn()}
+	out := &forVisitor{ndjson: ndjson{w: w, r: r, batches: b}, described: j, visualization: j.visualization.Drawn()}
 	if !s.storedForVisitor(w, r, j, out) {
 		s.run(w, r, j, b, out)
 	}
@@ -94,7 +94,7 @@ func (s *Service) storedForVisitor(w http.ResponseWriter, asked *http.Request, j
 		if !errors.As(err, new(*server.APIError)) {
 			err = nil // The client is gone, or was too slow, and gets nothing more anyway.
 		}
-		out.end(found.summary, s.explainStored(asked, err))
+		out.end(j.order.Complete(found.summary), s.explainStored(asked, err))
 	case errors.Is(err, results.ErrReplaced): // The next attempt finds the new one.
 		s.refuse(w, asked, j, ErrBusy)
 	case err != nil:
@@ -183,6 +183,8 @@ type forVisitor struct {
 	ndjson
 	storedAt      *time.Time // of a stored result
 	visualization questions.Visualization
+	// described knows the headings and the order of the whole result.
+	described job
 	// drawn are the positions of the columns that are sent, or nil for all of them.
 	drawn []int
 	cut   [][]byte // the values of one row at drawn, used again for the next one
@@ -225,7 +227,7 @@ var errUnfit = errors.New("the chart does not fit the result")
 func (o *forVisitor) Columns(ctx context.Context, columns []query.Column) error {
 	server.FinishBy(o.w, time.Now().Add(replayTime))
 	o.executionID = "" // So that it is left out.
-	columns = slices.Clone(columns)
+	columns = o.described.titled(columns)
 	for i := range columns {
 		if columns[i].TypeOID >= firstOwnType {
 			columns[i].Type = "text" // The name can have that of a schema. The page shows them all as texts.
@@ -306,8 +308,9 @@ func (o *forVisitor) end(summary query.Summary, failed *failure) {
 		RowCount  int64    `json:"row_count"`
 		Truncated bool     `json:"truncated"`
 		HasGaps   bool     `json:"has_gaps,omitempty"`
+		Limited   bool     `json:"limited,omitempty"`
 		Error     *problem `json:"error,omitempty"`
-	}{o.rows, summary.Truncation != query.Complete && (o.rows == 0 || o.visualization.DrawnRows() == 0), summary.HasGaps, nil}
+	}{o.rows, summary.Truncation != query.Complete && (o.rows == 0 || o.visualization.DrawnRows() == 0), summary.HasGaps, summary.Limited && o.visualization.DrawnRows() == 0, nil}
 	if failed != nil {
 		known := toVisitor(failed.Code)
 		if !o.begun {

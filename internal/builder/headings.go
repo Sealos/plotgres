@@ -26,7 +26,13 @@ var windowTitles = map[WindowFunction]string{
 }
 
 // Headings returns those of a definition. It needs no catalog, so the definition is not checked.
-func Headings(d Definition) []Heading {
+func Headings(d Definition) []Heading { return headings(d, true) }
+
+// HeadingsForVisitors returns the same for people outside: of a value inside JSON, the titles have only its own name,
+// and not where it is in the document.
+func HeadingsForVisitors(d Definition) []Heading { return headings(d, false) }
+
+func headings(d Definition, withPaths bool) []Heading {
 	named := make([]expression, len(d.Columns))
 	headings := make([]Heading, len(d.Columns))
 	used := map[string]int{}
@@ -35,6 +41,9 @@ func Headings(d Definition) []Heading {
 		headings[i].Period = c.TimeBucket
 		if c.Label != "" || c.TimeBucket == "" && c.Aggregate == "" {
 			continue
+		}
+		if at := len(c.JSONPath); at > 0 && !withPaths {
+			c.Column, c.JSONPath = c.JSONPath[at-1], nil
 		}
 		title := titleOf(c)
 		if used[title]++; used[title] > 1 {
