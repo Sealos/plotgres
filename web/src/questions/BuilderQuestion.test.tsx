@@ -104,7 +104,7 @@ const ran = () => server.sent(run).map(definitionOf);
 it("shows the rows of a table as soon as it is chosen, with the keyboard", async () => {
   open();
   const search = await screen.findByRole("combobox", { name: "Search tables" });
-  expect(document.activeElement).toBe(search);
+  await waitFor(() => { expect(document.activeElement).toBe(search); });
   fireEvent.change(search, { target: { value: "ORD" } });
   expect(within(screen.getByRole("listbox")).getAllByRole("option")).toHaveLength(1);
   fireEvent.keyDown(search, { key: "Enter" });
