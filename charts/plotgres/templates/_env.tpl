@@ -54,6 +54,10 @@ a test there fails if one is missing. Secret values are only referenced.
   value: {{ join "," . | quote }}
 {{- end }}
 {{- /* Without int64, Helm writes large numbers as 1e+06. */}}
+{{- with .databaseConnections }}
+- name: PLOTGRES_DATABASE_CONNECTIONS
+  value: {{ int64 . | quote }}
+{{- end }}
 {{- with .exportMaxRows }}
 - name: PLOTGRES_EXPORT_MAX_ROWS
   value: {{ int64 . | quote }}
@@ -388,6 +392,7 @@ PLOTGRES_PREVIOUS_ENCRYPTION_KEYS_FILE: previousEncryptionKeys.file
 PLOTGRES_PUBLIC_URL: settings.publicUrl
 PLOTGRES_TRUSTED_PROXIES: settings.trustedProxies
 PLOTGRES_ALLOWED_HOSTS: settings.allowedHosts
+PLOTGRES_DATABASE_CONNECTIONS: settings.databaseConnections
 PLOTGRES_EXPORT_MAX_ROWS: settings.exportMaxRows
 PLOTGRES_EXPORT_MAX_MEGABYTES: settings.exportMaxMegabytes
 PLOTGRES_HISTORY_DAYS: settings.historyDays

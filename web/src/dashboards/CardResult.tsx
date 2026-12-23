@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react";
+import { lazy, memo, Suspense } from "react";
 
 import { Chart } from "../charts/Chart";
 import type { ChartSpec } from "../charts/model";
@@ -9,8 +9,11 @@ import { Figures, isFigures } from "./Figures";
 
 const ResultsTable = lazy(async () => ({ default: (await import("../results/ResultsTable")).ResultsTable }));
 
-/** The rows of a card: as a chart, as large numbers or as a table. Visitors with a public link see the same. */
-export function CardResult({ result, spec, title }: { result: ResultSet; spec: ChartSpec | undefined; title: string }) {
+/**
+ * The rows of a card: as a chart, as large numbers or as a table. Visitors with a public link see the same.
+ * It is drawn again only for other rows, and not for each answer of another card.
+ */
+export const CardResult = memo(function CardResult({ result, spec, title }: { result: ResultSet; spec: ChartSpec | undefined; title: string }) {
   if (spec !== undefined) {
     return (
       <div className={styles.chart}>
@@ -29,4 +32,4 @@ export function CardResult({ result, spec, title }: { result: ResultSet; spec: C
       </div>
     </Suspense>
   );
-}
+});

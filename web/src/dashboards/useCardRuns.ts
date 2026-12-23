@@ -49,6 +49,9 @@ export interface CardRun {
 /** The same card, without a stored result. */
 export const asFresh = (job: CardJob): CardJob => ({ ...job, body: { ...job.body, stored: false } });
 
+/** The same card, when the dashboard refreshes by itself. The history has these apart. */
+export const asRepeated = (job: CardJob): CardJob => ({ ...job, body: { ...job.body, refresh: true } });
+
 /** What a card asks: its question with the values of the filters. */
 export const askedBy = ({ connection, version }: Pick<Question, "connection" | "version">, values: Asked["values"] = {}): Asked =>
   ({ connectionId: connection.id, query: version, values });

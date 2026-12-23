@@ -1,7 +1,6 @@
 package questions
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -9,7 +8,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/server"
 )
 
@@ -231,23 +229,4 @@ func (v *Visualization) queue(batch *pgx.Batch, questionID string) {
 		batch.Queue(`INSERT INTO plotgres.visualization_series (question_id, position, column_name, label, color)
 			VALUES ($1, $2, $3, $4, $5)`, questionID, i+1, series.Column, series.Label, series.Color)
 	}
-}
-
-func findSeries(ctx context.Context, db access.DB, ids []string, found map[string]Question) error {
-	rows, _ := db.Query(ctx, `
-		SELECT question_id, column_name, label, color
-		FROM plotgres.visualization_series WHERE question_id = ANY ($1) ORDER BY question_id, position`, ids)
-	var id string
-	var series Series
-	_, err := pgx.ForEachRow(rows, []any{&id, &series.Column, &series.Label, &series.Color}, func() error {
-		if q, ok := found[id]; ok {
-			q.Visualization.Series = append(q.Visualization.Series, series)
-			found[id] = q
-		}
-		return nil
-	})
-	if err != nil {
-		return fmt.Errorf("find series: %w", err)
-	}
-	return nil
 }

@@ -241,6 +241,15 @@
           },
           "description": "PLOTGRES_ALLOWED_HOSTS, host names, addresses or networks"
         },
+        "databaseConnections": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 1000,
+          "description": "PLOTGRES_DATABASE_CONNECTIONS"
+        },
         "exportMaxRows": {
           "type": [
             "integer",

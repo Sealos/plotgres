@@ -242,14 +242,34 @@ func (s *Service) decrypt(c record) (config.Secret, error) {
 // Load returns a connection that is ready to run queries, or access.ErrNotFound.
 // The caller checks the access of the user.
 func (s *Service) Load(ctx context.Context, id string) (query.Connection, error) {
-	c, err := find(ctx, s.db, id, "")
-	if err != nil {
-		return query.Connection{}, err
+	batch := &pgx.Batch{}
+	load := s.QueueLoad(batch, id)
+	if err := s.db.SendBatch(ctx, batch).Close(); err != nil {
+		return query.Connection{}, fmt.Errorf("find connection: %w", err)
 	}
+	return load(ctx)
+}
+
+// QueueLoad is Load in a batch. The function that it returns is for after the batch.
+func (s *Service) QueueLoad(batch *pgx.Batch, id string) func(context.Context) (query.Connection, error) {
+	var found []record
+	batch.Queue("SELECT "+recordColumns+" FROM plotgres.connections WHERE id = $1", id).Query(func(rows pgx.Rows) (err error) {
+		found, err = pgx.CollectRows(rows, scanRecord)
+		return err
+	})
+	return func(ctx context.Context) (query.Connection, error) {
+		if len(found) == 0 {
+			return query.Connection{}, access.ErrNotFound
+		}
+		return s.ready(ctx, found[0])
+	}
+}
+
+func (s *Service) ready(ctx context.Context, c record) (query.Connection, error) {
 	password, err := s.decrypt(c)
 	if err != nil {
 		s.logger.LogAttrs(ctx, slog.LevelError, "connection password unreadable", append(server.RequestAttrs(ctx),
-			slog.String("connection_id", id), slog.Any("error", err))...)
+			slog.String("connection_id", c.ID), slog.Any("error", err))...)
 		return query.Connection{}, err
 	}
 	return c.connection(c.ID, password), nil

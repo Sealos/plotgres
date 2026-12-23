@@ -520,7 +520,7 @@ export interface HistoryEntry {
   kind: QuestionKind | null;
   connection: Named | null;
   question: Named | null;
-  /** Also null if a visitor ran it. Then it is the SQL of `question_version` of the question. */
+  /** Also null if a visitor or a refresh ran it. Then it is the SQL of `question_version` of the question. */
   sql: string | null;
   question_version?: number | null;
   /** Whether `sql` is only the beginning, which only happens in the list of running queries. */
@@ -531,6 +531,8 @@ export interface HistoryEntry {
   public?: boolean;
   /** Whether it read the values of a list to choose from. */
   for_list?: boolean;
+  /** Whether a dashboard ran it because it refreshes by itself. */
+  refreshed?: boolean;
 }
 
 /** Something that a person did, for administrators only. Names are as they were at that time. */

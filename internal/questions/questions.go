@@ -88,6 +88,8 @@ type Question struct {
 	UpdatedAt time.Time `json:"updated_at"`
 	// Scheduled is whether the results are stored, see the package results.
 	Scheduled bool `json:"scheduled"`
+	// TimeZone is that of its connection.
+	TimeZone string `json:"-"`
 	// Archived is whether it is in the archive, where it counts as deleted for everybody.
 	Archived bool `json:"-"`
 	// UpdatedBy is who changed it last, or nil if nobody knows.
@@ -195,9 +197,26 @@ func Find(ctx context.Context, db access.DB, ids ...string) (map[string]Question
 const mayRelax = `strpos(q.sql, '[[') > 0 AND EXISTS (SELECT FROM plotgres.question_parameters p WHERE p.question_id = q.id AND p.required)`
 
 func find(ctx context.Context, db access.DB, withSQL bool, ids ...string) (map[string]Question, error) {
-	found := make(map[string]Question, len(ids))
-	rows, _ := db.Query(ctx, `
-		SELECT q.id, c.id, c.name, q.name, q.description, q.kind, CASE WHEN $2 THEN q.sql END, CASE WHEN `+mayRelax+` THEN q.sql END, q.version, u.id, u.name, `+library.FolderOf("q")+`, o.id, o.name, `+library.TagsOf(library.Question, "q.id")+`, q.created_at, q.updated_at,
+	batch := &pgx.Batch{}
+	found := queueFind(batch, withSQL, ids...)
+	if err := db.SendBatch(ctx, batch).Close(); err != nil {
+		return nil, fmt.Errorf("find questions: %w", err)
+	}
+	return found, nil
+}
+
+// queueFind is find in a batch. The questions are in the result once the batch was read.
+func queueFind(batch *pgx.Batch, withSQL bool, ids ...string) map[string]Question {
+	found, withOptional := make(map[string]Question, len(ids)), map[string]string{}
+	change := func(id string, change func(*Question)) {
+		// Created since the first statement if it is not there.
+		if q, ok := found[id]; ok {
+			change(&q)
+			found[id] = q
+		}
+	}
+	batch.Queue(`
+		SELECT q.id, c.id, c.name, c.time_zone, q.name, q.description, q.kind, CASE WHEN $2 THEN q.sql END, CASE WHEN `+mayRelax+` THEN q.sql END, q.version, u.id, u.name, `+library.FolderOf("q")+`, o.id, o.name, `+library.TagsOf(library.Question, "q.id")+`, q.created_at, q.updated_at,
 			EXISTS (SELECT FROM plotgres.question_schedules s WHERE s.question_id = q.id), q.archived_at IS NOT NULL, e.id, e.name, q.updated_with_token, `+visualizationColumns+`
 		FROM plotgres.questions q
 		JOIN plotgres.connections c ON c.id = q.connection_id
@@ -205,95 +224,109 @@ func find(ctx context.Context, db access.DB, withSQL bool, ids ...string) (map[s
 		JOIN plotgres.users o ON o.id = `+library.OwnerOf("q")+`
 		LEFT JOIN plotgres.users e ON e.id = `+library.EditorOf("q")+`
 		JOIN plotgres.visualizations v ON v.question_id = q.id
-		WHERE q.id = ANY ($1)`, ids, withSQL)
-	var (
-		q                    Question
-		editorID, editorName *string
-		optional             *string
-	)
-	withOptional := map[string]string{}
-	_, err := pgx.ForEachRow(rows, append([]any{&q.ID, &q.Connection.ID, &q.Connection.Name, &q.Name, &q.Description, &q.Kind, &q.SQL, &optional,
-		&q.Version, &q.CreatedBy.ID, &q.CreatedBy.Name, &q.FolderID, &q.Owner.ID, &q.Owner.Name, &q.Tags, &q.CreatedAt, &q.UpdatedAt, &q.Scheduled, &q.Archived, &editorID, &editorName, &q.UpdatedWithToken}, q.Visualization.fields()...), func() error {
-		q.Parameters, q.Visualization.Series = []parameters.Parameter{}, []Series{}
-		q.UpdatedBy = NamedOrNil(editorID, editorName)
-		found[q.ID] = q
-		if optional != nil {
-			withOptional[q.ID] = *optional
-		}
-		return nil
+		WHERE q.id = ANY ($1)`, ids, withSQL).Query(func(rows pgx.Rows) error {
+		var (
+			q                    Question
+			editorID, editorName *string
+			optional             *string
+		)
+		_, err := pgx.ForEachRow(rows, append([]any{&q.ID, &q.Connection.ID, &q.Connection.Name, &q.TimeZone, &q.Name, &q.Description, &q.Kind, &q.SQL, &optional,
+			&q.Version, &q.CreatedBy.ID, &q.CreatedBy.Name, &q.FolderID, &q.Owner.ID, &q.Owner.Name, &q.Tags, &q.CreatedAt, &q.UpdatedAt, &q.Scheduled, &q.Archived, &editorID, &editorName, &q.UpdatedWithToken}, q.Visualization.fields()...), func() error {
+			q.Parameters, q.Visualization.Series = []parameters.Parameter{}, []Series{}
+			q.UpdatedBy = NamedOrNil(editorID, editorName)
+			found[q.ID] = q
+			if optional != nil {
+				withOptional[q.ID] = *optional
+			}
+			return nil
+		})
+		return err
 	})
-	if err != nil {
-		return nil, fmt.Errorf("find questions: %w", err)
+	lists := map[choices.Key]*parameters.Choices{}
+	if withSQL { // Those of many questions are long too.
+		lists = choices.QueueOfQuestions(batch, ids...)
 	}
-
-	var (
-		id string
-		p  parameters.Parameter
-	)
-	rows, _ = db.Query(ctx, `
+	batch.Queue(`
 		SELECT question_id, name, label, type, default_value, required, multiple, default_values
-		FROM plotgres.question_parameters WHERE question_id = ANY ($1) ORDER BY question_id, position`, ids)
-	_, err = pgx.ForEachRow(rows, []any{&id, &p.Name, &p.Label, &p.Type, &p.DefaultValue, &p.Required, &p.Multiple, &p.DefaultValues}, func() error {
-		// Created since the first statement if it is not there.
-		if q, ok := found[id]; ok {
-			q.Parameters = append(q.Parameters, p)
-			found[id] = q
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, fmt.Errorf("find parameters: %w", err)
-	}
-	for id, sql := range withOptional {
-		if template, err := parameters.Parse(sql); err == nil { // Otherwise running it says what is wrong.
-			template.Relax(found[id].Parameters)
-		}
-	}
-	if withSQL {
-		// Those of many questions are long too.
-		lists, err := choices.OfQuestions(ctx, db, ids...)
-		if err != nil {
-			return nil, err
-		}
-		for _, q := range found {
-			for i, p := range q.Parameters {
-				q.Parameters[i].Choices = lists[choices.Key{QuestionID: q.ID, Parameter: p.Name}]
+		FROM plotgres.question_parameters WHERE question_id = ANY ($1) ORDER BY question_id, position`, ids).Query(func(rows pgx.Rows) error {
+		var (
+			id string
+			p  parameters.Parameter
+		)
+		_, err := pgx.ForEachRow(rows, []any{&id, &p.Name, &p.Label, &p.Type, &p.DefaultValue, &p.Required, &p.Multiple, &p.DefaultValues}, func() error {
+			p.Choices = lists[choices.Key{QuestionID: id, Parameter: p.Name}]
+			change(id, func(q *Question) { q.Parameters = append(q.Parameters, p) })
+			return nil
+		})
+		for id, sql := range withOptional {
+			if template, err := parameters.Parse(sql); err == nil { // Otherwise running it says what is wrong.
+				template.Relax(found[id].Parameters)
 			}
 		}
-	}
-	return found, findSeries(ctx, db, ids, found)
+		return err
+	})
+	batch.Queue(`
+		SELECT question_id, column_name, label, color
+		FROM plotgres.visualization_series WHERE question_id = ANY ($1) ORDER BY question_id, position`, ids).Query(func(rows pgx.Rows) error {
+		var (
+			id     string
+			series Series
+		)
+		_, err := pgx.ForEachRow(rows, []any{&id, &series.Column, &series.Label, &series.Color}, func() error {
+			change(id, func(q *Question) { q.Visualization.Series = append(q.Visualization.Series, series) })
+			return nil
+		})
+		return err
+	})
+	return found
 }
 
 // Open returns a question that the user may see and run, and their level on its
 // connection. db must be a snapshot or a transaction that locked the question,
 // so that the parts belong together.
 func Open(ctx context.Context, db access.DB, user server.User, id string) (Question, access.Level, error) {
-	return findWith(ctx, db, user, id, func(Question) access.Level { return access.View })
+	return findWith(ctx, db, user, id, viewing)
 }
+
+// QueueOpen is Open in a batch. The function that it returns is for after the batch. Nothing of what was read may be
+// used if it returns an error: the question and what the user may do with it are read together.
+func QueueOpen(batch *pgx.Batch, user server.User, id string) func() (Question, access.Level, error) {
+	return queueWith(batch, user, id, viewing)
+}
+
+func viewing(Question) access.Level { return access.View }
 
 // findWith returns a question if the user has the level that needed names.
 func findWith(ctx context.Context, db access.DB, user server.User, id string, needed func(Question) access.Level) (Question, access.Level, error) {
-	found, err := find(ctx, db, true, id)
-	if err != nil {
-		return Question{}, access.None, err
+	batch := &pgx.Batch{}
+	found := queueWith(batch, user, id, needed)
+	if err := db.SendBatch(ctx, batch).Close(); err != nil {
+		return Question{}, access.None, fmt.Errorf("find a question: %w", err)
 	}
-	q, ok := found[id]
-	if !ok {
-		return Question{}, access.None, access.ErrNotFound
-	}
-	if q.Kind == KindBuilder {
-		if q.Definition, err = findDefinition(ctx, db, id); err != nil {
-			return Question{}, access.None, err
+	return found()
+}
+
+func queueWith(batch *pgx.Batch, user server.User, id string, needed func(Question) access.Level) func() (Question, access.Level, error) {
+	found := queueFind(batch, true, id)
+	definition := queueReading(batch, id)
+	levels := access.QueueOfQuestion(batch, user, id)
+	return func() (Question, access.Level, error) {
+		q, ok := found[id]
+		if !ok {
+			return Question{}, access.None, access.ErrNotFound
 		}
+		level := levels.Of(q.Connection.ID)
+		if !q.MaySee(user, level) {
+			return Question{}, access.None, access.ErrNotFound
+		}
+		if q.Kind == KindBuilder {
+			var err error
+			if q.Definition, err = definition(); err != nil {
+				return Question{}, access.None, err
+			}
+		}
+		return q, level, level.Check(needed(q))
 	}
-	level, err := access.On(ctx, db, user, q.Connection.ID)
-	if err != nil {
-		return Question{}, access.None, err
-	}
-	if !q.MaySee(user, level) {
-		return Question{}, access.None, access.ErrNotFound
-	}
-	return q, level, level.Check(needed(q))
 }
 
 // Listed is a question in the list. It leaves out what only its own page needs.
@@ -316,13 +349,23 @@ type Listed struct {
 	Favourite bool `json:"favourite"`
 }
 
-// List returns the questions that belong into the lists of a user.
+// List returns all questions that belong into the lists of a user.
 func (s *Service) List(ctx context.Context, user server.User) ([]Listed, error) {
 	levels, err := access.All(ctx, s.db, user)
 	if err != nil {
 		return nil, err
 	}
-	rows, _ := s.db.Query(ctx, `
+	return list(ctx, s.db, user, levels, nil, nil)
+}
+
+// ListOnly returns those of them that have one of the identifiers. levels are those of the user in db.
+func ListOnly(ctx context.Context, db access.DB, user server.User, levels access.Levels, ids []string) ([]Listed, error) {
+	return list(ctx, db, user, levels, ids, nil)
+}
+
+// list returns at most this many questions in the order of their names. only and most can be nil.
+func list(ctx context.Context, db access.DB, user server.User, levels access.Levels, only []string, most *int) ([]Listed, error) {
+	rows, _ := db.Query(ctx, `
 		SELECT q.id, c.id, c.name, q.name, q.description, q.kind, v.type, u.id, u.name, `+library.FolderOf("q")+`, o.id, o.name, `+library.TagsOf(library.Question, "q.id")+`, q.updated_at, e.id, e.name, q.updated_with_token, `+library.FavouriteOf(library.Question, "q.id", "$2")+`
 		FROM plotgres.questions q
 		JOIN plotgres.connections c ON c.id = q.connection_id
@@ -330,8 +373,8 @@ func (s *Service) List(ctx context.Context, user server.User) ([]Listed, error) 
 		JOIN plotgres.users o ON o.id = `+library.OwnerOf("q")+`
 		LEFT JOIN plotgres.users e ON e.id = `+library.EditorOf("q")+`
 		JOIN plotgres.visualizations v ON v.question_id = q.id
-		WHERE q.connection_id = ANY ($1) AND `+library.Listed("q", "$2")+`
-		ORDER BY lower(q.name), q.id`, levels.Allowing(access.View), user.ID)
+		WHERE q.connection_id = ANY ($1) AND `+library.Listed("q", "$2")+` AND ($3::uuid[] IS NULL OR q.id = ANY ($3))
+		ORDER BY lower(q.name), q.id LIMIT $4`, levels.Allowing(access.View), user.ID, only, most)
 	questions, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (q Listed, err error) {
 		var editorID, editorName *string
 		err = row.Scan(&q.ID, &q.Connection.ID, &q.Connection.Name, &q.Name, &q.Description, &q.Kind, &q.VisualizationType,
@@ -346,15 +389,29 @@ func (s *Service) List(ctx context.Context, user server.User) ([]Listed, error) 
 	return questions, nil
 }
 
+// list answers with the first questions, and whether there are more. Those are in the pages of /api/library/items.
 func (s *Service) list(w http.ResponseWriter, r *http.Request) {
-	questions, err := s.List(r.Context(), server.CurrentUser(r.Context()))
+	ctx, user := r.Context(), server.CurrentUser(r.Context())
+	levels, err := access.All(ctx, s.db, user)
+	var (
+		questions []Listed
+		rest      library.Rest
+	)
+	if err == nil {
+		most := library.FirstPage + 1
+		questions, err = list(ctx, s.db, user, levels, nil, &most)
+	}
+	if err == nil {
+		questions, rest, err = library.CutFirstPage(ctx, s.db, user, levels, library.Question, questions)
+	}
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	server.WriteJSON(w, http.StatusOK, struct {
+	server.WriteUnlessKnown(w, r, struct {
 		Questions []Listed `json:"questions"`
-	}{questions})
+		library.Rest
+	}{questions, rest})
 }
 
 func (s *Service) get(w http.ResponseWriter, r *http.Request) {

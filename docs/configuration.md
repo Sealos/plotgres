@@ -10,6 +10,7 @@ Two settings are required: the address of its database and the encryption key. I
 |---|---|---|
 | `DATABASE_URL` | required | Database where Plotgres keeps its own data. PostgreSQL 14 or later |
 | `PLOTGRES_DATABASE_SCHEMA` | `plotgres` | [Schema](#the-schema) of that database for the tables of Plotgres |
+| `PLOTGRES_DATABASE_CONNECTIONS` | 20 | [Connections](#connections-to-the-database-of-plotgres) to that database at the same time |
 | `PLOTGRES_ENCRYPTION_KEY` | required, or the file | 32 bytes in base64. Create it with `openssl rand -base64 32` |
 | `PLOTGRES_ENCRYPTION_KEY_FILE` | none | Path of a file that contains the key. Set this or the variable above, not both |
 | `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS` | none | Comma-separated keys that can still decrypt, after you [replaced the encryption key](security.md#the-encryption-key) |
@@ -188,6 +189,15 @@ The image contains the public certificate authorities. If your server uses a pri
 
 This database is for Plotgres itself. You connect the databases that you want to explore in Plotgres itself, with another role: see [a read-only role](security.md#a-read-only-role-for-your-data).
 
+## Connections to the database of Plotgres
+
+Plotgres opens connections to its own database when it needs them, up to 20. They are not those to the databases that you analyse, which each have [a limit of their own](security.md#what-plotgres-does). Every page and every card asks Plotgres's database a few short questions, so 20 are enough for hundreds of people, also on a server with one processor.
+
+- `PLOTGRES_DATABASE_CONNECTIONS` changes the number, from 1 to 1,000. A server of PostgreSQL usually allows 100 in all. Count each instance of Plotgres, and one more during an update.
+- Raise it if the database is far away, so that each question takes long, and pages become slow when many people come at once.
+- Visitors with [public links](sharing.md) get at most half of them.
+- `pool_max_conns` in `DATABASE_URL` does the same. Set only one of the two.
+
 ## The schema
 
 Plotgres keeps its tables in a schema of its own, called `plotgres`. Most people never need another name. Set `PLOTGRES_DATABASE_SCHEMA` if your server has rules for names, or if two installations share one database. Each then needs its own name, and nothing else has to be done.
@@ -309,7 +319,8 @@ Set `PLOTGRES_TRUSTED_PROXIES` when a reverse proxy is in front of Plotgres, and
 
 Plotgres stores every query that somebody runs, and what people do: who signed in, who changed users, access or connections, who started an export or deleted something. Administrators see both under **Activity**. Old entries are deleted once an hour, also after Plotgres was stopped for a while.
 
-- **The history** is kept for 90 days, and has at most 500,000 queries. A dashboard with 10 cards that refreshes every minute for 8 hours a day writes 4,800 a day, so it reaches both limits at about the same time. 500,000 queries of 400 characters take about 400 MB in the database of Plotgres. Whichever limit is stricter counts. The SQL of all queries together can take 2,000 bytes for each query of the second limit, so 1 GB by default. If long queries need more, the oldest ones are deleted earlier. Between two rounds of deleting, the history can grow beyond its limits.
+- **The history** is kept for 90 days, and has at most 500,000 queries. 500,000 queries of 400 characters take about 400 MB in the database of Plotgres. Whichever limit is stricter counts. The SQL of all queries together can take 2,000 bytes for each query of the second limit, so 1 GB by default. If long queries need more, the oldest ones are deleted earlier. Between two rounds of deleting, the history can grow beyond its limits.
+- **Dashboards that refresh by themselves** can fill a fifth of the history, so they do not push the queries of people out of it. A dashboard with 20 cards that refreshes every 10 seconds writes 172,800 a day, and with the default the newest 100,000 stay. These entries name the question and its version, and have no SQL. The same limit applies to visitors with [public links](sharing.md), and to lists of values, each counted separately.
 - **The audit log** is kept for a year, because people often ask only months later who changed something. It has no limit on its size, except that only the newest 100,000 failed sign-ins stay: strangers can cause those.
 - Runs of [schedules](adr/0011-scheduled-jobs.md), checks of [alerts](daily-use.md#alerts) and runs of [reports](daily-use.md#reports) have the same limits as the history, each counted separately. 20 alerts that are checked every 5 minutes write 5,760 of the first two a day.
 - To keep days practically for ever, set 36500, which is 100 years. 0 is refused.

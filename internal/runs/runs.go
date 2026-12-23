@@ -79,18 +79,18 @@ func New(db *pgxpool.Pool, logger *slog.Logger, connections *connections.Service
 // Routes returns the endpoints of this package.
 func (s *Service) Routes() []server.Route {
 	return []server.Route{
-		{Method: http.MethodPost, Path: "/api/connections/{id}/run", Access: server.Editor, Handler: s.handler(s.adHoc, s.stream)},
-		{Method: http.MethodPost, Path: "/api/connections/{id}/export", Access: server.Editor, Handler: s.handler(s.adHoc, s.exportCSV)},
-		{Method: http.MethodPost, Path: "/api/connections/{id}/builder/run", Access: server.Editor, Handler: s.handler(s.adHocBuilder, s.stream)},
-		{Method: http.MethodPost, Path: "/api/connections/{id}/builder/export", Access: server.Editor, Handler: s.handler(s.adHocBuilder, s.exportCSV)},
-		{Method: http.MethodPost, Path: "/api/connections/{id}/preview", Access: server.Editor, Handler: s.handler(s.preview, s.stream)},
-		{Method: http.MethodPost, Path: "/api/questions/{id}/run", Access: server.SignedIn, Handler: s.handler(s.question, s.stream)},
-		{Method: http.MethodPost, Path: "/api/questions/{id}/export", Access: server.SignedIn, Handler: s.handler(s.question, s.exportCSV)},
-		{Method: http.MethodPost, Path: "/api/dashboards/{id}/cards/{card_id}/run", Access: server.SignedIn, Handler: s.handler(s.card, s.stream)},
+		{Method: http.MethodPost, Path: "/api/connections/{id}/run", Access: server.Editor, OnlyReads: true, Handler: s.handler(s.adHoc, s.stream)},
+		{Method: http.MethodPost, Path: "/api/connections/{id}/export", Access: server.Editor, OnlyReads: true, Handler: s.handler(s.adHoc, s.exportCSV)},
+		{Method: http.MethodPost, Path: "/api/connections/{id}/builder/run", Access: server.Editor, OnlyReads: true, Handler: s.handler(s.adHocBuilder, s.stream)},
+		{Method: http.MethodPost, Path: "/api/connections/{id}/builder/export", Access: server.Editor, OnlyReads: true, Handler: s.handler(s.adHocBuilder, s.exportCSV)},
+		{Method: http.MethodPost, Path: "/api/connections/{id}/preview", Access: server.Editor, OnlyReads: true, Handler: s.handler(s.preview, s.stream)},
+		{Method: http.MethodPost, Path: "/api/questions/{id}/run", Access: server.SignedIn, OnlyReads: true, Handler: s.handler(s.question, s.stream)},
+		{Method: http.MethodPost, Path: "/api/questions/{id}/export", Access: server.SignedIn, OnlyReads: true, Handler: s.handler(s.question, s.exportCSV)},
+		{Method: http.MethodPost, Path: "/api/dashboards/{id}/cards/{card_id}/run", Access: server.SignedIn, OnlyReads: true, Handler: s.handler(s.card, s.stream)},
 
-		{Method: http.MethodPost, Path: "/api/questions/{id}/parameters/{name}/choices", Access: server.SignedIn, Handler: http.HandlerFunc(s.listOfQuestion)},
-		{Method: http.MethodPost, Path: "/api/dashboards/{id}/filters/{filter_id}/choices", Access: server.SignedIn, Handler: http.HandlerFunc(s.listOfDashboard)},
-		{Method: http.MethodPost, Path: "/api/choices", Access: server.Editor, Handler: http.HandlerFunc(s.listOfDraft)},
+		{Method: http.MethodPost, Path: "/api/questions/{id}/parameters/{name}/choices", Access: server.SignedIn, OnlyReads: true, Handler: http.HandlerFunc(s.listOfQuestion)},
+		{Method: http.MethodPost, Path: "/api/dashboards/{id}/filters/{filter_id}/choices", Access: server.SignedIn, OnlyReads: true, Handler: http.HandlerFunc(s.listOfDashboard)},
+		{Method: http.MethodPost, Path: "/api/choices", Access: server.Editor, OnlyReads: true, Handler: http.HandlerFunc(s.listOfDraft)},
 
 		{Method: http.MethodGet, Path: "/api/executions", Access: server.SignedIn, Handler: http.HandlerFunc(s.listOwn)},
 		{Method: http.MethodGet, Path: "/api/executions/all", Access: server.Administrator, Handler: http.HandlerFunc(s.listAll)},
@@ -141,6 +141,8 @@ type job struct {
 	rebuild func(context.Context) (questions.Built, error)
 	// forList is whether it reads the values that people can choose from. The history has it apart.
 	forList bool
+	// refreshed is whether a dashboard asked by itself. The history has those apart too.
+	refreshed bool
 	// export is whether the result becomes a file.
 	export bool
 	// scheduled is whether nobody waits for it, see RunForJob.
@@ -151,7 +153,8 @@ type job struct {
 	headings []builder.Heading
 	// order is what the question says of its rows.
 	order questions.Order
-	// timeZone is that of the connection, in which a month begins and ends. It is there only for a stream.
+	// timeZone is that of the connection, in which a month begins and ends. It is there for a saved question, and
+	// for a stream.
 	timeZone string
 	// collected is whether the result goes into memory for a program, see Collect.
 	collected bool
@@ -443,6 +446,8 @@ func (s *Service) card(w http.ResponseWriter, r *http.Request) (job, bool, error
 		Version *int `json:"version"`
 		// Stored accepts the stored result of a scheduled question.
 		Stored bool `json:"stored"`
+		// Refresh is whether the dashboard refreshes by itself, and nobody asked for it just now.
+		Refresh bool `json:"refresh"`
 	}
 	if !server.ReadJSON(w, r, &in) {
 		return job{}, false, nil
@@ -456,7 +461,7 @@ func (s *Service) card(w http.ResponseWriter, r *http.Request) (job, bool, error
 		return job{}, false, err
 	}
 	j, ok, err := s.saved(r, s.cardWith(r, Card{DashboardID: dashboardID, ID: cardID, Filters: in.Filters}, in.Version), true)
-	j.dashboardID, j.acceptStored = dashboardID, in.Stored
+	j.dashboardID, j.acceptStored, j.refreshed = dashboardID, in.Stored, in.Refresh
 	return j, ok, err
 }
 
@@ -513,10 +518,15 @@ func (s *Service) saved(r *http.Request, find func(pgx.Tx) (string, valuesFor, e
 		if err != nil {
 			return err
 		}
-		if q, level, err = questions.Open(r.Context(), tx, server.CurrentUser(r.Context()), id); err != nil {
+		batch := &pgx.Batch{}
+		opened, sourceOf := questions.QueueOpen(batch, server.CurrentUser(r.Context()), id), s.results.QueueSource(batch, id)
+		if err := store.SendLast(r.Context(), tx, batch); err != nil {
+			return fmt.Errorf("find the question to run: %w", err)
+		}
+		if q, level, err = opened(); err != nil {
 			return err
 		}
-		source, err = s.results.SourceOf(r.Context(), tx, id)
+		source, err = sourceOf()
 		return err
 	})
 	if err != nil {
@@ -524,6 +534,7 @@ func (s *Service) saved(r *http.Request, find func(pgx.Tx) (string, valuesFor, e
 	}
 	j := job{
 		connectionID: q.Connection.ID, questionID: &q.ID, version: q.Version, name: q.Name, kind: q.Kind, visualization: q.Visualization,
+		timeZone: q.TimeZone,
 	}
 	j.setLevel(level)
 	used, err := q.UsedParameters()
@@ -610,10 +621,12 @@ func (s *Service) timeZoneOf(ctx context.Context, connectionID string) (name str
 }
 
 func (s *Service) stream(w http.ResponseWriter, r *http.Request, j job) {
-	var err error
-	if j.timeZone, err = s.timeZoneOf(r.Context(), j.connectionID); err != nil {
-		server.WriteFailure(w, r, s.logger, err)
-		return
+	if j.timeZone == "" {
+		var err error
+		if j.timeZone, err = s.timeZoneOf(r.Context(), j.connectionID); err != nil {
+			server.WriteFailure(w, r, s.logger, err)
+			return
+		}
 	}
 	b := newBatches(w)
 	defer b.end() // Also after a panic, nothing may be sent once this returns.
@@ -641,7 +654,16 @@ func (s *Service) run(w http.ResponseWriter, asked *http.Request, j job, b *batc
 		}
 		s.refuse(w, asked, j, err)
 	}
-	connection, err := s.connections.Load(asked.Context(), j.connectionID)
+	// From here on, what the person may see is what they may see now. Their access is
+	// watched until the end, also while the query waits for its place. The connection comes in the same round trip,
+	// and nothing looks at it before the access is known.
+	var load func(context.Context) (query.Connection, error)
+	r, level, err := s.recheck.Now(asked, s.db, j.need(), func(batch *pgx.Batch) { load = s.connections.QueueLoad(batch, j.connectionID) })
+	if err != nil {
+		refuseEarly(err)
+		return
+	}
+	connection, err := load(asked.Context())
 	if err == nil && connection.ExposeUserIdentity && server.CurrentUser(asked.Context()).IsService() {
 		err = errNobodyToName
 	}
@@ -657,13 +679,6 @@ func (s *Service) run(w http.ResponseWriter, asked *http.Request, j job, b *batc
 	}
 	if j.export {
 		connection.RowLimit, connection.ByteLimit = s.export.Rows, s.export.Bytes
-	}
-	// From here on, what the person may see is what they may see now. Their access is
-	// watched until the end, also while the query waits for its place.
-	r, level, err := s.recheck.Now(asked, s.db, j.need())
-	if err != nil {
-		refuseEarly(err)
-		return
 	}
 	j.setLevel(level)
 	user := server.CurrentUser(r.Context())

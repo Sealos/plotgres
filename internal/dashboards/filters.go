@@ -724,6 +724,8 @@ type CardQuery struct {
 	QuestionID string
 	// fed has the filter of each parameter that has one.
 	fed map[string]filter
+	// lists are those of all filters of the dashboard.
+	lists map[choices.Key]*parameters.Choices
 }
 
 // CardToRun returns the question of a card and its filters, or access.ErrNotFound. version
@@ -732,47 +734,55 @@ type CardQuery struct {
 // the screen. The caller checks the user's access to the question.
 func CardToRun(ctx context.Context, tx pgx.Tx, user server.User, dashboardID, cardID string, version *int) (CardQuery, error) {
 	card := CardQuery{fed: map[string]filter{}}
-	if err := library.RequireDashboard(ctx, tx, user, dashboardID); err != nil {
-		return card, err
-	}
-	var current int
-	err := tx.QueryRow(ctx, "SELECT version FROM plotgres.dashboards WHERE id = $1", dashboardID).Scan(&current)
-	switch {
-	case errors.Is(err, pgx.ErrNoRows):
-		return card, access.ErrNotFound
-	case err != nil:
-		return card, fmt.Errorf("find the version of a dashboard: %w", err)
-	case version != nil && *version != current:
-		return card, ErrVersionConflict
-	}
-	rows, _ := tx.Query(ctx, `
-		SELECT question_id FROM plotgres.cards
-		WHERE id = $1 AND dashboard_id = $2 AND question_id IS NOT NULL`, cardID, dashboardID)
-	questionID, err := pgx.CollectExactlyOneRow(rows, pgx.RowTo[string])
-	if errors.Is(err, pgx.ErrNoRows) {
-		return card, access.ErrNotFound
-	}
-	if err != nil {
-		return card, fmt.Errorf("find the question of a card: %w", err)
-	}
-	card.QuestionID = questionID
-
-	rows, _ = tx.Query(ctx, `
+	var (
+		current    int
+		found      bool
+		questionID *string
+	)
+	batch := &pgx.Batch{}
+	allowed := library.QueueRequireDashboard(batch, user, dashboardID)
+	batch.Queue(`
+		SELECT d.version, (SELECT c.question_id FROM plotgres.cards c WHERE c.id = $1 AND c.dashboard_id = d.id)
+		FROM plotgres.dashboards d WHERE d.id = $2`, cardID, dashboardID).Query(func(rows pgx.Rows) error {
+		_, err := pgx.ForEachRow(rows, []any{&current, &questionID}, func() error {
+			found = true
+			return nil
+		})
+		return err
+	})
+	batch.Queue(`
 		SELECT m.parameter_name, f.id, f.name, f.label, f.type, f.default_value, f.multiple, f.default_values
 		FROM plotgres.filter_mappings m
 		JOIN plotgres.dashboard_filters f ON f.id = m.filter_id
-		WHERE m.card_id = $1`, cardID)
-	var (
-		parameter string
-		f         filter
-	)
-	_, err = pgx.ForEachRow(rows, []any{&parameter, &f.ID, &f.Name, &f.Label, &f.Type, &f.DefaultValue, &f.Multiple, &f.DefaultValues}, func() error {
-		card.fed[parameter] = f
-		return nil
+		WHERE m.card_id = $1`, cardID).Query(func(rows pgx.Rows) error {
+		var (
+			parameter string
+			f         filter
+		)
+		_, err := pgx.ForEachRow(rows, []any{&parameter, &f.ID, &f.Name, &f.Label, &f.Type, &f.DefaultValue, &f.Multiple, &f.DefaultValues}, func() error {
+			card.fed[parameter] = f
+			return nil
+		})
+		return err
 	})
-	if err != nil {
-		return card, fmt.Errorf("find the filters of a card: %w", err)
+	card.lists = choices.QueueOfDashboard(batch, dashboardID)
+	if err := tx.SendBatch(ctx, batch).Close(); err != nil {
+		return card, fmt.Errorf("find a card: %w", err)
 	}
+	// Everything was read at once, and counts only in this order: nobody hears of a version or a card of a dashboard
+	// that they may not see.
+	if err := allowed(); err != nil {
+		return card, err
+	}
+	switch {
+	case !found:
+		return card, access.ErrNotFound
+	case version != nil && *version != current:
+		return card, ErrVersionConflict
+	case questionID == nil:
+		return card, access.ErrNotFound
+	}
+	card.QuestionID = *questionID
 	return card, nil
 }
 
@@ -783,12 +793,8 @@ func (c CardQuery) Listed(ctx context.Context, tx pgx.Tx, user server.User, dash
 	for _, f := range c.fed {
 		strict = append(strict, f.ID)
 	}
-	lists, err := choices.OfDashboard(ctx, tx, dashboardID)
-	if err != nil {
-		return nil, err
-	}
 	strict = slices.DeleteFunc(strict, func(id string) bool {
-		list := lists[choices.Key{FilterID: id}]
+		list := c.lists[choices.Key{FilterID: id}]
 		return list == nil || !list.Only
 	})
 	if len(strict) == 0 {

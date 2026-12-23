@@ -13,74 +13,68 @@ import (
 // findDefinition reads the definition of a built question from its tables. The
 // parameters are those of the question.
 func findDefinition(ctx context.Context, db access.DB, id string) (*builder.Definition, error) {
-	d, err := readDefinition(ctx, db, id)
-	if err != nil {
+	batch := &pgx.Batch{}
+	definition := queueReading(batch, id)
+	if err := db.SendBatch(ctx, batch).Close(); err != nil {
 		return nil, fmt.Errorf("find definition: %w", err)
 	}
-	return d, nil
+	return definition()
 }
 
-func readDefinition(ctx context.Context, db access.DB, id string) (*builder.Definition, error) {
-	d := &builder.Definition{Joins: []builder.Join{}, Columns: []builder.Column{}, Filters: []builder.Filter{}, Sorts: []builder.Sort{}}
-	rows, _ := db.Query(ctx, `
-		SELECT alias, schema_name, table_name, coalesce(row_limit, 0), fill_periods FROM plotgres.builder_sources WHERE question_id = $1`, id)
-	_, err := pgx.CollectExactlyOneRow(rows, func(row pgx.CollectableRow) (struct{}, error) {
-		return struct{}{}, row.Scan(&d.Source.Alias, &d.Source.Schema, &d.Source.Table, &d.RowLimit, &d.FillPeriods)
+// queueReading is findDefinition in a batch. The function that it returns is for after the batch, and has an error if
+// the question is not a built one.
+func queueReading(batch *pgx.Batch, id string) func() (*builder.Definition, error) {
+	d, found := &builder.Definition{}, false
+	batch.Queue(`
+		SELECT alias, schema_name, table_name, coalesce(row_limit, 0), fill_periods FROM plotgres.builder_sources WHERE question_id = $1`, id).Query(func(rows pgx.Rows) error {
+		_, err := pgx.ForEachRow(rows, []any{&d.Source.Alias, &d.Source.Schema, &d.Source.Table, &d.RowLimit, &d.FillPeriods}, func() error {
+			found = true
+			return nil
+		})
+		return err
 	})
-	if err != nil {
-		return nil, err
-	}
-
-	rows, _ = db.Query(ctx, `
+	queueList(batch, &d.Joins, `
 		SELECT j.type, j.left_alias, j.alias, j.schema_name, j.table_name,
 			array_agg(c.left_column ORDER BY c.position), array_agg(c.right_column ORDER BY c.position)
 		FROM plotgres.builder_joins j
 		JOIN plotgres.builder_join_columns c ON c.question_id = j.question_id AND c.join_position = j.position
-		WHERE j.question_id = $1 GROUP BY j.question_id, j.position ORDER BY j.position`, id)
-	d.Joins, err = pgx.AppendRows(d.Joins, rows, func(row pgx.CollectableRow) (j builder.Join, err error) {
-		err = row.Scan(&j.Type, &j.LeftAlias, &j.Alias, &j.Schema, &j.Table, &j.LeftColumns, &j.RightColumns)
-		return j, err
+		WHERE j.question_id = $1 GROUP BY j.question_id, j.position ORDER BY j.position`, id, func(j *builder.Join) []any {
+		return []any{&j.Type, &j.LeftAlias, &j.Alias, &j.Schema, &j.Table, &j.LeftColumns, &j.RightColumns}
 	})
-	if err != nil {
-		return nil, err
-	}
-
-	rows, _ = db.Query(ctx, `
+	queueList(batch, &d.Columns, `
 		SELECT coalesce(source_alias, ''), coalesce(column_name, ''), json_path, coalesce(json_type, ''), coalesce(time_bucket, ''),
 			coalesce(aggregate, ''), coalesce(window_function, ''), coalesce(label, ''),
 			json_lenient, each_element
-		FROM plotgres.builder_columns WHERE question_id = $1 ORDER BY position`, id)
-	d.Columns, err = pgx.AppendRows(d.Columns, rows, func(row pgx.CollectableRow) (c builder.Column, err error) {
-		err = row.Scan(&c.Alias, &c.Column, &c.JSONPath, &c.JSONType, &c.TimeBucket, &c.Aggregate, &c.WindowFunction, &c.Label, &c.JSONLenient, &c.EachElement)
-		return c, err
+		FROM plotgres.builder_columns WHERE question_id = $1 ORDER BY position`, id, func(c *builder.Column) []any {
+		return []any{&c.Alias, &c.Column, &c.JSONPath, &c.JSONType, &c.TimeBucket, &c.Aggregate, &c.WindowFunction, &c.Label, &c.JSONLenient, &c.EachElement}
 	})
-	if err != nil {
-		return nil, err
-	}
-
-	rows, _ = db.Query(ctx, `
+	queueList(batch, &d.Filters, `
 		SELECT source_alias, column_name, json_path, coalesce(json_type, ''), operator, coalesce(parameter_name, ''), json_lenient,
 			ARRAY(SELECT o.value FROM plotgres.builder_filter_operands o
 				WHERE o.question_id = f.question_id AND o.filter_position = f.position ORDER BY o.position)
-		FROM plotgres.builder_filters f WHERE question_id = $1 ORDER BY position`, id)
-	d.Filters, err = pgx.AppendRows(d.Filters, rows, func(row pgx.CollectableRow) (f builder.Filter, err error) {
-		err = row.Scan(&f.Alias, &f.Column, &f.JSONPath, &f.JSONType, &f.Operator, &f.Parameter, &f.JSONLenient, &f.Operands)
-		return f, err
+		FROM plotgres.builder_filters f WHERE question_id = $1 ORDER BY position`, id, func(f *builder.Filter) []any {
+		return []any{&f.Alias, &f.Column, &f.JSONPath, &f.JSONType, &f.Operator, &f.Parameter, &f.JSONLenient, &f.Operands}
 	})
-	if err != nil {
-		return nil, err
+	queueList(batch, &d.Sorts, `
+		SELECT column_position - 1, descending FROM plotgres.builder_sorts WHERE question_id = $1 ORDER BY position`, id, func(s *builder.Sort) []any {
+		return []any{&s.Column, &s.Descending}
+	})
+	return func() (*builder.Definition, error) {
+		if !found {
+			return nil, fmt.Errorf("find definition: %w", pgx.ErrNoRows)
+		}
+		return d, nil
 	}
+}
 
-	rows, _ = db.Query(ctx, `
-		SELECT column_position - 1, descending FROM plotgres.builder_sorts WHERE question_id = $1 ORDER BY position`, id)
-	d.Sorts, err = pgx.AppendRows(d.Sorts, rows, func(row pgx.CollectableRow) (s builder.Sort, err error) {
-		err = row.Scan(&s.Column, &s.Descending)
-		return s, err
+// queueList reads a part of a definition into a list, which is not nil afterwards.
+func queueList[T any](batch *pgx.Batch, into *[]T, sql, id string, fields func(*T) []any) {
+	batch.Queue(sql, id).Query(func(rows pgx.Rows) (err error) {
+		*into, err = pgx.AppendRows([]T{}, rows, func(row pgx.CollectableRow) (item T, err error) {
+			return item, row.Scan(fields(&item)...)
+		})
+		return err
 	})
-	if err != nil {
-		return nil, err
-	}
-	return d, nil
 }
 
 // Headings returns those of the columns of built questions. Others have none.

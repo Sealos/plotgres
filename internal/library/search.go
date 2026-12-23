@@ -29,9 +29,32 @@ func vector(text string) string {
 	return "setweight(to_tsvector('simple', " + plain(text) + "), 'B')"
 }
 
-// asked is the query for the search in $1. Each word has to begin a word of the item, in any of its texts.
-var asked = `to_tsquery('simple', (
-	SELECT string_agg('''' || word || ''':*', ' & ') FROM regexp_split_to_table(` + plain("$1::text") + `, '\s+') word WHERE word <> ''))`
+// texts is SQL for the common table expressions of a search. asked has its query: each word has to begin a word of the
+// item, in any of its texts. texts has the words of each item. The arguments are SQL for the search, for the
+// user, and for the connections where the user has the levels view and sql.
+func texts(text, user, viewed, written string) string {
+	return `
+		asked AS MATERIALIZED (SELECT to_tsquery('simple', (
+			SELECT string_agg('''' || word || ''':*', ' & ') FROM regexp_split_to_table(` + plain(text+"::text") + `, '\s+') word WHERE word <> '')) AS query),
+		-- Once for each, and not for each item.
+		people AS MATERIALIZED (SELECT id, ` + vector("name") + ` AS words FROM plotgres.users),
+		places AS MATERIALIZED (SELECT id, ` + vector("name") + ` AS words FROM plotgres.connections),
+		texts AS (
+			SELECT 'question' AS kind, q.id, q.search || c.words || u.words || o.words
+				|| ` + vector("array_to_string("+TagsOf(Question, "q.id")+", ' ')") + `
+				|| CASE WHEN q.connection_id = ANY (` + written + `) THEN q.sql_search ELSE '' END AS words
+			FROM plotgres.questions q
+			JOIN places c ON c.id = q.connection_id
+			JOIN people u ON u.id = q.created_by
+			JOIN people o ON o.id = ` + OwnerOf("q") + `
+			WHERE q.connection_id = ANY (` + viewed + `) AND ` + Listed("q", user) + `
+			UNION ALL
+			SELECT 'dashboard', d.id, d.search || u.words || o.words || ` + vector("array_to_string("+TagsOf(Dashboard, "d.id")+", ' ')") + `
+			FROM plotgres.dashboards d
+			JOIN people u ON u.id = d.created_by
+			JOIN people o ON o.id = ` + OwnerOf("d") + `
+			WHERE ` + Listed("d", user) + `)`
+}
 
 // Find returns what has all words of a text: in its name, its description, its tags, the names of its
 // author, its owner and its connection, and in its SQL for those who may see that. The best comes first, and at most
@@ -48,25 +71,7 @@ func (s *Service) Find(ctx context.Context, user server.User, text string, most 
 	}
 	if err == nil {
 		rows, _ := s.db.Query(ctx, `
-			WITH asked AS MATERIALIZED (SELECT `+asked+` AS query),
-			-- Once for each, and not for each item.
-			people AS MATERIALIZED (SELECT id, `+vector("name")+` AS words FROM plotgres.users),
-			places AS MATERIALIZED (SELECT id, `+vector("name")+` AS words FROM plotgres.connections),
-			texts AS (
-				SELECT 'question' AS kind, q.id, q.search || c.words || u.words || o.words
-					|| `+vector("array_to_string("+TagsOf(Question, "q.id")+", ' ')")+`
-					|| CASE WHEN q.connection_id = ANY ($4) THEN q.sql_search ELSE '' END AS words
-				FROM plotgres.questions q
-				JOIN places c ON c.id = q.connection_id
-				JOIN people u ON u.id = q.created_by
-				JOIN people o ON o.id = `+OwnerOf("q")+`
-				WHERE q.connection_id = ANY ($3) AND `+Listed("q", "$2")+`
-				UNION ALL
-				SELECT 'dashboard', d.id, d.search || u.words || o.words || `+vector("array_to_string("+TagsOf(Dashboard, "d.id")+", ' ')")+`
-				FROM plotgres.dashboards d
-				JOIN people u ON u.id = d.created_by
-				JOIN people o ON o.id = `+OwnerOf("d")+`
-				WHERE `+Listed("d", "$2")+`)
+			WITH `+texts("$1", "$2", "$3", "$4")+`
 			SELECT kind, id::text FROM texts, asked WHERE words @@ query
 			ORDER BY ts_rank(words, query) DESC, id LIMIT `+fmt.Sprint(most),
 			text, user.ID, levels.Allowing(access.View), levels.Allowing(access.SQL))

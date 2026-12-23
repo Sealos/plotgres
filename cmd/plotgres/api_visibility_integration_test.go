@@ -442,7 +442,12 @@ func (c *comparison) askVisitors() {
 		}
 		err := store.InTx(c.t.Context(), c.pool, func(tx pgx.Tx) error {
 			ctx := server.WithVisitor(c.t.Context(), maker, link)
-			err := access.CheckLink(ctx, tx, maker.ID, link)
+			batch := &pgx.Batch{}
+			check := access.QueueLink(batch, maker.ID, link)
+			err := tx.SendBatch(ctx, batch).Close()
+			if err == nil {
+				err = check()
+			}
 			if err == nil {
 				var view dashboards.VisitorView
 				view, err = dashboards.OpenForVisitor(ctx, tx, dashboard, nil)

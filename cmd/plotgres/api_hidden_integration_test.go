@@ -162,6 +162,9 @@ var quietRoutes = map[string]quiet{
 	"GET /api/library/owners":  {lists: []string{"/api/library/owners"}},
 	"GET /api/library/archive": {lists: []string{"/api/library/archive"}},
 	"GET /api/library/search":  {lists: []string{"/api/library/search?q=zebra", "/api/library/search?q=stripes", "/api/library/search?q=savanna", "/api/library/search?q=owner"}},
+	"GET /api/library/items": {lists: []string{"/api/library/items", "/api/library/items?order=folder", "/api/library/items?q=zebra", "/api/library/items?q=stripes", "/api/library/items?q=savanna",
+		"/api/library/items?folder=personal", "/api/library/items?tag=stripes", "/api/library/items?tag=savanna"}},
+	"GET /api/library/facets": {lists: []string{"/api/library/facets", "/api/library/facets?kind=question", "/api/library/facets?kind=dashboard"}},
 
 	"GET /api/account/tokens":         {not: oneself},
 	"POST /api/account/tokens":        {not: oneself},
@@ -326,8 +329,11 @@ func TestPrivateItemsAreHidden(t *testing.T) {
 	colleague.send("POST", "/api/questions/"+shared+"/run", object{}).want(http.StatusOK)
 	fill := strings.NewReplacer("{connection}", connection, "{colleague}", colleague.id)
 	// What is for tokens is tried with that of a colleague, of an administrator and of nobody.
-	tokens := map[string]*person{"a colleague": colleague.issue("Program", allScopes...), "an administrator": a.admin.issue("Program", allScopes...),
-		"nobody": a.service("Service", "editor", allScopes, connection, "sql")}
+	issue := func() map[string]*person {
+		return map[string]*person{"a colleague": colleague.issue("Program", allScopes...), "an administrator": a.admin.issue("Program", allScopes...),
+			"nobody": a.service("Service", "editor", allScopes, connection, "sql")}
+	}
+	tokens := issue()
 	senders := func(name string) map[string]*person {
 		if _, isForTokens := tokenPolicies[name]; isForTokens {
 			return tokens
@@ -356,6 +362,7 @@ func TestPrivateItemsAreHidden(t *testing.T) {
 		}
 	}
 
+	tokens = issue() // One can send only so many requests in a short time.
 	for name, q := range quietRoutes {
 		method, _, _ := strings.Cut(name, " ")
 		for _, r := range q.hidden {

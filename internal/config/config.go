@@ -20,6 +20,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Sealos/plotgres/internal/store"
 	"github.com/Sealos/plotgres/internal/store/schema"
 )
 
@@ -30,6 +31,9 @@ const (
 	// go back much further than a few thousand.
 	maxDays = 36_500
 
+	// maxDatabaseConnections is more than any PostgreSQL should have.
+	maxDatabaseConnections = 1000
+
 	databaseSchemaVariable = "PLOTGRES_DATABASE_SCHEMA"
 )
 
@@ -38,7 +42,9 @@ type Config struct {
 	DatabaseURL Secret
 	// DatabaseSchema is the schema of that database where Plotgres keeps its data.
 	DatabaseSchema string
-	EncryptionKey  Secret
+	// DatabaseConnections is how many connections to that database there can be, or 0 if only the URL can say it.
+	DatabaseConnections int
+	EncryptionKey       Secret
 	// PreviousEncryptionKeys only decrypt, so that the key can be replaced.
 	PreviousEncryptionKeys []Secret
 	// AllowedHosts and AllowedNetworks restrict where connections can go. If both
@@ -110,7 +116,7 @@ type SMTP struct {
 func Load(getenv func(string) string) (Config, error) {
 	var (
 		cfg  Config
-		errs [26]error
+		errs [27]error
 	)
 	cfg.DatabaseURL, errs[0] = databaseURL(getenv)
 	cfg.EncryptionKey, errs[1] = encryptionKey(getenv)
@@ -140,6 +146,7 @@ func Load(getenv func(string) string) (Config, error) {
 	cfg.DatabaseSchema, errs[23] = databaseSchema(getenv)
 	cfg.Sharing, errs[24] = sharing(getenv)
 	cfg.API, errs[25] = api(getenv)
+	cfg.DatabaseConnections, errs[26] = databaseConnections(getenv)
 
 	if err := errors.Join(errs[:]...); err != nil {
 		return Config{}, err
@@ -177,6 +184,17 @@ func databaseURL(getenv func(string) string) (Secret, error) {
 		return Secret{}, errors.New("DATABASE_URL is not a valid PostgreSQL URL; special characters in the password must be percent-encoded")
 	}
 	return NewSecret([]byte(value)), nil
+}
+
+func databaseConnections(getenv func(string) string) (int, error) {
+	const name = "PLOTGRES_DATABASE_CONNECTIONS"
+	if getenv(name) == "" {
+		return 0, nil
+	}
+	if store.NamesConnections(getenv("DATABASE_URL")) {
+		return 0, fmt.Errorf("set either %s or %s in DATABASE_URL, not both", name, store.ConnectionsInURL)
+	}
+	return positiveNumber(getenv, name, 1, maxDatabaseConnections)
 }
 
 func databaseSchema(getenv func(string) string) (string, error) {

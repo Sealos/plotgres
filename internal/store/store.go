@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -17,6 +19,12 @@ import (
 const (
 	connectTimeout = 5 * time.Second
 	minimumVersion = 140000
+
+	// ConnectionsInURL is the parameter of the database URL with which pgx takes the number of connections.
+	ConnectionsInURL = "pool_max_conns"
+	// defaultConnections does not depend on the number of processors, as that of pgx does: these connections mostly
+	// wait for the network, and a server with one processor would get four.
+	defaultConnections = 20
 )
 
 // Store gives access to the metadata database.
@@ -30,11 +38,18 @@ type Store struct {
 //
 // The metadata is in the schema with the given name. SQL on the pool calls it plotgres
 // all the same, see [schema.Use].
-func Open(ctx context.Context, databaseURL, schemaName string) (*Store, error) {
+//
+// connections is how many the pool has at most. Without it, or with 0, the URL can say it.
+func Open(ctx context.Context, databaseURL, schemaName string, connections ...int32) (*Store, error) {
 	cfg, err := pgxpool.ParseConfig(databaseURL)
 	if err != nil {
 		// The parser's own message can quote the URL.
 		return nil, errors.New("the metadata database URL is not valid")
+	}
+	if most := slices.Max(append(connections, 0)); most > 0 {
+		cfg.MaxConns = most
+	} else if !NamesConnections(databaseURL) {
+		cfg.MaxConns = defaultConnections
 	}
 	if cfg.ConnConfig.ConnectTimeout == 0 {
 		cfg.ConnConfig.ConnectTimeout = connectTimeout
@@ -51,6 +66,12 @@ func Open(ctx context.Context, databaseURL, schemaName string) (*Store, error) {
 		return nil, fmt.Errorf("open the metadata database: %w", err)
 	}
 	return &Store{pool, schemaName}, nil
+}
+
+// NamesConnections reports whether the URL of a database says how many connections there can be.
+func NamesConnections(databaseURL string) bool {
+	parsed, err := url.Parse(databaseURL)
+	return err == nil && parsed.Query().Has(ConnectionsInURL)
 }
 
 // Migrate brings the schema up to date, waiting for other instances that are

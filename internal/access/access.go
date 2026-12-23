@@ -110,25 +110,26 @@ func ValidLink(alwaysOn string) string {
 var ErrLinkGone = &server.APIError{Status: http.StatusNotFound, Code: "link_not_found",
 	Message: "This link does not work. It can be incomplete, too old or withdrawn. Ask the person who gave it to you."}
 
-// CheckLink returns ErrLinkGone if the link does not work now, or not for this user. The
-// caller has locked the user.
-func CheckLink(ctx context.Context, tx pgx.Tx, userID string, link server.Link) error {
-	var valid bool
-	err := tx.QueryRow(ctx, `
+// QueueLink asks in a batch whether the link works now, and for this user. The function that it returns is for
+// after the batch, and returns ErrLinkGone if not. An earlier statement has locked the user.
+func QueueLink(batch *pgx.Batch, userID string, link server.Link) (check func() error) {
+	valid := false
+	batch.Queue(`
 		SELECT EXISTS (SELECT FROM plotgres.share_links l JOIN plotgres.users u ON u.id = l.created_by
-			WHERE l.id = $1 AND u.id = $2 AND `+ValidLink("$3::boolean")+`)`, link.ID, userID, link.AlwaysOn).Scan(&valid)
-	if err != nil {
-		return fmt.Errorf("check a public link: %w", err)
+			WHERE l.id = $1 AND u.id = $2 AND `+ValidLink("$3::boolean")+`)`, link.ID, userID, link.AlwaysOn).
+		QueryRow(func(row pgx.Row) error { return row.Scan(&valid) })
+	return func() error {
+		if !valid {
+			return ErrLinkGone
+		}
+		return nil
 	}
-	if !valid {
-		return ErrLinkGone
-	}
-	return nil
 }
 
 // DB is a pool or a transaction.
 type DB interface {
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	SendBatch(ctx context.Context, batch *pgx.Batch) pgx.BatchResults
 }
 
 // Levels are those of one user by connection.
@@ -165,6 +166,22 @@ func On(ctx context.Context, db DB, user server.User, connectionID string) (Leve
 }
 
 func levels(ctx context.Context, db DB, user server.User, only *string) (Levels, error) {
+	batch := &pgx.Batch{}
+	found := queueLevels(batch, user, "$2::uuid IS NULL OR c.id = $2", only)
+	if err := db.SendBatch(ctx, batch).Close(); err != nil {
+		return nil, fmt.Errorf("read access levels: %w", err)
+	}
+	return found, nil
+}
+
+// QueueOfQuestion reads in a batch the level of a user on the connection of a question. The levels are there once
+// the batch was read, and only the one of that connection.
+func QueueOfQuestion(batch *pgx.Batch, user server.User, questionID string) Levels {
+	return queueLevels(batch, user, "c.id = (SELECT connection_id FROM plotgres.questions WHERE id = $2)", questionID)
+}
+
+// queueLevels fills the levels that it returns when the batch is read. condition is about the connection c and $2.
+func queueLevels(batch *pgx.Batch, user server.User, condition string, arg any) Levels {
 	byDefault, grants := "c.default_access", "plotgres.connection_grants g ON g.connection_id = c.id AND g.user_id = $1"
 	groups := throughGroups("$1")
 	if user.IsService() { // What everybody may do by default is not meant for it, and it is in no group.
@@ -173,35 +190,34 @@ func levels(ctx context.Context, db DB, user server.User, only *string) (Levels,
 	}
 	// A visitor has no role of their own. What they see depends on that of the maker of the link. The same
 	// goes for an administrator who uses a token, and has a lower role there.
-	rows, _ := db.Query(ctx, `
+	found := Levels{}
+	batch.Queue(`
 		SELECT c.id, `+byDefault+`, g.access, `+groups+`, `+closedToVisitors+`, coalesce((SELECT role FROM plotgres.users WHERE id = $1), '')
 		FROM plotgres.connections c
 		LEFT JOIN `+grants+`
-		WHERE $2::uuid IS NULL OR c.id = $2`, user.ID, only)
-	found := Levels{}
-	var (
-		id      string
-		usual   Level
-		grant   *Level
-		through []Level
-		closed  bool
-		present server.Role
-	)
-	_, err := pgx.ForEachRow(rows, []any{&id, &usual, &grant, &through, &closed, &present}, func() error {
-		switch {
-		case user.Link != nil:
-			found[id] = Effective(present, usual, grant, through...).forVisitor(closed)
-		case user.Token != nil && !user.IsService():
-			found[id] = Effective(present, usual, grant, through...)
-		default:
-			found[id] = Effective(user.Role, usual, grant, through...)
-		}
-		return nil
+		WHERE `+condition, user.ID, arg).Query(func(rows pgx.Rows) error {
+		var (
+			id      string
+			usual   Level
+			grant   *Level
+			through []Level
+			closed  bool
+			present server.Role
+		)
+		_, err := pgx.ForEachRow(rows, []any{&id, &usual, &grant, &through, &closed, &present}, func() error {
+			switch {
+			case user.Link != nil:
+				found[id] = Effective(present, usual, grant, through...).forVisitor(closed)
+			case user.Token != nil && !user.IsService():
+				found[id] = Effective(present, usual, grant, through...)
+			default:
+				found[id] = Effective(user.Role, usual, grant, through...)
+			}
+			return nil
+		})
+		return err
 	})
-	if err != nil {
-		return nil, fmt.Errorf("read access levels: %w", err)
-	}
-	return found, nil
+	return found
 }
 
 // Person is somebody with an account.
@@ -301,26 +317,36 @@ func (c Recheck) Again(r *http.Request, db *pgxpool.Pool) (now *http.Request, er
 }
 
 // Now checks whether a person has what is needed at this moment. It returns the request with
-// the user as they are now, and their level on the connection.
-func (c Recheck) Now(r *http.Request, db *pgxpool.Pool, need Need) (now *http.Request, level Level, err error) {
+// the user as they are now, and their level on the connection. The caller can also read something in the last
+// round trip, with functions that queue it. It counts only if the check returns no error.
+func (c Recheck) Now(r *http.Request, db *pgxpool.Pool, need Need, also ...func(*pgx.Batch)) (now *http.Request, level Level, err error) {
 	err = store.InTx(r.Context(), db, func(tx pgx.Tx) error {
 		ctx, err := c(tx, r)
 		if err != nil {
 			return err
 		}
 		user := server.CurrentUser(ctx)
-		if level, err = On(ctx, tx, user, need.ConnectionID); err != nil {
+		// Both are asked after the user was locked, and each has the state of the moment in which it runs.
+		batch := &pgx.Batch{}
+		levels := queueLevels(batch, user, "c.id = $2", need.ConnectionID)
+		ended := func() []string { return nil }
+		if need.QuestionID != "" {
+			ended = queueEnded(batch, map[string]Use{"": UseBy(user, need)})
+		}
+		for _, queue := range also {
+			queue(batch)
+		}
+		if err := store.SendLast(ctx, tx, batch); err != nil {
+			return fmt.Errorf("check the access: %w", err)
+		}
+		now, level = r.WithContext(ctx), levels.Of(need.ConnectionID)
+		if err := level.Check(need.Level); err != nil {
 			return err
 		}
-		now = r.WithContext(ctx)
-		if err := level.Check(need.Level); err != nil || need.QuestionID == "" {
-			return err
-		}
-		ended, err := Ended(ctx, tx, map[string]Use{"": UseBy(user, need)})
-		if err == nil && len(ended) > 0 { // Only the question is left as the reason.
+		if len(ended()) > 0 { // Only the question is left as the reason.
 			return ErrNotFound
 		}
-		return err
+		return nil
 	})
 	return now, level, err
 }
@@ -393,6 +419,16 @@ func UseBy(user server.User, need Need) Use {
 // private to someone else, in the archive or deleted. For a visitor, every private question is. For a token, those of
 // others are, also if it is that of an administrator.
 func Ended(ctx context.Context, db DB, uses map[string]Use) ([]string, error) {
+	batch := &pgx.Batch{}
+	ended := queueEnded(batch, uses)
+	if err := db.SendBatch(ctx, batch).Close(); err != nil {
+		return nil, fmt.Errorf("find ended access: %w", err)
+	}
+	return ended(), nil
+}
+
+// queueEnded is Ended in a batch. The function that it returns is for after the batch.
+func queueEnded(batch *pgx.Batch, uses map[string]Use) func() []string {
 	var (
 		keys, connections []string
 		sessions, owners  []*string
@@ -419,7 +455,8 @@ func Ended(ctx context.Context, db DB, uses map[string]Use) ([]string, error) {
 		tokens, needsMCP = append(tokens, orNil(token.ID)), append(needsMCP, token.NeedsMCP)
 		signInDays, passwordsOff = append(signInDays, token.SignInDays), append(passwordsOff, token.PasswordsOff)
 	}
-	rows, _ := db.Query(ctx, `
+	var ended []string
+	batch.Queue(`
 		SELECT use.key, coalesce(u.role, t.role, ''), CASE WHEN t.role IS NULL OR c.id IS NULL THEN c.default_access ELSE 'none' END, coalesce(g.access, tg.access),
 			`+throughGroups("u.id")+`, coalesce(`+closedToVisitors+`, true),
 			use.link_id IS NULL OR EXISTS (SELECT FROM plotgres.share_links l WHERE l.id = use.link_id AND `+ValidLink("use.always_on")+`),
@@ -434,35 +471,33 @@ func Ended(ctx context.Context, db DB, uses map[string]Use) ([]string, error) {
 		LEFT JOIN plotgres.connections c ON c.id = use.connection_id
 		LEFT JOIN plotgres.connection_grants g ON g.connection_id = c.id AND g.user_id = u.id
 		LEFT JOIN plotgres.api_token_grants tg ON tg.connection_id = c.id AND tg.token_id = t.id AND t.role IS NOT NULL
-		LEFT JOIN plotgres.questions q ON q.id = use.question_id`, keys, sessions, owners, connections, links, alwaysOn, questions, tokens, needsMCP, signInDays, passwordsOff)
-	var (
-		ended     []string
-		key       string
-		role      server.Role
-		byDefault *Level // nil if the connection is gone
-		grant     *Level
-		groups    []Level
-		closed    bool // to visitors
-		works     bool // the link, if there is one
-		hidden    bool // the question
-	)
-	_, err := pgx.ForEachRow(rows, []any{&key, &role, &byDefault, &grant, &groups, &closed, &works, &hidden}, func() error {
-		level := None
-		if byDefault != nil && works && !hidden {
-			level = Effective(role, *byDefault, grant, groups...)
-		}
-		if uses[key].Link != nil {
-			level = level.forVisitor(closed)
-		}
-		if !level.Allows(uses[key].Level) {
-			ended = append(ended, key)
-		}
-		return nil
+		LEFT JOIN plotgres.questions q ON q.id = use.question_id`, keys, sessions, owners, connections, links, alwaysOn, questions, tokens, needsMCP, signInDays, passwordsOff).Query(func(rows pgx.Rows) error {
+		var (
+			key       string
+			role      server.Role
+			byDefault *Level // nil if the connection is gone
+			grant     *Level
+			groups    []Level
+			closed    bool // to visitors
+			works     bool // the link, if there is one
+			hidden    bool // the question
+		)
+		_, err := pgx.ForEachRow(rows, []any{&key, &role, &byDefault, &grant, &groups, &closed, &works, &hidden}, func() error {
+			level := None
+			if byDefault != nil && works && !hidden {
+				level = Effective(role, *byDefault, grant, groups...)
+			}
+			if uses[key].Link != nil {
+				level = level.forVisitor(closed)
+			}
+			if !level.Allows(uses[key].Level) {
+				ended = append(ended, key)
+			}
+			return nil
+		})
+		return err
 	})
-	if err != nil {
-		return nil, fmt.Errorf("find ended access: %w", err)
-	}
-	return ended, nil
+	return func() []string { return ended }
 }
 
 func orNil(id string) *string {

@@ -23,49 +23,69 @@ func OfQuestions(ctx context.Context, db access.DB, ids ...string) (map[Key]*par
 
 // OfDashboard returns the lists of the filters of a dashboard.
 func OfDashboard(ctx context.Context, db access.DB, id string) (map[Key]*parameters.Choices, error) {
-	return find(ctx, db, "filter_id IN (SELECT id FROM plotgres.dashboard_filters WHERE dashboard_id = $1)", id)
+	return find(ctx, db, ofDashboard, id)
 }
 
-// find returns the lists for which a condition is true, which is a constant of this package.
+const ofDashboard = "filter_id IN (SELECT id FROM plotgres.dashboard_filters WHERE dashboard_id = $1)"
+
+// QueueOfQuestions is OfQuestions in a batch. The lists are in the result once the batch was read. Its transaction
+// has to be a snapshot, or have locked the questions.
+func QueueOfQuestions(batch *pgx.Batch, ids ...string) map[Key]*parameters.Choices {
+	return queue(batch, "question_id = ANY ($1)", ids)
+}
+
+// QueueOfDashboard is the same for OfDashboard.
+func QueueOfDashboard(batch *pgx.Batch, id string) map[Key]*parameters.Choices {
+	return queue(batch, ofDashboard, id)
+}
+
 func find(ctx context.Context, db access.DB, condition string, arg any) (map[Key]*parameters.Choices, error) {
-	found, byID := map[Key]*parameters.Choices{}, map[string]*parameters.Choices{}
-	var ids []string
-	rows, _ := db.Query(ctx, `
-		SELECT id::text, coalesce(question_id::text, ''), coalesce(parameter_name, ''), coalesce(filter_id::text, ''), source, only_listed,
-			coalesce(connection_id::text, ''), schema_name, table_name, coalesce(list_question_id::text, ''), value_column, label_column
-		FROM plotgres.choice_lists WHERE `+condition, arg)
-	_, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (struct{}, error) {
-		var (
-			id  string
-			key Key
-			c   parameters.Choices
-		)
-		err := row.Scan(&id, &key.QuestionID, &key.Parameter, &key.FilterID, &c.From, &c.Only, &c.ConnectionID, &c.Schema, &c.Table, &c.QuestionID, &c.ValueColumn, &c.LabelColumn)
-		found[key], byID[id], ids = &c, &c, append(ids, id)
-		return struct{}{}, err
-	})
-	if err != nil {
+	batch := &pgx.Batch{}
+	found := queue(batch, condition, arg)
+	if err := db.SendBatch(ctx, batch).Close(); err != nil {
 		return nil, fmt.Errorf("find lists of values: %w", err)
 	}
-	if len(ids) == 0 {
-		return found, nil
-	}
-	var id, value, label string
-	rows, _ = db.Query(ctx, "SELECT list_id::text, value, label FROM plotgres.choice_values WHERE list_id = ANY ($1) ORDER BY list_id, position", ids)
-	if _, err := pgx.ForEachRow(rows, []any{&id, &value, &label}, func() error {
-		byID[id].Values = append(byID[id].Values, parameters.Choice{Value: value, Label: label})
-		return nil
-	}); err != nil {
-		return nil, fmt.Errorf("find the values of lists: %w", err)
-	}
-	rows, _ = db.Query(ctx, "SELECT list_id::text, depends_on, target FROM plotgres.choice_dependencies WHERE list_id = ANY ($1) ORDER BY list_id, position", ids)
-	if _, err := pgx.ForEachRow(rows, []any{&id, &value, &label}, func() error {
-		byID[id].DependsOn = append(byID[id].DependsOn, parameters.Dependency{On: value, Target: label})
-		return nil
-	}); err != nil {
-		return nil, fmt.Errorf("find what lists depend on: %w", err)
-	}
 	return found, nil
+}
+
+// queue reads the lists for which a condition is true, which is a constant of this package.
+func queue(batch *pgx.Batch, condition string, arg any) map[Key]*parameters.Choices {
+	found, byID := map[Key]*parameters.Choices{}, map[string]*parameters.Choices{}
+	batch.Queue(`
+		SELECT id::text, coalesce(question_id::text, ''), coalesce(parameter_name, ''), coalesce(filter_id::text, ''), source, only_listed,
+			coalesce(connection_id::text, ''), schema_name, table_name, coalesce(list_question_id::text, ''), value_column, label_column
+		FROM plotgres.choice_lists WHERE `+condition, arg).Query(func(rows pgx.Rows) error {
+		_, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (struct{}, error) {
+			var (
+				id  string
+				key Key
+				c   parameters.Choices
+			)
+			err := row.Scan(&id, &key.QuestionID, &key.Parameter, &key.FilterID, &c.From, &c.Only, &c.ConnectionID, &c.Schema, &c.Table, &c.QuestionID, &c.ValueColumn, &c.LabelColumn)
+			found[key], byID[id] = &c, &c
+			return struct{}{}, err
+		})
+		return err
+	})
+	parts := func(columns, table string, add func(c *parameters.Choices, first, second string)) {
+		batch.Queue("SELECT list_id::text, "+columns+" FROM "+table+" WHERE list_id IN (SELECT id FROM plotgres.choice_lists WHERE "+condition+") ORDER BY list_id, position", arg).Query(func(rows pgx.Rows) error {
+			var id, first, second string
+			_, err := pgx.ForEachRow(rows, []any{&id, &first, &second}, func() error {
+				if c := byID[id]; c != nil { // Otherwise it was made since the first statement.
+					add(c, first, second)
+				}
+				return nil
+			})
+			return err
+		})
+	}
+	parts("value, label", "plotgres.choice_values", func(c *parameters.Choices, value, label string) {
+		c.Values = append(c.Values, parameters.Choice{Value: value, Label: label})
+	})
+	parts("depends_on, target", "plotgres.choice_dependencies", func(c *parameters.Choices, on, target string) {
+		c.DependsOn = append(c.DependsOn, parameters.Dependency{On: on, Target: target})
+	})
+	return found
 }
 
 // QueueRemoval removes the list of a filter, before it is written again. Those of a question go
