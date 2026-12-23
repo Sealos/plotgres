@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Sealos/plotgres/internal/builder"
 	"github.com/Sealos/plotgres/internal/dashboards"
 	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/query"
@@ -27,14 +28,19 @@ type Ask struct {
 	DashboardID, CardID string
 	Filters             dashboards.FilterValues
 
-	// ConnectionID is there for SQL.
+	// ConnectionID is there for what is not saved: SQL, or a definition of the builder if there is one.
 	ConnectionID string
 	SQL          string
+	Definition   *builder.Definition
 	Parameters   []parameters.Parameter
 }
 
 func (s *Service) jobFor(r *http.Request, a Ask) (j job, err error) {
 	switch {
+	case a.SQL != "" && a.Definition != nil:
+		return j, server.Invalid("invalid_kind", "Send either sql or a definition.")
+	case a.ConnectionID != "" && a.Definition != nil:
+		return s.defined(r, a.ConnectionID, a.Definition, a.Parameters, a.Values)
 	case a.ConnectionID != "":
 		return s.written(r, a.ConnectionID, a.SQL, a.Parameters, a.Values)
 	case a.CardID != "":
@@ -195,9 +201,9 @@ func writeFailure(w http.ResponseWriter, r *http.Request, failed *failure) {
 
 // Collected is the beginning of a result, in memory.
 type Collected struct {
-	// Header has the name and the type of each column.
-	Header []string
-	Rows   [][]*string
+	// Header has the name and the type of each column, and Names only the names.
+	Header, Names []string
+	Rows          [][]*string
 	// CutRows is whether there are more rows, and CutValues whether some value is only its beginning.
 	CutRows, CutValues bool
 	// Periods are the days that the periods among the values mean, by the name of the parameter.
@@ -279,8 +285,9 @@ func (c *Collected) end(summary query.Summary, failed *failure) {
 
 // Columns implements query.Consumer.
 func (c *Collected) Columns(_ context.Context, columns []query.Column) error {
-	c.Header, c.Rows, c.bytes = make([]string, len(columns)), [][]*string{}, 0
+	c.Header, c.Names, c.Rows, c.bytes = make([]string, len(columns)), make([]string, len(columns)), [][]*string{}, 0
 	for i, column := range columns {
+		c.Names[i] = column.Name
 		c.Header[i] = column.Name + " (" + column.Type + ")"
 	}
 	return nil

@@ -5,6 +5,7 @@ package publicapi
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"mime"
 	"net/http"
@@ -14,11 +15,13 @@ import (
 	"sync"
 
 	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/alerts"
 	"github.com/Sealos/plotgres/internal/catalog"
 	"github.com/Sealos/plotgres/internal/connections"
 	"github.com/Sealos/plotgres/internal/dashboards"
 	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/questions"
+	"github.com/Sealos/plotgres/internal/results"
 	"github.com/Sealos/plotgres/internal/runs"
 	"github.com/Sealos/plotgres/internal/server"
 )
@@ -28,20 +31,24 @@ const Prefix = "/api/v1"
 
 // Service answers programs.
 type Service struct {
-	logger      *slog.Logger
+	logger *slog.Logger
+	// origin is where people open Plotgres, for the addresses of pages. It is empty if nobody said it.
+	origin      string
 	connections *connections.Service
 	questions   *questions.Service
 	dashboards  *dashboards.Service
 	library     *library.Service
 	catalog     *catalog.Service
 	runs        *runs.Service
+	results     *results.Service
+	alerts      *alerts.Service
 	description func() []byte
 }
 
 // New returns a Service.
-func New(logger *slog.Logger, connections *connections.Service, questions *questions.Service, dashboards *dashboards.Service,
-	library *library.Service, catalog *catalog.Service, runs *runs.Service) *Service {
-	s := &Service{logger: logger, connections: connections, questions: questions, dashboards: dashboards, library: library, catalog: catalog, runs: runs}
+func New(logger *slog.Logger, origin string, connections *connections.Service, questions *questions.Service, dashboards *dashboards.Service,
+	library *library.Service, catalog *catalog.Service, runs *runs.Service, results *results.Service, alerts *alerts.Service) *Service {
+	s := &Service{logger: logger, origin: origin, connections: connections, questions: questions, dashboards: dashboards, library: library, catalog: catalog, runs: runs, results: results, alerts: alerts}
 	s.description = sync.OnceValue(s.describe)
 	return s
 }
@@ -69,11 +76,14 @@ var (
 	anyScope   = server.Scopes
 	reading    = []server.Scope{server.ScopeReadLibrary}
 	writing    = []server.Scope{server.ScopeWriteLibrary}
+	scheduling = []server.Scope{server.ScopeSchedule}
 	paging     = []queryParameter{{"q", "string", "Only those that have all of these words, or words that begin like them, in their name, description, tags, connection or the names of people."}, {"limit", "integer", "How many to return, from 1 to 200. The default is 100."}, {"after", "string", "The next_after of the previous page."}}
 	csvDetails = " With the header Accept: text/csv, the answer is a CSV file, with the limits of an export."
 )
 
 const cutDetails = " An error before the first row has an HTTP status. If the query fails after that, the connection is cut, so that a part is never taken for all of it."
+
+const goesOutDetails = " What also leaves Plotgres by itself, through a public link, a report or an alert to others, cannot be changed with a token, except for its tags: that is 409 with goes_out."
 
 func (s *Service) endpoints() []endpoint {
 	route := func(method, path string, least server.Access, scopes []server.Scope, handler http.HandlerFunc) server.Route {
@@ -89,27 +99,44 @@ func (s *Service) endpoints() []endpoint {
 		{Route: route(http.MethodGet, "/connections/{id}/schema", server.Editor, []server.Scope{server.ScopeReadSchema}, s.schema),
 			summary: "Read the tables and columns of a connection", details: "Needs the access explore. It has what the database user of the connection can read.", answer: schema{}},
 		{Route: route(http.MethodPost, "/connections/{id}/run", server.Editor, []server.Scope{server.ScopeRunSQL}, s.runSQL),
-			summary: "Run SQL", details: "Needs the access sql." + csvDetails + cutDetails, body: sqlRun{}, answer: result{}, csv: true},
+			summary: "Run SQL, or a definition without SQL, that is not saved", details: "Needs the access sql, or explore for a definition." + csvDetails + cutDetails, body: sqlRun{}, answer: result{}, csv: true},
 
 		{Route: route(http.MethodGet, "/questions", server.SignedIn, reading, s.listQuestions),
 			summary: "List questions", details: "They are ordered by their identifiers.", query: paging, answer: questionList{}},
-		{Route: route(http.MethodPost, "/questions", server.Editor, writing, s.createQuestion), also: []server.Scope{server.ScopeRunSQL},
-			summary: "Create a question that is written in SQL", details: "Needs a personal token with the scope sql:run too, and the access sql.", body: newQuestion{}, answer: question{}, status: http.StatusCreated},
-		{Route: route(http.MethodGet, "/questions/{id}", server.SignedIn, reading, s.getQuestion),
+		{Route: route(http.MethodPost, "/questions", server.Editor, writing, with(s, http.StatusCreated, s.CreateQuestion)), also: []server.Scope{server.ScopeRunSQL},
+			summary: "Create a question, in SQL or with a definition", details: "Needs a personal token with the scope sql:run too, and the access sql, or explore for a definition.", body: newQuestion{}, answer: question{}, status: http.StatusCreated},
+		{Route: route(http.MethodGet, "/questions/{id}", server.SignedIn, reading, on(s, http.StatusOK, read(s.Question))),
 			summary: "Read a question", answer: question{}},
-		{Route: route(http.MethodPatch, "/questions/{id}", server.Editor, writing, s.changeQuestion),
-			summary: "Change a question", details: "What is left out stays. Needs the access sql, or explore for the kind builder.", body: questionChange{}, answer: question{}},
+		{Route: route(http.MethodPatch, "/questions/{id}", server.Editor, writing, on(s, http.StatusOK, s.ChangeQuestion)),
+			summary: "Change a question", details: "What is left out stays. Needs the access sql, or explore for the kind builder." + goesOutDetails, body: questionChange{}, answer: question{}},
 		{Route: route(http.MethodPost, "/questions/{id}/run", server.SignedIn, reading, s.runQuestion),
 			summary: "Run a question", details: strings.TrimSpace(csvDetails + cutDetails), body: questionRun{}, answer: result{}, csv: true},
+		{Route: route(http.MethodGet, "/questions/{id}/schedule", server.SignedIn, reading, on(s, http.StatusOK, read(s.QuestionSchedule))),
+			summary: "Read when a question runs by itself", answer: scheduleState{}},
+		{Route: route(http.MethodPut, "/questions/{id}/schedule", server.Editor, scheduling, on(s, http.StatusOK, s.ScheduleQuestion)),
+			summary: "Run a question by itself, and store its result", details: "Needs a personal token, and the access sql, or explore for the kind builder. It goes on when the token has ended. A schedule of somebody else is not changed.", body: schedule{}, answer: scheduleState{}},
+		{Route: route(http.MethodGet, "/questions/{id}/alerts", server.Editor, scheduling, on(s, http.StatusOK, read(s.listAlerts))),
+			summary: "List your alerts on a question", answer: alertList{}},
+		{Route: route(http.MethodPost, "/questions/{id}/alerts", server.Editor, scheduling, on(s, http.StatusCreated, s.CreateAlert)),
+			summary: "Create an alert for yourself", details: "Needs a personal token. It goes on when the token has ended.", body: newAlert{}, answer: alert{}, status: http.StatusCreated},
 
 		{Route: route(http.MethodGet, "/dashboards", server.SignedIn, reading, s.listDashboards),
 			summary: "List dashboards", details: "They are ordered by their identifiers.", query: paging, answer: dashboardList{}},
-		{Route: route(http.MethodGet, "/dashboards/{id}", server.SignedIn, reading, s.getDashboard),
+		{Route: route(http.MethodPost, "/dashboards", server.Editor, writing, with(s, http.StatusCreated, s.CreateDashboard)),
+			summary: "Create a dashboard", details: "Needs a personal token.", body: newDashboard{}, answer: dashboard{}, status: http.StatusCreated},
+		{Route: route(http.MethodGet, "/dashboards/{id}", server.SignedIn, reading, on(s, http.StatusOK, read(s.Dashboard))),
 			summary: "Read a dashboard", answer: dashboard{}},
-		{Route: route(http.MethodPatch, "/dashboards/{id}", server.Editor, writing, s.changeDashboard),
-			summary: "Change the name, the description or the tags of a dashboard", details: "What is left out stays.", body: dashboardChange{}, answer: dashboard{}},
+		{Route: route(http.MethodPatch, "/dashboards/{id}", server.Editor, writing, on(s, http.StatusOK, s.ChangeDashboard)),
+			summary: "Change a dashboard, with its cards and filters", details: "What is left out stays." + goesOutDetails, body: dashboardChange{}, answer: dashboard{}},
 		{Route: route(http.MethodPost, "/dashboards/{id}/cards/{card_id}/run", server.SignedIn, reading, s.runCard),
 			summary: "Run the question of a card, with values for the filters of the dashboard", details: strings.TrimSpace(csvDetails + cutDetails), body: cardRun{}, answer: result{}, csv: true},
+
+		{Route: route(http.MethodGet, "/folders", server.SignedIn, reading, with(s, http.StatusOK, s.listFolders)),
+			summary: "List the folders", answer: folderList{}},
+		{Route: route(http.MethodPost, "/folders", server.Editor, writing, with(s, http.StatusCreated, s.CreateFolder)),
+			summary: "Create a folder", body: newFolder{}, answer: folder{}, status: http.StatusCreated},
+		{Route: route(http.MethodPost, "/library/move", server.Editor, writing, s.move),
+			summary: "Move questions and dashboards into a folder", details: "All of them move, or none.", body: moving{}, status: http.StatusNoContent},
 
 		{Route: inspecting(route(http.MethodGet, "/executions", server.SignedIn, anyScope, s.listExecutions)),
 			summary: "List the queries that this token runs now", details: "A query that still waits for its place is not there.", answer: executionList{}},
@@ -131,6 +158,10 @@ func (s *Service) Routes() []server.Route {
 }
 
 func (s *Service) fail(w http.ResponseWriter, r *http.Request, err error) {
+	if refused := new(server.APIError); errors.As(err, &refused) && refused.Code == server.ErrScope().Code {
+		// Only what asks the database something needs a scope in addition to that of its route.
+		server.ChallengeScope(w, server.ScopeWriteLibrary, server.ScopeRunSQL)
+	}
 	server.WriteFailure(w, r, s.logger, err)
 }
 
@@ -227,61 +258,6 @@ func (s *Service) listQuestions(w http.ResponseWriter, r *http.Request) {
 	s.answer(w, r, http.StatusOK, body, err)
 }
 
-func (s *Service) getQuestion(w http.ResponseWriter, r *http.Request) {
-	id, err := access.PathID(r, "id")
-	var q questions.Question
-	if err == nil {
-		q, err = s.questions.Get(r, id)
-	}
-	s.answer(w, r, http.StatusOK, questionOf(q), err)
-}
-
-// needSQL refuses a token without the scope for SQL. Whoever may write the SQL of a question, and run the
-// question, can run any SQL.
-func needSQL(w http.ResponseWriter, r *http.Request) error {
-	if server.CurrentToken(r.Context()).Has(server.ScopeRunSQL) {
-		return nil
-	}
-	server.ChallengeScope(w, server.ScopeWriteLibrary, server.ScopeRunSQL)
-	return server.ErrScope(server.ScopeRunSQL)
-}
-
-func (s *Service) createQuestion(w http.ResponseWriter, r *http.Request) {
-	if err := needSQL(w, r); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	var in newQuestion
-	if !server.ReadJSON(w, r, &in) {
-		return
-	}
-	q, err := s.questions.Create(r, questions.Draft{
-		ConnectionID: in.ConnectionID, Name: in.Name, Description: in.Description, SQL: in.SQL, Parameters: internalParameters(in.Parameters), FolderID: in.FolderID, Tags: in.Tags,
-	})
-	s.answer(w, r, http.StatusCreated, questionOf(q), err)
-}
-
-func (s *Service) changeQuestion(w http.ResponseWriter, r *http.Request) {
-	var in questionChange
-	if !server.ReadJSON(w, r, &in) {
-		return
-	}
-	id, err := access.PathID(r, "id")
-	if err == nil && (in.SQL != nil || in.Parameters != nil) {
-		err = needSQL(w, r)
-	}
-	var q questions.Question
-	if err == nil {
-		edit := questions.Edit{Version: in.Version, Name: in.Name, Description: in.Description, Tags: in.Tags, SQL: in.SQL}
-		if in.Parameters != nil {
-			declared := internalParameters(*in.Parameters)
-			edit.Parameters = &declared
-		}
-		q, err = s.questions.Change(r, id, edit)
-	}
-	s.answer(w, r, http.StatusOK, questionOf(q), err)
-}
-
 func (s *Service) listDashboards(w http.ResponseWriter, r *http.Request) {
 	idOf := func(d dashboards.Summary) string { return d.ID }
 	found, err := s.dashboards.List(r.Context(), server.CurrentUser(r.Context()))
@@ -296,28 +272,6 @@ func (s *Service) listDashboards(w http.ResponseWriter, r *http.Request) {
 		body.Dashboards = append(body.Dashboards, dashboardItemOf(d))
 	}
 	s.answer(w, r, http.StatusOK, body, err)
-}
-
-func (s *Service) getDashboard(w http.ResponseWriter, r *http.Request) {
-	id, err := access.PathID(r, "id")
-	var d dashboards.View
-	if err == nil {
-		d, err = s.dashboards.Get(r, id)
-	}
-	s.answer(w, r, http.StatusOK, dashboardOf(d), err)
-}
-
-func (s *Service) changeDashboard(w http.ResponseWriter, r *http.Request) {
-	var in dashboardChange
-	if !server.ReadJSON(w, r, &in) {
-		return
-	}
-	id, err := access.PathID(r, "id")
-	var d dashboards.View
-	if err == nil {
-		d, err = s.dashboards.Change(r, id, dashboards.Edit(in))
-	}
-	s.answer(w, r, http.StatusOK, dashboardOf(d), err)
 }
 
 // run answers with what a program asks for, in the form that it accepts.
@@ -349,7 +303,7 @@ func (s *Service) runSQL(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.run(w, r, runs.Ask{ConnectionID: id, SQL: in.SQL, Parameters: internalParameters(in.Parameters), Values: in.Values})
+	s.run(w, r, AskFor(id, in))
 }
 
 func (s *Service) runQuestion(w http.ResponseWriter, r *http.Request) {

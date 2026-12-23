@@ -226,15 +226,22 @@ func (s *Service) move(w http.ResponseWriter, r *http.Request) {
 	if !server.ReadJSON(w, r, &in) {
 		return
 	}
+	s.answer(w, r, "items moved", s.moveItems(r, in.together, in.FolderID))
+}
+
+func (s *Service) moveItems(r *http.Request, in together, chosenFolder string) error {
 	// An administrator who takes the dashboard of someone else gets it with its questions, as with a transfer.
-	in.WithQuestions = in.WithQuestions || in.FolderID == Personal
+	in.WithQuestions = in.WithQuestions || chosenFolder == Personal
 	var folderID *string
-	err := s.changeItems(r, in.together, func(ctx context.Context, tx pgx.Tx) (err error) {
-		if in.FolderID == "" { // Without a choice, nothing is shared by accident.
+	return s.changeItems(r, in, func(ctx context.Context, tx pgx.Tx) (err error) {
+		if chosenFolder == "" { // Without a choice, nothing is shared by accident.
 			return server.Invalid("unknown_folder", "Choose a folder.")
 		}
+		if chosenFolder == Personal && server.CurrentUser(ctx).IsService() {
+			return server.ErrPersonRequired("A personal folder")
+		}
 		// First the folder, in the order of whoever deletes one.
-		folderID, err = Place(ctx, tx, in.FolderID)
+		folderID, err = Place(ctx, tx, chosenFolder)
 		return err
 	}, func(ctx context.Context, tx pgx.Tx, items []item) error {
 		user := server.CurrentUser(ctx)
@@ -244,10 +251,12 @@ func (s *Service) move(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 		}
+		shared := selection{}
 		for _, i := range items {
 			var err error
 			switch {
 			case folderID != nil && i.folder == Personal:
+				shared[i.Kind] = append(shared[i.Kind], i.ID)
 				err = record(ctx, tx, audit.LibraryShared, i)
 			case folderID != nil:
 			case !i.belongsTo(user):
@@ -271,9 +280,13 @@ func (s *Service) move(w http.ResponseWriter, r *http.Request) {
 				return fmt.Errorf("move items: %w", err)
 			}
 		}
+		if folderID != nil && len(shared[Dashboard]) > 0 { // Their public links begin to work again.
+			if err := KeepInside(ctx, tx, Dashboard, shared[Dashboard]...); err != nil {
+				return err
+			}
+		}
 		return checkPrivacy(ctx, tx, user, ids)
 	})
-	s.answer(w, r, "items moved", err)
 }
 
 // checkPrivacy refuses a change after which a dashboard of the team would have a private question. A question in

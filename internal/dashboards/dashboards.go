@@ -200,20 +200,22 @@ var ErrVersionConflict = &server.APIError{Status: http.StatusConflict, Code: "ve
 	Message: "Someone else changed this dashboard in the meantime. Load it again to see the changes."}
 
 func (s *Service) create(w http.ResponseWriter, r *http.Request) {
-	s.save(w, r, http.StatusCreated, "dashboard created", func(ctx context.Context, tx pgx.Tx, in input) (id string, err error) {
-		folderID, err := library.Place(ctx, tx, in.FolderID)
-		if err != nil {
-			return "", err
-		}
-		err = tx.QueryRow(ctx, `
-			INSERT INTO plotgres.dashboards (name, description, refresh_seconds, folder_id, created_by, owner_id) VALUES ($1, $2, $3, $4, $5, $5) RETURNING id`,
-			in.Name, in.Description, in.RefreshSeconds, folderID, server.CurrentUser(ctx).ID).Scan(&id)
-		return id, err
-	})
+	s.save(w, r, http.StatusCreated, "dashboard created", insert)
+}
+
+func insert(ctx context.Context, tx pgx.Tx, in *input) (id string, err error) {
+	folderID, err := library.Place(ctx, tx, in.FolderID)
+	if err != nil {
+		return "", err
+	}
+	err = tx.QueryRow(ctx, `
+		INSERT INTO plotgres.dashboards (name, description, refresh_seconds, folder_id, created_by, owner_id) VALUES ($1, $2, $3, $4, $5, $5) RETURNING id`,
+		in.Name, in.Description, in.RefreshSeconds, folderID, server.CurrentUser(ctx).ID).Scan(&id)
+	return id, err
 }
 
 func (s *Service) update(w http.ResponseWriter, r *http.Request) {
-	s.save(w, r, http.StatusOK, "dashboard updated", func(ctx context.Context, tx pgx.Tx, in input) (string, error) {
+	s.save(w, r, http.StatusOK, "dashboard updated", func(ctx context.Context, tx pgx.Tx, in *input) (string, error) {
 		id, err := access.PathID(r, "id")
 		if err != nil {
 			return "", err
@@ -221,17 +223,23 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request) {
 		if err := lockVersion(ctx, tx, id, in.Version); err != nil {
 			return "", err
 		}
-		_, err = tx.Exec(ctx, `
-			UPDATE plotgres.dashboards
-			SET name = $2, description = $3, refresh_seconds = $4, version = version + 1, updated_at = now(), updated_by = $5
-			WHERE id = $1`, id, in.Name, in.Description, in.RefreshSeconds, server.CurrentUser(ctx).ID)
-		return id, err
+		return id, replace(ctx, tx, id, in)
 	})
 }
 
-// save writes a dashboard. write stores its own row.
-func (s *Service) save(w http.ResponseWriter, r *http.Request, status int, event string,
-	write func(ctx context.Context, tx pgx.Tx, in input) (id string, err error)) {
+// replace changes the row of a dashboard. A service token leaves no name as that of the last editor.
+func replace(ctx context.Context, tx pgx.Tx, id string, in *input) error {
+	_, err := tx.Exec(ctx, `
+		UPDATE plotgres.dashboards
+		SET name = $2, description = $3, refresh_seconds = $4, version = version + 1, updated_at = now(), updated_by = $5
+		WHERE id = $1`, id, in.Name, in.Description, in.RefreshSeconds, server.CurrentUser(ctx).PersonID())
+	return err
+}
+
+// writeRow stores the row of a dashboard, and returns its identifier. It can also decide what the rest of the input is.
+type writeRow func(ctx context.Context, tx pgx.Tx, in *input) (id string, err error)
+
+func (s *Service) save(w http.ResponseWriter, r *http.Request, status int, event string, write writeRow) {
 	var in input
 	if !server.ReadJSON(w, r, &in) {
 		return
@@ -239,58 +247,67 @@ func (s *Service) save(w http.ResponseWriter, r *http.Request, status int, event
 	var saved body
 	err := in.validate()
 	if err == nil {
-		err = store.InTx(r.Context(), s.db, func(tx pgx.Tx) error {
-			ctx, err := s.recheck(tx, r)
-			if err != nil {
-				return err
-			}
-			user := server.CurrentUser(ctx)
-			id, err := write(ctx, tx, in)
-			if err != nil {
-				return err
-			}
-			if in.Tags != nil {
-				if err := library.WriteTags(ctx, tx, library.Dashboard, id, r.Method == http.MethodPost, *in.Tags, in.KnownTags); err != nil {
-					return err
-				}
-			}
-			// Also before the first look at the questions, so that they stay the same from then on.
-			if err := lockQuestions(ctx, tx, id); err != nil {
-				return err
-			}
-			// Also if the change removes the card that a link is for.
-			public, err := isPublic(ctx, tx, id)
-			if err != nil {
-				return err
-			}
-			old, err := findFilterState(ctx, tx, user, id)
-			if err != nil {
-				return err
-			}
-			ids, err := writeCards(ctx, tx, user, id, in.Cards)
-			if err != nil {
-				return err
-			}
-			if err := lockQuestions(ctx, tx, id); err != nil {
-				return err
-			}
-			if err := writeFilters(ctx, tx, user, id, old, in, ids); err != nil {
-				return err
-			}
-			if saved, err = open(ctx, tx, user, id); err != nil || !public {
-				return err
-			}
-			return audit.Record(ctx, tx, audit.Event{
-				Action: audit.PublicDashboardChanged, Actor: audit.CurrentUser(ctx), Target: audit.Dashboard(id, saved.Name),
-			})
-		})
+		saved, err = s.store(r, status == http.StatusCreated, in, event, write)
 	}
 	if err != nil {
-		s.fail(w, r, fmt.Errorf("save dashboard: %w", err))
+		s.fail(w, r, err)
 		return
 	}
-	s.info(r, event, saved.ID)
 	server.WriteJSON(w, status, saved)
+}
+
+// store writes a dashboard. The input is valid, or becomes so in write.
+func (s *Service) store(r *http.Request, isNew bool, given input, event string, write writeRow) (saved body, err error) {
+	err = store.InTx(r.Context(), s.db, func(tx pgx.Tx) error {
+		ctx, err := s.recheck(tx, r)
+		if err != nil {
+			return err
+		}
+		user, in := server.CurrentUser(ctx), given
+		id, err := write(ctx, tx, &in)
+		if err != nil {
+			return err
+		}
+		if in.Tags != nil {
+			if err := library.WriteTags(ctx, tx, library.Dashboard, id, isNew, *in.Tags, in.KnownTags); err != nil {
+				return err
+			}
+		}
+		// Also before the first look at the questions, so that they stay the same from then on.
+		if err := lockQuestions(ctx, tx, id); err != nil {
+			return err
+		}
+		// Also if the change removes the card that a link is for.
+		public, err := isPublic(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		old, err := findFilterState(ctx, tx, user, id)
+		if err != nil {
+			return err
+		}
+		ids, err := writeCards(ctx, tx, user, id, in.Cards)
+		if err != nil {
+			return err
+		}
+		if err := lockQuestions(ctx, tx, id); err != nil {
+			return err
+		}
+		if err := writeFilters(ctx, tx, user, id, old, in, ids); err != nil {
+			return err
+		}
+		if saved, err = open(ctx, tx, user, id); err != nil || !public {
+			return err
+		}
+		return audit.Record(ctx, tx, audit.Event{
+			Action: audit.PublicDashboardChanged, Actor: audit.CurrentUser(ctx), Target: audit.Dashboard(id, saved.Name),
+		})
+	})
+	if err != nil {
+		return body{}, fmt.Errorf("save dashboard: %w", err)
+	}
+	s.info(r, event, saved.ID)
+	return saved, nil
 }
 
 // isPublic reports whether a dashboard has a public link, and is neither private nor in the

@@ -59,6 +59,17 @@ func short(name string, value any) part { return part{name: name, value: value} 
 // long is a text that can be cut.
 func long(name, text string) part { return part{name: name, text: &text} }
 
+// maxStructured is how long something with fields can be in an answer. That is more than what people build by hand.
+const maxStructured = 8000
+
+// structured is a part with fields. One that is very long becomes a text with its JSON, which can be cut.
+func structured(name string, value any) part {
+	if text := encode(value); len(text) > maxStructured {
+		return long(name, text)
+	}
+	return short(name, value)
+}
+
 // list is a part that can be cut after each item.
 func list[T any](name string, items []T) part {
 	p := part{name: name, items: make([]any, len(items)), isAll: true}
