@@ -135,11 +135,15 @@ func sectionBlocks(sections []delivery.Section) []block {
 
 // blocksOf writes one section. Its files are not sent to Slack.
 func blocksOf(s delivery.Section) []block {
-	begin := strings.TrimSpace(s.Title + "\n" + s.Text)
+	begin := strings.TrimSpace(s.Title + "\n" + s.PlainText())
 	if s.Trend != "" {
 		begin += "\n" + s.Trend + "\n" + s.TrendNote
 	}
 	var blocks []block
+	if s.Group != "" {
+		group := plain(s.Group, maxTitle)
+		blocks = append(blocks, block{Type: "header", Text: &group})
+	}
 	if begin != "" {
 		content := plain(begin, maxText)
 		blocks = append(blocks, block{Type: "section", Text: &content})

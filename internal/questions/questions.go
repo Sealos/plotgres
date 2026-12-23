@@ -622,6 +622,46 @@ func Copy(ctx context.Context, tx pgx.Tx, id, ownerID string) (string, error) {
 	return copied, nil
 }
 
+// Duplicate saves a question once more for the current user, in a folder or, with nil, in their personal one. The copy has a
+// name that tells it apart, and neither a schedule nor alerts. It leaves out lists of values from questions that the user
+// cannot see, and returns how many. The caller has locked the question, and checked that the user may change it.
+func Duplicate(ctx context.Context, tx pgx.Tx, id string, folderID *string) (copied string, lists int, err error) {
+	user := server.CurrentUser(ctx)
+	q, _, err := findWith(ctx, tx, user, id, func(q Question) access.Level { return q.Kind.Editing() })
+	if err != nil {
+		return "", 0, err
+	}
+	for i, p := range q.Parameters {
+		if p.Choices == nil || p.Choices.From != parameters.FromQuestion || p.Choices.QuestionID == "" {
+			continue
+		}
+		if _, _, err := Open(ctx, tx, user, p.Choices.QuestionID); errors.Is(err, access.ErrNotFound) {
+			q.Parameters[i].Choices = nil
+			lists++
+		} else if err != nil {
+			return "", 0, err
+		}
+	}
+	// A name that is as long as allowed has no room for more.
+	name := []rune(q.Name)
+	in := input{ConnectionID: q.Connection.ID, Name: string(name[:min(len(name), 190)]) + " (copy)", Description: q.Description, Kind: q.Kind, SQL: q.SQL,
+		Definition: q.Definition, Parameters: q.Parameters, Visualization: q.Visualization, FolderID: library.Personal}
+	if folderID != nil {
+		in.FolderID = *folderID
+	}
+	copied, err = insert(ctx, tx, in)
+	if err == nil {
+		err = writeParts(ctx, tx, copied, in)
+	}
+	if err == nil {
+		err = library.WriteTags(ctx, tx, library.Question, copied, true, q.Tags, nil)
+	}
+	if err != nil {
+		return "", 0, fmt.Errorf("duplicate a question: %w", err)
+	}
+	return copied, lists, nil
+}
+
 // lockForEditing returns a question if the user may change it. It
 // makes other changes wait until the transaction ends.
 func lockForEditing(ctx context.Context, tx pgx.Tx, id string) (Question, error) {

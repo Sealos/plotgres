@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/Sealos/plotgres/internal/delivery"
+	"github.com/Sealos/plotgres/internal/richtext"
 )
 
 // darkColors are only for messages with sections. Programs that ignore them show the light
@@ -40,11 +41,18 @@ func writeSection(b *strings.Builder, s delivery.Section) {
 			b.WriteString(open + html.EscapeString(text) + "</p>")
 		}
 	}
+	if s.Group != "" {
+		b.WriteString(`<h2 style="margin:32px 0 16px;font-size:20px;line-height:1.3">` + html.EscapeString(s.Group) + "</h2>")
+	}
 	b.WriteString(`<div class="line" style="margin:0 0 24px;padding:16px 0 0;border-top:1px solid #e3decd">`)
 	if s.Title != "" {
 		b.WriteString(`<h2 style="margin:0 0 8px;font-size:17px;line-height:1.35">` + html.EscapeString(s.Title) + "</h2>")
 	}
-	text(`<p style="margin:0;white-space:pre-wrap">`, s.Text)
+	if s.Formatted {
+		writeText(b, s.Text, s.Origin)
+	} else {
+		text(`<p style="margin:0;white-space:pre-wrap">`, s.Text)
+	}
 	for _, f := range s.Figures {
 		b.WriteString(`<div style="display:inline-block;margin:0 32px 8px 0;vertical-align:top"><div class="quiet" style="color:#6b6759;font-size:14px">` +
 			html.EscapeString(f.Name) + `</div><div style="font-size:30px;line-height:1.25;font-weight:600">` + html.EscapeString(f.Value) + `</div>`)
@@ -66,6 +74,60 @@ func writeSection(b *strings.Builder, s delivery.Section) {
 	text(quiet, s.Note)
 	text(quiet, s.FileNote)
 	b.WriteString("</div>")
+}
+
+// headingStyles are for the levels of headings in a text, which are below the title of its card.
+var headingStyles = [3]string{"font-size:20px;line-height:1.3", "font-size:17px;line-height:1.35", "font-size:15px;line-height:1.4"}
+
+// writeText writes what somebody formatted. Every character of it is escaped, and the addresses of links are those that
+// package richtext accepts.
+func writeText(b *strings.Builder, text, origin string) {
+	line := func(spans []richtext.Span) {
+		for _, part := range richtext.Links(spans) {
+			if part.Address != "" {
+				b.WriteString(`<a href="` + html.EscapeString(richtext.Absolute(origin, part.Address)) + `" class="ink" style="color:#2b2a26">`)
+			}
+			for _, span := range part.Spans {
+				open, end := "", ""
+				for _, tag := range []struct {
+					is   bool
+					name string
+				}{{span.Bold, "strong"}, {span.Italic, "em"}, {span.Code, "code"}} {
+					if tag.is {
+						open, end = open+"<"+tag.name+">", "</"+tag.name+">"+end
+					}
+				}
+				b.WriteString(open + html.EscapeString(span.Text) + end)
+			}
+			if part.Address != "" {
+				b.WriteString("</a>")
+			}
+		}
+	}
+	for _, block := range richtext.Parse(text) {
+		switch block.Kind {
+		case richtext.Heading:
+			fmt.Fprintf(b, `<h%d style="margin:0 0 8px;%s">`, block.Level+2, headingStyles[block.Level-1])
+			line(block.Lines[0])
+			fmt.Fprintf(b, "</h%d>", block.Level+2)
+		case richtext.Paragraph:
+			b.WriteString(`<p style="margin:0 0 12px;white-space:pre-line">`)
+			line(block.Lines[0])
+			b.WriteString("</p>")
+		case richtext.Bullets, richtext.Numbers:
+			list := "ul"
+			if block.Kind == richtext.Numbers {
+				list = fmt.Sprintf(`ol start="%d"`, block.Start)
+			}
+			b.WriteString("<" + list + ` style="margin:0 0 12px;padding:0 0 0 24px;white-space:pre-line">`)
+			for _, item := range block.Lines {
+				b.WriteString("<li>")
+				line(item)
+				b.WriteString("</li>")
+			}
+			b.WriteString("</" + list[:2] + ">")
+		}
+	}
 }
 
 // writeTrend draws columns, because the block characters differ in size where a font lacks
