@@ -175,3 +175,45 @@ func TestVisitorsDoNotSeePathsOfJSON(t *testing.T) {
 		t.Errorf("a visitor reads %s", got)
 	}
 }
+
+// Alerts, limits and the latest row work with periods, several values and optional parts as with everything else.
+func TestTheLatestRowOfAPeriod(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	connection := a.connection("time_zone", "UTC")
+	ask := func(sql string, period string, limit any) (string, object) {
+		question := a.question(connection, sql, "parameters", []object{parameter("period", "period", "default_value", period),
+			several("kinds", "text", "default_values", []string{"a", "b"}), parameter("most", "integer", "default_value", limit)})
+		return question, a.admin.send("POST", "/api/questions/"+question+"/alerts/test",
+			object{"condition": object{"kind": "above", "column": "n", "upper": "1000000", "latest_by": "day"}}).want(http.StatusOK).decode()
+	}
+	const days = `SELECT day::date AS day, extract(epoch FROM day)::bigint / 86400 AS n FROM generate_series(date_trunc('day', now(), 'UTC') - interval '20 days', now() + interval '20 days', '1 day') day, unnest(ARRAY['a', 'c']) kind
+		WHERE day >= {{period.start}} AND day < {{period.end}} AND kind = ANY({{kinds}}) `
+	today := scan[string](t, a.metadata, "SELECT (extract(epoch FROM date_trunc('day', now(), 'UTC'))::bigint / 86400)::text")
+	yesterday := scan[string](t, a.metadata, "SELECT (extract(epoch FROM date_trunc('day', now(), 'UTC'))::bigint / 86400 - 1)::text")
+	if _, got := ask(days, "last-7-days-including-current", nil); got["value"] != today || !strings.HasSuffix(fmt.Sprint(got["date"]), scan[string](t, a.metadata, "SELECT (now() AT TIME ZONE 'UTC')::date::text")+" (not over yet)") {
+		t.Errorf("with today: %v, want %s", got, today)
+	}
+	if _, got := ask(days, "last-7-days", nil); got["value"] != yesterday {
+		t.Errorf("until yesterday: %v, want %s", got, yesterday)
+	}
+	// A limit in an optional part counts only while the part is there.
+	for _, test := range []struct {
+		limit any
+		state string
+		want  string
+	}{{nil, "normal", "true <nil>"}, {"2", "failed", "<nil> true"}} {
+		sql := days + "[[ ORDER BY day LIMIT {{most}} ]]"
+		if test.limit == nil {
+			sql = days + "ORDER BY day DESC [[ LIMIT {{most}} ]]"
+		}
+		question, got := ask(sql, "last-7-days", test.limit)
+		if got["state"] != test.state {
+			t.Errorf("a limit of %v: %v", test.limit, got)
+		}
+		ran := parse(t, a.admin.send("POST", "/api/questions/"+question+"/run", object{}).want(http.StatusOK).body)
+		if is := fmt.Sprint(ran.columns[0]["newest_first"], " ", ran.last["limited"]); is != test.want {
+			t.Errorf("a limit of %v: %s, want %s", test.limit, is, test.want)
+		}
+	}
+}

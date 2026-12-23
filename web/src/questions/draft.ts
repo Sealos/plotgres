@@ -2,6 +2,7 @@ import type { Parameter, Question, QuestionInput, QuestionKind, Visualization } 
 import { type Definition, fromSent, isDefinition, parametersOf } from "../builder/definition";
 import { newQuestionNames } from "../connections/access";
 import { declarationsFor, type ParameterDeclaration } from "../sql/parameters";
+import { fromSeveral, toSeveral } from "../sql/several";
 import { followColumns, type NamedChartSpec, tableVisualization, toChartSpec, toVisualization } from "./visualization";
 
 interface DraftOfAnyKind {
@@ -68,20 +69,22 @@ const empty: DraftOfAnyKind = { connectionId: "", name: "", description: "", tag
 export const emptyDraft: SqlDraft = { ...empty, kind: "sql", sql: "" };
 export const emptyBuilderDraft: BuilderDraft = { ...empty, kind: "builder" };
 
-export const toDeclaration = ({ name, label, type, default_value, required }: Parameter): ParameterDeclaration => ({
+export const toDeclaration = ({ name, label, type, required, choices, ...rest }: Parameter): ParameterDeclaration => ({
   name,
   label,
   type,
-  defaultValue: default_value,
+  ...toSeveral(rest),
   required,
+  ...(choices === undefined ? {} : { choices }),
 });
 
-const fromDeclaration = ({ name, label, type, defaultValue, required }: ParameterDeclaration): Parameter => ({
+const fromDeclaration = ({ name, label, type, required, choices, ...rest }: ParameterDeclaration): Parameter => ({
   name,
   label,
   type,
-  default_value: defaultValue,
+  ...fromSeveral(rest),
   required,
+  ...(choices === undefined ? {} : { choices }),
 });
 
 /** The declarations that some SQL needs, as the API takes them. */
@@ -100,6 +103,9 @@ export function declarationsOf(draft: Draft): readonly ParameterDeclaration[] {
 /** The declarations for SQL of the history. A built question leaves out a filter without a value, and SQL cannot. */
 export const declarationsForPast = (sql: string, kind: QuestionKind | null, known: readonly ParameterDeclaration[]) =>
   declarationsFor(sql, known).map((declaration) => (kind === "builder" ? { ...declaration, required: true } : declaration));
+
+/** For a run, which needs no lists. One that is not complete yet must not keep the query from running. */
+export const withoutLists = (parameters: readonly Parameter[]): Parameter[] => parameters.map((parameter) => ({ ...parameter, choices: undefined }));
 
 export const parametersToSend = (draft: Draft): Parameter[] => declarationsOf(draft).map(fromDeclaration);
 

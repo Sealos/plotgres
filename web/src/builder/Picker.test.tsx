@@ -49,3 +49,22 @@ it("draws only as many as somebody can read", () => {
   expect(screen.getAllByRole("option")).toHaveLength(200);
   expect(screen.getByText("4,800 more. Search to find them.")).toBeDefined();
 });
+
+it("waits for what is still loaded, and says so instead of that nothing was found", () => {
+  const onChoose = vi.fn();
+  const list = (all: readonly PickerGroup[]) => <OptionList label="Search" groups={all} empty="Loading the tables" onChoose={onChoose} />;
+  const { rerender } = render(list([]));
+  const search = screen.getByRole("combobox");
+  const type = (value: string) => { fireEvent.change(search, { target: { value } }); };
+  type("products");
+  expect(screen.getByRole("status").textContent).toBe("Loading the tables");
+  fireEvent.keyDown(search, { key: "Enter" });
+  rerender(list(groups));
+  expect(onChoose.mock.calls).toEqual([["p"]]);
+  rerender(list([]));
+  // Who types on did not mean what was there before.
+  fireEvent.keyDown(search, { key: "Enter" });
+  type("orders");
+  rerender(list(groups));
+  expect(onChoose).toHaveBeenCalledTimes(1);
+});

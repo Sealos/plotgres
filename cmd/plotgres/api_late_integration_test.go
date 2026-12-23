@@ -72,6 +72,9 @@ func onQuestion(path string, body any) func(*lateScene, *person) request {
 	}
 }
 
+// oneChoice is a list that needs no query.
+var oneChoice = object{"from": "values", "values": []object{{"value": "x"}}}
+
 // onStored is about the stored result of a question.
 func onStored(path string) func(*lateScene, *person) request {
 	return func(l *lateScene, who *person) request {
@@ -207,6 +210,7 @@ var lateRequests = map[string]lateRequest{
 	"POST /api/account/identities/saml":       {not: "The same."},
 	"DELETE /api/session":                     {not: "It ends the session itself. If that has ended already, there is nothing left to do."},
 	"POST /api/public/cards/{key}/run":        {not: "A link takes the place of the session: see TestVisitorsStopWithTheLink."},
+	"POST /api/public/filters/{name}/choices": {not: "The same: see TestVisitorsSeeListsOnlyIfTheMakerAllowsIt."},
 
 	"PATCH /api/account": {make: ask("/api/account", object{"name": "Changed"})},
 	"PUT /api/account/password": {password: true, make: func(l *lateScene, who *person) request {
@@ -294,6 +298,20 @@ var lateRequests = map[string]lateRequest{
 	"DELETE /api/questions/{id}/schedule":  {private: true, make: onQuestion("/schedule", nil)},
 	"POST /api/questions/{id}/alerts":      {private: true, make: onQuestion("/alerts", returnsRows)},
 	"POST /api/questions/{id}/alerts/test": {private: true, make: onQuestion("/alerts/test", object{"condition": object{"kind": "rows"}})},
+
+	"POST /api/questions/{id}/parameters/{name}/choices": {private: true, needs: access.View, make: func(l *lateScene, _ *person) request {
+		return request{listPath(l.question(l.connection, "SELECT {{x}}::text", "parameters", []object{parameter("x", "text", "choices", oneChoice)}), "x"), object{}}
+	}},
+	"POST /api/dashboards/{id}/filters/{filter_id}/choices": {private: true, needs: access.View, make: func(l *lateScene, _ *person) request {
+		question := l.question(l.connection, "SELECT {{x}}::text", "parameters", []object{parameter("x", "text")})
+		board := l.admin.send("POST", "/api/dashboards", object{"name": "Listed", "cards": []object{with(cardFor(question), "mappings", feeds("x", "x"))},
+			"filters": []object{with(filter("x", "text"), "choices", oneChoice)}}).want(http.StatusCreated).decode()
+		return request{"/api/dashboards/" + board["id"].(string) + "/filters/" + filtersOf(board)[0]["id"].(string) + "/choices", object{}}
+	}},
+	"POST /api/choices": {needs: access.Explore, make: func(l *lateScene, _ *person) request {
+		list := object{"from": "column", "schema": "public", "table": "items", "value_column": "id", "connection_id": l.connection}
+		return request{"/api/choices", object{"parameter": "x", "parameters": []object{parameter("x", "integer", "choices", list)}}}
+	}},
 
 	"POST /api/dashboards": {private: true, make: func(l *lateScene, _ *person) request {
 		return request{"/api/dashboards", object{"name": "New", "cards": []object{cardFor(l.question(l.connection, "SELECT 1"))}}}

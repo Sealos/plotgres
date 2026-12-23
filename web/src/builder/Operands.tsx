@@ -1,7 +1,12 @@
 import { type ClipboardEvent, type KeyboardEvent, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
+import { ListField } from "../editor/ListField";
+import { PeriodField } from "../editor/PeriodField";
 import type { TypeCategory } from "../sql/catalog";
+import type { ChoiceSource } from "../sql/choices";
+import type { ParameterType } from "../sql/parameters";
+import { readList, writeList } from "../sql/several";
 import { Checkbox, IconButton, Select, TextField } from "../ui";
 import type { OperatorOption } from "./choices";
 import styles from "./Operands.module.css";
@@ -14,6 +19,10 @@ interface OperandsProps {
   exactTime?: boolean;
   /** The choices of an enum. */
   values: readonly string[];
+  /** Whether a period is asked for, such as the last 7 days. */
+  isPeriod?: boolean;
+  /** The values that the column has, to choose from. */
+  source?: ChoiceSource | undefined;
   count: OperatorOption["operands"];
   operands: readonly string[];
   onChange: (operands: readonly string[]) => void;
@@ -79,6 +88,9 @@ function Value({ label, category, asksTime = false, values, value, onChange }: V
   );
 }
 
+/** What can be typed for a column whose values can also be chosen. */
+const listTypes: Partial<Record<TypeCategory, ParameterType>> = { number: "number", uuid: "uuid" };
+
 /** Nothing at all is not a value: an empty field waits for one. */
 const present = (values: readonly string[]) => (values.every((value) => value === "") ? [] : values);
 
@@ -91,6 +103,23 @@ export function Operands(props: OperandsProps) {
   const withTime = wantsTime || operands.some(hasTime);
   if (count === "none") {
     return null;
+  }
+  if (props.isPeriod === true) {
+    return <PeriodField name="period" label="Period" value={first} onChange={(value) => { onChange(present([value])); }} />;
+  }
+  if (props.source !== undefined && (count === "many" || count === "one")) {
+    const multiple = count === "many";
+    return (
+      <ListField
+        name="value"
+        label={multiple ? "Values" : "Value"}
+        type={listTypes[category] ?? "text"}
+        multiple={multiple}
+        source={props.source}
+        value={multiple ? writeList(operands) : first}
+        onChange={(value) => { onChange(multiple ? readList(value) : present([value])); }}
+      />
+    );
   }
   if (count === "many") {
     return category === "enum" && values.length > 0 ? <Choices {...props} /> : <Several {...props} />;

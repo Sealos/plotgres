@@ -120,6 +120,13 @@ func (s *Service) describe(ctx context.Context, tx pgx.Tx, id string) (*body, er
 		b.LastRun.Error = nil
 	}
 	if allowed {
+		if periods := q.Periods(); len(periods) > 0 {
+			now, err := s.calendars.Of(ctx, tx, q.Connection.ID)
+			if err != nil {
+				return nil, err
+			}
+			source = source.AskedOn(now, periods)
+		}
 		stored, err := s.find(ctx, tx, *source)
 		if err != nil {
 			return nil, err

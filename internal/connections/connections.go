@@ -3,6 +3,7 @@
 package connections
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -90,6 +91,7 @@ type settings struct {
 	RowLimit                int            `json:"row_limit"`
 	ByteLimitMegabytes      int            `json:"byte_limit_megabytes"`
 	TimeZone                string         `json:"time_zone"`
+	FirstWeekday            string         `json:"first_weekday"`
 	DefaultAccess           access.Level   `json:"default_access"`
 	ExposeUserIdentity      bool           `json:"expose_user_identity"`
 	ForbidStoredResults     bool           `json:"forbid_stored_results"`
@@ -99,19 +101,19 @@ type settings struct {
 }
 
 const settingsColumns = `host, port, database, username, tls_mode, ca_certificate, max_connections,
-	statement_timeout_seconds, row_limit, byte_limit_megabytes, time_zone, default_access, expose_user_identity,
+	statement_timeout_seconds, row_limit, byte_limit_megabytes, time_zone, first_weekday, default_access, expose_user_identity,
 	forbid_stored_results, forbid_public_links, allow_server_programs`
 
 // fields are in the order of settingsColumns.
 func (c *settings) fields() []any {
 	return []any{&c.Host, &c.Port, &c.Database, &c.Username, &c.TLSMode, &c.CACertificate, &c.MaxConnections,
-		&c.StatementTimeoutSeconds, &c.RowLimit, &c.ByteLimitMegabytes, &c.TimeZone, &c.DefaultAccess, &c.ExposeUserIdentity,
+		&c.StatementTimeoutSeconds, &c.RowLimit, &c.ByteLimitMegabytes, &c.TimeZone, &c.FirstWeekday, &c.DefaultAccess, &c.ExposeUserIdentity,
 		&c.ForbidStoredResults, &c.ForbidPublicLinks, &c.AllowServerPrograms}
 }
 
 // source is what decides which data a query reads, besides who runs it.
 func (c settings) source() any {
-	return []any{c.binding(""), c.Database, c.TimeZone, c.ExposeUserIdentity}
+	return []any{c.binding(""), c.Database, c.TimeZone, c.FirstWeekday, c.ExposeUserIdentity}
 }
 
 // input is a connection as an administrator sends it.
@@ -120,15 +122,20 @@ type input struct {
 	settings
 	// These hide those of the settings, to know whether they were sent: tabs that are older
 	// than one leave it out. See complete.
-	AllowServerPrograms *bool `json:"allow_server_programs"`
-	ForbidStoredResults *bool `json:"forbid_stored_results"`
-	ForbidPublicLinks   *bool `json:"forbid_public_links"`
+	FirstWeekday        *string `json:"first_weekday"`
+	AllowServerPrograms *bool   `json:"allow_server_programs"`
+	ForbidStoredResults *bool   `json:"forbid_stored_results"`
+	ForbidPublicLinks   *bool   `json:"forbid_public_links"`
 	// Password is nil to keep the stored one, and empty for none.
 	Password *string `json:"password"`
 }
 
 // complete takes over from the stored settings what the client did not send.
 func (in *input) complete(stored settings) {
+	in.settings.FirstWeekday = cmp.Or(stored.FirstWeekday, "monday")
+	if in.FirstWeekday != nil {
+		in.settings.FirstWeekday = *in.FirstWeekday
+	}
 	in.settings.AllowServerPrograms = stored.AllowServerPrograms
 	if in.AllowServerPrograms != nil {
 		in.settings.AllowServerPrograms = *in.AllowServerPrograms
@@ -283,6 +290,9 @@ func (s *Service) validateSettings(ctx context.Context, in *input) error {
 	}
 	if err := in.target(config.NewSecret([]byte(password))).Validate(); err != nil {
 		return failure(err)
+	}
+	if first := in.FirstWeekday; first != nil && !slices.Contains([]string{"monday", "saturday", "sunday"}, *first) {
+		return errInvalidFirstWeekday
 	}
 	return s.checkTimeZone(ctx, in.TimeZone)
 }
@@ -445,7 +455,7 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) {
 		c := record{ID: id, Name: in.Name, settings: in.settings}
 		s.setPassword(&c, in.Password)
 		err := s.write(ctx, tx, c, &created, `INSERT INTO plotgres.connections (id, name, password_ciphertext, key_id, `+settingsColumns+`)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)`)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)`)
 		if err != nil {
 			return err
 		}
@@ -527,7 +537,7 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request) {
 			}
 			err = s.write(ctx, tx, c, &updated, `UPDATE plotgres.connections
 				SET (name, password_ciphertext, key_id, updated_at, `+settingsColumns+`)
-					= ($2, $3, $4, now(), $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
+					= ($2, $3, $4, now(), $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
 				WHERE id = $1`)
 			if err != nil {
 				return fmt.Errorf("update connection: %w", err)

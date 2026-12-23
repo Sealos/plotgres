@@ -51,8 +51,10 @@ func input(required []string, properties object) object {
 	return object{"type": "object", "properties": properties, "required": required, "additionalProperties": false}
 }
 
-var valuesInput = object{"type": "object", "additionalProperties": object{"type": []string{"string", "null"}},
-	"description": "Values of the parameters by name, always as text, such as \"2026-01-31\" or \"5\". What is left out has its default."}
+var valuesInput = object{"type": "object", "additionalProperties": object{"type": []string{"string", "array", "null"}, "items": object{"type": "string"}},
+	"description": "Values of the parameters by name, always as text, such as \"2026-01-31\" or \"5\". What is left out has its default. " +
+		"A parameter with multiple can have a list of texts. One of the type period has a word such as \"last-7-days\", \"last-3-months-including-current\", \"this-year\" or \"yesterday\", " +
+		"or days such as \"2026-01-01..2026-01-31\". If its choices have only, no other value is accepted."}
 
 func tools() []tool {
 	return []tool{
@@ -347,6 +349,11 @@ func (s *Service) collect(r *http.Request, ask runs.Ask) (a answer, err error) {
 	columns.rest, rows.rest = less, less
 	rows.more, rows.count = c.CutRows, "row_count"
 	a.parts = []part{columns, rows}
+	for _, name := range slices.Sorted(maps.Keys(c.Periods)) {
+		if days := c.Periods[name].Describe(); days != "" {
+			a.note("The period %s means these days here: %s.", name, days)
+		}
+	}
 	if c.CutValues {
 		a.note("Values that end with %s are cut. If you can use run_sql, substr reads the rest of one.", ellipsis)
 	}

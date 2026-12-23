@@ -338,6 +338,58 @@ func TestParametersAreBound(t *testing.T) {
 	}
 }
 
+func TestOptionalPartsOfSQL(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	id := a.connection("default_access", "view")
+	const from = "SELECT string_agg(n::text, ',' ORDER BY n) FROM generate_series(1, 6) n WHERE true [[ AND n >= {{low}} ]] [[ AND n <= {{high}} ]]"
+	low, high := parameter("low", "integer"), parameter("high", "integer", "default_value", "5")
+	question := a.question(id, from, "parameters", []object{low, high})
+	path := "/api/questions/" + question + "/run"
+	viewer := a.person("Viewer", server.RoleViewer)
+	first := func(r answer) string {
+		t.Helper()
+		parsed := parse(t, r.want(http.StatusOK).body)
+		if parsed.failure() != nil || len(parsed.rows) != 1 {
+			t.Fatalf("%v", parsed.last)
+		}
+		return texts(parsed.rows)[0][0]
+	}
+	for want, values := range map[string]object{
+		"1,2,3,4,5": {}, "3,4,5": {"low": "3"}, "1,2,3,4,5,6": {"high": nil}, "3,4,5,6": {"low": "3", "high": nil}, "2": {"low": "2", "high": "2"},
+	} {
+		if got := first(viewer.send("POST", path, object{"values": values})); got != want {
+			t.Errorf("%v: %s, want %s", values, got, want)
+		}
+	}
+	dashboard := a.admin.send("POST", "/api/dashboards", object{"name": "Numbers", "filters": []object{filter("from", "integer")},
+		"cards": []object{with(cardFor(question), "mappings", feeds("low", "from"))}}).want(http.StatusCreated).decode()
+	card := runPath(dashboard, cardsOf(dashboard)[0])
+	if all, some := viewer.rowOf(card, object{}), viewer.rowOf(card, object{"from": "4"}); all != "1,2,3,4,5" || some != "4,5" {
+		t.Errorf("a card gives %s and %s", all, some)
+	}
+
+	run := func(sql string, values object, declared ...object) answer {
+		return a.admin.send("POST", "/api/connections/"+id+"/run", object{"sql": sql, "parameters": declared, "values": values})
+	}
+	// What PostgreSQL knows as brackets stays so.
+	arrays := "SELECT (ARRAY[[1,2],[3,{{low}}]])[2][2], a[a[1]], '[[ ' || {{low}} FROM (SELECT ARRAY[2,7] AS a) x"
+	if r := parse(t, run(arrays, object{"low": "4"}, low).want(http.StatusOK).body); r.failure() != nil || strings.Join(texts(r.rows)[0], "|") != "4|7|[[ 4" {
+		t.Errorf("arrays: %q %v", texts(r.rows), r.last)
+	}
+	// The place of an error is that in the text of the person, whichever parts are there.
+	sql := "SELECT 'é🐘' [[ , {{low}}::int ]]\n[[ , {{high}}::int ]], nope"
+	want := float64(1 + len([]rune(sql[:strings.Index(sql, "nope")])))
+	for _, values := range []object{{}, {"low": "1"}, {"high": "1"}, {"low": "1", "high": "1"}} {
+		if failure := parse(t, run(sql, values, low, parameter("high", "integer")).want(http.StatusOK).body).failure(); failure["position"] != want {
+			t.Errorf("%v: %v, want position %v", values, failure, want)
+		}
+	}
+	for _, sql := range []string{"SELECT 1 [[ , 2 ]]", "SELECT 1 [[ , {{low}}", "SELECT 1 [[ , {{low}} [[ , {{low}} ]] ]]"} {
+		run(sql, object{}, low).wantError(http.StatusUnprocessableEntity, "invalid_placeholder")
+	}
+}
+
 func TestRunSavedQuestionAndCard(t *testing.T) {
 	t.Parallel()
 	a := newAPI(t)

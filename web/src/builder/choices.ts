@@ -6,7 +6,9 @@ export interface OperatorOption {
   operator: Operator;
   operands: "none" | "one" | "two" | "many";
   /** Those that can give the value. */
-  parameter_types?: readonly ("text" | "number" | "boolean" | "date" | "timestamp")[];
+  parameter_types?: readonly ("text" | "number" | "boolean" | "date" | "timestamp" | "period")[];
+  /** Such a parameter needs to have several values. */
+  several?: boolean;
   /** Rows without a value match. */
   keeps_empty?: boolean;
 }

@@ -52,6 +52,7 @@ const appearance = EditorView.theme({
     padding: "1px 0",
   },
   ".cm-parameter *": { color: "var(--color-text)" },
+  ".cm-optional": { borderBottom: "1px dashed var(--color-control-border)" },
   ".cm-malformed": { textDecoration: "underline wavy var(--color-danger)", textUnderlineOffset: "0.25em" },
   ".cm-problem": {
     backgroundColor: "var(--color-danger-soft)",

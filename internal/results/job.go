@@ -37,6 +37,8 @@ type RunError struct {
 	Database bool
 	// Canceled is whether a person ended it, which says nothing about the question.
 	Canceled bool
+	// TimedOut is whether the query took longer than its connection allows.
+	TimedOut bool
 	Err      error // can be nil
 }
 

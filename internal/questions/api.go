@@ -3,6 +3,7 @@ package questions
 import (
 	"context"
 	"net/http"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 
@@ -60,7 +61,8 @@ type Edit struct {
 	Description *string
 	Tags        *[]string
 	SQL         *string
-	Parameters  *[]parameters.Parameter
+	// Parameters have no lists of values. Those that keep their name keep theirs.
+	Parameters *[]parameters.Parameter
 }
 
 // Change edits a question.
@@ -93,7 +95,13 @@ func (s *Service) Change(r *http.Request, id string, e Edit) (Question, error) {
 		in.SQL = e.SQL
 	}
 	if e.Parameters != nil {
-		in.Parameters = *e.Parameters
+		in.Parameters = slices.Clone(*e.Parameters)
+		for i := range in.Parameters {
+			p := &in.Parameters[i]
+			if at := slices.IndexFunc(q.Parameters, func(before parameters.Parameter) bool { return before.Name == p.Name }); at >= 0 {
+				p.Choices = q.Parameters[at].Choices
+			}
+		}
 	}
 	return s.store(r, id, in, "question updated", func(ctx context.Context, tx pgx.Tx, in input) (string, error) {
 		return s.replace(ctx, tx, id, in)

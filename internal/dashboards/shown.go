@@ -3,9 +3,11 @@ package dashboards
 import (
 	"context"
 	"slices"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/questions"
 	"github.com/Sealos/plotgres/internal/server"
 )
@@ -26,8 +28,8 @@ type ShownFilter struct {
 	ID, Name string
 	// Title is what people know it by.
 	Title string
-	// Default is empty if there is none.
-	Default string
+	// Default is nil if there is none.
+	Default parameters.Value
 	// Required is whether a card cannot run without a value.
 	Required bool
 
@@ -35,7 +37,21 @@ type ShownFilter struct {
 }
 
 // Check returns an APIError if a value does not fit the type of the filter.
-func (f ShownFilter) Check(value string) error { return f.filter.check(value) }
+func (f ShownFilter) Check(value parameters.Value) error { return f.filter.check(value) }
+
+// Describe writes a value for people.
+func (f ShownFilter) Describe(value parameters.Value) string {
+	texts := make([]string, len(value))
+	for i, text := range value {
+		texts[i] = f.filter.Type.Describe(text)
+	}
+	return strings.Join(texts, ", ")
+}
+
+// IsWord reports whether a value is the word for a period, which means other days each day.
+func (f ShownFilter) IsWord(value parameters.Value) bool {
+	return len(value) == 1 && f.filter.Type.IsWord(value[0])
+}
 
 // ShownCard is a card. One that the person may not see has only its identifier.
 type ShownCard struct {
@@ -77,7 +93,7 @@ func Show(ctx context.Context, tx pgx.Tx, user server.User, id string) (Shown, e
 				}
 				acting[m.Filter] = true
 				for _, p := range c.Question.Parameters {
-					if p.Name == m.Parameter && p.Required && p.DefaultValue == nil {
+					if p.Name == m.Parameter && p.Required && p.Default() == nil {
 						required[m.Filter] = true
 					}
 				}
@@ -87,7 +103,7 @@ func Show(ctx context.Context, tx pgx.Tx, user server.User, id string) (Shown, e
 	}
 	for _, f := range found.Filters {
 		if acting[f.Name] {
-			shown.Filters = append(shown.Filters, ShownFilter{f.ID, f.Name, f.title(), textOf(f.DefaultValue), required[f.Name], f.filter})
+			shown.Filters = append(shown.Filters, ShownFilter{f.ID, f.Name, f.title(), f.parameter().Default(), required[f.Name], f.filter})
 		}
 	}
 	return shown, nil

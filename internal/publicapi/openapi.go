@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/server"
 )
 
@@ -110,6 +111,9 @@ func schemaFor(t reflect.Type, schemas object) object {
 	}
 	if t == reflect.TypeFor[time.Time]() {
 		return object{"type": "string", "format": "date-time"}
+	}
+	if t == reflect.TypeFor[parameters.Value]() {
+		return object{"type": []string{"string", "array", "null"}, "items": object{"type": "string"}}
 	}
 	switch t.Kind() { //nolint:exhaustive // The rest panics below.
 	case reflect.Pointer:

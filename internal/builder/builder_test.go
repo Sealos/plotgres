@@ -128,7 +128,7 @@ func TestReadableSQL(t *testing.T) {
 		},
 		Sorts:      []Sort{{Column: 0}, {Column: 2, Descending: true}, {Column: 1, Descending: true}},
 		RowLimit:   100,
-		Parameters: []Parameter{{"from", ParameterDate}, {"search", ParameterText}},
+		Parameters: []Parameter{{Name: "from", Type: ParameterDate}, {Name: "search", Type: ParameterText}},
 	}
 	query := mustCompile(t, shop(), d)
 	equal(t, "columns", query.Columns,
@@ -334,7 +334,7 @@ func TestInvalidDefinitions(t *testing.T) {
 	parameter := func(column string, operator Operator, name string) func(*Definition) {
 		return func(d *Definition) {
 			d.Filters = []Filter{{Field: field("orders", column), Operator: operator, Parameter: name}}
-			d.Parameters = []Parameter{{"text", ParameterText}, {"day", ParameterDate}, {"at", ParameterTimestamp}}
+			d.Parameters = []Parameter{{Name: "text", Type: ParameterText}, {Name: "day", Type: ParameterDate}, {Name: "at", Type: ParameterTimestamp}}
 		}
 	}
 	join := func(change func(*Join)) func(*Definition) {
@@ -414,7 +414,7 @@ func TestInvalidDefinitions(t *testing.T) {
 		"parameter of other type": {parameter("id", Equals, "text"), "filters[0].parameter"},
 		"time parameter on date":  {parameter("due", Equals, "at"), "filters[0].parameter"},
 		"parameter name": {func(d *Definition) {
-			d.Parameters = []Parameter{{"a}}", ParameterText}, {"b", ParameterText}, {"b", ParameterText}, {"c", "money"}}
+			d.Parameters = []Parameter{{Name: "a}}", Type: ParameterText}, {Name: "b", Type: ParameterText}, {Name: "b", Type: ParameterText}, {Name: "c", Type: "money"}}
 		}, "parameters[0].name parameters[2].name parameters[3].type"},
 		"too many joins in use": {func(d *Definition) {
 			d.Joins = slices.Repeat([]Join{withCustomer}, 11)
@@ -422,7 +422,7 @@ func TestInvalidDefinitions(t *testing.T) {
 			d.Filters = []Filter{{Field: field("customers", "name"), Operator: IsEmpty}}
 		}, "joins"},
 		"too many parameters in use": {func(d *Definition) {
-			d.Parameters = slices.Repeat([]Parameter{{"p", ParameterText}}, 51)
+			d.Parameters = slices.Repeat([]Parameter{{Name: "p", Type: ParameterText}}, 51)
 			d.Filters = []Filter{{Field: field("orders", "state"), Operator: Equals, Parameter: "p"}}
 		}, "parameters"},
 		"sort":            {func(d *Definition) { d.Sorts = []Sort{{Column: 1}, {Column: -1}} }, "sorts[0].column sorts[1].column"},
@@ -451,7 +451,7 @@ func TestInvalidParameterValues(t *testing.T) {
 	t.Parallel()
 	d := Definition{
 		Source: orders, Columns: []Column{{Aggregate: Count}},
-		Parameters: []Parameter{{"number", ParameterNumber}, {"day", ParameterDate}, {"at", ParameterTimestamp}, {"token", ParameterText}},
+		Parameters: []Parameter{{Name: "number", Type: ParameterNumber}, {Name: "day", Type: ParameterDate}, {Name: "at", Type: ParameterTimestamp}, {Name: "token", Type: ParameterText}},
 		Filters: []Filter{
 			{Field: field("orders", "id"), Operator: Equals, Parameter: "number"},
 			{Field: field("orders", "created_at"), Operator: Equals, Parameter: "day"},

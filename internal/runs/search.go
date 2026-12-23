@@ -31,12 +31,12 @@ const (
 // search adds a condition, whose parameters follow those that there are.
 type search func(args []any) (condition string, all []any)
 
-// listOwn leaves out what schedules and visitors ran: people look for what they wrote. The parameter q finds the
+// listOwn leaves out what schedules and visitors ran, and the lists of values: people look for what they wrote. The parameter q finds the
 // executions that have all of its words in their SQL or in the name of their question, and connection_id those on
 // one connection. Nothing is found that the person cannot see in the list.
 func (s *Service) listOwn(w http.ResponseWriter, r *http.Request) {
 	user := server.CurrentUser(r.Context())
-	condition, args := "e.user_id = $1 AND NOT e.scheduled AND e.share_link_id IS NULL", []any{user.ID}
+	condition, args := "e.user_id = $1 AND NOT e.scheduled AND e.share_link_id IS NULL AND NOT e.for_list", []any{user.ID}
 	connection, search, err := s.readSearch(r)
 	if err != nil {
 		server.WriteFailure(w, r, s.logger, err)
