@@ -2,8 +2,8 @@
 import { IdbFs, PGlite } from "@electric-sql/pglite";
 import { file_fdw } from "@electric-sql/pglite/contrib/file_fdw";
 
-import { mount } from "./bridge";
-import { type DatabaseSetup, type FromDatabase, type PostgresFiles, reasonOf, type ToDatabase, type WorkerScope } from "./messages";
+import { type ErrorFields, explain, join, mount } from "./bridge";
+import { type DatabaseSetup, type FromDatabase, type PostgresFiles, reasonOf, type SecondDatabase, type ToDatabase, type WorkerScope } from "./messages";
 
 const scope = self as unknown as WorkerScope<ToDatabase, FromDatabase>;
 
@@ -15,6 +15,10 @@ const storeAfter = 300;
 
 let database: PGlite;
 let secondDatabase: PGlite | undefined;
+/** Until both can read each other. The server of Plotgres starts meanwhile. */
+let combined = Promise.resolve();
+/** Why the first could not read from the second, during what runs now. */
+const refusals: ErrorFields[] = [];
 /**
  * Nothing is stored before somebody asks for it the first time, when the example is
  * complete. Otherwise leaving during the first start would leave half of it.
@@ -74,20 +78,26 @@ async function open(files: PostgresFiles, { empty, store: name, sql, second }: D
   if (sql !== undefined) {
     await database.exec(sql);
   }
-  if (second !== undefined) {
-    secondDatabase = await PGlite.create({ ...engine(files), ...(empty === undefined ? {} : { loadDataDir: empty }) });
-    noticeCrashes(secondDatabase);
-    for (const [path, query] of Object.entries(second.filesThere)) {
-      mount(secondDatabase, path, database, query);
-    }
-    await secondDatabase.exec(second.sql);
-    for (const [path, query] of Object.entries(second.filesHere)) {
-      mount(database, path, secondDatabase, query);
-    }
-    await database.exec(second.combine);
-  }
   const { rows } = await database.query<{ server_version: string }>("SHOW server_version");
+  if (second !== undefined) {
+    combined = addSecond(files, empty, second);
+    combined.catch(() => undefined); // Whoever uses one of them learns about it.
+  }
   return rows[0]?.server_version ?? "";
+}
+
+async function addSecond(files: PostgresFiles, empty: Blob | undefined, { sql, combine, filesHere, filesThere }: SecondDatabase) {
+  const other = await PGlite.create({ ...engine(files), ...(empty === undefined ? {} : { loadDataDir: empty }) });
+  noticeCrashes(other);
+  for (const [path, query] of Object.entries(filesThere)) {
+    mount(other, path, database, query);
+  }
+  await other.exec(sql);
+  for (const [path, query] of Object.entries(filesHere)) {
+    mount(database, path, other, query, (fields) => { refusals.push(fields); });
+  }
+  await database.exec(combine);
+  secondDatabase = other;
 }
 
 /** The position in the log of changes. It moves only if something was written. */
@@ -144,6 +154,10 @@ scope.onmessage = ({ data }) => {
       return;
     }
     await storing;
+    await combined;
+    refusals.length = 0;
+    const sinceRefusal: Uint8Array[] = [];
+    const send = (bytes: Uint8Array<ArrayBuffer>) => { scope.postMessage({ type: "data", bytes }, [bytes.buffer]); };
     await (data.second ? secondDatabase ?? database : database).execProtocolRawStream(data.message, {
       syncToFs: false,
       onRawData: (view) => {
@@ -152,11 +166,19 @@ scope.onmessage = ({ data }) => {
         }
         // It is part of the memory of PGlite.
         const bytes = new Uint8Array(view);
-        scope.postMessage({ type: "data", bytes }, [bytes.buffer]);
+        if (refusals.length === 0) {
+          send(bytes);
+        } else {
+          sinceRefusal.push(bytes);
+        }
       },
     });
     if (crash !== undefined) {
       throw new Error(`PGlite crashed: ${reasonOf(crash)}`);
+    }
+    const refusal = refusals.at(-1);
+    if (refusal !== undefined) {
+      send(explain(join(sinceRefusal), refusal));
     }
     scope.postMessage({ type: "done" });
     if (kept !== undefined && complete) {

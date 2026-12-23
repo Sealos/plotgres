@@ -38,7 +38,7 @@ type Question = { name: string; description?: string; visualization: Visualizati
   | { definition: object }
 );
 
-/** The filter of the dashboard. It acts on every question that has it as a parameter. */
+/** The filter of both dashboards. It acts on every question that has it as a parameter. */
 const country: Parameter = { name: "country", label: "Country", type: "text", default_value: null, required: false };
 const ofCountry = { alias: "customers", column: "country", operator: "equals", parameter: country.name } as const;
 
@@ -181,43 +181,122 @@ LIMIT 200`,
 ];
 
 const tickets = { alias: "tickets", schema: "support", table: "tickets" };
+const customersOfTickets = { ...joinCustomers, left_alias: "tickets" };
 
-/** With tables of both databases. */
-const combined: readonly Question[] = [
+/** Each joins support.tickets, which is in the other database, with tables of the shop. */
+const combinedQuestions: readonly Question[] = [
   {
-    name: "Tickets by country",
-    description: "The tickets are in the database Support, and the countries in the shop",
+    name: "Tickets by country and topic",
+    description: "Tickets from Support, with the countries of the customers from Shop",
     definition: {
       source: tickets,
-      joins: [{ ...joinCustomers, left_alias: "tickets" }],
+      joins: [customersOfTickets],
       columns: [
         { alias: "customers", column: "country", label: "Country" },
         { alias: "tickets", column: "topic", label: "Topic" },
         { aggregate: "count", label: "Tickets" },
       ],
-      filters: [],
-      sorts: [{ column: 2, descending: true }],
+      filters: [ofCountry],
+      sorts: [{ column: 0 }, { column: 1 }],
     },
+    parameters: [country],
     visualization: chart("bar", "Country", { Tickets: "" }, { group_column: "Topic", stacked: true }),
+    place: [0, 0, 6, 6],
   },
   {
-    name: "Tickets per 100 orders",
-    description: "The tickets are in the database Support, and the orders in the shop",
-    sql: `SELECT category, count(DISTINCT orders.id) AS orders, count(DISTINCT tickets.id) AS tickets,
-  round(100.0 * count(DISTINCT tickets.id) / count(DISTINCT orders.id), 1) AS per_100_orders
-FROM orders
-JOIN order_lines ON order_lines.order_id = orders.id
-JOIN products ON products.id = product_id
-LEFT JOIN support.tickets ON tickets.order_id = orders.id
-GROUP BY category
-ORDER BY per_100_orders DESC`,
-    visualization: table,
+    name: "Tickets about damage by product",
+    description: "Tickets from Support, with the products of their orders from Shop. An order can have several",
+    definition: {
+      source: tickets,
+      joins: [
+        customersOfTickets,
+        {
+          type: "inner", left_alias: "tickets", alias: "order_lines", schema: "public", table: "order_lines",
+          left_columns: ["order_id"], right_columns: ["order_id"],
+        },
+        {
+          type: "inner", left_alias: "order_lines", alias: "products", schema: "public", table: "products",
+          left_columns: ["product_id"], right_columns: ["id"],
+        },
+      ],
+      columns: [{ alias: "products", column: "name", label: "Product" }, { aggregate: "count", label: "Tickets" }],
+      filters: [{ alias: "tickets", column: "topic", operator: "equals", operands: ["Damaged"] }, ofCountry],
+      sorts: [{ column: 1, descending: true }],
+    },
+    parameters: [country],
+    visualization: chart("bar", "Product", { Tickets: "" }, { show_labels: true }),
+    place: [6, 0, 6, 6],
+  },
+  {
+    name: "Orders again after a rating",
+    description: "How many of 100 customers ordered in the 90 days after their ticket was closed, by the rating that they gave",
+    sql: `SELECT rating, count(*) AS tickets,
+  round(100 * avg(CASE WHEN EXISTS (
+    SELECT FROM orders
+    WHERE orders.customer_id = tickets.customer_id AND status <> 'cancelled'
+      AND ordered_at > closed_at AND ordered_at <= closed_at + interval '90 days'
+  ) THEN 1 ELSE 0 END)) AS ordered_again
+FROM support.tickets -- In the database Support
+JOIN customers ON customers.id = customer_id
+WHERE rating IS NOT NULL
+  AND closed_at <= now() - interval '90 days' -- The others still have time.
+  AND ({{country}}::text IS NULL OR country = {{country}})
+GROUP BY rating
+ORDER BY rating`,
+    parameters: [country],
+    visualization: chart("bar", "rating", { ordered_again: "Ordered again, of 100" }, { show_labels: true }),
+    place: [0, 6, 5, 6],
+  },
+  {
+    name: "Late and damaged per 100 orders",
+    description: "Tickets from Support, for each 100 orders of the same month from Shop",
+    sql: `WITH placed AS (
+  SELECT date_trunc('month', ordered_at)::date AS month, count(*) AS orders
+  FROM orders
+  JOIN customers ON customers.id = customer_id
+  WHERE status <> 'cancelled' AND ({{country}}::text IS NULL OR country = {{country}})
+  GROUP BY month
+), asked AS (
+  SELECT date_trunc('month', opened_at)::date AS month,
+    count(*) FILTER (WHERE topic = 'Late delivery') AS late,
+    count(*) FILTER (WHERE topic = 'Damaged') AS damaged
+  FROM support.tickets -- In the database Support
+  JOIN customers ON customers.id = customer_id
+  WHERE {{country}}::text IS NULL OR country = {{country}}
+  GROUP BY month
+)
+SELECT month, round(100.0 * coalesce(late, 0) / orders, 1) AS late,
+  round(100.0 * coalesce(damaged, 0) / orders, 1) AS damaged
+FROM placed
+LEFT JOIN asked USING (month)
+WHERE month >= date_trunc('month', now()) - interval '12 months'
+ORDER BY month`,
+    parameters: [country],
+    visualization: chart("line", "month", { late: "Late", damaged: "Damaged" }),
+    place: [5, 6, 7, 6],
   },
 ];
 
-const welcome = "An invented shop, with orders until today. Try Italy as the country, or press Edit.";
+interface Dashboard { name: string; description: string; text: string; textHeight: number; questions: readonly Question[] }
 
-const dashboardName = "Coffee and tea";
+const combinedName = "Shop and support";
+
+const home: Dashboard = {
+  name: "Coffee and tea",
+  description: "How the shop is doing",
+  text: `An invented shop, with orders until today. Try Italy as the country, or press Edit. The dashboard "${combinedName}" joins two databases.`,
+  textHeight: 1,
+  questions,
+};
+
+const combined: Dashboard = {
+  name: combinedName,
+  description: "Questions that join two databases",
+  text: `Two databases in each question: support.tickets is in the database Support, and customers, orders and products are in the database Shop. Try Spain as the country.
+This demo reads the other database with file_fdw. An installation uses postgres_fdw: see sealos.github.io/plotgres/combine-databases`,
+  textHeight: 2,
+  questions: combinedQuestions,
+};
 
 /** Fails unless the request succeeds. */
 const strict = (call: Call) => async (method: string, path: string, body?: object) => {
@@ -230,37 +309,39 @@ const strict = (call: Call) => async (method: string, path: string, body?: objec
 
 async function fill(call: Call, timeZone: string) {
   const request = strict(call);
-  const connection = (zone: string, second = false) => ({
-    name: second ? "Support" : "Shop", host: "127.0.0.1", port: second ? 5434 : 5433,
-    database: second ? "support" : "shop", username: second ? "support_reader" : "plotgres_reader", password: "",
+  const shop = { name: "Shop", port: 5433, database: "shop", username: "plotgres_reader" };
+  const support = { name: "Support", port: 5434, database: "support", username: "support_reader" };
+  const connection = (database: typeof shop, zone: string) => ({
+    ...database, host: "127.0.0.1", password: "",
     tls_mode: "disable", ca_certificate: "", default_access: "sql", max_connections: 1, statement_timeout_seconds: 20,
     row_limit: 10_000, byte_limit_megabytes: 20, time_zone: zone, expose_user_identity: false,
   });
   // PostgreSQL may not know the name that the browser has for the time zone.
-  const known = await call("POST", "/api/connections/test", connection(timeZone));
+  const known = await call("POST", "/api/connections/test", connection(shop, timeZone));
   const zone = known.status === 200 ? timeZone : "UTC";
-  const { id: connectionId } = await request("POST", "/api/connections", connection(zone));
-  await request("POST", "/api/connections", connection(zone, true));
+  const { id: connectionId } = await request("POST", "/api/connections", connection(shop, zone));
+  await request("POST", "/api/connections", connection(support, zone));
   await request("POST", "/api/users", { ...visitor, name: "Visitor", role: "editor" });
 
   await request("POST", "/api/session", visitor);
-  const cards: object[] = [{ kind: "text", title: "", body: welcome, x: 0, y: 0, width: 12, height: 1 }];
-  for (const { name, description = "", visualization, place, ...question } of [...questions, ...combined]) {
-    const { id } = await request("POST", "/api/questions", {
-      connection_id: connectionId, name, description, visualization, parameters: [],
-      kind: "sql" in question ? "sql" : "builder", ...question,
-    });
-    if (place !== undefined) {
-      const [x, y, width, height] = place;
-      cards.push({ kind: "question", question_id: id, title: "", x, y: y + 1, width, height,
-        mappings: question.parameters?.includes(country) === true ? [{ parameter: country.name, filter: country.name }] : [],
+  for (const { name, description, text, textHeight, questions } of [home, combined]) {
+    const cards: object[] = [{ kind: "text", title: "", body: text, x: 0, y: 0, width: 12, height: textHeight }];
+    for (const { place, ...question } of questions) {
+      const { id } = await request("POST", "/api/questions", {
+        connection_id: connectionId, description: "", parameters: [], kind: "sql" in question ? "sql" : "builder", ...question,
       });
+      if (place !== undefined) {
+        const [x, y, width, height] = place;
+        cards.push({ kind: "question", question_id: id, title: "", x, y: y + textHeight, width, height,
+          mappings: question.parameters?.includes(country) === true ? [{ parameter: country.name, filter: country.name }] : [],
+        });
+      }
     }
+    await request("POST", "/api/dashboards", {
+      name, description, refresh_seconds: null, cards,
+      filters: [{ name: country.name, label: country.label, type: country.type, default_value: null }],
+    });
   }
-  await request("POST", "/api/dashboards", {
-    name: dashboardName, description: "How the shop is doing", refresh_seconds: null, cards,
-    filters: [{ name: country.name, label: country.label, type: country.type, default_value: null }],
-  });
 }
 
 /** Signs the visitor in. With a token for the setup, everything is new and has to be made first. */
@@ -285,6 +366,6 @@ export async function signIn(call: Call, setupToken: string | undefined, timeZon
 /** The dashboard of the example, unless the visitor renamed or deleted it. */
 export async function findHome(call: Call): Promise<string | undefined> {
   const { dashboards } = (await strict(call)("GET", "/api/dashboards")) as unknown as { dashboards: { id: string; name: string }[] };
-  const found = dashboards.find(({ name }) => name === dashboardName);
+  const found = dashboards.find(({ name }) => name === home.name);
   return found && `dashboards/${found.id}`;
 }

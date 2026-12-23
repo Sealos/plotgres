@@ -2,6 +2,8 @@ import DatabaseWorker from "./database.worker?worker";
 import type { DatabaseSetup, FromDatabase, PostgresFiles, ToDatabase } from "./messages";
 
 const stopped = "the query was stopped";
+/** An error without a message means that the script of the worker is missing. */
+const notLoaded = "the database could not be loaded";
 
 /** Whether `restart` ended what ran. */
 export const isStopped = (error: unknown) => error instanceof Error && error.message === stopped;
@@ -20,7 +22,7 @@ export function createEmpty(files: PostgresFiles): Promise<Blob> {
         reject(new Error(data.type === "failed" ? data.reason : data.type));
       }
     };
-    worker.onerror = (event) => { reject(new Error(event.message)); };
+    worker.onerror = (event) => { reject(new Error(event.message || notLoaded)); };
     worker.postMessage({ type: "create", files } satisfies ToDatabase);
   }).finally(() => { worker.terminate(); });
 }
@@ -31,6 +33,8 @@ export class Database {
   ready: Promise<string>;
   /** Called if the browser refuses to keep changes. */
   onNotStored: (() => void) | undefined;
+  /** Called if it does not open again after `restart`. */
+  onNotRestarted: (() => void) | undefined;
   #worker: Worker | undefined;
   #onData: ((bytes: Uint8Array<ArrayBuffer>) => void) | undefined;
   #settle: ((outcome: FromDatabase) => void) | undefined;
@@ -74,6 +78,7 @@ export class Database {
     this.#worker?.terminate();
     this.#settle?.({ type: "failed", reason: stopped });
     this.ready = this.#open();
+    this.ready.catch(() => { this.onNotRestarted?.(); });
   }
 
   async #open(): Promise<string> {
@@ -90,7 +95,7 @@ export class Database {
         this.#settle?.(data);
       }
     };
-    worker.onerror = (event) => { this.#settle?.({ type: "failed", reason: event.message }); };
+    worker.onerror = (event) => { this.#settle?.({ type: "failed", reason: event.message || notLoaded }); };
     this.#opening = true;
     try {
       const answer = await this.#send({ type: "open", files: this.#files, ...this.#setup });

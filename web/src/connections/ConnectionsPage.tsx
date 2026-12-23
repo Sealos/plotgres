@@ -80,7 +80,7 @@ export function ConnectionsPage() {
     <>
       <PageHeader
         title="Connections"
-        {...(inDemo && { description: "The demo runs in your browser, so it cannot connect to other databases than its shop." })}
+        {...(inDemo && { description: "The demo runs in your browser, so it cannot connect to other databases than these." })}
         actions={administrator && <LinkButton to="/connections/new" variant="primary" icon="plus">New connection</LinkButton>}
       />
       <ResourceView resource={connections} loading="Loading the connections" failed="The connections could not be loaded">

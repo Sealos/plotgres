@@ -3,14 +3,13 @@
  * for its own data, one with the shop and one with its support. internal/demo is its other half.
  */
 import wasmExec from "../generated/wasm_exec.js?url";
-import combine from "./combine.sql?raw";
 import { createEmpty, Database, isStopped } from "./database";
 import { type Call, findHome, signIn } from "./example";
 import { loadFiles } from "./files";
 import { type FromServer, type Headers, reasonOf, type ToServer, type WorkerScope } from "./messages";
 import shop from "./shop.sql?raw";
-import support from "./support.sql?raw";
 import { deleteOldStores, findStores, storeName } from "./stores";
+import { support } from "./support";
 
 const scope = self as unknown as WorkerScope<ToServer, FromServer>;
 const server = "http://127.0.0.1:8080";
@@ -123,16 +122,8 @@ async function start(persistent: boolean, timeZone: string) {
   const { known, outdated } = persistent ? await findStores() : { known: false, outdated: false };
   metadata = new Database(postgres, { store: persistent ? storeName : undefined, empty: known ? undefined : empty });
   metadata.onNotStored = () => { scope.postMessage({ type: "notStored" }); };
-  const shopAndSupport = new Database(postgres, {
-    sql: shop,
-    empty,
-    second: {
-      sql: support,
-      combine,
-      filesThere: { "/shop/orders": "SELECT id, customer_id, status, ordered_at FROM orders ORDER BY id" },
-      filesHere: { "/support/tickets": "SELECT id, customer_id, order_id, topic, status, opened_at, closed_at, rating FROM tickets" },
-    },
-  });
+  const shopAndSupport = new Database(postgres, { sql: shop, empty, second: support });
+  shopAndSupport.onNotRestarted = () => { scope.postMessage({ type: "notRestarted" }); };
   const databases = [metadata, shopAndSupport, shopAndSupport];
   const [module, , ...versions] = await Promise.all([
     files.server.then((compiled) => {

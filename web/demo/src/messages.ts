@@ -21,6 +21,8 @@ export type FromServer =
   | { type: "ready"; home: string | undefined; updated: boolean }
   /** The browser refused to keep a change, for example because its storage is full. */
   | { type: "notStored" }
+  /** The shop could not be made again, for example because its files are gone. */
+  | { type: "notRestarted" }
   /** Nothing works any more. */
   | { type: "failed"; reason: string }
   | { type: "head"; id: number; status: number; headers: Headers }
