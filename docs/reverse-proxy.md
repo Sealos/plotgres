@@ -119,6 +119,12 @@ Open `plotgres.env` in an editor. Change `PLOTGRES_PUBLIC_URL` to your `https://
 
 In both cases, keep the port published on `127.0.0.1` only. Otherwise people can go around nginx. This is for Docker on Linux. Docker Desktop changes the addresses, so it is not suited for a server.
 
+## Public links
+
+If you use [public links](sharing.md), the proxy must pass on the header `Plotgres-Link`, and must not add `X-Frame-Options` to `/embed` or replace its `Content-Security-Policy`. The link itself is never in the address that the proxy sees. Do not log that header.
+
+If you let only some networks reach Plotgres, these are the addresses that visitors need: `/shared`, `/embed`, `/shared-theme.js`, `/icon.svg`, `/assets/` and `/api/public/`.
+
 ## Check it
 
 **The cookie.** Sign in through the proxy with your own account. If the password contains `"` or `\`, write a `\` before each of them. The command shows the attributes of the cookie, but not its value:

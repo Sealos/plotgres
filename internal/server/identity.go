@@ -109,6 +109,8 @@ func (a Access) permits(role Role) bool {
 		return role == RoleEditor || role == RoleAdministrator
 	case Administrator:
 		return role == RoleAdministrator
+	case PublicLink: // Nobody is signed in there.
+		return false
 	default:
 		return false
 	}

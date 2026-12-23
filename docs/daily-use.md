@@ -194,6 +194,10 @@ An alert runs a question at certain times, and tells people when its answer need
 
 Only you and administrators see your alerts. Administrators see all of them under **Alerts**, and can pause one, delete it or give it to someone else. The recipients stay then.
 
+## Share a dashboard
+
+**Share**, above a dashboard, has the address for people with an account. If an administrator allows it, you can also make a public link for everybody else, and show the dashboard inside of another site. See [Share a dashboard](sharing.md).
+
 ## Export as CSV
 
 The button with the arrow runs the question again and saves the whole result, not only the rows on the screen. If the result on the screen was stored by a schedule, the file has exactly that one, unless it was cut at a limit. Everyone who may open a question may also export it.

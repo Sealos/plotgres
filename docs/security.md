@@ -8,7 +8,7 @@ Plotgres stands between people and your databases. These are the borders that it
 
 | Between | Plotgres makes sure that |
 |---|---|
-| Someone without an account and Plotgres | they see nothing but the sign-in, and guessing passwords is slow |
+| Someone without an account and Plotgres | they see nothing but the sign-in, and guessing passwords is slow. With a [public link](#public-links), if you allow them, they see that dashboard and nothing else |
 | Another website and the browser of your people | it cannot act in their name |
 | A person and a connection | they do only what their role and [access level](getting-started.md#roles-and-access-levels) allow. It is checked again for every request, and while a query runs |
 | Plotgres and your databases | queries run in read-only transactions with limits, and the role cannot read the data of Plotgres itself |
@@ -73,6 +73,27 @@ Everyone who may see a question can make an [alert](daily-use.md#alerts) on it, 
 - The alerts of one person send at most 200 messages a day together, and each message names that person. At most half of the workers of an instance check alerts at the same time.
 - The audit log has the recipients of every alert that somebody makes or changes. Administrators see all alerts, and can pause or delete them.
 - Connections that [tell the database who runs a query](#tell-the-database-who-runs-a-query) cannot have alerts.
+
+### Public links
+
+With a [public link](sharing.md), everybody who has it sees a dashboard without signing in. They are off until an administrator allows them, or `PLOTGRES_PUBLIC_LINKS` does. Before you do:
+
+- **Every editor can then make data public** that they have access to. To keep a connection out of it, turn on **Never show it in public links** in that connection.
+- **A link can be passed on**, and Plotgres cannot know by whom. Give it an end. Whoever thinks that a link got into the wrong hands withdraws it.
+- **Everything on the dashboard counts**: the texts, the titles, the names of columns, the filters with their defaults, and what editors add later. They see a mark that it is public, and their changes are in the audit log.
+- Filters are not a protection. A visitor can enter any value.
+
+What Plotgres does:
+
+- The link has 256 random bits, and the database has only a hash of it. It is not in any log, the history or the audit log, and browsers do not tell it to other sites. A proxy could still log it if you make it write down all headers.
+- It runs only the queries of that dashboard, with the access that its maker has at that time. It stops within a second when it is withdrawn or too old, when its maker is deactivated or loses the access, when the dashboard is deleted, and when an administrator turns public links off.
+- Answers have no SQL, no names of connections, databases or people, no identifiers and no details of errors. A link that was withdrawn, one that is too old and one that never existed get the same answer.
+- Visitors get [a small part](sharing.md#limits) of what a connection allows, after everybody who is signed in.
+- Only the page `/embed` can be shown inside of other sites, and only by those in the list. The session of someone who is signed in at the same browser is not used there.
+- Search engines are asked not to list the pages. That is a request, not a protection.
+- The history has the queries of visitors, marked and with the maker of the link. The audit log has every link that was made or withdrawn, and by whom.
+
+[ADR 18](adr/0018-public-links.md) has the reasons.
 
 ## A read-only role for your data
 
@@ -309,9 +330,9 @@ Plotgres records each query: who ran it, when, the SQL and the outcome, but not 
 
 The values of the filters of a dashboard are in the address of the page. Plotgres does not log addresses with their values, but browsers keep them, and your reverse proxy probably logs them. See [Daily use](daily-use.md#filters-of-a-dashboard).
 
-The audit log, also under **Activity**, says who signed in or failed to, who asked for a new password, who changed users, connections, access, schedules, alerts and the settings for Slack, and who started an export or deleted something, with the time and the address. Of a changed connection it names the fields that changed, with the old and the new value only for the default access and for allowing a user that can control the server. It never has a password. An administrator of PostgreSQL can change it, so copy it elsewhere if you need proof against them.
+The audit log, also under **Activity**, says who signed in or failed to, who asked for a new password, who changed users, connections, access, schedules, alerts, public links and the settings for Slack, and who started an export or deleted something, with the time and the address. Of a changed connection it names the fields that changed, with the old and the new value only for the default access and for allowing a user that can control the server. It never has a password. An administrator of PostgreSQL can change it, so copy it elsewhere if you need proof against them.
 
-These are not in the audit log: a new or changed question or dashboard, and a query that someone cancelled. The history shows that a query was cancelled, and the server log says by whom.
+These are not in the audit log: a new or changed question or dashboard, unless the dashboard is public, and a query that someone cancelled. The history shows that a query was cancelled, and the server log says by whom.
 
 Old entries of both are deleted. [How long they are kept](configuration.md#history-and-audit-log) is a setting.
 

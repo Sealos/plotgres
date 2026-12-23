@@ -1,5 +1,5 @@
 import { readdir, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { promisify } from "node:util";
 import { brotliCompress, constants, gzip } from "node:zlib";
 
@@ -39,7 +39,7 @@ function precompress(): Plugin {
 }
 
 /** What a visitor with a public link has no use for. Loading it would slow down other people's sites. */
-const notForVisitors = /\/(?:codemirror|@codemirror|react-router|react-grid-layout|sql-formatter)\/|\/src\/(?!shared|dashboards\/|charts|results|questions\/chartSpec|api\/(?:errors|failures|ndjson)|runs\/|editor\/Parameters|schedules\/words|sql\/|theme|ui|styles)/;
+const notForVisitors = /\/node_modules\/(?:codemirror|@codemirror|react-router|react-grid-layout|sql-formatter)\/|^src\/(?!shared|dashboards|charts|results|questions\/chartSpec|api\/(?:errors|failures|ndjson)|runs\/|editor\/Parameters|schedules\/words|sql\/|theme|ui|styles)/;
 
 /** Builds shared.html as a small app of its own, and fails if a part of the signed-in app gets into it. */
 function sharedPage(): Plugin {
@@ -62,7 +62,7 @@ function sharedPage(): Plugin {
         if (file.type !== "chunk") {
           continue;
         }
-        const unwanted = file.moduleIds.find((id) => notForVisitors.test(id));
+        const unwanted = file.moduleIds.map((id) => relative(import.meta.dirname, id)).find((id) => notForVisitors.test(id));
         if (unwanted !== undefined) {
           throw new Error(`The page of public links would load ${unwanted}`);
         }
