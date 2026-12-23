@@ -196,9 +196,9 @@ func find(ctx context.Context, db access.DB, withSQL bool, ids ...string) (map[s
 		p  parameters.Parameter
 	)
 	rows, _ = db.Query(ctx, `
-		SELECT question_id, name, label, type, default_value, required
+		SELECT question_id, name, label, type, default_value, required, multiple, default_values
 		FROM plotgres.question_parameters WHERE question_id = ANY ($1) ORDER BY question_id, position`, ids)
-	_, err = pgx.ForEachRow(rows, []any{&id, &p.Name, &p.Label, &p.Type, &p.DefaultValue, &p.Required}, func() error {
+	_, err = pgx.ForEachRow(rows, []any{&id, &p.Name, &p.Label, &p.Type, &p.DefaultValue, &p.Required, &p.Multiple, &p.DefaultValues}, func() error {
 		// Created since the first statement if it is not there.
 		if q, ok := found[id]; ok {
 			q.Parameters = append(q.Parameters, p)
@@ -416,8 +416,8 @@ func (s *Service) compileBuilt(r *http.Request, in input) error {
 	// Dashboards run it with its defaults, so these have to fit the columns too.
 	defaults := map[string]string{}
 	for _, p := range in.Parameters {
-		if p.DefaultValue != nil {
-			defaults[p.Name] = *p.DefaultValue
+		if value := p.Default(); value != nil {
+			defaults[p.Name] = value[0]
 		}
 	}
 	_, err = bind(query, defaults)
@@ -655,8 +655,8 @@ func writeParts(ctx context.Context, tx pgx.Tx, id string, in input) error {
 	queueRemoval(batch, id)
 	batch.Queue("DELETE FROM plotgres.question_parameters WHERE question_id = $1", id)
 	for i, p := range in.Parameters {
-		batch.Queue(`INSERT INTO plotgres.question_parameters (question_id, position, name, label, type, default_value, required)
-			VALUES ($1, $2, $3, $4, $5, $6, $7)`, id, i+1, p.Name, p.Label, p.Type, p.DefaultValue, p.Required)
+		batch.Queue(`INSERT INTO plotgres.question_parameters (question_id, position, name, label, type, default_value, required, multiple, default_values)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, id, i+1, p.Name, p.Label, p.Type, p.DefaultValue, p.Required, p.Multiple, p.DefaultValues)
 	}
 	if in.Definition != nil {
 		queueDefinition(batch, id, *in.Definition)

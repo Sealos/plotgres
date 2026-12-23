@@ -31,10 +31,19 @@ type filter struct {
 	Label        string          `json:"label"`
 	Type         parameters.Type `json:"type"`
 	DefaultValue *string         `json:"default_value"`
+	// Multiple and DefaultValues are those of a parameter.
+	Multiple      bool     `json:"multiple,omitempty"`
+	DefaultValues []string `json:"default_values,omitempty"`
+}
+
+// parameter is what checks the values. It has the name that people know.
+func (f filter) parameter() parameters.Parameter {
+	return parameters.Parameter{Name: f.title(), Type: f.Type, Multiple: f.Multiple, DefaultValue: f.DefaultValue, DefaultValues: f.DefaultValues}
 }
 
 func (f filter) equal(other filter) bool {
-	return f.Name == other.Name && f.Label == other.Label && f.Type == other.Type && textOf(f.DefaultValue) == textOf(other.DefaultValue)
+	return f.Name == other.Name && f.Label == other.Label && f.Type == other.Type &&
+		f.Multiple == other.Multiple && slices.Equal(f.parameter().Default(), other.parameter().Default())
 }
 
 // title is what people know the filter by.
@@ -89,9 +98,12 @@ func validateFilters(filters []filter) error {
 		}
 		if textOf(f.DefaultValue) == "" { // An empty text is no value.
 			f.DefaultValue = nil
-			continue
 		}
-		if err := f.check(*f.DefaultValue); err != nil {
+		if f.DefaultValues = parameters.Value(f.DefaultValues).WithoutEmpty(); len(f.DefaultValues) == 0 {
+			f.DefaultValues = nil
+		}
+		p := f.parameter()
+		if err := errors.Join(p.CheckKind(), p.CheckValue(p.Default())); err != nil {
 			return err
 		}
 	}
@@ -103,7 +115,7 @@ func validateFilters(filters []filter) error {
 func checkLimits(before, after []filter) error {
 	defaultBytes := func(filters []filter) (sum int) {
 		for _, f := range filters {
-			sum += len(textOf(f.DefaultValue))
+			sum += f.parameter().Default().Bytes()
 		}
 		return sum
 	}
@@ -116,16 +128,19 @@ func checkLimits(before, after []filter) error {
 	return nil
 }
 
-func (f filter) check(value string) error {
-	return parameters.Parameter{Name: f.title(), Type: f.Type}.CheckValue(value)
+func (f filter) check(value parameters.Value) error { return f.parameter().CheckValue(value) }
+
+// feedsInto reports whether every value of the filter is one of the parameter.
+func (f filter) feedsInto(p parameters.Parameter) bool {
+	return f.Type == p.Type && (!f.Multiple || p.Multiple)
 }
 
 func findFilters(ctx context.Context, db access.DB, dashboardID string) ([]filter, error) {
 	rows, _ := db.Query(ctx, `
-		SELECT id, name, label, type, default_value FROM plotgres.dashboard_filters
+		SELECT id, name, label, type, default_value, multiple, default_values FROM plotgres.dashboard_filters
 		WHERE dashboard_id = $1 ORDER BY position, name`, dashboardID)
 	filters, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (f filter, err error) {
-		return f, row.Scan(&f.ID, &f.Name, &f.Label, &f.Type, &f.DefaultValue)
+		return f, row.Scan(&f.ID, &f.Name, &f.Label, &f.Type, &f.DefaultValue, &f.Multiple, &f.DefaultValues)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("find filters: %w", err)
@@ -274,11 +289,12 @@ func writeFilters(ctx context.Context, tx pgx.Tx, user server.User, dashboardID 
 	}
 	batch.Queue("DELETE FROM plotgres.dashboard_filters WHERE dashboard_id = $1 AND id <> ALL ($2)", dashboardID, kept)
 	for i, f := range change.after {
-		batch.Queue(`INSERT INTO plotgres.dashboard_filters (id, dashboard_id, name, position, label, type, default_value)
-			VALUES ($1, $2, $3, $4, $5, $6, $7)
+		batch.Queue(`INSERT INTO plotgres.dashboard_filters (id, dashboard_id, name, position, label, type, default_value, multiple, default_values)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 			ON CONFLICT (id) DO UPDATE SET name = excluded.name, position = excluded.position,
-				label = excluded.label, type = excluded.type, default_value = excluded.default_value`,
-			f.ID, dashboardID, f.Name, i+1, f.Label, f.Type, f.DefaultValue)
+				label = excluded.label, type = excluded.type, default_value = excluded.default_value,
+				multiple = excluded.multiple, default_values = excluded.default_values`,
+			f.ID, dashboardID, f.Name, i+1, f.Label, f.Type, f.DefaultValue, f.Multiple, f.DefaultValues)
 	}
 	for cardID, mappings := range mapped {
 		batch.Queue("DELETE FROM plotgres.filter_mappings WHERE card_id = $1", cardID)
@@ -471,7 +487,7 @@ func (change *filterChange) resolve(given map[string][]mapping, used parametersO
 // checkFit looks only at what changes. A mapping can have stopped to fit because the
 // question changed, and that must not keep people from saving something else.
 func (change *filterChange) checkFit(c cardBody, parameter string, f filter, used parametersOf) error {
-	if stored, ok := withID(change.filters, f.ID); ok && change.mappings[c.ID][parameter] == f.ID && stored.Type == f.Type {
+	if stored, ok := withID(change.filters, f.ID); ok && change.mappings[c.ID][parameter] == f.ID && stored.Type == f.Type && stored.Multiple == f.Multiple {
 		return nil
 	}
 	declared, err := used(c.Question.ID)
@@ -517,13 +533,16 @@ func (f filter) checkParameter(question string, declared []parameters.Parameter,
 			return invalidFilter("The filter %s has the type %q, but the parameter %s of %s has the type %q. Use one filter for each type.",
 				f.title(), typeWords[f.Type], name, question, typeWords[p.Type])
 		}
+		if !f.feedsInto(p) {
+			return invalidFilter("The filter %s can have several values, but the parameter %s of %s has only one.", f.title(), name, question)
+		}
 		return nil
 	}
 	return invalidFilter("%s has no parameter %.63q.", question, name)
 }
 
 // FilterValues are what a person chose, by the name of the filter. An empty text is no value.
-type FilterValues map[string]string
+type FilterValues map[string]parameters.Value
 
 // CardQuery is what a card runs.
 type CardQuery struct {
@@ -564,7 +583,7 @@ func CardToRun(ctx context.Context, tx pgx.Tx, user server.User, dashboardID, ca
 	card.QuestionID = questionID
 
 	rows, _ = tx.Query(ctx, `
-		SELECT m.parameter_name, f.id, f.name, f.label, f.type, f.default_value
+		SELECT m.parameter_name, f.id, f.name, f.label, f.type, f.default_value, f.multiple, f.default_values
 		FROM plotgres.filter_mappings m
 		JOIN plotgres.dashboard_filters f ON f.id = m.filter_id
 		WHERE m.card_id = $1`, cardID)
@@ -572,7 +591,7 @@ func CardToRun(ctx context.Context, tx pgx.Tx, user server.User, dashboardID, ca
 		parameter string
 		f         filter
 	)
-	_, err = pgx.ForEachRow(rows, []any{&parameter, &f.ID, &f.Name, &f.Label, &f.Type, &f.DefaultValue}, func() error {
+	_, err = pgx.ForEachRow(rows, []any{&parameter, &f.ID, &f.Name, &f.Label, &f.Type, &f.DefaultValue, &f.Multiple, &f.DefaultValues}, func() error {
 		card.fed[parameter] = f
 		return nil
 	})
@@ -604,26 +623,26 @@ func (c CardQuery) Values(given FilterValues, declared []parameters.Parameter) (
 			continue
 		}
 		value := f.value(given)
-		needsValue := value == "" && p.Required && p.DefaultValue == nil
+		needsValue := value == nil && p.Required && p.Default() == nil
 		switch {
-		case p.Type != f.Type:
+		case !f.feedsInto(p):
 			if needsValue {
 				return nil, errOutdatedFilter(f)
 			}
 			continue
 		case needsValue:
 			return nil, server.Invalid("filter_required", fmt.Sprintf("Enter a value for the filter %s.", f.title()))
-		case value != "":
+		case value != nil:
 			if err := f.check(value); err != nil {
 				return nil, err
 			}
-			values[p.Name] = &value
+			values[p.Name] = value
 		}
 		found[p.Name] = true
 	}
 	for parameter, f := range c.fed {
 		// Rows that ignore a filter would look as if they were filtered.
-		if !found[parameter] && f.value(given) != "" {
+		if !found[parameter] && f.value(given) != nil {
 			return nil, errOutdatedFilter(f)
 		}
 	}
@@ -637,9 +656,10 @@ func errOutdatedFilter(f filter) error {
 		"The filter %s does not fit this card any more, because its question changed. Someone who can edit the dashboard can map it again.", f.title()))
 }
 
-func (f filter) value(given FilterValues) string {
-	if value := given[f.Name]; value != "" {
+// value is nil if there is none.
+func (f filter) value(given FilterValues) parameters.Value {
+	if value := given[f.Name].WithoutEmpty(); len(value) > 0 {
 		return value
 	}
-	return textOf(f.DefaultValue)
+	return f.parameter().Default()
 }

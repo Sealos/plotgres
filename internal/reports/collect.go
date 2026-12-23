@@ -81,7 +81,7 @@ func show(ctx context.Context, tx pgx.Tx, id string) (dashboards.Shown, error) {
 // content is what to send.
 type content struct {
 	dashboardID string
-	values      map[string]string // of filters, by their identifiers
+	values      map[string]parameters.Value // of filters, by their identifiers
 	files       bool
 	timeZone    string
 }
@@ -277,11 +277,11 @@ func nothingLeft(user server.User, dashboard dashboards.Shown, why map[string]st
 // chosen is a filter with the value that a report has for it, or its default.
 type chosen struct {
 	dashboards.ShownFilter
-	given string
+	given parameters.Value
 }
 
-func (c chosen) value() string {
-	if c.given != "" {
+func (c chosen) value() parameters.Value {
+	if c.given != nil {
 		return c.given
 	}
 	return c.Default
@@ -289,7 +289,7 @@ func (c chosen) value() string {
 
 // choose finds the filters of the values. It refuses one that is gone, because without it the
 // report would send more than its owner wanted.
-func choose(dashboard dashboards.Shown, values map[string]string) ([]chosen, error) {
+func choose(dashboard dashboards.Shown, values map[string]parameters.Value) ([]chosen, error) {
 	var all []chosen
 	found := 0
 	for _, f := range dashboard.Filters {
@@ -347,7 +347,7 @@ func (s *Service) collect(r *http.Request, scheduled bool, what content) (*colle
 	}
 	begin.Dashboard, begin.Link = dashboard.Name, link(dashboard.ID, filters)
 	for _, f := range filters {
-		if value := f.value(); value != "" {
+		if value := f.value(); value != nil {
 			begin.Filters = append(begin.Filters, delivery.Field{Name: f.Title, Value: delivery.Shorten(f.Describe(value)+days[f.Name], maxCell)})
 		}
 	}
@@ -390,7 +390,7 @@ func (s *Service) daysOf(ctx context.Context, tx pgx.Tx, dashboard dashboards.Sh
 				}
 				calendars[id] = calendar
 			}
-			bounds, _ := parameters.PeriodBounds(f.value(), calendar)
+			bounds, _ := parameters.PeriodBounds(f.value()[0], calendar)
 			if text := " (" + bounds.Describe() + ")"; !slices.Contains(found, text) {
 				found = append(found, text)
 			}
@@ -598,7 +598,7 @@ func (c *collection) attach(section *delivery.Section, file *runs.File, title st
 func (c *collection) valuesFor(card dashboards.ShownCard) dashboards.FilterValues {
 	values := dashboards.FilterValues{}
 	for _, f := range c.filters {
-		if f.given != "" && slices.Contains(card.Filters, f.Name) {
+		if f.given != nil && slices.Contains(card.Filters, f.Name) {
 			values[f.Name] = f.given
 		}
 	}

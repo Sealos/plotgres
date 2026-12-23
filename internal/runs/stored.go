@@ -31,9 +31,7 @@ func areDefaults(declared []parameters.Parameter, values parameters.Values) bool
 		return false
 	}
 	given, err := parameters.Resolve(declared, values)
-	return err == nil && maps.EqualFunc(defaults, given, func(a, b *string) bool {
-		return a == b || a != nil && b != nil && *a == *b
-	})
+	return err == nil && maps.EqualFunc(defaults, given, func(a, b parameters.Value) bool { return slices.Equal(a, b) && (a == nil) == (b == nil) })
 }
 
 // storedBody tells the client that a result was stored, and from when it is.

@@ -193,7 +193,7 @@ func isComment(text string) bool {
 }
 
 // checkSize limits the bytes that PostgreSQL gets for all places together.
-func (t Template) checkSize(values Values) error {
+func (t Template) checkSize(values bound) error {
 	size := 0
 	for _, p := range t.places {
 		if value := values[p.key()]; value != nil {
@@ -236,7 +236,7 @@ type edit struct {
 
 // edits returns the changes that make a statement, in their order. The brackets of an optional
 // part become spaces, so that what is around them stays apart. One that is left out becomes a space.
-func (t Template) edits(values Values) []edit {
+func (t Template) edits(values bound) []edit {
 	edits, places := make([]edit, 0, len(t.places)+2*len(t.parts)), t.places
 	until := func(end int) {
 		for len(places) > 0 && places[0].start < end {
@@ -262,9 +262,9 @@ func (t Template) edits(values Values) []edit {
 }
 
 // statement replaces the placeholders and the optional parts. values also has the bounds of the
-// periods, see withBounds. With shared, all places with the
+// periods, see bind. With shared, all places with the
 // same name have the same number.
-func (t Template) statement(values Values, shared bool) Statement {
+func (t Template) statement(values bound, shared bool) Statement {
 	var (
 		s       Statement
 		out     strings.Builder

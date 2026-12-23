@@ -36,6 +36,9 @@ type visitorFilter struct {
 	Label        string          `json:"label"`
 	Type         parameters.Type `json:"type"`
 	DefaultValue *string         `json:"default_value"`
+	// Multiple and DefaultValues are those of a parameter.
+	Multiple      bool     `json:"multiple,omitempty"`
+	DefaultValues []string `json:"default_values,omitempty"`
 	// Required is whether some card shows nothing without a value.
 	Required bool `json:"required"`
 }
@@ -99,7 +102,7 @@ func OpenForVisitor(ctx context.Context, tx pgx.Tx, dashboardID string, cardID *
 	}
 	for _, f := range dashboard.Filters {
 		if acts, required := actsOn(f.filter, shown); acts {
-			view.Filters = append(view.Filters, visitorFilter{f.Name, f.Label, f.Type, f.DefaultValue, required})
+			view.Filters = append(view.Filters, visitorFilter{f.Name, f.Label, f.Type, f.DefaultValue, f.Multiple, f.DefaultValues, required})
 		}
 	}
 	closeGaps(shown)
@@ -135,9 +138,9 @@ func actsOn(f filter, cards []cardBody) (acts, required bool) {
 				continue
 			}
 			for _, p := range c.Question.Parameters {
-				if p.Name == m.Parameter && p.Type == f.Type {
+				if p.Name == m.Parameter && f.feedsInto(p) {
 					acts = true
-					required = required || f.DefaultValue == nil && p.Required && p.DefaultValue == nil
+					required = required || f.parameter().Default() == nil && p.Required && p.Default() == nil
 				}
 			}
 		}

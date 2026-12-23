@@ -232,7 +232,7 @@ func PeriodsIn(declared []Parameter, values Values, c Calendar) map[string]Bound
 	found := map[string]Bounds{}
 	for _, p := range declared {
 		if value := values[p.Name]; p.Type == Period && value != nil {
-			found[p.Name], _ = PeriodBounds(*value, c)
+			found[p.Name], _ = PeriodBounds(value[0], c)
 		}
 	}
 	return found

@@ -143,7 +143,7 @@ func (c *Compiler) Build(r *http.Request, connectionID string, d builder.Definit
 	given := map[string]string{}
 	for name, value := range resolved {
 		if value != nil { // Without a value, the filter is skipped.
-			given[name] = *value
+			given[name] = value[0]
 		}
 	}
 	statement, err := bind(query, given)
@@ -176,6 +176,9 @@ func builderParameters(declared []parameters.Parameter) []builder.Parameter {
 	converted := make([]builder.Parameter, len(declared))
 	for i, p := range declared {
 		t, ok := types[p.Type]
+		if p.Multiple {
+			t, ok = "several", true
+		}
 		if !ok {
 			t = builder.ParameterText // Also a UUID.
 		}
