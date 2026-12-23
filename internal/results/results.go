@@ -10,6 +10,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"math"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -155,7 +156,7 @@ func (s *Service) find(ctx context.Context, db access.DB, source Source) (*Store
 	if tag.RowsAffected() == 0 {
 		return nil, nil //nolint:nilnil // There is none, which is not an error.
 	}
-	r.Summary.Duration = time.Duration(duration * float64(time.Millisecond))
+	r.Summary.Duration = fromMilliseconds(duration)
 	r.pieces, err = s.keys.OpenPieces(keyID, source.purpose(r.id))
 	if err != nil {
 		// The next run replaces it.
@@ -189,4 +190,10 @@ func deleteResults(ctx context.Context, tx pgx.Tx, column, id string) error {
 		return fmt.Errorf("delete stored results: %w", err)
 	}
 	return nil
+}
+
+// fromMilliseconds rounds to the microseconds that were stored. Most of them have no exact
+// form in milliseconds, and would otherwise lose one.
+func fromMilliseconds(ms float64) time.Duration {
+	return time.Duration(math.Round(ms*1000)) * time.Microsecond
 }
