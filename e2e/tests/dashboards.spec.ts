@@ -127,7 +127,33 @@ test("changes of a dashboard that someone deleted become a new one", async ({ pa
   await expect(card(page, "Seven").getByText("7", { exact: true })).toBeVisible();
   await expect(card(page, "Note")).toContainText("My text");
   expect(page.url()).not.toContain(dashboard.id);
-});
+
+  test("a phone shows all of the grid while it is edited", async ({ page, library }) => {
+    const question = await library.question(await library.connection(), "select 7 as orders_that_were_returned_within_thirty_days");
+    const dashboard = await library.dashboard([{ question, title: "Left" }, { question, title: "Right", x: 6 }]);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/dashboards/${dashboard.id}`);
+    // A name that is cut can be read without a mouse.
+    const name = card(page, "Left").getByRole("button", { name: /^orders_that/ });
+    await name.focus();
+    const before = await name.boundingBox();
+    await page.keyboard.press("Enter");
+    await expect.poll(async () => (await name.boundingBox())?.height).toBeGreaterThan((before?.height ?? 0) * 1.5);
+    await page.goto(`/dashboards/${dashboard.id}/edit`);
+    await expect(card(page, "Right")).toBeVisible();
+    const right = await boxOf(page, "Right");
+    expect(right.x + right.width).toBeLessThanOrEqual(390);
+    // Nothing around the cards can be moved to the side either.
+    const scrolls = await card(page, "Right").evaluate((element) => {
+      const around: Element[] = [];
+      for (let next = element.parentElement; next !== null; next = next.parentElement) {
+        around.push(next);
+      }
+      return around.filter(({ scrollWidth, clientWidth }) => scrollWidth > clientWidth).length;
+    });
+    expect(scrolls).toBe(0);
+    await screenshot(page, "dashboard-edit-phone");
+  });});
 
 test.describe("as a viewer", () => {
   test.use({ role: "viewer" });
@@ -267,30 +293,4 @@ test.describe("as a viewer", () => {
     await screenshot(page, "dashboard-phone");
   });
 
-  test("a phone shows all of the grid while it is edited", async ({ page, library }) => {
-    const question = await library.question(await library.connection(), "select 7 as orders_that_were_returned_within_thirty_days");
-    const dashboard = await library.dashboard([{ question, title: "Left" }, { question, title: "Right", x: 6 }]);
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto(`/dashboards/${dashboard.id}`);
-    // A name that is cut can be read without a mouse.
-    const name = card(page, "Left").getByRole("button", { name: /^orders_that/ });
-    await name.focus();
-    const before = await name.boundingBox();
-    await page.keyboard.press("Enter");
-    await expect.poll(async () => (await name.boundingBox())?.height).toBeGreaterThan((before?.height ?? 0) * 1.5);
-    await page.goto(`/dashboards/${dashboard.id}/edit`);
-    await expect(card(page, "Right")).toBeVisible();
-    const right = await boxOf(page, "Right");
-    expect(right.x + right.width).toBeLessThanOrEqual(390);
-    // Nothing around the cards can be moved to the side either.
-    const scrolls = await card(page, "Right").evaluate((element) => {
-      const around: Element[] = [];
-      for (let next = element.parentElement; next !== null; next = next.parentElement) {
-        around.push(next);
-      }
-      return around.filter(({ scrollWidth, clientWidth }) => scrollWidth > clientWidth).length;
-    });
-    expect(scrolls).toBe(0);
-    await screenshot(page, "dashboard-edit-phone");
-  });
 });

@@ -305,6 +305,22 @@ describe("the search for everything", () => {
 });
 
 describe("the list of questions", () => {
+  it("does not have a question that was just deleted, whose preview would fail, while it is loaded again", async () => {
+    const { path } = open("/questions/q1");
+    await title("Orders");
+    fireEvent.click(await screen.findByRole("button", { name: "More for this question" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+    const before = fetch;
+    // The new list needs longer than everything else.
+    vi.stubGlobal("fetch", vi.fn((address: string, options?: RequestInit) =>
+      options?.method === "DELETE" ? Promise.resolve(new Response(null, { status: 204 }))
+      : address === "/api/questions" ? new Promise<Response>(() => undefined) : before(address, options)));
+    fireEvent.click(screen.getByRole("button", { name: "Delete question" }));
+    await waitFor(() => { expect(path()).toBe("/questions"); });
+    const table = await screen.findByRole("table", { name: "Questions" });
+    expect(within(table).queryByRole("link", { name: "Orders" })).toBeNull();
+  });
+
   it("has what was opened last at the top", async () => {
     localStorage.setItem("plotgres.recent.u1", "questions/q3 dashboards/d1 questions/gone");
     open("/questions");

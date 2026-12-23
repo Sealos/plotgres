@@ -29,6 +29,13 @@ export function useQuestions() {
   return library?.questions ?? own;
 }
 
+/** Takes a deleted question off the list at once, so that nothing asks for it before the list is loaded again. */
+export function withoutQuestion(questions: Library["questions"] | undefined, id: string) {
+  if (questions?.data !== undefined) {
+    questions.replace({ questions: questions.data.questions.filter((question) => question.id !== id) });
+  }
+}
+
 export const visualizationNames: Record<VisualizationType, string> = {
   table: "Table",
   line: "Line chart",

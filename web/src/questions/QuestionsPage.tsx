@@ -4,7 +4,7 @@ import { Link, useSearchParams } from "react-router";
 import type { QuestionKind, QuestionSummary } from "../api/types";
 import { useConnections } from "../app/connections";
 import { DeleteDialog } from "../app/DeleteDialog";
-import { fits, readFacets, useQuestions, visualizationIcons, visualizationNames } from "../app/library";
+import { fits, readFacets, useQuestions, visualizationIcons, visualizationNames, withoutQuestion } from "../app/library";
 import { LinkButton } from "../app/LinkButton";
 import { groupByRecent, readRecent } from "../app/recent";
 import { ResourceView } from "../app/ResourceView";
@@ -145,6 +145,7 @@ export function QuestionsPage() {
         onDeleted={() => {
           if (deleting !== undefined) {
             writeDraft(user.id, deleting.id, undefined);
+            withoutQuestion(questions, deleting.id);
           }
           questions.reload();
         }}

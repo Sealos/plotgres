@@ -4,7 +4,7 @@ import { useSearchParams } from "react-router";
 import { describeError, toApiError } from "../api/failures";
 import type { ConnectionSummary, Question } from "../api/types";
 import { settle, useLatest, usePageNavigate } from "../app/late";
-import { useLibrary } from "../app/library";
+import { useLibrary, withoutQuestion } from "../app/library";
 import { newQuestionNames } from "../connections/access";
 import { dropDraft, readDraft, writeDraft } from "../session/drafts";
 import { useSession } from "../session/session";
@@ -228,6 +228,9 @@ export function useQuestionDraft<D extends Draft>(
     /** After the question was deleted. The draft is that of the moment when the person confirmed. */
     leaveDeleted: () => {
       dropDraft(user.id, draftName, draft);
+      if (saved !== undefined) {
+        withoutQuestion(library?.questions, saved.id);
+      }
       if (readDraft(user.id, draftName) === null) {
         void navigate("/questions", { replace: true });
       } else {
