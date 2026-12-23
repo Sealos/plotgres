@@ -20,6 +20,7 @@ export class Machine {
 
   constructor(name: string) {
     this.name = name;
+    this.remove(); // One that a run before left behind, because it was killed.
     docker("run", "--detach", "--privileged", "--name", name, "--env", "DOCKER_TLS_CERTDIR=", image);
     try {
       this.asRoot(`
@@ -37,7 +38,14 @@ export class Machine {
   }
 
   remove() {
-    spawnSync("docker", ["rm", "--force", "--volumes", this.name]);
+    // Its own Docker has many files. If they are busy at first, the next attempt succeeds.
+    for (let attempt = 1; attempt <= 5; attempt++) {
+      const { status, stderr } = spawnSync("docker", ["rm", "--force", "--volumes", this.name], { encoding: "utf8" });
+      if (status === 0) {
+        return;
+      }
+      console.error(`${this.name} could not be removed: ${stderr.trim()}`);
+    }
   }
 
   /** Runs blocks one after the other in one shell, as somebody who pastes them, and returns what they print. */
