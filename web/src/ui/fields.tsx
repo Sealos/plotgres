@@ -60,7 +60,10 @@ function Label({ id, label, optional }: { id: string; label: string; optional: b
   );
 }
 
-/** `code` uses the monospaced font, for values that must match exactly. */
+/**
+ * `code` uses the monospaced font, for values that must match exactly. The browser offers the
+ * `suggestions`, and takes any other text too.
+ */
 export function TextField({
   name,
   label,
@@ -68,14 +71,17 @@ export function TextField({
   optional,
   error,
   code = false,
+  suggestions = [],
   className,
   ...props
-}: ControlProps<"input"> & { code?: boolean }) {
+}: Omit<ControlProps<"input">, "list"> & { code?: boolean; suggestions?: readonly string[] }) {
   const { control, notes } = useField({ name, hint, error });
+  const list = `${control.id}-suggestions`;
   return (
     <div className={cx(styles.field, className)}>
       <Label id={control.id} label={label} optional={optional} />
-      <input type="text" {...props} {...control} className={cx(styles.control, code && styles.code)} />
+      <input type="text" {...props} {...control} list={suggestions.length > 0 ? list : undefined} className={cx(styles.control, code && styles.code)} />
+      {suggestions.length > 0 && <datalist id={list}>{suggestions.map((text) => <option key={text} value={text} />)}</datalist>}
       {notes}
     </div>
   );

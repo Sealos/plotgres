@@ -186,7 +186,7 @@ export function SqlQuestion(props: QuestionEditorProps) {
           </Button>
         }
       />
-      <QuestionDialogs editing={editing} view={view} suggestion={suggestion} onLoad={show} onScheduled={(question) => {
+      <QuestionDialogs editing={editing} view={view} suggestion={suggestion} result={result} onLoad={show} onScheduled={(question) => {
         if (!changed) {
           setValues({});
           setAnswering(question);

@@ -15,6 +15,7 @@ import { ScheduleStrip } from "../schedules/ScheduleStrip";
 import { type ParameterInput, resolveParameters } from "../sql/parameters";
 import { Button, IconButton } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
+import { resultOf } from "../workspace/execution";
 import { QuestionWorkspace, type ResultView } from "../workspace/QuestionWorkspace";
 import { ChartPane } from "./ChartPane";
 import { toDeclaration } from "./draft";
@@ -155,7 +156,7 @@ export function QuestionView({
           </>
         }
       />
-      <AlertsDialog open={alerting} questionId={id} onClose={() => { setAlerting(false); alerts.reload(); }} />
+      <AlertsDialog open={alerting} questionId={id} columns={resultOf(execution)?.columns.map(({ name }) => name) ?? []} onClose={() => { setAlerting(false); alerts.reload(); }} />
     </>
   );
 }

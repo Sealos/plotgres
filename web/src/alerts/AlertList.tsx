@@ -17,7 +17,7 @@ const mutes = [{ hours: 1, label: "Mute for an hour" }, { hours: 24, label: "Mut
 
 interface AlertListProps {
   alerts: readonly Alert[];
-  /** Whether each one says on which question it is, and whose it is. */
+  /** Whether each one says on which question it is, and has a column for whose it is. */
   isWhole?: boolean;
   onEdit: (alert: Alert) => void;
   onChanged: () => void;
@@ -47,8 +47,10 @@ export function AlertList({ alerts, isWhole = false, onEdit, onChanged }: AlertL
   const menu = (alert: Alert) => {
     const isOwner = alert.owner.id === user.id;
     const path = `/api/alerts/${alert.id}`;
-    // What an administrator paused, only an administrator starts again.
     const pausePath = isAdministrator ? `/api/schedules/${alert.id}` : path;
+    // What an administrator paused, only an administrator starts again.
+    const mayStart = isAdministrator || alert.paused?.by !== "administrator";
+    const mayTakeOver = isAdministrator && !isOwner && alert.paused?.by === "owner";
     return (
       <Menu label={`Actions for ${alert.name}`} trigger={(props) => <IconButton {...props} icon="more" label={`Actions for ${alert.name}`} pending={asked.has(alert.id)} />}>
         {isOwner && alert.question !== null && <MenuItem onSelect={() => { onEdit(alert); }}>Edit</MenuItem>}
@@ -60,7 +62,8 @@ export function AlertList({ alerts, isWhole = false, onEdit, onChanged }: AlertL
           : <MenuItem onSelect={() => { void change(alert, `${path}/mute`, "sends messages again.", { until: null }); }}>Unmute</MenuItem>)}
         {alert.paused === null
           ? <MenuItem onSelect={() => { void change(alert, `${isOwner ? path : pausePath}/pause`, "is paused."); }}>Pause</MenuItem>
-          : <MenuItem onSelect={() => { void change(alert, `${pausePath}/resume`, "is checked again."); }}>Start again</MenuItem>}
+          : mayStart && <MenuItem onSelect={() => { void change(alert, `${pausePath}/resume`, "is checked again."); }}>Start again</MenuItem>}
+        {mayTakeOver && <MenuItem onSelect={() => { void change(alert, `${pausePath}/pause`, "stays paused until an administrator starts it again."); }}>Keep the owner from starting it</MenuItem>}
         {isAdministrator && <MenuItem onSelect={() => { setDialog({ kind: "owner", alert }); }}>Give to someone else</MenuItem>}
         <MenuItem danger onSelect={() => { setDialog({ kind: "delete", alert }); }}>Delete</MenuItem>
       </Menu>
@@ -77,6 +80,7 @@ export function AlertList({ alerts, isWhole = false, onEdit, onChanged }: AlertL
           <span className={styles.detail}>{describeCondition(condition)}</span>
           <span className={styles.detail}>{describeSchedule(schedule)}</span>
           {isWhole && isAdministrator && <span className={cx(styles.detail, styles.phoneOnly)}>{owner.name}</span>}
+          {!isWhole && owner.id !== user.id && <span className={styles.detail}>{`Belongs to ${owner.name}`}</span>}
         </>
       ),
     },

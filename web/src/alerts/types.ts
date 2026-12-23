@@ -38,17 +38,26 @@ export interface AlertInput {
   destinations: readonly Destination[];
 }
 
-export interface Finding {
+export interface Outcome {
   state: AlertState;
   value: string | null;
   /** Why there is no answer, or why the question failed. */
   problem: string | null;
 }
 
-export interface Check extends Finding {
+/** What a try found, and the columns that the result has. */
+export interface Finding extends Outcome {
+  columns: readonly string[];
+}
+
+/** A cancelled one says nothing, and the alert keeps its state. */
+export interface Check extends Omit<Outcome, "state"> {
   id: string;
   checked_at: string;
+  state: AlertState | "cancelled";
   notified: boolean;
+  /** How many messages were left out, because the owner had as many as allowed. */
+  dropped: number;
 }
 
 export interface CheckWithMessages extends Check {

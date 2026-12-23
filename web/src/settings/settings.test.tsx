@@ -38,6 +38,13 @@ it("shows the settings, and why messages wait", async () => {
   expect(screen.getByText("of a newer version")).toBeDefined();
 });
 
+it("tells who gets a message from whose alert it is", async () => {
+  const deliveries = [delivery, { ...delivery, id: "d2", kind: "alert", recipient: "cy@example.com" }];
+  openAt("/settings", { "GET /api/deliveries": () => Response.json({ deliveries, next_before: null }) });
+  expect((await screen.findByRole("row", { name: /^Alert/ })).textContent).toContain("For Bo, cy@example.com");
+  expect(screen.getByRole("row", { name: /^Invitation/ }).textContent).toContain("To Bo, bo@example.com");
+});
+
 it.each<[string, Partial<Delivery>, number | null]>([
   ["is being sent", { next_attempt_at: null }, 3],
   ["is due", { next_attempt_at: "2026-01-31T08:59:00Z" }, 3],

@@ -5,6 +5,7 @@ import { AlertStrip } from "../alerts/AlertStrip";
 import type { Question } from "../api/types";
 import { DeleteDialog } from "../app/DeleteDialog";
 import { usePageNavigate } from "../app/late";
+import type { ResultSet } from "../results/resultSet";
 import type { StoredInfo } from "../runs/run";
 import { ScheduleDialog } from "../schedules/ScheduleDialog";
 import { ScheduleStrip } from "../schedules/ScheduleStrip";
@@ -79,6 +80,8 @@ interface QuestionDialogsProps<D extends Draft> {
   view: ResultView;
   /** The chart for the last result, until somebody chooses one. */
   suggestion: NamedChartSpec | undefined;
+  /** The last result, if there is one. */
+  result: ResultSet | undefined;
   /** Called with a newer version of someone else, to show it. */
   onLoad: (newest: Question) => void;
   /** Called when it got its first schedule, so that there is a result without waiting for the first run. */
@@ -86,7 +89,7 @@ interface QuestionDialogsProps<D extends Draft> {
 }
 
 /** Saving, conflicts with other people and deleting. */
-export function QuestionDialogs<D extends Draft>({ editing, view, suggestion, onLoad, onScheduled }: QuestionDialogsProps<D>) {
+export function QuestionDialogs<D extends Draft>({ editing, view, suggestion, result, onLoad, onScheduled }: QuestionDialogsProps<D>) {
   const { saved, draft, dialog, setDialog, conflict, setConflict, saving, write, saveOver } = editing;
   const close = () => { setDialog(undefined); };
   return (
@@ -129,7 +132,16 @@ export function QuestionDialogs<D extends Draft>({ editing, view, suggestion, on
           }}
         />
       )}
-      {saved !== undefined && <AlertsDialog open={dialog === "alerts"} questionId={saved.id} onClose={() => { close(); editing.reloadAlerts(); }} />}
+      {saved !== undefined && (
+        <AlertsDialog
+          open={dialog === "alerts"}
+          questionId={saved.id}
+          // Those of unsaved work may not exist in what the alert asks.
+          columns={editing.changed ? [] : result?.columns.map(({ name }) => name) ?? []}
+          isQuestionChanged={editing.changed}
+          onClose={() => { close(); editing.reloadAlerts(); }}
+        />
+      )}
       <DeleteDialog
         kind="question"
         item={dialog === "delete" && saved !== undefined ? { path: `/api/questions/${saved.id}`, name: saved.name } : undefined}
