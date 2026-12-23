@@ -112,6 +112,9 @@ func TestPagesSayWhereAccessComesFrom(t *testing.T) {
 	connection := a.connection("default_access", "view")
 	person := a.person("Person", server.RoleEditor)
 	group := strings.TrimPrefix(a.inGroup(connection, person, access.SQL), "/api/groups/")
+	// Another account of theirs, as with two tenants of Microsoft, is still the same person.
+	a.exec("INSERT INTO plotgres.user_identities (user_id, issuer, subject, groups_read_at) VALUES ($1, 'https://other.test', $2, now())", person.id, person.id)
+	a.exec("INSERT INTO plotgres.identity_groups SELECT id, $2 FROM plotgres.user_identities WHERE user_id = $1 ON CONFLICT DO NOTHING", person.id, group)
 	a.grant(connection, person, access.Explore)
 
 	of := a.admin.send("GET", "/api/users/"+person.id+"/connections", nil).want(http.StatusOK).decode()["connections"].([]any)[0].(object)
@@ -121,8 +124,13 @@ func TestPagesSayWhereAccessComesFrom(t *testing.T) {
 	}
 	on := a.admin.send("GET", "/api/connections/"+connection+"/grants", nil).want(http.StatusOK).decode()
 	members := on["members"].([]any)
-	if len(on["grants"].([]any)) != 1 || len(on["groups"].([]any)) != 1 || len(members) != 1 || members[0].(object)["user_id"] != person.id || members[0].(object)["access"] != "sql" {
+	if len(on["grants"].([]any)) != 1 || len(on["groups"].([]any)) != 1 || len(members) != 1 || members[0].(object)["user_id"] != person.id || members[0].(object)["access"] != "sql" || members[0].(object)["active"] != true {
 		t.Errorf("the page of the connection gets %v", on)
+	}
+	a.exec("UPDATE plotgres.users SET active = false WHERE id = $1", person.id)
+	members = a.admin.send("GET", "/api/connections/"+connection+"/grants", nil).want(http.StatusOK).decode()["members"].([]any)
+	if len(members) != 1 || members[0].(object)["active"] != false {
+		t.Errorf("after a deactivation, the page of the connection gets %v", members)
 	}
 }
 

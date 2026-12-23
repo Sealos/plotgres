@@ -86,7 +86,9 @@ func (v *variables) groups(source string, microsoft bool) (g Groups, errs []erro
 			if err := g.CheckGroup(name); err != nil {
 				errs = append(errs, fmt.Errorf("%s%s, a list with %q between the names, has %q: %w", v.prefix, variable, groupSeparator, name, err))
 			}
-			if other := g.Roles[name]; other != "" {
+			if other := g.Roles[name]; other == role {
+				errs = append(errs, fmt.Errorf("the group %q is more than once in %s%s. Leave it there once", name, v.prefix, variable))
+			} else if other != "" {
 				errs = append(errs, fmt.Errorf("the group %q is in the lists of %s for %s and for %s. Leave it in one", name, v.prefix, other, role))
 			}
 			if g.Roles == nil {

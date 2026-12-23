@@ -37,6 +37,10 @@ type observer struct {
 	*person
 	role  server.Role
 	grant access.Level // empty for the default of the connection
+	// group is the level that a group at a sign-in provider gives, or empty. Then the role comes from the
+	// group too, and byHand is another one, which must not count.
+	group  access.Level
+	byHand server.Role
 }
 
 // observed is a question or a dashboard that exists for one observer.
@@ -57,7 +61,7 @@ func (o observed) String() string {
 	if o.archived {
 		state = " and in the archive"
 	}
-	return fmt.Sprintf("%s with the grant %q, a %s %s%s", o.of.role, o.of.grant, o.kind, o.place, state)
+	return fmt.Sprintf("%s with the grant %q and %q from a group, a %s %s%s", o.of.role, o.of.grant, o.of.group, o.kind, o.place, state)
 }
 
 // The rules of docs/adr/0017-library.md, docs/adr/0018-public-links.md and docs/domain-model.md once more, in
@@ -71,6 +75,9 @@ func (o observed) reaches(level access.Level) bool {
 	has := o.of.grant
 	if has == "" {
 		has = access.View // The default of the connection.
+	}
+	if o.of.group != "" && o.of.group.Allows(has) {
+		has = o.of.group // The highest one counts. A group takes nothing away.
 	}
 	if o.of.role == server.RoleViewer && has != access.None {
 		has = access.View
@@ -130,7 +137,7 @@ func TestEveryPartAgreesWhoSeesWhat(t *testing.T) {
 			dashboards++
 		}
 	}
-	if questions != 3*5*3*2 || dashboards != questions {
+	if questions != (3*5+len(inGroups))*3*2 || dashboards != questions {
 		t.Errorf("%d questions and %d dashboards", questions, dashboards)
 	}
 	if len(c.asked) < 43 {
@@ -143,54 +150,74 @@ func TestEveryPartAgreesWhoSeesWhat(t *testing.T) {
 	}
 }
 
+// inGroups are people with something from a group: more than by hand, less, and what their role does not allow.
+var inGroups = []observer{
+	{role: server.RoleViewer, grant: access.None, group: access.View, byHand: server.RoleAdministrator},
+	{role: server.RoleViewer, grant: access.None, group: access.SQL, byHand: server.RoleEditor},
+	{role: server.RoleEditor, grant: access.None, group: access.Explore, byHand: server.RoleViewer},
+	{role: server.RoleEditor, grant: "", group: access.SQL, byHand: server.RoleViewer},
+	{role: server.RoleEditor, grant: access.SQL, group: access.View, byHand: server.RoleAdministrator},
+	{role: server.RoleAdministrator, grant: access.None, group: access.View, byHand: server.RoleViewer},
+}
+
 func (c *comparison) build() {
 	c.t.Helper()
 	c.connection = c.api.connection("default_access", "view")
 	stranger := c.sql(c.connection, "Stranger")
 	insert := func(sql string, args ...any) string { return scan[string](c.t, c.metadata, sql, args...) }
+	observers := slices.Clone(inGroups)
 	for _, role := range []server.Role{server.RoleViewer, server.RoleEditor, server.RoleAdministrator} {
 		for _, grant := range []access.Level{"", access.None, access.View, access.Explore, access.SQL} {
-			p := &observer{c.person("Observer", role), role, grant}
-			if grant != "" {
-				c.grant(c.connection, p.person, grant)
-			}
-			c.people = append(c.people, p)
-			for _, where := range []place{inTeam, own, ofOthers} {
-				for _, archived := range []bool{false, true} {
-					for _, kind := range []string{"question", "dashboard"} {
-						o := observed{kind: kind, of: p, place: where, archived: archived, name: fmt.Sprintf("Thing%dx", len(c.things))}
-						if kind == "question" {
-							o.id = c.question(c.connection, "SELECT 1 AS n", "name", o.name)
-							o.frame = insert("INSERT INTO plotgres.dashboards (name, created_by, owner_id) VALUES ('Frame', $1::uuid, $1::uuid) RETURNING id::text", stranger.id)
-							c.exec("INSERT INTO plotgres.cards (dashboard_id, kind, question_id, title, x, y, width, height) VALUES ($1, 'question', $2, '', 0, 0, 6, 4)", o.frame, o.id)
-							c.exec("INSERT INTO plotgres.executions (id, user_id, connection_id, question_id, kind, sql, status) VALUES (gen_random_uuid(), $1, $2, $3, 'sql', 'SELECT 1', 'interrupted')",
-								p.id, c.connection, o.id)
-						} else {
-							o.id = insert("INSERT INTO plotgres.dashboards (name, created_by) VALUES ($1, $2) RETURNING id::text", o.name, stranger.id)
-							c.exec("INSERT INTO plotgres.cards (dashboard_id, kind, body, title, x, y, width, height) VALUES ($1, 'text', 'Text', '', 0, 0, 6, 4)", o.id)
-						}
-						owner := stranger.id
-						if where == own {
-							owner = p.id
-						}
-						c.exec("UPDATE plotgres."+kind+"s SET created_by = $2, owner_id = $3, folder_id = CASE WHEN $4 THEN folder_id END WHERE id = $1", o.id, stranger.id, owner, where == inTeam)
-						if kind == "question" && where != inTeam {
-							o.home = insert("INSERT INTO plotgres.dashboards (name, created_by, owner_id, folder_id) VALUES ('Home', $1::uuid, $1::uuid, NULL) RETURNING id::text", owner)
-							c.exec("INSERT INTO plotgres.cards (dashboard_id, kind, question_id, title, x, y, width, height) VALUES ($1, 'question', $2, '', 0, 0, 6, 4)", o.home, o.id)
-						}
-						if archived {
-							c.exec("UPDATE plotgres."+kind+"s SET archived_at = now(), archived_by = owner_id WHERE id = $1", o.id)
-						}
-						c.exec("INSERT INTO plotgres."+kind+"_tags ("+kind+"_id, name) VALUES ($1, $2)", o.id, strings.ToLower(o.name))
-						shown := o.frame
-						if kind == "dashboard" {
-							shown = o.id
-						}
-						o.link = insert(`INSERT INTO plotgres.share_links (token_hash, dashboard_id, created_by)
-							VALUES (sha256(gen_random_uuid()::text::bytea), $1, $2) RETURNING id::text`, shown, p.id)
-						c.schedules(o)
-						c.things = append(c.things, o)
+			observers = append(observers, observer{role: role, grant: grant})
+		}
+	}
+	for _, described := range observers {
+		p := &described
+		p.person = c.person("Observer", p.role)
+		if p.grant != "" {
+			c.grant(c.connection, p.person, p.grant)
+		}
+		if p.group != "" {
+			group := strings.TrimPrefix(c.inGroup(c.connection, p.person, p.group), "/api/groups/")
+			c.exec("UPDATE plotgres.group_mappings SET role = $2 WHERE id = $1", group, p.role)
+			c.exec("UPDATE plotgres.users SET role_by_hand = $2 WHERE id = $1", p.id, p.byHand)
+		}
+		c.people = append(c.people, p)
+		for _, where := range []place{inTeam, own, ofOthers} {
+			for _, archived := range []bool{false, true} {
+				for _, kind := range []string{"question", "dashboard"} {
+					o := observed{kind: kind, of: p, place: where, archived: archived, name: fmt.Sprintf("Thing%dx", len(c.things))}
+					if kind == "question" {
+						o.id = c.question(c.connection, "SELECT 1 AS n", "name", o.name)
+						o.frame = insert("INSERT INTO plotgres.dashboards (name, created_by, owner_id) VALUES ('Frame', $1::uuid, $1::uuid) RETURNING id::text", stranger.id)
+						c.exec("INSERT INTO plotgres.cards (dashboard_id, kind, question_id, title, x, y, width, height) VALUES ($1, 'question', $2, '', 0, 0, 6, 4)", o.frame, o.id)
+						c.exec("INSERT INTO plotgres.executions (id, user_id, connection_id, question_id, kind, sql, status) VALUES (gen_random_uuid(), $1, $2, $3, 'sql', 'SELECT 1', 'interrupted')",
+							p.id, c.connection, o.id)
+					} else {
+						o.id = insert("INSERT INTO plotgres.dashboards (name, created_by) VALUES ($1, $2) RETURNING id::text", o.name, stranger.id)
+						c.exec("INSERT INTO plotgres.cards (dashboard_id, kind, body, title, x, y, width, height) VALUES ($1, 'text', 'Text', '', 0, 0, 6, 4)", o.id)
 					}
+					owner := stranger.id
+					if where == own {
+						owner = p.id
+					}
+					c.exec("UPDATE plotgres."+kind+"s SET created_by = $2, owner_id = $3, folder_id = CASE WHEN $4 THEN folder_id END WHERE id = $1", o.id, stranger.id, owner, where == inTeam)
+					if kind == "question" && where != inTeam {
+						o.home = insert("INSERT INTO plotgres.dashboards (name, created_by, owner_id, folder_id) VALUES ('Home', $1::uuid, $1::uuid, NULL) RETURNING id::text", owner)
+						c.exec("INSERT INTO plotgres.cards (dashboard_id, kind, question_id, title, x, y, width, height) VALUES ($1, 'question', $2, '', 0, 0, 6, 4)", o.home, o.id)
+					}
+					if archived {
+						c.exec("UPDATE plotgres."+kind+"s SET archived_at = now(), archived_by = owner_id WHERE id = $1", o.id)
+					}
+					c.exec("INSERT INTO plotgres."+kind+"_tags ("+kind+"_id, name) VALUES ($1, $2)", o.id, strings.ToLower(o.name))
+					shown := o.frame
+					if kind == "dashboard" {
+						shown = o.id
+					}
+					o.link = insert(`INSERT INTO plotgres.share_links (token_hash, dashboard_id, created_by)
+						VALUES (sha256(gen_random_uuid()::text::bytea), $1, $2) RETURNING id::text`, shown, p.id)
+					c.schedules(o)
+					c.things = append(c.things, o)
 				}
 			}
 		}

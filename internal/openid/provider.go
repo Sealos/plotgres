@@ -440,7 +440,7 @@ func (p *provider) groupsOf(ctx context.Context, idToken *oidc.IDToken, token *o
 	if found.why != nil {
 		ask.explain(found.why)
 	}
-	return &auth.Groups{At: idToken.IssuedAt, Names: found.names, Problem: found.problem}, nil
+	return &auth.Groups{At: idToken.IssuedAt, Names: found.names, Partial: found.partial, Problem: found.problem}, nil
 }
 
 // readUserInfo asks for what some providers leave out of the token. It returns nil if the provider

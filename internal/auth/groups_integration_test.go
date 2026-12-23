@@ -108,6 +108,18 @@ func (a *app) signsIn(p Person) *client {
 	return c
 }
 
+// connects adds a provider to the account of the client.
+func (c *client) connects(user string, p Person) {
+	t := c.app.t
+	t.Helper()
+	r := httptest.NewRequest("POST", "/", nil)
+	r.AddCookie(c.cookie)
+	w := httptest.NewRecorder()
+	if !c.app.AddIdentityFrom(w, r, user, *c.app.methods.providerName(p.ProviderID), func(context.Context) (Person, error) { return p, nil }) {
+		t.Fatalf("%s cannot connect: %s", p.Subject, w.Body)
+	}
+}
+
 type grants = map[string]access.Level
 
 func mappingBody(role any, levels grants) object {
@@ -206,15 +218,19 @@ func TestAccessFromGroupsIsApart(t *testing.T) {
 	a.signsIn(in("ada@example.com", "analysts"))
 	want("in the group, which never takes something", access.View, access.SQL, access.Explore)
 
-	// Two providers for one person: each one only ends what it gave.
+	// Two providers for one person: only what the last sign-in confirms counts.
 	a.exec("UPDATE plotgres.users SET connect_by_email = true WHERE id = $1", id)
 	a.signsIn(inOther("ada@example.com", "analysts"))
-	want("in both", access.Explore, access.SQL, access.Explore)
+	want("the other provider", access.Explore, access.View, access.Explore)
 	a.signsIn(in("ada@example.com"))
-	want("only in the other", access.Explore, access.View, access.Explore)
+	want("in no group of the first", access.None, access.View, access.Explore)
+	first := a.signsIn(in("ada@example.com", "analysts"))
+	want("the first provider", access.View, access.SQL, access.Explore)
+	// Connecting a provider is no sign-in, so it ends nothing.
+	first.connects(id, inOther("ada@example.com", "analysts"))
+	want("both", access.Explore, access.SQL, access.Explore)
 	a.signsIn(in("ada@example.com", "analysts"))
-	a.signsIn(inOther("ada@example.com"))
-	want("only in the first", access.View, access.SQL, access.Explore)
+	want("only the first again", access.View, access.SQL, access.Explore)
 
 	// A change applies at once to those who are known to be in the group.
 	admin.send("PUT", path, mappingBody(nil, grants{shop: access.SQL})).want(http.StatusOK)
@@ -526,15 +542,14 @@ func TestSessionsOfPeopleWithGroups(t *testing.T) {
 		a.exec("UPDATE plotgres.user_identities SET groups_read_at = groups_read_at - make_interval(hours => $1)", n)
 	}
 	later(5)
-	a.signedIn("ada@example.com", "another password")
+	a.signsIn(unknown(in("ada@example.com")))
 	if got := hours(id); got != 3 {
-		t.Errorf("5 hours later, a sign-in with a password lasts %d hours", got)
+		t.Errorf("5 hours later, a sign-in that does not tell the groups lasts %d hours", got)
 	}
 	if a.level(id, shop) != access.SQL {
 		t.Error("the access ended too early")
 	}
-	// The limit is over. A password proves nothing about the groups, so what they gave ends.
-	later(5)
+	// A password proves nothing about the groups, so what they gave ends.
 	a.signedIn("ada@example.com", "another password")
 	if a.level(id, shop) != access.None {
 		t.Error("the access did not end")

@@ -32,7 +32,9 @@ const (
 
 // groupAnswer is a problem, or the names of the groups. why is for the log.
 type groupAnswer struct {
-	names   []string
+	names []string
+	// partial is set if names has only mapped groups.
+	partial bool
 	problem auth.GroupProblem
 	why     error
 }
@@ -64,7 +66,7 @@ func readGroups(source string, from sources) groupAnswer {
 		if err != nil {
 			return groupAnswer{problem: auth.GroupsUnavailable, why: err}
 		}
-		return groupAnswer{names: names}
+		return groupAnswer{names: names, partial: true}
 	case !found && from.userInfo != nil:
 		claims, err := from.userInfo()
 		if err != nil {

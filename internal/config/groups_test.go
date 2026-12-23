@@ -58,6 +58,7 @@ func TestGroupSettingsThatStopTheStart(t *testing.T) {
 		"administrators without yes":    {map[string]string{"PLOTGRES_OIDC_GROUPS_CLAIM": "groups", "PLOTGRES_OIDC_ADMINISTRATOR_GROUPS": "a"}, "needs PLOTGRES_OIDC_ADMINISTRATORS_FROM_GROUPS=true"},
 		"a switch with another word":    {map[string]string{"PLOTGRES_OIDC_GROUPS_CLAIM": "groups", "PLOTGRES_OIDC_ADMINISTRATORS_FROM_GROUPS": "yes"}, "must be true or false"},
 		"a group with two roles":        {map[string]string{"PLOTGRES_OIDC_GROUPS_CLAIM": "groups", "PLOTGRES_OIDC_VIEWER_GROUPS": "a", "PLOTGRES_OIDC_EDITOR_GROUPS": "b;a"}, `the group "a" is in the lists`},
+		"a group twice in one list":     {map[string]string{"PLOTGRES_OIDC_GROUPS_CLAIM": "groups", "PLOTGRES_OIDC_VIEWER_GROUPS": "a;b; a"}, `the group "a" is more than once in PLOTGRES_OIDC_VIEWER_GROUPS`},
 		"names in place of identifiers": {map[string]string{"PLOTGRES_MICROSOFT_GROUPS_CLAIM": "groups", "PLOTGRES_MICROSOFT_VIEWER_GROUPS": "Data"}, "object ID"},
 		"commas between identifiers":    {map[string]string{"PLOTGRES_MICROSOFT_GROUPS_CLAIM": "groups", "PLOTGRES_MICROSOFT_VIEWER_GROUPS": "0760b6cf-170e-4a14-91b3-4b78e0739963,0760b6cf-170e-4a14-91b3-4b78e0739964"}, "object ID"},
 		"another claim of Microsoft":    {map[string]string{"PLOTGRES_MICROSOFT_GROUPS_CLAIM": "wids"}, "PLOTGRES_MICROSOFT_GROUPS_CLAIM must be groups, or roles"},

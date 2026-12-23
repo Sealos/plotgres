@@ -141,7 +141,7 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request) {
 	)
 	if err == nil {
 		err = store.InTx(ctx, s.db, func(tx pgx.Tx) (err error) {
-			old, err := s.prepareGroups(ctx, tx, user.ID)
+			ends, err := s.prepareGroups(ctx, tx, user.ID)
 			if err != nil {
 				return err
 			}
@@ -153,8 +153,8 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request) {
 			if err := s.endReplacedSession(tx, r); err != nil {
 				return err
 			}
-			if old {
-				active, err := s.applyGroups(ctx, tx, &user, Person{})
+			if ends {
+				active, err := s.applyGroups(ctx, tx, &user, Person{}, signsIn)
 				if err != nil {
 					return err
 				}

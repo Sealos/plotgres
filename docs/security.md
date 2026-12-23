@@ -305,9 +305,11 @@ People can also sign in [through Google, Microsoft or another provider](sign-in.
 If you let [groups at a provider](sign-in.md#groups) decide about roles and access, whoever manages these groups decides who can read your data.
 
 - Groups can make someone an administrator only if you allow it for that provider, with a setting of the server.
-- What a group gave ends when the person signs in the next time without it. Until then, a session goes on for up to 30 days, unless you choose a shorter time under **Settings**. To take access away at once, deactivate the person or end their sessions.
-- The groups are read only from what the provider signed or answered about this person. If they cannot be read, nothing changes, and administrators see it.
-- Plotgres stores only which of the groups in your list a person is in, and how many others there were. The names of others are not stored and not logged.
+- **What a group gave lasts only as long as sign-ins confirm it.** It ends when the person signs in through that provider without the group, and also when they sign in with a password or through another provider. So nobody keeps it by going around the provider.
+- **Without a new sign-in, nothing ends it.** A session goes on until it was not used for 7 days, and for 30 days at most, unless you choose a shorter time under **Settings**. Alerts, reports and public links of the person need no session, and go on without a limit. To take access away at once, deactivate the person. **End all sessions** makes them sign in again.
+- The groups are read only from what the provider signed or answered about this person. If they cannot be read, the person keeps what they had, and administrators see it. By default there is no limit for that, however often they sign in there. [Choose a shorter time](sign-in.md#when-changes-apply) to set one.
+- Nobody gets a higher role because a group was not confirmed. A lower role from a group stays until the provider confirms the same account again, or an administrator chooses a role.
+- Plotgres stores only which of the groups in your list a person is in, and how many groups the provider named. The names of others are not stored and not logged.
 - The last administrator who can sign in keeps the role, whatever the groups say.
 
 ### Links by email

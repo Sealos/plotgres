@@ -47,7 +47,7 @@ type standing struct {
 }
 
 // after returns the standing that follows from the groups: the highest role that one gives, or
-// nil, and the highest that is only held, see role_holds. The second can never give more than
+// nil, and the one that is only held, see roleHolds. The second can never give more than
 // the role by hand.
 func (u standing) after(by, hold *roleGroup) standing {
 	byHand := u.Role
@@ -111,7 +111,7 @@ func (s *Service) settleRoles(ctx context.Context, tx pgx.Tx, users []string, re
 	}
 	for _, before := range people {
 		by := first(groups[before.ID])
-		if err := s.settleRole(ctx, tx, before, before.after(by, first(holds[before.ID])), by, refuse, record); err != nil {
+		if err := s.settleRole(ctx, tx, before, before.after(by, holds[before.ID]), by, refuse, record); err != nil {
 			return err
 		}
 	}
@@ -120,28 +120,10 @@ func (s *Service) settleRoles(ctx context.Context, tx pgx.Tx, users []string, re
 
 // roleGroups returns the groups of users that give a role, the highest first.
 func (s *Service) roleGroups(ctx context.Context, db rowsQuerier, users []string) (map[string][]roleGroup, error) {
-	return s.givingRoles(ctx, db, `
+	rows, _ := db.Query(ctx, `
 		SELECT i.user_id::text, m.provider, m.group_name, m.role
 		FROM plotgres.user_identities i JOIN plotgres.identity_groups g ON g.identity_id = i.id JOIN plotgres.group_mappings m ON m.id = g.mapping_id
 		WHERE m.role IS NOT NULL AND ($1::uuid[] IS NULL OR i.user_id = ANY ($1)) ORDER BY m.provider, m.group_name`, users)
-}
-
-// roleHolds is the same for those that ended without a word of the provider.
-func (s *Service) roleHolds(ctx context.Context, db rowsQuerier, users []string) (map[string][]roleGroup, error) {
-	return s.givingRoles(ctx, db, `
-		SELECT h.user_id::text, m.provider, m.group_name, m.role FROM plotgres.role_holds h JOIN plotgres.group_mappings m ON m.id = h.mapping_id
-		WHERE m.role IS NOT NULL AND ($1::uuid[] IS NULL OR h.user_id = ANY ($1)) ORDER BY m.provider, m.group_name`, users)
-}
-
-func first(groups []roleGroup) *roleGroup {
-	if len(groups) == 0 {
-		return nil
-	}
-	return &groups[0]
-}
-
-func (s *Service) givingRoles(ctx context.Context, db rowsQuerier, sql string, users []string) (map[string][]roleGroup, error) {
-	rows, _ := db.Query(ctx, sql, users)
 	found := map[string][]roleGroup{}
 	var (
 		user string
@@ -158,6 +140,67 @@ func (s *Service) givingRoles(ctx context.Context, db rowsQuerier, sql string, u
 	}
 	for _, groups := range found {
 		slices.SortStableFunc(groups, func(a, b roleGroup) int { return rank(b.Role) - rank(a.Role) })
+	}
+	return found, nil
+}
+
+func first(groups []roleGroup) *roleGroup {
+	if len(groups) == 0 {
+		return nil
+	}
+	return &groups[0]
+}
+
+// roleHolds returns what limits the role of users although no group gives it now: groups that
+// ended without a word of the provider, and those that only another instance reads, which has
+// other settings. Within one identity, the highest role counts, as it did while the groups gave
+// it. Of several identities, the lowest one does: the role was never confirmed for all of them, and
+// must not get higher by that.
+func (s *Service) roleHolds(ctx context.Context, db rowsQuerier, users []string) (map[string]*roleGroup, error) {
+	read := []string{}
+	for _, p := range s.methods.Providers {
+		if p.Groups.Source != "" {
+			read = append(read, p.ID)
+		}
+	}
+	rows, _ := db.Query(ctx, `
+		SELECT held.user_id::text, held.issuer, held.subject, m.provider, m.group_name, m.role
+		FROM (
+			SELECT user_id, issuer, subject, mapping_id, false AS unread FROM plotgres.role_holds
+			UNION ALL SELECT i.user_id, i.issuer, i.subject, g.mapping_id, true FROM plotgres.user_identities i JOIN plotgres.identity_groups g ON g.identity_id = i.id) held
+		JOIN plotgres.group_mappings m ON m.id = held.mapping_id
+		WHERE m.role IS NOT NULL AND ($1::uuid[] IS NULL OR held.user_id = ANY ($1)) AND (NOT held.unread OR m.provider <> ALL ($2::text[]))
+		ORDER BY m.provider, m.group_name, held.issuer, held.subject`, users, read)
+	type identity struct{ user, issuer, subject string }
+	var (
+		of    identity
+		one   roleGroup
+		order []identity
+	)
+	highest := map[identity]roleGroup{}
+	_, err := pgx.ForEachRow(rows, []any{&of.user, &of.issuer, &of.subject, &one.Provider, &one.Group, &one.Role}, func() error {
+		// Without the setting, a group makes nobody administrator, so it did not raise the role.
+		if one.Role == server.RoleAdministrator && !s.methods.groupsGive(one.Provider, one.Role) {
+			return nil
+		}
+		before, known := highest[of]
+		if !known {
+			order = append(order, of)
+		}
+		if !known || rank(one.Role) > rank(before.Role) {
+			highest[of] = one
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("find the roles that are held: %w", err)
+	}
+	found := map[string]*roleGroup{}
+	for _, of := range order {
+		hold := highest[of]
+		if lowest := found[of.user]; lowest == nil || rank(hold.Role) < rank(lowest.Role) {
+			found[of.user] = &hold
+		}
 	}
 	return found, nil
 }

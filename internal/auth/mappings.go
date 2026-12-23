@@ -124,6 +124,9 @@ func (s *Service) listMappings(w http.ResponseWriter, r *http.Request) {
 		if body.Groups, err = readMappings(ctx, tx, nil); err != nil {
 			return err
 		}
+		for i := range body.Groups {
+			body.Groups[i].RoleFromEnvironment = s.fixedRole(body.Groups[i])
+		}
 		if err := tx.QueryRow(ctx, "SELECT group_session_hours FROM plotgres.instance_settings").Scan(&body.SessionHours); err != nil {
 			return err
 		}
@@ -302,8 +305,15 @@ func writeMappedAccess(ctx context.Context, tx pgx.Tx, before mapping, levels ma
 	return found[0], nil
 }
 
-// lockMapping returns a group and the people who are in it.
-func lockMapping(ctx context.Context, tx pgx.Tx, id string) (mapping, []string, error) {
+// fixedRole is whether only the environment can change the role of a group. While the groups of the
+// provider are not read, the environment says nothing about it.
+func (s *Service) fixedRole(m mapping) bool {
+	return m.RoleFromEnvironment && s.methods.withGroups(m.Provider) != nil
+}
+
+// lockMapping returns a group and the people whose role can depend on it: those who are in it, and
+// those for whom it is only held.
+func (s *Service) lockMapping(ctx context.Context, tx pgx.Tx, id string) (mapping, []string, error) {
 	tag, err := tx.Exec(ctx, "SELECT FROM plotgres.group_mappings WHERE id = $1 FOR UPDATE", id)
 	if err != nil {
 		return mapping{}, nil, fmt.Errorf("lock a group: %w", err)
@@ -315,7 +325,10 @@ func lockMapping(ctx context.Context, tx pgx.Tx, id string) (mapping, []string, 
 	if err != nil {
 		return mapping{}, nil, err
 	}
-	rows, _ := tx.Query(ctx, "SELECT DISTINCT i.user_id::text FROM plotgres.identity_groups g JOIN plotgres.user_identities i ON i.id = g.identity_id WHERE g.mapping_id = $1", id)
+	found[0].RoleFromEnvironment = s.fixedRole(found[0])
+	rows, _ := tx.Query(ctx, `
+		SELECT i.user_id::text FROM plotgres.identity_groups g JOIN plotgres.user_identities i ON i.id = g.identity_id WHERE g.mapping_id = $1
+		UNION SELECT user_id::text FROM plotgres.role_holds WHERE mapping_id = $1`, id)
 	members, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil {
 		return mapping{}, nil, fmt.Errorf("find the people of a group: %w", err)
@@ -339,7 +352,7 @@ func (s *Service) updateMapping(w http.ResponseWriter, r *http.Request) {
 	}
 	if err == nil {
 		err = s.asAdministrator(r, func(tx pgx.Tx, _ []string) error {
-			before, members, err := lockMapping(ctx, tx, id)
+			before, members, err := s.lockMapping(ctx, tx, id)
 			if err != nil {
 				return err
 			}
@@ -350,7 +363,7 @@ func (s *Service) updateMapping(w http.ResponseWriter, r *http.Request) {
 				if err := s.checkMappedRole(s.methods.withGroups(before.Provider), in.Role); err != nil {
 					return err
 				}
-				if _, err := tx.Exec(ctx, "UPDATE plotgres.group_mappings SET role = $2 WHERE id = $1", id, in.Role); err != nil {
+				if _, err := tx.Exec(ctx, "UPDATE plotgres.group_mappings SET role = $2, role_from_environment = false WHERE id = $1", id, in.Role); err != nil {
 					return fmt.Errorf("change the role of a group: %w", err)
 				}
 				err := audit.Record(ctx, tx, audit.Event{
@@ -361,7 +374,9 @@ func (s *Service) updateMapping(w http.ResponseWriter, r *http.Request) {
 					return err
 				}
 			}
-			if changed, err = writeMappedAccess(ctx, tx, before, levels); err != nil || same(before.Role, in.Role) {
+			changed, err = writeMappedAccess(ctx, tx, before, levels)
+			changed.RoleFromEnvironment = s.fixedRole(changed)
+			if err != nil || same(before.Role, in.Role) {
 				return err
 			}
 			return s.settleRoles(ctx, tx, members, true, recordBy(ctx, tx))
@@ -380,7 +395,7 @@ func (s *Service) deleteMapping(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r, errGroupNotFound)
 	if err == nil {
 		err = s.asAdministrator(r, func(tx pgx.Tx, _ []string) error {
-			before, members, err := lockMapping(ctx, tx, id)
+			before, members, err := s.lockMapping(ctx, tx, id)
 			if err != nil {
 				return err
 			}

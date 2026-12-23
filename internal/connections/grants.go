@@ -37,10 +37,13 @@ type groupMember struct {
 	Name   string      `json:"name"`
 	Email  string      `json:"email"`
 	Role   server.Role `json:"role"`
+	Active bool        `json:"active"`
 }
 
+// membersOfGroups has each person once for a group, also if two accounts of theirs at the provider
+// are in it.
 const membersOfGroups = `FROM plotgres.group_mapping_access a JOIN plotgres.group_mappings m ON m.id = a.mapping_id
-	JOIN plotgres.identity_groups g ON g.mapping_id = m.id JOIN plotgres.user_identities i ON i.id = g.identity_id`
+	JOIN (SELECT DISTINCT g.mapping_id, i.user_id FROM plotgres.identity_groups g JOIN plotgres.user_identities i ON i.id = g.identity_id) p ON p.mapping_id = m.id`
 
 func (s *Service) listGrants(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -72,8 +75,8 @@ func (s *Service) listGrants(w http.ResponseWriter, r *http.Request) {
 		if body.Groups, err = pgx.CollectRows(rows, pgx.RowToStructByPos[groupGrant]); err != nil {
 			return fmt.Errorf("list the groups with access: %w", err)
 		}
-		rows, _ = s.db.Query(ctx, "SELECT m.id::text, m.provider, m.group_name, a.access, u.id::text, u.name, u.email, u.role "+membersOfGroups+`
-			JOIN plotgres.users u ON u.id = i.user_id WHERE a.connection_id = $1 ORDER BY lower(u.name), u.email, lower(m.group_name), m.id`, id)
+		rows, _ = s.db.Query(ctx, "SELECT m.id::text, m.provider, m.group_name, a.access, u.id::text, u.name, u.email, u.role, u.active "+membersOfGroups+`
+			JOIN plotgres.users u ON u.id = p.user_id WHERE a.connection_id = $1 ORDER BY lower(u.name), u.email, lower(m.group_name), m.id`, id)
 		if body.Members, err = pgx.CollectRows(rows, pgx.RowToStructByPos[groupMember]); err != nil {
 			return fmt.Errorf("list who has access from a group: %w", err)
 		}
@@ -107,7 +110,7 @@ func (s *Service) listOfUser(w http.ResponseWriter, r *http.Request) {
 			if err := tx.QueryRow(ctx, "SELECT role FROM plotgres.users WHERE id = $1", id).Scan(&role); err != nil {
 				return notFoundOr(err, "find user")
 			}
-			rows, _ := tx.Query(ctx, "SELECT a.connection_id::text, m.id::text, m.provider, m.group_name, a.access "+membersOfGroups+" WHERE i.user_id = $1 ORDER BY lower(m.group_name), m.id", id)
+			rows, _ := tx.Query(ctx, "SELECT a.connection_id::text, m.id::text, m.provider, m.group_name, a.access "+membersOfGroups+" WHERE p.user_id = $1 ORDER BY lower(m.group_name), m.id", id)
 			groups := map[string][]groupGrant{}
 			var (
 				connection string

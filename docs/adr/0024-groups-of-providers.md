@@ -30,7 +30,13 @@ A list with one entry of a wrong type is not known as a whole.
 
 **The role** has to be in `users.role`, which many queries read. It is always the one that applies. While a group decides, `role_by_hand` keeps the other. A role from a group applies also if it is lower. Otherwise a person who was made an editor by hand once would never be a viewer again, whatever the organization decides. With several groups, the highest counts, as for access.
 
-**A role never gets higher because something was not said.** If somebody disconnects the provider, or its groups are too old, a lower role from there stays. It ends when the same account at the provider is confirmed again, or when an administrator chooses a role. Another provider, another account there, or a new password release nothing. The table `role_holds` remembers it. Without this, someone could get out of a group that lowers their role.
+**What groups give lasts only as long as sign-ins confirm it.** A sign-in with a password, or through another provider, ends what came from groups, for the whole account. Otherwise someone who was removed at the provider would keep it for good with the password from before. So only the groups of the provider of the last sign-in count. Connecting a provider while signed in is no sign-in, and ends nothing. A new password is none either, but it does not make the session longer for someone with something from groups.
+
+This costs something. Whoever uses both ways in turn loses the access each time and gets it back at the provider, also in browsers where they are signed in already, and their alerts, reports and links fail meanwhile. We accept that: the way out is to use the provider, and the other mistake opens data.
+
+**A role never gets higher because something was not said.** A lower role from a group stays if somebody signs in another way, disconnects the provider, or does not confirm the groups in time, and if the operator turns the reading of groups off. It ends when the same account at the provider is confirmed again, or when an administrator chooses a role, or changes or removes the group. Another provider, another account there, or a new password release nothing. The table `role_holds` remembers it. Without this, someone could get out of a group that lowers their role. If several accounts of a person are held, the lowest role counts, because an older one with more was confirmed at another time. An instance that does not read the groups of a provider treats those that another one stored in the same way.
+
+If the reading is off, the roles from the environment have to go too, because they need the claim. So the mappings keep them, and administrators can change them in the app. When the groups are read again, the environment decides again. Removing one group from a list while groups are read is a decision about that group, as in the app, and ends its role.
 
 **An account that exists only because of a group ends with it.** If there is no `DEFAULT_ROLE`, the operator lets in only members of groups. Someone who left would still have the default access, and their alerts and reports would go on. So they are deactivated, which stops everything, and come back with the group. An administrator who deactivates or activates them has the last word. Whoever gets a password from an administrator is not one of them any more.
 
@@ -41,14 +47,15 @@ A list with one entry of a wrong type is not known as a whole.
 **When a change arrives.** Groups are read at each sign-in. A session can last for 30 days, which is long for someone who left a group. Administrators can choose a shorter time, from an hour. It is about the age of what the provider said:
 
 - A session of someone with something from a group ends when the groups are that old, whichever way it began.
-- At a sign-in, what is older ends. So a password, or a provider that does not answer, does not make it last longer. Nobody is locked out by that: they get in with what they have by hand.
+- At a sign-in, what is older ends, so a provider that does not answer does not make it last longer. Nobody is locked out by that: they get in with what they have by hand.
+- Without this time there is no limit for groups that are not known. That is the default, because otherwise each failure of a provider would take access away.
 - Schedules and links do not end with it. An alert that stops each night would be no use.
 
 **Refreshing in the background was rejected.** It needs a refresh token of each person, a secret that opens their account at the provider, stored for weeks. Providers want another scope for it, some replace the token at each use, which two instances can break, SAML has nothing like it, and each fails in its own way. Signing in again takes one click while the session at the provider lasts.
 
 **Order.** Sign-ins through providers run one after the other, as before. An answer that is older than the last one that was used does not change groups: someone could hold one back from before they left a group. The time is that of the provider, but never later than now, so a clock that was wrong once does no harm.
 
-**Microsoft** leaves groups out of the token above 200. The token says so, and names an address, which belongs to an interface that does not exist any more. Plotgres ignores the address. It asks `POST /me/checkMemberGroups` of Microsoft Graph with the access token of the sign-in, for exactly the mapped groups, 20 at a time. The permission `User.Read` is enough for that. It is the least that Microsoft documents for this call. Listing all groups would need more rights and say more than we need. If any request fails, nothing changes. Only identifiers of groups are accepted, because one text that is no identifier makes Microsoft refuse the whole request. App roles, the claim `roles`, have no such limit and are supported too.
+**Microsoft** leaves groups out of the token above 200. The token says so, and names an address, which belongs to an interface that does not exist any more. Plotgres ignores the address. It asks `POST /me/checkMemberGroups` of Microsoft Graph with the access token of the sign-in, for exactly the mapped groups, 20 at a time. The permission `User.Read` is enough for that. It is the least that Microsoft documents for this call. Listing all groups would need more rights and say more than we need. If any request fails, nothing changes. How many groups there are is not known then, so it is not shown. Only identifiers of groups are accepted, because one text that is no identifier makes Microsoft refuse the whole request. App roles, the claim `roles`, have no such limit and are supported too.
 
 **Google** sends no groups in its tokens. The Cloud Identity API can list the groups of a person, with an additional scope for all groups that the person can see, and [it leaves out silently](https://docs.cloud.google.com/identity/docs/reference/rest/v1/groups.memberships/searchDirectGroups) those whose members they may not see. So an incomplete answer looks like a complete one, and we do not read it.
 
@@ -61,12 +68,17 @@ A list with one entry of a wrong type is not known as a whole.
 - **Refusing a sign-in when groups are not known**: a failure of Microsoft Graph would lock everybody out.
 - **A limit in `access.ValidSession`**: each request would look for the groups. The end of a session is written into it instead.
 
+- **Ending groups only for the session with the password**: alerts, reports and links have no session, and every place that computes access would need to know how somebody signed in.
+- **Refusing a password for people with groups**: then nobody gets in while the provider is down, and administrators neither.
+
 ## Consequences
 
 - Whoever manages the groups at the provider decides about data in Plotgres. The guide says so.
-- Someone who left a group and never signs in again keeps their alerts, reports and links until they are deactivated.
+- Someone who left a group and never signs in again uses what it gave until their session ends, after 30 days at most. Their alerts, reports and links go on until they are deactivated.
+- Someone who is administrator only through a group is not after a sign-in with a password, unless they are the last one. The guide says to keep one by hand.
+- An account that exists only because of a group ends also when the person signs in through another provider, and comes back with the first one.
 - If the provider stops sending the claim by mistake, people lose their access at the next sign-in, and get it back at the one after the repair.
 - With a shorter time, a failure of Microsoft Graph takes access from people in very many groups once the time is over.
-- If instances run with different settings for a while, each start applies its own. The last one counts.
+- If instances run with different settings for a while, each one ends what it does not read, at its start and at sign-ins. No role gets higher by that.
 - Someone who can make their groups unreadable keeps what they had, for example by creating 150 groups where Microsoft sends them with SAML. A shorter time limits that, and administrators see it.
 - A name of a group with spaces around it, or with a control character, cannot be mapped.

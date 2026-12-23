@@ -312,7 +312,7 @@ PLOTGRES_OIDC_EDITOR_GROUPS=Data Team; cn=analysts,ou=groups,dc=example
 
 - **What a group gives is apart from what you give by hand.** If somebody leaves the group, only what the group gave ends.
 - **For a connection, the highest access counts**: the one from any group, the exception by hand, or the default. A group never takes access away.
-- **A role from a group takes the place of the one by hand**, also if it is lower. With several groups, the highest role counts. While a group decides, nobody can change the role by hand, and the page of the user says so. When the provider says that they are in no such group any more, the role by hand applies again. If somebody only disconnects the provider, a lower role stays, until the person connects the same account again or you choose a role.
+- **A role from a group takes the place of the one by hand**, also if it is lower. With several groups, the highest role counts. While a group decides, nobody can change the role by hand, and the page of the user says so. When the provider says that they are in no such group any more, the role by hand applies again. In every other case a lower role stays: if somebody signs in another way or disconnects the provider, or if you turn the reading of groups off. It ends when the person signs in with the same account there again, or when you choose a role.
 - **New people** get an account if one of their groups gives a role, also without a `DEFAULT_ROLE`. As always, the provider has to verify their email, and its domain has to be in `ALLOWED_DOMAINS` (Microsoft does not need the list).
 - **An account that exists only because of a group ends with the last group.** The person is deactivated and cannot sign in, until they are in such a group again. An administrator who deactivates or activates such a person decides for good, and one who gives them a password makes them independent of the groups.
 
@@ -320,20 +320,31 @@ The page of each user under **Users**, and **Access** of each connection, show w
 
 ### When changes apply
 
-**Groups are read at each sign-in.** Someone who was taken out of a group at the provider keeps what it gave until they sign in again. A session lasts until it was not used for 7 days, and for 30 days at most.
+**What groups give lasts as long as sign-ins confirm it.** Each sign-in decides:
 
-If that is too long, choose a shorter time under **Settings**, **Groups**, from 1 hour to 30 days. People who have something from a group must then sign in again after that time. It applies at once, also to those who are signed in. What their provider did not confirm within the time ends at their next sign-in, whichever way they sign in. With two providers, that holds for each of them on its own.
+| The person signs in | What came from groups |
+|---|---|
+| through the provider, which names the group | stays |
+| through the provider, which does not name it any more | ends |
+| through the provider, but [the groups cannot be read](#if-groups-cannot-be-read) | stays, by default without a limit |
+| with a password, or through another provider | ends. They get it back when they sign in through the first one again |
+| not at all | stays, see below |
 
-- To end the access of one person at once, choose **End all sessions** on their page, or deactivate them.
-- **Alerts, reports and public links of a person go on** after the time, until that person signs in again or is deactivated. Otherwise they would stop each night. So deactivate people who leave.
+This is about the person, and not about one browser. If Ada signs in with a password on her phone, she also has less on her laptop, where she came through the provider. What only the group allowed her to run stops, and her alerts, reports and public links that need it do not work until she signs in through the provider again. So people who have something from groups should always use the provider. With two providers whose groups are read, only those of the last sign-in count.
+
+**If somebody does not sign in again**, a session goes on until it was not used for 7 days, and for 30 days at most. A new password does not make it longer. If that is too long, choose a shorter time under **Settings**, **Groups**, from 1 hour to 30 days. People who have something from a group must then sign in again after that time. It applies at once, also to those who are signed in. It is also the limit for groups that cannot be read.
+
+- **Alerts, reports and public links of a person go on without a limit**, also after the time, until that person signs in again or is deactivated. Otherwise they would stop each night. So deactivate people who leave.
+- To take everything from one person at once, deactivate them. **End all sessions** on their page only makes them sign in again.
 - What you change in Plotgres applies at once to everyone who was in the group at their last sign-in. A group that you add applies when people sign in.
-- If you remove a setting of this chapter, what came from it ends at the next start of Plotgres.
+- If you turn off the reading of groups for a provider, what came from them ends at the next start of Plotgres. Lower roles stay, as [described above](#what-groups-give), and the page of the person says so. If you only remove a group from a list, or `ADMINISTRATORS_FROM_GROUPS`, that role ends at the next start.
+- All instances need the same settings. While they differ, each one ends what it does not read.
 
 ### If groups cannot be read
 
 A claim that is missing means that the person is in no group: most providers leave it out then. If you remove the claim at the provider by mistake, people lose what the groups gave when they sign in, and get it back once it is there again.
 
-It is another case if the provider sends something that is not a list of names, says only that there are too many groups, or does not answer. Then Plotgres does not guess. The person can sign in and keeps what they had. The log says why, and so do **Settings** and the page of the user. With a shorter time as above, they keep it only until that is over. Set one if people can create groups themselves, because someone in very many groups can then stay at what they had.
+It is another case if the provider sends something that is not a list of names, says only that there are too many groups, or does not answer. Then Plotgres does not guess. The person can sign in and keeps what they had. The log says why, and so do **Settings** and the page of the user. **By default, this has no limit**: they keep it for as long as they sign in there and the groups cannot be read. With a shorter time as above, they keep it only until that is over. Set one if people can create groups themselves, because someone in very many groups can then stay at what they had.
 
 ### Administrators from groups
 
@@ -346,7 +357,7 @@ PLOTGRES_OIDC_ADMINISTRATOR_GROUPS=Plotgres administrators
 
 **The last administrator who can sign in keeps the role**, also if no group gives it any more. The log, **Settings** and the audit log say so. Make someone else an administrator: then the role ends at the next sign-in. In the app, a change of a group that would take the last administrator away is refused.
 
-Keep one administrator whose role is given by hand and who is in none of these groups. [If no administrator can sign in](#if-no-administrator-can-sign-in), the command there also makes someone an administrator independent of the groups.
+Someone who is administrator only through a group is none after a sign-in with their password, unless they are the last one. So keep one administrator whose role is given by hand and who is in none of these groups. [If no administrator can sign in](#if-no-administrator-can-sign-in), the command there also makes someone an administrator independent of the groups.
 
 ### Groups with Keycloak
 
@@ -418,7 +429,9 @@ If you remove a provider, a domain or a tenant, or turn off passwords, nobody ne
 
 ## What happens when someone leaves
 
-Someone who was removed at the provider cannot sign in again, but a session that is open goes on, for up to 30 days, or for [the time that you chose for people with groups](#when-changes-apply). So do their alerts, reports and public links. **Deactivate** the person in Plotgres to sign them out at once.
+Someone who was removed at the provider cannot sign in there again. If they have a password in Plotgres, they can still sign in with it, and then have only what you gave them by hand, or by default.
+
+A session that is open goes on, for up to 30 days, or for [the time that you chose for people with groups](#when-changes-apply). Their alerts, reports and public links go on without a limit. **Deactivate** the person in Plotgres to end all of it at once.
 
 Signing out of Plotgres does not sign out at the provider.
 

@@ -475,13 +475,16 @@ func (s *Service) changeUser(r *http.Request, change userChange) (user userBody,
 			}
 		}
 		if before.RoleHeld != nil && change.Role != nil {
-			// A group can give another role than the one that was held.
+			// It is the chosen role or none: a group can give another one than the one that was held.
 			if err := s.settleRoles(ctx, tx, []string{id}, true, recordBy(ctx, tx)); err != nil {
 				return err
 			}
 			rows, _ = tx.Query(ctx, "SELECT "+userColumns+" FROM plotgres.users WHERE id = $1", id)
 			if user, err = pgx.CollectExactlyOneRow(rows, s.scanUser); err != nil {
 				return fmt.Errorf("read user: %w", err)
+			}
+			if user.Role != *change.Role {
+				return errRoleFromGroup
 			}
 		}
 		changed := []userBody{user}
@@ -500,8 +503,13 @@ func (s *Service) decideByHand(ctx context.Context, tx pgx.Tx, before userBody, 
 			if *change.Role != before.Role {
 				return errRoleFromGroup
 			}
-		} else if err := chooseByHand(ctx, tx, before.ID); err != nil {
-			return err
+		} else {
+			if err := s.keepAccount(ctx, tx, before); err != nil {
+				return err
+			}
+			if err := chooseByHand(ctx, tx, before.ID); err != nil {
+				return err
+			}
 		}
 	}
 	if before.GroupAccount == nil || change.Active == nil || *change.Active == before.Active && before.Active {
@@ -518,6 +526,20 @@ func (s *Service) decideByHand(ctx context.Context, tx pgx.Tx, before userBody, 
 		return fmt.Errorf("decide about the account by hand: %w", err)
 	}
 	return nil
+}
+
+// keepAccount is for someone whose role was only held, for whom an administrator chooses one. If they
+// have the account because of a group and are in none any more, it would end by that. But whoever
+// chooses a role decides that there is an account.
+func (s *Service) keepAccount(ctx context.Context, tx pgx.Tx, user userBody) error {
+	if user.RoleHeld == nil || user.GroupAccount == nil || !user.Active {
+		return nil
+	}
+	groups, err := s.roleGroups(ctx, tx, []string{user.ID})
+	if err != nil || len(groups[user.ID]) > 0 {
+		return err
+	}
+	return accountByHand(ctx, tx, user.ID)
 }
 
 // chooseByHand makes the role of a user the one that an administrator gave, also against what

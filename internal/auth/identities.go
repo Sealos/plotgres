@@ -171,11 +171,15 @@ func (s *Service) SignInFrom(w http.ResponseWriter, r *http.Request, provider st
 	)
 	if err == nil {
 		err = store.InTx(ctx, s.db, func(tx pgx.Tx) (err error) {
-			if user, err = s.findPerson(ctx, tx, person, provider); err != nil {
+			groups, err := s.groupsMatter(ctx, tx)
+			if err != nil {
 				return err
 			}
-			if s.methods.readGroups() {
-				active, err := s.applyGroups(ctx, tx, &user, person)
+			if user, err = s.findPerson(ctx, tx, person, provider, groups); err != nil {
+				return err
+			}
+			if groups {
+				active, err := s.applyGroups(ctx, tx, &user, person, signsIn)
 				if err != nil {
 					return err
 				}
@@ -228,14 +232,15 @@ func reasonOf(err error) string {
 }
 
 // findPerson returns the user of a person, locked, and connects or creates one if that is
-// allowed. The user is returned even with an error if they are known.
-func (s *Service) findPerson(ctx context.Context, tx pgx.Tx, person Person, provider string) (user accountBody, err error) {
+// allowed. The user is returned even with an error if they are known. groups is whether their role
+// can change right after this.
+func (s *Service) findPerson(ctx context.Context, tx pgx.Tx, person Person, provider string, groups bool) (user accountBody, err error) {
 	// Before findIdentity, which locks the user. It can find that the identity is gone, and
 	// then someone new needs this lock.
 	if err := lockIdentities(ctx, tx); err != nil {
 		return accountBody{}, err
 	}
-	if s.methods.readGroups() { // They can take the role away from one.
+	if groups { // They can take the role away from one.
 		if _, err := lockAdministrators(ctx, tx); err != nil {
 			return accountBody{}, err
 		}
@@ -460,7 +465,7 @@ func (s *Service) AddIdentityFrom(w http.ResponseWriter, r *http.Request, userID
 				return err
 			}
 			// Now, and not only at the next sign-in, which would do the same.
-			if _, err := s.applyGroups(ctx, tx, &user, person); err != nil {
+			if _, err := s.applyGroups(ctx, tx, &user, person, connects); err != nil {
 				return err
 			}
 			return limitSessions(ctx, tx, &userID)
@@ -655,7 +660,7 @@ func hasIdentity(ctx context.Context, tx pgx.Tx, userID string) (connected bool,
 // deleteIdentity also ends what the groups there gave. The caller settles the role. A lower one
 // stays, whoever disconnects the provider: that says nothing about the role.
 func (s *Service) deleteIdentity(ctx context.Context, tx pgx.Tx, id, userID, name string, record recorder) (issuer string, err error) {
-	if err := s.endUnconfirmed(ctx, tx, userID, name, id, record); err != nil {
+	if err := s.endUnconfirmed(ctx, tx, userID, name, id, nil, record); err != nil {
 		return "", err
 	}
 	err = tx.QueryRow(ctx, "DELETE FROM plotgres.user_identities WHERE id = $1 AND user_id = $2 RETURNING issuer", id, userID).Scan(&issuer)

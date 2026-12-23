@@ -75,6 +75,11 @@ func TestGroupsThatDoNotFitInTheToken(t *testing.T) {
 	if got := mapped(); got != "03 44" {
 		t.Errorf("the groups are %s", got)
 	}
+	// Only the mapped ones were asked about, so nobody knows how many there are.
+	const counted = "SELECT coalesce(group_count::text, 'not known') FROM plotgres.user_identities"
+	if got := a.text(counted); got != "not known" {
+		t.Errorf("the number of groups is %s", got)
+	}
 	// Without an answer, nobody guesses.
 	for name, graph := range map[string]func([]string) (int, any){
 		"refused": func([]string) (int, any) {
@@ -115,6 +120,9 @@ func TestGroupsThatDoNotFitInTheToken(t *testing.T) {
 	b.signIn(i, "microsoft", issuer, claims).want(http.StatusOK)
 	if got := mapped(); got != "44" || len(i.asked) != asked {
 		t.Errorf("the groups are %s, and Graph was asked %d times", got, len(i.asked)-asked)
+	}
+	if got := a.text(counted); got != "1" {
+		t.Errorf("the number of groups in the token is %s", got)
 	}
 }
 
