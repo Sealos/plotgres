@@ -29,6 +29,11 @@ database:
     name: ""
     key: password
 
+  # PLOTGRES_DATABASE_SCHEMA: the schema for the tables of Plotgres, however you give the
+  # address. Default: plotgres. If you change it later, rename the schema first, as in
+  # docs/configuration.md. Otherwise Plotgres starts without its data.
+  schema: ""
+
 # -- Encryption key --------------------------------------------------------------
 # Encrypts the passwords of the databases you connect. Required, and never
 # generated: without it, those passwords cannot be read again. Create one with

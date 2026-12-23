@@ -54,6 +54,17 @@ variable "database_url_revision" {
   }
 }
 
+variable "database_schema" {
+  description = "Schema of the database for the tables of Plotgres. Without it, plotgres. If you change it later, rename the schema first, as in the guide of the configuration. Otherwise Plotgres starts without its data."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.database_schema == null || try(length(var.database_schema) > 0 && !startswith(var.database_schema, "pg_") && !contains(["public", "information_schema"], var.database_schema), false)
+    error_message = "database_schema must be the name of a schema only for Plotgres: not public or information_schema, and nothing that starts with pg_."
+  }
+}
+
 # -- Encryption key --------------------------------------------------------------
 
 variable "encryption_key_secret" {

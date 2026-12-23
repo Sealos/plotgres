@@ -31,6 +31,24 @@ run "creates_the_secrets" {
   }
 }
 
+run "passes_the_schema" {
+  variables {
+    database_schema = "My \"BI\" data"
+  }
+  assert {
+    condition     = yamldecode(helm_release.plotgres.values[1]).database == { existingSecret = { name = "plotgres-database-url", key = "DATABASE_URL" }, schema = "My \"BI\" data" }
+    error_message = "The chart does not get the name of the schema."
+  }
+}
+
+run "refuses_a_reserved_schema" {
+  command = plan
+  variables {
+    database_schema = "pg_plotgres"
+  }
+  expect_failures = [var.database_schema]
+}
+
 run "installs_the_version_of_this_repository" {
   assert {
     condition     = helm_release.plotgres.version == yamldecode(file("../charts/plotgres/Chart.yaml")).version

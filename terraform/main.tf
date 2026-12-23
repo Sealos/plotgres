@@ -40,7 +40,8 @@ resource "helm_release" "plotgres" {
   values = [
     yamlencode(var.values),
     yamlencode({
-      database      = { existingSecret = local.database_url_secret }
+      # Older charts refuse a schema, so it is there only if it is set.
+      database      = merge({ existingSecret = local.database_url_secret }, var.database_schema == null ? {} : { schema = var.database_schema })
       encryptionKey = { existingSecret = local.encryption_key_secret }
       settings      = { publicUrl = var.public_url }
       # Kubernetes does not restart pods when a Secret changes, but does for these.

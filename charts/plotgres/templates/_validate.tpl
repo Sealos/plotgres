@@ -30,6 +30,11 @@ What the schema cannot check, or could only report by printing a secret value.
 {{- if and .host (not (and .name .user)) }}
 {{- fail "\n\ndatabase.host also needs database.name and database.user." }}
 {{- end }}
+{{- with .schema }}
+{{- if or (hasPrefix "pg_" .) (has . (list "public" "information_schema")) (gt (len .) 63) }}
+{{- fail "\n\ndatabase.schema must be the name of a schema only for Plotgres, with at most 63 bytes: not public or information_schema, and nothing that starts with pg_." }}
+{{- end }}
+{{- end }}
 {{- end }}
 
 {{- with .Values.encryptionKey }}

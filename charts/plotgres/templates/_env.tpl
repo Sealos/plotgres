@@ -16,6 +16,10 @@ a test there fails if one is missing. Secret values are only referenced.
 {{- else }}
   {{- include "plotgres.secretRef" (list .existingSecret $secret "DATABASE_URL") | nindent 2 }}
 {{- end }}
+{{- with .schema }}
+- name: PLOTGRES_DATABASE_SCHEMA
+  value: {{ . | quote }}
+{{- end }}
 {{- end }}
 {{- with .Values.encryptionKey }}
 {{- if .file }}
@@ -245,6 +249,7 @@ a test there fails if one is missing. Secret values are only referenced.
 {{- define "plotgres.settingNames" -}}
 DATABASE_URL: database
 PGPASSWORD: database.password or database.passwordSecret
+PLOTGRES_DATABASE_SCHEMA: database.schema
 PLOTGRES_ENCRYPTION_KEY: encryptionKey
 PLOTGRES_ENCRYPTION_KEY_FILE: encryptionKey.file
 PLOTGRES_PREVIOUS_ENCRYPTION_KEYS: previousEncryptionKeys
