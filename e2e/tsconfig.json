@@ -9,5 +9,5 @@
     // Node runs provision.ts as it is.
     "allowImportingTsExtensions": true
   },
-  "include": ["*.ts", "*.js", "tests", "demo"]
+  "include": ["*.ts", "*.js", "tests", "demo", "quick-start"]
 }

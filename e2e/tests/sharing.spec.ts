@@ -3,6 +3,7 @@ import type { AddressInfo } from "node:net";
 
 import type { Browser, Page } from "@playwright/test";
 
+import { expectAccessible } from "../accessibility.ts";
 import { accounts, url } from "../environment.ts";
 import { expect, screenshot, signedOut, signIn, test } from "../fixtures.ts";
 import { chart, type Library, unique } from "../library.ts";
@@ -74,7 +75,7 @@ test.describe("as an administrator", () => {
     await expect(settings.getByText("Each site must be an address")).toBeVisible();
     await settings.getByLabel("Sites that may show them in a frame").fill("https://intranet.example.com");
     await settings.getByRole("button", { name: "Save" }).click();
-    await expect(page.getByText("Saved. Public links are allowed.")).toBeVisible();
+    await expect(page.getByRole("status").getByText("Saved. Public links are allowed.")).toBeVisible();
     await settings.scrollIntoViewIfNeeded();
     await screenshot(page, "sharing-settings");
   });
@@ -96,6 +97,10 @@ test.describe("as an editor", () => {
     expect(address).toMatch(/\/shared#[\w-]{43}$/);
     await expect(dialog.getByLabel("Code for another site")).toHaveValue(/<iframe src=/);
     await screenshot(page, "sharing-dialog-link");
+    // It is not shown again, so a click outside asks first.
+    await page.mouse.click(5, 5);
+    await page.getByRole("alertdialog", { name: "Close this?" }).getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog.getByLabel("Public link", { exact: true })).toHaveValue(address);
     const token = address.split("#")[1] ?? "";
 
     const context = await stranger(browser);
@@ -112,6 +117,7 @@ test.describe("as an editor", () => {
     await expect(visitor.getByRole("navigation")).toHaveCount(0);
     await expect(visitor.getByRole("link")).toHaveCount(0);
     await screenshot(visitor, "shared");
+    await expectAccessible(visitor, async () => { await expect(card(visitor, "Revenue by month").getByRole("img")).toBeVisible(); });
     // The token is in no address that a server or a proxy writes down, and the app stays away.
     const requests = await Promise.all(sent);
     expect(requests.length).toBeGreaterThan(5);

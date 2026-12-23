@@ -1,3 +1,4 @@
+import { expectAccessible } from "../accessibility.ts";
 import { accounts, newUsers } from "../environment.ts";
 import { expect, screenshot, test } from "../fixtures.ts";
 
@@ -10,6 +11,7 @@ test("the first administrator sets Plotgres up", async ({ page, browserErrors })
   test.skip(!(await title.isVisible()), "This environment was set up before, by make e2e-up");
   await expect(page).toHaveTitle("Set up - Plotgres");
   await screenshot(page, "setup");
+  await expectAccessible(page, async () => { await expect(title).toBeVisible(); });
 
   const { name, email, password } = accounts.administrator;
   await page.getByLabel("Setup token").fill("a wrong token");

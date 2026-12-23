@@ -1,3 +1,27 @@
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-3);
+}
+
+.filters > :first-child {
+  flex: 1 1 15rem;
+}
+
+.filters > :nth-child(2) {
+  flex: 0 1 15rem;
+}
+
+/* The dialog keeps its place while somebody types. */
+.found {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--space-4);
+  min-height: min(26rem, 50dvh);
+}
+
 .list {
   margin: 0;
   padding: 0;
