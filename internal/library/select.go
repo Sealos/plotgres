@@ -287,7 +287,9 @@ func (s *Service) Facets(ctx context.Context, user server.User, kind Kind) (Face
 		return Facets{}, fmt.Errorf("count what the library has: %w", err)
 	}
 	for _, list := range into {
-		slices.SortFunc(*list, func(a, b Facet) int { return cmp.Or(b.Count-a.Count, strings.Compare(a.Name, b.Name), strings.Compare(a.ID, b.ID)) })
+		slices.SortFunc(*list, func(a, b Facet) int {
+			return cmp.Or(b.Count-a.Count, strings.Compare(a.Name, b.Name), strings.Compare(a.ID, b.ID))
+		})
 	}
 	for _, f := range facets.Folders { // Everything is in one, or personal.
 		facets.Total += f.Count

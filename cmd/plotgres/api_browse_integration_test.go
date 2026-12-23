@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/server"
@@ -111,31 +112,31 @@ func TestPagesOfTheLibrary(t *testing.T) {
 	}
 
 	for query, want := range map[string][]string{
-		"folder=" + sales:                         {board},
-		"folder=" + sales + "&inside=true":        {inItaly, board},
+		"folder=" + sales:                                   {board},
+		"folder=" + sales + "&inside=true":                  {inItaly, board},
 		"folder=" + strings.ToUpper(sales) + "&inside=true": {inItaly, board},
-		"folder=personal":                         {own},
-		"tag=food":                                {inItaly, board},
-		"tag=food&tag=weekly":                     {inItaly},
-		"tag=secret":                              {},
-		"tag=hidden":                              {},
-		"type=bar":                                {inItaly},
-		"author=" + author.id:                     {inItaly, board},
-		"connection=" + connection + "&type=bar":  {inItaly},
-		"connection=" + other:                     {},
-		"favourite=true":                          {inItaly},
-		"own=true":                                {own},
-		"q=olive":                                 {inItaly, own, board},
-		"q=OLIVE&kind=question":                   {inItaly, own},
-		"q=live+oi":                               {inItaly}, // Also within words, as the browser finds it.
-		"q=warehouse+bottle":                      {inItaly}, // The connection.
-		"q=sales+/":                               {inItaly}, // The folder.
-		"q=pallet_count":                          {inItaly}, // The SQL.
-		"q=zora":                                  {inItaly, board},
-		"q=100%25+%22a%22+22":                     {},
-		"q=nothing":                               {},
-		"q=stones":                                {},
-		"q=jar":                                   {},
+		"folder=personal":                                   {own},
+		"tag=food":                                          {inItaly, board},
+		"tag=food&tag=weekly":                               {inItaly},
+		"tag=secret":                                        {},
+		"tag=hidden":                                        {},
+		"type=bar":                                          {inItaly},
+		"author=" + author.id:                               {inItaly, board},
+		"connection=" + connection + "&type=bar":            {inItaly},
+		"connection=" + other:                               {},
+		"favourite=true":                                    {inItaly},
+		"own=true":                                          {own},
+		"q=olive":                                           {inItaly, own, board},
+		"q=OLIVE&kind=question":                             {inItaly, own},
+		"q=live+oi":                                         {inItaly}, // Also within words, as the browser finds it.
+		"q=warehouse+bottle":                                {inItaly}, // The connection.
+		"q=sales+/":                                         {inItaly}, // The folder.
+		"q=pallet_count":                                    {inItaly}, // The SQL.
+		"q=zora":                                            {inItaly, board},
+		"q=100%25+%22a%22+22":                               {},
+		"q=nothing":                                         {},
+		"q=stones":                                          {},
+		"q=jar":                                             {},
 		"item=question/" + own + "&item=question/" + private + "&item=question/" + hidden + "&item=question/" + missingID + "&item=dashboard/" + board: {own, board},
 		"item=dashboard/" + own: {},
 	} {
@@ -328,6 +329,62 @@ func TestCardNeedsFewRoundTrips(t *testing.T) {
 			t.Errorf("card %d needs %d round trips, more than %d", i, fewest, most)
 		}
 	}
+}
+
+// A card asks for several checks in one round trip. Each one still counts, also for what is taken away while the first
+// one waits for its lock, and nobody hears more than before of what they may not see.
+func TestChecksInOneRoundTripAllCount(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	connection := a.connection()
+	for name, test := range map[string]struct {
+		taken  string // $1 is the person, and $2 the question
+		status int
+		code   string
+	}{
+		"nothing":     {"SELECT 1 WHERE $1::uuid <> $2::uuid", http.StatusOK, ""},
+		"session":     {"DELETE FROM plotgres.sessions WHERE user_id = $1 AND $2::uuid IS NOT NULL", http.StatusUnauthorized, "sign_in_required"},
+		"deactivated": {"UPDATE plotgres.users SET active = false WHERE id = $1 AND $2::uuid IS NOT NULL", http.StatusUnauthorized, "sign_in_required"},
+		"access":      {"UPDATE plotgres.connection_grants SET access = 'none' WHERE user_id = $1 AND $2::uuid IS NOT NULL", http.StatusNotFound, "not_found"},
+		"private":     {"UPDATE plotgres.questions SET folder_id = NULL WHERE id = $2 AND $1::uuid IS NOT NULL", http.StatusNotFound, "not_found"},
+		"archived":    {"UPDATE plotgres.questions SET archived_at = now(), archived_by = created_by WHERE id = $2 AND $1::uuid IS NOT NULL", http.StatusNotFound, "not_found"},
+	} {
+		viewer := a.person("Viewer", server.RoleViewer)
+		a.grant(connection, viewer, access.View)
+		question := a.question(connection, "SELECT 1 AS n")
+		dashboard := a.dashboard(cardFor(question))
+		path := fmt.Sprintf("/api/dashboards/%s/cards/%s/run", dashboard["id"], dashboard["cards"].([]any)[0].(object)["id"])
+
+		tx, err := a.metadata.Begin(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for sql, args := range map[string][]any{"SELECT FROM plotgres.users WHERE id = $1 FOR UPDATE": {viewer.id}, test.taken: {viewer.id, question}} {
+			if _, err := tx.Exec(t.Context(), sql, args...); err != nil {
+				t.Fatal(err)
+			}
+		}
+		answered := make(chan answer, 1)
+		go func() { answered <- viewer.send("POST", path, object{}) }()
+		a.await(name+": the card waits for the lock", func() bool {
+			return scan[int](t, a.data, "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%FOR SHARE%' AND datname = $1", a.metadata.Config().Database) > 0
+		})
+		if err := tx.Commit(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if got := <-answered; test.code == "" {
+			got.want(test.status)
+		} else {
+			got.wantError(test.status, test.code)
+		}
+	}
+
+	// The version of a dashboard is read together with whether the person may see it.
+	owner, other := a.sql(connection, "Owner"), a.sql(connection, "Other")
+	hidden := owner.send("GET", "/api/dashboards/"+owner.dashboardIn(library.Personal, cardFor(a.question(connection, "SELECT 1"))), nil).want(http.StatusOK).decode()
+	path := fmt.Sprintf("/api/dashboards/%s/cards/%s/run", hidden["id"], hidden["cards"].([]any)[0].(object)["id"])
+	other.send("POST", path, object{"version": 99}).wantError(http.StatusNotFound, "not_found")
+	owner.send("POST", path, object{"version": 99}).wantError(http.StatusConflict, "version_conflict")
 }
 
 // Queries of a dashboard that refreshes by itself have a part of the history.

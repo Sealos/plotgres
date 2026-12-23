@@ -623,7 +623,7 @@ func (e *Execution) turn() turn {
 	if e == nil || e.place == nil {
 		return turn{}
 	}
-	return turn{arrival: e.place.claim.turn.arrival}
+	return turn{arrival: e.place.turn.arrival}
 }
 
 // run is the state of an execution that has a slot.
