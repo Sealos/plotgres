@@ -102,6 +102,9 @@ refuses 'a provider without a client' 'signIn.google also needs clientId' "${min
 refuses 'a provider without a secret' 'signIn.google needs one of clientSecret' "${minimal[@]}" --set settings.publicUrl=https://host,signIn.google.clientId=a
 refuses 'a provider without the public URL' 'signIn.google also needs settings.publicUrl' "${minimal[@]}" --set signIn.google.clientId=a,signIn.google.clientSecret=hunter2
 refuses 'administrators by default' 'defaultRole' "${minimal[@]}" --set signIn.google.defaultRole=administrator
+refuses 'metadata of SAML twice' 'only one of signIn.saml.metadataUrl' "${minimal[@]}" --set settings.publicUrl=https://host,signIn.saml.metadataUrl=https://hunter2,signIn.saml.metadataFile=/a
+refuses 'SAML without metadata' 'signIn.saml do nothing' "${minimal[@]}" --set settings.publicUrl=https://host,signIn.saml.name=a
+refuses 'SAML without the public URL' 'signIn.saml also needs settings.publicUrl' "${minimal[@]}" --set signIn.saml.metadataUrl=https://a
 refuses 'every tenant' 'tenants' "${minimal[@]}" --set 'signIn.microsoft.tenants={common}'
 refuses 'a short grace period' 'at least 10 seconds longer' "${minimal[@]}" --set preStopSleepSeconds=25
 refuses 'an ingress without a host' 'ingress.hosts' "${minimal[@]}" --set ingress.enabled=true

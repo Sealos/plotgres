@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 	"sync"
@@ -26,6 +27,7 @@ import (
 	"github.com/Sealos/plotgres/internal/results"
 	"github.com/Sealos/plotgres/internal/retention"
 	"github.com/Sealos/plotgres/internal/runs"
+	"github.com/Sealos/plotgres/internal/saml"
 	"github.com/Sealos/plotgres/internal/secret"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/slack"
@@ -38,6 +40,8 @@ const bytesPerMegabyte = 1_000_000
 type modules struct {
 	authentication *auth.Service
 	providers      *openid.Service
+	saml           *saml.Service
+	samlProvider   *saml.Provider
 	connections    *connections.Service
 	questions      *questions.Service
 	dashboards     *dashboards.Service
@@ -84,6 +88,13 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 	}
 	db := metadata.Pool()
 	providers := openid.Providers(cfg.SignIn.Providers)
+	samlProvider, err := saml.NewProvider(cfg.SignIn.SAML, logger, dialer, cfg.PublicOrigin)
+	if err != nil {
+		return nil, err
+	}
+	if err := samlProvider.Check(context.Background()); err != nil {
+		return nil, fmt.Errorf("invalid configuration:\n%w", err)
+	}
 	var sender *email.Sender
 	workspace := slack.New(db, logger, keys, cfg.PublicOrigin, cfg.Slack)
 	channels := []delivery.Channel{workspace}
@@ -93,7 +104,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 	}
 	outbox := delivery.New(db, logger, channels...)
 	authentication := auth.New(db, logger, cfg.PublicOrigin, outbox, auth.Methods{
-		PasswordsOff: cfg.SignIn.PasswordsOff, Providers: providers.Methods(cfg.PublicOrigin),
+		PasswordsOff: cfg.SignIn.PasswordsOff, Providers: append(providers.Methods(cfg.PublicOrigin), samlProvider.Methods()...),
 	})
 	workspace.UseRecheck(authentication.Recheck)
 	stored := results.New(db, logger, authentication.Recheck, keys, results.Limits{
@@ -103,13 +114,15 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 	m := &modules{
 		authentication: authentication,
 		providers:      openid.New(authentication, logger, keys, dialer, cfg.PublicOrigin, providers),
+		saml:           saml.New(db, authentication, logger, keys, cfg.PublicOrigin, samlProvider),
+		samlProvider:   samlProvider,
 		connections:    connections.New(db, logger, keys, queries, authentication.CheckOwnSession, kept{stored}),
 		results:        stored,
 		dashboards:     dashboards.New(db, logger, authentication.Recheck),
 		audit:          audit.New(db, logger),
 		retention: retention.New(db, logger,
 			slices.Concat(audit.Retention(cfg.AuditDays), runs.Retention(cfg.HistoryDays, cfg.HistoryRows), results.Retention(cfg.ResultDays),
-				[]retention.Rule{jobs.Retention(cfg.HistoryDays, cfg.HistoryRows), alerts.Retention(cfg.HistoryDays, cfg.HistoryRows), delivery.Retention()})...),
+				[]retention.Rule{jobs.Retention(cfg.HistoryDays, cfg.HistoryRows), alerts.Retention(cfg.HistoryDays, cfg.HistoryRows), delivery.Retention(), saml.Retention()})...),
 		email:  email.New(sender, cfg.PublicOrigin, logger),
 		slack:  workspace,
 		outbox: outbox,
@@ -127,7 +140,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 }
 
 func (m *modules) routes() []server.Route {
-	return slices.Concat(m.authentication.Routes(), m.providers.Routes(), m.connections.Routes(), m.questions.Routes(), m.dashboards.Routes(), m.runs.Routes(),
+	return slices.Concat(m.authentication.Routes(), m.providers.Routes(), m.saml.Routes(), m.connections.Routes(), m.questions.Routes(), m.dashboards.Routes(), m.runs.Routes(),
 		m.catalog.Routes(), m.audit.Routes(), m.jobs.Routes(), m.results.Routes(), m.alerts.Routes(), m.email.Routes(), m.slack.Routes(), m.outbox.Routes())
 }
 

@@ -51,9 +51,16 @@ var policies = map[string]policy{
 	"GET /api/sign-in":          {server.Public, "", 200, at("/api/sign-in", nil)},
 	"GET /api/sign-in/settings": {server.Administrator, "", 200, at("/api/sign-in/settings", nil)},
 	// None is configured. The tests of the package openid have some.
-	"POST /api/sign-in/{provider}":                    {server.Public, "", 404, at("/api/sign-in/google", object{})},
-	"POST /api/sign-in/{provider}/complete":           {server.Public, "", 404, at("/api/sign-in/google/complete", object{})},
-	"POST /api/account/identities/{provider}":         {server.SignedIn, "", 404, at("/api/account/identities/google", object{})},
+	"POST /api/sign-in/{provider}":            {server.Public, "", 404, at("/api/sign-in/google", object{})},
+	"POST /api/sign-in/{provider}/complete":   {server.Public, "", 404, at("/api/sign-in/google/complete", object{})},
+	"POST /api/account/identities/{provider}": {server.SignedIn, "", 404, at("/api/account/identities/google", object{})},
+	// The same for SAML, with the package saml.
+	"POST /api/sign-in/saml":                          {server.Public, "", 404, at("/api/sign-in/saml", object{})},
+	"POST /api/sign-in/saml/acs":                      {server.Public, "", 415, at("/api/sign-in/saml/acs", object{})}, // It takes only a form.
+	"POST /api/sign-in/saml/complete":                 {server.Public, "", 404, at("/api/sign-in/saml/complete", object{})},
+	"GET /api/sign-in/saml/continue.js":               {server.Public, "", 404, at("/api/sign-in/saml/continue.js", nil)},
+	"GET /api/sign-in/saml/metadata":                  {server.Public, "", 404, at("/api/sign-in/saml/metadata", nil)},
+	"POST /api/account/identities/saml":               {server.SignedIn, "", 404, at("/api/account/identities/saml", object{})},
 	"GET /api/account/identities":                     {server.SignedIn, "", 200, at("/api/account/identities", nil)},
 	"DELETE /api/account/identities/{id}":             {server.SignedIn, "", 404, at("/api/account/identities/{session}", nil)},
 	"GET /api/users/{id}/identities":                  {server.Administrator, "", 200, at("/api/users/{user}/identities", nil)},

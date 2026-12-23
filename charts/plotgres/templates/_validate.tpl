@@ -131,7 +131,7 @@ What the schema cannot check, or could only report by printing a secret value.
 {{- fail "\n\nsettings.listenAddress must have a port from 1 to 65535." }}
 {{- end }}
 
-{{- range $id, $provider := .Values.signIn }}
+{{- range $id, $provider := omit (.Values.signIn | default dict) "saml" }}
 {{- if kindIs "map" $provider }}
 {{- $path := printf "signIn.%s" $id }}
 {{- $existing := (.existingSecret | default dict).name }}
@@ -151,6 +151,19 @@ What the schema cannot check, or could only report by printing a secret value.
 {{- if and .clientId (not $.Values.settings.publicUrl) }}
 {{- fail (printf "\n\n%s also needs settings.publicUrl, because the provider sends people back to this address." $path) }}
 {{- end }}
+{{- end }}
+{{- end }}
+
+{{- with (.Values.signIn | default dict).saml }}
+{{- if and .metadataUrl .metadataFile }}
+{{- fail "\n\nSet only one of signIn.saml.metadataUrl and signIn.saml.metadataFile." }}
+{{- end }}
+{{- if or .metadataUrl .metadataFile }}
+{{- if not $.Values.settings.publicUrl }}
+{{- fail "\n\nsignIn.saml also needs settings.publicUrl, because the provider sends people back to this address." }}
+{{- end }}
+{{- else if or .entityId .name .emailAttribute .nameAttribute .idAttribute .allowedDomains .defaultRole }}
+{{- fail "\n\nThe values below signIn.saml do nothing without metadataUrl or metadataFile." }}
 {{- end }}
 {{- end }}
 

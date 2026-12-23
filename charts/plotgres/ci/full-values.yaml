@@ -53,6 +53,15 @@ signIn:
     allowedDomains: [example.com]
     defaultRole: viewer
     clientSecret: made-up
+  saml:
+    metadataUrl: https://login.example.com/saml/metadata?app=plotgres
+    entityId: urn:example:plotgres
+    name: Example SAML
+    emailAttribute: mail
+    nameAttribute: displayName
+    idAttribute: employeeNumber
+    allowedDomains: [example.com, example.org]
+    defaultRole: viewer
 smtp:
   host: smtp.example.com
   port: 465

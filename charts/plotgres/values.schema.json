@@ -484,6 +484,58 @@
               "description": "PLOTGRES_MICROSOFT_CLIENT_SECRET_FILE. Checked by the templates, because an error of the schema would print the value."
             }
           }
+        },
+        "saml": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "metadataUrl": {
+              "type": "string",
+              "description": "PLOTGRES_SAML_METADATA_URL. Checked by Plotgres when it starts, because an error of the schema would print the value."
+            },
+            "metadataFile": {
+              "type": "string",
+              "pattern": "^(/.+)?$",
+              "description": "PLOTGRES_SAML_METADATA_FILE"
+            },
+            "entityId": {
+              "type": "string",
+              "description": "PLOTGRES_SAML_ENTITY_ID"
+            },
+            "name": {
+              "type": "string",
+              "description": "PLOTGRES_SAML_NAME"
+            },
+            "emailAttribute": {
+              "type": "string",
+              "description": "PLOTGRES_SAML_EMAIL_ATTRIBUTE"
+            },
+            "nameAttribute": {
+              "type": "string",
+              "description": "PLOTGRES_SAML_NAME_ATTRIBUTE"
+            },
+            "idAttribute": {
+              "type": "string",
+              "description": "PLOTGRES_SAML_ID_ATTRIBUTE"
+            },
+            "allowedDomains": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^([A-Za-z0-9_-]+\\.)*[A-Za-z0-9_-]*[A-Za-z_][A-Za-z0-9_-]*$"
+              },
+              "description": "PLOTGRES_SAML_ALLOWED_DOMAINS"
+            },
+            "defaultRole": {
+              "type": "string",
+              "enum": [
+                "",
+                "viewer",
+                "editor"
+              ],
+              "description": "PLOTGRES_SAML_DEFAULT_ROLE"
+            }
+          }
         }
       }
     },

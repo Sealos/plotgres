@@ -68,6 +68,15 @@ All of these are optional. [Sign-in providers](sign-in.md) explains them step by
 | `PLOTGRES_MICROSOFT_TENANTS` | required | Comma-separated directory (tenant) IDs whose people can sign in. `consumers` stands for personal accounts |
 | `PLOTGRES_MICROSOFT_ALLOWED_DOMAINS` | everyone in the tenants | Comma-separated domains. Only people with a verified email there can sign in, and the email connects them to their account. [Set it if the directory has guests](sign-in.md#microsoft) |
 | `PLOTGRES_MICROSOFT_DEFAULT_ROLE` | none | `viewer` or `editor`, for people who sign in for the first time. Without it, only people whom an administrator added can sign in |
+| `PLOTGRES_SAML_METADATA_URL` | required, or the file | Address where a provider with [SAML](sign-in.md#saml) describes itself. Plotgres reads it again every hour |
+| `PLOTGRES_SAML_METADATA_FILE` | none | Path of a file with the same. Set this or the variable above, not both |
+| `PLOTGRES_SAML_ENTITY_ID` | address of the metadata of Plotgres | What Plotgres is called at the provider: an address or another URI |
+| `PLOTGRES_SAML_NAME` | `single sign-on` | Name on the button, after "Sign in with" |
+| `PLOTGRES_SAML_EMAIL_ATTRIBUTE` | `email` | Name of the attribute with the email |
+| `PLOTGRES_SAML_NAME_ATTRIBUTE` | `name` | Name of the attribute with the name of the person |
+| `PLOTGRES_SAML_ID_ATTRIBUTE` | none | Name of an attribute that never changes and is never given to someone else. Without it, people are known by their [persistent NameID](sign-in.md#who-someone-is) |
+| `PLOTGRES_SAML_ALLOWED_DOMAINS` | everyone | Comma-separated domains. Only people with an email there can sign in |
+| `PLOTGRES_SAML_DEFAULT_ROLE` | none | `viewer` or `editor`, for people who sign in for the first time. Without it, only people whom an administrator added can sign in. Needs the domains |
 
 These are all the settings of the server. The limits of queries are not here: an administrator sets them for each connection, in Plotgres.
 

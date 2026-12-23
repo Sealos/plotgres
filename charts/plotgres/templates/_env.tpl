@@ -179,6 +179,44 @@ a test there fails if one is missing. Secret values are only referenced.
   {{- include "plotgres.secretRef" (list .existingSecret $secret "PLOTGRES_MICROSOFT_CLIENT_SECRET") | nindent 2 }}
 {{- end }}
 {{- end }}
+{{- with $signIn.saml }}
+{{- with .metadataUrl }}
+- name: PLOTGRES_SAML_METADATA_URL
+  value: {{ . | quote }}
+{{- end }}
+{{- with .metadataFile }}
+- name: PLOTGRES_SAML_METADATA_FILE
+  value: {{ . | quote }}
+{{- end }}
+{{- with .entityId }}
+- name: PLOTGRES_SAML_ENTITY_ID
+  value: {{ . | quote }}
+{{- end }}
+{{- with .name }}
+- name: PLOTGRES_SAML_NAME
+  value: {{ . | quote }}
+{{- end }}
+{{- with .emailAttribute }}
+- name: PLOTGRES_SAML_EMAIL_ATTRIBUTE
+  value: {{ . | quote }}
+{{- end }}
+{{- with .nameAttribute }}
+- name: PLOTGRES_SAML_NAME_ATTRIBUTE
+  value: {{ . | quote }}
+{{- end }}
+{{- with .idAttribute }}
+- name: PLOTGRES_SAML_ID_ATTRIBUTE
+  value: {{ . | quote }}
+{{- end }}
+{{- with .allowedDomains }}
+- name: PLOTGRES_SAML_ALLOWED_DOMAINS
+  value: {{ join "," . | quote }}
+{{- end }}
+{{- with .defaultRole }}
+- name: PLOTGRES_SAML_DEFAULT_ROLE
+  value: {{ . | quote }}
+{{- end }}
+{{- end }}
 {{- with include "plotgres.smtp" . | fromYaml }}
 {{- with .host }}
 - name: PLOTGRES_SMTP_HOST
@@ -283,6 +321,15 @@ PLOTGRES_MICROSOFT_ALLOWED_DOMAINS: signIn.microsoft.allowedDomains
 PLOTGRES_MICROSOFT_DEFAULT_ROLE: signIn.microsoft.defaultRole
 PLOTGRES_MICROSOFT_CLIENT_SECRET: signIn.microsoft.clientSecret or signIn.microsoft.existingSecret
 PLOTGRES_MICROSOFT_CLIENT_SECRET_FILE: signIn.microsoft.clientSecretFile
+PLOTGRES_SAML_METADATA_URL: signIn.saml.metadataUrl
+PLOTGRES_SAML_METADATA_FILE: signIn.saml.metadataFile
+PLOTGRES_SAML_ENTITY_ID: signIn.saml.entityId
+PLOTGRES_SAML_NAME: signIn.saml.name
+PLOTGRES_SAML_EMAIL_ATTRIBUTE: signIn.saml.emailAttribute
+PLOTGRES_SAML_NAME_ATTRIBUTE: signIn.saml.nameAttribute
+PLOTGRES_SAML_ID_ATTRIBUTE: signIn.saml.idAttribute
+PLOTGRES_SAML_ALLOWED_DOMAINS: signIn.saml.allowedDomains
+PLOTGRES_SAML_DEFAULT_ROLE: signIn.saml.defaultRole
 PLOTGRES_SMTP_HOST: smtp.host
 PLOTGRES_SMTP_PORT: smtp.port
 PLOTGRES_SMTP_TLS: smtp.tls
