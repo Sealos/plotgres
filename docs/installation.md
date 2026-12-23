@@ -369,6 +369,8 @@ gh attestation verify "$name.tar.gz" --repo Sealos/plotgres \
 
 This fails if the file was not built by the workflow of this repository. [Check what you install](security.md#check-what-you-install) says how to check the version too.
 
+The archive has the program, a short text and two files with licences: `LICENSE` is that of Plotgres, and `THIRD-PARTY-LICENSES.txt` has those of the software inside it. In the image, both are at `/`.
+
 ### Install the service
 
 Put the program where only an administrator can change it, and look at its version:

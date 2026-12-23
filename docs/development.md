@@ -477,7 +477,7 @@ The first command builds the demo and the website around it. The second tests it
 - If a change of the API breaks what `example.ts` sends, the test fails: adapt it there.
 - A request must not take a second connection to the metadata while it has one, for example by using the pool inside `store.InTx`. The demo has only one and would wait forever.
 - What visitors made stays in their browser when a new version is published, and migrations run there as in an installation. If `shop.sql`, `example.ts` or the major version of PostgreSQL in PGlite changes, the demo starts again for them, because old questions or files may not fit. `storeMark` in `web/demo/vite.config.ts` decides this.
-- `web/demo/licences.ts` publishes the licences of everything in the demo as `licences.txt`. The build fails if a package has none, also for packages inside the JavaScript of PGlite. It cannot know which libraries are inside its WebAssembly or were copied into its source, so check the list `insidePGlite` when you update it.
+- `web/demo/licences.ts` publishes the licences of everything in the demo as `licences.txt`, with the parts that [the program](#programs-without-docker) has too. The build fails if a package has none, also for packages inside the JavaScript of PGlite. It cannot know which libraries are inside its WebAssembly or were copied into its source, so check the list `insidePGlite` when you update it.
 
 The screenshots of the website and the guides are in `docs/images`. To take them again after the interface changed, [install](installation.md) a new Plotgres with Compose, create the [example database](getting-started.md#the-example), and do not create the administrator. Then run this in `website`, with the token from the log. It needs Google Chrome:
 
@@ -523,9 +523,11 @@ Each image comes with a list of its contents and a record of how it was built. I
 
 ## Programs without Docker
 
-`scripts/build-programs.sh` builds an archive for each of Linux and macOS, on amd64 and arm64, with the program, the licence and `cmd/plotgres/README.txt`, and the file `SHA256SUMS`. It uses the `Dockerfile` of the image, so the program for Linux is the same file as in the image, byte for byte. Everything is made in images with a fixed digest, and the times in the archive are that of the commit, so everybody who builds the same commit with the same version gets the same archive.
+`scripts/build-programs.sh` builds an archive for each of Linux and macOS, on amd64 and arm64, with the program, the licences and `cmd/plotgres/README.txt`, and the file `SHA256SUMS`. It uses the `Dockerfile` of the image, so the program for Linux is the same file as in the image, byte for byte. Everything is made in images with a fixed digest, and the times in the archive are that of the commit, so everybody who builds the same commit with the same version gets the same archive.
 
 `plotgres version` prints the version. It comes from the build argument `VERSION`, the tag. Everything that is not a release says `development`.
+
+The image and the archives have `THIRD-PARTY-LICENSES.txt`, because whoever passes on a copy of other software has to pass on its licence. `scripts/go-licences.sh` writes the part of Go and of the modules that are in the program for that platform, and `web/licences.ts` that of the packages in the files of the web app. The demo uses both too. The build fails if something has no licence, or one that is not on the short list in these two files. They allow licences that ask only for their text and the file `NOTICE`, which is included. Before you add another, read what it asks for: MPL-2.0 also wants a way to the source.
 
 The job `programs` builds the archives for every pull request, and `try-program` starts each on its own kind of machine. On Linux it runs in a container without anything else, with PostgreSQL 14 and 18: setup, sign-in and one question. The machines of GitHub with macOS have no Docker, so there it only prints its version and says which setting is missing. `scripts/test-program.sh` does the whole on your own Mac. The programs for macOS have no certificate of Apple and are not notarised, which costs an account at Apple. [Installation](installation.md#macos) says what that means.
 

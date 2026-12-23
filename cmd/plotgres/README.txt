@@ -7,4 +7,5 @@ environment variables and stores nothing on this machine.
 How to install, update and remove it, with a service for systemd:
 https://sealos.github.io/plotgres/installation/#without-docker
 
-"plotgres version" prints its version. The licence is in the file LICENSE.
+"plotgres version" prints its version. The licence of Plotgres is in
+the file LICENSE, and those of the software in it are in THIRD-PARTY-LICENSES.txt.
