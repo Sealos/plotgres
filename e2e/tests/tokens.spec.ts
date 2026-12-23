@@ -38,7 +38,7 @@ test.describe("as an administrator", () => {
 
   test("allows the API, and gives a program a token of its own", async ({ page, library }) => {
     const connection = await library.connection();
-    const question = await library.question(connection, "select city, count(*) as customers from customers group by city order by 2 desc, 1 limit 3", { name: unique("Cities") });
+    const question = await library.question(connection, "select country, count(*) as customers from customers group by country order by 2 desc, 1 limit 3", { name: unique("Countries") });
     const name = unique("Warehouse");
     await page.goto("/settings#api");
     const section = page.getByRole("region", { name: "API and MCP server" });
@@ -61,9 +61,9 @@ test.describe("as an administrator", () => {
     const robot = await program(page, secret);
     const result = await robot.post(`/api/v1/questions/${question.id}/run`, { data: {} });
     expect(result.status()).toBe(200);
-    expect(await result.json()).toMatchObject({ row_count: 3, truncated: false, columns: [{ name: "city", type: "text" }, { name: "customers", type: "bigint" }] });
+    expect(await result.json()).toMatchObject({ row_count: 3, truncated: false, columns: [{ name: "country", type: "character" }, { name: "customers", type: "bigint" }] });
     const file = await robot.post(`/api/v1/questions/${question.id}/run`, { data: {}, headers: { Accept: "text/csv" } });
-    expect((await file.text()).split("\r\n")[0]).toBe("city,customers");
+    expect((await file.text()).split("\r\n")[0]).toBe("country,customers");
     expect((await robot.post(`/api/v1/connections/${connection.id}/run`, { data: { sql: "select 1" } })).status()).toBe(403);
     // An assistant that speaks the present revision of the protocol.
     const meta = { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {} };
@@ -78,7 +78,7 @@ test.describe("as an administrator", () => {
     await expect(row).not.toContainText("Never");
     await screenshot(page, "api-settings");
     await page.goto("/activity/queries");
-    await page.getByRole("button", { name: /select city/ }).first().click();
+    await page.getByRole("button", { name: /select country/ }).first().click();
     await expect(page.getByRole("dialog")).toContainText(name);
     await screenshot(page, "query-of-a-token");
 
@@ -114,6 +114,9 @@ test.describe("as an editor", () => {
     await dialog.getByRole("button", { name: "Done" }).click();
     await expect(section.getByRole("row", { name: new RegExp(name) })).toBeVisible();
     await screenshot(page, "account-tokens");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(section.getByRole("button", { name: "New token" })).toBeVisible();
+    await screenshot(page, "account-tokens-phone");
 
     const script = await program(page, secret);
     const known = await (await script.get("/api/v1/connections")).json() as { connections: { id: string; access: string }[] };

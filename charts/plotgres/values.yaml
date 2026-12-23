@@ -110,6 +110,17 @@ settings:
   # https://intranet.example.com, or only "none" to forbid it. Default: an administrator
   # decides in Plotgres.
   embedOrigins: []
+  # PLOTGRES_API_TOKENS: true allows access tokens, with which programs use the API, and
+  # false forbids them. Default: an administrator decides in Plotgres, where they are off at
+  # first.
+  apiTokens: null
+  # PLOTGRES_API_TOKEN_MAX_DAYS: after how many days a new token expires at the latest, from 1
+  # to 3650. Default: an administrator decides in Plotgres, 90 at first.
+  apiTokenMaxDays: null
+  # PLOTGRES_MCP: true allows the MCP server, with which AI applications read data with an
+  # access token, and false forbids it. Default: an administrator decides in Plotgres, where
+  # it is off at first.
+  mcp: null
   # PLOTGRES_LOG_LEVEL: debug, info, warn or error. Default: info.
   logLevel: ""
   # PLOTGRES_LISTEN_ADDRESS: port in the container, as ":8080", which is the default,

@@ -111,7 +111,7 @@ func schemaFor(t reflect.Type, schemas object) object {
 	if t == reflect.TypeFor[time.Time]() {
 		return object{"type": "string", "format": "date-time"}
 	}
-	switch t.Kind() {
+	switch t.Kind() { //nolint:exhaustive // The rest panics below.
 	case reflect.Pointer:
 		inner := schemaFor(t.Elem(), schemas)
 		if kind, ok := inner["type"].(string); ok && inner["enum"] == nil {

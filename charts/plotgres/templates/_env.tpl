@@ -106,6 +106,18 @@ a test there fails if one is missing. Secret values are only referenced.
 - name: PLOTGRES_EMBED_ORIGINS
   value: {{ join "," . | quote }}
 {{- end }}
+{{- if kindIs "bool" .apiTokens }}
+- name: PLOTGRES_API_TOKENS
+  value: {{ .apiTokens | quote }}
+{{- end }}
+{{- with .apiTokenMaxDays }}
+- name: PLOTGRES_API_TOKEN_MAX_DAYS
+  value: {{ int64 . | quote }}
+{{- end }}
+{{- if kindIs "bool" .mcp }}
+- name: PLOTGRES_MCP
+  value: {{ .mcp | quote }}
+{{- end }}
 {{- with .logLevel }}
 - name: PLOTGRES_LOG_LEVEL
   value: {{ . | quote }}
@@ -321,6 +333,9 @@ PLOTGRES_ALERTS_PER_USER: settings.alertsPerUser
 PLOTGRES_REPORTS_PER_USER: settings.reportsPerUser
 PLOTGRES_PUBLIC_LINKS: settings.publicLinks
 PLOTGRES_EMBED_ORIGINS: settings.embedOrigins
+PLOTGRES_API_TOKENS: settings.apiTokens
+PLOTGRES_API_TOKEN_MAX_DAYS: settings.apiTokenMaxDays
+PLOTGRES_MCP: settings.mcp
 PLOTGRES_LOG_LEVEL: settings.logLevel
 PLOTGRES_LISTEN_ADDRESS: settings.listenAddress
 PLOTGRES_PASSWORD_SIGN_IN: signIn.passwords

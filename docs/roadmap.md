@@ -1,6 +1,6 @@
 # Roadmap
 
-You can connect databases, ask questions with or without SQL, draw charts, make dashboards with filters, keep all of it in folders, run questions on a schedule, send alerts and reports by email or to Slack, show a dashboard to people without an account, and decide who may use what. [Getting started](getting-started.md) and [Daily use](daily-use.md) show it. People sign in with a password, or with a provider that uses OpenID Connect or SAML.
+You can connect databases, ask questions with or without SQL, draw charts, make dashboards with filters, keep all of it in folders, run questions on a schedule, send alerts and reports by email or to Slack, show a dashboard to people without an account, let programs and AI applications use [an API](public-api.md), and decide who may use what. [Getting started](getting-started.md) and [Daily use](daily-use.md) show it. People sign in with a password, or with a provider that uses OpenID Connect or SAML.
 
 ## What is missing
 
