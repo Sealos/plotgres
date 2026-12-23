@@ -1,7 +1,8 @@
 import { type ReactNode, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { ParameterInputs, ParameterPanel } from "../editor/Parameters";
-import { type Settling, SettlingContext, useSettling } from "../editor/settling";
+import { type Settling, useSettling } from "../editor/settling";
+import { SettlingContext } from "../editor/settlingContext";
 import { SqlEditor, type SqlEditorHandle, type SqlProblem, type SqlRun } from "../editor/SqlEditor";
 import { PlanView } from "../plan/PlanView";
 import type { ResultSet } from "../results/resultSet";

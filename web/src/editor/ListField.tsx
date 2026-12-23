@@ -10,7 +10,7 @@ import { Button, cx, Icon } from "../ui";
 import { Field } from "../ui/fields";
 import styles from "./ListField.module.css";
 import popoverStyles from "./PeriodField.module.css";
-import { type Settled, SettlingContext } from "./settling";
+import { type Settled, SettlingContext } from "./settlingContext";
 
 interface ListFieldProps {
   name: string;

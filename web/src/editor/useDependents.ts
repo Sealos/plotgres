@@ -4,7 +4,7 @@ import { flushSync } from "react-dom";
 import { dependentsInOrder, type LoadList, sourceFor, stillOffered } from "../sql/choices";
 import { isChosen, labelOf, type ParameterDeclaration, type ParameterInput, problemWith } from "../sql/parameters";
 import { readList, writeList } from "../sql/several";
-import { type Settled, SettlingContext } from "./settling";
+import { type Settled, SettlingContext } from "./settlingContext";
 
 interface Dependents {
   parameters: readonly ParameterDeclaration[];
