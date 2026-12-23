@@ -85,6 +85,14 @@ describe("SqlWorkspace", () => {
     expect(container.querySelector(".cm-problem-message")?.textContent).toContain("{{year}} stands for a whole value");
   });
 
+  it("explains an empty answer if a parameter was NULL", async () => {
+    const empty = resultFromColumns([{ name: "n", type: "integer" }], [[]], false);
+    await open({ sql: "select 1 where 1 > {{minimum}} [[ and {{other}} ]]", execution: { state: "succeeded", result: empty, duration: 1 } });
+    expect(screen.queryByText(/has no value/)).toBeNull();
+    click("Run");
+    expect(await screen.findByText(/no rows\. minimum has no value.*\[\[ AND … \{\{minimum\}\} \]\]/)).toBeDefined();
+  });
+
   it("offers a run while idle, and only a cancellation while running", async () => {
     const onRun = vi.fn();
     const onCancel = vi.fn();

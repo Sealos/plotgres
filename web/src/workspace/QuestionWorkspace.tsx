@@ -86,6 +86,8 @@ export interface QuestionWorkspaceProps {
   /** How often a menu asked for a view by its name. Each time, a phone uncovers it. */
   calls?: number;
   onViewChange: (view: ResultView) => void;
+  /** Why there may be no rows, if there are none. */
+  emptyNote?: string | undefined;
   /** Shown with an error, such as a button that leads to its place. Call `reveal` before moving the focus to the editor. */
   errorAction?: ((reveal: () => void) => ReactNode) | undefined;
 }
@@ -127,6 +129,7 @@ export function QuestionWorkspace({
   view,
   calls = 0,
   onViewChange,
+  emptyNote,
   errorAction,
 }: QuestionWorkspaceProps) {
   const [sizes, setSizes] = usePaneSizes();
@@ -393,7 +396,7 @@ export function QuestionWorkspace({
                   content: answer((result) => (
                     <Suspense fallback={<LoadingState>Loading the table</LoadingState>}>
                       <div className={styles.table}>
-                        <ResultsTable result={result} label={`Result of ${title}`} />
+                        <ResultsTable result={result} label={`Result of ${title}`} emptyNote={emptyNote} />
                       </div>
                     </Suspense>
                   )),

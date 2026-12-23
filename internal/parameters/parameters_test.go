@@ -1,6 +1,7 @@
 package parameters
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"os"
@@ -19,12 +20,21 @@ func TestSharedCases(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if other, err := os.ReadFile("../../web/src/sql/parameter-cases.json"); err != nil || !bytes.Equal(content, other) {
+		t.Errorf("the web app has other cases: %v", err)
+	}
 	var file struct {
 		Cases []struct {
 			Name, SQL  string
 			Bound      *string
 			Parameters []string
-			Malformed  []int
+			Optional   [][2]int
+			Without    []struct {
+				Names      []string
+				Bound      string
+				Parameters []string
+			}
+			Malformed []int
 		}
 	}
 	if err := json.Unmarshal(content, &file); err != nil {
@@ -38,8 +48,8 @@ func TestSharedCases(t *testing.T) {
 			template := Template{sql: test.SQL}
 			offsets, _ := template.read()
 			var malformed []int
-			for _, at := range offsets {
-				malformed = append(malformed, utf8.RuneCountInString(test.SQL[:at]))
+			for _, found := range offsets {
+				malformed = append(malformed, utf8.RuneCountInString(test.SQL[:found.at]))
 			}
 			if !slices.Equal(malformed, test.Malformed) {
 				t.Errorf("malformed = %v, want %v", malformed, test.Malformed)
@@ -50,11 +60,34 @@ func TestSharedCases(t *testing.T) {
 			if test.Bound == nil {
 				return
 			}
-			if got := template.statement(nil, true); got.SQL != *test.Bound || !slices.Equal(got.names, test.Parameters) {
+			var parts [][2]int
+			for _, part := range template.parts {
+				parts = append(parts, [2]int{utf8.RuneCountInString(test.SQL[:part.start]), utf8.RuneCountInString(test.SQL[:part.end])})
+			}
+			if !slices.Equal(parts, test.Optional) {
+				t.Errorf("optional = %v, want %v", parts, test.Optional)
+			}
+			if got := template.statement(given(template), true); got.SQL != *test.Bound || !slices.Equal(got.names, test.Parameters) {
 				t.Errorf("bound = %q %q, want %q %q", got.SQL, got.names, *test.Bound, test.Parameters)
+			}
+			for _, without := range test.Without {
+				if got := template.statement(given(template, without.Names...), true); got.SQL != without.Bound || !slices.Equal(got.names, without.Parameters) {
+					t.Errorf("without %q: %q %q, want %q %q", without.Names, got.SQL, got.names, without.Bound, without.Parameters)
+				}
 			}
 		})
 	}
+}
+
+// given has a value for every parameter of a template, except for these.
+func given(template Template, except ...string) Values {
+	values := Values{}
+	for _, name := range template.Names {
+		if !slices.Contains(except, name) {
+			values[name] = text("x")
+		}
+	}
+	return values
 }
 
 func code(err error) string {
@@ -67,7 +100,7 @@ func code(err error) string {
 func TestParseRejects(t *testing.T) {
 	for sql, line := range map[string]string{
 		"SELECT $1": "line 1", "SELECT 1,\n{{}}": "line 2", "{{1a}}": "line 1", "{{a b}}": "line 1", "{{a}": "line 1",
-		"\n\n{{é}}": "line 3", "{{" + strings.Repeat("a", 64) + "}}": "line 1",
+		"\n\n{{é}}": "line 3", "a\n[[ b ]]": "line 2", "\n[[ {{a}}\n": "line 2", "[[ {{a}}\n[[ {{b}} ]] ]]": "line 2", "{{" + strings.Repeat("a", 64) + "}}": "line 1",
 	} {
 		if _, err := Parse(sql); code(err) != "invalid_placeholder" || !strings.Contains(err.Error(), line) {
 			t.Errorf("Parse(%q): %v, want an error on %s", sql, err, line)
@@ -119,6 +152,32 @@ func TestPosition(t *testing.T) {
 	other := Statement{SQL: "SELECT $1"}
 	if other.Position(8) != 8 || other.Message("$1") != "$1" {
 		t.Error("a statement without a template was converted")
+	}
+}
+
+func TestPositionWithOptionalParts(t *testing.T) {
+	sql := "é [[ x {{a}} é ]] y [[ , {{ b }} 😀 , b[1]]] z\n[[ {{a}} ]] {{c}} end"
+	template, err := Parse(sql)
+	if err != nil {
+		t.Fatal(err)
+	}
+	characters := []rune(sql)
+	for _, without := range [][]string{nil, {"a"}, {"b"}, {"a", "b"}, {"c"}} {
+		for _, shared := range []bool{false, true} {
+			statement := template.statement(given(template, without...), shared)
+			for _, part := range []string{"x", "é", "y", "😀", "b[1]", "z", "end"} {
+				at := strings.LastIndex(statement.SQL, part)
+				if at < 0 {
+					continue // In a part that is left out.
+				}
+				if got := statement.Position(1 + utf8.RuneCountInString(statement.SQL[:at])); !strings.HasPrefix(string(characters[got-1:]), part) {
+					t.Errorf("without %q, the position of %q leads to %q", without, part, string(characters[got-1:]))
+				}
+			}
+			if got := statement.Position(utf8.RuneCountInString(statement.SQL) + 1); got != len(characters)+1 {
+				t.Errorf("without %q, the end = %d, want %d", without, got, len(characters)+1)
+			}
+		}
 	}
 }
 
@@ -203,6 +262,20 @@ func TestBind(t *testing.T) {
 	}
 	if shared := got[1].Values; len(shared) != 3 || *shared[0] != "" || *shared[1] != "1" || shared[2] != nil {
 		t.Errorf("shared values = %v", shared)
+	}
+	// What is left out takes its values with it, and an empty text is a value.
+	optional, err := Parse("{{b}} [[ {{c}} {{b}} ]]")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := optional.Bind(declared, Values{"b": text("x")}); err != nil || len(got) != 1 || got[0].SQL != "$1  " || len(got[0].Values) != 1 {
+		t.Errorf("without a value: %v, %v", got, err)
+	}
+	if got, err := optional.Bind(declared, Values{"b": text("x"), "c": text("")}); err != nil || len(got) != 2 || got[0].SQL != "$1    $2 $3   " {
+		t.Errorf("with an empty text: %v, %v", got, err)
+	}
+	if _, err := optional.Bind(declared, Values{}); code(err) != "parameter_required" {
+		t.Errorf("without a required value: %v", err)
 	}
 	if got, err := template.Bind(declared, Values{"a": nil, "b": text("x")}); err != nil || got[0].Values[1] != nil {
 		t.Errorf("NULL instead of the default: %v, %v", got, err)

@@ -158,7 +158,8 @@ func (t Template) Used(declared []Parameter) []Parameter {
 }
 
 // Bind returns the statements to try, in this order. The template must have been
-// checked with the same declarations.
+// checked with the same declarations. An optional part is there only if each of its
+// parameters has a value.
 //
 // In the first one, each place has its own number, because PostgreSQL infers one
 // type for each number, and the places can need different ones. If a name appears
@@ -173,11 +174,11 @@ func (t Template) Bind(declared []Parameter, values Values) ([]Statement, error)
 	if err := t.checkSize(resolved); err != nil {
 		return nil, err
 	}
-	statements := []Statement{t.statement(resolved, false)}
-	if len(t.places) > len(t.Names) {
-		statements = append(statements, t.statement(resolved, true))
+	separate, shared := t.statement(resolved, false), t.statement(resolved, true)
+	if len(separate.Values) == len(shared.Values) {
+		return []Statement{separate}, nil
 	}
-	return statements, nil
+	return []Statement{separate, shared}, nil
 }
 
 // Resolve validates the values and adds the defaults. The result has every declared

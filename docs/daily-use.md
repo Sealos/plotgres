@@ -97,15 +97,27 @@ In SQL, write `{{name}}` where a value goes, without quotes. A field for it appe
 
 - **A parameter is a value.** It cannot be a table, a column or a part of a name. `orders_{{year}}` does not work.
 - **It does nothing inside quotes.** Write `now() - {{days}} * interval '1 day'`, not `interval '{{days}} days'`. To search in a text, write `name ILIKE '%' || {{word}} || '%'`.
-- **A field that you leave empty** uses the default. Without a default, the value is `NULL`, and a comparison with `NULL` finds no rows. If empty should mean "everything", say so:
-
-  ```sql
-  SELECT * FROM orders WHERE {{country}}::text IS NULL OR country = {{country}}
-  ```
+- **A field that you leave empty** uses the default. Without a default, the value is `NULL`, and a comparison with `NULL` finds no rows. If empty should mean "everything", make the condition an [optional part](#optional-parts).
 
 - **If PostgreSQL cannot determine the type** of a parameter, write it behind the parameter, as in `{{country}}::text` or `{{limit}}::int`.
 - **Required** means that the query does not run without a value.
 - **On a dashboard**, a parameter has its default, unless a [filter](#filters-of-a-dashboard) gives it a value.
+
+### Optional parts
+
+What is between `[[` and `]]` is left out while a parameter in it has no value:
+
+```sql
+SELECT * FROM orders
+WHERE paid
+  [[ AND country = {{country}} ]]
+  [[ AND total BETWEEN {{lowest}} AND {{highest}} ]]
+```
+
+- **Each part has at least one parameter.** With several, it is there only if all of them have a value.
+- **The rest must be valid SQL without it.** So start with a condition that is always there. If there is none, write `WHERE true`.
+- **A part cannot be inside of another one.**
+- **Arrays mean what they always do.** `ARRAY[[1, 2], [3, 4]]` and `a[b[1]]` are no optional parts, and neither is what is in quotes or in a comment.
 
 ## Filters of a dashboard
 

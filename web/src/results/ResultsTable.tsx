@@ -36,6 +36,8 @@ interface ResultsTableProps {
   label: string;
   /** Without the numbers of the rows and without a ground of its own, for a card. */
   bare?: boolean;
+  /** Why there may be no rows, if there are none. */
+  emptyNote?: string | undefined;
 }
 
 /**
@@ -90,19 +92,19 @@ function including(index: number) {
  * The snapshots of one ResultBuilder share their columns, so the position and the
  * widths survive while rows arrive. Other columns are another result: it starts anew.
  */
-export function ResultsTable({ result, label, bare = false }: ResultsTableProps) {
+export function ResultsTable({ result, label, bare = false, emptyNote }: ResultsTableProps) {
   const [shown, setShown] = useState({ columns: result.columns, key: 0 });
   if (shown.columns !== result.columns) {
     setShown({ columns: result.columns, key: shown.key + 1 });
   }
   return (
     <ErrorBoundary title="The table cannot be shown" resetKey={result}>
-      <Grid key={shown.key} result={result} label={label} bare={bare} />
+      <Grid key={shown.key} result={result} label={label} bare={bare} emptyNote={emptyNote} />
     </ErrorBoundary>
   );
 }
 
-function Grid({ result, label, bare = false }: ResultsTableProps) {
+function Grid({ result, label, bare = false, emptyNote }: ResultsTableProps) {
   const { columns, rowCount } = result;
   const id = useId();
   const scroller = useRef<HTMLDivElement>(null);
@@ -489,7 +491,7 @@ function Grid({ result, label, bare = false }: ResultsTableProps) {
           ))}
         </div>
       </div>
-      {rowCount === 0 && <p className={styles.empty}>The query ran and returned no rows.</p>}
+      {rowCount === 0 && <p className={styles.empty}>The query ran and returned no rows.{emptyNote !== undefined && ` ${emptyNote}`}</p>}
       <div className={styles.footer}>
         <span>
           {count(rowCount, "row")}, {count(columns.length, "column")}

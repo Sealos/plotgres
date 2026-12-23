@@ -1,5 +1,5 @@
 import { type Catalog, type CatalogIndex, estimate, indexCatalog, kindNames, type Link, type Relation } from "./catalog";
-import { usesIn } from "./parameters";
+import { optionalPartsIn, usesIn } from "./parameters";
 import { needsSchema, quoteAlways, quoteName } from "./quoting";
 import { clauseOf, expectsTable, isJoinCondition, keywordOf, type Scope, scopeAt, type Source, type SourceColumn } from "./scope";
 import { nameOf, type Token, tokenize } from "./tokens";
@@ -131,7 +131,9 @@ function statementAround(tokens: readonly Token[], at: number): readonly Token[]
   const isEnd = ({ text }: Token) => text === ";";
   const start = tokens.findLastIndex((token) => isEnd(token) && token.to <= at) + 1;
   const end = tokens.findIndex((token, index) => index >= start && isEnd(token));
-  return tokens.slice(start, end < 0 ? undefined : end).filter(({ kind }) => kind !== "comment");
+  // What is in an optional part is SQL like the rest.
+  const { brackets } = optionalPartsIn(tokens);
+  return tokens.slice(start, end < 0 ? undefined : end).filter((token) => token.kind !== "comment" && !brackets.has(token));
 }
 
 /** The names before the cursor that end with a dot, such as "schema.table.". */

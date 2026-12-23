@@ -5,35 +5,61 @@ import cases from "./parameter-cases.json";
 import {
   declarationsFor,
   findParameters,
+  nullsIn,
   type ParameterDeclaration,
   problemWithValue,
   resolveParameters,
 } from "./parameters";
 import { charactersBefore, tokenize } from "./tokens";
 
-/** What the server does before it runs a query. */
-function bind(sql: string) {
+/** What the server does before it runs a query, if these parameters have no value. */
+function bind(sql: string, without: readonly string[] = []) {
+  const { uses, parts } = findParameters(sql);
+  const left = parts.filter((part) => part.names.some((name) => without.includes(name)));
   const names: string[] = [];
+  const edits = [
+    ...left.map(({ from, to }) => ({ from, to, text: () => " " })),
+    ...parts.filter((part) => !left.includes(part)).flatMap(({ from, to }) => [
+      { from, to: from + 2, text: () => "  " },
+      { from: to - 2, to, text: () => "  " },
+    ]),
+    ...uses.filter(({ from }) => !left.some((part) => part.from < from && from < part.to)).map(({ name, from, to }) => ({
+      from,
+      to,
+      text: () => {
+        if (!names.includes(name)) {
+          names.push(name);
+        }
+        return `$${String(names.indexOf(name) + 1)}`;
+      },
+    })),
+  ].sort((a, b) => a.from - b.from);
   let bound = "";
   let end = 0;
-  for (const { name, from, to } of findParameters(sql).uses) {
-    if (!names.includes(name)) {
-      names.push(name);
-    }
-    bound += `${sql.slice(end, from)}$${String(names.indexOf(name) + 1)}`;
+  for (const { from, to, text } of edits) {
+    bound += sql.slice(end, from) + text();
     end = to;
   }
   return { bound: bound + sql.slice(end), parameters: names };
 }
 
 describe("the grammar of parameters", () => {
-  it.each(cases.cases)("$name", ({ sql, bound, parameters, malformed }) => {
-    const positions = findParameters(sql).malformed.map(({ from }) => charactersBefore(sql, from));
-    expect(positions).toEqual(malformed ?? []);
+  it.each(cases.cases)("$name", ({ sql, bound, parameters, malformed, optional = [], without = [] }) => {
+    const found = findParameters(sql);
+    expect(found.malformed.map(({ from }) => charactersBefore(sql, from))).toEqual(malformed ?? []);
     if (malformed === undefined) {
       expect(bind(sql)).toEqual({ bound, parameters });
+      expect(found.parts.map(({ from, to }) => [charactersBefore(sql, from), charactersBefore(sql, to)])).toEqual(optional);
+      for (const { names, ...left } of without) {
+        expect(bind(sql, names)).toEqual(left);
+      }
     }
   });
+});
+
+it("knows which parameters are NULL in what runs", () => {
+  const sql = "select {{a}} [[ , {{b}} ]] [[ , {{c}} ]], {{c}}, {{d}}";
+  expect(nullsIn(sql, { a: null, b: null, c: null, d: "x" })).toEqual(["a", "c"]);
 });
 
 it("reads a string before a long comment without trying it in many ways", () => {
@@ -45,13 +71,13 @@ it("reads a string before a long comment without trying it in many ways", () => 
   }
 });
 
-it.each(["+", "+-", "=", "@", "<+", "{", "{{", "{{ ", "{{a", "}}", "$", "$a", "$a ", "'", '"', '""', "\\", "E'a' ", "E'a'\n", "E'a'\n--", "/*", "*/", "-- \n", ".", "1.", "1e", "_", "é", " ", "\n", "(", "::"])(
+it.each(["+", "+-", "=", "@", "<+", "{", "{{", "{{ ", "{{a", "}}", "[", "[[", "]", "]]", "[[{{a}}]]", "array[[", "$", "$a", "$a ", "'", '"', '""', "\\", "E'a' ", "E'a'\n", "E'a'\n--", "/*", "*/", "-- \n", ".", "1.", "1e", "_", "é", " ", "\n", "(", "::"])(
   "reads many %j in a time that grows with their number",
   (part) => {
     expect(
       growth((size) => {
         const sql = `select ${part.repeat(size)}`;
-        return () => tokenize(sql);
+        return () => findParameters(`${sql} {{a}}`);
       }),
     ).toBeLessThan(linear);
   },

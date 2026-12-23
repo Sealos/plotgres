@@ -11,7 +11,7 @@ import { indexCatalog } from "../sql/catalog";
 import {
   declarationsFor,
   findParameters,
-  malformedParameterMessage,
+  nullsIn,
   type ParameterDeclaration,
   type ParameterInput,
   resolveParameters,
@@ -78,6 +78,11 @@ export interface SqlWorkspaceProps {
   onViewChange: (view: ResultView) => void;
 }
 
+/** Most people expect that a condition without a value does not count. */
+const emptyNote = (nulls: readonly string[]) =>
+  `${nulls.join(" and ")} ${nulls.length === 1 ? "has" : "have"} no value, and a comparison with nothing finds no rows. ` +
+  `Enter one, or write the condition as [[ AND … {{${nulls[0] ?? ""}}} ]]: it is then left out.`;
+
 /** The workspace of a question that is written in SQL. */
 export function SqlWorkspace(props: SqlWorkspaceProps) {
   const { sql, onSqlChange, schema, declarations, onDeclarationsChange, values, onValuesChange, execution, plan } = props;
@@ -98,6 +103,8 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
   const [declaring, setDeclaring] = useState(false);
   /** The SQL of the last attempt, which its error is about. */
   const [sent, setSent] = useState<SqlRun>();
+  /** The parameters that were NULL then. */
+  const [nulls, setNulls] = useState<readonly string[]>([]);
   /** The error to mark. The same object is marked only once, so that it cannot return to corrected SQL. */
   const [marked, setMarked] = useState<{ error: SqlProblem; malformed: boolean }>();
   const [lastFailure, setLastFailure] = useState<SqlProblem>();
@@ -136,7 +143,7 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
     if (mistake !== undefined) {
       setMarked({
         error: {
-          message: malformedParameterMessage(mistake),
+          message: mistake.message,
           position: charactersBefore(run.sql, mistake.from) + 1,
           ...run,
         },
@@ -148,6 +155,7 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
     const resolved = resolveParameters(declarationsFor(run.sql, declarations), values);
     if (resolved.ok) {
       setSent(run);
+      setNulls(nullsIn(run.sql, resolved.values));
       setProblems(undefined);
       send({ ...run, values: resolved.values });
     } else {
@@ -181,6 +189,7 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
         chart={props.chart}
         view={props.view}
         onViewChange={props.onViewChange}
+        emptyNote={nulls.length === 0 ? undefined : emptyNote(nulls)}
         plan={plan === undefined ? undefined : <PlanView plan={plan} tableRows={tableRows} />}
         errorAction={
           failure?.position === undefined ? undefined : (reveal) => (

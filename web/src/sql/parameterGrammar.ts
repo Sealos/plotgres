@@ -23,7 +23,20 @@
  * 4. Any other "{{" outside of the text in rule 2 is malformed: PostgreSQL has no
  *    use for it, so it is a mistake. After reporting it, reading goes on behind the
  *    two braces, or behind the whole parameter in the case of rule 3.
- * 5. A query with a malformed parameter does not run.
+ * 5. A query with a malformed parameter or optional part does not run.
+ *
+ *   optional part = "[[" SQL "]]"
+ *
+ * 6. An optional part is left out while one of its parameters has no value, and it has
+ *    at least one. "[[" and "]]" have this meaning only in SQL itself, as in rule 2.
+ * 7. PostgreSQL has "[[" only in arrays of arrays. So it opens no optional part right
+ *    after the word ARRAY, where space and comments do not count, or inside of other
+ *    brackets. Inside of a part, brackets that are open are closed first:
+ *    "[[ AND a[b[{{i}}]]]]" ends with its last two. A "]]" that closes nothing is left to
+ *    PostgreSQL.
+ * 8. A part cannot be inside of another one. What is not closed is malformed at its start.
+ * 9. A bracket pair of a part that is there becomes two spaces, and a part that is left
+ *    out becomes one, so that the words around it stay apart.
  */
 const parameter = /\{\{[ \t]*([A-Za-z_][A-Za-z0-9_]{0,62})[ \t]*\}\}/y;
 const wordCharacter = /[A-Za-z0-9_$\u0080-\uffff]/;

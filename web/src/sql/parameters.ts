@@ -21,30 +21,120 @@ export interface ParameterUse {
   to: number;
 }
 
-export interface ParametersInText {
-  uses: readonly ParameterUse[];
-  malformed: readonly Token[];
+/** A piece of the text that is left out while one of these parameters has no value, with its brackets. */
+export interface OptionalPart {
+  names: readonly string[];
+  from: number;
+  to: number;
 }
 
-export const usesIn = (tokens: readonly Token[]): readonly ParameterUse[] =>
-  tokens
-    .filter(({ kind }) => kind === "parameter")
-    .map(({ from, to, text }) => ({ name: text.slice(2, -2).trim(), from, to }));
+/** Something that the grammar refuses. */
+export interface Mistake {
+  from: number;
+  to: number;
+  message: string;
+}
 
-/** Every parameter in the text, by the grammar in parameterGrammar.ts. */
+export interface ParametersInText {
+  uses: readonly ParameterUse[];
+  parts: readonly OptionalPart[];
+  malformed: readonly Mistake[];
+}
+
+const nameIn = ({ text }: Token) => text.slice(2, -2).trim();
+
+export const usesIn = (tokens: readonly Token[]): readonly ParameterUse[] =>
+  tokens.filter(({ kind }) => kind === "parameter").map((token) => ({ name: nameIn(token), from: token.from, to: token.to }));
+
+/** The optional parts in a text, and the tokens that are their brackets, also those of malformed ones. */
+export function optionalPartsIn(tokens: readonly Token[]) {
+  const parts: OptionalPart[] = [];
+  const malformed: Mistake[] = [];
+  const brackets = new Set<Token>();
+  /** Those that are open, without the ones of a part. */
+  let open = 0;
+  let afterArray = false;
+  let part: { from: number; names: Set<string>; isUsed: boolean } | undefined;
+  for (const [at, token] of tokens.entries()) {
+    const { kind, text, from } = token;
+    if (kind === "comment" || brackets.has(token)) {
+      continue;
+    }
+    const followsArray = afterArray;
+    afterArray = kind === "word" && text.toLowerCase() === "array";
+    if (kind === "parameter" || kind === "malformed-parameter") {
+      if (part !== undefined) {
+        part.isUsed = true;
+        if (kind === "parameter") {
+          part.names.add(nameIn(token));
+        }
+      }
+      continue;
+    }
+    if (kind !== "punctuation" || (text !== "[" && text !== "]")) {
+      continue;
+    }
+    const next = tokens[at + 1];
+    const isDouble = next?.kind === "punctuation" && next.text === text && next.from === token.to;
+    if (text === "[" && isDouble && open === 0 && !followsArray) {
+      if (part === undefined) {
+        part = { from, names: new Set(), isUsed: false };
+      } else {
+        malformed.push({ from, to: from + 2, message: "An optional part [[ … ]] cannot be inside of another one." });
+      }
+    } else if (text === "[") {
+      open++;
+      continue;
+    } else if (open > 0) {
+      open--;
+      continue;
+    } else if (part !== undefined && isDouble) {
+      if (part.isUsed) {
+        parts.push({ from: part.from, to: next.to, names: [...part.names] });
+      } else {
+        malformed.push({ from: part.from, to: next.to, message: "An optional part [[ … ]] needs a parameter. It is left out while that has no value." });
+      }
+      part = undefined;
+    } else {
+      continue;
+    }
+    brackets.add(token).add(next);
+  }
+  if (part !== undefined) {
+    malformed.push({ from: part.from, to: part.from + 2, message: "This optional part is not closed. It is written [[ … ]]." });
+  }
+  return { parts, malformed, brackets };
+}
+
+/** Every parameter and optional part in the text, by the grammar in parameterGrammar.ts. */
 export function findParameters(sql: string): ParametersInText {
-  if (!sql.includes("{{")) {
-    return { uses: [], malformed: [] };
+  if (!sql.includes("{{") && !sql.includes("[[")) {
+    return { uses: [], parts: [], malformed: [] };
   }
   const tokens = tokenize(sql);
+  const { parts, malformed } = optionalPartsIn(tokens);
   return {
     uses: usesIn(tokens),
-    malformed: tokens.filter(({ kind }) => kind === "malformed-parameter"),
+    parts,
+    malformed: [
+      ...tokens.filter(({ kind }) => kind === "malformed-parameter").map((token) => ({ from: token.from, to: token.to, message: malformedMessage(token) })),
+      ...malformed,
+    ].sort((a, b) => a.from - b.from),
   };
 }
 
+/** The parameters that are NULL somewhere in the query, because they have no value and are not only in optional parts. */
+export function nullsIn(sql: string, values: Readonly<Record<string, unknown>>): readonly string[] {
+  const { uses, parts } = findParameters(sql);
+  return [...new Set(
+    uses
+      .filter(({ name, from }) => values[name] === null && !parts.some((part) => part.from < from && from < part.to))
+      .map(({ name }) => name),
+  )];
+}
+
 /** Explains what is wrong with a malformed parameter. */
-export function malformedParameterMessage({ text }: Token): string {
+function malformedMessage({ text }: Token): string {
   return text.length > 2
     ? `${text} stands for a whole value, so it cannot be part of a name or a number.`
     : "A parameter is written {{name}}, with letters without accents, digits and underscores. It cannot start with a digit.";

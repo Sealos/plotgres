@@ -2,7 +2,9 @@
   "description": [
     "Test cases for the grammar in parameterGrammar.ts, for the web app and the server.",
     "A case with \"bound\" is valid: \"bound\" is the SQL with each parameter replaced by $n, and \"parameters\" are the names in the order of n.",
-    "A case with \"malformed\" is refused: it lists where each malformed parameter starts, in characters (Unicode code points) from 0."
+    "A case with \"malformed\" is refused: it lists where each malformed parameter starts, in characters (Unicode code points) from 0.",
+    "In \"bound\", every parameter has a value, so the brackets of optional parts are spaces. \"without\" has what is left if some have none.",
+    "\"optional\" lists where the optional parts start and end, in characters. \"malformed\" also has the optional parts that are refused."
   ],
   "cases": [
     {
@@ -466,6 +468,390 @@
       "malformed": [
         7,
         27
+      ]
+    },
+    {
+      "name": "an optional part",
+      "sql": "select * from t where a = 1 [[ and b = {{b}} ]] order by 1",
+      "bound": "select * from t where a = 1    and b = $1    order by 1",
+      "parameters": [
+        "b"
+      ],
+      "optional": [
+        [
+          28,
+          47
+        ]
+      ],
+      "without": [
+        {
+          "names": [
+            "b"
+          ],
+          "bound": "select * from t where a = 1   order by 1",
+          "parameters": []
+        }
+      ]
+    },
+    {
+      "name": "an optional part without space around it",
+      "sql": "where true[[and b={{b}}]]and c = {{c}}",
+      "bound": "where true  and b=$1  and c = $2",
+      "parameters": [
+        "b",
+        "c"
+      ],
+      "optional": [
+        [
+          10,
+          25
+        ]
+      ],
+      "without": [
+        {
+          "names": [
+            "b"
+          ],
+          "bound": "where true and c = $1",
+          "parameters": [
+            "c"
+          ]
+        },
+        {
+          "names": [
+            "c"
+          ],
+          "bound": "where true  and b=$1  and c = $2",
+          "parameters": [
+            "b",
+            "c"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "an optional part needs all of its parameters",
+      "sql": "[[ {{a}} between {{b}} and {{a}} ]], {{b}}",
+      "bound": "   $1 between $2 and $1   , $2",
+      "parameters": [
+        "a",
+        "b"
+      ],
+      "optional": [
+        [
+          0,
+          35
+        ]
+      ],
+      "without": [
+        {
+          "names": [
+            "a"
+          ],
+          "bound": " , $1",
+          "parameters": [
+            "b"
+          ]
+        },
+        {
+          "names": [
+            "b"
+          ],
+          "bound": " , $1",
+          "parameters": [
+            "b"
+          ]
+        },
+        {
+          "names": [
+            "a",
+            "b"
+          ],
+          "bound": " , $1",
+          "parameters": [
+            "b"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "several optional parts",
+      "sql": "{{x}} [[ {{a}} ]] {{y}} [[ {{b}} ]] {{z}}",
+      "bound": "$1    $2    $3    $4    $5",
+      "parameters": [
+        "x",
+        "a",
+        "y",
+        "b",
+        "z"
+      ],
+      "optional": [
+        [
+          6,
+          17
+        ],
+        [
+          24,
+          35
+        ]
+      ],
+      "without": [
+        {
+          "names": [
+            "a"
+          ],
+          "bound": "$1   $2    $3    $4",
+          "parameters": [
+            "x",
+            "y",
+            "b",
+            "z"
+          ]
+        },
+        {
+          "names": [
+            "b"
+          ],
+          "bound": "$1    $2    $3   $4",
+          "parameters": [
+            "x",
+            "a",
+            "y",
+            "z"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the end inside of strings, names and comments does not count",
+      "sql": "where a [[ -- it's ]]\n and b = {{b}} /* ]] */ and c <> ' ]] ' and \"]]\" = $x$ ]] $x$ ]] end",
+      "bound": "where a    -- it's ]]\n and b = $1 /* ]] */ and c <> ' ]] ' and \"]]\" = $x$ ]] $x$    end",
+      "parameters": [
+        "b"
+      ],
+      "optional": [
+        [
+          8,
+          86
+        ]
+      ],
+      "without": [
+        {
+          "names": [
+            "b"
+          ],
+          "bound": "where a   end",
+          "parameters": []
+        }
+      ]
+    },
+    {
+      "name": "the start inside of strings, names and comments does not count",
+      "sql": "where '[[' = {{a}} and \"[[\" is null -- [[ {{b}}\n and $$[[$$ = e'[[\\'[[' /* [[ */",
+      "bound": "where '[[' = $1 and \"[[\" is null -- [[ {{b}}\n and $$[[$$ = e'[[\\'[[' /* [[ */",
+      "parameters": [
+        "a"
+      ],
+      "optional": []
+    },
+    {
+      "name": "subscripts are no optional part",
+      "sql": "select a[b[1]], a[b[{{i}}]], a[b[1]] from t",
+      "bound": "select a[b[1]], a[b[$1]], a[b[1]] from t",
+      "parameters": [
+        "i"
+      ],
+      "optional": []
+    },
+    {
+      "name": "arrays of arrays are no optional part",
+      "sql": "select array[[1,2],[3,{{a}}]], ARRAY[[[1]]], Array /* [[ */ -- x\n [[{{a}}]]",
+      "bound": "select array[[1,2],[3,$1]], ARRAY[[[1]]], Array /* [[ */ -- x\n [[$1]]",
+      "parameters": [
+        "a"
+      ],
+      "optional": []
+    },
+    {
+      "name": "arrays deep inside of an array are no optional part",
+      "sql": "select array[ [[1],[2]], [[{{a}}],[4]] ]",
+      "bound": "select array[ [[1],[2]], [[$1],[4]] ]",
+      "parameters": [
+        "a"
+      ],
+      "optional": []
+    },
+    {
+      "name": "arrays and subscripts inside of an optional part",
+      "sql": "select 1 [[ , a[b[{{i}}]] ]] [[ , array[[{{i}}]] ]]",
+      "bound": "select 1    , a[b[$1]]       , array[[$1]]   ",
+      "parameters": [
+        "i"
+      ],
+      "optional": [
+        [
+          9,
+          28
+        ],
+        [
+          29,
+          51
+        ]
+      ],
+      "without": [
+        {
+          "names": [
+            "i"
+          ],
+          "bound": "select 1    ",
+          "parameters": []
+        }
+      ]
+    },
+    {
+      "name": "a subscript right before the end",
+      "sql": "where a [[ and c = c[{{i}}]]] ",
+      "bound": "where a    and c = c[$1]   ",
+      "parameters": [
+        "i"
+      ],
+      "optional": [
+        [
+          8,
+          29
+        ]
+      ],
+      "without": [
+        {
+          "names": [
+            "i"
+          ],
+          "bound": "where a   ",
+          "parameters": []
+        }
+      ]
+    },
+    {
+      "name": "optional parts after characters of several bytes",
+      "sql": "select 'é😀' [[ , {{a}} ]], 'é' [[ , {{b}} ]]",
+      "bound": "select 'é😀'    , $1   , 'é'    , $2   ",
+      "parameters": [
+        "a",
+        "b"
+      ],
+      "optional": [
+        [
+          12,
+          25
+        ],
+        [
+          31,
+          44
+        ]
+      ],
+      "without": [
+        {
+          "names": [
+            "a"
+          ],
+          "bound": "select 'é😀'  , 'é'    , $1   ",
+          "parameters": [
+            "b"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "only the word array itself makes an array",
+      "sql": "select myarray [[ , {{a}} ]], \"array\" [[ , {{a}} ]]",
+      "bound": "select myarray    , $1   , \"array\"    , $1   ",
+      "parameters": [
+        "a"
+      ],
+      "optional": [
+        [
+          15,
+          28
+        ],
+        [
+          38,
+          51
+        ]
+      ]
+    },
+    {
+      "name": "an end without a start is left to PostgreSQL",
+      "sql": "select a ] ]] {{a}}",
+      "bound": "select a ] ]] $1",
+      "parameters": [
+        "a"
+      ],
+      "optional": []
+    },
+    {
+      "name": "brackets apart from each other are no optional part",
+      "sql": "select [ [ {{a}} ] ]",
+      "bound": "select [ [ $1 ] ]",
+      "parameters": [
+        "a"
+      ],
+      "optional": []
+    },
+    {
+      "name": "an optional part without a parameter",
+      "sql": "select 1 [[ , 2 ]]",
+      "malformed": [
+        9
+      ]
+    },
+    {
+      "name": "an optional part that is not closed",
+      "sql": "select {{a}} [[ , {{b}} ]",
+      "malformed": [
+        13
+      ]
+    },
+    {
+      "name": "an optional part whose end is in a comment",
+      "sql": "select 1 [[ , {{b}} -- ]]",
+      "malformed": [
+        9
+      ]
+    },
+    {
+      "name": "an optional part whose subscript is not closed",
+      "sql": "select 1 [[ , a[{{b}} ]]",
+      "malformed": [
+        9
+      ]
+    },
+    {
+      "name": "an optional part inside of another one",
+      "sql": "select 1 [[ , {{a}} [[ , {{b}} ]] ]]",
+      "malformed": [
+        20
+      ]
+    },
+    {
+      "name": "a malformed parameter in an optional part",
+      "sql": "select 1 [[ , {{a.b.c}} ]]",
+      "malformed": [
+        14
+      ]
+    },
+    {
+      "name": "an empty optional part",
+      "sql": "select 1 [[]]",
+      "malformed": [
+        9
+      ]
+    },
+    {
+      "name": "an optional part that is not closed, with a mistake inside",
+      "sql": "select 1 [[ {{}} {{a}}",
+      "malformed": [
+        9,
+        12
       ]
     }
   ]

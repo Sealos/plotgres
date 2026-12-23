@@ -1,4 +1,4 @@
-import { findParameters } from "./parameters";
+import { findParameters, type OptionalPart, optionalPartsIn } from "./parameters";
 import { type Token, tokenize } from "./tokens";
 
 export type FormatResult = { ok: true; sql: string } | { ok: false; message: string };
@@ -18,8 +18,14 @@ function sameContent(a: string, b: string): boolean {
         return kind === "string" && previous?.kind === "string" && /[\n\r]/.test(sql.slice(previous.to, from));
       })
       .join();
+  // Two brackets that were apart can become an optional part.
+  const inParts = (tokens: readonly Token[]) => {
+    const { brackets } = optionalPartsIn(tokens);
+    return tokens.map((token) => brackets.has(token)).join();
+  };
   return (
     continued(a, before) === continued(b, after) &&
+    inParts(before) === inParts(after) &&
     before.length === after.length &&
     before.every((token, index) => {
       const other = after[index];
@@ -27,6 +33,22 @@ function sameContent(a: string, b: string): boolean {
     })
   );
 }
+
+const [hiddenStart, hiddenEnd] = ["/*[[*/", "/*]]*/"];
+
+/** The library does not know optional parts, but it leaves comments where they are. */
+function hideParts(sql: string, parts: readonly OptionalPart[]): string {
+  let end = 0;
+  let hidden = "";
+  for (const { from, to } of parts) {
+    hidden += `${sql.slice(end, from)}${hiddenStart}${sql.slice(from + 2, to - 2)}${hiddenEnd}`;
+    end = to;
+  }
+  return hidden + sql.slice(end);
+}
+
+/** If the text has such comments itself, it then differs, and stays as it is. */
+const unhideParts = (sql: string) => sql.replaceAll(hiddenStart, "[[").replaceAll(hiddenEnd, "]]");
 
 /**
  * Lays out SQL. The text stays as it is, with the reason, if it is not valid or if
@@ -37,8 +59,9 @@ export async function formatSql(sql: string): Promise<FormatResult> {
   if (sql.trim() === "") {
     return { ok: true, sql };
   }
-  if (findParameters(sql).malformed.length > 0) {
-    return { ok: false, message: "Not formatted: correct the marked parameter first." };
+  const { malformed, parts } = findParameters(sql);
+  if (malformed.length > 0) {
+    return { ok: false, message: "Not formatted: correct the marked parameter or optional part first." };
   }
   let library: typeof import("./formatter");
   try {
@@ -48,7 +71,7 @@ export async function formatSql(sql: string): Promise<FormatResult> {
   }
   let formatted: string;
   try {
-    formatted = library.formatWithLibrary(sql);
+    formatted = unhideParts(library.formatWithLibrary(hideParts(sql, parts)));
   } catch (error) {
     const line = /line (\d+)/.exec(error instanceof Error ? error.message : "")?.[1];
     return {

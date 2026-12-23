@@ -264,6 +264,7 @@ SQL contains `{{name}}`. Strings, quoted identifiers, dollar quoting and comment
 
 - Types: `text`, `integer`, `number`, `boolean` (`true` or `false`), `date` (`2026-01-31`), `timestamp` (`2026-01-31 09:30`, optionally with seconds and an offset) and `uuid`. The type validates the value. PostgreSQL infers the type it uses from the SQL, so an ambiguous place needs a cast, such as `{{n}}::int`. It does so for each place separately. Only if it then refuses the query because two expressions with the same parameter are not equal, as in `SELECT` and `GROUP BY`, the name gets one type everywhere.
 - Values are sent as text by name: `{"values": {"since": "2026-02-01"}}`. A parameter that is absent has its default. `null` is NULL, which a required parameter refuses.
+- `[[ AND country = {{country}} ]]` is an optional part: it is left out while one of its parameters is NULL. It needs a parameter, and cannot be inside of another one. `[[` right after `ARRAY` or inside of brackets is an array, as in PostgreSQL. A mistake is 422 `invalid_placeholder`. The position of an error is that in the SQL as it was sent.
 - The body of `/api/connections/{id}/run` is `{"sql", "parameters", "values"}`. For a saved question it is `{"values"}`, or `{}`. A card has [filters](#filters) instead. Both can have [`stored`](#stored-results).
 
 - A value is sent to PostgreSQL once for each place that uses it, so there are limits, also when a question is saved:

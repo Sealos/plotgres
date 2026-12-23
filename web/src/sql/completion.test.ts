@@ -279,6 +279,14 @@ describe("columns", () => {
   });
 });
 
+it("suggests in optional parts and after them as in the rest of the query", () => {
+  const columns = at("select * from orders where id = 1 and |", "column");
+  expect(columns?.length).toBeGreaterThan(0);
+  for (const text of ["[[ and |", "[[ and | = {{x}} ]]", "[[ and id = {{x}} ]] and |"]) {
+    expect(at(`select * from orders where id = 1 ${text}`, "column")).toEqual(columns);
+  }
+});
+
 describe("join conditions", () => {
   it("follow the foreign keys in both directions", () => {
     expect(at("select * from orders o join customers c on |", "join")).toEqual(["c.id = o.customer_id"]);
