@@ -1,5 +1,5 @@
-# PostgreSQL and an OpenID Connect server for development and integration tests. Not for
-# production.
+# PostgreSQL, an OpenID Connect server and a SAML provider for development and integration
+# tests. Not for production.
 services:
   postgres:
     image: postgres:18-alpine
@@ -33,6 +33,26 @@ services:
     volumes: ["./e2e/openid:/etc/plotgres:ro"]
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:$$OIDC_PORT/dex/healthz"]
+      interval: 1s
+      timeout: 5s
+      retries: 60
+
+  # The same for SAML: see make saml-up. Anyone can sign in there as anyone.
+  saml:
+    profiles: [saml]
+    image: boxyhq/mock-saml:1.5.0
+    environment:
+      APP_URL: http://saml.localhost:${PLOTGRES_DEV_SAML_PORT:-5557}
+      ENTITY_ID: http://saml.localhost:${PLOTGRES_DEV_SAML_PORT:-5557}/entity
+      PORT: "${PLOTGRES_DEV_SAML_PORT:-5557}"
+      HOSTNAME: 0.0.0.0 # Otherwise the health check does not reach it.
+      PRIVATE_KEY: ${SAML_PRIVATE_KEY:-}
+      PUBLIC_KEY: ${SAML_CERTIFICATE:-}
+      ALLOWED_EMAIL_DOMAINS: example.org,example.net
+    ports: ["127.0.0.1:${PLOTGRES_DEV_SAML_PORT:-5557}:${PLOTGRES_DEV_SAML_PORT:-5557}"]
+    networks: { default: { aliases: [saml.localhost] } }
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:$$PORT/api/health"]
       interval: 1s
       timeout: 5s
       retries: 60
