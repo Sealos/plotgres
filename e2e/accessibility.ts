@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import axe, { type AxeResults } from "axe-core";
+import axe, { type AxeResults, type Result } from "axe-core";
 
 import { expect } from "./fixtures.ts";
 
@@ -18,9 +18,18 @@ export async function expectAccessible(page: Page, ready: () => Promise<void>) {
     await ready();
     for (const colorScheme of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme });
+      const where = `accessibility on a ${size}, ${colorScheme}`;
+      let undecided: string[] = [];
       // Again if there is something, because a chart takes a moment to follow the size. Soft, so that one run
       // finds what is wrong on all screens of a test.
-      await expect.configure({ soft: true }).poll(() => problems(page), { message: `accessibility on a ${size}, ${colorScheme}` }).toEqual([]);
+      await expect.configure({ soft: true }).poll(async () => {
+        const { violations, incomplete } = await examine(page);
+        undecided = placesOf(incomplete.filter(({ id }) => id === "color-contrast"));
+        return placesOf(violations);
+      }, { message: where }).toEqual([]);
+      if (undecided.length > 0) {
+        console.log(`${where}, ${new URL(page.url()).pathname}: axe cannot decide these, so look at them yourself.\n  ${undecided.join("\n  ")}`);
+      }
     }
   }
   await page.emulateMedia({ colorScheme: null });
@@ -29,12 +38,11 @@ export async function expectAccessible(page: Page, ready: () => Promise<void>) {
   }
 }
 
-async function problems(page: Page): Promise<string[]> {
-  return (await violations(page)).flatMap(({ id, nodes }) =>
-    nodes.map(({ target, failureSummary = "" }) => `${id} at ${target.flat().join(" ")}: ${failureSummary}`));
-}
+/** Each place with what is wrong there, or what axe could not find out. */
+const placesOf = (results: Result[]): string[] => results.flatMap(({ id, nodes }) =>
+  nodes.map(({ target, failureSummary = "" }) => `${id} at ${target.flat().join(" ")}: ${failureSummary.replace(/\s+/g, " ")}`));
 
-async function violations(page: Page): Promise<AxeResults["violations"]> {
+async function examine(page: Page): Promise<Pick<AxeResults, "violations" | "incomplete">> {
   if (!(await page.evaluate(() => "axe" in window))) {
     await page.evaluate(axe.source);
   }
@@ -47,6 +55,7 @@ async function violations(page: Page): Promise<AxeResults["violations"]> {
       }
     }
     const { axe: checker } = window as unknown as { axe: typeof axe };
-    return (await checker.run(document, { runOnly: { type: "tag", values }, resultTypes: ["violations"] })).violations;
+    const { violations, incomplete } = await checker.run(document, { runOnly: { type: "tag", values }, resultTypes: ["violations", "incomplete"] });
+    return { violations, incomplete };
   }, tags);
 }

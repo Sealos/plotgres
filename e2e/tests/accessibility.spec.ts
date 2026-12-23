@@ -1,8 +1,10 @@
 import type { Page } from "@playwright/test";
 
 import { expectAccessible } from "../accessibility.ts";
+import { metadata } from "../environment.ts";
 import { expect, test } from "../fixtures.ts";
 import { chart, type Library, unique } from "../library.ts";
+import { connect } from "../sample.ts";
 
 // The setup is in first-run.ts, and the page for visitors in sharing.spec.ts.
 
@@ -60,13 +62,38 @@ test.describe("as an editor", () => {
 
     await page.getByRole("button", { name: "Recent queries", exact: true }).click();
     await expectAccessible(page, async () => { await expect(page.getByRole("listitem").filter({ hasText: countries.name }).first()).toBeVisible(); });
-    await page.keyboard.press("Escape");
+    await page.getByRole("searchbox", { name: "Search SQL and questions" }).fill("nobody wrote this");
+    await expectAccessible(page, async () => { await expect(page.getByRole("heading", { name: "Nothing found" })).toBeVisible(); });
+    await page.getByRole("dialog").getByRole("button", { name: "Close" }).click(); // Escape would only empty the search first.
 
     const tree = page.getByRole("tree");
     await tree.getByRole("treeitem", { name: /^orders/ }).click();
     await expect(page.getByRole("button", { name: "Preview" })).toBeVisible();
     await page.getByRole("button", { name: "Preview" }).click();
     await expectAccessible(page, async () => { await expect(page.getByRole("grid", { name: "Rows of orders" })).toBeVisible(); });
+  });
+
+  test("a preview without rows can be used by everyone", async ({ page, library }) => {
+    await using database = await connect(metadata.login);
+    const schema = unique("empty").replace(" ", "_");
+    await database.client.query(`
+      CREATE SCHEMA ${schema};
+      CREATE MATERIALIZED VIEW ${schema}.unfilled AS SELECT 1 AS n WITH NO DATA;
+      CREATE VIEW ${schema}.broken AS SELECT 1 / (n - n) AS n FROM generate_series(1, 2) n;
+      GRANT USAGE ON SCHEMA ${schema} TO reader; GRANT SELECT ON ALL TABLES IN SCHEMA ${schema} TO reader`);
+    try {
+      const connection = await library.connection({ default_access: "explore" });
+      await page.goto(`/connections/${connection.id}`);
+      for (const [view, title] of [["unfilled", "This view has no data yet"], ["broken", "The query failed"]] as const) {
+        await page.getByRole("searchbox", { name: "Search tables and columns" }).fill(`${schema}.${view}`);
+        await page.getByRole("tree").getByRole("treeitem", { name: new RegExp(`^${view}\\b`) }).click();
+        await page.getByRole("button", { name: "Preview" }).click();
+        await expectAccessible(page, async () => { await expect(page.getByRole("dialog").getByText(title)).toBeVisible(); });
+        await page.keyboard.press("Escape");
+      }
+    } finally {
+      await database.client.query(`DROP SCHEMA ${schema} CASCADE`);
+    }
   });
 
   test("the builder can be used by everyone", async ({ page, library }) => {

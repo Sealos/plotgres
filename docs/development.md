@@ -335,7 +335,7 @@ test.describe("as a viewer", () => {
 - Console errors, uncaught exceptions and violations of the content security policy fail the test. If one is part of the test, use `browserErrors.expect(/status of 401/)`.
 - `screenshot(page, name)` saves a light and a dark version in `e2e/test-results/<DOCKER_PREFIX>/screenshots`, which can be given to `scripts/publish-screenshots.sh`.
 - `mailTo` in `mail.ts` waits for an email and returns it. Everything that Plotgres sends goes to [Mailpit](https://mailpit.axllent.org), a real SMTP server that asks for TLS and a password. Only `example.com` may get email.
-- `expectAccessible(page, ready)` in `accessibility.ts` looks at a screen with [axe](https://github.com/dequelabs/axe-core), on a desktop and on a phone, in light and dark. `tests/accessibility.spec.ts` does it for the main screens: add new ones there. Repair what it finds. If something has to stay, exclude it by its rule and its place, with the reason beside it. A program finds only a part of the problems, so also try a new screen with the keyboard.
+- `expectAccessible(page, ready)` in `accessibility.ts` looks at a screen with [axe](https://github.com/dequelabs/axe-core), on a desktop and on a phone, in light and dark. `tests/accessibility.spec.ts` does it for the main screens: add new ones there. Repair what it finds. If something has to stay, exclude it by its rule and its place, with the reason beside it. Where axe cannot decide whether the contrast is enough, the output of the test names the place, and the test does not fail: look at it yourself. A program finds only a part of the problems, so also try a new screen with the keyboard.
 - After 20 failed sign-ins from one address the server refuses more for a while. A test that fails to sign in on purpose sends an `X-Forwarded-For` header with a random address, as in `session.spec.ts`.
 
 ### Sample database
@@ -393,6 +393,7 @@ Never use `now()` or `random()` there. Changing existing data can break tests th
 - Every command comes from the documents. `e2e/quick-start/run.ts` only says in which order, and what to replace where the text asks for it. If the text to replace is gone, or if an example is new and nothing follows it, the run fails.
 - It uses the image `latest`, as readers do: once with Compose, once with a PostgreSQL 18 that is there already, and once with a database that Plotgres shares on PostgreSQL 14. Each time it makes a backup, restores it, updates and removes everything.
 - What people do in the browser is done with the API. The server that is there already has no certificate of a public authority, so that part uses a private network and `sslmode=disable`, as the document allows.
+- A machine has all rights on your computer. So its Docker has only a socket and does not listen on the network, and a process of its own removes the machine however the run ends, also with Ctrl-C or with its terminal. The run checks both.
 - `quick-start.yml` runs it once a week, and by hand: `gh workflow run quick-start.yml`. No pull request waits for it. Run it yourself when you change one of the two documents.
 
 ## Known vulnerabilities
