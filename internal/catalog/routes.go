@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -26,29 +27,31 @@ type Service struct {
 	queries     *engine.Manager
 	recheck     access.Recheck
 	cache       *Cache
+	reads       *readsCache
 	values      *valuesCache
 }
 
 // New returns a Service with an empty cache.
 func New(db *pgxpool.Pool, logger *slog.Logger, connections *connections.Service, queries *engine.Manager,
 	recheck access.Recheck) *Service {
-	return &Service{db, logger, connections, queries, recheck, NewCache(), newValuesCache()}
+	return &Service{db, logger, connections, queries, recheck, NewCache(), newReadsCache(), newValuesCache()}
 }
 
 // Routes returns the endpoints of this package.
 func (s *Service) Routes() []server.Route {
 	return []server.Route{
 		{Method: http.MethodPost, Path: "/api/connections/{id}/builder/json-keys", Access: server.Editor, Handler: http.HandlerFunc(s.jsonKeys)},
-		{Method: http.MethodGet, Path: "/api/connections/{id}/schema", Access: server.Editor, Handler: s.handler((*Cache).Get)},
+		{Method: http.MethodGet, Path: "/api/connections/{id}/schema", Access: server.Editor, Handler: s.handler(false)},
 		{Method: http.MethodGet, Path: "/api/connections/{id}/materialized-view", Access: server.Editor, Handler: http.HandlerFunc(s.materializedView)},
 		{Method: http.MethodPost, Path: "/api/connections/{id}/column-values", Access: server.Editor, Handler: http.HandlerFunc(s.columnValues)},
-		{Method: http.MethodPost, Path: "/api/connections/{id}/schema/refresh", Access: server.Editor, Handler: s.handler(s.refresh)},
+		{Method: http.MethodPost, Path: "/api/connections/{id}/schema/refresh", Access: server.Editor, Handler: s.handler(true)},
 	}
 }
 
-func (s *Service) handler(read func(*Cache, context.Context, string, LoadFunc) (*Catalog, error)) http.Handler {
+// handler answers with a catalog. With anew, it is not from memory.
+func (s *Service) handler(anew bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		catalog, err := s.read(r, read)
+		catalog, err := s.read(r, anew)
 		if err != nil {
 			server.WriteFailure(w, r, s.logger, err)
 			return
@@ -57,23 +60,23 @@ func (s *Service) handler(read func(*Cache, context.Context, string, LoadFunc) (
 	})
 }
 
-func (s *Service) read(r *http.Request, read func(*Cache, context.Context, string, LoadFunc) (*Catalog, error)) (*Catalog, error) {
+func (s *Service) read(r *http.Request, anew bool) (*Catalog, error) {
 	id, err := access.PathID(r, "id")
 	if err != nil {
 		return nil, err
 	}
-	return s.readFor(r, id, read)
+	return s.readFor(r, id, anew)
 }
 
 // Get returns what the role of a connection can read, for the user who sent the request. It checks
 // their access.
 func (s *Service) Get(r *http.Request, connectionID string) (*Catalog, error) {
-	return s.readFor(r, connectionID, (*Cache).Get)
+	return s.readFor(r, connectionID, false)
 }
 
-func (s *Service) readFor(r *http.Request, id string, read func(*Cache, context.Context, string, LoadFunc) (*Catalog, error)) (catalog *Catalog, err error) {
+func (s *Service) readFor(r *http.Request, id string, anew bool) (catalog *Catalog, err error) {
 	err = s.recheck.Read(r, s.db, access.Need{ConnectionID: id, Level: access.Explore}, func(r *http.Request, _ access.Level) (err error) {
-		catalog, err = s.load(r, id, read)
+		catalog, err = s.load(r, id, anew)
 		if err == nil && server.CurrentUser(r.Context()).Role != server.RoleAdministrator {
 			catalog = catalog.ForEveryone()
 		}
@@ -85,27 +88,29 @@ func (s *Service) readFor(r *http.Request, id string, read func(*Cache, context.
 // Load returns what the role of a connection can read, from memory if it is known. The
 // caller checks the access of the user.
 func (s *Service) Load(r *http.Request, connectionID string) (*Catalog, error) {
-	return s.load(r, connectionID, (*Cache).Get)
+	return s.load(r, connectionID, false)
 }
 
 // Renew is Load, but reads it from the database again.
 func (s *Service) Renew(r *http.Request, connectionID string) (*Catalog, error) {
-	return s.load(r, connectionID, s.refresh)
+	return s.load(r, connectionID, true)
 }
 
-// refresh also forgets the values of columns, which the role may not have been allowed to read before.
-func (s *Service) refresh(cache *Cache, ctx context.Context, key string, load LoadFunc) (*Catalog, error) {
-	s.values.forget(key)
-	return cache.Refresh(ctx, key, load)
-}
-
-func (s *Service) load(r *http.Request, id string, read func(*Cache, context.Context, string, LoadFunc) (*Catalog, error)) (*Catalog, error) {
+func (s *Service) load(r *http.Request, id string, anew bool) (*Catalog, error) {
 	ctx := r.Context()
 	connection, err := s.connections.Load(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	catalog, err := read(s.cache, ctx, cacheKey(connection), func(ctx context.Context) (catalog *Catalog, err error) {
+	read := s.cache.Get
+	if anew {
+		// What queries read can be different then too, also those of another connection to the same database.
+		s.reads.forget(databaseOf(connection))
+		// So can the values of columns, which the role may not have been allowed to read before.
+		s.values.forget(cacheKey(connection))
+		read = s.cache.Refresh
+	}
+	catalog, err := read(ctx, cacheKey(connection), func(ctx context.Context) (catalog *Catalog, err error) {
 		err = s.queries.Borrow(ctx, server.CurrentUser(ctx).Principal(), connection, func(ctx context.Context, pg *pgconn.PgConn) (err error) {
 			catalog, err = Load(ctx, pg)
 			return err
@@ -321,6 +326,12 @@ func cacheKey(c engine.Connection) string {
 	t := c.Target
 	return fmt.Sprintf("%s %q %d %q %q %q %q %t %t", c.ID, t.Host, t.Port, t.Database, t.Username, t.TLSMode, t.CACertificate,
 		c.ExposeUserIdentity, c.AllowServerPrograms)
+}
+
+// databaseOf names the database of a connection. Several can lead to the same one, for example with another role. The SQL
+// of sharing.linkedOn compares them in the same way.
+func databaseOf(c engine.Connection) string {
+	return fmt.Sprintf("%q %d %q", strings.ToLower(c.Target.Host), c.Target.Port, c.Target.Database)
 }
 
 // explain turns the failure of a data server into an answer.

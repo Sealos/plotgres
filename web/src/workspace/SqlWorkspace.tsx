@@ -42,7 +42,7 @@ export interface SqlWorkspaceProps {
   startWriting?: boolean;
   sql: string;
   onSqlChange: (sql: string) => void;
-  schema: Pick<SchemaBrowserProps, "connectionId" | "catalog" | "loading" | "error" | "onRefresh" | "onPreview">;
+  schema: Pick<SchemaBrowserProps, "connectionId" | "catalog" | "loading" | "error" | "onRefresh" | "onPreview" | "publicTables">;
   /** See SqlEditor. */
   loadValues?: LoadValues | undefined;
   /** All that were ever declared. Pass them through declarationsFor to save those in use. */

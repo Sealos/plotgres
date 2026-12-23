@@ -1,3 +1,4 @@
+import { announceChange } from "./changes";
 import { ApiError, errorFromResponse, isAborted } from "./errors";
 import { readLines } from "./ndjson";
 
@@ -65,6 +66,9 @@ export function createApiClient({ userId, onSignedOut, onOtherUser }: ApiClientO
       if (isAborted(cause, signal)) {
         throw cause;
       }
+      if (method !== "GET") {
+        announceChange(path); // The server can have done it.
+      }
       throw new ApiError("unreachable", "Plotgres does not answer. Check your network and try again.", { cause });
     }
     if (!response.ok) {
@@ -75,6 +79,9 @@ export function createApiClient({ userId, onSignedOut, onOtherUser }: ApiClientO
         onOtherUser?.();
       }
       throw error;
+    }
+    if (method !== "GET") {
+      announceChange(path);
     }
     return response;
   }
