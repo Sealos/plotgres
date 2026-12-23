@@ -217,9 +217,25 @@ Add the next numbered file to `internal/store/migrations`, for example `0003_cre
 
 - Each file runs in its own transaction, so it must not contain `BEGIN`, `COMMIT` or statements that cannot run in a transaction, such as `CREATE INDEX CONCURRENTLY`.
 - A migration has no time limit, except that it fails after waiting 60 seconds for a table lock.
-- Name the schema explicitly: `plotgres.users`.
+- Name the schema explicitly: `plotgres.users`. See [the name of the schema](#the-name-of-the-schema).
 - Never edit or renumber a migration that has been released. Its checksum is recorded, and the server refuses to start if it changed. Add a new one instead.
 - There are no down migrations. While developing, `make clean` gives you an empty database.
+
+## The name of the schema
+
+People can [choose the name](configuration.md#the-schema) of the schema of Plotgres, but our SQL never sees it. Write `plotgres.` before every table, in queries and migrations. If the name is another one, `internal/store/schema` puts it there on the way to the server. [ADR 19](adr/0019-name-of-the-schema.md) has the reasons.
+
+- It replaces `plotgres.`, `"plotgres".` and `SCHEMA plotgres`, written exactly so. The rest of a statement stays as it is, and so do strings, comments and values.
+- In a string, it replaces `plotgres` only at the start of an argument written directly in `to_regclass('plotgres…')`, `to_regnamespace('plotgres…')` or `hashtextextended('plotgres …')`. Do not write `'plotgres.users'::regclass`.
+- **Take advisory locks with a text that starts with `plotgres `**: `pg_advisory_xact_lock(hashtextextended('plotgres schedules of ' || $1, 0))`. So two installations in one database do not wait for each other. A number alone would be the same for both.
+- Do not write strings with backslashes, `E'it\'s'`: it would take the wrong part for a string.
+- It works only on connections of `store.Open`. A test that connects itself uses `testdb.Connect`. Give `testdb.Schema()` to both: the tests can then run with another name, as CI does for `cmd/plotgres` and `internal/store`:
+
+  ```sh
+  make test-integration PLOTGRES_TEST_DATABASE_SCHEMA='My "BI" data'
+  ```
+
+- Data servers are different: there, `schema.Installations` finds every Plotgres by its tables `schema_migrations` and `instance_settings`. If a migration changes the columns that it looks for, versions before and after it must still recognise each other.
 
 ## Tests
 

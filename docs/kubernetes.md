@@ -32,7 +32,7 @@ If you manage your cluster with Terraform, there is a [module](terraform.md) tha
 
 4. Follow the notes that Helm prints: read the setup token from the log, forward port 8080 to the Service, and create the administrator at http://localhost:8080. [Getting started](getting-started.md) goes on from there. Its example database is only for the installation with Compose.
 
-The database user must be able to create a schema in the database. Do not use the same user for the databases you analyse, see [ADR 4](adr/0004-metadata-storage.md).
+The database user must be able to create a schema in the database, or to create tables in one that [you made for it](configuration.md#the-schema). Do not use the same user for the databases you analyse, see [ADR 4](adr/0004-metadata-storage.md).
 
 ## Production example
 
@@ -112,6 +112,7 @@ Each setting of Plotgres has a value. Those you leave empty are not passed on, s
 | Value | Variable | Default | Meaning |
 |---|---|---|---|
 | `database.url`, `database.existingSecret` or `database.host` and the fields after it | `DATABASE_URL` | required | Database of Plotgres itself |
+| `database.schema` | `PLOTGRES_DATABASE_SCHEMA` | `plotgres` | [Schema for the tables of Plotgres](configuration.md#the-schema), with any of the ways above to give the address |
 | `encryptionKey.value` or `encryptionKey.existingSecret` | `PLOTGRES_ENCRYPTION_KEY` | required | 32 bytes in base64 |
 | `encryptionKey.file` | `PLOTGRES_ENCRYPTION_KEY_FILE` | none | Path of a file with the key, in place of the two above |
 | `previousEncryptionKeys.values` or `previousEncryptionKeys.existingSecret` | `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS` | none | Keys that can still decrypt. In a Secret, separate them with commas |

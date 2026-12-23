@@ -9,6 +9,7 @@ Two settings are required: the address of its database and the encryption key. I
 | Variable | Default | Meaning |
 |---|---|---|
 | `DATABASE_URL` | required | Database where Plotgres keeps its own data. PostgreSQL 14 or later |
+| `PLOTGRES_DATABASE_SCHEMA` | `plotgres` | [Schema](#the-schema) of that database for the tables of Plotgres |
 | `PLOTGRES_ENCRYPTION_KEY` | required, or the file | 32 bytes in base64. Create it with `openssl rand -base64 32` |
 | `PLOTGRES_ENCRYPTION_KEY_FILE` | none | Path of a file that contains the key. Set this or the variable above, not both |
 | `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS` | none | Comma-separated keys that can still decrypt, after you [replaced the encryption key](security.md#the-encryption-key) |
@@ -154,6 +155,35 @@ Without `sslmode`, Plotgres tries encryption first and continues without it if t
 The image contains the public certificate authorities. If your server uses a private one, add its certificate as a volume, as for [a setting that ends in `_FILE`](#add-or-change-a-setting), and add its path: `&sslrootcert=/run/ca.pem`.
 
 This database is for Plotgres itself. You connect the databases that you want to explore in Plotgres itself, with another role: see [a read-only role](security.md#a-read-only-role-for-your-data).
+
+## The schema
+
+Plotgres keeps its tables in a schema of its own, called `plotgres`. Most people never need another name. Set `PLOTGRES_DATABASE_SCHEMA` if your server has rules for names, or if two installations share one database. Each then needs its own name, and nothing else has to be done.
+
+- Write the name as it is, without quotes around it for PostgreSQL. Capital letters and spaces count: `Reports` is not `reports`.
+- It can have up to 63 bytes. `public`, `information_schema` and names that start with `pg_` are refused, and also an empty value, a space at the start or the end, control characters and `$$`.
+- Do not use a schema that has tables of another program. Plotgres refuses connections whose role can read anything in its schema.
+
+Plotgres creates the schema if its role may. Otherwise create it as an administrator, here for the role `plotgres`. It needs no other right in the database:
+
+```sql
+CREATE SCHEMA reports;
+GRANT USAGE, CREATE ON SCHEMA reports TO plotgres;
+```
+
+If this role should also [restore backups](installation.md#restore-a-backup), make it the owner instead: `CREATE SCHEMA reports AUTHORIZATION plotgres`.
+
+### Rename the schema
+
+If you only change the setting, Plotgres makes a new schema and starts empty. It then warns in the log that the database has the data of another Plotgres, at each start until the first user exists. Nothing is lost: set the old name again.
+
+To keep your data, [make a backup](installation.md#back-up) and stop Plotgres, every instance of it. Rename the schema, as its owner with the right to create schemas in the database, or as a superuser. A name with capital letters, spaces or other special characters needs double quotes here:
+
+```sql
+ALTER SCHEMA plotgres RENAME TO reports;
+```
+
+Then change the setting, and start Plotgres again. If PostgreSQL says that the new schema already exists, Plotgres has made it when it started with the new setting. If nobody has used it, delete it first with `DROP SCHEMA reports CASCADE`. **This deletes everything in it**, so check twice that it is not the one with your data.
 
 ## The encryption key
 

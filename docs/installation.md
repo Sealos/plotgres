@@ -77,7 +77,7 @@ CREATE ROLE plotgres LOGIN PASSWORD 'change-me';
 CREATE DATABASE plotgres OWNER plotgres;
 ```
 
-It can also share a database with another application. Plotgres then keeps its tables in a schema of their own, called `plotgres`. Connect to that database and create the schema, instead of a new database:
+It can also share a database with another application. Plotgres then keeps its tables in a schema of their own, called `plotgres` unless you [choose another name](configuration.md#the-schema). Connect to that database and create the schema, instead of a new database:
 
 ```sql
 CREATE ROLE plotgres LOGIN PASSWORD 'change-me';
@@ -138,7 +138,7 @@ Open <http://localhost:8080> and enter the token, your name, your email and a pa
 
 ## Back up
 
-Everything that Plotgres stores is in one schema of its database, called `plotgres`. Only the encryption key is somewhere else. Keep a copy of the key too, but [in another place than the backups](security.md#the-encryption-key).
+Everything that Plotgres stores is in one schema of its database, called `plotgres`. If you set [another name](configuration.md#the-schema), write it instead of `plotgres` after `--schema` and `ALTER SCHEMA` in everything that follows. A name with capital letters, spaces or other special characters also needs double quotes, inside the single ones: `--schema '"My reports"'`. Only the encryption key is somewhere else. Keep a copy of the key too, but [in another place than the backups](security.md#the-encryption-key).
 
 A backup contains the hashes of passwords, so nobody else may read it. Copy it to another machine. You can make one while Plotgres is in use.
 
@@ -233,6 +233,8 @@ docker pull ghcr.io/sealos/plotgres:latest && docker rm --force plotgres
 
 This brings back the state of the backup: questions and dashboards, and users, passwords and sessions too. Someone whom you deactivated since then is active again.
 
+A backup goes back into the schema that it came from. To restore it under another name, restore it first, then [rename the schema](configuration.md#rename-the-schema).
+
 The present data is not deleted. Its schema gets the name `plotgres_before_restore`. If the restore fails, nothing in the database changes.
 
 On a new machine, first [install Plotgres](#with-a-new-postgresql) with the encryption key from the old one, and start it once.
@@ -323,7 +325,7 @@ DROP DATABASE plotgres;
 DROP ROLE plotgres;
 ```
 
-If it shares a database, **do not drop the database**. Connect to it, and replace `shop` with its name:
+If it shares a database, **do not drop the database**. Connect to it, and replace `shop` with its name, and `plotgres` after `DROP SCHEMA` with the name of the schema if you chose another:
 
 ```sql
 DROP SCHEMA IF EXISTS plotgres_before_restore CASCADE;
