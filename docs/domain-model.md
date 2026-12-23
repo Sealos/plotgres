@@ -10,7 +10,7 @@ This document defines Plotgres vocabulary, metadata schema and permission rules.
 | **Password link** | A secret URL with which a user chooses a password. It works once and expires. An administrator hands it over, or Plotgres sends it. |
 | **Provider** | A service outside of Plotgres that confirms who someone is, such as Google. |
 | **Identity** | What a provider calls a user: its issuer and a subject. With it, the user signs in without a password. |
-| **Group** | A group at a provider. Administrators, or the settings of the server, say what it gives: a role, and access levels on connections. |
+| **Group** | People who get the same. One that is **made in Plotgres** has the people that administrators put into it, and gives access levels on connections. One **at a provider** has the people that the provider names, and administrators, or the settings of the server, say what it gives: a role, and access levels. |
 | **Delivery** | A message to a person or to a channel of Slack, which is sent in the background. It has an **owner**: the person who gets it, or whose work it reports. |
 | **Connection** | A PostgreSQL database Plotgres can query, with its credentials and limits. |
 | **Access level** | What a user may do with a connection: `none`, `view`, `explore` or `sql`. Each level includes the previous ones. |
@@ -54,6 +54,7 @@ erDiagram
     GROUP }o--o{ CONNECTION : "gives access to"
     USER ||--o{ PASSWORD_RESET_LINK : "asks for"
     USER ||--o{ DELIVERY : "is told by"
+    USER }o--o{ GROUP : "is in"
     USER ||--o{ GRANT : receives
     CONNECTION ||--o{ GRANT : restricts
     CONNECTION ||--o{ QUESTION : answers
@@ -94,6 +95,9 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `user_identities` | user_id, issuer, subject (unique together), domain, last_used_at, groups_read_at, group_count, groups_problem, groups_ended_by_password. One for each user and issuer |
 | `group_mappings` | provider, group_name (unique together), role (or null), role_from_environment |
 | `group_mapping_access` | mapping_id, connection_id, access (never `none`) |
+| `people_groups` | name (unique, case-insensitive). The groups that were made in Plotgres |
+| `people_group_members` | group_id, user_id |
+| `people_group_access` | group_id, connection_id, access (never `none`) |
 | `role_holds` | user_id, issuer, subject, mapping_id. Groups that gave a role and ended without the provider saying that the person left them. A lower role from there goes on |
 | `identity_groups` | identity_id, mapping_id. Which mapped groups a person was in when the provider last said so. A sign-in that does not confirm them ends them. Others are not stored |
 | `saml_answers` | id of a request to a provider with SAML, used_at. Kept for a day, so that no answer works twice |
@@ -179,7 +183,7 @@ Rules that the schema alone does not express:
 
 ## Permissions
 
-The effective access level of a user on a connection is the grant if there is one, otherwise the connection's default. If a group of theirs gives more, it is that. Then it is capped by role:
+The effective access level of a user on a connection is the grant if there is one, otherwise the connection's default. If a group of theirs gives more, of either kind, it is that. Then it is capped by role. See [ADR 33](adr/0033-groups-of-people.md):
 
 | Role | Highest access level | Manages instance |
 |---|---|---|
@@ -239,7 +243,7 @@ Further rules:
 - A visitor has the role `viewer`, whoever made the link, and is never an administrator. A public link runs with its creator's current access, but never with more than `view`. If the creator loses access to a connection, its cards are left out. A link that has no question left to show does not work.
 - A request through a public link can set only the dashboard's filters. Every other parameter keeps its default.
 - An access token has the access that its person has at that moment, or its own if it is a service token, and only for what its scopes name. An administrator has the role of an editor with a token, and the level `sql` on every connection. A token sees what is private only to its own person.
-- The token of a person who has no password, cannot use it, or had something from a group after the last sign-in (`users.groups_confirmed_at`) works only for `api_token_sign_in_days` after `users.last_sign_in_at`. With something from a group, it also works only for `group_session_hours` after that time. It pauses then, and works again after the next sign-in. This is computed and stored nowhere.
+- The token of a person who has no password, cannot use it, or had something from a group at a provider after the last sign-in (`users.groups_confirmed_at`) works only for `api_token_sign_in_days` after `users.last_sign_in_at`. With something from a group, it also works only for `group_session_hours` after that time. It pauses then, and works again after the next sign-in. This is computed and stored nowhere.
 - The default level of a connection and groups do not apply to service tokens.
 - Changing what a shared dashboard shows requires access to the data involved, so nobody can use another person's link to publish data they cannot see. The editor shows when a dashboard is public, and each change to a public dashboard is an audit event. Content added by someone who later loses access stays until it is removed or the link's creator loses access.
 - Cards on a connection that exposes the user's identity are never shown through a public link, because there is no user whose rows they could show. Neither are those of a connection that forbids it.

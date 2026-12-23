@@ -388,6 +388,31 @@ var lateRequests = map[string]lateRequest{
 	"DELETE /api/groups/{id}": {change: withGroups, make: func(l *lateScene, _ *person) request {
 		return request{l.inGroup(l.connection, l.person("Bo", server.RoleEditor), access.View), nil}
 	}},
+	"POST /api/people-groups": {make: func(*lateScene, *person) request {
+		return request{"/api/people-groups", object{"name": rand.Text()}}
+	}},
+	"PATCH /api/people-groups/{id}": {make: func(l *lateScene, _ *person) request {
+		return request{l.inPeopleGroup(l.connection, l.person("Bo", server.RoleEditor), access.View), object{"name": rand.Text()}}
+	}},
+	"DELETE /api/people-groups/{id}": {make: func(l *lateScene, _ *person) request {
+		return request{l.inPeopleGroup(l.connection, l.person("Bo", server.RoleEditor), access.View), nil}
+	}},
+	"POST /api/people-groups/{id}/members": {make: func(l *lateScene, _ *person) request {
+		group := l.inPeopleGroup(l.connection, l.person("Bo", server.RoleEditor), access.View)
+		return request{group + "/members", object{"user_ids": []string{l.other.id}}}
+	}},
+	"DELETE /api/people-groups/{id}/members/{user_id}": {make: func(l *lateScene, _ *person) request {
+		member := l.person("Bo", server.RoleEditor)
+		return request{l.inPeopleGroup(l.connection, member, access.View) + "/members/" + member.id, nil}
+	}},
+	"PUT /api/people-groups/{id}/connections/{connection_id}": {make: func(l *lateScene, _ *person) request {
+		group := l.inPeopleGroup(l.connection, l.person("Bo", server.RoleEditor), access.View)
+		return request{group + "/connections/" + l.connection, object{"access": "sql"}}
+	}},
+	"DELETE /api/people-groups/{id}/connections/{connection_id}": {make: func(l *lateScene, _ *person) request {
+		group := l.inPeopleGroup(l.connection, l.person("Bo", server.RoleEditor), access.View)
+		return request{group + "/connections/" + l.connection, nil}
+	}},
 	"PUT /api/group-settings": {change: withGroups, make: func(l *lateScene, _ *person) request {
 		l.exec("UPDATE plotgres.instance_settings SET group_session_hours = NULL")
 		return request{"/api/group-settings", object{"session_hours": 700}}
@@ -467,8 +492,9 @@ var lateRequests = map[string]lateRequest{
 type loss struct {
 	name, sql string
 	statuses  []int
-	// throughGroup is whether the access comes from a group in place of a grant.
-	throughGroup bool
+	// throughGroup is whether the access comes from a group at a provider in place of a grant, and
+	// throughPeopleGroup the same for one that was made in Plotgres.
+	throughGroup, throughPeopleGroup bool
 }
 
 // losesToken is what ends a token, in the place of a session.
@@ -511,7 +537,8 @@ func (request lateRequest) losses(p policy, isForTokens bool) []loss {
 		all = append(all, loss{name: "lower role", sql: demote, statuses: []int{refused}})
 	}
 	if level != "" {
-		all = append(all, loss{name: "no access", sql: noGrant, statuses: []int{hidden}}, loss{name: "no group", sql: leaveGroups, statuses: []int{hidden}, throughGroup: true})
+		all = append(all, loss{name: "no access", sql: noGrant, statuses: []int{hidden}}, loss{name: "no group", sql: leaveGroups, statuses: []int{hidden}, throughGroup: true},
+			loss{name: "taken out of the group", sql: leavePeopleGroups, statuses: []int{hidden}, throughPeopleGroup: true})
 	}
 	if level != "" && level != access.View {
 		all = append(all, loss{name: "lower level", sql: lowGrant, statuses: []int{refused}})
@@ -593,13 +620,16 @@ func newLateScene(t *testing.T, change func(*config.Config)) *lateScene {
 func (l *lateScene) messages() int { return len(l.mail.Messages()) + len(l.slack.Requests()) }
 
 // sender returns someone who may send a request.
-func (l *lateScene) sender(late lateRequest, p policy, isForTokens, throughGroup bool) *person {
+func (l *lateScene) sender(late lateRequest, p policy, isForTokens bool, end loss) *person {
 	l.t.Helper()
-	if isForTokens || throughGroup {
+	if isForTokens || end.throughGroup || end.throughPeopleGroup {
 		who := l.person("Person", server.RoleEditor)
-		if throughGroup {
+		switch {
+		case end.throughGroup:
 			l.inGroup(l.connection, who, access.SQL)
-		} else {
+		case end.throughPeopleGroup:
+			l.inPeopleGroup(l.connection, who, access.SQL)
+		default:
 			l.grant(l.connection, who, access.SQL)
 		}
 		if !isForTokens {
@@ -639,7 +669,7 @@ func (l *lateScene) try(name string) {
 		}
 	}
 	for i, end := range late.losses(p, isForTokens) {
-		who := l.sender(late, p, isForTokens, end.throughGroup)
+		who := l.sender(late, p, isForTokens, end)
 		r := late.make(l, who)
 		if r.body != nil {
 			// The body arrives after the end.
@@ -656,7 +686,7 @@ func (l *lateScene) try(name string) {
 			if i > 0 {
 				continue
 			}
-			who = l.sender(late, p, isForTokens, end.throughGroup)
+			who = l.sender(late, p, isForTokens, end)
 			r = late.make(l, who)
 		}
 		// The end is not visible yet when the request arrives, so the request has to wait for it.
@@ -664,7 +694,7 @@ func (l *lateScene) try(name string) {
 		check("in a transaction", end, got, before)
 	}
 	// Otherwise the refusals say nothing.
-	who := l.sender(late, p, isForTokens, false)
+	who := l.sender(late, p, isForTokens, loss{})
 	r := late.make(l, who)
 	if got := who.send(method, r.path, r.body); got.status >= 300 || strings.Contains(got.body, `"error":{`) || strings.Contains(got.body, `"isError":true`) {
 		l.t.Errorf("%s: nobody lost anything, and it answers %d: %s", name, got.status, got.body)

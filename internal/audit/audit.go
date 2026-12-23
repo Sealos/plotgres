@@ -60,6 +60,14 @@ const (
 	GroupAccountEnded    Action = "group_account_ended"
 	GroupAccountReturned Action = "group_account_returned"
 
+	// These are about groups that administrators make in Plotgres. The last two are about a person.
+	PeopleGroupCreated       Action = "people_group_created"
+	PeopleGroupRenamed       Action = "people_group_renamed"
+	PeopleGroupDeleted       Action = "people_group_deleted"
+	PeopleGroupAccessChanged Action = "people_group_access_changed"
+	PeopleGroupMemberAdded   Action = "people_group_member_added"
+	PeopleGroupMemberRemoved Action = "people_group_member_removed"
+
 	ScheduleCreated    Action = "schedule_created"
 	ScheduleChanged    Action = "schedule_changed"
 	ScheduleDeleted    Action = "schedule_deleted"
@@ -129,7 +137,8 @@ var kinds = map[string][]Action{
 	"user": {SetupCompleted, UserCreated, UserChanged, PasswordChanged, PasswordSet, PasswordLinkCreated, PasswordEmailAsked, InvitationAsked, PasswordForgotten, PasswordReset, PasswordChosen,
 		AccountStarted, IdentityAdded, IdentityRemoved, GroupRoleChanged, GroupRoleKept, GroupAccountEnded, GroupAccountReturned},
 	"access": {AccessGranted, AccessRemoved, GroupMappingCreated, GroupMappingChanged, GroupMappingDeleted, GroupSettingsChanged, GroupJoined, GroupLeft,
-		GroupRoleChanged, GroupRoleKept, GroupAccountEnded, GroupAccountReturned},
+		GroupRoleChanged, GroupRoleKept, GroupAccountEnded, GroupAccountReturned,
+		PeopleGroupCreated, PeopleGroupRenamed, PeopleGroupDeleted, PeopleGroupAccessChanged, PeopleGroupMemberAdded, PeopleGroupMemberRemoved},
 	"schedule":   {ScheduleCreated, ScheduleChanged, ScheduleDeleted, ScheduleReassigned, SchedulePaused, ScheduleResumed},
 	"alert":      {AlertCreated, AlertChanged, AlertDeleted, AlertMuted, AlertUnmuted, AlertPaused, AlertResumed},
 	"report":     {ReportCreated, ReportChanged, ReportDeleted, ReportPaused, ReportResumed, ReportTested},
@@ -166,7 +175,7 @@ func Question(id, name string) *Target { return &Target{"question", Named{id, na
 // Dashboard is a target.
 func Dashboard(id, name string) *Target { return &Target{"dashboard", Named{id, name}} }
 
-// Group is a target: a group at a sign-in provider that gives something.
+// Group is a target: a group at a sign-in provider that gives something, or one that was made in Plotgres.
 func Group(id, name string) *Target { return &Target{"group", Named{id, name}} }
 
 // Folder is a target.

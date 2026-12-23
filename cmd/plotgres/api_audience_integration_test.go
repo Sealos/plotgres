@@ -92,4 +92,8 @@ func TestWhoDoesNotSeeADashboard(t *testing.T) {
 	if got, want := fmt.Sprint(describe(a.admin)), "[Open 1 1 [Viewer] Secret 1 1 [Editor]]"; got != want {
 		t.Errorf("with a group: %s, want %s", got, want)
 	}
+	a.inPeopleGroup(secret, editor, access.View)
+	if got, want := fmt.Sprint(describe(a.admin)), "[Open 1 1 [Viewer]]"; got != want {
+		t.Errorf("with a group that was made here: %s, want %s", got, want)
+	}
 }

@@ -77,7 +77,7 @@ const outdatedAfter = 10_000;
 const repeatedAfter = 300;
 
 /** What can make a table public, or end that. */
-const changing = /^\/api\/(?:questions|dashboards|library|share-links|sharing|connections|schedules|users|groups|group-settings)(?:\/|$)/;
+const changing = /^\/api\/(?:questions|dashboards|library|share-links|sharing|connections|schedules|users|groups|people-groups|group-settings)(?:\/|$)/;
 /** What only reads, although it is no GET. */
 const reading = /\/(?:run|export|choices|preview|json-keys|refresh|test|check|sql|cancel)$/;
 
