@@ -1,11 +1,17 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
+import { cx } from "./cx";
+import { Kbd } from "./Kbd";
 import styles from "./Tooltip.module.css";
 
 const delay = 400;
 
 interface TooltipProps {
   text: string;
+  /** The keys that do the same. */
+  keys?: string | undefined;
+  /** Where it opens, if there is room. */
+  side?: "bottom" | "right";
   /** The text is already the name of the control, so it is not announced again. */
   repeatsLabel?: boolean;
   /** Renders the control. Spread the props on it. */
@@ -13,7 +19,7 @@ interface TooltipProps {
 }
 
 /** A short explanation, shown on hover and on keyboard focus. Escape hides it. */
-export function Tooltip({ text, repeatsLabel = false, children }: TooltipProps) {
+export function Tooltip({ text, keys, side = "bottom", repeatsLabel = false, children }: TooltipProps) {
   const id = useId();
   const popover = useRef<HTMLSpanElement>(null);
   const timer = useRef<number>(undefined);
@@ -83,10 +89,11 @@ export function Tooltip({ text, repeatsLabel = false, children }: TooltipProps) 
         role="tooltip"
         popover="manual"
         aria-hidden={repeatsLabel || undefined}
-        className={styles.tooltip}
+        className={cx(styles.tooltip, side === "right" && styles.right)}
         style={{ positionAnchor: `--tooltip-${id}` }}
       >
         {text}
+        {keys !== undefined && <Kbd keys={keys} />}
       </span>
     </span>
   );

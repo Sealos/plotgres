@@ -2,9 +2,10 @@ import { useState } from "react";
 
 import { toFormErrors } from "../api/failures";
 import { useLatest } from "../app/late";
+import { visualizationNames } from "../app/library";
 import { Button, Dialog, Form, type FormErrors, FormFields, requireFields, Select, TextArea, TextField, textOf } from "../ui";
 import type { Draft } from "./draft";
-import { type NamedChartSpec, visualizationNames } from "./visualization";
+import type { NamedChartSpec } from "./visualization";
 
 interface QuestionDialogProps<D extends Draft> {
   open: boolean;

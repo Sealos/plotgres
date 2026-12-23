@@ -38,7 +38,8 @@ it("shows the active cell only once the table has the focus", () => {
   // Still the one that Tab leads to.
   const first = container.querySelector<HTMLElement>('[role="gridcell"][tabindex="0"]');
   expect([selected(), marked()]).toEqual([0, 0]);
-  expect(screen.getByRole("button", { name: "Copy" }).hasAttribute("disabled")).toBe(true);
+  // Nothing is chosen that it could copy.
+  expect(screen.queryByRole("button", { name: "Copy" })).toBeNull();
   act(() => { first?.focus(); });
   expect([selected(), marked()]).toEqual([1, 1]);
   // It is what Copy and Open cell are about, so it stays when they get the focus.
@@ -64,11 +65,11 @@ describe("virtualisation", () => {
     press("End", { ctrlKey: true });
     expect(place()).toEqual([50_000, 8]);
     // Focused is not enough: the active cell is in the page even if it is out of view.
-    const rowTop = 46 + 49_999 * 30;
+    const rowTop = 30 + 49_999 * 28;
     await waitFor(() => {
-      expect(grid.scrollTop).toBeGreaterThanOrEqual(rowTop + 30 - 600);
+      expect(grid.scrollTop).toBeGreaterThanOrEqual(rowTop + 28 - 600);
     });
-    expect(grid.scrollTop).toBeLessThanOrEqual(rowTop - 46);
+    expect(grid.scrollTop).toBeLessThanOrEqual(rowTop - 30);
     expect(grid.scrollLeft).toBeGreaterThan(0);
     grid.scrollTo({ top: 0, left: 0 });
     await waitFor(() => {
@@ -148,7 +149,7 @@ it("shows values as text, and tells NULL, an empty text and the text NULL apart"
   const cells = within(grid).getAllByRole("gridcell");
   expect(cells.map((cell) => cell.textContent)).toEqual([
     // Screen readers hear "no value", and "NULL" only for the text.
-    "NULLno value", "0.10", "''empty text", "123456789012345678901234567890.120", "NULL", "NULLno value", "<b>bold</b>", "NaN",
+    "NULLno value", "0.10", "''empty text", "123,456,789,012,345,678,901,234,567,890.120", "NULL", "NULLno value", "<b>bold</b>", "NaN",
   ]);
   expect(cells[0]?.innerHTML).not.toBe(cells[4]?.innerHTML);
   expect(grid.querySelector("b")).toBeNull();
@@ -294,7 +295,26 @@ it("shows spaces, which can explain why a filter finds nothing", () => {
   ]);
 });
 
+it("counts the column with the numbers of the rows only where there is one", () => {
+  const numbers = () => {
+    const grid = screen.getByRole("grid");
+    const first = [grid.querySelector('[role="columnheader"][data-column="0"]'), grid.querySelector('[role="gridcell"]')];
+    return [grid.getAttribute("aria-colcount"), ...first.map((cell) => cell?.getAttribute("aria-colindex"))];
+  };
+  const result = wide(2, 3);
+  const { rerender } = render(<ResultsTable result={result} label="Orders" />);
+  expect(numbers()).toEqual(["4", "2", "2"]);
+  rerender(<ResultsTable result={result} label="Orders" bare />);
+  expect(numbers()).toEqual(["3", "1", "1"]);
+});
+
 it("says that a query returned nothing", () => {
   render(<ResultsTable result={orders(0)} label="Orders" />);
   expect(screen.getByText("The query ran and returned no rows.")).toBeDefined();
+});
+
+it("groups the digits of amounts, but not those of names", () => {
+  const names = ["orders", "customer_id", "year", "zip", "price"];
+  const { grid } = show(resultFromColumns(names.map((name) => ({ name, type: "numeric" })), names.map(() => ["1234567.50"])));
+  expect(within(grid).getAllByRole("gridcell").map((cell) => cell.textContent)).toEqual(["1,234,567.50", "1234567.50", "1234567.50", "1234567.50", "1,234,567.50"]);
 });

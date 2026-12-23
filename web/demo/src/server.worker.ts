@@ -71,7 +71,7 @@ function send(method: string, path: string, headers: Headers, body: Uint8Array<A
   );
 }
 
-/** Not a query, of which only the history is stored. */
+/** Not a query: its history, and its result if it has a schedule, can be stored a little later. */
 const changesSomething = (method: string, path: string) => method !== "GET" && !/\/(?:run|export|compile|choices|json-keys)$/.test(path);
 
 /** A request of the demo itself. */

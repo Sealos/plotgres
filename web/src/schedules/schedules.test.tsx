@@ -70,6 +70,9 @@ describe("a scheduled question", () => {
     });
     expect(await within(await strip()).findByText("From 07:00 today")).toBeDefined();
     expect(screen.queryByText("Rows of an earlier query")).toBeNull();
+    // Also beside the rows, where the time of a run would mislead.
+    const rowsOnScreen = within(screen.getByRole("region", { name: "Result" })).getAllByRole("status").map(({ textContent }) => textContent);
+    expect(rowsOnScreen).toContain("1 row, from 07:00 today");
     fireEvent.click(screen.getByRole("button", { name: "Run now" }));
     await waitFor(() => { expect(screen.queryByText("From 07:00 today")).toBeNull(); });
     expect(sent("POST /api/questions/q1/run")).toEqual([{ values: {}, stored: true }, { values: {} }]);

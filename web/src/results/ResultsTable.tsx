@@ -14,10 +14,11 @@ import { Badge, Button, cx, ErrorBoundary } from "../ui";
 import { CellDetail } from "./CellDetail";
 import { type CellRange, copyText, rangeToText } from "./clipboard";
 import styles from "./ResultsTable.module.css";
-import { displayText, isRightAligned, type ResultColumn, type ResultSet, type Value } from "./resultSet";
+import { displayText, isNumeric, isRightAligned, type ResultColumn, type ResultSet, type Value } from "./resultSet";
+import { numberWriter } from "./writeNumber";
 
-const rowHeight = 30;
-const headerHeight = 46;
+const rowHeight = 28;
+const headerHeight = 30;
 const minColumnWidth = 48;
 const headerRow = -1;
 /** Longer values are cut in the grid and shown whole in the detail view. */
@@ -33,6 +34,8 @@ interface ResultsTableProps {
   result: ResultSet;
   /** Names the table for screen readers. */
   label: string;
+  /** Without the numbers of the rows and without a ground of its own, for a card. */
+  bare?: boolean;
 }
 
 /**
@@ -56,12 +59,13 @@ const count = (n: number, noun: string) => `${n.toLocaleString("en")} ${noun}${n
 
 /** Wide enough for the longest text among the first rows. */
 function fittingWidth(result: ResultSet, column: number, sample: number, maxWidth: number): number {
-  const { name = "", type = "" } = result.columns[column] ?? {};
-  let longest = Math.max(name.length * 1.08, type.length * 0.9, 4);
+  const { name = "" } = result.columns[column] ?? {};
+  let longest = Math.max(name.length * 1.05, 4);
   for (let row = 0; row < Math.min(sample, result.rowCount); row++) {
     longest = Math.max(longest, result.value(row, column)?.length ?? 0);
   }
-  return clamp(Math.ceil(longest * 7.8) + 26, 72, maxWidth);
+  const commas = isNumeric(result.columns[column]?.type ?? "") ? longest / 6 : 0;
+  return clamp(Math.ceil((longest + commas) * 7.2) + 26, 64, maxWidth);
 }
 
 /** Keeps the active cell in the page while it is scrolled away, and with it the focus. */
@@ -86,24 +90,25 @@ function including(index: number) {
  * The snapshots of one ResultBuilder share their columns, so the position and the
  * widths survive while rows arrive. Other columns are another result: it starts anew.
  */
-export function ResultsTable({ result, label }: ResultsTableProps) {
+export function ResultsTable({ result, label, bare = false }: ResultsTableProps) {
   const [shown, setShown] = useState({ columns: result.columns, key: 0 });
   if (shown.columns !== result.columns) {
     setShown({ columns: result.columns, key: shown.key + 1 });
   }
   return (
     <ErrorBoundary title="The table cannot be shown" resetKey={result}>
-      <Grid key={shown.key} result={result} label={label} />
+      <Grid key={shown.key} result={result} label={label} bare={bare} />
     </ErrorBoundary>
   );
 }
 
-function Grid({ result, label }: ResultsTableProps) {
+function Grid({ result, label, bare = false }: ResultsTableProps) {
   const { columns, rowCount } = result;
   const id = useId();
   const scroller = useRef<HTMLDivElement>(null);
   const fit = () => ({
     toRows: rowCount > 0,
+    writers: columns.map(({ name, type }) => (isNumeric(type) ? numberWriter(name, true) : (value: string) => displayText(value, type))),
     widths: columns.map((_, column) => fittingWidth(result, column, 100, 360)),
   });
   const [fitted, setFitted] = useState(fit);
@@ -112,7 +117,23 @@ function Grid({ result, label }: ResultsTableProps) {
     setFitted(fit);
   }
   const [resized, setResized] = useState<ReadonlyMap<number, number>>(new Map());
-  const widthOf = (column: number) => resized.get(column) ?? fitted.widths[column] ?? 120;
+  // Few columns share what is left of the width, so that they do not stand together at one side.
+  const [room, setRoom] = useState(0);
+  useLayoutEffect(() => {
+    const element = scroller.current;
+    if (element === null) {
+      return;
+    }
+    const observer = new ResizeObserver(() => { setRoom(element.clientWidth); });
+    observer.observe(element);
+    return () => { observer.disconnect(); };
+  }, []);
+  /** The number of the first column that has values, for screen readers. */
+  const firstColumn = bare ? 1 : 2;
+  const gutterWidth = bare ? 0 : Math.max(String(rowCount).length * 7 + 20, 40);
+  // Not too far apart, or a line is hard to follow.
+  const stretch = Math.min(Math.max((room - gutterWidth) / fitted.widths.reduce((sum, width) => sum + width, 0), 1), 2.2);
+  const widthOf = (column: number) => resized.get(column) ?? Math.floor((fitted.widths[column] ?? 120) * stretch);
 
   const [position, setActive] = useState<Position>({ row: rowCount > 0 ? 0 : headerRow, column: 0 });
   const [anchorPosition, setAnchor] = useState<Position>({ row: 0, column: 0 });
@@ -132,8 +153,6 @@ function Grid({ result, label }: ResultsTableProps) {
     setIntent(next);
     setNotice("");
   };
-
-  const gutterWidth = Math.max(String(rowCount).length * 8 + 20, 44);
 
   // The React Compiler, which this rule prepares for, is not in use.
   // eslint-disable-next-line react-hooks/incompatible-library
@@ -160,7 +179,7 @@ function Grid({ result, label }: ResultsTableProps) {
   // The virtualizer keeps the sizes it has seen until it is told to look again.
   useLayoutEffect(() => {
     cells.measure();
-  }, [cells, resized, fitted]);
+  }, [cells, resized, fitted, stretch]);
 
   useLayoutEffect(() => {
     if (focusActive.current) {
@@ -359,14 +378,14 @@ function Grid({ result, label }: ResultsTableProps) {
     column <= selected.right;
 
   return (
-    <div className={styles.frame}>
+    <div className={cx(styles.frame, bare && styles.bare)}>
       <div
         ref={scroller}
         role="grid"
         aria-label={label}
         aria-describedby={`${id}-help`}
         aria-rowcount={rowCount + 1}
-        aria-colcount={columns.length + 1}
+        aria-colcount={columns.length + firstColumn - 1}
         aria-multiselectable="true"
         className={styles.scroller}
         onFocus={(event) => {
@@ -394,9 +413,11 @@ function Grid({ result, label }: ResultsTableProps) {
       >
         <div role="rowgroup" className={styles.header} style={{ width, height: headerHeight }}>
           <div role="row" aria-rowindex={1}>
-            <div role="columnheader" aria-colindex={1} className={styles.corner} style={{ width: gutterWidth }}>
-              <span className="visually-hidden">Row</span>
-            </div>
+            {!bare && (
+              <div role="columnheader" aria-colindex={1} className={styles.corner} style={{ width: gutterWidth }}>
+                <span className="visually-hidden">Row</span>
+              </div>
+            )}
             {visibleColumns.map(({ index, start, size }) => {
               const column = columns[index];
               return (
@@ -406,6 +427,7 @@ function Grid({ result, label }: ResultsTableProps) {
                     id={`${id}-${String(headerRow)}-${String(index)}`}
                     column={column}
                     index={index}
+                    position={index + firstColumn}
                     start={start}
                     width={size}
                     tabStop={active.row === headerRow && active.column === index}
@@ -431,16 +453,18 @@ function Grid({ result, label }: ResultsTableProps) {
               className={styles.row}
               style={{ width, height: rowHeight, top: start }}
             >
-              <div
-                role="rowheader"
-                aria-colindex={1}
-                data-row={row}
-                data-column={-1}
-                className={styles.gutter}
-                style={{ width: gutterWidth }}
-              >
-                {row + 1}
-              </div>
+              {!bare && (
+                <div
+                  role="rowheader"
+                  aria-colindex={1}
+                  data-row={row}
+                  data-column={-1}
+                  className={styles.gutter}
+                  style={{ width: gutterWidth }}
+                >
+                  {row + 1}
+                </div>
+              )}
               {visibleColumns.map(({ index: column, start: left, size }) => {
                 const type = columns[column]?.type ?? "";
                 const isActive = active.row === row && active.column === column;
@@ -449,7 +473,7 @@ function Grid({ result, label }: ResultsTableProps) {
                     key={column}
                     id={`${id}-${String(row)}-${String(column)}`}
                     role="gridcell"
-                    aria-colindex={column + 2}
+                    aria-colindex={column + firstColumn}
                     aria-selected={isSelected(row, column)}
                     tabIndex={isActive ? 0 : -1}
                     data-row={row}
@@ -457,7 +481,7 @@ function Grid({ result, label }: ResultsTableProps) {
                     className={cx(styles.cell, isRightAligned(type) && styles.right, isActive && used && styles.active)}
                     style={{ left, width: size }}
                   >
-                    <CellText value={result.value(row, column)} type={type} />
+                    <CellText value={result.value(row, column)} write={fitted.writers[column]} />
                   </div>
                 );
               })}
@@ -474,14 +498,14 @@ function Grid({ result, label }: ResultsTableProps) {
         <span role="status" className={styles.notice}>
           {notice !== "" ? notice : intent !== undefined && selection !== undefined && describe(intent, selection)}
         </span>
-        <Button variant="quiet" icon="expand" disabled={active.row === headerRow || !used} onClick={() => {
-          setDetail(active);
-        }}>
-          Open cell
-        </Button>
-        <Button variant="quiet" icon="copy" disabled={selected === undefined} onClick={copy}>
-          Copy
-        </Button>
+        {used && <code className={styles.type}>{columns[active.column]?.type}</code>}
+        {/* They act on what is selected, so they come with it. */}
+        {selected !== undefined && (
+          <>
+            {active.row !== headerRow && <Button variant="quiet" keys="Enter" onClick={() => { setDetail(active); }}>Open cell</Button>}
+            <Button variant="quiet" keys="Mod+C" onClick={copy}>Copy</Button>
+          </>
+        )}
       </div>
       <p id={`${id}-help`} hidden>
         Use the arrow keys to move, with Shift to select. Enter opens a cell. On a column heading, Enter
@@ -511,7 +535,7 @@ function describe(intent: Selection, { top, bottom, left, right }: CellRange): s
   return `Selected ${count(bottom - top + 1, "row")} by ${count(right - left + 1, "column")}`;
 }
 
-function CellText({ value, type }: { value: Value; type: string }) {
+function CellText({ value, write = (text) => text }: { value: Value; write: ((text: string) => string) | undefined }) {
   if (value === null) {
     return (
       <span className={styles.null}>
@@ -528,7 +552,7 @@ function CellText({ value, type }: { value: Value; type: string }) {
       </span>
     );
   }
-  const text = displayText(value, type);
+  const text = write(value);
   const shown = (text.length > maxCellText ? `${text.slice(0, maxCellText)}…` : text).replace(/\r\n|\r|\n/g, "↵");
   if (text.trim() === "") {
     return (
@@ -545,6 +569,8 @@ interface HeaderCellProps {
   id: string;
   column: ResultColumn;
   index: number;
+  /** Its number for screen readers, which count that of the rows. */
+  position: number;
   start: number;
   width: number;
   /** Whether it is the active cell, which Tab leads to. */
@@ -555,23 +581,23 @@ interface HeaderCellProps {
   onFit: () => void;
 }
 
-function HeaderCell({ id, column, index, start, width, tabStop, marked, onResize, onFit }: HeaderCellProps) {
+function HeaderCell({ id, column, index, position, start, width, tabStop, marked, onResize, onFit }: HeaderCellProps) {
   const drag = useRef<{ x: number; width: number }>(undefined);
   const { name, type } = column;
   return (
     <div
       id={id}
       role="columnheader"
-      aria-colindex={index + 2}
+      aria-colindex={position}
       tabIndex={tabStop ? 0 : -1}
       data-row={headerRow}
       data-column={index}
-      title={name}
+      title={`${name}\n${type}`}
       className={cx(styles.heading, isRightAligned(type) && styles.right, tabStop && marked && styles.active)}
       style={{ left: start, width }}
     >
       <span className={styles.name}>{name === "" ? `Column ${String(index + 1)}` : name}</span>
-      <span className={styles.type}>{type}</span>
+      <span className="visually-hidden">{type}</span>
       {/* Alt and the arrow keys do the same. */}
       <span
         aria-hidden="true"

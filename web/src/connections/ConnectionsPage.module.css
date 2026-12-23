@@ -3,3 +3,9 @@
   flex-wrap: wrap;
   gap: 0 var(--space-3);
 }
+
+@media (width >= 48rem) {
+  .ask {
+    flex-wrap: nowrap;
+  }
+}

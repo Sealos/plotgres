@@ -63,7 +63,7 @@ export function ProviderCallbackPage() {
     await navigate(returnTo, { replace: true });
   }, [answer, navigate, provider]));
   return error === undefined ? (
-    <main><LoadingState>Signing you in</LoadingState></main>
+    <main><LoadingState visible>Signing you in</LoadingState></main>
   ) : (
     <Failure error={error}>
       <LinkButton to={startedAt() ?? `/sign-in/${encodeURIComponent(provider)}`} variant="primary" reloadDocument>Try again</LinkButton>{" "}

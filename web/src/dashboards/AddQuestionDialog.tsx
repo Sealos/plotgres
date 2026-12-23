@@ -2,11 +2,11 @@ import { useState } from "react";
 
 import { describeError } from "../api/failures";
 import type { QuestionSummary } from "../api/types";
+import { visualizationNames } from "../app/library";
 import { useResource } from "../api/useResource";
 import { ResourceView } from "../app/ResourceView";
 import { matches } from "../app/search";
 import { SearchField } from "../app/SearchField";
-import { visualizationNames } from "../questions/visualization";
 import { Badge, Dialog, EmptyState } from "../ui";
 import styles from "./AddQuestionDialog.module.css";
 
@@ -39,9 +39,9 @@ function Questions({ onAdd }: Pick<AddQuestionDialogProps, "onAdd">) {
         }
         const found = items.filter(({ name, description, connection }) => matches(search, name, description, connection.name));
         return (
-          <div>
+          <div className={styles.picker}>
             <SearchField label="Search questions" value={search} onChange={setSearch} autoFocus />
-            <div role="alert">{error !== undefined && <p>{`The question was not added. ${error}`}</p>}</div>
+            <div role="alert" className={styles.problem}>{error !== undefined && <p>{`The question was not added. ${error}`}</p>}</div>
             {found.length === 0 && <p>No question has these words in its name or description.</p>}
             <ul className={styles.list} aria-label="Questions">
               {found.map((question) => (

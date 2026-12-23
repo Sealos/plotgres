@@ -11,47 +11,49 @@
   flex: none;
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-1);
-  border-bottom: 1px solid var(--color-border);
-  background: var(--color-background);
+  min-height: var(--bar);
+  padding: 0.25rem var(--space-3) 0.25rem var(--space-1);
 }
 
 .title {
-  display: flex;
-  flex: 1;
-  align-items: baseline;
-  gap: var(--space-2);
+  flex: 1 1 0 !important;
   min-width: 0;
-  white-space: nowrap;
-}
-
-/* Without the button for the schema. */
-.title:first-child {
-  padding-left: var(--space-3);
 }
 
 .title h1 {
   overflow: hidden;
-  font-size: var(--text-heading);
-  letter-spacing: 0;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.title > span {
+/* In the line of tabs, the tab is the title that is seen. */
+@media (width >= 48rem) {
+  .title:not(.toolbar > *) h1 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+}
+
+.subtitle {
   flex: none;
   color: var(--color-text-muted);
-  font-size: var(--text-label);
-}
-
-.actions {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: var(--space-1);
 }
 
 .run {
-  min-width: 6rem;
+  flex: none;
+  min-width: 5.5rem;
+}
+
+/* What the shell shows beside the page. */
+.column {
+  display: flex;
+  height: 100%;
+}
+
+.column .browser {
+  max-width: none;
 }
 
 .panes {
@@ -62,9 +64,58 @@
 }
 
 .browser {
+  display: flex;
   flex: none;
+  flex-direction: column;
   max-width: 50%;
   min-height: 0;
+  background: var(--color-frame);
+}
+
+.browserContent {
+  flex: 1;
+  min-height: 0;
+}
+
+/* As high as the line of tabs beside it. */
+.choice {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  height: var(--bar);
+  padding: 0 var(--space-2);
+}
+
+.heading {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: var(--bar);
+  padding: 0 var(--space-4);
+}
+
+.choice button {
+  flex: 1;
+  height: var(--control-height);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--color-text-muted);
+  font-weight: 550;
+  cursor: pointer;
+  transition:
+    background-color var(--quick),
+    color var(--quick);
+}
+
+.choice button:hover {
+  color: var(--color-text);
+}
+
+.choice button[aria-pressed="true"] {
+  background: var(--color-field);
+  color: var(--color-text);
 }
 
 .browserSplitter {
@@ -82,8 +133,44 @@
 }
 
 .editor {
+  display: flex;
   flex: 0 1 auto;
-  min-height: 4rem;
+  flex-direction: column;
+  min-height: 7rem;
+}
+
+.text {
+  flex: 1;
+  min-height: 0;
+}
+
+.editor[hidden],
+.result[hidden] {
+  display: none;
+}
+
+/* The seam between a query and its answer. */
+.runBar {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3) 0.625rem;
+}
+
+.tools {
+  display: flex;
+  gap: 2px;
+  margin-left: var(--space-1);
+}
+
+/* About the question as a whole, such as when it runs. */
+.notice {
+  flex: none;
+  padding: var(--space-1) var(--space-3);
+  border-bottom: 1px solid var(--color-border);
 }
 
 .parameters {
@@ -91,7 +178,6 @@
   max-height: 40%;
   padding: var(--space-2) var(--space-3);
   border-bottom: 1px solid var(--color-border);
-  background: var(--color-sunken);
   overflow: auto;
 }
 
@@ -116,11 +202,34 @@
 
 .chart {
   height: 100%;
-  padding: var(--space-3);
+  padding: 0;
+}
+
+.about {
+  display: flex;
+  align-items: center;
+  justify-content: end;
+  gap: var(--space-2);
+  min-width: 0;
+  padding-right: var(--space-2);
+}
+
+.answer {
+  height: 100%;
+}
+
+/* Rows of the run before, until the new ones are there. */
+.answer[data-earlier] {
+  animation: dim 200ms 150ms forwards;
+}
+
+@keyframes dim {
+  to {
+    opacity: 0.45;
+  }
 }
 
 .status {
-  padding-right: var(--space-3);
   overflow: hidden;
   color: var(--color-text-muted);
   font-size: var(--text-label);
@@ -135,32 +244,52 @@
   overflow-wrap: anywhere;
 }
 
+.outlinedPane {
+  flex: none;
+  background: var(--color-frame);
+}
+
+/* Below the choice between the list and the schema. */
+.outlinedList {
+  height: 100%;
+  padding-top: var(--bar);
+}
+
+.outlinedEditor {
+  flex: none;
+  border-bottom: 1px solid var(--color-border);
+}
+
 /* Phones: the browser covers the query and its result, which stay stacked. */
 @media (width < 48rem) {
   .toolbar {
     flex-wrap: wrap;
   }
 
-  .actions {
-    flex: 1 1 100%;
-    flex-wrap: wrap;
-    justify-content: end;
-    padding-left: var(--space-1);
+  .runBar {
+    overflow-x: auto;
+    scrollbar-width: none;
   }
 
-  .run {
+  .editor {
     flex: 1;
+  }
+
+  .editor > .runBar {
+    order: -1;
+    padding: 0 var(--space-1);
   }
 
   .browser {
     position: absolute;
-    z-index: 2;
+    z-index: 4;
     inset: 0;
     width: auto !important;
     max-width: none;
   }
 
-  .browserSplitter {
+  .browserSplitter,
+  .outlinedPane {
     display: none;
   }
 }

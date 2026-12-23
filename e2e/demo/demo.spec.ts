@@ -2,7 +2,11 @@ import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 
 const demo = "/plotgres/demo/";
 const note = (page: Page) => page.getByRole("complementary", { name: "About this demo" });
-const chart = (page: Page, card: string) => page.getByRole("region", { name: card, exact: true }).getByRole("img");
+const chart = (page: Page, card: string) => page.getByRole("region", { name: card, exact: true })
+  .getByRole("img").or(page.getByRole("region", { name: card, exact: true }).getByRole("list", { name: /^Bar chart/ }));
+const title = (page: Page, name: string) => page.getByRole("heading", { name, exact: true, level: 1 });
+/** Not the tab of the same name, nor what the list beside the page has. */
+const goTo = (page: Page, name: string) => page.getByRole("navigation", { name: "Main" }).getByRole("link", { name }).click();
 const editor = (page: Page) => page.getByRole("textbox", { name: /^SQL of/ });
 
 /** Problems in the browser and requests to other hosts, which fail the test. */
@@ -44,7 +48,7 @@ test.beforeEach(async ({ context, baseURL }) => { problems = await watch(context
 test.afterEach(() => { expect(problems).toEqual([]); });
 
 async function openEditor(page: Page) {
-  await page.getByRole("link", { name: "Connections" }).click();
+  await goTo(page, "Connections");
   await page.getByRole("link", { name: "Write SQL on Shop" }).click();
 }
 
@@ -65,7 +69,7 @@ async function save(page: Page, name: string) {
 test("somebody tries it, comes back, and starts again", async ({ page }) => {
   await page.goto("/plotgres/");
   await page.getByRole("link", { name: "Try it in your browser" }).click();
-  await expect(page.getByRole("heading", { name: "Coffee and tea" })).toBeVisible();
+  await expect(title(page, "Coffee and tea")).toBeVisible();
   await expect(note(page)).toContainText("Your changes stay here.");
   // Two are SQL, and two come from the query builder.
   for (const card of ["Revenue per month by category", "Orders per day", "Revenue by country", "New customers per month"]) {
@@ -82,7 +86,7 @@ test("somebody tries it, comes back, and starts again", async ({ page }) => {
   });
 
   await test.step("write SQL", async () => {
-    await page.getByRole("link", { name: "Connections" }).click();
+    await goTo(page, "Connections");
     await expect(page.getByText("it cannot connect to other databases")).toBeVisible();
     await page.getByRole("link", { name: "Write SQL on Shop" }).click();
     // The data ends today.
@@ -93,7 +97,7 @@ test("somebody tries it, comes back, and starts again", async ({ page }) => {
   });
 
   await test.step("build a question", async () => {
-    await page.getByRole("link", { name: "Connections" }).click();
+    await goTo(page, "Connections");
     await page.getByRole("link", { name: "New question on Shop" }).click();
     await page.getByRole("combobox", { name: "Search tables" }).fill("products");
     await page.getByRole("option", { name: /^products/ }).click();
@@ -102,11 +106,11 @@ test("somebody tries it, comes back, and starts again", async ({ page }) => {
   });
 
   await test.step("change the dashboard", async () => {
-    await page.getByRole("link", { name: "Dashboards" }).click();
-    await page.getByRole("link", { name: "Coffee and tea" }).click();
+    await goTo(page, "Dashboards");
+    await page.getByRole("main").getByRole("table").getByRole("link", { name: "Coffee and tea" }).click();
     await page.getByRole("link", { name: "Edit" }).click();
     await page.getByRole("button", { name: "Add question" }).click();
-    await page.getByRole("button", { name: "My products" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "My products" }).click();
     await page.getByRole("button", { name: "Save" }).click();
     await expect(page).toHaveURL(/\/demo\/dashboards\/[\da-f-]{36}$/);
     await expect(page.getByRole("button", { name: "Refresh" })).toBeVisible();
@@ -126,8 +130,8 @@ test("somebody tries it, comes back, and starts again", async ({ page }) => {
   page.on("dialog", (dialog) => { problems.push(`the browser asked: ${dialog.type()}`); void dialog.dismiss(); });
   await note(page).getByRole("button", { name: "Start again" }).click();
   await page.getByRole("dialog", { name: "Start again?" }).getByRole("button", { name: "Start again" }).click();
-  await expect(page.getByRole("heading", { name: "Coffee and tea" })).toBeVisible();
-  await page.getByRole("link", { name: "Questions" }).click();
+  await expect(title(page, "Coffee and tea")).toBeVisible();
+  await goTo(page, "Questions");
   await expect(page.getByRole("link", { name: "Orders to send" })).toBeVisible();
   await expect(page.getByRole("link", { name: "My SQL" })).toHaveCount(0);
 });
@@ -150,6 +154,32 @@ test("the database is protected, shows its plans, and survives a query that is s
   await expect(page.getByRole("table", { name: "Steps of the plan" })).toContainText("products");
 });
 
+test("a scheduled question keeps its result, and nothing of the account fails", async ({ page }) => {
+  await page.goto(demo);
+  await goTo(page, "Questions");
+  await page.getByRole("link", { name: "Revenue by country" }).first().click();
+  await page.getByRole("button", { name: "More for this question" }).click();
+  await page.getByRole("menuitem", { name: "Schedule" }).click();
+  const dialog = page.getByRole("dialog", { name: "Schedule" });
+  await dialog.getByLabel("Run it").selectOption("Every day");
+  await dialog.getByRole("button", { name: "Save schedule" }).click();
+  const schedule = page.getByRole("group", { name: "Schedule" });
+  await expect(schedule).toContainText("Next run:");
+  const drawing = page.getByRole("list", { name: /^Bar chart.* with 6 points/ });
+  await page.reload();
+  await expect(drawing).toBeVisible();
+  // This run was stored, for whoever opens it next.
+  await goTo(page, "Questions");
+  await page.getByRole("link", { name: "Revenue by country" }).first().click();
+  await expect(schedule).toContainText(/From \d\d:\d\d today/);
+  await expect(drawing).toBeVisible();
+
+  await page.getByRole("button", { name: "Account: Visitor" }).click();
+  await expect(page.getByRole("menuitem", { name: "Sign out" })).toHaveCount(0);
+  await page.getByRole("menuitem", { name: "Your account" }).click();
+  await expect(title(page, "Your account")).toBeVisible();
+});
+
 test("only one tab has the demo at a time", async ({ page, context }) => {
   await page.goto(demo);
   await expect(note(page)).toBeVisible();
@@ -157,7 +187,7 @@ test("only one tab has the demo at a time", async ({ page, context }) => {
   await other.goto(demo);
   await expect(other.getByText("The demo is open in another tab")).toBeVisible();
   await other.getByRole("button", { name: "Use it here" }).click();
-  await expect(other.getByRole("heading", { name: "Coffee and tea" })).toBeVisible();
+  await expect(title(other, "Coffee and tea")).toBeVisible();
   await expect(page.getByText("The demo went on in another tab")).toBeVisible();
 });
 
@@ -188,9 +218,9 @@ test("leaving during the first start does not leave half an example", async ({ p
   }
   problems.length = 0; // Firefox and WebKit report what was still loading when somebody left.
   await page.goto(demo);
-  await expect(page.getByRole("heading", { name: "Coffee and tea" })).toBeVisible();
+  await expect(title(page, "Coffee and tea")).toBeVisible();
   await expect(chart(page, "Revenue by country")).toBeVisible();
-  await page.getByRole("link", { name: "Questions" }).click();
+  await goTo(page, "Questions");
   await expect(page.getByRole("link", { name: "Orders of a customer" })).toBeVisible();
 });
 
@@ -204,11 +234,11 @@ test("it works in a browser that blocks storage", async ({ page }) => {
     navigator.locks.request = () => Promise.reject(new DOMException("Access is denied.", "SecurityError"));
   });
   await page.goto(demo);
-  await expect(page.getByRole("heading", { name: "Coffee and tea" })).toBeVisible();
+  await expect(title(page, "Coffee and tea")).toBeVisible();
   await expect(note(page)).toContainText("Your changes are gone when you close it.");
   await note(page).getByRole("button", { name: "Start again" }).click();
   const again = page.waitForEvent("load");
   await page.getByRole("dialog", { name: "Start again?" }).getByRole("button", { name: "Start again" }).click();
   await again;
-  await expect(page.getByRole("heading", { name: "Coffee and tea" })).toBeVisible();
+  await expect(title(page, "Coffee and tea")).toBeVisible();
 });

@@ -333,31 +333,35 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
       <PageHeader
         title={details.name}
         {...(details.description === "" ? {} : { description: details.description })}
+        compact
         actions={
           <>
-            <Button icon="plus" aria-disabled={saving} onClick={() => { openUnlessSaving("question"); }}>Add question</Button>
-            <Button icon="plus" aria-disabled={saving} onClick={() => { openUnlessSaving("text"); }}>Add text</Button>
-            <Button aria-disabled={saving} onClick={() => { openUnlessSaving("filters"); }}>Filters</Button>
-            <Button aria-disabled={saving} onClick={() => { openUnlessSaving("details"); }}>Name and refresh</Button>
             <Button variant="quiet" onClick={() => { void onClose(); }}>Cancel</Button>
             <Button variant="primary" pending={saving} onClick={() => { void save(); }}>Save</Button>
           </>
         }
       />
-      {cards.length === 0 ? (
+      <div className={styles.tools} data-sheet="quiet">
+        <Button icon="plus" aria-disabled={saving} onClick={() => { openUnlessSaving("question"); }}>Add question</Button>
+        <Button icon="plus" aria-disabled={saving} onClick={() => { openUnlessSaving("text"); }}>Add text</Button>
+        <Button aria-disabled={saving} onClick={() => { openUnlessSaving("filters"); }}>Filters</Button>
+        <Button aria-disabled={saving} onClick={() => { openUnlessSaving("details"); }}>Name and refresh</Button>
+        {cards.length > 0 && (
+          <p className={styles.help}>
+            Drag cards by their title, or use the arrow keys on <span className={styles.name}>Move</span>. The corner changes
+            the size, also with the arrow keys.
+          </p>
+        )}
+      </div>
+      {cards.length === 0 && (
         <EmptyState title="No cards yet">
           Add a saved question to show its answer, or a text to explain what is on the dashboard.
         </EmptyState>
-      ) : (
-        <p className={styles.help}>
-          Drag cards by their title, or use the arrow keys on <span className={styles.name}>Move</span>. The corner changes
-          the size, also with the arrow keys.
-        </p>
       )}
       <div className="visually-hidden" role="status">{moved}</div>
       {/* What would change while it is saved would be lost. */}
-      <div className={styles.scroller} inert={saving}>
-        <div ref={containerRef} className={styles.canvas}>
+      <div inert={saving}>
+        <div ref={containerRef}>
           {mounted && (
             <GridLayout
               width={width}

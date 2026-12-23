@@ -1,6 +1,16 @@
+/* The description above it has its own space. */
+.sheet:first-child {
+  padding-top: var(--space-3);
+}
+
 .updated {
-  align-self: center;
   color: var(--color-text-muted);
   font-size: var(--text-label);
   font-variant-numeric: tabular-nums;
+}
+
+@media (width < 48rem) {
+  .updated {
+    font-size: var(--text-small);
+  }
 }

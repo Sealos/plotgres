@@ -159,7 +159,12 @@ export function SessionGate({ children }: { children: ReactNode }) {
         setStatus(found);
       }
     };
-    find().then(show, (error: unknown) => { show({ state: "unknown", error: toApiError(error) }); });
+    find().then(show, (error: unknown) => {
+      // Being stopped is no mistake to report.
+      if (!signal.aborted) {
+        show({ state: "unknown", error: toApiError(error) });
+      }
+    });
     return finding.stop;
   }, [anyone, clock, finding, attempt]);
 

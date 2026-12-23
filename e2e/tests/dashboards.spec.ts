@@ -60,11 +60,11 @@ test.describe("as an editor", () => {
         return [name, [Math.round(x), Math.round(y)]] as const;
       })),
     );
-    await expect(card(page, "Second").getByRole("gridcell", { name: "7" })).toBeVisible();
+    await expect(card(page, "Second").getByText("7", { exact: true })).toBeVisible();
     await expect(page.getByRole("slider")).toHaveCount(0);
     const saved = await places();
     await page.reload();
-    await expect(card(page, "Second").getByRole("gridcell", { name: "7" })).toBeVisible();
+    await expect(card(page, "Second").getByText("7", { exact: true })).toBeVisible();
     await expect(page.getByText("<b>Not bold</b>")).toBeVisible();
     expect(await places()).toEqual(saved);
   });
@@ -81,6 +81,33 @@ test.describe("as an editor", () => {
     await page.getByRole("main").getByRole("button", { name: "Cancel" }).first().click();
     await dialog.getByRole("button", { name: "Discard changes" }).click();
     await expect(card(page, "Note")).toBeVisible();
+  });
+
+  test("a phone shows all of the grid while it is edited", async ({ page, library }) => {
+    const question = await library.question(await library.connection(), "select 7 as orders_that_were_returned_within_thirty_days");
+    const dashboard = await library.dashboard([{ question, title: "Left" }, { question, title: "Right", x: 6 }]);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/dashboards/${dashboard.id}`);
+    // A name that is cut can be read without a mouse.
+    const name = card(page, "Left").getByRole("button", { name: /^orders_that/ });
+    await name.focus();
+    const before = await name.boundingBox();
+    await page.keyboard.press("Enter");
+    await expect.poll(async () => (await name.boundingBox())?.height).toBeGreaterThan((before?.height ?? 0) * 1.5);
+    await page.goto(`/dashboards/${dashboard.id}/edit`);
+    await expect(card(page, "Right")).toBeVisible();
+    const right = await boxOf(page, "Right");
+    expect(right.x + right.width).toBeLessThanOrEqual(390);
+    // Nothing around the cards can be moved to the side either.
+    const scrolls = await card(page, "Right").evaluate((element) => {
+      const around: Element[] = [];
+      for (let next = element.parentElement; next !== null; next = next.parentElement) {
+        around.push(next);
+      }
+      return around.filter(({ scrollWidth, clientWidth }) => scrollWidth > clientWidth).length;
+    });
+    expect(scrolls).toBe(0);
+    await screenshot(page, "dashboard-edit-phone");
   });
 });
 
@@ -124,7 +151,7 @@ test("changes of a dashboard that someone deleted become a new one", async ({ pa
   await expect(offer).toContainText("My text");
   await screenshot(page, "dashboard-deleted");
   await offer.getByRole("button", { name: "Save as a new dashboard" }).click();
-  await expect(card(page, "Seven").getByRole("gridcell", { name: "7" })).toBeVisible();
+  await expect(card(page, "Seven").getByText("7", { exact: true })).toBeVisible();
   await expect(card(page, "Note")).toContainText("My text");
   expect(page.url()).not.toContain(dashboard.id);
 });
@@ -151,7 +178,7 @@ test.describe("as a viewer", () => {
     await library.send("DELETE", `/api/questions/${gone.id}`);
 
     await page.goto(`/dashboards/${dashboard.id}`);
-    await expect(card(page, works.name).getByRole("img", { name: /^Bar chart of products/ })).toBeVisible();
+    await expect(card(page, works.name).getByRole("list", { name: /^Bar chart of products/ })).toBeVisible();
     await expect(card(page, fails.name)).toContainText("The query failed");
     // Neither the SQL nor what it is about.
     await expect(card(page, fails.name)).not.toContainText("secret_column");
@@ -170,12 +197,14 @@ test.describe("as a viewer", () => {
     const change = (version: number, name: string, sql: string) => library.send("PUT", `/api/questions/${question.id}`, {
       connection_id: after.id, name, description: "", kind: "sql", sql, parameters: [], visualization: { type: "table" }, version,
     });
+    // Every run waits for it: in development React starts the cards twice, and stops the first run.
+    let changed: Promise<unknown> | undefined;
     await page.route(`**/api/dashboards/${dashboard.id}/cards/*/run`, async (route) => {
-      await change(1, february, "select 2 as february");
+      await (changed ??= change(1, february, "select 2 as february"));
       await route.continue();
-    }, { times: 1 });
+    });
     await page.goto(`/dashboards/${dashboard.id}`);
-    await expect(card(page, february).getByRole("gridcell", { name: "2" })).toBeVisible();
+    await expect(card(page, february).getByText("2", { exact: true })).toBeVisible();
 
     await page.goto(`/questions/${question.id}`);
     await expect(page.getByRole("gridcell", { name: "2" })).toBeVisible();
@@ -236,8 +265,12 @@ test.describe("as a viewer", () => {
     ]);
     await page.goto(`/dashboards/${dashboard.id}`);
     await expect(card(page, pie.name).getByRole("img", { name: /^Pie chart/ })).toBeVisible();
-    await expect(card(page, pie.name).getByRole("list", { name: "Series" })).toBeHidden();
-    await expect(card(page, "Small").getByRole("list", { name: "Series" })).toBeVisible();
+    // Also where there is little room, and none of them is cut.
+    for (const name of [pie.name, "Small"]) {
+      const names = card(page, name).getByRole("list", { name: "Series" }).getByRole("button");
+      await expect(names).toHaveCount(7);
+      expect(await names.evaluateAll((all) => all.flatMap((name) => [...name.querySelectorAll("span")]).filter((text) => text.scrollWidth > text.clientWidth + 1).length)).toBe(0);
+    }
     await expect(card(page, table.name).getByRole("gridcell").first()).toBeVisible();
     await expect(page.getByRole("gridcell", { selected: true })).toHaveCount(0);
     await screenshot(page, "dashboard-pie");

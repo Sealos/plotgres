@@ -7,6 +7,7 @@ import { useResource } from "../api/useResource";
 import { PagedView } from "../app/PagedView";
 import { PageSection } from "../app/PageSection";
 import { ResourceView } from "../app/ResourceView";
+import { RowName } from "../app/RowName";
 import { TimeAgo } from "../app/TimeAgo";
 import { NotFoundPage } from "../pages/NotFoundPage";
 import { useSession } from "../session/session";
@@ -33,7 +34,7 @@ function Settings() {
       <SignInSettings />
       <ResourceView resource={email} loading="Loading the settings for email" failed="The settings for email could not be loaded">
         {({ settings }) => (
-          <div>
+          <div className={styles.group}>
             <PageSection title="Email" description="For links to choose a password, and to tell people that they have an account.">
               {settings === null ? (
                 <p>
@@ -122,17 +123,24 @@ function Messages() {
       ) : (
         <ListTable
           label="Messages"
+          edge
           items={deliveries}
           keyOf={({ id }) => id}
           columns={[
             {
               header: "Message",
               cell: (delivery) => (
-                <>
+                <RowName
+                  icon="mail"
+                  detail={
+                    <>
+                      To <Link to={`/users/${delivery.user.id}`}>{delivery.user.name}</Link>, {delivery.recipient}
+                      {delivery.error !== null && <span className={styles.detail}>{delivery.error}</span>}
+                    </>
+                  }
+                >
                   {describeKind(delivery)}
-                  <span className={styles.detail}>To <Link to={`/users/${delivery.user.id}`}>{delivery.user.name}</Link>, {delivery.recipient}</span>
-                  {delivery.error !== null && <span className={styles.detail}>{delivery.error}</span>}
-                </>
+                </RowName>
               ),
             },
             { header: "Status", cell: (delivery) => <Status delivery={delivery} /> },

@@ -6,6 +6,7 @@ import { useConnections } from "../app/connections";
 import { DeleteDialog } from "../app/DeleteDialog";
 import { LinkButton } from "../app/LinkButton";
 import { ResourceView } from "../app/ResourceView";
+import { RowName } from "../app/RowName";
 import { inDemo } from "../demo";
 import { useSession } from "../session/session";
 import { PageHeader } from "../shell/AppShell";
@@ -35,8 +36,11 @@ export function ConnectionsPage() {
 
   const nameColumn: ListColumn<ConnectionSummary> = {
     header: "Name",
-    cell: (connection) =>
-      canExplore(connection) ? <Link to={`/connections/${connection.id}`}>{connection.name}</Link> : connection.name,
+    cell: (connection) => (
+      <RowName icon="connections">
+        {canExplore(connection) ? <Link to={`/connections/${connection.id}`}>{connection.name}</Link> : connection.name}
+      </RowName>
+    ),
   };
   const columns: readonly ListColumn<ConnectionSummary>[] = administrator
     ? [
@@ -77,7 +81,7 @@ export function ConnectionsPage() {
       <PageHeader
         title="Connections"
         {...(inDemo && { description: "The demo runs in your browser, so it cannot connect to other databases than its shop." })}
-        actions={administrator && <LinkButton to="/connections/new" icon="plus">New connection</LinkButton>}
+        actions={administrator && <LinkButton to="/connections/new" variant="primary" icon="plus">New connection</LinkButton>}
       />
       <ResourceView resource={connections} loading="Loading the connections" failed="The connections could not be loaded">
         {({ connections: items }) =>
@@ -91,7 +95,7 @@ export function ConnectionsPage() {
                 : "An administrator has to give you access to a database first."}
             </EmptyState>
           ) : (
-            <ListTable label="Connections" items={items} keyOf={({ id }) => id} columns={columns} />
+            <ListTable label="Connections" items={items} keyOf={({ id }) => id} columns={columns} edge />
           )
         }
       </ResourceView>

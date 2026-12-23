@@ -7,6 +7,7 @@ import { StoredAge } from "../schedules/ScheduleStrip";
 import { ErrorBoundary, LoadingState } from "../ui";
 import { Answer } from "../workspace/QuestionWorkspace";
 import styles from "./CardFrame.module.css";
+import { Figures, isFigures } from "./Figures";
 import { type CardRun, newestQuestion, runFor } from "./useCardRuns";
 
 const ResultsTable = lazy(async () => ({ default: (await import("../results/ResultsTable")).ResultsTable }));
@@ -51,14 +52,17 @@ interface CardFrameProps {
 export function CardFrame({ card, run: last, heading, showsAge = false, actions }: CardFrameProps) {
   const run = card.question && runFor(last, card.question);
   const title = titleOf(card);
+  const description = card.status === "ready" ? card.question?.description : undefined;
   return (
-    <section className={styles.card} aria-label={nameOf(card)} aria-busy={last?.refreshing === true}>
+    <section className={styles.card} data-kind={card.kind} aria-label={nameOf(card)} aria-busy={last?.refreshing === true}>
       {(title !== "" || actions !== undefined) && (
         <header className={styles.header}>
           <h2 title={title}>{heading ?? title}</h2>
           {showsAge && run?.execution.state === "succeeded" && (
             <span className={styles.age}>{run.stored === undefined ? "Live" : <StoredAge stored={run.stored} />}</span>
           )}
+          {/* What its author wrote about it, such as what it leaves out. */}
+          {description !== undefined && description !== "" && <p title={description}>{description}</p>}
           {actions}
         </header>
       )}
@@ -88,16 +92,19 @@ function Content({ card, run }: Pick<CardFrameProps, "card" | "run">) {
 function QuestionContent({ question, title, run }: { question: Question; title: string; run: CardRun | undefined }) {
   const spec = useMemo(() => toChartSpec(question.visualization), [question]);
   if (run === undefined) {
-    return <LoadingState>Waiting to run</LoadingState>;
+    return <LoadingState shape={spec === undefined ? "rows" : "bars"}>Waiting to run</LoadingState>;
   }
   return (
     <Answer
       execution={run.execution}
+      shape={spec === undefined ? "rows" : "bars"}
       draw={(result) =>
-        spec === undefined ? (
+        spec === undefined && isFigures(result) ? (
+          <Figures result={result} />
+        ) : spec === undefined ? (
           <Suspense fallback={<LoadingState>Loading the table</LoadingState>}>
             <div className={styles.table}>
-              <ResultsTable result={result} label={title} />
+              <ResultsTable result={result} label={title} bare />
             </div>
           </Suspense>
         ) : (

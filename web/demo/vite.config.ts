@@ -8,13 +8,17 @@ import { licences } from "./licences";
 const root = import.meta.dirname;
 const generated = `${root}/generated`;
 
-/** Leaves room for the note above the app, however the app uses the height of the window. */
+/** Leaves room for the note, which stays above the app, however the app uses the height of the window. */
 const roomForNote: Plugin = {
   name: "room-for-note",
   enforce: "pre",
   transform: {
     filter: { id: /\/web\/src\/.*\.css$/ },
-    handler: (code) => code.replaceAll(/\b100dvh\b/g, "calc(100dvh - var(--demo-note))"),
+    handler: (code, id) => {
+      const lower = code.replaceAll(/\b100dvh\b/g, "calc(100dvh - var(--demo-note))");
+      // Elsewhere, what is sticky is inside of something that scrolls by itself.
+      return id.includes("/shell/") ? lower.replaceAll(/(position: sticky;[^}]*?\btop: )0;/g, "$1var(--demo-note);") : lower;
+    },
   },
 };
 

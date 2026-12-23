@@ -1,35 +1,47 @@
+/* White on the quiet ground of a dashboard, which says how far it goes without a line. */
 .card {
+  --card-x: var(--space-4);
+  --state-x: var(--card-x);
+
   position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
   min-height: 0;
-  border: 1px solid var(--color-border);
   border-radius: var(--radius-panel);
   background: var(--color-surface);
-  overflow: hidden;
+  container-type: inline-size;
+}
+
+/* Its tools appear where they are needed, see base.css. */
+.card:hover,
+.card:focus-within {
+  --tools: 1;
 }
 
 .header {
   display: flex;
   flex: none;
-  align-items: center;
-  gap: var(--space-1);
+  align-items: baseline;
+  gap: var(--space-2);
   min-height: 2.25rem;
-  padding: 0 var(--space-1) 0 var(--space-3);
+  padding: 0.625rem var(--card-x) 0;
 }
 
 .header h2 {
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
-  font-size: var(--text-body);
+  font-size: var(--text-heading);
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.age {
-  flex: 0 1 auto;
+/* It gives way to the title, and to the buttons that appear. */
+.header p {
+  max-width: none;
+  flex: 1 1000 0;
   min-width: 0;
   overflow: hidden;
   color: var(--color-text-muted);
@@ -38,13 +50,67 @@
   white-space: nowrap;
 }
 
+/* How old a stored result is. The title and the description give way to it. */
+.age {
+  flex: none;
+  max-width: 75%;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A few letters of it say nothing: then it goes to a second line, which is not shown. */
+.header:not(:has(button, .age)) {
+  flex-wrap: wrap;
+  height: 2.25rem;
+  overflow: hidden;
+}
+
+.header:not(:has(button, .age)) p {
+  flex-basis: 5rem;
+}
+
+/* Buttons are higher than the line, and do not move it. */
+.header > :not(h2, p, .age) {
+  flex: none;
+  align-self: center;
+  margin-block: calc((1.25rem - var(--control-height)) / 2);
+}
+
+/* Nor do a few letters beside buttons or the age. */
+@container (width < 24rem) {
+  .header:has(button, .age) p {
+    visibility: hidden;
+  }
+}
+
+/* Without a description, the buttons still stand at the end. */
+.header h2:not(:has(~ :is(p, .age))),
+.age:not(:has(+ p)) {
+  flex-grow: 1;
+}
+
+/* Room for the button that changes a chart into a table. */
+@media (hover: none) {
+  .card:has(.chart) .header {
+    padding-right: calc(var(--card-x) + var(--control-height));
+  }
+}
+
+/* Other buttons keep their places, or that one would come between them and the pointer. */
+.card:has(.chart) .header:has(button),
+.card:is(:hover, :focus-within):has(.chart) .header {
+  padding-right: calc(var(--card-x) + var(--control-height));
+}
+
 .header h2 a {
   color: inherit;
   text-decoration: none;
 }
 
 .header h2 a:hover {
-  color: var(--color-link);
   text-decoration: underline;
 }
 
@@ -56,6 +122,13 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
+  animation: arrive var(--smooth);
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+  }
 }
 
 /* Rows for other values of the filters, until the new ones are there. */
@@ -65,7 +138,7 @@
 
 .note,
 .text {
-  padding: var(--space-1) var(--space-3) var(--space-3);
+  padding: 0.25rem var(--card-x) var(--space-3);
 }
 
 .note {
@@ -73,6 +146,8 @@
 }
 
 .text {
+  color: var(--color-text-muted);
+  line-height: 1.55;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
@@ -87,14 +162,14 @@
   height: 100%;
 }
 
-/* The card is the frame. */
-.table > div {
-  border-width: 1px 0 0;
-  border-radius: 0;
+/* What is under the pointer is a little wider than the text. */
+.table {
+  padding: 0 calc(var(--card-x) - 0.5rem) var(--space-2);
 }
 
 .chart {
-  padding: 0 var(--space-3) var(--space-1);
+  container-type: inline-size;
+  padding: 0.25rem var(--card-x) var(--space-3);
 }
 
 /* The old answer stays readable below it. */
@@ -102,12 +177,58 @@
   position: absolute;
   inset: 0 0 auto;
   height: 2px;
-  background: linear-gradient(90deg, transparent, var(--color-emphasis), transparent) 0 0 / 40% 100% no-repeat;
-  animation: refresh 1.2s ease-in-out infinite alternate;
+  border-radius: var(--radius-panel) var(--radius-panel) 0 0;
+  overflow: hidden;
+}
+
+.refreshing::before {
+  display: block;
+  width: 25%;
+  height: 100%;
+  background: var(--color-accent-line);
+  animation: refresh 1s ease-in-out infinite alternate;
+  content: "";
 }
 
 @keyframes refresh {
   to {
-    background-position-x: 100%;
+    translate: 300%;
+  }
+}
+
+/* Beside the title, which is above the chart. */
+.header + .content .chart {
+  --toggle-top: calc(-1.1875rem - var(--control-height) / 2);
+}
+
+.header + .content:has(.chart) {
+  overflow: visible;
+}
+
+/* A phone shows the whole grid while it is edited: the title has the first line, and the buttons share the second one. */
+@container (width < 14rem) {
+  .header:has([data-drag-handle]) {
+    --control-height: 1.75rem;
+
+    flex-wrap: wrap;
+    gap: 0;
+    padding-right: var(--card-x) !important;
+  }
+
+  .header:has([data-drag-handle]) h2 {
+    flex-basis: 100%;
+  }
+
+  .header:has([data-drag-handle]) > :not(h2, p) {
+    margin-block: 0;
+  }
+
+  .header:has([data-drag-handle]) p {
+    display: none;
+  }
+
+  /* There is no room beside them. The dashboard itself has it. */
+  .header:has([data-drag-handle]) + .content .chart {
+    --toggle-visibility: hidden;
   }
 }

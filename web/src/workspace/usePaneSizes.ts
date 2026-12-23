@@ -10,8 +10,10 @@ export interface PaneSizes {
   editor: number;
   browserOpen: boolean;
   builderOpen: boolean;
+  /** What the pane at the side shows: the list of questions, or what belongs to this one. */
+  pane: "list" | "own";
 }
-export const defaultSizes: PaneSizes = { browser: 260, builder: 340, editor: 42, browserOpen: true, builderOpen: true };
+export const defaultSizes: PaneSizes = { browser: 256, builder: 340, editor: 40, browserOpen: true, builderOpen: true, pane: "own" };
 
 function read(): PaneSizes {
   try {

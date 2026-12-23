@@ -1,5 +1,5 @@
 import { isNumeric, isTemporal, type ResultSet, type Value } from "../results/resultSet";
-import { assignColors, type ColorSlot, colorSlots } from "./colors";
+import { assignColors, type ColorSlot, colorSlots, colorsInOrder } from "./colors";
 import { averageDigits, combineOf, type Combine, combineValues, compareNumbers, decimalsOf } from "./decimal";
 import { areDatesTooShort, areDays, browserLanguage, categoryLabels, createFormat, type Format, type FormatSpec, nullLabel, parseTime } from "./format";
 import { type Cells, crossTable, type Heading, inOrder, nameOf, sharedCells } from "./table";
@@ -81,6 +81,8 @@ export interface SeriesChart {
   x: readonly (number | string)[];
   /** Whether the names of the positions are wrong if a part of them is missing, as those of dates and numbers. */
   keepWhole: boolean;
+  /** Whether each position is later than the one before, so that a change between them says something. */
+  overTime: boolean;
   /** Whether the positions are dates, or times that are all midnight. */
   areDays: boolean;
   /** The position as text, for tooltips. */
@@ -446,7 +448,7 @@ interface Points {
   sizes: readonly number[];
   series: readonly {
     key: string;
-    /** Decides the colour. Different for each series. */
+    /** Decides the colour of a group. Different for each series. */
     name: string;
     label: string;
     color: ColorSlot | "other" | undefined;
@@ -693,11 +695,10 @@ function prepareSeries(result: ResultSet, located: Located, chosen: SeriesChart[
   notes.push(...points.notes);
 
   const automatic = points.series.filter(({ color }) => color !== "other");
-  const colors = assignColors(
-    automatic.map(({ name }) => name),
-    new Map(automatic.flatMap(({ name, color }) => (color === undefined || color === "other" ? [] : [[name, color]]))),
-    known,
-  );
+  // Columns are few and have their own order. Groups come from the data, so their names decide.
+  const colors = group === undefined
+    ? colorsInOrder(automatic.map(({ color }) => (color === "other" ? undefined : color)))
+    : assignColors(automatic.map(({ name }) => name), known);
   const stacked = isStacked(spec, type);
   const isTooLarge = (text: Value) => text !== null && decimalsOf(text) !== undefined;
   const leftOut = points.leftOut ?? [];
@@ -752,6 +753,7 @@ function prepareSeries(result: ResultSet, located: Located, chosen: SeriesChart[
       x,
       keepWhole: isTemporal(xType) || isNumeric(xType),
       areDays: xAxis === "time" && areDays(rows.map((row) => result.value(row, xColumn)), xType),
+      overTime: isTemporal(xType) && isAscending(order.map((point) => texts[point] ?? null)),
       xText: (index) => {
         const point = order[index] ?? -1;
         return (xAxis === "number" ? texts : namesOf())[point] ?? nullLabel;
@@ -764,6 +766,12 @@ function prepareSeries(result: ResultSet, located: Located, chosen: SeriesChart[
       format,
     },
   };
+}
+
+/** Whether these dates and times follow each other. */
+function isAscending(texts: readonly Value[]): boolean {
+  const instants = texts.map((text) => parseTime(text)?.instant);
+  return instants.every((instant, index) => instant !== undefined && (index === 0 || instant > (instants[index - 1] ?? Infinity)));
 }
 
 /** The ends of the vertical axis that a person chose. Those of lengths and areas include zero. */
@@ -837,7 +845,7 @@ function preparePie(result: ResultSet, { spec, series, x, format, known }: Locat
   parts.sort((a, b) => b.value - a.value);
   const most = parts.length > colorSlots.length ? colorSlots.length - 1 : parts.length;
   const shown = parts.slice(0, most);
-  const colors = assignColors(shown.map(({ name }) => name), undefined, known);
+  const colors = assignColors(shown.map(({ name }) => name), known);
   const slices: Slice[] = shown.map(({ key, label, value, text }, index) => ({ key, label, value, text, color: colors[index] ?? "other" }));
   const rest = parts.slice(most);
   if (rest.length > 0) {
@@ -856,6 +864,17 @@ function preparePie(result: ResultSet, { spec, series, x, format, known }: Locat
 export function percentage(value: number, total: number, decimals: 0 | 1): string {
   const format = new Intl.NumberFormat(browserLanguage(), { style: "percent", maximumFractionDigits: decimals });
   return format.format(total === 0 ? 0 : value / total);
+}
+
+/** The last value of a single line over time, which is what most people look for first. */
+export function latestOf(chart: Drawing): { value: string; at: string } | undefined {
+  if (chart.type === "pie" || (chart.type !== "line" && chart.type !== "area") || !chart.overTime || chart.series.length !== 1) {
+    return undefined;
+  }
+  const last = chart.x.length - 1;
+  const value = chart.series[0]?.valueAt(last);
+  // One point is no history.
+  return last < 1 || value === undefined || value === null ? undefined : { value: chart.format.number(value), at: chart.xText(last) };
 }
 
 /** Whether only slices of zero are visible, so that a pie has nothing to draw. */

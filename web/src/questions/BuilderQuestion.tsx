@@ -16,10 +16,11 @@ import { useRun } from "../runs/useRun";
 import { readDraft, writeDraft } from "../session/drafts";
 import { useSession } from "../session/session";
 import { type ParameterInput, resolveParameters } from "../sql/parameters";
-import { EmptyState, IconButton, MenuItem, useToast } from "../ui";
+import { Button, EmptyState, MenuItem, useToast } from "../ui";
 import { resultOf } from "../workspace/execution";
 import { QuestionWorkspace, type ResultView } from "../workspace/QuestionWorkspace";
 import { ChartPane } from "./ChartPane";
+import { useFittingView } from "./useFittingView";
 import {
   type BuilderDraft,
   convertedDraftName,
@@ -35,7 +36,7 @@ import {
 import { HistoryDialog } from "./HistoryDialog";
 import { noticeOf, QuestionDialogs, QuestionMenu, QuestionSubtitle } from "./QuestionControls";
 import { type QuestionEditorProps, useQuestionDraft } from "./useQuestionDraft";
-import { followColumns, isWhole, type NamedChartSpec, suggestChart } from "./visualization";
+import { followColumns, hasColumnsOf, isWhole, type NamedChartSpec, suggestChart } from "./visualization";
 
 /** An answer that took longer is asked for only on request. In milliseconds. */
 const slow = 4000;
@@ -62,6 +63,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
   const [problems, setProblems] = useState<Readonly<Record<string, string>>>();
   const [openPart, setOpenPart] = useState<string>();
   const [view, setView] = useState<ResultView>(draft.showAs);
+  const [calls, setCalls] = useState(0);
   const { answer, start, cancel, reset } = useRun();
   const { exporting, start: startExport } = useExport();
   const schema = useSchema(connection?.id);
@@ -89,7 +91,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
   });
   // What happens later acts on what the screen has then: an answer arrives, or a key first
   // completes what is typed.
-  const latest = useRef<Record<"runAgain" | "save" | "readTables", () => void>>(undefined);
+  const latest = useRef<Record<"save" | "readTables", () => void>>(undefined);
   const run = (resolved: Asked["values"], { stored }: { stored: boolean } = { stored: false }) => {
     sent.current = `${connectionId} ${text}`;
     if (answer.execution.state !== "running") {
@@ -152,6 +154,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
     return [through(since.steps.toReversed()), through(since.steps)];
   }, [since]);
   const shownChart = useMemo(() => toShown(draft.chart), [toShown, draft.chart]);
+  useFittingView(execution, shownChart, view, setView);
   const suggested = toDraft(result && suggestChart(result));
   const suggestion = suggested && isWhole(suggested) ? suggested : undefined;
 
@@ -197,7 +200,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
     forget();
   }
 
-  useLayoutEffect(() => { latest.current = { runAgain, save, readTables: schema.onRefresh }; });
+  useLayoutEffect(() => { latest.current = { save, readTables: schema.onRefresh }; });
 
   const mayWriteSql = connection !== undefined && canEdit("sql", connection.access);
   const continueInSql = (sql: string, on: string, settings: Partial<SqlDraft>) => {
@@ -215,12 +218,9 @@ export function BuilderQuestion(props: QuestionEditorProps) {
     <div
       style={{ display: "contents" }}
       onKeyDown={(event: KeyboardEvent) => {
-        // The same as in the SQL editor.
+        // The same as in the SQL editor. The workspace has the key that runs it.
         if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && dialog === undefined) {
-          if (event.key === "Enter" && execution.state !== "running") {
-            event.preventDefault();
-            latest.current?.runAgain();
-          } else if (event.key === "s") {
+          if (event.key === "s") {
             event.preventDefault();
             if (saving) {
               toast("error", "An earlier save is still running. Save again when it is done.");
@@ -269,6 +269,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
         notice={noticeOf(editing, stored)}
         runLabel={editing.saved?.scheduled === true && !editing.changed ? "Run now" : "Run"}
         execution={execution}
+        stored={stored}
         outdated={outdated}
         idle={
           definition === undefined ? (
@@ -284,7 +285,9 @@ export function BuilderQuestion(props: QuestionEditorProps) {
         onSave={save}
         saving={saving}
         view={view}
+        calls={calls}
         onViewChange={setView}
+        keepsChart={(rows) => shownChart === undefined || hasColumnsOf(rows, shownChart)}
         chart={(rows) => (
           <ChartPane result={rows} label={title} chart={shownChart} onChange={(chart) => { change({ chart: toDraft(chart), showAs: "chart" }); }} />
         )}
@@ -325,19 +328,21 @@ export function BuilderQuestion(props: QuestionEditorProps) {
             />
           )
         }
+        changed={editing.changed}
         actions={
-          <>
-            <IconButton
-              icon="download"
-              label="Export as CSV"
-              pending={exporting}
-              onClick={() => { whenComplete((resolved) => { void startExport(editing.saved !== undefined && stored !== undefined ? savedExport(editing.saved, resolved, stored) : requestFor("export", resolved)); }); }}
-            />
-            <IconButton icon="history" label="Your recent queries" onClick={() => { setDialog("history"); }} />
-            <QuestionMenu editing={editing} onStartAgain={forget}>
-              {definition !== undefined && <MenuItem onSelect={() => { setView("sql"); }}>Show the SQL</MenuItem>}
-            </QuestionMenu>
-          </>
+          <QuestionMenu editing={editing} onStartAgain={forget}>
+            {definition !== undefined && <MenuItem onSelect={() => { setView("sql"); setCalls(calls + 1); }}>Show the SQL</MenuItem>}
+            <MenuItem onSelect={() => { setDialog("history"); }}>Recent queries</MenuItem>
+          </QuestionMenu>
+        }
+        resultActions={
+          <Button
+            variant="quiet"
+            pending={exporting}
+            onClick={() => { whenComplete((resolved) => { void startExport(editing.saved !== undefined && stored !== undefined ? savedExport(editing.saved, resolved, stored) : requestFor("export", resolved)); }); }}
+          >
+            Export as CSV
+          </Button>
         }
       />
       <QuestionDialogs editing={editing} view={view} suggestion={suggestion} onLoad={show} onScheduled={() => {

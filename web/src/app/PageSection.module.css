@@ -6,7 +6,7 @@
   border-top: 1px solid var(--color-border);
 }
 
-.section:first-child {
+.section:first-of-type {
   padding-top: 0;
   border-top: 0;
 }

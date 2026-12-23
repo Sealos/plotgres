@@ -9,10 +9,12 @@ import { LinkButton } from "../app/LinkButton";
 import { ResourceView } from "../app/ResourceView";
 import { NotFoundPage } from "../pages/NotFoundPage";
 import { dropDraft, readDraft } from "../session/drafts";
+import { describeAge, withinSentence } from "../schedules/words";
 import { useSession } from "../session/session";
 import { PageHeader } from "../shell/AppShell";
-import { Button, EmptyState, IconButton, LoadingState, Menu, MenuItem } from "../ui";
+import { useShortcuts } from "../shell/shortcuts";
 import type { ParameterInput } from "../sql/parameters";
+import { Button, EmptyState, IconButton, LoadingState, Menu, MenuItem, useWide } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 import type { DashboardEditorProps } from "./DashboardEditor";
 import styles from "./DashboardPage.module.css";
@@ -105,6 +107,7 @@ function OpenDashboard({
 }) {
   const { user } = useSession();
   const navigate = usePageNavigate();
+  const wide = useWide();
   const { runs, start, stop, cancel, running, finishedAt } = useCardRuns();
   const [deleting, setDeleting] = useState(false);
   const refresh = useRef<HTMLButtonElement>(null);
@@ -155,10 +158,22 @@ function OpenDashboard({
   }, [isOld, dashboard.version, reload]);
 
   const refreshing = running || resource.loading;
+  /** When the oldest of the stored results on the screen ran. */
+  const oldest = dashboard.cards.flatMap(({ id }) => runs.get(id)?.stored?.at ?? []).sort((a, b) => Date.parse(a) - Date.parse(b))[0];
   useAutoRefresh({
     seconds: editing ? null : dashboard.refresh_seconds,
     busy: refreshing,
     refresh: resource.reload,
+  });
+
+  const cancelAll = () => {
+    cancel();
+    refresh.current?.focus(); // The button that was pressed goes away.
+  };
+
+  useShortcuts({
+    r: editing || resource.loading ? undefined : resource.reload,
+    e: editing || !canEdit ? undefined : () => { void navigate(`${path}/edit${search}`); },
   });
 
   if (editing) {
@@ -190,31 +205,35 @@ function OpenDashboard({
       <PageHeader
         title={dashboard.name}
         {...(dashboard.description === "" ? {} : { description: dashboard.description })}
+        compact
+        status={
+          <span className={styles.updated}>
+            {refreshing ? "Refreshing" : finishedAt !== undefined && `Updated ${clock.format(finishedAt)}`}
+            {/* A phone has no room for it, and each card says it too. */}
+            {wide && !refreshing && oldest !== undefined && `, oldest result ${withinSentence(describeAge(oldest))}`}
+          </span>
+        }
         actions={
           <>
-            <span className={styles.updated}>
-              {refreshing ? "Refreshing" : finishedAt !== undefined && `Updated ${clock.format(finishedAt)}`}
-            </span>
-            {running && (
-              <Button
-                icon="stop"
-                onClick={() => {
-                  cancel();
-                  refresh.current?.focus(); // This button goes away.
-                }}
-              >
-                Cancel
-              </Button>
-            )}
+            {running && (wide ? (
+              <Button icon="stop" onClick={cancelAll}>Cancel</Button>
+            ) : (
+              <IconButton icon="stop" label="Cancel" onClick={cancelAll} />
+            ))}
             {/* Also while cards run or wait: they start again then. */}
-            <Button ref={refresh} icon="refresh" pending={resource.loading} onClick={resource.reload}>Refresh</Button>
+            {wide ? (
+              <Button ref={refresh} variant="quiet" keys="R" pending={resource.loading} onClick={resource.reload}>Refresh</Button>
+            ) : (
+              <IconButton ref={refresh} icon="refresh" label="Refresh" pending={resource.loading} onClick={resource.reload} />
+            )}
             {canEdit && (
               <>
-                <LinkButton to={`${path}/edit${search}`}>Edit</LinkButton>
+                {wide && <LinkButton to={`${path}/edit${search}`} keys="E">Edit</LinkButton>}
                 <Menu
                   label="Dashboard"
                   trigger={(props) => <IconButton {...props} icon="more" label="More for this dashboard" />}
                 >
+                  {!wide && <MenuItem onSelect={() => { void navigate(`${path}/edit${search}`); }}>Edit</MenuItem>}
                   <MenuItem danger onSelect={() => { setDeleting(true); }}>Delete</MenuItem>
                 </Menu>
               </>
@@ -231,7 +250,7 @@ function OpenDashboard({
           {canEdit ? "Add saved questions and texts, and arrange them." : "Nobody has added anything to it yet."}
         </EmptyState>
       ) : (
-        <>
+        <div data-sheet="quiet" className={styles.sheet}>
           {fields.length > 0 && (
             <FilterBar
               filters={fields}
@@ -241,7 +260,7 @@ function OpenDashboard({
             />
           )}
           <DashboardView cards={dashboard.cards} runs={runs} onRunNow={(key) => { start(jobs.filter((job) => job.key === key).map(asFresh)); }} />
-        </>
+        </div>
       )}
       <DeleteDialog
         kind="dashboard"

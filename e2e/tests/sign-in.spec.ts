@@ -23,7 +23,7 @@ test("someone new signs in through a provider, and gets to the page that they wa
   await screenshot(page, "sign-in-providers");
   await button.click();
   await signInAtProvider(page, "nele@example.org");
-  await expect(page.getByRole("heading", { name: "Questions", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Questions", exact: true, level: 1 })).toBeVisible();
   await expect(page).toHaveURL("/questions?search=orders");
   expect(await (await page.request.get("/api/account")).json()).toMatchObject({
     email: "nele@example.org", name: "Nele Newcomer", role: "viewer",

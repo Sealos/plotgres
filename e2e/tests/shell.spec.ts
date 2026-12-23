@@ -1,0 +1,92 @@
+import type { Page } from "@playwright/test";
+
+import { expect, screenshot, test } from "../fixtures.ts";
+import { chart, unique } from "../library.ts";
+
+const tabs = (page: Page) => page.getByRole("navigation", { name: "Open" }).getByRole("link");
+
+test.describe("as an editor", () => {
+  test.use({ role: "editor" });
+
+  test("open tabs, the keyboard and the search lead from one thing to another", async ({ page, library }) => {
+    const first = await library.dashboard([{ body: "The first" }]);
+    const second = await library.dashboard([{ body: "The second" }]);
+    await page.goto(`/dashboards/${first.id}`);
+    await expect(page.getByText("The first")).toBeVisible();
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.keyboard.type(second.name);
+    await page.keyboard.press("Enter");
+    await expect(page.getByText("The second")).toBeVisible();
+    await expect(tabs(page)).toHaveText([first.name, second.name]);
+    await page.keyboard.press("1");
+    await expect(page.getByText("The first")).toBeVisible();
+    await page.keyboard.press("w");
+    await expect(page.getByText("The second")).toBeVisible();
+    await expect(tabs(page)).toHaveText([second.name]);
+    await page.reload();
+    await expect(tabs(page)).toHaveText([second.name]);
+  });
+
+  test("the hint in the search for tables fits the narrowest pane", async ({ page, library }) => {
+    await page.goto(`/questions/new?connection=${(await library.connection({ default_access: "sql" })).id}`);
+    const edge = page.getByRole("separator", { name: "Width of the schema" });
+    await edge.press("Home");
+    await expect(edge).toHaveAttribute("aria-valuenow", "180");
+    const room = await page.getByRole("searchbox", { name: "Search tables and columns" }).evaluate((field: HTMLInputElement) => {
+      const pen = document.createElement("canvas").getContext("2d");
+      if (pen === null) {
+        throw new Error("no canvas");
+      }
+      pen.font = getComputedStyle(field).font;
+      return field.clientWidth - pen.measureText(field.placeholder).width;
+    });
+    expect(room).toBeGreaterThanOrEqual(0);
+  });
+
+  test("the list of questions says more about the one that is pointed at", async ({ page, library }) => {
+    const question = await library.question(await library.connection({ default_access: "sql" }), "select 2 as two", { name: unique("Preview") });
+    await page.goto("/questions");
+    // The tab is the title of the page, so its name is not cut where there is room.
+    const name = page.getByRole("navigation", { name: "Open" }).getByText("Questions", { exact: true });
+    await expect.poll(() => name.evaluate((text) => text.scrollWidth - text.clientWidth)).toBe(0);
+    const preview = page.getByRole("complementary", { name: "Preview" });
+    await page.getByRole("link", { name: question.name }).hover();
+    await expect(preview.getByLabel("SQL")).toHaveText("select 2 as two");
+    await screenshot(page, "questions-preview");
+  });
+});
+
+test.describe("on a phone", () => {
+  test.use({ role: "editor", viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("a query and its result take turns", async ({ page, library }) => {
+    const question = await library.question(await library.connection({ default_access: "sql" }), "select 'a' as name, 5 as n", chart("bar", "name", "n"));
+    await page.goto(`/questions/${question.id}`);
+    const editor = page.getByRole("textbox", { name: /^SQL of/ });
+    const drawing = page.getByRole("list", { name: /^Bar chart/ });
+    await expect(drawing).toBeVisible();
+    await expect(editor).toBeHidden();
+    await page.getByRole("button", { name: "SQL", exact: true }).tap();
+    await expect(editor).toBeVisible();
+    await expect(drawing).toBeHidden();
+    await page.getByRole("button", { name: "Run", exact: true }).tap();
+    await expect(drawing).toBeVisible();
+    await screenshot(page, "phone-question");
+    await page.getByRole("button", { name: "SQL", exact: true }).tap();
+    await page.getByRole("button", { name: "Explain", exact: true }).tap();
+    await page.getByRole("menuitem", { name: /without running it/ }).tap();
+    await expect(page.getByRole("tab", { name: "Plan" })).toBeVisible();
+    await expect(editor).toBeHidden();
+  });
+
+  test("the keys that work alone can be turned off and on again", async ({ page }) => {
+    await page.goto("/dashboards");
+    const box = page.getByRole("checkbox", { name: "Keys that work alone" });
+    for (const isOn of [false, true]) {
+      await page.getByRole("button", { name: "More", exact: true }).tap();
+      await page.getByRole("menuitem", { name: "Keyboard" }).tap();
+      await box.setChecked(isOn);
+      await page.getByRole("button", { name: "Close" }).tap();
+    }
+  });
+});

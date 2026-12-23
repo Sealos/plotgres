@@ -1,0 +1,82 @@
+.figures {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  height: 100%;
+}
+
+.figures > div {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  margin: 0 var(--card-x);
+  padding-bottom: var(--space-3);
+  container-type: inline-size;
+}
+
+/* In the middle of the space between two. */
+.figures > div + div {
+  box-shadow: calc(-1 * var(--card-x)) 0 var(--color-surface), calc(-1 * var(--card-x) - 1px) 0 var(--color-border);
+}
+
+.figures dt {
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+}
+
+/* Looks like the names that fit. */
+.whole {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+
+.name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.name[data-whole] {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.figures dd {
+  font-size: clamp(0.75rem, var(--fitting), 1.875rem);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+/* Two beside each other, however many there are. */
+@media (width < 48rem) {
+  .figures {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-flow: row;
+    overflow: hidden;
+  }
+
+  .figures > div {
+    padding-block: var(--space-1) var(--space-3);
+  }
+
+  .figures > div + div {
+    box-shadow: none;
+  }
+
+  .figures dd {
+    font-size: clamp(0.75rem, var(--fitting), 1.5rem);
+  }
+}

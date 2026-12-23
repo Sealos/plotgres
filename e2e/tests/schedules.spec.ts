@@ -42,7 +42,7 @@ test.describe("as an editor", () => {
     // The first result was stored at once.
     await page.reload();
     await expect(strip(page)).toContainText(/From \d\d:\d\d today/);
-    await expect(page.getByRole("img", { name: /with 6 points/ })).toBeVisible();
+    await expect(page.getByRole("list", { name: /^Bar chart.* with 6 points/ })).toBeVisible();
     await screenshot(page, "scheduled-question");
 
     const viewer = await browser.newContext({ storageState: signedOut });
@@ -52,7 +52,7 @@ test.describe("as an editor", () => {
     await expect(strip(other)).toContainText(/From \d\d:\d\d today/);
     await expect(strip(other).getByRole("button")).toHaveCount(0);
     await other.setViewportSize({ width: 390, height: 844 });
-    await expect(other.getByRole("img", { name: /with 6 points/ })).toBeVisible();
+    await expect(other.getByRole("list", { name: /^Bar chart.* with 6 points/ })).toBeVisible();
     await screenshot(other, "scheduled-question-viewer-phone");
     const download = other.waitForEvent("download");
     await other.getByRole("button", { name: "Export as CSV" }).click();
@@ -92,6 +92,16 @@ test.describe("as an editor", () => {
     await expect(card(page, "Most expensive products")).toContainText("Live");
     expect(bodies).toEqual([{ version: 1, filters: {}, stored: true }, { version: 1, filters: {} }]);
     await screenshot(page, "dashboard-stored-and-live");
+    // However little room there is, the titles give way and not what is said about the results.
+    for (const width of [800, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      for (const text of [/^From \d\d:\d\d today$/, /^Live$/]) {
+        const age = page.getByText(text);
+        await age.scrollIntoViewIfNeeded();
+        await expect(age).toBeInViewport({ ratio: 1 });
+      }
+    }
+    await page.setViewportSize({ width: 1280, height: 720 });
 
     await card(page, "Orders by month").getByRole("button", { name: "Run Orders by month now" }).click();
     await expect(card(page, "Orders by month")).not.toContainText("From");
