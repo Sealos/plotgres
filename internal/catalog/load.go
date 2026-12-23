@@ -121,12 +121,15 @@ ORDER BY n.nspname, r.relname`
 // not reported: comparing with = never matches nulls, so it makes no difference to a
 // join.
 //
+// A row of kind "c" is a condition on one column, with the name that the condition has for it. See
+// tableChecksSQL.
+//
 // The names let the loader notice columns that were renamed since it read them. A row
 // of kind "replaced" means that another table now has the name of one it read.
 var constraintsSQL = `
 WITH keys AS (
 	SELECT 0::oid AS relation, 'replaced' AS kind, '' AS name, '{}'::int2[] AS columns,
-		0::oid AS target, NULL::int2[] AS target_columns
+		0::oid AS target, NULL::int2[] AS target_columns, NULL AS condition
 	WHERE EXISTS (
 		SELECT FROM unnest($1::oid[], $2::text[], $3::text[]) loaded(oid, schema, name)
 		JOIN pg_namespace n ON n.nspname = loaded.schema::name
@@ -134,7 +137,7 @@ WITH keys AS (
 		WHERE c.oid <> loaded.oid
 	)
 	UNION ALL
-	SELECT con.conrelid, con.contype::text, con.conname, con.conkey, con.confrelid, con.confkey
+	SELECT con.conrelid, con.contype::text, con.conname, con.conkey, con.confrelid, con.confkey, NULL
 	FROM pg_constraint con
 	WHERE con.conrelid = ANY ($1::oid[]) AND (
 		con.contype IN ('p', 'u')
@@ -147,7 +150,7 @@ WITH keys AS (
 			)
 	)
 	UNION ALL
-	SELECT i.indrelid, 'u', c.relname, (i.indkey::int2[])[0:i.indnkeyatts - 1], 0, NULL
+	SELECT i.indrelid, 'u', c.relname, (i.indkey::int2[])[0:i.indnkeyatts - 1], 0, NULL, NULL
 	FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
 	WHERE i.indrelid = ANY ($1::oid[]) AND i.indisunique AND i.indisvalid AND i.indimmediate
 		AND i.indpred IS NULL AND i.indexprs IS NULL
@@ -162,11 +165,17 @@ WITH keys AS (
 			JOIN pg_collation c ON c.oid = a.attcollation
 			WHERE NOT c.collisdeterministic AND k.used <> a.attcollation
 		)
+	UNION ALL` + tableChecksSQL + `
 )
-SELECT relation, kind, name::text, columns, ` + namesOf("relation", "columns") + `,
-	target, coalesce(target_columns, '{}'), ` + namesOf("target", "target_columns") + `
+SELECT relation, kind, name::text, columns, CASE kind
+		-- The same, but quicker, because there can be very many.
+		WHEN 'c' THEN ARRAY(SELECT a.attname::text FROM pg_attribute a WHERE a.attrelid = relation AND a.attnum = columns[1])
+		ELSE ` + namesOf("relation", "columns") + `
+	END,
+	target, coalesce(target_columns, '{}'), ` + namesOf("target", "target_columns") + `,
+	coalesce(condition, '')
 FROM keys
-ORDER BY relation, name`
+ORDER BY relation, name, condition`
 
 func namesOf(relation, columns string) string {
 	return `ARRAY(
@@ -193,7 +202,7 @@ func Load(ctx context.Context, conn *pgconn.PgConn) (*Catalog, error) {
 var errChanged = errors.New("the schema keeps changing")
 
 func load(ctx context.Context, conn *pgconn.PgConn, limit int) (catalog *Catalog, err error) {
-	err = readOnly(ctx, conn, catalogSettings, func() error {
+	err = readOnly(ctx, conn, catalogSettings+plainText, func() error {
 		for range 5 {
 			l := newLoader(conn, limit)
 			catalog = l.catalog
@@ -217,6 +226,7 @@ func newLoader(conn *pgconn.PgConn, limit int) *loader {
 		catalog:   &Catalog{LoadedAt: time.Now().UTC(), Schemas: []Schema{}, Types: map[uint32]Type{}},
 		locations: map[uint32]location{},
 		strings:   map[string]string{},
+		checks:    map[*Column]check{},
 	}
 }
 
@@ -243,6 +253,8 @@ type loader struct {
 	locations map[uint32]location
 	// strings holds one copy of each name, since most repeat many times.
 	strings map[string]string
+	// checks has what the conditions of tables say about a column.
+	checks map[*Column]check
 }
 
 // location finds a table by index, because appending moves them.
@@ -371,13 +383,16 @@ func (l *loader) types(ctx context.Context) error {
 	for oid := range l.catalog.Types {
 		l.catalog.Types[oid] = set.resolve(oid)
 	}
+	for column, found := range l.checks {
+		column.Allowed = found.and(set.checksOf(column.TypeOID)).allowed(l.catalog.Types[column.TypeOID], set.innermost(column.TypeOID))
+	}
 	return nil
 }
 
 func (l *loader) constraints(ctx context.Context) error {
 	var (
 		oid, targetOID             uint32
-		kind, name                 string
+		kind, name, condition      string
 		positions, targetPositions []int16
 		names, targetNames         []string
 		full, changed              bool
@@ -391,7 +406,7 @@ func (l *loader) constraints(ctx context.Context) error {
 		tables = append(tables, l.table(at).Name)
 	}
 	err := readCatalog(ctx, l.conn, constraintsSQL, []any{
-		&oid, &kind, &name, &positions, &names, &targetOID, &targetPositions, &targetNames,
+		&oid, &kind, &name, &positions, &names, &targetOID, &targetPositions, &targetNames, &condition,
 	}, func() error {
 		if kind == "replaced" {
 			changed = true
@@ -409,6 +424,12 @@ func (l *loader) constraints(ctx context.Context) error {
 			return nil
 		}
 		if full {
+			return nil
+		}
+		if kind == "c" {
+			if _, ok := columnsOf(table, positions, names, &changed); ok {
+				full = !l.addCheck(table, positions[0], readCheck(condition, name))
+			}
 			return nil
 		}
 
@@ -450,6 +471,22 @@ func (l *loader) constraints(ctx context.Context) error {
 		return errChanged
 	}
 	return nil
+}
+
+// addCheck adds what a condition says about a column, or returns false if there is no room for it.
+func (l *loader) addCheck(table *Table, position int16, found check) bool {
+	if !found.isList && len(found.not) == 0 {
+		return true
+	}
+	if !l.reserve(found.size(), l.limit) {
+		return false
+	}
+	at := slices.IndexFunc(table.Columns, func(c Column) bool { return c.Position == position })
+	column := &table.Columns[at]
+	if !column.NondeterministicCollation { // Other values can be equal to those in the list.
+		l.checks[column] = l.checks[column].and(found)
+	}
+	return true
 }
 
 // columnsOf returns the columns of a key, or false if one of them is not in the catalog.
