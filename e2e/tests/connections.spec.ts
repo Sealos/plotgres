@@ -114,6 +114,7 @@ test("a user that controls the server needs a decision", async ({ page, library,
   await expect(allow).not.toBeChecked();
   await allow.check();
   await screenshot(page, "connection-server-programs");
+  await expect(page.getByLabel("Do not suggest values of the data")).not.toBeChecked();
   await page.getByRole("button", { name: "Save connection" }).click();
   // The tab of the form has the same name until it is saved.
   await page.getByRole("table", { name: "Connections" }).getByRole("link", { name: connection.name, exact: true }).click();

@@ -77,6 +77,7 @@ var quietRoutes = map[string]quiet{
 	"POST /api/connections/{id}/builder/run":       {not: onlyRecorded},
 	"POST /api/connections/{id}/builder/export":    {not: onlyRecorded},
 	"POST /api/connections/{id}/builder/json-keys": {not: onlyConnection},
+	"POST /api/connections/{id}/column-values":     {not: onlyConnection},
 	"GET /api/connections":                         {lists: []string{"/api/connections"}},
 	"GET /api/connections/{id}":                    {lists: []string{"/api/connections/{connection}"}},
 
@@ -177,6 +178,16 @@ var quietRoutes = map[string]quiet{
 		{"question", "/api/v1/questions/ID/run", object{}},
 		{"question", "/api/v1/questions/ID/run", object{"stored": true}},
 	}},
+	"GET /api/v1/questions/{id}/schedule": {hidden: one("question", "/api/v1/questions/ID/schedule", nil)},
+	"PUT /api/v1/questions/{id}/schedule": {hidden: one("question", "/api/v1/questions/ID/schedule", daily)},
+	"GET /api/v1/questions/{id}/alerts":   {hidden: one("question", "/api/v1/questions/ID/alerts", nil)},
+	"POST /api/v1/questions/{id}/alerts":  {hidden: one("question", "/api/v1/questions/ID/alerts", quietAlert)},
+	"POST /api/v1/dashboards": {hidden: []naming{
+		{"question", "/api/v1/dashboards", object{"name": "New", "folder_id": library.Personal, "cards": []object{{"question_id": "ID"}}}},
+	}},
+	"GET /api/v1/folders":           {lists: []string{"/api/v1/folders"}},
+	"POST /api/v1/folders":          {not: onlyFolders},
+	"POST /api/v1/library/move":     {hidden: both("/api/v1/library/move", object{"folder_id": library.Top})},
 	"GET /api/v1/dashboards":        {lists: []string{"/api/v1/dashboards", "/api/v1/dashboards?q=zebra"}},
 	"GET /api/v1/dashboards/{id}":   {hidden: one("dashboard", "/api/v1/dashboards/ID", nil), own: []string{"/api/v1/dashboards/{dashboard}"}},
 	"PATCH /api/v1/dashboards/{id}": {hidden: one("dashboard", "/api/v1/dashboards/ID", object{"version": 1, "name": "New"})},
@@ -192,8 +203,15 @@ var quietRoutes = map[string]quiet{
 			{"question", "/api/mcp", call("get_question", object{"id": "ID"})},
 			{"question", "/api/mcp", call("run_question", object{"id": "ID"})},
 			{"dashboard", "/api/mcp", call("get_dashboard", object{"id": "ID"})},
+			{"question", "/api/mcp", call("change_question", object{"id": "ID", "version": 1, "name": "New"})},
+			{"dashboard", "/api/mcp", call("change_dashboard", object{"id": "ID", "version": 1, "name": "New"})},
+			{"question", "/api/mcp", call("create_dashboard", object{"name": "New", "folder_id": "personal", "cards": []object{{"question_id": "ID"}}})},
+			{"question", "/api/mcp", call("move_items", object{"folder_id": library.Top, "items": []object{ref("question", "ID")}})},
+			{"dashboard", "/api/mcp", call("move_items", object{"folder_id": library.Top, "items": []object{ref("dashboard", "ID")}})},
+			{"question", "/api/mcp", call("schedule_question", with(daily, "question_id", "ID"))},
+			{"question", "/api/mcp", call("create_alert", with(quietAlert, "question_id", "ID"))},
 		},
-		lists: []string{"search {}", `search {"query":"zebra"}`, "list_connections {}"},
+		lists: []string{"search {}", `search {"query":"zebra"}`, "list_connections {}", "list_folders {}"},
 		own:   []string{`get_dashboard {"id":"{dashboard}"}`},
 	},
 
@@ -358,6 +376,9 @@ func TestPrivateItemsAreHidden(t *testing.T) {
 						}
 						if got.status < 400 {
 							return fmt.Sprint(got.status, got.body)
+						}
+						if strings.Contains(got.body, "a service token is nobody") {
+							return "404 for a person, and for a service token always " + got.failure()
 						}
 						return got.failure()
 					}

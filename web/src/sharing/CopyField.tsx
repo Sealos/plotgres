@@ -14,11 +14,13 @@ interface CopyFieldProps {
   copied: string;
   /** Lines, for code. */
   rows?: number;
+  /** Whether lines that are too long go on in the next one. */
+  wrap?: boolean;
   primary?: boolean;
 }
 
 /** A text to take elsewhere, with a button that copies it. */
-export function CopyField({ name, label, value, hint, copy, copied, rows, primary = false }: CopyFieldProps) {
+export function CopyField({ name, label, value, hint, copy, copied, rows, wrap = false, primary = false }: CopyFieldProps) {
   const toast = useToast();
   const line = useRef<HTMLInputElement>(null);
   const lines = useRef<HTMLTextAreaElement>(null);
@@ -36,7 +38,7 @@ export function CopyField({ name, label, value, hint, copy, copied, rows, primar
     <>
       {rows === undefined
         ? <TextField ref={line} {...common} onFocus={(event) => { event.target.select(); }} />
-        : <TextArea ref={lines} {...common} rows={rows} wrap="off" />}
+        : <TextArea ref={lines} {...common} rows={rows} wrap={wrap ? "soft" : "off"} />}
       <div>
         <Button icon="copy" variant={primary ? "primary" : "secondary"} data-autofocus={primary || undefined} onClick={() => { void run(); }}>{copy}</Button>
       </div>

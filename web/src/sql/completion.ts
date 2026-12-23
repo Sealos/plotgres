@@ -1,4 +1,5 @@
 import { type Catalog, type CatalogIndex, estimate, indexCatalog, kindNames, type Link, type Relation } from "./catalog";
+import { canHaveCommonValues, commonValues, fixedValues, type KnownValues, type ValuePlace, valuePlace } from "./columnValues";
 import { optionalPartsIn, usesIn } from "./parameters";
 import { needsSchema, quoteAlways, quoteName } from "./quoting";
 import { clauseOf, expectsTable, isJoinCondition, keywordOf, type Scope, scopeAt, type Source, type SourceColumn } from "./scope";
@@ -13,7 +14,8 @@ export type SuggestionKind =
   | "schema"
   | "function"
   | "keyword"
-  | "parameter";
+  | "parameter"
+  | "value";
 
 export interface Suggestion {
   kind: SuggestionKind;
@@ -21,13 +23,15 @@ export interface Suggestion {
   label: string;
   /** Inserted in front of the label: the schema of a table, if it is needed. */
   prefix?: string;
+  /** Inserted behind the label: the quote that ends a value. */
+  suffix?: string;
   /** Shown beside the label: a type, or what kind of table it is. */
   detail?: string;
   /** Explains the highlighted suggestion. */
   info?: string;
   /** Inserts parentheses and puts the cursor between them, or behind them if nothing goes inside. */
   call?: "empty" | "arguments";
-  /** Up to 99. Higher comes first among equally good matches. */
+  /** From -99 to 99. Higher comes first among equally good matches. */
   boost?: number;
 }
 
@@ -36,12 +40,16 @@ export interface Suggestions {
   from: number;
   to: number;
   items: readonly Suggestion[];
+  /** The place is inside of a string, so all of the string up to `to` is replaced. */
+  inString?: boolean;
+  /** A value of a column belongs here, and the schema does not say which there are. See `suggestCommon`. */
+  unknown?: ValuePlace;
 }
 
 const none: readonly Suggestion[] = [];
 
 /**
- * What fits at an offset, or undefined where nothing does, such as inside of a string.
+ * What fits at an offset, or undefined where nothing does, such as inside of a comment.
  * The parameters that the text already uses do not need to be in `parameters`.
  */
 export function suggest(
@@ -53,10 +61,13 @@ export function suggest(
   const all = tokenize(sql);
   const last = all.findLast(({ from }) => from < at);
   if (last !== undefined && last.to >= at) {
-    if (last.kind === "comment" || last.kind === "string" || last.kind === "dollar-string" || last.kind === "number") {
+    if (last.kind === "string") {
+      return catalog && valuesInString(sql, at, all, last, catalog);
+    }
+    if (last.kind === "comment" || last.kind === "dollar-string" || last.kind === "number") {
       return undefined;
     }
-    if (last.kind === "quoted-name" && last.to === at && last.text.length > 1 && last.text.endsWith('"')) {
+    if (last.kind === "quoted-name" && ((last.to === at && last.text.length > 1 && last.text.endsWith('"')) || hasLineBreak(sql.slice(last.from, at)))) {
       return undefined;
     }
   }
@@ -82,17 +93,22 @@ export function suggest(
 
   const target = targetColumns({ ...scope, before: withoutPath(scope.before) });
   let items: readonly Suggestion[];
+  let unknown: ValuePlace | undefined;
   if (target !== undefined) {
     items = path.length > 0 ? none : target.map((column) => columnSuggestion(column, 20));
   } else if (path.length > 0) {
     items = membersOf(path, scope, index);
   } else {
-    items = [...wordsFor(scope, typed, isUpperCase(typed, tokens)), ...namesFor(scope, index)];
+    const upperCase = isUpperCase(typed, tokens);
+    const place = catalog && valuePlace(tokens.filter((token) => token !== typed), from, scope, false);
+    const values = catalog && valuesAt(place, catalog, { upperCase });
+    unknown = values?.unknown;
+    items = withValues(values?.items ?? none, [...wordsFor(scope, typed, upperCase), ...namesFor(scope, index)]);
   }
   if (typed?.kind === "quoted-name") {
     // Only names can follow a quote, and all of them get the quotes.
     items = items.flatMap((item) =>
-      item.kind === "keyword" || item.kind === "function" || item.kind === "join" || (item.kind === "column" && isQualified(item.label))
+      item.kind === "keyword" || item.kind === "function" || item.kind === "join" || item.kind === "value" || (item.kind === "column" && isQualified(item.label))
         ? []
         : [{
             ...item,
@@ -101,7 +117,130 @@ export function suggest(
           }],
     );
   }
-  return items.length === 0 ? undefined : { from, to: typed === undefined ? at : typedNameEnd(sql, all, typed, at), items };
+  return items.length === 0
+    ? undefined
+    : { from, to: typed === undefined ? at : typedNameEnd(sql, all, typed, at), items, ...(unknown !== undefined && { unknown }) };
+}
+
+/** Strings such as E'…' have other rules, and what is written there stays as it is. */
+const isPlainString = ({ kind, text }: Token) => kind === "string" && text.startsWith("'");
+/** Whether something in quotes lasts until the end of the text because nothing closes it. */
+const isOpen = ({ kind, text }: Token) =>
+  (kind === "string" && (/^e/i.test(text) ? text.replace(/\\./gs, "") : text).split("'").length % 2 === 0) ||
+  (kind === "quoted-name" && text.split('"').length % 2 === 0);
+
+/** The values that fit in the string around the cursor. */
+function valuesInString(sql: string, at: number, tokens: readonly Token[], string: Token, catalog: Catalog): Suggestions | undefined {
+  // A value has no line break, so what is above belongs to something else.
+  if (!isPlainString(string) || (string.to === at && !isOpen(string)) || hasLineBreak(sql.slice(string.from, at))) {
+    return undefined;
+  }
+  const ends = isClosed(sql, at, tokens, string);
+  const others = ends
+    ? tokens.filter((token) => token !== string)
+    : [
+        ...tokens.filter(({ to }) => to <= string.from),
+        ...tokenize(sql.slice(at)).map((token) => ({ ...token, from: token.from + at, to: token.to + at })),
+      ];
+  const statement = statementAround(others, string.from);
+  const place = valuePlace(statement, string.from, scopeAt(statement, string.from, indexCatalog(catalog)), true);
+  const { items, unknown } = valuesAt(place, catalog, { inString: true });
+  return items.length === 0 && unknown === undefined
+    ? undefined
+    : { from: string.from + 1, to: ends ? string.to : at, items, inString: true, ...(unknown !== undefined && { unknown }) };
+}
+
+const hasLineBreak = (text: string) => /[\n\r]/.test(text);
+
+/** Words behind which something in quotes can start. Types are not here, because names such as "Order date" end with one. */
+const beforeQuotes = new Set([
+  "and", "as", "between", "by", "case", "distinct", "else", "from", "ilike", "in", "into", "is", "join", "like", "not", "on", "or", "select", "then",
+  "update", "using", "when", "where",
+]);
+
+/**
+ * Whether the quote at the end of a string or a name belongs to it. While a quote is open, the next one seems to
+ * close it, and what follows is read wrong. A suggestion replaces everything up to that quote, so
+ * in doubt it belongs to something else.
+ */
+function isClosed(sql: string, at: number, tokens: readonly Token[], quoted: Token): boolean {
+  const rest = sql.slice(at, quoted.to - 1);
+  if (isOpen(quoted) || hasLineBreak(rest)) {
+    return false;
+  }
+  if (rest === "") {
+    return true;
+  }
+  // What would be the start of another string has its text at once. Behind an end, SQL goes on.
+  if (!/^(?:$|[\s),;:\].|=<>!+*/-])/.test(sql.slice(quoted.to))) {
+    return false;
+  }
+  const inside = tokenize(rest);
+  if (/\s/.test(rest) && inside.some(({ kind, text }) => kind === "operator" && /[=<>]/.test(text))) {
+    return false;
+  }
+  const inFront = inside.at(-1);
+  const canStart = inFront?.kind === "operator" || (inFront?.kind === "punctuation" && inFront.text !== ")") || beforeQuotes.has(keywordOf(inFront) ?? "");
+  // Then it is the end only if there is a quote too many in the other way of reading, and not in this one.
+  const isOdd = (all: readonly Token[]) => all.some(isOpen);
+  return !canStart || (!isOdd(tokens) && isOdd(tokenize(sql.slice(at))));
+}
+
+/** Behind the string around an offset, or the offset itself if nothing closes the string. */
+export function endOfStringAt(sql: string, at: number): number {
+  const tokens = tokenize(sql);
+  const string = tokens.find(({ kind, from, to }) => kind === "string" && from < at && at <= to);
+  return string !== undefined && isClosed(sql, at, tokens, string) ? string.to : at;
+}
+
+interface ValueStyle {
+  inString?: boolean;
+  upperCase?: boolean;
+}
+
+/** The values that the schema fixes, or the place if only the data can tell. */
+function valuesAt(place: ValuePlace | undefined, catalog: Catalog, style: ValueStyle): Pick<Suggestions, "items" | "unknown"> {
+  if (place === undefined) {
+    return { items: none };
+  }
+  const known = fixedValues(place, catalog);
+  return known === undefined && canHaveCommonValues(place, catalog, style.inString === true)
+    ? { items: none, unknown: place }
+    : { items: valueSuggestions(place, known, style) };
+}
+
+/** Suggestions for the same place from values that were found in the data. */
+export function suggestCommon({ from, to, inString = false, unknown }: Suggestions, values: readonly string[], catalog: Catalog): Suggestions | undefined {
+  const items = unknown === undefined ? none : valueSuggestions(unknown, commonValues(unknown, catalog, values), { inString });
+  return items.length === 0 ? undefined : { from, to, items, inString };
+}
+
+/** What to write for each value. Those that the list has already come last. */
+function valueSuggestions(
+  { used }: ValuePlace,
+  known: KnownValues | undefined,
+  { inString = false, upperCase = false }: ValueStyle,
+): readonly Suggestion[] {
+  if (known === undefined || (inString && !known.isText)) {
+    return none;
+  }
+  return known.values.map((value): Suggestion => {
+    const text = value.replaceAll("'", "''");
+    const written = known.isText ? `'${text}'` : upperCase ? value.toUpperCase() : value;
+    return {
+      kind: "value",
+      label: inString ? text : written,
+      ...(inString && { suffix: "'" }),
+      info: known.info,
+      boost: (inString ? 0 : 60) - (used.has(written) ? 50 : 0),
+    };
+  });
+}
+
+/** The values first. True and false are keywords too. */
+function withValues(values: readonly Suggestion[], others: readonly Suggestion[]): readonly Suggestion[] {
+  const labels = new Set(values.map(({ label }) => label));
+  return values.length === 0 ? others : [...values, ...others.filter(({ kind, label }) => kind !== "keyword" || !labels.has(label))];
 }
 
 /** Not a single name that contains a dot. */
@@ -109,10 +248,7 @@ const isQualified = (label: string) => label.includes(".") && tokenize(label).le
 
 /** The end of the name around the cursor. */
 function typedNameEnd(sql: string, tokens: readonly Token[], typed: Token, at: number): number {
-  // While a quote is open, the next one seems to close it, and names after it seem to be between names.
-  const last = tokens.at(-1);
-  const open = last?.kind === "quoted-name" && (last.text.length === last.text.indexOf('"') + 1 || !last.text.endsWith('"'));
-  return typed.kind === "word" || !open ? typed.to : sql[at] === '"' ? at + 1 : at;
+  return typed.kind === "word" || isClosed(sql, at, tokens, typed) ? typed.to : at;
 }
 
 function parameterSuggestions(sql: string, at: number, typed: number, parameters: readonly string[]): Suggestions | undefined {

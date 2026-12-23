@@ -98,12 +98,12 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `identity_groups` | identity_id, mapping_id. Which mapped groups a person was in when the provider last said so. A sign-in that does not confirm them ends them. Others are not stored |
 | `saml_answers` | id of a request to a provider with SAML, used_at. Kept for a day, so that no answer works twice |
 | `saml_provider` | metadata_url, issuer: what the provider with SAML was called last. At most one row |
-| `connections` | name, host, port, database, username, password_ciphertext, key_id, tls_mode, ca_certificate, max_connections, statement_timeout_seconds, row_limit, byte_limit_megabytes, time_zone, first_weekday, default_access, expose_user_identity, allow_server_programs, forbid_stored_results, forbid_public_links, source_version |
+| `connections` | name, host, port, database, username, password_ciphertext, key_id, tls_mode, ca_certificate, max_connections, statement_timeout_seconds, row_limit, byte_limit_megabytes, time_zone, first_weekday, default_access, expose_user_identity, allow_server_programs, forbid_stored_results, forbid_public_links, forbid_value_suggestions, source_version |
 | `connection_grants` | connection_id, user_id, access |
 | `folders` | parent_id (null only for the one at the top), name |
 | `question_tags`, `dashboard_tags` | question_id or dashboard_id, name |
 | `question_favourites`, `dashboard_favourites` | user_id, question_id or dashboard_id |
-| `questions` | connection_id, folder_id (null in a personal folder), owner_id (null while it is the author), updated_by, archived_at, archived_by, name, description, kind (`sql` or `builder`), sql, search, sql_search, version, query_version, created_by |
+| `questions` | connection_id, folder_id (null in a personal folder), owner_id (null while it is the author), updated_by, updated_with_token (whether the last change came from a program), archived_at, archived_by, name, description, kind (`sql` or `builder`), sql, search, sql_search, version, query_version, created_by |
 | `question_parameters` | question_id, position, name, label, type, default_value, required, multiple, default_values |
 | `builder_sources` | question_id, alias, schema_name, table_name, row_limit, fill_periods |
 | `builder_joins` | question_id, position, type, left_alias, alias, schema_name, table_name |
@@ -114,7 +114,7 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `builder_sorts` | question_id, position, column_position, descending |
 | `visualizations` | question_id, type, x_column, group_column, compare_column, combine, stacked, show_legend, show_labels, show_totals, x_title, y_title, y_min, y_max, number_style, decimals, number_prefix, number_suffix, date_style |
 | `visualization_series` | question_id, position, column_name, label, color |
-| `dashboards` | folder_id, owner_id, updated_by, archived_at, archived_by, name, description, search, refresh_seconds, version, created_by |
+| `dashboards` | folder_id, owner_id, updated_by, updated_with_token (whether the last change came from a program), archived_at, archived_by, name, description, search, refresh_seconds, version, created_by |
 | `cards` | dashboard_id, kind (`question` or `text`), question_id, title, body, x, y, width, height |
 | `dashboard_filters` | id, dashboard_id, name, position, label, type, default_value, multiple, default_values |
 | `filter_mappings` | card_id, parameter_name, dashboard_id, filter_id |
@@ -124,7 +124,7 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `share_links` | token_hash, dashboard_id, card_id (null for the whole dashboard), created_by, expires_at, show_lists |
 | `embed_origins` | origin, position. The sites that may show public links |
 | `api_tokens` | token_hash, user_id (null for a service token), role (only of a service token), name, created_by, expires_at, last_used_at |
-| `api_token_scopes` | token_id, scope |
+| `api_token_scopes` | token_id, scope: library:read, library:write, schema:read, sql:run or schedule:write |
 | `api_token_grants` | token_id, connection_id, access. Only of service tokens |
 | `executions` | user_id (null for a service token), token_id, token_name, share_link_id, connection_id, question_id, question_version (only of visitors), kind, sql (not of visitors), status, sqlstate, row_count, duration_ms, started_at, last_seen_at, cancel_requested_at, scheduled, private_to (the owner of a private question that was deleted) |
 | `schedules` | kind, owner_id, frequency (`interval`, `daily`, `weekly` or `monthly`), interval_minutes, time_of_day, weekdays, month_day, time_zone, next_run_at, due_at, losses, claimed_at, paused_at, paused_by_owner, suspended_at |

@@ -49,6 +49,19 @@ export const shop: Catalog = {
   ],
 };
 
+/** The same shop, in which a check lists the values of `customers.country`. */
+export const shopWithValues: Catalog = {
+  ...shop,
+  types: { "25": { category: "text" } },
+  schemas: shop.schemas.map((schema) => ({
+    ...schema,
+    tables: schema.tables.map((each) => ({
+      ...each,
+      columns: each.columns.map((column) => (column.name === "country" ? { ...column, allowed: ["ch", "de", "it's"] } : column)),
+    })),
+  })),
+};
+
 /** As large as the biggest schema that has to stay fast. */
 export function hugeCatalog(tables = 1000, columns = 20): Catalog {
   return {

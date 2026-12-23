@@ -225,7 +225,11 @@ server.Route{
 - What ends all sessions of a person has to end their tokens. `revokeSessions` does both.
 - `internal/access/tokens.go` is the only place that decides whether a token works: `TokenState`. Whatever else has to end or pause a token belongs there. Requests, changes and what runs all ask it.
 - With `InspectsToken`, a route has limits of its own, so that it also answers a token that is at those for its other requests.
-- A tool of the MCP server needs a scope and the sentence `asData` in its description. It must not change anything. It returns an `answer` made of parts, with `long` or `list` for whatever can be long. `answer.encode` marks it as data and keeps the limit in bytes, for every tool. `encodeError` does so for errors.
+- **What programs build** is in `internal/publicapi/building.go`: the types and one method for each operation. The addresses and the tools of the MCP server both use them, so neither has rules of its own. The rules are in `questions`, `dashboards`, `library`, `results` and `alerts`, in the file `api.go` where there is one.
+- What a token must not change is in `library.KeepInside`: whatever leaves Plotgres by itself. If there is another way in which something leaves it, such as a new kind of message, add it there. `TestATokenPublishesNothing` tries each way. `keepForOthers` beside it has what others lose when something becomes private: add new ways to use a question there.
+- Whoever can save a question that asks something new, and run it, can read everything. So all that does this needs `sql:run`: call `server.RequireScope`.
+- The tag `input` is for the schema of a tool: `optional` for what only answers always have, and `-` for what a program cannot send.
+- A tool of the MCP server needs its scopes, what it `does` and the sentence `asData` in its description. It returns an `answer` made of parts, with `long` or `list` for whatever can be long. `answer.encode` marks it as data and keeps the limit in bytes, for every tool. `encodeError` does so for errors.
 - The end-to-end tests run every example of `docs/public-api.md` with `curl` and `python3`, in `e2e/tests/tokens.spec.ts`. They replace the address, the token and the identifier of the question that stand there.
 - `TestTokensWorkNowhereElse` sends a token to every other route. The rest of what must not be possible is in the tests that begin with `Attack`.
 
@@ -486,10 +490,12 @@ make demo-up
 
 The first command builds the demo and the website around it. The second tests it in Chrome, and with `DEMO_BROWSERS="firefox webkit"` in others that Playwright has installed. The last one shows it at <http://localhost:8091/plotgres/demo/>.
 
-- `internal/demo` connects the server with JavaScript, and `web/demo` has the page, the workers, the shop (`shop.sql`) and the example questions (`example.ts`). `web/src/demo.ts` is the only place where the web app knows about it.
+- `internal/demo` connects the server with JavaScript, and `web/demo` has the page, the workers, the shop (`shop.sql`), its support (`support.sql`) and the example questions (`example.ts`). `bridge.ts` lets the shop read the support, in the place of `postgres_fdw`. `web/src/demo.ts` is the only place where the web app knows about it.
 - If a change of the API breaks what `example.ts` sends, the test fails: adapt it there.
 - A request must not take a second connection to the metadata while it has one, for example by using the pool inside `store.InTx`. The demo has only one and would wait forever.
-- What visitors made stays in their browser when a new version is published, and migrations run there as in an installation. If `shop.sql`, `example.ts` or the major version of PostgreSQL in PGlite changes, the demo starts again for them, because old questions or files may not fit. `storeMark` in `web/demo/vite.config.ts` decides this.
+- What visitors made stays in their browser when a new version is published, and migrations run there as in an installation. If the SQL of the two databases, `support.ts`, `example.ts` or the major version of PostgreSQL in PGlite changes, the demo starts again for them, because old questions or files may not fit. `storeMark` in `web/demo/vite.config.ts` decides this.
+- `support.sql` makes tickets in which something can be found, such as a product that often breaks. A test calculates the numbers of the questions a second time from the single tables.
+- `renew.js` loads the page again if a visitor still has an old one, whose files are gone. `e2e/demo/server.ts` can be such a website, see there.
 - `web/demo/licences.ts` publishes the licences of everything in the demo as `licences.txt`, with the parts that [the program](#programs-without-docker) has too. The build fails if a package has none, also for packages inside the JavaScript of PGlite. It cannot know which libraries are inside its WebAssembly or were copied into its source, so check the list `insidePGlite` when you update it.
 
 The screenshots of the website and the guides are in `docs/images`. To take them again after the interface changed, [install](installation.md) a new Plotgres with Compose, create the [example database](getting-started.md#the-example), and do not create the administrator. Then run this in `website`, with the token from the log. It needs Google Chrome:

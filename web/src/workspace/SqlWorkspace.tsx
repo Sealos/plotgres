@@ -3,7 +3,7 @@ import { type ReactNode, useCallback, useLayoutEffect, useMemo, useRef, useState
 import { ParameterInputs, ParameterPanel } from "../editor/Parameters";
 import { type Settling, useSettling } from "../editor/settling";
 import { SettlingContext } from "../editor/settlingContext";
-import { SqlEditor, type SqlEditorHandle, type SqlProblem, type SqlRun } from "../editor/SqlEditor";
+import { type LoadValues, SqlEditor, type SqlEditorHandle, type SqlProblem, type SqlRun } from "../editor/SqlEditor";
 import { PlanView } from "../plan/PlanView";
 import type { ResultSet } from "../results/resultSet";
 import type { Outdated } from "../runs/answer";
@@ -41,6 +41,8 @@ export interface SqlWorkspaceProps {
   sql: string;
   onSqlChange: (sql: string) => void;
   schema: Pick<SchemaBrowserProps, "connectionId" | "catalog" | "loading" | "error" | "onRefresh" | "onPreview" | "publicTables">;
+  /** See SqlEditor. */
+  loadValues?: LoadValues | undefined;
   /** All that were ever declared. Pass them through declarationsFor to save those in use. */
   declarations: readonly ParameterDeclaration[];
   onDeclarationsChange: (declarations: readonly ParameterDeclaration[]) => void;
@@ -277,6 +279,7 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
               onSqlChange(next);
             }}
             catalog={schema.catalog}
+            loadValues={props.loadValues}
             parameters={names}
             problem={marked?.error}
             onRun={run}

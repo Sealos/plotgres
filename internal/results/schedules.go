@@ -202,66 +202,100 @@ func (s *Service) put(w http.ResponseWriter, r *http.Request) {
 	if !server.ReadJSON(w, r, &schedule) {
 		return
 	}
-	s.handler(func(r *http.Request, id string) (b *body, err error) {
-		if schedule.Frequency == jobs.Interval {
-			// The rest is checked by jobs.
-			if err := server.CheckNumber("interval_minutes", schedule.IntervalMinutes, minInterval, 24*60); err != nil {
-				return nil, err
-			}
+	s.handler(func(r *http.Request, id string) (*body, error) { return s.save(r, id, schedule) }).ServeHTTP(w, r)
+}
+
+// Schedule is what somebody may know of the schedule of a question. Its fields are null without one.
+type Schedule = body
+
+// Get returns the schedule of a question. The identifier is canonical, see access.ParseID, here and below.
+func (s *Service) Get(r *http.Request, id string) (Schedule, error) {
+	b, err := s.show(r, id)
+	if err != nil {
+		return Schedule{}, err
+	}
+	return *b, nil
+}
+
+// Put creates or changes the schedule of a question for the person who sent the request. A token does not take the
+// schedule of somebody else.
+func (s *Service) Put(r *http.Request, id string, schedule jobs.Schedule) (Schedule, error) {
+	if server.CurrentUser(r.Context()).IsService() {
+		return Schedule{}, server.ErrPersonRequired("A schedule")
+	}
+	b, err := s.save(r, id, schedule)
+	if err != nil {
+		return Schedule{}, err
+	}
+	return *b, nil
+}
+
+var errOfSomebodyElse = &server.APIError{Status: http.StatusConflict, Code: "schedule_of_other",
+	Message: "This question already has a schedule of somebody else. Whoever changes it in Plotgres becomes its owner, and a token does not do that."}
+
+func (s *Service) save(r *http.Request, id string, schedule jobs.Schedule) (b *body, err error) {
+	if schedule.Frequency == jobs.Interval {
+		// The rest is checked by jobs.
+		if err := server.CheckNumber("interval_minutes", schedule.IntervalMinutes, minInterval, 24*60); err != nil {
+			return nil, err
 		}
-		event := "schedule changed"
-		err = store.InTx(r.Context(), s.db, func(tx pgx.Tx) error {
-			ctx, err := s.recheck(tx, r)
-			if err != nil {
-				return err
-			}
-			user := server.CurrentUser(ctx)
-			q, err := lockQuestion(ctx, tx, user, id)
-			if err != nil {
-				return err
-			}
-			_, _, refused, err := sourceOf(ctx, tx, id)
-			if err != nil {
-				return err
-			}
-			if refused == nil {
-				refused = missingValue(q)
-			}
-			if refused != nil {
-				return refused
-			}
-			scheduleID, err := scheduleOf(ctx, tx, id)
-			if err != nil {
-				return err
-			}
-			action, changes := audit.ScheduleChanged, []audit.Change(nil)
-			if scheduleID == "" {
-				if err := s.checkCount(ctx, tx, user); err != nil {
-					return err
-				}
-				action, event = audit.ScheduleCreated, "schedule created"
-				if scheduleID, err = jobs.Create(ctx, tx, kindName, user.ID, schedule); err != nil {
-					return err
-				}
-				_, err = tx.Exec(ctx, "INSERT INTO plotgres.question_schedules (schedule_id, question_id) VALUES ($1, $2)", scheduleID, id)
-			} else {
-				changes, err = s.change(ctx, tx, scheduleID, user, schedule)
-			}
-			if err != nil {
-				return err
-			}
-			if err := s.audit(ctx, tx, action, scheduleID, q, changes...); err != nil {
-				return err
-			}
-			b, err = s.describe(ctx, tx, id)
-			return err
-		})
+	}
+	event := "schedule changed"
+	err = store.InTx(r.Context(), s.db, func(tx pgx.Tx) error {
+		ctx, err := s.recheck(tx, r)
 		if err != nil {
-			return nil, fmt.Errorf("save a schedule: %w", err)
+			return err
 		}
-		s.info(r, event, id)
-		return b, nil
-	}).ServeHTTP(w, r)
+		user := server.CurrentUser(ctx)
+		q, err := lockQuestion(ctx, tx, user, id)
+		if err != nil {
+			return err
+		}
+		_, _, refused, err := sourceOf(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if refused == nil {
+			refused = missingValue(q)
+		}
+		if refused != nil {
+			return refused
+		}
+		// Others would see results as old as the schedule makes them.
+		if err := library.KeepInside(ctx, tx, library.Question, id); err != nil {
+			return err
+		}
+		scheduleID, err := scheduleOf(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		action, changes := audit.ScheduleChanged, []audit.Change(nil)
+		if scheduleID == "" {
+			if err := s.checkCount(ctx, tx, user); err != nil {
+				return err
+			}
+			action, event = audit.ScheduleCreated, "schedule created"
+			if scheduleID, err = jobs.Create(ctx, tx, kindName, user.ID, schedule); err != nil {
+				return err
+			}
+			_, err = tx.Exec(ctx, "INSERT INTO plotgres.question_schedules (schedule_id, question_id) VALUES ($1, $2)", scheduleID, id)
+		} else {
+			changes, err = s.change(ctx, tx, scheduleID, user, schedule)
+		}
+		if err != nil {
+			return err
+		}
+		if err := s.audit(ctx, tx, action, scheduleID, q, changes...); err != nil {
+			return err
+		}
+		b, err = s.describe(ctx, tx, id)
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("save a schedule: %w", err)
+	}
+	s.info(r, event, id)
+	return b, nil
 }
 
 func (s *Service) change(ctx context.Context, tx pgx.Tx, id string, user server.User, schedule jobs.Schedule) ([]audit.Change, error) {
@@ -275,6 +309,9 @@ func (s *Service) change(ctx context.Context, tx pgx.Tx, id string, user server.
 	changes := []audit.Change{{Field: "schedule"}}
 	if state.Owner.ID == user.ID {
 		return changes, nil
+	}
+	if user.Token != nil {
+		return nil, errOfSomebodyElse
 	}
 	if err := s.checkCount(ctx, tx, user); err != nil {
 		return nil, err

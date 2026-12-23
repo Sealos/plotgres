@@ -17,16 +17,19 @@ type Scope string
 const (
 	// ScopeReadLibrary is for finding, reading and running questions and dashboards.
 	ScopeReadLibrary Scope = "library:read"
-	// ScopeWriteLibrary is for changing them.
+	// ScopeWriteLibrary is for making and changing them. What reads other data than before also needs ScopeRunSQL.
 	ScopeWriteLibrary Scope = "library:write"
 	// ScopeReadSchema is for the tables and columns that a connection can read.
 	ScopeReadSchema Scope = "schema:read"
-	// ScopeRunSQL is for running any SQL.
+	// ScopeRunSQL is for asking the databases anything, in SQL or with the builder.
 	ScopeRunSQL Scope = "sql:run"
+	// ScopeSchedule is for schedules of questions and one's own alerts. They go on when the token has ended, which
+	// nothing else does that a token makes.
+	ScopeSchedule Scope = "schedule:write"
 )
 
 // Scopes are all of them.
-var Scopes = []Scope{ScopeReadLibrary, ScopeWriteLibrary, ScopeReadSchema, ScopeRunSQL}
+var Scopes = []Scope{ScopeReadLibrary, ScopeWriteLibrary, ScopeReadSchema, ScopeRunSQL, ScopeSchedule}
 
 // Valid reports whether s is one of the scopes.
 func (s Scope) Valid() bool { return slices.Contains(Scopes, s) }
@@ -104,6 +107,20 @@ var ErrTokenPaused = &APIError{http.StatusUnauthorized, "token_paused",
 // ErrScope is for a token without what a request needs, see ChallengeScope.
 func ErrScope(needed ...Scope) *APIError {
 	return &APIError{http.StatusForbidden, "insufficient_scope", "This token does not have the scope for this. It needs " + JoinScopes(needed, " or ") + "."}
+}
+
+// RequireScope returns ErrScope if the request came with a token that does not have the scope. It is for what depends
+// on the request, where Route.Scopes is not enough.
+func RequireScope(ctx context.Context, scope Scope) error {
+	if token := CurrentToken(ctx); token != nil && !token.Has(scope) {
+		return ErrScope(scope)
+	}
+	return nil
+}
+
+// ErrPersonRequired is for what belongs to a person, which a service token is not. what is such as "A question".
+func ErrPersonRequired(what string) *APIError {
+	return &APIError{http.StatusForbidden, "person_required", what + " belongs to a person, and a service token is nobody. Use a personal token for this."}
 }
 
 // JoinScopes is strings.Join for scopes.

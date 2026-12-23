@@ -1,7 +1,9 @@
 package publicapi
 
 import (
+	"maps"
 	"reflect"
+	"slices"
 	"time"
 
 	"github.com/Sealos/plotgres/internal/access"
@@ -48,10 +50,10 @@ type questionList struct {
 
 type parameter struct {
 	Name         string          `json:"name" doc:"What {{name}} in the SQL and the values of a run call it."`
-	Label        string          `json:"label"`
+	Label        string          `json:"label" input:"optional" doc:"What people read in place of the name."`
 	Type         parameters.Type `json:"type" doc:"A period has the two places {{name.start}} and {{name.end}} in the SQL. Its value is a word such as last-7-days, or days such as 2026-01-01..2026-01-31."`
-	DefaultValue *string         `json:"default_value"`
-	Required     bool            `json:"required"`
+	DefaultValue *string         `json:"default_value" input:"optional" doc:"As text. A dashboard and a schedule run a question with its defaults."`
+	Required     bool            `json:"required" input:"optional" doc:"Whether it cannot be NULL."`
 	severalValues
 }
 
@@ -60,16 +62,17 @@ type parameter struct {
 type severalValues struct {
 	Multiple      bool     `json:"multiple,omitempty" doc:"Whether it can have several values at once, as a list of texts. The SQL then says = ANY({{name}})."`
 	DefaultValues []string `json:"default_values,omitempty" doc:"The default if there can be several values, in the place of default_value."`
-	OnlyListed    bool     `json:"only_listed,omitempty" doc:"Whether it takes only the values of its list. Any other one is refused with value_not_listed. Lists are made in the app, so what is sent here changes nothing."`
+	OnlyListed    bool     `json:"only_listed,omitempty" input:"-" doc:"Whether it takes only the values of its list. Any other one is refused with value_not_listed. It is only in answers: to change it, send choices."`
+	Choices       *choices `json:"choices,omitempty" doc:"What people can choose from. It is left out if you may not know where the values come from. If you leave it out in a change, the list stays."`
 }
 
 func severalOf(multiple bool, defaults []string, list *parameters.Choices) severalValues {
-	return severalValues{multiple, defaults, list != nil && list.Only}
+	return severalValues{multiple, defaults, list != nil && list.Only, choicesOf(list)}
 }
 
 func (p parameter) internal() parameters.Parameter {
 	return parameters.Parameter{Name: p.Name, Label: p.Label, Type: p.Type, DefaultValue: p.DefaultValue, Required: p.Required,
-		Multiple: p.Multiple, DefaultValues: p.DefaultValues}
+		Multiple: p.Multiple, DefaultValues: p.DefaultValues, Choices: p.Choices.internal()}
 }
 
 func internalParameters(given []parameter) []parameters.Parameter {
@@ -84,37 +87,24 @@ type question struct {
 	questionItem
 	Version    int         `json:"version" doc:"Increases with every change. Send it back with a change."`
 	SQL        *string     `json:"sql" doc:"Null if it was built without SQL, or if the token may not see it, which needs the access sql."`
+	Definition *definition `json:"definition" doc:"Null if it was written in SQL, or if the token may not see it, which needs the access explore."`
 	Parameters []parameter `json:"parameters"`
+
+	Visualization visualization `json:"visualization"`
+	FolderID      string        `json:"folder_id" doc:"The folder in which it is, or personal."`
+	URL           string        `json:"url" doc:"The address of its page. If the server has no PLOTGRES_PUBLIC_URL, it is only the path, such as /dashboards/ and the identifier."`
 }
 
-func questionOf(q questions.Question) question {
+func (s *Service) questionOf(q questions.Question) question {
 	body := question{
 		questionItem: questionItem{q.ID, q.Name, q.Description, q.Kind, named(q.Connection), q.Tags, q.UpdatedAt},
-		Version:      q.Version, SQL: q.SQL, Parameters: []parameter{},
+		Version:      q.Version, SQL: q.SQL, Definition: definitionOf(q.Definition), Parameters: []parameter{},
+		Visualization: visualizationOf(q.Visualization), FolderID: q.FolderID, URL: s.origin + "/questions/" + q.ID,
 	}
 	for _, p := range q.Parameters {
 		body.Parameters = append(body.Parameters, parameter{p.Name, p.Label, p.Type, p.DefaultValue, p.Required, severalOf(p.Multiple, p.DefaultValues, p.Choices)})
 	}
 	return body
-}
-
-type newQuestion struct {
-	ConnectionID string      `json:"connection_id"`
-	Name         string      `json:"name"`
-	Description  string      `json:"description,omitempty"`
-	SQL          string      `json:"sql"`
-	Parameters   []parameter `json:"parameters,omitempty"`
-	FolderID     string      `json:"folder_id,omitempty" doc:"The identifier of a folder, or personal for the personal folder. Without it, the question is in the folder at the top, where everybody with access to the connection sees it."`
-	Tags         []string    `json:"tags,omitempty"`
-}
-
-type questionChange struct {
-	Version     int          `json:"version" doc:"The version that you read. If there is a newer one, the answer is 409."`
-	Name        *string      `json:"name,omitempty"`
-	Description *string      `json:"description,omitempty"`
-	Tags        *[]string    `json:"tags,omitempty"`
-	SQL         *string      `json:"sql,omitempty" doc:"Only for a question of the kind sql. Needs the scope sql:run too."`
-	Parameters  *[]parameter `json:"parameters,omitempty" doc:"All of them. One that keeps its name keeps its list of values, which only the app can change. Needs the scope sql:run too."`
 }
 
 type dashboardItem struct {
@@ -132,9 +122,9 @@ type dashboardList struct {
 
 type filter struct {
 	Name         string          `json:"name" doc:"What the filters of a run call it."`
-	Label        string          `json:"label"`
-	Type         parameters.Type `json:"type"`
-	DefaultValue *string         `json:"default_value"`
+	Label        string          `json:"label" input:"optional" doc:"What people read in place of the name."`
+	Type         parameters.Type `json:"type" doc:"The same as that of the parameters that get its value."`
+	DefaultValue *string         `json:"default_value" input:"optional" doc:"As text."`
 	severalValues
 }
 
@@ -146,6 +136,9 @@ type card struct {
 	Text     *string  `json:"text" doc:"Of a card of the kind text, in Markdown."`
 	Question *named   `json:"question"`
 	Filters  []string `json:"filters" doc:"The names of the filters that act on it."`
+
+	Parameters map[string]string `json:"parameters" doc:"The name of the filter for each parameter of the question that gets its value from one."`
+	Place      cardPlace         `json:"place"`
 }
 
 type dashboard struct {
@@ -153,19 +146,28 @@ type dashboard struct {
 	Version int      `json:"version" doc:"Increases with every change. Send it back with a change."`
 	Filters []filter `json:"filters"`
 	Cards   []card   `json:"cards"`
+
+	RefreshSeconds *int   `json:"refresh_seconds" doc:"How often it runs its questions again while somebody looks at it, or null."`
+	FolderID       string `json:"folder_id" doc:"The folder in which it is, or personal."`
+	URL            string `json:"url" doc:"The address of its page. If the server has no PLOTGRES_PUBLIC_URL, it is only the path, such as /dashboards/ and the identifier."`
 }
 
 func dashboardItemOf(d dashboards.Summary) dashboardItem {
 	return dashboardItem{d.ID, d.Name, d.Description, d.Tags, d.UpdatedAt}
 }
 
-func dashboardOf(d dashboards.View) dashboard {
-	body := dashboard{dashboardItem: dashboardItemOf(d.Summary), Version: d.Version, Filters: []filter{}, Cards: []card{}}
+func (s *Service) dashboardOf(d dashboards.View) dashboard {
+	body := dashboard{dashboardItem: dashboardItemOf(d.Summary), Version: d.Version, Filters: []filter{}, Cards: []card{},
+		RefreshSeconds: d.RefreshSeconds, FolderID: d.FolderID, URL: s.origin + "/dashboards/" + d.ID}
 	for _, f := range d.Filters {
 		body.Filters = append(body.Filters, filter{f.Name, f.Label, f.Type, f.DefaultValue, severalOf(f.Multiple, f.DefaultValues, f.Choices)})
 	}
 	for _, c := range d.Cards {
-		shown := card{ID: c.ID, Kind: c.Kind, Status: c.Status, Title: c.Title, Filters: append([]string{}, c.Filters...)}
+		shown := card{ID: c.ID, Kind: c.Kind, Status: c.Status, Title: c.Title, Parameters: c.Parameters, Place: cardPlace(c.Place)}
+		shown.Filters = []string{}
+		for _, parameter := range slices.Sorted(maps.Keys(c.Parameters)) {
+			shown.Filters = append(shown.Filters, c.Parameters[parameter])
+		}
 		if c.Kind == "text" {
 			shown.Text = &c.Body
 		}
@@ -175,13 +177,6 @@ func dashboardOf(d dashboards.View) dashboard {
 		body.Cards = append(body.Cards, shown)
 	}
 	return body
-}
-
-type dashboardChange struct {
-	Version     int       `json:"version" doc:"The version that you read. If there is a newer one, the answer is 409."`
-	Name        *string   `json:"name,omitempty"`
-	Description *string   `json:"description,omitempty"`
-	Tags        *[]string `json:"tags,omitempty"`
 }
 
 type questionRun struct {
@@ -195,8 +190,9 @@ type cardRun struct {
 }
 
 type sqlRun struct {
-	SQL        string            `json:"sql"`
-	Parameters []parameter       `json:"parameters,omitempty" doc:"Declares each {{name}} in the SQL."`
+	SQL        string            `json:"sql,omitempty" doc:"One SELECT statement."`
+	Definition *definition       `json:"definition,omitempty" doc:"A question without SQL, in place of sql."`
+	Parameters []parameter       `json:"parameters,omitempty" doc:"Declares each parameter that the SQL or the definition uses."`
 	Values     parameters.Values `json:"values,omitempty" doc:"Values of parameters by name, as text. One that is absent has its default, and null is NULL. One with multiple can have a list of texts."`
 }
 

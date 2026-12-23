@@ -17,7 +17,7 @@ import {
 import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 
 import { cursorAfterFormat, type FormatResult, formatSql } from "../sql/format";
-import { completionKeys, completionSource, parameterMarks, placeProblem, problemField, setProblem } from "./extensions";
+import { completionKeys, completionSources, parameterMarks, placeProblem, problemField, setProblem } from "./extensions";
 import type { SqlEditorProps, SqlRun } from "./SqlEditor";
 import styles from "./SqlEditor.module.css";
 import { theme } from "./theme";
@@ -152,12 +152,11 @@ export default function CodeEditor(props: SqlEditorProps) {
           search({ top: true }),
           PostgreSQL.extension,
           autocompletion({
-            override: [
-              completionSource(() => ({
-                catalog: current().catalog,
-                parameters: current().parameters ?? noParameters,
-              })),
-            ],
+            override: completionSources(() => ({
+              catalog: current().catalog,
+              parameters: current().parameters ?? noParameters,
+              loadValues: current().loadValues,
+            })),
             icons: false,
             defaultKeymap: false,
             maxRenderedOptions: 60,

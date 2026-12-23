@@ -3,15 +3,15 @@ package dashboards
 import (
 	"context"
 	"errors"
-	"fmt"
+	"maps"
 	"net/http"
-	"strings"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Sealos/plotgres/internal/access"
-	"github.com/Sealos/plotgres/internal/audit"
 	"github.com/Sealos/plotgres/internal/library"
+	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/questions"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
@@ -35,8 +35,9 @@ type ViewCard struct {
 	Title    string
 	Body     string
 	Question *questions.Question
-	// Filters are the names of those that act on it.
-	Filters []string
+	// Parameters has the name of the filter for each parameter that has one.
+	Parameters map[string]string
+	Place      Place
 }
 
 // Get returns a dashboard as the user who sent the request may see it. The identifier is canonical, see
@@ -56,88 +57,380 @@ func (b body) view() View {
 		v.Filters = append(v.Filters, f.filter)
 	}
 	for _, c := range b.Cards {
-		card := ViewCard{ID: c.ID, Kind: string(c.Kind), Status: string(c.Status), Title: textOf(c.Title), Body: textOf(c.Body), Question: c.Question}
+		card := ViewCard{ID: c.ID, Kind: string(c.Kind), Status: string(c.Status), Title: textOf(c.Title), Body: textOf(c.Body), Question: c.Question,
+			Parameters: map[string]string{}, Place: c.place}
 		for _, m := range c.Mappings {
-			card.Filters = append(card.Filters, m.Filter)
+			card.Parameters[m.Parameter] = m.Filter
 		}
 		v.Cards = append(v.Cards, card)
 	}
 	return v
 }
 
-// Edit is what changes about a dashboard, apart from its cards and filters. What is nil stays.
+// FilterDraft is a filter that a program adds, or that takes the place of the one with its name. ID is ignored. Without a
+// list of values, the one from before stays, see parameters.Choices.Instead.
+type FilterDraft = filter
+
+// Size is how large a card is. Place says exactly where it is, in the place of the other two.
+type Size struct {
+	Width  Width
+	Height Height
+	Place  *Place
+}
+
+func (s Size) check() error {
+	if s.Place != nil && (s.Width != "" || s.Height != "") {
+		return invalidCard("A card has either a place, or a width and a height.")
+	}
+	return errors.Join(s.Width.check(), s.Height.check())
+}
+
+// apply changes the size of a card. One that would go beyond the edge moves to the left.
+func (s Size) apply(p *place) {
+	if s.Place != nil {
+		*p = *s.Place
+		return
+	}
+	if s.Width != "" {
+		p.Width = columnsOf[s.Width]
+		p.X = min(p.X, gridColumns-p.Width)
+	}
+	if s.Height != "" {
+		p.Height = rowsOf[s.Height]
+	}
+}
+
+func (s Size) isSet() bool { return s != Size{} }
+
+// CardDraft is a new card. It shows a question or a text.
+type CardDraft struct {
+	QuestionID *string
+	Text       *string
+	Title      string
+	Size       Size
+	// Parameters has the name of the filter that gives a parameter of the question its value.
+	Parameters map[string]string
+}
+
+// CardEdit is what changes about a card. What is nil stays.
+type CardEdit struct {
+	ID         string
+	Title      *string
+	Text       *string
+	Size       Size
+	Parameters *map[string]string
+}
+
+// Draft is a new dashboard.
+type Draft struct {
+	Name           string
+	Description    string
+	RefreshSeconds *int
+	Filters        []FilterDraft
+	Cards          []CardDraft
+	// FolderID has to be there, and can be library.Personal.
+	FolderID string
+	Tags     []string
+}
+
+// Edit is what changes about a dashboard. What is nil stays.
 type Edit struct {
 	// Version is the one that was read before.
 	Version     int
 	Name        *string
 	Description *string
 	Tags        *[]string
+	// RefreshSeconds is 0 for a dashboard that does not refresh itself.
+	RefreshSeconds *int
+
+	SetFilters    []FilterDraft
+	RemoveFilters []string
+
+	AddCards    []CardDraft
+	ChangeCards []CardEdit
+	RemoveCards []string
+	// Order has identifiers of cards. All cards get new places then: these come first, and then the others as they were.
+	Order []string
 }
 
-func (e *Edit) validate() error {
-	if e.Name != nil {
-		name := strings.TrimSpace(*e.Name)
-		e.Name = &name
-		if err := server.CheckLine("name", name, 1, 200); err != nil {
-			return err
+// onlyTags reports whether nobody who looks at the dashboard notices.
+func (e Edit) onlyTags() bool {
+	return e.Name == nil && e.Description == nil && e.RefreshSeconds == nil && len(e.SetFilters)+len(e.RemoveFilters)+len(e.AddCards)+len(e.ChangeCards)+len(e.RemoveCards)+len(e.Order) == 0
+}
+
+// checkFilters also makes sure that a token which cannot ask the database anything does not get at the values of a
+// column through a list.
+func checkFilters(ctx context.Context, filters []FilterDraft) error {
+	for _, f := range filters {
+		if f.Choices != nil && f.Choices.From == parameters.FromColumn {
+			if err := server.RequireScope(ctx, server.ScopeRunSQL); err != nil {
+				return err
+			}
 		}
-	}
-	if e.Description != nil {
-		if err := server.CheckText("description", *e.Description, 0, 2000); err != nil {
-			return err
-		}
-	}
-	if e.Tags != nil {
-		tags, err := library.CleanTags(*e.Tags)
-		if err != nil {
-			return err
-		}
-		e.Tags = &tags
 	}
 	return nil
 }
 
-// Change edits a dashboard.
-func (s *Service) Change(r *http.Request, id string, e Edit) (View, error) {
-	if err := e.validate(); err != nil {
+func mappingsOf(filters map[string]string) *[]mapping {
+	mappings := []mapping{}
+	for _, parameter := range slices.Sorted(maps.Keys(filters)) {
+		mappings = append(mappings, mapping{parameter, filters[parameter]})
+	}
+	return &mappings
+}
+
+// Create saves a dashboard for the person who sent the request.
+func (s *Service) Create(r *http.Request, d Draft) (View, error) {
+	if server.CurrentUser(r.Context()).IsService() {
+		return View{}, server.ErrPersonRequired("A dashboard")
+	}
+	if err := checkFilters(r.Context(), d.Filters); err != nil {
 		return View{}, err
 	}
-	var saved body
-	err := store.InTx(r.Context(), s.db, func(tx pgx.Tx) error {
-		ctx, err := s.recheck(tx, r)
-		if err != nil {
-			return err
+	if d.FolderID == "" {
+		return View{}, library.ErrNoPlace
+	}
+	filters := slices.Clone(d.Filters)
+	for i := range filters {
+		filters[i].ID, filters[i].Choices = "", filters[i].Choices.Instead(nil)
+	}
+	in := input{Name: d.Name, Description: d.Description, RefreshSeconds: d.RefreshSeconds, Filters: &filters, FolderID: d.FolderID, Tags: &d.Tags}
+	saved, err := s.store(r, true, in, "dashboard created", func(ctx context.Context, tx pgx.Tx, in *input) (string, error) {
+		if err := in.add(ctx, tx, d.Cards); err != nil {
+			return "", err
 		}
+		if err := in.validate(); err != nil {
+			return "", err
+		}
+		return insert(ctx, tx, in)
+	})
+	return saved.view(), err
+}
+
+// Change edits a dashboard. What the person cannot see stays as it is, and is moved at most.
+func (s *Service) Change(r *http.Request, id string, e Edit) (View, error) {
+	if err := checkFilters(r.Context(), e.SetFilters); err != nil {
+		return View{}, err
+	}
+	saved, err := s.store(r, false, input{}, "dashboard updated", func(ctx context.Context, tx pgx.Tx, in *input) (string, error) {
 		if err := lockVersion(ctx, tx, id, e.Version); err != nil {
-			return err
+			return "", err
 		}
-		user := server.CurrentUser(ctx)
-		_, err = tx.Exec(ctx, `
-			UPDATE plotgres.dashboards
-			SET name = coalesce($2, name), description = coalesce($3, description), version = version + 1, updated_at = now(), updated_by = $4
-			WHERE id = $1`, id, e.Name, e.Description, user.PersonID())
+		before, err := open(ctx, tx, server.CurrentUser(ctx), id)
 		if err != nil {
-			return err
+			return "", err
 		}
-		if e.Tags != nil {
-			if err := library.WriteTags(ctx, tx, library.Dashboard, id, false, *e.Tags, nil); err != nil {
-				return err
+		*in = input{Name: before.Name, Description: before.Description, RefreshSeconds: before.RefreshSeconds, Tags: e.Tags}
+		if err := e.apply(ctx, tx, in, before); err != nil {
+			return "", err
+		}
+		if err := in.validate(); err != nil {
+			return "", err
+		}
+		if !e.onlyTags() {
+			if err := library.KeepInside(ctx, tx, library.Dashboard, id); err != nil {
+				return "", err
 			}
 		}
-		public, err := isPublic(ctx, tx, id)
+		return id, replace(ctx, tx, id, in)
+	})
+	return saved.view(), err
+}
+
+// apply makes the input that the editor of the web app would send for this change.
+func (e Edit) apply(ctx context.Context, tx pgx.Tx, in *input, before body) error {
+	if e.Name != nil {
+		in.Name = *e.Name
+	}
+	if e.Description != nil {
+		in.Description = *e.Description
+	}
+	if e.RefreshSeconds != nil {
+		in.RefreshSeconds = e.RefreshSeconds
+		if *e.RefreshSeconds == 0 {
+			in.RefreshSeconds = nil
+		}
+	}
+	for _, c := range before.Cards {
+		in.Cards = append(in.Cards, cardInput{ID: &c.ID, place: c.place})
+	}
+	if err := e.applyFilters(in, before); err != nil {
+		return err
+	}
+	if err := e.applyCards(in, before); err != nil {
+		return err
+	}
+	return in.add(ctx, tx, e.AddCards)
+}
+
+func (e Edit) applyFilters(in *input, before body) error {
+	if len(e.SetFilters)+len(e.RemoveFilters) == 0 {
+		return nil
+	}
+	next := []filter{}
+	for _, f := range before.Filters {
+		in.KnownFilters = append(in.KnownFilters, f.ID)
+		next = append(next, f.filter)
+	}
+	at := func(name string) int { return slices.IndexFunc(next, func(f filter) bool { return f.Name == name }) }
+	for _, name := range e.RemoveFilters {
+		i := at(name)
+		if i < 0 {
+			return invalidFilter("There is no filter named %.63q.", name)
+		}
+		next = slices.Delete(next, i, i+1)
+	}
+	for _, f := range e.SetFilters {
+		var before *parameters.Choices
+		f.ID = ""
+		i := at(f.Name)
+		if i >= 0 {
+			f.ID, before = next[i].ID, next[i].Choices
+		}
+		if f.Choices = f.Choices.Instead(before); i >= 0 {
+			next[i] = f
+		} else {
+			next = append(next, f)
+		}
+	}
+	in.Filters = &next
+	return nil
+}
+
+func (e Edit) applyCards(in *input, before body) error {
+	if len(e.Order) > 0 && slices.ContainsFunc(e.ChangeCards, func(c CardEdit) bool { return c.Size.Place != nil }) {
+		return invalidCard("A new order gives all cards new places, so no card can have a place at the same time. Leave out the place or the order.")
+	}
+	find := func(given string) (int, error) {
+		id, err := access.ParseID(given)
+		i := slices.IndexFunc(in.Cards, func(c cardInput) bool { return *c.ID == id })
+		if err != nil || i < 0 {
+			return 0, errUnknownCard
+		}
+		return i, nil
+	}
+	resized := map[string]bool{}
+	for _, change := range e.ChangeCards {
+		i, err := find(change.ID)
 		if err != nil {
 			return err
 		}
-		if saved, err = open(ctx, tx, user, id); err != nil || !public {
+		if err := change.Size.check(); err != nil {
 			return err
 		}
-		return audit.Record(ctx, tx, audit.Event{Action: audit.PublicDashboardChanged, Actor: audit.CurrentUser(ctx), Target: audit.Dashboard(id, saved.Name)})
-	})
-	if err != nil {
-		return View{}, fmt.Errorf("change a dashboard: %w", err)
+		c := &in.Cards[i]
+		if (change.Title != nil || change.Parameters != nil) && slices.ContainsFunc(before.Cards, func(b cardBody) bool { return b.ID == *c.ID && b.Status != statusReady }) {
+			return invalidCard("You cannot see what this card has, so you can only move it, change its size or remove it.")
+		}
+		if change.Size.isSet() {
+			resized[*c.ID] = true
+			change.Size.apply(&c.place)
+		}
+		if change.Title != nil {
+			c.Title = change.Title
+		}
+		if change.Text != nil {
+			c.Body = change.Text
+		}
+		if change.Parameters != nil {
+			c.Mappings = mappingsOf(*change.Parameters)
+		}
 	}
-	s.info(r, "dashboard updated", id)
-	return saved.view(), nil
+	for _, id := range e.RemoveCards {
+		i, err := find(id)
+		if err != nil {
+			return err
+		}
+		in.Cards = slices.Delete(in.Cards, i, i+1)
+	}
+	if len(e.Order) > 0 {
+		ordered := []cardInput{}
+		for _, id := range e.Order {
+			i, err := find(id) // One that is there twice is gone the second time.
+			if err != nil {
+				return err
+			}
+			ordered = append(ordered, in.Cards[i])
+			in.Cards = slices.Delete(in.Cards, i, i+1)
+		}
+		in.Cards = append(ordered, in.Cards...)
+		flow(in.places(), 0)
+		return nil
+	}
+	if len(resized)+len(e.RemoveCards) > 0 {
+		all := in.places()
+		compact(all, func(p *place) bool { return resized[*in.Cards[slices.Index(all, p)].ID] })
+	}
+	return nil
+}
+
+func (in *input) places() []*place {
+	all := make([]*place, len(in.Cards))
+	for i := range in.Cards {
+		all[i] = &in.Cards[i].place
+	}
+	return all
+}
+
+// add appends new cards. Those without a place come below everything else.
+func (in *input) add(ctx context.Context, tx pgx.Tx, drafts []CardDraft) error {
+	if len(in.Cards)+len(drafts) > maxCards {
+		return validateCards(make([]cardInput, maxCards+1))
+	}
+	types, err := chartTypes(ctx, tx, drafts)
+	if err != nil {
+		return err
+	}
+	first, y := len(in.Cards), bottom(in.places())
+	for _, d := range drafts {
+		if err := d.Size.check(); err != nil {
+			return err
+		}
+		c := cardInput{Kind: textCard, Title: &d.Title, Body: d.Text}
+		c.Width, c.Height = sizeOfText(textOf(d.Text))
+		if d.QuestionID != nil {
+			c.Kind, c.QuestionID = questionCard, d.QuestionID
+			c.Width, c.Height = sizeOfQuestion(types[*d.QuestionID])
+			c.Mappings = mappingsOf(d.Parameters)
+		} else if len(d.Parameters) > 0 {
+			return invalidCard("Only a question can have filters.")
+		}
+		d.Size.apply(&c.place)
+		in.Cards = append(in.Cards, c)
+	}
+	flowing, placed := []*place{}, map[*place]bool{}
+	for i := range drafts {
+		if drafts[i].Size.Place == nil {
+			flowing = append(flowing, &in.Cards[first+i].place)
+		} else {
+			placed[&in.Cards[first+i].place] = true
+			y = max(y, drafts[i].Size.Place.Y+drafts[i].Size.Place.Height)
+		}
+	}
+	flow(flowing, y)
+	if len(placed) > 0 { // They can cover others.
+		compact(in.places(), func(p *place) bool { return placed[p] })
+	}
+	return nil
+}
+
+// chartTypes returns how the questions of new cards are drawn, by the identifiers as they were given. What is wrong
+// with one is found when its card is written.
+func chartTypes(ctx context.Context, tx pgx.Tx, drafts []CardDraft) (map[string]questions.ChartType, error) {
+	ids := map[string]string{}
+	for _, d := range drafts {
+		if d.QuestionID != nil {
+			if id, err := access.ParseID(*d.QuestionID); err == nil {
+				ids[*d.QuestionID] = id
+			}
+		}
+	}
+	found, err := questions.Find(ctx, tx, slices.Collect(maps.Values(ids))...)
+	types := map[string]questions.ChartType{}
+	for given, id := range ids {
+		types[given] = found[id].Visualization.Type
+	}
+	return types, err
 }
 
 // lockVersion locks a dashboard that the user may change. The lock on the row also protects the cards,

@@ -44,6 +44,17 @@ function giveUpWith(message: string, why: string, action: { label: string; run: 
 
 const reload = () => { window.location.reload(); };
 
+/** Nothing runs any more. If only files of an older demo are missing, the new one takes over. */
+async function doesNotWork(reason: string) {
+  console.error(reason);
+  leaves = true;
+  if (await window.renewDemo?.() !== true) {
+    leaves = false;
+    giveUpWith("The demo does not work here", `It needs a current Chrome, Firefox or Safari, and about 1.1 GB of free memory. (${reason})`,
+      { label: "Try again", run: reload }, true);
+  }
+}
+
 /** Undefined if the browser blocks it, because then even asking for it is an error. */
 function storageOf(kind: "localStorage" | "sessionStorage"): Storage | undefined {
   try {
@@ -70,7 +81,7 @@ async function forget() {
 
 /** The address of a page inside the demo. GitHub Pages has only this one, see 404.astro of the website. */
 function restoreAddress() {
-  const wanted = new URLSearchParams(window.location.search).get("open");
+  const wanted = new URLSearchParams(window.location.search).get("demo-open");
   if (wanted !== null) {
     history.replaceState(null, "", base + wanted + window.location.hash);
   }
@@ -95,18 +106,19 @@ const canStore = () =>
 /** Stops what runs in this tab. */
 let stop: (() => void) | undefined;
 
-let startsAgain = false;
-// The app asks about unsaved changes, but nobody can stay when everything is deleted. This
-// comes before the app adds its question, because the first listener is called first.
+let leaves = false;
+// The app asks about unsaved changes, but nobody can stay when everything is deleted, or
+// when nothing works any more. This comes before the app adds its question, because the
+// first listener is called first.
 window.addEventListener("beforeunload", (event) => {
-  if (startsAgain) {
+  if (leaves) {
     event.stopImmediatePropagation();
   }
 });
 
 function startAgain() {
   stop?.();
-  startsAgain = true;
+  leaves = true;
   forget().then(() => { window.location.replace(base); }, (error: unknown) => { window.alert(reasonOf(error)); });
 }
 
@@ -138,12 +150,10 @@ async function run() {
   const fail = (reason: string) => {
     if (!givenUp) {
       stop?.();
-      console.error(reason);
-      giveUpWith("The demo does not work here", `It needs a current Chrome, Firefox or Safari, and about 1 GB of free memory. (${reason})`,
-        { label: "Try again", run: reload }, true);
+      void doesNotWork(reason);
     }
   };
-  server.onerror = (event) => { fail(event.message); };
+  server.onerror = (event) => { fail(event.message || "The server could not be loaded."); };
   server.addEventListener("message", ({ data }: MessageEvent<FromServer>) => {
     if (data.type === "loading") {
       showLoading(data);
@@ -153,6 +163,8 @@ async function run() {
     } else if (data.type === "notStored") {
       persistent = false;
       showKept();
+    } else if (data.type === "notRestarted") {
+      void window.renewDemo?.();
     } else if (data.type === "failed") {
       fail(data.reason);
     } else if (data.type === "ready") {
@@ -203,7 +215,7 @@ function takeLock(options: LockOptions) {
       } else if (error instanceof DOMException && error.name === "TimeoutError") {
         inOtherTab("The demo is open in another tab");
       } else {
-        giveUpWith("The demo does not work here", reasonOf(error), { label: "Try again", run: reload }, true);
+        void doesNotWork(reasonOf(error));
       }
     });
 }

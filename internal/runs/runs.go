@@ -292,21 +292,7 @@ func (s *Service) adHocBuilder(w http.ResponseWriter, r *http.Request) (job, boo
 	if err != nil {
 		return job{}, false, err
 	}
-	j := job{connectionID: id, name: "result", kind: questions.KindBuilder, showSQL: true}
-	err = s.recheck.Read(r, s.db, j.need(), func(r *http.Request, level access.Level) error {
-		j.setLevel(level)
-		if err := questions.CheckDefinition(in.Definition, in.Parameters); err != nil {
-			return err
-		}
-		now, err := s.calendar(r.Context(), &j, in.Parameters, in.Values, len(in.Definition.UsesPeriods()) > 0)
-		if err != nil {
-			return err
-		}
-		j.headings, j.order = builder.Headings(*in.Definition), questions.OrderOfDefinition(*in.Definition)
-		return s.build(r, &j, func(r *http.Request, renew bool) (questions.Built, error) {
-			return s.compiler.Build(r, id, *in.Definition, in.Parameters, in.Values, now, renew)
-		})
-	})
+	j, err := s.defined(r, id, in.Definition, in.Parameters, in.Values)
 	if err != nil {
 		return job{}, false, err
 	}
@@ -314,6 +300,29 @@ func (s *Service) adHocBuilder(w http.ResponseWriter, r *http.Request) (job, boo
 		return q.Definition != nil && sameDefinition(*q.Definition, *in.Definition)
 	})
 	return j, err == nil, err
+}
+
+// defined is written for a definition.
+func (s *Service) defined(r *http.Request, connectionID string, d *builder.Definition, declared []parameters.Parameter, values parameters.Values) (job, error) {
+	j := job{connectionID: connectionID, name: "result", kind: questions.KindBuilder, showSQL: true}
+	err := s.recheck.Read(r, s.db, j.need(), func(r *http.Request, level access.Level) error {
+		j.setLevel(level)
+		if err := questions.CheckDefinition(d, declared); err != nil {
+			return err
+		}
+		now, err := s.calendar(r.Context(), &j, declared, values, len(d.UsesPeriods()) > 0)
+		if err != nil {
+			return err
+		}
+		j.headings, j.order = builder.Headings(*d), questions.OrderOfDefinition(*d)
+		return s.build(r, &j, func(r *http.Request, renew bool) (questions.Built, error) {
+			return s.compiler.Build(r, connectionID, *d, declared, values, now, renew)
+		})
+	})
+	if err != nil {
+		return job{}, err
+	}
+	return j, nil
 }
 
 // calendar says what the periods among the values of a job mean, and notes it in the job. It is

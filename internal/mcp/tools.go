@@ -17,7 +17,6 @@ import (
 	"github.com/Sealos/plotgres/internal/catalog"
 	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/parameters"
-	"github.com/Sealos/plotgres/internal/questions"
 	"github.com/Sealos/plotgres/internal/runs"
 	"github.com/Sealos/plotgres/internal/server"
 )
@@ -28,7 +27,10 @@ const (
 	maxTables   = 200 // in the list of their names
 	maxDescribe = 20  // tables with their columns
 	maxText     = 500
+	maxChoices  = 20  // of a list of values
 	maxComment  = 200 // of a table, and half of it of a column
+
+	maxChoiceBytes = 4000 // of a list of values
 )
 
 var rowLimits = runs.CollectLimits{Rows: 100, Bytes: 40_000, Value: 1000}
@@ -36,13 +38,32 @@ var rowLimits = runs.CollectLimits{Rows: 100, Bytes: 40_000, Value: 1000}
 // tool is something that a model can use.
 type tool struct {
 	name, title, description string
-	scope                    server.Scope
+	// scopes are those that it needs, all of them.
+	scopes []server.Scope
+	// does is what it changes.
+	does effect
 	// editor is whether a viewer cannot use it.
 	editor bool
 	// parts are those of its answer of which a request can ask for the rest, see piece.
 	parts []string
 	input object
 	run   func(*Service, *http.Request, json.RawMessage) (answer, error)
+}
+
+// effect says what a tool does to what is there, so that an application can ask people first. It only tells: what is
+// allowed is decided elsewhere.
+type effect int
+
+const (
+	reads effect = iota
+	// adds is for what makes something new, and changes nothing that is there.
+	adds
+	changes
+)
+
+func (e effect) annotations(title string) object {
+	// To repeat a change does nothing more: it needs the version from before, or says what should be.
+	return object{"title": title, "readOnlyHint": e == reads, "destructiveHint": e == changes, "idempotentHint": e != adds, "openWorldHint": false}
 }
 
 func text(description string) object { return object{"type": "string", "description": description} }
@@ -56,23 +77,25 @@ var valuesInput = object{"type": "object", "additionalProperties": object{"type"
 		"A parameter with multiple can have a list of texts. One of the type period has a word such as \"last-7-days\", \"last-3-months-including-current\", \"this-year\" or \"yesterday\", " +
 		"or days such as \"2026-01-01..2026-01-31\". If its choices have only, no other value is accepted."}
 
-func tools() []tool {
+func tools() []tool { return append(readingTools(), buildingTools()...) }
+
+func readingTools() []tool {
 	return []tool{
-		{"search", "Find questions and dashboards", fmt.Sprintf("Finds saved questions and dashboards by the words in their names, descriptions and tags. Without words, it lists all of them. At most %d at once. %s", maxFound, asData),
-			server.ScopeReadLibrary, false, []string{"items"}, input([]string{}, object{"query": text("Words to look for.")}), (*Service).search},
-		{"get_question", "Read a question", "Describes a saved question: what it is for, its parameters and, if you may see it, its SQL. " + asData,
-			server.ScopeReadLibrary, false, []string{"parameters", "sql"}, input([]string{"id"}, object{"id": text("The identifier of the question.")}), (*Service).getQuestion},
-		{"get_dashboard", "Read a dashboard", "Lists the texts and the questions of a dashboard. Run the questions with run_question. " + asData,
-			server.ScopeReadLibrary, false, []string{"cards"}, input([]string{"id"}, object{"id": text("The identifier of the dashboard.")}), (*Service).getDashboard},
-		{"run_question", "Run a question", fmt.Sprintf("Runs a saved question and returns the first rows, at most %d. %s", rowLimits.Rows, asData),
-			server.ScopeReadLibrary, false, nil, input([]string{"id"}, object{"id": text("The identifier of the question."), "values": valuesInput}), (*Service).runQuestion},
-		{"list_connections", "List connections", "Lists the databases that you may use, with what you may do there: view runs saved questions, explore also reads the schema, sql also runs SQL. " + asData,
-			"", false, []string{"connections"}, input([]string{}, object{}), (*Service).listConnections},
-		{"get_schema", "Read the tables of a database", "Without tables, it lists the names of all tables. With tables, it describes their columns and keys. " + asData,
-			server.ScopeReadSchema, true, []string{"tables", "columns", "foreign_keys"}, input([]string{"connection_id"}, object{"connection_id": text("The identifier of the connection."),
-				"tables": object{"type": "array", "items": object{"type": "string"}, "description": fmt.Sprintf("Names with their schema, such as public.orders. At most %d.", maxDescribe)}}), (*Service).getSchema},
-		{"run_sql", "Run SQL", fmt.Sprintf("Runs one read-only PostgreSQL query and returns the first rows, at most %d. Aggregate in SQL instead of reading many rows. %s", rowLimits.Rows, asData),
-			server.ScopeRunSQL, true, nil, input([]string{"connection_id", "sql"}, object{"connection_id": text("The identifier of the connection."), "sql": text("One SELECT statement.")}), (*Service).runSQL},
+		{name: "search", title: "Find questions and dashboards", description: fmt.Sprintf("Finds saved questions and dashboards by the words in their names, descriptions and tags. Without words, it lists all of them. At most %d at once. %s", maxFound, asData),
+			scopes: []server.Scope{server.ScopeReadLibrary}, parts: []string{"items"}, input: input([]string{}, object{"query": text("Words to look for.")}), run: (*Service).search},
+		{name: "get_question", title: "Read a question", description: "Describes a saved question: what it is for, its parameters, how it is drawn, its version and, if you may see it, its SQL or its definition. " + asData,
+			scopes: []server.Scope{server.ScopeReadLibrary}, parts: []string{"parameters", "sql", "definition", "visualization", "alerts"}, input: input([]string{"id"}, object{"id": text("The identifier of the question.")}), run: (*Service).getQuestion},
+		{name: "get_dashboard", title: "Read a dashboard", description: "Lists the texts, the questions and the filters of a dashboard, with its version. Run the questions with run_question. " + asData,
+			scopes: []server.Scope{server.ScopeReadLibrary}, parts: []string{"cards", "filters"}, input: input([]string{"id"}, object{"id": text("The identifier of the dashboard.")}), run: (*Service).getDashboard},
+		{name: "run_question", title: "Run a question", description: fmt.Sprintf("Runs a saved question and returns the first rows, at most %d. %s", rowLimits.Rows, asData),
+			scopes: []server.Scope{server.ScopeReadLibrary}, input: input([]string{"id"}, object{"id": text("The identifier of the question."), "values": valuesInput}), run: (*Service).runQuestion},
+		{name: "list_connections", title: "List connections", description: "Lists the databases that you may use, with what you may do there: view runs saved questions, explore also reads the schema and builds questions without SQL, sql also runs SQL. " + asData,
+			parts: []string{"connections"}, input: input([]string{}, object{}), run: (*Service).listConnections},
+		{name: "get_schema", title: "Read the tables of a database", description: "Without tables, it lists the names of all tables. With tables, it describes their columns and keys. " + asData,
+			scopes: []server.Scope{server.ScopeReadSchema}, editor: true, parts: []string{"tables", "columns", "foreign_keys"}, input: input([]string{"connection_id"}, object{"connection_id": text("The identifier of the connection."),
+				"tables": object{"type": "array", "items": object{"type": "string"}, "description": fmt.Sprintf("Names with their schema, such as public.orders. At most %d.", maxDescribe)}}), run: (*Service).getSchema},
+		{name: "run_sql", title: "Run SQL", description: fmt.Sprintf("Runs one read-only PostgreSQL query and returns the first rows, at most %d. Aggregate in SQL instead of reading many rows. %s", rowLimits.Rows, asData),
+			scopes: []server.Scope{server.ScopeRunSQL}, editor: true, input: input([]string{"connection_id", "sql"}, object{"connection_id": text("The identifier of the connection."), "sql": text("One SELECT statement.")}), run: (*Service).runSQL},
 	}
 }
 
@@ -113,9 +136,13 @@ func (t tool) pieceOf(arguments json.RawMessage) (json.RawMessage, piece, error)
 	return rest, asked, err
 }
 
-// allows reports whether a token has the scope for a tool. Which connections it may use is decided when it
+// allows reports whether a token has the scopes for a tool. Which connections it may use is decided when it
 // runs.
-func (t tool) allows(token server.Token) bool { return t.scope == "" || token.Has(t.scope) }
+func (t tool) allows(token server.Token) bool { return len(t.missing(token)) == 0 }
+
+func (t tool) missing(token server.Token) []server.Scope {
+	return slices.DeleteFunc(slices.Clone(t.scopes), token.Has)
+}
 
 // toolsFor leaves out the tools that a token could not use anyway.
 func (s *Service) toolsFor(token server.Token) []object {
@@ -125,7 +152,7 @@ func (s *Service) toolsFor(token server.Token) []object {
 			continue
 		}
 		listed = append(listed, object{"name": t.name, "title": t.title, "description": t.description, "inputSchema": t.schema(),
-			"annotations": object{"title": t.title, "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}})
+			"annotations": t.does.annotations(t.title)})
 	}
 	return listed
 }
@@ -139,9 +166,9 @@ func (s *Service) use(w http.ResponseWriter, r *http.Request, p params) (object,
 		return nil, &rpcError{http.StatusOK, codeInvalidParams, "There is no such tool.", nil}
 	}
 	t := all[i]
-	if !t.allows(token) {
-		server.ChallengeScope(w, t.scope)
-		refused := server.ErrScope(t.scope)
+	if missing := t.missing(token); len(missing) > 0 {
+		server.ChallengeScope(w, t.scopes...)
+		refused := server.ErrScope(missing[0])
 		return nil, &rpcError{refused.Status, codeInvalidRequest, refused.Message, nil}
 	}
 	arguments := p.Arguments
@@ -186,12 +213,24 @@ func read(arguments json.RawMessage, target any) error {
 	decoder := json.NewDecoder(bytes.NewReader(arguments))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
-		return server.Invalid("invalid_arguments", "The arguments do not fit the schema of this tool.")
+		return server.Invalid("invalid_arguments", "The arguments do not fit the schema of this tool."+explain(err))
 	}
 	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
 		return server.Invalid("invalid_arguments", "The arguments must be one object.")
 	}
 	return nil
+}
+
+// explain says what is wrong with arguments, so that a model can correct them.
+func explain(err error) string {
+	wrong := new(json.UnmarshalTypeError)
+	if errors.As(err, &wrong) && wrong.Field != "" {
+		return fmt.Sprintf(" %s cannot be a JSON %s.", shorten(wrong.Field, maxText), wrong.Value)
+	}
+	if name, found := strings.CutPrefix(err.Error(), "json: unknown field "); found {
+		return fmt.Sprintf(" There is no field %s where you put it.", shorten(name, maxText))
+	}
+	return ""
 }
 
 // shorten cuts a text that somebody wrote.
@@ -286,13 +325,39 @@ func (s *Service) getQuestion(r *http.Request, arguments json.RawMessage) (a ans
 	if err != nil {
 		return a, err
 	}
-	q, err := s.questions.Get(r, id)
+	q, err := s.programs.Question(r, id)
 	if err != nil {
 		return a, err
 	}
-	a.parts = []part{short("id", q.ID), short("name", q.Name), short("connection", q.Connection), long("description", q.Description), list("parameters", q.Parameters)}
+	a.parts = []part{short("id", q.ID), short("name", q.Name), page(q.URL), short("version", q.Version), short("kind", q.Kind), short("connection", q.Connection),
+		short("folder_id", q.FolderID), short("tags", q.Tags), long("description", q.Description)}
+	hidden := []string{}
+	for i, p := range q.Parameters {
+		if isLong(p.Choices) {
+			q.Parameters[i].Choices, hidden = nil, append(hidden, p.Name)
+		}
+	}
+	a.noteLongLists(hidden)
+	a.parts = append(a.parts, list("parameters", q.Parameters), structured("visualization", q.Visualization))
+	if q.Definition != nil {
+		a.parts = append(a.parts, structured("definition", q.Definition))
+	}
 	if q.SQL != nil {
 		a.parts = append(a.parts, long("sql", *q.SQL))
+	}
+	plan, err := s.programs.QuestionSchedule(r, id)
+	if err != nil {
+		return a, err
+	}
+	if plan.Schedule != nil {
+		a.parts = append(a.parts, short("schedule", plan))
+	}
+	if server.CurrentToken(r.Context()).Has(server.ScopeSchedule) {
+		alerts, err := s.programs.Alerts(r, id)
+		if err != nil {
+			return a, err
+		}
+		a.parts = append(a.parts, list("alerts", alerts))
 	}
 	return a, nil
 }
@@ -302,28 +367,11 @@ func (s *Service) getDashboard(r *http.Request, arguments json.RawMessage) (a an
 	if err != nil {
 		return a, err
 	}
-	d, err := s.dashboards.Get(r, id)
+	d, err := s.programs.Dashboard(r, id)
 	if err != nil {
 		return a, err
 	}
-	type card struct {
-		Title    string           `json:"title,omitempty"`
-		Text     string           `json:"text,omitempty"`
-		Question *questions.Named `json:"question,omitempty"`
-		Status   string           `json:"status,omitempty"`
-	}
-	cards := []card{}
-	for _, c := range d.Cards {
-		shown := card{Title: c.Title, Text: c.Body}
-		if c.Question != nil {
-			shown.Question = &questions.Named{ID: c.Question.ID, Name: c.Question.Name}
-		} else if c.Kind == "question" {
-			shown.Status = c.Status
-		}
-		cards = append(cards, shown)
-	}
-	a.parts = []part{short("id", d.ID), short("name", d.Name), long("description", d.Description), list("cards", cards)}
-	return a, nil
+	return describeDashboard(d), nil
 }
 
 func (s *Service) listConnections(r *http.Request, arguments json.RawMessage) (a answer, err error) {
@@ -338,10 +386,16 @@ func (s *Service) listConnections(r *http.Request, arguments json.RawMessage) (a
 	return a, nil
 }
 
-func (s *Service) collect(r *http.Request, ask runs.Ask) (a answer, err error) {
+func (s *Service) collect(r *http.Request, ask runs.Ask) (answer, error) {
+	a, _, err := s.collectWithNames(r, ask)
+	return a, err
+}
+
+// collectWithNames also returns the names of the columns.
+func (s *Service) collectWithNames(r *http.Request, ask runs.Ask) (a answer, names []string, err error) {
 	c, err := s.runs.Collect(r, ask, rowLimits)
 	if err != nil {
-		return a, err
+		return a, nil, err
 	}
 	// To run it again for the next rows could give other ones, so there is no next piece.
 	const less = "Ask for less: fewer rows, columns or groups, with the values of the question or in the SQL."
@@ -357,7 +411,7 @@ func (s *Service) collect(r *http.Request, ask runs.Ask) (a answer, err error) {
 	if c.CutValues {
 		a.note("Values that end with %s are cut. If you can use run_sql, substr reads the rest of one.", ellipsis)
 	}
-	return a, nil
+	return a, c.Names, nil
 }
 
 func (s *Service) runQuestion(r *http.Request, arguments json.RawMessage) (a answer, err error) {

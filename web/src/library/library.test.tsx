@@ -58,7 +58,7 @@ beforeEach(() => {
       "/api/folders": { folders },
       "/api/library/owners": { owners: [author, { id: "u2", name: "Bo" }] },
       "/api/library/archive": { items: archive },
-      [`/api/questions/${id(6)}`]: testQuestion({ id: id(6), name: "Orders", folder_id: sales, tags: ["daily"], updated_by: { id: "u2", name: "Bo" } }),
+      [`/api/questions/${id(6)}`]: testQuestion({ id: id(6), name: "Orders", folder_id: sales, tags: ["daily"], updated_by: { id: "u2", name: "Bo" }, updated_with_token: true }),
       [`/api/questions/${id(6)}/usage`]: { dashboards: [{ id: id(4), name: "Overview" }], alerts: [{ id: "a1", name: "No orders" }] },
       [`/api/dashboards/${id(4)}`]: { ...dashboard(4, "Overview", topFolder), cards: [], filters: [] },
       [`/api/dashboards/${id(4)}/usage`]: { reports: [{ id: "r1", name: "Weekly" }], public_links: 2 },
@@ -438,7 +438,7 @@ describe("a question in the library", () => {
     press("Details", "menuitem");
     const dialog = within(await screen.findByRole("dialog", { name: "Orders" }));
     expect(await dialog.findByRole("link", { name: "Overview" })).toBeDefined();
-    expect(dialog.getByText("Last change").nextElementSibling?.textContent).toMatch(/ by Bo$/);
+    expect(dialog.getByText("Last change").nextElementSibling?.textContent).toMatch(/ by Bo with a token$/);
     expect(dialog.getByText("Sales")).toBeDefined();
     expect(dialog.getByText("Alerts").nextElementSibling?.textContent).toBe("No orders");
   });

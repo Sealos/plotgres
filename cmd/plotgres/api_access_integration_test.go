@@ -147,6 +147,7 @@ var policies = map[string]policy{
 	"POST /api/connections/{id}/builder/choices":       {server.Editor, access.Explore, 200, at("/api/connections/{connection}/builder/choices", object{"definition": countItems})},
 	"POST /api/connections/{id}/builder/run":           {server.Editor, access.Explore, 200, at("/api/connections/{connection}/builder/run", object{"definition": countItems})},
 	"POST /api/connections/{id}/builder/export":        {server.Editor, access.Explore, 200, at("/api/connections/{connection}/builder/export", object{"definition": countItems})},
+	"POST /api/connections/{id}/column-values":         {server.Editor, access.SQL, 200, at("/api/connections/{connection}/column-values", object{"schema": "public", "table": "items", "column": "details"})},
 	"POST /api/connections/{id}/builder/json-keys":     {server.Editor, access.Explore, 200, at("/api/connections/{connection}/builder/json-keys", object{"schema": "public", "table": "items", "column": "details"})},
 	"GET /api/questions":                               {server.SignedIn, "", 200, at("/api/questions", nil)},
 	"GET /api/questions/{id}":                          {server.SignedIn, access.View, 200, at("/api/questions/{question}", nil)},

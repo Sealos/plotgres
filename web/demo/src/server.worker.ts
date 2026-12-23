@@ -1,21 +1,24 @@
 /*
- * Runs the server of Plotgres, compiled to WebAssembly, with two PostgreSQL servers: one
- * for its own data and one with the shop. internal/demo is its other half.
+ * Runs the server of Plotgres, compiled to WebAssembly, with three PostgreSQL servers: one
+ * for its own data, one with the shop and one with its support. internal/demo is its other half.
  */
 import wasmExec from "../generated/wasm_exec.js?url";
-import { createEmpty, Database, isStopped } from "./database";
+import { createEmpty, Database, isMissing, isStopped } from "./database";
 import { type Call, findHome, signIn } from "./example";
 import { loadFiles } from "./files";
 import { type FromServer, type Headers, reasonOf, type ToServer, type WorkerScope } from "./messages";
 import shop from "./shop.sql?raw";
 import { deleteOldStores, findStores, storeName } from "./stores";
+import { support } from "./support";
 
 const scope = self as unknown as WorkerScope<ToServer, FromServer>;
 const server = "http://127.0.0.1:8080";
 
 /** The part of internal/demo that JavaScript gives, and `request`, which Go adds. */
 interface Host {
-  databases: { address: string; exclusive: boolean; version: string; login: string }[];
+  databases: { address: string; exclusive: boolean; version: string; login: string; turn: number }[];
+  /** Refuses a database that is not there. */
+  connect: (index: number) => Promise<void>;
   execute: (index: number, message: Uint8Array<ArrayBuffer>, onData: (bytes: Uint8Array<ArrayBuffer>) => void) => Promise<void>;
   restart: (index: number) => void;
   request?: (
@@ -121,31 +124,45 @@ async function start(persistent: boolean, timeZone: string) {
   const { known, outdated } = persistent ? await findStores() : { known: false, outdated: false };
   metadata = new Database(postgres, { store: persistent ? storeName : undefined, empty: known ? undefined : empty });
   metadata.onNotStored = () => { scope.postMessage({ type: "notStored" }); };
-  const databases = [metadata, new Database(postgres, { sql: shop, empty })];
+  const shopAndSupport = new Database(postgres, { sql: shop, empty, second: support });
+  // Nobody waits for this, because the app can open before.
+  shopAndSupport.ready.catch((error: unknown) => { scope.postMessage({ type: "failed", reason: reasonOf(error) }); });
+  shopAndSupport.onNotRestarted = () => { scope.postMessage({ type: "notRestarted" }); };
+  const databases = [metadata, shopAndSupport, shopAndSupport];
   const [module, , ...versions] = await Promise.all([
     files.server.then((compiled) => {
       scope.postMessage({ type: "starting" });
       return compiled;
     }),
     import(/* @vite-ignore */ wasmExec),
-    ...databases.map(({ ready }) => ready),
+    ...databases.map(({ version }) => version),
   ]);
 
   host = {
     databases: [
-      { address: "127.0.0.1:5432", exclusive: true, login: "" },
-      { address: "127.0.0.1:5433", exclusive: false, login: "SET SESSION AUTHORIZATION plotgres_reader" },
+      { address: "127.0.0.1:5432", exclusive: true, login: "", turn: 0 },
+      { address: "127.0.0.1:5433", exclusive: false, login: "SET SESSION AUTHORIZATION plotgres_reader", turn: 1 },
+      // The shop asks it in the middle of a query, so only one of the two works at a time.
+      { address: "127.0.0.1:5434", exclusive: false, login: "SET SESSION AUTHORIZATION support_reader", turn: 1 },
     ].map((settings, index) => ({ ...settings, version: versions[index] ?? "" })),
     execute: async (index, message, onData) => {
       try {
-        await databases[index]?.execute(message, onData);
+        await databases[index]?.execute(message, onData, index === 2);
       } catch (error) {
         if (index === 0) {
           scope.postMessage({ type: "failed", reason: reasonOf(error) });
-        } else if (!isStopped(error)) {
+        } else if (!isStopped(error) && !isMissing(error)) {
           databases[index]?.restart(); // It broke, for example because the memory was full.
         }
         throw error;
+      }
+    },
+    connect: async (index) => {
+      if (index === 2) {
+        await shopAndSupport.ready.catch(() => undefined); // The first query tells what is wrong.
+        if (shopAndSupport.isAlone) {
+          throw new Error("The database is missing.");
+        }
       }
     },
     restart: (index) => {

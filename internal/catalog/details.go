@@ -294,7 +294,7 @@ func requireJSON(ctx context.Context, conn *pgconn.PgConn, schema, table, column
 	if err := readOne(ctx, conn, columnTypeSQL, []any{&oid}, schema, table, column); err != nil {
 		return "", err
 	}
-	types, err := loadTypes(ctx, conn, []uint32{oid}, 0)
+	types, err := loadTypes(ctx, conn, []uint32{oid}, 0, &space{})
 	if err != nil {
 		return "", err
 	}

@@ -5,6 +5,7 @@ import { type ConnectionSummary, hasDetails } from "../api/types";
 import { useConnections } from "../app/connections";
 import { DeleteDialog } from "../app/DeleteDialog";
 import { LinkButton } from "../app/LinkButton";
+import { PageSection } from "../app/PageSection";
 import { ResourceView } from "../app/ResourceView";
 import { RowName } from "../app/RowName";
 import { inDemo } from "../demo";
@@ -80,7 +81,7 @@ export function ConnectionsPage() {
     <>
       <PageHeader
         title="Connections"
-        {...(inDemo && { description: "The demo runs in your browser, so it cannot connect to other databases than its shop." })}
+        {...(inDemo && { description: "The demo runs in your browser, so it cannot connect to other databases than these." })}
         actions={administrator && <LinkButton to="/connections/new" variant="primary" icon="plus">New connection</LinkButton>}
       />
       <ResourceView resource={connections} loading="Loading the connections" failed="The connections could not be loaded">
@@ -99,6 +100,16 @@ export function ConnectionsPage() {
           )
         }
       </ResourceView>
+      {inDemo && (
+        <div style={{ marginBlockStart: "var(--space-6)" }}>
+          <PageSection title="Both in one question">
+            <p>
+              Shop also has the table <code>support.tickets</code>, which it reads from Support. The demo does this with <code>file_fdw</code>. An
+              installation uses <code>postgres_fdw</code>: see <a href="https://sealos.github.io/plotgres/combine-databases/">Combine databases</a>.
+            </p>
+          </PageSection>
+        </div>
+      )}
       <DeleteDialog
         kind="connection"
         item={deleting && { path: `/api/connections/${deleting.id}`, name: deleting.name }}

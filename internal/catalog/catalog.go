@@ -27,7 +27,8 @@
 //	        "nullable": true,                 optional
 //	        "collation": "\"C\"",             optional: unless it is that of the database
 //	        "nondeterministic_collation": true, optional: see Column
-//	        "comment": "..."                  optional
+//	        "comment": "...",                 optional
+//	        "allowed": ["new", "paid"]        optional: what the conditions of the table list, see Column
 //	      }],
 //	      "foreign": {                        optional: see ForeignSource
 //	        "server": "warehouse", "schema": "public", "table": "stock"
@@ -53,7 +54,8 @@
 //	      "innermost": "integer",             optional: type under all domains, see Type
 //	      "element": "text",                  optional: category inside an array or range
 //	      "element_type": "character varying", optional: type of these, see Type
-//	      "values": ["new", "paid"]           optional: labels of an enum
+//	      "values": ["new", "paid"],          optional: labels of an enum
+//	      "allowed": ["new", "paid"]          optional: what the conditions of a domain list
 //	    }
 //	  }
 //	}
@@ -166,15 +168,20 @@ type TableName struct{ Schema, Name string }
 // the default of the database, and for types without one. In a nondeterministic
 // collation, different texts can be equal: a unique column can have only one of "a" and
 // "A", while a unique column with another collation can have both.
+//
+// Allowed has all values that the column can have besides null, if a CHECK of the table lists them, as in
+// status IN ('new', 'paid'). It is empty if there is the least doubt. Neither are there any for columns behind
+// the 80th, or if they do not fit into a catalog. A list of the type is not repeated here.
 type Column struct {
-	Name                      string `json:"name"`
-	Position                  int16  `json:"position"`
-	Type                      string `json:"type"`
-	TypeOID                   uint32 `json:"type_oid"`
-	Nullable                  bool   `json:"nullable,omitempty"`
-	Collation                 string `json:"collation,omitempty"`
-	NondeterministicCollation bool   `json:"nondeterministic_collation,omitempty"`
-	Comment                   string `json:"comment,omitempty"`
+	Name                      string   `json:"name"`
+	Position                  int16    `json:"position"`
+	Type                      string   `json:"type"`
+	TypeOID                   uint32   `json:"type_oid"`
+	Nullable                  bool     `json:"nullable,omitempty"`
+	Collation                 string   `json:"collation,omitempty"`
+	NondeterministicCollation bool     `json:"nondeterministic_collation,omitempty"`
+	Comment                   string   `json:"comment,omitempty"`
+	Allowed                   []string `json:"allowed,omitempty"`
 }
 
 // ForeignKey pairs Columns with References.Columns, in order.

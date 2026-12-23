@@ -56,6 +56,7 @@ describe("the words for events", () => {
   it.each([
     ["role", "viewer", "editor", "Role: from Viewer to Editor"],
     ["active", "true", "false", "Active: from yes to no"],
+    ["forbid_value_suggestions", "true", "false", "Not suggesting values of the data: from yes to no"],
     ["access", null, "sql", "Access: SQL"],
     ["access", "view", null, "Access: was View"],
     ["default_access", "none", "future", "Default access: from None to future"],

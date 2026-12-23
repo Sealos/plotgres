@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { Question } from "../api/types";
+import { useColumnValues } from "../connections/useColumnValues";
 import { useSchema } from "../connections/useSchema";
 import { takesTyped, useSettling } from "../editor/settling";
 import { ListSettings } from "../lists/ListSettings";
@@ -40,6 +41,7 @@ export function SqlQuestion(props: QuestionEditorProps) {
   const { answer, start, cancel, reset } = useRun();
   const { exporting, start: startExport } = useExport();
   const schema = useSchema(connection?.id);
+  const loadValues = useColumnValues(connection?.id, schema.catalog);
   const { preview, onPreview } = useTablePreview(connection?.id);
 
   const requestFor = (action: "run" | "export", { sql, values }: SqlRequest, sent = sql): RunRequest => ({
@@ -134,6 +136,7 @@ export function SqlQuestion(props: QuestionEditorProps) {
         sql={draft.sql}
         onSqlChange={(sql) => { change({ sql }); }}
         schema={{ ...schema, onPreview }}
+        loadValues={loadValues}
         declarations={draft.declarations}
         onDeclarationsChange={(declarations) => { change({ declarations }); }}
         values={values}

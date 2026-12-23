@@ -128,17 +128,20 @@ What Plotgres does:
 - It has 260 random bits, and the database has only a hash of it. It is not in any log, the history or the audit log.
 - Making one needs the password. People who only sign in through a provider have none, so whoever takes over their session can make a token. You see it in the audit log.
 - Pages of other sites cannot use the API, also not with a token.
+- **A token cannot publish.** It cannot change a dashboard with a public link or a report, a question on it, or one with an alert, unless the report or alert is of its person and tells only them. Its own alerts tell only its person. So a program that was misled, such as an AI application, does not send your data out in this way. See [what it builds](public-api.md#what-it-builds).
+- It can overwrite the shared questions and dashboards that its person can edit, and write data into texts that others read. It takes away nothing that others depend on. The log has the `token_id` of each change.
+- With the scope `schedule:write`, it makes schedules and alerts that go on when the token has ended. They end with the access of their person.
 - Service tokens are no users. They have only the access that you name, and nothing from groups.
 - The history has every query with the name of the token. The audit log has every token that was made or revoked, with what it could do, and the token of everything that was done with one.
 
 ### AI applications
 
-The [MCP server](public-api.md#the-mcp-server) lets an AI application read data. It is off until you allow it, also if tokens are allowed.
+The [MCP server](public-api.md#the-mcp-server) lets an AI application read data and, if its token allows it, build questions and dashboards. It is off until you allow it, also if tokens are allowed.
 
 - **What an application reads leaves your network**, unless its model runs there too. Decide who may do that with which data.
-- **A model can follow instructions that somebody wrote into the data.** Plotgres tells it not to, but that is no protection. The tools only read, so the danger is what else the application can do with the data. [What to look out for](public-api.md#before-you-connect-an-ai-application).
+- **A model can follow instructions that somebody wrote into the data.** Plotgres tells it not to, but that is no protection. In Plotgres, it could change questions and dashboards if its token has the scope `library:write`, but publish nothing and delete nothing. The greater danger is what else the application can do with the data. [What to look out for](public-api.md#before-you-connect-an-ai-application).
 
-[ADR 23](adr/0023-public-api.md) has the reasons.
+[ADR 23](adr/0023-public-api.md) and [ADR 27](adr/0027-building-with-tokens.md) have the reasons.
 
 ## A read-only role for your data
 
@@ -371,7 +374,7 @@ A query or an export that runs is stopped within about a second, on every instan
 - the connection was deleted
 - they signed in again without the group that gave them the access or the role, or an administrator changed what the group gives
 
-The same holds while Plotgres reads the tables and columns of a connection, or the keys in a JSON column, for someone who builds a question. Who changes their own password stays signed in at that browser, and what its tabs run goes on.
+The same holds while Plotgres reads the tables and columns of a connection, the keys in a JSON column, or the values of a column, for someone who writes a question. Who changes their own password stays signed in at that browser, and what its tabs run goes on.
 
 The rows that arrived before stay with the person. While Plotgres cannot reach its own database, it cannot notice a change, and queries go on until their time limit.
 
@@ -389,7 +392,7 @@ Every editor can change and delete every dashboard that is not private. With the
 
 ## What is recorded
 
-Plotgres records each query: who ran it, when, the SQL and the outcome, but not the result or the values of parameters. Queries of schedules are there too, with the owner of the schedule. A stored result that is shown is not, because no query runs. People who write SQL find their own queries in the editor. Administrators see those of everybody under **Activity**, and can cancel the ones that run. A badge there marks the queries that read a [list of values](daily-use.md#lists-to-choose-from) for a filter or a parameter. People do not find those among their own.
+Plotgres records each query: who ran it, when, the SQL and the outcome, but not the result or the values of parameters. Queries of schedules are there too, with the owner of the schedule. A stored result that is shown is not, because no query runs. Neither is the short look at one column with which the SQL editor [suggests values](daily-use.md#values-while-you-write). People who write SQL find their own queries in the editor. Administrators see those of everybody under **Activity**, and can cancel the ones that run. A badge there marks the queries that read a [list of values](daily-use.md#lists-to-choose-from) for a filter or a parameter. People do not find those among their own.
 
 The values of the filters of a dashboard are in the address of the page. Plotgres does not log addresses with their values, but browsers keep them, and your reverse proxy probably logs them. See [Daily use](daily-use.md#filters-of-a-dashboard).
 

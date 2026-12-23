@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -27,12 +28,13 @@ type Service struct {
 	recheck     access.Recheck
 	cache       *Cache
 	reads       *readsCache
+	values      *valuesCache
 }
 
 // New returns a Service with an empty cache.
 func New(db *pgxpool.Pool, logger *slog.Logger, connections *connections.Service, queries *engine.Manager,
 	recheck access.Recheck) *Service {
-	return &Service{db, logger, connections, queries, recheck, NewCache(), newReadsCache()}
+	return &Service{db, logger, connections, queries, recheck, NewCache(), newReadsCache(), newValuesCache()}
 }
 
 // Routes returns the endpoints of this package.
@@ -41,6 +43,7 @@ func (s *Service) Routes() []server.Route {
 		{Method: http.MethodPost, Path: "/api/connections/{id}/builder/json-keys", Access: server.Editor, Handler: http.HandlerFunc(s.jsonKeys)},
 		{Method: http.MethodGet, Path: "/api/connections/{id}/schema", Access: server.Editor, Handler: s.handler(false)},
 		{Method: http.MethodGet, Path: "/api/connections/{id}/materialized-view", Access: server.Editor, Handler: http.HandlerFunc(s.materializedView)},
+		{Method: http.MethodPost, Path: "/api/connections/{id}/column-values", Access: server.Editor, Handler: http.HandlerFunc(s.columnValues)},
 		{Method: http.MethodPost, Path: "/api/connections/{id}/schema/refresh", Access: server.Editor, Handler: s.handler(true)},
 	}
 }
@@ -103,6 +106,8 @@ func (s *Service) load(r *http.Request, id string, anew bool) (*Catalog, error) 
 	if anew {
 		// What queries read can be different then too, also those of another connection to the same database.
 		s.reads.forget(databaseOf(connection))
+		// So can the values of columns, which the role may not have been allowed to read before.
+		s.values.forget(cacheKey(connection))
 		read = s.cache.Refresh
 	}
 	catalog, err := read(ctx, cacheKey(connection), func(ctx context.Context) (catalog *Catalog, err error) {
@@ -224,6 +229,78 @@ func (s *Service) keysAt(r *http.Request, id string, in jsonPlace) (keys *JSONKe
 		return nil, s.explain(r, id, err)
 	}
 	return keys, nil
+}
+
+// columnPlace is a column whose values someone wants to write.
+type columnPlace struct {
+	Schema string `json:"schema"`
+	Table  string `json:"table"`
+	Column string `json:"column"`
+}
+
+// columnValues suggests the values of a column that has only a few. They are data, so it needs the
+// level for SQL, although the schema does not.
+func (s *Service) columnValues(w http.ResponseWriter, r *http.Request) {
+	var in columnPlace
+	if !server.ReadJSON(w, r, &in) {
+		return
+	}
+	var values *ColumnValues
+	id, err := access.PathID(r, "id")
+	if err == nil {
+		err = errors.Join(server.CheckText("schema", in.Schema, 1, 63), server.CheckText("table", in.Table, 1, 63), server.CheckText("column", in.Column, 1, 63))
+	}
+	if err == nil {
+		err = s.recheck.Read(r, s.db, access.Need{ConnectionID: id, Level: access.SQL}, func(r *http.Request, _ access.Level) (err error) {
+			values, err = s.valuesOf(r, id, in)
+			return err
+		})
+	}
+	if err != nil {
+		server.WriteFailure(w, r, s.logger, err)
+		return
+	}
+	server.WriteJSON(w, http.StatusOK, values)
+}
+
+// waitForValues is how long someone waits who types meanwhile, also for a free session.
+const waitForValues = 3 * time.Second
+
+func (s *Service) valuesOf(r *http.Request, id string, in columnPlace) (*ColumnValues, error) {
+	ctx, user := r.Context(), server.CurrentUser(r.Context())
+	nothing := &ColumnValues{Values: []string{}}
+	var isForbidden bool
+	if err := s.db.QueryRow(ctx, "SELECT forbid_value_suggestions FROM plotgres.connections WHERE id = $1", id).Scan(&isForbidden); err != nil {
+		return nil, fmt.Errorf("find the setting for suggestions: %w", err)
+	}
+	if isForbidden {
+		return nothing, nil
+	}
+	connection, err := s.connections.Load(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	limited, cancel := context.WithTimeout(ctx, waitForValues)
+	defer cancel()
+	reader := fmt.Sprintf("%s %q %q", id, user.Principal(), user.Email)
+	key := valuesKey{cacheKey(connection), reader, fmt.Sprintf("%q %q %q %q", connection.TimeZone, in.Schema, in.Table, in.Column)}
+	values, err := s.values.get(limited, key, func() (values *ColumnValues, err error) {
+		err = s.queries.Borrow(limited, user.Principal(), connection, func(ctx context.Context, pg *pgconn.PgConn) (err error) {
+			asUser := func(ctx context.Context, pg *pgconn.PgConn) error {
+				return connection.ApplySettings(ctx, pg, user.Email)
+			}
+			values, err = LoadColumnValues(ctx, pg, asUser, in.Schema, in.Table, in.Column)
+			return err
+		})
+		return values, err
+	})
+	if limited.Err() != nil && ctx.Err() == nil {
+		return nothing, nil
+	}
+	if err != nil {
+		return nil, s.explain(r, id, err)
+	}
+	return values, nil
 }
 
 const maxJSONPath = 10

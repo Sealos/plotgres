@@ -187,6 +187,19 @@ test.describe("someone who may write SQL", () => {
     await expect(page.getByRole("tabpanel")).toContainText("date_trunc('year', current_date)");
   });
 
+  test("offers the values that a check of the table allows", async ({ page, library }) => {
+    const connection = await library.connection();
+    await startWith(page, connection, "returns");
+    await add(page, "Add a filter", "reason");
+    const values = page.getByRole("group", { name: "Values of reason" });
+    await expect(values.getByRole("checkbox")).toHaveCount(3);
+    await values.getByRole("checkbox", { name: "Damaged" }).check();
+    await values.getByRole("checkbox", { name: "Wrong size" }).check();
+    await screenshot(page, "builder-check-values");
+    const [count = ""] = await written(library, connection, "select count(*) from warehouse.returns where reason in ('Damaged', 'Wrong size')");
+    await expect(page.getByText(new RegExp(`^${count} rows in`))).toBeVisible();
+  });
+
   test("asks for a value, and continues in SQL with the same answer", async ({ page, library }) => {
     const connection = await library.connection();
     const name = unique("Orders per status");

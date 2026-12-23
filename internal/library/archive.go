@@ -166,7 +166,7 @@ func settlePrivate(ctx context.Context, tx pgx.Tx, items []item, choice string) 
 	case "remove":
 		_, err := tx.Exec(ctx, "DELETE FROM plotgres.cards WHERE question_id = ANY ($1) AND dashboard_id = ANY ($2)", idsOf(private)[Question], dashboards)
 		if err == nil {
-			_, err = tx.Exec(ctx, "UPDATE plotgres.dashboards SET version = version + 1, updated_at = now(), updated_by = $2 WHERE id = ANY ($1)", dashboards, server.CurrentUser(ctx).ID)
+			_, err = tx.Exec(ctx, "UPDATE plotgres.dashboards SET version = version + 1, updated_at = now(), updated_by = $2, updated_with_token = false WHERE id = ANY ($1)", dashboards, server.CurrentUser(ctx).ID)
 		}
 		if err != nil {
 			return fmt.Errorf("take restored questions off dashboards: %w", err)

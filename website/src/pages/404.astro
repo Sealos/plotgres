@@ -16,7 +16,7 @@ const pages = [
   <script is:inline define:vars={{ demo: `${base}demo/` }}>
     if (location.pathname.startsWith(demo) && location.pathname !== demo) {
       const page = location.pathname.slice(demo.length) + location.search;
-      location.replace(`${demo}?open=${encodeURIComponent(page)}${location.hash}`);
+      location.replace(`${demo}?demo-open=${encodeURIComponent(page)}${location.hash}`);
     }
   </script>
   <section>
