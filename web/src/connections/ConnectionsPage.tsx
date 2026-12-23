@@ -101,12 +101,14 @@ export function ConnectionsPage() {
         }
       </ResourceView>
       {inDemo && (
-        <PageSection title="Both in one question">
-          <p>
-            Shop also has the table <code>support.tickets</code>, which it reads from Support. The demo does this with <code>file_fdw</code>. An
-            installation uses <code>postgres_fdw</code>: see <a href="https://sealos.github.io/plotgres/combine-databases/">Combine databases</a>.
-          </p>
-        </PageSection>
+        <div style={{ marginBlockStart: "var(--space-6)" }}>
+          <PageSection title="Both in one question">
+            <p>
+              Shop also has the table <code>support.tickets</code>, which it reads from Support. The demo does this with <code>file_fdw</code>. An
+              installation uses <code>postgres_fdw</code>: see <a href="https://sealos.github.io/plotgres/combine-databases/">Combine databases</a>.
+            </p>
+          </PageSection>
+        </div>
       )}
       <DeleteDialog
         kind="connection"

@@ -563,7 +563,7 @@ test("the two databases neither wait for each other nor hide what goes wrong", a
 
 test.describe("after an update of the website", () => {
   // The files that are missing, which this is about.
-  const isExpected = (problem: string) => /could not be loaded|Failed to (?:fetch|load)|error loading|Importing a module script failed|MIME type|Loading module|Unable to preload|Error$/i.test(problem);
+  const isExpected = (problem: string) => /could not be loaded|Failed to (?:fetch|load)|error loading|Importing a module script failed|MIME type|Loading module|Unable to preload|Load failed/i.test(problem);
   test.afterEach(() => { problems = problems.filter((problem) => !isExpected(problem)); });
 
   /** The page of the old demo is still in the browser, and its files are not on the website any more. */

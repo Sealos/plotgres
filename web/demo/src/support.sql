@@ -62,7 +62,7 @@ SELECT row_number() OVER (ORDER BY opened_at, id), customer_id, CASE WHEN topic 
   CASE WHEN closed_at <= now() THEN closed_at END,
   CASE WHEN closed_at <= now() AND answers < 0.75 THEN greatest(1, least(5, round(
     CASE topic WHEN 'Late delivery' THEN 2.7 WHEN 'Damaged' THEN 3 ELSE 4.1 END
-    + CASE WHEN comes_back THEN 0.55 ELSE -0.55 END + 3 * (mood - 0.5))))::int END
+    + CASE WHEN comes_back THEN 0.8 ELSE -0.8 END + 4.6 * (mood - 0.5))))::int END
 FROM answered;
 
 DROP TABLE orders;
