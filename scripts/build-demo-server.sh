@@ -19,5 +19,8 @@ modules=$(go list -deps -f '{{if not .Standard}}{{with .Module}}{{if not .Main}}
 		[ -n "$path" ] || continue
 		printf '\n%s\n%s %s\n%s\n\n' "$line" "$path" "$version" "$line"
 		cat "$folder"/LICENSE* # Fails if there is none, and with it the script.
+		for file in "$folder"/NOTICE* "$folder"/COPYING*; do
+			[ ! -f "$file" ] || { echo && cat "$file"; }
+		done
 	done
 } >bin/demo-licences.txt

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import react from "@vitejs/plugin-react";
@@ -35,6 +36,24 @@ const withoutUncompressedFiles: Plugin = {
   },
 };
 
+/**
+ * Names what visitors keep in their browser. PostgreSQL cannot read the files of another
+ * major version, and old questions may not fit another shop. Migrations are not part of it,
+ * because the server applies them to what is there.
+ */
+function storeMark(): string {
+  const wasm = readFileSync(`${root}/../node_modules/@electric-sql/pglite/dist/pglite.wasm`, "latin1");
+  const major = /PostgreSQL (\d+)\S* \(PGlite/.exec(wasm)?.[1];
+  if (major === undefined) {
+    throw new Error("The version of PostgreSQL is not in PGlite where it was. Adapt demo/vite.config.ts.");
+  }
+  const hash = createHash("sha256");
+  for (const file of ["shop.sql", "example.ts"]) {
+    hash.update(readFileSync(`${root}/src/${file}`));
+  }
+  return `${major}-${hash.digest("hex").slice(0, 12)}`;
+}
+
 const { collect, write } = licences();
 
 export default defineConfig({
@@ -44,7 +63,7 @@ export default defineConfig({
   mode: "demo",
   publicDir: "../public",
   plugins: [react(), roomForNote, collect, write],
-  define: { __SIZES__: readFileSync(`${generated}/sizes.json`, "utf8") },
+  define: { __SIZES__: readFileSync(`${generated}/sizes.json`, "utf8"), __STORE_MARK__: JSON.stringify(storeMark()) },
   worker: { format: "es", plugins: () => [withoutUncompressedFiles, collect] },
   build: { outDir: "dist", emptyOutDir: true, assetsInlineLimit: 0, target: "es2023" },
 });

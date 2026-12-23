@@ -334,7 +334,7 @@ If a scan cannot run, a pull request only gets a warning, unless it changes the 
 
 ## What CI runs
 
-A new commit in a pull request stops the runs for the commit before it. If a pull request changes only `docs`, `website` or Markdown files at the top, the jobs for images, end-to-end tests, integration tests and the chart end after a few seconds. They still report success, because pull requests wait for them. `scripts/changes.sh` decides this. The demo is built and tested in the workflow of the website, only if something changed that it is made of. Pushes to `master` always run everything.
+A new commit in a pull request stops the runs for the commit before it. If a pull request changes only `docs`, `website` or Markdown files at the top, the jobs for images, end-to-end tests, integration tests and the chart end after a few seconds. They still report success, because pull requests wait for them. `scripts/changes.sh` decides this. The demo is built and tested in the workflow of the website, only if something changed that it is made of or tested with. A push to `master` that changes only documents publishes the demo that was tested before, from the cache. All other jobs always run for pushes to `master`.
 
 ## Website
 
@@ -364,8 +364,8 @@ The first command builds the demo and the website around it. The second tests it
 - `internal/demo` connects the server with JavaScript, and `web/demo` has the page, the workers, the shop (`shop.sql`) and the example questions (`example.ts`). `web/src/demo.ts` is the only place where the web app knows about it.
 - If a change of the API breaks what `example.ts` sends, the test fails: adapt it there.
 - A request must not take a second connection to the metadata while it has one, for example by using the pool inside `store.InTx`. The demo has only one and would wait forever.
-- What visitors made stays in their browser when a new version is published, and migrations run there as in an installation. If you rename or remove a table or column of the shop, also change `storeName` in `server.worker.ts`, so that their old questions do not fail.
-- `web/demo/licences.ts` publishes the licences of everything in the demo as `licences.txt`. The build fails if a package has none. PGlite does not say which libraries it contains, so check `web/demo/licences` when you update it.
+- What visitors made stays in their browser when a new version is published, and migrations run there as in an installation. If `shop.sql`, `example.ts` or the major version of PostgreSQL in PGlite changes, the demo starts again for them, because old questions or files may not fit. `storeMark` in `web/demo/vite.config.ts` decides this.
+- `web/demo/licences.ts` publishes the licences of everything in the demo as `licences.txt`. The build fails if a package has none, also for packages inside the JavaScript of PGlite. It cannot know which libraries are inside its WebAssembly or were copied into its source, so check the list `insidePGlite` when you update it.
 
 The screenshots of the website and the guides are in `docs/images`. To take them again after the interface changed, [install](installation.md) a new Plotgres with Compose, create the [example database](getting-started.md#the-example), and do not create the administrator. Then run this in `website`, with the token from the log. It needs Google Chrome:
 

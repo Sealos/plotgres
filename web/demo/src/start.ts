@@ -5,6 +5,7 @@ import "./demo.css";
 import { redirectFetch } from "./fetch";
 import { type FromServer, reasonOf, type ToServer } from "./messages";
 import ServerWorker from "./server.worker?worker";
+import { deleteAllStores } from "./stores";
 
 const lockName = "plotgres-demo";
 const base = import.meta.env.BASE_URL;
@@ -52,26 +53,19 @@ function storageOf(kind: "localStorage" | "sessionStorage"): Storage | undefined
   }
 }
 
+function clear(storage: Storage | undefined) {
+  for (const key of Object.keys(storage ?? {}).filter((name) => name.startsWith("plotgres."))) {
+    storage?.removeItem(key);
+  }
+}
+
 /** Forgets everything of the demo in this browser. */
 async function forget() {
-  for (const storage of [storageOf("localStorage"), storageOf("sessionStorage")]) {
-    for (const key of Object.keys(storage ?? {}).filter((name) => name.startsWith("plotgres."))) {
-      storage?.removeItem(key);
-    }
+  clear(storageOf("localStorage"));
+  clear(storageOf("sessionStorage"));
+  if (await canStore()) {
+    await deleteAllStores();
   }
-  if (!(await canStore())) {
-    return;
-  }
-  const databases = await indexedDB.databases();
-  await Promise.all(
-    databases
-      .flatMap(({ name }) => (name?.includes("plotgres-demo") === true ? [name] : []))
-      .map((name) => new Promise<void>((resolve, reject) => {
-        const request = indexedDB.deleteDatabase(name);
-        request.onsuccess = () => { resolve(); };
-        request.onerror = () => { reject(request.error ?? new Error("The data of the demo could not be deleted.")); };
-      })),
-  );
 }
 
 /** The address of a page inside the demo. GitHub Pages has only this one, see 404.astro of the website. */
@@ -136,10 +130,10 @@ async function run() {
     givenUp = true;
     server.terminate();
   };
+  let updated = false;
   const showKept = () => {
-    element("demo-kept", HTMLSpanElement).textContent = persistent
-      ? "Your changes stay here."
-      : "Your changes are gone when you close it.";
+    const kept = updated ? "It was updated and started again." : "Your changes stay here.";
+    element("demo-kept", HTMLSpanElement).textContent = persistent ? kept : "Your changes are gone when you close it.";
   };
   const fail = (reason: string) => {
     if (!givenUp) {
@@ -162,11 +156,15 @@ async function run() {
     } else if (data.type === "failed") {
       fail(data.reason);
     } else if (data.type === "ready") {
+      ({ updated } = data);
       open(data.home).catch((error: unknown) => { fail(reasonOf(error)); });
     }
   });
   const open = async (home: string | undefined) => {
-    if (home !== undefined && window.location.pathname === base) {
+    if (updated) {
+      clear(storageOf("sessionStorage")); // Drafts of what is not there any more.
+    }
+    if (home !== undefined && (updated || window.location.pathname === base)) {
       history.replaceState(null, "", base + home);
     }
     // Rendered by this import, so it has to come last.

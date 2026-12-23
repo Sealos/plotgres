@@ -18,13 +18,14 @@ await rm(target, { recursive: true, force: true });
 await mkdir(target, { recursive: true });
 const sizes = await Promise.all(
   Object.entries(files).map(async ([name, path]) => {
-    const compressed = await promisify(gzip)(await readFile(path), { level: constants.Z_BEST_COMPRESSION });
+    const content = await readFile(path);
+    const compressed = await promisify(gzip)(content, { level: constants.Z_BEST_COMPRESSION });
     await writeFile(`${target}/${name}.gz`, compressed);
-    return [name, compressed.length] as const;
+    return [name, { packed: compressed.length, whole: content.length }] as const;
   }),
 );
 await writeFile(`${target}/sizes.json`, JSON.stringify(Object.fromEntries(sizes)));
 await copyFile("../bin/wasm_exec.js", `${target}/wasm_exec.js`);
 
 const megabytes = (bytes: number) => (bytes / 1e6).toFixed(1);
-console.log(sizes.map(([name, size]) => `${name} ${megabytes(size)} MB`).join(", "));
+console.log(sizes.map(([name, { packed }]) => `${name} ${megabytes(packed)} MB`).join(", "));

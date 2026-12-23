@@ -298,10 +298,14 @@ if (main.length !== 1) {
 if (files.includes(demoPage)) {
   const path = join(root, "demo/licences.txt");
   const titles = existsSync(path) ? readFileSync(path, "utf8").split("\n") : [];
-  for (const name of ["Plotgres", "Go", "github.com/jackc/pgx/v5", "@electric-sql/pglite", "PostgreSQL, in PGlite", "ICU, in PGlite", "react", "echarts"]) {
+  for (const name of ["Plotgres", "Go", "github.com/jackc/pgx/v5", "@electric-sql/pglite", "async-mutex", "tinytar", "shell-quote, in PGlite", "PostgreSQL, in PGlite", "ICU, in PGlite", "react", "echarts"]) {
     if (!titles.some((line, index) => (line === name || line.startsWith(`${name} `)) && /^=+$/.test(titles[index - 1] ?? "") && /^=+$/.test(titles[index + 1] ?? ""))) {
       problems.push(`demo/licences.txt: the licence of ${name} is missing`);
     }
+  }
+  // From the file NOTICE of github.com/coreos/go-oidc, which is not in its LICENSE.
+  if (!titles.includes("CoreOS Project")) {
+    problems.push("demo/licences.txt: the notices of the Go modules are missing");
   }
 }
 

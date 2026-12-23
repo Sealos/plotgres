@@ -8,9 +8,9 @@ import { type Call, findHome, signIn } from "./example";
 import { loadFiles } from "./files";
 import { type FromServer, type Headers, reasonOf, type ToServer, type WorkerScope } from "./messages";
 import shop from "./shop.sql?raw";
+import { deleteOldStores, findStores, storeName } from "./stores";
 
 const scope = self as unknown as WorkerScope<ToServer, FromServer>;
-const storeName = "plotgres-demo";
 const server = "http://127.0.0.1:8080";
 
 /** The part of internal/demo that JavaScript gives, and `request`, which Go adds. */
@@ -118,8 +118,7 @@ async function start(persistent: boolean, timeZone: string) {
   files.server.catch(() => undefined); // Waited for below.
   const postgres = await files.postgres;
   const empty = await createEmpty(postgres);
-  // PGlite gives its database in IndexedDB this name.
-  const known = persistent && (await indexedDB.databases()).some(({ name }) => name === `/pglite/${storeName}`);
+  const { known, outdated } = persistent ? await findStores() : { known: false, outdated: false };
   metadata = new Database(postgres, { store: persistent ? storeName : undefined, empty: known ? undefined : empty });
   metadata.onNotStored = () => { scope.postMessage({ type: "notStored" }); };
   const databases = [metadata, new Database(postgres, { sql: shop, empty })];
@@ -179,7 +178,11 @@ async function start(persistent: boolean, timeZone: string) {
   }
   await signIn(call, setupToken, timeZone);
   await metadata.stored();
-  scope.postMessage({ type: "ready", home: await findHome(call) });
+  scope.postMessage({ type: "ready", home: await findHome(call), updated: outdated });
+  if (persistent) {
+    // Last, so that somebody who leaves before still learns about it at the next visit.
+    deleteOldStores().catch((error: unknown) => { console.warn("Data of an older demo could not be deleted.", error); });
+  }
 }
 
 scope.onmessage = ({ data }) => {

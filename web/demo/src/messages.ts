@@ -14,8 +14,11 @@ export type ToServer =
 export type FromServer =
   | { type: "loading"; loaded: number; total: number }
   | { type: "starting" }
-  /** `home` is the page of the web app to open first, if it is still there. */
-  | { type: "ready"; home: string | undefined }
+  /**
+   * `home` is the page of the web app to open first, if it is still there. `updated` means
+   * that an older demo left data here, which did not fit any more.
+   */
+  | { type: "ready"; home: string | undefined; updated: boolean }
   /** The browser refused to keep a change, for example because its storage is full. */
   | { type: "notStored" }
   /** Nothing works any more. */

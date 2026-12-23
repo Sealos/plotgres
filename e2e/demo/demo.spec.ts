@@ -1,3 +1,6 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 
 const demo = "/plotgres/demo/";
@@ -66,6 +69,26 @@ async function save(page: Page, name: string) {
   await page.getByRole("textbox", { name: "Name" }).fill(name);
   await page.getByRole("button", { name: "Save question" }).click();
   await expect(page).toHaveURL(/\/demo\/questions\/[\da-f-]{36}$/);
+}
+
+/** Runs SQL as a superuser in the data of Plotgres or in the shop, and returns the answer as text. */
+async function runInPGlite(page: Page, database: "plotgres" | "shop", sql: string): Promise<string> {
+  const worker = page.workers().find((candidate) => candidate.url().includes("server.worker"));
+  const answer = await worker?.evaluate(async ([index, text]) => {
+    const { plotgresDemo } = globalThis as unknown as {
+      plotgresDemo: { execute: (index: number, message: Uint8Array, onData: (bytes: Uint8Array) => void) => Promise<void> };
+    };
+    // The message "Query" of the PostgreSQL protocol.
+    const query = new TextEncoder().encode(`Q\0\0\0\0${text}\0`);
+    new DataView(query.buffer).setInt32(1, query.length - 1);
+    let received = "";
+    await plotgresDemo.execute(index, query, (bytes) => { received += new TextDecoder().decode(bytes); });
+    return received;
+  }, [database === "plotgres" ? 0 : 1, sql] as const);
+  if (answer === undefined || answer.includes("SERROR")) {
+    throw new Error(`PGlite answered: ${String(answer)}`);
+  }
+  return answer;
 }
 
 test("somebody tries it, comes back, and starts again", async ({ page }) => {
@@ -225,6 +248,105 @@ test("leaving during the first start does not leave half an example", async ({ p
   await goTo(page, "Questions");
   await expect(page.getByRole("link", { name: "Orders of a customer" })).toBeVisible();
 });
+
+test("after a first visit that ended early, both databases are copies of one empty server", async ({ page, context }) => {
+  const visit = await context.newPage();
+  const reached = visit.waitForEvent("console", (message) => message.text().includes("/api/setup"));
+  await visit.goto(demo);
+  await reached;
+  await visit.close();
+  problems.length = 0; // As above.
+  await page.goto(demo);
+  await expect(title(page, "Coffee and tea")).toBeVisible();
+  // Otherwise the worker that stays has made one itself, and keeps the memory for that.
+  const origin = "SELECT system_identifier FROM pg_control_system()";
+  expect(await runInPGlite(page, "plotgres", origin)).toBe(await runInPGlite(page, "shop", origin));
+});
+
+test("what an older version of the server stored is migrated", async ({ page }) => {
+  await page.goto(demo);
+  await openEditor(page);
+  await writeAndRun(page, "select 1 as one");
+  await save(page, "My SQL");
+
+  // The same data, in the tables that there were before the last migration.
+  const folder = join(import.meta.dirname, "../../internal/store/migrations");
+  const migrations = readdirSync(folder).sort();
+  const last = migrations.length;
+  await runInPGlite(page, "plotgres", `
+    ALTER SCHEMA plotgres RENAME TO newer;
+    ${migrations.slice(0, -1).map((name) => readFileSync(join(folder, name), "utf8")).join("\n")}
+    SET LOCAL session_replication_role = replica; -- Foreign keys do not matter meanwhile.
+    DO $copy$
+    DECLARE
+      command text;
+    BEGIN
+      FOR command IN
+        SELECT format('DELETE FROM plotgres.%1$I; INSERT INTO plotgres.%1$I (%2$s) OVERRIDING SYSTEM VALUE SELECT %2$s FROM newer.%1$I',
+          table_name, string_agg(quote_ident(column_name), ', '))
+        FROM information_schema.columns AS older JOIN information_schema.columns AS newer USING (table_name, column_name)
+        WHERE older.table_schema = 'plotgres' AND newer.table_schema = 'newer' AND older.is_generated = 'NEVER'
+        GROUP BY table_name
+      LOOP
+        EXECUTE command;
+      END LOOP;
+    END
+    $copy$;
+    DELETE FROM plotgres.schema_migrations WHERE version = ${String(last)};
+    DROP SCHEMA newer CASCADE;`);
+  // The answer to what may change something comes when everything is stored.
+  await page.evaluate(async () => { await (await fetch("/api/nothing", { method: "POST" })).text(); });
+
+  const applied: string[] = [];
+  page.on("console", (message) => {
+    applied.push(...(/"migration applied","version":(\d+)/.exec(message.text())?.slice(1) ?? []));
+  });
+  await page.goto(demo);
+  await expect(title(page, "Coffee and tea")).toBeVisible();
+  await expect(note(page)).toContainText("Your changes stay here.");
+  await expect(chart(page, "Revenue by country")).toBeVisible();
+  await goTo(page, "Questions");
+  await expect(page.getByRole("link", { name: "My SQL" })).toBeVisible();
+  expect(applied).toEqual([String(last)]);
+});
+
+test("data of a demo with another shop or PostgreSQL is replaced, which the note says once", async ({ page }) => {
+  await page.goto("/plotgres/");
+  const stores = () => page.evaluate(async () => (await indexedDB.databases()).map(({ name }) => name));
+  await page.evaluate(async () => {
+    // One that was used, and one of a visit that ended too early.
+    for (const [name, files] of [["/pglite/plotgres-demo-18-old", 1], ["/pglite/plotgres-demo-17-old", 0]] as const) {
+      await new Promise<void>((resolve, reject) => {
+        const request = indexedDB.open(name, 21);
+        request.onupgradeneeded = () => {
+          const store = request.result.createObjectStore("FILE_DATA");
+          for (let file = 0; file < files; file++) {
+            store.put({ contents: new Uint8Array(1) }, `/${String(file)}`);
+          }
+        };
+        request.onsuccess = () => { request.result.close(); resolve(); };
+        request.onerror = () => { reject(new Error("no storage")); };
+      });
+    }
+  });
+  // A question of the old demo, which is not there any more.
+  await page.goto(`${demo}questions/00000000-0000-4000-8000-000000000000`);
+  await expect(title(page, "Coffee and tea")).toBeVisible();
+  await expect(note(page)).toContainText("It was updated and started again.");
+  await expect.poll(stores).toEqual([expect.stringMatching(/^\/pglite\/plotgres-demo-\d+-[\da-f]{12}$/)]);
+  await page.reload();
+  await expect(note(page)).toContainText("Your changes stay here.");
+});
+
+for (const encoding of [undefined, "gzip"]) {
+  test(`it starts when the server ${encoding === undefined ? "does not name" : "names"} gzip as the encoding of files`, async ({ page, context, baseURL }) => {
+    await context.addCookies([{ name: "encoding", value: encoding ?? "none", url: baseURL ?? "" }]);
+    const file = page.waitForResponse(/\/server-[^/]*\.gz$/);
+    await page.goto(demo);
+    expect((await file).headers()["content-encoding"]).toBe(encoding);
+    await expect(title(page, "Coffee and tea")).toBeVisible();
+  });
+}
 
 test("it works in a browser that blocks storage", async ({ page }) => {
   // As Chrome does it if somebody blocks all cookies.
