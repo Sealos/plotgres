@@ -31,14 +31,11 @@ async function isComplete(name: string): Promise<boolean> {
   }
 }
 
-/** Whether there is something to go on with, and otherwise whether an older demo left something. */
+/** Whether there is something to go on with, and whether an older demo left something that nobody was told about. */
 export async function findStores(): Promise<{ known: boolean; outdated: boolean }> {
   const names = await allStores();
-  if (names.includes(current) && (await isComplete(current))) {
-    return { known: true, outdated: false };
-  }
   const older = await Promise.all(names.filter((name) => name !== current).map(isComplete));
-  return { known: false, outdated: older.includes(true) };
+  return { known: names.includes(current) && (await isComplete(current)), outdated: older.includes(true) };
 }
 
 const remove = (names: string[]) => Promise.all(names.map((name) => settled(indexedDB.deleteDatabase(name))));
