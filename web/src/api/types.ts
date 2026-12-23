@@ -226,6 +226,7 @@ export interface ConnectionSettings {
   forbid_stored_results?: boolean;
   /** Absent from servers that do not have it. */
   forbid_public_links?: boolean;
+  forbid_value_suggestions?: boolean;
   allow_server_programs?: boolean;
 }
 

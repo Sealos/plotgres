@@ -667,6 +667,14 @@ func TestSecretsStayOutOfLogsAndEvents(t *testing.T) {
 	send(person, "POST", path+"/export", object{"sql": "SELECT 'zebra'"})
 	send(person, "GET", path+"/schema", nil)
 	send(a.admin, "PUT", path, a.settings).want(http.StatusOK)
+	a.execData(`CREATE TABLE zebras AS SELECT 'zebra' AS kind FROM generate_series(1, 9);
+		CREATE FUNCTION zebra() RETURNS text LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'zebra'; END $$;
+		CREATE VIEW broken_zebras AS SELECT zebra() AS kind; GRANT SELECT ON zebras, broken_zebras TO ` + a.reader)
+	for table, want := range map[string]string{"zebras": "[zebra]rows", "broken_zebras": "[] <nil>"} {
+		if got := person.valuesOf(connection, table, "kind"); got != want {
+			t.Errorf("the values of %s are %s", table, got)
+		}
+	}
 
 	parameters := []object{{"name": "zebra", "label": "zebra", "type": "text", "default_value": "zebra", "required": true}}
 	values := object{"zebra": "zebra-value"}

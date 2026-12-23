@@ -10,6 +10,7 @@ import { readList, writeList } from "../sql/several";
 import { Checkbox, IconButton, Select, TextField } from "../ui";
 import type { OperatorOption } from "./choices";
 import styles from "./Operands.module.css";
+import { keyName } from "./words";
 
 interface OperandsProps {
   /** Such as "status". */
@@ -17,7 +18,7 @@ interface OperandsProps {
   category: TypeCategory;
   /** A day is not enough, because a range contains moments. */
   exactTime?: boolean;
-  /** The choices of an enum. */
+  /** All values that there can be, to choose from. None if anything can be typed. */
   values: readonly string[];
   /** Whether a period is asked for, such as the last 7 days. */
   isPeriod?: boolean;
@@ -53,10 +54,11 @@ interface ValueProps extends Pick<OperandsProps, "category" | "values"> {
 
 /** One value in the form that suits the type of the column. */
 function Value({ label, category, asksTime = false, values, value, onChange }: ValueProps) {
-  if (category === "boolean" || (category === "enum" && values.length > 0)) {
+  if (category === "boolean" || values.length > 0) {
     const options = category === "boolean"
       ? [{ value: "true", label: "True" }, { value: "false", label: "False" }]
-      : values.map((each) => ({ value: each, label: each }));
+      // Nothing chosen is the empty text too. "Is any of" can ask for that one.
+      : values.filter((each) => each !== "").map((each) => ({ value: each, label: each }));
     // What the type does not have any more stays visible, so that it can be replaced.
     const known = value === "" || options.some((option) => option.value === value);
     return (
@@ -122,7 +124,7 @@ export function Operands(props: OperandsProps) {
     );
   }
   if (count === "many") {
-    return category === "enum" && values.length > 0 ? <Choices {...props} /> : <Several {...props} />;
+    return values.length > 0 ? <Choices {...props} /> : <Several {...props} />;
   }
   const clock = category === "timestamp" && !exactTime && (
     <Checkbox
@@ -164,7 +166,7 @@ function Choices({ name, values, operands, onChange }: OperandsProps) {
         <Checkbox
           key={value}
           name={`value-${String(index)}`}
-          label={value}
+          label={keyName(value)}
           checked={operands.includes(value)}
           onChange={(event) => {
             const { checked } = event.target;

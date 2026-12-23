@@ -341,6 +341,7 @@ describe("in the middle of a name", () => {
     ["select o.cust|omer_id from orders o", "customer_id", "select o.customer_id from orders o"],
     ["select * from cust|omers c", "customers", "select * from customers c"],
     ['select "Ord|er Date" from orders', '"Order Date"', 'select "Order Date" from orders'],
+    ['select "Ord|er by" from orders', '"Order Date"', 'select "Order Date" from orders'],
     ["select coal|(1)", "coalesce", "select coalesce(1)"],
   ])("replaces its end in %j", (text, label, result) => {
     expect(accept(text, label)).toBe(result);
@@ -349,6 +350,19 @@ describe("in the middle of a name", () => {
   it("keeps what follows a quote that is not closed", () => {
     expect(accept('select "Ord| from orders', '"Order Date"')).toBeUndefined();
     expect(accept('select * from "Sto| where a = "b"', '"Stock"')).toBe('select * from "Stock" where a = "b"');
+  });
+
+  it.each([
+    ["on the next line", '\nwhere "a" = 1 -- 5" wide'],
+    ["on the same line", ' where "a" = 1 -- 5" wide'],
+    ["with a second open quote", ' where "a" = 1 and "b'],
+    ["in the same list", ',"b" -- 5" wide'],
+  ])("keeps the SQL that follows an open quote %s", (_, rest) => {
+    expect(accept(`select * from "Sto|${rest}`, '"Stock"')).toBe(`select * from "Stock"${rest}`);
+  });
+
+  it("suggests nothing where a quote of another line is open", () => {
+    expect(at('select "Order\nfrom ord|" -- 5" wide')).toBeUndefined();
   });
 });
 

@@ -40,6 +40,41 @@ test("an error points to its place in the SQL", async ({ page, library }) => {
   await expect(page.getByText(/^20,000 rows in/)).toBeVisible();
 });
 
+test("the values of a column are suggested while its string is written", async ({ page, library }) => {
+  const connection = await library.connection();
+  await startOn(page, connection);
+  const editor = editorOf(page);
+  const list = page.getByRole("listbox");
+  // The schema has to be there.
+  await expect(page.getByRole("treeitem", { name: /^orders/ })).toBeVisible();
+
+  // An enum keeps its order, and nobody has to ask for the list.
+  await editor.click();
+  await page.keyboard.type("select count(*) from orders where status = '");
+  await expect(list.getByRole("option")).toHaveText(["pending", "paid", "shipped", "delivered", "returned", "cancelled"]);
+  await expect(page.getByText("Allowed by the type public.order_status")).toBeVisible();
+  await screenshot(page, "workspace-values");
+  await page.keyboard.type("ret");
+  await expect(list.getByRole("option")).toHaveText(["returned"]);
+  await page.keyboard.press("Tab");
+  await expect(editor).toHaveText(/where status = 'returned'$/);
+
+  // The countries are only in the data.
+  await write(page, "");
+  await page.keyboard.type("select count(*) from customers c where c.country in ('");
+  await expect(page.getByText(/^One of the most common values/)).toBeVisible();
+  await expect(list.getByRole("option").first()).toHaveAttribute("aria-selected", "true");
+  await screenshot(page, "workspace-common-values");
+  await page.keyboard.press("Escape");
+
+  // Nothing opens where people write what they want.
+  await write(page, "");
+  const asked = page.waitForResponse((response) => response.url().endsWith("/column-values"));
+  await page.keyboard.type("select * from customers where email = 'a");
+  expect(await (await asked).json()).toEqual({ values: [] });
+  await expect(list).toBeHidden();
+});
+
 test("the message after saving covers neither the chart nor the buttons, and goes away", async ({ page, library }) => {
   const question = await library.question(await library.connection(), "select 'n' || n as name, n from generate_series(1, 5) as n", chart("bar", "name", "n"));
   await page.goto(`/questions/${question.id}`);
