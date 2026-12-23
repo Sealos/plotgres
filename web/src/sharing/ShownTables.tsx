@@ -28,12 +28,16 @@ export interface ShownTablesAnswer {
   connections: readonly ShownConnection[];
 }
 
-interface ShownTablesProps {
-  resource: Resource<ShownTablesAnswer>;
+/** What of a dashboard a link shows. */
+interface Shown {
   /** Only this card counts, if there is one. */
   card?: string | undefined;
   /** Whether visitors see the lists of the filters. */
   withLists: boolean;
+}
+
+interface ShownTablesProps extends Shown {
+  resource: Resource<ShownTablesAnswer>;
   cardName: (id: string) => string | undefined;
   /** The sentence above the tables. */
   children: string;
@@ -48,10 +52,21 @@ interface Part {
   doubts: readonly string[];
 }
 
-function toPart({ connection, tables, cards, lists = [] }: ShownConnection, { card, withLists, cardName }: Pick<ShownTablesProps, "card" | "withLists" | "cardName">): Part | undefined {
+const shownOf = ({ cards, lists = [] }: ShownConnection, { card, withLists }: Shown) => ({
+  cards: cards.filter(({ id }) => card === undefined || id === card),
+  lists: lists.filter((list) => withLists && (card === undefined || list.cards.includes(card))),
+});
+
+/** Whether some database could not be asked about what the link shows. Then the answer says nothing. */
+export const isUnanswered = ({ connections }: ShownTablesAnswer, shown: Shown) =>
+  connections.some((each) => Object.values(shownOf(each, shown)).flat().some(({ doubt }) => doubt === "unavailable"));
+
+function toPart(shown: ShownConnection, { cardName, ...which }: Shown & Pick<ShownTablesProps, "cardName">): Part | undefined {
+  const { connection, tables } = shown;
+  const { cards, lists } = shownOf(shown, which);
   const reading = [
-    ...cards.filter(({ id }) => card === undefined || id === card).map((each) => ({ ...each, title: cardName(each.id) ?? "one card" })),
-    ...lists.filter((list) => withLists && (card === undefined || list.cards.includes(card))).map((each) => ({ ...each, title: `the list of the filter “${each.filter}”` })),
+    ...cards.map((each) => ({ ...each, title: cardName(each.id) ?? "one card" })),
+    ...lists.map((each) => ({ ...each, title: `the list of the filter “${each.filter}”` })),
   ];
   if (reading.length === 0) {
     return undefined;
@@ -69,7 +84,7 @@ function toPart({ connection, tables, cards, lists = [] }: ShownConnection, { ca
 const countTables = (count: number) => `${count.toLocaleString("en")} ${count === 1 ? "table" : "tables"}`;
 
 /** Which tables a public link reads, for each connection, and whether that is all. */
-export function ShownTables({ resource: { data, error, reload }, children, ...props }: ShownTablesProps) {
+export function ShownTables({ resource: { data, error, loading, reload }, children, ...props }: ShownTablesProps) {
   const parts = (data?.connections ?? []).flatMap((each) => toPart(each, props) ?? []);
   const isKnown = data !== undefined && error === undefined;
   const count = parts.reduce((sum, { names, hidden }) => sum + names.length + hidden, 0);
@@ -83,12 +98,12 @@ export function ShownTables({ resource: { data, error, reload }, children, ...pr
             : parts.length === 0 ? "It shows nothing of a table now."
               : <>{children}<span className="visually-hidden">{` ${countTables(count)}${isDoubtful ? ", and there can be more" : ""}.`}</span></>}
       </p>
-      {error !== undefined && <div><Button onClick={reload}>Try again</Button></div>}
       {isKnown && parts.length > 0 && (
         <ul aria-label="Tables by connection">
           {parts.map((part) => <Connection key={part.connection.id} {...part} />)}
         </ul>
       )}
+      {(error !== undefined || data !== undefined && isUnanswered(data, props)) && <div><Button pending={loading} onClick={reload}>Try again</Button></div>}
     </div>
   );
 }

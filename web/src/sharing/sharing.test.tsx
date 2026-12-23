@@ -221,16 +221,33 @@ it("asks before it makes a link without knowing the tables", async () => {
   expect(sent(`POST ${path}`)).toHaveLength(1);
 });
 
-it("asks too if the database could not be looked at", async () => {
+it("asks too if the database could not be looked at, and lets people try again", async () => {
+  let doubt = "unavailable";
   const { sent } = open("/dashboards/d1", "editor", {
+    "GET /api/dashboards/d1": () => Response.json({ ...dashboard, cards: [card, { ...card, id: "b", title: "Salaries", y: 4 }] }),
+    "POST /api/dashboards/d1/cards/b/run": () => ndjson([sourceLine(3)]),
     [`GET ${path}`]: () => Response.json({ ...off, enabled: true }),
-    "GET /api/dashboards/d1/public-tables": () => Response.json({ connections: [{ connection: { id: "c1", name: "Shop" }, tables: [], cards: [{ id: "a", tables: [], doubt: "unavailable" }], lists: [] }] }),
+    [`POST ${path}`]: () => Response.json({ link, token: "secret-token" }, { status: 201 }),
+    "GET /api/dashboards/d1/public-tables": () => Response.json({
+      connections: [{ connection: { id: "c1", name: "Shop" }, tables: [], cards: [{ id: "a", tables: [], doubt }, { id: "b", tables: [], doubt: "" }], lists: [] }],
+    }),
   });
   await share();
+  const tryAgain = () => within(screen.getByRole("dialog", { name: "Share Sales" })).queryByRole("button", { name: "Try again" });
   expect(await screen.findByText(/could not be looked at/)).toBeDefined();
   await makeLink();
-  expect(screen.getByRole("alertdialog", { name: "Make the link without knowing its tables?" })).toBeDefined();
+  fireEvent.click(within(screen.getByRole("alertdialog", { name: "Make the link without knowing its tables?" })).getByRole("button", { name: "Cancel" }));
   expect(sent(`POST ${path}`)).toHaveLength(0);
+  // Of the other card, everything is known.
+  fireEvent.change(screen.getByLabelText("Show"), { target: { value: "b" } });
+  expect(tryAgain()).toBeNull();
+  fireEvent.change(screen.getByLabelText("Show"), { target: { value: "" } });
+  doubt = "";
+  fireEvent.click(tryAgain() ?? document.body);
+  await waitFor(() => { expect(screen.queryByText(/could not be looked at/)).toBeNull(); });
+  expect(tryAgain()).toBeNull();
+  await makeLink();
+  expect(await screen.findByLabelText("Public link")).toBeDefined();
 });
 
 it("waits a few seconds for the tables before a link can be made, and then asks", async () => {

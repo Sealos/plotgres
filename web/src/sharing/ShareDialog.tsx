@@ -14,7 +14,7 @@ import { CopyField } from "./CopyField";
 import { type EmbedTheme, embedCode, linkAddress } from "./embed";
 import { LinkTable } from "./LinkTable";
 import styles from "./sharing.module.css";
-import { ShownTables, type ShownTablesAnswer } from "./ShownTables";
+import { isUnanswered, ShownTables, type ShownTablesAnswer } from "./ShownTables";
 import { type CreatedLink, dashboardLinksPath, type DashboardSharing, dashboardTablesPath } from "./types";
 
 interface ShareDialogProps {
@@ -134,7 +134,7 @@ const ends = [
 const longestWait = 5000;
 
 /** The tables of a link that somebody could make, and whether to wait for them. */
-function useTablesToShow(dashboardId: string) {
+function useTablesToShow(dashboardId: string, shown: { card: string | undefined; withLists: boolean }) {
   const tables = useResource<ShownTablesAnswer>(dashboardTablesPath(dashboardId));
   const [isLate, setIsLate] = useState(false);
   useEffect(() => {
@@ -144,10 +144,9 @@ function useTablesToShow(dashboardId: string) {
     }
     return undefined;
   }, [tables.loading]);
-  const isAnswered = tables.data !== undefined && tables.error === undefined;
-  /** An answer about a database that could not be asked says nothing. */
-  const isKnown = isAnswered && !(tables.data?.connections ?? []).some(({ cards, lists = [] }) => [...cards, ...lists].some(({ doubt }) => doubt === "unavailable"));
-  return { tables, isKnown, isWaiting: tables.loading && !isAnswered && !isLate };
+  const answer = tables.error === undefined ? tables.data : undefined;
+  const isKnown = answer !== undefined && !isUnanswered(answer, shown);
+  return { tables, isKnown, isWaiting: tables.loading && answer === undefined && !isLate };
 }
 
 function NewLink({ dashboard, onCreated }: { dashboard: Dashboard; onCreated: (created: CreatedLink) => void }) {
@@ -156,7 +155,8 @@ function NewLink({ dashboard, onCreated }: { dashboard: Dashboard; onCreated: (c
   const [errors, setErrors] = useState<FormErrors>();
   const [chosen, setChosen] = useState("");
   const [showsLists, setShowsLists] = useState(false);
-  const { tables, isKnown, isWaiting } = useTablesToShow(dashboard.id);
+  const shown = { card: chosen === "" ? undefined : chosen, withLists: showsLists };
+  const { tables, isKnown, isWaiting } = useTablesToShow(dashboard.id, shown);
   /** What was entered, while it is asked whether to go on without knowing the tables. */
   const [asked, setAsked] = useState<FormData>();
   if (isKnown && asked !== undefined) {
@@ -215,8 +215,7 @@ function NewLink({ dashboard, onCreated }: { dashboard: Dashboard; onCreated: (c
       </FormFields>
       <ShownTables
         resource={tables}
-        withLists={showsLists}
-        card={chosen === "" ? undefined : chosen}
+        {...shown}
         cardName={(id) => {
           const card = cards.find((other) => other.id === id);
           return card && nameOf(card);
