@@ -2,7 +2,8 @@ import { type ReactNode, useState } from "react";
 
 import { AlertsDialog } from "../alerts/AlertsDialog";
 import { AlertStrip } from "../alerts/AlertStrip";
-import type { Question } from "../api/types";
+import type { Question, QuestionUsage } from "../api/types";
+import { useResource } from "../api/useResource";
 import { ArchiveNote } from "../app/ArchiveNote";
 import { DeleteDialog } from "../app/DeleteDialog";
 import { personalFolder } from "../app/folders";
@@ -14,6 +15,9 @@ import type { StoredInfo } from "../runs/run";
 import { ScheduleDialog } from "../schedules/ScheduleDialog";
 import { ScheduleStrip } from "../schedules/ScheduleStrip";
 import { Button, Icon, IconButton, Menu, MenuItem, useWide } from "../ui";
+import { questionVersions } from "../versions/kinds";
+import type { QuestionContent } from "../versions/types";
+import { VersionsDialog } from "../versions/VersionsDialog";
 import type { ResultView } from "../workspace/QuestionWorkspace";
 import { ConflictDialog } from "./ConflictDialog";
 import type { Draft } from "./draft";
@@ -58,6 +62,13 @@ export function noticeOf<D extends Draft>({ saved, schedule, alerts, usedOn, set
   ) : undefined;
 }
 
+/** Which dashboards a restored version changes too. */
+function UsedOn({ questionId }: { questionId: string }) {
+  const { data } = useResource<QuestionUsage>(`/api/questions/${questionId}/usage`);
+  const count = data?.dashboards.length ?? 0;
+  return count === 0 ? null : <p>{count === 1 ? "1 dashboard shows this question, and then this version." : `${String(count)} dashboards show this question, and then this version.`}</p>;
+}
+
 /** What is done rarely with a question as a whole. */
 export function QuestionMenu<D extends Draft>({ editing, onStartAgain, children }: {
   editing: QuestionDraft<D>;
@@ -80,6 +91,7 @@ export function QuestionMenu<D extends Draft>({ editing, onStartAgain, children 
       {saved !== undefined && !wide && <MenuItem onSelect={() => { setAdding(true); }}>Add to dashboard</MenuItem>}
       {saved !== undefined && <MenuItem onSelect={() => { setDialog("schedule"); }}>Schedule</MenuItem>}
       {saved !== undefined && <MenuItem onSelect={() => { setDialog("alerts"); }}>Alerts</MenuItem>}
+      {saved !== undefined && <MenuItem onSelect={() => { setDialog("versions"); }}>Versions</MenuItem>}
       {children}
       {changed && (saved === undefined
         ? <MenuItem onSelect={() => { discard(); onStartAgain(); }}>Start again</MenuItem>
@@ -163,6 +175,18 @@ export function QuestionDialogs<D extends Draft>({ editing, view, suggestion, re
           axis={toAxis(saved.visualization)}
           isQuestionChanged={editing.changed}
           onClose={() => { close(); editing.reloadAlerts(); }}
+        />
+      )}
+      {saved !== undefined && (
+        <VersionsDialog<QuestionContent, Question>
+          open={dialog === "versions"}
+          path={`/api/questions/${saved.id}`}
+          name={saved.name}
+          kind={questionVersions}
+          blocked={editing.changed ? "Save or discard your changes before you restore a version." : undefined}
+          warning={<UsedOn questionId={saved.id} />}
+          onClose={close}
+          onRestored={(restored) => { editing.reloadLists(); onLoad(restored); }}
         />
       )}
       <DeleteDialog

@@ -33,6 +33,9 @@ import { UnsavedDashboard } from "./UnsavedDashboard";
 import { asFresh, type CardJob, useCardRuns } from "./useCardRuns";
 import { useAutoRefresh } from "./useAutoRefresh";
 import { sameValues } from "./values";
+import { dashboardVersions } from "../versions/kinds";
+import type { DashboardContent } from "../versions/types";
+import { VersionsDialog } from "../versions/VersionsDialog";
 
 const DashboardEditor = lazy(async () => ({ default: (await import("./DashboardEditor")).DashboardEditor }));
 
@@ -122,6 +125,7 @@ function OpenDashboard({
   const { runs, start, stop, cancel, running, finishedAt } = useCardRuns();
   const [deleting, setDeleting] = useState(false);
   const [reporting, setReporting] = useState(false);
+  const [comparing, setComparing] = useState(false);
   const refresh = useRef<HTMLButtonElement>(null);
   const canEdit = user.role !== "viewer";
   const sharing = useResource<DashboardSharing>(canEdit ? dashboardLinksPath(dashboard.id) : undefined);
@@ -267,6 +271,7 @@ function OpenDashboard({
               {canEdit && !wide && <MenuItem onSelect={() => { void navigate(`${path}/edit${search}`); }}>Edit</MenuItem>}
               <FilingItems item={{ kind: "dashboard", id: dashboard.id, name: dashboard.name, owner: dashboard.owner, folder_id: dashboard.folder_id }} canChange={canEdit} onAct={act} />
               <MenuItem onSelect={() => { setReporting(true); }}>Reports</MenuItem>
+              {canEdit && <MenuItem onSelect={() => { setComparing(true); }}>Versions</MenuItem>}
               {canEdit && <MenuItem danger onSelect={() => { setDeleting(true); }}>Delete</MenuItem>}
             </Menu>
           </>
@@ -301,6 +306,15 @@ function OpenDashboard({
       )}
       {dialogs}
       {reporting && <ReportsDialog dashboardId={dashboard.id} values={values} onClose={() => { setReporting(false); }} />}
+      <VersionsDialog<DashboardContent, Dashboard>
+        open={comparing}
+        path={`/api/dashboards/${dashboard.id}`}
+        name={dashboard.name}
+        kind={dashboardVersions}
+        warning={sharing.data?.public === true && <p>This dashboard has a public link. Everybody who has it sees the restored version.</p>}
+        onClose={() => { setComparing(false); }}
+        onRestored={resource.replace}
+      />
       <ShareDialog open={isSharing} dashboard={dashboard} sharing={canEdit ? sharing : undefined} onClose={() => { setIsSharing(false); }} />
       <DeleteDialog
         kind="dashboard"

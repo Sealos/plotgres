@@ -1,0 +1,119 @@
+.list {
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--color-border);
+  list-style: none;
+}
+
+.list > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-1) var(--space-3);
+  align-items: start;
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+.facts,
+.note,
+.gap {
+  color: var(--color-text-muted);
+}
+
+.facts,
+.gap {
+  font-size: var(--text-label);
+}
+
+.changes {
+  grid-column: 1;
+  margin: 0;
+  padding-left: 1.1rem;
+  overflow-wrap: anywhere;
+}
+
+.buttons {
+  display: flex;
+  grid-row: 1 / span 2;
+  grid-column: 2;
+}
+
+/* It only has the focus after something else went away. */
+.status:focus {
+  outline: none;
+}
+
+.lost {
+  padding: var(--space-3);
+  background: var(--color-warning-soft);
+}
+
+.lost > * {
+  margin: 0;
+}
+
+.comparison {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+.back {
+  justify-self: start;
+}
+
+.title {
+  margin: 0 0 var(--space-2);
+  font-size: inherit;
+}
+
+.lines {
+  max-height: 24rem;
+  overflow: auto;
+  border: 1px solid var(--color-border);
+}
+
+.lines > div {
+  display: grid;
+  grid-template-columns: 1rem minmax(0, 1fr);
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+}
+
+.lines code {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.lines > [data-kind="added"] {
+  background: var(--color-success-soft);
+}
+
+.lines > [data-kind="removed"] {
+  background: var(--color-danger-soft);
+}
+
+.lines > .gap {
+  display: block;
+  padding: var(--space-1) var(--space-2);
+  background: var(--color-sunken);
+}
+
+@media (max-width: 40rem) {
+  .list > li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .buttons {
+    grid-row: auto;
+    grid-column: 1;
+    margin-left: calc(-1 * var(--space-3));
+  }
+}
