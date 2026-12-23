@@ -237,7 +237,7 @@ describe("inside of quotes", () => {
 
   it("are not those of a column in another line", () => {
     expect(at("select * from orders where status = 'new\nand note = '|")).toBeUndefined();
-    expect(at("select * from orders where status = 'new\nand note = 'x|' -- it's")).toBeUndefined();
+    expect(at("select * from orders where status = 'new\nand note = |'x' -- it's")).toBeUndefined();
   });
 
   it("say where they come from", () => {
