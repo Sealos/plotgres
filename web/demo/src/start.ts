@@ -132,7 +132,7 @@ async function run() {
   };
   let updated = false;
   const showKept = () => {
-    const kept = updated ? "It was updated and started again." : "Your changes stay here.";
+    const kept = updated ? "Updated and started again." : "Your changes stay here.";
     element("demo-kept", HTMLSpanElement).textContent = persistent ? kept : "Your changes are gone when you close it.";
   };
   const fail = (reason: string) => {

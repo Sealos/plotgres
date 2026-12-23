@@ -332,7 +332,7 @@ test("data of a demo with another shop or PostgreSQL is replaced, which the note
   // A question of the old demo, which is not there any more.
   await page.goto(`${demo}questions/00000000-0000-4000-8000-000000000000`);
   await expect(title(page, "Coffee and tea")).toBeVisible();
-  await expect(note(page)).toContainText("It was updated and started again.");
+  await expect(note(page)).toContainText("Updated and started again.");
   await expect.poll(stores).toEqual([expect.stringMatching(/^\/pglite\/plotgres-demo-\d+-[\da-f]{12}$/)]);
   await page.reload();
   await expect(note(page)).toContainText("Your changes stay here.");
