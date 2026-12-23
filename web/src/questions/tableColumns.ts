@@ -1,6 +1,6 @@
 import type { TableColumn, TableLink } from "../api/types";
 import { type Column, columnNames, newPlaces } from "../builder/definition";
-import { inTableOrder } from "../results/looks";
+import { inTableOrder, leadsToDashboard } from "../results/looks";
 
 /** A column of which nobody changed anything. */
 export const plainColumn = (column: string): TableColumn => ({
@@ -39,6 +39,10 @@ export const toSent = (settings: readonly TableColumn[]): readonly TableColumn[]
     ...each,
     link: each.link && { ...each.link, dashboard_name: null, filters: each.link.filters.map(({ filter_id, column }) => ({ filter_id, column })) },
   }));
+
+/** For a copy: the server takes no new link to a dashboard that cannot be opened. */
+export const withoutBrokenLinks = (settings: readonly TableColumn[]): readonly TableColumn[] =>
+  settings.map((each) => (each.link?.kind === "dashboard" && !leadsToDashboard(each.link) ? { ...each, link: null } : each));
 
 const mapLink = (link: TableLink | null, nameOf: (name: string) => string): TableLink | null =>
   link && {

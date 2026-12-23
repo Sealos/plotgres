@@ -17,6 +17,7 @@ import { useSession } from "../session/session";
 import { useKeepDraft } from "../session/useKeepDraft";
 import { useToast } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
+import { withoutBrokenLinks } from "./tableColumns";
 import { type Draft, isChanged, isNewDraft, parseDraft, redefine, toQuestionInput } from "./draft";
 
 export interface QuestionEditorProps {
@@ -143,7 +144,7 @@ export function useQuestionDraft<D extends Draft>(
   async function write(next: D, id: string | undefined) {
     const signal = writing.begin();
     setSaving(true);
-    const body = id === undefined ? toQuestionInput(next, saved?.visualization) : withoutSameTags(toQuestionInput({ ...next, folderId: undefined }, saved?.visualization), saved?.tags);
+    const body = id === undefined ? toQuestionInput({ ...next, columns: withoutBrokenLinks(next.columns) }, saved?.visualization) : withoutSameTags(toQuestionInput({ ...next, folderId: undefined }, saved?.visualization), saved?.tags);
     let stored: Question;
     try {
       stored = await api.request<Question>(id === undefined ? "/api/questions" : `/api/questions/${id}`, { method: id === undefined ? "POST" : "PUT", body });

@@ -120,8 +120,8 @@ Each setting of Plotgres has a value. Those you leave empty are not passed on, s
 | `settings.publicUrl` | `PLOTGRES_PUBLIC_URL` | none | Address where people open Plotgres |
 | `settings.trustedProxies` | `PLOTGRES_TRUSTED_PROXIES` | none | Addresses or networks whose `X-Forwarded-For` is believed |
 | `settings.allowedHosts` | `PLOTGRES_ALLOWED_HOSTS` | every host | Host names, addresses and networks that connections may go to. [Some addresses](configuration.md#allowed-hosts) have to be listed or are always refused |
-| `settings.exportMaxRows` | `PLOTGRES_EXPORT_MAX_ROWS` | 1000000 | Rows in one CSV export |
-| `settings.exportMaxMegabytes` | `PLOTGRES_EXPORT_MAX_MEGABYTES` | 1000 | Size of one CSV export |
+| `settings.exportMaxRows` | `PLOTGRES_EXPORT_MAX_ROWS` | 1000000 | Rows in one export, as CSV or to Excel |
+| `settings.exportMaxMegabytes` | `PLOTGRES_EXPORT_MAX_MEGABYTES` | 1000 | Size of the data in one export |
 | `settings.historyDays` | `PLOTGRES_HISTORY_DAYS` | 90 | Days that the history of queries is kept |
 | `settings.historyMaxRows` | `PLOTGRES_HISTORY_MAX_ROWS` | 500000 | Queries that the history has at most |
 | `settings.auditDays` | `PLOTGRES_AUDIT_DAYS` | 365 | Days that the audit log is kept |

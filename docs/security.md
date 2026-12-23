@@ -82,6 +82,7 @@ Everyone who may open a dashboard can send it to any address that you allow, as 
 - Cards that are missing say so, without the names of hidden ones, errors of PostgreSQL or names of connections.
 - What a report found is stored for at most 24 hours, encrypted, and deleted with its last message.
 - Connections that tell the database who runs a query, or where stored results are not allowed, are never in a report.
+- [Links in cells](daily-use.md#links-in-cells) lead to `http`, `https` or a dashboard. A value is only a part behind the host, or the whole address that people read. The address of a dashboard has values of the row, so recipients who forward it pass these on.
 - Values are escaped for HTML and for Slack, and files are protected against formulas in spreadsheets as [exports](daily-use.md#export-as-csv) are. An email loads nothing from the web, so nobody learns who opened it.
 - The audit log has the recipients of every report that somebody makes or changes, and every test that somebody sends to themselves. Administrators see all reports, and can pause or delete them.
 
