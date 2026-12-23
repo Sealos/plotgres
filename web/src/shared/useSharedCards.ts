@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { isAborted } from "../api/errors";
 import { toApiError } from "../api/failures";
 import { sameValues } from "../dashboards/values";
+import { toSentValue } from "../sql/several";
 import { isGone, runShared, type SharedAnswer, type SharedCard, type SharedDashboard } from "./api";
 
 /** All visitors of a link share a small number of places, so more would only wait. */
@@ -67,6 +68,7 @@ export function useSharedCards({ token, dashboard, values, onOutdated }: Options
     current.get(card.key)?.abort();
     const controller = new AbortController();
     const { signal } = controller;
+    const sent = Object.fromEntries(Object.entries(given).map(([name, value]) => [name, toSentValue(value, dashboard.filters.find((filter) => filter.name === name)?.multiple)]));
     current.set(card.key, controller);
     setStates((before) => {
       const known = before.get(card.key);
@@ -77,7 +79,7 @@ export function useSharedCards({ token, dashboard, values, onOutdated }: Options
         return;
       }
       try {
-        const answer = await runShared(token, card.key, { version: dashboard.version, filters: given }, signal);
+        const answer = await runShared(token, card.key, { version: dashboard.version, filters: sent }, signal);
         signal.throwIfAborted();
         setStates((before) => new Map(before).set(card.key, { answer, loading: false, values: given }));
       } catch (error) {

@@ -11,6 +11,7 @@ import { useRepeat } from "../dashboards/useRepeat";
 import { toChartSpec } from "../questions/chartSpec";
 import { describeAge } from "../schedules/words";
 import type { ParameterDeclaration, ParameterInput } from "../sql/parameters";
+import { readList, toSeveral, writeList } from "../sql/several";
 import { Button, EmptyState, ErrorBoundary, ErrorState, LoadingState } from "../ui";
 import { readAddress, writeAddress } from "./address";
 import { isGone, loadShared, type SharedCard, type SharedDashboard } from "./api";
@@ -115,10 +116,12 @@ function Cards({ token, dashboard, values, onChange, onOutdated }: Pick<SharedPr
   dashboard: SharedDashboard;
   onOutdated: () => void;
 }) {
-  const states = useSharedCards({ token, dashboard, values, onOutdated });
   const filters = useMemo<readonly ParameterDeclaration[]>(
-    () => dashboard.filters.map(({ name, label, type, default_value: defaultValue, required }) => ({ name, label, type, defaultValue, required })), [dashboard]);
-  const known = useMemo(() => Object.fromEntries(Object.entries(values).filter(([name]) => filters.some((filter) => filter.name === name))), [values, filters]);
+    () => dashboard.filters.map(({ name, label, type, required, ...rest }) => ({ name, label, type, required, ...toSeveral(rest) })), [dashboard]);
+  // One that is no list yet has only one value in the address.
+  const known = useMemo(() => Object.fromEntries(filters.flatMap(({ name, multiple }) =>
+    (Object.hasOwn(values, name) ? [[name, multiple === true ? writeList(readList(values[name] ?? "")) : (values[name] ?? "")]] : []))), [values, filters]);
+  const states = useSharedCards({ token, dashboard, values: known, onOutdated });
   return (
     <>
       {filters.length > 0 && (

@@ -36,7 +36,21 @@ describe("filters", () => {
     const address = new URLSearchParams("city=Rome&other=1&since=");
     expect(valuesIn(address, filters)).toEqual({ city: "Rome" });
     expect(withValuesIn(address, filters, { since: "2026-01-31", city: "" }).toString()).toBe("other=1&since=2026-01-31");
-    expect(valuesFor([{ parameter: "x", filter: "city" }], { city: "Rome", since: "2026-01-31" })).toEqual({ city: "Rome" });
+    expect(valuesFor([{ parameter: "x", filter: "city" }], { city: "Rome", since: "2026-01-31" }, filters)).toEqual({ city: "Rome" });
+  });
+
+  it("can have several values, which the address has one after the other", () => {
+    const several = [filter("city", { multiple: true, default_values: ["Oslo", "Bern"] })];
+    const values = valuesIn(new URLSearchParams("city=Rome&x=1&city=&city=a%2Cb&city=Rome"), several);
+    expect(values).toEqual({ city: '["Rome","a,b"]' });
+    expect(withValuesIn(new URLSearchParams("city=Rome&x=1"), several, values).toString()).toBe("x=1&city=Rome&city=a%2Cb");
+    expect(withValuesIn(new URLSearchParams("city=Rome&x=1&city=Oslo"), several, { city: '["Bern"]' }).toString()).toBe("city=Bern&x=1");
+    expect(valuesFor([{ parameter: "x", filter: "city" }], values, several)).toEqual({ city: ["Rome", "a,b"] });
+    expect(givenTo([{ parameter: "x", filter: "city" }], {}, several)).toEqual({ x: '["Oslo","Bern"]' });
+    const taking = card("Several", 0, [parameter("city", { multiple: true })], [{ parameter: "city", filter: "city" }]);
+    expect(toFields(several, [taking])).toEqual([{ name: "city", label: "", type: "text", defaultValue: '["Oslo","Bern"]', required: false, multiple: true }]);
+    expect(outdatedCards(filter("city", { multiple: true }), [toEdited(orders)])).toEqual(["Orders"]);
+    expect(outdatedCards(filter("city"), [toEdited(taking)])).toEqual([]);
   });
 
   it("count as other values if only the default changes", () => {

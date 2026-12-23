@@ -221,6 +221,9 @@ export interface Parameter {
   label: string;
   type: ParameterType;
   default_value: string | null;
+  /** Whether it can have several values. Its default is then in default_values. */
+  multiple?: boolean;
+  default_values?: readonly string[];
   required: boolean;
 }
 
@@ -383,6 +386,8 @@ export interface Filter {
   label: string;
   type: ParameterType;
   default_value: string | null;
+  multiple?: boolean;
+  default_values?: readonly string[];
 }
 
 /** Without those that act only on cards which the user cannot see. */

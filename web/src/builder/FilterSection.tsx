@@ -200,7 +200,7 @@ function ParameterSettings({ filter, option, change }: { filter: Filter; option:
             />
           )}
           {declaration !== undefined && (
-            <DeclarationFields parameter={declaration} types={types} withoutValue="Without a value, this filter is left out." onChange={declare} />
+            <DeclarationFields parameter={declaration} types={types} maySeveral={false} withoutValue="Without a value, this filter is left out." onChange={declare} />
           )}
         </div>
       )}

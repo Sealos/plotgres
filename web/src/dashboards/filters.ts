@@ -2,6 +2,7 @@ import type { ApiClient } from "../api/client";
 import type { Card, DashboardFilter, Filter, FilterMapping, Parameter, Question } from "../api/types";
 import type { ParameterDeclaration, ParameterInput } from "../sql/parameters";
 import type { PeriodDays } from "../sql/periods";
+import { fromSeveral, readList, type SentValue, toSentValue, toSeveral, writeList } from "../sql/several";
 import type { EditedCard } from "./cards";
 import { nameOf } from "./CardFrame";
 
@@ -10,43 +11,59 @@ type Mapped = Pick<Card, "status" | "question" | "mappings">;
 /** What people know a filter by. */
 export const titleOfFilter = ({ label, name }: Pick<Filter, "label" | "name">): string => (label.trim() === "" ? name : label);
 
+/** Whether every value of a filter is one of the parameter. */
+export const feedsInto = (filter: Pick<Filter, "type" | "multiple">, parameter: Pick<Parameter, "type" | "multiple">): boolean =>
+  filter.type === parameter.type && (filter.multiple !== true || parameter.multiple === true);
+
 /** The parameter that a mapping is about, unless the question does not have it any more or its type changed. */
 const parameterOf = ({ parameter, filter }: FilterMapping, question: Card["question"], filters: readonly Filter[]): Parameter | undefined =>
-  question?.parameters.find(({ name, type }) => name === parameter && type === filters.find((other) => other.name === filter)?.type);
+  question?.parameters.find((other) => {
+    const from = filters.find(({ name }) => name === filter);
+    return other.name === parameter && from !== undefined && feedsInto(from, other);
+  });
 
 /** The filters that do something for this person, as fields. */
 export function toFields(filters: readonly Filter[], cards: readonly Mapped[]): readonly ParameterDeclaration[] {
-  return filters.flatMap(({ name, label, type, default_value: defaultValue }) => {
+  return filters.flatMap(({ name, label, type, ...rest }) => {
+    const { defaultValue, ...several } = toSeveral(rest);
     const fed = cards.flatMap(({ question, mappings = [] }) =>
       mappings.filter(({ filter }) => filter === name).map((mapping) => parameterOf(mapping, question, filters)));
     // The server says it too, for each card.
-    const required = defaultValue === null && fed.some((parameter) => parameter?.required === true && parameter.default_value === null);
-    return fed.length === 0 ? [] : [{ name, label, type, defaultValue, required }];
+    const required = defaultValue === null && fed.some((parameter) => parameter?.required === true && toSeveral(parameter).defaultValue === null);
+    return fed.length === 0 ? [] : [{ name, label, type, defaultValue, required, ...several }];
   });
 }
 
-/** The values in an address. */
-export function valuesIn(address: URLSearchParams, filters: readonly Pick<Filter, "name">[]): ParameterInput {
-  return Object.fromEntries(filters.map(({ name }): [string, string] => [name, address.get(name) ?? ""]).filter(([, value]) => value !== ""));
+type Addressed = Pick<Filter, "name" | "multiple">;
+
+/** The values in an address. Several values of one filter are there one after the other: ?country=IT&country=DE. */
+export function valuesIn(address: URLSearchParams, filters: readonly Addressed[]): ParameterInput {
+  return Object.fromEntries(filters.map(({ name, multiple }): [string, string] =>
+    [name, multiple === true ? writeList(address.getAll(name).filter((value) => value !== "")) : (address.get(name) ?? "")]).filter(([, value]) => value !== ""));
 }
 
 /** The address with these values. What else it has stays. */
-export function withValuesIn(address: URLSearchParams, filters: readonly Pick<Filter, "name">[], values: ParameterInput): URLSearchParams {
+export function withValuesIn(address: URLSearchParams, filters: readonly Addressed[], values: ParameterInput): URLSearchParams {
   const next = new URLSearchParams(address);
-  for (const { name } of filters) {
+  for (const { name, multiple } of filters) {
     const value = Object.hasOwn(values, name) ? (values[name] ?? "") : "";
-    if (value === "") {
-      next.delete(name);
-    } else {
-      next.set(name, value);
+    const all = multiple === true ? readList(value) : value === "" ? [] : [value];
+    if (all.length === 1 && all[0] !== undefined) {
+      next.set(name, all[0]); // It keeps its place.
+      continue;
+    }
+    next.delete(name);
+    for (const each of all) {
+      next.append(name, each);
     }
   }
   return next;
 }
 
 /** The values that a card needs. The server refuses the others. */
-export const valuesFor = (mappings: readonly FilterMapping[] = [], values: ParameterInput): Readonly<Record<string, string>> =>
-  Object.fromEntries(mappings.flatMap(({ filter }) => (Object.hasOwn(values, filter) ? [[filter, values[filter] ?? ""]] : [])));
+export const valuesFor = (mappings: readonly FilterMapping[] = [], values: ParameterInput, filters: readonly Addressed[]): Readonly<Record<string, SentValue>> =>
+  Object.fromEntries(mappings.flatMap(({ filter }) =>
+    (Object.hasOwn(values, filter) ? [[filter, toSentValue(values[filter] ?? "", filters.find(({ name }) => name === filter)?.multiple)]] : [])));
 
 /** What the parameters of a card get, with the defaults of the filters. It says whether two answers are about the same. */
 export const givenTo = (
@@ -54,7 +71,8 @@ export const givenTo = (
 ): Readonly<Record<string, string>> =>
   Object.fromEntries(mappings.flatMap(({ parameter, filter }) => {
     const entered = Object.hasOwn(values, filter) ? values[filter] : undefined;
-    const value = entered ?? filters.find(({ name }) => name === filter)?.default_value ?? "";
+    const from = filters.find(({ name }) => name === filter);
+    const value = entered ?? (from && toSeveral(from).defaultValue) ?? "";
     return value === "" ? [] : [[parameter, value]];
   }));
 
@@ -124,9 +142,9 @@ export function suggestFilter(filters: readonly Filter[], cards: readonly Edited
   if (first === undefined) {
     return { filter: { name: "", label: "", type: free[0]?.parameter.type ?? "text", default_value: null }, chosen: [] };
   }
-  const { name, label, type, default_value } = first;
-  const alike = free.filter(({ parameter }) => parameter.name === name && parameter.type === type);
-  return { filter: { name, label, type, default_value }, chosen: alike.map(({ key }) => key) };
+  const { name, label, type, multiple } = first;
+  const alike = free.filter(({ parameter }) => parameter.name === name && parameter.type === type && parameter.multiple === multiple);
+  return { filter: { name, label, type, ...fromSeveral(toSeveral(first)) }, chosen: alike.map(({ key }) => key) };
 }
 
 export interface FilterState {

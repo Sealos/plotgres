@@ -2,6 +2,7 @@ import type { Parameter, Question, QuestionInput, QuestionKind, Visualization } 
 import { type Definition, fromSent, isDefinition, parametersOf } from "../builder/definition";
 import { newQuestionNames } from "../connections/access";
 import { declarationsFor, type ParameterDeclaration } from "../sql/parameters";
+import { fromSeveral, toSeveral } from "../sql/several";
 import { followColumns, type NamedChartSpec, tableVisualization, toChartSpec, toVisualization } from "./visualization";
 
 interface DraftOfAnyKind {
@@ -68,19 +69,19 @@ const empty: DraftOfAnyKind = { connectionId: "", name: "", description: "", tag
 export const emptyDraft: SqlDraft = { ...empty, kind: "sql", sql: "" };
 export const emptyBuilderDraft: BuilderDraft = { ...empty, kind: "builder" };
 
-export const toDeclaration = ({ name, label, type, default_value, required }: Parameter): ParameterDeclaration => ({
+export const toDeclaration = ({ name, label, type, required, ...rest }: Parameter): ParameterDeclaration => ({
   name,
   label,
   type,
-  defaultValue: default_value,
+  ...toSeveral(rest),
   required,
 });
 
-const fromDeclaration = ({ name, label, type, defaultValue, required }: ParameterDeclaration): Parameter => ({
+const fromDeclaration = ({ name, label, type, required, ...rest }: ParameterDeclaration): Parameter => ({
   name,
   label,
   type,
-  default_value: defaultValue,
+  ...fromSeveral(rest),
   required,
 });
 

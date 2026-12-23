@@ -1,13 +1,16 @@
 import { type ReactNode, useId } from "react";
 
 import {
+  canBeSeveral,
   labelOf,
   type ParameterDeclaration,
   type ParameterInput,
   type ParameterType,
-  problemWithValue,
+  problemWith,
 } from "../sql/parameters";
+import { readList, writeList } from "../sql/several";
 import { Checkbox, Select, TextField } from "../ui";
+import { ListField } from "./ListField";
 import styles from "./Parameters.module.css";
 import { PeriodField } from "./PeriodField";
 
@@ -53,11 +56,15 @@ interface ValueFieldProps {
   error?: string | undefined;
   /** Such as the days that a period means. */
   hint?: string | undefined;
+  multiple?: boolean | undefined;
   onChange: (value: string) => void;
 }
 
 /** One value in the form that suits its type. */
-export function ValueField({ name, label, type, value, fallback = null, optional = false, error, hint, onChange }: ValueFieldProps) {
+export function ValueField({ name, label, type, value, fallback = null, optional = false, error, hint, multiple = false, onChange }: ValueFieldProps) {
+  if (multiple) {
+    return <ListField {...{ name, label, type, value, multiple, fallback, optional, error, hint, onChange }} />;
+  }
   if (type === "period") {
     return <PeriodField {...{ name, label, value, fallback, optional, error, hint, onChange }} />;
   }
@@ -105,14 +112,15 @@ export function ParameterInputs({ parameters, values, onChange, problems, hints 
       }}
     >
       {parameters.map((parameter) => {
-        const { name, type, defaultValue, required } = parameter;
+        const { name, type, multiple, defaultValue, required } = parameter;
         return (
           <ValueField
             // Another type of field starts anew.
-            key={`${name} ${type}`}
+            key={`${name} ${type} ${String(multiple)}`}
             name={name}
             label={labelOf(parameter)}
             type={type}
+            multiple={multiple}
             value={Object.hasOwn(values, name) ? (values[name] ?? "") : ""}
             fallback={defaultValue}
             optional={!required && defaultValue === null}
@@ -132,14 +140,16 @@ interface DeclarationFieldsProps {
   parameter: ParameterDeclaration;
   /** Those that fit where the parameter is used. All of them if it is absent. */
   types?: readonly ParameterType[] | undefined;
+  /** Whether it fits where the parameter is used if it has several values. */
+  maySeveral?: boolean;
   /** What happens without a value. */
   withoutValue: string;
   onChange: (changed: ParameterDeclaration) => void;
 }
 
 /** The label, type, default and necessity of a parameter. The type is not asked if there is only one. */
-export function DeclarationFields({ parameter, types, withoutValue, onChange }: DeclarationFieldsProps) {
-  const { name, label, type, defaultValue, required } = parameter;
+export function DeclarationFields({ parameter, types, maySeveral = true, withoutValue, onChange }: DeclarationFieldsProps) {
+  const { name, label, type, multiple = false, defaultValue, required } = parameter;
   const change = (changes: Partial<ParameterDeclaration>) => {
     onChange({ ...parameter, ...changes });
   };
@@ -163,21 +173,35 @@ export function DeclarationFields({ parameter, types, withoutValue, onChange }: 
           onChange={(event) => {
             const next = event.target.value as ParameterType;
             // A default that another type cannot read would stop every run.
-            const keeps = defaultValue === null || problemWithValue(next, defaultValue) === undefined;
-            change({ type: next, defaultValue: keeps ? defaultValue : null });
+            const several = multiple && canBeSeveral(next);
+            const keeps = defaultValue === null || (several === multiple && problemWith({ type: next, multiple }, defaultValue) === undefined);
+            change({ type: next, ...(several === multiple ? {} : { multiple: several }), defaultValue: keeps ? defaultValue : null });
           }}
         />
       )}
       <ValueField
-        key={type}
+        key={`${type} ${String(multiple)}`}
+        multiple={multiple}
         name={`${name}-default`}
         label="Default"
         optional
         type={type}
         value={defaultValue ?? ""}
-        error={problemWithValue(type, defaultValue ?? "")}
+        error={problemWith(parameter, defaultValue ?? "")}
         onChange={(value) => { change({ defaultValue: value === "" ? null : value }); }}
       />
+      {canBeSeveral(type) && maySeveral && (
+        <Checkbox
+          name={`${name}-multiple`}
+          label="Several values"
+          checked={multiple}
+          onChange={(event) => {
+            const several = event.target.checked;
+            // One value is a list of one, and of a list the first one stays.
+            change({ multiple: several, defaultValue: defaultValue === null ? null : several ? writeList([defaultValue]) : (readList(defaultValue)[0] ?? null) });
+          }}
+        />
+      )}
       <Checkbox
         name={`${name}-required`}
         label="Required"
@@ -227,6 +251,9 @@ export function ParameterPanel({ parameters, onChange }: ParameterPanelProps) {
             </h3>
             {parameter.type === "period" && (
               <p>A period has two sides: <code>{`column >= {{${name}.start}} AND column < {{${name}.end}}`}</code></p>
+            )}
+            {parameter.multiple === true && (
+              <p>Several values are one list: <code>{`column = ANY({{${name}}})`}</code></p>
             )}
             <DeclarationFields parameter={parameter} withoutValue="Without a value it is NULL." onChange={onChange} />
           </section>

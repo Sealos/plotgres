@@ -1,4 +1,5 @@
 import { isDate, readPeriod } from "./periods";
+import { readList, sameSentValue, type SentValue, toSentValue } from "./several";
 import { type Token, tokenize } from "./tokens";
 
 export type ParameterType = "text" | "integer" | "number" | "boolean" | "date" | "timestamp" | "uuid" | "period";
@@ -10,6 +11,8 @@ export interface ParameterDeclaration {
   /** Shown above the input instead of the name. */
   label: string;
   type: ParameterType;
+  /** Whether it can have several values, which SQL gets as one array. Texts then have the form of several.ts. */
+  multiple?: boolean;
   /** Used when no value is given. Text in every type, so that numbers keep their digits. */
   defaultValue: string | null;
   /** The query does not run without a value. Otherwise it gets NULL. */
@@ -200,17 +203,33 @@ export function problemWithValue(type: ParameterType, text: string): string | un
   return text === "" || formats[type].accepts(text) ? undefined : formats[type].message;
 }
 
-/** The same for a parameter. */
-export const problemWith = ({ type }: Pick<ParameterDeclaration, "type">, text: string): string | undefined => problemWithValue(type, text);
+const mostValues = 1000;
+
+/** The same for a parameter, which can have several values. */
+export function problemWith({ type, multiple }: Pick<ParameterDeclaration, "type" | "multiple">, text: string): string | undefined {
+  if (multiple !== true) {
+    return problemWithValue(type, text);
+  }
+  const values = readList(text);
+  if (values.length > mostValues) {
+    return `There can be at most ${mostValues.toLocaleString("en")} values.`;
+  }
+  const wrong = values.find((value) => problemWithValue(type, value) !== undefined);
+  return wrong === undefined ? undefined : `${wrong}: ${problemWithValue(type, wrong) ?? ""}`;
+}
+
+/** Types whose parameters can have several values. */
+export const canBeSeveral = (type: ParameterType): boolean => type !== "period" && type !== "boolean";
 
 /** Whether a value is chosen and not typed, so that it is complete at once. */
-export const isChosen = ({ type }: Pick<ParameterDeclaration, "type">): boolean => type === "period" || type === "boolean";
+export const isChosen = ({ type, multiple }: Pick<ParameterDeclaration, "type" | "multiple">): boolean =>
+  multiple === true || type === "period" || type === "boolean";
 
 /** What people entered, by the name of the parameter. An empty text is no value. */
 export type ParameterInput = Readonly<Record<string, string>>;
 
 export type ResolvedParameters =
-  | { ok: true; values: Readonly<Record<string, string | null>> }
+  | { ok: true; values: Readonly<Record<string, SentValue>> }
   /** Messages by the name of the parameter. */
   | { ok: false; problems: Readonly<Record<string, string>> };
 
@@ -219,15 +238,15 @@ export function resolveParameters(
   declarations: readonly ParameterDeclaration[],
   input: ParameterInput,
 ): ResolvedParameters {
-  const values: [string, string | null][] = [];
+  const values: [string, SentValue][] = [];
   const problems: [string, string][] = [];
   for (const declaration of declarations) {
-    const { name, defaultValue, required } = declaration;
+    const { name, defaultValue, required, multiple } = declaration;
     const entered = Object.hasOwn(input, name) ? (input[name] ?? "") : "";
     const text = entered === "" ? (defaultValue ?? "") : entered;
     const problem = text === "" && required ? "Enter a value." : problemWith(declaration, text);
     if (problem === undefined) {
-      values.push([name, text === "" ? null : text]);
+      values.push([name, toSentValue(text, multiple)]);
     } else {
       problems.push([name, problem]);
     }
@@ -241,8 +260,8 @@ export function resolveParameters(
 export function areSent(
   declarations: readonly ParameterDeclaration[],
   input: ParameterInput,
-  sent: Readonly<Record<string, string | null>>,
+  sent: Readonly<Record<string, SentValue>>,
 ): boolean {
   const resolved = resolveParameters(declarations, input);
-  return resolved.ok && Object.entries(resolved.values).every(([name, value]) => sent[name] === value);
+  return resolved.ok && Object.entries(resolved.values).every(([name, value]) => sameSentValue(sent[name], value));
 }

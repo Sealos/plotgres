@@ -46,6 +46,16 @@ A parameter of the type period is one word, such as `last-7-days`, and gives SQL
 - **`current_date` in the SQL**: a stored result would not know its days.
 - **Hours**, such as "last 24 hours": then the bounds have a time, and are wrong for dates. `now() - interval '24 hours'` is easy to write.
 
+## Several values
+
+A parameter with several values is one array: `country = ANY({{countries}})`.
+
+- PostgreSQL gets one bound value, however many there are. The SQL is the same for one country and for ten, and no value is ever put into it. Each is quoted inside the array, so a text such as `NULL` or `{a,b}` stays that text.
+- `IN ({{countries}})` would compare a column with the whole array as a text, and find nothing without an error. So it is refused when a question is saved or run, with what to write instead. The check reads only what is right before the parameter. A cast after it, such as `{{countries}}::text[]`, says that somebody knows what it is.
+- An empty list is no value, as an empty field is, so optional parts work the same.
+- At most 1,000 values, each as long as a single one can be, and all within the limits that exist.
+- They are stored as typed arrays, or as one row for each value of a report. The address repeats the name.
+
 ## The bar of filters
 
 - What is chosen counts at once, and what is typed with Enter or when the field is left. Half a word is no value.

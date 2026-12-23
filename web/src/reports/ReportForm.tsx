@@ -12,6 +12,7 @@ import { TimingFields, TimingWords } from "../schedules/TimingFields";
 import { timingRefusals, useTiming } from "../schedules/timing";
 import { useSession } from "../session/session";
 import { labelOf, type ParameterInput, resolveParameters } from "../sql/parameters";
+import { fromSentValue, type SentValue, toSentValue } from "../sql/several";
 import { Button, Checkbox, Form, type FormErrors, FormFields, FormProblems, TextField, useToast } from "../ui";
 import { ReportTrial } from "./ReportTrial";
 import type { DashboardReports, ReportInput, ReportOnDashboard } from "./types";
@@ -38,7 +39,8 @@ export function ReportForm({ dashboard, report, settings, slack, values: onScree
   const toast = useToast();
   const requests = useLatest();
   const [name, setName] = useState(report?.name ?? dashboard.name);
-  const [values, setValues] = useState<ParameterInput>(report?.filters ?? onScreen);
+  const [values, setValues] = useState<ParameterInput>(() => (report === undefined ? onScreen : Object.fromEntries(
+    Object.entries(report.filters).map(([filter, value]) => [filter, fromSentValue(value, dashboard.filters.find((other) => other.name === filter)?.multiple)]))));
   const [includeFiles, setIncludeFiles] = useState(report?.include_files ?? false);
   const recipients = useRecipients(report?.destinations, slack);
   const timing = useTiming(report?.schedule ?? null, "weekly");
@@ -58,7 +60,7 @@ export function ReportForm({ dashboard, report, settings, slack, values: onScree
   const body: ReportInput = {
     name,
     schedule: timing.times,
-    filters: Object.fromEntries(filters.map((filter): [string, string] => [filter.name, valueOf(filter.name)]).filter(([, value]) => value !== "")),
+    filters: Object.fromEntries(filters.map((filter): [string, SentValue] => [filter.name, toSentValue(valueOf(filter.name), filter.multiple)]).filter(([, value]) => value !== null)),
     include_files: includeFiles,
     destinations: recipients.destinations,
   };
@@ -104,7 +106,7 @@ export function ReportForm({ dashboard, report, settings, slack, values: onScree
           <fieldset className={styles.choices}>
             <legend>Filters</legend>
             {filters.map((filter) => (
-              <ValueField key={`${filter.name} ${filter.type}`} name={fieldOf(filter.name)} label={labelOf(filter)} type={filter.type} value={valueOf(filter.name)}
+              <ValueField key={`${filter.name} ${filter.type}`} name={fieldOf(filter.name)} label={labelOf(filter)} type={filter.type} multiple={filter.multiple} value={valueOf(filter.name)}
                 fallback={filter.defaultValue} optional={!filter.required && filter.defaultValue === null} onChange={(value) => { setValues({ ...values, [filter.name]: value }); }} />
             ))}
           </fieldset>

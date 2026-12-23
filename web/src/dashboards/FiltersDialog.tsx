@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from "react";
 
 import type { Filter } from "../api/types";
 import { typeOptions, ValueField } from "../editor/Parameters";
-import { type ParameterType, problemWithValue } from "../sql/parameters";
+import { canBeSeveral, type ParameterType, problemWith } from "../sql/parameters";
+import { fromSeveral, readList, toSeveral, writeList } from "../sql/several";
 import { Button, Checkbox, Dialog, Form, Icon, Select, TextField, textOf } from "../ui";
 import { nameOf } from "./CardFrame";
-import { type FilterState, outdatedCards, putFilter, removeFilter, suggestFilter, targetsOn, titleOfFilter } from "./filters";
+import { feedsInto, type FilterState, outdatedCards, putFilter, removeFilter, suggestFilter, targetsOn, titleOfFilter } from "./filters";
 import styles from "./FiltersDialog.module.css";
 
 const maxFilters = 20;
@@ -92,7 +93,7 @@ function Filters({ filters, cards, onChange, onClose }: Omit<FiltersDialogProps,
                     <Button
                       aria-label={`Edit ${title}`}
                       onClick={() => {
-                        const chosen = targets.filter((target) => target.filter === filter.name && target.parameter.type === filter.type);
+                        const chosen = targets.filter((target) => target.filter === filter.name && feedsInto(filter, target.parameter));
                         show({ filter, chosen: chosen.map(({ key }) => key), before: filter.name });
                       }}
                     >
@@ -137,16 +138,17 @@ interface FilterFormProps {
 
 function FilterForm({ filter, chosen: chosenBefore, before, state: { filters, cards }, onCancel, onSubmit }: FilterFormProps) {
   const [type, setType] = useState(filter.type);
-  const [fallback, setFallback] = useState(filter.default_value ?? "");
+  const [fallback, setFallback] = useState(toSeveral(filter).defaultValue ?? "");
+  const [multiple, setMultiple] = useState(filter.multiple === true);
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set(chosenBefore));
   const targets = targetsOn(cards);
-  const fitting = targets.filter(({ parameter }) => parameter.type === type);
+  const fitting = targets.filter(({ parameter }) => feedsInto({ type, multiple }, parameter));
   const others = targets.length - fitting.length;
   const title = (name: string) => titleOfFilter(filters.find((other) => other.name === name) ?? { name, label: "" });
 
   const validate = (values: FormData): Record<string, string> => {
     const name = textOf(values, "name").trim();
-    const problem = problemWithValue(type, fallback);
+    const problem = problemWith({ type, multiple }, fallback);
     return {
       ...(!/^[A-Za-z_][A-Za-z0-9_]{0,62}$/.test(name)
         ? { name: "Use letters without accents, digits and underscores. It cannot start with a digit." }
@@ -161,7 +163,7 @@ function FilterForm({ filter, chosen: chosenBefore, before, state: { filters, ca
       onSubmit={(values) => {
         const fits = new Set(fitting.map(({ key }) => key));
         onSubmit(
-          { name: textOf(values, "name").trim(), label: textOf(values, "label").trim(), type, default_value: fallback === "" ? null : fallback },
+          { name: textOf(values, "name").trim(), label: textOf(values, "label").trim(), type, ...fromSeveral({ defaultValue: fallback === "" ? null : fallback, multiple }) },
           new Set([...chosen].filter((key) => fits.has(key))),
         );
       }}
@@ -185,12 +187,26 @@ function FilterForm({ filter, chosen: chosenBefore, before, state: { filters, ca
           onChange={(event) => {
             const next = event.target.value as ParameterType;
             setType(next);
-            if (problemWithValue(next, fallback) !== undefined) {
+            const several = multiple && canBeSeveral(next);
+            setMultiple(several);
+            if (several !== multiple || problemWith({ type: next, multiple: several }, fallback) !== undefined) {
               setFallback("");
             }
           }}
         />
-        <ValueField key={type} name="default" label="Default" optional type={type} value={fallback} onChange={setFallback} />
+        <ValueField key={`${type} ${String(multiple)}`} name="default" label="Default" optional type={type} multiple={multiple} value={fallback} onChange={setFallback} />
+        {canBeSeveral(type) && (
+          <Checkbox
+            name="multiple"
+            label="Several values"
+            hint="For parameters that can have several."
+            checked={multiple}
+            onChange={(event) => {
+              setMultiple(event.target.checked);
+              setFallback(event.target.checked ? writeList(fallback === "" ? [] : [fallback]) : (readList(fallback)[0] ?? ""));
+            }}
+          />
+        )}
       </div>
       <fieldset className={styles.targets}>
         <legend>Parameters that get the value</legend>
@@ -216,10 +232,10 @@ function FilterForm({ filter, chosen: chosenBefore, before, state: { filters, ca
             />
           );
         })}
-        {fitting.length === 0 && <p className={styles.note}>No question here has a parameter of this type.</p>}
+        {fitting.length === 0 && <p className={styles.note}>No question here has a parameter of this type{multiple && " that can have several values"}.</p>}
         {others > 0 && (
           <p className={styles.note}>
-            {others === 1 ? "1 parameter has" : `${String(others)} parameters have`} another type. A filter and its parameters have the same type.
+            {others === 1 ? "1 parameter has" : `${String(others)} parameters have`} another type{multiple && ", or only one value"}. A filter and its parameters have the same type.
           </p>
         )}
       </fieldset>

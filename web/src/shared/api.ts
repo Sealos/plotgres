@@ -4,12 +4,15 @@ import { readLines } from "../api/ndjson";
 import type { Place, Visualization } from "../api/types";
 import { ResultBuilder, type ResultColumn, type ResultSet, type Value } from "../results/resultSet";
 import type { ParameterType } from "../sql/parameters";
+import type { SentValue } from "../sql/several";
 
 export interface SharedFilter {
   name: string;
   label: string;
   type: ParameterType;
   default_value: string | null;
+  multiple?: boolean;
+  default_values?: readonly string[];
   required: boolean;
 }
 
@@ -105,7 +108,7 @@ export const loadShared = (token: string, signal: AbortSignal): Promise<SharedDa
   whileBusy(async () => (await (await send(token, "/api/public/dashboard", undefined, signal)).json()) as SharedDashboard, signal);
 
 /** Runs a card. The values are those of its own filters. */
-export const runShared = (token: string, key: string, body: { version: number; filters: Readonly<Record<string, string>> }, signal: AbortSignal): Promise<SharedAnswer> =>
+export const runShared = (token: string, key: string, body: { version: number; filters: Readonly<Record<string, SentValue>> }, signal: AbortSignal): Promise<SharedAnswer> =>
   whileBusy(async () => {
     const response = await send(token, `/api/public/cards/${encodeURIComponent(key)}/run`, body, signal);
     let rows = new ResultBuilder([]);

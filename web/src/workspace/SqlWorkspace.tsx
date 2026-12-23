@@ -16,6 +16,7 @@ import {
   type ParameterInput,
   resolveParameters,
 } from "../sql/parameters";
+import type { SentValue } from "../sql/several";
 import { charactersBefore } from "../sql/tokens";
 import { Button, Dialog, Menu, MenuItem, useToast } from "../ui";
 import type { Execution } from "./execution";
@@ -25,7 +26,7 @@ import styles from "./SqlWorkspace.module.css";
 /** A run whose parameters are complete and valid. */
 export interface SqlRequest extends SqlRun {
   /** By name, for the parameters in this SQL. The text of the value, or null. */
-  values: Readonly<Record<string, string | null>>;
+  values: Readonly<Record<string, SentValue>>;
 }
 
 export interface SqlWorkspaceProps {

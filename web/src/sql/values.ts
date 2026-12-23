@@ -1,8 +1,12 @@
 import type { ParameterDeclaration, ParameterInput } from "./parameters";
 import { describeDays, describePeriod, type PeriodDays } from "./periods";
+import { readList } from "./several";
 
 /** A value as people read it. */
-export function describeValue({ type }: Pick<ParameterDeclaration, "type">, value: string): string {
+export function describeValue({ type, multiple }: Pick<ParameterDeclaration, "type" | "multiple">, value: string): string {
+  if (multiple === true) {
+    return readList(value).join(", ");
+  }
   switch (type) {
     case "period":
       return describePeriod(value);

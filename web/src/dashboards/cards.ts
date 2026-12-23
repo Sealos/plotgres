@@ -1,4 +1,5 @@
 import type { Card, CardInput, Dashboard, DashboardFilter, DashboardInput, FilterMapping, Place, Question } from "../api/types";
+import { fromSeveral, toSeveral } from "../sql/several";
 import type { CardContent } from "./CardFrame";
 import type { DashboardDetails } from "./DashboardDialog";
 
@@ -64,7 +65,7 @@ export function toDashboardInput(
   cards: readonly EditedCard[],
   version: number,
 ): DashboardInput {
-  const sent = filters?.map(({ id, name, label, type, default_value }) => ({ ...(id === undefined ? {} : { id }), name, label, type, default_value }));
+  const sent = filters?.map(({ id, name, label, type, ...rest }) => ({ ...(id === undefined ? {} : { id }), name, label, type, ...fromSeveral(toSeveral(rest)) }));
   return { ...details, ...(knownTags === undefined ? {} : { known_tags: knownTags }), ...(sent === undefined ? {} : { filters: sent, known_filters: known }), version, cards: cards.map(toCardInput).filter((card) => card !== undefined) };
 }
 

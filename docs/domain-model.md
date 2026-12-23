@@ -95,7 +95,7 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `question_tags`, `dashboard_tags` | question_id or dashboard_id, name |
 | `question_favourites`, `dashboard_favourites` | user_id, question_id or dashboard_id |
 | `questions` | connection_id, folder_id (null in a personal folder), owner_id (null while it is the author), updated_by, archived_at, archived_by, name, description, kind (`sql` or `builder`), sql, search, sql_search, version, query_version, created_by |
-| `question_parameters` | question_id, position, name, label, type, default_value, required |
+| `question_parameters` | question_id, position, name, label, type, default_value, required, multiple, default_values |
 | `builder_sources` | question_id, alias, schema_name, table_name, row_limit, fill_periods |
 | `builder_joins` | question_id, position, type, left_alias, alias, schema_name, table_name |
 | `builder_join_columns` | question_id, join_position, position, left_column, right_column |
@@ -107,7 +107,7 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `visualization_series` | question_id, position, column_name, label, color |
 | `dashboards` | folder_id, owner_id, updated_by, archived_at, archived_by, name, description, search, refresh_seconds, version, created_by |
 | `cards` | dashboard_id, kind (`question` or `text`), question_id, title, body, x, y, width, height |
-| `dashboard_filters` | id, dashboard_id, name, position, label, type, default_value |
+| `dashboard_filters` | id, dashboard_id, name, position, label, type, default_value, multiple, default_values |
 | `filter_mappings` | card_id, parameter_name, dashboard_id, filter_id |
 | `share_links` | token_hash, dashboard_id, card_id (null for the whole dashboard), created_by, expires_at |
 | `embed_origins` | origin, position. The sites that may show public links |
@@ -121,7 +121,7 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `alert_destinations` | alert_id, position, channel, recipient, told_state, told_for |
 | `alert_checks` | id (that of the scheduled run), alert_id, connection_id, scheduled_for, checked_at, state, value (encrypted), problem, notified, dropped |
 | `reports` | schedule_id, dashboard_id, name, include_files |
-| `report_filters` | report_id, filter_id (not a foreign key), value |
+| `report_filters` | report_id, filter_id, position (not a foreign key), value |
 | `report_destinations` | report_id, position, channel, recipient |
 | `report_runs` | id (that of the scheduled run), report_id, owner_id, scheduled_for, ran_at, problem, missed, parts, files, dropped |
 | `report_omissions` | run_id, card_id, reason |

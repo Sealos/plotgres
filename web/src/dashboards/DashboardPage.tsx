@@ -94,7 +94,7 @@ const jobsOf = ({ id, version, cards, filters }: Dashboard, values: ParameterInp
         key,
         path: `/api/dashboards/${id}/cards/${key}/run`,
         // With another version, the server could use filters or defaults that are not on the screen.
-        body: { version, filters: valuesFor(mappings, values), ...(question.scheduled === true && { stored: true }) },
+        body: { version, filters: valuesFor(mappings, values, filters), ...(question.scheduled === true && { stored: true }) },
         values: givenTo(mappings, values, filters),
         question,
         version,

@@ -13,6 +13,7 @@ import { useRun } from "../runs/useRun";
 import { schedulePath } from "../schedules/ScheduleDialog";
 import { ScheduleStrip } from "../schedules/ScheduleStrip";
 import { type ParameterInput, resolveParameters } from "../sql/parameters";
+import type { SentValue } from "../sql/several";
 import { hintsFor } from "../sql/values";
 import { Button, IconButton } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
@@ -109,7 +110,7 @@ export function QuestionView({
 
   useFittingView(execution, chart, view, setView);
 
-  const withValues = (send: (body: { values: Readonly<Record<string, string | null>> }) => void) => {
+  const withValues = (send: (body: { values: Readonly<Record<string, SentValue>> }) => void) => {
     const resolved = resolveParameters(declarations, values);
     setProblems(resolved.ok ? undefined : resolved.problems);
     if (resolved.ok) {

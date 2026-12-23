@@ -136,6 +136,20 @@ The field offers today, yesterday, this and last week, month, quarter and year, 
 - **Days begin at midnight in the time zone of the connection.** An administrator chooses it there, together with the first day of the week.
 - **An open side** is `-infinity` or `infinity` in PostgreSQL. That is fine in a comparison, but not in `generate_series`.
 
+### Several values
+
+Tick **Several values** where you set the type of a parameter. SQL then gets one list, so write `ANY`:
+
+```sql
+SELECT * FROM orders WHERE country = ANY({{countries}})
+```
+
+- **All others** are `country <> ALL({{countries}})`.
+- `IN ({{countries}})` does not work, because the list is one value. Plotgres says so.
+- **Without a value**, the list is `NULL`, as for every parameter. Use an [optional part](#optional-parts) if that should mean "all".
+- A list has at most 1,000 values. Texts, numbers, dates, times and UUIDs can have several.
+- The values count together, once you close the list. You can paste them, one on each line.
+
 ## Filters of a dashboard
 
 A filter is a field above the cards. Its value goes to parameters of the questions below, so one date can change all of them.
@@ -145,6 +159,7 @@ An editor adds one with **Edit**, then **Filters**. Plotgres suggests the parame
 - **A filter has one type**, and so do its parameters. If one question asks for a date and another for a date and time, change one of them or make two filters.
 - **What you choose counts at once.** What you type counts when you press Enter or leave the field. If a card of the dashboard took more than 5 seconds, there is a button **Apply**, so that you can change several filters first. A [public link](sharing.md) always has it.
 - **An empty field** uses the default of the filter. Without a default, each question does what it does without the filter: it uses its own default, or `NULL`.
+- **A filter with several values** fits only parameters that can have several. The address has them one after the other: `?country=IT&country=DE`.
 - **If a question changes** and loses the parameter, or its type changes, its card says so as soon as the filter has a value. The other cards go on. Open **Filters** and choose again.
 
 The values are in the address of the page, for example `?since=2026-01-01&country=Italy`. They stay after a reload, and the Back button returns to the values before. Copy the address to send someone the dashboard as you see it.

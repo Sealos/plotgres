@@ -1,4 +1,5 @@
 import { areSent, type ParameterDeclaration, type ParameterInput } from "../sql/parameters";
+import type { SentValue } from "../sql/several";
 import type { Execution } from "../workspace/execution";
 import type { Source, StoredInfo } from "./run";
 
@@ -7,7 +8,7 @@ export interface Asked {
   connectionId: string;
   /** All the SQL on the screen, also if only a part ran. For a saved question, the version that the server ran. */
   query: string | number;
-  values: Readonly<Record<string, string | null>>;
+  values: Readonly<Record<string, SentValue>>;
 }
 
 /** Corrects what was asked with what the server says that it ran. */
