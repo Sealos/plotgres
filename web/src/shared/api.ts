@@ -46,7 +46,7 @@ type Line =
   | { stored_at: string }
   | { state: "waiting" | "running" }
   | { columns: readonly ResultColumn[] }
-  | { row_count: number; truncated: boolean; has_gaps?: boolean; error?: { code: string; message: string } };
+  | { row_count: number; truncated: boolean; has_gaps?: boolean; limited?: boolean; error?: { code: string; message: string } };
 
 /** What an answer is that asks to come again. */
 const busy = "busy";
@@ -116,12 +116,12 @@ export const runShared = (token: string, key: string, body: { version: number; f
           if ("stored_at" in line) {
             storedAt = line.stored_at;
           } else if ("columns" in line) {
-            rows = new ResultBuilder(line.columns);
+            rows = new ResultBuilder(line.columns, { askedAt: storedAt === undefined ? Date.now() : Date.parse(storedAt) });
           } else if ("row_count" in line) {
             if (line.error !== undefined) {
               throw new ApiError(line.error.code, line.error.message);
             }
-            return { result: rows.snapshot(line.truncated, false, line.has_gaps), ...(storedAt === undefined ? {} : { storedAt }) };
+            return { result: rows.snapshot(line.truncated, false, { hasGaps: line.has_gaps ?? false, limited: line.limited ?? false }), ...(storedAt === undefined ? {} : { storedAt }) };
           } else if (!("state" in line)) {
             rows.append([line]);
           }

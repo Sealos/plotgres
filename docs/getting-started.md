@@ -97,8 +97,8 @@ Press **Save** and name it `Orders per month`. **Show it as** decides what a das
 
 ## Make a dashboard
 
-1. Press **Create**, then **Dashboard**. Name it `Sales`.
-2. Press **Add question** and choose `Orders per month`.
+1. On the page of the question, press **Add to dashboard**. Choose **New dashboard** and name it `Sales`.
+2. **Open the dashboard**, and press **Edit**. **Add question** adds others, also several at once.
 3. Drag the card by its title, and change its size at the corner. **Add text** adds a card with an explanation.
 4. Press **Save**.
 
@@ -118,7 +118,7 @@ Each person gets a link to choose a password. Plotgres sends it if you set up [e
 
 A link that you copy starts with the address in your browser. If that is `http://localhost:8080`, it works only on your own machine. Put Plotgres [behind a reverse proxy](reverse-proxy.md) before you invite others.
 
-The new person can sign in now. An administrator can use every connection at once. Anyone else sees no data yet, because the default access level of the connection is **None**. Open the user, then **Access**, and choose a level for the connection:
+The new person can sign in now. An administrator can use every connection at once. Anyone else sees no data yet, because the default access level of the connection is **None**. Choose another level under **What they can use** when you add the user, or later on the page of the user under **Access**. **Share** on a dashboard also says who does not see its data, and lets you give them access there:
 
 ![The access of a user in Plotgres. For each connection, the page shows the level that applies and lets an administrator choose another one.](images/access.webp)
 

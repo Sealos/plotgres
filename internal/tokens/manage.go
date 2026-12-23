@@ -62,6 +62,9 @@ type tokenBody struct {
 	// see addPauses.
 	PausesAt *time.Time `json:"pauses_at"`
 	Paused   bool       `json:"paused"`
+	// HasGroups is whether its person has something from groups of a provider. A sign-in with a password would end that, so
+	// they should sign in there.
+	HasGroups bool `json:"has_groups"`
 }
 
 // addPauses completes tokens for who reads the list.
@@ -74,18 +77,19 @@ func (s *Service) addPauses(ctx context.Context, db access.DB, tokens []tokenBod
 	}
 	fixed := s.token()
 	rows, _ := db.Query(ctx, `
-		SELECT id, at, coalesce(at <= now(), false) FROM (SELECT u.id::text, `+access.TokenPausesAt(access.TokenTerms{SignInDays: "$2::integer", OnlyProviders: "$3::boolean"})+` AS at
+		SELECT id, at, coalesce(at <= now(), false), has_groups FROM (SELECT u.id::text, `+access.HasGroups+` AS has_groups, `+access.TokenPausesAt(access.TokenTerms{SignInDays: "$2::integer", OnlyProviders: "$3::boolean"})+` AS at
 			FROM plotgres.users u, plotgres.instance_settings i WHERE u.id = ANY ($1)) u`, people, fixed.SignInDays, fixed.PasswordsOff)
 	type pause struct {
-		at     *time.Time
-		paused bool
+		at        *time.Time
+		paused    bool
+		hasGroups bool
 	}
 	var (
 		id    string
 		next  pause
 		known = map[string]pause{}
 	)
-	_, err := pgx.ForEachRow(rows, []any{&id, &next.at, &next.paused}, func() error {
+	_, err := pgx.ForEachRow(rows, []any{&id, &next.at, &next.paused, &next.hasGroups}, func() error {
 		known[id] = next
 		return nil
 	})
@@ -94,7 +98,8 @@ func (s *Service) addPauses(ctx context.Context, db access.DB, tokens []tokenBod
 	}
 	for i, t := range tokens {
 		if t.User != nil {
-			tokens[i].PausesAt, tokens[i].Paused = known[t.User.ID].at, known[t.User.ID].paused
+			next := known[t.User.ID]
+			tokens[i].PausesAt, tokens[i].Paused, tokens[i].HasGroups = next.at, next.paused, next.hasGroups
 		}
 	}
 	return nil

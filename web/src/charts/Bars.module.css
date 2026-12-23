@@ -24,6 +24,17 @@
   white-space: nowrap;
 }
 
+button.name {
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: help;
+}
+
 /* Shows how far the longest bar goes, also far away from it. */
 .track {
   height: 0.625rem;

@@ -8,9 +8,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -124,12 +126,20 @@ type job struct {
 	scheduled bool
 	// visitor is whether it is for someone with a public link, see RunForVisitor.
 	visitor bool
+	// headings are those of a built question.
+	headings []builder.Heading
+	// order is what the question says of its rows.
+	order questions.Order
+	// timeZone is that of the connection, in which a month begins and ends. It is there only for a stream.
+	timeZone string
 	// collected is whether the result goes into memory for a program, see Collect.
 	collected bool
 	// deadline is when it ends then, whether it runs or waits. It is zero for everything else.
 	deadline time.Time
 	// visualization is how the question is drawn.
 	visualization questions.Visualization
+	// began is query.Request.Began.
+	began func(now time.Time)
 	// source is what a stored result of this job would be about. It is nil if none is stored,
 	// for example because the values are not the default ones.
 	source *results.Source
@@ -198,7 +208,7 @@ func (s *Service) written(r *http.Request, connectionID, sql string, declared []
 	if err := access.Require(r.Context(), s.db, server.CurrentUser(r.Context()), connectionID, questions.KindSQL.Editing()); err != nil {
 		return job{}, err
 	}
-	j = job{connectionID: connectionID, name: "result", kind: questions.KindSQL, sql: sql, showSQL: true, showDatabase: true}
+	j = job{connectionID: connectionID, name: "result", kind: questions.KindSQL, sql: sql, showSQL: true, showDatabase: true, order: questions.OrderOfSQL(sql)}
 	template, err := questions.ParseSQL(sql)
 	if err != nil {
 		return job{}, err
@@ -256,6 +266,7 @@ func (s *Service) adHocBuilder(w http.ResponseWriter, r *http.Request) (job, boo
 		if err := questions.CheckDefinition(in.Definition, in.Parameters); err != nil {
 			return err
 		}
+		j.headings, j.order = builder.Headings(*in.Definition), questions.OrderOfDefinition(*in.Definition)
 		return s.build(r, &j, func(r *http.Request, renew bool) (questions.Built, error) {
 			return s.compiler.Build(r, id, *in.Definition, in.Parameters, in.Values, renew)
 		})
@@ -289,7 +300,7 @@ func (s *Service) preview(w http.ResponseWriter, r *http.Request) (job, bool, er
 	if err != nil {
 		return job{}, false, err
 	}
-	j := job{connectionID: id, name: "result", kind: questions.KindBuilder, showSQL: true}
+	j := job{connectionID: id, name: "result", kind: questions.KindBuilder, showSQL: true, order: questions.Order{Limit: questions.PreviewRows}}
 	err = s.recheck.Read(r, s.db, j.need(), func(r *http.Request, level access.Level) error {
 		j.setLevel(level)
 		return s.build(r, &j, func(r *http.Request, renew bool) (questions.Built, error) {
@@ -312,6 +323,19 @@ func (s *Service) build(r *http.Request, j *job, build func(r *http.Request, ren
 	j.sql, j.statements = built.SQL, []parameters.Statement{built.Statement}
 	j.rebuild = func(ctx context.Context) (questions.Built, error) { return build(r.WithContext(ctx), true) }
 	return nil
+}
+
+// titled adds the headings of a built question to the columns of its result, whose names are
+// unique there, and what is known of its order. It needs all columns.
+func (j job) titled(columns []query.Column) []query.Column {
+	columns = slices.Clone(columns)
+	j.order.Mark(columns)
+	for i := range columns {
+		if at := slices.IndexFunc(j.headings, func(h builder.Heading) bool { return h.Name == columns[i].Name }); at >= 0 {
+			columns[i].Title, columns[i].Period = j.headings[at].Title, string(j.headings[at].Period)
+		}
+	}
+	return columns
 }
 
 // apiError explains the problems of a definition as far as the user may know them.
@@ -429,13 +453,17 @@ func (s *Service) saved(r *http.Request, find func(pgx.Tx) (string, valuesFor, e
 	if q.Kind == questions.KindBuilder {
 		err := s.recheck.Read(r, s.db, j.need(), func(r *http.Request, level access.Level) error {
 			j.setLevel(level)
+			j.headings, j.order = builder.Headings(*q.Definition), questions.OrderOfDefinition(*q.Definition)
+			if server.CurrentUser(r.Context()).Link != nil {
+				j.headings = builder.HeadingsForVisitors(*q.Definition)
+			}
 			return s.build(r, &j, func(r *http.Request, renew bool) (questions.Built, error) {
 				return s.compiler.Build(r, q.Connection.ID, *q.Definition, q.Parameters, values, renew)
 			})
 		})
 		return j, err == nil, err
 	}
-	j.sql = *q.SQL
+	j.sql, j.order = *q.SQL, questions.OrderOfSQL(*q.SQL)
 	template, err := parameters.Parse(j.sql)
 	if err != nil {
 		return job{}, false, err
@@ -466,7 +494,21 @@ type output interface {
 	end(summary query.Summary, failed *failure)
 }
 
+// timeZoneOf is empty for a connection that is gone. The run then says so.
+func (s *Service) timeZoneOf(ctx context.Context, connectionID string) (name string, err error) {
+	err = s.db.QueryRow(ctx, "SELECT time_zone FROM plotgres.connections WHERE id = $1", connectionID).Scan(&name)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return "", fmt.Errorf("find the time zone of a connection: %w", err)
+	}
+	return name, nil
+}
+
 func (s *Service) stream(w http.ResponseWriter, r *http.Request, j job) {
+	var err error
+	if j.timeZone, err = s.timeZoneOf(r.Context(), j.connectionID); err != nil {
+		server.WriteFailure(w, r, s.logger, err)
+		return
+	}
 	b := newBatches(w)
 	defer b.end() // Also after a panic, nothing may be sent once this returns.
 	if s.deliverStored(w, r, &j, func() output { return &ndjson{w: w, r: r, batches: b, job: j} }) {
@@ -663,6 +705,7 @@ func (s *Service) execute(f *flight, user server.User, j job, connection query.C
 			}
 		},
 		Admitted: admitted,
+		Began:    j.began,
 	}
 	to, recorder := s.recorded(ctx, j, f)
 	if recorder != nil {
@@ -717,7 +760,7 @@ func (s *Service) execute(f *flight, user server.User, j job, connection query.C
 	if recorder != nil && err == nil {
 		recorder.Save(summary) // Also before anyone sees the end.
 	}
-	f.statement, f.summary, f.err = statement, summary, err
+	f.statement, f.summary, f.err = statement, j.order.Complete(summary), err
 }
 
 // identityOf is who the database hears of. A visitor is nobody, and then query refuses a

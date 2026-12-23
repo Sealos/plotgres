@@ -5,7 +5,7 @@ import { colorNames, type ColorSlot, colorSlots } from "../charts/colors";
 import { combineOf, type Combine } from "../charts/decimal";
 import { createFormat, type DateStyle, type FormatSpec, type NumberStyle } from "../charts/format";
 import { canCombine, type ChartType, hasOneSeries } from "../charts/model";
-import { isNumeric, isTemporal, type ResultSet } from "../results/resultSet";
+import { headingOf, isNumeric, isTemporal, type ResultColumn, type ResultSet } from "../results/resultSet";
 import { visualizationIcons, visualizationNames } from "../app/library";
 import { Button, Checkbox, EmptyState, Icon, Select, type SelectOption, TextField, useWide } from "../ui";
 import styles from "./ChartPane.module.css";
@@ -46,7 +46,6 @@ function formatChoices() {
   return { numbers, dates };
 }
 
-const toOptions = (names: readonly string[]) => names.map((name) => ({ value: name, label: name }));
 
 interface ChartPaneProps {
   result: ResultSet;
@@ -81,11 +80,17 @@ export function ChartPane({ result, label, chart, onChange }: ChartPaneProps) {
         <Details result={result} spec={spec} onChange={onChange} />
       </form>
       <div className={styles.chart}>
-        <Chart result={result} spec={spec} label={label} />
+        <Chart result={result} spec={spec} label={label} onGroup={canGroup(spec.type) ? (group) => { onChange(withoutHidden({ ...spec, group, combine: "sum" })); } : undefined} />
       </div>
     </div>
   );
 }
+
+/** What people read in place of the name of a column. One that is gone has only its name. */
+const headingsOf = (columns: readonly ResultColumn[]) => {
+  const headings = new Map(columns.map((column) => [column.name, headingOf(column)]));
+  return (name: string) => headings.get(name) ?? name;
+};
 
 interface SettingsProps {
   result: ResultSet;
@@ -101,6 +106,8 @@ function Data({ result, spec, onChange }: SettingsProps) {
   const { columns } = result;
   const id = useId();
   const { type } = spec;
+  const heading = headingsOf(columns);
+  const toOptions = (names: readonly string[]) => names.map((name) => ({ value: name, label: heading(name) }));
   const named = namedColumns(columns).map(({ name }) => name);
   const numeric = namedColumns(columns).filter((column) => isNumeric(column.type)).map(({ name }) => name);
   const chosen = spec.series.map(({ column }) => column);
@@ -178,7 +185,7 @@ function Data({ result, spec, onChange }: SettingsProps) {
             <Checkbox
               key={name}
               name={`series-${name}`}
-              label={name}
+              label={heading(name)}
               checked={chosen.includes(name)}
               // A chart without values cannot be saved.
               disabled={chosen.length === 1 && chosen[0] === name}
@@ -227,6 +234,7 @@ function Details({ result: { columns }, spec, onChange }: SettingsProps) {
   const change = (changes: Partial<NamedChartSpec>) => { onChange({ ...spec, ...changes }); };
   const changeFormat = (changes: Partial<FormatSpec>) => { change({ format: { ...format, ...changes } }); };
   const choices = useMemo(() => formatChoices(), []);
+  const heading = headingsOf(columns);
   const isDrawn = hasAxes(type) || type === "pie";
   // Groups are named by their values, and everything that shows one series has one name.
   const named = hasAxes(type) && spec.group !== undefined ? [] : type === "kpi" ? series.slice(0, 1) : type === "pie" ? [] : series;
@@ -268,17 +276,17 @@ function Details({ result: { columns }, spec, onChange }: SettingsProps) {
               <div key={item.column} className={styles.item}>
                 <TextField
                   name={`label-${item.column}`}
-                  label={`Name of ${item.column}`}
+                  label={`Name of ${heading(item.column)}`}
                   autoComplete="off"
                   maxLength={200}
-                  placeholder={item.column}
+                  placeholder={heading(item.column)}
                   value={item.label ?? ""}
                   onChange={(event) => { changeItem({ label: event.target.value }); }}
                 />
                 {type !== "kpi" && type !== "pivot" && (
                   <Select
                     name={`color-${item.column}`}
-                    label={`Colour of ${item.column}`}
+                    label={`Colour of ${heading(item.column)}`}
                     value={String(item.color ?? 0)}
                     options={[{ value: "0", label: "Automatic" }, ...colorSlots.map((slot) => ({ value: String(slot), label: colorNames[slot] }))]}
                     onChange={(event) => { changeItem({ color: Number(event.target.value) }); }}

@@ -6,15 +6,18 @@ import {
   type SyntheticEvent,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
 
-import { Badge, Button, cx, ErrorBoundary } from "../ui";
+import { Badge, Button, cx, Dialog, ErrorBoundary } from "../ui";
 import { CellDetail } from "./CellDetail";
 import { type CellRange, copyText, rangeToText } from "./clipboard";
 import styles from "./ResultsTable.module.css";
-import { displayText, gapsText, isNumeric, isRightAligned, type ResultColumn, type ResultSet, type Value } from "./resultSet";
+import { dateWriter } from "./readable";
+import { displayText, gapsText, headingOf, isNumeric, isRightAligned, type ResultColumn, type ResultSet, type Value } from "./resultSet";
+import { nextSort, sorted, type TableSort } from "./sorting";
 import { numberWriter } from "./writeNumber";
 
 const rowHeight = 28;
@@ -36,6 +39,10 @@ interface ResultsTableProps {
   label: string;
   /** Without the numbers of the rows and without a ground of its own, for a card. */
   bare?: boolean;
+  /** Sorts the question itself, so that the database looks at every row. Absent where that is not simple. */
+  onSort?: ((column: ResultColumn, descending: boolean) => void) | undefined;
+  /** Whether the database can sort by a column. Every one is, unless this says no. */
+  canSort?: ((column: ResultColumn) => boolean) | undefined;
 }
 
 /**
@@ -59,10 +66,12 @@ const count = (n: number, noun: string) => `${n.toLocaleString("en")} ${noun}${n
 
 /** Wide enough for the longest text among the first rows. */
 function fittingWidth(result: ResultSet, column: number, sample: number, maxWidth: number): number {
-  const { name = "" } = result.columns[column] ?? {};
-  let longest = Math.max(name.length * 1.05, 4);
+  const { name = "", title, period } = result.columns[column] ?? {};
+  const write = dateWriter(period);
+  let longest = Math.max((title ?? name).length * 1.05, 4);
   for (let row = 0; row < Math.min(sample, result.rowCount); row++) {
-    longest = Math.max(longest, result.value(row, column)?.length ?? 0);
+    const value = result.value(row, column);
+    longest = Math.max(longest, (value === null || write === undefined ? value : write(value))?.length ?? 0);
   }
   const commas = isNumeric(result.columns[column]?.type ?? "") ? longest / 6 : 0;
   return clamp(Math.ceil((longest + commas) * 7.2) + 26, 64, maxWidth);
@@ -90,25 +99,54 @@ function including(index: number) {
  * The snapshots of one ResultBuilder share their columns, so the position and the
  * widths survive while rows arrive. Other columns are another result: it starts anew.
  */
-export function ResultsTable({ result, label, bare = false }: ResultsTableProps) {
+export function ResultsTable({ result, label, bare = false, onSort, canSort = () => true }: ResultsTableProps) {
   const [shown, setShown] = useState({ columns: result.columns, key: 0 });
   if (shown.columns !== result.columns) {
     setShown({ columns: result.columns, key: shown.key + 1 });
   }
+  // Only on this screen. A refresh keeps it, and another result does not.
+  const [chosen, setChosen] = useState<TableSort & ResultColumn>();
+  const present = chosen && result.columns[chosen.column];
+  const sort = present?.name === chosen?.name && present?.type === chosen?.type ? chosen : undefined;
+  // While rows arrive, each batch would move those that somebody reads.
+  const view = useMemo(() => (sort === undefined || result.partial === true ? result : sorted(result, sort)), [result, sort]);
   return (
     <ErrorBoundary title="The table cannot be shown" resetKey={result}>
-      <Grid key={shown.key} result={result} label={label} bare={bare} />
+      <Grid
+        key={shown.key}
+        result={view}
+        label={label}
+        bare={bare}
+        sort={sort}
+        onHeading={(column) => {
+          const next = nextSort(sort, column);
+          const described = result.columns[column];
+          setChosen(next && described && { ...described, ...next });
+        }}
+        onKeep={sort === undefined || onSort === undefined || !canSort(sort) ? undefined : () => {
+          setChosen(undefined);
+          onSort(sort, sort.descending);
+        }}
+      />
     </ErrorBoundary>
   );
 }
 
-function Grid({ result, label, bare = false }: ResultsTableProps) {
+interface GridProps extends Omit<ResultsTableProps, "onSort" | "canSort"> {
+  sort: TableSort | undefined;
+  /** Called when a heading was pressed. */
+  onHeading: (column: number) => void;
+  /** Lets the database sort in the same way. */
+  onKeep: (() => void) | undefined;
+}
+
+function Grid({ result, label, bare = false, sort, onHeading, onKeep }: GridProps) {
   const { columns, rowCount } = result;
   const id = useId();
   const scroller = useRef<HTMLDivElement>(null);
   const fit = () => ({
     toRows: rowCount > 0,
-    writers: columns.map(({ name, type }) => (isNumeric(type) ? numberWriter(name, true) : (value: string) => displayText(value, type))),
+    writers: columns.map(({ name, type, period }) => (isNumeric(type) ? numberWriter(name, true) : dateWriter(period) ?? ((value: string) => displayText(value, type)))),
     widths: columns.map((_, column) => fittingWidth(result, column, 100, 360)),
   });
   const [fitted, setFitted] = useState(fit);
@@ -140,6 +178,9 @@ function Grid({ result, label, bare = false }: ResultsTableProps) {
   const [intent, setIntent] = useState<Selection>();
   const [detail, setDetail] = useState<Position>();
   const [notice, setNotice] = useState("");
+  /** Whether it asks before other rows come. */
+  const [asking, setAsking] = useState(false);
+  const isLimited = result.limited === true && !result.truncated;
   // Until someone uses the table, nothing in it looks selected.
   const [used, setUsed] = useState(false);
   const focusActive = useRef(false);
@@ -227,6 +268,15 @@ function Grid({ result, label, bare = false }: ResultsTableProps) {
     setSelection({ rows: "all", columns: [from, column] });
   }
 
+  function sortBy(column: number) {
+    focusActive.current = true;
+    setActive({ row: headerRow, column });
+    setAnchor({ row: 0, column });
+    // The cells that were selected are at other places now.
+    setSelection(undefined);
+    onHeading(column);
+  }
+
   function selectRow(row: number, extend: boolean) {
     const from = extend ? anchor.row : row;
     focusActive.current = true;
@@ -301,7 +351,9 @@ function Grid({ result, label, bare = false }: ResultsTableProps) {
         break;
       case "Enter":
       case " ":
-        if (row === headerRow) {
+        if (row === headerRow && event.key === "Enter" && !event.shiftKey) {
+          sortBy(column);
+        } else if (row === headerRow) {
           selectColumn(column, event.shiftKey);
         } else {
           setDetail(active);
@@ -345,7 +397,11 @@ function Grid({ result, label, bare = false }: ResultsTableProps) {
       return;
     }
     if (target.row === headerRow) {
-      selectColumn(target.column, event.shiftKey);
+      // Without Shift, the click sorts.
+      if (event.shiftKey) {
+        event.preventDefault();
+        selectColumn(target.column, true);
+      }
     } else if (target.column < 0) {
       // The number cannot hold the focus, and pressing it would take it from the grid.
       event.preventDefault();
@@ -404,6 +460,12 @@ function Grid({ result, label, bare = false }: ResultsTableProps) {
         onKeyDown={onKeyDown}
         onMouseDown={onMouseDown}
         onMouseMove={onMouseMove}
+        onClick={(event) => {
+          const target = positionOf(event);
+          if (target?.row === headerRow && !event.shiftKey) {
+            sortBy(target.column);
+          }
+        }}
         onDoubleClick={(event) => {
           const target = positionOf(event);
           if (target !== undefined && target.row !== headerRow && target.column >= 0) {
@@ -432,6 +494,7 @@ function Grid({ result, label, bare = false }: ResultsTableProps) {
                     width={size}
                     tabStop={active.row === headerRow && active.column === index}
                     marked={used}
+                    sorted={sort?.column === index ? (sort.descending ? "descending" : "ascending") : undefined}
                     onResize={(next) => {
                       resize(index, next);
                     }}
@@ -494,7 +557,12 @@ function Grid({ result, label, bare = false }: ResultsTableProps) {
         <span>
           {count(rowCount, "row")}, {count(columns.length, "column")}
         </span>
-        {result.truncated && <Badge tone="warning">Cut at the limit, more rows exist</Badge>}
+        {result.truncated && <Badge tone="warning">{sort === undefined ? "Cut at the limit, more rows exist" : "Only these rows are sorted, more exist"}</Badge>}
+        {isLimited && sort !== undefined && <Badge tone="warning">{`Only these ${count(rowCount, "row")} are sorted. A limit can have left out others`}</Badge>}
+        {sort !== undefined && result.partial === true && <span>Sorted once all rows are here</span>}
+        {onKeep !== undefined && result.partial !== true && (
+          <Button variant="quiet" onClick={() => { if (isLimited || result.truncated) { setAsking(true); } else { onKeep(); } }}>{result.truncated ? "Sort all rows in the database" : "Keep this order in the question"}</Button>
+        )}
         {result.hasGaps === true && <Badge tone="warning">{gapsText}</Badge>}
         <span role="status" className={styles.notice}>
           {notice !== "" ? notice : intent !== undefined && selection !== undefined && describe(intent, selection)}
@@ -510,8 +578,26 @@ function Grid({ result, label, bare = false }: ResultsTableProps) {
       </div>
       <p id={`${id}-help`} hidden>
         Use the arrow keys to move, with Shift to select. Enter opens a cell. On a column heading, Enter
-        selects the column, and Alt with the left or right arrow changes its width.
+        sorts by the column, Space selects it, and Alt with the left or right arrow changes its width.
       </p>
+      {onKeep !== undefined && (
+        <Dialog
+          open={asking}
+          title="Other rows can come"
+          onClose={() => { setAsking(false); }}
+          actions={
+            <>
+              <Button onClick={() => { setAsking(false); }}>Cancel</Button>
+              <Button variant="primary" onClick={() => { setAsking(false); onKeep(); }}>Sort in the question</Button>
+            </>
+          }
+        >
+          <p>
+            {result.truncated ? "The result ends at the limit of the connection" : `The question returns at most ${count(rowCount, "row")}`}, and the order decides which rows these are.
+            With this one, the database can choose others than those that you see now. That also holds for dashboards, alerts and reports once you save the question.
+          </p>
+        </Dialog>
+      )}
       {/* Outside the grid, which would otherwise react to keys pressed in it. */}
       {detail !== undefined && detail.row < rowCount && (
         <CellDetail
@@ -578,18 +664,22 @@ interface HeaderCellProps {
   tabStop: boolean;
   /** Whether the active cell is shown as such. */
   marked: boolean;
+  /** Whether the rows are sorted by it. */
+  sorted: "ascending" | "descending" | undefined;
   onResize: (width: number) => void;
   onFit: () => void;
 }
 
-function HeaderCell({ id, column, index, position, start, width, tabStop, marked, onResize, onFit }: HeaderCellProps) {
+function HeaderCell({ id, column, index, position, start, width, tabStop, marked, sorted: direction, onResize, onFit }: HeaderCellProps) {
   const drag = useRef<{ x: number; width: number }>(undefined);
   const { name, type } = column;
+  const heading = headingOf(column);
   return (
     <div
       id={id}
       role="columnheader"
       aria-colindex={position}
+      aria-sort={direction}
       tabIndex={tabStop ? 0 : -1}
       data-row={headerRow}
       data-column={index}
@@ -597,7 +687,10 @@ function HeaderCell({ id, column, index, position, start, width, tabStop, marked
       className={cx(styles.heading, isRightAligned(type) && styles.right, tabStop && marked && styles.active)}
       style={{ left: start, width }}
     >
-      <span className={styles.name}>{name === "" ? `Column ${String(index + 1)}` : name}</span>
+      <span className={styles.name}>
+        {direction !== undefined && <span aria-hidden="true">{direction === "ascending" ? "\u2191 " : "\u2193 "}</span>}
+        {heading === "" ? `Column ${String(index + 1)}` : heading}
+      </span>
       <span className="visually-hidden">{type}</span>
       {/* Alt and the arrow keys do the same. */}
       <span
@@ -605,6 +698,9 @@ function HeaderCell({ id, column, index, position, start, width, tabStop, marked
         data-testid={`resize-${String(index)}`}
         className={styles.handle}
         onMouseDown={(event) => {
+          event.stopPropagation();
+        }}
+        onClick={(event) => {
           event.stopPropagation();
         }}
         onPointerDown={(event: PointerEvent<HTMLSpanElement>) => {

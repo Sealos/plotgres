@@ -13,6 +13,7 @@ import (
 	"github.com/crewjam/saml"
 
 	"github.com/Sealos/plotgres/internal/auth"
+	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/signin"
 )
@@ -60,6 +61,7 @@ func (p *Provider) person(assertion *saml.Assertion) (auth.Person, error) {
 		name = names[0]
 	}
 	return auth.Person{
+		ProviderID: config.SAML, Groups: p.groups(assertion),
 		Issuer: issuerPrefix + assertion.Issuer.Value, Subject: subject, Name: name, NewRole: server.Role(p.config.DefaultRole),
 		Email: proof.Email, Domain: proof.Domain, MayConnect: proof.MayConnect,
 	}, nil
@@ -108,6 +110,49 @@ func identifier(kind, value string) (string, error) {
 		return "", errors.New("the identifier of the person is too long")
 	}
 	return whole, nil
+}
+
+// Microsoft sends groupsLink in place of the groups of someone who is in more than 150. Its
+// name does not depend on that of the groups. It can also send groups as roles.
+const (
+	groupsLink     = "http://schemas.microsoft.com/claims/groups.link"
+	microsoftRoles = "http://schemas.microsoft.com/ws/2008/06/identity/claims/role"
+)
+
+// groups returns nil if groups are not read. Their names are taken as they are, also with spaces
+// around them: " admins" is another group than "admins". Without the attribute there are none, as
+// most providers mean it.
+func (p *Provider) groups(assertion *saml.Assertion) *auth.Groups {
+	source := p.config.Groups.Source
+	if source == "" {
+		return nil
+	}
+	found, linked := &auth.Groups{At: assertion.IssueInstant}, false
+	for _, statement := range assertion.AttributeStatements {
+		for _, attribute := range statement.Attributes {
+			linked = linked || attribute.Name == groupsLink
+			if attribute.Name != source {
+				continue
+			}
+			for _, value := range attribute.Values {
+				switch {
+				case value.NameID != nil:
+					found.Problem = auth.GroupsUnreadable
+				case value.Value != "" && !value.Nil:
+					found.Names = append(found.Names, value.Value)
+				}
+			}
+		}
+	}
+	// With the roles of an application, there can be a link beside them for groups that nobody
+	// asked for.
+	if linked && (source != microsoftRoles || len(found.Names) == 0) {
+		found.Problem = auth.GroupsNotSent
+	}
+	if len(found.Names) > auth.MaxGroups {
+		found.Problem = auth.GroupsTooMany
+	}
+	return found
 }
 
 // attributes are the values by the name of the attribute.

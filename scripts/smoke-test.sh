@@ -84,6 +84,8 @@ find_url
 wait_ready
 
 check 'image user' "$(docker inspect --format '{{.Config.User}}' "$image")" 65532
+docker cp "$server:/THIRD-PARTY-LICENSES.txt" "$work/licences" >/dev/null
+check 'licences of the server and the web app' "$(grep -cE '^(github.com/jackc/pgx/v5|react) v?[0-9]' "$work/licences")" 2
 check '/healthz' "$(get /healthz)" 200
 check '/readyz' "$(get /readyz)" 200
 

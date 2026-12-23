@@ -39,6 +39,9 @@ interface BuilderPanelProps {
   /** The part whose settings are open. It is kept outside, because the panel goes away when it is hidden. */
   open: string | undefined;
   onOpen: (part: string | undefined) => void;
+  /** Moves the focus to the first setting of the open part. `onFollowed` says that this happened. */
+  wanted?: object | undefined;
+  onFollowed?: () => void;
   /** Shows the answer where the panel covers it. */
   onDone: () => void;
 }
@@ -109,6 +112,18 @@ function Parts(props: BuilderPanelProps & { definition: Definition; takesFocus: 
     onOpen(part);
     setWantsFocus(focus);
   }, [onOpen]);
+  const { wanted, onFollowed } = props;
+  const [followed, setFollowed] = useState<object>();
+  if (followed !== wanted) {
+    setFollowed(wanted);
+    // Once it was followed, the next one has to move the focus again.
+    setWantsFocus(wanted !== undefined);
+  }
+  useEffect(() => {
+    if (wanted !== undefined) {
+      onFollowed?.();
+    }
+  }, [wanted, onFollowed]);
   const sectionId = useCallback((section: string) => `${id}-${section}`, [id]);
   const { takesFocus } = props;
   useEffect(() => {
@@ -126,9 +141,8 @@ function Parts(props: BuilderPanelProps & { definition: Definition; takesFocus: 
       place?.querySelector("button")?.focus();
     }
   });
-  const waiting = definition.filters.flatMap(({ operands }, index) => (operands.length === 0 ? [`filters[${String(index)}].operands`] : []));
   const said = [
-    ...(fits ? compiled.problems.filter(({ part }) => !waiting.includes(part)) : []),
+    ...(fits ? compiled.problems : []),
     ...(fits ? compiled.warnings : []),
   ].map(({ message }) => message);
   const building: Building = {

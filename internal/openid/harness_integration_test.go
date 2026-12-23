@@ -64,6 +64,11 @@ type issuerServer struct {
 	metadata object
 	// answering runs before a code is exchanged, if it is set.
 	answering func()
+	// graph answers in the place of Microsoft Graph with the groups that are asked about.
+	graph func(asked []string) (status int, body any)
+	// asked are those of each request, and scopes what the last sign-in asked for.
+	asked  [][]string
+	scopes string
 }
 
 func newKey(t *testing.T) *rsa.PrivateKey {
@@ -119,6 +124,15 @@ func (i *issuerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}}})
 	case strings.HasSuffix(r.URL.Path, "/userinfo"):
 		reply(http.StatusOK, i.info)
+	case r.URL.Path == "/v1.0/me/checkMemberGroups":
+		var body struct {
+			GroupIDs []string `json:"groupIds"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || r.Method != http.MethodPost || r.Header.Get("Authorization") != "Bearer access" {
+			i.t.Errorf("Graph gets %s with %q, %v", r.Method, r.Header.Get("Authorization"), err)
+		}
+		i.asked = append(i.asked, body.GroupIDs)
+		reply(i.graph(body.GroupIDs))
 	case strings.HasSuffix(r.URL.Path, "/token"):
 		if i.answering != nil {
 			i.answering()
@@ -175,7 +189,7 @@ func (i *issuerServer) approve(address, issuer string, claims object) (code, sta
 	code = rand.Text()
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	i.codes[code] = token
+	i.codes[code], i.scopes = token, query.Get("scope")
 	return code, query.Get("state")
 }
 
@@ -227,7 +241,11 @@ func openApp(t *testing.T, databaseURL string, methods config.SignIn, google, mi
 		if c.Name == "" {
 			c.Name = c.ID
 		}
-		providers = append(providers, newProvider(c, google, microsoft))
+		p := newProvider(c, google, microsoft)
+		if p.graph != "" {
+			p.graph = microsoft
+		}
+		providers = append(providers, p)
 	}
 	a := &app{t: t, db: metadata.Pool(), logs: logs}
 	a.auth = auth.New(a.db, logger, origin, delivery.New(a.db, logger), auth.Methods{PasswordsOff: methods.PasswordsOff, Providers: providers.Methods(origin)})

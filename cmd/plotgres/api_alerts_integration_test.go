@@ -725,6 +725,58 @@ func TestChangeAnAlert(t *testing.T) {
 	}
 }
 
+// The oldest month comes first, as the builder sorts it. Alerts that exist go on reading it.
+func TestAlertReadsTheLatestRow(t *testing.T) {
+	t.Parallel()
+	mail := (&testsmtp.Server{}).Start(t)
+	a := newAPI(t, withMail(mail))
+	a.post()
+	a.createItems()
+	connection := a.connection()
+	question := a.admin.send("POST", "/api/questions", builtOn(connection, object{"source": items, "columns": []object{
+		column("items", "made_at", "time_bucket", "month"), {"aggregate": "count"}}, "sorts": []object{{"column": 0}}})).want(http.StatusCreated).id()
+	condition := object{"kind": "below", "column": "count", "lower": "3"} // Five in January, with those below, and two in May.
+	include := object{"question": false, "condition": true, "value": true}
+	id := a.admin.alert(question, alertWhen(condition, "include", include, "destinations", to("bo@example.com")))
+	a.execData("INSERT INTO items SELECT 100 + n, 1, 'new', 1, '2026-01-20', '{}' FROM generate_series(1, 4) n")
+
+	last := a.check(id)
+	before := a.admin.alertOf(id)
+	if last["state"] != "normal" || last["value"] != "5" || last["date"] != "Jan 2026" || before["oldest_by"] != "made_at_month" ||
+		before["titles"].(object)["count"] != "Number of rows" || before["condition"].(object)["latest_by"] != nil {
+		t.Errorf("the first row: %v in %v", last, before)
+	}
+	latest := with(condition, "latest_by", "made_at_month")
+	found := a.admin.send("POST", "/api/questions/"+question+"/alerts/test", object{"condition": latest}).want(http.StatusOK).decode()
+	if found["state"] != "triggered" || found["value"] != "2" || found["date"] != "May 2026" || found["oldest_by"] != "made_at_month" {
+		t.Errorf("a try: %v", found)
+	}
+	if field := found["fields"].([]any)[0].(object); field["title"] != "Month of made at" || field["period"] != "month" || field["type"] != "timestamp with time zone" {
+		t.Errorf("the first field is %v", field)
+	}
+	changed := a.admin.send("PUT", "/api/alerts/"+id, alertWhen(latest, "include", include, "destinations", to("bo@example.com"))).want(http.StatusOK).decode()
+	if changed["state"] != nil || changed["oldest_by"] != nil {
+		t.Errorf("after the change: %v", changed)
+	}
+	if last := a.check(id); last["state"] != "triggered" || last["value"] != "2" || last["date"] != "May 2026" {
+		t.Errorf("the latest row: %v", last)
+	}
+	a.awaitMail(mail, "bo Alert: Stock")
+	if content := strings.ReplaceAll(mail.Messages()[0].Content, "=\r\n", ""); !strings.Contains(content, "Number of rows: 2 on May 2026") ||
+		!strings.Contains(content, "Number of rows is below 3 in the latest row by Month of made at") {
+		t.Errorf("the message is %s", content)
+	}
+	if stored := scan[string](t, a.metadata, "SELECT string_agg(encode(row_date, 'escape'), ' ') FROM plotgres.alert_checks"); strings.Contains(stored, "2026") {
+		t.Error("a date is stored as it is")
+	}
+	a.admin.send("PUT", "/api/connections/"+connection, with(a.settings, "forbid_stored_results", true)).want(http.StatusOK)
+	if got := scan[int](t, a.metadata, "SELECT count(value) + count(row_date) FROM plotgres.alert_checks"); got != 0 {
+		t.Errorf("%d values and dates are left", got)
+	}
+	a.admin.send("POST", "/api/questions/"+question+"/alerts", alertWhen(object{"kind": "rows", "latest_by": "made_at_month"})).
+		wantError(http.StatusUnprocessableEntity, "invalid_condition")
+}
+
 func TestAlertsGoToSlack(t *testing.T) {
 	t.Parallel()
 	fake := new(testslack.Server).Start(t)

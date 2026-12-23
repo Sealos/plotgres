@@ -30,3 +30,44 @@
 .choice {
   margin-top: var(--space-3);
 }
+
+.data {
+  display: grid;
+  gap: var(--space-3);
+  max-height: 20rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  border: 0;
+}
+
+.data legend {
+  padding: 0 0 var(--space-2);
+  font-weight: 600;
+}
+
+.data > p:empty {
+  display: none;
+}
+
+.aside {
+  display: block;
+  color: var(--color-text-muted);
+}
+
+.problem {
+  display: block;
+  color: var(--color-danger);
+}
+
+.narrowOnly {
+  display: none;
+}
+
+@media (width < 48rem) {
+  .narrowOnly {
+    display: block;
+    margin-top: var(--space-1);
+  }
+}

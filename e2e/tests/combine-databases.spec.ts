@@ -77,7 +77,7 @@ test("one question combines two databases", async ({ page, library }) => {
     await expect(page.getByText(/^3 rows in/)).toBeVisible();
     await page.getByRole("button", { name: "Add a table" }).click();
     await expect(page.getByText("Could belong together")).toBeVisible();
-    await screenshot(page, "combine-databases-suggestion");
+    await screenshot(page, "combine-databases-suggestion", { fullPage: false });
     await page.getByRole("option", { name: /Check that they mean the same/ }).click();
     await expect(page.getByLabel("Where customers")).toHaveValue("id");
     await expect(page.getByLabel("is the same as tickets")).toHaveValue("customer_id");

@@ -162,13 +162,13 @@ func (c *Compiler) Build(r *http.Request, connectionID string, d builder.Definit
 	return built, nil
 }
 
-// previewRows is how many rows of a table somebody sees without a question.
-const previewRows = 100
+// PreviewRows is how many rows of a table somebody sees without a question.
+const PreviewRows = 100
 
 // Preview is Build for the first rows of a table.
 func (c *Compiler) Preview(r *http.Request, connectionID, schema, table string, renew bool) (Built, error) {
 	query, err := c.with(r, connectionID, renew, func(known *catalog.Catalog) (*builder.Query, error) {
-		return builder.Preview(known, schema, table, previewRows)
+		return builder.Preview(known, schema, table, PreviewRows)
 	})
 	if err != nil {
 		return Built{}, err

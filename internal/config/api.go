@@ -17,8 +17,8 @@ type API struct {
 	TokenMaxDays *int
 	// MCP is whether the MCP server answers. It needs tokens too.
 	MCP *bool
-	// TokenSignInDays is for how many days after a sign-in the tokens of somebody without a password work.
-	// 0 is for ever.
+	// TokenSignInDays is for how many days after a sign-in the tokens of somebody without a password, or with
+	// something from groups, work. 0 is for ever.
 	TokenSignInDays *int
 }
 

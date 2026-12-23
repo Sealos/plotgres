@@ -22,7 +22,7 @@ if [[ ${GITHUB_EVENT_NAME:-} == pull_request ]]; then
 		code=false
 	fi
 	if [[ -n $changed ]] && ! grep --quiet --extended-regexp \
-		'^(cmd/|internal/|web/|website/|e2e/(demo/|package\.json|pnpm-)|go\.(mod|sum)|Makefile|scripts/(build-demo-server|changes)\.sh|\.github/workflows/website\.yml)' <<<"$changed"; then
+		'^(cmd/|internal/|web/|website/|e2e/(demo/|package\.json|pnpm-)|go\.(mod|sum)|Makefile|scripts/(build-demo-server|go-licences|changes)\.sh|\.github/workflows/website\.yml)' <<<"$changed"; then
 		demo=false
 	fi
 fi

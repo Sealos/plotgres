@@ -49,6 +49,9 @@ services:
       PLOTGRES_OIDC_NAME: Example Inc.
       PLOTGRES_OIDC_ALLOWED_DOMAINS: example.org
       PLOTGRES_OIDC_DEFAULT_ROLE: viewer
+      PLOTGRES_OIDC_GROUPS_CLAIM: groups
+      PLOTGRES_OIDC_GROUPS_SCOPE: groups
+      PLOTGRES_OIDC_VIEWER_GROUPS: Everyone
       PLOTGRES_SAML_METADATA_URL: http://saml.localhost:${E2E_SAML_PORT}/api/saml/metadata
       PLOTGRES_SAML_NAME: Example SAML
       # The NameID of this provider is an email, by which nobody may be known.
@@ -56,6 +59,8 @@ services:
       PLOTGRES_SAML_NAME_ATTRIBUTE: firstName
       PLOTGRES_SAML_ALLOWED_DOMAINS: example.org
       PLOTGRES_SAML_DEFAULT_ROLE: viewer
+      # It sends no groups. So everyone is alone in the group with their own name.
+      PLOTGRES_SAML_GROUPS_ATTRIBUTE: firstName
       # These have no account there. They only show the buttons, and nothing asks them.
       PLOTGRES_GOOGLE_CLIENT_ID: made-up.apps.googleusercontent.com
       PLOTGRES_GOOGLE_CLIENT_SECRET: made-up-client-secret

@@ -122,11 +122,11 @@ What Plotgres does:
 
 - A token never does more than its person may at that moment, and less if it has fewer scopes. It cannot sign in, change accounts, users, tokens, settings and connections, or make public links. The token of an administrator does not administer anything.
 - It stops within a second, also what it runs, when it is revoked or expires, when its person is deactivated or loses the access, and when an administrator turns tokens off. All tokens of a person end when their password changes or is reset, because someone else could have made one. **Ending the sessions of a person does not end their tokens**: revoke those too if someone else used the account.
-- **Whoever leaves the company has to be deactivated in Plotgres**, also if you removed them at your provider. As a safety net, the tokens of people without a password in Plotgres [pause 30 days after their last sign-in](public-api.md#when-people-leave), with what they run. You can choose fewer days. With 0 there is no such net. It does not exist for people with a password.
+- **Whoever leaves the company has to be deactivated in Plotgres**, also if you removed them at your provider. As a safety net, the tokens of people without a password in Plotgres, or with something from [a group](#groups-at-a-sign-in-provider), [pause 30 days after their last sign-in](public-api.md#when-people-leave), with what they run. You can choose fewer days. With 0 there is no such net, except for the time that you chose for groups. It does not exist for other people with a password.
 - It has 260 random bits, and the database has only a hash of it. It is not in any log, the history or the audit log.
 - Making one needs the password. People who only sign in through a provider have none, so whoever takes over their session can make a token. You see it in the audit log.
 - Pages of other sites cannot use the API, also not with a token.
-- Service tokens are no users. They have only the access that you name.
+- Service tokens are no users. They have only the access that you name, and nothing from groups.
 - The history has every query with the name of the token. The audit log has every token that was made or revoked, with what it could do, and the token of everything that was done with one.
 
 ### AI applications
@@ -333,6 +333,18 @@ An administrator adds users. With a [default role for a sign-in provider](sign-i
 
 People can also sign in [through Google, Microsoft or another provider](sign-in.md). Then whoever administers the provider can sign in as anyone of the domains that you listed.
 
+### Groups at a sign-in provider
+
+If you let [groups at a provider](sign-in.md#groups) decide about roles and access, whoever manages these groups decides who can read your data.
+
+- Groups can make someone an administrator only if you allow it for that provider, with a setting of the server.
+- **What a group gave lasts only as long as sign-ins confirm it.** It ends when the person signs in through that provider without the group, and also when they sign in with a password or through another provider. So nobody keeps it by going around the provider.
+- **Without a new sign-in, nothing ends it.** A session goes on until it was not used for 7 days, and for 30 days at most, unless you choose a shorter time under **Settings**. Alerts, reports and public links of the person need no session, and go on without a limit. To take access away at once, deactivate the person. **End all sessions** makes them sign in again.
+- The groups are read only from what the provider signed or answered about this person. If they cannot be read, the person keeps what they had, and administrators see it. By default there is no limit for that, however often they sign in there. [Choose a shorter time](sign-in.md#when-changes-apply) to set one.
+- Nobody gets a higher role because a group was not confirmed. A lower role from a group stays until the provider confirms the same account again, or an administrator chooses a role.
+- Plotgres stores only which of the groups in your list a person is in, and how many groups the provider named. The names of others are not stored and not logged.
+- The last administrator who can sign in keeps the role, whatever the groups say. Another one counts also if they have it only from a group and left since, so [keep one by hand](sign-in.md#administrators-from-groups).
+
 ### Links by email
 
 With email, everyone can ask for a link for a forgotten password at the sign-in.
@@ -355,6 +367,7 @@ A query or an export that runs is stopped within about a second, on every instan
 - they are deactivated, or their role or access level is too low now
 - the session that started it ended: they signed out, or changed their password in another browser, or signed in again there, or an administrator ended the session or reset the password, or it [reached its limit](#what-plotgres-does)
 - the connection was deleted
+- they signed in again without the group that gave them the access or the role, or an administrator changed what the group gives
 
 The same holds while Plotgres reads the tables and columns of a connection, or the keys in a JSON column, for someone who builds a question. Who changes their own password stays signed in at that browser, and what its tabs run goes on.
 
@@ -378,7 +391,7 @@ Plotgres records each query: who ran it, when, the SQL and the outcome, but not 
 
 The values of the filters of a dashboard are in the address of the page. Plotgres does not log addresses with their values, but browsers keep them, and your reverse proxy probably logs them. See [Daily use](daily-use.md#filters-of-a-dashboard).
 
-The audit log, also under **Activity**, says who signed in or failed to, who asked for a new password, who changed users, connections, access, schedules, alerts, reports, public links, access tokens and the settings for Slack and the API, who started an export or deleted something, and who shared a private question or dashboard, made one private or gave it to another owner, with the time and the address. Of a changed connection it names the fields that changed, with the old and the new value only for the default access and for allowing a user that can control the server. It never has a password. An administrator of PostgreSQL can change it, so copy it elsewhere if you need proof against them.
+The audit log, also under **Activity**, says who signed in or failed to, who asked for a new password, who changed users, connections, access, what groups give, schedules, alerts, reports, public links, access tokens and the settings for Slack and the API, who started an export or deleted something, and who shared a private question or dashboard, made one private or gave it to another owner, with the time and the address. Of a changed connection it names the fields that changed, with the old and the new value only for the default access and for allowing a user that can control the server. It never has a password. An administrator of PostgreSQL can change it, so copy it elsewhere if you need proof against them.
 
 These are not in the audit log: a new or changed question or dashboard, unless the dashboard is public, and a query that someone cancelled. The history shows that a query was cancelled, and the server log says by whom.
 
@@ -440,6 +453,13 @@ This covers both architectures. The command fails if the image was not signed. F
 ```sh
 helm pull oci://ghcr.io/sealos/charts/plotgres --version 1.2.3
 gh attestation verify plotgres-1.2.3.tgz --repo Sealos/plotgres \
+  --signer-workflow Sealos/plotgres/.github/workflows/ci.yml --source-ref refs/tags/v1.2.3
+```
+
+For [the program without Docker](installation.md#without-docker), from version 0.3.0 on:
+
+```sh
+gh attestation verify plotgres_linux_amd64.tar.gz --repo Sealos/plotgres \
   --signer-workflow Sealos/plotgres/.github/workflows/ci.yml --source-ref refs/tags/v1.2.3
 ```
 

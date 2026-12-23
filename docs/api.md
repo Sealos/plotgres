@@ -18,6 +18,7 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `GET /api/users/{id}/connections` | administrator | |
 | `GET /api/sign-in`, `POST /api/sign-in/{provider}`, `POST /api/sign-in/{provider}/complete` | nobody needs to be signed in | |
 | `GET /api/account/identities`, `POST /api/account/identities/{provider}`, `DELETE /api/account/identities/{id}` | any, for their own | |
+| `GET`, `POST /api/groups`, `PUT`, `DELETE /api/groups/{id}`, `PUT /api/group-settings` | administrator | |
 | `GET /api/sign-in/settings` | administrator | |
 | `GET /api/users/{id}/identities`, `DELETE /api/users/{id}/identities/{identity_id}` | administrator | |
 | `GET` and `POST /api/account/tokens`, `DELETE /api/account/tokens/{id}` | any, for their own | |
@@ -59,6 +60,7 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `GET /api/library/search` | any | |
 | `POST /api/library/favourite`, `GET /api/questions/{id}/usage` | any | `view` |
 | `GET /api/dashboards/{id}/usage` | any | |
+| `GET /api/dashboards/{id}/audience` | editor | |
 | `GET /api/library/private` | administrator | |
 | `POST /api/tags/rename` | administrator | |
 | `GET` and `POST /api/dashboards/{id}/share-links` | editor | `view` for each card that a new link would show |
@@ -115,6 +117,19 @@ For `saml`, the third step is different. The provider lets the browser send a fo
 - `has_identity` of a user says whether they can sign in through a provider with the current settings, and `connected_providers` names all that are connected. `connect_by_email` says whether their email can connect the next sign-in. It becomes false with the first connection, a disconnection, a deactivation and an activation. `PATCH /api/users/{id}` with `allow_email`, the email of the user, makes it true. It is 409 `email_changed` if the user has another email, and 409 `user_inactive` if they are deactivated and not activated by the same request. `can_allow_email` says whether that would do anything.
 - `GET /api/sign-in/settings` has a `problem` for a provider with which nobody can sign in at the moment, such as one with SAML whose metadata has expired.
 - While passwords are turned off, every route about them answers 403 `password_sign_in_off`, and `POST /api/users` answers without a `password_link`.
+
+### Groups
+
+[Groups](sign-in.md#groups) at a provider give a role and access. These routes are for administrators.
+
+- `GET /api/groups` answers with `providers`, those whose groups are read, and `groups`. Each of these has `id`, `provider`, `group` (its name), `role` or null, `role_from_environment`, `members` (how many people were in it at their last sign-in) and `access`, a list of `connection_id`, `name` and `access`. `session_hours` is null without a limit. `unread` are people whose groups could not be read at their last sign-in, and `kept` those who are administrator only because nobody else could sign in as one.
+- `POST /api/groups` takes `{"provider", "group", "role", "access": [{"connection_id", "access"}]}`, with a `role`, `access`, or both. It is 409 `group_taken` if the group is there already, and 422 `administrators_not_allowed` for the role administrator without the setting of the server.
+- `PUT /api/groups/{id}` replaces `role` and `access`, and `DELETE` removes the group. Both apply at once to its members, and to those whose role is only held because of it. They are 409 `role_from_environment` for a role that the server was started with, and 409 `last_administrator` if nobody could administer Plotgres afterwards.
+- `PUT /api/group-settings` takes `{"session_hours"}`, from 1 to 720, or null.
+- A user has `role_groups`, the groups that give their role, `role_by_hand`, the role that an administrator gave while something else decides, `role_held`, why a role stays although no group gives it any more, `role_held_for_good`, whether no sign-in ends that, because the groups of the provider are not read any more or it has another issuer, and `group_account`, which is `active` or `ended` for someone with an account only because of a group. Changing the `role` is 409 `role_from_group` while a group decides. If the role is only held, the user gets exactly the one that you send, or the same refusal if a group gives another one.
+- An identity has `groups_read_at`, `group_count`, which is null if the provider was asked only about the groups here, and `groups_problem`: `unreadable`, `too_many`, `not_sent`, `not_answered` or `outdated`. `groups_ended_by_password` is true if a sign-in with a password ended what they gave, until the person uses the identity again.
+- `GET /api/users/{id}/connections` has `groups` for each connection, and `GET /api/connections/{id}/grants` has `groups` and `members`, one for each person and group. Their `access` is that of the group, before the role limits it, and `active` says whether the person can sign in. They are apart from the grants.
+- A sign-in is 403 `no_group` for someone whose account ended with their last group.
 
 ## Email
 
@@ -224,6 +239,8 @@ Some filters act on cards that a person cannot see:
 - `DELETE /api/questions/{id}`, `DELETE /api/dashboards/{id}` and, for several `items`, `POST /api/library/archive` move something to the archive. After that, every address of it answers 404. `GET /api/library/archive` has what you may restore, with `archived_at` and `archived_by`. `POST /api/library/restore` and `POST /api/library/delete`, which deletes for good and is for the owner and administrators, take `items` too. A private question can be on a dashboard that was shared while it was in the archive. Restoring it then answers 409 `restored_question_private`, unless `private_questions` is `share`, which puts it into the folder of the dashboard, or `remove`, which takes it off.
 - `POST /api/library/favourite` takes a `kind`, an `id` and `favourite`. The lists have `favourite` for whoever asks, and `updated_by`, which is null if nobody knows.
 - `GET /api/questions/{id}/usage` has the `dashboards` with the question that you may see, and its `alerts`. `GET /api/dashboards/{id}/usage` has the `reports` of a dashboard. Both have those of the user, or all for an administrator. `public_links` is the number of links to the dashboard that work, or would if public links were turned on. It is 0 for viewers.
+- `GET /api/dashboards/{id}/audience` says who will not see all of a dashboard. `connections` has each connection of its cards without which some active people are, with the ids of those `cards`, the `count` of the people and, only for administrators, the first 100 of them as `people`. Connections that the editor may not use are left out, and it is empty for a private dashboard.
+- A dashboard has `ask` if the person has no access to one of its cards: the names of up to three administrators.
 - `GET /api/library/search?q=…` has the `kind` and the `id` of what you may see and has all words of `q`, the best first, at most 1,000. A word can be the beginning of one. It looks at names, descriptions, tags, authors, owners, connections and, on connections where you have the level `sql`, at the SQL.
 - An item has at most 20 tags, of at most 50 characters. They are stored in lower case. `POST /api/tags/rename` takes `from` and `to`. If something has the tag `to` already, it answers 409 `tag_exists`, unless `merge` is true.
 
@@ -239,7 +256,7 @@ Some filters act on cards that a person cannot see:
 The two routes for visitors take the token in the header `Plotgres-Link`. They never look at the session.
 
 - `GET /api/public/dashboard` answers with the name, texts, filters and cards. A card has a `key`, which only this link knows.
-- `POST /api/public/cards/{key}/run` takes `version`, that of the dashboard, and `filters`. It answers with lines as in the [result stream](#result-stream), but with less in them: `{"stored_at"}` if the result was stored, `{"state": "waiting"}` or `{"state": "running"}`, `{"columns"}`, the rows, and at the end `{"row_count", "truncated", "has_gaps", "error"}`. If the visualization is not a table, `columns` and the rows have only the columns that it draws, and of a key figure only the first row. If the result does not have them, there are none, and the error is `card_failed`.
+- `POST /api/public/cards/{key}/run` takes `version`, that of the dashboard, and `filters`. It answers with lines as in the [result stream](#result-stream), but with less in them: `{"stored_at"}` if the result was stored, `{"state": "waiting"}` or `{"state": "running"}`, `{"columns"}` without the time zone and with shorter titles for values inside JSON, the rows, and at the end `{"row_count", "truncated", "has_gaps", "limited", "error"}`. If the visualization is not a table, `columns` and the rows have only the columns that it draws, and of a key figure only the first row. If the result does not have them, there are none, and the error is `card_failed`.
 - Every reason for which a link or a card is not there is 404 `link_not_found`. The other errors are 409 `dashboard_changed`, 429 `busy`, 422 `card_slow`, 422 `card_empty` if there is no data yet, 422 `card_failed`, and those about the value of a filter. After the first line, they are in the last one.
 
 ## Access tokens
@@ -249,7 +266,7 @@ The two routes for visitors take the token in the header `Plotgres-Link`. They n
 - `GET /api/api-settings` answers with `enabled`, `max_days`, `sign_in_days` and `mcp`, each with a `_source`, which is `environment` or `app`, and `needs_password`. `PUT` takes one or more of the four. It is 409 `set_by_environment` for what the environment decides.
 - `GET /api/account/tokens` has the user's `tokens`, and what a new one needs: `enabled`, `mcp`, `max_days` and `needs_password`. `POST` takes `name`, `scopes`, `expires_in_days` and, if `needs_password` is true, the `password`: otherwise 403 `wrong_password`. It is 409 `password_changed` if that changed meanwhile. It answers with `{"token", "secret"}`. This is the only answer with the secret. It is 403 `api_tokens_off` if there are none, and 409 `too_many_tokens` for a person with 50.
 - `POST /api/tokens` makes a service token. It takes a `role`, which is `editor` or `viewer`, and `grants`, such as `[{"connection_id": "5b1e…", "access": "view"}]`. `GET /api/tokens` has the tokens of everybody, in pages of 50 like the history. Of a service token, `user` is null.
-- Each token has `pauses_at`, when it stops until its person signs in again, or null if it never does, and `paused`. [When people leave](public-api.md#when-people-leave) says why.
+- Each token has `pauses_at`, when it stops until its person signs in again, or null if it never does, `paused`, and `has_groups`, which is whether that person has something from a group. [When people leave](public-api.md#when-people-leave) says why.
 - `DELETE` revokes a token. A token that expired stays in the lists for 30 days.
 
 ## Built questions
@@ -312,11 +329,12 @@ The `run` routes answer with `application/x-ndjson`: one JSON value in each line
 
 1. For a saved question or a card, the first line says what runs: `{"connection_id":"5b1e…","question_version":3}`. It can be newer than what the client loaded. It is sent before the query has its place, so it is also there if the query fails. SQL that is not saved does not have it. If the result was stored, there is also `stored`, see [stored results](#stored-results).
 2. Only if the request has the header `Plotgres-Result-States: 1`: a line with `state` says what the query does now: `waiting_for_own`, `waiting_for_others` or `running`. It is sent at each change and every 15 seconds until the end, also between rows, so that no reverse proxy takes the connection for dead. A query can wait again after `running`, for example after the schema was read again.
-3. The next line describes the columns, with types as PostgreSQL names them. Names can repeat. A query that fails before it has a row does not have this line.
+3. The next line describes the columns, with types as PostgreSQL names them. Names can repeat. For a question of the builder, a column can also have a `title` for people, such as `Month of ordered at`, and the `period` to which its dates were cut. `newest_first` is there and true if the question certainly sorts by the column before anything else, downwards. `time_zone` is that of the connection, in which its days and months begin. A query that fails before it has a row does not have this line.
 4. An array is a row. Each value is PostgreSQL's text, or `null`.
 5. The last line is an object with `row_count`. If it is missing, the connection was lost and the result is incomplete.
    - `truncated` is true if rows are missing at the end. `truncation_reason` is then `row_limit`, `byte_limit` or `row_too_large`.
    - `has_gaps` is there and true if a built question should show periods without rows, and some are missing because there would be too many.
+   - `limited` is there and true if there are as many rows as the question itself returns at most, by its row limit or a `LIMIT` at the end of its SQL. It is also true if that SQL has an `OFFSET`, or a limit whose number is not in it. More rows can exist then.
    - `error` is there if the query failed, also after some rows. It has a `code` and a `message`. For an error of PostgreSQL, the code is `sql_error`, and `sqlstate` is there too. The code `view_not_filled` means that the query reads a materialized view that was never refreshed. Its `message` says so only to people with the level `sql`. Without the access to change the question, the `message` is a general one, because those of PostgreSQL quote the query. If a foreign table was read and the other database failed, the code begins with `foreign_server_`, such as `foreign_server_unreachable`, and only administrators get its address. If the server log says more about it, there is a `request_id` to find it. With that access, there can also be `detail`, `hint` and `position`, which counts characters (Unicode code points, not UTF-16 units) of the SQL as it was written, from 1. Built questions have no `position`. Texts of PostgreSQL that are longer than 10,000 bytes are cut and end with `…`.
 
 Problems that are known before the first line, such as a missing parameter, have an HTTP status and the usual error body instead. After it, the status is 200 whatever happens, and `error` in the last line has the same `code`. So look for `sign_in_required` there too.
@@ -443,7 +461,8 @@ Old entries are deleted, see [Configuration](configuration.md#history-and-audit-
 }
 ```
 
-- `kind` of the condition is `above` with `upper`, `below` with `lower`, `outside` with both, or `rows`, `no_rows` or `failure` without any other field. The first three compare the `column` of the first row. The numbers are texts, so that they stay exact.
+- `kind` of the condition is `above` with `upper`, `below` with `lower`, `outside` with both, or `rows`, `no_rows` or `failure` without any other field. The first three compare the `column`: in the row with the latest date or time up to now of the column `latest_by`, or in the first row without that field. The numbers are texts, so that they stay exact.
+- `first_row_meant` can be true for an alert without `latest_by`. Then the web app does not say any more that the first row is the oldest.
 - `repeat` is `once`, `every_check` or `after_pause` with `pause_minutes` from 5 to 43200.
 - `schedule` is that of [all schedules](#all-schedules). An interval has at least 5 minutes.
 - `destinations` can be empty, and has at most 10. `channel` is `email`, or `slack` with a `recipient` from `GET /api/slack/channels`.
@@ -454,16 +473,18 @@ The answers have the same fields, and these:
 ```json
 {
   "id": "7c1d…", "question": {"id": "9d2b…", "name": "Stock"}, "owner": {"id": "5b1e…", "name": "Ada", "active": true},
+  "titles": {}, "oldest_by": null, "first_row_meant": false,
   "state": "triggered", "state_since": "2026-01-31T09:00:01Z",
   "muted_until": null, "paused": null, "next_run_at": "2026-01-31T10:00:00Z",
-  "last_check": {"id": "0f3c…", "checked_at": "2026-01-31T09:00:01Z", "state": "triggered", "value": "12", "problem": null, "notified": true, "dropped": 0}
+  "last_check": {"id": "0f3c…", "checked_at": "2026-01-31T09:00:01Z", "state": "triggered", "value": "12", "date": null, "problem": null, "notified": true, "dropped": 0}
 }
 ```
 
 - `state` is `normal`, `triggered` or `failed`, and null before the first check of this condition. A check can also be `cancelled`, because somebody ended its query. The alert then keeps its state. `problem` says why a check failed or was cancelled, or why the question failed. `dropped` is how many messages were not made, because the alerts of the owner had made 200 within a day.
+- `date` is that of the row with the value, written for people, such as `Dec 2026`, or `Dec 2026 (not over yet)`. It is null if the row has none. For the first row it is there only by a column that can make the result a time series, or if the first row is the oldest one, see `oldest_by`. `titles` has what people read in place of the names of columns, for questions of the builder. `oldest_by` is a column by which the first row was the oldest at the last check, although the alert reads that row and a later one was there, or null. The result does not have to be a time series.
 - `question` and every `value` are null for an owner who may not see the question any more. A `value` is also null without access to the connection that the check read, if the question was on another one then.
 - `GET /api/questions/{id}/alerts` has the user's `alerts` on a question, or all of them for an administrator. `refusal` says why there cannot be one. `channels` has `email` if it is configured. The channels of Slack are in `GET /api/slack/channels`. `may_include_value` is false if messages cannot have the value.
-- `POST /api/questions/{id}/alerts/test` takes `{"condition"}`, runs the question as the user, and answers with `state`, `value`, `problem` and the names of the `columns`. It stores and sends nothing.
+- `POST /api/questions/{id}/alerts/test` takes `{"condition"}`, runs the question as the user, and answers with `state`, `value`, `date`, `problem`, `oldest_by`, `series_by`, the names of the `columns`, and as `fields` the same columns with `name`, `type`, `title` and `period`. `series_by` is the column by which the result is a time series, or null. `oldest_by` is that of an alert that reads the first row, also if the condition names another row or none. It stores and sends nothing.
 - `POST /api/alerts/{id}/mute` takes `{"until"}`, a time within the next year, or null to end it. `pause` and `resume` stop the checks and start them again. All three answer with 204. `resume` is 409 `paused_by_administrator` if an administrator did it.
 - Administrators pause and start the alerts of others, and give them to someone else, with the routes of [all schedules](#all-schedules): the identifier is the same, and `kind` is `alert`. Someone else's alert is 403 for them in `PUT`, `mute`, `pause` and `resume`, and 404 for everybody else.
 - `GET /api/alerts/{id}/checks` has the history, newest first and 50 at a time, with `next_before` as the history of queries. Each check also has `messages` with `channel`, `recipient`, `status` as in `GET /api/deliveries`, and for administrators the `error`. They are gone after 30 days.

@@ -40,7 +40,8 @@ type settings struct {
 	// MCP is whether the MCP server is on. It answers only while Enabled is true too.
 	MCP       bool   `json:"mcp"`
 	MCPSource source `json:"mcp_source"`
-	// SignInDays is for how many days after a sign-in the tokens of somebody without a password work, see
+	// SignInDays is for how many days after a sign-in the tokens of somebody without a password, or with something
+	// from groups, work, see
 	// access.TokenPausesAt. 0 is for ever.
 	SignInDays       int    `json:"sign_in_days"`
 	SignInDaysSource source `json:"sign_in_days_source"`
@@ -220,7 +221,7 @@ func save(ctx context.Context, tx pgx.Tx, in settingsInput) error {
 func (s *Service) WarnIfUnwatched(ctx context.Context) {
 	now, err := s.current(ctx, s.db)
 	if err == nil && now.Enabled && now.SignInDays == 0 {
-		s.logger.LogAttrs(ctx, slog.LevelWarn, "access tokens of people without a password do not pause when they stop signing in: "+
+		s.logger.LogAttrs(ctx, slog.LevelWarn, "access tokens of people without a password, or with access from groups, do not pause when they stop signing in, except when a time for groups is over: "+
 			"deactivate everyone who leaves in Plotgres too, or set PLOTGRES_API_TOKEN_SIGN_IN_DAYS")
 	}
 }

@@ -114,7 +114,11 @@ func (s *Service) complete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.flows.Finish(w, r, f, p.Name, func(ctx context.Context) (auth.Person, error) {
-		person, err := p.identify(s.withClient(ctx, p), s.publicOrigin, f, input)
+		person, err := p.identify(s.withClient(ctx, p), s.publicOrigin, f, input, asker{
+			client:  s.clients[p.ID],
+			mapped:  func(ctx context.Context) ([]string, error) { return s.flows.MappedGroups(ctx, p.ID) },
+			explain: func(why error) { s.flows.LogGroups(ctx, p.ID, why) },
+		})
 		if err != nil {
 			return auth.Person{}, s.flows.Explain(r, p.ID, err)
 		}

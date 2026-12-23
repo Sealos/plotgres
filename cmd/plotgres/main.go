@@ -25,9 +25,13 @@ import (
 	"github.com/Sealos/plotgres/web"
 )
 
-const usage = `usage: plotgres [healthcheck | password-link EMAIL]
+// version is set when a release is built, see Dockerfile.
+var version = "development"
+
+const usage = `usage: plotgres [version | healthcheck | password-link EMAIL]
 
 Without arguments, runs the server. It is configured by environment variables.
+  version        prints the version of this program
   healthcheck    exits with 0 if the server on this machine is alive
   password-link  prints a link with which an administrator who cannot sign in
                  chooses a new password. The old one stops working, and
@@ -48,6 +52,9 @@ func run(ctx context.Context, args []string, getenv func(string) string, output,
 	switch {
 	case len(args) == 0:
 		return serve(ctx, getenv, logs)
+	case len(args) == 1 && args[0] == "version":
+		_, err := fmt.Fprintln(output, version)
+		return err
 	case len(args) == 1 && args[0] == "healthcheck":
 		return healthcheck(ctx, getenv)
 	case len(args) == 2 && args[0] == "password-link":
@@ -104,6 +111,10 @@ func serve(ctx context.Context, getenv func(string) string, logs io.Writer) erro
 			return err
 		}
 		app.samlProvider.Load(ctx)
+		// It has to know what the providers are called.
+		if err := app.authentication.ApplyGroupSettings(ctx); err != nil {
+			return err
+		}
 		app.authentication.WarnIfLockedOut(ctx)
 		app.tokens.WarnIfUnwatched(ctx)
 		started.Store(true)

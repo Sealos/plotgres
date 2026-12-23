@@ -46,8 +46,9 @@ People want the numbers of a dashboard in their inbox or in a channel, without o
 
 **What a message has**
 
-- An email has the name of the dashboard, the values of the filters, the time, and the cards in reading order. A key figure, and a single row of up to 6 numbers, are figures. Everything else is a table with the first rows and up to 8 columns, and says how many more there are. A text card is text.
+- An email has the name of the dashboard, the values of the filters, the time, and the cards in reading order. A key figure, and a single row of up to 6 numbers, are figures. Everything else is a table with some rows and up to 8 columns, and says how many more there are. A text card is text.
 - A table has 20 rows if there are up to 6 cards, and fewer with more, at least 5. Gmail cuts a message after about 100 KB of HTML.
+- These are the first rows. Of a time series with the oldest first they are the last ones, because questions usually begin with the oldest month and people want to know the latest. A list of things with a date is no time series: of invoices by their due date, the first ones matter. Rows after now are not the latest, by the rule of [alerts](0016-alerts.md). A result that was cut, or that reached the limit of the question, does not end with the latest row, so it is shown from its beginning. A key figure stays the first row, as in the app.
 - CSV files are optional, one for each result. They are written by the code of the [export](../api.md#csv-export), so they have the same rules, also against formulas in spreadsheets. A file has at most 2 MB, and all of a message 4 MB. With at most 300 KB of text, a message stays below the 10 MB that many mail servers accept, also after the encoding.
 - A file that does not fit ends with a line that says so, as an export does. The email says how many rows are in it.
 - Slack gets the figures, tables with 10 rows and 5 columns as text, and the link. It does not get files, which would need another permission of the app. What does not fit into one message is counted.
@@ -64,7 +65,7 @@ People want the numbers of a dashboard in their inbox or in a channel, without o
 - **There is no headless browser**, which would add several hundred megabytes to an image of about 20, and a large target.
 - Bars and slices with one series have a bar beside each row, made of table cells. A line with one series is drawn with up to 30 columns, also of table cells, and as block characters such as ▁▃▂█ in plain text and in Slack. Beside it are its first, last, lowest and highest value. Both need no picture, work with blocked images, and say most of what such a chart says at a glance.
 - Charts with several series, scatter plots and pivot tables are tables of the rows of the result. The link shows the chart.
-- **A report never shows another number than the app.** The points of a line are in the order of its axis and not in that of the result, the slices of a pie begin with the largest, and values have the format of the chart. The server does this again in Go, so `web/src/charts/reportCases.json` has cases that the tests of both sides check. Two things differ, and neither is another number: the language is always English, and dates are written as 2026-01-31.
+- **A report never shows another number than the app.** The points of a line are in the order of its axis and not in that of the result, the slices of a pie begin with the largest, and values have the format of the chart. The server does this again in Go, so `web/src/charts/reportCases.json` has cases that the tests of both sides check. Two things differ, and neither is another number: the language is always English, and dates are written as 2026-01-31, or as “Jan 2026” where the builder cut them to a period.
 
 **Before it is saved**
 

@@ -282,7 +282,7 @@ func TestIdentitiesAreLockedBeforeTheUser(t *testing.T) {
 		}
 		go func() {
 			done <- store.InTx(t.Context(), a.db, func(tx pgx.Tx) error {
-				_, err := a.findPerson(t.Context(), tx, Person{Issuer: issuer, Subject: id}, "Example Inc.")
+				_, err := a.findPerson(t.Context(), tx, Person{Issuer: issuer, Subject: id}, "Example Inc.", false)
 				return err
 			})
 		}()

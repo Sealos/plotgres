@@ -159,6 +159,8 @@
   font-size: var(--text-small);
   font-weight: 550;
   opacity: 0;
+  /* Being transparent puts it above the button, which has to get the clicks. */
+  pointer-events: none;
 }
 
 .close {

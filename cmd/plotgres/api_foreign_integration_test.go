@@ -72,14 +72,18 @@ func newCode() string { return strings.ToLower(rand.Text())[:10] }
 // forget removes the users of a setup, whatever a test left of it.
 func (s *foreignScene) forget(code string) {
 	s.t.Helper()
-	drop := `DO $$ DECLARE r record; BEGIN
-		FOR r IN SELECT rolname FROM pg_roles WHERE rolname ~ '_` + code + `(_owner)?$' LOOP
-			EXECUTE format('DROP OWNED BY %I CASCADE', r.rolname);
-			EXECUTE format('DROP ROLE %I', r.rolname);
-		END LOOP;
-	END $$`
-	s.execData("ROLLBACK; RESET search_path; " + drop)
-	s.there("ROLLBACK; RESET search_path; " + drop)
+	each := func(statement string) string {
+		return `ROLLBACK; RESET search_path; DO $$ DECLARE r record; BEGIN
+			FOR r IN SELECT rolname FROM pg_roles WHERE rolname ~ '_` + code + `(_owner)?$' LOOP
+				EXECUTE format('` + statement + `', r.rolname);
+			END LOOP;
+		END $$`
+	}
+	// Both databases can be on the same server, and then a user can own something in each.
+	for _, statement := range []string{"DROP OWNED BY %I CASCADE", "DROP ROLE %I"} {
+		s.execData(each(statement))
+		s.there(each(statement))
+	}
 }
 
 // another writes the SQL for a second setup with the same other database.

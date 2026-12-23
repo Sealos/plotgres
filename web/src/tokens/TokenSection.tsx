@@ -38,7 +38,7 @@ export function TokenSection() {
             : "An administrator can allow them in the settings."}
         </p>
       )}
-      {pausing !== undefined && <Pause token={pausing} />}
+      {pausing !== undefined && <Pause token={pausing} hasPassword={data.needs_password} />}
       {data.tokens.length > 0 && (
         <TokenTable label="Your access tokens" tokens={data.tokens} path={ownTokensPath} enabled={data.enabled} onRevoked={() => { own.reload(); region.current?.focus(); }} />
       )}
@@ -53,10 +53,11 @@ export function TokenSection() {
   );
 }
 
-/** When the tokens of someone without a password stop until they sign in again. It is the same for all of them. */
-function Pause({ token: { paused, pauses_at } }: { token: Token }) {
+/** When the tokens of someone without a password, or with something from groups, stop until they sign in again. It is the same for all of them. */
+function Pause({ token: { paused, pauses_at, has_groups }, hasPassword }: { token: Token; hasPassword: boolean }) {
   const time = pauses_at === null ? "" : exactTime(pauses_at);
+  const how = has_groups && hasPassword && " Do it through your provider: a password ends what your groups give you, also for your tokens.";
   return paused
-    ? <p><strong>Your tokens are paused since {time},</strong> because you have not signed in for a while. Sign out and sign in again, and they work again.</p>
-    : <p>Your tokens pause on {time}, unless you sign in again before. If they are paused, signing in makes them work again.</p>;
+    ? <p><strong>Your tokens are paused since {time},</strong> because you have not signed in for a while. Sign out and sign in again, and they work again.{how}</p>
+    : <p>Your tokens pause on {time}, unless you sign in again before. If they are paused, signing in makes them work again.{how}</p>;
 }

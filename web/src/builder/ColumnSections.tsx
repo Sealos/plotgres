@@ -1,6 +1,8 @@
+import { useState } from "react";
+
 import { Button, Checkbox, Icon, IconButton, Select, TextField } from "../ui";
 import styles from "./BuilderPanel.module.css";
-import { noticesAt, optionsOf } from "./choices";
+import { isSortable, noticesAt, optionsOf } from "./choices";
 import { useBuilding } from "./context";
 import {
   addColumn,
@@ -19,7 +21,7 @@ import {
   type TimeBucket,
   usesOf,
   type WindowFunction,
-  withPeriods,
+  withWindow,
 } from "./definition";
 import { columnGroups, fieldKey, fieldOf, insideKey, insideOf } from "./fields";
 import { FieldSettings } from "./FieldSettings";
@@ -55,7 +57,14 @@ export function ColumnsSection() {
     return { ...group, options: [{ key: all, label: "All columns" }, ...options] };
   });
   // They are at columns that are not shown.
-  const isWrong = problems.some(({ part }) => part.startsWith("columns["));
+  const isNeeded = problems.some(({ part }) => part.startsWith("columns[")) || open?.startsWith("columns[") === true;
+  // What opened the list can go away, and the list stays until the person closes it.
+  const [isShown, setShown] = useState(isNeeded);
+  const [wasNeeded, setWasNeeded] = useState(isNeeded);
+  if (isNeeded !== wasNeeded) {
+    setWasNeeded(isNeeded);
+    setShown(isShown || isNeeded);
+  }
   // Several values can be inside of one column, so those are not chosen by it alone.
   const plain = (column: Column, key: string) => column.json_path.length === 0 && fieldKey(column) === key;
   return (
@@ -86,7 +95,7 @@ export function ColumnsSection() {
         }
       }}
     >
-      <details className={styles.columns} open={isWrong || open?.startsWith("columns[") === true || undefined}>
+      <details className={styles.columns} open={isShown} onToggle={(event) => { setShown(event.currentTarget.open); }}>
         <summary>{`${String(columns.length)} ${columns.length === 1 ? "column" : "columns"}${columns.length === maxColumns ? ", which is the most" : ""}`}</summary>
         <ColumnItems section="columns" accepts={isListed} />
       </details>
@@ -272,8 +281,7 @@ function ColumnItem({ section, column, index }: { section: "columns" | "summarie
           hint={windowHelp(column, definition)}
           onChange={(event) => {
             const chosen = event.target.value as WindowFunction | "";
-            const next = changeColumn(definition, index, { window_function: chosen });
-            onChange(chosen === "change" || chosen === "change_percent" ? withPeriods(next) : next);
+            onChange(withWindow(definition, index, chosen));
           }}
         />
       )}
@@ -332,7 +340,6 @@ export function OrderSection() {
   const { columns, sorts, row_limit: limit } = definition;
   const sorted = new Set(sorts.map(({ column }) => column));
   const nameOf = (column: Column) => (column.label === "" ? columnName(column, definition, tables.category(column)) : column.label);
-  const canSort = (column: Column) => column.aggregate !== "" || optionsOf(choices, tables, column)?.sortable === true;
   const directionsOf = (column: Column) => {
     const category = column.each_element ? tables.element(column) : tables.category(column);
     const keepsType = column.aggregate === "" || column.aggregate === "minimum" || column.aggregate === "maximum";
@@ -348,7 +355,7 @@ export function OrderSection() {
       add="Add an order"
       groups={[{
         label: "Columns of the answer",
-        options: columns.flatMap((column, index) => (sorted.has(index) || !canSort(column) ? [] : [{ key: String(index), label: nameOf(column) }])),
+        options: columns.flatMap((column, index) => (sorted.has(index) || !isSortable(choices, tables, column) ? [] : [{ key: String(index), label: nameOf(column) }])),
       }].filter(({ options }) => options.length > 0)}
       empty="There is no other column to sort by."
       onAdd={(key) => {

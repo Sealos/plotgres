@@ -135,7 +135,7 @@ Each setting of Plotgres has a value. Those you leave empty are not passed on, s
 | `settings.embedOrigins` | `PLOTGRES_EMBED_ORIGINS` | an administrator decides, none at first | List of sites that may show them in a frame, or `[none]` |
 | `settings.apiTokens` | `PLOTGRES_API_TOKENS` | an administrator decides, off at first | `true` allows access tokens for [the API](public-api.md), `false` forbids them |
 | `settings.apiTokenMaxDays` | `PLOTGRES_API_TOKEN_MAX_DAYS` | an administrator decides, 90 at first | After how many days a new token expires at the latest |
-| `settings.apiTokenSignInDays` | `PLOTGRES_API_TOKEN_SIGN_IN_DAYS` | an administrator decides, 30 at first | After how many days without a sign-in the tokens of people without a password pause. 0 is never |
+| `settings.apiTokenSignInDays` | `PLOTGRES_API_TOKEN_SIGN_IN_DAYS` | an administrator decides, 30 at first | After how many days without a sign-in the tokens of people without a password, or with something from a group, pause. 0 turns it off, except for the time that administrators chose for groups |
 | `settings.mcp` | `PLOTGRES_MCP` | an administrator decides, off at first | `true` allows the [MCP server](public-api.md#the-mcp-server), `false` forbids it |
 | `settings.logLevel` | `PLOTGRES_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 | `settings.listenAddress` | `PLOTGRES_LISTEN_ADDRESS` | `:8080` | Port in the container. Only for all addresses, as `:8080`, `0.0.0.0:8080` or `[::]:8080`, because Kubernetes has to reach it |
@@ -147,6 +147,12 @@ Each setting of Plotgres has a value. Those you leave empty are not passed on, s
 | `signIn.oidc.name` | `PLOTGRES_OIDC_NAME` | single sign-on | Name on the button |
 | `signIn.oidc.allowedDomains` | `PLOTGRES_OIDC_ALLOWED_DOMAINS` | everyone | Domains whose people can sign in |
 | `signIn.oidc.defaultRole` | `PLOTGRES_OIDC_DEFAULT_ROLE` | none | `viewer` or `editor`, for people who sign in for the first time |
+| `signIn.oidc.groupsClaim` | `PLOTGRES_OIDC_GROUPS_CLAIM` | none | Claim with [the groups](sign-in.md#groups) of a person, such as `groups` or `/realm_access/roles` |
+| `signIn.oidc.groupsScope` | `PLOTGRES_OIDC_GROUPS_SCOPE` | none | Scope that the provider needs for that |
+| `signIn.oidc.viewerGroups` | `PLOTGRES_OIDC_VIEWER_GROUPS` | none | Groups whose people are viewers |
+| `signIn.oidc.editorGroups` | `PLOTGRES_OIDC_EDITOR_GROUPS` | none | Groups whose people are editors |
+| `signIn.oidc.administratorGroups` | `PLOTGRES_OIDC_ADMINISTRATOR_GROUPS` | none | Groups whose people are administrators |
+| `signIn.oidc.administratorsFromGroups` | `PLOTGRES_OIDC_ADMINISTRATORS_FROM_GROUPS` | false | `true` lets groups make administrators |
 | `signIn.google.clientId` | `PLOTGRES_GOOGLE_CLIENT_ID` | none | Client ID |
 | `signIn.google.clientSecret` or `signIn.google.existingSecret` | `PLOTGRES_GOOGLE_CLIENT_SECRET` | none | Client secret |
 | `signIn.google.clientSecretFile` | `PLOTGRES_GOOGLE_CLIENT_SECRET_FILE` | none | Path of a file with it, in place of the two above |
@@ -158,6 +164,11 @@ Each setting of Plotgres has a value. Those you leave empty are not passed on, s
 | `signIn.microsoft.tenants` | `PLOTGRES_MICROSOFT_TENANTS` | none | Directory (tenant) IDs. Required |
 | `signIn.microsoft.allowedDomains` | `PLOTGRES_MICROSOFT_ALLOWED_DOMAINS` | everyone in the tenants | Domains whose people can sign in |
 | `signIn.microsoft.defaultRole` | `PLOTGRES_MICROSOFT_DEFAULT_ROLE` | none | `viewer` or `editor`, for people who sign in for the first time |
+| `signIn.microsoft.groupsClaim` | `PLOTGRES_MICROSOFT_GROUPS_CLAIM` | none | Claim with [the groups](sign-in.md#groups) of a person: `groups` or `roles` |
+| `signIn.microsoft.viewerGroups` | `PLOTGRES_MICROSOFT_VIEWER_GROUPS` | none | Groups whose people are viewers |
+| `signIn.microsoft.editorGroups` | `PLOTGRES_MICROSOFT_EDITOR_GROUPS` | none | Groups whose people are editors |
+| `signIn.microsoft.administratorGroups` | `PLOTGRES_MICROSOFT_ADMINISTRATOR_GROUPS` | none | Groups whose people are administrators |
+| `signIn.microsoft.administratorsFromGroups` | `PLOTGRES_MICROSOFT_ADMINISTRATORS_FROM_GROUPS` | false | `true` lets groups make administrators |
 | `signIn.saml.metadataUrl` | `PLOTGRES_SAML_METADATA_URL` | none | Where a provider with SAML describes itself |
 | `signIn.saml.metadataFile` | `PLOTGRES_SAML_METADATA_FILE` | none | Path of a file with the same, in place of the address |
 | `signIn.saml.entityId` | `PLOTGRES_SAML_ENTITY_ID` | address of the metadata of Plotgres | What Plotgres is called at the provider |
@@ -167,6 +178,11 @@ Each setting of Plotgres has a value. Those you leave empty are not passed on, s
 | `signIn.saml.idAttribute` | `PLOTGRES_SAML_ID_ATTRIBUTE` | the persistent NameID | Attribute by which people are known |
 | `signIn.saml.allowedDomains` | `PLOTGRES_SAML_ALLOWED_DOMAINS` | everyone | Domains whose people can sign in |
 | `signIn.saml.defaultRole` | `PLOTGRES_SAML_DEFAULT_ROLE` | none | `viewer` or `editor`, for people who sign in for the first time |
+| `signIn.saml.groupsAttribute` | `PLOTGRES_SAML_GROUPS_ATTRIBUTE` | none | Attribute with [the groups](sign-in.md#groups) of a person |
+| `signIn.saml.viewerGroups` | `PLOTGRES_SAML_VIEWER_GROUPS` | none | Groups whose people are viewers |
+| `signIn.saml.editorGroups` | `PLOTGRES_SAML_EDITOR_GROUPS` | none | Groups whose people are editors |
+| `signIn.saml.administratorGroups` | `PLOTGRES_SAML_ADMINISTRATOR_GROUPS` | none | Groups whose people are administrators |
+| `signIn.saml.administratorsFromGroups` | `PLOTGRES_SAML_ADMINISTRATORS_FROM_GROUPS` | false | `true` lets groups make administrators |
 | `smtp.host` | `PLOTGRES_SMTP_HOST` | none | Server that takes [email](configuration.md#email). Without it, Plotgres sends none. Also needs `settings.publicUrl` |
 | `smtp.port` | `PLOTGRES_SMTP_PORT` | 587, or by `smtp.tls` | Its port |
 | `smtp.tls` | `PLOTGRES_SMTP_TLS` | `starttls` | `starttls`, `tls` or `disable` |

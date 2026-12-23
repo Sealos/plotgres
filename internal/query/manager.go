@@ -82,6 +82,10 @@ type Request struct {
 	// data server. An error ends it. It can be nil. See Execution.Leave for when it is
 	// called again.
 	Admitted func() error
+	// Began is called with the clock of the data server, in the time zone of the connection, once the
+	// statement is ready and before the consumer gets anything. The clock is read in the transaction of the
+	// statement, right before it, without another round trip. It can be nil.
+	Began func(now time.Time)
 	// Background is for work that nobody waits for. It gets a slot only after
 	// everyone else who waits, and at most half of those of the connection.
 	Background bool
@@ -125,6 +129,21 @@ type Column struct {
 	Name    string // not necessarily unique
 	TypeOID uint32
 	Type    string // as PostgreSQL writes it, for example "timestamp with time zone"
+
+	// Title and Period are for people. This package leaves them empty, and only built questions
+	// have them. See builder.Heading.
+	Title, Period string
+	// NewestFirst is whether the question sorts by this column before anything else, downwards. A
+	// result that was cut then has the latest dates. It is false if that is not certain.
+	NewestFirst bool
+}
+
+// Heading is what people read above the column.
+func (c Column) Heading() string {
+	if c.Title != "" {
+		return c.Title
+	}
+	return c.Name
 }
 
 // Consumer receives a result while it arrives. An error from either method ends
@@ -166,6 +185,9 @@ type Summary struct {
 	// HasGaps means that a built question should show periods without rows, and some are
 	// missing because there would be too many. A Manager does not know it: runs sets it.
 	HasGaps bool
+	// Limited means that the result has as many rows as the question itself returns at most, so
+	// others may be left out. It is not Truncation, which is a limit of Plotgres. runs sets it too.
+	Limited bool
 }
 
 // Options configure a Manager. Zero values have defaults for a server with 1 GB
@@ -685,8 +707,11 @@ func (r *run) prepare(ctx context.Context) ([]Column, *pgconn.StatementDescripti
 			return nil, nil, err
 		}
 		r.conn = c
-		description, err := c.begin(ctx, r.request)
+		description, now, err := c.begin(ctx, r.request)
 		if err == nil {
+			if r.request.Began != nil {
+				r.request.Began(now)
+			}
 			columns, err := r.manager.pools.columns(ctx, c, description, r.request.SQL)
 			return columns, description, err
 		}

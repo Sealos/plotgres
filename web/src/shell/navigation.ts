@@ -3,6 +3,8 @@ import type { IconName } from "../ui";
 export type Role = "administrator" | "editor" | "viewer";
 
 export interface User {
+  /** Tells apart what several people chose in one browser. */
+  id?: string;
   name: string;
   email: string;
   role: Role;

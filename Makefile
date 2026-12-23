@@ -187,6 +187,12 @@ build: build-web ## Build the binary for this machine's architecture (Linux when
 image: ## Build the container image as plotgres:dev
 	docker build --tag plotgres:dev .
 
+VERSION ?= development
+.PHONY: programs
+programs: ## Build the archives of a release into bin/programs, with VERSION=v1.2.3
+	rm -rf bin/programs
+	scripts/build-programs.sh "$(VERSION)" bin/programs
+
 .PHONY: lint-chart
 lint-chart: ## Lint the Helm chart (needs Helm)
 	scripts/lint-chart.sh

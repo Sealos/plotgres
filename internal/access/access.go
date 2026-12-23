@@ -51,11 +51,17 @@ var (
 )
 
 // Effective applies the rules of the domain model: administrators can do
-// everything, a grant overrides the default, and the role is the upper limit.
-func Effective(role server.Role, byDefault Level, grant *Level) Level {
+// everything, a grant overrides the default, groups can only add to that, and the role is
+// the upper limit.
+func Effective(role server.Role, byDefault Level, grant *Level, groups ...Level) Level {
 	level := byDefault
 	if grant != nil {
 		level = *grant
+	}
+	for _, group := range groups {
+		if group.Allows(level) {
+			level = group
+		}
 	}
 	switch role {
 	case server.RoleAdministrator:
@@ -68,6 +74,13 @@ func Effective(role server.Role, byDefault Level, grant *Level) Level {
 		}
 	}
 	return None
+}
+
+// throughGroups are the levels that a user gets on the connection c from groups of
+// their sign-in providers. What administrators gave them is apart, in connection_grants.
+func throughGroups(user string) string {
+	return `ARRAY (SELECT a.access FROM plotgres.user_identities i JOIN plotgres.identity_groups m ON m.identity_id = i.id
+		JOIN plotgres.group_mapping_access a ON a.mapping_id = m.mapping_id WHERE i.user_id = ` + user + ` AND a.connection_id = c.id)`
 }
 
 // closedToVisitors is whether nothing of the connection c may be shown through a public link: an
@@ -153,13 +166,15 @@ func On(ctx context.Context, db DB, user server.User, connectionID string) (Leve
 
 func levels(ctx context.Context, db DB, user server.User, only *string) (Levels, error) {
 	byDefault, grants := "c.default_access", "plotgres.connection_grants g ON g.connection_id = c.id AND g.user_id = $1"
-	if user.IsService() { // What everybody may do by default is not meant for it.
+	groups := throughGroups("$1")
+	if user.IsService() { // What everybody may do by default is not meant for it, and it is in no group.
 		byDefault, grants = "'none'", "plotgres.api_token_grants g ON g.connection_id = c.id AND g.token_id = $1"
+		groups = "'{}'::text[]"
 	}
 	// A visitor has no role of their own. What they see depends on that of the maker of the link. The same
 	// goes for an administrator who uses a token, and has a lower role there.
 	rows, _ := db.Query(ctx, `
-		SELECT c.id, `+byDefault+`, g.access, `+closedToVisitors+`, coalesce((SELECT role FROM plotgres.users WHERE id = $1), '')
+		SELECT c.id, `+byDefault+`, g.access, `+groups+`, `+closedToVisitors+`, coalesce((SELECT role FROM plotgres.users WHERE id = $1), '')
 		FROM plotgres.connections c
 		LEFT JOIN `+grants+`
 		WHERE $2::uuid IS NULL OR c.id = $2`, user.ID, only)
@@ -168,22 +183,57 @@ func levels(ctx context.Context, db DB, user server.User, only *string) (Levels,
 		id      string
 		usual   Level
 		grant   *Level
+		through []Level
 		closed  bool
 		present server.Role
 	)
-	_, err := pgx.ForEachRow(rows, []any{&id, &usual, &grant, &closed, &present}, func() error {
+	_, err := pgx.ForEachRow(rows, []any{&id, &usual, &grant, &through, &closed, &present}, func() error {
 		switch {
 		case user.Link != nil:
-			found[id] = Effective(present, usual, grant).forVisitor(closed)
+			found[id] = Effective(present, usual, grant, through...).forVisitor(closed)
 		case user.Token != nil && !user.IsService():
-			found[id] = Effective(present, usual, grant)
+			found[id] = Effective(present, usual, grant, through...)
 		default:
-			found[id] = Effective(user.Role, usual, grant)
+			found[id] = Effective(user.Role, usual, grant, through...)
 		}
 		return nil
 	})
 	if err != nil {
 		return nil, fmt.Errorf("read access levels: %w", err)
+	}
+	return found, nil
+}
+
+// Person is somebody with an account.
+type Person struct{ ID, Name string }
+
+// WithoutView returns the active people who may not see the data of each of these connections, by
+// their names. Administrators always may.
+func WithoutView(ctx context.Context, db DB, connectionIDs []string) (map[string][]Person, error) {
+	rows, _ := db.Query(ctx, `
+		SELECT c.id::text, u.id::text, u.name, u.role, c.default_access, g.access, `+throughGroups("u.id")+`
+		FROM plotgres.connections c
+		JOIN plotgres.users u ON u.active AND u.role <> 'administrator'
+		LEFT JOIN plotgres.connection_grants g ON g.connection_id = c.id AND g.user_id = u.id
+		WHERE c.id = ANY ($1::uuid[]) AND coalesce(g.access, c.default_access) = 'none'
+		ORDER BY lower(u.name), u.id`, connectionIDs)
+	var (
+		id        string
+		p         Person
+		role      server.Role
+		byDefault Level
+		grant     *Level
+		groups    []Level
+		found     = map[string][]Person{}
+	)
+	_, err := pgx.ForEachRow(rows, []any{&id, &p.ID, &p.Name, &role, &byDefault, &grant, &groups}, func() error {
+		if !Effective(role, byDefault, grant, groups...).Allows(View) {
+			found[id] = append(found[id], p)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("find who has no access: %w", err)
 	}
 	return found, nil
 }
@@ -370,7 +420,8 @@ func Ended(ctx context.Context, db DB, uses map[string]Use) ([]string, error) {
 		signInDays, passwordsOff = append(signInDays, token.SignInDays), append(passwordsOff, token.PasswordsOff)
 	}
 	rows, _ := db.Query(ctx, `
-		SELECT use.key, coalesce(u.role, t.role, ''), CASE WHEN t.role IS NULL OR c.id IS NULL THEN c.default_access ELSE 'none' END, coalesce(g.access, tg.access), coalesce(`+closedToVisitors+`, true),
+		SELECT use.key, coalesce(u.role, t.role, ''), CASE WHEN t.role IS NULL OR c.id IS NULL THEN c.default_access ELSE 'none' END, coalesce(g.access, tg.access),
+			`+throughGroups("u.id")+`, coalesce(`+closedToVisitors+`, true),
 			use.link_id IS NULL OR EXISTS (SELECT FROM plotgres.share_links l WHERE l.id = use.link_id AND `+ValidLink("use.always_on")+`),
 			use.question_id IS NOT NULL AND (q.id IS NULL OR q.archived_at IS NOT NULL
 				OR q.folder_id IS NULL AND (use.link_id IS NOT NULL OR use.token_id IS NOT NULL AND q.owner_id IS DISTINCT FROM u.id
@@ -390,14 +441,15 @@ func Ended(ctx context.Context, db DB, uses map[string]Use) ([]string, error) {
 		role      server.Role
 		byDefault *Level // nil if the connection is gone
 		grant     *Level
+		groups    []Level
 		closed    bool // to visitors
 		works     bool // the link, if there is one
 		hidden    bool // the question
 	)
-	_, err := pgx.ForEachRow(rows, []any{&key, &role, &byDefault, &grant, &closed, &works, &hidden}, func() error {
+	_, err := pgx.ForEachRow(rows, []any{&key, &role, &byDefault, &grant, &groups, &closed, &works, &hidden}, func() error {
 		level := None
 		if byDefault != nil && works && !hidden {
-			level = Effective(role, *byDefault, grant)
+			level = Effective(role, *byDefault, grant, groups...)
 		}
 		if uses[key].Link != nil {
 			level = level.forVisitor(closed)
