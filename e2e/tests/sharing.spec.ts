@@ -71,7 +71,7 @@ test.describe("as an administrator", () => {
     await expect(page.getByText("Public links are turned off.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Make public link" })).toHaveCount(0);
 
-    await page.getByRole("dialog").getByRole("link", { name: "settings" }).click();
+    await page.getByRole("region", { name: "Everybody with a public link" }).getByRole("link", { name: "settings" }).click();
     const settings = page.getByRole("region", { name: "Public links" });
     await settings.getByLabel("Allow public links").check();
     await settings.getByLabel("Sites that may show dashboards in a frame").fill("https://intranet.example.com/path");

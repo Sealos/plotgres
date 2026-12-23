@@ -62,9 +62,8 @@ export function EmbedSection({ dashboard, onChanged }: { dashboard: Dashboard; o
 function Obstacle({ data: { enabled, private: isPrivate, filters, embed, embed_origins: sites } }: { data: DashboardEmbedding }) {
   const { user } = useSession();
   const isAdministrator = user.role === "administrator";
-  const settings = <Link to="/settings">settings</Link>;
   if (!enabled) {
-    return <p>This is turned off. {isAdministrator ? <>You can allow it in the {settings}.</> : "An administrator can allow it in the settings."}</p>;
+    return <p>This is turned off. {isAdministrator ? <>You can allow it in the <Link to="/settings#embedding">settings</Link>.</> : "An administrator can allow it in the settings."}</p>;
   }
   if (isPrivate) {
     return <p>This dashboard is in a personal folder, so no other site can show it. Move it to a folder of the team first.</p>;
@@ -73,7 +72,7 @@ function Obstacle({ data: { enabled, private: isPrivate, filters, embed, embed_o
     return <p>This dashboard has no filters. Add one for what decides whose rows somebody sees, such as the customer, and let it act on every card.</p>;
   }
   if (sites.length === 0) {
-    return <p>No site may show it in a frame yet. {isAdministrator ? <>List the site in the {settings}.</> : "An administrator can list the site in the settings."}</p>;
+    return <p>No site may show it in a frame yet. {isAdministrator ? <>List the site in the <Link to="/settings#public-links">settings</Link>.</> : "An administrator can list the site in the settings."}</p>;
   }
   return null;
 }
