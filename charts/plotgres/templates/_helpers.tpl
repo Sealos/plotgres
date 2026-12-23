@@ -55,3 +55,12 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- define "plotgres.port" -}}
 {{- .Values.settings.listenAddress | default ":8080" | regexFind "[0-9]+$" }}
 {{- end }}
+
+{{/*
+The values below smtp. After an upgrade with --reuse-values from a version without email,
+they have only what somebody set, or are missing.
+*/}}
+{{- define "plotgres.smtp" -}}
+{{- $defaults := dict "tls" "" "passwordSecret" (dict "name" "" "key" "PLOTGRES_SMTP_PASSWORD") }}
+{{- merge (deepCopy (.Values.smtp | default dict)) $defaults | toYaml }}
+{{- end }}

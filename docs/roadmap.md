@@ -7,7 +7,7 @@ You can connect databases, ask questions with or without SQL, draw charts, make 
 These are the limits that you will notice first.
 
 - **Dashboards cannot be shared** with someone who has no account ([#15](https://github.com/Sealos/plotgres/issues/15)).
-- **There is no email** ([#31](https://github.com/Sealos/plotgres/issues/31)). You hand over the links for new users and forgotten passwords yourself.
+- **Email has only links to choose a password.** Dashboards and results cannot be sent yet ([#29](https://github.com/Sealos/plotgres/issues/29)).
 - **There are no schedules** ([#30](https://github.com/Sealos/plotgres/issues/30)) **and no alerts** ([#33](https://github.com/Sealos/plotgres/issues/33)).
 - **The security review is not closed yet** ([#22](https://github.com/Sealos/plotgres/issues/22)).
 

@@ -51,6 +51,8 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 |---|---|
 | `cmd/plotgres` | The program: reads the configuration, connects the packages, runs the server or the health check |
 | `internal/auth` | Setup, sign-in, sessions and users |
+| `internal/delivery` | Messages to people: the table, retries and the list. Independent of email |
+| `internal/email` | Sends messages with SMTP, shows its settings and tests them |
 | `internal/config` | Environment variables and their validation |
 | `internal/access` | The access level of a user on a connection. Every handler that touches one asks it |
 | `internal/connections` | Stored connections, their tests and grants |
@@ -68,6 +70,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/pgdial` | Connections to data servers: allowed addresses, TLS and error categories |
 | `internal/query` | Runs SQL on data servers: pools, limits, streaming, cancellation and the check of the role |
 | `internal/testdb` | A database for each integration test |
+| `internal/testsmtp` | An SMTP server for tests, which can also misbehave |
 | `e2e` | End-to-end tests and the sample database |
 | `charts/plotgres` | Helm chart |
 | `terraform` | Terraform module that installs the chart, its examples and tests |
@@ -82,6 +85,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `web/src/connections`, `web/src/questions`, `web/src/dashboards` | The pages of each area, connected to the API |
 | `web/src/users`, `web/src/account` | The administration of users, and what everyone changes about themselves |
 | `web/src/builder` | The visual query builder: the definition, its words, and the panel that changes it |
+| `web/src/settings` | What the server is configured with, and the messages that it sent |
 | `web/src/activity` | What everybody does and did, for administrators |
 | `web/src/runs` | Running a query and exporting it from the browser, and what an answer is about |
 | `website` | Public website. Its documentation is this folder, `docs` |
@@ -126,6 +130,7 @@ server.Route{
 - A request that was cut off is logged as `request aborted`, without a status.
 - PostgreSQL can use one plan of a prepared statement for all values of its parameters. That plan has no use for a partial index, and is slow for values that are rare. Write a constant, such as a status, into the SQL. `TestListsFindWhatIsRareWithAnIndex` checks the lists.
 - Record what administrators would want to know later with `audit.Record`, in the transaction of the change. A new action needs a kind in `internal/audit/audit.go` and words in `web/src/activity/audit.ts`. Never give it the value of something that can be a secret.
+- To tell someone something, add a kind to `internal/delivery` and a composer that writes the message when it is sent, then call `Outbox.Add` in the transaction of the change and `Outbox.Wake` after it. Never store what the message says. Another way to send is a `delivery.Channel`, given to `delivery.New` in `modules.go`.
 - A table that only grows needs a `retention.Rule`, see `cmd/plotgres/modules.go`.
 - Logs contain the route pattern, not the path, because paths can contain secrets such as share tokens. Do not log query strings, bodies, credentials, SQL or values. `TestSecretsStayOutOfLogsAndEvents` sends a marker through the main flows and looks for it: add new flows there.
 
@@ -149,7 +154,8 @@ server.Route{
 [ADR 7](adr/0007-authentication.md) has the reasons. What it leaves open is set in `internal/auth`:
 
 - A session ends after 7 days without use, and 30 days after signing in or changing the password. `access.ValidSession` is the only condition for that: use it wherever a session is read. Changing a role applies to the next request, and ends what the person may not run any more.
-- A link to choose a password works for 24 hours.
+- A link to choose a password works for 24 hours, and one that somebody asked for at the sign-in for 1 hour.
+- One address can ask for a forgotten password 10 times, and then has to wait between requests, from half a minute to 10 minutes. One user gets at most 3 of these links in an hour, which all work until one is used. If they do not arrive, requests cause at most 10 attempts in an hour. At most 100 requests wait to be looked at; more get 503, whoever they are about.
 - At most 2 passwords are hashed at once, in each instance. Others wait up to 20 seconds, then get 503.
 - After 20 failed attempts from one address (one /64 network for IPv6), further ones are refused with 429 for a time that doubles from 1 second to 1 minute. One address can have 100 attempts in progress, or one after too many failures. In total, 1,000 can be in progress; more get 503. Many fresh addresses together can still fill that limit, so nobody can sign in until their attempts end. People who are signed in are not affected. After 5 failures on one account, from anywhere, attempts on it are not refused but wait first, from half a second to 8 seconds. Failures are forgotten after 15 minutes without an attempt. Each instance counts separately, in memory. An attacker with very many addresses can still guess in parallel and keep the hashing busy, because stopping that would also lock people out.
 - Behind a reverse proxy, set `PLOTGRES_TRUSTED_PROXIES`. Otherwise everyone shares the proxy's address, and one attacker can block sign-in for all.
@@ -221,6 +227,7 @@ test.describe("as a viewer", () => {
 - Select by role, label or text, and wait with `expect(...)`. Lint refuses CSS selectors and fixed waits.
 - Console errors, uncaught exceptions and violations of the content security policy fail the test. If one is part of the test, use `browserErrors.expect(/status of 401/)`.
 - `screenshot(page, name)` saves a light and a dark version in `e2e/test-results/<DOCKER_PREFIX>/screenshots`, which can be given to `scripts/publish-screenshots.sh`.
+- `mailTo` in `mail.ts` waits for an email and returns it. Everything that Plotgres sends goes to [Mailpit](https://mailpit.axllent.org), a real SMTP server that asks for TLS and a password. Only `example.com` may get email.
 - After 20 failed sign-ins from one address the server refuses more for a while. A test that fails to sign in on purpose sends an `X-Forwarded-For` header with a random address, as in `session.spec.ts`.
 
 ### Sample database

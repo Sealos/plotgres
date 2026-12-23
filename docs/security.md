@@ -224,15 +224,25 @@ By default, administrators can point Plotgres at almost every host that it can r
 
 ## Users and passwords
 
-Only an administrator can add users. Plotgres sends no email, so it gives the administrator a link for each new person, who chooses a password with it. [Getting started](getting-started.md#invite-a-colleague) shows how.
+Only an administrator can add users. Each new person gets a link and chooses a password with it. If [email](configuration.md#email) is set up, Plotgres can send the link. Otherwise the administrator gets it and hands it over. [Getting started](getting-started.md#invite-a-colleague) shows how.
 
-- **A link works once and for 24 hours.** It is shown once. Whoever has it can take the account, so send it in a way that only this person can read. If someone else used it first, it does not work for the right person: then reset the password at once.
+- **A link works once and for 24 hours.** Whoever has it can take the account. An administrator who hands it over sees it once, and should send it in a way that only this person can read. If someone else used it first, it does not work for the right person: then reset the password at once.
 - A newer link, a deactivation, and a change of the email or the role end the link before.
-- **Reset password** is for someone who forgot it. The old password stops working and all sessions of the person end at once, not only when the new link is used. Check that the request really comes from this person.
+- **Reset password** is for someone who forgot it. The old password stops working and all sessions of the person end at once, not only when the new link is used or arrives. Check that the request really comes from this person.
 - **Deactivate** a person who leaves. They are signed out at once, and what they run stops, [as described below](#when-access-ends). What they made stays, and so does their access, for when you activate them again.
 - Everyone can change their own password and end their own sessions, in their account.
 
-**Create a second administrator, and check that they can sign in.** Nobody can reset their own password. If the only administrator forgets it, Plotgres has no way to set a new one. Plotgres refuses to deactivate the last administrator who has a password, or to take away their role.
+**Create a second administrator, and check that they can sign in.** Without email, nobody can reset their own password. If the only administrator forgets it then, Plotgres has no way to set a new one. Plotgres refuses to deactivate the last administrator who has a password, or to take away their role.
+
+### Links by email
+
+With email, everyone can ask for a link for a forgotten password at the sign-in.
+
+- **Whoever can read the email of a person can get their account.** This is so with every service that resets passwords by email. If a mailbox was taken over, change the email of the user in Plotgres, or deactivate the user, before you reset the password.
+- Asking changes nothing. The password and the sessions stay until the link is used, and then all sessions end. The link works once and for one hour. It ends no other link, so a stranger who asks cannot keep the person out. They can only cause up to 3 messages an hour, or 10 attempts if none arrives.
+- The answer is always the same, and it is sent before Plotgres looks for the account. So nobody can find out who has one, also not by measuring the time.
+- **No link is stored.** A message that waits says only what it is about and to whom it goes. The link is made when the message is sent, and the database gets only its hash. So neither the database nor a backup has a link that works.
+- Links start with `PLOTGRES_PUBLIC_URL`, never with an address from a request.
 
 ### When access ends
 
@@ -266,7 +276,7 @@ Plotgres records each query: who ran it, when, the SQL and the outcome, but not 
 
 The values of the filters of a dashboard are in the address of the page. Plotgres does not log addresses with their values, but browsers keep them, and your reverse proxy probably logs them. See [Daily use](daily-use.md#filters-of-a-dashboard).
 
-The audit log, also under **Activity**, says who signed in or failed to, who changed users, connections and access, and who started an export or deleted something, with the time and the address. Of a changed connection it names the fields that changed, with the old and the new value only for the default access and for allowing a user that can control the server. It never has a password. An administrator of PostgreSQL can change it, so copy it elsewhere if you need proof against them.
+The audit log, also under **Activity**, says who signed in or failed to, who asked for a new password, who changed users, connections and access, and who started an export or deleted something, with the time and the address. Of a changed connection it names the fields that changed, with the old and the new value only for the default access and for allowing a user that can control the server. It never has a password. An administrator of PostgreSQL can change it, so copy it elsewhere if you need proof against them.
 
 These are not in the audit log: a new or changed question or dashboard, and a query that someone cancelled. The history shows that a query was cancelled, and the server log says by whom.
 

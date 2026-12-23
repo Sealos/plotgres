@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgproto3"
@@ -523,6 +524,30 @@ func TestHostileServerCannotFillTheMemory(t *testing.T) {
 	_, err = connect(t, NewDialer(nil, nil), destination)
 	if tooLarge := new(pgproto3.ExceededMaxBodyLenErr); !errors.As(err, &tooLarge) {
 		t.Errorf("error = %v (%v)", err, errors.Unwrap(err))
+	}
+}
+
+func TestDialTriesEachAddress(t *testing.T) {
+	r := &recorder{answers: [][]netip.Addr{addresses("192.0.2.1", "192.0.2.2")}}
+	d := r.attach(NewDialer(nil, nil))
+	us, them := net.Pipe()
+	defer func() { _, _ = us.Close(), them.Close() }()
+	d.dial = func(ctx context.Context, _, address string) (net.Conn, error) {
+		deadline, limited := ctx.Deadline()
+		if !limited || time.Until(deadline) > attemptTimeout {
+			t.Errorf("%s has until %v", address, deadline)
+		}
+		if address == "192.0.2.1:25" {
+			return nil, errDialled
+		}
+		return us, nil
+	}
+	if conn, err := d.Dial(t.Context(), "mail.example.com", 25); err != nil || conn != us {
+		t.Errorf("Dial gives %v, %v", conn, err)
+	}
+	r.answers = [][]netip.Addr{addresses("192.0.2.2", "169.254.169.254")}
+	if _, err := d.Dial(t.Context(), "mail.example.com", 25); category(err) != NotAllowed {
+		t.Errorf("a name that also leads to a refused address gives %v", err)
 	}
 }
 

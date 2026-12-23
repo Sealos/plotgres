@@ -10,6 +10,7 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 |---|---|---|
 | `GET` and `POST /api/setup`, `POST` and `DELETE /api/session` | nobody needs to be signed in | |
 | `POST /api/password-link/check`, `POST /api/password-link` | nobody needs to be signed in: the token in the body counts | |
+| `POST /api/password-reset` | nobody needs to be signed in | |
 | `GET` and `PATCH /api/account`, `PUT /api/account/password` | any | |
 | `GET` and `DELETE /api/account/sessions`, `DELETE /api/account/sessions/{id}` | any, for their own | |
 | `GET` and `POST /api/users`, `PATCH /api/users/{id}` | administrator | |
@@ -34,6 +35,7 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `GET /api/executions/all` | administrator | |
 | `GET /api/schedules`, `PUT /api/schedules/{id}/owner`, `POST /api/schedules/{id}/resume`, `GET /api/schedule-runs` | administrator | |
 | `GET /api/audit-events` | administrator | |
+| `GET /api/email`, `POST /api/email/test`, `GET /api/deliveries` | administrator | |
 
 The header `Plotgres-User-Id` can name the user for whom a request is sent. If the session belongs to someone else, because all tabs of a browser share one, the answer is 409 `other_user` and nothing is done. The web app always sends it, except to sign in and to ask who is signed in.
 
@@ -41,11 +43,13 @@ A `PUT` replaces the whole resource. Questions and dashboards send back the `ver
 
 ## Users
 
-- `POST /api/users` takes `email`, `name` and `role`, and answers with the user and a `password_link`: `{"token", "expires_at"}`. With a `password` in the request, for scripts, there is no link.
+- `POST /api/users` takes `email`, `name` and `role`, and answers with the user and a `password_link`: `{"token", "expires_at"}`. With a `password` in the request, for scripts, there is no link. With `"send_email": true` the link is sent to the user, and the answer does not have it.
 - `POST /api/users/{id}/password-link` takes `{"has_password"}`, what the caller knows about the user, and is 409 `password_changed` if that is not true any more. Otherwise a new link for someone who seems to have no password could remove one that they have just chosen.
-- It resets a password. The old one stops working and every session of the user ends at once, not only when the link is used. It answers with the new link. For a deactivated user it is 409 `user_inactive`.
+- It resets a password. The old one stops working and every session of the user ends at once, not only when the link is used. It answers with the new link, or with 204 if `"send_email": true` asks to send it. For a deactivated user it is 409 `user_inactive`.
 - The link that a person opens is `/choose-password#<token>`. The part after `#` never reaches a server or a proxy. A token is in no other answer and no log: only its hash is stored.
 - A link works once and for 24 hours. A newer link, a password that an administrator sets, a deactivation and a changed email or role end it, because whoever has it got it for the earlier address and role. A changed name does not. All tokens that do not work get the same 403 `invalid_password_link`, and count as failed attempts of their address, as failed sign-ins do.
+- `send_email` is 409 `email_not_configured` without email, and 422 `recipient_not_allowed` for a domain that may not get any. Then nothing changes.
+- `POST /api/password-reset` takes `{"email"}` and always answers 204, whether there is an account or not. If there is one, it gets a link that works for one hour. The password, the sessions and a link from an administrator stay until it is used. Too many requests from one address get 429 `too_many_requests`. `GET /api/setup` says in `password_reset` whether there is email.
 - `POST /api/password-link/check` takes `{"token"}` and answers with the `email` and `name` of its user, without using it. `POST /api/password-link` takes `{"token", "password"}`. It does not sign in.
 - `PATCH /api/users/{id}` changes `email`, `name`, `role` and `active`, and leaves out what stays. Deactivating ends all sessions. What the user made, and their grants, stay. A changed role applies to the next request.
 - What a user runs is cancelled within about a second if their session ended or expired, they were deactivated, or their role or access level is too low for it now. A request that was accepted before gets 401, 403 or 404 when its body arrives later.
@@ -57,6 +61,12 @@ A `PUT` replaces the whole resource. Questions and dashboards send back the `ver
 - `PUT /api/account/password` ends all of one's own sessions except the one that asks. That one gets a new cookie, and the old cookie stops working. What it runs, and requests that were accepted before, go on.
 - `DELETE /api/account/sessions` ends all of one's own sessions except the one that asks.
 - A change, also of a connection or a grant, is refused with 401 or 403 if the session, or the role of the administrator, ended while the request was in progress.
+
+## Email
+
+- `GET /api/email` answers with `{"settings"}`, which is null if email is not configured. They have no password.
+- `POST /api/email/test` sends a message to the administrator who asks, and waits for the answer of the SMTP server. If it fails, 422 `email_failed` says why. All administrators together can do this 5 times a minute.
+- `GET /api/deliveries` lists the messages, newest first and 50 at a time, with `next_before` as the [history](#history) does. `?user_id=` has those to one user. `status` is `waiting`, `sent`, `failed` or `cancelled`. `next_attempt_at` is null unless it waits for one, so also while it is being sent. `error` is why the last attempt failed. The text of a message is not stored.
 
 ## Connections
 

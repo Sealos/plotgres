@@ -1,3 +1,5 @@
+import { Link } from "react-router";
+
 import { Button, Form, type FormErrors, PasswordField, requireFields, textOf, TextField } from "../ui";
 import { EntryLayout } from "./EntryLayout";
 
@@ -10,6 +12,8 @@ interface SignInScreenProps {
   onSubmit: (values: SignInValues) => void;
   pending?: boolean;
   errors?: FormErrors | undefined;
+  /** Whether people can get a link for a new password by email. */
+  passwordReset?: boolean | undefined;
 }
 
 export function SignInScreen(props: SignInScreenProps) {
@@ -20,8 +24,8 @@ export function SignInScreen(props: SignInScreenProps) {
   );
 }
 
-/** `email` is that of a person whose session ended. */
-export function SignInForm({ email, onSubmit, pending = false, errors }: SignInScreenProps & { email?: string }) {
+/** `email` is that of a person whose session ended. Links must not leave the page behind the form. */
+export function SignInForm({ email, onSubmit, pending = false, errors, passwordReset = false }: SignInScreenProps & { email?: string }) {
   return (
     <Form
       pending={pending}
@@ -36,7 +40,11 @@ export function SignInForm({ email, onSubmit, pending = false, errors }: SignInS
         name="password"
         label="Password"
         autoComplete="current-password"
-        hint="Forgot it? An administrator can give you a link to choose a new one."
+        hint={
+          passwordReset
+            ? <>Forgot it? <Link to="/forgot-password" target={email === undefined ? undefined : "_blank"}>Get a link by email</Link></>
+            : "Forgot it? An administrator can give you a link to choose a new one."
+        }
         data-autofocus={email === undefined ? undefined : true}
       />
       <Button type="submit" variant="primary" pending={pending}>

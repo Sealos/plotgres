@@ -266,3 +266,81 @@ func TestSecretsAreNeverPrinted(t *testing.T) {
 		}
 	}
 }
+
+// mailEnv is a complete configuration of email.
+func mailEnv(overrides map[string]string) func(string) string {
+	values := map[string]string{
+		"PLOTGRES_PUBLIC_URL": "https://plotgres.example.com", "PLOTGRES_SMTP_HOST": "smtp.example.com",
+		"PLOTGRES_SMTP_USERNAME": "plotgres", "PLOTGRES_SMTP_PASSWORD": "hunter2", "PLOTGRES_SMTP_FROM": "Plotgres <plotgres@example.com>",
+	}
+	for name, value := range overrides {
+		values[name] = value
+	}
+	return env(values)
+}
+
+func TestLoadSMTP(t *testing.T) {
+	if cfg, err := Load(env(nil)); err != nil || cfg.SMTP != nil {
+		t.Errorf("without settings: %v, %v", cfg.SMTP, err)
+	}
+	cfg, err := Load(mailEnv(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := cfg.SMTP
+	if c.Host != "smtp.example.com" || c.Port != 587 || c.TLS != SMTPStartTLS || c.Username != "plotgres" || string(c.Password.Reveal()) != "hunter2" ||
+		c.From.Name != "Plotgres" || c.From.Address != "plotgres@example.com" || c.AllowedDomains != nil {
+		t.Errorf("SMTP = %+v", c)
+	}
+	if text := fmt.Sprintf("%+v", cfg) + fmt.Sprintf("%+v", *c); strings.Contains(text, "hunter2") {
+		t.Errorf("the password is printed: %s", text)
+	}
+
+	path := filepath.Join(t.TempDir(), "password")
+	if err := os.WriteFile(path, []byte(" from file \r\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = Load(mailEnv(map[string]string{
+		"PLOTGRES_SMTP_PASSWORD": "", "PLOTGRES_SMTP_PASSWORD_FILE": path, "PLOTGRES_SMTP_TLS": "tls",
+		"PLOTGRES_SMTP_ALLOWED_DOMAINS": "Example.com, example.org",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := cfg.SMTP; string(c.Password.Reveal()) != " from file " || c.Port != 465 || !slices.Equal(c.AllowedDomains, []string{"example.com", "example.org"}) {
+		t.Errorf("SMTP = %+v with the password %q", c, c.Password.Reveal())
+	}
+	cfg, err = Load(mailEnv(map[string]string{
+		"PLOTGRES_SMTP_USERNAME": "", "PLOTGRES_SMTP_PASSWORD": "", "PLOTGRES_SMTP_TLS": "disable", "PLOTGRES_SMTP_HOST": "192.0.2.1", "PLOTGRES_SMTP_PORT": "1025",
+	}))
+	if err != nil || cfg.SMTP.Port != 1025 {
+		t.Errorf("without authentication: %+v, %v", cfg.SMTP, err)
+	}
+}
+
+func TestIncompleteSMTPIsRefused(t *testing.T) {
+	for want, overrides := range map[string]map[string]string{
+		"PLOTGRES_SMTP_HOST is required":                             {"PLOTGRES_SMTP_HOST": ""},
+		"PLOTGRES_SMTP_HOST must be only a host name":                {"PLOTGRES_SMTP_HOST": "smtp://user:hunter2@example.com"},
+		"PLOTGRES_SMTP_PORT must be":                                 {"PLOTGRES_SMTP_PORT": "65536"},
+		"PLOTGRES_SMTP_TLS must be":                                  {"PLOTGRES_SMTP_TLS": "maybe"},
+		"PLOTGRES_SMTP_TLS=disable would send the password":          {"PLOTGRES_SMTP_TLS": "disable"},
+		"PLOTGRES_SMTP_USERNAME and PLOTGRES_SMTP_PASSWORD (or":      {"PLOTGRES_SMTP_USERNAME": ""},
+		"PLOTGRES_SMTP_PASSWORD (or its file) belong together":       {"PLOTGRES_SMTP_PASSWORD": ""},
+		"must be one line of text":                                   {"PLOTGRES_SMTP_PASSWORD": "hunter2\nhunter2"},
+		"PLOTGRES_SMTP_PASSWORD or PLOTGRES_SMTP_PASSWORD_FILE":      {"PLOTGRES_SMTP_PASSWORD_FILE": "/run/hunter2"},
+		"the file named by PLOTGRES_SMTP_PASSWORD_FILE cannot":       {"PLOTGRES_SMTP_PASSWORD": "", "PLOTGRES_SMTP_PASSWORD_FILE": "/run/hunter2"},
+		"PLOTGRES_SMTP_FROM must be the address":                     {"PLOTGRES_SMTP_FROM": ""},
+		"PLOTGRES_SMTP_FROM must be":                                 {"PLOTGRES_SMTP_FROM": "a@example.com\r\nBcc: b@example.com"},
+		"PLOTGRES_SMTP_ALLOWED_DOMAINS must be":                      {"PLOTGRES_SMTP_ALLOWED_DOMAINS": "example.com,"},
+		"PLOTGRES_SMTP_ALLOWED_DOMAINS must be a":                    {"PLOTGRES_SMTP_ALLOWED_DOMAINS": "@example.com"},
+		"PLOTGRES_SMTP_HOST also needs PLOTGRES_PUBLIC_URL, because": {"PLOTGRES_PUBLIC_URL": ""},
+	} {
+		_, err := Load(mailEnv(overrides))
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%v gives %v, want %q", overrides, err, want)
+		} else if strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("a secret is in the error %v", err)
+		}
+	}
+}
