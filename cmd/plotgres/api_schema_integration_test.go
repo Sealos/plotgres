@@ -60,7 +60,10 @@ func TestSchemaFailures(t *testing.T) {
 	a.execData("ALTER ROLE " + a.reader + " SET statement_timeout = '1ms'")
 	impatient := a.connection()
 	a.grant(impatient, editor, access.Explore)
-	editor.send("GET", "/api/connections/"+impatient+"/schema", nil).want(http.StatusOK)
+	// It holds until Plotgres has replaced it, which can take longer on a busy machine.
+	a.await("a schema that takes longer than the limit of the role", func() bool {
+		return editor.send("GET", "/api/connections/"+impatient+"/schema", nil).status == http.StatusOK
+	})
 
 	unreachable := a.connection("password", "wrong")
 	a.grant(unreachable, editor, access.Explore)

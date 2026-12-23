@@ -285,6 +285,8 @@ export interface ScheduleOwner extends Named {
 
 export interface SchedulePause {
   at: string;
+  /** Only an administrator ends the pause of one. */
+  by: "owner" | "administrator" | "plotgres";
   reason: string;
 }
 

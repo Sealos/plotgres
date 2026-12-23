@@ -3,7 +3,7 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, expect, it } from "vitest";
 
 import { describeChange } from "../activity/audit";
-import type { Delivery, SlackSettings } from "../api/types";
+import type { SlackSettings } from "../api/types";
 import { routes } from "../routes";
 import { type Handler, serve } from "../test/server";
 import { describeRecipient } from "./deliveries";
@@ -90,7 +90,7 @@ it("does not offer to change what the server sets", async () => {
 });
 
 it("names channels in the list of messages and in the audit log", () => {
-  const to = (channel: string, recipient: string) => describeRecipient({ channel, recipient } as Delivery);
+  const to = (channel: string, recipient: string) => describeRecipient({ channel, recipient });
   expect([to("email", "bo@example.com"), to("slack", "#alerts"), to("slack", "webhook")])
     .toEqual(["bo@example.com", "#alerts in Slack", "the channel of the webhook in Slack"]);
   expect(describeChange({ field: "slack_channels", old: "#a", new: "#a, #b" })).toBe("Channels that may be used: from #a to #a, #b");

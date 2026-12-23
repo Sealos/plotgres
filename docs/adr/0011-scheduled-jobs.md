@@ -24,7 +24,7 @@ Stored results, alerts and reports all need work that runs at certain times, wit
 - While the job runs, its instance renews the lease every 30 seconds. If it dies, another instance takes the run after two minutes at most, plus the minute until it looks.
 - If the instance cannot renew the lease, it stops the job before the lease ends. Each claim of a run has a number. Whoever has an old one can record nothing, and `Run.Save` refuses what the job wants to store.
 - An instance that is asked to stop gives its runs back at once. Jobs have 5 seconds for that in total, while requests end. If one does not listen, its run is taken after the lease.
-- An instance runs at most four jobs at a time.
+- An instance runs at most four jobs at a time. A kind of which there can be very many, such as alerts, has at most two of them.
 
 **Failures**
 

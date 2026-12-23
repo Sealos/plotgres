@@ -66,7 +66,7 @@ test("a user is added, changed, deactivated and gets a new password", async ({ p
   await person.getByRole("link", { name: "Go to the sign-in" }).click();
   await signInOnPage(person, email, password);
   const navigation = person.getByRole("navigation", { name: "Main" });
-  await expect(navigation.getByRole("link")).toHaveText(["Dashboards", "Questions"]);
+  await expect(navigation.getByRole("link")).toHaveText(["Dashboards", "Questions", "Alerts"]);
 
   // A changed role applies to the next request.
   await page.getByRole("link", { name }).click();
@@ -75,7 +75,7 @@ test("a user is added, changed, deactivated and gets a new password", async ({ p
   await expect(page.getByText(`${name} was saved.`).first()).toBeVisible();
   await screenshot(page, "user-settings");
   await person.reload();
-  await expect(navigation.getByRole("link")).toHaveText(["Dashboards", "Questions", "Connections"]);
+  await expect(navigation.getByRole("link")).toHaveText(["Dashboards", "Questions", "Alerts", "Connections"]);
 
   await page.getByRole("button", { name: "Deactivate" }).click();
   const confirmation = page.getByRole("alertdialog");

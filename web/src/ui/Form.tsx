@@ -13,6 +13,7 @@ export interface FormErrors {
 
 const noErrors: Readonly<Record<string, string>> = {};
 const FieldErrors = createContext(noErrors);
+const Problems = createContext<readonly string[]>([]);
 
 export function useFieldError(name: string): string | undefined {
   return use(FieldErrors)[name];
@@ -25,6 +26,8 @@ interface FormProps {
   validate?: (values: FormData) => Record<string, string>;
   /** The server's answer. Pass a new object for each attempt. */
   errors?: FormErrors | undefined;
+  /** The children have FormProblems, because the form is long and its top can be out of sight. */
+  placesProblems?: boolean;
   /** Ignores further submits. */
   pending?: boolean;
   className?: string | undefined;
@@ -33,14 +36,18 @@ interface FormProps {
 
 /**
  * Shows errors at their fields, moves the focus to the first one after a failed
- * attempt, and clears each error once its field is edited.
+ * attempt, and clears each error once its field is edited. An error of a field that is
+ * not there stands above the form, or in FormProblems.
  */
-export function Form({ onSubmit, validate, errors, pending = false, className, children }: FormProps) {
+export function Form({ onSubmit, validate, errors, placesProblems = false, pending = false, className, children }: FormProps) {
   const form = useRef<HTMLFormElement>(null);
   const [answer, setAnswer] = useState(errors);
   const [fieldErrors, setFieldErrors] = useState(errors?.fields ?? noErrors);
   const [formError, setFormError] = useState(errors?.form);
   const [failures, setFailures] = useState(0);
+  /** The names with an error whose fields are not shown now. */
+  const [missing, setMissing] = useState<readonly string[]>([]);
+  const problems = [formError, ...missing.map((name) => fieldErrors[name])].filter((text) => text !== undefined);
 
   if (answer !== errors) {
     setAnswer(errors);
@@ -50,6 +57,11 @@ export function Form({ onSubmit, validate, errors, pending = false, className, c
       setFailures(failures + 1);
     }
   }
+
+  useLayoutEffect(() => {
+    const shown = form.current?.elements;
+    setMissing(Object.keys(fieldErrors).filter((name) => shown?.namedItem(name) === null));
+  }, [fieldErrors]);
 
   useEffect(() => {
     if (failures === 0) {
@@ -88,16 +100,25 @@ export function Form({ onSubmit, validate, errors, pending = false, className, c
         }
       }}
     >
-      <div role="alert" className={styles.alert}>
-        {formError !== undefined && (
-          <div className={styles.formError}>
-            <Icon name="error" />
-            <p>{formError}</p>
-          </div>
-        )}
-      </div>
-      <FieldErrors value={fieldErrors}>{children}</FieldErrors>
+      <Problems value={problems}>
+        {!placesProblems && <FormProblems />}
+        <FieldErrors value={fieldErrors}>{children}</FieldErrors>
+      </Problems>
     </form>
+  );
+}
+
+/** What is wrong with the form as a whole, or with a field that is not shown. */
+export function FormProblems() {
+  return (
+    <div role="alert" className={styles.alert}>
+      {use(Problems).map((text) => (
+        <div key={text} className={styles.formError}>
+          <Icon name="error" />
+          <p>{text}</p>
+        </div>
+      ))}
+    </div>
   );
 }
 

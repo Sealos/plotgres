@@ -59,8 +59,10 @@ type Config struct {
 	ResultDays           int
 	// SchedulesPerUser is how many scheduled questions one person can have.
 	SchedulesPerUser int
-	SignIn           SignIn
-	LogLevel         slog.Level
+	// AlertsPerUser is how many alerts one person can have.
+	AlertsPerUser int
+	SignIn        SignIn
+	LogLevel      slog.Level
 	// SMTP is nil if Plotgres sends no email.
 	SMTP *SMTP
 	// Slack is nil if the environment does not set it.
@@ -96,7 +98,7 @@ type SMTP struct {
 func Load(getenv func(string) string) (Config, error) {
 	var (
 		cfg  Config
-		errs [21]error
+		errs [22]error
 	)
 	cfg.DatabaseURL, errs[0] = databaseURL(getenv)
 	cfg.EncryptionKey, errs[1] = encryptionKey(getenv)
@@ -121,6 +123,7 @@ func Load(getenv func(string) string) (Config, error) {
 	cfg.SignIn, errs[18] = signIn(getenv)
 	cfg.SMTP, errs[19] = smtp(getenv)
 	cfg.Slack, errs[20] = slack(getenv)
+	cfg.AlertsPerUser, errs[21] = positiveNumber(getenv, "PLOTGRES_ALERTS_PER_USER", 20, math.MaxInt32)
 
 	if err := errors.Join(errs[:]...); err != nil {
 		return Config{}, err

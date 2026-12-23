@@ -1,5 +1,8 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
+import { AlertsDialog, alertsPath } from "../alerts/AlertsDialog";
+import { AlertStrip } from "../alerts/AlertStrip";
+import type { QuestionAlerts } from "../alerts/types";
 import type { Question, QuestionSchedule } from "../api/types";
 import { useResource } from "../api/useResource";
 import { ParameterInputs } from "../editor/Parameters";
@@ -10,8 +13,9 @@ import { useRun } from "../runs/useRun";
 import { schedulePath } from "../schedules/ScheduleDialog";
 import { ScheduleStrip } from "../schedules/ScheduleStrip";
 import { type ParameterInput, resolveParameters } from "../sql/parameters";
-import { Button } from "../ui";
+import { Button, IconButton } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
+import { resultOf } from "../workspace/execution";
 import { QuestionWorkspace, type ResultView } from "../workspace/QuestionWorkspace";
 import { ChartPane } from "./ChartPane";
 import { toDeclaration } from "./draft";
@@ -47,6 +51,7 @@ export function QuestionView({
   // Only on this screen: nothing here is saved.
   const [chart, setChart] = useState(() => toChartSpec(question.visualization));
   const [view, setView] = useState<ResultView>(chart === undefined ? "table" : "chart");
+  const [alerting, setAlerting] = useState(false);
   const [loaded, setLoaded] = useState(question);
   if (loaded !== question) {
     // It was loaded again, for example after signing in again, so it also runs again.
@@ -73,6 +78,8 @@ export function QuestionView({
   }
   const { id, scheduled = false } = question;
   const schedule = useResource<QuestionSchedule>(scheduled ? schedulePath(id) : undefined);
+  const alerts = useResource<QuestionAlerts>(alertsPath(id));
+  const ownAlerts = alerts.data?.alerts ?? [];
 
   useEffect(() => {
     if (asked !== undefined) {
@@ -111,36 +118,45 @@ export function QuestionView({
   const run = () => { withValues((body) => { setAsked({ ...source, ...body, isFresh: true }); }); };
 
   return (
-    <QuestionWorkspace
-      title={question.name}
-      subtitle={question.connection.name}
-      execution={execution}
-      stored={stored}
-      outdated={outdated}
-      onRun={run}
-      onCancel={cancel}
-      view={view}
-      onViewChange={setView}
-      chart={(result) => <ChartPane result={result} label={question.name} chart={chart} onChange={setChart} />}
-      resultActions={
-        <Button
-          variant="quiet"
-          pending={exporting}
-          onClick={() => { withValues((body) => { void startExport(savedExport(question, body.values, stored)); }); }}
-        >
-          Export as CSV
-        </Button>
-      }
-      runLabel={scheduled ? "Run now" : "Run"}
-      notice={scheduled ? <ScheduleStrip schedule={schedule.data} stored={stored} /> : undefined}
-      parameters={
-        <>
-          {notice}
-          {declarations.length > 0 && (
-            <ParameterInputs parameters={declarations} values={values} onChange={setValues} problems={problems} onSubmit={run} />
-          )}
-        </>
-      }
-    />
+    <>
+      <QuestionWorkspace
+        title={question.name}
+        subtitle={question.connection.name}
+        execution={execution}
+        stored={stored}
+        outdated={outdated}
+        onRun={run}
+        onCancel={cancel}
+        view={view}
+        onViewChange={setView}
+        chart={(result) => <ChartPane result={result} label={question.name} chart={chart} onChange={setChart} />}
+        actions={<IconButton icon="bell" label="Alerts" onClick={() => { setAlerting(true); }} />}
+        resultActions={
+          <Button
+            variant="quiet"
+            pending={exporting}
+            onClick={() => { withValues((body) => { void startExport(savedExport(question, body.values, stored)); }); }}
+          >
+            Export as CSV
+          </Button>
+        }
+        runLabel={scheduled ? "Run now" : "Run"}
+        notice={scheduled || ownAlerts.length > 0 ? (
+          <>
+            {scheduled && <ScheduleStrip schedule={schedule.data} stored={stored} />}
+            {ownAlerts.length > 0 && <AlertStrip alerts={ownAlerts} onOpen={() => { setAlerting(true); }} />}
+          </>
+        ) : undefined}
+        parameters={
+          <>
+            {notice}
+            {declarations.length > 0 && (
+              <ParameterInputs parameters={declarations} values={values} onChange={setValues} problems={problems} onSubmit={run} />
+            )}
+          </>
+        }
+      />
+      <AlertsDialog open={alerting} questionId={id} columns={resultOf(execution)?.columns.map(({ name }) => name) ?? []} onClose={() => { setAlerting(false); alerts.reload(); }} />
+    </>
   );
 }

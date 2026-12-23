@@ -107,6 +107,8 @@ const (
 	PasswordForgotten Kind = "password_forgotten" // asked for at the sign-in
 	// Failed tells the owner of a message to Slack that it could not be sent.
 	Failed Kind = "delivery_failed"
+	// Alert is to anybody, about a check of an alert. The user is the owner of the alert.
+	Alert Kind = "alert"
 )
 
 // ofAccounts are the kinds about the account of a user, for SQL.
@@ -316,7 +318,8 @@ func (o *Outbox) claim(ctx context.Context, channel Channel) (d claimed, err err
 				SELECT id FROM plotgres.deliveries
 				WHERE status = 'waiting' AND channel = $1 AND next_attempt_at <= now()
 					AND NOT EXISTS (SELECT FROM plotgres.delivery_pauses WHERE channel = $1 AND until > now())
-				ORDER BY next_attempt_at LIMIT 1 FOR UPDATE SKIP LOCKED)
+				-- Somebody waits for the others, and one alert can have many messages.
+				ORDER BY kind = 'alert', next_attempt_at LIMIT 1 FOR UPDATE SKIP LOCKED)
 			UPDATE plotgres.deliveries d SET attempts = attempts + 1, sending = true, next_attempt_at = now() + $2::interval
 			FROM due WHERE d.id = due.id
 			RETURNING d.id, d.channel, d.user_id, coalesce(d.subject_id::text, ''), d.recipient, d.kind, d.attempts, d.expires_at <= now()`, channel.Name(), claimTime).

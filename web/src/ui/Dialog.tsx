@@ -72,10 +72,10 @@ export function Dialog({ open, onClose, title, wide = false, bare = false, dismi
       onClose={(event) => {
         // Browsers may close it without asking when Escape is pressed twice.
         if (open && event.target === event.currentTarget && !event.currentTarget.open) {
+          // Whoever has unsaved work may ask first, and keeps it open until there is an answer.
+          event.currentTarget.showModal();
           if (dismissible) {
             onClose();
-          } else {
-            event.currentTarget.showModal();
           }
         }
       }}

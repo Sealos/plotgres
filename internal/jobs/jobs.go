@@ -9,7 +9,9 @@ import (
 	"log/slog"
 	"net/http"
 	"runtime/debug"
+	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -73,6 +75,7 @@ type Run struct {
 	claim   int
 	kind    Kind
 	db      *pgxpool.Pool
+	limits  limits
 	claimed time.Time // of this computer, only to measure how long ago it was
 }
 
@@ -87,6 +90,25 @@ func (r *Run) Save(ctx context.Context, f func(pgx.Tx) error) error {
 		}
 		return f(tx)
 	})
+}
+
+// WillRetry reports whether the run gets another attempt if this one fails now, with an error
+// that is not final. A job that records failures asks, within Save, so that it records only
+// one that counts.
+func (r *Run) WillRetry(ctx context.Context, tx pgx.Tx) (bool, error) {
+	var next, now time.Time
+	if err := tx.QueryRow(ctx, "SELECT next_run_at, now() FROM plotgres.schedules WHERE id = $1", r.ScheduleID).Scan(&next, &now); err != nil {
+		return false, fmt.Errorf("find the next attempt: %w", err)
+	}
+	_, retry := r.nextAttempt(next, now)
+	return retry, nil
+}
+
+// nextAttempt returns when another attempt would start, and whether there is one. If the next
+// regular time comes first, it is the next attempt.
+func (r *Run) nextAttempt(next, now time.Time) (time.Time, bool) {
+	again := now.Add(r.limits.delay << (r.Attempt - 1))
+	return again, r.Attempt < r.limits.attempts && again.Before(next)
 }
 
 var (
@@ -153,19 +175,41 @@ type Service struct {
 	checkSession func(pgx.Tx, *http.Request) error
 	kinds        map[string]Kind
 	names        []string
-	limits       limits
+	// halved are the kinds that leave half of the workers to the others, with how many of each
+	// run.
+	halved map[string]*atomic.Int64
+	limits limits
 	// ended wakes the loop, because the schedule of the job can be due again.
 	ended chan struct{}
 }
 
 // New returns a Service for these kinds of jobs. Every instance can run it.
 func New(db *pgxpool.Pool, logger *slog.Logger, checkSession func(pgx.Tx, *http.Request) error, kinds ...Kind) *Service {
-	s := &Service{db: db, logger: logger, checkSession: checkSession, kinds: map[string]Kind{}, limits: defaults, ended: make(chan struct{}, 1)}
+	s := &Service{db: db, logger: logger, checkSession: checkSession, kinds: map[string]Kind{}, halved: map[string]*atomic.Int64{}, limits: defaults, ended: make(chan struct{}, 1)}
 	for _, kind := range kinds {
 		s.kinds[kind.Name()] = kind
 		s.names = append(s.names, kind.Name())
 	}
 	return s
+}
+
+// KeepToHalf lets jobs of a kind have at most half of the workers of an instance, so that many
+// of them cannot hold up the other kinds. It must be called before Work.
+func (s *Service) KeepToHalf(kind string) { s.halved[kind] = new(atomic.Int64) }
+
+// free returns the kinds of which another job may start.
+func (s *Service) free() []string {
+	return slices.DeleteFunc(slices.Clone(s.names), func(name string) bool {
+		running := s.halved[name]
+		return running != nil && running.Load() >= int64(max(1, s.limits.workers/2))
+	})
+}
+
+// count changes how many jobs of a kind run.
+func (s *Service) count(kind string, change int64) {
+	if running := s.halved[kind]; running != nil {
+		running.Add(change)
+	}
 }
 
 // Retention returns how long runs are kept: this many days, and at most this many.
@@ -199,8 +243,11 @@ func (s *Service) Work(ctx context.Context) {
 		// Otherwise nobody would know of a run whose claim is committed just when ctx ends.
 		run, wait, err := s.claim(late)
 		if run != nil {
+			kind := run.kind.Name()
+			s.count(kind, 1)
 			running.Go(func() {
 				s.execute(ctx, late, run)
+				s.count(kind, -1)
 				<-workers
 				select {
 				case s.ended <- struct{}{}:
@@ -238,7 +285,8 @@ func (s *Service) Work(ctx context.Context) {
 }
 
 // waiting selects the schedules that need an instance at due_at. They are not paused, and
-// the owner is active, or there is a run to end because the owner is not. $1 is the kinds that this version knows.
+// the owner is active, or there is a run to end because the owner is not. $1 is the kinds that
+// this version knows and that have a free worker.
 const waiting = `
 	FROM plotgres.schedules s JOIN plotgres.users u ON u.id = s.owner_id
 	WHERE s.kind = ANY ($1) AND s.paused_at IS NULL AND (u.active OR EXISTS (SELECT FROM plotgres.schedule_runs r WHERE r.schedule_id = s.id AND r.ended_at IS NULL))`
@@ -267,8 +315,9 @@ func (s *Service) claim(ctx context.Context) (run *Run, wait time.Duration, err 
 // claimNext returns neither a run nor a time if it only ended a run. The schedule is
 // then due again at its next regular time, which can be now.
 func (s *Service) claimNext(ctx context.Context, tx pgx.Tx) (*Run, time.Duration, error) {
+	kinds := s.free()
 	var (
-		run       = &Run{db: s.db}
+		run       = &Run{db: s.db, limits: s.limits}
 		schedule  Schedule
 		kind      string
 		active    bool
@@ -279,11 +328,11 @@ func (s *Service) claimNext(ctx context.Context, tx pgx.Tx) (*Run, time.Duration
 	err := tx.QueryRow(ctx, `
 		SELECT s.id::text, s.kind, s.next_run_at, now(), u.id::text, u.email, u.name, u.role, u.active, `+scheduleColumns+waiting+`
 			AND s.due_at <= now()
-		ORDER BY s.due_at, s.id LIMIT 1 FOR UPDATE OF s SKIP LOCKED`, s.names).
+		ORDER BY s.due_at, s.id LIMIT 1 FOR UPDATE OF s SKIP LOCKED`, kinds).
 		Scan(append([]any{&run.ScheduleID, &kind, &next, &now, &run.Owner.ID, &run.Owner.Email, &run.Owner.Name, &run.Owner.Role, &active},
 			schedule.fields()...)...)
 	if errors.Is(err, pgx.ErrNoRows) {
-		wait, err := s.untilDue(ctx, tx)
+		wait, err := s.untilDue(ctx, tx, kinds)
 		return nil, wait, err
 	}
 	if err != nil {
@@ -383,10 +432,11 @@ func (s *Service) lease(ctx context.Context, tx pgx.Tx, run *Run, next time.Time
 	return nil
 }
 
-// untilDue returns how long nothing has to be done.
-func (s *Service) untilDue(ctx context.Context, tx pgx.Tx) (time.Duration, error) {
+// untilDue returns how long nothing has to be done for these kinds. The end of a job wakes the
+// loop, so the others are not forgotten.
+func (s *Service) untilDue(ctx context.Context, tx pgx.Tx, kinds []string) (time.Duration, error) {
 	var seconds *float64
-	if err := tx.QueryRow(ctx, "SELECT extract(epoch FROM min(s.due_at) - now())::float8"+waiting, s.names).Scan(&seconds); err != nil {
+	if err := tx.QueryRow(ctx, "SELECT extract(epoch FROM min(s.due_at) - now())::float8"+waiting, kinds).Scan(&seconds); err != nil {
 		return 0, fmt.Errorf("find the next schedule: %w", err)
 	}
 	if seconds == nil || *seconds > s.limits.poll.Seconds() {
@@ -533,8 +583,7 @@ func (s *Service) finish(ctx context.Context, run *Run, failure error, interrupt
 		}
 		text, due := message(failure), next
 		status = "failed"
-		// If the next regular time comes first, it is the next attempt.
-		if again := now.Add(s.limits.delay << (run.Attempt - 1)); run.Attempt < s.limits.attempts && !final(failure) && again.Before(next) {
+		if again, retry := run.nextAttempt(next, now); retry && !final(failure) {
 			status, due = "waiting", again
 		} else if !next.After(now) {
 			// The job takes longer than its interval. It fails with pauses all the same.

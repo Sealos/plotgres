@@ -3,7 +3,7 @@ import { MemoryRouter } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { AppShell } from "./AppShell";
-import type { Role } from "./navigation";
+import { letterOf, navigationFor, type Role } from "./navigation";
 
 afterEach(() => {
   delete document.documentElement.dataset.theme;
@@ -27,9 +27,9 @@ function show(role: Role) {
 }
 
 it.each<[Role, string[]]>([
-  ["viewer", ["Dashboards", "Questions"]],
-  ["editor", ["Dashboards", "Questions", "Connections"]],
-  ["administrator", ["Dashboards", "Questions", "Connections", "Users", "Activity", "Settings"]],
+  ["viewer", ["Dashboards", "Questions", "Alerts"]],
+  ["editor", ["Dashboards", "Questions", "Alerts", "Connections"]],
+  ["administrator", ["Dashboards", "Questions", "Alerts", "Connections", "Users", "Activity", "Settings"]],
 ])("shows a %s what the role can use", (role, labels) => {
   expect(show(role).map((link) => link.textContent)).toEqual(labels);
 });
@@ -43,7 +43,12 @@ it("offers to create only if there is something to create", () => {
 });
 
 it("marks the current section", () => {
-  expect(show("viewer").map((link) => link.getAttribute("aria-current"))).toEqual([null, "page"]);
+  expect(show("viewer").map((link) => link.getAttribute("aria-current"))).toEqual([null, "page", null]);
+});
+
+it("gives each page a key of its own", () => {
+  const letters = navigationFor("administrator").map(letterOf);
+  expect(new Set(letters).size).toBe(letters.length);
 });
 
 it("switches the theme and remembers it", () => {

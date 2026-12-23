@@ -54,7 +54,7 @@ describe("a scheduled question", () => {
     const problem = "The query failed with the error 42P01.";
     open("/questions/q1", {
       "GET /api/questions/q1": () => Response.json(withoutSql),
-      "GET /api/questions/q1/schedule": () => Response.json({ ...scheduled, paused: { at, reason: "An administrator paused it." } }),
+      "GET /api/questions/q1/schedule": () => Response.json({ ...scheduled, paused: { at, by: "administrator", reason: "An administrator paused it." } }),
       "POST /api/questions/q1/run": () => rows("1", { at, old: true, problem }),
     }, "viewer");
     expect(await within(await strip()).findByText("Old")).toBeDefined();
@@ -193,7 +193,7 @@ it("shows administrators the schedules and runs, and lets them pause and give on
     fireEvent.click(screen.getByRole("button", { name: "More for the schedule of Orders" }));
     fireEvent.click(screen.getByRole("menuitem", { name, hidden: true }));
   };
-  routes["GET /api/schedules"] = () => Response.json({ schedules: [{ ...state, paused: { at, reason: "An administrator paused it." } }] });
+  routes["GET /api/schedules"] = () => Response.json({ schedules: [{ ...state, paused: { at, by: "administrator", reason: "An administrator paused it." } }] });
   choose("Pause");
   expect(await screen.findByText("An administrator paused it.")).toBeDefined();
   expect(sent("POST /api/schedules/s1/pause")).toHaveLength(1);
