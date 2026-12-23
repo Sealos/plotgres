@@ -1,5 +1,7 @@
 import type { Catalog } from "../sql/catalog";
 import { MaterializedViewWarning } from "../schema/MaterializedView";
+import { PublicLookup, PublicMark } from "../schema/PublicMark";
+import type { PublicTables } from "../schema/publicTables";
 import { Button, Checkbox, Icon, IconButton, Select } from "../ui";
 import styles from "./BuilderPanel.module.css";
 import { type JoinSuggestion, noticesAt } from "./choices";
@@ -22,7 +24,7 @@ import { guessWords, matchWords } from "./words";
 const suggestionKey = (index: number) => `suggestion ${String(index)}`;
 
 /** The table that is asked, and those that belong to it. */
-export function TablesSection({ catalog }: { catalog: Catalog | undefined }) {
+export function TablesSection({ catalog, publicTables }: { catalog: Catalog | undefined; publicTables: PublicTables | undefined }) {
   const { connectionId, isAnswered, definition, onChange, tables, joinSuggestions: suggestions, problems, multiplyingJoins, setOpen } = useBuilding();
   const { source, joins } = definition;
   const isOnLeft = ({ join, foreign_key: name }: JoinSuggestion) =>
@@ -34,6 +36,7 @@ export function TablesSection({ catalog }: { catalog: Catalog | undefined }) {
       key: suggestionKey(index),
       label: suggestion.join.table,
       icon: "link" as const,
+      publicStatus: publicTables?.statusOf(suggestion.join.schema, suggestion.join.table),
       ...(suggestion.join.schema === source.schema ? {} : { detail: suggestion.join.schema }),
       description: isGuess
         ? guessWords(suggestion.join, suggestion.multiplies_rows === true)
@@ -43,7 +46,7 @@ export function TablesSection({ catalog }: { catalog: Catalog | undefined }) {
       groups.push({ label, options });
     }
   }
-  groups.push(...tableGroups(catalog).map((group) => ({ ...group, label: `Any table in ${group.label}` })));
+  groups.push(...tableGroups(catalog, publicTables).map((group) => ({ ...group, label: `Any table in ${group.label}` })));
 
   const add = (key: string) => {
     const part = `joins[${String(joins.length)}]`;
@@ -80,13 +83,14 @@ export function TablesSection({ catalog }: { catalog: Catalog | undefined }) {
   const wrong = noticesAt(problems, "source");
   return (
     <Section section="joins" title="Table" add="Add a table" groups={groups} empty="There is no other table." onAdd={add}>
+      {[source, ...joins].some(({ schema, table }) => publicTables?.statusOf(schema, table) === "unknown") && <PublicLookup />}
       <ul className={styles.items}>
         <li className={styles.item}>
           <div className={styles.line}>
-            <span className={styles.text}><Icon name="table" size={14} /><strong>{source.table}</strong>{source.alias !== source.table && <small>{source.alias}</small>}</span>
+            <span className={styles.text}><Icon name="table" size={14} /><strong>{source.table}</strong><PublicMark status={publicTables?.statusOf(source.schema, source.table) ?? "no"} />{source.alias !== source.table && <small>{source.alias}</small>}</span>
             <Picker
               label="Search tables"
-              groups={tableGroups(catalog)}
+              groups={tableGroups(catalog, publicTables)}
               empty="The connection cannot read any table."
               onChoose={(key) => {
                 const found = tableOf(catalog, key);
@@ -104,14 +108,20 @@ export function TablesSection({ catalog }: { catalog: Catalog | undefined }) {
           {wrong.map(({ message }) => <p key={message} className={styles.problem}><Icon name="error" size={14} />{message}</p>)}
         </li>
         {joins.map((join, index) => (
-          <JoinItem key={join.alias} join={join} index={index} multiplies={multiplyingJoins?.includes(index)} catalog={catalog} />
+          <JoinItem key={join.alias} join={join} index={index} multiplies={multiplyingJoins?.includes(index)} catalog={catalog} publicTables={publicTables} />
         ))}
       </ul>
     </Section>
   );
 }
 
-function JoinItem({ join, index, multiplies, catalog }: { join: Join; index: number; multiplies: boolean | undefined; catalog: Catalog | undefined }) {
+function JoinItem({ join, index, multiplies, catalog, publicTables }: {
+  join: Join;
+  index: number;
+  multiplies: boolean | undefined;
+  catalog: Catalog | undefined;
+  publicTables: PublicTables | undefined;
+}) {
   const { definition, onChange, tables } = useBuilding();
   const { alias, table, type, left_alias, left_columns, right_columns } = join;
   const change = (changes: Partial<Join>) => { onChange(changeJoin(definition, index, changes)); };
@@ -124,7 +134,7 @@ function JoinItem({ join, index, multiplies, catalog }: { join: Join; index: num
       section="joins"
       part={`joins[${String(index)}]`}
       name={alias}
-      text={<><Icon name="link" size={14} />{alias}{alias !== table && <small>{table}</small>}</>}
+      text={<><Icon name="link" size={14} />{alias}{alias !== table && <small>{table}</small>}<PublicMark status={publicTables?.statusOf(join.schema, table) ?? "no"} /></>}
       waitsFor={isWaiting ? "Choose the columns that connect the two tables." : undefined}
       note={
         isWaiting || right === undefined || multiplies === undefined ? undefined : multiplies
@@ -136,7 +146,7 @@ function JoinItem({ join, index, multiplies, catalog }: { join: Join; index: num
       {right === undefined && (
         <Picker
           label="Search tables"
-          groups={tableGroups(catalog)}
+          groups={tableGroups(catalog, publicTables)}
           empty="The connection cannot read any table."
           onChoose={(key) => {
             const found = tableOf(catalog, key);

@@ -1,0 +1,94 @@
+.public,
+.maybe {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 13px;
+}
+
+.public {
+  color: var(--color-warning);
+}
+
+.maybe {
+  color: var(--color-text-muted);
+  font-size: var(--text-small);
+  font-weight: 600;
+}
+
+.filter {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-height: var(--control-height);
+  margin: 0 var(--space-2) var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--text-label);
+  text-align: left;
+  cursor: pointer;
+}
+
+.filter:hover,
+.filter[aria-pressed="true"] {
+  background: var(--color-frame-hover);
+}
+
+.filter svg {
+  color: var(--color-warning);
+}
+
+.action {
+  flex: none;
+  margin-left: auto;
+  color: var(--color-link);
+}
+
+.notice {
+  flex: none;
+  padding: 0 var(--space-3) var(--space-2) var(--space-4);
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+  overflow-wrap: anywhere;
+}
+
+.notice summary {
+  min-height: 1.5rem;
+  line-height: 1.5rem;
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+/* Most answers are faster, and then nothing moves. */
+.late {
+  animation: appear 0s 800ms both;
+}
+
+@keyframes appear {
+  from {
+    display: none;
+  }
+
+  to {
+    display: block;
+  }
+}
+
+.details {
+  margin-top: var(--space-1);
+}
+
+.details strong {
+  color: var(--color-text);
+}
+
+.places {
+  margin: 0;
+  padding-left: var(--space-4);
+}

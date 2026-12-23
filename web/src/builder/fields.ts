@@ -1,4 +1,5 @@
 import { type CatalogColumn, type CatalogTable, estimate, type Catalog, kindNames } from "../sql/catalog";
+import type { PublicTables } from "../schema/publicTables";
 import type { Definition, Field, Tables } from "./definition";
 import { emptyField, usesOf } from "./definition";
 import type { PickerGroup } from "./Picker";
@@ -16,15 +17,15 @@ export function fieldOf(key: string): Field {
 }
 
 /** Every table that can be asked, by its schema. */
-export function tableGroups(catalog: Catalog | undefined, except: ReadonlySet<string> = new Set()): readonly PickerGroup[] {
+export function tableGroups(catalog: Catalog | undefined, publicTables?: PublicTables): readonly PickerGroup[] {
   return (catalog?.schemas ?? [])
     .map(({ name: schema, tables }) => ({
       label: schema,
       options: tables
-        .filter(({ name }) => !except.has(tableKey(schema, name)))
         .map(({ name, kind, comment, estimated_rows: rows }) => ({
           key: tableKey(schema, name),
           label: name,
+          publicStatus: publicTables?.statusOf(schema, name),
           icon: kind === "view" ? ("eye" as const) : kind === "materialized_view" ? ("materialized-view" as const) : ("table" as const),
           detail: [kind === "table" ? "" : kindNames[kind], rows === undefined ? "" : estimate(rows)].filter((text) => text !== "").join(", "),
           ...(comment === undefined ? {} : { description: comment }),
