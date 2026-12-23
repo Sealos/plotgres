@@ -31,6 +31,7 @@ const items: readonly (NavigationItem & { roles: readonly Role[] })[] = [
   { label: "Dashboards", path: "/dashboards", icon: "dashboards", roles: ["administrator", "editor", "viewer"] },
   { label: "Questions", path: "/questions", icon: "questions", roles: ["administrator", "editor", "viewer"] },
   { label: "Alerts", path: "/alerts", icon: "bell", letter: "L", roles: ["administrator", "editor", "viewer"] },
+  { label: "Reports", path: "/reports", icon: "mail", roles: ["administrator", "editor", "viewer"] },
   // Editors browse the schema of the connections they may explore.
   { label: "Connections", path: "/connections", icon: "connections", roles: ["administrator", "editor"] },
   { label: "Users", path: "/users", icon: "users", roles: ["administrator"] },

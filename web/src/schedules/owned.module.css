@@ -1,0 +1,38 @@
+/* For lists and forms of what somebody owns and runs on a schedule. */
+.detail {
+  /* Above the link of the whole line, so that it can be copied. */
+  position: relative;
+  z-index: 1;
+  display: block;
+  color: var(--color-text-muted);
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+.choices {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.choices legend {
+  padding: 0;
+  font-weight: 600;
+}
+
+.try {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+/* What the columns say that phones have no room for. */
+@media (width >= 48rem) {
+  .phoneOnly {
+    display: none;
+  }
+}

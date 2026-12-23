@@ -1,5 +1,5 @@
 import { describeTime } from "../schedules/words";
-import { describeRecipient } from "../settings/deliveries";
+import { describeMessage } from "../settings/deliveries";
 import type { Alert, Check, CheckWithMessages, Condition, ConditionKind, Outcome, Repetition } from "./types";
 
 export const conditionNames: Record<ConditionKind, string> = {
@@ -74,15 +74,10 @@ export function describeState({ condition, state_since: since, last_check: last,
   ].filter((part) => part !== "").map((part) => part.replace(/\.$/, "")).join(". ");
 }
 
-const messageStates: Record<CheckWithMessages["messages"][number]["status"], string> = { waiting: "waiting", sent: "sent", failed: "not sent", cancelled: "cancelled" };
-
 /** What became of the messages about a check, one text for each. */
 export function describeMessages({ notified, dropped, messages }: CheckWithMessages): readonly string[] {
   const made = messages.length === 0
     ? [notified ? "Messages were made" : "Nobody was told"]
-    : messages.map(({ status, error, ...to }) => `${describeRecipient(to)}: ${messageStates[status]}${error === undefined ? "" : `. ${error}`}`);
+    : messages.map(describeMessage);
   return dropped === 0 ? made : [...made, describeDropped(dropped)];
 }
-
-/** The addresses in a text, separated by lines, commas, semicolons or spaces. */
-export const addressesIn = (text: string) => [...new Set(text.split(/[\s,;]+/).filter((address) => address !== ""))];

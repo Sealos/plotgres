@@ -8,6 +8,7 @@ import { usePageNavigate } from "../app/late";
 import { LinkButton } from "../app/LinkButton";
 import { ResourceView } from "../app/ResourceView";
 import { NotFoundPage } from "../pages/NotFoundPage";
+import { ReportsDialog } from "../reports/ReportsDialog";
 import { dropDraft, readDraft } from "../session/drafts";
 import { describeAge, withinSentence } from "../schedules/words";
 import { useSession } from "../session/session";
@@ -110,6 +111,7 @@ function OpenDashboard({
   const wide = useWide();
   const { runs, start, stop, cancel, running, finishedAt } = useCardRuns();
   const [deleting, setDeleting] = useState(false);
+  const [reporting, setReporting] = useState(false);
   const refresh = useRef<HTMLButtonElement>(null);
   const canEdit = user.role !== "viewer";
   const path = `/dashboards/${dashboard.id}`;
@@ -226,18 +228,15 @@ function OpenDashboard({
             ) : (
               <IconButton ref={refresh} icon="refresh" label="Refresh" pending={resource.loading} onClick={resource.reload} />
             )}
-            {canEdit && (
-              <>
-                {wide && <LinkButton to={`${path}/edit${search}`} keys="E">Edit</LinkButton>}
-                <Menu
-                  label="Dashboard"
-                  trigger={(props) => <IconButton {...props} icon="more" label="More for this dashboard" />}
-                >
-                  {!wide && <MenuItem onSelect={() => { void navigate(`${path}/edit${search}`); }}>Edit</MenuItem>}
-                  <MenuItem danger onSelect={() => { setDeleting(true); }}>Delete</MenuItem>
-                </Menu>
-              </>
-            )}
+            {canEdit && wide && <LinkButton to={`${path}/edit${search}`} keys="E">Edit</LinkButton>}
+            <Menu
+              label="Dashboard"
+              trigger={(props) => <IconButton {...props} icon="more" label="More for this dashboard" />}
+            >
+              {canEdit && !wide && <MenuItem onSelect={() => { void navigate(`${path}/edit${search}`); }}>Edit</MenuItem>}
+              <MenuItem onSelect={() => { setReporting(true); }}>Reports</MenuItem>
+              {canEdit && <MenuItem danger onSelect={() => { setDeleting(true); }}>Delete</MenuItem>}
+            </Menu>
           </>
         }
       />
@@ -262,6 +261,7 @@ function OpenDashboard({
           <DashboardView cards={dashboard.cards} runs={runs} onRunNow={(key) => { start(jobs.filter((job) => job.key === key).map(asFresh)); }} />
         </div>
       )}
+      {reporting && <ReportsDialog dashboardId={dashboard.id} values={values} onClose={() => { setReporting(false); }} />}
       <DeleteDialog
         kind="dashboard"
         item={deleting ? { path: `/api/dashboards/${dashboard.id}`, name: dashboard.name } : undefined}
@@ -276,7 +276,7 @@ function OpenDashboard({
           }
         }}
       >
-        <p>Its questions stay. The arrangement and its texts are lost, which cannot be undone.</p>
+        <p>Its questions stay. The arrangement, its texts and its reports are lost, which cannot be undone.</p>
       </DeleteDialog>
     </>
   );

@@ -28,7 +28,7 @@ const RunBadge = ({ status }: { status: RunStatus }) => <Badge tone={tones[statu
 
 /** The name of what a schedule is about, with a link if there is a page for it. */
 const Subject = ({ item: { title, subject } }: { item: Pick<ScheduleState, "title" | "subject"> }) =>
-  subject?.kind === "question" ? <Link to={`/questions/${subject.id}`}>{title}</Link> : subject?.kind === "alert" ? <Link to="/alerts">{title}</Link> : title === "" ? "Unknown" : title;
+  subject?.kind === "question" ? <Link to={`/questions/${subject.id}`}>{title}</Link> : subject?.kind === "alert" ? <Link to="/alerts">{title}</Link> : subject?.kind === "report" ? <Link to="/reports">{title}</Link> : title === "" ? "Unknown" : title;
 
 /** What runs regularly and as whom, and what happened. */
 export function Schedules() {

@@ -62,6 +62,10 @@ export const routes: RouteObject[] = [
             path: "alerts",
             lazy: async () => ({ Component: (await import("./alerts/AlertsPage")).AlertsPage }),
           },
+          {
+            path: "reports",
+            lazy: async () => ({ Component: (await import("./reports/ReportsPage")).ReportsPage }),
+          },
           { path: "connections", element: <ConnectionsPage /> },
           {
             path: "connections/new",

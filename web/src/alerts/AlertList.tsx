@@ -1,14 +1,13 @@
 import { useState } from "react";
 import { Link } from "react-router";
 
-import { OwnerForm } from "../activity/Schedules";
-import { describeError } from "../api/failures";
-import { DeleteDialog } from "../app/DeleteDialog";
 import { type Page, PagedView } from "../app/PagedView";
+import styles from "../schedules/owned.module.css";
+import { nextColumn, ownerColumn } from "../schedules/ownedColumns";
+import { useOwnedActions } from "../schedules/useOwnedActions";
 import { describeSchedule, describeTime } from "../schedules/words";
 import { useSession } from "../session/session";
-import { Badge, Button, cx, Dialog, EmptyState, IconButton, type ListColumn, ListTable, Menu, MenuItem, useToast } from "../ui";
-import styles from "./alerts.module.css";
+import { Button, cx, Dialog, EmptyState, type ListColumn, ListTable, MenuItem } from "../ui";
 import { StateBadge } from "./StateBadge";
 import type { Alert, CheckWithMessages } from "./types";
 import { describeCondition, describeMessages, describeState } from "./words";
@@ -25,48 +24,25 @@ interface AlertListProps {
 
 /** Alerts with their states and what can be done with each. */
 export function AlertList({ alerts, isWhole = false, onEdit, onChanged }: AlertListProps) {
-  const { api, user } = useSession();
-  const toast = useToast();
-  const [asked, setAsked] = useState<ReadonlySet<string>>(new Set());
-  const [dialog, setDialog] = useState<{ kind: "history" | "delete" | "owner"; alert: Alert }>();
-  const close = () => { setDialog(undefined); };
+  const { user } = useSession();
+  const [history, setHistory] = useState<Alert>();
   const isAdministrator = user.role === "administrator";
+  const { change, menu, dialogs, pathOf } = useOwnedActions<Alert>({
+    kind: "alert", again: "is checked again.", lost: <p>Its history is deleted too, and nobody is told any more. This cannot be undone.</p>, onChanged,
+  });
 
-  const change = async ({ id, name }: Alert, path: string, done: string, body?: object) => {
-    setAsked((ids) => new Set(ids).add(id));
-    try {
-      await api.request(path, { method: "POST", ...(body === undefined ? {} : { body }) });
-      toast("success", `${name} ${done}`);
-    } catch (error) {
-      toast("error", `${name} was not changed. ${describeError(error)}`);
-    }
-    setAsked((ids) => new Set([...ids].filter((each) => each !== id)));
-    onChanged();
-  };
-
-  const menu = (alert: Alert) => {
-    const isOwner = alert.owner.id === user.id;
-    const path = `/api/alerts/${alert.id}`;
-    const pausePath = isAdministrator ? `/api/schedules/${alert.id}` : path;
-    // What an administrator paused, only an administrator starts again.
-    const mayStart = isAdministrator || alert.paused?.by !== "administrator";
-    const mayTakeOver = isAdministrator && !isOwner && alert.paused?.by === "owner";
+  const own = (alert: Alert) => (isOwner: boolean) => {
+    const mute = `${pathOf(alert)}/mute`;
     return (
-      <Menu label={`Actions for ${alert.name}`} trigger={(props) => <IconButton {...props} icon="more" label={`Actions for ${alert.name}`} pending={asked.has(alert.id)} />}>
+      <>
         {isOwner && alert.question !== null && <MenuItem onSelect={() => { onEdit(alert); }}>Edit</MenuItem>}
-        <MenuItem onSelect={() => { setDialog({ kind: "history", alert }); }}>History</MenuItem>
+        <MenuItem onSelect={() => { setHistory(alert); }}>History</MenuItem>
         {isOwner && (alert.muted_until === null
           ? mutes.map(({ hours, label }) => (
-            <MenuItem key={hours} onSelect={() => { void change(alert, `${path}/mute`, "is muted.", { until: new Date(Date.now() + hours * 3_600_000).toISOString() }); }}>{label}</MenuItem>
+            <MenuItem key={hours} onSelect={() => { void change(alert, mute, "is muted.", { until: new Date(Date.now() + hours * 3_600_000).toISOString() }); }}>{label}</MenuItem>
           ))
-          : <MenuItem onSelect={() => { void change(alert, `${path}/mute`, "sends messages again.", { until: null }); }}>Unmute</MenuItem>)}
-        {alert.paused === null
-          ? <MenuItem onSelect={() => { void change(alert, `${isOwner ? path : pausePath}/pause`, "is paused."); }}>Pause</MenuItem>
-          : mayStart && <MenuItem onSelect={() => { void change(alert, `${pausePath}/resume`, "is checked again."); }}>Start again</MenuItem>}
-        {mayTakeOver && <MenuItem onSelect={() => { void change(alert, `${pausePath}/pause`, "stays paused until an administrator starts it again."); }}>Keep the owner from starting it</MenuItem>}
-        {isAdministrator && <MenuItem onSelect={() => { setDialog({ kind: "owner", alert }); }}>Give to someone else</MenuItem>}
-        <MenuItem danger onSelect={() => { setDialog({ kind: "delete", alert }); }}>Delete</MenuItem>
-      </Menu>
+          : <MenuItem onSelect={() => { void change(alert, mute, "sends messages again.", { until: null }); }}>Unmute</MenuItem>)}
+      </>
     );
   };
 
@@ -91,39 +67,18 @@ export function AlertList({ alerts, isWhole = false, onEdit, onChanged }: AlertL
         {alert.paused !== null && <span className={cx(styles.detail, styles.phoneOnly)}>{`Paused. ${alert.paused.reason}`}</span>}
       </>
     ) },
-    ...(isWhole && isAdministrator ? [{
-      header: "Owner",
-      cell: ({ owner }: Alert) => <>{owner.name}{!owner.active && <> <Badge tone="warning">Deactivated</Badge></>}</>,
-      wideOnly: true,
-    }] : []),
-    {
-      header: "Next check",
-      cell: ({ paused, owner, next_run_at: next }) =>
-        paused !== null ? <><Badge tone="warning">Paused</Badge><span className={styles.detail}>{paused.reason}</span></> : owner.active ? describeTime(next) : "Stands still",
-      wideOnly: true,
-    },
-    { header: "Actions", headerHidden: true, cell: menu },
+    ...(isWhole && isAdministrator ? [ownerColumn<Alert>()] : []),
+    nextColumn("Next check"),
+    { header: "Actions", headerHidden: true, cell: (alert) => menu(alert, own(alert)) },
   ];
 
   return (
     <>
       <ListTable label="Alerts" items={alerts} keyOf={({ id }) => id} columns={columns} />
-      <Dialog open={dialog?.kind === "history"} wide title={`History of ${dialog?.alert.name ?? ""}`} onClose={close}>
-        {dialog !== undefined && <History alert={dialog.alert} />}
+      <Dialog open={history !== undefined} wide title={`History of ${history?.name ?? ""}`} onClose={() => { setHistory(undefined); }}>
+        {history !== undefined && <History alert={history} />}
       </Dialog>
-      <Dialog open={dialog?.kind === "owner"} title="Give to someone else" onClose={close}>
-        {dialog !== undefined && (
-          <OwnerForm schedule={{ id: dialog.alert.id, title: dialog.alert.name, owner: dialog.alert.owner }} onClose={close} onDone={() => { close(); onChanged(); }} />
-        )}
-      </Dialog>
-      <DeleteDialog
-        kind="alert"
-        item={dialog?.kind === "delete" ? { path: `/api/alerts/${dialog.alert.id}`, name: dialog.alert.name } : undefined}
-        onClose={close}
-        onDeleted={onChanged}
-      >
-        <p>Its history is deleted too, and nobody is told any more. This cannot be undone.</p>
-      </DeleteDialog>
+      {dialogs}
     </>
   );
 }

@@ -1,0 +1,88 @@
+import { useState } from "react";
+
+import type { Dashboard } from "../api/types";
+import { useResource } from "../api/useResource";
+import { ResourceView } from "../app/ResourceView";
+import { useUnsavedChanges } from "../app/useUnsavedChanges";
+import type { SlackChannels } from "../recipients/recipients";
+import type { ParameterInput } from "../sql/parameters";
+import { Button, Dialog, LoadingState } from "../ui";
+import { ReportForm } from "./ReportForm";
+import { ReportList } from "./ReportList";
+import type { DashboardReports } from "./types";
+
+interface ReportsDialogProps {
+  dashboardId: string;
+  /** Opens the form of this report, and closes with it. Without one, the dialog lists those of the dashboard. */
+  reportId?: string;
+  /** The values of the filters on the screen, for a new one. */
+  values?: ParameterInput;
+  onClose: () => void;
+  onSaved?: () => void;
+}
+
+const none: ParameterInput = {};
+
+/** The reports of a dashboard, and the form for one. Render it only while it is open. */
+export function ReportsDialog({ onClose, ...props }: ReportsDialogProps) {
+  const [changed, setChanged] = useState(false);
+  const { ask, dialog } = useUnsavedChanges(changed);
+  return (
+    <Dialog open wide title={props.reportId === undefined ? "Reports" : "Edit report"} onClose={() => { ask(onClose); }}>
+      <Content {...props} onClose={onClose} onChanged={setChanged} ask={ask} />
+      {dialog}
+    </Dialog>
+  );
+}
+
+interface ContentProps extends ReportsDialogProps {
+  onChanged: (changed: boolean) => void;
+  /** Does something that gives up what was entered, once the person agrees. */
+  ask: (action: () => void) => void;
+}
+
+function Content({ dashboardId, reportId, values = none, onClose, onSaved, onChanged, ask }: ContentProps) {
+  const reports = useResource<DashboardReports>(`/api/dashboards/${dashboardId}/reports`);
+  const dashboard = useResource<Dashboard>(`/api/dashboards/${dashboardId}`);
+  const slack = useResource<SlackChannels>("/api/slack/channels");
+  /** The identifier of the one in the form. */
+  const [editing, setEditing] = useState<string | undefined>(reportId);
+  const leave = () => {
+    if (reportId === undefined) {
+      setEditing(undefined);
+    } else {
+      onClose();
+    }
+  };
+  return (
+    <ResourceView resource={reports} loading="Loading the reports" failed="The reports could not be loaded">
+      {(data) => editing !== undefined ? (
+        <ResourceView resource={dashboard} loading="Loading the dashboard" failed="The dashboard could not be loaded">
+          {(shown) => slack.loading ? <LoadingState>Loading the channels</LoadingState> : (
+            <ReportForm
+              dashboard={shown}
+              report={data.reports.find(({ id }) => id === editing)}
+              settings={data}
+              slack={slack.data ?? { channels: [], default: null }}
+              values={values}
+              onChanged={onChanged}
+              onCancel={() => { ask(leave); }}
+              onSaved={() => {
+                reports.reload();
+                onSaved?.();
+                leave();
+              }}
+            />
+          )}
+        </ResourceView>
+      ) : (
+        <>
+          {data.reports.length === 0
+            ? <p>A report sends this dashboard to people regularly, by email or to Slack.</p>
+            : <ReportList reports={data.reports} onEdit={({ id }) => { setEditing(id); }} onChanged={reports.reload} />}
+          {data.refusal === null ? <div><Button icon="plus" onClick={() => { setEditing("new"); }}>New report</Button></div> : <p>{data.refusal}</p>}
+        </>
+      )}
+    </ResourceView>
+  );
+}
