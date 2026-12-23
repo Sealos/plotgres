@@ -1,0 +1,244 @@
+import { useState } from "react";
+import { Link } from "react-router";
+
+import { describeError, toFormErrors } from "../api/failures";
+import type { Card, Dashboard } from "../api/types";
+import { useResource } from "../api/useResource";
+import { ResourceView } from "../app/ResourceView";
+import { TimeAgo } from "../app/TimeAgo";
+import { nameOf } from "../dashboards/CardFrame";
+import { useSession } from "../session/session";
+import { Button, ConfirmDialog, Form, type FormErrors, FormFields, Icon, Select, textOf, useToast } from "../ui";
+import { CopyField } from "./CopyField";
+import styles from "./sharing.module.css";
+import { ShownTables, type ShownTablesAnswer } from "./ShownTables";
+import { type DashboardEmbedding, dashboardEmbedPath, dashboardTablesPath, type Embed } from "./types";
+
+type Use = "signed" | "open" | "hidden";
+
+const uses: { value: Use; label: string }[] = [
+  { value: "hidden", label: "Keep its default, and do not show it" },
+  { value: "signed", label: "Signed by the other site for each visitor" },
+  { value: "open", label: "Visitors can change it" },
+];
+
+const guide = "https://github.com/Sealos/plotgres/blob/master/docs/embedding.md";
+
+/** A dashboard inside of another site, where each visitor sees only what that site signed for them. */
+export function EmbedSection({ dashboard, onChanged }: { dashboard: Dashboard; onChanged: () => void }) {
+  const embedding = useResource<DashboardEmbedding>(dashboardEmbedPath(dashboard.id));
+  const [editing, setEditing] = useState(false);
+  return (
+    <ResourceView resource={embedding} loading="Loading how other sites show it" failed="How other sites show it could not be loaded">
+      {(data) => {
+        const changed = (next?: DashboardEmbedding) => {
+          setEditing(false);
+          if (next === undefined) {
+            embedding.reload();
+          } else {
+            embedding.replace(next);
+          }
+          onChanged();
+        };
+        return (
+          <>
+            <p>
+              Another site shows this dashboard to people who are signed in there, and signs which rows each of them may see. They need no account here.{" "}
+              <a href={guide} target="_blank" rel="noreferrer">How to build it</a>
+            </p>
+            <Obstacle data={data} />
+            {data.embed !== null && !editing && <Present dashboard={dashboard} data={data} embed={data.embed} onEdit={() => { setEditing(true); }} onChanged={changed} />}
+            {data.enabled && !data.private && data.filters.length > 0 && (data.embed === null || editing) && (
+              <Choices dashboard={dashboard} data={data} onSaved={changed} {...(editing ? { onCancel: () => { setEditing(false); } } : {})} />
+            )}
+          </>
+        );
+      }}
+    </ResourceView>
+  );
+}
+
+/** Why it does not work for now, whatever somebody chooses here. */
+function Obstacle({ data: { enabled, private: isPrivate, filters, embed, embed_origins: sites } }: { data: DashboardEmbedding }) {
+  const { user } = useSession();
+  const isAdministrator = user.role === "administrator";
+  const settings = <Link to="/settings">settings</Link>;
+  if (!enabled) {
+    return <p>This is turned off. {isAdministrator ? <>You can allow it in the {settings}.</> : "An administrator can allow it in the settings."}</p>;
+  }
+  if (isPrivate) {
+    return <p>This dashboard is in a personal folder, so no other site can show it. Move it to a folder of the team first.</p>;
+  }
+  if (filters.length === 0 && embed === null) {
+    return <p>This dashboard has no filters. Add one for what decides whose rows somebody sees, such as the customer, and let it act on every card.</p>;
+  }
+  if (sites.length === 0) {
+    return <p>No site may show it in a frame yet. {isAdministrator ? <>List the site in the {settings}.</> : "An administrator can list the site in the settings."}</p>;
+  }
+  return null;
+}
+
+const list = new Intl.ListFormat("en", { type: "conjunction" });
+
+function Present({ dashboard, data, embed, onEdit, onChanged }: { dashboard: Dashboard; data: DashboardEmbedding; embed: Embed; onEdit: () => void; onChanged: () => void }) {
+  const { api, user } = useSession();
+  const toast = useToast();
+  const [asked, setAsked] = useState(false);
+  const [pending, setPending] = useState(false);
+  const titleOf = (id: string | null) => data.filters.find((filter) => filter.id === id)?.title;
+  const signed = embed.filters.filter((filter) => filter.signed);
+  const lost = signed.filter(({ filter_id: id }) => id === null);
+  const open = embed.filters.flatMap((filter) => (filter.signed ? [] : (titleOf(filter.filter_id) ?? [])));
+
+  async function remove() {
+    setPending(true);
+    try {
+      await api.request(dashboardEmbedPath(dashboard.id), { method: "DELETE" });
+      toast("success", "No other site shows it any more.");
+      onChanged();
+    } catch (error) {
+      toast("error", `It still can be shown. ${describeError(error)}`);
+    }
+    setPending(false);
+    setAsked(false);
+  }
+
+  return (
+    <>
+      {!embed.works && data.enabled && !data.private && (
+        <p className={styles.problem}>
+          <Icon name="warning" size={14} />
+          <span>
+            <strong>Visitors see nothing now.</strong>{" "}
+            {lost.length > 0
+              ? `The filter ${list.format(lost.map(({ name }) => name ?? ""))} was deleted, and it decided whose rows somebody sees. Choose the filters again.`
+              : `It runs with the access of ${embed.saved_by.name}, who is not active or no editor any more. Save it again to let it run with yours.`}
+          </span>
+        </p>
+      )}
+      <LeftOut cards={dashboard.cards} left={embed.left_out} titleOf={titleOf} />
+      <dl className={styles.facts}>
+        <div>
+          <dt>Signed by the other site</dt>
+          <dd>{signed.map(({ name, filter_id: id }) => <span key={name} className={styles.detail}><code>{name}</code>{id === null ? ", deleted" : titleOf(id) === name ? "" : `, which is ${titleOf(id) ?? "a filter that you cannot see"}`}</span>)}</dd>
+        </div>
+        <div><dt>Visitors can change</dt><dd>{open.length === 0 ? "Nothing" : list.format(open)}</dd></div>
+        <div>
+          <dt>Runs with the access of</dt>
+          <dd>{embed.saved_by.id === user.id ? "You" : embed.saved_by.name}, who saved it <TimeAgo time={embed.saved_at} />. It stops if they lose it.</dd>
+        </div>
+      </dl>
+      <CopyField
+        name="embed"
+        label="Identifier for the token"
+        value={embed.id}
+        hint="The other site puts it into each token as embed. It opens nothing by itself."
+        copy="Copy identifier"
+        copied="The identifier was copied."
+      />
+      <div className={styles.actions}>
+        {data.enabled && !data.private && <Button onClick={onEdit}>Change</Button>}
+        <Button onClick={() => { setAsked(true); }}>Stop showing it</Button>
+      </div>
+      <ConfirmDialog
+        open={asked}
+        title="Stop showing it in other sites?"
+        confirmLabel="Stop showing it"
+        danger
+        pending={pending}
+        onCancel={() => { setAsked(false); }}
+        onConfirm={() => { void remove(); }}
+      >
+        Every page that shows this dashboard with a token stops within a second. If you allow it again, it has another identifier, which the other site has to use.
+      </ConfirmDialog>
+    </>
+  );
+}
+
+function LeftOut({ cards, left, titleOf }: { cards: readonly Card[]; left: Embed["left_out"]; titleOf: (id: string) => string | undefined }) {
+  if (left.length === 0) {
+    return null;
+  }
+  return (
+    <div className={styles.problem}>
+      <Icon name="warning" size={14} />
+      <div>
+        <p><strong>Visitors do not get {left.length === 1 ? "this card" : "these cards"}:</strong></p>
+        <ul aria-label="Cards that visitors do not get">
+          {left.map(({ card_id: id, filters }) => {
+            const card = cards.find((other) => other.id === id);
+            return (
+              <li key={id}>
+                {card === undefined ? "A card" : nameOf(card)}, because {filters.length === 0
+                  ? "its question is gone, or may not be shown to people without an account"
+                  : `${list.format(filters.map((filter) => titleOf(filter) ?? "a signed filter"))} does not always act on it. It would show the rows of everybody`}.
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+function Choices({ dashboard, data: { filters, embed }, onSaved, onCancel }: {
+  dashboard: Dashboard;
+  data: DashboardEmbedding;
+  onSaved: (saved: DashboardEmbedding) => void;
+  onCancel?: () => void;
+}) {
+  const { api } = useSession();
+  const toast = useToast();
+  const tables = useResource<ShownTablesAnswer>(dashboardTablesPath(dashboard.id));
+  const [pending, setPending] = useState(false);
+  const [errors, setErrors] = useState<FormErrors>();
+  const presentUse = (id: string): Use => {
+    const chosen = embed?.filters.find((filter) => filter.filter_id === id);
+    return chosen === undefined ? "hidden" : chosen.signed ? "signed" : "open";
+  };
+
+  async function save(values: FormData) {
+    const chosen = (use: Use) => filters.map(({ id }) => id).filter((id) => textOf(values, `use-${id}`) === use);
+    setPending(true);
+    try {
+      const saved = await api.request<DashboardEmbedding>(dashboardEmbedPath(dashboard.id), { method: "PUT", body: { signed: chosen("signed"), open: chosen("open") } });
+      toast("success", "Saved. Other sites can show it with a token.");
+      onSaved(saved);
+    } catch (error) {
+      setErrors(toFormErrors(error));
+      setPending(false);
+    }
+  }
+
+  return (
+    <Form pending={pending} errors={errors} onSubmit={(values) => { void save(values); }}>
+      <p>
+        <strong>A signed filter has to act on every card.</strong> Plotgres does not show a card without it. It cannot check what the SQL of a question does
+        with the value, so try it with two customers before you give it to somebody.
+      </p>
+      <FormFields saving={pending}>
+        <div className={styles.choices}>
+          {filters.map(({ id, title }) => <Select key={id} name={`use-${id}`} label={`Filter ${title}`} defaultValue={presentUse(id)} options={uses} />)}
+        </div>
+      </FormFields>
+      <p>
+        It runs with your access and stops when you lose it. Of a table, visitors can read all columns. A list of values is shown only if it depends on every signed filter,
+        because it would have the names of others.
+      </p>
+      <ShownTables
+        resource={tables}
+        withLists
+        cardName={(id) => {
+          const card = dashboard.cards.find((other) => other.id === id);
+          return card && nameOf(card);
+        }}
+      >
+        Its cards use these tables. Visitors see of them what the cards show for the signed values:
+      </ShownTables>
+      <div className={styles.actions}>
+        <Button type="submit" variant="primary" pending={pending}>{embed === null ? "Allow other sites to show it" : "Save"}</Button>
+        {onCancel !== undefined && <Button onClick={onCancel}>Cancel</Button>}
+      </div>
+    </Form>
+  );
+}

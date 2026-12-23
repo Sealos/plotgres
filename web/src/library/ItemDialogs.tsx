@@ -125,6 +125,7 @@ interface TransferPreview {
   reports: readonly Named[];
   alerts: readonly Named[];
   public_links: number;
+  embeds?: number;
 }
 
 const nothing: TransferPreview = { moved: [], copied: [], reports: [], alerts: [], public_links: 0 };
@@ -170,11 +171,12 @@ function GoesAlong({ preview, error, retry }: ReturnType<typeof useTransferPrevi
   if (preview === undefined) {
     return <LoadingState>Looking for what goes along</LoadingState>;
   }
-  const { moved, copied, reports, alerts, public_links: links } = preview;
+  const { moved, copied, reports, alerts, public_links: links, embeds = 0 } = preview;
   const staying = [
     ...(reports.length > 0 ? [`reports (${namesOf(reports)})`] : []),
     ...(alerts.length > 0 ? [`alerts (${namesOf(alerts)})`] : []),
     ...(links > 0 ? [links === 1 ? "1 public link" : `${String(links)} public links`] : []),
+    ...(embeds > 0 ? ["what other sites show"] : []),
   ];
   return (
     <>

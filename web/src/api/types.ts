@@ -529,6 +529,8 @@ export interface HistoryEntry {
   scheduled?: boolean;
   /** Whether a visitor ran it through a public link of the person. */
   public?: boolean;
+  /** Whether that visitor came from another site, with a signed token and no public link. */
+  embedded?: boolean;
   /** Whether it read the values of a list to choose from. */
   for_list?: boolean;
 }
@@ -565,4 +567,6 @@ export interface DashboardUsage {
   reports: readonly Named[];
   /** How many public links show it. Viewers are not told. */
   public_links: number;
+  /** Whether other sites can show it with signed tokens. Viewers are not told. */
+  embedded?: boolean;
 }

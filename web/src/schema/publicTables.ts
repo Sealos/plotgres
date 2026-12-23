@@ -16,6 +16,8 @@ export interface PublicPlace {
   question: Named | null;
   list?: { filter: string | null; from: "column" | "question" };
   links: number;
+  /** It is no public link: another site shows the dashboard, and signs whose rows each visitor sees. */
+  embedded?: boolean;
   /** Nobody can open these links now, and that can change without a new one. */
   paused: boolean;
   doubt: Doubt;
@@ -28,8 +30,8 @@ export interface PublicTablesAnswer {
   places: readonly PublicPlace[];
 }
 
-/** What is known about one table. "maybe" means that some question can read it without a trace, and "unknown" that the answer is on its way. */
-export type PublicStatus = "yes" | "maybe" | "unknown" | "no";
+/** What is known about one table. "embedded" means that no public link reads it, but another site shows some of it. "maybe" means that some question can read it without a trace, and "unknown" that the answer is on its way. */
+export type PublicStatus = "yes" | "embedded" | "maybe" | "unknown" | "no";
 
 /** Which tables of a connection public links read. */
 export interface PublicTables {
@@ -43,6 +45,8 @@ export interface PublicTables {
   placesOf: (schema: string, name: string) => readonly PublicPlace[];
   /** Those that work now and can read more than what is known. */
   doubtful: readonly PublicPlace[];
+  /** Whether other sites show something of the connection. */
+  isEmbedded: boolean;
 }
 
 const keyOf = (schema: string, name: string) => `${schema}\0${name}`;
@@ -61,13 +65,15 @@ export function toPublicTables(answer: PublicTablesAnswer | undefined, error: st
     error,
     retry,
     statusOf: (schema, name) => {
-      if (placesOf(schema, name).some(({ paused }) => !paused)) {
-        return "yes";
+      const working = placesOf(schema, name).filter(({ paused }) => !paused);
+      if (working.length > 0) {
+        return working.every(({ embedded }) => embedded === true) ? "embedded" : "yes";
       }
       return state === "failed" || doubtful.length > 0 ? "maybe" : state === "loading" ? "unknown" : "no";
     },
     placesOf,
     doubtful,
+    isEmbedded: (answer?.places ?? []).some(({ embedded, paused }) => embedded === true && !paused),
   };
 }
 
@@ -77,7 +83,7 @@ const outdatedAfter = 10_000;
 const repeatedAfter = 300;
 
 /** What can make a table public, or end that. */
-const changing = /^\/api\/(?:questions|dashboards|library|share-links|sharing|connections|schedules|users|groups|group-settings)(?:\/|$)/;
+const changing = /^\/api\/(?:questions|dashboards|library|share-links|sharing|embedding|connections|schedules|users|groups|group-settings)(?:\/|$)/;
 /** What only reads, although it is no GET. */
 const reading = /\/(?:run|export|choices|preview|json-keys|refresh|test|check|sql|cancel)$/;
 
@@ -158,7 +164,11 @@ export function explainDoubt(doubt: Doubt, functions: readonly string[] = []): s
   }
 }
 
-export const statusWords: Record<"yes" | "maybe", string> = {
+/** Whether people without an account are known to see something of a table. */
+export const isShown = (status: PublicStatus | undefined) => status === "yes" || status === "embedded";
+
+export const statusWords: Record<"yes" | "embedded" | "maybe", string> = {
   yes: "used by a public link",
+  embedded: "used in a dashboard of another site",
   maybe: "may be used by a public link",
 };

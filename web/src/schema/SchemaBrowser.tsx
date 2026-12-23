@@ -7,7 +7,7 @@ import { Button, cx, EmptyState, ErrorState, Icon, IconButton, type IconName, Lo
 import { MaterializedViewDetails } from "./MaterializedView";
 import { PublicMark } from "./PublicMark";
 import { PublicDetails, PublicSummary } from "./PublicPlaces";
-import type { PublicTables, PublicStatus } from "./publicTables";
+import { isShown, type PublicTables, type PublicStatus } from "./publicTables";
 import styles from "./SchemaBrowser.module.css";
 import { isPrimaryKey, isUnique, levels, referencesOf, type SchemaRow, visibleRows } from "./tree";
 
@@ -56,7 +56,7 @@ export function SchemaBrowser({ connectionId, catalog, loading = false, error, o
   const search = useDeferredValue(query);
   const [isFiltered, setIsFiltered] = useState(false);
   const publicCount = useMemo(
-    () => (publicTables === undefined ? 0 : (catalog?.schemas ?? []).reduce((sum, { name, tables }) => sum + tables.filter((table) => publicTables.statusOf(name, table.name) === "yes").length, 0)),
+    () => (publicTables === undefined ? 0 : (catalog?.schemas ?? []).reduce((sum, { name, tables }) => sum + tables.filter((table) => isShown(publicTables.statusOf(name, table.name))).length, 0)),
     [catalog, publicTables],
   );
   const onlyPublic = isFiltered && publicCount > 0;
@@ -119,7 +119,7 @@ function Tree({ connectionId, catalog, query, onInsert, onPreview, publicTables,
   );
   const statusOf = publicTables?.statusOf;
   const rows = useMemo(
-    () => visibleRows(catalog, query, toggled, onlyPublic && statusOf !== undefined ? (schema, table) => statusOf(schema, table) === "yes" : undefined),
+    () => visibleRows(catalog, query, toggled, onlyPublic && statusOf !== undefined ? (schema, table) => isShown(statusOf(schema, table)) : undefined),
     [catalog, query, toggled, onlyPublic, statusOf],
   );
   /** A schema that is closed says it for its tables. */
@@ -131,7 +131,7 @@ function Tree({ connectionId, catalog, query, onInsert, onPreview, publicTables,
       return statusOf(row.schema, row.name);
     }
     const found = row.expanded ? [] : (catalog.schemas.find(({ name }) => name === row.name)?.tables ?? []).map((table) => statusOf(row.name, table.name));
-    return found.includes("yes") ? "yes" : found.includes("maybe") ? "maybe" : "no";
+    return found.includes("yes") ? "yes" : found.includes("embedded") ? "embedded" : found.includes("maybe") ? "maybe" : "no";
   };
   const found = rows.findIndex(({ key }) => key === activeKey);
   const activeIndex = Math.max(found, 0);
@@ -341,7 +341,7 @@ function Row({ id, row, top, height, active, publicStatus, onPress, onInsert }: 
       {kind === "table" && <Icon name={tableIcons[row.table.kind]} size={14} />}
       <span className={styles.name} title={name}>{name}</span>
       {kind === "table" && <PublicMark status={publicStatus} />}
-      {kind === "schema" && <PublicMark status={publicStatus} text={publicStatus === "yes" ? "has tables used by public links" : "has tables that may be used by public links"} />}
+      {kind === "schema" && <PublicMark status={publicStatus} text={publicStatus === "yes" ? "has tables used by public links" : publicStatus === "embedded" ? "has tables used in dashboards of another site" : "has tables that may be used by public links"} />}
       {kind === "table" && (
         <>
           {row.table.kind !== "table" && <span className="visually-hidden">, {kindNames[row.table.kind]}</span>}

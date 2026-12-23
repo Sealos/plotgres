@@ -56,7 +56,7 @@ export function PublicSummary({ tables, count, filtered, onFilter }: {
       {count > 0 && (
         <button type="button" aria-pressed={filtered} className={styles.filter} onClick={() => { onFilter(!filtered); }}>
           <Icon name="public" size={14} />
-          <span>{`${count.toLocaleString("en")} ${count === 1 ? "table" : "tables"} used by public links`}</span>
+          <span>{`${count.toLocaleString("en")} ${count === 1 ? "table" : "tables"} used by public links${tables.isEmbedded ? " or other sites" : ""}`}</span>
           <span className={styles.action}>{filtered ? "Show all" : "Only these"}</span>
         </button>
       )}
@@ -80,10 +80,17 @@ export function PublicSummary({ tables, count, filtered, onFilter }: {
 /** In the details of a table: where it is public, and the way there. */
 export function PublicDetails({ tables, schema, name }: { tables: PublicTables; schema: string; name: string }) {
   const places = tables.placesOf(schema, name);
-  const [working, paused] = [places.filter((place) => !place.paused), places.filter((place) => place.paused)];
+  const [working, paused] = [places.filter((place) => !place.paused && place.embedded !== true), places.filter((place) => place.paused)];
+  const embedded = places.filter((place) => !place.paused && place.embedded === true);
   const status = tables.statusOf(schema, name);
   return (
     <>
+      {embedded.length > 0 && (
+        <div className={styles.details}>
+          <p><strong>Used in a dashboard of another site.</strong> Its visitors see what these questions show for the values that the site signs for each of them.</p>
+          <Places label="Dashboards of other sites that use this table" places={embedded} />
+        </div>
+      )}
       {working.length > 0 && (
         <div className={styles.details}>
           <p><strong>Used by a public link.</strong> People without an account see what these questions{working.some(({ list }) => list !== undefined) && " and lists"} show, not all of its columns and rows.</p>
@@ -99,7 +106,7 @@ export function PublicDetails({ tables, schema, name }: { tables: PublicTables; 
       )}
       {paused.length > 0 && (
         <div className={styles.details}>
-          <p>Links that nobody can open now would show data of it again:</p>
+          <p>Links and other sites that show nothing now would show data of it again:</p>
           <Places label="Paused links that use this table" places={paused}>{countLinks}</Places>
         </div>
       )}

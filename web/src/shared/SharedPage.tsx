@@ -15,13 +15,18 @@ import type { ParameterDeclaration, ParameterInput } from "../sql/parameters";
 import { readList, toSeveral, writeList } from "../sql/several";
 import { Button, EmptyState, ErrorBoundary, ErrorState, LoadingState } from "../ui";
 import { readAddress, type SharedAddress, writeAddress } from "./address";
-import { isGone, listShared, loadShared, type SharedCard, type SharedDashboard } from "./api";
+import type { Door } from "./door";
+import { isExpired, isGone, listShared, loadShared, type SharedCard, type SharedDashboard } from "./api";
 import { useReportedHeight } from "./height";
 import styles from "./shared.module.css";
+import { useDoor } from "./useDoor";
 import { type CardState, useSharedCards } from "./useSharedCards";
 
-/** The page for people with a public link. `embedded` is whether another site shows it in a frame. */
-export function SharedPage({ embedded }: { embedded: boolean }) {
+/**
+ * The page for people with a public link. `embedded` is whether another site shows it in a frame, and `signed` whether that site
+ * signs what each visitor sees.
+ */
+export function SharedPage({ embedded, signed = false }: { embedded: boolean; signed?: boolean }) {
   const [hash, setHash] = useState(() => window.location.hash);
   useEffect(() => {
     const follow = () => { setHash(window.location.hash); };
@@ -33,23 +38,29 @@ export function SharedPage({ embedded }: { embedded: boolean }) {
     };
   }, []);
   const { token, values } = useMemo(() => readAddress(hash), [hash]);
+  const sites = useRef<readonly string[]>(undefined);
+  const { door, key, current } = useDoor(token, signed, sites);
   const change = useCallback((next: SharedAddress["values"]) => {
-    const address = writeAddress({ token, values: next });
+    const address = writeAddress({ token: current(), values: next });
     // Back leads to the values before. In a frame it would surprise: it belongs to the page around it.
     window.history[embedded ? "replaceState" : "pushState"](null, "", address);
     setHash(address);
-  }, [token, embedded]);
-  return <Shared key={token} token={token} values={values} embedded={embedded} onChange={change} />;
+  }, [current, embedded]);
+  const learnSites = useCallback((known: readonly string[]) => { sites.current = known; }, []);
+  return <Shared key={key} door={door} values={values} embedded={embedded} signed={signed} onChange={change} onSites={learnSites} />;
 }
 
 interface SharedProps {
-  token: string;
+  door: Door;
   values: SharedAddress["values"];
   embedded: boolean;
+  signed: boolean;
   onChange: (values: SharedAddress["values"]) => void;
+  /** The sites that may show the page. */
+  onSites: (sites: readonly string[]) => void;
 }
 
-function Shared({ token, values, embedded, onChange }: SharedProps) {
+function Shared({ door, values, embedded, signed, onChange, onSites }: SharedProps) {
   const [dashboard, setDashboard] = useState<SharedDashboard>();
   const [error, setError] = useState<ApiError>();
   const [round, setRound] = useState(0);
@@ -69,7 +80,8 @@ function Shared({ token, values, embedded, onChange }: SharedProps) {
   }, [reload]);
   useEffect(() => {
     const controller = new AbortController();
-    loadShared(token, controller.signal).then((data) => {
+    loadShared(door, controller.signal).then((data) => {
+      onSites(data.embed_origins);
       setDashboard(data);
       setError(undefined);
       setLoading(false);
@@ -79,12 +91,12 @@ function Shared({ token, values, embedded, onChange }: SharedProps) {
       }
       setError(toApiError(failure));
       setLoading(false);
-      if (isGone(failure)) {
+      if (isGone(failure) || isExpired(failure)) {
         setDashboard(undefined); // Nothing of it may stay on the screen.
       }
     });
     return () => { controller.abort(); };
-  }, [token, round]);
+  }, [door, round, onSites]);
   useRepeat({ seconds: dashboard?.refresh_seconds ?? null, busy: loading, refresh: reload });
   useReportedHeight(content, embedded ? dashboard?.embed_origins : undefined);
   const title = dashboard === undefined ? "Dashboard" : dashboard.name === "" ? (dashboard.cards[0]?.title ?? "") : dashboard.name;
@@ -98,11 +110,13 @@ function Shared({ token, values, embedded, onChange }: SharedProps) {
             <h1>{title}</h1>
             {dashboard.description !== "" && <p>{dashboard.description}</p>}
           </header>
-          <Cards token={token} dashboard={dashboard} values={values} onChange={onChange} onOutdated={reloadOutdated} />
+          <Cards door={door} dashboard={dashboard} values={values} onChange={onChange} onOutdated={reloadOutdated} />
         </main>
       ) : error !== undefined ? (
         <main>
-          {isGone(error) ? <EmptyState title="This link does not work">{error.message}</EmptyState> : (
+          {isExpired(error) ? <EmptyState title="This has been open for too long">Load the page again to see it.</EmptyState>
+            : isGone(error) && signed ? <EmptyState title="This cannot be shown">Something is missing or has ended. If it stays like this, tell the people who run this site.</EmptyState>
+            : isGone(error) ? <EmptyState title="This link does not work">{error.message}</EmptyState> : (
             <ErrorState title="This could not be loaded" action={<Button onClick={reload}>Try again</Button>}>{error.message}</ErrorState>
           )}
         </main>
@@ -113,7 +127,7 @@ function Shared({ token, values, embedded, onChange }: SharedProps) {
 
 const gridStyle = { "--columns": gridColumns, "--row": `${String(rowHeight)}px`, "--gap": `${String(gap)}px` } as CSSProperties;
 
-function Cards({ token, dashboard, values, onChange, onOutdated }: Pick<SharedProps, "token" | "values" | "onChange"> & {
+function Cards({ door, dashboard, values, onChange, onOutdated }: Pick<SharedProps, "door" | "values" | "onChange"> & {
   dashboard: SharedDashboard;
   onOutdated: () => void;
 }) {
@@ -126,8 +140,8 @@ function Cards({ token, dashboard, values, onChange, onOutdated }: Pick<SharedPr
     onChange(Object.fromEntries(Object.entries(next).map(([name, value]) =>
       [name, filters.find((filter) => filter.name === name)?.multiple === true ? readList(value) : [value]])));
   };
-  const loadList = useCallback<LoadList>((name, { values: others, ...search }, signal) => listShared(token, name, { ...search, filters: others }, signal), [token]);
-  const states = useSharedCards({ token, dashboard, values: known, onOutdated });
+  const loadList = useCallback<LoadList>((name, { values: others, ...search }, signal) => listShared(door, name, { ...search, filters: others }, signal), [door]);
+  const states = useSharedCards({ door, dashboard, values: known, onOutdated });
   return (
     <>
       {filters.length > 0 && (

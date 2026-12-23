@@ -36,6 +36,8 @@ export interface DashboardSharing {
   embed_origins: readonly string[];
   /** Whether somebody made a link that works. */
   public: boolean;
+  /** Whether another site can show it now with signed tokens. */
+  embedded?: boolean;
   /** Whether there cannot be one, because the dashboard is in a personal folder. */
   private: boolean;
   /** Those of the person. Administrators get all. */
@@ -58,3 +60,55 @@ export const linksPath = "/api/share-links";
 export const dashboardTablesPath = (dashboardId: string) => `/api/dashboards/${dashboardId}/public-tables`;
 export const linkTablesPath = (linkId: string) => `${linksPath}/${linkId}/tables`;
 export const dashboardLinksPath = (dashboardId: string) => `/api/dashboards/${dashboardId}/share-links`;
+
+/** A key with which another site signs tokens, without its secret. */
+export interface EmbedKey {
+  id: string;
+  name: string;
+  /** null if that person is gone. */
+  created_by: Named | null;
+  created_at: string;
+  last_used_at: string | null;
+  /** False if the server does not have the key with which it was encrypted. */
+  readable: boolean;
+}
+
+export interface CreatedEmbedKey {
+  key: EmbedKey;
+  secret: string;
+}
+
+/** Whether other sites can show dashboards with signed tokens, and all about it. */
+export interface EmbeddingSettings {
+  enabled: boolean;
+  enabled_source: Source;
+  embed_origins: readonly string[];
+  keys: readonly EmbedKey[];
+  embeds: readonly { id: string; dashboard: Named; saved_by: Named; saved_at: string; works: boolean }[];
+}
+
+/** How other sites show one dashboard. */
+export interface Embed {
+  id: string;
+  /** With whose access it runs. */
+  saved_by: Named;
+  saved_at: string;
+  works: boolean;
+  /** Those that are not here keep their default and are not shown. */
+  filters: readonly { filter_id: string | null; signed: boolean; name?: string }[];
+  /** Cards that visitors do not get, with the signed filters that do not act on them. */
+  left_out: readonly { card_id: string; filters: readonly string[] }[];
+}
+
+/** What an editor gets about one dashboard and other sites. */
+export interface DashboardEmbedding {
+  enabled: boolean;
+  embed_origins: readonly string[];
+  private: boolean;
+  filters: readonly { id: string; name: string; title: string }[];
+  embed: Embed | null;
+}
+
+export const embeddingPath = "/api/embedding";
+export const embedKeysPath = `${embeddingPath}/keys`;
+export const dashboardEmbedPath = (dashboardId: string) => `/api/dashboards/${dashboardId}/embed`;

@@ -4,7 +4,8 @@ import { isAborted } from "../api/errors";
 import { toApiError } from "../api/failures";
 import { sameValues } from "../dashboards/values";
 import { toSentValue } from "../sql/several";
-import { isGone, runShared, type SharedAnswer, type SharedCard, type SharedDashboard } from "./api";
+import type { Door } from "./door";
+import { isExpired, isGone, runShared, type SharedAnswer, type SharedCard, type SharedDashboard } from "./api";
 
 /** All visitors of a link share a small number of places, so more would only wait. */
 const parallel = 2;
@@ -22,7 +23,7 @@ const valuesOf = (card: SharedCard, values: Readonly<Record<string, string>>) =>
   Object.fromEntries(card.filters.flatMap((name) => (Object.hasOwn(values, name) ? [[name, values[name] ?? ""]] : [])));
 
 interface Options {
-  token: string;
+  door: Door;
   dashboard: SharedDashboard;
   values: Readonly<Record<string, string>>;
   /** The link stopped working, or the dashboard is another one now. */
@@ -30,7 +31,7 @@ interface Options {
 }
 
 /** Runs the cards of a public link, a few at a time: all when the dashboard arrives, and then those whose filters change. */
-export function useSharedCards({ token, dashboard, values, onOutdated }: Options) {
+export function useSharedCards({ door, dashboard, values, onOutdated }: Options) {
   const [states, setStates] = useState<ReadonlyMap<string, CardState>>(new Map());
   const work = useRef({ queue: [] as (() => Promise<void>)[], active: 0, current: new Map<string, AbortController>() });
   const last = useRef<{ dashboard: SharedDashboard; values: Options["values"] }>(undefined);
@@ -79,7 +80,7 @@ export function useSharedCards({ token, dashboard, values, onOutdated }: Options
         return;
       }
       try {
-        const answer = await runShared(token, card.key, { version: dashboard.version, filters: sent }, signal);
+        const answer = await runShared(door, card.key, { version: dashboard.version, filters: sent }, signal);
         signal.throwIfAborted();
         setStates((before) => new Map(before).set(card.key, { answer, loading: false, values: given }));
       } catch (error) {
@@ -88,12 +89,12 @@ export function useSharedCards({ token, dashboard, values, onOutdated }: Options
         }
         const { code, message } = toApiError(error);
         setStates((before) => new Map(before).set(card.key, { error: message, loading: false, values: given }));
-        if (isGone(error) || code === "dashboard_changed") {
+        if (isGone(error) || isExpired(error) || code === "dashboard_changed") {
           onOutdated();
         }
       }
     });
-  }, [token, dashboard, onOutdated]);
+  }, [door, dashboard, onOutdated]);
 
   useEffect(() => {
     const before = last.current;

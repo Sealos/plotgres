@@ -50,7 +50,7 @@ function sharedPage(): Plugin {
     configureServer({ middlewares }) {
       // As the server does it, see internal/server/shared.go.
       middlewares.use((request, _, next) => {
-        request.url = request.url?.replace(/^\/(?:shared|embed)(?=\?|$)/, "/shared.html");
+        request.url = request.url?.replace(/^\/(?:shared|embed\/signed|embed)(?=\?|$)/, "/shared.html");
         next();
       });
     },

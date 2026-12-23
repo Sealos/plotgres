@@ -389,7 +389,7 @@ it("lets an administrator allow links, list the sites and withdraw any link", as
   });
   const region = await screen.findByRole("region", { name: "Public links" });
   fireEvent.click(within(region).getByLabelText("Allow public links"));
-  fireEvent.input(within(region).getByLabelText(/^Sites that may show them/), { target: { value: "https://a.example, b\nhttps://c.example\n" } });
+  fireEvent.input(within(region).getByLabelText(/^Sites that may show dashboards/), { target: { value: "https://a.example, b\nhttps://c.example\n" } });
   fireEvent.click(within(region).getByRole("button", { name: "Save" }));
   expect(await screen.findByText("Each site must be an address.")).toBeDefined();
   expect(server.sent("PUT /api/sharing")).toEqual([{ enabled: true, embed_origins: ["https://a.example", "b", "https://c.example"] }]);
@@ -435,5 +435,5 @@ it("describes the events of the audit log", () => {
   const event = { id: "1", occurred_at: "", actor: null, connection: null, ip_address: null, changes: [], target: { kind: "dashboard", id: "d1", name: "Sales" } };
   expect(describeEvent({ ...event, action: "share_link_created" })).toBe("Made a public link to Sales");
   expect(describeChange({ field: "public_links", old: "false", new: "true" })).toBe("Public links: from no to yes");
-  expect(describeChange({ field: "embed_origins", old: "", new: "https://a.example" })).toBe("Sites that may show them: from nobody to https://a.example");
+  expect(describeChange({ field: "embed_origins", old: "", new: "https://a.example" })).toBe("Sites that may show dashboards: from nobody to https://a.example");
 });
