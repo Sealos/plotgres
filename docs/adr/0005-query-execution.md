@@ -43,6 +43,7 @@ Plotgres does not parse SQL to decide whether it is allowed. `COPY` is the one e
 - A row is held in memory as a whole. The result therefore ends before a row that is larger than the byte limit or than 4 MiB, and says so.
 - PostgreSQL does not confirm which query a cancel request stopped, and a late one would stop the next query. A session is therefore closed after a cancel request, including when a result reaches its row or byte limit.
 - `DISCARD ALL` keeps the state of `random()`, so each session gets a new random seed before it is used again.
+- `DISCARD ALL` does not close the connections of `postgres_fdw` either. They belong to the role and have no state that a query can change, so the session is used again. See [ADR 25](0025-combined-databases.md).
 - `DISCARD ALL` does not close `dblink` connections or clear the global variables of languages such as PL/Perl. In a database with a known extension of this kind, or with any language besides SQL and PL/pgSQL, a session is closed after each query.
 - `PREPARE TRANSACTION`, which works only if the server enables `max_prepared_transactions`, leaves a prepared transaction behind.
 - Paging through a large table means another query. Export covers full results.

@@ -1,7 +1,7 @@
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { type KeyboardEvent, type ReactNode, useDeferredValue, useId, useMemo, useRef, useState } from "react";
 
-import { type Catalog, estimate, indexCatalog, kindNames, type TableKind } from "../sql/catalog";
+import { type Catalog, estimate, foreignSource, indexCatalog, kindNames, type TableKind } from "../sql/catalog";
 import { quoteName, quoteTable } from "../sql/quoting";
 import { Button, cx, EmptyState, ErrorState, Icon, IconButton, type IconName, LoadingState } from "../ui";
 import styles from "./SchemaBrowser.module.css";
@@ -254,7 +254,7 @@ function Tree({ catalog, query, onInsert }: Pick<SchemaBrowserProps, "onInsert">
         The right and left arrow keys open and close.{onInsert !== undefined && " Enter puts the name into the query."}
       </p>
       {found >= 0 && (
-        <Details row={active}>
+        <Details row={active} servers={catalog.foreign_servers}>
           {onInsert !== undefined && (
             <Button icon="insert" variant="quiet" onClick={() => { onInsert(nameToInsert(active, catalog)); }}>
               Insert
@@ -349,7 +349,7 @@ function Row({ id, row, top, height, active, onPress, onInsert }: RowProps) {
 }
 
 /** What does not fit into the line of the active row. */
-function Details({ row, children }: { row: SchemaRow; children: ReactNode }) {
+function Details({ row, servers, children }: { row: SchemaRow; servers: Catalog["foreign_servers"]; children: ReactNode }) {
   const facts: string[] = [];
   let comment: string | undefined;
   if (row.kind === "table") {
@@ -359,6 +359,7 @@ function Details({ row, children }: { row: SchemaRow; children: ReactNode }) {
       `${kindNames[kind]}, ${String(columns.length)} columns`,
       count === undefined ? "Number of rows unknown until it is analyzed" : `About ${count.toLocaleString("en")} rows, an estimate`,
     );
+    facts.push(...foreignSource(row.table, servers));
     if (hasChildren === true) {
       facts.push("Includes the rows of the tables that inherit from it");
     }

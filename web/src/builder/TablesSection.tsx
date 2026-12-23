@@ -16,7 +16,7 @@ import {
 import { columnOptions, tableGroups, tableKey, tableOf } from "./fields";
 import { Item, Section } from "./Item";
 import { Picker, type PickerGroup } from "./Picker";
-import { matchWords } from "./words";
+import { guessWords, matchWords } from "./words";
 
 const suggestionKey = (index: number) => `suggestion ${String(index)}`;
 
@@ -27,17 +27,18 @@ export function TablesSection({ catalog }: { catalog: Catalog | undefined }) {
   const isOnLeft = ({ join, foreign_key: name }: JoinSuggestion) =>
     tables.table(join.left_alias)?.foreign_keys?.some((key) => key.name === name && String(key.columns) === String(join.left_columns)) === true;
   const groups: PickerGroup[] = [];
-  if (suggestions.length > 0) {
-    groups.push({
-      label: "Belongs together",
-      options: suggestions.map((suggestion, index) => ({
-        key: suggestionKey(index),
-        label: suggestion.join.table,
-        icon: "link",
-        ...(suggestion.join.schema === source.schema ? {} : { detail: suggestion.join.schema }),
-        description: matchWords(suggestion.join, suggestion.multiplies_rows === true, isOnLeft(suggestion)),
-      })),
-    });
+  // A guess has no foreign key. See guessWords.
+  for (const [label, isGuess] of [["Belongs together", false], ["Could belong together", true]] as const) {
+    const options = suggestions.flatMap((suggestion, index) => ((suggestion.foreign_key === "") !== isGuess ? [] : [{
+      key: suggestionKey(index),
+      label: suggestion.join.table,
+      icon: "link" as const,
+      ...(suggestion.join.schema === source.schema ? {} : { detail: suggestion.join.schema }),
+      description: isGuess ? guessWords(suggestion.join) : matchWords(suggestion.join, suggestion.multiplies_rows === true, isOnLeft(suggestion)),
+    }]));
+    if (options.length > 0) {
+      groups.push({ label, options });
+    }
   }
   groups.push(...tableGroups(catalog).map((group) => ({ ...group, label: `Any table in ${group.label}` })));
 
@@ -48,6 +49,9 @@ export function TablesSection({ catalog }: { catalog: Catalog | undefined }) {
       const { alias, schema, table, type, left_alias, left_columns, right_columns } = suggestion.join;
       const found = tableOf(catalog, tableKey(schema, table));
       onChange(addJoin(definition, { alias, schema, table, type, left_alias, left_columns, right_columns }, found?.table));
+      if (suggestion.foreign_key === "") {
+        setOpen(part, true); // To confirm or correct it.
+      }
       return;
     }
     const found = tableOf(catalog, key);

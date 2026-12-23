@@ -135,6 +135,8 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO plotgres_rea
 - Do not use `pg_read_all_data` or a superuser. They can read far more than you want to show. [Plotgres refuses or warns about](#enter-it-in-plotgres) only some of these roles.
 - Do not use the role from `DATABASE_URL`. It owns the data of Plotgres.
 
+If you want to use tables of another database too, see [Combine databases](combine-databases.md). It needs a role of its own on the other server.
+
 ### Hide a table or a column
 
 Privileges add up. The commands above let the role read every table, so granting less afterwards hides nothing. Take the privilege away first, then give back the columns that may be seen:
@@ -246,6 +248,7 @@ An administrator opens **Connections**, then **New connection**, and enters the 
 - **Test connection** signs in and warns if the role is a superuser, can change data, can replicate, can read everything through `pg_read_all_data`, can see the queries of everyone through `pg_monitor` or `pg_read_all_stats`, or can reach the files or programs of the server. It does not find everything that [the query above](#check-what-the-role-can-do) finds.
 - Plotgres refuses a role that could read its own data, such as the hashes of passwords:
   - in the database that holds the tables of Plotgres, every role that can read them, also through a view. This includes `pg_read_all_data`. It is the same for the tables of every other Plotgres in that database. Plotgres recognises them by their content, whatever [the name of the schema](configuration.md#the-schema).
+  - in any database, every role that can read a foreign table that leads to these tables, [as far as Plotgres can know it](combine-databases.md#the-data-of-plotgres).
   - in every database of the same server, a superuser, and a role that can reach the files or programs of the server.
 - **Keep your data in another database than Plotgres.** It can be on the same server. In the database of Plotgres, a function marked `SECURITY DEFINER` can show what the role cannot read itself. Plotgres cannot know what a function does, so the test only warns that there is one.
 - **Default access level** starts at **None**, so that only administrators can use the connection. Give access to each person, or choose a level for everybody.

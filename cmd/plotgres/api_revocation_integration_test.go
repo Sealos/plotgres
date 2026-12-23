@@ -372,6 +372,25 @@ func TestLateBodiesDoNothing(t *testing.T) {
 		}
 	}
 
+	// These read the database of a connection for administrators only.
+	setup := object{"host": "db.example.com", "port": 5432, "database": "x", "tls_mode": "disable", "remote_role": "x", "server": "x", "local_schema": "x",
+		"schemas": []object{{"name": "x"}}}
+	for path, body := range map[string]object{"/sql": setup, "/check": {"server": "x"}} {
+		path = "/api/connections/" + connection + "/foreign-servers" + path
+		a.admin.send("POST", path, body).want(http.StatusOK)
+		for sql, status := range map[string]int{
+			"UPDATE plotgres.users SET active = false WHERE id = $1":  http.StatusUnauthorized,
+			"DELETE FROM plotgres.sessions WHERE user_id = $1":        http.StatusUnauthorized,
+			"UPDATE plotgres.users SET role = 'editor' WHERE id = $1": http.StatusForbidden,
+		} {
+			person := a.person("Person", server.RoleAdministrator)
+			a.grant(connection, person, access.SQL)
+			if got := person.sendLate("POST", path, body, func() { a.exec(sql, person.id) }); got.status != status {
+				t.Errorf("%s, %s: status %d, want %d: %s", path, sql, got.status, status, got.body)
+			}
+		}
+	}
+
 	// A higher role in the meantime does no harm.
 	person := a.person("Person", server.RoleEditor)
 	person.sendLate("POST", "/api/dashboards", object{"name": "New", "cards": []object{cardFor(question)}}, func() {

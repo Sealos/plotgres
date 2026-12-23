@@ -27,6 +27,7 @@ export interface Options {
 
 export interface JoinSuggestion {
   join: Join;
+  /** Empty for a guess by names and types. */
   foreign_key: string;
   multiplies_rows?: boolean;
 }
