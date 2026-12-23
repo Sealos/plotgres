@@ -28,6 +28,16 @@ func TestUnknownCommandShowsUsage(t *testing.T) {
 	}
 }
 
+func TestVersionNeedsNoConfiguration(t *testing.T) {
+	var output strings.Builder
+	if err := run(t.Context(), []string{"version"}, func(string) string { return "" }, &output, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if output.String() != "development\n" {
+		t.Errorf("output = %q", output.String())
+	}
+}
+
 func TestHealthcheck(t *testing.T) {
 	status := http.StatusOK
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -1,58 +1,97 @@
-import { type ChildProcessByStdio, type ChildProcessWithoutNullStreams, spawn, spawnSync } from "node:child_process";
+import { type ChildProcessByStdio, type ChildProcessWithoutNullStreams, execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import type { Readable, Writable } from "node:stream";
 import { stripVTControlCharacters } from "node:util";
 
-/** Has Docker with Compose, and nothing that somebody downloaded or created before. */
-const image = "docker:29-dind";
+/** What a new machine is. The command keeps it running, and "prepare" makes the user, as root. */
+export interface Kind {
+  image: string;
+  options: string[];
+  command: string[];
+  prepare: string;
+  /** Prints what helps when something fails. */
+  logs: string;
+}
+
 const user = "ada";
 const patience = 5 * 60_000;
 
+/** Has Docker with Compose, and nothing that somebody downloaded or created before. */
+export const withDocker: Kind = {
+  image: "docker:29-dind",
+  options: [],
+  // Docker gets only its socket: without a command, the image would also listen on TCP and let everybody in.
+  command: ["dockerd", "--host=unix:///var/run/docker.sock"],
+  prepare: `
+    for _ in $(seq 60); do docker info >/dev/null 2>&1 && break; sleep 1; done
+    docker info >/dev/null
+    # What the documents ask for, and what people have. util-linux-misc has "script", which makes a terminal.
+    apk add --quiet --no-progress bash curl openssl util-linux-misc
+    addgroup docker 2>/dev/null || true
+    adduser -D -s /bin/bash -G docker ${user}
+    chgrp docker /var/run/docker.sock`,
+  logs: "for name in $(docker ps --all --format '{{.Names}}'); do echo \"=== $name\"; docker logs --tail 30 $name 2>&1; done",
+};
+
+/** A Debian with systemd and a PostgreSQL of its own, without Docker. */
+export const withSystemd: Kind = {
+  image: "debian:13",
+  options: ["--cgroupns=private", "--tmpfs=/run", "--tmpfs=/run/lock"],
+  command: ["sh", "-c", `
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get -qq update && apt-get -qq install --no-install-recommends systemd dbus sudo curl openssl ca-certificates iproute2 procps postgresql >/dev/null &&
+      exec /lib/systemd/systemd`],
+  prepare: `
+    for _ in $(seq 240); do runuser -u postgres -- pg_isready -q 2>/dev/null && break; sleep 1; done
+    runuser -u postgres -- pg_isready
+    useradd --create-home --shell /bin/bash ${user}
+    echo '${user} ALL=(ALL) NOPASSWD: ALL' >/etc/sudoers.d/${user}`,
+  logs: "journalctl --no-pager --lines 60",
+};
+
 /**
- * Creates the container $1 of the image $2, says whether that worked, and removes it when the input ends. That
+ * Creates the container $1 with the other parts as its options, image and command, says whether that worked, and removes it when the input ends. That
  * happens however this program ends, also with Ctrl-C, with its terminal or while the container is being created.
- * Docker gets only its socket: without a command, the image would also listen on TCP and let everybody in.
  */
 const keeper = `
   trap '' PIPE # Nobody may listen any more.
-  docker run --detach --privileged --name "$1" "$2" dockerd --host=unix:///var/run/docker.sock >/dev/null
+  name=$1
+  shift
+  docker run --detach --privileged --name "$name" "$@" >/dev/null
   echo $? 2>/dev/null
   read -r _
   # Its own Docker has many files. If they are busy at first, the next attempt succeeds.
-  for _ in 1 2 3 4 5; do docker rm --force --volumes "$1" >/dev/null && exit; done
+  for _ in 1 2 3 4 5; do docker rm --force --volumes "$name" >/dev/null && exit; done
   exit 1`;
 
-/** A new computer: a container with a Docker of its own, in which an ordinary user follows the documents. */
+/** A new computer: a container with a system of its own, in which an ordinary user follows the documents. */
 export class Machine {
   private readonly name: string;
   private readonly keeper: ChildProcessByStdio<Writable, Readable, null>;
 
-  private constructor(name: string) {
+  private readonly kind: Kind;
+
+  private constructor(name: string, kind: Kind) {
+    this.kind = kind;
     // No other run has this name, so none loses its machine.
     this.name = `${name}-${randomBytes(4).toString("hex")}`;
     // In a session of its own, where the signals of the terminal do not get.
-    this.keeper = spawn("sh", ["-c", keeper, "sh", this.name, image], { detached: true, stdio: ["pipe", "pipe", "inherit"] });
+    this.keeper = spawn("sh", ["-c", keeper, "sh", this.name, ...kind.options, kind.image, ...kind.command], { detached: true, stdio: ["pipe", "pipe", "inherit"] });
   }
 
-  static async start(name: string): Promise<Machine> {
-    const machine = new Machine(name);
+  static async start(name: string, kind = withDocker): Promise<Machine> {
+    const machine = new Machine(name, kind);
     try {
       const [status] = await once(machine.keeper.stdout, "data") as [Buffer];
       if (status.toString().trim() !== "0") {
         throw new Error(`${machine.name} could not be created`);
       }
+      machine.asRoot(kind.prepare);
+      // Whoever reaches its Docker over the network has all rights on the real computer.
       machine.asRoot(`
-        for _ in $(seq 60); do docker info >/dev/null 2>&1 && break; sleep 1; done
-        docker info >/dev/null
-        # Whoever reaches its Docker over the network has all rights on the real computer.
-        listening=$(netstat -ltn)
-        if echo "$listening" | grep LISTEN; then echo "The new machine listens on the network"; exit 1; fi
-        # What the documents ask for, and what people have. util-linux-misc has "script", which makes a terminal.
-        apk add --quiet --no-progress bash curl openssl util-linux-misc
-        addgroup docker 2>/dev/null || true
-        adduser -D -s /bin/bash -G docker ${user}
-        chgrp docker /var/run/docker.sock`);
+        if command -v netstat >/dev/null; then listening=$(netstat -ltn); else listening=$(ss -ltnH); fi
+        if echo "$listening" | grep LISTEN | grep -vE '(127\\.0\\.0\\.1|\\[?::1\\]?):'; then echo "The new machine listens on the network"; exit 1; fi`);
       return machine;
     } catch (error) {
       await machine.remove();
@@ -81,6 +120,15 @@ export class Machine {
     this.run(folder, `cat > ${file} <<'__END__'\n${content}__END__`);
   }
 
+  /** Copies a folder of this computer to the machine. */
+  copy(from: string, to: string) {
+    execFileSync("docker", ["cp", "--quiet", from, `${this.name}:${to}`]);
+  }
+
+  logs(): string {
+    return this.asRoot(this.kind.logs);
+  }
+
   asRoot(script: string): string {
     return this.shell([], "sh", `set -e\n${script}`);
   }
@@ -92,8 +140,9 @@ export class Machine {
   }
 
   private shell(options: string[], program: string, script: string): string {
+    // With systemd, a new shell would create files that everybody can write, unlike after a sign-in.
     // Not through the standard input, which a command such as "docker compose exec" would read.
-    const { status, stdout, stderr } = spawnSync("docker", ["exec", ...options, this.name, program, "-c", script], { encoding: "utf8", maxBuffer: 64 << 20, timeout: patience });
+    const { status, stdout, stderr } = spawnSync("docker", ["exec", ...options, this.name, program, "-c", `umask 022\n${script}`], { encoding: "utf8", maxBuffer: 64 << 20, timeout: patience });
     if (status !== 0) {
       throw new Error(`This failed with status ${String(status)}:\n${script}\n--- It printed:\n${stdout}${stderr}`);
     }
