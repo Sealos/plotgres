@@ -12,12 +12,12 @@ Plotgres stands between people and your databases. These are the borders that it
 | Another website and the browser of your people | it cannot act in their name |
 | A person and a connection | they do only what their role and [access level](getting-started.md#roles-and-access-levels) allow. It is checked again for every request, and while a query runs |
 | Plotgres and your databases | queries run in read-only transactions with limits, and the role cannot read the data of Plotgres itself |
-| A copy of Plotgres's database and your databases | the passwords in it are encrypted |
+| A copy of Plotgres's database and your databases | the passwords and keys in it are encrypted |
 
 It does not protect against these. Plan for them:
 
 - **Administrators of Plotgres.** They can use every connection, read every query in the history, see what is in the personal folders of others, and connect to every host that [you allow](configuration.md#allowed-hosts).
-- **Whoever controls the server of Plotgres, or has both its database and the key.** They can read the passwords of your databases.
+- **Whoever controls the server of Plotgres, or has both its database and the key.** They can read the passwords and keys of your databases.
 - **People with the level SQL, against each other.** Everyone who writes SQL on a connection uses the same database role. They can see the queries of the others on this connection while they run, with the values in them, in `pg_stat_activity`. They can also stop them with `pg_cancel_backend` and `pg_terminate_backend`. For people who must not see each other's work, make separate connections with separate roles.
 - **People with the level SQL, where you use [row-level security](#tell-the-database-who-runs-a-query).** They can pretend to be someone else.
 - **What the role may do in PostgreSQL.** Plotgres does not judge SQL by its text. If the role may do harm, someone with the level SQL can do it.
@@ -37,7 +37,7 @@ openssl rand -base64 32
 **Make a backup of the key, and keep it apart from the backups of the database.** Someone who has both can read the passwords. Someone who has only one cannot.
 
 - The key also protects what [connects Slack](configuration.md#slack), if an administrator entered that in Plotgres.
-- If you lose the key, you have to enter the password of every connection again, and connect Slack again. Everything else survives.
+- If you lose the key, you have to enter the password, the client key and the SSH key of every connection again, and connect Slack again. Everything else survives.
 - Do not commit the key to a Git repository, also not to a private one.
 - To replace the key, set the new one, and move the old one to `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS`, which you have to [add as a setting](configuration.md#add-or-change-a-setting). A stored password gets the new key when its connection is saved again. Keep the old key until you saved every connection, and the settings for Slack if they were entered in Plotgres. If environment variables set up Slack since then, the earlier settings are still stored: `DELETE FROM plotgres.slack_channels; DELETE FROM plotgres.slack_workspace;` removes them. This command, in the database of Plotgres, shows which connections share a key. When it gives one row, no password needs the old key any more. In both commands, write the name of the schema instead of `plotgres` if you [chose another](configuration.md#the-schema), in double quotes if it has capital letters, spaces or other special characters:
 
@@ -286,7 +286,7 @@ An administrator opens **Connections**, then **New connection**, and enters the 
 - **Keep your data in another database than Plotgres.** It can be on the same server. In the database of Plotgres, a function marked `SECURITY DEFINER` can show what the role cannot read itself. Plotgres cannot know what a function does, so the test only warns that there is one.
 - **Default access level** starts at **None**, so that only administrators can use the connection. Give access to each person, or choose a level for everybody.
 - **Limits** protect the database: the time, the rows and the size of one query, and the number of connections. One person can have about half of these connections at once, and at least one.
-- The password is never shown again. If you change the host, the port, the user or the encryption, you have to enter it again, so that an administrator who does not know it cannot send it to another server.
+- The password is never shown again. If you change the host, the port, the user, the encryption or the SSH tunnel, you have to enter it again, so that an administrator who does not know it cannot send it to another server.
 
 #### Roles that control the server
 
@@ -309,6 +309,32 @@ With the TLS modes `require` and `disable`, someone in the network can pretend t
 - **Use a long random password**, for example from `openssl rand -hex 24`. A weak one can still be guessed from such a proof, and with MD5 much faster than with SCRAM, the default since PostgreSQL 14.
 - If your server or your connection pooler asks for the password in clear text, for example with LDAP, PAM or `auth_type = plain` of PgBouncer, the connection fails with an explanation. Use `verify-full`, or `verify-ca` with the certificate of your own authority.
 - With `verify-ca` and without a certificate of your own, every public authority is trusted, for any host. Then someone else with a valid certificate can pretend to be your server.
+
+#### SSH tunnels
+
+If only another server can reach the database, open **SSH tunnel** and enter that server. Plotgres signs in there with SSH, and reaches the database through it. The host of the database is then as the SSH server knows it: `localhost` is that server itself.
+
+Prepare the SSH server first:
+
+1. Make a key only for Plotgres: `ssh-keygen -t ed25519 -f plotgres_tunnel`.
+2. Make a user without a shell, for example with `useradd --create-home --shell /usr/sbin/nologin plotgres-tunnel`.
+3. Put the public key into the `.ssh/authorized_keys` of that user, with this in front of it. Then the key is good for this database and nothing else:
+
+   ```text
+   restrict,port-forwarding,permitopen="db.internal:5432" ssh-ed25519 AAAA...
+   ```
+
+   The host has to be exactly as in the form.
+
+Then enter the SSH host, the user and the private key in the form. If the key has a passphrase, enter it too: it is used once, and the key is stored without it, encrypted.
+
+**Compare the key of the SSH server.** Plotgres connects only to a server with the public key that is in the form, and never accepts one by itself. **Read the key from the server** fills it in and shows its fingerprint. Whoever answers at that moment can be someone else, so compare it on the server, with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`. If the server gets another key later, every query of the connection fails and says so. Find out why before you enter the new one.
+
+- If you change the SSH host, its port, its user or its key, you have to enter the private key and the password of the database again.
+- The tunnel protects the way to the SSH server. Behind it, the TLS mode decides, and `verify-full` still checks the name of the database.
+- Several queries share one tunnel. It closes with the last session of the database, after at most 5 minutes without a query. If it breaks, the queries in it fail, and the next one opens a new tunnel.
+- Passwords for SSH, agents, certificates of SSH and ways over several SSH servers are not supported.
+- [`PLOTGRES_ALLOWED_HOSTS`](configuration.md#allowed-hosts) has to list both hosts. Plotgres cannot see which address the name of the database has behind the tunnel, so a name counts only if the list has this name, and not because of a network.
 
 #### Client certificates
 

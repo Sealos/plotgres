@@ -34,6 +34,12 @@ const (
 	Unavailable Category = "unavailable"
 	Lost        Category = "connection_lost"
 	Rejected    Category = "rejected"
+	// These are about the SSH server on the way to the database.
+	SSHUnreachable    Category = "ssh_unreachable"
+	SSHHostKey        Category = "ssh_host_key"
+	SSHAuthentication Category = "ssh_authentication"
+	SSHForwarding     Category = "ssh_forwarding" // it does not want to
+	SSHTarget         Category = "ssh_target"     // it cannot
 	// Unchecked means that Plotgres could not find out what the user may do.
 	Unchecked Category = "access_check_failed"
 )
@@ -50,12 +56,18 @@ var messages = map[Category]string{
 	ClientCertificateEarly:   "the client certificate is not valid yet. Check its dates and the clock of the server of Plotgres",
 	ClearText: "the server does not ask for the password with SCRAM or MD5. Plotgres sends a password in clear text " +
 		"only if the TLS mode is verify-full or verify-ca, because otherwise someone could pretend to be the server to get it",
-	NoDatabase:  "the database does not exist, or the user may not connect to it",
-	TooMany:     "the server has no free connections for this user",
-	Unavailable: "the server is starting, stopping or recovering",
-	Lost:        "the connection to the server was lost",
-	Rejected:    "the server did not accept the connection",
-	Unchecked:   "the privileges of the user cannot be checked",
+	NoDatabase:     "the database does not exist, or the user may not connect to it",
+	TooMany:        "the server has no free connections for this user",
+	Unavailable:    "the server is starting, stopping or recovering",
+	Lost:           "the connection to the server was lost",
+	Rejected:       "the server did not accept the connection",
+	SSHUnreachable: "the SSH server cannot be reached, or does not answer like one. Check its host and port",
+	SSHHostKey: "the SSH server has another key than the one that is stored for it, so Plotgres did not connect. Either it was set up again, " +
+		"or someone pretends to be it. An administrator has to find out which",
+	SSHAuthentication: "the SSH server refused the SSH user or the SSH key",
+	SSHForwarding:     "the SSH server does not allow a tunnel to this database. Look for AllowTcpForwarding and PermitOpen in its settings",
+	SSHTarget:         "the SSH server cannot reach the database. The host and the port have to be as that server knows them",
+	Unchecked:         "the privileges of the user cannot be checked",
 }
 
 // Error is a failure to open or keep a connection. Its text is safe to show;
@@ -104,9 +116,18 @@ type refusal struct {
 	// listed, because it is reserved or because there is a list.
 	always           string
 	reserved, listed bool
+	// These two are for names that an SSH server resolves, whose address is not known.
+	numeric, unresolved bool
 }
 
 func (r *refusal) Error() string {
+	switch {
+	case r.numeric:
+		return r.host + " can be read as an IP address. Write that address in its usual form, with four numbers"
+	case r.unresolved:
+		return fmt.Sprintf("%s is behind an SSH server, so its address is not known here, and the name itself is not in the list PLOTGRES_ALLOWED_HOSTS. "+
+			"To allow it, add %s to PLOTGRES_ALLOWED_HOSTS", r.host, r.host)
+	}
 	// The name, because it can lead to more addresses than this one.
 	subject, destination := r.host+" leads to "+r.address.String()+", which is", r.host
 	if _, err := netip.ParseAddr(r.host); err == nil {

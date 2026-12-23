@@ -89,13 +89,14 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/builder` | Turns the definition of a visual question into SQL |
 | `internal/server` | HTTP: routes, access policies, middleware, web app files |
 | `internal/secret` | Encryption of connection passwords and stored results |
-| `internal/pgdial` | Connections to data servers: allowed addresses, TLS and error categories |
+| `internal/pgdial` | Connections to data servers: allowed addresses, SSH tunnels, TLS and error categories |
 | `internal/query` | Runs SQL on data servers: pools, limits, streaming, cancellation and the check of the role |
 | `internal/testdb` | A database for each integration test |
 | `internal/store/storetest` | The same with every migration, for tests that need metadata |
 | `internal/demo`, `web/demo` | The demo in the browser. See [the demo](#the-demo) |
 | `internal/testsmtp` | An SMTP server for tests, which can also misbehave |
 | `internal/testslack` | The same for Slack. No test may reach the real one |
+| `internal/testssh` | The same for SSH tunnels |
 | `e2e` | End-to-end tests and the sample database |
 | `charts/plotgres` | Helm chart |
 | `terraform` | Terraform module that installs the chart, its examples and tests |

@@ -58,6 +58,8 @@ type Target struct {
 	// connects. Both are empty if it does not ask for them.
 	ClientCertificate string
 	ClientKey         config.Secret
+	// Tunnel is how Host is reached, if not directly. Then Host is as the SSH server knows it.
+	Tunnel Tunnel
 }
 
 // Equal reports whether both lead to the same database in the same way.
@@ -67,8 +69,8 @@ func (t Target) Equal(other Target) bool { return t.Fingerprint() == other.Finge
 // which it does not reveal.
 func (t Target) Fingerprint() string {
 	hash := sha256.New()
-	_, _ = fmt.Fprintf(hash, "%q %d %q %q %q %q %q %q %q", t.Host, t.Port, t.Database, t.Username, t.Password.Reveal(),
-		t.TLSMode, t.CACertificate, t.ClientCertificate, t.ClientKey.Reveal())
+	_, _ = fmt.Fprintf(hash, "%q %d %q %q %q %q %q %q %q %q", t.Host, t.Port, t.Database, t.Username, t.Password.Reveal(),
+		t.TLSMode, t.CACertificate, t.ClientCertificate, t.ClientKey.Reveal(), t.Tunnel.fingerprint())
 	return hex.EncodeToString(hash.Sum(nil))
 }
 
@@ -96,6 +98,11 @@ func (t Target) Validate() error {
 		return InvalidError("the user is required")
 	case strings.Contains(t.Database+t.Username+string(t.Password.Reveal()), "\x00"):
 		return InvalidError("the database, user and password cannot contain a null character")
+	}
+	if t.Tunnel.Used() {
+		if err := t.Tunnel.validate(); err != nil {
+			return err
+		}
 	}
 	_, err = t.tlsConfig()
 	return err

@@ -169,7 +169,8 @@ func sourcesOf(ctx context.Context, tx pgx.Tx, ids []string, lists []*filterList
 
 // sameDatabase is the condition that the connection o leads to the same database as the connection asked, as catalog.databaseOf
 // compares them.
-const sameDatabase = "lower(o.host) = lower(asked.host) AND o.port = asked.port AND o.database = asked.database"
+const sameDatabase = "lower(o.host) = lower(asked.host) AND o.port = asked.port AND o.database = asked.database" +
+	" AND (lower(o.ssh_host) = lower(asked.ssh_host) OR lower(o.host) !~ '^(localhost|127[.].*|::1)$')"
 
 // linkedOn returns the questions about the database of a connection to which links lead that did not end. Another connection can
 // lead to the same database, for example with another role.

@@ -229,6 +229,11 @@ export interface ConnectionSettings {
   forbid_value_suggestions?: boolean;
   allow_server_programs?: boolean;
   client_certificate?: string;
+  /** Empty without an SSH tunnel, as the others about it. */
+  ssh_host?: string;
+  ssh_port?: number;
+  ssh_username?: string;
+  ssh_host_key?: string;
 }
 
 export interface ConnectionInput extends ConnectionSettings {
@@ -237,6 +242,9 @@ export interface ConnectionInput extends ConnectionSettings {
   password: string | null;
   /** null keeps the stored one. Without a certificate there is none. */
   client_key: string | null;
+  /** null keeps the stored one. Without an SSH host there is none. */
+  ssh_key: string | null;
+  ssh_key_passphrase: string;
 }
 
 /** For administrators only. */
@@ -246,6 +254,7 @@ export interface ConnectionDetails extends ConnectionSummary, ConnectionSettings
   has_password: boolean;
   /** null without a client certificate. */
   client_certificate_expires_at?: string | null;
+  ssh_host_key_fingerprint?: string;
 }
 
 /** Which of the two the server sent depends on the role it knew, not on the one that this page knows. */

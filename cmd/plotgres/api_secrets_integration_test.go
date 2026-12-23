@@ -15,6 +15,12 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/crypto/ssh"
+
+	"github.com/Sealos/plotgres/internal/config"
+	"github.com/Sealos/plotgres/internal/server"
+	"github.com/Sealos/plotgres/internal/testssh"
 )
 
 // newClientPair returns a certificate that signs itself, and its key.
@@ -93,4 +99,136 @@ func TestClientKeyRules(t *testing.T) {
 		t.Error("the key stayed without its certificate")
 	}
 	a.admin.value(id, "SELECT 1")
+}
+
+func through(bastion *testssh.Server) []any {
+	return []any{"ssh_host", "127.0.0.1", "ssh_port", int(bastion.Port), "ssh_username", "tunnel",
+		"ssh_host_key", testssh.PublicLine(bastion.HostKey.PublicKey()), "ssh_key", string(bastion.UserKey.Reveal())}
+}
+
+func TestQueriesThroughAnSSHTunnel(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	bastion := testssh.New(t)
+	settings := with(a.settings, through(bastion)...)
+	created := a.admin.send("POST", "/api/connections", settings).want(http.StatusCreated)
+	id := created.id()
+	path := "/api/connections/" + id
+	if got := a.admin.value(id, "SELECT 'works'"); got != "works" {
+		t.Error(got)
+	}
+	// A cancelled query stops on the server, for which a request takes the same tunnel.
+	run := a.admin.start(t.Context(), "POST", path+"/run", object{"sql": "SELECT pg_sleep(60)"})
+	a.awaitActive(1)
+	_ = run.Body.Close()
+	a.awaitActive(0)
+	if signedIn, asked := bastion.Seen(); signedIn == 0 || len(asked) < 2 {
+		t.Errorf("%d sign-ins, for %v", signedIn, asked)
+	}
+	bastion.Drop()
+	if got := a.admin.value(id, "SELECT 'again'"); got != "again" {
+		t.Error(got)
+	}
+	a.admin.send("POST", path+"/test", object{}).want(http.StatusOK)
+
+	shown := a.admin.send("GET", path, nil).want(http.StatusOK)
+	if got := shown.decode(); got["ssh_host_key_fingerprint"] != ssh.FingerprintSHA256(bastion.HostKey.PublicKey()) || got["ssh_username"] != "tunnel" {
+		t.Errorf("shown: %v", got)
+	}
+	secretPart := strings.Split(string(bastion.UserKey.Reveal()), "\n")[1]
+	stored := scan[[]byte](t, a.metadata, "SELECT ssh_key_ciphertext FROM plotgres.connections WHERE id = $1", id)
+	if len(stored) == 0 || bytes.Contains(stored, []byte(secretPart)) {
+		t.Error("the key is not stored encrypted")
+	}
+	for name, text := range map[string]string{"creating": created.body, "reading": shown.body, "the log": a.logs.String()} {
+		if strings.Contains(text, secretPart) {
+			t.Errorf("%s shows the key", name)
+		}
+	}
+
+	bastion.Behave(testssh.Behavior{Refuse: ssh.Prohibited})
+	a.admin.send("POST", path+"/test", object{}).wantError(http.StatusUnprocessableEntity, "data_server_ssh_forwarding")
+}
+
+func TestSSHTunnelRules(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	bastion := testssh.New(t)
+	settings := with(a.settings, through(bastion)...)
+	otherKey, otherSigner := testssh.NewKey(t)
+	otherHostKey := testssh.PublicLine(otherSigner.PublicKey())
+	for code, change := range map[string][]any{
+		"ssh_host_key_required": {"ssh_host_key", " "},
+		"invalid_ssh_host_key":  {"ssh_host_key", "ssh-ed25519 AAAA"},
+		"ssh_key_required":      {"ssh_key", nil},
+		"invalid_ssh_key":       {"ssh_key", "x"},
+		"invalid_ssh_username":  {"ssh_username", ""},
+		"invalid_ssh_port":      {"ssh_port", -1},
+		"invalid_connection":    {"ssh_host", "bastion:22"},
+	} {
+		for _, path := range []string{"/api/connections", "/api/connections/test"} {
+			a.admin.send("POST", path, with(settings, change...)).wantError(http.StatusUnprocessableEntity, code)
+		}
+	}
+	a.admin.send("POST", "/api/connections/test", with(settings, "ssh_host_key", otherHostKey)).wantError(http.StatusUnprocessableEntity, "data_server_ssh_host_key")
+	a.admin.send("POST", "/api/connections/test", with(settings, "ssh_key", string(otherKey.Reveal()))).wantError(http.StatusUnprocessableEntity, "data_server_ssh_authentication")
+
+	id := a.admin.send("POST", "/api/connections", settings).want(http.StatusCreated).id()
+	path := "/api/connections/" + id
+	keep := func(changes ...any) object { return with(with(settings, "ssh_key", nil, "password", nil), changes...) }
+	// The tunnel decides where the password goes.
+	for name, change := range map[string][]any{
+		"host": {"ssh_host", "localhost"}, "port": {"ssh_port", 1}, "user": {"ssh_username", "other"}, "host key": {"ssh_host_key", otherHostKey},
+	} {
+		a.admin.send("PUT", path, keep(change...)).wantError(http.StatusUnprocessableEntity, "ssh_key_required")
+		a.admin.send("POST", path+"/test", keep(change...)).wantError(http.StatusUnprocessableEntity, "ssh_key_required")
+		a.admin.send("PUT", path, with(keep(change...), "ssh_key", settings["ssh_key"])).wantError(http.StatusUnprocessableEntity, "password_required")
+		if t.Failed() {
+			t.Fatalf("after changing the %s", name)
+		}
+	}
+	a.admin.send("PUT", path, keep("ssh_host", "")).wantError(http.StatusUnprocessableEntity, "password_required")
+	// The names in front of a key do not make it another one.
+	a.admin.send("PUT", path, keep("name", "Renamed", "ssh_host_key", "bastion "+settings["ssh_host_key"].(string))).want(http.StatusOK)
+	a.admin.send("POST", path+"/test", object{}).want(http.StatusOK)
+	// The key of the tunnel has nothing to do with the user of the database.
+	a.admin.send("PUT", path, keep("username", "other", "password", "x")).want(http.StatusOK)
+	a.admin.send("PUT", path, settings).want(http.StatusOK)
+
+	for column, code := range map[string]string{"ssh_host": "password_unreadable", "ssh_host_key": "password_unreadable"} {
+		if _, err := a.metadata.Exec(t.Context(), "UPDATE plotgres.connections SET "+column+" = 'elsewhere' WHERE id = $1", id); err != nil {
+			t.Fatal(err)
+		}
+		a.admin.send("POST", "/api/connections/"+id+"/run", object{"sql": "SELECT 1"}).wantError(http.StatusConflict, code)
+		a.admin.send("PUT", path, settings).want(http.StatusOK)
+	}
+	a.admin.send("PUT", path, a.settings).want(http.StatusOK)
+	if stored := scan[[]byte](t, a.metadata, "SELECT ssh_key_ciphertext FROM plotgres.connections WHERE id = $1", id); stored != nil {
+		t.Error("the key stayed without a tunnel")
+	}
+	a.admin.value(id, "SELECT 1")
+}
+
+func TestReadingTheHostKeyOfAnSSHServer(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t, func(c *config.Config) { c.AllowedHosts = []string{"127.0.0.1"} })
+	bastion := testssh.New(t)
+	where := object{"host": "127.0.0.1", "port": int(bastion.Port)}
+	got := a.admin.send("POST", "/api/connections/ssh-host-key", where).want(http.StatusOK).decode()
+	if got["host_key"] != testssh.PublicLine(bastion.HostKey.PublicKey()) || got["fingerprint"] != ssh.FingerprintSHA256(bastion.HostKey.PublicKey()) {
+		t.Errorf("got %v", got)
+	}
+	if signedIn, _ := bastion.Seen(); signedIn != 0 {
+		t.Error("somebody signed in")
+	}
+	a.admin.send("POST", "/api/connections/ssh-host-key", with(where, "host", "localhost")).wantError(http.StatusUnprocessableEntity, "data_server_not_allowed")
+	a.admin.send("POST", "/api/connections/ssh-host-key", with(where, "port", 1)).wantError(http.StatusUnprocessableEntity, "data_server_ssh_unreachable")
+	a.person("Editor", server.RoleEditor).send("POST", "/api/connections/ssh-host-key", where).want(http.StatusForbidden)
+	last := 0
+	for range 25 {
+		last = a.admin.send("POST", "/api/connections/ssh-host-key", with(where, "port", 1)).status
+	}
+	if last != http.StatusTooManyRequests {
+		t.Errorf("the last of many answered %d", last)
+	}
 }

@@ -142,7 +142,9 @@ func TestFingerprintHasEverything(t *testing.T) {
 		"host": func(o *Target) { o.Host = "x" }, "port": func(o *Target) { o.Port++ }, "database": func(o *Target) { o.Database = "x" },
 		"username": func(o *Target) { o.Username = "x" }, "password": func(o *Target) { o.Password = config.NewSecret([]byte("x")) },
 		"mode": func(o *Target) { o.TLSMode = TLSRequire }, "authority": func(o *Target) { o.CACertificate = "x" },
-		"certificate": func(o *Target) { o.ClientCertificate = "x" }, "client key": func(o *Target) { o.ClientKey = config.NewSecret([]byte("x")) },
+		"certificate": func(o *Target) { o.ClientCertificate = "x" }, "tunnel": func(o *Target) { o.Tunnel.Host = "x" }, "host key": func(o *Target) { o.Tunnel.HostKey = "x" },
+		"SSH user": func(o *Target) { o.Tunnel.Username = "x" }, "SSH key": func(o *Target) { o.Tunnel.Key = config.NewSecret([]byte("x")) },
+		"client key": func(o *Target) { o.ClientKey = config.NewSecret([]byte("x")) },
 	} {
 		other := base
 		change(&other)

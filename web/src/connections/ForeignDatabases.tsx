@@ -198,7 +198,7 @@ function Setup({ connection, other, onChecked }: { connection: ConnectionDetails
       <Form onSubmit={(values) => { void write(values); }} validate={validate} errors={errors} pending={pending}>
         <div className={styles.form} onInput={forget}>
           <div className={styles.host}>
-            <TextField {...plain} name="host" label="Host" defaultValue={other?.host ?? ""} hint="As the database server of this connection reaches it, which can differ from how Plotgres does." />
+            <TextField {...plain} name="host" label="Host" defaultValue={other === undefined || other.ssh_host ? "" : other.host} hint={`As the database server of this connection reaches it, which can differ from how Plotgres does.${other?.ssh_host ? ` Plotgres goes through the SSH server ${other.ssh_host}, where it is ${other.host}. The database server does not use that tunnel.` : ""}`} />
             <TextField {...plain} name="port" label="Port" inputMode="numeric" defaultValue={String(other?.port ?? 5432)} />
           </div>
           <TextField {...plain} name="database" label="Database" defaultValue={other?.database ?? ""} />

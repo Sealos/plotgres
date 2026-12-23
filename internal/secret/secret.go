@@ -41,6 +41,8 @@ type Binding struct {
 	CACertificate string
 	// ClientCertificate is the one that a client key belongs to.
 	ClientCertificate string
+	// Through is the SSH tunnel on the way, or empty.
+	Through string
 }
 
 // Encrypted is a password as it is stored.
@@ -163,6 +165,9 @@ func (b Binding) encode() []byte {
 	fields := []string{b.ConnectionID, b.Host, b.Username, b.TLSMode, b.CACertificate}
 	if b.ClientCertificate != "" {
 		fields = append(fields, "client certificate", b.ClientCertificate)
+	}
+	if b.Through != "" {
+		fields = append(fields, "through", b.Through)
 	}
 	for _, field := range fields {
 		encoded = binary.BigEndian.AppendUint64(encoded, uint64(len(field)))

@@ -329,6 +329,7 @@ func isUnreachable(code string) bool {
 	return found && slices.Contains([]pgdial.Category{
 		pgdial.NameResolution, pgdial.Unreachable, pgdial.TimedOut, pgdial.TLS, pgdial.Authentication, pgdial.NoDatabase,
 		pgdial.ClientCertificateRefused, pgdial.ClientCertificateExpired, pgdial.ClientCertificateEarly,
+		pgdial.SSHUnreachable, pgdial.SSHHostKey, pgdial.SSHAuthentication, pgdial.SSHForwarding, pgdial.SSHTarget,
 		pgdial.TooMany, pgdial.Unavailable, pgdial.Lost, pgdial.Rejected,
 	}, pgdial.Category(category))
 }

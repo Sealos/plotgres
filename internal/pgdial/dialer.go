@@ -29,6 +29,7 @@ type Dialer struct {
 	networks []netip.Prefix
 	lookup   func(ctx context.Context, host string) ([]netip.Addr, error)
 	dial     func(ctx context.Context, network, address string) (net.Conn, error)
+	tunnels  *tunnels
 }
 
 // NewDialer restricts destinations to exact host names and to networks. Without
@@ -36,6 +37,7 @@ type Dialer struct {
 // in 0.0.0.0/8, which have to be listed.
 func NewDialer(names []string, networks []netip.Prefix) *Dialer {
 	d := &Dialer{
+		tunnels:  newTunnels(),
 		networks: networks,
 		lookup: func(ctx context.Context, host string) ([]netip.Addr, error) {
 			return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
@@ -190,6 +192,11 @@ func (d *Dialer) Config(target Target) (*pgconn.Config, error) {
 			return nil, err
 		}
 		return d.dial(ctx, network, address)
+	}
+	if target.Tunnel.Used() {
+		// The SSH server resolves the name.
+		parsed.LookupFunc = func(_ context.Context, host string) ([]string, error) { return []string{host}, nil }
+		parsed.DialFunc = func(ctx context.Context, _, _ string) (net.Conn, error) { return d.dialThrough(ctx, target) }
 	}
 	parsed.AfterNetConnect = handshake
 	parsed.OnPgError = func(_ *pgconn.PgConn, err *pgconn.PgError) bool { return !Fatal(err) }

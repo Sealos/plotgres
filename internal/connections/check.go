@@ -43,6 +43,9 @@ type probe struct {
 
 // place is what a test can learn something about.
 func (c settings) place() string {
+	if c.SSHHost != "" {
+		return net.JoinHostPort(strings.ToLower(c.SSHHost), strconv.Itoa(c.SSHPort)) + " " + net.JoinHostPort(strings.ToLower(c.Host), strconv.Itoa(c.Port))
+	}
 	return net.JoinHostPort(strings.ToLower(c.Host), strconv.Itoa(c.Port))
 }
 
@@ -132,7 +135,10 @@ type warningBody struct {
 func (s *Service) test(w http.ResponseWriter, r *http.Request, c record, in *input) {
 	ctx := r.Context()
 	var found secrets
-	err := in.reusable(c)
+	err := in.normalizeTunnel()
+	if err == nil {
+		err = in.reusable(c)
+	}
 	if err == nil {
 		found, err = s.secretsFor(c, *in)
 	}

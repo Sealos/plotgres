@@ -264,6 +264,11 @@ func NewManager(options Options) (*Manager, error) {
 	return m, nil
 }
 
+// SSHHostKey is pgdial.Dialer.HostKey, under the policy for connections.
+func (m *Manager) SSHHostKey(ctx context.Context, host string, port uint16) (key, fingerprint string, err error) {
+	return m.options.Dialer.HostKey(ctx, host, port)
+}
+
 func setDefault[T int | time.Duration](value *T, fallback T) {
 	if *value <= 0 {
 		*value = fallback

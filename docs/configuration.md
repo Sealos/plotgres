@@ -245,6 +245,8 @@ Two kinds of addresses are special:
 - `0.0.0.0`, link-local and multicast addresses, and those where cloud providers keep credentials, are always refused.
 - Other addresses that start with `0.` have to be listed. OrbStack gives such an address to `host.docker.internal`, which leads to your own computer. See [a database on the same machine](#a-database-on-the-same-machine). A network counts only if it is within `0.0.0.0/8`, so `0.0.0.0/0` is not enough.
 
+With an [SSH tunnel](security.md#ssh-tunnels), both hosts have to be in the list. Plotgres does not learn which address the database has behind the tunnel, so the list needs its name, or the address itself if you enter one. A name that can be read as an address, such as `2852039166`, is refused there.
+
 If an address is refused, the message tells administrators why and what helps.
 
 ## Email

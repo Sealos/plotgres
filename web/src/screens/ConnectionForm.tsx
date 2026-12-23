@@ -22,7 +22,10 @@ import {
   describeWarning,
   needsClientKey,
   needsPasswordAgain,
+  needsSshKey,
+  withoutTunnel,
 } from "./connection";
+import { type ReadHostKey, TunnelFields } from "./TunnelFields";
 import styles from "./ConnectionForm.module.css";
 
 const tlsModes: readonly { value: TlsMode; label: string }[] = [
@@ -54,6 +57,7 @@ const usesCertificate = (mode: TlsMode) => mode === "verify-full" || mode === "v
 // Browsers limit the height of a page, and with it the rows a table can scroll to.
 const numbers = {
   port: { label: "Port", min: 1, max: 65_535 },
+  sshPort: { label: "SSH port", min: 1, max: 65_535 },
   maxConnections: { label: "Open connections", min: 1, max: 100 },
   statementTimeoutSeconds: { label: "Time for one query, in seconds", min: 1, max: 86_400 },
   rowLimit: { label: "Rows in one result", min: 1, max: 500_000 },
@@ -75,6 +79,7 @@ function readValues(values: FormData, initial: ConnectionValues, isNew: boolean)
   const asStored = (text: string, stored: string) => (text === withoutLayout(stored) ? stored : text);
   const clientCertificate = tlsMode === "disable" ? "" : asStored(withoutLayout(textOf(values, "clientCertificate")), initial.clientCertificate);
   const clientKey = withoutLayout(textOf(values, "clientKey"));
+  const sshKey = withoutLayout(textOf(values, "sshKey"));
   return {
     name: text("name"),
     host: text("host"),
@@ -88,6 +93,14 @@ function readValues(values: FormData, initial: ConnectionValues, isNew: boolean)
     caCertificate: asStored(certificate, initial.caCertificate),
     clientCertificate,
     clientKey: clientCertificate === "" || clientKey === "" ? null : `${clientKey}\n`,
+    ...(text("sshHost") === "" ? withoutTunnel : {
+      sshHost: text("sshHost"),
+      sshPort: number("sshPort"),
+      sshUsername: text("sshUsername"),
+      sshHostKey: text("sshHostKey"),
+      sshKey: sshKey === "" ? null : `${sshKey}\n`,
+      sshKeyPassphrase: sshKey === "" ? "" : textOf(values, "sshKeyPassphrase"),
+    }),
     defaultAccess: text("defaultAccess") as AccessLevel,
     maxConnections: number("maxConnections"),
     statementTimeoutSeconds: number("statementTimeoutSeconds"),
@@ -132,10 +145,29 @@ function findProblems(form: FormData, initial: ConnectionValues, editing: Connec
       ? "Enter the key that belongs to the certificate."
       : "Enter the key again, because you changed the certificate, or where or how Plotgres connects.";
   }
+  if (values.sshHost !== "") {
+    if (/[/:@\s]/.test(values.sshHost) && !ipv6.test(values.sshHost)) {
+      problems.sshHost = "Enter only the host, without a port or user.";
+    }
+    if (values.sshUsername === "") {
+      problems.sshUsername = "Enter the user at the SSH server.";
+    }
+    if (values.sshHostKey === "") {
+      problems.sshHostKey = "Enter the public key of the SSH server, or read it from the server and compare it.";
+    } else if (values.sshHostKey === textOf(form, "sshHostKeyRead") && !form.has("sshHostKeyCompared")) {
+      problems.sshHostKeyCompared = "Compare the fingerprint first. Otherwise someone could pretend to be the server.";
+    }
+    if (values.sshKey === null && needsSshKey(initial, values)) {
+      problems.sshKey = initial.sshHost === "" ? "Enter the private key with which Plotgres signs in." : "Enter the key again, because you changed where it is used.";
+    }
+  }
   return problems;
 }
 
 interface ConnectionFormProps {
+  /** That of the stored public key of the SSH server. */
+  hostKeyFingerprint?: string | undefined;
+  readHostKey?: ReadHostKey;
   /** Until when the stored client certificate is valid. */
   certificateExpires?: string | null | undefined;
   /** Starting values. Mount the form again to load others. */
@@ -157,6 +189,8 @@ export function ConnectionForm({
   initial,
   editing,
   certificateExpires,
+  hostKeyFingerprint,
+  readHostKey = () => Promise.reject(new Error("There is no server.")),
   onTest,
   onSave,
   onCancel,
@@ -240,6 +274,9 @@ export function ConnectionForm({
               defaultChecked={initial.allowServerPrograms}
               hint="Otherwise Plotgres refuses superusers, and users that can run programs or write files on that server. Everyone who may write SQL here could do the same."
             />
+            <Fold title="SSH tunnel" open={initial.sshHost !== ""}>
+              <TunnelFields initial={initial} fingerprint={hostKeyFingerprint} readHostKey={readHostKey} />
+            </Fold>
           </Section>
 
           <Section title="Encryption" description="How Plotgres and the database protect what they send each other.">

@@ -38,6 +38,18 @@
   color: var(--color-text-muted);
 }
 
+.fold .problem {
+  color: var(--color-danger);
+}
+
+.compare {
+  margin-bottom: var(--space-2);
+}
+
+.fold code {
+  overflow-wrap: anywhere;
+}
+
 .host {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 6rem;

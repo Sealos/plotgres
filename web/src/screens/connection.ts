@@ -14,6 +14,14 @@ export interface ConnectionValues {
   clientCertificate: string;
   /** null keeps what is stored. */
   clientKey: string | null;
+  /** Empty for a database that is reached directly. The others about SSH are then empty too. */
+  sshHost: string;
+  sshPort: number;
+  sshUsername: string;
+  sshHostKey: string;
+  /** null keeps what is stored. */
+  sshKey: string | null;
+  sshKeyPassphrase: string;
   defaultAccess: AccessLevel;
   maxConnections: number;
   statementTimeoutSeconds: number;
@@ -84,10 +92,17 @@ export function describeWarning({ code, role }: ConnectionWarning): string {
  * redirect it. Changing one of them needs the password again.
  */
 export function needsPasswordAgain(before: ConnectionValues, after: ConnectionValues): boolean {
-  return (["host", "port", "username", "tlsMode", "caCertificate"] as const).some(
+  return needsSshKey(before, after) || after.sshHost !== before.sshHost || (["host", "port", "username", "tlsMode", "caCertificate"] as const).some(
     (field) => before[field] !== after[field],
   );
 }
+
+/** The SSH key is bound to the server where it is used. */
+export function needsSshKey(before: ConnectionValues, after: ConnectionValues): boolean {
+  return after.sshHost !== "" && (["sshHost", "sshPort", "sshUsername", "sshHostKey"] as const).some((field) => before[field] !== after[field]);
+}
+
+export const withoutTunnel = { sshHost: "", sshPort: 22, sshUsername: "", sshHostKey: "", sshKey: null, sshKeyPassphrase: "" } as const;
 
 export const newConnection: ConnectionValues = {
   name: "",
@@ -100,6 +115,7 @@ export const newConnection: ConnectionValues = {
   caCertificate: "",
   clientCertificate: "",
   clientKey: null,
+  ...withoutTunnel,
   defaultAccess: "none",
   maxConnections: 5,
   statementTimeoutSeconds: 60,
@@ -132,6 +148,12 @@ export function toConnectionInput(values: ConnectionValues, before: ConnectionVa
     ca_certificate: values.caCertificate,
     client_certificate: values.clientCertificate,
     client_key: values.clientKey,
+    ssh_host: values.sshHost,
+    ssh_port: values.sshPort,
+    ssh_username: values.sshUsername,
+    ssh_host_key: values.sshHostKey,
+    ssh_key: values.sshKey,
+    ssh_key_passphrase: values.sshKeyPassphrase,
     max_connections: values.maxConnections,
     statement_timeout_seconds: values.statementTimeoutSeconds,
     row_limit: values.rowLimit,
@@ -160,6 +182,12 @@ export function toConnectionValues(connection: ConnectionDetails): ConnectionVal
     caCertificate: connection.ca_certificate,
     clientCertificate: connection.client_certificate ?? "",
     clientKey: null,
+    sshHost: connection.ssh_host ?? "",
+    sshPort: connection.ssh_port ?? 22,
+    sshUsername: connection.ssh_username ?? "",
+    sshHostKey: connection.ssh_host_key ?? "",
+    sshKey: null,
+    sshKeyPassphrase: "",
     defaultAccess: connection.default_access,
     maxConnections: connection.max_connections,
     statementTimeoutSeconds: connection.statement_timeout_seconds,
@@ -189,6 +217,14 @@ export const connectionErrorFields: Readonly<Record<string, string>> = {
   invalid_client_key: "clientKey",
   client_key_required: "clientKey",
   client_key_unreadable: "clientKey",
+  invalid_ssh_port: "sshPort",
+  invalid_ssh_username: "sshUsername",
+  invalid_ssh_host_key: "sshHostKey",
+  ssh_host_key_required: "sshHostKey",
+  invalid_ssh_key: "sshKey",
+  ssh_key_required: "sshKey",
+  ssh_key_unreadable: "sshKey",
+  invalid_ssh_key_passphrase: "sshKeyPassphrase",
   invalid_max_connections: "maxConnections",
   invalid_statement_timeout_seconds: "statementTimeoutSeconds",
   invalid_row_limit: "rowLimit",
