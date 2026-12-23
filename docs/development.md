@@ -334,6 +334,7 @@ test.describe("as a viewer", () => {
 - Console errors, uncaught exceptions and violations of the content security policy fail the test. If one is part of the test, use `browserErrors.expect(/status of 401/)`.
 - `screenshot(page, name)` saves a light and a dark version in `e2e/test-results/<DOCKER_PREFIX>/screenshots`, which can be given to `scripts/publish-screenshots.sh`.
 - `mailTo` in `mail.ts` waits for an email and returns it. Everything that Plotgres sends goes to [Mailpit](https://mailpit.axllent.org), a real SMTP server that asks for TLS and a password. Only `example.com` may get email.
+- `expectAccessible(page, ready)` in `accessibility.ts` looks at a screen with [axe](https://github.com/dequelabs/axe-core), on a desktop and on a phone, in light and dark. `tests/accessibility.spec.ts` does it for the main screens: add new ones there. Repair what it finds. If something has to stay, exclude it by its rule and its place, with the reason beside it. A program finds only a part of the problems, so also try a new screen with the keyboard.
 - After 20 failed sign-ins from one address the server refuses more for a while. A test that fails to sign in on purpose sends an `X-Forwarded-For` header with a random address, as in `session.spec.ts`.
 
 ### Sample database
