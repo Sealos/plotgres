@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 
 import type { UserAccount } from "../api/types";
 import { useResource } from "../api/useResource";
@@ -8,13 +8,14 @@ import { RowName } from "../app/RowName";
 import { SearchField } from "../app/SearchField";
 import { matches } from "../app/search";
 import { TimeAgo } from "../app/TimeAgo";
+import { GroupList } from "../groups/GroupList";
 import { NotFoundPage } from "../pages/NotFoundPage";
 import { useSession } from "../session/session";
 import { useSignInMethods } from "../session/useSignInMethods";
 import { useCanEmail } from "../settings/email";
 import { PageHeader } from "../shell/AppShell";
 import { roleNames } from "../shell/navigation";
-import { Button, EmptyState, ListTable } from "../ui";
+import { Button, EmptyState, ListTable, Tabs } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 import { AddUserDialog } from "./AddUserDialog";
 import { type NewPasswordLink, PasswordLinkDialog } from "./PasswordLinkDialog";
@@ -22,8 +23,31 @@ import { startPage, UserStatus } from "./users";
 import styles from "./users.module.css";
 
 export function UsersPage() {
+  return <People section="users" />;
+}
+
+/** The same page, with the groups that people are in. */
+export function UserGroupsPage() {
+  return <People section="groups" />;
+}
+
+function People({ section }: { section: "users" | "groups" }) {
   const { user } = useSession();
-  return user.role === "administrator" ? <Users ownId={user.id} /> : <NotFoundPage />;
+  const navigate = useNavigate();
+  if (user.role !== "administrator") {
+    return <NotFoundPage />;
+  }
+  return (
+    <Tabs
+      label="Users"
+      selected={section}
+      onSelect={(next) => { void navigate(next === "users" ? "/users" : "/users/groups"); }}
+      tabs={[
+        { id: "users", label: "People", content: <Users ownId={user.id} /> },
+        { id: "groups", label: "Groups", content: <GroupList /> },
+      ]}
+    />
+  );
 }
 
 function Users({ ownId }: { ownId: string }) {

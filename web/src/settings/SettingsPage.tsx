@@ -35,7 +35,7 @@ function Settings() {
   const email = useResource<EmailAnswer>(emailPath);
   return (
     <>
-      <PageHeader title="Settings" description="Set by the environment variables of the server. To change them, change those and start it again. Groups, Slack, public links and the API can also be set here." />
+      <PageHeader title="Settings" description="Set by the environment variables of the server. To change them, change those and start it again. How long groups last, Slack, public links and the API can also be set here." />
       <SignInSettings />
       {!inDemo && <GroupSettings />}
       <ResourceView resource={email} loading="Loading the settings for email" failed="The settings for email could not be loaded">

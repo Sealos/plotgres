@@ -5,7 +5,8 @@ import { describeError, toApiError, toFormErrors } from "../api/failures";
 import type { AccessLevel, ConnectionSettings, Named, PasswordLink, UserAccount } from "../api/types";
 import { useResource } from "../api/useResource";
 import { useLatest } from "../app/late";
-import { accessNames, levelsFor } from "../connections/access";
+import { accessNames, cappedBy, levelsFor } from "../connections/access";
+import { type PeopleGroup, peopleGroupsPath } from "../groups/groups";
 import type { Role } from "../shell/navigation";
 import { useSession } from "../session/session";
 import { useSignInMethods } from "../session/useSignInMethods";
@@ -46,6 +47,8 @@ function AddUserForm({ canEmail, onClose, onAdded, onRefused }: Omit<AddUserDial
   const [levels, setLevels] = useState<Readonly<Record<string, AccessLevel>>>({});
   // Without them, the user can still be added.
   const connections = useResource<{ connections: readonly (Named & Pick<ConnectionSettings, "default_access">)[] }>("/api/connections").data?.connections ?? [];
+  const groups = useResource<{ groups: readonly PeopleGroup[] }>(peopleGroupsPath).data?.groups ?? [];
+  const [joined, setJoined] = useState<readonly string[]>([]);
   const passwords = useSignInMethods().methods?.password !== false;
 
   async function add(values: FormData) {
@@ -71,6 +74,13 @@ function AddUserForm({ canEmail, onClose, onAdded, onRefused }: Omit<AddUserDial
       }
       if (failed.length > 0) {
         toast("error", `${name} was added, but the access to ${failed.join(" and ")} was not saved. Choose it again on their page.`);
+      }
+      const missed: string[] = [];
+      for (const group of role === "administrator" ? [] : groups.filter((one) => joined.includes(one.id))) {
+        await api.request(`${peopleGroupsPath}/${group.id}/members`, { method: "POST", body: { user_ids: [id] } }).catch(() => { missed.push(`“${group.name}”`); });
+      }
+      if (missed.length > 0) {
+        toast("error", `${name} was added, but not to ${missed.join(" and ")}. Do it again on their page.`);
       }
       if (link === undefined) {
         toast("success", `${name} was added. ${
@@ -113,7 +123,22 @@ function AddUserForm({ canEmail, onClose, onAdded, onRefused }: Omit<AddUserDial
             + (canEmail ? "" : passwords ? " Plotgres sends nothing there: you get a link to give to them." : " Plotgres sends nothing there.")}
         />
         <Select name="role" label="Role" value={role} options={roleOptions} onChange={(event) => { setRole(event.target.value as Role); }} />
-        <DataAccess role={role} connections={connections} levels={levels} onChange={setLevels} />
+        {role !== "administrator" && groups.length > 0 && (
+          <fieldset className={styles.data}>
+            <legend>Groups</legend>
+            {groups.map(({ id, name, access }) => (
+              <Checkbox
+                key={id}
+                name={`group-${id}`}
+                label={name}
+                hint={access.length === 0 ? "Gives nothing yet" : `Gives ${access.map((given) => `${accessNames[cappedBy(role, given.access)]} on ${given.name}`).join(", ")}`}
+                checked={joined.includes(id)}
+                onChange={({ target }) => { setJoined(target.checked ? [...joined, id] : joined.filter((other) => other !== id)); }}
+              />
+            ))}
+          </fieldset>
+        )}
+        <DataAccess role={role} connections={connections} levels={levels} groups={groups.filter(({ id }) => joined.includes(id))} onChange={setLevels} />
         {canEmail && (
           <Checkbox
             name="send_email"
@@ -136,11 +161,13 @@ interface DataAccessProps {
   connections: readonly (Named & Pick<ConnectionSettings, "default_access">)[];
   /** What was chosen. The others have the default. */
   levels: Readonly<Record<string, AccessLevel>>;
+  /** Those that the person will be in. */
+  groups: readonly PeopleGroup[];
   onChange: (levels: Readonly<Record<string, AccessLevel>>) => void;
 }
 
 /** Which data the new person will see, so that their first dashboard is not a surprise. */
-function DataAccess({ role, connections, levels, onChange }: DataAccessProps) {
+function DataAccess({ role, connections, levels, groups, onChange }: DataAccessProps) {
   if (connections.length === 0) {
     return null;
   }
@@ -148,7 +175,8 @@ function DataAccess({ role, connections, levels, onChange }: DataAccessProps) {
     return <p>Administrators see the data of every connection.</p>;
   }
   const levelOf = ({ id, default_access: byDefault }: DataAccessProps["connections"][number]) => levels[id] ?? byDefault;
-  const hidden = connections.filter((connection) => levelOf(connection) === "none").map(({ name }) => name);
+  const given = new Set(groups.flatMap(({ access }) => access.map(({ connection_id: id }) => id)));
+  const hidden = connections.filter((connection) => levelOf(connection) === "none" && !given.has(connection.id)).map(({ name }) => name);
   return (
     <fieldset className={styles.data}>
       <legend>What they can use</legend>
