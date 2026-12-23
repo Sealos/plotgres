@@ -63,9 +63,7 @@ func TestColumnValues(t *testing.T) {
 		for _, column := range []string{"id", "email", "many", "long", "huge", "lines", "empty", "blank", "half", "real", "double", "day", "at", "tags", "mood", "active", "body", "token", "missing"} {
 			expectValues(t, conn, table, column, "")
 		}
-		if got := valuesOf(t, conn, table, "code").Values; len(got) != 2 {
-			t.Errorf("%s.code: %q", table, got)
-		}
+		expectValues(t, conn, table, "code", source, "c0", "c1")
 	}
 	// The statistics leave out what is rare.
 	expectValues(t, conn, "analyzed", "mostly", FromStatistics, "m0", "m1", "m2", "m3", "m4")

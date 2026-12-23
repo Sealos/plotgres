@@ -170,11 +170,11 @@ interface CompletionInput {
  * the values that the server has to look for, so that nothing else waits for them.
  */
 export function completionSources(current: () => CompletionInput) {
-  let last: { state: EditorState; pos: number; catalog: Catalog | undefined; found: Suggestions | undefined } | undefined;
+  let last: { state: EditorState; pos: number; catalog: Catalog | undefined; parameters: readonly string[]; found: Suggestions | undefined } | undefined;
   const find = ({ state, pos }: CompletionContext) => {
     const { catalog, parameters } = current();
-    if (last?.state !== state || last.pos !== pos || last.catalog !== catalog) {
-      last = { state, pos, catalog, found: suggest(state.doc.toString(), pos, catalog, parameters) };
+    if (last?.state !== state || last.pos !== pos || last.catalog !== catalog || last.parameters !== parameters) {
+      last = { state, pos, catalog, parameters, found: suggest(state.doc.toString(), pos, catalog, parameters) };
     }
     return last.found;
   };

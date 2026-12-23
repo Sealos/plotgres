@@ -166,6 +166,11 @@ func loadColumnValues(ctx context.Context, conn *pgconn.PgConn, prepare func(con
 		switch types.resolve(known.typeOID).Category {
 		case CategoryText:
 			isFit = true
+			if types.innermost(known.typeOID) == "character" { // Its spaces at the end mean nothing.
+				for i := range known.values {
+					known.values[i] = strings.TrimRight(known.values[i], " ")
+				}
+			}
 		case CategoryNumber:
 			// Nobody writes the numbers of the other types exactly.
 			isFit = !known.isKey && slices.Contains([]string{"smallint", "integer", "bigint", "numeric"}, types.innermost(known.typeOID))
