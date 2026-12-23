@@ -360,14 +360,14 @@ curl --fail --location --remote-name-all "$from/$name.tar.gz" "$from/SHA256SUMS"
 
 Go on only if it says `OK`. For a certain version, write `releases/download/v0.3.0` instead of `releases/latest/download`.
 
-The checksums show that nothing was damaged on the way. They come from the same place as the archive, so they do not show who made it. The signature does. To check it, you need the [GitHub CLI](https://cli.github.com), signed in with any account:
+The checksums show that nothing was damaged on the way. They come from the same place as the archive, so they do not show who made it. The signature does. To check it, you need the [GitHub CLI](https://cli.github.com), signed in with any account. Replace `0.3.0` with the version that you want, for example the newest on the [page of the releases](https://github.com/Sealos/plotgres/releases):
 
 ```sh
 gh attestation verify "$name.tar.gz" --repo Sealos/plotgres \
-  --signer-workflow Sealos/plotgres/.github/workflows/ci.yml
+  --signer-workflow Sealos/plotgres/.github/workflows/ci.yml --source-ref refs/tags/v0.3.0
 ```
 
-This fails if the file was not built by the workflow of this repository. [Check what you install](security.md#check-what-you-install) says how to check the version too.
+This fails if the file was not built by the workflow of this repository, from the code of this version.
 
 The archive has the program, a short text and two files with licences: `LICENSE` is that of Plotgres, and `THIRD-PARTY-LICENSES.txt` has those of the software inside it. In the image, both are at `/`.
 
@@ -476,7 +476,7 @@ sudo systemd-run --quiet --pipe --wait --uid plotgres --property EnvironmentFile
 Plotgres updates its tables when it starts, and then the older version refuses to start. The only way back is to restore a backup.
 
 1. Read the [release notes](https://github.com/Sealos/plotgres/releases).
-2. [Make a backup](#with-your-own-postgresql), and check that it is complete. If this machine has `pg_dump` in the major version of your server, you do not need the container: leave out `docker run`, and run `export PGSSLMODE=verify-full PGSSLROOTCERT=system` instead.
+2. [Make a backup](#with-your-own-postgresql), and check that it is complete. That part uses a container to get `pg_dump` and `psql`. If this machine has them in the version that it asks for, run [these lines](#backups-without-the-container) in place of `docker run`.
 3. [Download](#download) the new version into another empty folder, and check it.
 4. In that folder, unpack it. Then stop the old version **before** the new one starts, keep the old program, and start the new one:
 
@@ -492,6 +492,18 @@ The old program stays beside the new one, with its version in the name, such as 
 
 If several machines use the same database, stop Plotgres on all of them first.
 
+### Backups without the container
+
+These lines go to the folder for backups, where new files are only for you, and take the kind of encryption from your settings. They are in place of `docker run` in [the part about backups](#with-your-own-postgresql). What follows there stays the same, in the same terminal:
+
+```sh
+umask 077 && mkdir -p ~/plotgres-backups && chmod 700 ~/plotgres-backups && cd ~/plotgres-backups
+export PGSSLMODE=$(sudo sed -n 's/^DATABASE_URL=.*[?&]sslmode=\([a-z-]*\).*/\1/p' /etc/plotgres/plotgres.env)
+if [ "$PGSSLMODE" = verify-full ]; then export PGSSLROOTCERT=system; fi
+```
+
+If your `DATABASE_URL` has `sslrootcert`, also run `export PGSSLROOTCERT=` with the same path. If it has no `sslmode`, run `unset PGSSLMODE`.
+
 ### Go back to the version before
 
 This also brings back the data from before the update. What people did since then is lost. Stop Plotgres:
@@ -500,7 +512,7 @@ This also brings back the data from before the update. What people did since the
 sudo systemctl stop plotgres
 ```
 
-Now [restore the backup](#restore-a-backup) that you made before the update, with your own PostgreSQL. Where it speaks of the container, do nothing. In a new terminal without the container, first run the `export` from step 2 of the [update](#update-the-program) again. If there was no error, put the old program back and start it. Replace `0.3.0` with its version:
+Now [restore the backup](#restore-a-backup) that you made before the update, with your own PostgreSQL. Where it speaks of the container, do nothing. Without the container, first run [these lines](#backups-without-the-container) again if the terminal is a new one. If there was no error, put the old program back and start it. Replace `0.3.0` with its version:
 
 ```sh
 sudo install -m 755 /usr/local/bin/plotgres-0.3.0 /usr/local/bin/plotgres &&

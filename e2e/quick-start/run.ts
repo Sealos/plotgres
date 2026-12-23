@@ -338,11 +338,12 @@ function withoutDocker(machine: Machine) {
   step(machine.asRoot("systemd-analyze security --no-pager plotgres.service | tail -n 1").trim());
 
   step("Back up, update, and go back");
-  // The document says what to run in place of the container with the tools.
-  const access = `export PGPASSWORD=${password} PGSSLMODE=disable`;
+  // What the document has in place of the container. Here the password is not typed.
+  const tools = `export PGPASSWORD=${password}\n${installation.code("Without Docker > Backups without the container", "sh")}`;
   const local = { "db.example.com": "localhost" };
   const how = "Back up > With your own PostgreSQL";
-  const backup = backupIn(run("~/backups", access, replacing(installation.code(how, "sh", 1), local), installation.code(how, "sh", 2)));
+  const backup = backupIn(run("~", tools, replacing(installation.code(how, "sh", 1), local), installation.code(how, "sh", 2)));
+  expectEqual("who can read the backup", run("~", `stat -c %a ~/plotgres-backups ~/plotgres-backups/${backup}`).trim(), "700\n600");
   run("~/update", download, installation.code("Without Docker > Update the program", "sh"));
   ready();
   plotgres.signIn();
@@ -352,7 +353,7 @@ function withoutDocker(machine: Machine) {
   const restoring = "Restore a backup > With your own PostgreSQL";
   run("~", installation.code(back, "sh"));
   expectEqual("the program after it was stopped", plotgres.stopped(), true);
-  run("~/backups", access, replacing(installation.code(restoring, "sh"), { "plotgres-2026-01-31-120000.sql": backup }), replacing(installation.code(restoring, "sh", 1), local));
+  run("~", tools, replacing(installation.code(restoring, "sh"), { "plotgres-2026-01-31-120000.sql": backup }), replacing(installation.code(restoring, "sh", 1), local));
   run("~", replacing(installation.code(back, "sh", 1), { "0.3.0": version }));
   ready();
   plotgres.signIn();
@@ -371,6 +372,9 @@ function withoutDocker(machine: Machine) {
 
   step("Remove the program");
   run("~", installation.code("Without Docker > Remove the program", "sh"));
+  if (version === "development") {
+    machine.asRoot("rm /usr/local/bin/plotgres-development"); // No release has this name, so the document does not know it.
+  }
   expectEqual("what is left of it", machine.asRoot("ls /usr/local/bin; getent passwd plotgres || true; systemctl list-unit-files --no-legend 'plotgres*' || true").trim(), "");
 }
 
