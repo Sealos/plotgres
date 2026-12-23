@@ -378,6 +378,12 @@ The same holds while Plotgres reads the tables and columns of a connection, the 
 
 The rows that arrived before stay with the person. While Plotgres cannot reach its own database, it cannot notice a change, and queries go on until their time limit.
 
+## Earlier versions
+
+Plotgres keeps what questions and dashboards were before each change, with their SQL. Who may change one sees its [earlier versions](daily-use.md#earlier-versions), if their present access allows it: a version on another connection needs the access there, and what was replaced in a personal folder stays with whoever owned it then and the administrators.
+
+If something secret was written into SQL or a description, changing it is not enough, because the version before still has it. Change the secret itself. To remove the versions, delete the question for good and save it as a new one, or wait until they are [too old](configuration.md#all-settings).
+
 ## What everyone who signs in can see
 
 - The names, descriptions and authors of **all dashboards**, and the texts and titles that were written on them, except for those in [personal folders](daily-use.md#the-library). The names of all folders of the team too. Do not write anything secret there.

@@ -1,0 +1,72 @@
+# 39. Earlier versions of questions and dashboards
+
+Status: accepted
+
+## Context
+
+People change questions and dashboards that others use. They want to see who changed what and when, compare, and go back. A question is spread over 13 tables and a dashboard over 8, and nearly every new feature adds a column or a table to one of them. So the way to store a version has to stay right when somebody adds a setting and does not think of the history. The worst mistakes are a setting that is missing in the history without anybody noticing, and a version that shows somebody what they may not see.
+
+The rule of this project is that there are no JSON columns: what has a known shape is stored in typed columns.
+
+## How a version is stored
+
+| | Copies of the rows, in tables of the same shape | One document for each version | Only the differences |
+|---|---|---|---|
+| Size of a version | All rows again, each with its key and header. About 25 rows for a dashboard with 10 cards | One row. 1 to 5 KB for most, which PostgreSQL compresses from 2 KB on. 100 KB of SQL take about 20 to 30 | The smallest |
+| A new setting | A second column or table in the same migration, and the code to copy it there and back | Nothing in the database. The code that reads and writes the setting is what the API needs too | A way to describe and apply its difference |
+| A forgotten setting | It is lost when a version is restored | The same, but there is only one place to forget it, and a test finds it | The same, and every later version is wrong too |
+| Constraints | The database checks old rows by rules that are newer than they are. A migration has to change what people once saved, or drop the rule | None. What is restored is checked like anything that somebody saves | None |
+| Reading an old version | The present code | A setting that did not exist has its default | All later differences, in their order. None may be missing |
+| Deleting old versions | Simple | Simple | The oldest one has to be written anew first |
+| SQL can look into it | Yes, and nothing needs it | Badly, and nothing needs it | No |
+
+**A version is one document**, in the column `content` of `question_versions` or `dashboard_versions`. Its type is `json`. This is an exception from the rule, for these reasons:
+
+- The database never looks into it. No query has a condition on it, joins it or changes a part of it. It is written once and read as a whole.
+- What the database has to know is in typed columns beside it: who, when, which version, and what decides who may see it.
+- Typed tables would double 21 tables, and each later migration of them. Seven changes that were made at the same time as this one would each have needed it.
+
+`json` and not `jsonb`: it is stored as it was written, and nothing needs an index. It is not a text or bytes either, because that would only hide what it is.
+
+**The document is what an editor would send.** For a question, it is the body of the request that saves it. For a dashboard, it is all of its cards and filters with their identifiers, whoever may see them. The functions that read a question or a dashboard for the API make it, and restoring hands it to the function that saves one. So there is no second description of a question that could be different from the first.
+
+**Only what was replaced is stored.** Right before a change, in its transaction, the present state becomes a version. The newest entry in the list is the question or the dashboard itself. So what never changes costs nothing, what existed before Plotgres had a history needs no migration, and the newest entry is never out of date.
+
+### What finds a forgotten setting
+
+- `TestEveryColumnIsInTheVersions` asks the database for all tables that belong to a question or a dashboard, by their foreign keys. It changes every column of them, one after the other, and expects another content each time. A new column that is not read, and a new table that the example of the test does not use, fail it. Whoever adds something that is no part of a version writes the reason into the list `notInVersions`.
+- `TestEverythingComesBack` saves a question and a dashboard that use all of it, changes and restores them, and expects the same content.
+- In the web app, the words for a comparison are tables with an entry for each setting, and the types refuse one without an entry. If the types do not know a setting either, the comparison names it as the API does, so that no change is silent.
+
+### Documents of older versions of Plotgres
+
+They stay as they are. A setting that is missing has the value for a request that leaves it out, which the API needs anyway for programs that do not know it. If a default means something else than before, or a setting gets another name or shape, `readContent` in the package has to translate it. `testdata/versions` has documents as they were written, and a test reads them. Add one when the shape changes, and never change one that is there.
+
+## Who may see a version
+
+- Only people who may change the question or the dashboard as it is now. Others have no use for it, and a removed description can be removed for a reason. For a question this is also the level that shows its SQL.
+- A version of a question on another connection also needs the level there. If that connection was deleted, nobody sees the version any more, because nobody knows who could.
+- What was replaced while the item was in a personal folder stays with whoever owned it then and the administrators, also after it was shared or got another owner. What was there when it was shared is for everybody who can change it.
+- The cards of a version of a dashboard follow the rules for its present cards: without access to the question there is only the place, also for a question that is private or in the archive. So do its filters and their lists. Where a list came from is told to nobody once that was deleted.
+- The list says that there are versions which the person cannot see. The gaps in the numbers say it anyway.
+
+## Restoring
+
+It saves the version once more, with the next number. Nothing in the past changes. It goes through the same function as a change in the editor, so it needs the same access, keeps the same promises to others, deletes the stored result if the question asks something else, records a change of something public, and is refused if somebody saved a newer version meanwhile.
+
+- A question of the builder is checked against the database, so it is refused if a table is gone.
+- A card or a filter that was removed gets its old identifier back. Otherwise the next comparison would say that all of them are new.
+- A card does not come back if its question was deleted or is in the archive, or if the person cannot see it. Neither does a list of values whose source is gone or hidden from them. A filter does not come back to a card whose question has no such parameter any more. The answer says what is missing.
+- A private question on a dashboard that others see is refused, as it is in the editor.
+
+The folder, the owner, schedules, alerts, reports and public links are not in a version. The library and the audit log have what happens to them.
+
+## Deleting old versions
+
+By age, 365 days (`PLOTGRES_VERSION_DAYS`), and by number, 100 for each question and each dashboard (`PLOTGRES_VERSION_MAX_COUNT`). The age counts from when a version was replaced: something that was right for two years, until yesterday, is what people want back. The number is enforced with each change, in its transaction, and the age by the hourly job. What is deleted for good takes its versions along.
+
+## What this does not do
+
+- It does not show the result of an earlier version. Rows are not kept.
+- An administrator who renames a tag makes no new version. The comparison then shows the change with the next one that somebody saves, and restoring brings the old name back.
+- If a private question is copied because its dashboard gets another owner, the dashboard gets a new number and no entry in the list. It shows the same as before.

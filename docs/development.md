@@ -71,6 +71,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/timeline` | Whether a result is a time series, and which of its rows is the latest. `web/src/results/timeline.ts` has the same rules |
 | `internal/library` | Folders and tags of questions and dashboards, and what is done with several of them |
 | `internal/questions`, `internal/dashboards` | Saved questions and dashboards |
+| `internal/versions` | Keeps what they were before each change |
 | `internal/runs` | Running queries over HTTP, CSV export and the history |
 | `internal/audit` | Audit events: recording and listing them |
 | `internal/retention` | The job that deletes old records |
@@ -108,6 +109,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `web/src/routes.tsx`, `web/src/app` | The addresses of the web app, and what its pages share |
 | `web/src/session` | Setup, sign-in, the signed-in user and unsaved work |
 | `web/src/connections`, `web/src/questions`, `web/src/dashboards` | The pages of each area, connected to the API |
+| `web/src/versions` | Comparing and restoring earlier versions of questions and dashboards |
 | `web/src/library` | The page with all folders, and the dialogs for moving and deleting |
 | `web/src/sharing` | The dialog to share a dashboard, and the list of public links |
 | `web/src/tokens` | Access tokens in the account and in the settings |
@@ -170,6 +172,18 @@ server.Route{
 - A long message has `Sections`, such as figures and tables, and `Files`. Each channel decides how much of it fits. If its content has to be stored until then, delete it with `Outbox.WhenFinished`.
 - A table that only grows needs a `retention.Rule`, see `cmd/plotgres/modules.go`.
 - Logs contain the route pattern, not the path, because paths can contain secrets such as share tokens. Do not log query strings, bodies, credentials, SQL or values. `TestSecretsStayOutOfLogsAndEvents` sends a marker through the main flows and looks for it: add new flows there.
+
+## Add a setting to a question or a dashboard
+
+Earlier versions have to have it too. [ADR 39](adr/0039-versions.md) has the reasons.
+
+1. Read it from the database into `questions.Question`, or into the card, filter or `content` of the package `dashboards`. `contentOf` in `versions.go` of each package makes the document of a version. If the setting is a new field of the question itself, add it there.
+2. For a card, `restoring.card` in `internal/dashboards/versions.go` says what comes back. A filter comes back as a whole.
+3. If it refers to something that can be deleted, forget that in `readContents` or `forgetDeleted`, as the foreign key does. If somebody can restore it who may not see it, treat it as the list of a filter.
+4. Use it in `everySetting` in `cmd/plotgres/api_versions_integration_test.go`. `TestEveryColumnIsInTheVersions` fails until it is in the versions, and `TestEverythingComesBack` until it can be restored. What is no part of a version goes into `notInVersions`, with the reason.
+5. Give it words in `web/src/versions/question.ts` or `dashboard.ts`. The types ask for them.
+
+Whatever changes the row of a question or a dashboard and its `version` in another place first calls `Keeper.Keep`, or `dashboards.KeepVersion`, and sets `restored_from` to null.
 
 ## Add a kind of job
 
