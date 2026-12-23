@@ -147,11 +147,11 @@ func (s *Service) find(ctx context.Context, db access.DB, source Source) (*Store
 		duration   float64
 	)
 	rows, _ := db.Query(ctx, `
-		SELECT r.id::text, r.key_id, r.started_at, now(), r.row_count, r.duration_ms, coalesce(r.truncation, ''), s.schedule_id::text
+		SELECT r.id::text, r.key_id, r.started_at, now(), r.row_count, r.duration_ms, coalesce(r.truncation, ''), r.has_gaps, s.schedule_id::text
 		FROM plotgres.question_results r JOIN plotgres.question_schedules s ON s.question_id = r.question_id
 		WHERE r.question_id = $1 AND r.completed_at IS NOT NULL AND r.query_version = $2 AND r.connection_id = $3 AND r.source_version = $4`,
 		source.QuestionID, source.queryVersion, source.connectionID, source.sourceVersion)
-	tag, err := pgx.ForEachRow(rows, []any{&r.id, &keyID, &r.At, &r.now, &r.Summary.Rows, &duration, &r.Summary.Truncation, &scheduleID},
+	tag, err := pgx.ForEachRow(rows, []any{&r.id, &keyID, &r.At, &r.now, &r.Summary.Rows, &duration, &r.Summary.Truncation, &r.Summary.HasGaps, &scheduleID},
 		func() error { return nil }) // There is at most one.
 	if err != nil {
 		return nil, fmt.Errorf("find a stored result: %w", err)

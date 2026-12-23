@@ -155,7 +155,7 @@ func (c *Compiler) Build(r *http.Request, connectionID string, d builder.Definit
 	if err != nil {
 		return Built{}, err
 	}
-	built := Built{SQL: query.SQL(), Statement: parameters.Statement{SQL: statement.SQL}}
+	built := Built{SQL: query.SQL(), Statement: parameters.Statement{SQL: statement.SQL, TellsGaps: statement.TellsGaps}}
 	for _, value := range statement.Values {
 		built.Statement.Values = append(built.Statement.Values, &value)
 	}

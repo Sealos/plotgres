@@ -56,7 +56,7 @@ func TestOtherInstallationsAreOutOfReach(t *testing.T) {
 	id := a.connection()
 
 	schema := a.admin.send("GET", "/api/connections/"+id+"/schema", nil).want(http.StatusOK).decode()
-	if got := tablesIn(schema); !slices.Equal(got, []string{"items", "makers", "parts"}) || len(schema["schemas"].([]any)) != 1 {
+	if got := tablesIn(schema); !slices.Equal(got, []string{"items", "makers", "parts", "stock"}) || len(schema["schemas"].([]any)) != 1 {
 		t.Errorf("the schema browser shows %v", schema["schemas"])
 	}
 	users := object{"source": object{"alias": "users", "schema": `The "other" one`, "table": "users"}, "columns": []object{{"aggregate": "count"}}}

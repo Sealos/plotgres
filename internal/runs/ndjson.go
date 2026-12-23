@@ -142,8 +142,9 @@ func (o *ndjson) end(summary query.Summary, failed *failure) {
 		DurationMS       float64          `json:"duration_ms"`
 		Truncated        bool             `json:"truncated"`
 		TruncationReason query.Truncation `json:"truncation_reason,omitempty"`
+		HasGaps          bool             `json:"has_gaps,omitempty"`
 		Error            *failure         `json:"error,omitempty"`
-	}{summary.Rows, milliseconds(summary.Duration), summary.Truncation != query.Complete, summary.Truncation, failed}
+	}{summary.Rows, milliseconds(summary.Duration), summary.Truncation != query.Complete, summary.Truncation, summary.HasGaps, failed}
 	// An error means that the client is gone.
 	_ = o.line(last)
 	o.batches.finish()

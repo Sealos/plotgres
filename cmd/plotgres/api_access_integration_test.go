@@ -125,6 +125,7 @@ var policies = map[string]policy{
 	"POST /api/connections/{id}/preview":            {server.Editor, access.Explore, 200, at("/api/connections/{connection}/preview", object{"schema": "public", "table": "items"})},
 	"POST /api/connections/{id}/export":             {server.Editor, access.SQL, 200, at("/api/connections/{connection}/export", object{"sql": "SELECT 1"})},
 	"GET /api/connections/{id}/schema":              {server.Editor, access.Explore, 200, at("/api/connections/{connection}/schema", nil)},
+	"GET /api/connections/{id}/materialized-view":   {server.Editor, access.Explore, 200, at("/api/connections/{connection}/materialized-view?schema=public&name=stock", nil)},
 	"POST /api/connections/{id}/schema/refresh":     {server.Editor, access.Explore, 200, at("/api/connections/{connection}/schema/refresh", nil)},
 	"POST /api/connections/{id}/builder/compile":    {server.Editor, access.Explore, 200, at("/api/connections/{connection}/builder/compile", object{"definition": countItems})},
 	"POST /api/connections/{id}/builder/choices":    {server.Editor, access.Explore, 200, at("/api/connections/{connection}/builder/choices", object{"definition": countItems})},

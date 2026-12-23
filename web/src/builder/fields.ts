@@ -61,6 +61,10 @@ export function columnGroups(
     .filter(({ options }) => options.length > 0);
 }
 
+/** The key of a value inside of a JSON column, which is chosen next. No name has a separator, so only this key has two. */
+export const insideKey = (key: string) => `${key}${separator}`;
+export const insideOf = (key: string) => (key.split(separator).length === 3 ? fieldOf(key) : undefined);
+
 /** For a column that is chosen from a list, also if it is not there any more. */
 export function columnOptions(table: CatalogTable | undefined, chosen: string) {
   const names = (table?.columns ?? []).map(({ name }) => name);

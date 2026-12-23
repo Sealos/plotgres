@@ -151,6 +151,8 @@ type Options struct {
 	Sortable bool `json:"sortable,omitempty"`
 	// JSONPath means that a path into the column can be chosen.
 	JSONPath bool `json:"json_path,omitempty"`
+	// EachElement means that the elements of the arrays can form groups.
+	EachElement bool `json:"each_element,omitempty"`
 }
 
 // OptionsForColumn lists what can be done with a column of the catalog.
@@ -190,7 +192,7 @@ func JSONTypes() []JSONType {
 
 // OptionsForRows lists the aggregates that need no field.
 func OptionsForRows() []AggregateOption {
-	return []AggregateOption{{Count, []WindowFunction{RunningTotal, Change, PercentOfTotal}}}
+	return []AggregateOption{{Count, []WindowFunction{RunningTotal, Change, ChangePercent, PercentOfTotal, PercentOfPeriod, Rank}}}
 }
 
 func (t valueType) options() Options {
@@ -200,6 +202,7 @@ func (t valueType) options() Options {
 		TimeBuckets: t.timeBuckets(),
 		Sortable:    t.groupable(),
 		JSONPath:    t.hasJSONPath(),
+		EachElement: t.category == catalog.CategoryArray && t.groupable(),
 	}
 }
 
@@ -297,8 +300,15 @@ func (t valueType) aggregates() []AggregateOption {
 		if counts || summable {
 			options[i].WindowFunctions = append(options[i].WindowFunctions, Change)
 		}
-		if additive && (counts || t.category == catalog.CategoryNumber) {
-			options[i].WindowFunctions = append(options[i].WindowFunctions, PercentOfTotal)
+		isNumber := counts || t.category == catalog.CategoryNumber
+		if isNumber {
+			options[i].WindowFunctions = append(options[i].WindowFunctions, ChangePercent)
+		}
+		if additive && isNumber {
+			options[i].WindowFunctions = append(options[i].WindowFunctions, PercentOfTotal, PercentOfPeriod)
+		}
+		if counts || summable {
+			options[i].WindowFunctions = append(options[i].WindowFunctions, Rank)
 		}
 	}
 	return options

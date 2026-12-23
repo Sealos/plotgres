@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -37,6 +38,7 @@ func (s *Service) Routes() []server.Route {
 	return []server.Route{
 		{Method: http.MethodPost, Path: "/api/connections/{id}/builder/json-keys", Access: server.Editor, Handler: http.HandlerFunc(s.jsonKeys)},
 		{Method: http.MethodGet, Path: "/api/connections/{id}/schema", Access: server.Editor, Handler: s.handler((*Cache).Get)},
+		{Method: http.MethodGet, Path: "/api/connections/{id}/materialized-view", Access: server.Editor, Handler: http.HandlerFunc(s.materializedView)},
 		{Method: http.MethodPost, Path: "/api/connections/{id}/schema/refresh", Access: server.Editor, Handler: s.handler((*Cache).Refresh)},
 	}
 }
@@ -94,6 +96,58 @@ func (s *Service) load(r *http.Request, id string, read func(*Cache, context.Con
 	return catalog, nil
 }
 
+// materializedView describes the view that the query of the address names. Its definition is
+// SQL that a person wrote, so it needs the level for that.
+func (s *Service) materializedView(w http.ResponseWriter, r *http.Request) {
+	schema, name := r.URL.Query().Get("schema"), r.URL.Query().Get("name")
+	var view *MaterializedView
+	id, err := access.PathID(r, "id")
+	if err == nil {
+		// PostgreSQL would cut longer names, and find another view.
+		if err = errors.Join(server.CheckText("schema", schema, 1, 63), server.CheckText("name", name, 1, 63)); err == nil &&
+			(max(len(schema), len(name)) > 63 || !utf8.ValidString(schema+name)) {
+			err = errNoView
+		}
+	}
+	if err == nil {
+		err = s.recheck.Read(r, s.db, access.Need{ConnectionID: id, Level: access.Explore}, func(r *http.Request, level access.Level) (err error) {
+			if view, err = s.viewCalled(r, id, schema, name); err == nil && !level.Allows(access.SQL) {
+				view.Definition = ""
+			}
+			return err
+		})
+	}
+	if err != nil {
+		server.WriteFailure(w, r, s.logger, err)
+		return
+	}
+	server.WriteJSON(w, http.StatusOK, view)
+}
+
+var errNoView = &server.APIError{Status: http.StatusNotFound, Code: "not_found",
+	Message: "The database has no such materialized view, or the connection cannot read it."}
+
+func (s *Service) viewCalled(r *http.Request, id, schema, name string) (view *MaterializedView, err error) {
+	ctx := r.Context()
+	connection, err := s.connections.Load(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	err = s.queries.Borrow(ctx, server.CurrentUser(ctx).Principal(), connection, func(ctx context.Context, pg *pgconn.PgConn) (err error) {
+		view, err = LoadMaterializedView(ctx, pg, schema, name)
+		return err
+	})
+	switch {
+	case errors.Is(err, ErrNotFound):
+		return nil, errNoView
+	case errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil:
+		return nil, server.Invalid("query_timed_out", "The database did not answer in time. The view may be refreshing right now.")
+	case err != nil:
+		return nil, s.explain(r, id, err)
+	}
+	return view, nil
+}
+
 // jsonKeys lists the keys inside a jsonb column, so that people can choose one.
 func (s *Service) jsonKeys(w http.ResponseWriter, r *http.Request) {
 	var in jsonPlace
@@ -140,7 +194,7 @@ func (s *Service) keysAt(r *http.Request, id string, in jsonPlace) (keys *JSONKe
 		return err
 	})
 	switch {
-	case errors.Is(err, ErrNotFound), errors.Is(err, ErrNotJSONB):
+	case errors.Is(err, ErrNotFound), errors.Is(err, ErrNotJSON):
 		return nil, server.Invalid("no_json_keys", "The database has no such column with keys, or the connection cannot read it.")
 	case errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil:
 		return nil, server.Invalid("query_timed_out", "Looking for the keys took too long.")
