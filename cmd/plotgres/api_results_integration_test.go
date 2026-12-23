@@ -164,6 +164,22 @@ func TestStoredResultIsShownToEveryone(t *testing.T) {
 	}
 }
 
+// An export has a limit of its own, also if more rows are stored for the screen.
+func TestExportOfAStoredResultHasItsLimit(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t, func(c *config.Config) { c.ExportRows = 5 })
+	question := a.question(a.connection(), "SELECT n FROM generate_series(1, 20) n")
+	a.admin.schedule(question, daily)
+	path := "/api/questions/" + question
+	if a.admin.see(question); len(a.admin.see(question).rows) != 20 {
+		t.Fatal("the result was not stored")
+	}
+	live, stored := a.admin.send("POST", path+"/export", object{}), a.admin.send("POST", path+"/export", object{"stored": true})
+	if stored.body != live.body || !strings.Contains(stored.body, "after 5 rows") {
+		t.Errorf("the stored export has %q, a new one %q", stored.body, live.body)
+	}
+}
+
 // A filter gives a card other values than those that are stored, unless they are the same.
 func TestStoredResultsWithFilters(t *testing.T) {
 	t.Parallel()
@@ -318,6 +334,14 @@ func TestFailedRunKeepsTheEarlierResult(t *testing.T) {
 			t.Errorf("last run: %v, want %v", got, test.want)
 		}
 	}
+
+	// The next attempt has only begun, so the result is still old.
+	a.exec(`INSERT INTO plotgres.schedule_runs (schedule_id, owner_id, scheduled_for, status, claims, failures, started_at)
+		SELECT schedule_id, owner_id, now(), 'running', 1, 0, now() FROM plotgres.schedule_runs`)
+	if stored := owner.see(question).source["stored"].(object); stored["old"] != true || stored["problem"] != problem {
+		t.Errorf("during the next run: %v", stored)
+	}
+	a.exec("DELETE FROM plotgres.schedule_runs WHERE ended_at IS NULL")
 
 	// Someone who runs it sees the failure, and the earlier result stays for the others.
 	if r := viewer.runAt("/api/questions/"+question+"/run", object{}); r.failure()["sqlstate"] != "42P01" {

@@ -57,8 +57,8 @@ func (s *Service) deliverStored(w http.ResponseWriter, r *http.Request, j *job, 
 	}
 	ctx, user := r.Context(), server.CurrentUser(r.Context())
 	stored, err := s.results.Find(ctx, *j.source)
-	// An export can have more rows than what was stored for the screen.
-	if err == nil && (stored == nil || j.export && stored.Summary.Truncation != query.Complete) {
+	// An export can have more rows than what was stored for the screen, or fewer.
+	if err == nil && (stored == nil || j.export && (stored.Summary.Truncation != query.Complete || stored.Summary.Rows > s.export.Rows)) {
 		return false
 	}
 	if err == nil && j.export {
@@ -160,6 +160,9 @@ func (s *Service) RunForJob(ctx context.Context, user server.User, questionID st
 		return f.summary, nil
 	case ctx.Err() != nil:
 		return f.summary, context.Cause(ctx)
+	case errors.As(f.err, new(*server.APIError)):
+		// Making the statement again failed, in words for the owner only.
+		return f.summary, refusedJob(f.err)
 	}
 	// The error is stored, and others than the owner see it. So it says only what someone may
 	// know who can use the connection and nothing else.

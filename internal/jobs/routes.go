@@ -126,6 +126,21 @@ func Find(ctx context.Context, db access.DB, id string) (State, error) {
 	return found[0], nil
 }
 
+// LastEnded returns the latest run of a schedule that is over, or nil if there is none.
+func LastEnded(ctx context.Context, db access.DB, id string) (*LastRun, error) {
+	rows, _ := db.Query(ctx, `
+		SELECT id::text, status, failures, scheduled_for, started_at, ended_at, error FROM plotgres.schedule_runs
+		WHERE schedule_id = $1 AND ended_at IS NOT NULL ORDER BY started_at DESC, id DESC LIMIT 1`, id)
+	last, err := pgx.CollectExactlyOneRow(rows, pgx.RowToAddrOfStructByPos[LastRun])
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil //nolint:nilnil // There is none, which is not an error.
+	}
+	if err != nil {
+		return nil, fmt.Errorf("find the last run of a schedule: %w", err)
+	}
+	return last, nil
+}
+
 func states(ctx context.Context, db access.DB, only *string) ([]State, error) {
 	rows, _ := db.Query(ctx, `
 		SELECT s.id::text, s.kind, u.id::text, u.name, u.active, s.next_run_at, s.paused_at, s.losses,

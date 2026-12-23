@@ -163,7 +163,12 @@ func judge(ctx context.Context, db access.DB, r *Stored, scheduleID string) erro
 	}
 	r.ownerID = state.Owner.ID
 	last := state.LastRun
-	// Before its first failure, a run that is in progress is no reason to doubt anything.
+	if last != nil && last.EndedAt == nil && last.Failures == 0 {
+		// It says nothing yet, so what the one before it said still holds.
+		if last, err = jobs.LastEnded(ctx, db, scheduleID); err != nil {
+			return err
+		}
+	}
 	failed := last != nil && last.Status != "succeeded" && (last.Failures > 0 || last.EndedAt != nil) && r.At.Before(last.ScheduledFor)
 	switch {
 	case failed && last.Error != nil:
