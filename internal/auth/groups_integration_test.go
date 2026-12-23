@@ -441,7 +441,7 @@ func TestAccountsFromGroups(t *testing.T) {
 	if _, answer := a.comeBack(unknown(in("ada@example.com"))); answer.errorCode() != "no_group" {
 		t.Errorf("the answer is %s", answer.Body)
 	}
-	ada = a.signsIn(in("ada@example.com", "writers"))
+	a.signsIn(in("ada@example.com", "writers"))
 	a.wantRole("back in the group", id, "editor")
 	if events := a.events(id); !strings.Contains(events, "group_role_changed group_account_ended") || !strings.Contains(events, "group_account_returned") {
 		t.Errorf("events = %s", events)
@@ -526,7 +526,7 @@ func TestSessionsOfPeopleWithGroups(t *testing.T) {
 		a.exec("UPDATE plotgres.user_identities SET groups_read_at = groups_read_at - make_interval(hours => $1)", n)
 	}
 	later(5)
-	password = a.signedIn("ada@example.com", "another password")
+	a.signedIn("ada@example.com", "another password")
 	if got := hours(id); got != 3 {
 		t.Errorf("5 hours later, a sign-in with a password lasts %d hours", got)
 	}

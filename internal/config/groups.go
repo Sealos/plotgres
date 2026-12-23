@@ -54,7 +54,7 @@ func (g Groups) CheckGroup(name string) error {
 	case strings.ContainsFunc(name, unicode.IsControl) || strings.ContainsRune(name, utf8.RuneError) || !utf8.ValidString(name):
 		return errors.New("the name of a group has no line breaks or other control characters")
 	case g.Identifiers && !tenantID.MatchString(name):
-		return errors.New("Microsoft sends the object ID of a group and not its name. Enter it in lower case, such as 0760b6cf-170e-4a14-91b3-4b78e0739963")
+		return errors.New("a group of Microsoft has an object ID here, and not its name. Enter it in lower case, such as 0760b6cf-170e-4a14-91b3-4b78e0739963")
 	}
 	return nil
 }

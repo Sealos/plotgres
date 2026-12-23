@@ -245,9 +245,10 @@ func (s *Service) addRoleGroups(ctx context.Context, db rowsQuerier, users []use
 		return err
 	}
 	for i := range users {
-		for _, group := range groups[users[i].ID] {
-			if group.Role == users[i].Role {
-				users[i].RoleGroups = append(users[i].RoleGroups, group)
+		user := &users[i]
+		for _, group := range groups[user.ID] {
+			if group.Role == user.Role {
+				user.RoleGroups = append(user.RoleGroups, group)
 			}
 		}
 	}
