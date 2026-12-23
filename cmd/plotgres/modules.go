@@ -160,7 +160,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 		retention: retention.New(db, logger,
 			slices.Concat(audit.Retention(cfg.AuditDays), runs.Retention(cfg.HistoryDays, cfg.HistoryRows), results.Retention(cfg.ResultDays), reports.Retention(cfg.HistoryDays, cfg.HistoryRows),
 				[]retention.Rule{jobs.Retention(cfg.HistoryDays, cfg.HistoryRows), alerts.Retention(cfg.HistoryDays, cfg.HistoryRows), delivery.Retention(), saml.Retention(), sharing.Retention(), tokens.Retention()})...),
-		email:  email.New(sender, cfg.PublicOrigin, logger),
+		email:  email.New(db, sender, cfg.PublicOrigin, logger, authentication.Recheck),
 		slack:  workspace,
 		outbox: outbox,
 	}

@@ -222,7 +222,11 @@ func (s *Service) test(w http.ResponseWriter, r *http.Request) {
 	if !server.ReadJSON(w, r, &in) {
 		return
 	}
-	err := s.sendTest(r.Context(), in.Channel)
+	// The body can have arrived long after the session was checked.
+	now, err := s.recheck.Again(r, s.db)
+	if err == nil {
+		err = s.sendTest(now.Context(), in.Channel)
+	}
 	if failure := new(delivery.Error); errors.As(err, &failure) {
 		s.log(r, slog.LevelWarn, "test message to Slack not sent", slog.Any("error", err))
 		err = server.Invalid("slack_failed", failure.Reason)
