@@ -4,10 +4,11 @@ import { isOldestFirst, latestRow, momentOf, timeColumn } from "../results/timel
 import { assignColors, type ColorSlot, colorSlots, colorsInOrder } from "./colors";
 import { averageDigits, combineOf, type Combine, combineValues, compareNumbers, decimalsOf } from "./decimal";
 import { areDatesTooShort, areDays, browserLanguage, categoryLabels, createFormat, type Format, type FormatSpec, nullLabel, parseTime } from "./format";
+import { type ChartType, kindOf } from "./kinds";
 import { periodOf, periodToSummarize } from "./periods";
 import { type Cells, crossTable, type Heading, inOrder, nameOf, sharedCells } from "./table";
 
-export type ChartType = "line" | "area" | "bar" | "pie" | "scatter" | "kpi" | "pivot";
+export type { ChartType } from "./kinds";
 
 /**
  * A result column by name, as in a saved question, or by position, counted from 0.
@@ -53,7 +54,7 @@ export interface ChartSpec {
 
 /** Whether only the first of its series is shown. */
 export const hasOneSeries = ({ type, group }: Pick<ChartSpec, "type" | "group">) =>
-  type === "kpi" || type === "pie" || (type !== "pivot" && group !== undefined);
+  kindOf(type).series === 1 || (kindOf(type).axes && group !== undefined);
 
 export interface Series {
   /** Stays the same when the result is refreshed. */
@@ -254,15 +255,16 @@ export function prepareChart(result: ResultSet, spec: ChartSpec, known = new Map
   const { columns } = result;
   const { type } = spec;
   const namesakes = (name: string) => columns.filter((column) => column.name === name).length;
-  const x = type === "kpi" ? undefined : spec.x;
-  const group = type === "kpi" || type === "pie" ? undefined : spec.group;
-  const compare = type === "kpi" ? spec.compare : undefined;
+  const kind = kindOf(type);
+  const x = kind.places === undefined ? undefined : spec.x;
+  const group = kind.groups === undefined ? undefined : spec.group;
+  const compare = kind.compares ? spec.compare : undefined;
 
   if (x === "") {
-    return incompatible(`Choose a column for the ${type === "pie" ? "slices" : type === "pivot" ? "rows" : "horizontal axis"}.`);
+    return incompatible(`Choose a column for the ${(kind.places ?? "").toLowerCase()}.`);
   }
   // A column that is not shown may be missing.
-  const shown = spec.series.slice(0, hasOneSeries(spec) ? 1 : type === "pivot" ? undefined : colorSlots.length);
+  const shown = spec.series.slice(0, hasOneSeries(spec) ? 1 : kind.series);
   for (const reference of [x, group, compare, ...shown.map(({ column }) => column)]) {
     if (reference === undefined) {
       continue;
@@ -316,20 +318,25 @@ export function prepareChart(result: ResultSet, spec: ChartSpec, known = new Map
     compare: comparison,
     series: [first, ...others],
   };
-  switch (type) {
-    case "kpi":
-      return prepareKpi(result, located);
-    case "pivot":
-      return preparePivot(result, located);
-    case "pie":
-      return preparePie(result, located);
-    default:
-      return prepareSeries(result, located, type);
-  }
+  return prepare[type](result, located);
 }
 
+/** How each kind gets from a result to what is drawn. */
+const prepare: Record<ChartType, (result: ResultSet, located: Located) => PreparedChart> = {
+  line: (result, located) => prepareSeries(result, located, "line"),
+  area: (result, located) => prepareSeries(result, located, "area"),
+  bar: (result, located) => prepareSeries(result, located, "bar"),
+  scatter: (result, located) => prepareSeries(result, located, "scatter"),
+  pie: preparePie,
+  kpi: prepareKpi,
+  pivot: preparePivot,
+};
+
 /** Whether several rows can end up in one place. */
-export const canCombine = ({ type, group }: ChartSpec) => type === "pivot" || (type !== "kpi" && type !== "pie" && type !== "scatter" && group !== undefined);
+export const canCombine = ({ type, group }: ChartSpec) => {
+  const { combines } = kindOf(type);
+  return combines === "always" || (combines === "grouped" && group !== undefined);
+};
 
 /** The digits after the point of the value that has the most. */
 function mostDecimals(result: ResultSet, series: readonly LocatedColumn[]): number {
@@ -664,7 +671,7 @@ function splitGroups(groups: readonly Heading[], sizes: ReadonlyMap<Heading, str
   return largestGroups(groups, sizes, type, most);
 }
 
-const isStacked = ({ stacked }: ChartSpec, type: ChartType) => stacked === true && (type === "bar" || type === "area");
+const isStacked = ({ stacked }: ChartSpec, type: ChartType) => stacked === true && kindOf(type).stacks;
 
 /** Whether some values are above zero and some below. */
 function hasBothSigns(points: Points): boolean {
@@ -928,7 +935,7 @@ function isAscending(texts: readonly Value[]): boolean {
 
 /** The ends of the vertical axis that a person chose. Those of lengths and areas include zero. */
 function limitsOf({ yMin, yMax }: ChartSpec, type: SeriesChart["type"]): SeriesChart["limits"] {
-  const fromZero = type === "bar" || type === "area";
+  const { fromZero } = kindOf(type);
   const min = fromZero && yMin !== undefined ? Math.min(yMin, 0) : yMin;
   const max = fromZero && yMax !== undefined ? Math.max(yMax, 0) : yMax;
   return min !== undefined && max !== undefined && min >= max ? { min: undefined, max: undefined } : { min, max };
@@ -1054,6 +1061,5 @@ export function describeChart(chart: Drawing, hidden: ReadonlySet<string>): stri
     return `Pie chart. ${parts.join(", ")}.`;
   }
   const names = chart.series.filter(({ key }) => !hidden.has(key)).map(({ label }) => label);
-  const kind = { line: "Line", area: "Area", bar: "Bar", scatter: "Scatter" }[chart.type];
-  return `${kind} chart of ${names.join(", ")} by ${chart.xLabel}, with ${plural(chart.x.length, "point", "points")}.${chart.goingOn === undefined ? "" : ` ${goingOnNote(chart)}`}`;
+  return `${kindOf(chart.type).name} of ${names.join(", ")} by ${chart.xLabel}, with ${plural(chart.x.length, "point", "points")}.${chart.goingOn === undefined ? "" : ` ${goingOnNote(chart)}`}`;
 }

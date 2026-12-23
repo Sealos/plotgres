@@ -4,6 +4,7 @@ import type { ComposeOption } from "echarts/core";
 
 import type { ColorSlot } from "./colors";
 import { browserLanguage, createFormat, type Format } from "./format";
+import { kindOf } from "./kinds";
 import { endsOf, isBlank, manyPoints, percentage, type PieChart, type Series, type SeriesChart } from "./model";
 import { categoryLabelSize } from "./names";
 import { buildTooltip } from "./tooltip";
@@ -197,7 +198,7 @@ export function seriesOption(
   const series = chart.series.filter((item) => !hidden.has(item.key));
   const many = x.length > manyPoints;
   // Lengths and areas must start at zero to be compared. Positions need not.
-  const fromZero = type === "bar" || type === "area";
+  const { fromZero } = kindOf(type);
   const { numbers, ends } = verticalAxis(series, chart.stacked, fromZero, limits);
   const { label, ...interval } = numberAxis(numbers, fromZero, format);
 

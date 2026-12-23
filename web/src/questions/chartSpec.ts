@@ -1,6 +1,7 @@
 import type { Visualization } from "../api/types";
 import type { ColorSlot } from "../charts/colors";
 import { defaultCombine } from "../charts/decimal";
+import { kindOf } from "../charts/kinds";
 import type { ChartSpec } from "../charts/model";
 
 /** A chart that can be saved: its columns are names, never positions. */
@@ -33,7 +34,7 @@ export function toChartSpec(saved: Visualization): NamedChartSpec | undefined {
     // The default differs, so without a decision it follows the type.
     ...(combine === defaultCombine(type) ? {} : { combine }),
     stacked: saved.stacked,
-    ...(type === "pivot" ? { totals: saved.show_totals } : {}),
+    ...(kindOf(type).totals ? { totals: saved.show_totals } : {}),
     legend: saved.show_legend,
     labels: saved.show_labels,
     xTitle: saved.x_title,

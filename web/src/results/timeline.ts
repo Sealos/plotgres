@@ -1,4 +1,5 @@
 import { parseTime } from "../charts/format";
+import { kindOf, type VisualizationType } from "../charts/kinds";
 import { startOf } from "./readable";
 import { isNumeric, isReference, isTemporal, type Period, type ResultColumn, type ResultSet, type Value } from "./resultSet";
 
@@ -76,7 +77,7 @@ export function momentOf({ timeZone, askedAt }: Pick<ResultSet, "timeZone" | "as
 
 /** What a question draws, if it is no table. */
 export interface Axis {
-  type: string;
+  type: VisualizationType;
   x?: string | number | null | undefined;
 }
 
@@ -92,7 +93,7 @@ const isOnly = (columns: readonly ResultColumn[], name: string) => columns.filte
  * the date can belong to a series as well as to a list, so it is none.
  */
 export function timeColumn(columns: readonly ResultColumn[], axis?: Axis): number | undefined {
-  if (axis !== undefined && ["line", "area", "bar", "scatter", "pivot"].includes(axis.type)) {
+  if (axis !== undefined && kindOf(axis.type).inOrder) {
     const { x } = axis;
     const at = typeof x === "number" ? x : typeof x === "string" && isOnly(columns, x) ? columns.findIndex(({ name }) => name === x) : -1;
     if (isTemporal(columns[at]?.type ?? "")) {

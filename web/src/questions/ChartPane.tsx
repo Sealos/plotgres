@@ -4,22 +4,12 @@ import { Chart } from "../charts/Chart";
 import { colorNames, type ColorSlot, colorSlots } from "../charts/colors";
 import { combineOf, type Combine } from "../charts/decimal";
 import { createFormat, type DateStyle, type FormatSpec, type NumberStyle } from "../charts/format";
-import { canCombine, type ChartType, hasOneSeries } from "../charts/model";
+import { chartTypes, kindOf } from "../charts/kinds";
+import { canCombine, hasOneSeries } from "../charts/model";
 import { headingOf, isNumeric, isTemporal, type ResultColumn, type ResultSet } from "../results/resultSet";
-import { visualizationIcons, visualizationNames } from "../app/library";
 import { Button, Checkbox, EmptyState, Icon, Select, type SelectOption, TextField, useWide } from "../ui";
 import styles from "./ChartPane.module.css";
 import { canGroup, canStack, hasAxes, type NamedChartSpec, namedColumns, suggestChart, withoutHidden } from "./visualization";
-
-const chartTypes: readonly { value: ChartType; label: string }[] = [
-  { value: "line", label: "Line" },
-  { value: "area", label: "Area" },
-  { value: "bar", label: "Bar" },
-  { value: "pie", label: "Pie" },
-  { value: "scatter", label: "Scatter" },
-  { value: "kpi", label: "KPI" },
-  { value: "pivot", label: "Pivot" },
-];
 
 const combinations: readonly { value: Combine; label: string }[] = [
   { value: "none", label: "Do not combine" },
@@ -119,7 +109,7 @@ function Data({ result, spec, onChange }: SettingsProps) {
   const choose = (key: "group" | "compare", name: string) => {
     onChange(withoutHidden(withOptional(spec, key, name === "" ? undefined : name)));
   };
-  const isPivot = type === "pivot";
+  const kind = kindOf(type);
   const known = new Map(spec.series.map((series) => [series.column, series]));
   const isSingle = hasOneSeries(spec);
 
@@ -127,29 +117,29 @@ function Data({ result, spec, onChange }: SettingsProps) {
     <>
       <fieldset className={styles.types}>
         <legend className={styles.heading}>Chart</legend>
-        {chartTypes.map(({ value: next, label }) => (
-          <label key={next} title={visualizationNames[next]}>
+        {chartTypes.map((next) => (
+          <label key={next} title={kindOf(next).name}>
             <input
               type="radio"
               name={`${id}-type`}
               className="visually-hidden"
-              aria-label={visualizationNames[next]}
+              aria-label={kindOf(next).name}
               checked={type === next}
               onChange={() => {
                 // A card has no axis, so what comes after it needs one.
-                const x = next !== "kpi" && spec.x === "" ? (suggestChart(result)?.x ?? "") : spec.x;
+                const x = kindOf(next).places !== undefined && spec.x === "" ? (suggestChart(result)?.x ?? "") : spec.x;
                 change({ type: next, x, stacked: spec.stacked === true && canStack(next) });
               }}
             />
-            <Icon name={visualizationIcons[next]} />
-            <span>{label}</span>
+            <Icon name={kindOf(next).icon} />
+            <span>{kindOf(next).short}</span>
           </label>
         ))}
       </fieldset>
-      {type !== "kpi" && (
+      {kind.places !== undefined && (
         <Select
           name="chart-x"
-          label={type === "pie" ? "Slices" : isPivot ? "Rows" : "Horizontal axis"}
+          label={kind.places}
           value={spec.x}
           options={[...(spec.x === "" ? [{ value: "", label: "Choose a column" }] : []), ...toOptions(having(spec.x, named))]}
           onChange={(event) => {
@@ -158,10 +148,10 @@ function Data({ result, spec, onChange }: SettingsProps) {
           }}
         />
       )}
-      {canGroup(type) && (
+      {kind.groups !== undefined && (
         <Select
           name="chart-group"
-          label={isPivot ? "Columns" : "Group by"}
+          label={kind.groups}
           value={spec.group ?? ""}
           options={[none, ...toOptions(having(spec.group, named.filter((name) => name !== spec.x)))]}
           onChange={(event) => { choose("group", event.target.value); }}
@@ -198,7 +188,7 @@ function Data({ result, spec, onChange }: SettingsProps) {
           ))}
         </fieldset>
       )}
-      {type === "kpi" && (
+      {kind.compares && (
         <Select
           name="chart-compare"
           label="Compare with"
@@ -239,7 +229,7 @@ function Details({ result: { columns }, spec, onChange }: SettingsProps) {
   // Groups are named by their values, and everything that shows one series has one name.
   const named = hasAxes(type) && spec.group !== undefined ? [] : type === "kpi" ? series.slice(0, 1) : type === "pie" ? [] : series;
   const positions = [spec.x, ...(canGroup(type) && spec.group !== undefined ? [spec.group] : [])];
-  const hasDates = type !== "kpi" && columns.some(({ name, type: columnType }) => positions.includes(name) && isTemporal(columnType));
+  const hasDates = kindOf(type).places !== undefined && columns.some(({ name, type: columnType }) => positions.includes(name) && isTemporal(columnType));
 
   return (
     <>
@@ -256,7 +246,7 @@ function Details({ result: { columns }, spec, onChange }: SettingsProps) {
           />
         </Fold>
       )}
-      {type === "pivot" && (
+      {kindOf(type).totals && (
         <Checkbox
           name="chart-totals"
           label="Totals"
@@ -311,7 +301,7 @@ function Details({ result: { columns }, spec, onChange }: SettingsProps) {
               onChange={(yMax) => { onChange(withOptional(spec, "yMax", yMax)); }}
             />
           </div>
-          {(type === "bar" || type === "area") && <p className={styles.hint}>Zero is always on the axis, so that sizes can be compared.</p>}
+          {kindOf(type).fromZero && <p className={styles.hint}>Zero is always on the axis, so that sizes can be compared.</p>}
         </Fold>
       )}
       <Fold title={hasDates ? "Numbers and dates" : "Numbers"}>

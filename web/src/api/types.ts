@@ -1,7 +1,7 @@
 /* What the API sends and accepts. docs/api.md describes it. */
 import type { Combine } from "../charts/decimal";
 import type { DateStyle, NumberStyle } from "../charts/format";
-import type { ChartType } from "../charts/model";
+import type { VisualizationType } from "../charts/kinds";
 import type { SentDefinition } from "../builder/definition";
 import type { Choices } from "../sql/choices";
 import type { ParameterType } from "../sql/parameters";
@@ -275,7 +275,7 @@ export interface Parameter {
   required: boolean;
 }
 
-export type VisualizationType = "table" | ChartType;
+export type { VisualizationType } from "../charts/kinds";
 
 export interface Visualization {
   type: VisualizationType;

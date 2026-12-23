@@ -5,6 +5,7 @@ import { Badge, Button, EmptyState, ErrorBoundary, IconButton, LoadingState } fr
 import { areLying, Bars } from "./Bars";
 import styles from "./Chart.module.css";
 import type { ColorSlot } from "./colors";
+import { kindOf } from "./kinds";
 import { Kpi } from "./Kpi";
 import { type ChartSpec, type Drawing, goingOnNote, isBlank, averagedNote, averagedSeries, latestOf, outsideNotes, percentage, prepareChart } from "./model";
 import { leavesOutNames } from "./names";
@@ -19,8 +20,6 @@ interface Entry {
   color: ColorSlot | "other";
 }
 const noEntries: readonly Entry[] = [];
-
-const wayBack: Partial<Record<ChartSpec["type"], string>> = { kpi: "KPI card", pivot: "pivot table" };
 
 /** Below this height, a chart needs all of it for its drawing. */
 const enoughForLatest = 170;
@@ -188,7 +187,7 @@ export function Chart({ result, spec, label, onGroup }: ChartProps) {
       </figcaption>
       <IconButton
         icon={asTable ? "chart" : "table"}
-        label={asTable ? `Show as ${wayBack[spec.type] ?? "chart"}` : "Show as table"}
+        label={asTable ? `Show as ${kindOf(spec.type).drawnAs}` : "Show as table"}
         className={styles.toggle ?? ""}
         onClick={() => { setAsTable(!asTable); }}
       />

@@ -2,6 +2,7 @@ import type { Visualization } from "../api/types";
 import { type Column, columnNames, newPlaces } from "../builder/definition";
 import { colorSlots } from "../charts/colors";
 import { combineOf, defaultCombine } from "../charts/decimal";
+import { kindOf } from "../charts/kinds";
 import { canCombine, type ChartSpec, hasOneSeries, mostGroups } from "../charts/model";
 import { isNumeric, isTemporal, type ResultColumn, type ResultSet, type Value } from "../results/resultSet";
 import type { Axis } from "../results/timeline";
@@ -35,9 +36,10 @@ export const tableVisualization: Visualization = {
 };
 
 type Type = ChartSpec["type"];
-export const canStack = (type: Type) => type === "area" || type === "bar";
-export const hasAxes = (type: Type) => type === "line" || type === "scatter" || canStack(type);
-export const canGroup = (type: Type) => type === "pivot" || hasAxes(type);
+export const canStack = (type: Type) => kindOf(type).stacks;
+export const hasAxes = (type: Type) => kindOf(type).axes;
+export const canGroup = (type: Type) => kindOf(type).groups !== undefined;
+const hasPlaces = (type: Type) => kindOf(type).places !== undefined;
 
 /** The chart without the values that it does not show. Nobody would know why they matter if the query loses them. */
 export function withoutHidden(spec: NamedChartSpec): NamedChartSpec {
@@ -58,14 +60,14 @@ export function toVisualization(spec: NamedChartSpec | undefined, before: Visual
   const axes = hasAxes(type);
   return {
     type,
-    x_column: type === "kpi" || x === "" ? null : x,
+    x_column: !hasPlaces(type) || x === "" ? null : x,
     group_column: canGroup(type) ? (spec.group ?? null) : null,
-    compare_column: type === "kpi" ? (compare ?? null) : null,
+    compare_column: kindOf(type).compares ? (compare ?? null) : null,
     combine: canCombine(spec) ? combineOf(spec) : defaultCombine(type),
     stacked: spec.stacked === true && canStack(type),
     show_legend: spec.legend !== false,
     show_labels: spec.labels === true,
-    show_totals: type === "pivot" && spec.totals !== false,
+    show_totals: kindOf(type).totals && spec.totals !== false,
     x_title: axes ? (spec.xTitle ?? "") : "",
     y_title: axes ? (spec.yTitle ?? "") : "",
     y_min: axes ? (spec.yMin ?? null) : null,
@@ -80,7 +82,7 @@ export function toVisualization(spec: NamedChartSpec | undefined, before: Visual
 }
 
 /** Whether it has all that it needs to be drawn. */
-export const isWhole = ({ type, x, series }: NamedChartSpec) => (x !== "" || type === "kpi") && series.length > 0;
+export const isWhole = ({ type, x, series }: NamedChartSpec) => (x !== "" || !hasPlaces(type)) && series.length > 0;
 
 /**
  * The chart after its columns changed. Its axis, its series and the columns that group and
@@ -128,9 +130,9 @@ export function hasColumnsOf(result: ResultSet, spec: NamedChartSpec): boolean {
   const has = (name: string | undefined, isRight: (type: string) => boolean = () => true) =>
     name === undefined || named.some((column) => column.name === name && isRight(column.type));
   return (
-    (type === "kpi" || has(x)) &&
+    (!hasPlaces(type) || has(x)) &&
     (!canGroup(type) || has(group)) &&
-    (type !== "kpi" || has(compare, isNumeric)) &&
+    (!kindOf(type).compares || has(compare, isNumeric)) &&
     (hasOneSeries(spec) ? series.slice(0, 1) : series).every(({ column }) => has(column, isNumeric))
   );
 }
