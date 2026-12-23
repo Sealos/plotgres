@@ -4,6 +4,8 @@ import (
 	"container/list"
 	"context"
 	"crypto/sha256"
+	"errors"
+	"io"
 	"log/slog"
 	"math"
 	"net/http"
@@ -227,8 +229,8 @@ func (s *Service) throttleWithin(w http.ResponseWriter, r *http.Request, places 
 }
 
 // ReadPublic is server.ReadJSON for a route that needs no session. The limits for the address
-// apply before anything is read, and while it is. A body that is slow or wrong counts as a failed
-// attempt, so nobody can keep places with one after the other. What the request asks for is
+// apply before anything is read, and while it is. A body that does not arrive in time, or is too
+// large, counts as a failed attempt, so nobody can keep places with one after the other. What the request asks for is
 // another attempt. Its places are others, so slow bodies do not keep out those who sent theirs.
 func (s *Service) ReadPublic(w http.ResponseWriter, r *http.Request, target any) bool {
 	attempt, ok := s.throttleWithin(w, r, s.bodies)
@@ -236,8 +238,23 @@ func (s *Service) ReadPublic(w http.ResponseWriter, r *http.Request, target any)
 		return false
 	}
 	defer attempt.end()
-	attempt.succeeded = server.ReadJSON(w, r, target)
-	return attempt.succeeded
+	body := &watchedBody{ReadCloser: r.Body}
+	r.Body = body
+	ok = server.ReadJSON(w, r, target)
+	attempt.succeeded = !body.failed
+	return ok
+}
+
+// watchedBody remembers whether a body could not be read to its end.
+type watchedBody struct {
+	io.ReadCloser
+	failed bool
+}
+
+func (b *watchedBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	b.failed = b.failed || err != nil && !errors.Is(err, io.EOF)
+	return n, err
 }
 
 // countsAsFailure includes abandoned attempts, because otherwise disconnecting
