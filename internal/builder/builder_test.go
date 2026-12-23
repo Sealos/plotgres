@@ -683,7 +683,7 @@ LIMIT 5`)
 	}
 	equal(t, "gaps", []any{statement.TellsGaps, strings.Contains(statement.SQL, `
   maximum_total,
-  (SELECT amount FROM size) > 1000000 OR EXISTS (SELECT FROM found WHERE NOT is_near) AS has_gaps
+  (SELECT amount FROM size) > greatest(1000000, (SELECT count(*) FROM result WHERE isfinite(month))) OR EXISTS (SELECT FROM found WHERE NOT is_near) AS has_gaps
 FROM complete
 ORDER BY month`)}, []any{true, true})
 
