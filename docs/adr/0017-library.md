@@ -27,13 +27,32 @@ With many questions and dashboards, a flat list is not enough. People want to pu
 - Administrators can open what is private to others, because they answer for the instance and somebody has to when a person leaves. It is not in their ordinary lists, but in one of its own. Taking it over, sharing it and making it private are in the audit log.
 - The new owner has to be active, an editor or an administrator, and has to have access to the connection.
 
-**Deleting a folder that is not empty needs a choice** about its contents. The answer of the server does not say what is in it, because that can include questions that this person may not see.
+**Deleting is archiving.** What is deleted goes to an archive, from which whoever may edit it can restore it.
+
+- In the archive, something counts as deleted everywhere, for everyone. So no page has a state of its own for it, except that the card of a dashboard says where its question went, to those who could see it.
+- It keeps its folder, its cards, its schedule and its alerts. The schedules are suspended, which is independent of a pause: one that was paused before is paused after it comes back too. The stored result is deleted.
+- Only what is in the archive can be deleted for good, and only by its owner or an administrator. A connection cannot be deleted while the archive has a question on it.
+- Nothing is deleted from the archive by itself. It is small, and a surprise would be worse.
+
+**A person's own order.** Favourites are stored on the server, so they are there in every browser. What was opened last stays in the browser, as before: it changes with every visit, and storing it would tell the server who looks at what.
+
+**Owner, author and editor** are three people. The author never changes, the owner decides who sees something, and the last editor is who changed what it asks or shows. Where a question is used lists only dashboards that the person can see.
+
+**Deleting a folder that is not empty needs a choice** about its contents: they move to the folder above, or go to the archive as far as the person may delete them. The answer of the server does not say what is in it, because that can include questions that this person may not see.
 
 **A tag is only its name**, in lower case. There is no table of tags, so none is left over, and no suggestion can reveal a tag that only hidden items have: the web app suggests what is on the items that a person sees. An administrator renames a tag everywhere. If the new name exists already, the two become one, and the administrator has to say so.
+
+**PostgreSQL searches.** `GET /api/library/search` finds what has all words, each at the beginning of a word, in any of the texts of an item: its name, its description, its tags, the names of its author, its owner and its connection, and its SQL.
+
+- The words of the name, the description and the SQL are stored in generated columns. Those of the SQL have a column of their own, which counts only for people with the level `sql` on the connection. Otherwise the search would tell others what is in it.
+- Punctuation becomes a space first. PostgreSQL would take `orders.total` for the name of a computer, and nobody would find `total`.
+- The configuration is `simple`: it knows no language, because a team can write in several, and names of tables are not words of one.
+- There is no index. The texts are spread over tables, so none could combine them, and a team has some thousand questions.
+- The lists also filter in the browser while somebody types. What the server finds joins that a moment later.
 
 **Who may do what.** Moving a question or changing its tags needs the same level as editing it. Every editor may make, rename, move and delete folders, because they hold no rights. Deletions of folders and new names of tags are in the audit log.
 
 ## Consequences
 
-- The lists have the folder and the tags of each item, and the web app filters them in the browser. That is one request more when it starts, for the folders.
+- The lists have the folder and the tags of each item, and the web app filters them in the browser. Only the search asks the server. That is one request more when it starts, for the folders.
 - Items can be dropped on a folder. A drag of a link to a question or a dashboard is enough for that. Everything that can be dragged can also be chosen with a checkbox and moved with a button, for the keyboard and for phones.

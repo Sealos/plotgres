@@ -1,6 +1,7 @@
 // Drawn on a 16 px grid with a 1.5 px line, to match the weight of the text.
 const paths = {
   administration: "M2 4.5h6M12 4.5h2M2 11.5h2M8 11.5h6M10 2.5v4M6 9.5v4",
+  archive: "M2 3h12v3H2zM3 6v7.500h10V6M6.500 9h3",
   bell: "M3 11.5c1-1 1-2.250 1-4.500a4 4 0 0 1 8 0c0 2.250 0 3.500 1 4.500zM6.500 13.750h3",
   chart: "M2.5 2v11.5H14M5 10.5l3-4 2.5 2L14 4",
   "chart-area": "M2 13.5V9.5l3.500-4 3 2.5L14 3v10.5z",
@@ -42,6 +43,7 @@ const paths = {
   refresh: "M13.25 8A5.25 5.25 0 1 1 11.700 4.3L13.25 5.75M13.25 2.250v3.5h-3.5",
   schema: "M2 3.500h4.500L8 5h6v8H2z",
   search: "M7 2.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9M10.25 10.25 13.75 13.75",
+  star: "M8 2l1.850 3.900 4.150.550-3.050 2.950.750 4.200L8 11.600l-3.700 2 .750-4.200L2 6.450l4.150-.550z",
   stop: "M4 4h8v8H4z",
   tag: "M2.500 2.500h5l6 6-5 5-6-6zM5.500 5.500h.01",
   table: "M2 2.5h12v11H2zM2 6h12M2 9.75h12M6.5 6v7.5",

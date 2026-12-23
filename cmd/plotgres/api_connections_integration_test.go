@@ -183,6 +183,12 @@ func TestDeleteConnection(t *testing.T) {
 	}
 	a.await("an idle session", func() bool { return sessions() == 1 })
 	a.admin.send("DELETE", "/api/questions/"+question, nil).want(http.StatusNoContent)
+	archived := a.admin.send("DELETE", "/api/connections/"+id, nil)
+	archived.wantError(http.StatusConflict, "connection_in_use")
+	if !strings.Contains(archived.body, "1 question in the archive uses") {
+		t.Errorf("answer = %s", archived.body)
+	}
+	a.admin.send("POST", "/api/library/delete", these(ref("question", question))).want(http.StatusNoContent)
 	a.admin.send("DELETE", "/api/connections/"+id, nil).want(http.StatusNoContent)
 	a.await("the end of the pool", func() bool { return sessions() == 0 })
 	a.admin.send("GET", "/api/connections/"+id, nil).wantError(http.StatusNotFound, "not_found")

@@ -284,12 +284,12 @@ func (s *Service) Work(ctx context.Context) {
 	}
 }
 
-// waiting selects the schedules that need an instance at due_at. They are not paused, and
+// waiting selects the schedules that need an instance at due_at. They are neither paused nor suspended, and
 // the owner is active, or there is a run to end because the owner is not. $1 is the kinds that
 // this version knows and that have a free worker.
 const waiting = `
 	FROM plotgres.schedules s JOIN plotgres.users u ON u.id = s.owner_id
-	WHERE s.kind = ANY ($1) AND s.paused_at IS NULL AND (u.active OR EXISTS (SELECT FROM plotgres.schedule_runs r WHERE r.schedule_id = s.id AND r.ended_at IS NULL))`
+	WHERE s.kind = ANY ($1) AND s.paused_at IS NULL AND s.suspended_at IS NULL AND (u.active OR EXISTS (SELECT FROM plotgres.schedule_runs r WHERE r.schedule_id = s.id AND r.ended_at IS NULL))`
 
 // claim takes the run that has been due longest. Without one, it returns how long to
 // wait. Every time comes from the database, because the clocks of instances differ.

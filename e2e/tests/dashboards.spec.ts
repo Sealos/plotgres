@@ -175,7 +175,7 @@ test.describe("as a viewer", () => {
       { question: gone, y: 4 },
       { question: works, x: 6, y: 4 },
     ]);
-    await library.send("DELETE", `/api/questions/${gone.id}`);
+    await library.deleteForGood("question", gone);
 
     await page.goto(`/dashboards/${dashboard.id}`);
     await expect(card(page, works.name).getByRole("list", { name: /^Bar chart of products/ })).toBeVisible();

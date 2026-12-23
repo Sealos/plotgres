@@ -4,7 +4,7 @@ import { Link, useSearchParams } from "react-router";
 import type { QuestionKind, QuestionSummary } from "../api/types";
 import { ActiveFilters } from "../app/ActiveFilters";
 import { useConnections } from "../app/connections";
-import { ItemMenu, mayChange, useItemActions } from "../app/ItemActions";
+import { ItemMenu, useItemActions } from "../app/ItemActions";
 import { fits, readFacets, useFolders, useQuestions, visualizationIcons, visualizationNames } from "../app/library";
 import { LinkButton } from "../app/LinkButton";
 import { groupByRecent, readRecent } from "../app/recent";
@@ -14,6 +14,7 @@ import { SearchField } from "../app/SearchField";
 import { matches } from "../app/search";
 import { Tags } from "../app/Tags";
 import { TimeAgo } from "../app/TimeAgo";
+import { useFound } from "../app/useFound";
 import { useListSearch } from "../app/useListSearch";
 import { canEdit, newQuestionPath } from "../connections/access";
 import { hasDrafts } from "../session/drafts";
@@ -36,6 +37,7 @@ export function QuestionsPage() {
   const { data: connections } = useConnections();
   const { folders } = useFolders();
   const [search, setSearch] = useListSearch();
+  const byServer = useFound(search);
   const { act, dialogs } = useItemActions();
   const can = (kind: QuestionKind) => connections?.connections.some(({ access }) => canEdit(kind, access)) === true;
   // Who may write SQL may also build.
@@ -67,13 +69,11 @@ export function QuestionsPage() {
     ...(hasTags ? [{ header: "Tags", cell: ({ tags }: QuestionSummary) => <Tags tags={tags} />, wideOnly: true }] : []),
     { header: "Last change", cell: ({ updated_at }) => <TimeAgo time={updated_at} />, wideOnly: true },
   ];
-  if (canCreate) {
-    columns.push({
-      header: "Actions",
-      headerHidden: true,
-      cell: (item) => mayChange(item, user.role) && <ItemMenu item={item} onAct={act} />,
-    });
-  }
+  columns.push({
+    header: "Actions",
+    headerHidden: true,
+    cell: (item) => <ItemMenu item={item} onAct={act} />,
+  });
 
   return (
     <>
@@ -109,7 +109,7 @@ export function QuestionsPage() {
               </EmptyState>
             );
           }
-          const found = items.filter((item) => fits(item, facets, folders) && matches(search, item.name, item.description, ...item.tags, item.connection.name));
+          const found = items.filter((item) => fits(item, facets, folders) && (matches(search, item.name, item.description, ...item.tags, item.connection.name) || byServer.has(item.id)));
           if (found.length === 0) {
             return <EmptyState title="Nothing found">No question fits the search and the filters.</EmptyState>;
           }

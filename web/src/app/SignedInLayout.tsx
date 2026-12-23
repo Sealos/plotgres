@@ -15,7 +15,7 @@ import { navigationFor } from "../shell/navigation";
 import { tabOf } from "../shell/openTabs";
 import { focusSearch, useHints, useShortcuts } from "../shell/shortcuts";
 import { ShortcutsDialog } from "../shell/ShortcutsDialog";
-import { OthersLink, SideFilters, SideList } from "../shell/SideList";
+import { LibraryViews, SideFilters, SideList } from "../shell/SideList";
 import { Strip } from "../shell/Strip";
 import { ConfirmDialog, ErrorBoundary, IconButton, useToast, useWide } from "../ui";
 import { WorkspaceListContext } from "../workspace/listContext";
@@ -132,7 +132,7 @@ export function SignedInLayout() {
     }[kind];
     const facets = readFacets(search);
     if (items !== undefined && (kind === "library" || hasChoice(items) || Object.keys(facets).length > 0)) {
-      side = <SideFilters kind={kind} items={items} folders={tree} facets={facets} address={search} canDrop={canCreate} more={kind === "library" && user.role === "administrator" && <OthersLink isOpen={search.get("view") === "others"} />} />;
+      side = <SideFilters kind={kind} items={items} folders={tree} facets={facets} address={search} canDrop={canCreate} more={kind === "library" && <LibraryViews role={user.role} current={search.get("view")} />} />;
     }
   } else if (open?.kind === "dashboards") {
     side = <SideList kind="dashboards" items={dashboards.data?.dashboards} folders={tree} failure={failureOf(dashboards)} current={open.id} action={newDashboard} />;

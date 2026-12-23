@@ -7,6 +7,7 @@ import { folderOptions, isWithin, nameOfFolder, topFolder } from "../app/folders
 import { withFacet } from "../app/library";
 import { droppedItems } from "../app/moving";
 import { routes } from "../routes";
+import { testQuestion } from "../test/api";
 
 const id = (digit: number) => `${String(digit).repeat(8)}-0000-4000-8000-000000000000`;
 const [sales, italy, stock] = [id(1), id(2), id(3)];
@@ -37,6 +38,9 @@ beforeEach(() => {
     if (method !== "GET") {
       requests.push({ method, path, body: typeof options.body === "string" ? JSON.parse(options.body) : undefined });
       const refusal = refuse[path];
+      if (method === "POST" && path === "/api/questions") {
+        return Promise.resolve(Response.json(testQuestion({ id: id(8), name: "Orders (copy)" }), { status: 201 }));
+      }
       return Promise.resolve(refusal === undefined ? new Response(null, { status: 204 }) : Response.json({ error: refusal }, { status: refusal.status }));
     }
     const answers: Record<string, unknown> = {
@@ -44,6 +48,10 @@ beforeEach(() => {
       "/api/connections": { connections: [{ id: "c1", name: "Shop", access: "sql" }] },
       "/api/folders": { folders },
       "/api/library/owners": { owners: [author, { id: "u2", name: "Bo" }] },
+      "/api/library/archive": { items: [{ kind: "question", id: id(9), name: "Old numbers", owner: author, connection: { id: "c1", name: "Shop" }, updated_at: shared.updated_at, archived_at: shared.updated_at, archived_by: { id: "u2", name: "Bo" } }] },
+      [`/api/questions/${id(6)}`]: testQuestion({ id: id(6), name: "Orders", folder_id: sales, tags: ["daily"], updated_by: { id: "u2", name: "Bo" } }),
+      [`/api/questions/${id(6)}/usage`]: { dashboards: [{ id: id(4), name: "Overview" }] },
+      "/api/library/search?q=pallet_count": { items: [{ kind: "question", id: id(8) }] },
       "/api/library/private": { items: [{ kind: "dashboard", id: id(9), name: "Plans", owner: { id: "u3", name: "Cleo" }, connection: null, updated_at: shared.updated_at }] },
       "/api/dashboards": { dashboards: [dashboard(4, "Overview", topFolder, ["daily"]), dashboard(5, "Rome", italy, ["money"]), dashboard(9, "Draft", "personal")] },
       "/api/questions": { questions: [question(6, "Orders", sales, ["daily", "money"]), question(7, "Returns", sales, [], { access: "view" }), question(8, "Pallets", stock)] },
@@ -121,9 +129,10 @@ describe("folders", () => {
     press("More for this folder");
     press("Delete folder", "menuitem");
     const dialog = await screen.findByRole("alertdialog", { name: "Delete the folder Italy?" });
-    expect(dialog.textContent).toContain("moves to Sales");
+    expect(within(dialog).getByRole<HTMLInputElement>("radio", { name: "Move everything in it to Sales" }).checked).toBe(true);
+    fireEvent.click(within(dialog).getByRole("radio", { name: /into the archive/ }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete folder" }));
-    await waitFor(() => { expect(requests).toEqual([{ method: "DELETE", path: `/api/folders/${italy}?contents=move`, body: undefined }]); });
+    await waitFor(() => { expect(requests).toEqual([{ method: "DELETE", path: `/api/folders/${italy}?contents=archive`, body: undefined }]); });
     await waitFor(() => { expect(router.state.location.search).toBe(`?folder=${sales}`); });
   });
 });
@@ -193,6 +202,80 @@ describe("the personal folder", () => {
     await table("Library");
     expect(screen.queryByRole("link", { name: "Private to others" })).toBeNull();
   });
+});
+
+describe("the archive", () => {
+  it("gets several items at once, and gives them back", async () => {
+    open("/library?view=mine");
+    await table("Mine");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Choose Orders" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Choose Overview" }));
+    press("Delete");
+    fireEvent.click(await screen.findByRole("button", { name: "Delete items" }));
+    await waitFor(() => {
+      expect(requests).toEqual([{ method: "POST", path: "/api/library/archive", body: { items: [{ kind: "question", id: id(6) }, { kind: "dashboard", id: id(4) }] } }]);
+    });
+    fireEvent.click(screen.getByRole("link", { name: "Archive" }));
+    await table("Archive");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Choose Old numbers" }));
+    press("Restore");
+    expect(await screen.findByText("Old numbers is back.")).toBeDefined();
+    expect(requests[1]).toEqual({ method: "POST", path: "/api/library/restore", body: { items: [{ kind: "question", id: id(9) }] } });
+  });
+
+  it("is where something is deleted for good", async () => {
+    open("/library?view=archive");
+    await table("Archive");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Choose Old numbers" }));
+    press("Delete for good");
+    expect((await screen.findByRole("alertdialog")).textContent).toContain("This cannot be undone.");
+    press("Delete question");
+    await waitFor(() => { expect(requests).toEqual([{ method: "POST", path: "/api/library/delete", body: { items: [{ kind: "question", id: id(9) }] } }]); });
+  });
+});
+
+it("also shows what only the server can find, such as by its SQL", async () => {
+  open("/questions?search=pallet_count");
+  expect(names(await table("Questions"))).toEqual(["Pallets"]);
+});
+
+describe("a question in the library", () => {
+  it("says whose it is, who changed it and where it is used", async () => {
+    open("/questions");
+    await table("Questions");
+    press("Actions for Orders");
+    press("Details", "menuitem");
+    const dialog = within(await screen.findByRole("dialog", { name: "Orders" }));
+    expect(await dialog.findByRole("link", { name: "Overview" })).toBeDefined();
+    expect(dialog.getByText("Last change").nextElementSibling?.textContent).toMatch(/ by Bo$/);
+    expect(dialog.getByText("Sales")).toBeDefined();
+  });
+
+  it("is duplicated beside the original", async () => {
+    const { router } = open("/questions");
+    await table("Questions");
+    press("Actions for Orders");
+    press("Duplicate", "menuitem");
+    await waitFor(() => { expect(router.state.location.pathname).toBe(`/questions/${id(8)}`); });
+    expect(requests[0]?.body).toMatchObject({ name: "Orders (copy)", folder_id: sales, tags: ["daily"], sql: "select 1 as n" });
+    expect(requests[0]?.body).not.toHaveProperty("version");
+  });
+
+  it("can be a favourite of viewers too, who cannot change it", async () => {
+    role = "viewer";
+    open("/questions");
+    await table("Questions");
+    press("Actions for Orders");
+    expect(screen.queryByRole("menuitem", { name: "Move to a folder" })).toBeNull();
+    press("Add to favourites", "menuitem");
+    await waitFor(() => { expect(requests).toEqual([{ method: "POST", path: "/api/library/favourite", body: { kind: "question", id: id(6), favourite: true } }]); });
+  });
+});
+
+it("shows what was opened last, in that order", async () => {
+  localStorage.setItem("plotgres.recent.u1", `questions/${id(8)} dashboards/${id(5)}`);
+  open("/library?view=recent");
+  expect(names(await table("Recent"))).toEqual(["Pallets", "Rome"]);
 });
 
 describe("tags", () => {

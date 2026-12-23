@@ -67,6 +67,7 @@ func TestPrivateItemsAreHidden(t *testing.T) {
 		{"GET", "/api/questions/ID/schedule", question, nil},
 		{"PUT", "/api/questions/ID/schedule", question, daily},
 		{"DELETE", "/api/questions/ID/schedule", question, nil},
+		{"GET", "/api/questions/ID/usage", question, nil},
 		{"GET", "/api/questions/ID/alerts", question, nil},
 		{"POST", "/api/questions/ID/alerts", question, returnsRows},
 		{"POST", "/api/questions/ID/alerts/test", question, object{"condition": object{"kind": "rows"}}},
@@ -76,6 +77,11 @@ func TestPrivateItemsAreHidden(t *testing.T) {
 		{"POST", "/api/dashboards/ID/cards/" + card + "/run", dashboard, object{}},
 		{"POST", "/api/library/move", question, object{"items": []object{ref("question", "ID")}}},
 		{"POST", "/api/library/move", dashboard, object{"items": []object{ref("dashboard", "ID")}, "with_questions": true}},
+		{"POST", "/api/library/archive", question, object{"items": []object{ref("question", "ID")}}},
+		{"POST", "/api/library/restore", dashboard, object{"items": []object{ref("dashboard", "ID")}}},
+		{"POST", "/api/library/delete", dashboard, object{"items": []object{ref("dashboard", "ID")}}},
+		{"POST", "/api/library/favourite", question, object{"kind": "question", "id": "ID", "favourite": true}},
+		{"POST", "/api/library/favourite", dashboard, object{"kind": "dashboard", "id": "ID", "favourite": true}},
 		{"POST", "/api/library/transfer", dashboard, object{"items": []object{ref("dashboard", "ID")}, "owner_id": colleague.id}},
 		{"POST", "/api/dashboards", question, object{"name": "New", "cards": []object{cardFor("ID")}}},
 	} {
@@ -84,6 +90,8 @@ func TestPrivateItemsAreHidden(t *testing.T) {
 			if fields, ok := body.(object); ok {
 				if _, chosen := fields["items"]; chosen {
 					body = with(fields, "items", []object{ref(fields["items"].([]object)[0]["kind"].(string), id)})
+				} else if fields["id"] == "ID" {
+					body = with(fields, "id", id)
 				} else if cards, isNew := fields["cards"].([]object); isNew {
 					body = with(fields, "cards", []object{with(cards[0], "question_id", id)})
 				}

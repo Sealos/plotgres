@@ -5,6 +5,7 @@ import { nameOfFolder, topFolder } from "../app/folders";
 import { type Library, type LibraryItem, visualizationIcons } from "../app/library";
 import { readRecent, recentKey } from "../app/recent";
 import { begins, matches } from "../app/search";
+import { useFound } from "../app/useFound";
 import { Dialog, Icon, type IconName } from "../ui";
 import type { CreateAction } from "./AppShell";
 import styles from "./GoTo.module.css";
@@ -43,6 +44,7 @@ function Finder({ onClose, userId, library, create, pages }: Omit<GoToProps, "op
   const { pathname } = useLocation();
   const [text, setText] = useState("");
   const [active, setActive] = useState(0);
+  const byServer = useFound(text);
   const list = useRef<HTMLUListElement>(null);
   const [recent] = useState(() => readRecent(userId));
   const to = (path: string) => () => { void navigate(path); };
@@ -73,7 +75,7 @@ function Finder({ onClose, userId, library, create, pages }: Omit<GoToProps, "op
       key: `create ${label}`, icon: "plus", name: `New ${label.charAt(0).toLowerCase()}${label.slice(1)}`, detail: "Create", onChoose: onSelect,
     })),
     ...pages.map(({ label, path, icon }): Choice => ({ key: path, icon, name: label, detail: "Page", onChoose: to(path) })),
-  ].filter(({ name, detail, tags = [] }) => matches(text, name, detail, ...tags));
+  ].filter(({ key, name, detail, tags = [] }) => matches(text, name, detail, ...tags) || byServer.has(key.replace(/^\w+\//, "")));
   /** What was opened last comes first, also among what fits the text. Without this page, so that Enter goes back to the one before. */
   const opened = found.filter((choice) => place(choice) >= 0 && `/${choice.key}` !== pathname).sort((a, b) => place(a) - place(b)).slice(0, text === "" ? 5 : 60);
   const others = found.filter((choice) => !opened.includes(choice)).sort((a, b) => Number(begins(text, b.name)) - Number(begins(text, a.name)));
@@ -121,7 +123,7 @@ function Finder({ onClose, userId, library, create, pages }: Omit<GoToProps, "op
           }}
         />
       </label>
-      {choices.length === 0 && <p className={styles.none}>Nothing has these words in its name.</p>}
+      {choices.length === 0 && <p className={styles.none}>Nothing has these words.</p>}
       <ul ref={list} id={`${id}-list`} role="listbox" aria-label="Found" className={styles.list}>
         {choices.map((choice, index) => (
           <li

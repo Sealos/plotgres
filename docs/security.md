@@ -299,7 +299,7 @@ The rows that arrived before stay with the person. While Plotgres cannot reach i
 
 With the level View on a connection, a person also sees its name, and its saved questions with their results, and can export them. The SQL stays hidden, but the names of parameters and columns do not.
 
-Every editor can change and delete every dashboard. With the level Explore, an editor can read everything in the tables that the role of the connection can read, except system tables, and change and delete the questions that were built. With the level SQL, they can do so with every question, and run any SQL.
+Every editor can change and delete every dashboard that is not private. With the level Explore, an editor can read everything in the tables that the role of the connection can read, except system tables, and change and delete the questions that were built. With the level SQL, they can do so with every question, and run any SQL.
 
 [The access levels](getting-started.md#roles-and-access-levels) are explained in Getting started.
 

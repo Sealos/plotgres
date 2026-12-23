@@ -65,6 +65,8 @@ const (
 	statusReady           cardStatus = "ready"
 	statusNoAccess        cardStatus = "no_access"
 	statusQuestionDeleted cardStatus = "question_deleted"
+	// statusQuestionArchived is only for who could see the question before.
+	statusQuestionArchived cardStatus = "question_archived"
 )
 
 // cardBody is a card as a user sees it. Unless it is ready, it has only an
@@ -104,7 +106,14 @@ func show(ctx context.Context, tx pgx.Tx, user server.User, cards []card) ([]car
 			b.Status = statusQuestionDeleted
 			if c.QuestionID != nil {
 				b.Status = statusNoAccess
-				if q, ok := found[*c.QuestionID]; ok && q.MaySee(user, levels.Of(q.Connection.ID)) {
+				q, ok := found[*c.QuestionID]
+				archived := q.Archived
+				q.Archived = false
+				switch {
+				case !ok || !q.MaySee(user, levels.Of(q.Connection.ID)):
+				case archived:
+					b.Status = statusQuestionArchived
+				default:
 					q = q.For(levels.Of(q.Connection.ID))
 					b.Status, b.Question = statusReady, &q
 				}

@@ -22,6 +22,7 @@ This document defines Plotgres vocabulary, metadata schema and permission rules.
 | **Folder** | Holds questions, dashboards and other folders of the team. It gives and takes no access. |
 | **Personal folder** | What only its owner and administrators can see. Everyone who may create something has one. |
 | **Owner** of a question or a dashboard | Who decides whether others see it. At first its author. |
+| **Archive** | What was deleted and can be restored. Until then it counts as deleted. |
 | **Tag** | A word on questions and dashboards, across folders. |
 | **Card** | A question or a text block placed on a dashboard. |
 | **Filter** | A dashboard-wide input, mapped to parameters of its cards. |
@@ -85,7 +86,8 @@ All tables live in the `plotgres` schema of the metadata database. Primary keys 
 | `connection_grants` | connection_id, user_id, access |
 | `folders` | parent_id (null only for the one at the top), name |
 | `question_tags`, `dashboard_tags` | question_id or dashboard_id, name |
-| `questions` | connection_id, folder_id (null in a personal folder), owner_id (null while it is the author), name, description, kind (`sql` or `builder`), sql, version, query_version, created_by |
+| `question_favourites`, `dashboard_favourites` | user_id, question_id or dashboard_id |
+| `questions` | connection_id, folder_id (null in a personal folder), owner_id (null while it is the author), updated_by, archived_at, archived_by, name, description, kind (`sql` or `builder`), sql, search, sql_search, version, query_version, created_by |
 | `question_parameters` | question_id, position, name, label, type, default_value, required |
 | `builder_sources` | question_id, alias, schema_name, table_name, row_limit |
 | `builder_joins` | question_id, position, type, left_alias, alias, schema_name, table_name |
@@ -96,13 +98,13 @@ All tables live in the `plotgres` schema of the metadata database. Primary keys 
 | `builder_sorts` | question_id, position, column_position, descending |
 | `visualizations` | question_id, type, x_column, group_column, compare_column, combine, stacked, show_legend, show_labels, show_totals, x_title, y_title, y_min, y_max, number_style, decimals, number_prefix, number_suffix, date_style |
 | `visualization_series` | question_id, position, column_name, label, color |
-| `dashboards` | folder_id, owner_id, name, description, refresh_seconds, version, created_by |
+| `dashboards` | folder_id, owner_id, updated_by, archived_at, archived_by, name, description, search, refresh_seconds, version, created_by |
 | `cards` | dashboard_id, kind (`question` or `text`), question_id, title, body, x, y, width, height |
 | `dashboard_filters` | id, dashboard_id, name, position, label, type, default_value |
 | `filter_mappings` | card_id, parameter_name, dashboard_id, filter_id |
 | `share_links` | dashboard_id, token_hash, created_by, expires_at, revoked_at |
 | `executions` | user_id or share_link_id, connection_id, question_id, kind, sql, status, sqlstate, row_count, duration_ms, started_at, last_seen_at, cancel_requested_at, scheduled |
-| `schedules` | kind, owner_id, frequency (`interval`, `daily`, `weekly` or `monthly`), interval_minutes, time_of_day, weekdays, month_day, time_zone, next_run_at, due_at, losses, paused_at, paused_by_owner |
+| `schedules` | kind, owner_id, frequency (`interval`, `daily`, `weekly` or `monthly`), interval_minutes, time_of_day, weekdays, month_day, time_zone, next_run_at, due_at, losses, paused_at, paused_by_owner, suspended_at |
 | `schedule_runs` | schedule_id, owner_id, scheduled_for, status, claims, failures, started_at, ended_at, error |
 | `question_schedules` | schedule_id, question_id (one schedule each) |
 | `question_results` | question_id, query_version, connection_id, source_version, key_id, started_at, completed_at, byte_count, row_count, duration_ms, truncation |
@@ -134,10 +136,12 @@ Rules that the schema alone does not express:
 - The results of questions with a schedule are stored, encrypted. No others are: every view of them runs the query. See [ADR 14](adr/0014-stored-results.md).
 - `query_version` increases when a question asks something else, and `source_version` when a connection can lead to other data. A stored result belongs to one of each. It is deleted with the change, and never shown with other ones.
 - A filter mapping names a parameter, which can disappear or change its type when the question is edited. The mapping stays, and the card fails instead of showing rows that are not filtered.
+- The search columns of `questions` and `dashboards` are generated. `sql_search` counts only for people with the level `sql`, because it would tell others what the SQL has.
+- `archived_at` marks what is in the archive. Its schedules have `suspended_at`, and do not run.
 - What has no folder is in the personal folder of its owner. A dashboard with a folder has no question without one.
 - Folders make a tree of at most 4 levels below the one at the top. Everyone who changes it waits for the others. See [ADR 17](adr/0017-library.md).
 - Questions and dashboards carry a `version`. Saving with an old version fails instead of overwriting someone else's edit.
-- Deleting a connection that still has questions is refused. Deleting a question that is on a dashboard leaves a card that says so, without its title.
+- Deleting a connection that still has questions is refused. That includes those in the archive. Deleting a question that is on a dashboard leaves a card that says so, without its title.
 
 ## Permissions
 
@@ -156,7 +160,11 @@ The effective access level of a user on a connection is the grant if there is on
 | List and open questions, run them, export their result | `view` on the connection. If the question is private, also its owner or an administrator, for this and everything below |
 | Browse the schema, preview rows, run and save builder questions, see the SQL generated from them | editor with `explore` |
 | Write, run, explain and save SQL; see the SQL of a SQL question; convert a builder question to SQL | editor with `sql` |
-| Delete a question | editor with the level needed to edit it |
+| Delete a question, which moves it to the archive, and restore it | editor with the level needed to edit it |
+| Delete something in the archive for good | its owner or an administrator, who may also edit it |
+| Duplicate a question | editor with the level needed to edit it |
+| Find a question by its SQL | editor with `sql` |
+| Mark favourites, see where a question is used | whoever may open it |
 | Schedule a question, change or remove its schedule | editor with the level needed to edit it. Whoever saves the schedule becomes its owner |
 | See a stored result, and when the question runs | `view` on the connection, each time |
 | Make an alert on a question, try and change one's own | `view` on the connection. Every check needs it too |

@@ -676,7 +676,7 @@ func TestAlertsWithoutStoredValues(t *testing.T) {
 	if last := a.check(id); last["state"] != "failed" || !strings.Contains(last["problem"].(string), "who runs a query") {
 		t.Errorf("the check is %v", last)
 	}
-	a.admin.send("DELETE", "/api/questions/"+question, nil).want(http.StatusNoContent)
+	a.admin.destroy("question", question)
 	if left := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.schedules"); left != 0 {
 		t.Errorf("%d schedules are left", left)
 	}

@@ -3,7 +3,9 @@ import { useLocation, useParams, useSearchParams } from "react-router";
 
 import type { Dashboard } from "../api/types";
 import { type Resource, useResource } from "../api/useResource";
+import { ArchiveNote } from "../app/ArchiveNote";
 import { DeleteDialog } from "../app/DeleteDialog";
+import { FilingItems, useItemActions } from "../app/ItemActions";
 import { usePageNavigate } from "../app/late";
 import { LinkButton } from "../app/LinkButton";
 import { ResourceView } from "../app/ResourceView";
@@ -110,6 +112,7 @@ function OpenDashboard({
   const wide = useWide();
   const { runs, start, stop, cancel, running, finishedAt } = useCardRuns();
   const [deleting, setDeleting] = useState(false);
+  const { act, dialogs } = useItemActions(resource.reload);
   const refresh = useRef<HTMLButtonElement>(null);
   const canEdit = user.role !== "viewer";
   const path = `/dashboards/${dashboard.id}`;
@@ -226,18 +229,15 @@ function OpenDashboard({
             ) : (
               <IconButton ref={refresh} icon="refresh" label="Refresh" pending={resource.loading} onClick={resource.reload} />
             )}
-            {canEdit && (
-              <>
-                {wide && <LinkButton to={`${path}/edit${search}`} keys="E">Edit</LinkButton>}
-                <Menu
-                  label="Dashboard"
-                  trigger={(props) => <IconButton {...props} icon="more" label="More for this dashboard" />}
-                >
-                  {!wide && <MenuItem onSelect={() => { void navigate(`${path}/edit${search}`); }}>Edit</MenuItem>}
-                  <MenuItem danger onSelect={() => { setDeleting(true); }}>Delete</MenuItem>
-                </Menu>
-              </>
-            )}
+            {canEdit && wide && <LinkButton to={`${path}/edit${search}`} keys="E">Edit</LinkButton>}
+            <Menu
+              label="Dashboard"
+              trigger={(props) => <IconButton {...props} icon="more" label="More for this dashboard" />}
+            >
+              {canEdit && !wide && <MenuItem onSelect={() => { void navigate(`${path}/edit${search}`); }}>Edit</MenuItem>}
+              <FilingItems item={{ kind: "dashboard", id: dashboard.id, name: dashboard.name, owner: dashboard.owner }} canChange={canEdit} onAct={act} />
+              {canEdit && <MenuItem danger onSelect={() => { setDeleting(true); }}>Delete</MenuItem>}
+            </Menu>
           </>
         }
       />
@@ -262,8 +262,10 @@ function OpenDashboard({
           <DashboardView cards={dashboard.cards} runs={runs} onRunNow={(key) => { start(jobs.filter((job) => job.key === key).map(asFresh)); }} />
         </div>
       )}
+      {dialogs}
       <DeleteDialog
         kind="dashboard"
+        done="is in the archive now."
         item={deleting ? { path: `/api/dashboards/${dashboard.id}`, name: dashboard.name } : undefined}
         onClose={() => { setDeleting(false); }}
         onDeleted={() => {
@@ -276,7 +278,7 @@ function OpenDashboard({
           }
         }}
       >
-        <p>Its questions stay. The arrangement and its texts are lost, which cannot be undone.</p>
+        <ArchiveNote hasQuestion={false} />
       </DeleteDialog>
     </>
   );

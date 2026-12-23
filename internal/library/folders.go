@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -235,13 +236,14 @@ func (s *Service) changeFolder(w http.ResponseWriter, r *http.Request) {
 	server.WriteJSON(w, http.StatusOK, changed)
 }
 
-// deleteFolder deletes a folder. If something is in it, contents=move moves that to the folder above. The
-// folder can have questions that the person may not see, so the answer does not say what is in it.
+// deleteFolder deletes a folder. If something is in it, contents=move moves that to the folder above, and
+// contents=archive archives all questions and dashboards in it and in the folders inside, which are deleted too.
+// What the person may not change moves to the folder above also then. The folder can have questions that the person may not see, so the answer does not say what is in it.
 func (s *Service) deleteFolder(w http.ResponseWriter, r *http.Request) {
 	id, err := access.PathID(r, "id")
 	contents := r.URL.Query().Get("contents")
-	if err == nil && contents != "" && contents != "move" {
-		err = server.Invalid("invalid_contents", "The contents of a folder can only be moved.")
+	if err == nil && contents != "" && contents != "move" && contents != "archive" {
+		err = server.Invalid("invalid_contents", "The contents of a folder can only be moved or archived.")
 	}
 	if err == nil {
 		err = s.change(r, func(ctx context.Context, tx pgx.Tx, folders tree) error {
@@ -265,6 +267,11 @@ func (s *Service) deleteFolder(w http.ResponseWriter, r *http.Request) {
 				}
 				if filled {
 					return errNotEmpty
+				}
+			}
+			if contents == "archive" {
+				if err := s.archiveContents(ctx, tx, folders, id); err != nil {
+					return err
 				}
 			}
 			for _, sql := range []string{
@@ -294,6 +301,60 @@ func (s *Service) deleteFolder(w http.ResponseWriter, r *http.Request) {
 	}
 	s.info(r.Context(), "folder deleted", slog.String("folder_id", id))
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// archiveContents archives what is in a folder and in those inside, as far as the user may, and deletes
+// the folders inside. Everything is in the folder itself afterwards.
+func (s *Service) archiveContents(ctx context.Context, tx pgx.Tx, folders tree, id string) error {
+	inside := []string{}
+	for other := range folders {
+		if other != id && folders.contains(id, other) {
+			inside = append(inside, other)
+		}
+	}
+	// As with the folder itself: nobody saves into them from now on.
+	if _, err := tx.Exec(ctx, "SELECT FROM plotgres.folders WHERE id = ANY ($1) ORDER BY id FOR UPDATE", inside); err != nil {
+		return fmt.Errorf("lock folders: %w", err)
+	}
+	slices.SortFunc(inside, func(a, b string) int { return folders.level(b) - folders.level(a) })
+	levels, err := access.All(ctx, tx, server.CurrentUser(ctx))
+	if err != nil {
+		return err
+	}
+	chosen := selection{}
+	var found reference
+	var questionKind, connectionID string
+	rows, _ := tx.Query(ctx, `
+		SELECT 'dashboard', id::text, '', '' FROM plotgres.dashboards WHERE folder_id = ANY ($1) AND archived_at IS NULL
+		UNION ALL
+		SELECT 'question', id::text, kind, connection_id::text FROM plotgres.questions WHERE folder_id = ANY ($1) AND archived_at IS NULL`, append([]string{id}, inside...))
+	_, err = pgx.ForEachRow(rows, []any{&found.Kind, &found.ID, &questionKind, &connectionID}, func() error {
+		if found.Kind == Dashboard || levels.Of(connectionID).Allows(s.editing(questionKind)) {
+			chosen[found.Kind] = append(chosen[found.Kind], found.ID)
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("look into a folder: %w", err)
+	}
+	items, err := s.lockForEditing(ctx, tx, chosen, false, false)
+	if err != nil {
+		return err
+	}
+	if err := s.archiveItems(ctx, tx, items); err != nil {
+		return err
+	}
+	for _, folderID := range inside { // The deepest first.
+		for _, sql := range []string{
+			"UPDATE plotgres.dashboards SET folder_id = $2 WHERE folder_id = $1", "UPDATE plotgres.questions SET folder_id = $2 WHERE folder_id = $1",
+			"DELETE FROM plotgres.folders WHERE id = $1 AND $2::uuid IS NOT NULL",
+		} {
+			if _, err := tx.Exec(ctx, sql, folderID, id); err != nil {
+				return fmt.Errorf("empty a folder: %w", err)
+			}
+		}
+	}
+	return nil
 }
 
 // Place returns the folder in which something is saved, and keeps it from being deleted until

@@ -62,10 +62,9 @@ func Retention(days, rows int) retention.Rule {
 // QuestionDeleted deletes the alerts of a question. It belongs to the transaction of the
 // deletion, before it.
 func QuestionDeleted(ctx context.Context, tx pgx.Tx, questionID string) error {
-	rows, _ := tx.Query(ctx, "SELECT schedule_id::text FROM plotgres.alerts WHERE question_id = $1 ORDER BY 1", questionID)
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	ids, err := schedulesOf(ctx, tx, questionID)
 	if err != nil {
-		return fmt.Errorf("find the alerts of a question: %w", err)
+		return err
 	}
 	for _, id := range ids {
 		if err := jobs.Delete(ctx, tx, id); err != nil {
@@ -73,6 +72,33 @@ func QuestionDeleted(ctx context.Context, tx pgx.Tx, questionID string) error {
 		}
 	}
 	return nil
+}
+
+func schedulesOf(ctx context.Context, tx pgx.Tx, questionID string) ([]string, error) {
+	rows, _ := tx.Query(ctx, "SELECT schedule_id::text FROM plotgres.alerts WHERE question_id = $1 ORDER BY 1", questionID)
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("find the alerts of a question: %w", err)
+	}
+	return ids, nil
+}
+
+// QuestionArchived stops the alerts of a question until it comes back.
+func QuestionArchived(ctx context.Context, tx pgx.Tx, questionID string) error {
+	ids, err := schedulesOf(ctx, tx, questionID)
+	if err != nil {
+		return err
+	}
+	return jobs.Suspend(ctx, tx, ids)
+}
+
+// QuestionRestored starts them again.
+func QuestionRestored(ctx context.Context, tx pgx.Tx, questionID string) error {
+	ids, err := schedulesOf(ctx, tx, questionID)
+	if err != nil {
+		return err
+	}
+	return jobs.Restore(ctx, tx, ids)
 }
 
 // ConnectionChanged deletes the values in the history of checks if nothing from this
@@ -112,7 +138,7 @@ type origin struct {
 
 // showsQuestion reports whether a user with these levels may know about the question.
 func (a *alert) showsQuestion(user server.User, levels access.Levels) bool {
-	return levels.Of(a.connectionID).Allows(access.View) && library.MaySee(user, a.questionFolder, a.questionOwner)
+	return !a.archived && levels.Of(a.connectionID).Allows(access.View) && library.MaySee(user, a.questionFolder, a.questionOwner)
 }
 
 // showsValue reports whether a user with these levels may see the value of a check.

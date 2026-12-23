@@ -607,12 +607,12 @@ func (s *Service) delete(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return err
 			}
-			var questions int
-			if err := tx.QueryRow(ctx, "SELECT count(*) FROM plotgres.questions WHERE connection_id = $1", id).Scan(&questions); err != nil {
+			var questions, archived int
+			if err := tx.QueryRow(ctx, "SELECT count(*), count(archived_at) FROM plotgres.questions WHERE connection_id = $1", id).Scan(&questions, &archived); err != nil {
 				return fmt.Errorf("count questions: %w", err)
 			}
 			if questions > 0 {
-				return inUse(questions)
+				return inUse(questions-archived, archived)
 			}
 			if _, err := tx.Exec(ctx, "DELETE FROM plotgres.connections WHERE id = $1", id); err != nil {
 				return fmt.Errorf("delete connection: %w", err)

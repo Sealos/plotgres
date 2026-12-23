@@ -75,6 +75,12 @@ const (
 	QuestionDeleted  Action = "question_deleted"
 	DashboardDeleted Action = "dashboard_deleted"
 
+	// The archive can be undone, and deleting cannot.
+	QuestionArchived  Action = "question_archived"
+	QuestionRestored  Action = "question_restored"
+	DashboardArchived Action = "dashboard_archived"
+	DashboardRestored Action = "dashboard_restored"
+
 	// These are about a question or a dashboard.
 	LibraryShared      Action = "library_shared"       // moved from a personal folder to one of the team
 	LibraryMadePrivate Action = "library_made_private" // the other way
@@ -95,8 +101,8 @@ var kinds = map[string][]Action{
 	"connection": {ConnectionCreated, ConnectionChanged, ConnectionDeleted},
 	"slack":      {SlackConnected, SlackChanged, SlackDisconnected},
 	"export":     {ResultExported},
-	"deletion":   {ConnectionDeleted, QuestionDeleted, DashboardDeleted, ScheduleDeleted, AlertDeleted, FolderDeleted},
-	"library":    {LibraryShared, LibraryMadePrivate, LibraryTransferred, FolderDeleted, TagRenamed},
+	"deletion":   {ConnectionDeleted, QuestionArchived, DashboardArchived, QuestionDeleted, DashboardDeleted, ScheduleDeleted, AlertDeleted, FolderDeleted},
+	"library":    {QuestionArchived, QuestionRestored, DashboardArchived, DashboardRestored, LibraryShared, LibraryMadePrivate, LibraryTransferred, FolderDeleted, TagRenamed},
 }
 
 // Named is something at the time of the event.

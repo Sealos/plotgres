@@ -1,0 +1,187 @@
+package library
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/audit"
+	"github.com/Sealos/plotgres/internal/server"
+	"github.com/Sealos/plotgres/internal/store"
+)
+
+// archiveItems moves items to the archive. They keep their folder, their cards and everything else for when they
+// come back. Until then, everyone gets the answers of something that does not exist.
+func (s *Service) archiveItems(ctx context.Context, tx pgx.Tx, items []item) error {
+	for _, i := range items {
+		action := audit.DashboardArchived
+		if i.Kind == Question {
+			action = audit.QuestionArchived
+			if err := s.content.QuestionArchived(ctx, tx, i.ID); err != nil {
+				return err
+			}
+		}
+		if err := record(ctx, tx, action, i); err != nil {
+			return err
+		}
+	}
+	return setArchived(ctx, tx, items, true)
+}
+
+func setArchived(ctx context.Context, tx pgx.Tx, items []item, archived bool) error {
+	for kind, ids := range idsOf(items) {
+		table, _ := kind.table()
+		_, err := tx.Exec(ctx, "UPDATE "+table+" SET archived_at = CASE WHEN $3 THEN now() END, archived_by = CASE WHEN $3 THEN $2::uuid END WHERE id = ANY ($1)",
+			ids, server.CurrentUser(ctx).ID, archived)
+		if err != nil {
+			return fmt.Errorf("archive or restore items: %w", err)
+		}
+	}
+	return nil
+}
+
+func (s *Service) archive(w http.ResponseWriter, r *http.Request) {
+	var in together
+	if server.ReadJSON(w, r, &in) {
+		s.answer(w, r, "items archived", s.changeItems(r, in, nil, s.archiveItems))
+	}
+}
+
+// archiveOne is how a question or a dashboard is deleted by its own address.
+func (s *Service) archiveOne(kind Kind) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		in := together{Items: []reference{{kind, r.PathValue("id")}}}
+		s.answer(w, r, string(kind)+" archived", s.changeItems(r, in, nil, s.archiveItems))
+	})
+}
+
+func (s *Service) restore(w http.ResponseWriter, r *http.Request) {
+	var in together
+	if !server.ReadJSON(w, r, &in) {
+		return
+	}
+	in.archived = true
+	s.answer(w, r, "items restored", s.changeItems(r, in, nil, func(ctx context.Context, tx pgx.Tx, items []item) error {
+		for _, i := range items {
+			action := audit.DashboardRestored
+			if i.Kind == Question {
+				action = audit.QuestionRestored
+				if err := s.content.QuestionRestored(ctx, tx, i.ID); err != nil {
+					return err
+				}
+			}
+			if err := record(ctx, tx, action, i); err != nil {
+				return err
+			}
+		}
+		if err := setArchived(ctx, tx, items, false); err != nil {
+			return err
+		}
+		return checkPrivacy(ctx, tx, server.CurrentUser(ctx), idsOf(items))
+	}))
+}
+
+// deleteForGood deletes what is in the archive. A card of a question stays, and says that it is gone.
+func (s *Service) deleteForGood(w http.ResponseWriter, r *http.Request) {
+	var in together
+	if !server.ReadJSON(w, r, &in) {
+		return
+	}
+	in.archived = true
+	s.answer(w, r, "items deleted", s.changeItems(r, in, nil, func(ctx context.Context, tx pgx.Tx, items []item) error {
+		for _, i := range items {
+			if !i.belongsTo(server.CurrentUser(ctx)) {
+				return errNotOwner(i)
+			}
+			action := audit.DashboardDeleted
+			if i.Kind == Question {
+				action = audit.QuestionDeleted
+				if err := s.content.QuestionDeleted(ctx, tx, i.ID); err != nil {
+					return err
+				}
+			}
+			if err := record(ctx, tx, action, i); err != nil {
+				return err
+			}
+		}
+		for kind, ids := range idsOf(items) {
+			table, _ := kind.table()
+			if _, err := tx.Exec(ctx, "DELETE FROM "+table+" WHERE id = ANY ($1)", ids); err != nil {
+				return fmt.Errorf("delete items: %w", err)
+			}
+		}
+		return nil
+	}))
+}
+
+// listArchive has what the user may restore, the latest first.
+func (s *Service) listArchive(w http.ResponseWriter, r *http.Request) {
+	ctx, user := r.Context(), server.CurrentUser(r.Context())
+	items, err := summaries(ctx, s.db, "i.archived_at IS NOT NULL")
+	var levels access.Levels
+	if err == nil {
+		levels, err = access.All(ctx, s.db, user)
+	}
+	allowed := []summary{}
+	for _, i := range items {
+		if MaySee(user, i.folder, i.Owner.ID) && (i.Connection == nil || levels.Of(i.Connection.ID).Allows(s.editing(i.questionKind))) {
+			allowed = append(allowed, i)
+		}
+	}
+	s.writeItems(w, r, allowed, err)
+}
+
+// FavouriteOf is SQL for whether a user marked an item. The arguments are SQL too.
+func FavouriteOf(kind Kind, id, user string) string {
+	return "EXISTS (SELECT FROM plotgres." + string(kind) + "_favourites f WHERE f." + string(kind) + "_id = " + id + " AND f.user_id = " + user + ")"
+}
+
+// favourite marks something for the user alone, or ends that.
+func (s *Service) favourite(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		reference
+		Favourite bool `json:"favourite"`
+	}
+	if !server.ReadJSON(w, r, &in) {
+		return
+	}
+	chosen, err := parseSelection([]reference{in.reference})
+	if err == nil {
+		err = store.InTx(r.Context(), s.db, func(tx pgx.Tx) error {
+			ctx, err := s.recheck(tx, r)
+			if err != nil {
+				return err
+			}
+			user, id := server.CurrentUser(ctx), chosen[in.Kind][0]
+			if err := require(ctx, tx, user, in.Kind, id); err != nil {
+				return err
+			}
+			if in.Kind == Question {
+				var connectionID string
+				if err := tx.QueryRow(ctx, "SELECT connection_id::text FROM plotgres.questions WHERE id = $1", id).Scan(&connectionID); err != nil {
+					return fmt.Errorf("find the connection of a question: %w", err)
+				}
+				if err := access.Require(ctx, tx, user, connectionID, access.View); err != nil {
+					return err
+				}
+			}
+			table, column := "plotgres."+string(in.Kind)+"_favourites", string(in.Kind)+"_id"
+			sql := "DELETE FROM " + table + " WHERE user_id = $1 AND " + column + " = $2"
+			if in.Favourite {
+				sql = "INSERT INTO " + table + " (user_id, " + column + ") VALUES ($1, $2) ON CONFLICT DO NOTHING"
+			}
+			if _, err := tx.Exec(ctx, sql, user.ID, id); err != nil {
+				return fmt.Errorf("change a favourite: %w", err)
+			}
+			return nil
+		})
+	}
+	if err != nil {
+		s.fail(w, r, fmt.Errorf("change a favourite: %w", err))
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}

@@ -14,7 +14,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Sealos/plotgres/internal/access"
-	"github.com/Sealos/plotgres/internal/audit"
 	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/questions"
 	"github.com/Sealos/plotgres/internal/server"
@@ -40,7 +39,7 @@ func (s *Service) Routes() []server.Route {
 		{Method: http.MethodPost, Path: "/api/dashboards", Access: server.Editor, Handler: http.HandlerFunc(s.create)},
 		{Method: http.MethodGet, Path: "/api/dashboards/{id}", Access: server.SignedIn, Handler: http.HandlerFunc(s.get)},
 		{Method: http.MethodPut, Path: "/api/dashboards/{id}", Access: server.Editor, Handler: http.HandlerFunc(s.update)},
-		{Method: http.MethodDelete, Path: "/api/dashboards/{id}", Access: server.Editor, Handler: http.HandlerFunc(s.delete)},
+		{Method: http.MethodGet, Path: "/api/questions/{id}/usage", Access: server.SignedIn, Handler: http.HandlerFunc(s.usage)},
 	}
 }
 
@@ -58,6 +57,10 @@ type summary struct {
 	Tags      []string        `json:"tags"`
 	CreatedAt time.Time       `json:"created_at"`
 	UpdatedAt time.Time       `json:"updated_at"`
+	// UpdatedBy is who changed it last, or nil if nobody knows.
+	UpdatedBy *questions.Named `json:"updated_by"`
+	// Favourite is whether the user who asks marked it.
+	Favourite bool `json:"favourite"`
 }
 
 type body struct {
@@ -66,16 +69,21 @@ type body struct {
 	Cards   []cardBody   `json:"cards"`
 }
 
-// selectSummaries returns the dashboards for which a condition is true, whose alias is d.
+// selectSummaries returns the dashboards for which a condition is true, whose alias is d. $1 is the user
+// who asks. What is in the archive is never there.
 func selectSummaries(ctx context.Context, db access.DB, condition string, args ...any) ([]summary, error) {
 	rows, _ := db.Query(ctx, `
-		SELECT d.id, d.name, d.description, d.refresh_seconds, d.version, u.id, u.name, `+library.FolderOf("d")+`, o.id, o.name, `+library.TagsOf(library.Dashboard, "d.id")+`, d.created_at, d.updated_at
+		SELECT d.id, d.name, d.description, d.refresh_seconds, d.version, u.id, u.name, `+library.FolderOf("d")+`, o.id, o.name, `+library.TagsOf(library.Dashboard, "d.id")+`, d.created_at, d.updated_at, e.id, e.name, `+library.FavouriteOf(library.Dashboard, "d.id", "$1")+`
 		FROM plotgres.dashboards d JOIN plotgres.users u ON u.id = d.created_by
 		JOIN plotgres.users o ON o.id = `+library.OwnerOf("d")+`
-		WHERE `+condition+`
+		LEFT JOIN plotgres.users e ON e.id = `+library.EditorOf("d")+`
+		WHERE d.archived_at IS NULL AND `+condition+`
 		ORDER BY lower(d.name), d.id`, args...)
 	found, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (d summary, err error) {
-		return d, row.Scan(&d.ID, &d.Name, &d.Description, &d.RefreshSeconds, &d.Version, &d.CreatedBy.ID, &d.CreatedBy.Name, &d.FolderID, &d.Owner.ID, &d.Owner.Name, &d.Tags, &d.CreatedAt, &d.UpdatedAt)
+		var editorID, editorName *string
+		err = row.Scan(&d.ID, &d.Name, &d.Description, &d.RefreshSeconds, &d.Version, &d.CreatedBy.ID, &d.CreatedBy.Name, &d.FolderID, &d.Owner.ID, &d.Owner.Name, &d.Tags, &d.CreatedAt, &d.UpdatedAt, &editorID, &editorName, &d.Favourite)
+		d.UpdatedBy = questions.NamedOrNil(editorID, editorName)
+		return d, err
 	})
 	if err != nil {
 		return nil, fmt.Errorf("find dashboards: %w", err)
@@ -97,7 +105,7 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) {
 // open returns a dashboard as this user may see it. tx must be a snapshot, or have
 // locked the dashboard and its questions.
 func open(ctx context.Context, tx pgx.Tx, user server.User, id string) (body, error) {
-	found, err := selectSummaries(ctx, tx, "d.id = $1", id)
+	found, err := selectSummaries(ctx, tx, "d.id = $2", user.ID, id)
 	if err != nil {
 		return body{}, err
 	}
@@ -217,8 +225,8 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request) {
 		}
 		_, err = tx.Exec(ctx, `
 			UPDATE plotgres.dashboards
-			SET name = $2, description = $3, refresh_seconds = $4, version = version + 1, updated_at = now()
-			WHERE id = $1`, id, in.Name, in.Description, in.RefreshSeconds)
+			SET name = $2, description = $3, refresh_seconds = $4, version = version + 1, updated_at = now(), updated_by = $5
+			WHERE id = $1`, id, in.Name, in.Description, in.RefreshSeconds, server.CurrentUser(ctx).ID)
 		return id, err
 	})
 }
@@ -278,39 +286,31 @@ func (s *Service) save(w http.ResponseWriter, r *http.Request, status int, event
 	server.WriteJSON(w, status, saved)
 }
 
-func (s *Service) delete(w http.ResponseWriter, r *http.Request) {
+// usage answers with the dashboards that show a question, of those that the user may know about.
+func (s *Service) usage(w http.ResponseWriter, r *http.Request) {
 	id, err := access.PathID(r, "id")
+	used := []questions.Named{}
 	if err == nil {
-		err = store.InTx(r.Context(), s.db, func(tx pgx.Tx) error {
-			ctx, err := s.recheck(tx, r)
-			if err != nil {
+		err = store.InSnapshot(r.Context(), s.db, func(tx pgx.Tx) error {
+			user := server.CurrentUser(r.Context())
+			if _, _, err := questions.Open(r.Context(), tx, user, id); err != nil {
 				return err
 			}
-			if _, err := tx.Exec(ctx, "SELECT FROM plotgres.dashboards WHERE id = $1 FOR UPDATE", id); err != nil {
-				return fmt.Errorf("lock a dashboard: %w", err)
+			found, err := selectSummaries(r.Context(), tx, library.Listed("d", "$1")+`
+				AND EXISTS (SELECT FROM plotgres.cards c WHERE c.dashboard_id = d.id AND c.question_id = $2)`, user.ID, id)
+			for _, d := range found {
+				used = append(used, questions.Named{ID: d.ID, Name: d.Name})
 			}
-			if err := library.RequireDashboard(ctx, tx, server.CurrentUser(ctx), id); err != nil {
-				return err
-			}
-			var name string
-			err = tx.QueryRow(ctx, "DELETE FROM plotgres.dashboards WHERE id = $1 RETURNING name", id).Scan(&name)
-			if errors.Is(err, pgx.ErrNoRows) {
-				return access.ErrNotFound
-			}
-			if err != nil {
-				return err
-			}
-			return audit.Record(ctx, tx, audit.Event{
-				Action: audit.DashboardDeleted, Actor: audit.CurrentUser(ctx), Target: audit.Dashboard(id, name),
-			})
+			return err
 		})
 	}
 	if err != nil {
-		s.fail(w, r, fmt.Errorf("delete dashboard: %w", err))
+		s.fail(w, r, err)
 		return
 	}
-	s.info(r, "dashboard deleted", id)
-	w.WriteHeader(http.StatusNoContent)
+	server.WriteJSON(w, http.StatusOK, struct {
+		Dashboards []questions.Named `json:"dashboards"`
+	}{used})
 }
 
 func (s *Service) fail(w http.ResponseWriter, r *http.Request, err error) {

@@ -147,7 +147,7 @@ Then **create a second administrator**. If the only one forgets the password, [n
 
 ## Remove the example
 
-First delete it in Plotgres: the questions, then the connection. A connection that still has questions cannot be deleted. Then run this in the folder of `compose.yaml`. It deletes the example database:
+First delete it in Plotgres: the dashboard and the questions, then the same in the **Archive** of the library with **Delete for good**, and then the connection. A connection that still has questions cannot be deleted. Then run this in the folder of `compose.yaml`. It deletes the example database:
 
 ```sh
 docker compose exec -T postgres psql -U plotgres --set ON_ERROR_STOP=1 \

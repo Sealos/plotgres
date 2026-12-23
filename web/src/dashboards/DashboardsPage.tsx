@@ -14,6 +14,7 @@ import { PrivateMark, RowName } from "../app/RowName";
 import { SearchField } from "../app/SearchField";
 import { Tags } from "../app/Tags";
 import { TimeAgo } from "../app/TimeAgo";
+import { useFound } from "../app/useFound";
 import { useListSearch } from "../app/useListSearch";
 import { hasDrafts } from "../session/drafts";
 import { useSession } from "../session/session";
@@ -34,6 +35,7 @@ export function DashboardsPage() {
   const facets = readFacets(params);
   const { folders } = useFolders();
   const [search, setSearch] = useListSearch();
+  const byServer = useFound(search);
   const wide = useWide();
   const [creating, setCreating] = useState(false);
   const { act, dialogs } = useItemActions();
@@ -55,13 +57,11 @@ export function DashboardsPage() {
     ...(hasTags ? [{ header: "Tags", cell: ({ tags }: DashboardSummary) => <Tags tags={tags} />, wideOnly: true }] : []),
     { header: "Last change", cell: ({ updated_at }) => <TimeAgo time={updated_at} />, wideOnly: true },
   ];
-  if (canEdit) {
-    columns.push({
-      header: "Actions",
-      headerHidden: true,
-      cell: (item) => <ItemMenu item={item} onAct={act} />,
-    });
-  }
+  columns.push({
+    header: "Actions",
+    headerHidden: true,
+    cell: (item) => <ItemMenu item={item} onAct={act} />,
+  });
 
   const create = (label: string) => (
     <Button variant="primary" icon="plus" onClick={() => { setCreating(true); }}>
@@ -96,7 +96,7 @@ export function DashboardsPage() {
               </EmptyState>
             );
           }
-          const found = items.filter((item) => fits(item, facets, folders) && matches(search, item.name, item.description, ...item.tags));
+          const found = items.filter((item) => fits(item, facets, folders) && (matches(search, item.name, item.description, ...item.tags) || byServer.has(item.id)));
           return (
             <>
               {found.length === 0 ? (

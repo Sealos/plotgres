@@ -3,6 +3,7 @@ import { useState } from "react";
 import { toApiError, toFormErrors } from "../api/failures";
 import type { Named } from "../api/types";
 import { useResource } from "../api/useResource";
+import { ArchiveNote } from "../app/ArchiveNote";
 import { DeleteDialog } from "../app/DeleteDialog";
 import { FolderField } from "../app/FolderField";
 import { noteFolder } from "../app/folders";
@@ -13,6 +14,7 @@ import { ResourceView } from "../app/ResourceView";
 import { dashboardDraftName } from "../dashboards/draft";
 import { writeDraft } from "../session/drafts";
 import { useSession } from "../session/session";
+import { Details } from "./Details";
 import { Button, Checkbox, Dialog, Form, type FormErrors, Select, textOf, useToast } from "../ui";
 
 interface ItemDialogsProps {
@@ -32,10 +34,22 @@ export function ItemDialogs({ action, items, open, onChanged, onClose }: ItemDia
     <>
       <Dialog open={open && action === "move"} title={`Move ${nameOf(items)}`} onClose={onClose}><MoveForm items={items} onChanged={onChanged} onClose={onClose} /></Dialog>
       <Dialog open={open && action === "transfer"} title={`Give ${nameOf(items)} to someone else`} onClose={onClose}><TransferForm items={items} onChanged={onChanged} onClose={onClose} /></Dialog>
-      {first !== undefined && <DeleteItem item={first} open={open && action === "delete"} onClose={onClose} />}
+      <Dialog open={open && action === "details"} title={nameOf(items)} onClose={onClose}>{first !== undefined && <Details item={first} onClose={onClose} />}</Dialog>
+      <ArchiveItems items={items} open={open && action === "delete"} onChanged={onChanged} onClose={onClose} />
+      <DeleteDialog
+        kind={kindOf(items)}
+        item={open && action === "delete-for-good" ? { path: "/api/library/delete", name: nameOf(items) } : undefined}
+        body={{ items: items.map(referTo) }}
+        onClose={onClose}
+        onDeleted={() => { onChanged?.(); }}
+      >
+        <p>This cannot be undone. Cards of a question stay on their dashboards, and say that it is gone. Its schedule and all alerts on it are deleted too.</p>
+      </DeleteDialog>
     </>
   );
 }
+
+const kindOf = (items: readonly Chosen[]) => (items.length === 1 ? (items[0]?.kind ?? "") : "items");
 
 function MoveForm({ items, onChanged, onClose }: Omit<ItemDialogsProps, "action" | "open">) {
   const { user } = useSession();
@@ -112,29 +126,33 @@ function TransferForm({ items, onChanged, onClose }: Omit<ItemDialogsProps, "act
   );
 }
 
-function DeleteItem({ item, open, onClose }: { item: Chosen; open: boolean; onClose: () => void }) {
+/** What is deleted goes to the archive first. */
+function ArchiveItems({ items, open, onChanged, onClose }: Omit<ItemDialogsProps, "action">) {
   const { user } = useSession();
   const library = useLibrary();
   const reload = useReloadLibrary();
-  const { kind } = item;
+  const [first] = items;
+  const hasQuestion = items.some(({ kind }) => kind === "question");
+  const isOne = items.length === 1 && first !== undefined;
   return (
     <DeleteDialog
-      kind={kind}
-      item={open ? { path: `/api/${kind}s/${item.id}`, name: item.name } : undefined}
+      kind={kindOf(items)}
+      item={open ? { path: isOne ? `/api/${first.kind}s/${first.id}` : "/api/library/archive", name: nameOf(items) } : undefined}
+      body={isOne ? undefined : { items: items.map(referTo) }}
+      done={isOne ? "is in the archive now." : "are in the archive now."}
       onClose={onClose}
       onDeleted={() => {
-        writeDraft(user.id, item.kind === "question" ? item.id : dashboardDraftName(item.id), undefined);
-        if (item.kind === "question") {
-          withoutQuestion(library?.questions, item.id);
+        for (const { kind, id } of items) {
+          writeDraft(user.id, kind === "question" ? id : dashboardDraftName(id), undefined);
+          if (kind === "question") {
+            withoutQuestion(library?.questions, id);
+          }
         }
         reload();
+        onChanged?.();
       }}
     >
-      <p>
-        {item.kind === "question"
-          ? "Its cards on dashboards will say that the question is gone. This cannot be undone."
-          : "Its questions stay. The arrangement and its texts are lost, which cannot be undone."}
-      </p>
+      <ArchiveNote hasQuestion={hasQuestion} />
     </DeleteDialog>
   );
 }

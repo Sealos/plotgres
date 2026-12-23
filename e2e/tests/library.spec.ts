@@ -106,4 +106,48 @@ test.describe("as an editor", () => {
     await expect(colleague.getByRole("heading", { level: 1, name })).toBeVisible();
     await other.close();
   });
+
+  test("a deleted question comes back from the archive, and an editor sees which dashboards a change concerns", async ({ page, library, browserErrors }) => {
+    browserErrors.expect(/status of 404/);
+    const connection = await library.connection({ default_access: "sql" });
+    const question = await library.question(connection, "select 7 as seven");
+    const dashboard = await library.dashboard([{ question, title: "Seven" }]);
+    await page.goto(`/questions/${question.id}`);
+    await page.getByRole("textbox", { name: /^SQL of/ }).click();
+    await page.keyboard.type("-- note ");
+    await expect(page.getByText(`1 dashboard shows this question, and what you change once you save it: ${dashboard.name}.`)).toBeVisible();
+    await page.getByRole("button", { name: "More for this question" }).click();
+    await page.getByRole("menuitem", { name: "Discard changes" }).click();
+    await page.getByRole("button", { name: "More for this question" }).click();
+    await page.getByRole("menuitem", { name: "Delete" }).click();
+    await page.getByRole("button", { name: "Delete question" }).click();
+    await expect(page).toHaveURL(/\/questions$/);
+
+    await page.goto(`/dashboards/${dashboard.id}`);
+    await expect(page.getByRole("region", { name: "Question in the archive" })).toBeVisible();
+    await page.goto(`/library?view=archive&search=${encodeURIComponent(question.name)}`);
+    await page.getByRole("checkbox", { name: `Choose ${question.name}` }).check();
+    await screenshot(page, "library-archive");
+    await page.getByRole("button", { name: "Restore" }).click();
+    await expect(page.getByText("Nothing found")).toBeVisible();
+    await page.goto(`/dashboards/${dashboard.id}`);
+    await expect(page.getByRole("region", { name: "Seven" }).getByText("7", { exact: true })).toBeVisible();
+  });
+
+  test("a question is found by its SQL, and marked as a favourite", async ({ page, library }) => {
+    const connection = await library.connection({ default_access: "sql" });
+    const comment = unique("needle").replaceAll(/[^a-z0-9]/g, "");
+    const question = await library.question(connection, `select 7 as seven -- ${comment}`);
+    await page.goto("/library");
+    await page.getByRole("searchbox").fill(comment);
+    await expect(page.getByRole("link", { name: question.name })).toBeVisible();
+    await page.getByRole("button", { name: `Actions for ${question.name}` }).click();
+    await page.getByRole("menuitem", { name: "Add to favourites" }).click();
+    await page.getByRole("navigation", { name: "Filters" }).getByRole("link", { name: "Favourites" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Favourites" })).toBeVisible();
+    await expect(page.getByRole("link", { name: question.name })).toBeVisible();
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.getByRole("combobox", { name: "Go to" }).fill(comment);
+    await expect(page.getByRole("option", { name: question.name })).toBeVisible();
+  });
 });

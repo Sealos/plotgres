@@ -74,8 +74,9 @@ func (i item) belongsTo(user server.User) bool {
 
 // lockForEditing makes other changes of these items wait, and checks that the user may change each of
 // them: it answers like a change of a single one. Dashboards come first, as when one is saved. With
-// withQuestions, the private questions on the private dashboards that the user may see are chosen too.
-func (s *Service) lockForEditing(ctx context.Context, tx pgx.Tx, chosen selection, withQuestions bool) ([]item, error) {
+// withQuestions, the private questions on the private dashboards that the user may see are chosen too. The items
+// are those in the archive, or those that are not.
+func (s *Service) lockForEditing(ctx context.Context, tx pgx.Tx, chosen selection, withQuestions, archived bool) ([]item, error) {
 	user := server.CurrentUser(ctx)
 	if _, err := tx.Exec(ctx, "SELECT FROM plotgres.dashboards WHERE id = ANY ($1) ORDER BY id FOR UPDATE", chosen[Dashboard]); err != nil {
 		return nil, fmt.Errorf("lock dashboards: %w", err)
@@ -85,7 +86,7 @@ func (s *Service) lockForEditing(ctx context.Context, tx pgx.Tx, chosen selectio
 			SELECT DISTINCT q.id::text FROM plotgres.questions q
 			JOIN plotgres.cards c ON c.question_id = q.id
 			JOIN plotgres.dashboards d ON d.id = c.dashboard_id
-			WHERE d.id = ANY ($1) AND q.folder_id IS NULL AND d.folder_id IS NULL AND q.owner_id = d.owner_id AND (q.owner_id = $2 OR $3) AND q.id <> ALL ($4::uuid[])`,
+			WHERE d.id = ANY ($1) AND q.archived_at IS NULL AND q.folder_id IS NULL AND d.folder_id IS NULL AND q.owner_id = d.owner_id AND (q.owner_id = $2 OR $3) AND q.id <> ALL ($4::uuid[])`,
 			chosen[Dashboard], user.ID, user.Role == server.RoleAdministrator, append([]string{}, chosen[Question]...))
 		more, err := pgx.CollectRows(rows, pgx.RowTo[string])
 		if err != nil {
@@ -107,11 +108,11 @@ func (s *Service) lockForEditing(ctx context.Context, tx pgx.Tx, chosen selectio
 	}
 	rows, _ := tx.Query(ctx, `
 		SELECT 'dashboard', d.id::text, d.name, `+FolderOf("d")+`, u.id::text, u.name, '', '', ''
-		FROM plotgres.dashboards d JOIN plotgres.users u ON u.id = `+OwnerOf("d")+` WHERE d.id = ANY ($1)
+		FROM plotgres.dashboards d JOIN plotgres.users u ON u.id = `+OwnerOf("d")+` WHERE d.id = ANY ($1) AND (d.archived_at IS NOT NULL) = $3
 		UNION ALL
 		SELECT 'question', q.id::text, q.name, `+FolderOf("q")+`, u.id::text, u.name, q.kind, c.id::text, c.name
-		FROM plotgres.questions q JOIN plotgres.users u ON u.id = `+OwnerOf("q")+` JOIN plotgres.connections c ON c.id = q.connection_id WHERE q.id = ANY ($2)
-		ORDER BY 3, 2`, chosen[Dashboard], chosen[Question])
+		FROM plotgres.questions q JOIN plotgres.users u ON u.id = `+OwnerOf("q")+` JOIN plotgres.connections c ON c.id = q.connection_id WHERE q.id = ANY ($2) AND (q.archived_at IS NOT NULL) = $3
+		ORDER BY 3, 2`, chosen[Dashboard], chosen[Question], archived)
 	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (i item, err error) {
 		var connection audit.Named
 		err = row.Scan(&i.Kind, &i.ID, &i.name, &i.folder, &i.owner.ID, &i.owner.Name, &i.questionKind, &connection.ID, &connection.Name)
@@ -152,10 +153,12 @@ type together struct {
 	Items []reference `json:"items"`
 	// WithQuestions includes the private questions on dashboards that are private too.
 	WithQuestions bool `json:"with_questions"`
+	// archived is whether they are in the archive.
+	archived bool
 }
 
 // changeItems runs f for the items that somebody chose in a transaction. prepare is called before they are
-// locked. All of them change, or none.
+// locked, unless it is nil. All of them change, or none.
 func (s *Service) changeItems(r *http.Request, in together, prepare func(ctx context.Context, tx pgx.Tx) error,
 	f func(ctx context.Context, tx pgx.Tx, items []item) error) error {
 	return store.InTx(r.Context(), s.db, func(tx pgx.Tx) error {
@@ -168,10 +171,12 @@ func (s *Service) changeItems(r *http.Request, in together, prepare func(ctx con
 		if err != nil {
 			return err
 		}
-		if err := prepare(ctx, tx); err != nil {
-			return err
+		if prepare != nil {
+			if err := prepare(ctx, tx); err != nil {
+				return err
+			}
 		}
-		items, err := s.lockForEditing(ctx, tx, chosen, in.WithQuestions)
+		items, err := s.lockForEditing(ctx, tx, chosen, in.WithQuestions, in.archived)
 		if err != nil {
 			return err
 		}
@@ -254,23 +259,28 @@ func (s *Service) move(w http.ResponseWriter, r *http.Request) {
 	s.answer(w, r, "items moved", err)
 }
 
-// checkPrivacy refuses a change after which a dashboard of the team would have a private question.
+// checkPrivacy refuses a change after which a dashboard of the team would have a private question. A question in
+// the archive does not count until it comes back. A dashboard there does, because nobody could remove its card.
 func checkPrivacy(ctx context.Context, tx pgx.Tx, user server.User, changed selection) error {
 	var (
 		questionID, question, owner, dashboard string
+		archived                               bool
 		found                                  bool
 	)
 	rows, _ := tx.Query(ctx, `
-		SELECT q.id::text, q.name, q.owner_id::text, d.name
+		SELECT q.id::text, q.name, q.owner_id::text, d.name, d.archived_at IS NOT NULL
 		FROM plotgres.cards c JOIN plotgres.questions q ON q.id = c.question_id JOIN plotgres.dashboards d ON d.id = c.dashboard_id
-		WHERE q.folder_id IS NULL AND d.folder_id IS NOT NULL AND (q.id = ANY ($1) OR d.id = ANY ($2))
+		WHERE q.archived_at IS NULL AND q.folder_id IS NULL AND d.folder_id IS NOT NULL AND (q.id = ANY ($1) OR d.id = ANY ($2))
 		ORDER BY q.owner_id = $3, lower(q.name), lower(d.name) LIMIT 1`, changed[Question], changed[Dashboard], user.ID)
-	_, err := pgx.ForEachRow(rows, []any{&questionID, &question, &owner, &dashboard}, func() error { found = true; return nil })
+	_, err := pgx.ForEachRow(rows, []any{&questionID, &question, &owner, &dashboard, &archived}, func() error { found = true; return nil })
 	switch {
 	case err != nil:
 		return fmt.Errorf("look for private questions on shared dashboards: %w", err)
 	case !found:
 		return nil
+	case slices.Contains(changed[Question], questionID) && archived:
+		return &server.APIError{Status: http.StatusConflict, Code: "on_shared_dashboard",
+			Message: fmt.Sprintf("%s is on the shared dashboard %s, which is in the archive. Restore the dashboard and remove the question, or delete the dashboard for good.", question, dashboard)}
 	case slices.Contains(changed[Question], questionID):
 		return &server.APIError{Status: http.StatusConflict, Code: "on_shared_dashboard",
 			Message: fmt.Sprintf("%s is on the shared dashboard %s. Remove it there before you make it private.", question, dashboard)}
@@ -361,24 +371,34 @@ type summary struct {
 	// Connection is nil for a dashboard.
 	Connection *named    `json:"connection"`
 	UpdatedAt  time.Time `json:"updated_at"`
+	// ArchivedAt and ArchivedBy are there for what is in the archive.
+	ArchivedAt *time.Time `json:"archived_at,omitempty"`
+	ArchivedBy *named     `json:"archived_by,omitempty"`
+
+	folder       string
+	questionKind string
 }
 
 // summaries returns the items for which a condition is true, whose alias is i.
 func summaries(ctx context.Context, db access.DB, condition string, args ...any) ([]summary, error) {
 	rows, _ := db.Query(ctx, `
-		SELECT i.item, i.id::text, i.name, u.id::text, u.name, c.id::text, c.name, i.updated_at
+		SELECT i.item, i.id::text, i.name, u.id::text, u.name, c.id::text, c.name, i.updated_at, i.archived_at, a.id::text, a.name, `+FolderOf("i")+`, i.kind
 		FROM (
-			SELECT 'question' AS item, id, name, folder_id, owner_id, created_by, connection_id, updated_at FROM plotgres.questions
+			SELECT 'question' AS item, id, name, folder_id, owner_id, created_by, connection_id, updated_at, archived_at, archived_by, kind FROM plotgres.questions
 			UNION ALL
-			SELECT 'dashboard', id, name, folder_id, owner_id, created_by, NULL, updated_at FROM plotgres.dashboards) i
+			SELECT 'dashboard', id, name, folder_id, owner_id, created_by, NULL, updated_at, archived_at, archived_by, '' FROM plotgres.dashboards) i
 		JOIN plotgres.users u ON u.id = `+OwnerOf("i")+`
 		LEFT JOIN plotgres.connections c ON c.id = i.connection_id
-		WHERE `+condition+` ORDER BY lower(i.name), i.id`, args...)
+		LEFT JOIN plotgres.users a ON a.id = i.archived_by
+		WHERE `+condition+` ORDER BY i.archived_at DESC, lower(i.name), i.id`, args...)
 	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (i summary, err error) {
-		var connectionID, connection *string
-		err = row.Scan(&i.Kind, &i.ID, &i.Name, &i.Owner.ID, &i.Owner.Name, &connectionID, &connection, &i.UpdatedAt)
+		var connectionID, connection, archiverID, archiver *string
+		err = row.Scan(&i.Kind, &i.ID, &i.Name, &i.Owner.ID, &i.Owner.Name, &connectionID, &connection, &i.UpdatedAt, &i.ArchivedAt, &archiverID, &archiver, &i.folder, &i.questionKind)
 		if connectionID != nil {
 			i.Connection = &named{*connectionID, *connection}
+		}
+		if archiverID != nil {
+			i.ArchivedBy = &named{*archiverID, *archiver}
 		}
 		return i, err
 	})
@@ -388,8 +408,7 @@ func summaries(ctx context.Context, db access.DB, condition string, args ...any)
 	return items, nil
 }
 
-func (s *Service) listItems(w http.ResponseWriter, r *http.Request, condition string, args ...any) {
-	items, err := summaries(r.Context(), s.db, condition, args...)
+func (s *Service) writeItems(w http.ResponseWriter, r *http.Request, items []summary, err error) {
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -401,5 +420,6 @@ func (s *Service) listItems(w http.ResponseWriter, r *http.Request, condition st
 
 // listPrivate shows administrators what is in the personal folders of others, to take it over when someone leaves.
 func (s *Service) listPrivate(w http.ResponseWriter, r *http.Request) {
-	s.listItems(w, r, "i.folder_id IS NULL AND i.owner_id <> $1", server.CurrentUser(r.Context()).ID)
+	items, err := summaries(r.Context(), s.db, "i.archived_at IS NULL AND i.folder_id IS NULL AND i.owner_id <> $1", server.CurrentUser(r.Context()).ID)
+	s.writeItems(w, r, items, err)
 }

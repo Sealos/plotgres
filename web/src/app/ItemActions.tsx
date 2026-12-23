@@ -1,16 +1,18 @@
 import { lazy, type ReactNode, Suspense, useState } from "react";
 
+import { describeError } from "../api/failures";
 import { canEdit } from "../connections/access";
 import { useSession } from "../session/session";
 import type { Role } from "../shell/navigation";
-import { IconButton, Menu, MenuItem } from "../ui";
-import { isQuestion, type LibraryItem } from "./library";
-import { type Chosen, chosenFrom } from "./moving";
+import { IconButton, Menu, MenuItem, useToast } from "../ui";
+import { usePageNavigate } from "./late";
+import { isQuestion, type LibraryItem, useLibrary } from "./library";
+import { type Chosen, chosenFrom, referTo, useReloadLibrary } from "./moving";
 
 // Few visits need one of them.
 const ItemDialogs = lazy(async () => ({ default: (await import("../library/ItemDialogs")).ItemDialogs }));
 
-export type ItemAction = "move" | "transfer" | "delete";
+export type ItemAction = "details" | "move" | "transfer" | "delete" | "delete-for-good";
 
 export type Act = (action: ItemAction, items: readonly Chosen[]) => void;
 
@@ -19,7 +21,7 @@ export const mayChange = (item: LibraryItem, role: Role) => role !== "viewer" &&
 
 /**
  * What can be done with questions and dashboards in a list, and the dialogs for it, which the page has to show.
- * The lists of the shell are loaded again after a change. `onChanged` is for a list of the page itself.
+ * The lists of the shell are loaded again after a change. `onChanged` is for what the page itself has loaded.
  */
 export function useItemActions(onChanged?: () => void): { act: Act; dialogs: ReactNode } {
   // They stay after the first use, because a message can stand in a dialog that closes.
@@ -30,15 +32,61 @@ export function useItemActions(onChanged?: () => void): { act: Act; dialogs: Rea
   };
 }
 
+interface FilingItemsProps {
+  item: Chosen;
+  /** Whether this person may change it. */
+  canChange: boolean;
+  onAct: Act;
+}
+
+/** The part of a menu about how the library files something, also for the menu of its own page. */
+export function FilingItems({ item, canChange, onAct }: FilingItemsProps) {
+  const { api, user } = useSession();
+  const library = useLibrary();
+  const reload = useReloadLibrary();
+  const toast = useToast();
+  const listed = (item.kind === "question" ? library?.questions.data?.questions : library?.dashboards.data?.dashboards)?.find(({ id }) => id === item.id);
+  const isFavourite = listed?.favourite === true;
+  const mark = async () => {
+    try {
+      await api.request("/api/library/favourite", { method: "POST", body: { ...referTo(item), favourite: !isFavourite } });
+      reload();
+    } catch (error) {
+      toast("error", `Nothing was changed. ${describeError(error)}`);
+    }
+  };
+  return (
+    <>
+      <MenuItem onSelect={() => { onAct("details", [item]); }}>Details</MenuItem>
+      {listed !== undefined && <MenuItem onSelect={() => { void mark(); }}>{isFavourite ? "Remove from favourites" : "Add to favourites"}</MenuItem>}
+      {canChange && <MenuItem onSelect={() => { onAct("move", [item]); }}>Move to a folder</MenuItem>}
+      {canChange && (item.owner.id === user.id || user.role === "administrator") && <MenuItem onSelect={() => { onAct("transfer", [item]); }}>Give to someone else</MenuItem>}
+    </>
+  );
+}
+
 export function ItemMenu({ item, onAct }: { item: LibraryItem; onAct: Act }) {
-  const { user } = useSession();
+  const { api, user } = useSession();
+  const navigate = usePageNavigate();
+  const reload = useReloadLibrary();
+  const toast = useToast();
   const label = `Actions for ${item.name}`;
-  const start = (action: ItemAction) => () => { onAct(action, [chosenFrom(item)]); };
+  const canChange = mayChange(item, user.role);
+  const duplicate = async () => {
+    try {
+      const { id, name } = await (await import("../library/duplicate")).duplicate(api, item.id);
+      toast("success", `${name} is a question of its own.`);
+      reload();
+      await navigate(`/questions/${id}`);
+    } catch (error) {
+      toast("error", `${item.name} was not duplicated. ${describeError(error)}`);
+    }
+  };
   return (
     <Menu label={label} trigger={(props) => <IconButton {...props} icon="more" label={label} />}>
-      <MenuItem onSelect={start("move")}>Move to a folder</MenuItem>
-      {(item.owner.id === user.id || user.role === "administrator") && <MenuItem onSelect={start("transfer")}>Give to someone else</MenuItem>}
-      <MenuItem danger onSelect={start("delete")}>Delete</MenuItem>
+      <FilingItems item={chosenFrom(item)} canChange={canChange} onAct={onAct} />
+      {canChange && isQuestion(item) && <MenuItem onSelect={() => { void duplicate(); }}>Duplicate</MenuItem>}
+      {canChange && <MenuItem danger onSelect={() => { onAct("delete", [chosenFrom(item)]); }}>Delete</MenuItem>}
     </Menu>
   );
 }

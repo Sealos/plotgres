@@ -8,6 +8,7 @@ import { useFolders, useKnownTags } from "../app/library";
 import { useReloadLibrary } from "../app/moving";
 import { useSession } from "../session/session";
 import { Button, ConfirmDialog, Dialog, Form, type FormErrors, requireFields, Select, TextField, textOf, useToast } from "../ui";
+import styles from "./FolderDialogs.module.css";
 
 export type FolderAction = "create" | "rename" | "move" | "delete" | "tags";
 
@@ -99,12 +100,13 @@ function DeleteFolder({ folder, open, onClose, onLeave }: Omit<FolderDialogsProp
   const toast = useToast();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
+  const [contents, setContents] = useState<"move" | "archive">("move");
   const parent = folder.parent_id ?? topFolder;
 
   async function remove() {
     setPending(true);
     try {
-      await api.request(`/api/folders/${folder.id}?contents=move`, { method: "DELETE" });
+      await api.request(`/api/folders/${folder.id}?contents=${contents}`, { method: "DELETE" });
       toast("success", `The folder ${folder.name} was deleted.`);
       setPending(false);
       onLeave(parent);
@@ -118,7 +120,18 @@ function DeleteFolder({ folder, open, onClose, onLeave }: Omit<FolderDialogsProp
 
   return (
     <ConfirmDialog open={open} danger title={`Delete the folder ${folder.name}?`} confirmLabel="Delete folder" pending={pending} error={error} onCancel={() => { setError(undefined); onClose(); }} onConfirm={() => { void remove(); }}>
-      <p>Everything in it moves to {nameOfFolder(folders, parent)}, also questions that you may not see.</p>
+      <fieldset className={styles.choice}>
+        <legend>What happens to its contents?</legend>
+        <label>
+          <input type="radio" name="contents" checked={contents === "move"} onChange={() => { setContents("move"); }} />
+          <span>Move everything in it to {nameOfFolder(folders, parent)}</span>
+        </label>
+        <label>
+          <input type="radio" name="contents" checked={contents === "archive"} onChange={() => { setContents("archive"); }} />
+          <span>Delete the folders in it too, and put all questions and dashboards into the archive</span>
+        </label>
+      </fieldset>
+      <p>The folder can have questions that you may not see or change. They move to {nameOfFolder(folders, parent)} in any case.</p>
     </ConfirmDialog>
   );
 }

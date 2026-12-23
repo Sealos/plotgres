@@ -4,7 +4,7 @@ import { useSearchParams } from "react-router";
 import { describeError, toApiError } from "../api/failures";
 import { alertsPath } from "../alerts/AlertsDialog";
 import type { QuestionAlerts } from "../alerts/types";
-import type { ConnectionSummary, Question, QuestionSchedule } from "../api/types";
+import type { ConnectionSummary, Named, Question, QuestionSchedule } from "../api/types";
 import { useResource } from "../api/useResource";
 import { noteFolder } from "../app/folders";
 import { settle, useLatest, usePageNavigate } from "../app/late";
@@ -30,6 +30,8 @@ export interface QuestionEditorProps {
   /** Called when a new question got its address, before going there. */
   onCreated: (question: Question) => void;
 }
+
+const nowhere: readonly Named[] = [];
 
 export type QuestionDialogName = "save" | "copy" | "history" | "delete" | "schedule" | "alerts";
 
@@ -106,6 +108,8 @@ export function useQuestionDraft<D extends Draft>(
   const changed = useMemo(() => isChanged(draft, saved), [draft, saved]);
   const schedule = useResource<QuestionSchedule>(saved?.scheduled === true ? schedulePath(saved.id) : undefined);
   const alerts = useResource<QuestionAlerts>(saved === undefined ? undefined : alertsPath(saved.id));
+  /** Asked for once somebody changes something, because only then it matters. */
+  const usage = useResource<{ dashboards: readonly Named[] }>(saved !== undefined && changed ? `/api/questions/${saved.id}/usage` : undefined);
   const draftName = saved?.id ?? newName;
   useKeepDraft(draftName, changed ? draft : undefined);
   const [welcome] = useState(() => {
@@ -218,6 +222,16 @@ export function useQuestionDraft<D extends Draft>(
     /** Those that the person sees, on the saved question. */
     alerts: alerts.data?.alerts ?? [],
     reloadAlerts: alerts.reload,
+    /** The dashboards that will show what is not saved yet. */
+    usedOn: usage.data?.dashboards ?? nowhere,
+    /** After the question was moved or got another owner, which is no change of what it asks. */
+    refile: () => {
+      if (saved !== undefined) {
+        api.request<Question>(`/api/questions/${saved.id}`).then(({ folder_id, owner }) => {
+          setSaved((current) => current && { ...current, folder_id, owner });
+        }).catch(() => undefined); // Then the next save says what is wrong.
+      }
+    },
     changeSchedule: (next: QuestionSchedule) => {
       setSaved((current) => current && { ...current, scheduled: next.schedule !== null });
       schedule.replace(next);

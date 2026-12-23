@@ -3,7 +3,9 @@ import type { ReactNode } from "react";
 import { AlertsDialog } from "../alerts/AlertsDialog";
 import { AlertStrip } from "../alerts/AlertStrip";
 import type { Question } from "../api/types";
+import { ArchiveNote } from "../app/ArchiveNote";
 import { DeleteDialog } from "../app/DeleteDialog";
+import { FilingItems, useItemActions } from "../app/ItemActions";
 import { usePageNavigate } from "../app/late";
 import type { ResultSet } from "../results/resultSet";
 import type { StoredInfo } from "../runs/run";
@@ -38,11 +40,16 @@ export function QuestionSubtitle<D extends Draft>({ editing, onChange }: { editi
   );
 }
 
-/** What stands above the answer about its schedule and its alerts, or undefined without any. */
-export function noticeOf<D extends Draft>({ saved, schedule, alerts, setDialog }: QuestionDraft<D>, stored: StoredInfo | undefined): ReactNode {
+/** What stands above the answer about its schedule, its alerts and the dashboards that a change concerns, or undefined without any. */
+export function noticeOf<D extends Draft>({ saved, schedule, alerts, usedOn, setDialog }: QuestionDraft<D>, stored: StoredInfo | undefined): ReactNode {
   const isScheduled = saved?.scheduled === true;
-  return isScheduled || alerts.length > 0 ? (
+  return isScheduled || alerts.length > 0 || usedOn.length > 0 ? (
     <>
+      {usedOn.length > 0 && (
+        <p role="status" className={styles.used}>
+          {`${usedOn.length === 1 ? "1 dashboard shows" : `${String(usedOn.length)} dashboards show`} this question, and what you change once you save it: ${usedOn.slice(0, 3).map(({ name }) => name).join(", ")}${usedOn.length > 3 ? " and others" : ""}.`}
+        </p>
+      )}
       {isScheduled && <ScheduleStrip schedule={schedule} stored={stored} onChange={() => { setDialog("schedule"); }} />}
       {alerts.length > 0 && <AlertStrip alerts={alerts} onOpen={() => { setDialog("alerts"); }} />}
     </>
@@ -58,10 +65,13 @@ export function QuestionMenu<D extends Draft>({ editing, onStartAgain, children 
 }) {
   const { saved, changed, onConnection, setDialog, discard } = editing;
   const navigate = usePageNavigate();
+  const { act, dialogs } = useItemActions(editing.refile);
   return (
+    <>
     <Menu label="Question" trigger={(props) => <IconButton {...props} icon="more" label="More for this question" />}>
       {saved !== undefined && <MenuItem onSelect={() => { onConnection(() => { setDialog("save"); }); }}>Name and description</MenuItem>}
       {saved !== undefined && <MenuItem onSelect={() => { onConnection(() => { setDialog("copy"); }); }}>Save as a new question</MenuItem>}
+      {saved !== undefined && <FilingItems item={{ kind: "question", id: saved.id, name: saved.name, owner: saved.owner }} canChange onAct={act} />}
       {saved !== undefined && <MenuItem onSelect={() => { setDialog("schedule"); }}>Schedule</MenuItem>}
       {saved !== undefined && <MenuItem onSelect={() => { setDialog("alerts"); }}>Alerts</MenuItem>}
       {children}
@@ -71,6 +81,8 @@ export function QuestionMenu<D extends Draft>({ editing, onStartAgain, children 
       <MenuItem onSelect={() => { void navigate("/questions"); }}>All questions</MenuItem>
       {saved !== undefined && <MenuItem danger onSelect={() => { setDialog("delete"); }}>Delete</MenuItem>}
     </Menu>
+    {dialogs}
+    </>
   );
 }
 
@@ -145,11 +157,12 @@ export function QuestionDialogs<D extends Draft>({ editing, view, suggestion, re
       )}
       <DeleteDialog
         kind="question"
+        done="is in the archive now."
         item={dialog === "delete" && saved !== undefined ? { path: `/api/questions/${saved.id}`, name: saved.name } : undefined}
         onClose={close}
         onDeleted={editing.leaveDeleted}
       >
-        <p>Its cards on dashboards will say that the question is gone. This cannot be undone.</p>
+        <ArchiveNote hasQuestion={true} />
       </DeleteDialog>
     </>
   );

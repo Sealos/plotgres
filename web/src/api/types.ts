@@ -152,6 +152,10 @@ export interface Filed {
   owner: Named;
   /** In lower case, and sorted. */
   tags: readonly string[];
+  /** Who changed it last. null if nobody knows. */
+  updated_by?: Named | null;
+  /** Whether this person marked it. Only in the lists. */
+  favourite?: boolean;
 }
 
 /** What everyone who may use a connection sees. */
@@ -300,8 +304,8 @@ export interface ScheduleOwner extends Named {
 
 export interface SchedulePause {
   at: string;
-  /** Only an administrator ends the pause of one. */
-  by: "owner" | "administrator" | "plotgres";
+  /** Only an administrator ends the pause of one. In the archive, it ends when the question comes back. */
+  by: "owner" | "administrator" | "plotgres" | "archive";
   reason: string;
 }
 
@@ -392,7 +396,7 @@ export interface Card extends Place {
   id: string;
   kind: "question" | "text";
   /** Unless it is ready, the card has only its kind and its place. */
-  status: "ready" | "no_access" | "question_deleted";
+  status: "ready" | "no_access" | "question_deleted" | "question_archived";
   title?: string;
   body?: string;
   question?: Question;

@@ -20,7 +20,7 @@ let answers: Record<string, unknown>;
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
-  const whole = ({ id, name, description }: DashboardSummary) => ({ id, name, description, refresh_seconds: null, filters: [], version: 1, cards: [] });
+  const whole = (item: DashboardSummary) => ({ ...item, filters: [], cards: [] });
   answers = {
     "/api/account": person,
     "/api/connections": { connections: [{ id: "c1", name: "Shop", access: "sql" }] },
@@ -297,7 +297,7 @@ describe("the search for everything", () => {
     search("new conn");
     expect(options()).toEqual(["New connection"]);
     search("nothing like this");
-    expect(screen.getByText("Nothing has these words in its name.")).toBeDefined();
+    expect(screen.getByText("Nothing has these words.")).toBeDefined();
     search("activity");
     fireEvent.keyDown(field, { key: "Enter" });
     await waitFor(() => { expect(path()).toBe("/activity"); });

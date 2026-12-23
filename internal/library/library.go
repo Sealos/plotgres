@@ -37,7 +37,13 @@ func OwnerOf(alias string) string {
 // Listed is SQL for whether an item belongs into the lists of a user, whose identifier is the
 // second argument. Administrators find what is private to others with a list of its own.
 func Listed(alias, user string) string {
-	return "(" + alias + ".folder_id IS NOT NULL OR " + alias + ".owner_id = " + user + ")"
+	return "(" + alias + ".archived_at IS NULL AND (" + alias + ".folder_id IS NOT NULL OR " + alias + ".owner_id = " + user + "))"
+}
+
+// EditorOf is the identifier of who changed an item last, in SQL. It is null if nobody knows: older versions
+// did not record it.
+func EditorOf(alias string) string {
+	return "coalesce(" + alias + ".updated_by, CASE WHEN " + alias + ".version = 1 THEN " + alias + ".created_by END)"
 }
 
 // MaySee reports whether a user may know about an item with this folder and owner. For a question,
@@ -46,7 +52,8 @@ func MaySee(user server.User, folder, ownerID string) bool {
 	return folder != Personal || ownerID == user.ID || user.Role == server.RoleAdministrator
 }
 
-// RequireQuestion returns access.ErrNotFound if a user may not know about a question any more. It does
+// RequireQuestion returns access.ErrNotFound if a user may not know about a question any more, or if it is in
+// the archive. It does
 // not look at the connection. It is for work that began when they still could.
 func RequireQuestion(ctx context.Context, db access.DB, user server.User, id string) error {
 	return require(ctx, db, user, Question, id)
@@ -60,7 +67,7 @@ func RequireDashboard(ctx context.Context, db access.DB, user server.User, id st
 func require(ctx context.Context, db access.DB, user server.User, kind Kind, id string) error {
 	table, _ := kind.table()
 	var folder, owner string
-	rows, _ := db.Query(ctx, "SELECT "+FolderOf("i")+", "+OwnerOf("i")+"::text FROM "+table+" i WHERE i.id = $1", id)
+	rows, _ := db.Query(ctx, "SELECT "+FolderOf("i")+", "+OwnerOf("i")+"::text FROM "+table+" i WHERE i.id = $1 AND i.archived_at IS NULL", id)
 	tag, err := pgx.ForEachRow(rows, []any{&folder, &owner}, func() error { return nil })
 	if err != nil {
 		return fmt.Errorf("find who may see a %s: %w", kind, err)
@@ -91,12 +98,22 @@ type Service struct {
 	logger  *slog.Logger
 	recheck access.Recheck
 	editing func(questionKind string) access.Level
+	content Content
+}
+
+// Content is told in the transaction of a change what happens to a question, because more belongs to it: a
+// schedule with its result, and alerts.
+type Content interface {
+	QuestionArchived(ctx context.Context, tx pgx.Tx, questionID string) error
+	QuestionRestored(ctx context.Context, tx pgx.Tx, questionID string) error
+	// QuestionDeleted is called before a question is deleted for good.
+	QuestionDeleted(ctx context.Context, tx pgx.Tx, questionID string) error
 }
 
 // New returns a Service. editing is the level that is needed to change a question of a kind,
 // which the package questions knows. That one is built on this one.
-func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck, editing func(questionKind string) access.Level) *Service {
-	return &Service{db, logger, recheck, editing}
+func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck, editing func(questionKind string) access.Level, content Content) *Service {
+	return &Service{db, logger, recheck, editing, content}
 }
 
 // Routes returns the endpoints of this package.
@@ -110,6 +127,14 @@ func (s *Service) Routes() []server.Route {
 		{Method: http.MethodPost, Path: "/api/library/transfer", Access: server.Editor, Handler: http.HandlerFunc(s.transfer)},
 		{Method: http.MethodGet, Path: "/api/library/owners", Access: server.Editor, Handler: http.HandlerFunc(s.listOwners)},
 		{Method: http.MethodGet, Path: "/api/library/private", Access: server.Administrator, Handler: http.HandlerFunc(s.listPrivate)},
+		{Method: http.MethodDelete, Path: "/api/questions/{id}", Access: server.Editor, Handler: s.archiveOne(Question)},
+		{Method: http.MethodDelete, Path: "/api/dashboards/{id}", Access: server.Editor, Handler: s.archiveOne(Dashboard)},
+		{Method: http.MethodPost, Path: "/api/library/archive", Access: server.Editor, Handler: http.HandlerFunc(s.archive)},
+		{Method: http.MethodGet, Path: "/api/library/archive", Access: server.Editor, Handler: http.HandlerFunc(s.listArchive)},
+		{Method: http.MethodPost, Path: "/api/library/restore", Access: server.Editor, Handler: http.HandlerFunc(s.restore)},
+		{Method: http.MethodPost, Path: "/api/library/delete", Access: server.Editor, Handler: http.HandlerFunc(s.deleteForGood)},
+		{Method: http.MethodPost, Path: "/api/library/favourite", Access: server.SignedIn, Handler: http.HandlerFunc(s.favourite)},
+		{Method: http.MethodGet, Path: "/api/library/search", Access: server.SignedIn, Handler: http.HandlerFunc(s.find)},
 		{Method: http.MethodPost, Path: "/api/tags/rename", Access: server.Administrator, Handler: http.HandlerFunc(s.renameTag)},
 	}
 }

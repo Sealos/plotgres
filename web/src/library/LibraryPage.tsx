@@ -3,8 +3,10 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 
 import type { Folder } from "../api/types";
 import { ActiveFilters } from "../app/ActiveFilters";
-import { nameOfFolder, pathTo, personalFolder, topFolder } from "../app/folders";
+import { folderOptions, nameOfFolder, pathTo, personalFolder, topFolder } from "../app/folders";
 import { ItemMenu, mayChange, useItemActions } from "../app/ItemActions";
+import { readRecent, recentKey } from "../app/recent";
+import { type LibraryView, viewNames, viewsFor } from "../app/views";
 import { fits, iconOf, isQuestion, type LibraryItem, pathOfItem, readFacets, useDashboards, useFolders, useQuestions } from "../app/library";
 import { chosenFrom, countOf, startDrag } from "../app/moving";
 import { ResourceView } from "../app/ResourceView";
@@ -14,14 +16,15 @@ import { matches } from "../app/search";
 import { Tags } from "../app/Tags";
 import { TimeAgo } from "../app/TimeAgo";
 import { useDropTarget } from "../app/useDropTarget";
+import { useFound } from "../app/useFound";
 import { useListSearch } from "../app/useListSearch";
 import { useSession } from "../session/session";
 import { PageHeader } from "../shell/AppShell";
-import { Button, EmptyState, IconButton, type ListColumn, ListTable, Menu, MenuItem, useWide } from "../ui";
+import { Button, EmptyState, IconButton, type ListColumn, ListTable, Menu, MenuItem, Select, useWide } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 import { type FolderAction, FolderDialogs } from "./FolderDialogs";
 import styles from "./LibraryPage.module.css";
-import { OthersPage } from "./OthersPage";
+import { ArchivePage, OthersPage } from "./ListedPages";
 
 type Row = { folder: Folder } | { item: LibraryItem };
 
@@ -33,10 +36,11 @@ const personal: Folder = { id: personalFolder, name: "Personal", parent_id: null
 export function LibraryPage() {
   const { user } = useSession();
   const [params] = useSearchParams();
-  return params.get("view") === "others" && user.role === "administrator" ? <OthersPage /> : <FolderPage />;
+  const view = viewsFor(user.role).find(({ id }) => id === params.get("view"))?.id;
+  return view === "others" ? <OthersPage /> : view === "archive" ? <ArchivePage /> : <FolderPage view={view} />;
 }
 
-function FolderPage() {
+function FolderPage({ view }: { view: LibraryView | undefined }) {
   const { user } = useSession();
   const navigate = useNavigate();
   const wide = useWide();
@@ -46,6 +50,7 @@ function FolderPage() {
   const [params] = useSearchParams();
   const facets = readFacets(params);
   const [search, setSearch] = useListSearch();
+  const byServer = useFound(search);
   const { act, dialogs } = useItemActions();
   const [folderAction, setFolderAction] = useState<{ action: FolderAction; folder: Folder; open: boolean }>();
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
@@ -55,16 +60,24 @@ function FolderPage() {
   const path = isPersonal ? [personal] : pathTo(folders, facets.folder ?? topFolder);
   const open = path.at(-1) ?? folders.find(({ id }) => id === topFolder);
   const isTop = open?.id === topFolder;
-  const title = open === undefined || isTop ? "Library" : open.name;
+  const title = view !== undefined ? viewNames[view] : open === undefined || isTop ? "Library" : open.name;
   usePageTitle(title);
 
   const items: readonly LibraryItem[] = [...(dashboards.data?.dashboards ?? []), ...(questions.data?.questions ?? [])].sort((a, b) => a.name.localeCompare(b.name));
-  /** A search looks into the folders inside too. */
-  const isSearching = search !== "" || facets.tags !== undefined;
+  /** A search looks into the folders inside too, and so do the views. */
+  const isSearching = search !== "" || facets.tags !== undefined || view !== undefined;
+  const [recent] = useState(() => readRecent(user.id));
+  const placeOf = (item: LibraryItem) => recent.indexOf(recentKey(isQuestion(item) ? "questions" : "dashboards", item.id));
+  const isInView = (item: LibraryItem) =>
+    view === "favourites" ? item.favourite === true : view === "mine" ? item.owner.id === user.id : view === "recent" ? placeOf(item) >= 0 : fits(item, { folder: open?.id ?? topFolder }, folders);
   const found = items.filter((item) =>
-    fits(item, { ...facets, folder: open?.id ?? topFolder }, folders) &&
+    isInView(item) &&
+    fits(item, view === undefined ? { ...facets, folder: open?.id ?? topFolder } : facets, folders) &&
     (isSearching || open === undefined || item.folder_id === open.id) &&
-    matches(search, item.name, item.description, "connection" in item ? item.connection.name : "", ...item.tags));
+    (matches(search, item.name, item.description, "connection" in item ? item.connection.name : "", ...item.tags) || byServer.has(item.id)));
+  if (view === "recent") {
+    found.sort((a, b) => placeOf(a) - placeOf(b));
+  }
   const inside = isSearching ? [] : folders.filter(({ parent_id }) => parent_id !== null && parent_id === open?.id);
   /** What was chosen and can still be seen. */
   const selected = found.filter((item) => chosen.has(keyOf({ item })));
@@ -116,7 +129,7 @@ function FolderPage() {
     columns.push({
       header: "Actions",
       headerHidden: true,
-      cell: (row) => "item" in row && mayChange(row.item, user.role) && <ItemMenu item={row.item} onAct={act} />,
+      cell: (row) => "item" in row && <ItemMenu item={row.item} onAct={act} />,
     });
   }
 
@@ -125,7 +138,7 @@ function FolderPage() {
     { title: "Questions and dashboards", items: found.map((item) => ({ item })) },
   ].filter((group) => group.items.length > 0);
 
-  const menu: ReactNode = canEdit && open !== undefined && !isPersonal && (!isTop || user.role === "administrator") && (
+  const menu: ReactNode = canEdit && view === undefined && open !== undefined && !isPersonal && (!isTop || user.role === "administrator") && (
     <Menu label="Library" trigger={(props) => <IconButton {...props} icon="more" label={isTop ? "More for the library" : "More for this folder"} />}>
       {!isTop && <MenuItem onSelect={() => { setAction("rename"); }}>Rename folder</MenuItem>}
       {!isTop && <MenuItem onSelect={() => { setAction("move"); }}>Move folder</MenuItem>}
@@ -136,11 +149,12 @@ function FolderPage() {
 
   return (
     <>
-      <PageHeader title={title} actions={canEdit && !isPersonal && <>{<Button icon="plus" onClick={() => { setAction("create"); }}>New folder</Button>}{menu}</>}>
+      <PageHeader title={title} actions={canEdit && view === undefined && !isPersonal && <>{<Button icon="plus" onClick={() => { setAction("create"); }}>New folder</Button>}{menu}</>}>
         <SearchField label="Search the library" value={search} onChange={setSearch} />
       </PageHeader>
-      {isPersonal && <p className={styles.note}>Only you and administrators can see what is here. Move something to a folder of the team to share it.</p>}
-      {path.length > 1 && (
+      {!wide && <PlaceSelect folders={folders} />}
+      {isPersonal && view === undefined && <p className={styles.note}>Only you and administrators can see what is here. Move something to a folder of the team to share it.</p>}
+      {path.length > 1 && view === undefined && (
         <nav aria-label="Folders above" className={styles.path}>
           {path.slice(0, -1).map((folder) => <FolderCrumb key={folder.id} folder={folder} canDrop={canEdit} />)}
           <span aria-current="true">{open?.name}</span>
@@ -152,6 +166,7 @@ function FolderPage() {
           <>
             <span>{countOf(selected.length)} chosen</span>
             <Button icon="folder" onClick={() => { act("move", selected.map(chosenFrom)); }}>Move to a folder</Button>
+            <Button onClick={() => { act("delete", selected.map(chosenFrom)); }}>Delete</Button>
             <Button variant="quiet" onClick={() => { setChosen(new Set()); }}>Choose none</Button>
           </>
         )}
@@ -160,8 +175,10 @@ function FolderPage() {
         {() => (
           <ResourceView resource={questions} loading="Loading the library" failed="The questions could not be loaded">
             {() => rows.length === 0 ? (
-              <EmptyState title={isSearching ? "Nothing found" : isTop ? "Nothing here yet" : "This folder is empty"}>
-                {isSearching
+              <EmptyState title={view !== undefined && search === "" && facets.tags === undefined ? "Nothing here yet" : isSearching ? "Nothing found" : isTop ? "Nothing here yet" : "This folder is empty"}>
+                {view !== undefined
+                  ? emptyViews[view]
+                  : isSearching
                   ? "Nothing in this folder fits the search and the tags."
                   : canEdit
                     ? "Save a question or a dashboard here, or move some with the menu at the end of their line."
@@ -179,6 +196,32 @@ function FolderPage() {
         <FolderDialogs {...folderAction} onClose={() => { setFolderAction({ ...folderAction, open: false }); }} onLeave={(id) => { void navigate(addressOfFolder(id), { replace: true }); }} />
       )}
     </>
+  );
+}
+
+const emptyViews: Record<LibraryView, string> = {
+  favourites: "Add something with the menu at the end of its line. Only you see your favourites.",
+  mine: "Nothing that belongs to you fits.",
+  recent: "What you open in this browser is here.",
+  archive: "",
+  others: "",
+};
+
+/** What stands beside the page if there is room. */
+function PlaceSelect({ folders }: { folders: readonly Folder[] }) {
+  const { user } = useSession();
+  const [params] = useSearchParams();
+  const navigate = useNavigate();
+  const views = viewsFor(user.role);
+  const places = [...(user.role === "viewer" ? [] : [{ value: personalFolder, label: "Personal" }]), ...folderOptions(folders)];
+  return (
+    <Select
+      name="place"
+      label="Show"
+      value={params.has("view") ? `view=${params.get("view") ?? ""}` : `folder=${params.get("folder") ?? topFolder}`}
+      onChange={({ target: { value } }) => { void navigate(`/library?${value}`); }}
+      options={[...views.map(({ id, name }) => ({ value: `view=${id}`, label: name })), ...places.map(({ value, label }) => ({ value: `folder=${value}`, label }))]}
+    />
   );
 }
 

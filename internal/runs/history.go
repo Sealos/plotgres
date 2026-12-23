@@ -550,7 +550,7 @@ func (s *Service) each(ctx context.Context, user server.User, sql, condition, or
 		FROM plotgres.executions e
 		JOIN plotgres.users u ON u.id = e.user_id
 		LEFT JOIN plotgres.connections c ON c.id = e.connection_id
-		LEFT JOIN plotgres.questions q ON q.id = e.question_id
+		LEFT JOIN plotgres.questions q ON q.id = e.question_id AND q.archived_at IS NULL
 		WHERE `+condition+`
 		ORDER BY `+order, args...)
 	if err != nil {

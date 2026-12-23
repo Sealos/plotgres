@@ -5,8 +5,11 @@ import type { Folder } from "../api/types";
 import { isWithin, nameOfFolder, personalFolder, topFolder, treeOf } from "../app/folders";
 import { type Facets, iconOf, isQuestion, type LibraryItem as Item, type LibraryKind, visualizationIcons, visualizationNames, withFacet } from "../app/library";
 import { matches } from "../app/search";
+import { useFound } from "../app/useFound";
 import { useDropTarget } from "../app/useDropTarget";
+import { viewsFor } from "../app/views";
 import { Button, Icon, type IconName, Kbd, Skeleton } from "../ui";
+import type { Role } from "./navigation";
 import styles from "./SideList.module.css";
 
 const words = {
@@ -36,8 +39,9 @@ export function SideList({ kind, items, folders, failure, current, heading = tru
   const navigate = useNavigate();
   const own = useState("");
   const [text, setText] = search ?? own;
+  const byServer = useFound(text);
   const side = useRef<HTMLDivElement>(null);
-  const found = items?.filter((item) => matches(text, item.name, item.description, nameOfFolder(folders, item.folder_id), ...item.tags));
+  const found = items?.filter((item) => matches(text, item.name, item.description, nameOfFolder(folders, item.folder_id), ...item.tags) || byServer.has(item.id));
   // In the order of the folders. What is at the top needs no heading.
   const groups = found && [...treeOf(folders).map(({ folder: { id } }) => id), personalFolder].map((id) => ({ id, items: found.filter(({ folder_id }) => folder_id === id) }));
   const placed = groups === undefined || found === undefined || folders.length === 0 ? [{ id: topFolder, items: found ?? [] }] : groups;
@@ -122,16 +126,16 @@ function count<Value extends { id: string; name: string }>(values: readonly Valu
   return [...found.values()].sort((a, b) => b.times - a.times || a.value.name.localeCompare(b.value.name));
 }
 
-/** For administrators, who find there what somebody left behind. */
-export function OthersLink({ isOpen }: { isOpen: boolean }) {
-  return (
-    <li>
-      <Link to="/library?view=others" aria-current={isOpen ? "true" : undefined}>
-        <Icon name="users" size={14} />
-        <span className={styles.name}>Private to others</span>
+/** The ways to look at the library that are not folders. */
+export function LibraryViews({ role, current }: { role: Role; current: string | null }) {
+  return viewsFor(role).map(({ id, name, icon }) => (
+    <li key={id}>
+      <Link to={`/library?view=${id}`} aria-current={current === id ? "true" : undefined}>
+        <Icon name={icon} size={14} />
+        <span className={styles.name}>{name}</span>
       </Link>
     </li>
-  );
+  ));
 }
 
 /** A folder, on which questions and dashboards can be dropped. */

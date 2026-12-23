@@ -9,6 +9,7 @@ import { useResource } from "../api/useResource";
 import { ResourceView } from "../app/ResourceView";
 import { matches } from "../app/search";
 import { SearchField } from "../app/SearchField";
+import { useFound } from "../app/useFound";
 import { Badge, Button, Dialog, EmptyState } from "../ui";
 import styles from "./AddQuestionDialog.module.css";
 
@@ -36,6 +37,7 @@ function Questions({ onAdd, folderId }: Pick<AddQuestionDialogProps, "onAdd" | "
   const [asking, setAsking] = useState<QuestionSummary>();
   const questions = useResource<{ questions: readonly QuestionSummary[] }>("/api/questions");
   const [search, setSearch] = useState("");
+  const byServer = useFound(search);
   const [pending, setPending] = useState<string>();
   const [error, setError] = useState<string>();
 
@@ -66,12 +68,12 @@ function Questions({ onAdd, folderId }: Pick<AddQuestionDialogProps, "onAdd" | "
         if (items.length === 0) {
           return <EmptyState title="No questions yet">Save a question first. It can then be added here.</EmptyState>;
         }
-        const found = items.filter(({ name, description, connection }) => matches(search, name, description, connection.name));
+        const found = items.filter(({ id, name, description, connection, tags }) => matches(search, name, description, connection.name, ...tags) || byServer.has(id));
         return (
           <div className={styles.picker}>
             <SearchField label="Search questions" value={search} onChange={setSearch} autoFocus />
             <div role="alert" className={styles.problem}>{error !== undefined && <p>{`The question was not added. ${error}`}</p>}</div>
-            {found.length === 0 && <p>No question has these words in its name or description.</p>}
+            {found.length === 0 && <p>No question has these words.</p>}
             <ul className={styles.list} aria-label="Questions">
               {found.map((question) => (
                 <li key={question.id}>

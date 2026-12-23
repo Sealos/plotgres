@@ -106,7 +106,7 @@ export function Schedules() {
                   >
                     {item.paused === null
                       ? <MenuItem onSelect={() => { void change(item, "pause"); }}>Pause</MenuItem>
-                      : <MenuItem onSelect={() => { void change(item, "resume"); }}>Start again</MenuItem>}
+                      : item.paused.by !== "archive" && <MenuItem onSelect={() => { void change(item, "resume"); }}>Start again</MenuItem>}
                     <MenuItem onSelect={() => { setGiving(item); }}>Give to someone else</MenuItem>
                     <MenuItem onSelect={() => { set("schedule", item.id); }}>Show its runs</MenuItem>
                   </Menu>

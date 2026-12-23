@@ -45,7 +45,10 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `GET /api/folders` | any | |
 | `POST /api/folders`, `PATCH` and `DELETE /api/folders/{id}` | editor | |
 | `POST /api/library/move`, `POST /api/library/transfer` | editor. The owner or an administrator for what is or becomes private, and for a transfer | the level to edit each question |
-| `GET /api/library/owners` | editor | |
+| `POST /api/library/archive`, `.../restore`, `.../delete` | editor. The owner or an administrator to delete for good | the level to edit each question |
+| `GET /api/library/archive`, `GET /api/library/owners` | editor | |
+| `GET /api/library/search` | any | |
+| `POST /api/library/favourite`, `GET /api/questions/{id}/usage` | any | `view` |
 | `GET /api/library/private` | administrator | |
 | `POST /api/tags/rename` | administrator | |
 | `GET /api/executions` (one's own), `POST /api/executions/{id}/cancel` | any | |
@@ -142,7 +145,7 @@ The `visualization` of a question names columns of its result. Whether the resul
 
 `cards` has all cards, on a grid of 12 columns. A card with an `id` is an existing one, and what it leaves out, apart from its place, stays as it is. Its kind and its question cannot change, so `question_id` is refused. A card without one is new: `{"kind": "question", "question_id"}` or `{"kind": "text", "body"}`. Existing cards that are not in the list are removed.
 
-The `status` of a card is `ready`, `no_access` or `question_deleted`. Unless it is `ready`, the card has only its identifier, kind and place, because even a title can reveal something.
+The `status` of a card is `ready`, `no_access`, `question_archived` or `question_deleted`. Unless it is `ready`, the card has only its identifier, kind and place, because even a title can reveal something.
 
 ### Filters
 
@@ -179,13 +182,17 @@ Some filters act on cards that a person cannot see:
 [ADR 17](adr/0017-library.md) has the reasons. `GET /api/folders` answers with all `folders`: `{"id", "name", "parent_id"}`. The first one is at the top, with `parent_id` null. It cannot be changed.
 
 - `POST /api/folders` takes `name` and `parent_id`, which is the top if it is left out. `PATCH` takes one of them or both. Names are unique in a folder, whatever their case is: 409 `folder_name_taken`. Folders are at most 4 levels deep: 422 `folder_too_deep`.
-- `DELETE /api/folders/{id}` answers 409 `folder_not_empty` if something is in it, which can be a question that you may not see. With `?contents=move`, everything in it moves to the folder above.
+- `DELETE /api/folders/{id}` answers 409 `folder_not_empty` if something is in it, which can be a question that you may not see. With `?contents=move`, everything in it moves to the folder above. With `?contents=archive`, the folders in it are deleted too, and everything goes to the archive that you may edit. The rest moves to the folder above.
 - Questions and dashboards have a `folder_id` and `tags`, also in the lists. `POST` accepts both. A `PUT` accepts `tags`, which stay as they are if they are left out, and ignores `folder_id`.
 - The folder `personal` is the one of the owner, which only they and administrators see. For everyone else, what is in it answers 404. `owner` has the owner of a question or a dashboard, who is at first its author.
 - `POST /api/library/move` puts up to 500 items into a folder, all of them or none: `{"folder_id": "…", "items": [{"kind": "question", "id": "…"}, {"kind": "dashboard", "id": "…"}]}`.
 - Moving something to `personal` is for its owner and administrators, and makes them its owner: 403 `not_owner`. It answers 409 `on_shared_dashboard` for a question on a dashboard that others see. The other way, a dashboard with private questions answers 409 `private_question`, unless `with_questions` is true, which moves these too. Adding a private question to a shared dashboard has the same code. 409 `private_to_others` is for a question that is private to another person.
 - `POST /api/library/transfer` takes the same `items`, an `owner_id` and `with_questions`. It is for the owner and administrators. Private items stay private, for the new owner. `GET /api/library/owners` has everyone who can be one.
 - `GET /api/library/private` has the private items of others, with their `kind` and `owner`.
+- `DELETE /api/questions/{id}`, `DELETE /api/dashboards/{id}` and, for several `items`, `POST /api/library/archive` move something to the archive. After that, every address of it answers 404. `GET /api/library/archive` has what you may restore, with `archived_at` and `archived_by`. `POST /api/library/restore` and `POST /api/library/delete`, which deletes for good and is for the owner and administrators, take `items` too.
+- `POST /api/library/favourite` takes a `kind`, an `id` and `favourite`. The lists have `favourite` for whoever asks, and `updated_by`, which is null if nobody knows.
+- `GET /api/questions/{id}/usage` has the `dashboards` with the question that you may see.
+- `GET /api/library/search?q=…` has the `kind` and the `id` of what you may see and has all words of `q`, the best first, at most 1,000. A word can be the beginning of one. It looks at names, descriptions, tags, authors, owners, connections and, on connections where you have the level `sql`, at the SQL.
 - An item has at most 20 tags, of at most 50 characters. They are stored in lower case. `POST /api/tags/rename` takes `from` and `to`. If something has the tag `to` already, it answers 409 `tag_exists`, unless `merge` is true.
 
 ## Built questions

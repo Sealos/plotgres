@@ -333,6 +333,27 @@ func (s *Service) QuestionDeleted(ctx context.Context, tx pgx.Tx, questionID str
 	return jobs.Delete(ctx, tx, scheduleID)
 }
 
+// QuestionArchived keeps the schedule for when the question comes back, but not its result.
+func (s *Service) QuestionArchived(ctx context.Context, tx pgx.Tx, questionID string) error {
+	scheduleID, err := scheduleOf(ctx, tx, questionID)
+	if err != nil || scheduleID == "" {
+		return err
+	}
+	if err := jobs.Suspend(ctx, tx, []string{scheduleID}); err != nil {
+		return err
+	}
+	return s.QuestionChanged(ctx, tx, questionID)
+}
+
+// QuestionRestored starts the schedule again.
+func (s *Service) QuestionRestored(ctx context.Context, tx pgx.Tx, questionID string) error {
+	scheduleID, err := scheduleOf(ctx, tx, questionID)
+	if err != nil || scheduleID == "" {
+		return err
+	}
+	return jobs.Restore(ctx, tx, []string{scheduleID})
+}
+
 // lockQuestion returns a question whose schedule the user may change, which needs the same
 // level as changing the question. Nobody else changes either until the transaction ends.
 func lockQuestion(ctx context.Context, tx pgx.Tx, user server.User, id string) (questions.Question, error) {

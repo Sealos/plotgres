@@ -1,4 +1,5 @@
 import { describeError } from "../api/failures";
+import type { Named } from "../api/types";
 import { useSession } from "../session/session";
 import { useToast } from "../ui";
 import { nameOfFolder, personalFolder } from "./folders";
@@ -13,9 +14,10 @@ export interface ItemReference {
 /** Something that was chosen in a list. */
 export interface Chosen extends ItemReference {
   name: string;
+  owner: Named;
 }
 
-export const chosenFrom = (item: LibraryItem): Chosen => ({ kind: isQuestion(item) ? "question" : "dashboard", id: item.id, name: item.name });
+export const chosenFrom = (item: LibraryItem): Chosen => ({ kind: isQuestion(item) ? "question" : "dashboard", id: item.id, name: item.name, owner: item.owner });
 
 /** For a request, which accepts nothing else. */
 export const referTo = ({ kind, id }: ItemReference): ItemReference => ({ kind, id });

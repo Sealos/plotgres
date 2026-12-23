@@ -64,6 +64,14 @@ func (k kept) QuestionDeleted(ctx context.Context, tx pgx.Tx, questionID string)
 	return errors.Join(k.Service.QuestionDeleted(ctx, tx, questionID), alerts.QuestionDeleted(ctx, tx, questionID))
 }
 
+func (k kept) QuestionArchived(ctx context.Context, tx pgx.Tx, questionID string) error {
+	return errors.Join(k.Service.QuestionArchived(ctx, tx, questionID), alerts.QuestionArchived(ctx, tx, questionID))
+}
+
+func (k kept) QuestionRestored(ctx context.Context, tx pgx.Tx, questionID string) error {
+	return errors.Join(k.Service.QuestionRestored(ctx, tx, questionID), alerts.QuestionRestored(ctx, tx, questionID))
+}
+
 func (k kept) QuestionChanged(ctx context.Context, tx pgx.Tx, questionID string) error {
 	return errors.Join(k.Service.QuestionChanged(ctx, tx, questionID), alerts.QuestionChanged(ctx, tx, questionID))
 }
@@ -117,7 +125,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 		slack:  workspace,
 		outbox: outbox,
 	}
-	m.library = library.New(db, logger, authentication.Recheck, func(kind string) access.Level { return questions.Kind(kind).Editing() })
+	m.library = library.New(db, logger, authentication.Recheck, func(kind string) access.Level { return questions.Kind(kind).Editing() }, kept{stored})
 	m.catalog = catalog.New(db, logger, m.connections, queries, authentication.Recheck)
 	m.questions = questions.New(db, logger, authentication.Recheck, m.catalog, kept{stored})
 	m.runs = runs.New(db, logger, m.connections, queries, authentication.Recheck, m.questions.Compiler(), stored, runs.ExportLimits{

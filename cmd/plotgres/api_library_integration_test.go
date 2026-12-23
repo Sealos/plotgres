@@ -170,7 +170,7 @@ func TestDashboardShowsOnlyAllowedCards(t *testing.T) {
 		object{"kind": "text", "body": "# Hello", "title": "Text", "x": 0, "y": 8, "width": 12, "height": 1},
 	)
 	path := "/api/dashboards/" + dashboard["id"].(string)
-	a.admin.send("DELETE", "/api/questions/"+deleted, nil).want(http.StatusNoContent)
+	a.admin.destroy("question", deleted)
 
 	viewer := a.person("Viewer", server.RoleViewer)
 	got := viewer.send("GET", path, nil).want(http.StatusOK)

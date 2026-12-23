@@ -27,6 +27,9 @@ export function titleOf({ status, title = "", question }: CardContent): string {
   if (status === "question_deleted") {
     return "Question deleted";
   }
+  if (status === "question_archived") {
+    return "Question in the archive";
+  }
   return title === "" ? (question?.name ?? "") : title;
 }
 
@@ -82,6 +85,9 @@ function Content({ card, run }: Pick<CardFrameProps, "card" | "run">) {
   }
   if (card.status === "question_deleted") {
     return <p className={styles.note}>The question of this card was deleted. An editor can remove the card.</p>;
+  }
+  if (card.status === "question_archived") {
+    return <p className={styles.note}>The question of this card is in the archive. An editor can restore it in the library, or remove the card.</p>;
   }
   if (card.kind === "text") {
     return <p className={styles.text}>{card.body}</p>;

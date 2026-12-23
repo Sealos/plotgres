@@ -131,9 +131,19 @@ var policies = map[string]policy{
 	"DELETE /api/folders/{id}":                      {server.Editor, "", 404, at("/api/folders/{session}", nil)},
 	"POST /api/library/move":                        {server.Editor, access.SQL, 204, withQuestion("/api/library/move", object{})},
 	// Whose it is counts too: see TestTakingOver.
-	"POST /api/library/transfer":           {server.Editor, "", 422, withQuestion("/api/library/transfer", object{"owner_id": "x"})},
-	"GET /api/library/owners":              {server.Editor, "", 200, at("/api/library/owners", nil)},
-	"GET /api/library/private":             {server.Administrator, "", 200, at("/api/library/private", nil)},
+	"POST /api/library/transfer":    {server.Editor, "", 422, withQuestion("/api/library/transfer", object{"owner_id": "x"})},
+	"GET /api/library/owners":       {server.Editor, "", 200, at("/api/library/owners", nil)},
+	"GET /api/library/private":      {server.Administrator, "", 200, at("/api/library/private", nil)},
+	"GET /api/questions/{id}/usage": {server.SignedIn, access.View, 200, at("/api/questions/{question}/usage", nil)},
+	"GET /api/library/archive":      {server.Editor, "", 200, at("/api/library/archive", nil)},
+	"POST /api/library/archive":     {server.Editor, access.SQL, 204, withQuestion("/api/library/archive", object{})},
+	// It is not in the archive.
+	"POST /api/library/restore": {server.Editor, "", 404, withQuestion("/api/library/restore", object{})},
+	"POST /api/library/delete":  {server.Editor, "", 404, withQuestion("/api/library/delete", object{})},
+	"POST /api/library/favourite": {server.SignedIn, access.View, 204, func(_ *api, s scene) request {
+		return request{"/api/library/favourite", with(ref("question", s.question), "favourite", true)}
+	}},
+	"GET /api/library/search":              {server.SignedIn, "", 200, at("/api/library/search?q=a", nil)},
 	"POST /api/tags/rename":                {server.Administrator, "", 404, at("/api/tags/rename", object{"from": "a", "to": "b"})},
 	"GET /api/executions":                  {server.SignedIn, "", 200, at("/api/executions", nil)},
 	"GET /api/executions/all":              {server.Administrator, "", 200, at("/api/executions/all", nil)},
@@ -185,6 +195,7 @@ var builderPolicies = map[string]policy{
 	"PUT /api/questions/{id}": {server.Editor, access.Explore, 200, func(_ *api, s scene) request {
 		return request{"/api/questions/" + s.question, builtOn(s.connection, countItems, "version", 1)}
 	}},
+	"POST /api/library/archive":                     {server.Editor, access.Explore, 204, withQuestion("/api/library/archive", object{})},
 	"POST /api/library/move":                        {server.Editor, access.Explore, 204, withQuestion("/api/library/move", object{})},
 	"POST /api/dashboards":                          policies["POST /api/dashboards"],
 	"POST /api/dashboards/{id}/cards/{card_id}/run": policies["POST /api/dashboards/{id}/cards/{card_id}/run"],
