@@ -76,6 +76,7 @@ var quietRoutes = map[string]quiet{
 	"POST /api/connections/{id}/builder/run":       {not: onlyRecorded},
 	"POST /api/connections/{id}/builder/export":    {not: onlyRecorded},
 	"POST /api/connections/{id}/builder/json-keys": {not: onlyConnection},
+	"POST /api/connections/{id}/column-values":     {not: onlyConnection},
 	"GET /api/connections":                         {lists: []string{"/api/connections"}},
 	"GET /api/connections/{id}":                    {lists: []string{"/api/connections/{connection}"}},
 

@@ -11,9 +11,9 @@ import { type EditorState, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, type KeyBinding, WidgetType } from "@codemirror/view";
 
 import type { Catalog } from "../sql/catalog";
-import { suggest, type Suggestion } from "../sql/completion";
+import { suggest, suggestCommon, type Suggestion, type Suggestions } from "../sql/completion";
 import { findParameters, malformedParameterMessage } from "../sql/parameters";
-import type { SqlProblem } from "./SqlEditor";
+import type { LoadValues, SqlProblem } from "./SqlEditor";
 
 const parameterMark = Decoration.mark({ class: "cm-parameter" });
 
@@ -159,27 +159,61 @@ const asCompletion = (suggestion: Suggestion, index: number): NameCompletion => 
   ...(suggestion.boost !== undefined && { boost: suggestion.boost }),
 });
 
-/** Asks `suggest` once for each word, and lets the editor filter while it is typed. */
-export function completionSource(current: () => { catalog: Catalog | undefined; parameters: readonly string[] }) {
-  return ({ state, pos, explicit }: CompletionContext): CompletionResult | null => {
+interface CompletionInput {
+  catalog: Catalog | undefined;
+  parameters: readonly string[];
+  loadValues: LoadValues | undefined;
+}
+
+/**
+ * Asks `suggest` once for each word, and lets the editor filter while it is typed. The second source has
+ * the values that the server has to look for, so that nothing else waits for them.
+ */
+export function completionSources(current: () => CompletionInput) {
+  let last: { state: EditorState; pos: number; catalog: Catalog | undefined; found: Suggestions | undefined } | undefined;
+  const find = ({ state, pos }: CompletionContext) => {
     const { catalog, parameters } = current();
-    const found = suggest(state.doc.toString(), pos, catalog, parameters);
-    if (found === undefined) {
+    if (last?.state !== state || last.pos !== pos || last.catalog !== catalog) {
+      last = { state, pos, catalog, found: suggest(state.doc.toString(), pos, catalog, parameters) };
+    }
+    return last.found;
+  };
+
+  const names = (context: CompletionContext): CompletionResult | null => {
+    const { state, pos, explicit } = context;
+    const found = find(context);
+    if (found === undefined || found.items.length === 0) {
       return null;
     }
-    const typed = state.sliceDoc(found.from, pos);
-    // Without being asked, only where a name is being written or must follow.
-    if (!explicit && typed === "" && found.inString !== true && !/(?:\.|\{\{\s*|\b(?:from|join|on)\s)$/i.test(state.sliceDoc(Math.max(0, pos - 12), pos))) {
+    // Without being asked, only where a name or a value is being written or must follow.
+    if (!explicit && found.inString !== true && pos === found.from && !/(?:\.|\{\{\s*|\b(?:from|join|on)\s)$/i.test(state.sliceDoc(Math.max(0, pos - 12), pos))) {
       return null;
     }
-    return {
-      from: found.from,
-      to: found.to,
-      options: found.items.map(asCompletion),
-      // Quotes and one-letter aliases change what fits.
-      ...(found.inString === true && { validFor: /^[^']*$/ }),
-      ...(found.inString !== true && typed.length > 1 && !typed.startsWith('"') && { validFor: /^[\p{L}\p{N}_$]*$/u }),
-    };
+    return resultOf(found, state.sliceDoc(found.from, pos));
+  };
+
+  const values = async (context: CompletionContext): Promise<CompletionResult | null> => {
+    const found = find(context);
+    const { catalog, loadValues } = current();
+    // In front of a quote, somebody rather writes the name of a column.
+    if (found?.unknown === undefined || catalog === undefined || loadValues === undefined || !(context.explicit || found.inString === true)) {
+      return null;
+    }
+    const { relation, column } = found.unknown.origin;
+    const common = suggestCommon(found, await loadValues({ schema: relation.schema, table: relation.table.name, column: column.name }), catalog);
+    return common === undefined ? null : resultOf(common, context.state.sliceDoc(common.from, context.pos));
+  };
+  return [names, values];
+}
+
+function resultOf({ from, to, items, inString = false }: Suggestions, typed: string): CompletionResult {
+  return {
+    from,
+    to,
+    options: items.map(asCompletion),
+    ...(inString && { validFor: /^[^']*$/ }),
+    // Quotes and one-letter aliases change what fits.
+    ...(!inString && typed.length > 1 && !typed.startsWith('"') && { validFor: /^[\p{L}\p{N}_$]*$/u }),
   };
 }
 

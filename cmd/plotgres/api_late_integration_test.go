@@ -268,6 +268,7 @@ var lateRequests = map[string]lateRequest{
 	"POST /api/connections/{id}/builder/choices":       {make: ask("/api/connections/{connection}/builder/choices", object{"definition": countItems})},
 	"POST /api/connections/{id}/builder/run":           {make: ask("/api/connections/{connection}/builder/run", object{"definition": countItems})},
 	"POST /api/connections/{id}/builder/export":        {make: ask("/api/connections/{connection}/builder/export", object{"definition": countItems})},
+	"POST /api/connections/{id}/column-values":         {make: ask("/api/connections/{connection}/column-values", object{"schema": "public", "table": "items", "column": "name"})},
 	"POST /api/connections/{id}/builder/json-keys":     {make: ask("/api/connections/{connection}/builder/json-keys", object{"schema": "public", "table": "items", "column": "details"})},
 
 	"POST /api/questions": {make: func(l *lateScene, _ *person) request {

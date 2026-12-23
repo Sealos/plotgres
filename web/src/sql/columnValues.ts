@@ -204,6 +204,21 @@ export function fixedValues({ origin: { relation, column }, isElement }: ValuePl
       };
 }
 
+/** Whether the data can have a few values that are worth looking for, where the schema fixes none. */
+export function canHaveCommonValues({ origin: { column }, isElement }: ValuePlace, catalog: Catalog, inString: boolean): boolean {
+  const category = isElement ? undefined : catalog.types?.[String(column.type_oid)]?.category;
+  return category === "text" || (category === "number" && !inString);
+}
+
+/** The values that the server found in the data. */
+export function commonValues({ origin: { column } }: ValuePlace, catalog: Catalog, values: readonly string[]): KnownValues {
+  return {
+    values: values.filter(isPlain),
+    isText: catalog.types?.[String(column.type_oid)]?.category !== "number",
+    info: "One of the most common values. There can be newer ones",
+  };
+}
+
 function categoryOf(type: { category: TypeCategory; element?: TypeCategory } | undefined, isElement: boolean): TypeCategory | undefined {
   return isElement ? (type?.category === "array" ? type.element : undefined) : type?.category;
 }

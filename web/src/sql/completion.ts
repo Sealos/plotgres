@@ -1,5 +1,5 @@
 import { type Catalog, type CatalogIndex, estimate, indexCatalog, kindNames, type Link, type Relation } from "./catalog";
-import { fixedValues, type KnownValues, type ValuePlace, valuePlace } from "./columnValues";
+import { canHaveCommonValues, commonValues, fixedValues, type KnownValues, type ValuePlace, valuePlace } from "./columnValues";
 import { usesIn } from "./parameters";
 import { needsSchema, quoteAlways, quoteName } from "./quoting";
 import { clauseOf, expectsTable, isJoinCondition, keywordOf, type Scope, scopeAt, type Source, type SourceColumn } from "./scope";
@@ -42,12 +42,14 @@ export interface Suggestions {
   items: readonly Suggestion[];
   /** The place is inside of a string, so all of the string up to `to` is replaced. */
   inString?: boolean;
+  /** A value of a column belongs here, and the schema does not say which there are. See `suggestCommon`. */
+  unknown?: ValuePlace;
 }
 
 const none: readonly Suggestion[] = [];
 
 /**
- * What fits at an offset, or undefined where nothing does, such as inside of a string.
+ * What fits at an offset, or undefined where nothing does, such as inside of a comment.
  * The parameters that the text already uses do not need to be in `parameters`.
  */
 export function suggest(
@@ -91,6 +93,7 @@ export function suggest(
 
   const target = targetColumns({ ...scope, before: withoutPath(scope.before) });
   let items: readonly Suggestion[];
+  let unknown: ValuePlace | undefined;
   if (target !== undefined) {
     items = path.length > 0 ? none : target.map((column) => columnSuggestion(column, 20));
   } else if (path.length > 0) {
@@ -98,8 +101,9 @@ export function suggest(
   } else {
     const upperCase = isUpperCase(typed, tokens);
     const place = catalog && valuePlace(tokens.filter((token) => token !== typed), from, scope, false);
-    const values = place && valueSuggestions(place, fixedValues(place, catalog), { upperCase });
-    items = withValues(values ?? none, [...wordsFor(scope, typed, upperCase), ...namesFor(scope, index)]);
+    const values = catalog && valuesAt(place, catalog, { upperCase });
+    unknown = values?.unknown;
+    items = withValues(values?.items ?? none, [...wordsFor(scope, typed, upperCase), ...namesFor(scope, index)]);
   }
   if (typed?.kind === "quoted-name") {
     // Only names can follow a quote, and all of them get the quotes.
@@ -113,7 +117,9 @@ export function suggest(
           }],
     );
   }
-  return items.length === 0 ? undefined : { from, to: typed === undefined ? at : typedNameEnd(sql, all, typed, at), items };
+  return items.length === 0
+    ? undefined
+    : { from, to: typed === undefined ? at : typedNameEnd(sql, all, typed, at), items, ...(unknown !== undefined && { unknown }) };
 }
 
 /** Strings such as E'…' have other rules, and what is written there stays as it is. */
@@ -137,15 +143,39 @@ function valuesInString(sql: string, at: number, tokens: readonly Token[], strin
       ];
   const statement = statementAround(others, string.from);
   const place = valuePlace(statement, string.from, scopeAt(statement, string.from, indexCatalog(catalog)), true);
-  const items = place && valueSuggestions(place, fixedValues(place, catalog), { inString: true });
-  return items === undefined || items.length === 0 ? undefined : { from: string.from + 1, to: ends ? string.to : at, items, inString: true };
+  const { items, unknown } = valuesAt(place, catalog, { inString: true });
+  return items.length === 0 && unknown === undefined
+    ? undefined
+    : { from: string.from + 1, to: ends ? string.to : at, items, inString: true, ...(unknown !== undefined && { unknown }) };
+}
+
+interface ValueStyle {
+  inString?: boolean;
+  upperCase?: boolean;
+}
+
+/** The values that the schema fixes, or the place if only the data can tell. */
+function valuesAt(place: ValuePlace | undefined, catalog: Catalog, style: ValueStyle): Pick<Suggestions, "items" | "unknown"> {
+  if (place === undefined) {
+    return { items: none };
+  }
+  const known = fixedValues(place, catalog);
+  return known === undefined && canHaveCommonValues(place, catalog, style.inString === true)
+    ? { items: none, unknown: place }
+    : { items: valueSuggestions(place, known, style) };
+}
+
+/** Suggestions for the same place from values that were found in the data. */
+export function suggestCommon({ from, to, inString = false, unknown }: Suggestions, values: readonly string[], catalog: Catalog): Suggestions | undefined {
+  const items = unknown === undefined ? none : valueSuggestions(unknown, commonValues(unknown, catalog, values), { inString });
+  return items.length === 0 ? undefined : { from, to, items, inString };
 }
 
 /** What to write for each value. Those that the list has already come last. */
 function valueSuggestions(
   { used }: ValuePlace,
   known: KnownValues | undefined,
-  { inString = false, upperCase = false }: { inString?: boolean; upperCase?: boolean },
+  { inString = false, upperCase = false }: ValueStyle,
 ): readonly Suggestion[] {
   if (known === undefined || (inString && !known.isText)) {
     return none;

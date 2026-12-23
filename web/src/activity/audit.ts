@@ -122,6 +122,7 @@ const fieldNames: Record<string, string> = {
   expose_user_identity: "Telling the database who runs a query",
   forbid_stored_results: "Not storing results",
   forbid_public_links: "Never in public links",
+  forbid_value_suggestions: "Not suggesting values of the data",
   public_links: "Public links",
   embed_origins: "Sites that may show them",
   share_link: "Link",

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { hugeCatalog } from "../test/catalog";
 import { growth, linear } from "../test/growth";
 import type { Catalog, CatalogColumn, CatalogType } from "./catalog";
-import { suggest } from "./completion";
+import { suggest, suggestCommon } from "./completion";
 
 const types = {
   "1": { category: "enum", values: ["sad", "it's ok", "happy"] },
@@ -166,7 +166,7 @@ describe("inside of quotes", () => {
     "select * from (select max(status) as status from orders) x where status = '|'",
     "select * from (select lower(status) status from orders) x where status = '|'",
   ])("are not suggested in %j", (text) => {
-    expect(at(text)).toBeUndefined();
+    expect(at(text) ?? []).toEqual([]);
   });
 
   it("have those of the type in their order, and only once a doubled quote", () => {
@@ -258,6 +258,46 @@ describe("before a quote", () => {
 
   it("do not follow the name of a table", () => {
     expect(at("select * from orders o where o.status = o.|")).toEqual([]);
+  });
+});
+
+describe("values that only the data has", () => {
+  /** What the text becomes with each value that was found for the column, or undefined if nobody looks for them. */
+  const common = (text: string, ...values: string[]) => {
+    const [sql, position] = [withoutCursor(text), cursor(text)];
+    const found = suggest(sql, position, catalog);
+    const column = found?.unknown?.origin.column.name;
+    const items = found && suggestCommon(found, values, catalog)?.items;
+    return column === undefined ? undefined : [column, ...(items ?? []).map(({ label, suffix = "" }) => label + suffix)];
+  };
+
+  it("are looked for where the schema has none", () => {
+    expect(common("select * from orders where note = '|'", "a", "it's")).toEqual(["note", "a'", "it''s'"]);
+    expect(common("select * from orders where note = |", "a", "it's")).toEqual(["note", "'a'", "'it''s'"]);
+    expect(common("select * from people where id in (|)", "1", "2")).toEqual(["id", "1", "2"]);
+    expect(common("select * from (select name as n from people) x where n <> '|'", "a")).toEqual(["name", "a'"]);
+    expect(common("select * from orders where note = '|'", "a\nb")).toEqual(["note"]);
+  });
+
+  it.each([
+    "select * from orders where status = '|'",
+    "select * from orders where mood = |",
+    "select * from orders where active = |",
+    "select * from people where id = '|'",
+    "select * from orders where note like '|'",
+    "select * from orders where note || '|'",
+    "select * from orders where '|' = any (moods)",
+    "select lower(note), '|' from orders",
+  ])("are not looked for in %j", (text) => {
+    expect(common(text)).toBeUndefined();
+  });
+
+  it("put those of the list last and say where they come from", () => {
+    const sql = "select * from orders where note in ('b', '";
+    const found = suggest(sql, sql.length, catalog);
+    const items = (found && suggestCommon(found, ["a", "b", "c"], catalog)?.items) ?? [];
+    expect(items.toSorted((a, b) => (b.boost ?? 0) - (a.boost ?? 0)).map(({ label }) => label)).toEqual(["a", "c", "b"]);
+    expect(items[0]?.info).toMatch(/^One of the most common values/);
   });
 });
 

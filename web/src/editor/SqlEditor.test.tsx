@@ -240,4 +240,26 @@ describe("SqlEditor", () => {
     press(content, "Enter", 13);
     expect(onChange).toHaveBeenLastCalledWith(result);
   });
+
+  it("adds the values that the server finds, without holding up the rest", async () => {
+    let answer: (values: string[]) => void = () => undefined;
+    const loadValues = vi.fn(() => new Promise<string[]>((resolve) => { answer = resolve; }));
+    const { content, editor } = await open({ catalog: shopWithValues, loadValues });
+    act(() => { editor.insert("select * from customers where name = "); });
+    press(content, " ", 32, { ctrlKey: true });
+    expect(await screen.findByRole("option", { name: /^country/ })).toBeDefined();
+    expect(loadValues).toHaveBeenCalledExactlyOnceWith({ schema: "public", table: "customers", column: "name" });
+    act(() => { answer(["Ada"]); });
+    expect(await screen.findByRole("option", { name: "'Ada'" })).toBeDefined();
+  });
+
+  it("shows nothing if the server finds no values", async () => {
+    const loadValues = vi.fn(() => Promise.resolve([]));
+    const { content, editor } = await open({ catalog: shopWithValues, loadValues });
+    act(() => { editor.insert("select * from customers where name = '"); });
+    press(content, " ", 32, { ctrlKey: true });
+    await waitFor(() => { expect(loadValues).toHaveBeenCalled(); });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 200)));
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
 });

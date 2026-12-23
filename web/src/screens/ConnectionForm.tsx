@@ -91,6 +91,7 @@ function readValues(values: FormData, initial: ConnectionValues, isNew: boolean)
     exposeUserIdentity: values.has("exposeUserIdentity"),
     forbidStoredResults: values.has("forbidStoredResults"),
     forbidPublicLinks: values.has("forbidPublicLinks"),
+    forbidValueSuggestions: values.has("forbidValueSuggestions"),
     allowServerPrograms: values.has("allowServerPrograms"),
   };
 }
@@ -279,6 +280,12 @@ export function ConnectionForm({
               label="Never show it in public links"
               defaultChecked={initial.forbidPublicLinks}
               hint="Cards of this connection are left out for people without an account, also in links that exist."
+            />
+            <Checkbox
+              name="forbidValueSuggestions"
+              label="Do not suggest values of the data"
+              defaultChecked={initial.forbidValueSuggestions}
+              hint="People who may write SQL here otherwise see the values of columns that have only a few, such as countries, while they write. Values that the schema fixes are suggested anyway."
             />
           </Section>
 
