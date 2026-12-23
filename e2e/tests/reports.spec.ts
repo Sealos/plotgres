@@ -55,6 +55,11 @@ test.describe("as a viewer", () => {
     await expect(dialog.getByText("Recipients may have no access to Plotgres")).toBeVisible();
     await dialog.getByLabel("Name", { exact: true }).fill(name);
     await screenshot(page, "report-form");
+    // A click outside asks once.
+    await page.mouse.click(5, 5);
+    await expect(page.getByRole("alertdialog")).toHaveCount(1);
+    await page.getByRole("alertdialog", { name: "Leave without saving?" }).getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog.getByLabel("Name", { exact: true })).toHaveValue(name);
     await dialog.getByLabel("Add a CSV file for each result").check();
     await dialog.getByRole("button", { name: "Preview" }).click();
     const preview = page.getByRole("dialog", { name: "Preview" });

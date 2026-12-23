@@ -28,7 +28,7 @@ export function ReportsDialog({ onClose, ...props }: ReportsDialogProps) {
   const [changed, setChanged] = useState(false);
   const { ask, dialog } = useUnsavedChanges(changed);
   return (
-    <Dialog open wide title={props.reportId === undefined ? "Reports" : "Edit report"} onClose={() => { ask(onClose); }}>
+    <Dialog open wide title={props.reportId === undefined ? "Reports" : "Edit report"} loses={false} onClose={() => { ask(onClose); }}>
       <Content {...props} onClose={onClose} onChanged={setChanged} ask={ask} />
       {dialog}
     </Dialog>
