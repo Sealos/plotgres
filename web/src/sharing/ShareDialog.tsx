@@ -27,12 +27,13 @@ interface ShareDialogProps {
 export function ShareDialog({ open, dashboard, sharing, onClose }: ShareDialogProps) {
   /** The link that is shown now, for the only time. */
   const [created, setCreated] = useState<CreatedLink>();
+  const isShown = created !== undefined && sharing?.data?.enabled === true && !sharing.data.private;
   return (
     <Dialog
       open={open}
       wide
       title={`Share ${dashboard.name}`}
-      {...(created === undefined ? {} : { loses: "The public link is not shown again. You can make a new one." })}
+      {...(!isShown ? {} : { loses: "The public link is not shown again. You can make a new one." })}
       onClose={() => {
         setCreated(undefined);
         onClose();
