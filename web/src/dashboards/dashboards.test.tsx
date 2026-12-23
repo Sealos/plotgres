@@ -5,14 +5,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { Card, Dashboard } from "../api/types";
 import { SessionContext } from "../session/session";
-import { columnsLine, lastLine, ndjson, testQuestion, testSession } from "../test/api";
+import { columnsLine, lastLine, ndjson, stateLine, testQuestion, testSession } from "../test/api";
 import { ToastProvider } from "../ui";
 import { rebase, toDashboardInput, toEdited } from "./cards";
 import { DashboardEditor } from "./DashboardEditor";
 import { toDashboardDraft } from "./draft";
 import { DashboardView } from "./DashboardView";
 import { useAutoRefresh } from "./useAutoRefresh";
-import { askedBy, parallelCards, useCardRuns } from "./useCardRuns";
+import { askedBy, parallelCards, parallelInAll, useCardRuns } from "./useCardRuns";
 
 const session = testSession();
 const Signed = ({ children }: { children: ReactNode }) => <SessionContext value={session}>{children}</SessionContext>;
@@ -50,6 +50,67 @@ describe("running cards", () => {
     expect([...result.current.runs.values()].map(({ execution }) => execution.state)).toEqual(
       jobs.map((_, index) => (index === 2 ? "failed" : "succeeded")),
     );
+  });
+
+  const on = (connection: string, count: number) => Array.from({ length: count }, (_, index) => ({
+    key: `${connection}${String(index)}`, path: `/${connection}${String(index)}`, body: {}, question: testQuestion({ connection: { id: connection, name: connection } }),
+  }));
+  const neverAnswers = () => vi.fn((_path: string, { signal }: RequestInit) => new Promise<Response>((_resolve, reject) => {
+    signal?.addEventListener("abort", () => { reject(new DOMException("Aborted", "AbortError")); });
+  }));
+
+  it("gives each connection its share", () => {
+    const fetch = neverAnswers();
+    vi.stubGlobal("fetch", fetch);
+    const { result } = renderHook(() => useCardRuns(), { wrapper: Signed });
+    act(() => { result.current.start([...on("a", 6), ...on("b", 2), ...on("c", 1)]); });
+    expect(fetch.mock.calls.map(([path]) => path)).toEqual(["/a0", "/b0", "/c0", "/a1", "/b1"]);
+    expect(fetch).toHaveBeenCalledTimes(parallelInAll);
+    expect(result.current.runs.get("b1")?.execution).toMatchObject({ state: "running", waiting: undefined });
+    expect(result.current.runs.get("a2")?.execution).toMatchObject({ state: "running", waiting: "own" });
+  });
+
+  it("says what a card waits for", async () => {
+    let send: (line: unknown) => void = () => undefined;
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response(new ReadableStream<Uint8Array>({
+      start(controller) { send = (line) => { controller.enqueue(new TextEncoder().encode(`${JSON.stringify(line)}\n`)); }; },
+    })))));
+    function Cards() {
+      const { runs, start } = useCardRuns();
+      return <><button onClick={() => { start([{ key: "a", path: "/a", body: {}, question: testQuestion() }]); }}>Start</button><DashboardView cards={[ready]} runs={runs} /></>;
+    }
+    render(<MemoryRouter><Signed><Cards /></Signed></MemoryRouter>);
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    expect(screen.getByText("Running the query")).toBeDefined();
+    send(stateLine("waiting_for_own"));
+    expect(await screen.findByText("Waiting for your other queries")).toBeDefined();
+    send(stateLine("waiting_for_others"));
+    expect(await screen.findByText("Waiting for a free place")).toBeDefined();
+    send(stateLine("running"));
+    expect(await screen.findByText("Running the query")).toBeDefined();
+  });
+
+  it("stops all of them, and keeps the answers that there were", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(ndjson([columnsLine(["n", "integer"]), ["1"], lastLine]))));
+    const { result } = renderHook(() => useCardRuns(), { wrapper: Signed });
+    const jobs = on("a", 5);
+    act(() => { result.current.start(jobs.slice(0, 1)); });
+    await waitFor(() => { expect(result.current.running).toBe(false); });
+
+    const fetch = neverAnswers();
+    vi.stubGlobal("fetch", fetch);
+    act(() => { result.current.start(jobs); });
+    act(() => { result.current.cancel(); });
+    expect(result.current.running).toBe(false);
+    // Nothing that was in the queue starts now.
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve)); });
+    expect(fetch).toHaveBeenCalledTimes(parallelCards);
+    expect(fetch.mock.calls.every(([, { signal }]) => signal?.aborted)).toBe(true);
+    expect([...result.current.runs.values()].map(({ execution }) => execution.state)).toEqual(["succeeded", ...Array<string>(4).fill("cancelled")]);
+
+    act(() => { result.current.start(jobs); });
+    expect(result.current.runs.get("a1")).toMatchObject({ refreshing: true, execution: { state: "running" } });
+    await waitFor(() => { expect(fetch).toHaveBeenCalledTimes(2 * parallelCards); });
   });
 
   it("keeps the last answer while it refreshes", async () => {

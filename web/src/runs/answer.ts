@@ -54,7 +54,7 @@ export function answerFor({ execution, about }: Answer, now: Asking): { executio
     return { execution, outdated };
   }
   return {
-    execution: execution.state === "running" ? { state: "running", startedAt: execution.startedAt } : { state: "idle" },
+    execution: execution.state === "running" ? { state: "running", startedAt: execution.startedAt, waiting: execution.waiting } : { state: "idle" },
     outdated,
   };
 }

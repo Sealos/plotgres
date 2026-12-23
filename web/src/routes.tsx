@@ -8,6 +8,7 @@ import { NotFoundPage } from "./pages/NotFoundPage";
 import { PlainLayout } from "./pages/PlainLayout";
 import { StatusPage } from "./pages/StatusPage";
 import { ChoosePasswordPage } from "./session/ChoosePasswordPage";
+import { ForgotPasswordPage } from "./session/ForgotPasswordPage";
 import { QuestionsPage } from "./questions/QuestionsPage";
 
 // Constant at build time, so production builds contain neither the route nor the
@@ -32,6 +33,7 @@ export const routes: RouteObject[] = [
   { path: "/status", element: <PlainLayout />, children: [{ index: true, element: <StatusPage /> }] },
   // For people who cannot sign in yet, whoever is signed in at this browser.
   { path: "/choose-password", element: <ChoosePasswordPage /> },
+  { path: "/forgot-password", element: <ForgotPasswordPage /> },
   {
     element: <Root />,
     errorElement: <LoadFailure />,
@@ -72,6 +74,10 @@ export const routes: RouteObject[] = [
           {
             path: "activity/:section?",
             lazy: async () => ({ Component: (await import("./activity/ActivityPage")).ActivityPage }),
+          },
+          {
+            path: "settings",
+            lazy: async () => ({ Component: (await import("./settings/SettingsPage")).SettingsPage }),
           },
           {
             path: "account",

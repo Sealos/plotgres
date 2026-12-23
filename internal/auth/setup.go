@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Sealos/plotgres/internal/audit"
+	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
 )
@@ -85,7 +86,9 @@ func (s *Service) getSetup(w http.ResponseWriter, r *http.Request) {
 	}
 	server.WriteJSON(w, http.StatusOK, struct {
 		Needed bool `json:"needed"`
-	}{needed})
+		// PasswordReset is whether people can ask for a new password by email.
+		PasswordReset bool `json:"password_reset"`
+	}{needed, s.outbox.Has(delivery.Email)})
 }
 
 type setupInput struct {

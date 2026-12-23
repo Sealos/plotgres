@@ -14,7 +14,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/audit"
+	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
 )
@@ -30,11 +32,19 @@ type Service struct {
 	accounts  *limiter
 	// attempts holds one element for each attempt in progress.
 	attempts chan struct{}
+	// publicOrigin is what links in messages start with. Nothing of a request is, because
+	// whoever sends it can choose it.
+	publicOrigin string
+	outbox       *delivery.Outbox
+	// resets limits how often one address can ask for a new password.
+	resets    *limiter
+	forgotten chan forgottenPassword
 }
 
-// New returns a Service. publicOrigin is server.Options.PublicOrigin.
-func New(db *pgxpool.Pool, logger *slog.Logger, publicOrigin string) *Service {
-	return &Service{
+// New returns a Service. publicOrigin is server.Options.PublicOrigin. It is required if
+// outbox can send email.
+func New(db *pgxpool.Pool, logger *slog.Logger, publicOrigin string, outbox *delivery.Outbox) *Service {
+	s := &Service{
 		db:        db,
 		logger:    logger,
 		hasher:    newHasher(),
@@ -43,7 +53,16 @@ func New(db *pgxpool.Pool, logger *slog.Logger, publicOrigin string) *Service {
 		addresses: newLimiter(20, time.Second, time.Minute),
 		accounts:  newLimiter(5, 500*time.Millisecond, 8*time.Second),
 		attempts:  make(chan struct{}, parallelAttempts),
+
+		publicOrigin: publicOrigin,
+		outbox:       outbox,
+		resets:       newLimiter(10, 30*time.Second, 10*time.Minute),
+		forgotten:    make(chan forgottenPassword, waitingRequests),
 	}
+	outbox.Compose(delivery.Invitation, s.composeInvitation)
+	outbox.Compose(delivery.PasswordReset, s.composePasswordReset)
+	outbox.Compose(delivery.PasswordForgotten, s.composePasswordForgotten)
+	return s
 }
 
 // Routes returns the endpoints of this package.
@@ -66,6 +85,7 @@ func (s *Service) Routes() []server.Route {
 		// Public, because the token in the body is what identifies the person.
 		{Method: http.MethodPost, Path: "/api/password-link/check", Access: server.Public, Handler: http.HandlerFunc(s.checkPasswordLink)},
 		{Method: http.MethodPost, Path: "/api/password-link", Access: server.Public, Handler: http.HandlerFunc(s.choosePassword)},
+		{Method: http.MethodPost, Path: "/api/password-reset", Access: server.Public, Handler: http.HandlerFunc(s.forgotPassword)},
 
 		{Method: http.MethodGet, Path: "/api/users", Access: server.Administrator, Handler: http.HandlerFunc(s.listUsers)},
 		{Method: http.MethodPost, Path: "/api/users", Access: server.Administrator, Handler: http.HandlerFunc(s.createUser)},
@@ -191,8 +211,7 @@ func (s *Service) signOut(w http.ResponseWriter, r *http.Request) {
 			err := tx.QueryRow(ctx, `
 				DELETE FROM plotgres.sessions s USING plotgres.users u
 				WHERE s.token_hash = $1 AND u.id = s.user_id
-				RETURNING u.id, u.name, s.expires_at > now() AND s.last_seen_at > now() - $2::interval`,
-				hashToken(cookie.Value), sessionIdleTime).Scan(&user.ID, &user.Name, &valid)
+				RETURNING u.id, u.name, `+access.ValidSession, hashToken(cookie.Value)).Scan(&user.ID, &user.Name, &valid)
 			if err != nil || !valid {
 				return err
 			}
@@ -210,8 +229,8 @@ func (s *Service) signOut(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// changePassword ends every session of the user, and starts a new one for the
-// browser that asked.
+// changePassword ends every other session of the user, and starts that of the browser
+// that asked anew.
 func (s *Service) changePassword(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		CurrentPassword string `json:"current_password"`
@@ -241,17 +260,18 @@ func (s *Service) changePassword(w http.ResponseWriter, r *http.Request) {
 			return "", err
 		}
 		err = s.asOneself(r, func(tx pgx.Tx) error {
-			tag, err := tx.Exec(ctx, "UPDATE plotgres.users SET password_hash = $3 WHERE id = $1 AND password_hash = $2", user.ID, oldHash, newHash)
+			tag, err := tx.Exec(ctx, "UPDATE plotgres.users SET password_hash = $3, last_sign_in_at = now() WHERE id = $1 AND password_hash = $2", user.ID, oldHash, newHash)
 			if err != nil {
 				return fmt.Errorf("change password: %w", err)
 			}
 			if tag.RowsAffected() == 0 {
 				return errInvalidCredentials
 			}
-			if err := revokeSessions(ctx, tx, user.ID); err != nil {
+			// Someone else can have asked for a link, or have one.
+			if err := deletePasswordLinks(ctx, tx, user.ID); err != nil {
 				return err
 			}
-			if session, err = createSession(ctx, tx, user.ID, newHash); err != nil {
+			if session, err = s.renewSession(tx, r); err != nil {
 				return err
 			}
 			return audit.Record(ctx, tx, audit.Event{Action: audit.PasswordChanged, Actor: audit.CurrentUser(ctx)})

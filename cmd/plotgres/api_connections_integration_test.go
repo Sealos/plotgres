@@ -209,6 +209,32 @@ func TestChangedConnectionClosesItsPool(t *testing.T) {
 	}
 }
 
+// A superuser can run programs on the server of the data, so that needs a decision.
+func TestRolesThatControlTheServer(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.execData("ALTER ROLE " + a.reader + " SUPERUSER")
+	// The metadata is on the same server, where this role is refused in any case. For
+	// other servers see TestServerProgramsNeedPermission.
+	const code = "refused_reads_metadata_files"
+	a.admin.send("POST", "/api/connections/test", a.settings).wantError(http.StatusUnprocessableEntity, code)
+	a.admin.send("POST", "/api/connections/test", with(a.settings, "allow_server_programs", true)).wantError(http.StatusUnprocessableEntity, code)
+
+	a.execData("ALTER ROLE " + a.reader + " NOSUPERUSER")
+	settings := with(a.settings)
+	delete(settings, "allow_server_programs")
+	id := a.admin.send("POST", "/api/connections", settings).want(http.StatusCreated).id()
+	path := "/api/connections/" + id
+	if got := a.admin.send("GET", path, nil).decode()["allow_server_programs"]; got != false {
+		t.Errorf("a new connection has %v", got)
+	}
+	a.admin.send("PUT", path, with(a.settings, "allow_server_programs", true)).want(http.StatusOK)
+	if got := a.admin.send("GET", path, nil).decode()["allow_server_programs"]; got != true {
+		t.Errorf("after the change it has %v", got)
+	}
+	a.admin.value(id, "SELECT 1")
+}
+
 func TestConnectionTests(t *testing.T) {
 	t.Parallel()
 	a := newAPI(t)
@@ -238,8 +264,16 @@ func TestConnectionTests(t *testing.T) {
 	if last != http.StatusTooManyRequests {
 		t.Errorf("status = %d after many tests", last)
 	}
+	// Saving another host and running a query there would be a test too. A host that was
+	// tested just now is no news.
+	a.admin.send("POST", "/api/connections", with(a.settings, "host", "192.0.2.1")).wantError(http.StatusTooManyRequests, "too_many_tests")
+	id := a.connection()
+	path := "/api/connections/" + id
+	a.admin.send("PUT", path, with(a.settings, "port", 2)).wantError(http.StatusTooManyRequests, "too_many_tests")
+	a.admin.send("PUT", path, with(a.settings, "row_limit", 7)).want(http.StatusOK)
 	other := a.person("Admin", server.RoleAdministrator)
 	other.send("POST", "/api/connections/test", a.settings).want(http.StatusOK)
+	other.send("PUT", path, with(a.settings, "port", 2)).want(http.StatusOK)
 }
 
 // What a name leads to is only for administrators, wherever a connection is used.

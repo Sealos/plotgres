@@ -90,6 +90,7 @@ function readValues(values: FormData, initial: ConnectionValues, isNew: boolean)
     timeZone: text("timeZone"),
     exposeUserIdentity: values.has("exposeUserIdentity"),
     forbidStoredResults: values.has("forbidStoredResults"),
+    allowServerPrograms: values.has("allowServerPrograms"),
   };
 }
 
@@ -213,6 +214,12 @@ export function ConnectionForm({
                 hint="For a database that lets this user in without one."
               />
             )}
+            <Checkbox
+              name="allowServerPrograms"
+              label="Allow a user that can control the database server"
+              defaultChecked={initial.allowServerPrograms}
+              hint="Otherwise Plotgres refuses superusers, and users that can run programs or write files on that server. Everyone who may write SQL here could do the same."
+            />
           </Section>
 
           <Section title="Encryption" description="How Plotgres and the database protect what they send each other.">
@@ -315,6 +322,21 @@ function Section({ title, description, children }: { title: string; description:
   );
 }
 
+/** A message of the server, in which an address of the documentation is a link. Others stay text. */
+function WithLink({ text }: { text: string }) {
+  const [before = "", address, after] = text.split(/(https:\/\/sealos\.github\.io\/plotgres\/\S*)/);
+  if (address === undefined) {
+    return text;
+  }
+  return (
+    <>
+      {before}
+      <a href={address} target="_blank" rel="noreferrer">{address}</a>
+      {after}
+    </>
+  );
+}
+
 function TestResult({ test, outdated }: { test: ConnectionTest; outdated: boolean }) {
   if (test.state === "running") {
     return <p className={styles.running}>Connecting to the database…</p>;
@@ -326,7 +348,7 @@ function TestResult({ test, outdated }: { test: ConnectionTest; outdated: boolea
         <Icon name="error" />
         <div>
           <h3>The connection does not work</h3>
-          <p>{test.message}</p>
+          <p><WithLink text={test.message} /></p>
           {note}
         </div>
       </div>

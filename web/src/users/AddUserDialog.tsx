@@ -5,14 +5,16 @@ import { describeError, toApiError, toFormErrors } from "../api/failures";
 import type { PasswordLink, UserAccount } from "../api/types";
 import { useLatest } from "../app/late";
 import { useSession } from "../session/session";
-import { Button, Dialog, Form, type FormErrors, FormFields, requireFields, Select, textOf, TextField, useToast } from "../ui";
+import { Button, Checkbox, Dialog, Form, type FormErrors, FormFields, requireFields, Select, textOf, TextField, useToast } from "../ui";
 import type { NewPasswordLink } from "./PasswordLinkDialog";
 import { roleOptions, userErrorFields } from "./users";
 
 interface AddUserDialogProps {
   open: boolean;
+  /** Whether the server can send the link by email. */
+  canEmail: boolean;
   onClose: () => void;
-  /** Without a link if the dialog was closed meanwhile: the person does something else now. */
+  /** With a link to show, unless it was sent or the dialog was closed meanwhile. */
   onAdded: (created: NewPasswordLink | undefined) => void;
   /** The role does not allow it any more. */
   onRefused: (error: ApiError) => void;
@@ -26,7 +28,7 @@ export function AddUserDialog({ open, ...props }: AddUserDialogProps) {
   );
 }
 
-function AddUserForm({ onClose, onAdded, onRefused }: Omit<AddUserDialogProps, "open">) {
+function AddUserForm({ canEmail, onClose, onAdded, onRefused }: Omit<AddUserDialogProps, "open">) {
   const { api } = useSession();
   const toast = useToast();
   const attempt = useLatest();
@@ -37,10 +39,23 @@ function AddUserForm({ onClose, onAdded, onRefused }: Omit<AddUserDialogProps, "
     const signal = attempt.begin();
     setPending(true);
     try {
-      const { name, password_link: link } = await api.request<UserAccount & { password_link: PasswordLink }>("/api/users", {
+      const { name, email, password_link: link } = await api.request<UserAccount & { password_link?: PasswordLink }>("/api/users", {
         method: "POST",
-        body: { name: textOf(values, "name").trim(), email: textOf(values, "email").trim(), role: textOf(values, "role") },
+        body: {
+          name: textOf(values, "name").trim(),
+          email: textOf(values, "email").trim(),
+          role: textOf(values, "role"),
+          ...(values.has("send_email") ? { send_email: true } : {}),
+        },
       });
+      if (link === undefined) {
+        toast("success", `${name} was added. A link to choose a password is on its way to ${email}.`);
+        if (!signal.aborted) {
+          onClose();
+        }
+        onAdded(undefined);
+        return;
+      }
       if (signal.aborted) {
         toast("success", `${name} was added, but the link was not shown. Make a new one on their page.`);
       }
@@ -72,9 +87,12 @@ function AddUserForm({ onClose, onAdded, onRefused }: Omit<AddUserDialogProps, "
           label="Email"
           type="email"
           autoComplete="off"
-          hint="They sign in with it. Plotgres sends nothing there: you get a link to give to them."
+          hint={canEmail ? "They sign in with it." : "They sign in with it. Plotgres sends nothing there: you get a link to give to them."}
         />
         <Select name="role" label="Role" defaultValue="viewer" options={roleOptions} />
+        {canEmail && (
+          <Checkbox name="send_email" label="Send the link by email" defaultChecked hint="They choose a password with it. Otherwise you get it, to give to them." />
+        )}
       </FormFields>
       <div>
         <Button type="submit" variant="primary" pending={pending}>Add user</Button>{" "}

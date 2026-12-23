@@ -25,6 +25,8 @@ export const columnsLine = (...columns: [name: string, type: string][]) => ({
 });
 /** The first line for a saved question or a card. */
 export const sourceLine = (question_version: number, connection_id = "c1") => ({ connection_id, question_version });
+/** What the server says while there are no rows. */
+export const stateLine = (state: "waiting_for_own" | "waiting_for_others" | "running") => ({ execution_id: "1", state });
 export const lastLine = { row_count: 1, duration_ms: 12, truncated: false };
 
 export const testClient = (): ApiClient => createApiClient({ onSignedOut: () => undefined });

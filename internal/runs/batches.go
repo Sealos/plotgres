@@ -17,6 +17,9 @@ const (
 	batchDelay = 50 * time.Millisecond
 	// partingTime is how long a query can still deliver after it was cancelled.
 	partingTime = time.Second
+	// signOfLife is how often a line is repeated. Proxies often give up after a minute
+	// without any data.
+	signOfLife = 15 * time.Second
 )
 
 // batches sends output in pieces that are large enough to be efficient, but
@@ -26,11 +29,13 @@ type batches struct {
 	controller *http.ResponseController
 	ended      atomic.Bool // the query has ended
 
-	mu      sync.Mutex
-	pending []byte
-	sent    bool        // something was sent
-	timer   *time.Timer // nil unless it is going to flush
-	err     error
+	mu       sync.Mutex
+	pending  []byte
+	hasRow   bool        // whether add was called with now
+	timer    *time.Timer // nil unless it is going to flush
+	repeated []byte
+	life     *time.Timer // sends what is repeated, nil until there is something
+	err      error
 }
 
 func newBatches(w http.ResponseWriter) *batches {
@@ -69,7 +74,8 @@ func (b *batches) add(now bool, appendTo func([]byte, spill) []byte) error {
 		return b.pending
 	})
 	switch {
-	case len(b.pending) >= batchSize, now && !b.sent:
+	case len(b.pending) >= batchSize, now && !b.hasRow:
+		b.hasRow = b.hasRow || now
 		b.flush()
 	case b.timer == nil:
 		b.timer = time.AfterFunc(batchDelay, func() {
@@ -83,11 +89,37 @@ func (b *batches) add(now bool, appendTo func([]byte, spill) []byte) error {
 	return b.err
 }
 
+// repeat sends a line at once, and again every while until the end, or until it is called
+// with another one.
+func (b *batches) repeat(line []byte) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.repeated = line
+	b.sendRepeated()
+}
+
+// sendRepeated needs the mutex.
+func (b *batches) sendRepeated() {
+	if b.ended.Load() || b.err != nil {
+		return
+	}
+	b.pending = append(b.pending, b.repeated...)
+	b.flush()
+	if b.life != nil {
+		b.life.Reset(signOfLife)
+		return
+	}
+	b.life = time.AfterFunc(signOfLife, func() {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		b.sendRepeated()
+	})
+}
+
 // flush needs the mutex.
 func (b *batches) flush() {
 	b.stopTimer()
 	if b.err == nil && len(b.pending) > 0 {
-		b.sent = true
 		if _, b.err = b.w.Write(b.pending); b.err == nil {
 			b.err = b.controller.Flush()
 		}
@@ -109,6 +141,9 @@ func (b *batches) end() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.stopTimer()
+	if b.life != nil {
+		b.life.Stop()
+	}
 }
 
 // finish sends the rest.

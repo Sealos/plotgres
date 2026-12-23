@@ -102,7 +102,7 @@ func TestStoredResultIsShownToEveryone(t *testing.T) {
 	ran := a.executions()
 	seen := a.admin.see(question)
 	stored, _ := seen.source["stored"].(object)
-	if stored == nil || stored["old"] != false || rowsOf(seen) != "1" || seen.id != "" || fmt.Sprint(seen.columns) != fmt.Sprint(first.columns) ||
+	if stored == nil || stored["old"] != false || rowsOf(seen) != "1" || seen.id != "" || seen.states != nil || fmt.Sprint(seen.columns) != fmt.Sprint(first.columns) ||
 		seen.last["row_count"] != 1.0 || seen.last["duration_ms"] != first.last["duration_ms"] {
 		t.Fatalf("the stored answer: %v %v %v", seen.source, seen.rows, seen.last)
 	}
@@ -642,7 +642,7 @@ func TestStoredResultsDoNotGrowMemory(t *testing.T) {
 		}
 		grown := (int64(peak) - int64(before.HeapAlloc)) >> 20
 		t.Logf("stored %t: %d lines, the heap grew by at most %d MB", stored, lines, grown)
-		if lines != 300_003 || grown > 32 {
+		if lines < 300_003 || lines > 300_010 || grown > 32 { // There are more or fewer lines with the state.
 			t.Errorf("stored %t: %d lines, the heap grew by %d MB", stored, lines, grown)
 		}
 	}

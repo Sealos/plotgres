@@ -49,46 +49,62 @@ func describeStored(j job) *storedBody {
 }
 
 // deliverStored answers with the stored result, if that is accepted and there is one. The
-// access of the user was checked when the job was prepared. It returns false if the query
-// has to run. to is called after j has the result.
-func (s *Service) deliverStored(w http.ResponseWriter, r *http.Request, j *job, to func() output) bool {
+// access of the user is checked as for a run: again now, because the body of the request can
+// have arrived late, and until they have the last row. It returns false if the query has to
+// run. to is called after j has the result.
+func (s *Service) deliverStored(w http.ResponseWriter, asked *http.Request, j *job, to func() output) bool {
 	if !j.acceptStored || j.source == nil {
 		return false
 	}
-	ctx, user := r.Context(), server.CurrentUser(r.Context())
-	stored, err := s.results.Find(ctx, *j.source)
-	// An export can have more rows than what was stored for the screen, or fewer.
-	if err == nil && (stored == nil || j.export && (stored.Summary.Truncation != query.Complete || stored.Summary.Rows > s.export.Rows)) {
+	var out output // nil until there is something to deliver
+	err := s.recheck.Read(asked, s.db, j.connectionID, j.needed(), func(r *http.Request, level access.Level) error {
+		ctx := r.Context()
+		j.showSQL = level.Allows(j.kind.Editing())
+		stored, err := s.results.Find(ctx, *j.source)
+		// An export can have more rows than what was stored for the screen, or fewer.
+		if err != nil || stored == nil || j.export && (stored.Summary.Truncation != query.Complete || stored.Summary.Rows > s.export.Rows) {
+			return err
+		}
+		if j.export {
+			if err := store.InTx(ctx, s.db, func(tx pgx.Tx) error { return recordExport(ctx, tx, *j) }); err != nil {
+				return err
+			}
+		}
+		if !stored.MaySeeProblem(server.CurrentUser(ctx), j.showSQL) {
+			stored.Problem = ""
+		}
+		j.stored = stored
+		out = to()
+		out.begin("")
+		return stored.Read(ctx, out)
+	})
+	switch {
+	case out != nil:
+		out.end(j.stored.Summary, s.explainStored(asked, err))
+	case err != nil:
+		server.WriteFailure(w, asked, s.logger, err)
+	default:
 		return false
 	}
-	if err == nil && j.export {
-		err = store.InTx(ctx, s.db, func(tx pgx.Tx) error { return recordExport(ctx, tx, *j) })
-	}
-	if err != nil {
-		server.WriteFailure(w, r, s.logger, err)
-		return true
-	}
-	if !stored.MaySeeProblem(user, j.showSQL) {
-		stored.Problem = ""
-	}
-	j.stored = stored
-	out := to()
-	out.begin("")
-	err = stored.Read(ctx, out)
-	var failed *failure
+	return true
+}
+
+// explainStored describes why a stored result ends early.
+func (s *Service) explainStored(asked *http.Request, err error) *failure {
+	ctx, known := asked.Context(), new(server.APIError)
 	switch {
 	case err == nil:
+		return nil
+	case errors.As(err, &known): // The access ended.
+		return &failure{status: known.Status, Code: known.Code, Message: known.Message}
 	case errors.Is(err, results.ErrReplaced):
-		failed = simple("stored_result_replaced", "This result was replaced while it was read. Load it again.")
+		return simple("stored_result_replaced", "This result was replaced while it was read. Load it again.")
 	case ctx.Err() != nil:
-		failed = simple("query_canceled", "Reading the result was cancelled.")
-	default:
-		s.logger.LogAttrs(ctx, slog.LevelError, "a stored result could not be delivered", append(server.RequestAttrs(ctx), slog.Any("error", err))...)
-		failed = &failure{status: http.StatusInternalServerError, Code: "internal_error", RequestID: server.RequestID(ctx),
-			Message: "Something went wrong. The server log has the details."}
+		return simple("query_canceled", "Reading the result was cancelled.")
 	}
-	out.end(stored.Summary, failed)
-	return true
+	s.logger.LogAttrs(ctx, slog.LevelError, "a stored result could not be delivered", append(server.RequestAttrs(ctx), slog.Any("error", err))...)
+	return &failure{status: http.StatusInternalServerError, Code: "internal_error", RequestID: server.RequestID(ctx),
+		Message: "Something went wrong. The server log has the details."}
 }
 
 // recorded also stores the rows that a query returns, if the question has a schedule. So the
@@ -128,13 +144,16 @@ func (o recording) Row(ctx context.Context, values [][]byte) error {
 type forJob struct{ query.Consumer }
 
 func (forJob) begin(string)                {}
+func (forJob) tell(state)                  {}
 func (forJob) end(query.Summary, *failure) {}
 
-// RunForJob implements results.Runner.
-func (s *Service) RunForJob(ctx context.Context, user server.User, questionID string,
+// RunForJob implements results.Runner. The owner has no session, and otherwise what holds for
+// a person who runs the question holds for them: their access is checked now, and watched
+// until the query ends.
+func (s *Service) RunForJob(ctx context.Context, owner server.User, questionID string,
 	record func(*results.Source) (query.Consumer, error)) (query.Summary, error) {
-	r := (&http.Request{}).WithContext(server.WithUser(ctx, user))
-	j, _, err := s.saved(r, func(pgx.Tx) (string, valuesFor, error) {
+	asked := (&http.Request{}).WithContext(query.InBackground(server.WithOwner(ctx, owner)))
+	j, _, err := s.saved(asked, func(pgx.Tx) (string, valuesFor, error) {
 		return questionID, func([]parameters.Parameter) (parameters.Values, error) { return nil, nil }, nil
 	})
 	if err != nil {
@@ -149,17 +168,26 @@ func (s *Service) RunForJob(ctx context.Context, user server.User, questionID st
 	if err != nil {
 		return query.Summary{}, refusedJob(err)
 	}
+	r, _, err := s.recheck.Now(asked, s.db, j.connectionID, j.needed())
+	if err != nil {
+		return query.Summary{}, refusedJob(err)
+	}
+	owner = server.CurrentUser(r.Context())
+	watched, end := context.WithCancelCause(r.Context())
+	defer end(nil)
+	defer s.history.watchReader(access.UseBy(owner, j.connectionID, j.needed()), end)()
+
 	// Without a key, so that no person waits for it.
-	f, _ := s.flights.join(ctx, "", forJob{consumer}, &batches{})
-	defer context.AfterFunc(ctx, func() { f.leave(true) })()
-	s.execute(f, user, j, connection)
+	f, _ := s.flights.join(watched, "", forJob{consumer}, &batches{})
+	defer context.AfterFunc(watched, func() { f.leave(true) })()
+	s.execute(f, owner, j, connection)
 	switch {
-	case f.refused != nil:
-		return query.Summary{}, refusedJob(f.refused)
 	case f.err == nil:
 		return f.summary, nil
 	case ctx.Err() != nil:
 		return f.summary, context.Cause(ctx)
+	case watched.Err() != nil:
+		return f.summary, refusedJob(s.recheck.WhyEnded(asked, s.db, j.connectionID, j.needed()))
 	case errors.As(f.err, new(*server.APIError)):
 		// Making the statement again failed, in words for the owner only.
 		return f.summary, refusedJob(f.err)
@@ -167,15 +195,20 @@ func (s *Service) RunForJob(ctx context.Context, user server.User, questionID st
 	// The error is stored, and others than the owner see it. So it says only what someone may
 	// know who can use the connection and nothing else.
 	j.showSQL = false
-	anyone := server.WithUser(ctx, server.User{ID: user.ID, Role: server.RoleViewer})
+	anyone := server.WithOwner(ctx, server.User{ID: owner.ID, Role: server.RoleViewer})
 	return f.summary, failedJob(s.explain(r.WithContext(anyone), j, f.statement, f.id, f.err), f.err)
 }
 
-// refusedJob explains why a job did not start.
+// refusedJob explains why a job did not start, or could not go on.
 func refusedJob(err error) error {
 	known := new(server.APIError)
-	if !errors.As(err, &known) || errors.Is(err, access.ErrNotFound) {
+	switch {
+	case !errors.As(err, &known), errors.Is(err, access.ErrNotFound):
 		return err
+	case errors.Is(err, server.ErrSignInRequired): // The owner is not active any more.
+		return access.ErrNotFound
+	case errors.Is(err, access.ErrForbidden): // See access.Recheck.WhyEnded.
+		return &results.RunError{Message: "The access of the owner changed while the query ran.", Passing: true}
 	}
 	message := known.Message
 	switch {

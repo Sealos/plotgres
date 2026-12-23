@@ -3,7 +3,7 @@ import { isAborted } from "../api/errors";
 import { toApiError } from "../api/failures";
 import type { Question } from "../api/types";
 import { ResultBuilder, type ResultColumn, type ResultSet, type Value } from "../results/resultSet";
-import type { Execution, QueryError } from "../workspace/execution";
+import type { Execution, QueryError, Waiting } from "../workspace/execution";
 
 /** What to run: a route of the API that streams a result, and its body. */
 export interface RunRequest {
@@ -49,7 +49,14 @@ export interface Source {
 }
 
 /** The lines of a result, see docs/api.md. */
-type Line = readonly Value[] | Source | { columns: readonly ResultColumn[] } | LastLine;
+type Line = readonly Value[] | Source | StateLine | { columns: readonly ResultColumn[] } | LastLine;
+
+/** Sent at each change, and again and again so that no proxy takes the connection for dead. */
+interface StateLine {
+  state: "waiting_for_own" | "waiting_for_others" | "running";
+}
+
+const waitingIn: Record<StateLine["state"], Waiting | undefined> = { waiting_for_own: "own", waiting_for_others: "others", running: undefined };
 
 interface LastLine {
   row_count: number;
@@ -93,10 +100,16 @@ export async function run(
   api: ApiClient,
   { path, body }: RunRequest,
   signal: AbortSignal,
-  { onSource, onProgress }: { onSource?: (source: Source) => void; onProgress?: (result: ResultSet) => void } = {},
+  { onSource, onState, onProgress }: {
+    onSource?: (source: Source) => void;
+    /** What it waits for, or undefined once it runs. Also called when nothing changed. */
+    onState?: (waiting: Waiting | undefined) => void;
+    onProgress?: (result: ResultSet) => void;
+  } = {},
 ): Promise<Outcome> {
   const startedAt = performance.now();
   let rows = new ResultBuilder([]);
+  let hasColumns = false;
   let shownAt = -Infinity;
   try {
     for await (const lines of api.stream<Line>(path, { method: "POST", body, signal })) {
@@ -107,8 +120,11 @@ export async function run(
           arrived.push(line);
         } else if ("question_version" in line) {
           onSource?.(line);
+        } else if ("state" in line) {
+          onState?.(waitingIn[line.state]);
         } else if ("columns" in line) {
           rows = new ResultBuilder(line.columns);
+          hasColumns = true;
         } else {
           last = line;
         }
@@ -123,7 +139,7 @@ export async function run(
           ? { state: "cancelled", duration }
           : { state: "failed", error: readError(last.error), duration };
       }
-      if (onProgress !== undefined && performance.now() - shownAt >= progressInterval) {
+      if (onProgress !== undefined && hasColumns && performance.now() - shownAt >= progressInterval) {
         onProgress(rows.snapshot(false, true));
         shownAt = performance.now();
       }

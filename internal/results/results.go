@@ -3,7 +3,7 @@
 //
 // A result is stored for a question with the default values of its parameters. It is about
 // one version of what the question asks and of where its connection leads, and is deleted
-// with them. Whoever shows one has checked the access of the person, as for a run.
+// with them. Whoever shows one checks the access of the person, as for a run.
 package results
 
 import (
@@ -31,15 +31,16 @@ type Limits struct {
 
 // Service stores the results and manages the schedules of questions.
 type Service struct {
-	db     *pgxpool.Pool
-	logger *slog.Logger
-	keys   *secret.Keyring
-	limits Limits
+	db      *pgxpool.Pool
+	logger  *slog.Logger
+	recheck access.Recheck
+	keys    *secret.Keyring
+	limits  Limits
 }
 
 // New returns a Service.
-func New(db *pgxpool.Pool, logger *slog.Logger, keys *secret.Keyring, limits Limits) *Service {
-	return &Service{db, logger, keys, limits}
+func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck, keys *secret.Keyring, limits Limits) *Service {
+	return &Service{db, logger, recheck, keys, limits}
 }
 
 // Retention returns how long results are kept.

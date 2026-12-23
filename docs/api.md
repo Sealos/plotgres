@@ -10,6 +10,7 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 |---|---|---|
 | `GET` and `POST /api/setup`, `POST` and `DELETE /api/session` | nobody needs to be signed in | |
 | `POST /api/password-link/check`, `POST /api/password-link` | nobody needs to be signed in: the token in the body counts | |
+| `POST /api/password-reset` | nobody needs to be signed in | |
 | `GET` and `PATCH /api/account`, `PUT /api/account/password` | any | |
 | `GET` and `DELETE /api/account/sessions`, `DELETE /api/account/sessions/{id}` | any, for their own | |
 | `GET` and `POST /api/users`, `PATCH /api/users/{id}` | administrator | |
@@ -36,6 +37,7 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `GET /api/executions/all` | administrator | |
 | `GET /api/schedules`, `PUT /api/schedules/{id}/owner`, `POST /api/schedules/{id}/pause`, `POST /api/schedules/{id}/resume`, `GET /api/schedule-runs` | administrator | |
 | `GET /api/audit-events` | administrator | |
+| `GET /api/email`, `POST /api/email/test`, `GET /api/deliveries` | administrator | |
 
 The header `Plotgres-User-Id` can name the user for whom a request is sent. If the session belongs to someone else, because all tabs of a browser share one, the answer is 409 `other_user` and nothing is done. The web app always sends it, except to sign in and to ask who is signed in.
 
@@ -43,20 +45,30 @@ A `PUT` replaces the whole resource. Questions and dashboards send back the `ver
 
 ## Users
 
-- `POST /api/users` takes `email`, `name` and `role`, and answers with the user and a `password_link`: `{"token", "expires_at"}`. With a `password` in the request, for scripts, there is no link.
+- `POST /api/users` takes `email`, `name` and `role`, and answers with the user and a `password_link`: `{"token", "expires_at"}`. With a `password` in the request, for scripts, there is no link. With `"send_email": true` the link is sent to the user, and the answer does not have it.
 - `POST /api/users/{id}/password-link` takes `{"has_password"}`, what the caller knows about the user, and is 409 `password_changed` if that is not true any more. Otherwise a new link for someone who seems to have no password could remove one that they have just chosen.
-- It resets a password. The old one stops working and every session of the user ends at once, not only when the link is used. It answers with the new link. For a deactivated user it is 409 `user_inactive`.
+- It resets a password. The old one stops working and every session of the user ends at once, not only when the link is used. It answers with the new link, or with 204 if `"send_email": true` asks to send it. For a deactivated user it is 409 `user_inactive`.
 - The link that a person opens is `/choose-password#<token>`. The part after `#` never reaches a server or a proxy. A token is in no other answer and no log: only its hash is stored.
 - A link works once and for 24 hours. A newer link, a password that an administrator sets, a deactivation and a changed email or role end it, because whoever has it got it for the earlier address and role. A changed name does not. All tokens that do not work get the same 403 `invalid_password_link`, and count as failed attempts of their address, as failed sign-ins do.
+- `send_email` is 409 `email_not_configured` without email, and 422 `recipient_not_allowed` for a domain that may not get any. Then nothing changes.
+- `POST /api/password-reset` takes `{"email"}` and always answers 204, whether there is an account or not. If there is one, it gets a link that works for one hour. The password, the sessions and a link from an administrator stay until it is used. Too many requests from one address get 429 `too_many_requests`. `GET /api/setup` says in `password_reset` whether there is email.
 - `POST /api/password-link/check` takes `{"token"}` and answers with the `email` and `name` of its user, without using it. `POST /api/password-link` takes `{"token", "password"}`. It does not sign in.
 - `PATCH /api/users/{id}` changes `email`, `name`, `role` and `active`, and leaves out what stays. Deactivating ends all sessions. What the user made, and their grants, stay. A changed role applies to the next request.
+- What a user runs is cancelled within about a second if their session ended or expired, they were deactivated, or their role or access level is too low for it now. A request that was accepted before gets 401, 403 or 404 when its body arrives later.
 - The last administrator who can sign in cannot lose the role or be deactivated: 409 `last_administrator`. Someone who has not chosen a password yet (`has_password` is false) does not count.
 - Administrators cannot reset their own password, but change it as everyone does: 403 `own_password`.
-- `last_sign_in_at` is null if no sign-in is recorded. Someone may still have signed in before Plotgres recorded it: the update took over only the sessions that had not ended. Changing one's own password counts, because it starts a new session.
+- `last_sign_in_at` is null if no sign-in is recorded. Someone may still have signed in before Plotgres recorded it: the update took over only the sessions that had not ended. Changing one's own password counts, because the session starts anew.
 - `GET /api/users/{id}/connections` lists every connection with its `default_access`, the user's `grant` (null if the default applies) and the resulting `access`. The routes for grants below change it.
 - `PATCH /api/account` changes only the `name`. The email is what people sign in with, and what row-level security sees, so only administrators change it.
+- `PUT /api/account/password` ends all of one's own sessions except the one that asks. That one gets a new cookie, and the old cookie stops working. What it runs, and requests that were accepted before, go on.
 - `DELETE /api/account/sessions` ends all of one's own sessions except the one that asks.
 - A change, also of a connection or a grant, is refused with 401 or 403 if the session, or the role of the administrator, ended while the request was in progress.
+
+## Email
+
+- `GET /api/email` answers with `{"settings"}`, which is null if email is not configured. They have no password.
+- `POST /api/email/test` sends a message to the administrator who asks, and waits for the answer of the SMTP server. If it fails, 422 `email_failed` says why. All administrators together can do this 5 times a minute.
+- `GET /api/deliveries` lists the messages, newest first and 50 at a time, with `next_before` as the [history](#history) does. `?user_id=` has those to one user. `status` is `waiting`, `sent`, `failed` or `cancelled`. `next_attempt_at` is null unless it waits for one, so also while it is being sent. `error` is why the last attempt failed. The text of a message is not stored.
 
 ## Connections
 
@@ -64,13 +76,17 @@ A `PUT` replaces the whole resource. Questions and dashboards send back the `ver
 - The password is encrypted together with the host, port, user, TLS mode and CA certificate. Changing one of them without the password answers 422 `password_required`, if a password is stored.
 - `POST /api/connections/{id}/test` tests the stored settings with the changes in the body, which can be `{}`. The same rule applies to the password.
 - A test also applies the time zone on the data server, whose list of time zones can differ from that of the metadata server. It answers 422 `data_server_time_zone` if that server does not know it.
-- Each administrator can test 20 connections a minute.
+- Each administrator can test 20 connections a minute. Saving a connection with a host and port that the administrator did not test or save within the last minute counts too: 429 `too_many_tests`.
 - Everyone else sees only `id`, `name` and `access`.
-- A changed grant or setting applies to the next request. Queries that were already accepted finish with the access they started with.
+- A changed grant applies to the next request, and to queries that run: those that the user could not start any more end with `query_canceled`. Other changed settings apply to the next request only.
+- `allow_server_programs` accepts a role that can run programs or write files on the database server. Without it, tests and queries answer 422 `refused_runs_server_programs`. If it is left out, a change keeps what is stored, and it is false for a new connection.
+- `forbid_stored_results` keeps the results of questions from being [stored](#stored-results), and deletes those that are. It can be left out in the same way.
 
 ## Schema
 
 `GET /api/connections/{id}/schema` describes the schemas, tables, columns and keys that the role of the connection can read. `internal/catalog/catalog.go` lists the fields. The first request reads them from the database, and later ones come from memory until `POST /api/connections/{id}/schema/refresh` reads them again. Both answer with the same body. Each instance has its own copy, so a refresh does not reach the others. Changed settings of the connection apply at once everywhere.
+
+Reading can take a while, here and for the routes of the builder below. If the access of the user ends meanwhile, it stops within about a second, and the answer is 401, 403 or 404.
 
 ## Visualizations
 
@@ -166,27 +182,40 @@ SQL contains `{{name}}`. Strings, quoted identifiers, dollar quoting and comment
 The `run` routes answer with `application/x-ndjson`: one JSON value in each line.
 
 ```
+{"execution_id":"0f3c…","state":"waiting_for_own"}
+{"execution_id":"0f3c…","state":"running"}
 {"execution_id":"0f3c…","columns":[{"name":"id","type":"bigint"},{"name":"city","type":"text"}]}
 ["9007199254740993","Rome"]
 ["2",null]
 {"row_count":2,"duration_ms":12.4,"truncated":false}
 ```
 
-1. For a saved question or a card, the first line says what runs: `{"connection_id":"5b1e…","question_version":3}`. It can be newer than what the client loaded. It is sent before the query starts, so it is also there if the query fails. SQL that is not saved does not have it. If the result was stored, there is also `stored`, see [stored results](#stored-results).
-2. The next line describes the columns, with types as PostgreSQL names them. Names can repeat. A query that fails before it has a row does not have this line.
-3. An array is a row. Each value is PostgreSQL's text, or `null`.
-4. The last line is an object with `row_count`. If it is missing, the connection was lost and the result is incomplete.
+1. For a saved question or a card, the first line says what runs: `{"connection_id":"5b1e…","question_version":3}`. It can be newer than what the client loaded. It is sent before the query has its place, so it is also there if the query fails. SQL that is not saved does not have it. If the result was stored, there is also `stored`, see [stored results](#stored-results).
+2. A line with `state` says what the query does now: `waiting_for_own`, `waiting_for_others` or `running`. It is sent at each change and every 15 seconds until the end, also between rows, so that no reverse proxy takes the connection for dead. A query can wait again after `running`, for example after the schema was read again.
+3. The next line describes the columns, with types as PostgreSQL names them. Names can repeat. A query that fails before it has a row does not have this line.
+4. An array is a row. Each value is PostgreSQL's text, or `null`.
+5. The last line is an object with `row_count`. If it is missing, the connection was lost and the result is incomplete.
    - `truncated` is true if rows are missing at the end. `truncation_reason` is then `row_limit`, `byte_limit` or `row_too_large`.
    - `error` is there if the query failed, also after some rows. It has a `code` and a `message`. For an error of PostgreSQL, the code is `sql_error`, and `sqlstate` is there too. Without the access to change the question, the `message` is a general one, because those of PostgreSQL quote the query. If the server log says more about it, there is a `request_id` to find it. With that access, there can also be `detail`, `hint` and `position`, which counts characters (Unicode code points, not UTF-16 units) of the SQL as it was written, from 1. Built questions have no `position`. Texts of PostgreSQL that are longer than 10,000 bytes are cut and end with `…`.
 
-Problems that are known before the query starts, such as a missing parameter, have an HTTP status and the usual error body instead. Once the query is accepted, the status is 200 whatever happens.
+Problems that are known before the first line, such as a missing parameter, have an HTTP status and the usual error body instead. After it, the status is 200 whatever happens, and `error` in the last line has the same `code`. So look for `sign_in_required` there too.
 
-The header `Plotgres-Execution-Id` arrives before the first row, so a slow query can be cancelled with `POST /api/executions/{id}/cancel`. Closing the connection cancels it too. Everyone can cancel their own queries, and administrators those of everyone. Any other query gets 404, as if it did not run. The answer is 204. If another instance runs the query, that one stops it about a second later, unless it ends by itself before.
+A query needs a place, because the queries that run at once are [limited](adr/0005-query-execution.md) for each person, dashboard and connection. Until it has one, `state` says what it waits for, and it is not in the history.
 
-If a person runs a saved question, or a card with it, while the same version of it with the same values still waits for its first row, it runs only once. This is never so for two people, two questions or two dashboards, for SQL that is not saved, or for an export. Each instance does it for the requests that it gets.
+- With `waiting_for_own`, a limit is reached by the person's own queries alone, such as that of the dashboard. It waits up to 5 minutes, in the order of arrival.
+- With `waiting_for_others`, it waits 10 seconds.
+- After that, the error is `too_many_queries`. If the access ends while it waits, the error is `sign_in_required`, `forbidden` or `not_found`. Once it runs, the error is `query_canceled`.
+- At most 50 requests of one person can wait in an instance. Those that wait for the same query, see below, count too. One more is refused at once, with 429 `too_many_queries`.
+- To stop waiting, close the connection, or cancel the query as below.
+- A built question may first need the schema of the database, and reading it takes a place too. Before the first line, nothing is sent meanwhile. If the schema is read again later, `state` stays `running`.
+- An export says nothing while it waits. Its errors have an HTTP status: 429, 401, 403 or 404.
 
-- Both requests get the same execution. The second one gets its answer, with the header, once the query has ended. Cancelling the execution is for both. Closing one connection does not stop it for the other.
-- The rows are kept until the query ends, so a client that reads slowly does not hold up the other. If they need more than about 512 KB of memory, the second request runs the query again, by itself. A client has 30 seconds to read what was kept.
+The header `Plotgres-Execution-Id` arrives with the first line, so a query that is slow or waits can be cancelled with `POST /api/executions/{id}/cancel`. Closing the connection cancels it too. Everyone can cancel their own queries, and administrators those of everyone. Any other query gets 404, as if it did not run. The answer is 204. If another instance runs the query, that one stops it about a second later, unless it ends by itself before. While it waits, only its own instance knows it, and the others answer 404.
+
+If a person runs a saved question, or a card with it, while the same version of it with the same values still waits for its first row, it runs only once. This is never so for two people, two questions or two dashboards, for SQL that is not saved, or for an export. Each instance does it for the requests that it gets. If the session of one of these requests ends, only that request ends.
+
+- Both requests get the same execution. The second one gets the same header and `state` lines, and the rows once the query has ended. Cancelling the execution is for both. Closing one connection does not stop it for the other. If the access of the first one ends while the other still waits, the first one gets `query_canceled` once the query has ended.
+- The rows are kept until the query ends, so a client that reads slowly does not hold up the other. If they need more than about 512 KB of memory, the second request runs the query again, by itself, and waits for a place of its own. The `execution_id` in its next lines is then another one than in the header. A client has 30 seconds to read what was kept.
 
 The first row is sent at once, and later ones at most 50 milliseconds after they arrive. PostgreSQL itself holds back about 8 KB of rows until it has more or the query ends.
 
@@ -204,8 +233,9 @@ The `export` routes take the same bodies as `run`, and answer with a CSV file wi
 A question with `"scheduled": true` runs on a [schedule](#schedule-of-a-question), and its last result with the default values is stored.
 
 - With `{"stored": true}` in the body, `run` answers with the stored result, if there is one for these values. Otherwise the query runs. `export` does the same, except if the stored result was cut at a limit of the connection.
-- Then the first line has `"stored": {"at": "2026-01-31T06:00:04Z", "old": false}`. `at` is when its query started. `old` is true if a newer one should be there by now, because the last run failed, is late or was paused. `problem` says why, for the owner of the schedule, administrators and those who may edit the question. There is no `execution_id`, because no query ran, and `duration_ms` is that of the query at that time.
-- Without `stored`, the query runs. If it ends well and has the default values, its result replaces the stored one for everyone.
+- Then the first line has `"stored": {"at": "2026-01-31T06:00:04Z", "old": false}`. `at` is when its query started. `old` is true if a newer one should be there by now, because the last run failed, is late or was paused. `problem` says why, for the owner of the schedule, administrators and those who may edit the question. No query runs, so there is no `execution_id` and there are no lines with `state`. The columns follow at once. `duration_ms` is that of the query at that time.
+- The access is checked as for a query, also while the rows are sent. If it ends, the last line has the error `sign_in_required`, `not_found` or `forbidden`, and an export is cut.
+- Without `stored`, the query runs. If it ends well and has the default values, its result replaces the stored one for everyone. One that was cancelled, or whose client left, does not.
 - If the result is replaced while it is read, the last line has the error `stored_result_replaced`. Send the request again.
 
 ## History
@@ -264,7 +294,7 @@ Old entries are deleted, see [Configuration](configuration.md#history-and-audit-
 
 - `frequency` is `interval` with `interval_minutes` from 1 to 1440, `daily`, `weekly` with `weekdays` from 1 for Monday to 7 for Sunday, or `monthly` with `month_day`. All but the first have a `time` and a `time_zone`, which is a name from `pg_timezone_names`. `UTC+2` is refused, because PostgreSQL reads it as two hours behind UTC.
 - `paused` is null, or has `at` and a `reason` for people: an administrator paused it, or Plotgres stopped five times in a row while the job ran. The schedule then stands still until an administrator gives it to another owner or sends `POST /api/schedules/{id}/resume`. In the second case it also starts again when it is changed.
-- `POST /api/schedules/{id}/pause` and `resume` answer with 204, also if nothing changes. A run in progress goes on.
+- `POST /api/schedules/{id}/pause` and `resume` answer with 204, also if nothing changes. A run in progress goes on. Pausing does not stop an editor from deleting the schedule and making a new one: `forbid_stored_results` of the [connection](#connections) does.
 - `subject` is what the schedule is about. It is null for a kind that this version does not know.
 - If the owner is not `active`, the schedule stands still, and `next_run_at` can be in the past.
 - `last_run` is null before the first run, and once old runs are deleted. Its `error` is null while another attempt runs. Its `status` is `running`, `waiting` for another attempt, `succeeded`, `failed`, `canceled` because the owner was deactivated, or `replaced` because the next regular time came before it ended. `failures` counts the attempts that failed or were lost with their instance.
@@ -288,7 +318,7 @@ Old entries are deleted, see [Configuration](configuration.md#history-and-audit-
 
 - `actor` is null if nobody was signed in. `target` is null if it is the actor, and also after a failed sign-in with an unknown email. The email itself is not recorded.
 - `connection` is the one that is involved if it is not the target, for example that of an exported question.
-- `changes` names the fields. The values are there only for `role`, `active`, `access`, `default_access` and the `owner` of a schedule.
+- `changes` names the fields. The values are there only for `role`, `active`, `access`, `default_access`, `allow_server_programs` and the `owner` of a schedule.
 - Names are as they were at that time, and what they belong to can be gone.
 - `user_id` finds what a user did and what was done to them. `kind` is `sign_in`, `user`, `access`, `schedule`, `connection`, `export` or `deletion`. `from` and `to` are times such as `2026-01-31T00:00:00Z`, and `to` itself is not included.
 - `internal/audit/audit.go` lists the actions. A change that changes nothing has no event.

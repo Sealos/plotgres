@@ -18,6 +18,8 @@ export interface ConnectionValues {
   timeZone: string;
   exposeUserIdentity: boolean;
   forbidStoredResults: boolean;
+  /** Accepts a database user that can take over the database server. */
+  allowServerPrograms: boolean;
 }
 
 /** What the database role can do that a role for reporting should not. */
@@ -29,6 +31,8 @@ export type WarningCode =
   | "write"
   | "read_all_data"
   | "replication"
+  | "read_all_stats"
+  | "metadata_functions"
   | "row_security_owner";
 
 export interface ConnectionWarning {
@@ -53,11 +57,16 @@ const warningTexts: Record<WarningCode, (role: string) => string> = {
   read_all_data: (role) => `${role} can read every table, also those that are created later.`,
   replication: (role) =>
     `${role} can replicate. It can read every change to the database, whatever its other rights, and keep the server from freeing disk space.`,
+  read_all_stats: (role) =>
+    `${role} sees the queries that everyone runs on this server, with the values in them.`,
+  metadata_functions: (role) =>
+    `${role} can call functions that run as someone who can read the data of Plotgres. Check what they show, or use another database.`,
   row_security_owner: (role) => `${role} owns tables that do not force row-level security, so their policies do not apply to it.`,
 };
 
 export function describeWarning({ code, role }: ConnectionWarning): string {
-  return warningTexts[code](role);
+  // The server can be newer than this page.
+  return Object.hasOwn(warningTexts, code) ? warningTexts[code](role) : `${role} can do more than read (${code}). Reload the page for an explanation.`;
 }
 
 /**
@@ -87,9 +96,11 @@ export const newConnection: ConnectionValues = {
   timeZone: "UTC",
   exposeUserIdentity: false,
   forbidStoredResults: false,
+  allowServerPrograms: false,
 };
 
-export function toConnectionInput(values: ConnectionValues): ConnectionInput {
+/** What to save or test. `before` is what is stored, or a new connection. */
+export function toConnectionInput(values: ConnectionValues, before: ConnectionValues): ConnectionInput {
   return {
     name: values.name,
     host: values.host,
@@ -106,7 +117,9 @@ export function toConnectionInput(values: ConnectionValues): ConnectionInput {
     time_zone: values.timeZone,
     default_access: values.defaultAccess,
     expose_user_identity: values.exposeUserIdentity,
-    forbid_stored_results: values.forbidStoredResults,
+    // Left out if they stay, because older servers refuse what they do not know.
+    ...(values.forbidStoredResults === before.forbidStoredResults ? {} : { forbid_stored_results: values.forbidStoredResults }),
+    ...(values.allowServerPrograms === before.allowServerPrograms ? {} : { allow_server_programs: values.allowServerPrograms }),
   };
 }
 
@@ -127,7 +140,8 @@ export function toConnectionValues(connection: ConnectionDetails): ConnectionVal
     byteLimitMegabytes: connection.byte_limit_megabytes,
     timeZone: connection.time_zone,
     exposeUserIdentity: connection.expose_user_identity,
-    forbidStoredResults: connection.forbid_stored_results,
+    forbidStoredResults: connection.forbid_stored_results ?? false,
+    allowServerPrograms: connection.allow_server_programs ?? false,
   };
 }
 

@@ -61,14 +61,15 @@ docker compose down && docker compose up --detach --wait
 - The fixed addresses let Plotgres trust Caddy and nothing else. If one of the networks is in use on your machine, choose another private one, and change it everywhere in the file.
 - **Keep `enable_ipv6`.** Docker's default networks have only IPv4. Docker then passes on visitors who come over IPv6 with one address, that of its own gateway. One attacker could block signing in for all of them. If your server cannot use IPv6 at all, remove the three IPv6 addresses and `enable_ipv6`, and make sure that the name has no `AAAA` record.
 
-Now [check it](#check-it). Then you can [invite colleagues](getting-started.md#invite-a-colleague). Open Plotgres at its `https://` address when you do, because the links that you give them start with the address in your browser.
+Now [check it](#check-it). Then you can [invite colleagues](getting-started.md#invite-a-colleague). Open Plotgres at its `https://` address when you do, because the links that you copy start with the address in your browser.
 
 ## Other proxies
 
-Any reverse proxy works if it does two things:
+Any reverse proxy works if it does three things:
 
 - It serves Plotgres at the root of its own host name. A path such as `/plotgres` does not work.
 - It adds the address of the client to `X-Forwarded-For`, or replaces the header.
+- It waits long enough for an answer. A query sends something every 15 seconds, but an export sends nothing before its first row, and a built question nothing while Plotgres reads the tables of the database. Both can first wait up to 5 minutes for other queries of the same person. So allow at least 5 minutes more than the longest time limit of your connections.
 
 If the proxy runs in a container, connect it as in the example with Caddy: a network with IPv6, a fixed address for the proxy, and no published port for Plotgres.
 
@@ -81,6 +82,7 @@ location / {
     proxy_pass http://127.0.0.1:8080;
     proxy_set_header Host $http_host;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_read_timeout 1h; # Otherwise nginx gives up after 60 seconds without data.
 }
 ```
 

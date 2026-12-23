@@ -36,7 +36,7 @@ Stored results, alerts and reports all need work that runs at certain times, wit
 **Owners**
 
 - A job has the current access of the owner of its schedule. The owner is read again for each attempt. If the role or the email changes meanwhile, the attempt is stopped and another one starts. The kind checks the access as a request would.
-- Schedules of a deactivated user stand still. A run in progress is told to stop within half a minute and ends as `canceled`. An administrator can give the schedule to someone else, which is an audit event. A schedule that is overdue then runs once, soon.
+- Schedules of a deactivated user stand still. A run in progress is told to stop within half a minute and ends as `canceled`. A query of a [scheduled question](0014-stored-results.md) stops sooner. An administrator can give the schedule to someone else, which is an audit event. A schedule that is overdue then runs once, soon.
 
 **People first**
 

@@ -104,6 +104,7 @@ func (q Question) For(level access.Level) Question {
 type Service struct {
 	db       *pgxpool.Pool
 	logger   *slog.Logger
+	recheck  access.Recheck
 	compiler *Compiler
 	results  Results
 }
@@ -118,8 +119,8 @@ type Results interface {
 }
 
 // New returns a Service.
-func New(db *pgxpool.Pool, logger *slog.Logger, catalogs Catalogs, results Results) *Service {
-	return &Service{db, logger, newCompiler(catalogs), results}
+func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck, catalogs Catalogs, results Results) *Service {
+	return &Service{db, logger, recheck, newCompiler(catalogs), results}
 }
 
 // Compiler returns what turns built questions into SQL.
@@ -343,9 +344,12 @@ func (s *Service) compileInput(r *http.Request, in input) error {
 	if in.Kind != KindBuilder {
 		return nil
 	}
-	if err := access.Require(r.Context(), s.db, server.CurrentUser(r.Context()), in.ConnectionID, in.Kind.Editing()); err != nil {
-		return err
-	}
+	return s.recheck.Read(r, s.db, in.ConnectionID, in.Kind.Editing(), func(r *http.Request, _ access.Level) error {
+		return s.compileBuilt(r, in)
+	})
+}
+
+func (s *Service) compileBuilt(r *http.Request, in input) error {
 	if asksTheSame, err := s.asksTheSame(r, in); err != nil || asksTheSame {
 		return err
 	}
@@ -478,7 +482,6 @@ func (s *Service) save(w http.ResponseWriter, r *http.Request, status int, event
 	if !server.ReadJSON(w, r, &in) {
 		return
 	}
-	ctx, user := r.Context(), server.CurrentUser(r.Context())
 	level := access.None
 	saved, err := func() (saved Question, err error) {
 		if err := in.validate(); err != nil {
@@ -490,7 +493,12 @@ func (s *Service) save(w http.ResponseWriter, r *http.Request, status int, event
 		if err := s.compileInput(r, in); err != nil {
 			return saved, err
 		}
-		err = store.InTx(ctx, s.db, func(tx pgx.Tx) error {
+		err = store.InTx(r.Context(), s.db, func(tx pgx.Tx) error {
+			ctx, err := s.recheck(tx, r)
+			if err != nil {
+				return err
+			}
+			user := server.CurrentUser(ctx)
 			// The lock keeps the connection from being deleted until the end.
 			if _, err := tx.Exec(ctx, "SELECT FROM plotgres.connections WHERE id = $1 FOR KEY SHARE", in.ConnectionID); err != nil {
 				return err
@@ -535,9 +543,12 @@ func writeParts(ctx context.Context, tx pgx.Tx, id string, in input) error {
 }
 
 func (s *Service) delete(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
 	var id string
-	err := store.InTx(ctx, s.db, func(tx pgx.Tx) error {
+	err := store.InTx(r.Context(), s.db, func(tx pgx.Tx) error {
+		ctx, err := s.recheck(tx, r)
+		if err != nil {
+			return err
+		}
 		q, err := lockForEditing(ctx, tx, r)
 		if err != nil {
 			return err

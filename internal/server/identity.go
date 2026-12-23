@@ -28,6 +28,12 @@ type User struct {
 	Email string
 	Name  string
 	Role  Role
+	// SessionID is that of the session in which they sent it. It stays the same if the
+	// session gets a new token meanwhile.
+	SessionID string
+	// Scheduled is whether a schedule of theirs acts for them, so that there is no session.
+	// Only WithOwner sets it.
+	Scheduled bool
 }
 
 // ErrNotSignedIn is what Options.Authenticate returns for a request without a
@@ -50,10 +56,21 @@ func CurrentUser(ctx context.Context) User {
 	return user
 }
 
-// WithUser makes CurrentUser return this person for work that no request started, such as a
-// scheduled query. The caller makes sure that they are active.
-func WithUser(ctx context.Context, user User) context.Context {
-	return context.WithValue(ctx, userKey, user)
+// WithCurrentUser replaces the user who sent the request by what is known about them now.
+// It returns ErrRoleTooLow if the route does not accept their role any more.
+func WithCurrentUser(ctx context.Context, user User) (context.Context, error) {
+	policy, _ := ctx.Value(policyKey).(Access)
+	if !policy.permits(user.Role) {
+		return nil, ErrRoleTooLow
+	}
+	return context.WithValue(ctx, userKey, user), nil
+}
+
+// WithOwner makes CurrentUser return the owner of a schedule, for work that no request
+// started. The caller makes sure that they are active.
+func WithOwner(ctx context.Context, owner User) context.Context {
+	owner.SessionID, owner.Scheduled = "", true
+	return context.WithValue(context.WithValue(ctx, policyKey, SignedIn), userKey, owner)
 }
 
 // permits reports whether a signed-in user with this role satisfies the policy.
@@ -103,7 +120,8 @@ func (o Options) authorize(access Access, next http.Handler) http.Handler {
 				slog.String("user_id", user.ID), slog.String("route", r.Pattern))...)
 			WriteFailure(w, r, o.Logger, ErrRoleTooLow)
 		default:
-			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userKey, user)))
+			ctx := context.WithValue(r.Context(), policyKey, access)
+			next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, userKey, user)))
 		}
 	})
 }

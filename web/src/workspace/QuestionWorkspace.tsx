@@ -4,7 +4,7 @@ import { flushSync } from "react-dom";
 import type { ResultSet } from "../results/resultSet";
 import type { Outdated } from "../runs/answer";
 import { Badge, Button, cx, EmptyState, ErrorState, IconButton, LoadingState, Splitter, Tabs } from "../ui";
-import { type Execution, formatDuration, type QueryError, rowsText } from "./execution";
+import { type Execution, formatDuration, type QueryError, rowsText, runningText } from "./execution";
 import styles from "./QuestionWorkspace.module.css";
 import { defaultSizes, usePaneSizes } from "./usePaneSizes";
 
@@ -268,7 +268,7 @@ export function Answer({
     case "idle":
       return idle;
     case "running":
-      return execution.result === undefined ? <LoadingState>Running the query</LoadingState> : draw(execution.result);
+      return execution.result === undefined ? <LoadingState>{runningText(execution)}</LoadingState> : draw(execution.result);
     case "succeeded":
       return draw(execution.result);
     case "cancelled":
@@ -304,11 +304,11 @@ function Status({ execution, note }: { execution: Execution; note: string | fals
       {execution.state === "running" && (
         <>
           {execution.result !== undefined && `${rowsText(execution.result)}, `}
-          <Elapsed key={execution.startedAt} startedAt={execution.startedAt} />
+          <Elapsed key={execution.startedAt} startedAt={execution.startedAt} what={execution.waiting === undefined ? "running" : "waiting"} />
         </>
       )}
       <span role="status">
-        {execution.state === "running" ? <span className="visually-hidden">Running the query</span> : text}
+        {execution.state === "running" ? <span className="visually-hidden">{runningText(execution)}</span> : text}
         {typeof note === "string" && <> <Badge tone="warning">{note}</Badge></>}
       </span>
     </div>
@@ -316,7 +316,7 @@ function Status({ execution, note }: { execution: Execution; note: string | fals
 }
 
 /** Counts up. Not announced, because it never stops changing. */
-function Elapsed({ startedAt }: { startedAt: number }) {
+function Elapsed({ startedAt, what }: { startedAt: number; what: "running" | "waiting" }) {
   const [elapsed, setElapsed] = useState(0);
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -327,5 +327,5 @@ function Elapsed({ startedAt }: { startedAt: number }) {
     };
   }, [startedAt]);
   // Tenths are enough while it moves.
-  return <span aria-hidden="true">running for {elapsed < 60_000 ? `${(elapsed / 1000).toFixed(1)} s` : formatDuration(elapsed)}</span>;
+  return <span aria-hidden="true">{what} for {elapsed < 60_000 ? `${(elapsed / 1000).toFixed(1)} s` : formatDuration(elapsed)}</span>;
 }

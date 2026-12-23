@@ -130,6 +130,14 @@ Each setting of Plotgres has a value. Those you leave empty are not passed on, s
 | `settings.schedulesPerUser` | `PLOTGRES_SCHEDULES_PER_USER` | 50 | Scheduled questions that one person can have |
 | `settings.logLevel` | `PLOTGRES_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 | `settings.listenAddress` | `PLOTGRES_LISTEN_ADDRESS` | `:8080` | Port in the container. Only for all addresses, as `:8080`, `0.0.0.0:8080` or `[::]:8080`, because Kubernetes has to reach it |
+| `smtp.host` | `PLOTGRES_SMTP_HOST` | none | Server that takes [email](configuration.md#email). Without it, Plotgres sends none. Also needs `settings.publicUrl` |
+| `smtp.port` | `PLOTGRES_SMTP_PORT` | 587, or by `smtp.tls` | Its port |
+| `smtp.tls` | `PLOTGRES_SMTP_TLS` | `starttls` | `starttls`, `tls` or `disable` |
+| `smtp.from` | `PLOTGRES_SMTP_FROM` | required with a host | Address that the email comes from |
+| `smtp.allowedDomains` | `PLOTGRES_SMTP_ALLOWED_DOMAINS` | every domain | Domains that email may go to |
+| `smtp.username` | `PLOTGRES_SMTP_USERNAME` | none | User of the SMTP server |
+| `smtp.password` or `smtp.passwordSecret` | `PLOTGRES_SMTP_PASSWORD` | none | Its password |
+| `smtp.passwordFile` | `PLOTGRES_SMTP_PASSWORD_FILE` | none | Path of a file with the password, in place of the two above |
 
 [values.yaml](../charts/plotgres/values.yaml) explains every other value: image, resources, scheduling, security, service and so on. A misspelled value is an error.
 
@@ -147,6 +155,22 @@ extraEnvFrom:
 ```
 
 `extraEnv` refuses the variables in the table above. `extraEnvFrom` cannot be checked, so make sure that it does not contain them: a value that is set wins, but one that is empty does not, and the chart would not know the port of a `PLOTGRES_LISTEN_ADDRESS` from there.
+
+### Email
+
+```yaml
+settings:
+  publicUrl: https://plotgres.example.com
+smtp:
+  host: smtp.example.com
+  from: Plotgres <plotgres@example.com>
+  username: plotgres
+  passwordSecret:
+    name: plotgres
+    key: PLOTGRES_SMTP_PASSWORD
+```
+
+If `networkPolicy.egress` is set, it must also allow the SMTP server and its port.
 
 ### Secrets
 

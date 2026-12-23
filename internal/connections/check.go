@@ -1,11 +1,20 @@
 package connections
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
+	"net"
 	"net/http"
+	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/config"
@@ -19,28 +28,61 @@ const (
 	testWindow     = time.Minute
 )
 
-// testLimiter bounds how fast one administrator can probe the network.
+// testLimiter bounds how fast one administrator can probe the network. Saving a
+// connection counts too if it leads to a new place, because a query there is a test.
 type testLimiter struct {
 	mu     sync.Mutex
 	now    func() time.Time
-	recent map[string][]time.Time // by user, oldest first
+	recent map[string][]probe // by user
+}
+
+type probe struct {
+	place string
+	// at is when it counted, and used when the place was last tested or saved.
+	at, used time.Time
+}
+
+// place is what a test can learn something about.
+func (c settings) place() string {
+	return net.JoinHostPort(strings.ToLower(c.Host), strconv.Itoa(c.Port))
 }
 
 func newTestLimiter() *testLimiter {
-	return &testLimiter{now: time.Now, recent: map[string][]time.Time{}}
+	return &testLimiter{now: time.Now, recent: map[string][]probe{}}
 }
 
-func (l *testLimiter) allow(userID string) bool {
+// allowSaving is allow, but free for a place that the user tested or saved just now.
+func (l *testLimiter) allowSaving(userID, place string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	now := l.now()
-	recent := l.recent[userID]
-	for len(recent) > 0 && now.Sub(recent[0]) >= testWindow {
-		recent = recent[1:]
+	now, recent := l.now(), l.recent[userID]
+	known := slices.IndexFunc(recent, func(p probe) bool { return p.place == place && now.Sub(p.used) < testWindow })
+	if known < 0 {
+		return l.count(userID, place)
 	}
-	allowed := len(recent) < testsPerWindow
+	recent[known].used = now
+	return true
+}
+
+func (l *testLimiter) allow(userID, place string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.count(userID, place)
+}
+
+// count needs the lock.
+func (l *testLimiter) count(userID, place string) bool {
+	now := l.now()
+	recent := slices.DeleteFunc(l.recent[userID], func(p probe) bool { return now.Sub(p.used) >= testWindow })
+	counted := 0
+	for _, p := range recent {
+		if now.Sub(p.at) < testWindow {
+			counted++
+		}
+	}
+	allowed := counted < testsPerWindow
 	if allowed {
-		recent = append(recent, now)
+		recent = append(recent, probe{place, now, now})
 	}
 	// There are few administrators, so the map stays small.
 	l.recent[userID] = recent
@@ -52,6 +94,7 @@ func (s *Service) testUnsaved(w http.ResponseWriter, r *http.Request) {
 	if !server.ReadJSON(w, r, &in) {
 		return
 	}
+	in.complete(settings{})
 	password := ""
 	if in.Password != nil {
 		password = *in.Password
@@ -61,6 +104,13 @@ func (s *Service) testUnsaved(w http.ResponseWriter, r *http.Request) {
 
 // testSaved tests a saved connection with the changes in the request, if any.
 func (s *Service) testSaved(w http.ResponseWriter, r *http.Request) {
+	// The settings are loaded once the whole body is there. Otherwise a slow one would test
+	// the connection as it was before someone changed it, with its old password.
+	var changes json.RawMessage
+	if !server.ReadJSON(w, r, &changes) {
+		return
+	}
+	r.Body = io.NopCloser(bytes.NewReader(changes))
 	id, err := access.PathID(r, "id")
 	var c record
 	if err == nil {
@@ -74,6 +124,7 @@ func (s *Service) testSaved(w http.ResponseWriter, r *http.Request) {
 	if !server.ReadJSON(w, r, &in) {
 		return
 	}
+	in.complete(c.settings)
 	var password config.Secret
 	if in.Password != nil {
 		password = config.NewSecret([]byte(*in.Password))
@@ -94,7 +145,12 @@ type warningBody struct {
 
 func (s *Service) test(w http.ResponseWriter, r *http.Request, id string, in *input, password config.Secret) {
 	ctx := r.Context()
-	if !s.tests.allow(server.CurrentUser(ctx).ID) {
+	// The body can have arrived long after the session was checked.
+	if err := s.asAdministrator(r, func(pgx.Tx) error { return nil }); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if !s.tests.allow(server.CurrentUser(ctx).ID, in.place()) {
 		s.fail(w, r, errTooManyTests)
 		return
 	}

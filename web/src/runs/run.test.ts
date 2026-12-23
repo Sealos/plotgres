@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 
-import { columnsLine, lastLine, ndjson, testClient } from "../test/api";
+import { columnsLine, lastLine, ndjson, sourceLine, stateLine, testClient } from "../test/api";
 import { run } from "./run";
 
 const header = columnsLine(["n", "integer"]);
@@ -17,6 +17,30 @@ it("collects the rows", async () => {
   const outcome = await start();
   expect(outcome).toMatchObject({ state: "succeeded", duration: 12, result: { rowCount: 2, truncated: true } });
   expect(outcome.state === "succeeded" && outcome.result.value(1, 0)).toBe("2");
+});
+
+it("passes on what the query waits for, and shows no rows before there are columns", async () => {
+  // Each line arrives by itself.
+  const lines = [sourceLine(3), ...(["waiting_for_own", "waiting_for_others", "running"] as const).map(stateLine), header, stateLine("running"), ["1"], lastLine];
+  answer(() => new Response(new ReadableStream<Uint8Array>({
+    async start(controller) {
+      for (const line of lines) {
+        controller.enqueue(new TextEncoder().encode(`${JSON.stringify(line)}\n`));
+        await new Promise((resolve) => setTimeout(resolve));
+      }
+      controller.close();
+    },
+  })));
+  const states: unknown[] = [];
+  const columns: number[] = [];
+  const outcome = await run(testClient(), request, new AbortController().signal, {
+    onState: (waiting) => { states.push(waiting); },
+    onProgress: (result) => { columns.push(result.columns.length); },
+  });
+  expect(outcome).toMatchObject({ state: "succeeded", result: { rowCount: 1 } });
+  expect(states).toEqual(["own", "others", undefined, undefined]);
+  expect(columns).not.toHaveLength(0);
+  expect(columns).not.toContain(0);
 });
 
 it("has the error of PostgreSQL, also after some rows", async () => {

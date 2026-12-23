@@ -27,6 +27,18 @@ const (
 	TLSVerifyFull TLSMode = "verify-full" // and it is for this host
 )
 
+// authentication returns the methods that the server may choose, as in libpq's
+// require_auth. Empty means all of them. Without a verified certificate anyone can
+// pretend to be the server, so it must not get the password itself.
+func (m TLSMode) authentication() string {
+	switch m {
+	case TLSVerifyCA, TLSVerifyFull:
+		return ""
+	case TLSDisable, TLSRequire:
+	}
+	return "scram-sha-256,md5,none"
+}
+
 // Target is a database and how to reach it.
 type Target struct {
 	Host     string // a name or an address

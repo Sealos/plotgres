@@ -30,7 +30,7 @@ A heavy query on a dashboard runs for each person who opens it. A schedule can r
 
 **Who sees it**
 
-- A stored result is delivered by the same routes as a run, after the same check of the access to the connection. It is made each time, so someone who loses the access does not see it any more.
+- A stored result is delivered by the same routes as a run, after the same check of the access to the connection. It is made each time, and every second while the rows are sent, so someone who loses the access or whose session ends does not see more of it.
 - Connections that tell the database who runs a query cannot have schedules, because row-level security gives each person other rows. Turning this on deletes the results.
 - Administrators can turn off storing for a connection, which also deletes them.
 - A share link will need the same: the result goes through the check of the card, and links never show connections with an identity.
@@ -38,12 +38,14 @@ A heavy query on a dashboard runs for each person who opens it. A schedule can r
 
 **The schedule**
 
-- The query runs with the current access of the owner, as [ADR 11](0011-scheduled-jobs.md) says. It is in the history, marked as scheduled, and not in the list of one's own recent queries.
+- The query runs with the current access of the owner, as [ADR 11](0011-scheduled-jobs.md) says. It needs no session of theirs. Their role and access are read before each run and watched every second, so losing them ends the query. It is in the history, marked as scheduled, and not in the list of one's own recent queries.
 - Whoever saves a schedule becomes its owner. So nobody decides when something runs with the access of someone else.
 - An interval has at least 5 minutes. One person can have 50 scheduled questions.
 - A run that fails because of the query is not tried again before its next time, and neither is one that takes too long. The database would have to do the same work again. Lost connections, conflicts and a busy connection are tried again.
 - The earlier result stays after a failure, and is marked as old once the next one should be there. The owner, administrators and those who may edit the question also see the reason. It has no text of PostgreSQL, only its error code.
-- An administrator can pause a schedule. Saving it again does not start it.
+- A run waits behind people for its place, and at most 10 seconds, also if queries of its owner have all places. It gives its place back before it reads the schema again.
+- Only a query that ended well replaces the result. One that was cancelled, whose reader left or whose access ended does not, even if some rows were stored already.
+- An administrator can pause a schedule. Saving it again does not start it. An editor can remove it and make a new one, so pausing is for a schedule and not against a person. To forbid schedules, an administrator turns off storing for the connection.
 
 ## What this means for backups and keys
 

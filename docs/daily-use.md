@@ -136,7 +136,7 @@ Open a saved question that you may edit, and choose **Schedule** in its menu: ev
 - A result that is too large is not stored. Return fewer rows, for example by summarizing them.
 - Connections that tell the database who runs a query cannot have schedules, and administrators can turn them off for others.
 
-Administrators see all schedules under **Activity**, with their runs and failures. They can pause one, start it again or give it to someone else.
+Administrators see all schedules under **Activity**, with their runs and failures. They can pause one, start it again or give it to someone else. Pausing does not stop an editor from removing the schedule and making a new one. To forbid schedules for a connection, choose **Do not store results** in its settings.
 
 ## Export as CSV
 

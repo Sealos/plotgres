@@ -202,8 +202,12 @@ func (s *Service) put(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		event := "schedule changed"
-		ctx, user := r.Context(), server.CurrentUser(r.Context())
-		err = store.InTx(ctx, s.db, func(tx pgx.Tx) error {
+		err = store.InTx(r.Context(), s.db, func(tx pgx.Tx) error {
+			ctx, err := s.recheck(tx, r)
+			if err != nil {
+				return err
+			}
+			user := server.CurrentUser(ctx)
 			q, err := lockQuestion(ctx, tx, user, id)
 			if err != nil {
 				return err
@@ -271,14 +275,11 @@ func (s *Service) change(ctx context.Context, tx pgx.Tx, id string, user server.
 }
 
 // checkCount refuses one more schedule for someone who has as many as allowed. The lock
-// makes other requests of this person wait, and a deactivation.
+// makes other requests of this person wait. It is not that of their row, which recheck
+// shares: two requests that both have it could not both get more.
 func (s *Service) checkCount(ctx context.Context, tx pgx.Tx, user server.User) error {
-	var active bool
-	if err := tx.QueryRow(ctx, "SELECT active FROM plotgres.users WHERE id = $1 FOR NO KEY UPDATE", user.ID).Scan(&active); err != nil {
-		return fmt.Errorf("lock the owner of a schedule: %w", err)
-	}
-	if !active {
-		return server.ErrSignInRequired
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('plotgres schedules of ' || $1::text, 0))", user.ID); err != nil {
+		return fmt.Errorf("lock the schedules of a person: %w", err)
 	}
 	var count int
 	err := tx.QueryRow(ctx, "SELECT count(*) FROM plotgres.schedules WHERE owner_id = $1 AND kind = $2", user.ID, kindName).Scan(&count)
@@ -294,8 +295,11 @@ func (s *Service) checkCount(ctx context.Context, tx pgx.Tx, user server.User) e
 
 // delete also deletes the result: without a schedule, nothing is stored.
 func (s *Service) delete(r *http.Request, id string) (*body, error) {
-	ctx := r.Context()
-	err := store.InTx(ctx, s.db, func(tx pgx.Tx) error {
+	err := store.InTx(r.Context(), s.db, func(tx pgx.Tx) error {
+		ctx, err := s.recheck(tx, r)
+		if err != nil {
+			return err
+		}
 		q, err := lockQuestion(ctx, tx, server.CurrentUser(ctx), id)
 		if err != nil {
 			return err

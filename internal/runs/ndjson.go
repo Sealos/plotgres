@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Sealos/plotgres/internal/query"
+	"github.com/Sealos/plotgres/internal/server"
 )
 
 const executionHeader = "Plotgres-Execution-Id"
@@ -16,9 +17,11 @@ const executionHeader = "Plotgres-Execution-Id"
 // is described in docs/api.md.
 type ndjson struct {
 	w           http.ResponseWriter
+	r           *http.Request
 	batches     *batches
 	job         job
-	executionID string
+	begun       bool
+	executionID string // empty for a stored result
 }
 
 type columnBody struct {
@@ -26,30 +29,39 @@ type columnBody struct {
 	Type string `json:"type"`
 }
 
-// begin sends the status before the outcome is known, so that the client knows
-// the identifier while a slow query has no rows yet. What a saved question was at that
-// moment follows at once, because it can be newer than what the client knows.
+// begin sends the status before the outcome is known, so that the client and every proxy see
+// that something happens. What a saved question is at that moment follows at once, because it
+// can be newer than what the client knows.
 func (o *ndjson) begin(executionID string) {
 	o.executionID = executionID
+	if o.begun {
+		return
+	}
+	o.begun = true
 	h := o.w.Header()
 	h.Set("Content-Type", "application/x-ndjson")
 	h.Set("Cache-Control", "no-store")
-	// Reverse proxies such as nginx would otherwise collect the rows.
+	// Reverse proxies such as nginx would otherwise collect the lines.
 	h.Set("X-Accel-Buffering", "no")
 	if executionID != "" { // A stored result has none.
 		h.Set(executionHeader, executionID)
 	}
 	o.w.WriteHeader(http.StatusOK)
 	if o.job.questionID != nil {
-		// Not through the batches, which send the first row at once only if it is the first.
-		source, _ := json.Marshal(struct {
+		_ = o.line(struct {
 			ConnectionID string      `json:"connection_id"`
 			Version      int         `json:"question_version"`
 			Stored       *storedBody `json:"stored,omitempty"`
-		}{o.job.connectionID, o.job.version, describeStored(o.job)}) // It never fails.
-		_, _ = o.w.Write(append(source, '\n')) // If this does, so does the next one.
+		}{o.job.connectionID, o.job.version, describeStored(o.job)}) // If this fails, so does the next one.
 	}
-	_ = o.batches.controller.Flush()
+}
+
+func (o *ndjson) tell(now state) {
+	line, _ := json.Marshal(struct {
+		ExecutionID string `json:"execution_id"`
+		State       state  `json:"state"`
+	}{o.executionID, now}) // It never fails.
+	o.batches.repeat(append(line, '\n'))
 }
 
 func (o *ndjson) Columns(ctx context.Context, columns []query.Column) error {
@@ -112,6 +124,10 @@ func appendString(b, value []byte, spill spill) []byte {
 
 func (o *ndjson) end(summary query.Summary, failed *failure) {
 	o.batches.end()
+	if !o.begun { // Nothing was sent, so the status can say it. It cannot have succeeded.
+		server.WriteError(o.w, o.r, failed.status, failed.Code, failed.Message)
+		return
+	}
 	last := struct {
 		RowCount         int64            `json:"row_count"`
 		DurationMS       float64          `json:"duration_ms"`
