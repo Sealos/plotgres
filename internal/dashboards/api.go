@@ -346,7 +346,6 @@ func (e Edit) applyCards(in *input) error {
 		}
 		in.Cards = append(ordered, in.Cards...)
 		flow(in.places(), 0)
-		compact(in.places(), nobody)
 		return nil
 	}
 	if len(resized)+len(e.RemoveCards) > 0 {
@@ -390,22 +389,21 @@ func (in *input) add(ctx context.Context, tx pgx.Tx, drafts []CardDraft) error {
 		d.Size.apply(&c.place)
 		in.Cards = append(in.Cards, c)
 	}
-	flowing := []*place{}
+	flowing, placed := []*place{}, map[*place]bool{}
 	for i := range drafts {
 		if drafts[i].Size.Place == nil {
 			flowing = append(flowing, &in.Cards[first+i].place)
 		} else {
+			placed[&in.Cards[first+i].place] = true
 			y = max(y, drafts[i].Size.Place.Y+drafts[i].Size.Place.Height)
 		}
 	}
 	flow(flowing, y)
-	if len(drafts) > 0 {
-		compact(in.places(), nobody)
+	if len(placed) > 0 { // They can cover others.
+		compact(in.places(), func(p *place) bool { return placed[p] })
 	}
 	return nil
 }
-
-func nobody(*place) bool { return false }
 
 // chartTypes returns how the questions of new cards are drawn, by the identifiers as they were given. What is wrong
 // with one is found when its card is written.

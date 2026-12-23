@@ -25,7 +25,7 @@ func tokensOn(c *config.Config) {
 // pause makes the last sign-in of somebody without a password too old for their tokens.
 const pause = "UPDATE plotgres.users SET password_hash = NULL, last_sign_in_at = now() - interval '31 days' WHERE id = $1"
 
-var allScopes = []string{"library:read", "library:write", "schema:read", "sql:run"}
+var allScopes = []string{"library:read", "library:write", "schema:read", "sql:run", "schedule:write"}
 
 // withoutPassword does something while a person has none, so that none is asked for.
 func (p *person) withoutPassword(do func()) {
@@ -67,6 +67,9 @@ type tokenPolicy struct {
 	policy
 }
 
+// forPeople are the routes that a service token cannot use, because what they make belongs to a person.
+var forPeople = []string{"POST /api/v1/questions", "POST /api/v1/dashboards", "PUT /api/v1/questions/{id}/schedule", "POST /api/v1/questions/{id}/alerts"}
+
 func anyScope() []string { return allScopes }
 
 // tokenPolicies has every route that accepts a token. All the others are in policies, and accept none.
@@ -80,6 +83,14 @@ var tokenPolicies = map[string]tokenPolicy{
 	// It also needs sql:run, see TestWritingNeedsTheScopeForSQL. This body has no name.
 	"POST /api/v1/questions":                           {[]string{"library:write"}, policy{server.Editor, "", 422, at("/api/v1/questions", object{})}},
 	"PATCH /api/v1/questions/{id}":                     {[]string{"library:write"}, policy{server.Editor, access.SQL, 200, at("/api/v1/questions/{question}", object{"version": 1, "name": "New"})}},
+	"GET /api/v1/questions/{id}/schedule":              {[]string{"library:read"}, policy{server.SignedIn, access.View, 200, at("/api/v1/questions/{question}/schedule", nil)}},
+	"PUT /api/v1/questions/{id}/schedule":              {[]string{"schedule:write"}, policy{server.Editor, access.SQL, 200, at("/api/v1/questions/{question}/schedule", daily)}},
+	"GET /api/v1/questions/{id}/alerts":                {[]string{"schedule:write"}, policy{server.Editor, access.View, 200, at("/api/v1/questions/{question}/alerts", nil)}},
+	"POST /api/v1/questions/{id}/alerts":               {[]string{"schedule:write"}, policy{server.Editor, access.View, 201, at("/api/v1/questions/{question}/alerts", quietAlert)}},
+	"POST /api/v1/dashboards":                          {[]string{"library:write"}, policy{server.Editor, "", 201, at("/api/v1/dashboards", object{"name": "New"})}},
+	"GET /api/v1/folders":                              {[]string{"library:read"}, policy{server.SignedIn, "", 200, at("/api/v1/folders", nil)}},
+	"POST /api/v1/folders":                             {[]string{"library:write"}, policy{server.Editor, "", 422, at("/api/v1/folders", object{"name": ""})}},
+	"POST /api/v1/library/move":                        {[]string{"library:write"}, policy{server.Editor, access.SQL, 204, withQuestion("/api/v1/library/move", object{"folder_id": library.Top})}},
 	"GET /api/v1/dashboards":                           {[]string{"library:read"}, policy{server.SignedIn, "", 200, at("/api/v1/dashboards", nil)}},
 	"GET /api/v1/dashboards/{id}":                      {[]string{"library:read"}, policy{server.SignedIn, "", 200, at("/api/v1/dashboards/{dashboard}", nil)}},
 	"PATCH /api/v1/dashboards/{id}":                    {[]string{"library:write"}, policy{server.Editor, "", 200, at("/api/v1/dashboards/{dashboard}", object{"version": 1, "name": "New"})}},
@@ -144,7 +155,7 @@ func TestEveryRouteForTokens(t *testing.T) {
 			s := a.scene()
 			request := p.request(a, s)
 			token := a.service("Service", "editor", allScopes, s.connection, "sql")
-			if name == "POST /api/v1/questions" {
+			if slices.Contains(forPeople, name) {
 				token.send(method, request.path, request.body).wantError(http.StatusForbidden, "person_required")
 			} else if got := token.send(method, request.path, request.body); got.status != p.allowed {
 				t.Errorf("a service token gets %d, want %d: %s", got.status, p.allowed, got.body)
@@ -152,7 +163,7 @@ func TestEveryRouteForTokens(t *testing.T) {
 			s = a.scene()
 			request = p.request(a, s)
 			got, want := a.service("Service", "editor", allScopes).send(method, request.path, request.body), p.want(server.RoleEditor, access.None)
-			if name != "POST /api/v1/questions" && got.status != want {
+			if !slices.Contains(forPeople, name) && got.status != want {
 				t.Errorf("a service token without access gets %d, want %d: %s", got.status, want, got.body)
 			}
 

@@ -366,7 +366,7 @@ func (t trial) Columns() []string {
 
 type cardPlace struct {
 	X      int `json:"x" doc:"The first of the 12 columns, from 0."`
-	Y      int `json:"y" doc:"The first row, from 0. Cards move up as far as they can."`
+	Y      int `json:"y" doc:"The first row, from 0. If you send a place, all cards move up as far as they can, and none covers another one."`
 	Width  int `json:"width" doc:"In columns."`
 	Height int `json:"height" doc:"In rows."`
 }
