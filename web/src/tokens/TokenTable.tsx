@@ -8,7 +8,7 @@ import { useSession } from "../session/session";
 import { roleNames } from "../shell/navigation";
 import { Badge, Button, ConfirmDialog, ListTable, useToast } from "../ui";
 import styles from "./tokens.module.css";
-import { scopeName, type Token } from "./types";
+import { scopeName, type Token, willPause } from "./types";
 
 interface TokenTableProps {
   label: string;
@@ -54,7 +54,7 @@ export function TokenTable({ label, tokens, path, enabled, isWhole = false, onRe
                 <span className={styles.detail}>{token.scopes.map(scopeName).join(", ")}</span>
                 {token.grants.length > 0 && <span className={styles.detail}>{token.grants.map(({ connection, access }) => `${connection.name}: ${accessNames[access]}`).join(", ")}</span>}
                 <span className={styles.detail}>{token.expired ? "Expired" : "Expires"} {exactTime(token.expires_at)}</span>
-                {isWhole && token.pauses_at !== null && !token.expired && (
+                {isWhole && token.pauses_at !== null && willPause(token) && (
                   <span className={styles.detail}>{token.paused ? "Paused since" : "Pauses"} {exactTime(token.pauses_at)}, until {token.user?.name} signs in again</span>
                 )}
               </>

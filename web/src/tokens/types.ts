@@ -82,3 +82,6 @@ export function endsWithin(maxDays: number): { value: string; label: string }[] 
 
 /** The one that is chosen at first: a month, or less if that is not allowed. */
 export const usualEnd = (maxDays: number) => String(Math.min(30, maxDays));
+
+/** Whether a token pauses before it ends. If it ends first, a date for the pause only confuses. */
+export const willPause = ({ expired, expires_at, pauses_at }: Token) => !expired && pauses_at !== null && Date.parse(pauses_at) < Date.parse(expires_at);
