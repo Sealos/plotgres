@@ -48,15 +48,25 @@ openssl rand -base64 32
 
 ### Stored results
 
-The key also encrypts the results of questions [with a schedule](daily-use.md#schedules), which are in the database of Plotgres. Nothing else of your data is stored.
+The key also encrypts the results of questions [with a schedule](daily-use.md#schedules), which are in the database of Plotgres, and the values in the history of [alerts](daily-use.md#alerts). Nothing else of your data is stored.
 
 - **Backups contain them**, encrypted. Someone who has a backup and the key can read them. To leave them out, add `--exclude-table-data='plotgres.question_result*'` to `pg_dump`. The next runs bring them back.
 - If the key is lost or replaced, results that cannot be read count as missing. The questions run again, so there is nothing to do.
 - The access to the connection is checked each time a result is shown, and until its last row is sent. Results are deleted when the question, its defaults or the database of the connection change.
 - **Tell the database who runs a query** and stored results exclude each other, because each person can get other rows.
-- To have none, choose **Do not store results** in a connection. This forbids schedules there, and deletes the results that are there. Pausing a schedule is not enough: an editor can remove it and make a new one.
+- To have none, choose **Do not store results** in a connection. This forbids schedules there, and deletes the results that are there. Alerts are still possible, but neither their history nor their messages have a value. Pausing a schedule is not enough: an editor can remove it and make a new one.
 
 [ADR 14](adr/0014-stored-results.md) describes this.
+
+### Alerts leave Plotgres
+
+Everyone who may see a question can make an [alert](daily-use.md#alerts) on it, and send it to any address. So a value can reach people without an account, and stays in their inbox. This is no more than what the person could write in an email of their own, but it happens by itself.
+
+- To limit where email goes, set `PLOTGRES_SMTP_ALLOWED_DOMAINS`. It is checked when an alert is saved and again when a message is sent.
+- A message has a value, the condition and the name of the question only if the owner of the alert chose them.
+- Each check needs the access that the owner has at that time. Without it nothing is sent, also not what was waiting.
+- The audit log has the recipients of every alert that somebody makes or changes. Administrators see all alerts, and can pause or delete them.
+- Connections that [tell the database who runs a query](#tell-the-database-who-runs-a-query) cannot have alerts.
 
 ## A read-only role for your data
 
@@ -293,7 +303,7 @@ Plotgres records each query: who ran it, when, the SQL and the outcome, but not 
 
 The values of the filters of a dashboard are in the address of the page. Plotgres does not log addresses with their values, but browsers keep them, and your reverse proxy probably logs them. See [Daily use](daily-use.md#filters-of-a-dashboard).
 
-The audit log, also under **Activity**, says who signed in or failed to, who asked for a new password, who changed users, connections, access and schedules, and who started an export or deleted something, with the time and the address. Of a changed connection it names the fields that changed, with the old and the new value only for the default access and for allowing a user that can control the server. It never has a password. An administrator of PostgreSQL can change it, so copy it elsewhere if you need proof against them.
+The audit log, also under **Activity**, says who signed in or failed to, who asked for a new password, who changed users, connections, access, schedules and alerts, and who started an export or deleted something, with the time and the address. Of a changed connection it names the fields that changed, with the old and the new value only for the default access and for allowing a user that can control the server. It never has a password. An administrator of PostgreSQL can change it, so copy it elsewhere if you need proof against them.
 
 These are not in the audit log: a new or changed question or dashboard, and a query that someone cancelled. The history shows that a query was cancelled, and the server log says by whom.
 
