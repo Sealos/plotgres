@@ -64,6 +64,8 @@ type tokenBody struct {
 	// see addPauses.
 	PausesAt *time.Time `json:"pauses_at"`
 	Paused   bool       `json:"paused"`
+	// Stopped is whether it is of an application whose host is not allowed any more.
+	Stopped bool `json:"stopped"`
 	// HasGroups is whether its person has something from groups of a provider. A sign-in with a password would end that, so
 	// they should sign in there.
 	HasGroups bool `json:"has_groups"`
@@ -76,6 +78,13 @@ func (s *Service) addPauses(ctx context.Context, db access.DB, tokens []tokenBod
 		if t.User != nil {
 			people = append(people, t.User.ID)
 		}
+	}
+	now, err := s.current(ctx, db)
+	if err != nil {
+		return err
+	}
+	for i, t := range tokens {
+		tokens[i].Stopped = t.Application != nil && !slices.Contains(now.ApplicationHosts, *t.Application)
 	}
 	fixed := s.token()
 	rows, _ := db.Query(ctx, `
@@ -91,7 +100,7 @@ func (s *Service) addPauses(ctx context.Context, db access.DB, tokens []tokenBod
 		next  pause
 		known = map[string]pause{}
 	)
-	_, err := pgx.ForEachRow(rows, []any{&id, &next.at, &next.paused, &next.hasGroups}, func() error {
+	_, err = pgx.ForEachRow(rows, []any{&id, &next.at, &next.paused, &next.hasGroups}, func() error {
 		known[id] = next
 		return nil
 	})

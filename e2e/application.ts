@@ -92,7 +92,11 @@ export async function startApplication({ state = randomBytes(16).toString("hex")
     /** Uses a tool, and returns its answer, or nothing if the token does not work. */
     async use(tool: string, given: object): Promise<string | undefined> {
       const response = await ask({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: tool, arguments: given } }, tokens?.access_token);
-      return response.status === 401 ? undefined : await response.text();
+      if (response.status === 401) {
+        return undefined;
+      }
+      const { result } = await response.json() as { result: { content: { text: string }[] } };
+      return result.content[0]?.text;
     },
     stop: () => new Promise<void>((resolve) => {
       server.closeAllConnections();

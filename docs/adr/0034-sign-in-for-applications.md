@@ -47,7 +47,7 @@ The [MCP specification of 2026-07-28](https://modelcontextprotocol.io/specificat
 - All are 260 random bits, stored as SHA-256. A code works for one minute.
 - One attempt with a code is all there is. If the secret, the application or the address does not fit, what was agreed to is deleted. If a code comes a second time, so is what the first one gave, because one of the two was not the application.
 - A refresh token works once, and is replaced each time, with the access token. The first part of it stays the same and tells which connection it belongs to. A refresh token with a known first part and a wrong rest is therefore an old one: somebody has a copy, and the connection is deleted. No list of old ones is needed for that.
-- The last one still works for a minute after it was replaced, because an answer can get lost on its way. Whoever has it then gets new ones, and the others stop.
+- The last one still works for a minute after it was replaced, because an answer can get lost on its way. Whoever has it then gets new ones, and the others stop. It can be repeated within that minute, which does not start again. If two processes of an application refresh with the same token at the same moment, only what the later one got goes on. An application has to share its tokens between them.
 - If a token is paused, refreshing fails with `invalid_grant`, which makes an application send the person to sign in. That is also what ends the pause.
 
 **Scopes**
@@ -71,7 +71,7 @@ The [MCP specification of 2026-07-28](https://modelcontextprotocol.io/specificat
 | A program on the computer of the person says that it is Claude Code | It cannot be told apart, because everybody can use the identifier and any port. The page says so, and asks whether the person just started this |
 | Let Plotgres open addresses inside the network | It opens only `https://` addresses on hosts of the list, for people who are signed in. The name must lead to public addresses, which are checked before it connects. It follows no redirect, uses no proxy, waits five seconds, reads 5 KB, and shows nothing of an answer that is not a document |
 | Make Plotgres store something without signing in | Nothing is stored before somebody agreed. There is no registration |
-| Guess a token, or fill the server with attempts | 260 bits. What does not have the form of a secret never reaches the database, and the limits for requests without a session apply |
+| Guess a token, or fill the server with attempts | 260 bits. What does not have the form of a secret is not looked up. How many requests without a session are read at once is limited, but wrong secrets are not counted: applications in the cloud share a few addresses, so one could lock out all others |
 | Steal a token from the application | The access token ends after an hour. Using a stolen refresh token ends the connection as soon as the other one is used too |
 | Use a token of one server at another | Tokens are looked up, and not signed. Those of others are unknown |
 
@@ -91,7 +91,7 @@ The [MCP specification of 2026-07-28](https://modelcontextprotocol.io/specificat
 - **An OAuth server from a library**: brings flows that we would have to turn off, and storage with JSON. What is left here are a few hundred lines, of which most are checks that we would have to write anyway.
 - **Leaving it to the identity provider of the company**: not everybody has one, few can do what the specification asks for, and the scopes would have to be set up there.
 - **Signed tokens**: cannot be revoked at once.
-- **A row only when the code is redeemed**: nothing would be left of an attempt that was given up. But then a password that changes in that minute would have to look at a second place. Such rows are hidden, do not count, and are deleted with the next one.
+- **A row only when the code is redeemed**: nothing would be left of an attempt that was given up. But then a password that changes in that minute would have to look at a second place. Such rows are hidden, do not count, and are deleted with the next one, which the audit log says.
 
 ## Consequences
 

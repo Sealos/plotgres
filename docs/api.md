@@ -277,7 +277,7 @@ The routes for visitors take the token in the header `Plotgres-Link`. They never
 - `GET /api/account/tokens` has the user's `tokens`, and what a new one needs: `enabled`, `mcp`, `max_days` and `needs_password`. `application_hosts` are the hosts whose applications can connect now. `POST` takes `name`, `scopes`, `expires_in_days` and, if `needs_password` is true, the `password`: otherwise 403 `wrong_password`. It is 409 `password_changed` if that changed meanwhile. It answers with `{"token", "secret"}`. This is the only answer with the secret. It is 403 `api_tokens_off` if there are none, and 409 `too_many_tokens` for a person with 50.
 - `POST /api/tokens` makes a service token. It takes a `role`, which is `editor` or `viewer`, and `grants`, such as `[{"connection_id": "5b1e…", "access": "view"}]`. `GET /api/tokens` has the tokens of everybody, in pages of 50 like the history. Of a service token, `user` is null.
 - Each token has `pauses_at`, when it stops until its person signs in again, or null if it never does, `paused`, and `has_groups`, which is whether that person has something from a group. [When people leave](public-api.md#when-people-leave) says why.
-- `application` of a token is the host of the application for which its person signed in, and otherwise null.
+- `application` of a token is the host of the application for which its person signed in, and otherwise null. `stopped` is whether that host is not allowed any more.
 - `DELETE` revokes a token. A token that expired stays in the lists for 30 days.
 
 ### Applications that sign in

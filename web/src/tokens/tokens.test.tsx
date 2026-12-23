@@ -9,7 +9,7 @@ import { type ApiSettings, endsWithin, type OwnTokens, type Token } from "./type
 
 const token: Token = {
   id: "t1", name: "Nightly export", scopes: ["library:read"], user: { id: "u1", name: "Ada" }, role: null, application: null, grants: [], created_by: { id: "u1", name: "Ada" },
-  created_at: "2026-01-31T12:00:00Z", expires_at: "2026-03-01T12:00:00Z", last_used_at: null, expired: false, pauses_at: null, paused: false, has_groups: false,
+  created_at: "2026-01-31T12:00:00Z", expires_at: "2026-03-01T12:00:00Z", last_used_at: null, expired: false, pauses_at: null, paused: false, stopped: false, has_groups: false,
 };
 const service: Token = { ...token, id: "t2", name: "Warehouse", user: null, role: "editor", grants: [{ connection: { id: "c1", name: "Shop" }, access: "view" }] };
 const own: OwnTokens = { enabled: true, mcp: true, application_hosts: [], max_days: 90, needs_password: true, tokens: [] };

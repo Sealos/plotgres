@@ -218,8 +218,11 @@ func (s *Service) agree(w http.ResponseWriter, r *http.Request) {
 
 // deleteAbandoned removes what no application fetched. A minute more keeps it from meeting one that is just doing so.
 func deleteAbandoned(ctx context.Context, tx pgx.Tx) error {
-	_, err := tx.Exec(ctx, `DELETE FROM plotgres.api_tokens t USING plotgres.api_token_applications a
-		WHERE a.token_id = t.id AND a.code_used_at IS NULL AND a.code_expires_at < now() - interval '1 minute'`)
+	rows, _ := tx.Query(ctx, "SELECT token_id::text FROM plotgres.api_token_applications WHERE code_used_at IS NULL AND code_expires_at < now() - interval '1 minute' ORDER BY token_id")
+	abandoned, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	for _, id := range abandoned {
+		err = errors.Join(err, end(ctx, tx, id))
+	}
 	if err != nil {
 		return fmt.Errorf("delete what no application fetched: %w", err)
 	}
@@ -315,6 +318,8 @@ func (s *Service) fetchTokens(w http.ResponseWriter, r *http.Request) {
 				return stolen // Nobody can know the family who did not have a token of it.
 			case h.clientID != form.Get("client_id"):
 				return refused
+			case !is(h.refresh):
+				return repeated
 			}
 			return fits
 		}
@@ -349,7 +354,8 @@ type verdict int
 const (
 	refused verdict = iota
 	fits
-	stolen // Somebody else has it too, so nothing of the connection may stay.
+	repeated // A refresh token that was just replaced.
+	stolen   // Somebody else has it too, so nothing of the connection may stay.
 )
 
 // exchange gives an application new tokens, if what it sent fits. why is the answer if not.
@@ -383,14 +389,16 @@ func (s *Service) exchange(r *http.Request, hosts []string, which string, hash [
 		if err != nil {
 			return err
 		}
-		switch matches(h) {
+		// If an answer got lost, the one before still works, for the same minute, however often that happens.
+		result := matches(h)
+		switch result {
 		case refused:
 			return nil
 		case stolen:
 			s.logger.LogAttrs(ctx, slog.LevelWarn, "the connection of an application ended: a code or a refresh token came twice, or from somebody else",
 				append(server.RequestAttrs(ctx), slog.String("token_id", id))...)
 			return end(ctx, tx, id)
-		case fits:
+		case fits, repeated:
 		}
 		if !slices.Contains(hosts, host) {
 			why = errNotAllowed
@@ -403,22 +411,23 @@ func (s *Service) exchange(r *http.Request, hosts []string, which string, hash [
 		answer = issued{AccessToken: newToken(applicationPrefix), TokenType: "Bearer", RefreshToken: newRefreshToken(family), Scope: server.JoinScopes(scopes, " ")}
 		return tx.QueryRow(ctx, `
 			UPDATE plotgres.api_token_applications a SET code_used_at = coalesce(a.code_used_at, now()), access_hash = $2, access_expires_at = least(now() + $3::interval, t.expires_at),
-				family_hash = $4, previous_hash = a.refresh_hash, refresh_hash = $5, refreshed_at = now()
+				family_hash = $4, refresh_hash = $5,
+				previous_hash = CASE WHEN $6 THEN a.previous_hash ELSE a.refresh_hash END, refreshed_at = CASE WHEN $6 THEN a.refreshed_at ELSE now() END
 			FROM plotgres.api_tokens t WHERE a.token_id = $1 AND t.id = a.token_id
 			RETURNING extract(epoch FROM a.access_expires_at - now())::integer`,
-			id, hashToken(answer.AccessToken), accessTime, hashToken(family), hashToken(answer.RefreshToken)).Scan(&answer.ExpiresIn)
+			id, hashToken(answer.AccessToken), accessTime, hashToken(family), hashToken(answer.RefreshToken), result == repeated).Scan(&answer.ExpiresIn)
 	})
 	return answer, why, err
 }
 
-// end deletes a token because of what an application did. Nobody is named as the one who did it.
+// end deletes a token because of what an application did or did not do. Nobody is named as the one who did it.
 func end(ctx context.Context, tx pgx.Tx, id string) error {
 	found, err := find(ctx, tx, "t.id = $2", nil, id)
-	if err != nil {
+	if err != nil || len(found) == 0 { // Somebody revoked it.
 		return err
 	}
 	if _, err := tx.Exec(ctx, "DELETE FROM plotgres.api_tokens WHERE id = $1", id); err != nil {
 		return err
 	}
-	return record(ctx, tx, audit.TokenRevoked, audit.KnownUser(ctx), found[0])
+	return record(ctx, tx, audit.TokenRevoked, nil, found[0])
 }

@@ -407,7 +407,8 @@ var lateRequests = map[string]lateRequest{
 	"POST /api/oauth/agree": {change: applicationsPossible, make: func(l *lateScene, who *person) request {
 		app := l.application()
 		l.exec("INSERT INTO plotgres.application_hosts (host, position) VALUES ($1, 1)", app.host)
-		return newToken("/api/oauth/agree", object{"query": app.query()})(l, who)
+		r := newToken("/api/oauth/agree", nil)(l, who)
+		return request{r.path, app.agreement("library:read")}
 	}},
 	"DELETE /api/account/tokens/{id}": {make: func(_ *lateScene, who *person) request {
 		return request{"/api/account/tokens/" + who.issue("Program", "library:read").id, nil}

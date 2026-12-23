@@ -47,11 +47,13 @@ export function McpConnection({ secret, titled = false, hosts }: McpConnectionPr
         {secret === undefined && <>Put one of your tokens in the place of <code>{placeholder}</code>. </>}
         The form of the configuration is another one in some applications. They need the address, the transport “Streamable HTTP” and the header.
       </p>
-      <p className={styles.muted}>
-        <strong>Not every application can connect.</strong> {signsIn
-          ? "Others that only offer to sign in need an administrator who adds their host in the settings."
-          : "Those that only offer to sign in cannot, unless an administrator allows their host in the settings."} An application in the cloud, such as Claude on the web, on phones and for the desktop, has to reach this address from the internet, and cannot if it is inside a company network. One that runs on your computer can, if your browser can.
-      </p>
+      {secret === undefined && (
+        <p className={styles.muted}>
+          <strong>Not every application can connect.</strong> {signsIn
+            ? "Others that only offer to sign in need an administrator who adds their host in the settings."
+            : "Those that only offer to sign in cannot, unless an administrator allows their host in the settings."} An application in the cloud, such as Claude on the web, on phones and for the desktop, has to reach this address from the internet, and cannot if it is inside a company network. One that runs on your computer can, if your browser can.
+        </p>
+      )}
     </div>
   );
 }

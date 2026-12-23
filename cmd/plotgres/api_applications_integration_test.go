@@ -459,6 +459,12 @@ func TestAttackWithARefreshToken(t *testing.T) {
 	if second.works() || !third.works() {
 		t.Error("the lost token works, or the new one does not")
 	}
+	// However often it gets lost, within the same minute.
+	fourth := app.hold(app.fetch(app.refreshForm(first.refresh)))
+	if third.works() || !fourth.works() {
+		t.Error("the lost token works, or the new one does not")
+	}
+	third = app.hold(app.fetch(app.refreshForm(fourth.refresh)))
 	// Two steps back is not a lost answer.
 	app.fetch(app.refreshForm(first.refresh)).wantGrantError(400, "invalid_grant")
 	if third.works() {
@@ -558,6 +564,9 @@ func TestApplicationsLoseWhatTheirPersonLoses(t *testing.T) {
 		app.fetch(app.refreshForm(held.refresh)).wantGrantError(test.status, test.code)
 		if !strings.HasPrefix(name, "revoked") {
 			app.fetch(app.codeForm(code)).wantGrantError(test.status, test.code)
+		}
+		if strings.Contains(name, "host") && a.admin.send("GET", "/api/tokens", nil).want(200).decode()["tokens"].([]any)[0].(object)["stopped"] != true {
+			t.Errorf("%s: the list does not say so", name)
 		}
 		if test.undo == nil {
 			continue

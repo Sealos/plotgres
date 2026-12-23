@@ -25,12 +25,15 @@ interface TokenTableProps {
 const describeOwner = ({ user, role, created_by }: Token) =>
   user !== null ? `Of ${user.name}` : `Service token, ${role === null ? "" : roleNames[role].toLowerCase()}, made by ${created_by?.name ?? "someone who is gone"}`;
 
-const stateOf = ({ expired, paused }: Token, enabled: boolean) => {
+const stateOf = ({ expired, paused, stopped }: Token, enabled: boolean) => {
   if (expired) {
     return <Badge tone="warning">Expired</Badge>;
   }
   if (!enabled) {
     return <Badge>Turned off</Badge>;
+  }
+  if (stopped) {
+    return <Badge tone="warning">Host not allowed</Badge>;
   }
   return paused && <Badge tone="warning">Paused</Badge>;
 };

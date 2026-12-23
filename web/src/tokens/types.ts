@@ -57,6 +57,8 @@ export interface Token {
   /** When it pauses unless its person signs in before. null if that never happens. */
   pauses_at: string | null;
   paused: boolean;
+  /** Whether it is of an application whose host is not allowed any more. */
+  stopped: boolean;
   /** Whether its person has something from groups of a provider, which a sign-in with a password would end. */
   has_groups: boolean;
 }

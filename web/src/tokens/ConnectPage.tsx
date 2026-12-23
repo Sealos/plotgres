@@ -30,7 +30,10 @@ export function ConnectPage() {
       return;
     }
     const controller = new AbortController();
-    api.request<AskedAccess>("/api/oauth/check", { method: "POST", body: { query }, signal: controller.signal }).then(setAsked, (error: unknown) => {
+    api.request<AskedAccess>("/api/oauth/check", { method: "POST", body: { query }, signal: controller.signal }).then((found) => {
+      setAsked(found);
+      setFailure(undefined);
+    }, (error: unknown) => {
       if (!controller.signal.aborted) {
         setFailure(toApiError(error));
       }
