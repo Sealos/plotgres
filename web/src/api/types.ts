@@ -228,12 +228,15 @@ export interface ConnectionSettings {
   forbid_public_links?: boolean;
   forbid_value_suggestions?: boolean;
   allow_server_programs?: boolean;
+  client_certificate?: string;
 }
 
 export interface ConnectionInput extends ConnectionSettings {
   name: string;
   /** null keeps the stored one, and an empty text removes it. */
   password: string | null;
+  /** null keeps the stored one. Without a certificate there is none. */
+  client_key: string | null;
 }
 
 /** For administrators only. */
@@ -241,6 +244,8 @@ export type FirstWeekday = "monday" | "saturday" | "sunday";
 
 export interface ConnectionDetails extends ConnectionSummary, ConnectionSettings {
   has_password: boolean;
+  /** null without a client certificate. */
+  client_certificate_expires_at?: string | null;
 }
 
 /** Which of the two the server sent depends on the role it knew, not on the one that this page knows. */

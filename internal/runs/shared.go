@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/parameters"
+	"github.com/Sealos/plotgres/internal/pgdial"
 	"github.com/Sealos/plotgres/internal/query"
 )
 
@@ -91,9 +91,9 @@ func flightKey(principal, identity string, c query.Connection, j job) string {
 		return ""
 	}
 	hash := sha256.New()
-	password := c.Target.Password.Reveal()
-	c.Target.Password = config.Secret{}
-	_, _ = fmt.Fprintf(hash, "%q %q %#v %q %q %q %d %q %t", principal, identity, c, password, j.dashboardID, *j.questionID, j.version, j.kind, j.showSQL)
+	target := c.Target.Fingerprint() // It has the secrets, which are not printed.
+	c.Target = pgdial.Target{}
+	_, _ = fmt.Fprintf(hash, "%q %q %#v %q %q %q %d %q %t", principal, identity, c, target, j.dashboardID, *j.questionID, j.version, j.kind, j.showSQL)
 	for _, statement := range j.statements {
 		_, _ = fmt.Fprintf(hash, " %q", statement.SQL)
 		for _, value := range statement.Values {

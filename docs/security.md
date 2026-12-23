@@ -310,6 +310,16 @@ With the TLS modes `require` and `disable`, someone in the network can pretend t
 - If your server or your connection pooler asks for the password in clear text, for example with LDAP, PAM or `auth_type = plain` of PgBouncer, the connection fails with an explanation. Use `verify-full`, or `verify-ca` with the certificate of your own authority.
 - With `verify-ca` and without a certificate of your own, every public authority is trusted, for any host. Then someone else with a valid certificate can pretend to be your server.
 
+#### Client certificates
+
+Some databases want a certificate from whoever connects, in place of the password or in addition to it. In PostgreSQL that is `cert` or `clientcert=verify-full` in `pg_hba.conf`. Open **Client certificate** under **Encryption**, and paste the certificate and its key, both in PEM form.
+
+- The TLS mode has to be one that encrypts. A client certificate says nothing about the server, so keep `verify-full` if you can.
+- If an authority in between signed the certificate, paste that one below it.
+- The key must not have a passphrase. `openssl pkey -in client.key -out client-plain.key` writes one without. Delete that file afterwards: Plotgres stores the key encrypted, and never shows it again.
+- If you change the certificate, the host, the port, the user or the encryption, you have to enter the key again.
+- The form shows until when the certificate is valid. After that, every query of the connection fails and says why. Plotgres does not renew it, and sends no reminder.
+
 #### Tell the database who runs a query
 
 With this setting, policies for row-level security can read the email of the person with `current_setting('plotgres.user', true)`.

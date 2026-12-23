@@ -52,6 +52,7 @@ export function ConnectionEditor({ connection }: { connection?: ConnectionDetail
       <ConnectionForm
         initial={initial}
         {...(connection === undefined ? {} : { editing: connection.has_password ? "with-password" : "without-password" })}
+        certificateExpires={connection?.client_certificate_expires_at}
         test={test}
         onTest={start}
         saving={saving}

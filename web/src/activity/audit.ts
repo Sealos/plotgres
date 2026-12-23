@@ -116,6 +116,7 @@ const fieldNames: Record<string, string> = {
   username: "Database user",
   tls_mode: "TLS mode",
   ca_certificate: "CA certificate",
+  client_key: "Key of the client certificate",
   statement_timeout_seconds: "Query time limit",
   byte_limit_megabytes: "Size limit",
   connect_by_email: "Connecting to a provider by email",

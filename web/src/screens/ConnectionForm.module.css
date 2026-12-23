@@ -28,6 +28,16 @@
   margin-top: var(--space-3);
 }
 
+.fold > summary {
+  width: fit-content;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.fold p {
+  color: var(--color-text-muted);
+}
+
 .host {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 6rem;

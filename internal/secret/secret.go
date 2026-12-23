@@ -30,12 +30,17 @@ var (
 // succeeds only with the same values that were used for encryption, so someone
 // who can write to the metadata database cannot redirect a password.
 type Binding struct {
+	// Kind is empty for a password. Other secrets of a connection have one each, so that none
+	// can take the place of another.
+	Kind          string
 	ConnectionID  string
 	Host          string
 	Port          uint16
 	Username      string
 	TLSMode       string
 	CACertificate string
+	// ClientCertificate is the one that a client key belongs to.
+	ClientCertificate string
 }
 
 // Encrypted is a password as it is stored.
@@ -149,9 +154,17 @@ func (k *Keyring) Outdated(encrypted Encrypted) bool { return encrypted.KeyID !=
 // encode prefixes each field with its length, so that no two bindings have the
 // same encoding. Changing it makes every stored password unreadable.
 func (b Binding) encode() []byte {
-	encoded := []byte("plotgres connection password 1\x00")
+	kind := b.Kind
+	if kind == "" {
+		kind = "password"
+	}
+	encoded := []byte("plotgres connection " + kind + " 1\x00")
 	encoded = binary.BigEndian.AppendUint16(encoded, b.Port)
-	for _, field := range []string{b.ConnectionID, b.Host, b.Username, b.TLSMode, b.CACertificate} {
+	fields := []string{b.ConnectionID, b.Host, b.Username, b.TLSMode, b.CACertificate}
+	if b.ClientCertificate != "" {
+		fields = append(fields, "client certificate", b.ClientCertificate)
+	}
+	for _, field := range fields {
 		encoded = binary.BigEndian.AppendUint64(encoded, uint64(len(field)))
 		encoded = append(encoded, field...)
 	}

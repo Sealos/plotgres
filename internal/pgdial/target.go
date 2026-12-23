@@ -1,14 +1,18 @@
 package pgdial
 
 import (
-	"bytes"
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/hex"
+	"encoding/pem"
+	"fmt"
 	"net"
 	"net/netip"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
 
@@ -50,13 +54,22 @@ type Target struct {
 	// CACertificate has the trusted authorities in PEM form. If it is empty, the
 	// authorities of the operating system are trusted.
 	CACertificate string
+	// ClientCertificate, in PEM form with its chain, and ClientKey prove to the server who
+	// connects. Both are empty if it does not ask for them.
+	ClientCertificate string
+	ClientKey         config.Secret
 }
 
 // Equal reports whether both lead to the same database in the same way.
-func (t Target) Equal(other Target) bool {
-	return t.Host == other.Host && t.Port == other.Port && t.Database == other.Database &&
-		t.Username == other.Username && bytes.Equal(t.Password.Reveal(), other.Password.Reveal()) &&
-		t.TLSMode == other.TLSMode && t.CACertificate == other.CACertificate
+func (t Target) Equal(other Target) bool { return t.Fingerprint() == other.Fingerprint() }
+
+// Fingerprint is the same for the same database, reached in the same way with the same secrets,
+// which it does not reveal.
+func (t Target) Fingerprint() string {
+	hash := sha256.New()
+	_, _ = fmt.Fprintf(hash, "%q %d %q %q %q %q %q %q %q", t.Host, t.Port, t.Database, t.Username, t.Password.Reveal(),
+		t.TLSMode, t.CACertificate, t.ClientCertificate, t.ClientKey.Reveal())
+	return hex.EncodeToString(hash.Sum(nil))
 }
 
 var hostName = regexp.MustCompile(`^[A-Za-z0-9_]([A-Za-z0-9_.-]*[A-Za-z0-9_])?\.?$`)
@@ -99,11 +112,20 @@ func (t Target) tlsConfig() (*tls.Config, error) {
 	default:
 		return nil, InvalidError("the TLS mode must be disable, require, verify-ca or verify-full")
 	}
+	client, err := t.clientPair()
+	if err != nil {
+		return nil, err
+	}
 	if t.TLSMode == TLSDisable {
 		return nil, nil
 	}
 
 	cfg := &tls.Config{ServerName: strings.TrimSuffix(t.Host, "."), MinVersion: tls.VersionTLS12}
+	if client != nil {
+		// Always sent if the server asks, as libpq does. Certificates alone would leave it out if
+		// the server names other authorities, and then nobody learns why it is refused.
+		cfg.GetClientCertificate = func(*tls.CertificateRequestInfo) (*tls.Certificate, error) { return client, nil }
+	}
 	if t.CACertificate != "" {
 		cfg.RootCAs = x509.NewCertPool()
 		if !cfg.RootCAs.AppendCertsFromPEM([]byte(t.CACertificate)) {
@@ -126,6 +148,67 @@ func (t Target) tlsConfig() (*tls.Config, error) {
 	case TLSDisable, TLSVerifyFull:
 	}
 	return cfg, nil
+}
+
+// clientPair returns nil if there is no client certificate.
+func (t Target) clientPair() (*tls.Certificate, error) {
+	switch hasKey := len(t.ClientKey.Reveal()) > 0; {
+	case t.ClientCertificate == "" && !hasKey:
+		return nil, nil
+	case t.ClientCertificate == "":
+		return nil, InvalidError("a client key needs its client certificate")
+	case !hasKey:
+		return nil, InvalidError("a client certificate needs its key")
+	case t.TLSMode == TLSDisable:
+		return nil, InvalidError("a client certificate needs a TLS mode that encrypts: require, verify-ca or verify-full")
+	}
+	if _, err := ParseClientCertificate(t.ClientCertificate); err != nil {
+		return nil, err
+	}
+	block, _ := pem.Decode(t.ClientKey.Reveal())
+	switch {
+	case block == nil || !strings.HasSuffix(block.Type, "PRIVATE KEY"):
+		return nil, InvalidError("the client key must be a private key in PEM form")
+	case block.Type == "ENCRYPTED PRIVATE KEY" || strings.Contains(block.Headers["Proc-Type"], "ENCRYPTED"):
+		return nil, InvalidError("the client key has a passphrase. Remove it with: openssl pkey -in client.key -out client-plain.key. Plotgres stores the key encrypted")
+	}
+	pair, err := tls.X509KeyPair([]byte(t.ClientCertificate), t.ClientKey.Reveal())
+	if err != nil {
+		return nil, InvalidError("the client certificate and the client key do not belong together, or the key is of a kind that is not supported")
+	}
+	return &pair, nil
+}
+
+// ParseClientCertificate returns the first certificate, which is that of the client, or an
+// InvalidError.
+func ParseClientCertificate(text string) (*x509.Certificate, error) {
+	block, _ := pem.Decode([]byte(text))
+	if block == nil || block.Type != "CERTIFICATE" {
+		return nil, InvalidError("the client certificate must be in PEM form, and begin with BEGIN CERTIFICATE")
+	}
+	certificate, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return nil, InvalidError("the client certificate cannot be read")
+	}
+	return certificate, nil
+}
+
+// checkClientCertificate returns an Error if the client certificate is not valid now. The
+// server would refuse it with less to go by.
+func (t Target) checkClientCertificate(now time.Time) error {
+	if t.ClientCertificate == "" {
+		return nil
+	}
+	certificate, err := ParseClientCertificate(t.ClientCertificate)
+	switch {
+	case err != nil:
+		return err
+	case now.After(certificate.NotAfter):
+		return &Error{ClientCertificateExpired, detail("it was valid until " + certificate.NotAfter.UTC().Format(time.RFC1123))}
+	case now.Before(certificate.NotBefore):
+		return &Error{ClientCertificateEarly, detail("it is valid from " + certificate.NotBefore.UTC().Format(time.RFC1123))}
+	}
+	return nil
 }
 
 // handshake completes TLS before pgconn sends anything, only so that failures

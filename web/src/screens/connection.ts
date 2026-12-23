@@ -10,6 +10,10 @@ export interface ConnectionValues {
   password: string | null;
   tlsMode: TlsMode;
   caCertificate: string;
+  /** Empty if the database asks for none. */
+  clientCertificate: string;
+  /** null keeps what is stored. */
+  clientKey: string | null;
   defaultAccess: AccessLevel;
   maxConnections: number;
   statementTimeoutSeconds: number;
@@ -94,6 +98,8 @@ export const newConnection: ConnectionValues = {
   password: "",
   tlsMode: "verify-full",
   caCertificate: "",
+  clientCertificate: "",
+  clientKey: null,
   defaultAccess: "none",
   maxConnections: 5,
   statementTimeoutSeconds: 60,
@@ -108,6 +114,11 @@ export const newConnection: ConnectionValues = {
   allowServerPrograms: false,
 };
 
+/** The key of a client certificate belongs to it, and is bound to the same fields as the password. */
+export function needsClientKey(before: ConnectionValues, after: ConnectionValues): boolean {
+  return after.clientCertificate !== "" && (before.clientCertificate !== after.clientCertificate || needsPasswordAgain(before, after));
+}
+
 /** What to save or test. `before` is what is stored, or a new connection. */
 export function toConnectionInput(values: ConnectionValues, before: ConnectionValues): ConnectionInput {
   return {
@@ -119,6 +130,8 @@ export function toConnectionInput(values: ConnectionValues, before: ConnectionVa
     password: values.password,
     tls_mode: values.tlsMode,
     ca_certificate: values.caCertificate,
+    client_certificate: values.clientCertificate,
+    client_key: values.clientKey,
     max_connections: values.maxConnections,
     statement_timeout_seconds: values.statementTimeoutSeconds,
     row_limit: values.rowLimit,
@@ -145,6 +158,8 @@ export function toConnectionValues(connection: ConnectionDetails): ConnectionVal
     password: null,
     tlsMode: connection.tls_mode,
     caCertificate: connection.ca_certificate,
+    clientCertificate: connection.client_certificate ?? "",
+    clientKey: null,
     defaultAccess: connection.default_access,
     maxConnections: connection.max_connections,
     statementTimeoutSeconds: connection.statement_timeout_seconds,
@@ -170,6 +185,10 @@ export const connectionErrorFields: Readonly<Record<string, string>> = {
   password_required: "password",
   password_unreadable: "password",
   invalid_ca_certificate: "caCertificate",
+  invalid_client_certificate: "clientCertificate",
+  invalid_client_key: "clientKey",
+  client_key_required: "clientKey",
+  client_key_unreadable: "clientKey",
   invalid_max_connections: "maxConnections",
   invalid_statement_timeout_seconds: "statementTimeoutSeconds",
   invalid_row_limit: "rowLimit",

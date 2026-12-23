@@ -57,6 +57,8 @@ describe("connection form", () => {
     password: "",
     tlsMode: "verify-full",
     caCertificate: "",
+    clientCertificate: "",
+    clientKey: null,
     defaultAccess: "view",
     maxConnections: 5,
     statementTimeoutSeconds: 60,
@@ -128,6 +130,34 @@ describe("connection form", () => {
     press("Save connection");
     // Unchanged to the last byte, because the server compares it too.
     expect(onSave).toHaveBeenCalledWith({ ...stored, password: null, name: "Renamed", caCertificate });
+  });
+
+  it("wants a client certificate and its key together, and the key again when something changes", () => {
+    const { onSave } = setUp();
+    type(/^Certificate/, " CERT\r\n");
+    press("Save connection");
+    expect(screen.getByText("Enter the key that belongs to the certificate.")).toBeDefined();
+    type(/^Key of the certificate/, "KEY");
+    press("Save connection");
+    expect(onSave).toHaveBeenLastCalledWith({ ...stored, clientCertificate: "CERT", clientKey: "KEY\n" });
+    // Nothing is encrypted, so there is no certificate either.
+    fireEvent.change(screen.getByLabelText("TLS mode"), { target: { value: "disable" } });
+    press("Save connection");
+    expect(onSave).toHaveBeenLastCalledWith({ ...stored, tlsMode: "disable" });
+  });
+
+  it("keeps a stored client key until it would be used elsewhere", () => {
+    const { onSave } = setUp({ editing: "with-password", initial: { ...stored, clientCertificate: "CERT\n" } });
+    press("Save connection");
+    expect(onSave).toHaveBeenLastCalledWith({ ...stored, password: null, clientCertificate: "CERT\n" });
+    type("Host", "elsewhere.internal");
+    type("Password", "again");
+    press("Save connection");
+    expect(onSave).toHaveBeenCalledOnce();
+    expect(screen.getByText(/Enter the key again/)).toBeDefined();
+    type(/^Certificate/, "");
+    press("Save connection");
+    expect(onSave).toHaveBeenLastCalledWith({ ...stored, host: "elsewhere.internal", password: "again" });
   });
 
   it("keeps the stored password unless another one is typed", () => {

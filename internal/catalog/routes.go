@@ -324,7 +324,7 @@ func checkJSONPath(path []string) error {
 // makes room for others.
 func cacheKey(c engine.Connection) string {
 	t := c.Target
-	return fmt.Sprintf("%s %q %d %q %q %q %q %t %t", c.ID, t.Host, t.Port, t.Database, t.Username, t.TLSMode, t.CACertificate,
+	return fmt.Sprintf("%s %q %d %q %q %q %q %q %t %t", c.ID, t.Host, t.Port, t.Database, t.Username, t.TLSMode, t.CACertificate, t.ClientCertificate,
 		c.ExposeUserIdentity, c.AllowServerPrograms)
 }
 

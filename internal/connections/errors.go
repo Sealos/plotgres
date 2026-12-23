@@ -18,10 +18,15 @@ var (
 		"Enter the password again, because the host, port, user or TLS settings changed.")
 	errPasswordUnreadable = &server.APIError{Status: http.StatusConflict, Code: "password_unreadable",
 		Message: "The stored password of this connection cannot be read. An administrator has to enter it again."}
-	errInvalidFirstWeekday = server.Invalid("invalid_first_weekday", "A week can begin on monday, saturday or sunday.")
-	errInvalidTimeZone     = server.Invalid("invalid_time_zone", "Enter a time zone that PostgreSQL knows, for example UTC or Europe/Rome.")
-	errInvalidAccess       = server.Invalid("invalid_access", "The access level must be none, view, explore or sql.")
-	errTooManyTests        = &server.APIError{Status: http.StatusTooManyRequests, Code: "too_many_tests",
+	errClientKeyRequired = server.Invalid("client_key_required",
+		"Enter the key of the client certificate again, because the certificate, host, port, user or TLS settings changed.")
+	errClientKeyUnreadable = &server.APIError{Status: http.StatusConflict, Code: "client_key_unreadable",
+		Message: "The stored client key of this connection cannot be read. An administrator has to enter it again."}
+	errClientCertificateNeedsTLS = server.Invalid("invalid_client_certificate", "A client certificate needs a TLS mode that encrypts: require, verify-ca or verify-full.")
+	errInvalidFirstWeekday       = server.Invalid("invalid_first_weekday", "A week can begin on monday, saturday or sunday.")
+	errInvalidTimeZone           = server.Invalid("invalid_time_zone", "Enter a time zone that PostgreSQL knows, for example UTC or Europe/Rome.")
+	errInvalidAccess             = server.Invalid("invalid_access", "The access level must be none, view, explore or sql.")
+	errTooManyTests              = &server.APIError{Status: http.StatusTooManyRequests, Code: "too_many_tests",
 		Message: "Too many connection tests or new hosts. Wait a minute and try again."}
 )
 

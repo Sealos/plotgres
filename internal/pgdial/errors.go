@@ -23,6 +23,10 @@ const (
 	TimedOut       Category = "timed_out"
 	TLS            Category = "tls"
 	Authentication Category = "authentication"
+	// ClientCertificateRefused is an answer that comes only after the handshake with TLS 1.3.
+	ClientCertificateRefused Category = "client_certificate"
+	ClientCertificateExpired Category = "client_certificate_expired"
+	ClientCertificateEarly   Category = "client_certificate_not_yet_valid"
 	// ClearText means that the server wanted the password itself, see TLSMode.authentication.
 	ClearText   Category = "clear_text_password"
 	NoDatabase  Category = "no_database"
@@ -35,12 +39,15 @@ const (
 )
 
 var messages = map[Category]string{
-	NotAllowed:     "Plotgres is not allowed to connect to this host",
-	NameResolution: "the host name cannot be resolved",
-	Unreachable:    "the host does not accept connections on this port",
-	TimedOut:       "the server did not answer in time",
-	TLS:            "a TLS connection that satisfies the chosen mode cannot be established",
-	Authentication: "the server refused the user or password",
+	NotAllowed:               "Plotgres is not allowed to connect to this host",
+	NameResolution:           "the host name cannot be resolved",
+	Unreachable:              "the host does not accept connections on this port",
+	TimedOut:                 "the server did not answer in time",
+	TLS:                      "a TLS connection that satisfies the chosen mode cannot be established",
+	Authentication:           "the server refused the user or password",
+	ClientCertificateRefused: "the server did not accept the client certificate, or it needs one and none is set",
+	ClientCertificateExpired: "the client certificate has expired. An administrator has to enter a new one",
+	ClientCertificateEarly:   "the client certificate is not valid yet. Check its dates and the clock of the server of Plotgres",
 	ClearText: "the server does not ask for the password with SCRAM or MD5. Plotgres sends a password in clear text " +
 		"only if the TLS mode is verify-full or verify-ca, because otherwise someone could pretend to be the server to get it",
 	NoDatabase:  "the database does not exist, or the user may not connect to it",
@@ -69,11 +76,25 @@ func (e *Error) Unwrap() error { return e.err }
 // Detail is Error for administrators. It also says why an address is refused and
 // what helps, which reveals the address that a name leads to.
 func (e *Error) Detail() string {
+	if why := detail(""); errors.As(e.err, &why) {
+		return e.Error() + ": " + string(why)
+	}
+	if e.Category == Authentication {
+		// The server says which it is only in its own language.
+		if server := new(pgconn.PgError); errors.As(e.err, &server) && server.Code == invalidAuthorization {
+			return e.Error() + ", has no rule in pg_hba.conf that lets Plotgres in, or wants a client certificate for this user"
+		}
+	}
 	if why := new(refusal); errors.As(e.err, &why) {
 		return e.Error() + ": " + why.Error()
 	}
 	return e.Error()
 }
+
+// detail is a cause that administrators may read.
+type detail string
+
+func (d detail) Error() string { return string(d) }
 
 // refusal says which address is refused and why.
 type refusal struct {
@@ -114,10 +135,12 @@ func Categorize(err error) *Error {
 	return &Error{categoryOf(err), err}
 }
 
+const invalidAuthorization = "28000"
+
 func categoryOf(err error) Category {
 	if server := new(pgconn.PgError); errors.As(err, &server) {
 		switch server.Code {
-		case "28000", "28P01":
+		case invalidAuthorization, "28P01":
 			return Authentication
 		case "3D000", "42501":
 			return NoDatabase
@@ -131,6 +154,8 @@ func categoryOf(err error) Category {
 	}
 	var network net.Error
 	switch {
+	case isCertificateAlert(err):
+		return ClientCertificateRefused
 	case strings.Contains(err.Error(), "server refused TLS connection"):
 		return TLS
 	case strings.Contains(err.Error(), "require_auth check failed"):
@@ -144,4 +169,16 @@ func categoryOf(err error) Category {
 	default:
 		return Rejected
 	}
+}
+
+// isCertificateAlert reports whether the server ended TLS because of the certificate of the
+// client. crypto/tls has no type for what the other side says.
+func isCertificateAlert(err error) bool {
+	alert := new(net.OpError)
+	if !errors.As(err, &alert) || alert.Op != "remote error" {
+		return false
+	}
+	text := alert.Err.Error()
+	// "bad certificate", "expired certificate", "certificate required", "unknown certificate authority" and others.
+	return strings.Contains(text, "certificate")
 }

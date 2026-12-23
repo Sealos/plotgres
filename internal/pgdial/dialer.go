@@ -146,6 +146,9 @@ func (d *Dialer) Config(target Target) (*pgconn.Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := target.checkClientCertificate(time.Now()); err != nil {
+		return nil, err
+	}
 
 	// pgconn accepts only a configuration that its parser made, and the parser
 	// reads PG* variables and files in the home directory. Naming every setting
@@ -162,6 +165,9 @@ func (d *Dialer) Config(target Target) (*pgconn.Config, error) {
 	parsed.User = target.Username
 	parsed.Password = string(target.Password.Reveal())
 	parsed.TLSConfig = tlsConfig
+	if target.ClientCertificate != "" {
+		parsed.SSLCertMode = "allow" // The parser was told that there is none.
+	}
 	parsed.Fallbacks = nil
 	parsed.ConnectTimeout = attemptTimeout
 	parsed.MaxProtocolMessageBodyLen = maxMessageSize
