@@ -671,7 +671,7 @@ func TestAnswersFitTheirDescription(t *testing.T) {
 		}
 		request := tokenPolicies[name].request(a, s)
 		if name == "POST /api/v1/questions" {
-			request.body = object{"connection_id": s.connection, "name": "New", "sql": "SELECT 1"}
+			request.body = object{"connection_id": s.connection, "name": "New", "folder_id": "personal", "sql": "SELECT 1"}
 		}
 		got := token.send(method, replace.Replace(request.path), request.body)
 		if strings.HasPrefix(name, "PATCH") || strings.HasPrefix(name, "PUT") {

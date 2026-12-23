@@ -128,7 +128,7 @@ type Draft struct {
 	RefreshSeconds *int
 	Filters        []FilterDraft
 	Cards          []CardDraft
-	// FolderID is empty for the folder at the top.
+	// FolderID has to be there, and can be library.Personal.
 	FolderID string
 	Tags     []string
 }
@@ -186,6 +186,9 @@ func (s *Service) Create(r *http.Request, d Draft) (View, error) {
 	}
 	if err := checkFilters(r.Context(), d.Filters); err != nil {
 		return View{}, err
+	}
+	if d.FolderID == "" {
+		return View{}, library.ErrNoPlace
 	}
 	filters := slices.Clone(d.Filters)
 	for i := range filters {
@@ -295,6 +298,9 @@ func (e Edit) applyFilters(in *input, before body) error {
 }
 
 func (e Edit) applyCards(in *input, before body) error {
+	if len(e.Order) > 0 && slices.ContainsFunc(e.ChangeCards, func(c CardEdit) bool { return c.Size.Place != nil }) {
+		return invalidCard("A new order gives all cards new places, so no card can have a place at the same time. Leave out the place or the order.")
+	}
 	find := func(given string) (int, error) {
 		id, err := access.ParseID(given)
 		i := slices.IndexFunc(in.Cards, func(c cardInput) bool { return *c.ID == id })

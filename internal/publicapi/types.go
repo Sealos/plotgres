@@ -92,7 +92,7 @@ type question struct {
 
 	Visualization visualization `json:"visualization"`
 	FolderID      string        `json:"folder_id" doc:"The folder in which it is, or personal."`
-	URL           string        `json:"url" doc:"The address of its page."`
+	URL           string        `json:"url" doc:"The address of its page. If the server has no PLOTGRES_PUBLIC_URL, it is only the path, such as /dashboards/ and the identifier."`
 }
 
 func (s *Service) questionOf(q questions.Question) question {
@@ -149,7 +149,7 @@ type dashboard struct {
 
 	RefreshSeconds *int   `json:"refresh_seconds" doc:"How often it runs its questions again while somebody looks at it, or null."`
 	FolderID       string `json:"folder_id" doc:"The folder in which it is, or personal."`
-	URL            string `json:"url" doc:"The address of its page."`
+	URL            string `json:"url" doc:"The address of its page. If the server has no PLOTGRES_PUBLIC_URL, it is only the path, such as /dashboards/ and the identifier."`
 }
 
 func dashboardItemOf(d dashboards.Summary) dashboardItem {

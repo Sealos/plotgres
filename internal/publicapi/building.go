@@ -254,7 +254,7 @@ type newQuestion struct {
 	Definition    *definition    `json:"definition,omitempty" doc:"A question that is built without SQL. People can change it without SQL later."`
 	Parameters    []parameter    `json:"parameters,omitempty" doc:"Declares each parameter that the SQL or the definition uses."`
 	Visualization *visualization `json:"visualization,omitempty" doc:"How the result is drawn. Without one, it is a table."`
-	FolderID      string         `json:"folder_id,omitempty" doc:"The identifier of a folder, or personal for the personal folder. Without it, the question is in the folder at the top, where everybody with access to the connection sees it."`
+	FolderID      string         `json:"folder_id" doc:"The identifier of a folder, or personal for the personal folder. In a folder, everybody with access to the connection sees it."`
 	Tags          []string       `json:"tags,omitempty"`
 }
 
@@ -277,6 +277,7 @@ type questionChange struct {
 // Exported for the MCP server, whose tools take the same.
 type (
 	Dashboard       = dashboard
+	Choices         = choices
 	NewQuestion     = newQuestion
 	QuestionChange  = questionChange
 	NewDashboard    = newDashboard
@@ -317,7 +318,17 @@ func (s *Service) ChangeQuestion(r *http.Request, id string, in QuestionChange) 
 
 // AskFor is what a program runs without saving it.
 func AskFor(connectionID string, in SQLRun) runs.Ask {
-	return runs.Ask{ConnectionID: connectionID, SQL: in.SQL, Definition: in.Definition.internal(), Parameters: internalParameters(in.Parameters), Values: in.Values}
+	return runs.Ask{ConnectionID: connectionID, SQL: in.SQL, Definition: in.Definition.internal(), Parameters: unsavedParameters(in.Parameters), Values: in.Values}
+}
+
+// unsavedParameters are those of something that is not saved, so there are no lists from before. A list from nothing is
+// then no list.
+func unsavedParameters(given []parameter) []parameters.Parameter {
+	declared := internalParameters(given)
+	for i, p := range declared {
+		declared[i].Choices = p.Choices.Instead(nil)
+	}
+	return declared
 }
 
 // trial is a question that a program tries before it saves it.
@@ -328,6 +339,12 @@ type trial struct {
 	Parameters    []parameter       `json:"parameters,omitempty" doc:"As in create_question."`
 	Values        parameters.Values `json:"values,omitempty" doc:"Values of the parameters by name, always as text. What is left out has its default."`
 	Visualization *visualization    `json:"visualization,omitempty" doc:"As in create_question. The answer says if it names a column that the result does not have."`
+
+	// What says nothing about the result is checked too, so that the arguments of create_question fit.
+	Name        string   `json:"name,omitempty" doc:"As in create_question. This and the next ones are only checked."`
+	Description string   `json:"description,omitempty"`
+	FolderID    string   `json:"folder_id,omitempty"`
+	Tags        []string `json:"tags,omitempty"`
 }
 
 // Trial is exported as the types above.
@@ -335,12 +352,13 @@ type Trial = trial
 
 // Ask returns what to run, or what CreateQuestion would refuse, as far as that can be known without the database.
 func (t trial) Ask() (runs.Ask, error) {
-	draft := newQuestion{ConnectionID: t.ConnectionID, SQL: t.SQL, Definition: t.Definition, Parameters: t.Parameters, Visualization: t.Visualization}.draft()
+	draft := newQuestion{ConnectionID: t.ConnectionID, Name: t.Name, Description: t.Description, SQL: t.SQL, Definition: t.Definition, Parameters: t.Parameters,
+		Visualization: t.Visualization, FolderID: t.FolderID, Tags: t.Tags}.draft()
 	id, err := access.ParseID(t.ConnectionID)
 	if err == nil {
 		err = draft.Check()
 	}
-	ask := runs.Ask{ConnectionID: id, Definition: draft.Definition, Parameters: draft.Parameters, Values: t.Values}
+	ask := runs.Ask{ConnectionID: id, Definition: draft.Definition, Parameters: unsavedParameters(t.Parameters), Values: t.Values}
 	if draft.SQL != nil {
 		ask.SQL = *draft.SQL
 	}
@@ -409,7 +427,7 @@ type newDashboard struct {
 	RefreshSeconds *int      `json:"refresh_seconds,omitempty" doc:"How often it runs its questions again while somebody looks at it, from 10. Without it, it does not."`
 	Filters        []filter  `json:"filters,omitempty" doc:"Inputs for the whole dashboard. A filter does nothing until a card names it in parameters."`
 	Cards          []newCard `json:"cards,omitempty" doc:"In the order in which people read them."`
-	FolderID       string    `json:"folder_id,omitempty" doc:"The identifier of a folder, or personal for the personal folder. Without it, the dashboard is in the folder at the top, where everybody sees it. A private question can only be on a private dashboard."`
+	FolderID       string    `json:"folder_id" doc:"The identifier of a folder, or personal for the personal folder. In a folder, everybody sees it. A private question can only be on a private dashboard."`
 	Tags           []string  `json:"tags,omitempty"`
 }
 
@@ -424,7 +442,7 @@ type dashboardChange struct {
 	AddCards       []newCard    `json:"add_cards,omitempty" doc:"They come below the others."`
 	ChangeCards    []cardChange `json:"change_cards,omitempty" doc:"Changes cards, by their identifiers. What is left out stays."`
 	RemoveCards    []string     `json:"remove_cards,omitempty" doc:"The identifiers of cards to remove. Their questions stay."`
-	OrderCards     []string     `json:"order_cards,omitempty" doc:"The identifiers of cards in a new order. All cards get new places, and those that are not named come after these. New cards have no identifier yet, so they need a second change."`
+	OrderCards     []string     `json:"order_cards,omitempty" doc:"The identifiers of cards in a new order. All cards get new places, so none of change_cards can have a place, and those that are not named come after these. New cards have no identifier yet, so they need a second change."`
 }
 
 func (f filter) internal() dashboards.FilterDraft {
@@ -509,7 +527,7 @@ type itemReference struct {
 
 type moving struct {
 	Items         []itemReference `json:"items"`
-	FolderID      string          `json:"folder_id" doc:"The identifier of a folder, or personal for the personal folder. To move something out of the personal folder shows it to everybody who may use its connection."`
+	FolderID      string          `json:"folder_id" doc:"The identifier of a folder, or personal for the personal folder. To move something out of the personal folder shows it to everybody who may use its connection. What others depend on does not move into it."`
 	WithQuestions bool            `json:"with_questions,omitempty" doc:"Moves the private questions on private dashboards along."`
 }
 
@@ -591,7 +609,7 @@ type alert struct {
 	Schedule  schedule       `json:"schedule"`
 	State     *alerts.State  `json:"state" enum:"normal,triggered,failed" doc:"Null before the first check."`
 	NextRunAt time.Time      `json:"next_run_at"`
-	URL       string         `json:"url" doc:"The address of the page with your alerts."`
+	URL       string         `json:"url" doc:"The address of the page with your alerts. If the server has no PLOTGRES_PUBLIC_URL, it is only the path."`
 }
 
 type alertList struct {

@@ -178,7 +178,7 @@ var quietRoutes = map[string]quiet{
 	"GET /api/v1/questions/{id}/alerts":   {hidden: one("question", "/api/v1/questions/ID/alerts", nil)},
 	"POST /api/v1/questions/{id}/alerts":  {hidden: one("question", "/api/v1/questions/ID/alerts", quietAlert)},
 	"POST /api/v1/dashboards": {hidden: []naming{
-		{"question", "/api/v1/dashboards", object{"name": "New", "cards": []object{{"question_id": "ID"}}}},
+		{"question", "/api/v1/dashboards", object{"name": "New", "folder_id": library.Personal, "cards": []object{{"question_id": "ID"}}}},
 	}},
 	"GET /api/v1/folders":           {lists: []string{"/api/v1/folders"}},
 	"POST /api/v1/folders":          {not: onlyFolders},

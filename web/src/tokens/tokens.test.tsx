@@ -57,6 +57,10 @@ it("makes a token, shows it once and revokes it", async () => {
   const connection = within(screen.getByRole("dialog"));
   expect(connection.getByLabelText<HTMLTextAreaElement>("Command for Claude Code").value)
     .toBe(`claude mcp add --transport http plotgres ${window.location.origin}/api/mcp --header "Authorization: Bearer plotgres_pat_SECRET"`);
+  // It would stay in the history of the shell, so there is a command without it too.
+  expect(connection.getByText(/stays in the history of your shell/)).toBeDefined();
+  const asking = connection.getByLabelText<HTMLTextAreaElement>("Command that asks for the token").value;
+  expect(asking).toBe(`read -rs TOKEN && claude mcp add --transport http plotgres ${window.location.origin}/api/mcp --header "Authorization: Bearer $TOKEN"`);
   expect(JSON.parse(connection.getByLabelText<HTMLTextAreaElement>("Configuration for other applications").value))
     .toEqual({ mcpServers: { plotgres: { type: "http", url: `${window.location.origin}/api/mcp`, headers: { Authorization: "Bearer plotgres_pat_SECRET" } } } });
   press("Done");
@@ -93,6 +97,14 @@ it("shows the address of the MCP server at any time while it is on, with a place
   expect(screen.getByLabelText<HTMLTextAreaElement>("Command for Claude Code").value).toContain("Bearer YOUR_TOKEN");
   expect(document.body.textContent).toContain("OAuth");
   expect(document.body.textContent).toContain("inside a company network");
+});
+
+it("promises to build only to those who may", async () => {
+  open("/account", "viewer", { "GET /api/account/tokens": () => Response.json(own) });
+  expect(await screen.findByText("An application such as Claude can find questions and run them for you, with one of your tokens.")).toBeDefined();
+  cleanup();
+  open("/account", "editor", { "GET /api/account/tokens": () => Response.json(own) });
+  expect(await screen.findByText(/run them and build dashboards for you/)).toBeDefined();
 });
 
 it("shows administrators the address in the settings, and offers a service token nothing that is for people", async () => {

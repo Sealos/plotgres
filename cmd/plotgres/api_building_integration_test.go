@@ -542,7 +542,8 @@ func TestATokenAlertsOnlyItsPerson(t *testing.T) {
 		t.Errorf("question = %s", got.text)
 	}
 
-	// Schedules of one's own.
+	// Schedules of one's own, also for a question that somebody else made.
+	question = a.question(connection, "SELECT 1 AS n")
 	if got := token.does("schedule_question", with(daily, "question_id", question)); got["next_run_at"] == nil {
 		t.Errorf("schedule = %v", got)
 	}

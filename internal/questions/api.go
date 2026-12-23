@@ -35,7 +35,7 @@ type Draft struct {
 	Definition    *builder.Definition
 	Parameters    []parameters.Parameter
 	Visualization Visualization
-	// FolderID is empty for the folder at the top.
+	// FolderID has to be there to save it, and can be library.Personal.
 	FolderID string
 	Tags     []string
 }
@@ -80,6 +80,9 @@ func (s *Service) Create(r *http.Request, d Draft) (Question, error) {
 	}
 	if err := server.RequireScope(r.Context(), server.ScopeRunSQL); err != nil {
 		return Question{}, err
+	}
+	if d.FolderID == "" {
+		return Question{}, library.ErrNoPlace
 	}
 	in, err := d.input()
 	if err != nil {

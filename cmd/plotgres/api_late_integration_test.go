@@ -416,7 +416,7 @@ var lateRequests = map[string]lateRequest{
 	// These are sent with a token of the person.
 	"POST /api/v1/connections/{id}/run": {make: ask("/api/v1/connections/{connection}/run", object{"sql": "SELECT 1"})},
 	"POST /api/v1/questions": {needs: access.SQL, make: func(l *lateScene, _ *person) request {
-		return request{"/api/v1/questions", object{"connection_id": l.connection, "name": "New", "sql": "SELECT 1"}}
+		return request{"/api/v1/questions", object{"connection_id": l.connection, "name": "New", "folder_id": library.Top, "sql": "SELECT 1"}}
 	}},
 	"PATCH /api/v1/questions/{id}": {private: true, make: func(l *lateScene, _ *person) request {
 		return request{"/api/v1/questions/" + l.question(l.connection, "SELECT 1"), object{"version": 1, "name": "New", "sql": "SELECT 2"}}
@@ -447,7 +447,7 @@ var lateRequests = map[string]lateRequest{
 		return request{"/api/v1/questions/" + l.question(l.connection, "SELECT 1") + "/alerts", quietAlert}
 	}},
 	"POST /api/v1/dashboards": {private: true, needs: access.View, make: func(l *lateScene, _ *person) request {
-		return request{"/api/v1/dashboards", object{"name": "New", "cards": []object{{"question_id": l.question(l.connection, "SELECT 1")}}}}
+		return request{"/api/v1/dashboards", object{"name": "New", "folder_id": library.Top, "cards": []object{{"question_id": l.question(l.connection, "SELECT 1")}}}}
 	}},
 	"PATCH /api/v1/dashboards/{id}: its cards": {private: true, needs: access.View, make: func(l *lateScene, _ *person) request {
 		return request{"/api/v1/dashboards/" + l.dashboard()["id"].(string), object{"version": 1, "add_cards": []object{{"question_id": l.question(l.connection, "SELECT 1")}}}}

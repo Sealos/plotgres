@@ -29,6 +29,8 @@ const (
 	maxText     = 500
 	maxChoices  = 20  // of a list of values
 	maxComment  = 200 // of a table, and half of it of a column
+
+	maxChoiceBytes = 4000 // of a list of values
 )
 
 var rowLimits = runs.CollectLimits{Rows: 100, Bytes: 40_000, Value: 1000}
@@ -327,16 +329,15 @@ func (s *Service) getQuestion(r *http.Request, arguments json.RawMessage) (a ans
 	if err != nil {
 		return a, err
 	}
-	a.parts = []part{short("id", q.ID), short("name", q.Name), short("url", q.URL), short("version", q.Version), short("kind", q.Kind), short("connection", q.Connection),
+	a.parts = []part{short("id", q.ID), short("name", q.Name), page(q.URL), short("version", q.Version), short("kind", q.Kind), short("connection", q.Connection),
 		short("folder_id", q.FolderID), short("tags", q.Tags), long("description", q.Description)}
+	hidden := []string{}
 	for i, p := range q.Parameters {
-		if p.Choices != nil && len(p.Choices.Values) > maxChoices {
-			list := *p.Choices
-			list.Values = list.Values[:maxChoices]
-			q.Parameters[i].Choices = &list
-			a.note("Of the values to choose for %s, only the first %d are here. Leave choices out of a change to keep all of them.", p.Name, maxChoices)
+		if isLong(p.Choices) {
+			q.Parameters[i].Choices, hidden = nil, append(hidden, p.Name)
 		}
 	}
+	a.noteLongLists(hidden)
 	a.parts = append(a.parts, list("parameters", q.Parameters), structured("visualization", q.Visualization))
 	if q.Definition != nil {
 		a.parts = append(a.parts, structured("definition", q.Definition))

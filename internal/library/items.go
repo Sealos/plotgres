@@ -251,7 +251,7 @@ func (s *Service) moveItems(r *http.Request, in together, chosenFolder string) e
 				return err
 			}
 		}
-		shared := selection{}
+		shared, hidden := selection{}, selection{}
 		for _, i := range items {
 			var err error
 			switch {
@@ -265,6 +265,7 @@ func (s *Service) moveItems(r *http.Request, in together, chosenFolder string) e
 				err = record(ctx, tx, audit.LibraryTransferred, i, audit.Changed("owner", i.owner.Name, user.Name))
 			}
 			if err == nil && folderID == nil && i.folder != Personal {
+				hidden[i.Kind] = append(hidden[i.Kind], i.ID)
 				err = record(ctx, tx, audit.LibraryMadePrivate, i)
 			}
 			if err != nil {
@@ -285,7 +286,10 @@ func (s *Service) moveItems(r *http.Request, in together, chosenFolder string) e
 				return err
 			}
 		}
-		return checkPrivacy(ctx, tx, user, ids)
+		if err := checkPrivacy(ctx, tx, user, ids); err != nil {
+			return err
+		}
+		return keepForOthers(ctx, tx, hidden)
 	})
 }
 

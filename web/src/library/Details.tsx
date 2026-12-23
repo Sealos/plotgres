@@ -3,10 +3,10 @@ import { Link } from "react-router";
 import type { Dashboard, DashboardUsage, Named, Question, QuestionUsage } from "../api/types";
 import { useResource } from "../api/useResource";
 import { nameOfFolder } from "../app/folders";
+import { LastChange } from "../app/LastChange";
 import { useFolders } from "../app/library";
 import type { Chosen } from "../app/moving";
 import { ResourceView } from "../app/ResourceView";
-import { TimeAgo } from "../app/TimeAgo";
 import styles from "./Details.module.css";
 
 /** Alerts or reports that the person may see. */
@@ -41,7 +41,7 @@ export function Details({ item: { kind, id }, onClose }: { item: Chosen; onClose
           <dt>Author</dt>
           <dd>{item.created_by.name}</dd>
           <dt>Last change</dt>
-          <dd><TimeAgo time={item.updated_at} />{item.updated_by != null && ` by ${item.updated_by.name}`}</dd>
+          <dd><LastChange item={item} /></dd>
           <dt>Folder</dt>
           <dd>{nameOfFolder(folders, item.folder_id)}</dd>
           {item.tags.length > 0 && <><dt>Tags</dt><dd>{item.tags.join(", ")}</dd></>}

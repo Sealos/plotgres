@@ -83,7 +83,7 @@ var (
 
 const cutDetails = " An error before the first row has an HTTP status. If the query fails after that, the connection is cut, so that a part is never taken for all of it."
 
-const goesOutDetails = " What also leaves Plotgres by itself, through a public link, a report or an alert to others, cannot be changed with a token, except for its tags: that is 409 with goes_out."
+const goesOutDetails = " What also leaves Plotgres by itself, through a public link, or a report or an alert that is of somebody else or tells others, cannot be changed with a token, except for its tags: that is 409 with goes_out."
 
 func (s *Service) endpoints() []endpoint {
 	route := func(method, path string, least server.Access, scopes []server.Scope, handler http.HandlerFunc) server.Route {
@@ -104,7 +104,7 @@ func (s *Service) endpoints() []endpoint {
 		{Route: route(http.MethodGet, "/questions", server.SignedIn, reading, s.listQuestions),
 			summary: "List questions", details: "They are ordered by their identifiers.", query: paging, answer: questionList{}},
 		{Route: route(http.MethodPost, "/questions", server.Editor, writing, with(s, http.StatusCreated, s.CreateQuestion)), also: []server.Scope{server.ScopeRunSQL},
-			summary: "Create a question, in SQL or with a definition", details: "Needs a personal token with the scope sql:run too, and the access sql, or explore for a definition.", body: newQuestion{}, answer: question{}, status: http.StatusCreated},
+			summary: "Create a question, in SQL or with a definition", details: "Needs a personal token with the scope sql:run too, and the access sql, or explore for a definition. Without folder_id, the answer is folder_required.", body: newQuestion{}, answer: question{}, status: http.StatusCreated},
 		{Route: route(http.MethodGet, "/questions/{id}", server.SignedIn, reading, on(s, http.StatusOK, read(s.Question))),
 			summary: "Read a question", answer: question{}},
 		{Route: route(http.MethodPatch, "/questions/{id}", server.Editor, writing, on(s, http.StatusOK, s.ChangeQuestion)),
@@ -123,7 +123,7 @@ func (s *Service) endpoints() []endpoint {
 		{Route: route(http.MethodGet, "/dashboards", server.SignedIn, reading, s.listDashboards),
 			summary: "List dashboards", details: "They are ordered by their identifiers.", query: paging, answer: dashboardList{}},
 		{Route: route(http.MethodPost, "/dashboards", server.Editor, writing, with(s, http.StatusCreated, s.CreateDashboard)),
-			summary: "Create a dashboard", details: "Needs a personal token.", body: newDashboard{}, answer: dashboard{}, status: http.StatusCreated},
+			summary: "Create a dashboard", details: "Needs a personal token. Without folder_id, the answer is folder_required.", body: newDashboard{}, answer: dashboard{}, status: http.StatusCreated},
 		{Route: route(http.MethodGet, "/dashboards/{id}", server.SignedIn, reading, on(s, http.StatusOK, read(s.Dashboard))),
 			summary: "Read a dashboard", answer: dashboard{}},
 		{Route: route(http.MethodPatch, "/dashboards/{id}", server.Editor, writing, on(s, http.StatusOK, s.ChangeDashboard)),
@@ -136,7 +136,7 @@ func (s *Service) endpoints() []endpoint {
 		{Route: route(http.MethodPost, "/folders", server.Editor, writing, with(s, http.StatusCreated, s.CreateFolder)),
 			summary: "Create a folder", body: newFolder{}, answer: folder{}, status: http.StatusCreated},
 		{Route: route(http.MethodPost, "/library/move", server.Editor, writing, s.move),
-			summary: "Move questions and dashboards into a folder", details: "All of them move, or none.", body: moving{}, status: http.StatusNoContent},
+			summary: "Move questions and dashboards into a folder", details: "All of them move, or none. What others depend on does not move into the personal folder: that is 409 with others_depend.", body: moving{}, status: http.StatusNoContent},
 
 		{Route: inspecting(route(http.MethodGet, "/executions", server.SignedIn, anyScope, s.listExecutions)),
 			summary: "List the queries that this token runs now", details: "A query that still waits for its place is not there.", answer: executionList{}},
@@ -351,7 +351,7 @@ func (s *Service) cancel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.logger.LogAttrs(context.WithoutCancel(r.Context()), slog.LevelInfo, "query cancelled", append(server.RequestAttrs(r.Context()),
-		slog.String("token_id", server.CurrentToken(r.Context()).ID), slog.String("execution_id", id))...)
+		slog.String("execution_id", id))...)
 	w.WriteHeader(http.StatusNoContent)
 }
 

@@ -38,16 +38,11 @@ type (
 
 const whereDoc = "Where it is saved: personal for the personal folder of the person, or the identifier of a folder from list_folders, where others see it too. Take personal unless the person wants to share it."
 
-// placed is the schema for something new. Where it goes has to be said, so that nothing is shared by accident.
+// placed is the schema for something new, with what to recommend to a model.
 func placed(schema object) object {
-	properties := schema["properties"].(object)
-	properties["folder_id"].(object)["description"] = whereDoc
-	required, _ := schema["required"].([]string)
-	schema["required"] = append(slices.Clone(required), "folder_id")
+	schema["properties"].(object)["folder_id"].(object)["description"] = whereDoc
 	return schema
 }
-
-var errNoPlace = server.Invalid("invalid_arguments", "Say where to save it with folder_id: personal, or the identifier of a folder from list_folders.")
 
 func buildingTools() []tool {
 	writing, asking := []server.Scope{server.ScopeWriteLibrary}, []server.Scope{server.ScopeRunSQL}
@@ -71,7 +66,8 @@ func buildingTools() []tool {
 			scopes: []server.Scope{server.ScopeReadLibrary}, parts: []string{"folders"}, input: input([]string{}, object{}), run: (*Service).listFolders},
 		{name: "create_folder", title: "Make a folder", description: "Makes a folder of the team. " + asData,
 			scopes: writing, does: adds, editor: true, input: publicapi.InputSchema(publicapi.NewFolder{}), run: (*Service).createFolder},
-		{name: "move_items", title: "Move questions and dashboards", description: "Moves questions and dashboards into a folder. What was in the personal folder of the person is then shared with others, so only do that if they want it. " + asData,
+		{name: "move_items", title: "Move questions and dashboards", description: "Moves questions and dashboards into a folder. What was in the personal folder of the person is then shared with others, so only do that if they want it. " +
+			"What others depend on cannot be moved into the personal folder. " + asData,
 			scopes: writing, does: changes, editor: true, input: publicapi.InputSchema(publicapi.Moving{}), run: (*Service).moveItems},
 		{name: "schedule_question", title: "Run a question on a schedule", description: "Lets a question run by itself, with the default values of its parameters, and stores the result, so that it is there at once for everybody. " +
 			"It goes on until somebody ends it in Plotgres. " + asData,
@@ -108,14 +104,11 @@ func (s *Service) createQuestion(r *http.Request, arguments json.RawMessage) (a 
 	if err := read(arguments, &in); err != nil {
 		return a, err
 	}
-	if in.FolderID == "" {
-		return a, errNoPlace
-	}
 	q, err := s.programs.CreateQuestion(r, in)
 	if err != nil {
 		return a, err
 	}
-	a.parts = []part{short("id", q.ID), short("version", q.Version), short("name", q.Name), short("url", q.URL), short("folder_id", q.FolderID)}
+	a.parts = []part{short("id", q.ID), short("version", q.Version), short("name", q.Name), page(q.URL), short("folder_id", q.FolderID)}
 	return a, nil
 }
 
@@ -132,7 +125,7 @@ func (s *Service) changeQuestion(r *http.Request, arguments json.RawMessage) (a 
 	if err != nil {
 		return a, err
 	}
-	a.parts = []part{short("id", q.ID), short("version", q.Version), short("name", q.Name), short("url", q.URL), short("folder_id", q.FolderID)}
+	a.parts = []part{short("id", q.ID), short("version", q.Version), short("name", q.Name), page(q.URL), short("folder_id", q.FolderID)}
 	return a, nil
 }
 
@@ -140,9 +133,6 @@ func (s *Service) createDashboard(r *http.Request, arguments json.RawMessage) (a
 	var in publicapi.NewDashboard
 	if err := read(arguments, &in); err != nil {
 		return a, err
-	}
-	if in.FolderID == "" {
-		return a, errNoPlace
 	}
 	d, err := s.programs.CreateDashboard(r, in)
 	if err != nil {
@@ -165,6 +155,29 @@ func (s *Service) changeDashboard(r *http.Request, arguments json.RawMessage) (a
 		return a, err
 	}
 	return writtenDashboard(d), nil
+}
+
+// page is where people open something. Without PLOTGRES_PUBLIC_URL, there is only the end of its address, which a model
+// would give to people as a link that leads nowhere.
+func page(address string) part {
+	if strings.HasPrefix(address, "/") {
+		return short("page", address+" (only the path: put the address at which the person opens Plotgres before it. The server does not know it, because PLOTGRES_PUBLIC_URL is not set)")
+	}
+	return short("url", address)
+}
+
+// isLong is whether a list of values is too long for an answer. It is then left out as a whole: a model that sends back a
+// part of it would delete the rest.
+func isLong(list *publicapi.Choices) bool {
+	return list != nil && (len(list.Values) > maxChoices || len(encode(list.Values)) > maxChoiceBytes)
+}
+
+// noteLongLists says whose lists are left out. It is one note, because there is not much space for them.
+func (a *answer) noteLongLists(names []string) {
+	if len(names) > 0 {
+		a.note("Some lists of values are too long for this answer, so their choices are not here. Leave choices out of a change too, and keep the names: then the whole lists stay. They are those of: %s.",
+			strings.Join(names, ", "))
+	}
 }
 
 // describeDashboard is the answer about a dashboard, whether it was read or changed.
@@ -191,22 +204,20 @@ func describeDashboard(d publicapi.Dashboard) (a answer) {
 		}
 		cards = append(cards, shown)
 	}
-	idle := []string{}
+	idle, hidden := []string{}, []string{}
 	for i, f := range d.Filters {
 		if !used[f.Name] {
 			idle = append(idle, f.Name)
 		}
-		if f.Choices != nil && len(f.Choices.Values) > maxChoices {
-			list := *f.Choices
-			list.Values = list.Values[:maxChoices]
-			d.Filters[i].Choices = &list
-			a.note("Of the values to choose for %s, only the first %d are here. Leave choices out of a change to keep all of them.", f.Name, maxChoices)
+		if isLong(f.Choices) {
+			d.Filters[i].Choices, hidden = nil, append(hidden, f.Name)
 		}
 	}
+	a.noteLongLists(hidden)
 	if len(idle) > 0 {
 		a.note("These filters do nothing for the cards that you can see: %s. To use one, name it in the parameters of a card.", strings.Join(idle, ", "))
 	}
-	a.parts = []part{short("id", d.ID), short("name", d.Name), short("url", d.URL), short("version", d.Version), short("folder_id", d.FolderID), short("tags", d.Tags),
+	a.parts = []part{short("id", d.ID), short("name", d.Name), page(d.URL), short("version", d.Version), short("folder_id", d.FolderID), short("tags", d.Tags),
 		short("refresh_seconds", d.RefreshSeconds), long("description", d.Description), list("cards", cards), list("filters", d.Filters)}
 	return a
 }
@@ -287,6 +298,6 @@ func (s *Service) createAlert(r *http.Request, arguments json.RawMessage) (a ans
 	if err != nil {
 		return a, err
 	}
-	a.parts = []part{short("alert", made)}
+	a.parts = []part{short("alert", made), page(made.URL)}
 	return a, nil
 }

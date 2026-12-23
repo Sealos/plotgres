@@ -61,6 +61,8 @@ type Summary struct {
 	UpdatedAt time.Time       `json:"updated_at"`
 	// UpdatedBy is who changed it last, or nil if nobody knows.
 	UpdatedBy *questions.Named `json:"updated_by"`
+	// UpdatedWithToken is whether a program did it, with an access token.
+	UpdatedWithToken bool `json:"updated_with_token"`
 	// Favourite is whether the user who asks marked it.
 	Favourite bool `json:"favourite"`
 }
@@ -75,7 +77,7 @@ type body struct {
 // who asks. What is in the archive is never there.
 func selectSummaries(ctx context.Context, db access.DB, condition string, args ...any) ([]Summary, error) {
 	rows, _ := db.Query(ctx, `
-		SELECT d.id, d.name, d.description, d.refresh_seconds, d.version, u.id, u.name, `+library.FolderOf("d")+`, o.id, o.name, `+library.TagsOf(library.Dashboard, "d.id")+`, d.created_at, d.updated_at, e.id, e.name, `+library.FavouriteOf(library.Dashboard, "d.id", "$1")+`
+		SELECT d.id, d.name, d.description, d.refresh_seconds, d.version, u.id, u.name, `+library.FolderOf("d")+`, o.id, o.name, `+library.TagsOf(library.Dashboard, "d.id")+`, d.created_at, d.updated_at, e.id, e.name, d.updated_with_token, `+library.FavouriteOf(library.Dashboard, "d.id", "$1")+`
 		FROM plotgres.dashboards d JOIN plotgres.users u ON u.id = d.created_by
 		JOIN plotgres.users o ON o.id = `+library.OwnerOf("d")+`
 		LEFT JOIN plotgres.users e ON e.id = `+library.EditorOf("d")+`
@@ -83,7 +85,7 @@ func selectSummaries(ctx context.Context, db access.DB, condition string, args .
 		ORDER BY lower(d.name), d.id`, args...)
 	found, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (d Summary, err error) {
 		var editorID, editorName *string
-		err = row.Scan(&d.ID, &d.Name, &d.Description, &d.RefreshSeconds, &d.Version, &d.CreatedBy.ID, &d.CreatedBy.Name, &d.FolderID, &d.Owner.ID, &d.Owner.Name, &d.Tags, &d.CreatedAt, &d.UpdatedAt, &editorID, &editorName, &d.Favourite)
+		err = row.Scan(&d.ID, &d.Name, &d.Description, &d.RefreshSeconds, &d.Version, &d.CreatedBy.ID, &d.CreatedBy.Name, &d.FolderID, &d.Owner.ID, &d.Owner.Name, &d.Tags, &d.CreatedAt, &d.UpdatedAt, &editorID, &editorName, &d.UpdatedWithToken, &d.Favourite)
 		d.UpdatedBy = questions.NamedOrNil(editorID, editorName)
 		return d, err
 	})
@@ -209,8 +211,8 @@ func insert(ctx context.Context, tx pgx.Tx, in *input) (id string, err error) {
 		return "", err
 	}
 	err = tx.QueryRow(ctx, `
-		INSERT INTO plotgres.dashboards (name, description, refresh_seconds, folder_id, created_by, owner_id) VALUES ($1, $2, $3, $4, $5, $5) RETURNING id`,
-		in.Name, in.Description, in.RefreshSeconds, folderID, server.CurrentUser(ctx).ID).Scan(&id)
+		INSERT INTO plotgres.dashboards (name, description, refresh_seconds, folder_id, created_by, owner_id, updated_with_token) VALUES ($1, $2, $3, $4, $5, $5, $6) RETURNING id`,
+		in.Name, in.Description, in.RefreshSeconds, folderID, server.CurrentUser(ctx).ID, server.CurrentToken(ctx) != nil).Scan(&id)
 	return id, err
 }
 
@@ -231,8 +233,8 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request) {
 func replace(ctx context.Context, tx pgx.Tx, id string, in *input) error {
 	_, err := tx.Exec(ctx, `
 		UPDATE plotgres.dashboards
-		SET name = $2, description = $3, refresh_seconds = $4, version = version + 1, updated_at = now(), updated_by = $5
-		WHERE id = $1`, id, in.Name, in.Description, in.RefreshSeconds, server.CurrentUser(ctx).PersonID())
+		SET name = $2, description = $3, refresh_seconds = $4, version = version + 1, updated_at = now(), updated_by = $5, updated_with_token = $6
+		WHERE id = $1`, id, in.Name, in.Description, in.RefreshSeconds, server.CurrentUser(ctx).PersonID(), server.CurrentToken(ctx) != nil)
 	return err
 }
 

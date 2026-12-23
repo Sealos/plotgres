@@ -87,7 +87,7 @@ var tokenPolicies = map[string]tokenPolicy{
 	"PUT /api/v1/questions/{id}/schedule":              {[]string{"schedule:write"}, policy{server.Editor, access.SQL, 200, at("/api/v1/questions/{question}/schedule", daily)}},
 	"GET /api/v1/questions/{id}/alerts":                {[]string{"schedule:write"}, policy{server.Editor, access.View, 200, at("/api/v1/questions/{question}/alerts", nil)}},
 	"POST /api/v1/questions/{id}/alerts":               {[]string{"schedule:write"}, policy{server.Editor, access.View, 201, at("/api/v1/questions/{question}/alerts", quietAlert)}},
-	"POST /api/v1/dashboards":                          {[]string{"library:write"}, policy{server.Editor, "", 201, at("/api/v1/dashboards", object{"name": "New"})}},
+	"POST /api/v1/dashboards":                          {[]string{"library:write"}, policy{server.Editor, "", 201, at("/api/v1/dashboards", object{"name": "New", "folder_id": library.Personal})}},
 	"GET /api/v1/folders":                              {[]string{"library:read"}, policy{server.SignedIn, "", 200, at("/api/v1/folders", nil)}},
 	"POST /api/v1/folders":                             {[]string{"library:write"}, policy{server.Editor, "", 422, at("/api/v1/folders", object{"name": ""})}},
 	"POST /api/v1/library/move":                        {[]string{"library:write"}, policy{server.Editor, access.SQL, 204, withQuestion("/api/v1/library/move", object{"folder_id": library.Top})}},
@@ -357,7 +357,7 @@ func TestWritingNeedsTheScopeForSQL(t *testing.T) {
 	connection := a.connection()
 	question := a.question(connection, "SELECT 1")
 	owner := a.sql(connection, "Owner")
-	draft := object{"connection_id": connection, "name": "New", "sql": "SELECT {{n}}::int AS n", "parameters": []object{{"name": "n", "label": "", "type": "integer", "default_value": "4", "required": false}}, "tags": []string{"Sales"}}
+	draft := object{"connection_id": connection, "name": "New", "folder_id": library.Top, "sql": "SELECT {{n}}::int AS n", "parameters": []object{{"name": "n", "label": "", "type": "integer", "default_value": "4", "required": false}}, "tags": []string{"Sales"}}
 
 	writer := owner.issue("Writer", "library:read", "library:write", "schema:read")
 	writer.send("POST", "/api/v1/questions", draft).wantError(http.StatusForbidden, "insufficient_scope")

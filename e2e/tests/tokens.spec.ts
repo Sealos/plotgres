@@ -158,6 +158,7 @@ test.describe("an assistant that builds", () => {
     await screenshot(page, "new-token-scopes");
     await dialog.getByRole("button", { name: "Create token" }).click();
     const secret = await secretIn(page, name);
+    await expect(dialog.getByLabel("Command that asks for the token")).toHaveValue(new RegExp(`^read -rs TOKEN && claude mcp add .+ ${url}/api/mcp .+Bearer \\$TOKEN"$`));
     await expect(dialog.getByLabel("Command for Claude Code")).toHaveValue(`claude mcp add --transport http plotgres ${url}/api/mcp --header "Authorization: Bearer ${secret}"`);
     await screenshot(page, "token-with-command");
     await dialog.getByRole("button", { name: "Done" }).click();
@@ -212,6 +213,9 @@ test.describe("an assistant that builds", () => {
     await page.reload();
     await expect(page.getByText("Changed by the assistant.")).toBeVisible();
     await expect(page.getByRole("heading", { name: "Once more" })).toBeVisible();
+    // Whoever looks finds that it was no person.
+    const details = await (await page.request.get(`/api/dashboards/${board.id}`)).json() as Record<string, unknown>;
+    expect(details).toMatchObject({ updated_with_token: true });
 
     // It is private to the person until they share it.
     const editor = await browser.newContext({ baseURL: url, storageState: await sessionOf("editor") });

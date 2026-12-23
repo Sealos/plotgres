@@ -53,7 +53,7 @@ export function TokenSection() {
         </Dialog>
       </PageSection>
       {data.mcp && (
-        <PageSection id="mcp" title="Connect an AI application" description="An application such as Claude can find questions, run them and build dashboards for you, with one of your tokens.">
+        <PageSection id="mcp" title="Connect an AI application" description={`An application such as Claude can find questions${user.role === "viewer" ? " and run them" : ", run them and build dashboards"} for you, with one of your tokens.`}>
           <McpConnection />
         </PageSection>
       )}
