@@ -66,13 +66,15 @@ func (m Methods) readGroups() bool {
 	return slices.ContainsFunc(m.Providers, func(p Provider) bool { return p.Groups.Source != "" })
 }
 
-// groupsMatter reports whether anyone can have something from groups. Another instance can read
-// them although this one does not.
+// groupsMatter reports whether anyone can have something from groups, or something that is left of
+// them. Another instance can read them although this one does not.
 func (s *Service) groupsMatter(ctx context.Context, tx pgx.Tx) (used bool, err error) {
 	if s.methods.readGroups() {
 		return true, nil
 	}
-	if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT FROM plotgres.group_mappings)").Scan(&used); err != nil {
+	err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM plotgres.group_mappings) OR EXISTS (SELECT FROM plotgres.users WHERE role_held IS NOT NULL)
+		OR EXISTS (SELECT FROM plotgres.user_identities WHERE groups_problem IS NOT NULL)`).Scan(&used)
+	if err != nil {
 		return false, fmt.Errorf("find out whether groups are used: %w", err)
 	}
 	return used, nil
@@ -152,11 +154,6 @@ func (s *Service) applyGroups(ctx context.Context, tx pgx.Tx, user *accountBody,
 	if person.Groups != nil {
 		if err := s.readGroupsOf(ctx, tx, user, person, record); err != nil {
 			return false, err
-		}
-	} else if person.Issuer != "" {
-		// Nobody tried to read them, so that they could not be read is no news any more.
-		if _, err := tx.Exec(ctx, "UPDATE plotgres.user_identities SET groups_problem = NULL WHERE issuer = $1 AND subject = $2 AND groups_problem IS NOT NULL", person.Issuer, person.Subject); err != nil {
-			return false, fmt.Errorf("forget why groups were not known: %w", err)
 		}
 	}
 	if when == signsIn {
@@ -297,6 +294,12 @@ func (s *Service) endOtherGroups(ctx context.Context, tx pgx.Tx, user *accountBo
 	if err != nil {
 		return fmt.Errorf("find groups that the sign-in does not confirm: %w", err)
 	}
+	// What could not be read there is gone too, so nobody has to know why.
+	_, err = tx.Exec(ctx, "UPDATE plotgres.user_identities SET groups_problem = NULL WHERE user_id = $1 AND groups_problem IS NOT NULL AND NOT ($2 AND issuer = $3 AND subject = $4)",
+		user.ID, person.Groups != nil, person.Issuer, person.Subject)
+	if err != nil {
+		return fmt.Errorf("forget why groups were not known: %w", err)
+	}
 	for _, identity := range others {
 		if err := s.endUnconfirmed(ctx, tx, user.ID, user.Name, identity, nil, record); err != nil {
 			return err
@@ -346,14 +349,22 @@ func limitSessions(ctx context.Context, tx pgx.Tx, userID *string) error {
 // something can end by it: what comes from groups, which a password does not confirm, or a role
 // that was only kept for lack of another administrator.
 func (s *Service) prepareGroups(ctx context.Context, tx pgx.Tx, userID string) (ends bool, err error) {
-	err = tx.QueryRow(ctx, "SELECT "+hasGroups+" OR coalesce(u.role_held = '"+heldAsLast+"', false) FROM plotgres.users u WHERE u.id = $1", userID).Scan(&ends)
+	if used, err := s.groupsMatter(ctx, tx); err != nil || !used {
+		return false, err
+	}
+	// First, so that it waits for a sign-in through a provider that is about to store groups.
+	if _, err := lockAdministrators(ctx, tx); err != nil {
+		return false, err
+	}
+	err = tx.QueryRow(ctx, "SELECT "+hasGroups+` OR coalesce(u.role_held = '`+heldAsLast+`', false)
+		OR EXISTS (SELECT FROM plotgres.user_identities i WHERE i.user_id = u.id AND i.groups_problem IS NOT NULL) FROM plotgres.users u WHERE u.id = $1`, userID).Scan(&ends)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
-	if err == nil && ends {
-		_, err = lockAdministrators(ctx, tx)
+	if err != nil {
+		return false, fmt.Errorf("find what comes from groups: %w", err)
 	}
-	return ends, err
+	return ends, nil
 }
 
 // ApplyGroupSettings makes the database fit the settings of the server at its start: the roles that
@@ -361,12 +372,8 @@ func (s *Service) prepareGroups(ctx context.Context, tx pgx.Tx, userID string) (
 // read any more. The metadata database must have its schema.
 func (s *Service) ApplyGroupSettings(ctx context.Context) error {
 	err := store.InTx(ctx, s.db, func(tx pgx.Tx) error {
-		if !s.methods.readGroups() {
-			var used bool
-			err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT FROM plotgres.group_mappings) OR EXISTS (SELECT FROM plotgres.user_identities WHERE groups_problem IS NOT NULL)").Scan(&used)
-			if err != nil || !used {
-				return err
-			}
+		if used, err := s.groupsMatter(ctx, tx); err != nil || !used {
+			return err
 		}
 		if err := lockIdentities(ctx, tx); err != nil {
 			return err

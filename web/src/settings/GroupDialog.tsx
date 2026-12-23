@@ -27,7 +27,7 @@ export function GroupDialog({ open, connections, ...props }: GroupDialogProps) {
   return (
     <Dialog open={open} title={props.mapping === undefined ? "Add a group" : `What “${props.mapping.group}” gives`} onClose={props.onClose}>
       {/* Saving replaces the whole access, so nobody can do it before all of it is there. */}
-      <ResourceView resource={connections} loading="Loading the connections" failed="The connections could not be loaded, so the group cannot be changed now">
+      <ResourceView resource={connections.error === undefined ? connections : { ...connections, data: undefined }} loading="Loading the connections" failed="The connections could not be loaded, so the group cannot be changed now">
         {({ connections: items }) => <GroupForm {...props} connections={withMapped(items, props.mapping)} />}
       </ResourceView>
     </Dialog>

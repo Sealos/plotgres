@@ -3,12 +3,16 @@
 package auth
 
 import (
+	"context"
 	"net/http"
 	"testing"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/server"
+	"github.com/Sealos/plotgres/internal/store"
 )
 
 // identity returns the address of the identity of a user at a provider.
@@ -330,6 +334,7 @@ func TestProblemsEndWhenGroupsAreNotReadAnyMore(t *testing.T) {
 				p.Groups = nil
 				a.signsIn(p)
 			},
+			"a password": func() { a.signedIn("ada@example.com", passwordOf("ada@example.com")) },
 		} {
 			a.methods.Providers[0].Groups = source
 			a.signsIn(unknown(in("ada@example.com")))
@@ -343,5 +348,67 @@ func TestProblemsEndWhenGroupsAreNotReadAnyMore(t *testing.T) {
 				t.Errorf("%s: it still says that the groups could not be read", how)
 			}
 		}
+	}
+}
+
+// A sign-in through a provider that is almost done must not leave its groups to one with a password
+// that ends after it.
+func TestAPasswordWaitsForGroupsThatAreBeingStored(t *testing.T) {
+	t.Parallel()
+	a, admin := groupApp(t)
+	admin.mapGroup("oidc", "writers", "editor", nil)
+	id := admin.create("ada@example.com", server.RoleViewer)
+	a.connect(id, issuer)
+	person := in("ada@example.com", "writers")
+	person.Subject = id
+	done := make(chan response, 1)
+	err := store.InTx(t.Context(), a.db, func(tx pgx.Tx) error {
+		ctx := t.Context()
+		user, err := a.findPerson(ctx, tx, person, "Example Inc.", true)
+		if err != nil {
+			return err
+		}
+		if _, err := a.applyGroups(ctx, tx, &user, person, signsIn); err != nil {
+			return err
+		}
+		go func() { done <- a.client().signIn("ada@example.com", passwordOf("ada@example.com")) }()
+		eventually(t, "the password waits", func() bool {
+			var waiting bool
+			err := a.db.QueryRow(context.WithoutCancel(ctx), "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock')").Scan(&waiting)
+			return err == nil && waiting
+		})
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	(<-done).want(http.StatusOK)
+	a.wantRole("the password came last", id, "viewer")
+}
+
+// The kept role ends at the next sign-in also if nothing else about groups is left.
+func TestAKeptRoleEndsWithoutAnyGroups(t *testing.T) {
+	t.Parallel()
+	for how, end := range map[string]func(a *app){
+		"a start": func(a *app) { a.start() },
+		"a sign-in": func(a *app) {
+			p := in("ada@example.com")
+			p.Groups = nil
+			a.signsIn(p)
+		},
+	} {
+		a, admin := groupApp(t)
+		group := admin.mapGroup("oidc", "bosses", "administrator", nil)
+		id := admin.create("ada@example.com", server.RoleViewer)
+		a.signsIn(in("ada@example.com", "bosses"))
+		a.exec("UPDATE plotgres.users SET active = false WHERE email = $1", adminEmail)
+		a.signsIn(in("ada@example.com"))
+		a.exec("UPDATE plotgres.users SET active = true WHERE email = $1", adminEmail)
+		admin = a.signedIn(adminEmail, adminPassword)
+		admin.send("DELETE", group, nil).want(http.StatusNoContent)
+		a.wantRole("kept", id, "administrator, held by last_administrator")
+		a.methods.Providers = providers()
+		end(a)
+		a.wantRole(how, id, "viewer")
 	}
 }
