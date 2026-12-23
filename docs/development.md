@@ -348,7 +348,7 @@ To run several environments at the same time, give each its own `DOCKER_PREFIX` 
 
 ### Results
 
-`e2e/test-results/<DOCKER_PREFIX>` has the results of the last run. For each failed test, `failures` has a trace, a screenshot and the server log from that time. `report` is the same as a web page. In CI, the artifact `e2e` has them if a test failed, even if it passed when repeated. A test that passes only when repeated is reported as flaky: find the cause.
+`e2e/test-results/<DOCKER_PREFIX>` has the results of the last run. For each failed test, `failures` has a trace, a screenshot and the server log from that time. `report` is the same as a web page. In CI, the artifacts `e2e-1` and `e2e-2` have them if a test failed, even if it passed when repeated. A test that passes only when repeated is reported as flaky: find the cause.
 
 ### Add a test
 
@@ -457,7 +457,7 @@ If a scan cannot run, a pull request only gets a warning, unless it changes the 
 
 A new commit in a pull request stops the runs for the commit before it. If a pull request changes only `docs`, `website` or Markdown files at the top, the jobs for images, end-to-end tests, integration tests and the chart end after a few seconds. They still report success, because pull requests wait for them. `scripts/changes.sh` decides this. The demo is built and tested in the workflow of the website, only if something changed that it is made of or tested with. A push to `master` that changes only documents publishes the demo that was tested before, from the cache. All other jobs always run for pushes to `master`.
 
-The integration tests run in eight jobs: `program` has those of `cmd/plotgres`, and `packages` all others, each with PostgreSQL 14 and 18. The same two exist with `another schema`, a name that needs quotes, for the packages that depend on it. A new package is part of `packages` by itself. Pull requests wait for `integration (PostgreSQL 14)` and `integration (PostgreSQL 18)`, which run no tests: both fail unless every part succeeded. Do not rename them. A new kind of run belongs in the matrix of `integration-part`, where it counts too. For a new `part`, say in the last step which packages it has.
+The integration tests run in ten jobs: `program` has those of `cmd/plotgres`, and `packages` all others, each with PostgreSQL 14 and 18. Those with PostgreSQL 18 also look for data races (`-race`), which is slow, so three machines share the ones of the program: `scripts/test-shard.sh` gives each every third test. The same two exist with `another schema`, a name that needs quotes, for the packages that depend on it. A new package is part of `packages` by itself. Pull requests wait for `integration (PostgreSQL 14)` and `integration (PostgreSQL 18)`, which run no tests: both fail unless every part succeeded. Do not rename them. A new kind of run belongs in the matrix of `integration-part`, where it counts too. For a new `part`, say in the last step which packages it has.
 
 - Their PostgreSQL does not wait for the disk (`fsync=off` and similar), does not compile queries (`jit=off`) and accepts 300 connections. This is only for tests: a crash destroys the data. `make db-up` has the connections, but keeps its data safe, so the tests are slower there. If that is a problem, start a PostgreSQL with the settings in `ci.yml` and set `PLOTGRES_TEST_DATABASE_URL`.
 - 8 tests run at once in each package, because most tests wait.
