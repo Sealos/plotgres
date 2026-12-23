@@ -37,13 +37,16 @@ const (
 )
 
 // checkRecipient says whether a link can be sent to this address.
-func (s *Service) checkRecipient(address string) error {
+func (s *Service) checkRecipient(ctx context.Context, address string) error {
+	accepted, err := s.outbox.Accepts(ctx, delivery.Destination{Channel: delivery.Email, Recipient: address})
 	switch {
+	case err != nil:
+		return err
 	case !s.outbox.Has(delivery.Email) && s.methods.PasswordsOff:
 		return email.ErrNotConfigured
 	case !s.outbox.Has(delivery.Email):
 		return errNoEmail
-	case !s.outbox.Accepts(delivery.Email, address):
+	case !accepted:
 		return errRecipientNotAllowed
 	}
 	return nil
@@ -52,7 +55,9 @@ func (s *Service) checkRecipient(address string) error {
 // addMessage asks for a message from an administrator. A link in it is made when the message
 // is sent, so that nothing stored can open the account.
 func (s *Service) addMessage(ctx context.Context, tx pgx.Tx, kind delivery.Kind, userID, name, address string) error {
-	err := s.outbox.Add(ctx, tx, delivery.Request{Channel: delivery.Email, Kind: kind, UserID: userID, Recipient: address, Within: passwordLinkLifetime})
+	err := s.outbox.Add(ctx, tx, delivery.Request{
+		To: delivery.Destination{Channel: delivery.Email, Recipient: address}, Kind: kind, UserID: userID, Within: passwordLinkLifetime,
+	})
 	if err != nil {
 		return err
 	}
@@ -85,7 +90,7 @@ func (s *Service) inviteAgain(w http.ResponseWriter, r *http.Request) {
 			case !user.ConnectByEmail:
 				return errEmailUsed
 			}
-			if err := errors.Join(s.checkRecipient(user.Email), s.checkConnects(user.Email)); err != nil {
+			if err := errors.Join(s.checkRecipient(ctx, user.Email), s.checkConnects(user.Email)); err != nil {
 				return err
 			}
 			// One that still waits would say the same.
@@ -104,7 +109,8 @@ func (s *Service) inviteAgain(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Service) composeInvitation(ctx context.Context, tx pgx.Tx, userID, recipient string) (delivery.Message, error) {
+func (s *Service) composeInvitation(ctx context.Context, tx pgx.Tx, r delivery.Request) (delivery.Message, error) {
+	userID, recipient := r.UserID, r.To.Recipient
 	if s.methods.PasswordsOff {
 		return s.composeInvitationToProvider(ctx, tx, userID, recipient)
 	}
@@ -141,7 +147,8 @@ func (s *Service) composeInvitationToProvider(ctx context.Context, tx pgx.Tx, us
 	}, nil
 }
 
-func (s *Service) composePasswordReset(ctx context.Context, tx pgx.Tx, userID, recipient string) (delivery.Message, error) {
+func (s *Service) composePasswordReset(ctx context.Context, tx pgx.Tx, r delivery.Request) (delivery.Message, error) {
+	userID, recipient := r.UserID, r.To.Recipient
 	name, link, err := s.linkFor(ctx, tx, linksFromAdministrators, userID, recipient, passwordLinkLifetime)
 	return delivery.Message{
 		Title:      "Choose a new password for Plotgres",
@@ -151,7 +158,8 @@ func (s *Service) composePasswordReset(ctx context.Context, tx pgx.Tx, userID, r
 	}, err
 }
 
-func (s *Service) composePasswordForgotten(ctx context.Context, tx pgx.Tx, userID, recipient string) (delivery.Message, error) {
+func (s *Service) composePasswordForgotten(ctx context.Context, tx pgx.Tx, r delivery.Request) (delivery.Message, error) {
+	userID, recipient := r.UserID, r.To.Recipient
 	name, link, err := s.linkFor(ctx, tx, linksOnRequest, userID, recipient, resetLinkLifetime)
 	return delivery.Message{
 		Title:      "Choose a new password for Plotgres",
@@ -265,8 +273,9 @@ func (s *Service) SendResetLinks(ctx context.Context) {
 }
 
 func (s *Service) sendResetLink(ctx context.Context, request forgottenPassword) {
-	if !s.outbox.Accepts(delivery.Email, request.email) {
-		return
+	to := delivery.Destination{Channel: delivery.Email, Recipient: request.email}
+	if accepted, err := s.outbox.Accepts(ctx, to); err != nil || !accepted {
+		return // Email has no error here.
 	}
 	// The values are those of the request, and the end is that of the server.
 	working, cancel := context.WithTimeout(request.ctx, forgottenTime)
@@ -314,7 +323,7 @@ func (s *Service) sendResetLink(ctx context.Context, request forgottenPassword) 
 		default:
 			added = true
 			err = s.outbox.Add(working, tx, delivery.Request{
-				Channel: delivery.Email, Kind: delivery.PasswordForgotten, UserID: userID, Recipient: request.email, Within: resetLinkLifetime,
+				To: to, Kind: delivery.PasswordForgotten, UserID: userID, Within: resetLinkLifetime,
 			})
 			if err != nil {
 				return err

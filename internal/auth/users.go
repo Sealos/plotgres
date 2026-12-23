@@ -260,7 +260,7 @@ func (s *Service) createUser(w http.ResponseWriter, r *http.Request) {
 			if passwordHash != nil {
 				return server.Invalid("invalid_send_email", "Send either a password or send_email, because an email is for someone who has none.")
 			}
-			if err := s.checkRecipient(account.email); err != nil {
+			if err := s.checkRecipient(ctx, account.email); err != nil {
 				return err
 			}
 		}

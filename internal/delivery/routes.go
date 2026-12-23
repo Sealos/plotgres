@@ -43,7 +43,7 @@ type userBody struct {
 }
 
 // list answers with one page, newest first. The parameter before is the next_before of
-// the previous page.
+// the previous page. user_id asks for those about the account of one user.
 func (o *Outbox) list(w http.ResponseWriter, r *http.Request) {
 	deliveries, err := o.find(r)
 	if err != nil {
@@ -70,7 +70,7 @@ func (o *Outbox) find(r *http.Request) ([]deliveryBody, error) {
 		if err != nil {
 			return nil, err
 		}
-		where, args = "d.user_id = $1", append(args, id)
+		where, args = "d.user_id = $1 AND d.kind IN "+ofAccounts, append(args, id)
 	}
 	if value, last, found := server.ParseCursor(r); found {
 		at, timeErr := time.Parse(time.RFC3339Nano, value)

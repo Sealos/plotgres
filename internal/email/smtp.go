@@ -51,14 +51,18 @@ func NewSender(c config.SMTP, publicOrigin string) *Sender {
 func (s *Sender) Name() string { return delivery.Email }
 
 // Accepts implements delivery.Channel.
-func (s *Sender) Accepts(recipient string) bool {
+func (s *Sender) Accepts(_ context.Context, recipient string) (bool, error) {
+	return s.accepts(recipient), nil
+}
+
+func (s *Sender) accepts(recipient string) bool {
 	_, domain, _ := strings.Cut(recipient, "@")
 	return len(s.config.AllowedDomains) == 0 || slices.Contains(s.config.AllowedDomains, strings.ToLower(domain))
 }
 
 // Send implements delivery.Channel. Every error is a delivery.Error.
 func (s *Sender) Send(ctx context.Context, recipient string, message delivery.Message) error {
-	if !s.Accepts(recipient) {
+	if !s.accepts(recipient) {
 		return &delivery.Error{Reason: "PLOTGRES_SMTP_ALLOWED_DOMAINS does not list the domain of this address.", Permanent: true}
 	}
 	client, err := s.connect(ctx)

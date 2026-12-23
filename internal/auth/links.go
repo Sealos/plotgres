@@ -109,7 +109,7 @@ func (s *Service) resetPassword(w http.ResponseWriter, r *http.Request) {
 				return errPasswordChanged
 			}
 			if input.SendEmail {
-				if err := s.checkRecipient(email); err != nil {
+				if err := s.checkRecipient(ctx, email); err != nil {
 					return err
 				}
 			}

@@ -28,8 +28,8 @@ type channel struct {
 	send func(ctx context.Context) error
 }
 
-func (c *channel) Name() string          { return Email }
-func (c *channel) Accepts(_ string) bool { return true }
+func (c *channel) Name() string                                  { return Email }
+func (c *channel) Accepts(context.Context, string) (bool, error) { return true, nil }
 func (c *channel) Send(ctx context.Context, _ string, m Message) error {
 	if c.send != nil {
 		if err := c.send(ctx); err != nil {
@@ -81,8 +81,8 @@ func newBox(t *testing.T) *box {
 func (b *box) another() *Outbox {
 	o := New(b.pool, b.logger, b.channel)
 	o.pause = 0
-	o.Compose(Invitation, func(ctx context.Context, tx pgx.Tx, userID, _ string) (Message, error) {
-		_, err := tx.Exec(ctx, "SELECT FROM plotgres.users WHERE id = $1 FOR UPDATE", userID)
+	o.Compose(Invitation, func(ctx context.Context, tx pgx.Tx, r Request) (Message, error) {
+		_, err := tx.Exec(ctx, "SELECT FROM plotgres.users WHERE id = $1 FOR UPDATE", r.UserID)
 		return Message{Title: "Hello"}, err
 	})
 	return o
@@ -91,7 +91,7 @@ func (b *box) another() *Outbox {
 func (b *box) add(within time.Duration) {
 	b.t.Helper()
 	err := store.InTx(b.t.Context(), b.pool, func(tx pgx.Tx) error {
-		return b.Add(b.t.Context(), tx, Request{Channel: Email, Kind: Invitation, UserID: b.user, Recipient: recipient, Within: within})
+		return b.Add(b.t.Context(), tx, Request{To: Destination{Email, recipient}, Kind: Invitation, UserID: b.user, Within: within})
 	})
 	if err != nil {
 		b.t.Fatal(err)
@@ -277,11 +277,33 @@ func TestACancelledMessageIsNotSent(t *testing.T) {
 	}
 	b.want("cancelled 0")
 
+	// One about something else than the account stays, and its composer knows what it is about.
+	b.exec("DELETE FROM plotgres.deliveries")
+	const subject = "7d5f0c53-1f3a-4d6c-9f0e-0a4a2f1f7a11"
+	var composed Request
+	b.Compose(Failed, func(_ context.Context, _ pgx.Tx, r Request) (Message, error) {
+		composed = r
+		return Message{}, ErrObsolete
+	})
+	err := store.InTx(t.Context(), b.pool, func(tx pgx.Tx) error {
+		r := Request{To: Destination{Email, recipient}, Kind: Failed, UserID: b.user, SubjectID: subject, Within: time.Hour}
+		return errors.Join(b.Add(t.Context(), tx, r), cancel(tx))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.want("waiting 0 0")
+	b.attempt()
+	b.want("cancelled 1")
+	if composed.SubjectID != subject || composed.UserID != b.user || composed.To != (Destination{Email, recipient}) || composed.Kind != Failed {
+		t.Errorf("composed %+v", composed)
+	}
+
 	// It is cancelled while its text is about to be written.
 	b.exec("DELETE FROM plotgres.deliveries")
 	b.add(time.Hour)
 	done := make(chan error, 1)
-	err := store.InTx(t.Context(), b.pool, func(tx pgx.Tx) error {
+	err = store.InTx(t.Context(), b.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(t.Context(), "SELECT FROM plotgres.users FOR UPDATE"); err != nil {
 			return err
 		}
