@@ -73,9 +73,13 @@ test.describe("as an editor", () => {
     await expect(page.getByRole("button", { name: "Preview" })).toBeFocused();
 
     await search.fill("");
+    // The list follows a moment later, and a letter finds only what is in it.
+    const events = tree.getByRole("treeitem", { name: /^events/ });
+    await expect(events).toBeVisible();
     // Only with the keyboard.
     await tree.focus();
     await page.keyboard.press("e");
+    await expect(events).toHaveAttribute("aria-selected", "true");
     await page.keyboard.press("Tab");
     await expect(page.getByRole("button", { name: "Preview" })).toBeFocused();
     await page.keyboard.press("Enter");
