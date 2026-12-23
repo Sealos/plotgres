@@ -1,6 +1,6 @@
 # Security
 
-This page is for people who run Plotgres. It says what you have to do yourself, and what Plotgres does. The project reviewed its own code for security before version 0.2.0 and fixed what it found, but nobody outside has audited it. [Issue #22](https://github.com/Sealos/plotgres/issues/22) has what is still open.
+This page is for people who run Plotgres. It says what you have to do yourself, and what Plotgres does.
 
 ## What Plotgres protects, and what it does not
 
