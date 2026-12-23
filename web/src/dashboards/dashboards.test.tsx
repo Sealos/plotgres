@@ -172,7 +172,7 @@ describe("saving a dashboard", () => {
       version: 2,
       cards: [
         { ...place, id: "a", title: "" },
-        { ...place, y: 4, id: "t", title: "", body: "Only <b>paid</b> orders" },
+        { ...place, y: 4, id: "t", title: "", body: "Only <b>paid</b> orders", format: "plain" },
         { ...place, x: 6, id: "h" },
       ],
     });
@@ -193,7 +193,7 @@ describe("saving a dashboard", () => {
     const newest = { cards: [text] } as unknown as Dashboard;
     expect(toDashboardInput(details, rebase(cards, newest), 3).cards).toEqual([
       { ...place, kind: "question", question_id: "q1", title: "" },
-      { ...place, y: 4, id: "t", title: "", body: "Only <b>paid</b> orders" },
+      { ...place, y: 4, id: "t", title: "", body: "Only <b>paid</b> orders", format: "plain" },
     ]);
   });
 });
