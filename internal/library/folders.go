@@ -322,7 +322,7 @@ func (s *Service) archiveContents(ctx context.Context, tx pgx.Tx, folders tree, 
 		return err
 	}
 	chosen := selection{}
-	var found reference
+	var found Reference
 	var questionKind, connectionID string
 	rows, _ := tx.Query(ctx, `
 		SELECT 'dashboard', id::text, '', '' FROM plotgres.dashboards WHERE folder_id = ANY ($1) AND archived_at IS NULL

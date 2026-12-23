@@ -44,7 +44,7 @@ func (r answer) failure() string {
 // Nobody but the owner and administrators can tell a private item from one that does not exist.
 func TestPrivateItemsAreHidden(t *testing.T) {
 	t.Parallel()
-	a := newAPI(t, withMail((&testsmtp.Server{}).Start(t)), publicLinksOn)
+	a := newAPI(t, withMail((&testsmtp.Server{}).Start(t)), publicLinksOn, tokensOn)
 	connection := a.connection()
 	owner, colleague := a.sql(connection, "Owner"), a.sql(connection, "Colleague")
 	question := owner.questionIn(library.Personal, connection)
@@ -107,6 +107,33 @@ func TestPrivateItemsAreHidden(t *testing.T) {
 		}
 		if hidden, missing := send(test.id), send(missingID); hidden != missing || !strings.HasPrefix(hidden, "404") {
 			t.Errorf("%s %s: hidden %q, missing %q", test.method, test.path, hidden, missing)
+		}
+	}
+	// The addresses for tokens, with that of a colleague, of an administrator and of nobody.
+	for _, token := range []*person{colleague.issue("Program", allScopes...), a.admin.issue("Program", allScopes...), a.service("Service", "editor", allScopes, connection, "sql")} {
+		for _, test := range []struct {
+			method, path, id string
+			body             any
+		}{
+			{"GET", "/api/v1/questions/ID", question, nil},
+			{"PATCH", "/api/v1/questions/ID", question, object{"version": 1, "name": "New"}},
+			{"POST", "/api/v1/questions/ID/run", question, object{}},
+			{"POST", "/api/v1/questions/ID/run", question, object{"stored": true}},
+			{"GET", "/api/v1/dashboards/ID", dashboard, nil},
+			{"PATCH", "/api/v1/dashboards/ID", dashboard, object{"version": 1, "name": "New"}},
+			{"POST", "/api/v1/dashboards/ID/cards/" + card + "/run", dashboard, object{}},
+		} {
+			send := func(id string) string {
+				return token.send(test.method, strings.Replace(test.path, "ID", id, 1), test.body).failure()
+			}
+			if hidden, missing := send(test.id), send(missingID); hidden != missing || !strings.HasPrefix(hidden, "404") {
+				t.Errorf("%s %s: hidden %q, missing %q", test.method, test.path, hidden, missing)
+			}
+		}
+		for tool, id := range map[string]string{"get_question": question, "run_question": question, "get_dashboard": dashboard} {
+			if hidden, missing := token.tool(tool, object{"id": id}), token.tool(tool, object{"id": missingID}); hidden != missing || !hidden.failed {
+				t.Errorf("%s: hidden %v, missing %v", tool, hidden, missing)
+			}
 		}
 	}
 	for _, who := range []*person{colleague, a.admin} {

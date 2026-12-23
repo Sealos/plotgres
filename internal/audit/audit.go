@@ -84,6 +84,10 @@ const (
 	// PublicDashboardChanged is for a dashboard that has a public link.
 	PublicDashboardChanged Action = "public_dashboard_changed"
 
+	APISettingsChanged Action = "api_settings_changed" // whether there are tokens and the MCP server, and for how long
+	TokenCreated       Action = "token_created"
+	TokenRevoked       Action = "token_revoked"
+
 	ResultExported Action = "result_exported"
 
 	QuestionDeleted  Action = "question_deleted"
@@ -116,6 +120,7 @@ var kinds = map[string][]Action{
 	"connection": {ConnectionCreated, ConnectionChanged, ConnectionDeleted},
 	"slack":      {SlackConnected, SlackChanged, SlackDisconnected},
 	"sharing":    {PublicLinksChanged, ShareLinkCreated, ShareLinkRevoked, PublicDashboardChanged},
+	"api":        {APISettingsChanged, TokenCreated, TokenRevoked},
 	"export":     {ResultExported},
 	"deletion":   {ConnectionDeleted, QuestionArchived, DashboardArchived, QuestionDeleted, DashboardDeleted, ScheduleDeleted, AlertDeleted, ReportDeleted, FolderDeleted},
 	"library":    {QuestionArchived, QuestionRestored, DashboardArchived, DashboardRestored, LibraryShared, LibraryMadePrivate, LibraryTransferred, FolderDeleted, TagRenamed},
@@ -157,6 +162,9 @@ func Alert(id, name string) *Target { return &Target{"alert", Named{id, name}} }
 // Report is a target. It has the identifier of its schedule.
 func Report(id, name string) *Target { return &Target{"report", Named{id, name}} }
 
+// Token is a target.
+func Token(id, name string) *Target { return &Target{"token", Named{id, name}} }
+
 // Change is a field that has a new value. The values are nil unless they decide what
 // someone may do, or where data goes. Never give those of a secret, or of what could contain one.
 type Change struct {
@@ -180,13 +188,17 @@ type Event struct {
 	Changes    []Change
 }
 
-// CurrentUser is the actor of an event on a route that needs a session.
+// CurrentUser is the actor of an event on a route that is not public. It is nil for a service token,
+// which is no person. Record adds the token.
 func CurrentUser(ctx context.Context) *Named {
 	user := server.CurrentUser(ctx)
+	if user.IsService() {
+		return nil
+	}
 	return &Named{user.ID, user.Name}
 }
 
-// Record stores an event. ctx is the one of the request.
+// Record stores an event. ctx is the one of the request, which also has the token if it came with one.
 func Record(ctx context.Context, tx pgx.Tx, e Event) error {
 	target := e.Target
 	if target == nil {
@@ -199,17 +211,22 @@ func Record(ctx context.Context, tx pgx.Tx, e Event) error {
 	actorID, actorName := e.Actor.columns()
 	targetID, targetName := target.columns()
 	connectionID, connectionName := e.Connection.columns()
+	var token *Named
+	if used := server.CurrentToken(ctx); used != nil {
+		token = &Named{used.ID, used.Name}
+	}
+	tokenID, tokenName := token.columns()
 	_, err := tx.Exec(ctx, `
 		WITH event AS (
 			INSERT INTO plotgres.audit_events (action, actor_id, actor_name, target_kind, target_id, target_name,
-				connection_id, connection_name, ip_address)
-			VALUES ($1, $2, $3, nullif($4, ''), $5, $6, $7, $8, $9)
+				connection_id, connection_name, ip_address, token_id, token_name)
+			VALUES ($1, $2, $3, nullif($4, ''), $5, $6, $7, $8, $9, $13, $14)
 			RETURNING id)
 		INSERT INTO plotgres.audit_event_changes (event_id, position, field, old_value, new_value)
 		SELECT event.id, c.position, c.field, c.old_value, c.new_value
 		FROM event, unnest($10::text[], $11::text[], $12::text[]) WITH ORDINALITY AS c (field, old_value, new_value, position)`,
 		e.Action, actorID, actorName, target.Kind, targetID, targetName, connectionID, connectionName, address(ctx),
-		fields, before, after)
+		fields, before, after, tokenID, tokenName)
 	if err != nil {
 		return fmt.Errorf("record the event %s: %w", e.Action, err)
 	}

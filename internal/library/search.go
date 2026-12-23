@@ -1,6 +1,7 @@
 package library
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 
@@ -28,14 +29,13 @@ func vector(text string) string {
 var asked = `to_tsquery('simple', (
 	SELECT string_agg('''' || word || ''':*', ' & ') FROM regexp_split_to_table(` + plain("$1::text") + `, '\s+') word WHERE word <> ''))`
 
-// find answers with what has all words of the parameter q: in its name, its description, its tags, the names of its
+// Find returns what has all words of a text: in its name, its description, its tags, the names of its
 // author, its owner and its connection, and in its SQL for those who may see that. The best comes first.
 //
 // It reads everything that the user may see. No index could combine these texts, and with 10,000 questions it takes
 // about 150 ms, because the words of the items are stored.
-func (s *Service) find(w http.ResponseWriter, r *http.Request) {
-	ctx, user, text := r.Context(), server.CurrentUser(r.Context()), r.URL.Query().Get("q")
-	found := []reference{}
+func (s *Service) Find(ctx context.Context, user server.User, text string) ([]Reference, error) {
+	found := []Reference{}
 	err := server.CheckText("search", text, 0, maxSearch)
 	var levels access.Levels
 	if err == nil {
@@ -65,13 +65,21 @@ func (s *Service) find(w http.ResponseWriter, r *http.Request) {
 			SELECT kind, id::text FROM texts, asked WHERE words @@ query
 			ORDER BY ts_rank(words, query) DESC, id LIMIT `+fmt.Sprint(maxFound),
 			text, user.ID, levels.Allowing(access.View), levels.Allowing(access.SQL))
-		found, err = pgx.CollectRows(rows, pgx.RowToStructByPos[reference])
+		found, err = pgx.CollectRows(rows, pgx.RowToStructByPos[Reference])
 	}
 	if err != nil {
-		s.fail(w, r, fmt.Errorf("search the library: %w", err))
+		return nil, fmt.Errorf("search the library: %w", err)
+	}
+	return found, nil
+}
+
+func (s *Service) find(w http.ResponseWriter, r *http.Request) {
+	found, err := s.Find(r.Context(), server.CurrentUser(r.Context()), r.URL.Query().Get("q"))
+	if err != nil {
+		s.fail(w, r, err)
 		return
 	}
 	server.WriteJSON(w, http.StatusOK, struct {
-		Items []reference `json:"items"`
+		Items []Reference `json:"items"`
 	}{found})
 }

@@ -81,6 +81,7 @@ func serve(ctx context.Context, getenv func(string) string, logs io.Writer) erro
 		TrustedProxies: cfg.TrustedProxies,
 		PublicOrigin:   cfg.PublicOrigin,
 		Authenticate:   app.authentication.Authenticate,
+		EnterToken:     app.tokens.Enter,
 		Ready:          metadata.Ping,
 		Started:        started.Load,
 		WebApp:         web.Files(),

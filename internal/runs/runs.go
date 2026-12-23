@@ -110,6 +110,8 @@ type job struct {
 	scheduled bool
 	// visitor is whether it is for someone with a public link, see RunForVisitor.
 	visitor bool
+	// collected is whether the result goes into memory for a program, see Collect.
+	collected bool
 	// visualization is how the question is drawn.
 	visualization questions.Visualization
 	// source is what a stored result of this job would be about. It is nil if none is stored,
@@ -158,19 +160,25 @@ func (s *Service) adHoc(w http.ResponseWriter, r *http.Request) (j job, ok bool,
 	if err != nil {
 		return job{}, false, err
 	}
-	if err := access.Require(r.Context(), s.db, server.CurrentUser(r.Context()), id, questions.KindSQL.Editing()); err != nil {
-		return job{}, false, err
-	}
-	j = job{connectionID: id, name: "result", kind: questions.KindSQL, sql: in.SQL, showSQL: true}
-	template, err := questions.ParseSQL(in.SQL)
-	if err != nil {
-		return job{}, false, err
-	}
-	if err := template.Check(in.Parameters); err != nil {
-		return job{}, false, err
-	}
-	j.statements, err = template.Bind(in.Parameters, in.Values)
+	j, err = s.written(r, id, in.SQL, in.Parameters, in.Values)
 	return j, err == nil, err
+}
+
+// written runs SQL that is not saved, if the user may run any on this connection.
+func (s *Service) written(r *http.Request, connectionID, sql string, declared []parameters.Parameter, values parameters.Values) (j job, err error) {
+	if err := access.Require(r.Context(), s.db, server.CurrentUser(r.Context()), connectionID, questions.KindSQL.Editing()); err != nil {
+		return job{}, err
+	}
+	j = job{connectionID: connectionID, name: "result", kind: questions.KindSQL, sql: sql, showSQL: true}
+	template, err := questions.ParseSQL(sql)
+	if err != nil {
+		return job{}, err
+	}
+	if err := template.Check(declared); err != nil {
+		return job{}, err
+	}
+	j.statements, err = template.Bind(declared, values)
+	return j, err
 }
 
 // adHocBuilder runs a definition that is not saved.
@@ -238,11 +246,16 @@ func (s *Service) question(w http.ResponseWriter, r *http.Request) (job, bool, e
 	if err != nil {
 		return job{}, false, err
 	}
-	j, ok, err := s.saved(r, func(pgx.Tx) (string, valuesFor, error) {
-		return id, func([]parameters.Parameter) (parameters.Values, error) { return in.Values, nil }, nil
-	})
+	j, ok, err := s.saved(r, questionWith(id, in.Values))
 	j.acceptStored = in.Stored
 	return j, ok, err
+}
+
+// questionWith finds a question for these values.
+func questionWith(id string, values parameters.Values) func(pgx.Tx) (string, valuesFor, error) {
+	return func(pgx.Tx) (string, valuesFor, error) {
+		return id, func([]parameters.Parameter) (parameters.Values, error) { return values, nil }, nil
+	}
 }
 
 // card runs the question of a card. Only the filters of the dashboard can give it values.
@@ -265,14 +278,19 @@ func (s *Service) card(w http.ResponseWriter, r *http.Request) (job, bool, error
 	if err != nil {
 		return job{}, false, err
 	}
-	j, ok, err := s.saved(r, func(tx pgx.Tx) (string, valuesFor, error) {
-		card, err := dashboards.CardToRun(r.Context(), tx, server.CurrentUser(r.Context()), dashboardID, cardID, in.Version)
-		return card.QuestionID, func(declared []parameters.Parameter) (parameters.Values, error) {
-			return card.Values(in.Filters, declared)
-		}, err
-	})
+	j, ok, err := s.saved(r, cardWith(r, dashboardID, cardID, in.Version, in.Filters))
 	j.dashboardID, j.acceptStored = dashboardID, in.Stored
 	return j, ok, err
+}
+
+// cardWith finds the question of a card for these values of its filters.
+func cardWith(r *http.Request, dashboardID, cardID string, version *int, filters dashboards.FilterValues) func(pgx.Tx) (string, valuesFor, error) {
+	return func(tx pgx.Tx) (string, valuesFor, error) {
+		card, err := dashboards.CardToRun(r.Context(), tx, server.CurrentUser(r.Context()), dashboardID, cardID, version)
+		return card.QuestionID, func(declared []parameters.Parameter) (parameters.Values, error) {
+			return card.Values(filters, declared)
+		}, err
+	}
 }
 
 // valuesFor gives the parameters that a question uses their values. It is called only after the
@@ -375,10 +393,23 @@ func (s *Service) exportCSV(w http.ResponseWriter, r *http.Request, j job) {
 }
 
 func (s *Service) run(w http.ResponseWriter, asked *http.Request, j job, b *batches, out output) {
-	connection, err := s.connections.Load(asked.Context(), j.connectionID)
-	if err != nil {
+	refuseEarly := func(err error) {
+		if j.collected { // There is nobody to answer yet.
+			out.end(query.Summary{}, s.explain(asked, j, parameters.Statement{}, "", err))
+			return
+		}
 		s.refuse(w, asked, j, err)
+	}
+	connection, err := s.connections.Load(asked.Context(), j.connectionID)
+	if err == nil && connection.ExposeUserIdentity && server.CurrentUser(asked.Context()).IsService() {
+		err = errNobodyToName
+	}
+	if err != nil {
+		refuseEarly(err)
 		return
+	}
+	if j.collected {
+		connection.StatementTimeout = min(connection.StatementTimeout, collectTimeout)
 	}
 	if j.visitor {
 		limitForVisitor(&connection)
@@ -390,7 +421,7 @@ func (s *Service) run(w http.ResponseWriter, asked *http.Request, j job, b *batc
 	// watched until the end, also while the query waits for its place.
 	r, level, err := s.recheck.Now(asked, s.db, j.need())
 	if err != nil {
-		s.refuse(w, asked, j, err)
+		refuseEarly(err)
 		return
 	}
 	j.showSQL = level.Allows(j.kind.Editing())
@@ -403,6 +434,9 @@ func (s *Service) run(w http.ResponseWriter, asked *http.Request, j job, b *batc
 
 	principal := user.Principal()
 	key := flightKey(principal, user.Email, connection, j)
+	if key != "" && user.Token != nil { // So that the history says what each token ran.
+		key += " " + user.Token.ID
+	}
 	var start func() *answer // nil unless the result has to be in memory
 	if j.visitor {
 		start = func() *answer { return s.answers.start(user.Link.ID) }
@@ -560,7 +594,7 @@ func (s *Service) execute(f *flight, user server.User, j job, connection query.C
 			s.compiler.NotRebuilt(j.connectionID, failedCast)
 		}
 	}
-	if errors.Is(err, errEnough) { // For visitors only.
+	if errors.Is(err, errEnough) { // For visitors and Collect only.
 		summary.Truncation, err = query.TruncatedBytes, nil
 	}
 	if ctx.Err() != nil && errors.Is(err, context.Canceled) {

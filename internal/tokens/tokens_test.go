@@ -1,0 +1,78 @@
+package tokens
+
+import (
+	"testing"
+	"time"
+)
+
+func TestForm(t *testing.T) {
+	t.Parallel()
+	seen := map[string]bool{}
+	for _, prefix := range []string{personalPrefix, servicePrefix} {
+		for range 100 {
+			token := newToken(prefix)
+			if !form.MatchString(token) || seen[token] {
+				t.Fatalf("token = %q", token)
+			}
+			seen[token] = true
+		}
+	}
+	good := newToken(personalPrefix)
+	for _, bad := range []string{"", good[:len(good)-1], good + "A", " " + good, good + "\n", "plotgres_adm_" + good[len(personalPrefix):]} {
+		if form.MatchString(bad) {
+			t.Errorf("%q was accepted", bad)
+		}
+	}
+}
+
+func TestLimits(t *testing.T) {
+	t.Parallel()
+	now := time.Unix(0, 0)
+	l := newLimits()
+	l.now = func() time.Time { return now }
+
+	var leaves []func()
+	for range maxParallel {
+		leave, _ := l.enter("a")
+		if leave == nil {
+			t.Fatal("refused within the limit")
+		}
+		leaves = append(leaves, leave)
+	}
+	if leave, wait := l.enter("a"); leave != nil || wait <= 0 {
+		t.Error("more at once than allowed")
+	}
+	if leave, _ := l.enter("b"); leave == nil {
+		t.Error("one token holds up another")
+	}
+	for _, leave := range leaves {
+		leave()
+	}
+	for range burst - maxParallel {
+		leave, _ := l.enter("a")
+		if leave == nil {
+			t.Fatal("refused within the burst")
+		}
+		leave()
+	}
+	leave, wait := l.enter("a")
+	if leave != nil || wait <= 0 || wait > 1/rate {
+		t.Errorf("after the burst: wait %v", wait)
+	}
+	now = now.Add(time.Second)
+	for range int(rate) {
+		if leave, _ := l.enter("a"); leave == nil {
+			t.Fatal("refused after a second")
+		} else {
+			leave()
+		}
+	}
+	if leave, _ := l.enter("a"); leave != nil {
+		t.Error("more than the rate")
+	}
+	now = now.Add(time.Hour)
+	l.enter("c")
+	if _, kept := l.byToken["a"]; kept {
+		t.Error("a token that is idle is not forgotten")
+	}
+}

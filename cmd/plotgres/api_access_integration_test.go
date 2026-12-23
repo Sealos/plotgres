@@ -214,12 +214,20 @@ var policies = map[string]policy{
 		board := a.dashboard(object{"kind": "text", "body": "Text", "x": 0, "y": 0, "width": 6, "height": 4})
 		return request{"/api/dashboards/" + board["id"].(string) + "/reports/preview", weekly()}
 	}},
-	"GET /api/reports/{id}":         {server.SignedIn, "", 404, at("/api/reports/{session}", nil)},
-	"GET /api/reports/{id}/runs":    {server.SignedIn, "", 404, at("/api/reports/{session}/runs", nil)},
-	"PUT /api/reports/{id}":         {server.SignedIn, "", 409, at("/api/reports/{session}", weekly())},
-	"DELETE /api/reports/{id}":      {server.SignedIn, "", 404, at("/api/reports/{session}", nil)},
-	"POST /api/reports/{id}/pause":  {server.SignedIn, "", 404, at("/api/reports/{session}/pause", nil)},
-	"POST /api/reports/{id}/resume": {server.SignedIn, "", 404, at("/api/reports/{session}/resume", nil)},
+	"GET /api/reports/{id}":           {server.SignedIn, "", 404, at("/api/reports/{session}", nil)},
+	"GET /api/reports/{id}/runs":      {server.SignedIn, "", 404, at("/api/reports/{session}/runs", nil)},
+	"PUT /api/reports/{id}":           {server.SignedIn, "", 409, at("/api/reports/{session}", weekly())},
+	"DELETE /api/reports/{id}":        {server.SignedIn, "", 404, at("/api/reports/{session}", nil)},
+	"POST /api/reports/{id}/pause":    {server.SignedIn, "", 404, at("/api/reports/{session}/pause", nil)},
+	"POST /api/reports/{id}/resume":   {server.SignedIn, "", 404, at("/api/reports/{session}/resume", nil)},
+	"GET /api/account/tokens":         {server.SignedIn, "", 200, at("/api/account/tokens", nil)},
+	"POST /api/account/tokens":        {server.SignedIn, "", 403, at("/api/account/tokens", object{})}, // They are off.
+	"DELETE /api/account/tokens/{id}": {server.SignedIn, "", 404, at("/api/account/tokens/{session}", nil)},
+	"GET /api/tokens":                 {server.Administrator, "", 200, at("/api/tokens", nil)},
+	"POST /api/tokens":                {server.Administrator, "", 422, at("/api/tokens", object{})},
+	"DELETE /api/tokens/{id}":         {server.Administrator, "", 404, at("/api/tokens/{session}", nil)},
+	"GET /api/api-settings":           {server.Administrator, "", 200, at("/api/api-settings", nil)},
+	"PUT /api/api-settings":           {server.Administrator, "", 200, at("/api/api-settings", object{"mcp": false})},
 	// One that has ended, because who may cancel depends on whose it is: see TestCancel.
 	"POST /api/executions/{id}/cancel": {server.SignedIn, "", 404, at("/api/executions/{execution}/cancel", nil)},
 }
@@ -269,6 +277,9 @@ func TestEveryRouteForEveryone(t *testing.T) {
 	routes := map[string]bool{}
 	for _, route := range a.modules.routes() {
 		name := route.Method + " " + route.Path
+		if len(route.Scopes) > 0 {
+			continue // For tokens only: see TestEveryRouteForTokens.
+		}
 		routes[name] = true
 		if p, ok := policies[name]; !ok {
 			t.Errorf("%s is not in the table of this test", name)

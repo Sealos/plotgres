@@ -1,0 +1,426 @@
+package tokens
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/audit"
+	"github.com/Sealos/plotgres/internal/server"
+	"github.com/Sealos/plotgres/internal/store"
+)
+
+const (
+	pageSize = 50
+	// maxPersonal and maxService are how many tokens that did not expire one person, or the instance,
+	// can have.
+	maxPersonal = 50
+	maxService  = 200
+)
+
+type named struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+func namedOrNil(id, name *string) *named {
+	if id == nil {
+		return nil
+	}
+	return &named{*id, *name}
+}
+
+// grant is the access level of a service token on a connection.
+type grant struct {
+	Connection named        `json:"connection"`
+	Access     access.Level `json:"access"`
+}
+
+// tokenBody is a token without its secret, which nobody can see again.
+type tokenBody struct {
+	ID     string         `json:"id"`
+	Name   string         `json:"name"`
+	Scopes []server.Scope `json:"scopes"`
+	// User is the person whose access it has. It is nil for a service token, which has Role and Grants.
+	User       *named       `json:"user"`
+	Role       *server.Role `json:"role"`
+	Grants     []grant      `json:"grants"`
+	CreatedBy  *named       `json:"created_by"`
+	CreatedAt  time.Time    `json:"created_at"`
+	ExpiresAt  time.Time    `json:"expires_at"`
+	LastUsedAt *time.Time   `json:"last_used_at"`
+	Expired    bool         `json:"expired"`
+}
+
+// find returns the tokens for which a condition is true, whose alias is t, the newest first.
+func find(ctx context.Context, db access.DB, condition string, args ...any) ([]tokenBody, error) {
+	rows, _ := db.Query(ctx, `
+		SELECT t.id::text, t.name, ARRAY(SELECT scope FROM plotgres.api_token_scopes s WHERE s.token_id = t.id ORDER BY scope),
+			u.id::text, u.name, t.role, m.id::text, m.name, t.created_at, t.expires_at, t.last_used_at, t.expires_at <= now(), g.ids, g.names, g.levels
+		FROM plotgres.api_tokens t
+		LEFT JOIN plotgres.users u ON u.id = t.user_id
+		LEFT JOIN plotgres.users m ON m.id = t.created_by
+		CROSS JOIN LATERAL (
+			SELECT array_agg(c.id::text ORDER BY lower(c.name), c.id) AS ids, array_agg(c.name ORDER BY lower(c.name), c.id) AS names,
+				array_agg(a.access ORDER BY lower(c.name), c.id) AS levels
+			FROM plotgres.api_token_grants a JOIN plotgres.connections c ON c.id = a.connection_id WHERE a.token_id = t.id) g
+		WHERE `+condition+`
+		ORDER BY t.created_at DESC, t.id DESC LIMIT `+fmt.Sprint(maxPersonal*4), args...)
+	found, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (t tokenBody, err error) {
+		var (
+			userID, user, makerID, maker *string
+			ids, names                   []string
+			levels                       []access.Level
+		)
+		err = row.Scan(&t.ID, &t.Name, &t.Scopes, &userID, &user, &t.Role, &makerID, &maker, &t.CreatedAt, &t.ExpiresAt, &t.LastUsedAt, &t.Expired, &ids, &names, &levels)
+		t.User, t.CreatedBy, t.Grants = namedOrNil(userID, user), namedOrNil(makerID, maker), []grant{}
+		for i := range ids {
+			t.Grants = append(t.Grants, grant{named{ids[i], names[i]}, levels[i]})
+		}
+		return t, err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list tokens: %w", err)
+	}
+	return found, nil
+}
+
+func (s *Service) listOwn(r *http.Request) (any, error) {
+	ctx, user := r.Context(), server.CurrentUser(r.Context())
+	now, err := s.current(ctx, s.db)
+	if err != nil {
+		return nil, err
+	}
+	needsPassword, err := s.needsPassword(ctx, user.ID)
+	if err != nil {
+		return nil, err
+	}
+	found, err := find(ctx, s.db, "t.user_id = $1", user.ID)
+	return struct {
+		Enabled bool `json:"enabled"`
+		MCP     bool `json:"mcp"`
+		MaxDays int  `json:"max_days"`
+		// NeedsPassword is whether a new token needs the password of the user.
+		NeedsPassword bool        `json:"needs_password"`
+		Tokens        []tokenBody `json:"tokens"`
+	}{now.Enabled, now.Enabled && now.MCP, now.MaxDays, needsPassword, found}, err
+}
+
+// needsPassword is false for people who have none, or while nobody uses one.
+func (s *Service) needsPassword(ctx context.Context, userID string) (has bool, err error) {
+	if !s.passwords {
+		return false, nil
+	}
+	if err := s.db.QueryRow(ctx, "SELECT password_hash IS NOT NULL FROM plotgres.users WHERE id = $1", userID).Scan(&has); err != nil {
+		return false, fmt.Errorf("find whether a user has a password: %w", err)
+	}
+	return has, nil
+}
+
+// listAll answers with a page of the tokens of everybody.
+func (s *Service) listAll(r *http.Request) (any, error) {
+	condition, args := "true", []any{}
+	if value, last, found := server.ParseCursor(r); found {
+		at, timeErr := time.Parse(time.RFC3339Nano, value)
+		id, idErr := access.ParseID(last)
+		if timeErr != nil || idErr != nil {
+			return nil, server.ErrInvalidCursor
+		}
+		condition, args = "(t.created_at, t.id) < ($1, $2)", []any{at, id}
+	}
+	found, err := find(r.Context(), s.db, condition, args...)
+	if err != nil {
+		return nil, err
+	}
+	var next *string // nil on the last page
+	if len(found) > pageSize {
+		found = found[:pageSize]
+		last := found[pageSize-1]
+		cursor := server.Cursor(last.CreatedAt.UTC().Format(time.RFC3339Nano), last.ID)
+		next = &cursor
+	}
+	return struct {
+		Tokens     []tokenBody `json:"tokens"`
+		NextBefore *string     `json:"next_before"`
+	}{found, next}, nil
+}
+
+// input is what every new token has.
+type input struct {
+	Name          string         `json:"name"`
+	Scopes        []server.Scope `json:"scopes"`
+	ExpiresInDays int            `json:"expires_in_days"`
+}
+
+func (in *input) validate(role server.Role) error {
+	in.Name = strings.TrimSpace(in.Name)
+	if err := server.CheckLine("name", in.Name, 1, 100); err != nil {
+		return err
+	}
+	if len(in.Scopes) == 0 || slices.ContainsFunc(in.Scopes, func(s server.Scope) bool { return !s.Valid() }) {
+		return server.Invalid("invalid_scopes", "Choose at least one of these scopes: "+server.JoinScopes(server.Scopes, ", ")+".")
+	}
+	slices.Sort(in.Scopes)
+	in.Scopes = slices.Compact(in.Scopes)
+	if role == server.RoleViewer && !slices.Equal(in.Scopes, []server.Scope{server.ScopeReadLibrary}) {
+		return server.Invalid("invalid_scopes", "A viewer can only open and run questions and dashboards, so no other scope is possible.")
+	}
+	return nil
+}
+
+var errOff = &server.APIError{Status: http.StatusForbidden, Code: "api_tokens_off", Message: "An administrator has not allowed access tokens."}
+
+// created is the only answer that ever has the secret.
+type created struct {
+	Token  tokenBody `json:"token"`
+	Secret string    `json:"secret"`
+}
+
+// createOwn makes a token with the access of the person who asks.
+func (s *Service) createOwn(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		input
+		// Password is that of the user, so that nobody can turn a session that they stole into something
+		// that lasts.
+		Password string `json:"password"`
+	}
+	if !server.ReadJSON(w, r, &in) {
+		return
+	}
+	ctx, user := r.Context(), server.CurrentUser(r.Context())
+	now, err := s.current(ctx, s.db)
+	needsPassword := false
+	if err == nil && !now.Enabled {
+		err = errOff
+	}
+	if err == nil {
+		err = in.validate(user.Role)
+	}
+	if err == nil {
+		needsPassword, err = s.needsPassword(ctx, user.ID)
+	}
+	if err != nil {
+		server.WriteFailure(w, r, s.logger, err)
+		return
+	}
+	if needsPassword && !s.confirm(w, r, in.Password) {
+		return
+	}
+	s.create(w, r, in.input, personalPrefix, func(ctx context.Context, tx pgx.Tx, new newRow) error {
+		user := server.CurrentUser(ctx)
+		if err := in.validate(user.Role); err != nil { // It can be another one by now.
+			return err
+		}
+		_, err := tx.Exec(ctx, `
+			INSERT INTO plotgres.api_tokens (id, token_hash, user_id, name, created_by, expires_at)
+			VALUES ($1, $2, $3, $4, $3, now() + make_interval(days => $5))`, new.id, new.hash, user.ID, in.Name, in.ExpiresInDays)
+		if err != nil {
+			return err
+		}
+		return s.checkCount(ctx, tx, "user_id = $1", maxPersonal, user.ID)
+	})
+}
+
+// createService makes a token that belongs to nobody.
+func (s *Service) createService(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		input
+		Role   server.Role `json:"role"`
+		Grants []struct {
+			ConnectionID string       `json:"connection_id"`
+			Access       access.Level `json:"access"`
+		} `json:"grants"`
+	}
+	if !server.ReadJSON(w, r, &in) {
+		return
+	}
+	connections, levels := []string{}, []string{}
+	err := func() error {
+		if in.Role != server.RoleEditor && in.Role != server.RoleViewer {
+			return server.Invalid("invalid_role", "The role must be editor or viewer. No token administers Plotgres.")
+		}
+		if err := in.validate(in.Role); err != nil {
+			return err
+		}
+		for _, g := range in.Grants {
+			id, err := access.ParseID(g.ConnectionID)
+			if err != nil || slices.Contains(connections, id) {
+				return errInvalidGrants
+			}
+			if !g.Access.Valid() || g.Access == access.None || in.Role == server.RoleViewer && g.Access != access.View {
+				return server.Invalid("invalid_access", "The access must be view, explore or sql, and only view for the role viewer.")
+			}
+			connections, levels = append(connections, id), append(levels, string(g.Access))
+		}
+		return nil
+	}()
+	if err != nil {
+		server.WriteFailure(w, r, s.logger, err)
+		return
+	}
+	s.create(w, r, in.input, servicePrefix, func(ctx context.Context, tx pgx.Tx, new newRow) error {
+		if err := access.RequireAdministrator(ctx, tx, server.CurrentUser(ctx)); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `
+			INSERT INTO plotgres.api_tokens (id, token_hash, role, name, created_by, expires_at)
+			VALUES ($1, $2, $3, $4, $5, now() + make_interval(days => $6))`, new.id, new.hash, in.Role, in.Name, server.CurrentUser(ctx).ID, in.ExpiresInDays)
+		if err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `
+			INSERT INTO plotgres.api_token_grants (token_id, connection_id, access)
+			SELECT $1, c.id, g.access FROM unnest($2::uuid[], $3::text[]) AS g (connection_id, access) JOIN plotgres.connections c ON c.id = g.connection_id`,
+			new.id, connections, levels)
+		if err != nil {
+			return err
+		}
+		if int(tag.RowsAffected()) != len(connections) {
+			return errInvalidGrants
+		}
+		return s.checkCount(ctx, tx, "user_id IS NULL", maxService)
+	})
+}
+
+var errInvalidGrants = server.Invalid("invalid_grants", "Name each connection once, and only connections that exist.")
+
+// newRow is what a token has before anything is stored.
+type newRow struct {
+	id   string
+	hash []byte
+}
+
+// checkCount refuses a token that is one too many. The caller holds the lock of create.
+func (s *Service) checkCount(ctx context.Context, tx pgx.Tx, condition string, most int, args ...any) error {
+	var count int
+	if err := tx.QueryRow(ctx, "SELECT count(*) FROM plotgres.api_tokens WHERE expires_at > now() AND "+condition, args...).Scan(&count); err != nil {
+		return err
+	}
+	if count > most {
+		return &server.APIError{Status: http.StatusConflict, Code: "too_many_tokens", Message: fmt.Sprintf("There can be at most %d tokens here. Revoke some first.", most)}
+	}
+	return nil
+}
+
+// create stores a token and answers with its secret. insert writes the row, apart from the scopes.
+func (s *Service) create(w http.ResponseWriter, r *http.Request, in input, prefix string, insert func(context.Context, pgx.Tx, newRow) error) {
+	secret := newToken(prefix)
+	answer := created{Secret: secret}
+	err := store.InTx(r.Context(), s.db, func(tx pgx.Tx) error {
+		ctx, err := s.recheck(tx, r)
+		if err != nil {
+			return err
+		}
+		// So that nobody gets more than the limit with several requests at once.
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('plotgres tokens', 0))"); err != nil {
+			return err
+		}
+		now, err := s.current(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if !now.Enabled {
+			return errOff
+		}
+		if in.ExpiresInDays < 1 || in.ExpiresInDays > now.MaxDays {
+			return server.Invalid("invalid_expires_in_days", fmt.Sprintf("A token must expire after 1 to %d days.", now.MaxDays))
+		}
+		row := newRow{hash: hashToken(secret)}
+		if err := tx.QueryRow(ctx, "SELECT gen_random_uuid()::text").Scan(&row.id); err != nil {
+			return err
+		}
+		if err := insert(ctx, tx, row); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO plotgres.api_token_scopes (token_id, scope) SELECT $1, unnest($2::text[])", row.id, in.Scopes); err != nil {
+			return err
+		}
+		found, err := find(ctx, tx, "t.id = $1", row.id)
+		if err != nil {
+			return err
+		}
+		answer.Token = found[0]
+		return record(ctx, tx, audit.TokenCreated, answer.Token)
+	})
+	if err != nil {
+		server.WriteFailure(w, r, s.logger, fmt.Errorf("create a token: %w", err))
+		return
+	}
+	s.info(r, "token created", slog.String("token_id", answer.Token.ID))
+	server.WriteJSON(w, http.StatusCreated, answer)
+}
+
+// record says what a token could do, because that is gone with it.
+func record(ctx context.Context, tx pgx.Tx, action audit.Action, t tokenBody) error {
+	change := func(field, value string) audit.Change {
+		if action == audit.TokenRevoked {
+			return audit.Change{Field: field, Old: &value}
+		}
+		return audit.Change{Field: field, New: &value}
+	}
+	changes := []audit.Change{change("scopes", server.JoinScopes(t.Scopes, ", ")), change("expires_at", t.ExpiresAt.UTC().Format(time.RFC3339))}
+	if t.User != nil {
+		changes = append(changes, change("owner", t.User.Name))
+	} else {
+		changes = append(changes, change("role", string(*t.Role)))
+	}
+	for _, g := range t.Grants {
+		changes = append(changes, change("access", g.Connection.Name+": "+string(g.Access)))
+	}
+	return audit.Record(ctx, tx, audit.Event{Action: action, Actor: audit.CurrentUser(ctx), Target: audit.Token(t.ID, t.Name), Changes: changes})
+}
+
+var errNotFound = &server.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "There is no such token. It may have been revoked already."}
+
+func (s *Service) revokeOwn(r *http.Request) (any, error) {
+	return nil, s.revoke(r, func(user server.User) (string, []any) { return "t.user_id = $2", []any{user.ID} })
+}
+
+func (s *Service) revokeAny(r *http.Request) (any, error) {
+	return nil, s.revoke(r, func(server.User) (string, []any) { return "true", nil })
+}
+
+// revoke deletes a token. What it runs ends within about a second, see access.Ended.
+func (s *Service) revoke(r *http.Request, whose func(server.User) (condition string, args []any)) error {
+	id, err := access.PathID(r, "id")
+	if err != nil {
+		return errNotFound
+	}
+	err = store.InTx(r.Context(), s.db, func(tx pgx.Tx) error {
+		ctx, err := s.recheck(tx, r)
+		if err != nil {
+			return err
+		}
+		condition, args := whose(server.CurrentUser(ctx))
+		args = append([]any{id}, args...)
+		var locked string
+		err = tx.QueryRow(ctx, "SELECT t.id::text FROM plotgres.api_tokens t WHERE t.id = $1 AND "+condition+" FOR UPDATE", args...).Scan(&locked)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errNotFound
+		}
+		if err != nil {
+			return err
+		}
+		found, err := find(ctx, tx, "t.id = $1", id)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "DELETE FROM plotgres.api_tokens WHERE id = $1", id); err != nil {
+			return err
+		}
+		return record(ctx, tx, audit.TokenRevoked, found[0])
+	})
+	if err != nil {
+		return fmt.Errorf("revoke a token: %w", err)
+	}
+	s.info(r, "token revoked", slog.String("token_id", id))
+	return nil
+}

@@ -38,12 +38,19 @@ type User struct {
 	// no session then, and nothing beyond looking: Role is that of a viewer, whatever the user
 	// has. Package access finds the real one where it matters. Only WithVisitor sets it.
 	Link *Link
+	// Token is what the request came with in the place of a session. Only authorizeToken sets it.
+	// The ID and the name are those of the token itself if it is a service token: nobody is
+	// behind it then.
+	Token *Token
 }
 
 // Principal names who has the limits of queries: a user, or everyone who has a public link.
 func (u User) Principal() string {
 	if u.Link != nil {
 		return "link:" + u.Link.ID
+	}
+	if u.IsService() {
+		return "service:" + u.ID
 	}
 	return "user:" + u.ID
 }
@@ -81,6 +88,9 @@ func CurrentUser(ctx context.Context) User {
 func WithCurrentUser(ctx context.Context, user User) (context.Context, error) {
 	if user.Link != nil {
 		user.Role = RoleViewer
+	}
+	if user.Token != nil {
+		user.Role = tokenRole(user.Role)
 	}
 	policy, _ := ctx.Value(policyKey).(Access)
 	if !policy.permits(user.Role) {

@@ -45,6 +45,10 @@ type Route struct {
 	// ErrorPage makes a page of HTML out of a refusal, for a route with FormFromAnySite: the
 	// browser shows whatever it answers. Without it, a refusal is JSON.
 	ErrorPage func(refused *APIError, requestID string) string
+	// Scopes make it a route for tokens. Such a route accepts nothing else, and never looks at
+	// cookies. Every other route knows no tokens. The token needs one of these scopes. Access is
+	// then about the role that is behind the token.
+	Scopes []Scope
 	// MaxBody replaces the limit for the body of a Public route. The handler has to limit
 	// how many such bodies are read at once.
 	MaxBody int64
@@ -62,6 +66,10 @@ func (r Route) validate() error {
 		return fmt.Errorf("route %q has no handler", r.pattern())
 	case r.FormFromAnySite && (r.Access != Public || r.Method != http.MethodPost):
 		return fmt.Errorf("route %q takes a form from any site, so it must be public and POST", r.pattern())
+	case len(r.Scopes) > 0 && r.Access != SignedIn && r.Access != Editor:
+		return fmt.Errorf("route %q is for tokens, which nobody administers Plotgres with", r.pattern())
+	case slices.ContainsFunc(r.Scopes, func(s Scope) bool { return !s.Valid() }):
+		return fmt.Errorf("route %q has an unknown scope", r.pattern())
 	case r.ErrorPage != nil && !r.FormFromAnySite:
 		return fmt.Errorf("route %q has a page for errors, but takes no form", r.pattern())
 	}
@@ -95,6 +103,10 @@ func newMux(options Options, routes, fallbacks []Route) (*http.ServeMux, error) 
 		}
 		if route.Access == Public || route.Access == PublicLink {
 			handler = options.limitPublicBody(cmp.Or(route.MaxBody, maxPublicBodySize), handler)
+		}
+		if len(route.Scopes) > 0 {
+			mux.Handle(route.pattern(), options.authorizeToken(route, handler))
+			continue
 		}
 		mux.Handle(route.pattern(), options.authorize(route.Access, handler))
 	}

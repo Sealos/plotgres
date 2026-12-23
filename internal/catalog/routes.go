@@ -52,11 +52,21 @@ func (s *Service) handler(read func(*Cache, context.Context, string, LoadFunc) (
 	})
 }
 
-func (s *Service) read(r *http.Request, read func(*Cache, context.Context, string, LoadFunc) (*Catalog, error)) (catalog *Catalog, err error) {
+func (s *Service) read(r *http.Request, read func(*Cache, context.Context, string, LoadFunc) (*Catalog, error)) (*Catalog, error) {
 	id, err := access.PathID(r, "id")
 	if err != nil {
 		return nil, err
 	}
+	return s.readFor(r, id, read)
+}
+
+// Get returns what the role of a connection can read, for the user who sent the request. It checks
+// their access.
+func (s *Service) Get(r *http.Request, connectionID string) (*Catalog, error) {
+	return s.readFor(r, connectionID, (*Cache).Get)
+}
+
+func (s *Service) readFor(r *http.Request, id string, read func(*Cache, context.Context, string, LoadFunc) (*Catalog, error)) (catalog *Catalog, err error) {
 	err = s.recheck.Read(r, s.db, access.Need{ConnectionID: id, Level: access.Explore}, func(r *http.Request, _ access.Level) (err error) {
 		catalog, err = s.load(r, id, read)
 		return err
