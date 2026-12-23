@@ -100,7 +100,7 @@ func (b *box) add(within time.Duration) {
 
 func (b *box) attempt() (found bool) {
 	b.t.Helper()
-	found, err := b.next(b.t.Context(), b.channel)
+	found, err := b.next(b.t.Context(), b.t.Context(), b.channel)
 	if err != nil {
 		b.t.Fatal(err)
 	}
@@ -285,7 +285,7 @@ func TestACancelledMessageIsNotSent(t *testing.T) {
 		if _, err := tx.Exec(t.Context(), "SELECT FROM plotgres.users FOR UPDATE"); err != nil {
 			return err
 		}
-		go func() { _, err := b.next(t.Context(), b.channel); done <- err }()
+		go func() { _, err := b.next(t.Context(), t.Context(), b.channel); done <- err }()
 		for waiting := false; !waiting; time.Sleep(5 * time.Millisecond) {
 			if err := b.pool.QueryRow(t.Context(), `SELECT EXISTS (SELECT FROM pg_stat_activity
 				WHERE datname = current_database() AND wait_event_type = 'Lock')`).Scan(&waiting); err != nil {
@@ -360,14 +360,56 @@ func TestHurry(t *testing.T) {
 	hurry(false)
 }
 
-func TestStoppingDuringAnAttempt(t *testing.T) {
+// Another instance or the next start sends it.
+func TestAMessageIsGivenBackWhenTheServerStops(t *testing.T) {
 	t.Parallel()
 	b := newBox(t)
+	b.stop = 20 * time.Second // The computer can be slow.
 	b.add(time.Hour)
 	ctx, stop := context.WithCancel(t.Context())
 	b.channel.send = func(ctx context.Context) error { stop(); <-ctx.Done(); return ctx.Err() }
-	if _, err := b.next(ctx, b.channel); !errors.Is(err, context.Canceled) {
-		t.Errorf("error = %v", err)
+	b.Run(ctx)
+	b.want("waiting 1 0")
+	b.channel.send = nil
+	b.attempt()
+	b.want("sent 2")
+
+	// It was sent when the server began to stop.
+	b.exec("DELETE FROM plotgres.deliveries")
+	b.add(time.Hour)
+	ctx, stop = context.WithCancel(t.Context())
+	b.channel.send = func(context.Context) error { stop(); return nil }
+	b.Run(ctx)
+	b.want("sent 1")
+}
+
+// Everything after the signal fits into the time that a container has.
+func TestStoppingHasOneLimit(t *testing.T) {
+	t.Parallel()
+	b := newBox(t)
+	if b.stop > 6*time.Second {
+		t.Errorf("messages have %s to stop", b.stop)
+	}
+	b.stop = 500 * time.Millisecond
+	b.add(time.Hour)
+	ctx, stop := context.WithCancel(t.Context())
+	var began time.Time
+	err := store.InTx(t.Context(), b.pool, func(tx pgx.Tx) error {
+		b.channel.send = func(ctx context.Context) error {
+			// Now the outcome cannot be recorded.
+			_, err := tx.Exec(ctx, "LOCK TABLE plotgres.deliveries IN ACCESS EXCLUSIVE MODE")
+			began = time.Now()
+			stop()
+			return err
+		}
+		b.Run(ctx)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(began); took > 5*time.Second {
+		t.Errorf("it took %s", took)
 	}
 	b.want("waiting 1 2") // Until the claim ends.
 }

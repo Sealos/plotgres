@@ -28,6 +28,9 @@ const (
 	sendTimeout = 45 * time.Second
 	claimTime   = 2 * time.Minute
 	stepTimeout = 15 * time.Second
+	// stopTimeout is for everything that is recorded when the server stops, together. It is
+	// part of the 8 seconds that requests get at the same time.
+	stopTimeout = 5 * time.Second
 	// lastChance is how long before a message expires it is tried for the last time. That
 	// leaves time for the messages before it.
 	lastChance = 2 * time.Minute
@@ -111,11 +114,12 @@ type Outbox struct {
 	composers map[Kind]Composer
 	wake      map[string]chan struct{}
 	pause     time.Duration
+	stop      time.Duration
 }
 
 // New returns an Outbox for the channels that are configured.
 func New(db *pgxpool.Pool, logger *slog.Logger, channels ...Channel) *Outbox {
-	o := &Outbox{db: db, logger: logger, channels: map[string]Channel{}, composers: map[Kind]Composer{}, wake: map[string]chan struct{}{}, pause: pause}
+	o := &Outbox{db: db, logger: logger, channels: map[string]Channel{}, composers: map[Kind]Composer{}, wake: map[string]chan struct{}{}, pause: pause, stop: stopTimeout}
 	for _, channel := range channels {
 		o.channels[channel.Name()] = channel
 		o.wake[channel.Name()] = make(chan struct{}, 1)
@@ -177,21 +181,27 @@ func (o *Outbox) Wake(channel string) {
 	}
 }
 
-// Run sends messages until ctx ends. Every instance can run it. Without a channel it
-// ends at once.
+// Run sends messages until ctx ends. One that is being sent is then given back, so that
+// another instance or the next start sends it. Every instance can run it. Without a channel
+// it ends at once.
 func (o *Outbox) Run(ctx context.Context) {
+	// What must not be cut off by the end of ctx has until this one ends.
+	late, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancel()
+	defer context.AfterFunc(ctx, func() { time.AfterFunc(o.stop, cancel) })()
+
 	var wg sync.WaitGroup
 	for name, channel := range o.channels {
-		wg.Go(func() { o.serve(ctx, channel, o.wake[name]) })
+		wg.Go(func() { o.serve(ctx, late, channel, o.wake[name]) })
 	}
 	wg.Wait()
 }
 
-func (o *Outbox) serve(ctx context.Context, channel Channel, wake <-chan struct{}) {
+func (o *Outbox) serve(ctx, late context.Context, channel Channel, wake <-chan struct{}) {
 	ticker := time.NewTicker(pollInterval)
 	defer ticker.Stop()
-	for {
-		found, err := o.next(ctx, channel)
+	for ctx.Err() == nil {
+		found, err := o.next(ctx, late, channel)
 		if err != nil && ctx.Err() == nil {
 			o.logger.LogAttrs(ctx, slog.LevelError, "messages could not be delivered", slog.String("channel", channel.Name()), slog.Any("error", err))
 		}
@@ -225,8 +235,10 @@ type claimed struct {
 
 // next sends the message that is due for the longest time, if there is one. An instance
 // that dies meanwhile leaves it to be claimed again, so in rare cases it is sent twice.
-func (o *Outbox) next(ctx context.Context, channel Channel) (found bool, err error) {
-	d, err := o.claim(ctx, channel)
+// ctx ends when the server begins to stop, and late when nothing can be recorded any more.
+func (o *Outbox) next(ctx, late context.Context, channel Channel) (found bool, err error) {
+	// Otherwise nobody would know of a claim that is committed just when ctx ends.
+	d, err := o.claim(late, channel)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
@@ -234,7 +246,7 @@ func (o *Outbox) next(ctx context.Context, channel Channel) (found bool, err err
 		return false, fmt.Errorf("claim a delivery: %w", err)
 	}
 	if d.expired {
-		return true, o.update(ctx, `
+		return true, o.update(late, `
 			UPDATE plotgres.deliveries SET status = 'failed', sending = false, finished_at = now(), error = coalesce(error, 'It could not be sent in time.')
 			WHERE id = $1 AND attempts = $2 AND status = 'waiting'`, d.id, d.attempt)
 	}
@@ -247,14 +259,13 @@ func (o *Outbox) next(ctx context.Context, channel Channel) (found bool, err err
 	switch {
 	case err == nil:
 		o.logger.LogAttrs(ctx, slog.LevelInfo, "message sent", d.attrs()...)
-		// Also while the server stops, so that it is not sent again.
-		return true, o.sent(context.WithoutCancel(ctx), d)
+		return true, o.sent(late, d)
 	case ctx.Err() != nil:
-		return true, ctx.Err() // An instance goes on when the claim ends.
+		return true, o.giveBack(late, d)
 	case errors.Is(err, ErrObsolete):
-		return true, o.obsolete(ctx, d)
+		return true, o.obsolete(late, d)
 	default:
-		return true, o.fail(ctx, d, err)
+		return true, o.fail(late, d, err)
 	}
 }
 
@@ -331,6 +342,12 @@ func (o *Outbox) fail(ctx context.Context, d claimed, cause error) error {
 func (o *Outbox) sent(ctx context.Context, d claimed) error {
 	return o.update(ctx, `
 		UPDATE plotgres.deliveries SET status = 'sent', sending = false, finished_at = now(), error = NULL WHERE id = $1`, d.id)
+}
+
+func (o *Outbox) giveBack(ctx context.Context, d claimed) error {
+	return o.update(ctx, `
+		UPDATE plotgres.deliveries SET sending = false, next_attempt_at = now()
+		WHERE id = $1 AND attempts = $2 AND status = 'waiting'`, d.id, d.attempt)
 }
 
 func (o *Outbox) obsolete(ctx context.Context, d claimed) error {
