@@ -231,7 +231,7 @@ Most of the time of these tests is waiting, so what they wait for counts:
 - `storetest.New(t)` returns a metadata database that has every migration already. The migrations run once in each package, and each test gets a copy. The package needs `func TestMain(m *testing.M) { storetest.Main(m) }`. Use `testdb.New(t)` for the databases that people query, and where the migrations are what is tested.
 - Wait for a signal, such as a line in the log or a row, with `await`, and never for a time. A time is right only to show that something does *not* happen.
 - PostgreSQL sends rows when it has 8 kB of them. A slow query with short rows seems to hang until then: add `repeat('x', 9000)`.
-- Failed sign-ins to one account wait longer each time, up to 8 seconds. Use a new address for each.
+- Failed sign-ins to one account wait longer each time, up to 8 seconds. Use a new e-mail address for each.
 - Each session of a role starts with the settings of the role. Take back a short `statement_timeout` before the test goes on to something else.
 - A test that measures memory must not use `t.Parallel()`. Everything else should.
 
@@ -350,9 +350,11 @@ If a scan cannot run, a pull request only gets a warning, unless it changes the 
 
 A new commit in a pull request stops the runs for the commit before it. If a pull request changes only `docs`, `website` or Markdown files at the top, the jobs for images, end-to-end tests, integration tests and the chart end after a few seconds. They still report success, because pull requests wait for them. `scripts/changes.sh` decides this. The demo is built and tested in the workflow of the website, only if something changed that it is made of or tested with. A push to `master` that changes only documents publishes the demo that was tested before, from the cache. All other jobs always run for pushes to `master`.
 
-The jobs `integration (PostgreSQL 14)` and `integration (PostgreSQL 18)` run all Go tests, also those without a database. Pull requests wait for these exact names, so a job that is renamed or split must leave one with each name that fails if a part fails or is missing. Their PostgreSQL does not wait for the disk (`fsync=off` and similar) and accepts 300 connections. These settings are only for tests: a crash destroys the data. `make db-up` has the connections, but keeps its data safe, so the tests are slower there. If `make test-integration` is much slower than CI, start a PostgreSQL with the settings in `ci.yml` and set `PLOTGRES_TEST_DATABASE_URL`.
+The integration tests run in four jobs: `program` has those of `cmd/plotgres`, and `packages` all others, each with PostgreSQL 14 and 18. A new package is part of `packages` by itself. Pull requests wait for `integration (PostgreSQL 14)` and `integration (PostgreSQL 18)`, which run no tests: both fail unless every part succeeded. Do not rename them. Add new kinds of runs to the matrix of `integration-part`, and they count too.
 
-They run 8 tests at once in each package, because most tests wait. The machines of GitHub differ: the same tests can take almost twice as long on another one. `timeout-minutes` leaves room for that. If the jobs come near it, look for what waits with `go test -json` before you raise it.
+- Their PostgreSQL does not wait for the disk (`fsync=off` and similar) and accepts 300 connections. This is only for tests: a crash destroys the data. `make db-up` has the connections, but keeps its data safe, so the tests are slower there. If that is a problem, start a PostgreSQL with the settings in `ci.yml` and set `PLOTGRES_TEST_DATABASE_URL`.
+- 8 tests run at once in each package, because most tests wait.
+- The machines of GitHub differ: the same tests can take almost twice as long on another one, and `timeout-minutes` leaves room for that. If the jobs come near it, look for what waits with `go test -json` before you raise it.
 
 If a run is complete but GitHub still shows one of its jobs in progress, and the steps of the job are all done, GitHub lost its end. Run the workflow again. Nothing in the workflow causes this.
 

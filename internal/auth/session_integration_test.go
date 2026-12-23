@@ -604,7 +604,7 @@ func TestSignInDuringARevocation(t *testing.T) {
 // ends in a serialization failure.
 func TestDatabaseWithStricterIsolation(t *testing.T) {
 	t.Parallel()
-	a := openApp(t, testdb.WithParameters(t, storetest.New(t), url.Values{"default_transaction_isolation": {"repeatable read"}}), "")
+	a := openApp(t, testdb.WithParameters(t, testdb.New(t), url.Values{"default_transaction_isolation": {"repeatable read"}}), "")
 	c := a.administrator()
 	a.exec("UPDATE plotgres.sessions SET last_seen_at = last_seen_at - interval '1 day'")
 	var wg sync.WaitGroup
