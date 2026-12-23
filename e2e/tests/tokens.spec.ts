@@ -144,6 +144,10 @@ test.describe("an assistant that builds", () => {
     await expect(page.getByLabel("Address of the MCP server")).toHaveValue(`${url}/api/mcp`);
     await expect(page.getByLabel("Command for Claude Code")).toHaveValue(/Bearer YOUR_TOKEN/);
     await screenshot(page, "account-connect");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.getByLabel("Address of the MCP server")).toBeVisible();
+    await screenshot(page, "account-connect-phone");
+    await page.setViewportSize({ width: 1280, height: 720 });
     await page.getByRole("region", { name: "Access tokens" }).getByRole("button", { name: "New token" }).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("Name", { exact: true }).fill(name);
@@ -196,9 +200,12 @@ test.describe("an assistant that builds", () => {
     await page.goto(board.url);
     await expect(page.getByText("Where our customers are.")).toBeVisible();
     await expect(page.getByRole("heading", { name: "By country" })).toBeVisible();
-    await expect(page.getByLabel("Country", { exact: true })).toBeVisible();
-    await expect(page.getByRole("img", { name: /^Bar chart/ })).toBeVisible();
+    await expect(page.getByRole("textbox", { name: /^Country/ })).toBeVisible();
+    await expect(page.getByLabel(/^Bar chart/)).toBeVisible();
     await screenshot(page, "dashboard-of-an-assistant");
+    await page.getByRole("textbox", { name: /^Country/ }).fill("IT");
+    await page.keyboard.press("Enter");
+    await expect(page.getByLabel(/^Bar chart of .+ with 1 point/)).toBeVisible();
 
     const first = board.cards[0]?.id ?? "";
     await use("change_dashboard", { id: board.id, version: board.version, change_cards: [{ id: first, text: "Changed by the assistant." }], add_cards: [{ question_id: bars.id, title: "Once more", width: "full" }] });

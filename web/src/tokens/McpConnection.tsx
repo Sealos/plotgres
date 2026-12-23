@@ -5,13 +5,14 @@ import styles from "./tokens.module.css";
 const placeholder = "YOUR_TOKEN";
 
 /** How an AI application reaches the MCP server. Right after a token was made, it is in what people copy. */
-export function McpConnection({ secret }: { secret?: string }) {
+export function McpConnection({ secret, titled = false }: { secret?: string; titled?: boolean }) {
   const address = `${window.location.origin}/api/mcp`;
   const authorization = `Bearer ${secret ?? placeholder}`;
   const command = `claude mcp add --transport http plotgres ${address} --header "Authorization: ${authorization}"`;
   const configuration = JSON.stringify({ mcpServers: { plotgres: { type: "http", url: address, headers: { Authorization: authorization } } } }, null, 2);
   return (
     <div className={styles.connection}>
+      {titled && <h3>Connect an AI application</h3>}
       <CopyField name="mcp-address" label="Address of the MCP server" value={address} copy="Copy address" copied="The address was copied." />
       <CopyField name="mcp-command" label="Command for Claude Code" value={command} rows={2} wrap copy="Copy command" copied="The command was copied." />
       <CopyField name="mcp-configuration" label="Configuration for other applications" value={configuration} rows={11} copy="Copy configuration" copied="The configuration was copied." />

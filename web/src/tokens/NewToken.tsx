@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { toFormErrors } from "../api/failures";
 import type { AccessLevel, ConnectionSummary } from "../api/types";
@@ -148,24 +148,24 @@ export function NewServiceToken({ path, maxDays, needsPassword, connections, onC
 /** The only time that a token is shown: the server has just its hash. */
 export function NewestToken({ created: { token, secret }, mcp, onDone }: { created: CreatedToken; mcp: boolean; onDone: () => void }) {
   const { origin } = window.location;
+  const top = useRef<HTMLDivElement>(null);
+  // The dialog can still be where the form before was scrolled to.
+  useEffect(() => { top.current?.scrollIntoView({ block: "end" }); }, []);
   return (
     <>
-      <CopyField
-        name="secret"
-        label={`Token ${token.name}`}
-        value={secret}
-        hint="Copy it now. It is not shown again. Whoever has it can use it, so keep it as you keep a password."
-        copy="Copy token"
-        copied="The token was copied."
-        primary
-      />
+      <div ref={top} className={styles.connection}>
+        <CopyField
+          name="secret"
+          label={`Token ${token.name}`}
+          value={secret}
+          hint="Copy it now. It is not shown again. Whoever has it can use it, so keep it as you keep a password."
+          copy="Copy token"
+          copied="The token was copied."
+          primary
+        />
+      </div>
       <p>Programs send it in the header <code>Authorization: Bearer</code> to addresses below <code>{origin}/api/v1</code>.</p>
-      {mcp && (
-        <div className={styles.connection}>
-          <h3>Connect an AI application</h3>
-          <McpConnection secret={secret} />
-        </div>
-      )}
+      {mcp && <McpConnection titled secret={secret} />}
       <div><Button onClick={onDone}>Done</Button></div>
     </>
   );

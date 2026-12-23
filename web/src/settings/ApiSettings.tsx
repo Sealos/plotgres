@@ -36,12 +36,7 @@ export function ApiSettings() {
             description="With an access token, programs run questions and SQL. Everyone makes tokens with their own access in their account. Service tokens, which belong to nobody, are made here."
           >
             <SettingsForm key={JSON.stringify(settings)} settings={settings} onChange={loaded.replace} />
-            {settings.enabled && settings.mcp && (
-              <div className={styles.group}>
-                <h3>Connect an AI application</h3>
-                <McpConnection />
-              </div>
-            )}
+            {settings.enabled && settings.mcp && <McpConnection titled />}
             <PagedView<TokenPage, Token>
               key={changes}
               path={allTokensPath}
