@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
@@ -49,6 +51,8 @@ type provider struct {
 	person func(p *provider, c claims) (signin.Proof, error)
 	// hosts are where the server has to connect to.
 	hosts []string
+	// graph is the address of Microsoft Graph if groups are read from there, or empty.
+	graph string
 }
 
 // Providers prepares the configured providers. It sends no requests.
@@ -84,6 +88,10 @@ func newProvider(c config.OpenIDProvider, google, microsoft string) *provider {
 		}
 		p.choose, p.person = true, microsoftPerson
 		p.hosts = []string{"login.microsoftonline.com"}
+		if c.Groups.Source == config.MicrosoftGroups {
+			p.graph = graphURL
+			p.hosts = append(p.hosts, signin.HostOf(graphURL))
+		}
 	default:
 		p.entrance = newIssuer(c.Issuer)
 		p.issuers = []*issuer{p.entrance}
@@ -97,7 +105,7 @@ func newProvider(c config.OpenIDProvider, google, microsoft string) *provider {
 func (l ProviderList) Methods(publicOrigin string) []auth.Provider {
 	var providers []auth.Provider
 	for _, p := range l {
-		method := auth.Provider{ID: p.ID, Name: p.Name, RedirectURL: redirectURL(publicOrigin, p.ID), Settings: p.Settings}
+		method := auth.Provider{ID: p.ID, Name: p.Name, RedirectURL: redirectURL(publicOrigin, p.ID), Settings: p.Settings, Groups: p.Groups}
 		for i, issuer := range p.issuers {
 			domains := p.AllowedDomains
 			if p.ID == config.Microsoft && p.Tenants[i] == config.PersonalTenant {
@@ -244,9 +252,16 @@ func (p *provider) oauth(ctx context.Context, publicOrigin string) (*oauth2.Conf
 	if slices.Contains(m.ClientAuthentication, clientSecretPost) && !slices.Contains(m.ClientAuthentication, clientSecretBasic) {
 		endpoint.AuthStyle = oauth2.AuthStyleInParams
 	}
+	scopes := []string{oidc.ScopeOpenID, "email", "profile"}
+	if p.graph != "" {
+		scopes = append(scopes, graphScope)
+	}
+	if p.Groups.Scope != "" {
+		scopes = append(scopes, p.Groups.Scope)
+	}
 	return &oauth2.Config{
 		ClientID: p.ClientID, ClientSecret: string(p.ClientSecret.Reveal()), Endpoint: endpoint,
-		RedirectURL: redirectURL(publicOrigin, p.ID), Scopes: []string{oidc.ScopeOpenID, "email", "profile"},
+		RedirectURL: redirectURL(publicOrigin, p.ID), Scopes: scopes,
 	}, m, nil
 }
 
@@ -273,8 +288,17 @@ func (p *provider) checkResponseIssuer(m metadata, named string) error {
 	return nil
 }
 
+// asker is what identify needs to find the groups of a person.
+type asker struct {
+	client *http.Client
+	// mapped returns the groups that give something.
+	mapped func(context.Context) ([]string, error)
+	// explain logs why groups could not be read.
+	explain func(error)
+}
+
 // identify exchanges a code and returns whom the token is about.
-func (p *provider) identify(ctx context.Context, publicOrigin string, f signin.Flow, answer answer) (auth.Person, error) {
+func (p *provider) identify(ctx context.Context, publicOrigin string, f signin.Flow, answer answer, ask asker) (auth.Person, error) {
 	client, m, err := p.oauth(ctx, publicOrigin)
 	if err != nil {
 		return auth.Person{}, err
@@ -320,8 +344,9 @@ func (p *provider) identify(ctx context.Context, publicOrigin string, f signin.F
 	if idToken.Subject == "" || len(idToken.Subject) > 255 {
 		return auth.Person{}, fmt.Errorf("%w: the token has no usable subject", auth.ErrNotConfirmed)
 	}
+	userInfo := sync.OnceValues(func() (*oidc.UserInfo, error) { return readUserInfo(ctx, source, token, idToken.Subject) })
 	if (c.Email == "" || c.EmailVerified == nil) && p.ID == config.OpenID && len(p.AllowedDomains) > 0 {
-		if err := addUserInfo(ctx, source, token, idToken.Subject, &c); err != nil {
+		if err := addUserInfo(userInfo, &c); err != nil {
 			return auth.Person{}, err
 		}
 	}
@@ -329,8 +354,13 @@ func (p *provider) identify(ctx context.Context, publicOrigin string, f signin.F
 	if err != nil {
 		return auth.Person{}, err
 	}
+	groups, err := p.groupsOf(ctx, idToken, token, userInfo, ask)
+	if err != nil {
+		return auth.Person{}, err
+	}
 	// The issuer as it is configured: Google can leave out https:// in its tokens.
 	return auth.Person{
+		ProviderID: p.ID, Groups: groups,
 		Issuer: source.url, Subject: idToken.Subject, Name: c.Name, NewRole: server.Role(p.DefaultRole),
 		Email: shown.Email, Domain: shown.Domain, MayConnect: shown.MayConnect,
 	}, nil
@@ -375,21 +405,68 @@ func claimedIssuer(token string) string {
 	return c.Issuer
 }
 
-// addUserInfo asks for what some providers leave out of the token.
-func addUserInfo(ctx context.Context, source *issuer, token *oauth2.Token, subject string, c *claims) error {
+// groupsOf returns nil if groups are not read. That they are not known is no error: the person
+// can sign in all the same.
+func (p *provider) groupsOf(ctx context.Context, idToken *oidc.IDToken, token *oauth2.Token, userInfo func() (*oidc.UserInfo, error), ask asker) (*auth.Groups, error) {
+	if p.Groups.Source == "" {
+		return nil, nil
+	}
+	var from sources
+	if err := idToken.Claims(&from.token); err != nil {
+		return nil, fmt.Errorf("%w: %w", auth.ErrNotConfirmed, err)
+	}
+	if p.ID == config.OpenID {
+		from.userInfo = func() (claims map[string]json.RawMessage, err error) {
+			info, err := userInfo()
+			if err != nil || info == nil {
+				return nil, err
+			}
+			err = info.Claims(&claims)
+			return claims, err
+		}
+	}
+	if p.graph != "" {
+		from.graph = func() ([]string, error) {
+			mapped, err := ask.mapped(ctx)
+			if err != nil {
+				return nil, err
+			}
+			// One that is no identifier makes Microsoft refuse all of them.
+			mapped = slices.DeleteFunc(mapped, func(name string) bool { return p.Groups.CheckGroup(name) != nil })
+			return groupsAtGraph(ctx, ask.client, p.graph, token, mapped)
+		}
+	}
+	found := readGroups(p.Groups.Source, from)
+	if found.why != nil {
+		ask.explain(found.why)
+	}
+	return &auth.Groups{At: idToken.IssuedAt, Names: found.names, Partial: found.partial, Problem: found.problem}, nil
+}
+
+// readUserInfo asks for what some providers leave out of the token. It returns nil if the provider
+// has nothing like that.
+func readUserInfo(ctx context.Context, source *issuer, token *oauth2.Token, subject string) (*oidc.UserInfo, error) {
 	found, err := source.discover(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if found.UserInfoEndpoint() == "" {
-		return nil
+		return nil, nil
 	}
 	info, err := found.UserInfo(ctx, oauth2.StaticTokenSource(token))
 	if err != nil {
-		return fmt.Errorf("ask for the email: %w", err)
+		return nil, fmt.Errorf("ask for the details of the person: %w", err)
 	}
 	if info.Subject != subject {
-		return fmt.Errorf("%w: the details are about someone else", auth.ErrNotConfirmed)
+		return nil, fmt.Errorf("%w: the details are about someone else", auth.ErrNotConfirmed)
+	}
+	return info, nil
+}
+
+func addUserInfo(userInfo func() (*oidc.UserInfo, error), c *claims) error {
+	info, err := userInfo()
+	if err != nil || info == nil {
+		return err
 	}
 	// Both from the same answer, because the token can have another address.
 	if info.Email != "" {

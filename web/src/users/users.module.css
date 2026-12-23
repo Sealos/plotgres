@@ -50,3 +50,24 @@
 .data > p:empty {
   display: none;
 }
+
+.aside {
+  display: block;
+  color: var(--color-text-muted);
+}
+
+.problem {
+  display: block;
+  color: var(--color-danger);
+}
+
+.narrowOnly {
+  display: none;
+}
+
+@media (width < 48rem) {
+  .narrowOnly {
+    display: block;
+    margin-top: var(--space-1);
+  }
+}

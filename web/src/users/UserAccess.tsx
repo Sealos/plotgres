@@ -8,7 +8,9 @@ import { ResourceView } from "../app/ResourceView";
 import { accessNames, levelsFor } from "../connections/access";
 import { LevelField } from "../connections/LevelField";
 import { useGrantChange } from "../connections/useGrantChange";
+import type { Role } from "../shell/navigation";
 import { Badge, EmptyState, type ListColumn, ListTable } from "../ui";
+import { deciding, describeGroup, useProviderName } from "./groups";
 import styles from "./users.module.css";
 
 /** What a user may do with each connection, and whether that is its default. */
@@ -23,18 +25,30 @@ export function UserAccess({ user, onRefused }: { user: UserAccount; onRefused: 
     }
   }, [error, onRefused]);
   const administrator = user.role === "administrator";
+  const providerName = useProviderName();
 
   const columns: ListColumn<UserConnection>[] = [
     { header: "Connection", cell: ({ id, name }) => <Link to={`/connections/${id}/access`}>{name}</Link> },
-    { header: "Can use", cell: ({ access }) => <Badge>{accessNames[access]}</Badge> },
+    {
+      header: "Can use",
+      cell: (connection) => (
+        <>
+          <Badge>{accessNames[connection.access]}</Badge>
+          {/* On a phone there is no room for a column of reasons. */}
+          {!administrator && fromGroups(connection, user.role).length > 0 && (
+            <span className={styles.narrowOnly}><Reasons connection={connection} role={user.role} providerName={providerName} /></span>
+          )}
+        </>
+      ),
+    },
   ];
   if (administrator) {
     columns.push({ header: "Because of", cell: () => "Their role" });
   } else {
     columns.push(
-      { header: "Because of", cell: ({ grant }) => (grant === null ? "Default" : "Exception"), wideOnly: true },
+      { header: "Because of", cell: (connection) => <Reasons connection={connection} role={user.role} providerName={providerName} />, wideOnly: true },
       {
-        header: "Change",
+        header: "By hand",
         cell: ({ id, name, default_access, grant }) => (
           <LevelField<AccessLevel | "default">
             label={`access to ${name}`}
@@ -59,7 +73,7 @@ export function UserAccess({ user, onRefused }: { user: UserAccount; onRefused: 
       <p>
         {administrator
           ? "Administrators can always do everything, on every connection."
-          : "Each connection has a default access for everyone. Choose another level to make an exception for this user."}
+          : "Each connection has a default access for everyone. Choose another level to make an exception for this user. Groups at a sign-in provider can give more, and the highest counts."}
         {user.role === "viewer" && " Viewers never get more than View."}
         {!user.active && " While the user is deactivated, none of this applies."}
       </p>
@@ -73,5 +87,20 @@ export function UserAccess({ user, onRefused }: { user: UserAccount; onRefused: 
         }
       </ResourceView>
     </div>
+  );
+}
+
+const fromGroups = ({ default_access: byDefault, grant, groups = [] }: UserConnection, role: Role) => deciding(groups, grant ?? byDefault, role);
+
+/** What decides the access, and what else there is. */
+function Reasons({ connection, role, providerName }: { connection: UserConnection; role: Role; providerName: (id: string) => string }) {
+  const { default_access: byDefault, grant } = connection;
+  const byHand = grant === null ? "Default" : "Exception";
+  const higher = fromGroups(connection, role);
+  return higher.length === 0 ? byHand : (
+    <>
+      {higher.length === 1 ? "Group" : "Groups"} {higher.map((group) => describeGroup(group, providerName)).join(", ")}
+      <span className={styles.aside}>{byHand}: {accessNames[grant ?? byDefault]}</span>
+    </>
   );
 }

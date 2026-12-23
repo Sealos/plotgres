@@ -55,7 +55,7 @@ export function TokenTable({ label, tokens, path, enabled, isWhole = false, onRe
                 {token.grants.length > 0 && <span className={styles.detail}>{token.grants.map(({ connection, access }) => `${connection.name}: ${accessNames[access]}`).join(", ")}</span>}
                 <span className={styles.detail}>{token.expired ? "Expired" : "Expires"} {exactTime(token.expires_at)}</span>
                 {isWhole && token.pauses_at !== null && willPause(token) && (
-                  <span className={styles.detail}>{token.paused ? "Paused since" : "Pauses"} {exactTime(token.pauses_at)}, until {token.user?.name} signs in again</span>
+                  <span className={styles.detail}>{token.paused ? "Paused since" : "Pauses"} {exactTime(token.pauses_at)}, until {token.user?.name} signs in again{token.has_groups && " through their provider"}</span>
                 )}
               </>
             ),

@@ -44,7 +44,8 @@ type Token struct {
 	// NeedsMCP is whether the request came through the MCP server, so that it also ends when an
 	// administrator turns that off. It is false if the settings of the server allow it.
 	NeedsMCP bool
-	// SignInDays is for how many days after a sign-in the token of somebody without a password works, if the
+	// SignInDays is for how many days after a sign-in the token of somebody without a password, or with something
+	// from groups, works, if the
 	// settings of the server say so. 0 is for ever. It is nil if an administrator chooses that in Plotgres.
 	SignInDays *int
 	// PasswordsOff is whether nobody can sign in with a password, so that nobody counts as having one.

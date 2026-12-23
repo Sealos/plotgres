@@ -86,6 +86,11 @@ var policies = map[string]policy{
 	"GET /api/sign-in/saml/continue.js":               {server.Public, "", 404, at("/api/sign-in/saml/continue.js", nil)},
 	"GET /api/sign-in/saml/metadata":                  {server.Public, "", 404, at("/api/sign-in/saml/metadata", nil)},
 	"POST /api/account/identities/saml":               {server.SignedIn, "", 404, at("/api/account/identities/saml", object{})},
+	"GET /api/groups":                                 {server.Administrator, "", 200, at("/api/groups", nil)},
+	"POST /api/groups":                                {server.Administrator, "", 422, at("/api/groups", object{"provider": "oidc", "group": "a", "role": "viewer"})},
+	"PUT /api/groups/{id}":                            {server.Administrator, "", 404, at("/api/groups/{session}", object{"role": "viewer"})},
+	"DELETE /api/groups/{id}":                         {server.Administrator, "", 404, at("/api/groups/{session}", nil)},
+	"PUT /api/group-settings":                         {server.Administrator, "", 422, at("/api/group-settings", object{"session_hours": 0})},
 	"GET /api/account/identities":                     {server.SignedIn, "", 200, at("/api/account/identities", nil)},
 	"DELETE /api/account/identities/{id}":             {server.SignedIn, "", 404, at("/api/account/identities/{session}", nil)},
 	"GET /api/users/{id}/identities":                  {server.Administrator, "", 200, at("/api/users/{user}/identities", nil)},
@@ -511,7 +516,7 @@ func TestConnectionsOfAUser(t *testing.T) {
 		var got []string
 		for _, item := range a.admin.send("GET", "/api/users/"+test.who.id+"/connections", nil).want(http.StatusOK).decode()["connections"].([]any) {
 			c := item.(object)
-			if c["id"] != byDefault[c["default_access"].(string)] || len(c) != 5 {
+			if c["id"] != byDefault[c["default_access"].(string)] || len(c) != 6 || len(c["groups"].([]any)) != 0 {
 				t.Errorf("connection = %v", c)
 			}
 			got = append(got, fmt.Sprintf("%v: %v %v", c["name"], c["grant"], c["access"]))

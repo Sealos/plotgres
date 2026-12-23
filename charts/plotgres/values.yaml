@@ -117,8 +117,9 @@ settings:
   # PLOTGRES_API_TOKEN_MAX_DAYS: after how many days a new token expires at the latest, from 1
   # to 3650. Default: an administrator decides in Plotgres, 90 at first.
   apiTokenMaxDays: null
-  # PLOTGRES_API_TOKEN_SIGN_IN_DAYS: the tokens of people without a password in Plotgres pause
-  # after this many days without a sign-in, from 0 to 3650. With 0 they never pause, and go on
+  # PLOTGRES_API_TOKEN_SIGN_IN_DAYS: the tokens of people without a password in Plotgres, or
+  # with something from a group, pause after this many days without a sign-in, from 0 to 3650. With 0 they pause only
+  # when the time for groups is over, if administrators chose one, and otherwise go on
   # after somebody leaves the company until you deactivate them in Plotgres. Default: an
   # administrator decides in Plotgres, 30 at first.
   apiTokenSignInDays: null
@@ -155,6 +156,20 @@ signIn:
     # PLOTGRES_OIDC_DEFAULT_ROLE: viewer or editor, for people who sign in for the first
     # time. Empty: only people whom an administrator added can sign in.
     defaultRole: ""
+    # PLOTGRES_OIDC_GROUPS_CLAIM: the claim with the groups of a person, such as groups, or
+    # /realm_access/roles for one inside of another. Empty: groups are not read.
+    groupsClaim: ""
+    # PLOTGRES_OIDC_GROUPS_SCOPE: a scope that the provider needs for that, such as groups.
+    groupsScope: ""
+    # PLOTGRES_OIDC_VIEWER_GROUPS, PLOTGRES_OIDC_EDITOR_GROUPS: whose people have this
+    # role.
+    viewerGroups: []
+    editorGroups: []
+    # PLOTGRES_OIDC_ADMINISTRATOR_GROUPS: needs the setting below.
+    administratorGroups: []
+    # PLOTGRES_OIDC_ADMINISTRATORS_FROM_GROUPS: true lets groups make administrators. Whoever
+    # manages the groups at the provider then decides about that. Default: false.
+    administratorsFromGroups: null
     # PLOTGRES_OIDC_CLIENT_SECRET. The chart stores it in a Secret.
     clientSecret: ""
     # A Secret of yours that contains it.
@@ -195,6 +210,18 @@ signIn:
     # PLOTGRES_MICROSOFT_DEFAULT_ROLE: viewer or editor, for people who sign in for the first
     # time. Empty: only people whom an administrator added can sign in.
     defaultRole: ""
+    # PLOTGRES_MICROSOFT_GROUPS_CLAIM: groups, or roles for the app roles of the registration.
+    # Empty: groups are not read.
+    groupsClaim: ""
+    # PLOTGRES_MICROSOFT_VIEWER_GROUPS, PLOTGRES_MICROSOFT_EDITOR_GROUPS: whose people have this
+    # role. Groups have their object IDs here.
+    viewerGroups: []
+    editorGroups: []
+    # PLOTGRES_MICROSOFT_ADMINISTRATOR_GROUPS: needs the setting below.
+    administratorGroups: []
+    # PLOTGRES_MICROSOFT_ADMINISTRATORS_FROM_GROUPS: true lets groups make administrators. Whoever
+    # manages the groups at the provider then decides about that. Default: false.
+    administratorsFromGroups: null
     # PLOTGRES_MICROSOFT_CLIENT_SECRET. The chart stores it in a Secret.
     clientSecret: ""
     # A Secret of yours that contains it.
@@ -229,6 +256,18 @@ signIn:
     # PLOTGRES_SAML_DEFAULT_ROLE: viewer or editor, for people who sign in for the first
     # time. Empty: only people whom an administrator added can sign in.
     defaultRole: ""
+    # PLOTGRES_SAML_GROUPS_ATTRIBUTE: the attribute with the groups of a person. Empty: groups
+    # are not read.
+    groupsAttribute: ""
+    # PLOTGRES_SAML_VIEWER_GROUPS, PLOTGRES_SAML_EDITOR_GROUPS: whose people have this
+    # role.
+    viewerGroups: []
+    editorGroups: []
+    # PLOTGRES_SAML_ADMINISTRATOR_GROUPS: needs the setting below.
+    administratorGroups: []
+    # PLOTGRES_SAML_ADMINISTRATORS_FROM_GROUPS: true lets groups make administrators. Whoever
+    # manages the groups at the provider then decides about that. Default: false.
+    administratorsFromGroups: null
 
 # -- Email -----------------------------------------------------------------------
 # For links to choose a password. Optional: without a host, Plotgres sends no email and

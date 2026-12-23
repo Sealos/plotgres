@@ -105,6 +105,12 @@ func (s *Service) Routes() []server.Route {
 		{Method: http.MethodDelete, Path: "/api/users/{id}/sessions", Access: server.Administrator, Handler: http.HandlerFunc(s.endUserSessions)},
 		{Method: http.MethodGet, Path: "/api/users/{id}/identities", Access: server.Administrator, Handler: http.HandlerFunc(s.listIdentities)},
 		{Method: http.MethodDelete, Path: "/api/users/{id}/identities/{identity_id}", Access: server.Administrator, Handler: http.HandlerFunc(s.removeIdentity)},
+
+		{Method: http.MethodGet, Path: "/api/groups", Access: server.Administrator, Handler: http.HandlerFunc(s.listMappings)},
+		{Method: http.MethodPost, Path: "/api/groups", Access: server.Administrator, Handler: http.HandlerFunc(s.createMapping)},
+		{Method: http.MethodPut, Path: "/api/groups/{id}", Access: server.Administrator, Handler: http.HandlerFunc(s.updateMapping)},
+		{Method: http.MethodDelete, Path: "/api/groups/{id}", Access: server.Administrator, Handler: http.HandlerFunc(s.deleteMapping)},
+		{Method: http.MethodPut, Path: "/api/group-settings", Access: server.Administrator, Handler: http.HandlerFunc(s.putGroupSettings)},
 	}
 }
 
@@ -129,9 +135,16 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request) {
 
 	ctx := r.Context()
 	user, passwordHash, err := s.checkCredentials(ctx, email, input.Password)
-	var session string
+	var (
+		session string
+		ended   bool
+	)
 	if err == nil {
 		err = store.InTx(ctx, s.db, func(tx pgx.Tx) (err error) {
+			ends, err := s.prepareGroups(ctx, tx, user.ID)
+			if err != nil {
+				return err
+			}
 			// First, because it locks the user. Revocations lock the user and then
 			// the sessions, and the opposite order could deadlock with them.
 			if session, err = createSession(ctx, tx, user.ID, passwordHash); err != nil {
@@ -140,8 +153,23 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request) {
 			if err := s.endReplacedSession(tx, r); err != nil {
 				return err
 			}
+			if ends {
+				active, err := s.endWithPassword(ctx, tx, &user)
+				if err != nil {
+					return err
+				}
+				if ended = !active; ended {
+					return nil // As in SignInFrom.
+				}
+			}
+			if err := limitSessions(ctx, tx, &user.ID); err != nil {
+				return err
+			}
 			return audit.Record(ctx, tx, audit.Event{Action: audit.SignedIn, Actor: &audit.Named{ID: user.ID, Name: user.Name}})
 		})
+	}
+	if err == nil && ended {
+		err = errNoGroup
 	}
 	attempt.outcome(ctx, err)
 	if err != nil {
@@ -279,7 +307,11 @@ func (s *Service) changePassword(w http.ResponseWriter, r *http.Request) {
 			return "", err
 		}
 		err = s.asOneself(r, func(tx pgx.Tx) error {
-			tag, err := tx.Exec(ctx, "UPDATE plotgres.users SET password_hash = $3, last_sign_in_at = now() WHERE id = $1 AND password_hash = $2", user.ID, oldHash, newHash)
+			// For someone who signed in with something from groups it is no sign-in, because it does not confirm those. Otherwise the
+			// tokens that they make next would last longer.
+			tag, err := tx.Exec(ctx, `
+				UPDATE plotgres.users u SET password_hash = $3, last_sign_in_at = CASE WHEN u.groups_confirmed_at IS NOT NULL OR `+access.HasGroups+` THEN last_sign_in_at ELSE now() END
+				WHERE id = $1 AND password_hash = $2`, user.ID, oldHash, newHash)
 			if err != nil {
 				return fmt.Errorf("change password: %w", err)
 			}
@@ -291,6 +323,9 @@ func (s *Service) changePassword(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 			if session, err = s.renewSession(tx, r); err != nil {
+				return err
+			}
+			if err := limitSessions(ctx, tx, &user.ID); err != nil {
 				return err
 			}
 			return audit.Record(ctx, tx, audit.Event{Action: audit.PasswordChanged, Actor: audit.CurrentUser(ctx)})

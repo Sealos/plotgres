@@ -32,7 +32,11 @@ const (
 
 	userColumns = "id, email, name, role, active, created_at, password_hash IS NOT NULL, last_sign_in_at, connect_by_email, " +
 		"ARRAY (SELECT issuer FROM plotgres.user_identities i WHERE i.user_id = users.id ORDER BY i.id), " +
-		"ARRAY (SELECT coalesce(domain, '') FROM plotgres.user_identities i WHERE i.user_id = users.id ORDER BY i.id)"
+		"ARRAY (SELECT coalesce(domain, '') FROM plotgres.user_identities i WHERE i.user_id = users.id ORDER BY i.id), " +
+		"role_by_hand, role_held, group_account, " +
+		"ARRAY (SELECT h.issuer FROM plotgres.role_holds h JOIN plotgres.group_mappings m ON m.id = h.mapping_id WHERE h.user_id = users.id AND m.provider = users.role_held " +
+		"UNION SELECT i.issuer FROM plotgres.user_identities i JOIN plotgres.identity_groups g ON g.identity_id = i.id JOIN plotgres.group_mappings m ON m.id = g.mapping_id " +
+		"WHERE i.user_id = users.id AND m.role IS NOT NULL AND m.provider = users.role_held)"
 )
 
 type userBody struct {
@@ -56,15 +60,30 @@ type userBody struct {
 	ConnectedProviders []string `json:"connected_providers" db:"-"`
 	// CanAllowEmail tells whether letting the email connect would do anything.
 	CanAllowEmail bool `json:"can_allow_email" db:"-"`
+	// RoleByHand is the role that an administrator gave, while something else decides. It is null
+	// if Role is that one. RoleHeld is why Role stays although no group gives it any more, see
+	// standing. GroupAccount is there if the account exists only because of a group.
+	RoleByHand   *server.Role `json:"role_by_hand"`
+	RoleHeld     *string      `json:"role_held"`
+	GroupAccount *string      `json:"group_account"`
+	// HeldIssuers are the issuers that would have to confirm RoleHeld.
+	HeldIssuers []string `json:"-"`
+	// RoleHeldForGood is whether RoleHeld is a provider that cannot do that any more, so that no sign-in ends it:
+	// its groups are not read, or it has another issuer now.
+	RoleHeldForGood bool `json:"role_held_for_good" db:"-"`
+	// RoleGroups are the groups that give Role. Only the answers about users have it.
+	RoleGroups []roleGroup `json:"role_groups" db:"-"`
 }
 
 func (s *Service) scanUser(row pgx.CollectableRow) (userBody, error) {
 	user, err := pgx.RowToStructByPos[userBody](row)
-	user.ConnectedProviders = []string{}
+	user.ConnectedProviders, user.RoleGroups = []string{}, []roleGroup{}
 	for i, issuer := range user.Issuers {
 		user.HasIdentity = user.HasIdentity || s.methods.opens(issuer, user.Domains[i])
 		user.ConnectedProviders = append(user.ConnectedProviders, s.methods.label(issuer))
 	}
+	user.RoleHeldForGood = user.RoleHeld != nil && *user.RoleHeld != heldAsLast &&
+		!slices.ContainsFunc(user.HeldIssuers, func(issuer string) bool { return s.methods.confirms(*user.RoleHeld, issuer) })
 	user.CanAllowEmail = user.Active && !user.ConnectByEmail && len(s.methods.connecting(user.Email, user.Issuers)) > 0
 	return user, err
 }
@@ -172,10 +191,9 @@ func (s *Service) asAdministrator(r *http.Request, change func(tx pgx.Tx, admini
 	}
 	actor := server.CurrentUser(ctx).ID
 	return store.InTx(ctx, s.db, func(tx pgx.Tx) error {
-		rows, _ := tx.Query(ctx, "SELECT id FROM plotgres.users WHERE role = 'administrator' AND active ORDER BY id FOR UPDATE")
-		locked, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		locked, err := lockAdministrators(ctx, tx)
 		if err != nil {
-			return fmt.Errorf("lock administrators: %w", err)
+			return err
 		}
 		if !slices.Contains(locked, actor) {
 			return server.ErrRoleTooLow
@@ -214,6 +232,9 @@ func (s *Service) administratorsWhoCanSignIn(ctx context.Context, db rowsQuerier
 func (s *Service) listUsers(w http.ResponseWriter, r *http.Request) {
 	rows, _ := s.db.Query(r.Context(), "SELECT "+userColumns+" FROM plotgres.users ORDER BY lower(name), email")
 	users, err := pgx.CollectRows(rows, s.scanUser)
+	if err == nil {
+		err = s.addRoleGroups(r.Context(), s.db, users)
+	}
 	if err != nil {
 		s.fail(w, r, fmt.Errorf("list users: %w", err))
 		return
@@ -221,6 +242,27 @@ func (s *Service) listUsers(w http.ResponseWriter, r *http.Request) {
 	server.WriteJSON(w, http.StatusOK, struct {
 		Users []userBody `json:"users"`
 	}{users})
+}
+
+// addRoleGroups fills in RoleGroups.
+func (s *Service) addRoleGroups(ctx context.Context, db rowsQuerier, users []userBody) error {
+	ids := make([]string, len(users))
+	for i, user := range users {
+		ids[i] = user.ID
+	}
+	groups, err := s.roleGroups(ctx, db, ids)
+	if err != nil {
+		return err
+	}
+	for i := range users {
+		user := &users[i]
+		for _, group := range groups[user.ID] {
+			if group.Role == user.Role {
+				user.RoleGroups = append(user.RoleGroups, group)
+			}
+		}
+	}
+	return nil
 }
 
 // createUser returns a link to choose a password, unless the request has one or wants
@@ -415,6 +457,9 @@ func (s *Service) changeUser(r *http.Request, change userChange) (user userBody,
 		if err != nil {
 			return err
 		}
+		if err := s.decideByHand(ctx, tx, before, change); err != nil {
+			return err
+		}
 		rows, _ = tx.Query(ctx, `
 			UPDATE plotgres.users
 			SET name = coalesce($2, name), role = coalesce($3, role), active = coalesce($4, active), email = coalesce($5, email),
@@ -430,15 +475,109 @@ func (s *Service) changeUser(r *http.Request, change userChange) (user userBody,
 			}
 		}
 		if change.deactivates() {
-			return revokeAccess(ctx, tx, id)
+			if err := revokeAccess(ctx, tx, id); err != nil {
+				return err
+			}
+		} else if user.Email != before.Email || user.Role != before.Role {
+			// Whoever has the link got it for the address and the role of that time.
+			if err := deletePasswordLinks(ctx, tx, id); err != nil {
+				return err
+			}
 		}
-		// Whoever has the link got it for the address and the role of that time.
-		if user.Email != before.Email || user.Role != before.Role {
-			return deletePasswordLinks(ctx, tx, id)
+		if before.RoleHeld != nil && change.Role != nil {
+			// It is the chosen role or none: a group can give another one than the one that was held.
+			if err := s.settleRoles(ctx, tx, []string{id}, true, recordBy(ctx, tx)); err != nil {
+				return err
+			}
+			rows, _ = tx.Query(ctx, "SELECT "+userColumns+" FROM plotgres.users WHERE id = $1", id)
+			if user, err = pgx.CollectExactlyOneRow(rows, s.scanUser); err != nil {
+				return fmt.Errorf("read user: %w", err)
+			}
+			if user.Role != *change.Role {
+				return errRoleFromGroup
+			}
 		}
-		return nil
+		changed := []userBody{user}
+		err = s.addRoleGroups(ctx, tx, changed)
+		user = changed[0]
+		return err
 	})
 	return user, err
+}
+
+// decideByHand notes that an administrator decides about someone for whom a group did, or refuses
+// it while one still does. The update of the user follows.
+func (s *Service) decideByHand(ctx context.Context, tx pgx.Tx, before userBody, change userChange) error {
+	if change.Role != nil {
+		if before.RoleByHand != nil && before.RoleHeld == nil {
+			if *change.Role != before.Role {
+				return errRoleFromGroup
+			}
+		} else {
+			if err := s.keepAccount(ctx, tx, before); err != nil {
+				return err
+			}
+			if err := chooseByHand(ctx, tx, before.ID); err != nil {
+				return err
+			}
+			// Another instance can have stored groups that this one does not read. They hold a role too, see roleHolds.
+			err := s.endGroups(ctx, tx, before.ID, before.Name, recordBy(ctx, tx),
+				"g.identity_id IN (SELECT i.id FROM plotgres.user_identities i WHERE i.user_id = $1) AND m.role IS NOT NULL AND m.provider <> ALL ($2::text[])",
+				before.ID, s.methods.providersWithGroups())
+			if err != nil {
+				return err
+			}
+		}
+	}
+	if before.GroupAccount == nil || change.Active == nil || *change.Active == before.Active && before.Active {
+		return nil
+	}
+	// Activating them gives an account that no group ends, and deactivating them one that no
+	// group brings back.
+	var next *string
+	if !*change.Active {
+		active := groupAccountActive
+		next = &active
+	}
+	if _, err := tx.Exec(ctx, "UPDATE plotgres.users SET group_account = $2 WHERE id = $1", before.ID, next); err != nil {
+		return fmt.Errorf("decide about the account by hand: %w", err)
+	}
+	return nil
+}
+
+// keepAccount is for someone whose role was only held, for whom an administrator chooses one. If they
+// have the account because of a group and are in none any more, it would end by that. But whoever
+// chooses a role decides that there is an account.
+func (s *Service) keepAccount(ctx context.Context, tx pgx.Tx, user userBody) error {
+	if user.RoleHeld == nil || user.GroupAccount == nil || !user.Active {
+		return nil
+	}
+	groups, err := s.roleGroups(ctx, tx, []string{user.ID})
+	if err != nil || len(groups[user.ID]) > 0 {
+		return err
+	}
+	return accountByHand(ctx, tx, user.ID)
+}
+
+// chooseByHand makes the role of a user the one that an administrator gave, also against what
+// was held.
+func chooseByHand(ctx context.Context, tx pgx.Tx, userID string) error {
+	if _, err := tx.Exec(ctx, "UPDATE plotgres.users SET role_by_hand = NULL, role_held = NULL WHERE id = $1", userID); err != nil {
+		return fmt.Errorf("give a role by hand: %w", err)
+	}
+	if _, err := tx.Exec(ctx, "DELETE FROM plotgres.role_holds WHERE user_id = $1", userID); err != nil {
+		return fmt.Errorf("end holds: %w", err)
+	}
+	return nil
+}
+
+// accountByHand is for someone who gets a password from an administrator: with it, they can sign in
+// without the provider. So their account does not end with their groups any more.
+func accountByHand(ctx context.Context, tx pgx.Tx, userID string) error {
+	if _, err := tx.Exec(ctx, "UPDATE plotgres.users SET group_account = NULL WHERE id = $1", userID); err != nil {
+		return fmt.Errorf("decide about the account by hand: %w", err)
+	}
+	return nil
 }
 
 // changesOf has the values only of what decides what the user may do.
@@ -508,13 +647,13 @@ func (s *Service) replacePassword(r *http.Request, id, password string, provider
 		if err != nil {
 			return notFoundOr(err, "set password")
 		}
-		record := func(action audit.Action, changes ...audit.Change) error {
-			return recordOn(ctx, tx, action, id, name, changes...)
-		}
-		if _, err := s.endAccess(ctx, tx, id, providers, record); err != nil {
+		if err := accountByHand(ctx, tx, id); err != nil {
 			return err
 		}
-		return record(audit.PasswordSet)
+		if _, err := s.endAccess(ctx, tx, id, name, providers, recordBy(ctx, tx)); err != nil {
+			return err
+		}
+		return recordOn(ctx, tx, audit.PasswordSet, id, name)
 	})
 }
 
@@ -535,13 +674,13 @@ func chosen(disconnect *bool, byDefault providerChoice) providerChoice {
 }
 
 // endAccess ends what could open the account of a user before their password changed. It
-// returns the names of the providers that it disconnected, and record gets each one. As
+// returns the names of the providers that it disconnected, see disconnectAll. As
 // revokeAccess, it must run after the statement that changes the user.
 func (s *Service) endAccess(
-	ctx context.Context, tx pgx.Tx, userID string, providers providerChoice, record func(audit.Action, ...audit.Change) error,
+	ctx context.Context, tx pgx.Tx, userID, name string, providers providerChoice, record recorder,
 ) (disconnected []string, err error) {
 	if providers == disconnectProviders {
-		if disconnected, err = s.disconnectAll(ctx, tx, userID, record); err != nil {
+		if disconnected, err = s.disconnectAll(ctx, tx, userID, name, record); err != nil {
 			return nil, err
 		}
 	}

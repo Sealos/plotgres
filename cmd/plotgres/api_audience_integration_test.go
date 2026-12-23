@@ -63,4 +63,9 @@ func TestWhoDoesNotSeeADashboard(t *testing.T) {
 	if got, want := fmt.Sprint(describe(a.admin)), "[Open 1 1 [Viewer] Secret 1 2 [Editor Viewer]]"; got != want {
 		t.Errorf("after a grant: %s, want %s", got, want)
 	}
+	// Whoever sees it through a group of their provider is not missing, and needs nothing by hand.
+	a.inGroup(secret, viewer, access.View)
+	if got, want := fmt.Sprint(describe(a.admin)), "[Open 1 1 [Viewer] Secret 1 1 [Editor]]"; got != want {
+		t.Errorf("with a group: %s, want %s", got, want)
+	}
 }

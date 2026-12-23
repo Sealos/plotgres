@@ -115,6 +115,8 @@ refuses 'administrators by default' 'defaultRole' "${minimal[@]}" --set signIn.g
 refuses 'metadata of SAML twice' 'only one of signIn.saml.metadataUrl' "${minimal[@]}" --set settings.publicUrl=https://host,signIn.saml.metadataUrl=https://hunter2,signIn.saml.metadataFile=/a
 refuses 'SAML without metadata' 'signIn.saml do nothing' "${minimal[@]}" --set settings.publicUrl=https://host,signIn.saml.name=a
 refuses 'SAML without the public URL' 'signIn.saml also needs settings.publicUrl' "${minimal[@]}" --set signIn.saml.metadataUrl=https://a
+refuses 'two groups as one' 'viewerGroups' "${minimal[@]}" --set 'signIn.oidc.viewerGroups={a;b}'
+contains 'keeps the commas of a group' 'value: "cn=readers,ou=groups;Data $$(TEAM)"' "${full[@]}"
 refuses 'every tenant' 'tenants' "${minimal[@]}" --set 'signIn.microsoft.tenants={common}'
 refuses 'a short grace period' 'at least 10 seconds longer' "${minimal[@]}" --set preStopSleepSeconds=25
 refuses 'an ingress without a host' 'ingress.hosts' "${minimal[@]}" --set ingress.enabled=true
