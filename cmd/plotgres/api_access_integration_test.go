@@ -221,7 +221,7 @@ var policies = map[string]policy{
 	"POST /api/reports/{id}/pause":    {server.SignedIn, "", 404, at("/api/reports/{session}/pause", nil)},
 	"POST /api/reports/{id}/resume":   {server.SignedIn, "", 404, at("/api/reports/{session}/resume", nil)},
 	"GET /api/account/tokens":         {server.SignedIn, "", 200, at("/api/account/tokens", nil)},
-	"POST /api/account/tokens":        {server.SignedIn, "", 403, at("/api/account/tokens", object{})}, // They are off.
+	"POST /api/account/tokens":        {server.SignedIn, "", 422, at("/api/account/tokens", object{})},
 	"DELETE /api/account/tokens/{id}": {server.SignedIn, "", 404, at("/api/account/tokens/{session}", nil)},
 	"GET /api/tokens":                 {server.Administrator, "", 200, at("/api/tokens", nil)},
 	"POST /api/tokens":                {server.Administrator, "", 422, at("/api/tokens", object{})},
