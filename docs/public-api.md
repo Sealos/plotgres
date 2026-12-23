@@ -44,7 +44,8 @@ Somebody who signs in only through a provider, such as your company's, cannot si
 **For people with something from a group**, more things count, also if they have a password:
 
 - If there is [a shorter time for groups](sign-in.md#when-changes-apply), their tokens pause when that is over, also if you turned the pause off with 0.
-- If you remove the group while their tokens are paused, they stay paused until the next sign-in.
+- Tokens from the time in which they had something from the group still pause after you removed the group, until they sign in again. Tokens that are paused stay so, unless they are only paused by the shorter time and you make that longer.
+- If an account exists only because of a group and [ends with it](sign-in.md#when-changes-apply), its tokens are deleted and not paused.
 - They have to sign in through the provider. A sign-in with their password makes the tokens work too, but ends what the groups gave.
 
 **It does not help for other people with a password.** They can sign in without the provider, so nothing tells Plotgres that they left. Deactivate them.
