@@ -70,6 +70,12 @@ const (
 	SlackChanged      Action = "slack_changed"
 	SlackDisconnected Action = "slack_disconnected"
 
+	PublicLinksChanged Action = "public_links_changed" // whether there are any, and which sites may show them
+	ShareLinkCreated   Action = "share_link_created"
+	ShareLinkRevoked   Action = "share_link_revoked"
+	// PublicDashboardChanged is for a dashboard that has a public link.
+	PublicDashboardChanged Action = "public_dashboard_changed"
+
 	ResultExported Action = "result_exported"
 
 	QuestionDeleted  Action = "question_deleted"
@@ -86,6 +92,7 @@ var kinds = map[string][]Action{
 	"alert":      {AlertCreated, AlertChanged, AlertDeleted, AlertMuted, AlertUnmuted, AlertPaused, AlertResumed},
 	"connection": {ConnectionCreated, ConnectionChanged, ConnectionDeleted},
 	"slack":      {SlackConnected, SlackChanged, SlackDisconnected},
+	"sharing":    {PublicLinksChanged, ShareLinkCreated, ShareLinkRevoked, PublicDashboardChanged},
 	"export":     {ResultExported},
 	"deletion":   {ConnectionDeleted, QuestionDeleted, DashboardDeleted, ScheduleDeleted, AlertDeleted},
 }

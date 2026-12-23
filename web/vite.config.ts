@@ -38,13 +38,54 @@ function precompress(): Plugin {
   };
 }
 
+/** What a visitor with a public link has no use for. Loading it would slow down other people's sites. */
+const notForVisitors = /\/(?:codemirror|@codemirror|react-router|react-grid-layout|sql-formatter)\/|\/src\/(?!shared|dashboards\/|charts|results|questions\/chartSpec|api\/(?:errors|failures|ndjson)|runs\/|editor\/Parameters|schedules\/words|sql\/|theme|ui|styles)/;
+
+/** Builds shared.html as a small app of its own, and fails if a part of the signed-in app gets into it. */
+function sharedPage(): Plugin {
+  return {
+    name: "shared-page",
+    configureServer({ middlewares }) {
+      // As the server does it, see internal/server/shared.go.
+      middlewares.use((request, _, next) => {
+        request.url = request.url?.replace(/^\/(?:shared|embed)(?=\?|$)/, "/shared.html");
+        next();
+      });
+    },
+    generateBundle(_, bundle) {
+      const queue = Object.values(bundle).filter((file) => file.type === "chunk" && file.facadeModuleId?.endsWith("/shared.html") === true);
+      if (queue.length !== 1) {
+        throw new Error("shared.html is not an entry of the build");
+      }
+      const seen = new Set(queue);
+      for (const file of queue) {
+        if (file.type !== "chunk") {
+          continue;
+        }
+        const unwanted = file.moduleIds.find((id) => notForVisitors.test(id));
+        if (unwanted !== undefined) {
+          throw new Error(`The page of public links would load ${unwanted}`);
+        }
+        for (const name of [...file.imports, ...file.dynamicImports]) {
+          const next = bundle[name];
+          if (next !== undefined && !seen.has(next)) {
+            seen.add(next);
+            queue.push(next);
+          }
+        }
+      }
+    },
+  };
+}
+
 const backend = `http://127.0.0.1:${process.env.PLOTGRES_DEV_PORT ?? "8080"}`;
 
 export default defineConfig({
-  plugins: [react(), precompress()],
+  plugins: [react(), sharedPage(), precompress()],
   build: {
     // Data URLs for fonts or scripts would violate the content security policy.
     assetsInlineLimit: 0,
+    rolldownOptions: { input: ["index.html", "shared.html"] },
   },
   server: {
     port: Number(process.env.PLOTGRES_DEV_WEB_PORT ?? "5173"),

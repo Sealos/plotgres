@@ -22,6 +22,8 @@ const (
 	// LimitBackground is what background work may use of the slots of a connection,
 	// and of all of them together.
 	LimitBackground Limit = "background"
+	// LimitVisitors is the same for everyone with a public link.
+	LimitVisitors Limit = "visitors"
 	// LimitWaiting is how many requests of one principal can wait.
 	LimitWaiting Limit = "waiting"
 )

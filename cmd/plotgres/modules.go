@@ -28,6 +28,7 @@ import (
 	"github.com/Sealos/plotgres/internal/runs"
 	"github.com/Sealos/plotgres/internal/secret"
 	"github.com/Sealos/plotgres/internal/server"
+	"github.com/Sealos/plotgres/internal/sharing"
 	"github.com/Sealos/plotgres/internal/slack"
 	"github.com/Sealos/plotgres/internal/store"
 )
@@ -51,6 +52,7 @@ type modules struct {
 	outbox         *delivery.Outbox
 	jobs           *jobs.Service
 	alerts         *alerts.Service
+	sharing        *sharing.Service
 }
 
 // kept is told when a question or a connection changes. It has the stored results, and passes
@@ -120,6 +122,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 		Rows: int64(cfg.ExportRows), Bytes: int64(cfg.ExportMegabytes) * bytesPerMegabyte,
 	})
 	m.alerts = alerts.New(db, logger, authentication.Recheck, keys, outbox, m.runs, cfg.PublicOrigin, cfg.AlertsPerUser)
+	m.sharing = sharing.New(db, logger, authentication.Recheck, m.runs, cfg.Sharing)
 	// The kinds of jobs go here.
 	m.jobs = jobs.New(db, logger, authentication.CheckOwnSession, stored.Job(m.runs), m.alerts)
 	m.jobs.KeepToHalf(m.alerts.Name())
@@ -128,7 +131,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 
 func (m *modules) routes() []server.Route {
 	return slices.Concat(m.authentication.Routes(), m.providers.Routes(), m.connections.Routes(), m.questions.Routes(), m.dashboards.Routes(), m.runs.Routes(),
-		m.catalog.Routes(), m.audit.Routes(), m.jobs.Routes(), m.results.Routes(), m.alerts.Routes(), m.email.Routes(), m.slack.Routes(), m.outbox.Routes())
+		m.catalog.Routes(), m.audit.Routes(), m.jobs.Routes(), m.results.Routes(), m.alerts.Routes(), m.email.Routes(), m.slack.Routes(), m.outbox.Routes(), m.sharing.Routes())
 }
 
 // background does the regular work of the modules until ctx ends. Queries are watched, and

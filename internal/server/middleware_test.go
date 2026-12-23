@@ -230,29 +230,36 @@ func TestHeadResponsesLogNoBytes(t *testing.T) {
 }
 
 func TestPublicRoutesAcceptOnlySmallBodies(t *testing.T) {
-	handler := testHandler(t, testOptions(Route{Method: "POST", Path: "/api/x", Access: Public,
+	for _, access := range []Access{Public, PublicLink} {
+		for _, announced := range []bool{true, false} {
+			testSmallBodies(t, access, announced)
+		}
+	}
+}
+
+func testSmallBodies(t *testing.T, access Access, announced bool) {
+	t.Helper()
+	handler := testHandler(t, testOptions(Route{Method: "POST", Path: "/api/x", Access: access,
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			var body string
 			if ReadJSON(w, r, &body) {
 				w.WriteHeader(http.StatusAccepted)
 			}
 		})}))
-	for _, announced := range []bool{true, false} {
-		send := func(size int) *httptest.ResponseRecorder {
-			r := httptest.NewRequest("POST", "/api/x", strings.NewReader(`"`+strings.Repeat("x", size-2)+`"`))
-			if !announced {
-				r.ContentLength = -1
-			}
-			r.Header.Set("Content-Type", "application/json")
-			w := httptest.NewRecorder()
-			handler.ServeHTTP(w, r)
-			return w
+	send := func(size int) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", "/api/x", strings.NewReader(`"`+strings.Repeat("x", size-2)+`"`))
+		if !announced {
+			r.ContentLength = -1
 		}
-		if w := send(maxPublicBodySize); w.Code != http.StatusAccepted {
-			t.Errorf("the largest body: status = %d", w.Code)
-		}
-		assertError(t, send(maxPublicBodySize+1), http.StatusRequestEntityTooLarge, "body_too_large")
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w
 	}
+	if w := send(maxPublicBodySize); w.Code != http.StatusAccepted {
+		t.Errorf("the largest body: status = %d", w.Code)
+	}
+	assertError(t, send(maxPublicBodySize+1), http.StatusRequestEntityTooLarge, "body_too_large")
 }
 
 func TestClientIP(t *testing.T) {

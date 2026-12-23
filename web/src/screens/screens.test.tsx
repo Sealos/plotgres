@@ -65,6 +65,7 @@ describe("connection form", () => {
     timeZone: "UTC",
     exposeUserIdentity: false,
     forbidStoredResults: false,
+    forbidPublicLinks: false,
     allowServerPrograms: false,
   };
 
@@ -203,7 +204,7 @@ describe("connection form", () => {
     expect(screen.queryByRole("link")).toBeNull();
   });
 
-  it.each([["allowServerPrograms", "allow_server_programs"], ["forbidStoredResults", "forbid_stored_results"]] as const)("sends %s only if it changes", (name, field) => {
+  it.each([["allowServerPrograms", "allow_server_programs"], ["forbidStoredResults", "forbid_stored_results"], ["forbidPublicLinks", "forbid_public_links"]] as const)("sends %s only if it changes", (name, field) => {
     const sent = (now: boolean, before: boolean) => toConnectionInput({ ...stored, [name]: now }, { ...stored, [name]: before })[field];
     expect([sent(true, true), sent(false, false), sent(true, false), sent(false, true)]).toEqual([undefined, undefined, true, false]);
   });

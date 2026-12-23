@@ -80,11 +80,14 @@ func (s *Service) deliverStored(w http.ResponseWriter, asked *http.Request, j *j
 		out.begin("")
 		return stored.Read(ctx, out)
 	})
+	if errors.Is(err, errEnough) {
+		j.stored.Summary.Truncation, err = query.TruncatedRows, nil
+	}
 	switch {
 	case out != nil:
 		out.end(j.stored.Summary, s.explainStored(asked, err))
 	case err != nil:
-		server.WriteFailure(w, asked, s.logger, err)
+		s.refuse(w, asked, *j, err)
 	default:
 		return false
 	}
@@ -114,7 +117,8 @@ func (s *Service) explainStored(asked *http.Request, err error) *failure {
 // the flight, because a client that leaves must not cut what is stored. The recorder is nil
 // if nothing is stored, and must be discarded otherwise.
 func (s *Service) recorded(ctx context.Context, j job, to query.Consumer) (query.Consumer, *results.Recorder) {
-	if j.source == nil || j.export || j.scheduled { // A job has a recorder of its own.
+	// A job has a recorder of its own, and a visitor gets fewer rows than others.
+	if j.source == nil || j.export || j.scheduled || j.visitor {
 		return to, nil
 	}
 	recorder, err := s.results.Record(ctx, *j.source)

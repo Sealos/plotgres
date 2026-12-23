@@ -85,7 +85,10 @@ type Request struct {
 	// Background is for work that nobody waits for. It gets a slot only after
 	// everyone else who waits, and at most half of those of the connection.
 	Background bool
-	SQL        string
+	// Visitor is for someone with a public link. They have the rules of background work, and
+	// all visitors together get at most a quarter of the slots of the connection.
+	Visitor bool
+	SQL     string
 	// Parameters are the values of $1, $2 and so on in PostgreSQL's text format.
 	// PostgreSQL infers their types. nil is NULL.
 	Parameters []*string
@@ -389,9 +392,6 @@ func (m *Manager) Join(principal string) (leave func(), err error) {
 	return leave, nil
 }
 
-// UserPrincipal is the principal of a user.
-func UserPrincipal(id string) string { return "user:" + id }
-
 func principalConnection(principal string, c Connection) limitKey {
 	return limitKey{LimitPrincipalConnection, c.ID + " " + principal}
 }
@@ -543,10 +543,15 @@ func (e *Execution) enter(ctx context.Context, r Request) error {
 		return nil
 	}
 	m := e.manager
+	share := (r.Connection.MaxConnections + 1) / 2
+	if r.Visitor {
+		// Half of what all visitors have, so that one link leaves some to the others.
+		share = (visitorShare(r.Connection.MaxConnections) + 1) / 2
+	}
 	demands := []demand{
 		// About half, so that nobody can keep all others out. An error names the first limit
 		// that is reached, so what the principal can change comes first.
-		{principalConnection(r.Principal, r.Connection), (r.Connection.MaxConnections + 1) / 2},
+		{principalConnection(r.Principal, r.Connection), share},
 		{limitKey{LimitPrincipal, r.Principal}, m.options.MaxPerPrincipal},
 		{limitKey{LimitConnection, r.Connection.ID}, r.Connection.MaxConnections},
 		{limitKey{LimitTotal, ""}, m.options.MaxTotal},
@@ -554,10 +559,15 @@ func (e *Execution) enter(ctx context.Context, r Request) error {
 	if r.Dashboard != "" {
 		demands = append(demands, demand{limitKey{LimitDashboard, r.Dashboard}, m.options.MaxPerDashboard})
 	}
-	if r.Background {
+	if r.Background || r.Visitor {
 		demands = append(demands, m.backgroundDemands(r.Connection)...)
 	}
-	place, err := m.limits.acquire(ctx, m.patience(), claim{r.Principal, demands, r.Background, e.turn()}, r.Waiting)
+	if r.Visitor {
+		demands = append(demands,
+			demand{limitKey{LimitVisitors, r.Connection.ID}, visitorShare(r.Connection.MaxConnections)},
+			demand{limitKey{LimitVisitors, ""}, visitorShare(m.options.MaxTotal)})
+	}
+	place, err := m.limits.acquire(ctx, m.patience(), claim{r.Principal, demands, r.Background || r.Visitor, e.turn()}, r.Waiting)
 	if err != nil {
 		return waitError(ctx, err)
 	}
@@ -575,6 +585,9 @@ func (m *Manager) backgroundDemands(c Connection) []demand {
 		{limitKey{LimitBackground, ""}, max(1, m.options.MaxTotal/2)},
 	}
 }
+
+// visitorShare is what all visitors with public links may use of some slots.
+func visitorShare(slots int) int { return max(1, slots/4) }
 
 // turn is zero until it had a slot. It can be called without an execution.
 func (e *Execution) turn() uint64 {

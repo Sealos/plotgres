@@ -82,6 +82,7 @@ func serve(ctx context.Context, getenv func(string) string, logs io.Writer) erro
 		Ready:          metadata.Ping,
 		Started:        started.Load,
 		WebApp:         web.Files(),
+		EmbedOrigins:   app.sharing.EmbedOrigins,
 		Routes:         app.routes(),
 	})
 	if err != nil {

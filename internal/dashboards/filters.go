@@ -625,8 +625,10 @@ func (c CardQuery) Values(given FilterValues, declared []parameters.Parameter) (
 	return values, nil
 }
 
+const errCodeOutdatedFilter = "filter_outdated"
+
 func errOutdatedFilter(f filter) error {
-	return server.Invalid("filter_outdated", fmt.Sprintf(
+	return server.Invalid(errCodeOutdatedFilter, fmt.Sprintf(
 		"The filter %s does not fit this card any more, because its question changed. Someone who can edit the dashboard can map it again.", f.title()))
 }
 

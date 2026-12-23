@@ -1,0 +1,159 @@
+import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+import { type ApiError, isAborted } from "../api/errors";
+import { toApiError } from "../api/failures";
+import { CardResult } from "../dashboards/CardResult";
+import cardStyles from "../dashboards/CardFrame.module.css";
+import viewStyles from "../dashboards/DashboardView.module.css";
+import { FilterBar } from "../dashboards/FilterBar";
+import { gap, gridColumns, rowHeight } from "../dashboards/grid";
+import { useRepeat } from "../dashboards/useRepeat";
+import { toChartSpec } from "../questions/chartSpec";
+import { describeAge } from "../schedules/words";
+import type { ParameterDeclaration, ParameterInput } from "../sql/parameters";
+import { Button, EmptyState, ErrorBoundary, ErrorState, LoadingState } from "../ui";
+import { readAddress, writeAddress } from "./address";
+import { isGone, loadShared, type SharedCard, type SharedDashboard } from "./api";
+import { useReportedHeight } from "./height";
+import styles from "./shared.module.css";
+import { type CardState, useSharedCards } from "./useSharedCards";
+
+/** The page for people with a public link. `embedded` is whether another site shows it in a frame. */
+export function SharedPage({ embedded }: { embedded: boolean }) {
+  const [hash, setHash] = useState(() => window.location.hash);
+  useEffect(() => {
+    const follow = () => { setHash(window.location.hash); };
+    window.addEventListener("hashchange", follow);
+    window.addEventListener("popstate", follow);
+    return () => {
+      window.removeEventListener("hashchange", follow);
+      window.removeEventListener("popstate", follow);
+    };
+  }, []);
+  const { token, values } = useMemo(() => readAddress(hash), [hash]);
+  const change = useCallback((next: ParameterInput) => {
+    const address = writeAddress({ token, values: next });
+    // Back leads to the values before. In a frame it would surprise: it belongs to the page around it.
+    window.history[embedded ? "replaceState" : "pushState"](null, "", address);
+    setHash(address);
+  }, [token, embedded]);
+  return <Shared key={token} token={token} values={values} embedded={embedded} onChange={change} />;
+}
+
+interface SharedProps {
+  token: string;
+  values: Readonly<Record<string, string>>;
+  embedded: boolean;
+  onChange: (values: ParameterInput) => void;
+}
+
+function Shared({ token, values, embedded, onChange }: SharedProps) {
+  const [dashboard, setDashboard] = useState<SharedDashboard>();
+  const [error, setError] = useState<ApiError>();
+  const [round, setRound] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const content = useRef<HTMLDivElement>(null);
+  const reload = useCallback(() => {
+    setLoading(true);
+    setRound((count) => count + 1);
+  }, []);
+  useEffect(() => {
+    const controller = new AbortController();
+    loadShared(token, controller.signal).then((data) => {
+      setDashboard(data);
+      setError(undefined);
+      setLoading(false);
+    }, (failure: unknown) => {
+      if (isAborted(failure, controller.signal)) {
+        return;
+      }
+      setError(toApiError(failure));
+      setLoading(false);
+      if (isGone(failure)) {
+        setDashboard(undefined); // Nothing of it may stay on the screen.
+      }
+    });
+    return () => { controller.abort(); };
+  }, [token, round]);
+  useRepeat({ seconds: dashboard?.refresh_seconds ?? null, busy: loading, refresh: reload });
+  useReportedHeight(content, embedded ? dashboard?.embed_origins : undefined);
+  const title = dashboard === undefined ? "Dashboard" : dashboard.name === "" ? (dashboard.cards[0]?.title ?? "") : dashboard.name;
+  useEffect(() => { document.title = title; }, [title]);
+
+  return (
+    <div ref={content} className={styles.page} data-embedded={embedded || undefined}>
+      {dashboard !== undefined ? (
+        <main>
+          <header className={embedded || dashboard.name === "" ? "visually-hidden" : styles.header}>
+            <h1>{title}</h1>
+            {dashboard.description !== "" && <p>{dashboard.description}</p>}
+          </header>
+          <Cards token={token} dashboard={dashboard} values={values} onChange={onChange} onOutdated={reload} />
+        </main>
+      ) : error !== undefined ? (
+        <main>
+          {isGone(error) ? <EmptyState title="This link does not work">{error.message}</EmptyState> : (
+            <ErrorState title="This could not be loaded" action={<Button onClick={reload}>Try again</Button>}>{error.message}</ErrorState>
+          )}
+        </main>
+      ) : <LoadingState>Loading the dashboard</LoadingState>}
+    </div>
+  );
+}
+
+const gridStyle = { "--columns": gridColumns, "--row": `${String(rowHeight)}px`, "--gap": `${String(gap)}px` } as CSSProperties;
+
+function Cards({ token, dashboard, values, onChange, onOutdated }: Pick<SharedProps, "token" | "values" | "onChange"> & {
+  dashboard: SharedDashboard;
+  onOutdated: () => void;
+}) {
+  const states = useSharedCards({ token, dashboard, values, onOutdated });
+  const filters = useMemo<readonly ParameterDeclaration[]>(
+    () => dashboard.filters.map(({ name, label, type, default_value: defaultValue, required }) => ({ name, label, type, defaultValue, required })), [dashboard]);
+  const known = useMemo(() => Object.fromEntries(Object.entries(values).filter(([name]) => filters.some((filter) => filter.name === name))), [values, filters]);
+  // The only card has all of the width.
+  const isSingle = dashboard.name === "";
+  return (
+    <>
+      {filters.length > 0 && <FilterBar filters={filters} values={known} onApply={onChange} />}
+      {dashboard.cards.length === 0 ? <EmptyState title="There is nothing here yet" /> : (
+        <div className={viewStyles.grid} style={gridStyle}>
+          {[...dashboard.cards].sort((a, b) => a.y - b.y || a.x - b.x).map((card) => (
+            <div
+              key={card.key}
+              className={viewStyles.place}
+              data-kind={card.kind}
+              style={{ "--x": isSingle ? 1 : card.x + 1, "--y": isSingle ? 1 : card.y + 1, "--width": isSingle ? gridColumns : card.width, "--height": card.height } as CSSProperties}
+            >
+              <Card card={card} state={states.get(card.key)} />
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+function Card({ card: { kind, title, body, visualization }, state }: { card: SharedCard; state: CardState | undefined }) {
+  const spec = useMemo(() => (visualization === undefined ? undefined : toChartSpec(visualization)), [visualization]);
+  const answer = state?.answer;
+  return (
+    <section className={cardStyles.card} data-kind={kind} aria-label={title === "" ? "Text" : title} aria-busy={state?.loading === true}>
+      {title !== "" && (
+        <header className={cardStyles.header}>
+          <h2 title={title}>{title}</h2>
+          {answer?.storedAt !== undefined && <span className={cardStyles.age}>{describeAge(answer.storedAt)}</span>}
+        </header>
+      )}
+      <div className={cardStyles.content} data-outdated={(answer !== undefined && state?.loading === true) || undefined}>
+        {kind === "text" ? <p className={cardStyles.text}>{body}</p> : (
+          <ErrorBoundary title="This card cannot be shown" resetKey={answer}>
+            {answer !== undefined ? <CardResult result={answer.result} spec={spec} title={title} />
+              : state?.error !== undefined ? <p role="alert" className={cardStyles.note}>{state.error}</p>
+              : <LoadingState shape={spec === undefined ? "rows" : "bars"}>Loading</LoadingState>}
+          </ErrorBoundary>
+        )}
+      </div>
+    </section>
+  );
+}

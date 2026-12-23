@@ -104,7 +104,8 @@ func (a *api) serve() {
 	if a.modules, err = newModules(a.config, metadata, logger); err != nil {
 		t.Fatal(err)
 	}
-	srv, err := server.New(server.Options{Logger: logger, TrustedProxies: a.config.TrustedProxies, Authenticate: a.modules.authentication.Authenticate, Routes: a.modules.routes()})
+	srv, err := server.New(server.Options{Logger: logger, TrustedProxies: a.config.TrustedProxies, Authenticate: a.modules.authentication.Authenticate,
+		EmbedOrigins: a.modules.sharing.EmbedOrigins, Routes: a.modules.routes()})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -5,6 +5,7 @@ import { useSession } from "../session/session";
 import { type Execution, nowWaiting, type Waiting } from "../workspace/execution";
 import { type Asked, outdatedBy, ranFrom } from "../runs/answer";
 import { type Outcome, type RunRequest, run, type StoredInfo } from "../runs/run";
+import { sameValues } from "./values";
 
 /**
  * How many cards run at once on one connection. One person can run three queries there if it
@@ -49,12 +50,6 @@ export const asFresh = (job: CardJob): CardJob => ({ ...job, body: { ...job.body
 /** What a card asks: its question with the values of the filters. */
 export const askedBy = ({ connection, version }: Pick<Question, "connection" | "version">, values: Asked["values"] = {}): Asked =>
   ({ connectionId: connection.id, query: version, values });
-
-/** Whether two cards get the same values from the filters. */
-export const sameValues = (a: Asked["values"] = {}, b: Asked["values"] = {}): boolean => {
-  const names = Object.keys(a);
-  return names.length === Object.keys(b).length && names.every((name) => Object.hasOwn(b, name) && a[name] === b[name]);
-};
 
 /** The question that a card shows: its own, or that of its answer if it is newer. */
 export const newestQuestion = (question: Question, run: CardRun | undefined): Question =>

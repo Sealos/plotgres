@@ -221,6 +221,11 @@ func (s *Service) save(w http.ResponseWriter, r *http.Request, status int, event
 			if err := lockQuestions(ctx, tx, id); err != nil {
 				return err
 			}
+			// Also if the change removes the card that a link is for.
+			public, err := isPublic(ctx, tx, id)
+			if err != nil {
+				return err
+			}
 			old, err := findFilterState(ctx, tx, user, id)
 			if err != nil {
 				return err
@@ -235,8 +240,12 @@ func (s *Service) save(w http.ResponseWriter, r *http.Request, status int, event
 			if err := writeFilters(ctx, tx, user, id, old, in, ids); err != nil {
 				return err
 			}
-			saved, err = open(ctx, tx, user, id)
-			return err
+			if saved, err = open(ctx, tx, user, id); err != nil || !public {
+				return err
+			}
+			return audit.Record(ctx, tx, audit.Event{
+				Action: audit.PublicDashboardChanged, Actor: audit.CurrentUser(ctx), Target: audit.Dashboard(id, saved.Name),
+			})
 		})
 	}
 	if err != nil {
@@ -245,6 +254,15 @@ func (s *Service) save(w http.ResponseWriter, r *http.Request, status int, event
 	}
 	s.info(r, event, saved.ID)
 	server.WriteJSON(w, status, saved)
+}
+
+// isPublic reports whether a dashboard has a public link. Its changes are then in the audit log,
+// because people without an account see them.
+func isPublic(ctx context.Context, tx pgx.Tx, id string) (public bool, err error) {
+	if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT FROM plotgres.share_links WHERE dashboard_id = $1)", id).Scan(&public); err != nil {
+		return false, fmt.Errorf("find the public links of a dashboard: %w", err)
+	}
+	return public, nil
 }
 
 func (s *Service) delete(w http.ResponseWriter, r *http.Request) {

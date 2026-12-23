@@ -11,6 +11,7 @@ export const eventKinds = [
   { value: "alert", label: "Alerts" },
   { value: "connection", label: "Connections" },
   { value: "slack", label: "Slack" },
+  { value: "sharing", label: "Public links" },
   { value: "export", label: "Exports" },
   { value: "deletion", label: "Deletions" },
 ];
@@ -56,6 +57,10 @@ const sentences: Record<string, (target: string | undefined, connection: string 
   slack_connected: () => "Connected Slack",
   slack_changed: () => "Changed the settings for Slack",
   slack_disconnected: () => "Disconnected Slack",
+  public_links_changed: () => "Changed the settings for public links",
+  share_link_created: (target) => `Made a public link to ${target ?? ""}`,
+  share_link_revoked: (target) => `Withdrew a public link to ${target ?? ""}`,
+  public_dashboard_changed: (target) => `Changed ${target ?? ""}, which has a public link`,
   result_exported: (target, connection) =>
     connection === undefined ? `Started an export of a query on ${target ?? ""}` : `Started an export of ${target ?? ""} from ${connection}`,
   question_deleted: (target, connection) => `Deleted the question ${target ?? ""} on ${connection ?? ""}`,
@@ -84,6 +89,12 @@ const fieldNames: Record<string, string> = {
   connect_by_email: "Connecting to a provider by email",
   expose_user_identity: "Telling the database who runs a query",
   forbid_stored_results: "Not storing results",
+  forbid_public_links: "Never in public links",
+  public_links: "Public links",
+  embed_origins: "Sites that may show them",
+  share_link: "Link",
+  share_link_maker: "Made by",
+  share_card: "Only the card",
   allow_server_programs: "Allowing a user that can control the database server",
   slack_method: "Connected with",
   slack_default_channel: "Default channel",
@@ -97,16 +108,16 @@ const nameOfField = (field: string) => {
 };
 
 function nameOfValue(field: string, value: string): string {
-  if (field === "recipients") {
+  if (field === "recipients" || field === "embed_origins") {
     return value === "" ? "nobody" : value;
   }
-  if (["owner", "slack_default_channel", "slack_channels"].includes(field)) {
+  if (["owner", "slack_default_channel", "slack_channels", "share_link", "share_link_maker", "share_card", "expires_at"].includes(field)) {
     return value; // A name, whatever it is.
   }
   if (field === "slack_method") {
     return value === "webhook" ? "a webhook" : "a bot token";
   }
-  if (["active", "connect_by_email", "allow_server_programs"].includes(field)) {
+  if (["active", "connect_by_email", "allow_server_programs", "forbid_public_links", "public_links"].includes(field)) {
     return value === "true" ? "yes" : "no";
   }
   // Values of a newer version stay as they are.

@@ -18,6 +18,7 @@ export interface ConnectionValues {
   timeZone: string;
   exposeUserIdentity: boolean;
   forbidStoredResults: boolean;
+  forbidPublicLinks: boolean;
   /** Accepts a database user that can take over the database server. */
   allowServerPrograms: boolean;
 }
@@ -96,6 +97,7 @@ export const newConnection: ConnectionValues = {
   timeZone: "UTC",
   exposeUserIdentity: false,
   forbidStoredResults: false,
+  forbidPublicLinks: false,
   allowServerPrograms: false,
 };
 
@@ -119,6 +121,7 @@ export function toConnectionInput(values: ConnectionValues, before: ConnectionVa
     expose_user_identity: values.exposeUserIdentity,
     // Left out if they stay, because older servers refuse what they do not know.
     ...(values.forbidStoredResults === before.forbidStoredResults ? {} : { forbid_stored_results: values.forbidStoredResults }),
+    ...(values.forbidPublicLinks === before.forbidPublicLinks ? {} : { forbid_public_links: values.forbidPublicLinks }),
     ...(values.allowServerPrograms === before.allowServerPrograms ? {} : { allow_server_programs: values.allowServerPrograms }),
   };
 }
@@ -141,6 +144,7 @@ export function toConnectionValues(connection: ConnectionDetails): ConnectionVal
     timeZone: connection.time_zone,
     exposeUserIdentity: connection.expose_user_identity,
     forbidStoredResults: connection.forbid_stored_results ?? false,
+    forbidPublicLinks: connection.forbid_public_links ?? false,
     allowServerPrograms: connection.allow_server_programs ?? false,
   };
 }

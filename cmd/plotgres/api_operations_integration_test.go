@@ -706,6 +706,15 @@ func TestSecretsStayOutOfLogsAndEvents(t *testing.T) {
 	run := "/api/dashboards/" + board["id"].(string) + "/cards/" + cardsOf(board)[0]["id"].(string) + "/run"
 	send(person, "POST", run, object{"filters": values}).want(http.StatusOK)
 	send(person, "POST", run, object{"filters": object{"zebra_other": "zebra"}}).want(http.StatusUnprocessableEntity)
+	// A public link, with which people can also enter what is secret.
+	send(a.admin, "PUT", "/api/sharing", object{"enabled": true, "embed_origins": []string{"https://zebra@example.com"}}).want(http.StatusUnprocessableEntity)
+	send(a.admin, "PUT", "/api/sharing", object{"enabled": true}).want(http.StatusOK)
+	public, _ := a.admin.share(board["id"].(string), object{})
+	secrets = append(secrets, public.token)
+	shown, cards := public.cards()
+	public.run(shown, cards[0], values).want(http.StatusOK)
+	public.run(shown, cards[0], object{"zebra_other": "zebra"}).want(http.StatusUnprocessableEntity)
+	(&visitor{a: a, token: "zebra"}).open().want(http.StatusNotFound)
 	send(person, "GET", "/api/zebra", nil).want(http.StatusNotFound)
 	send(person, "GET", "/api/questions/zebra?values=zebra", nil).want(http.StatusNotFound)
 	send(a.admin, "GET", "/api/audit-events?kind=zebra", nil).want(http.StatusUnprocessableEntity)

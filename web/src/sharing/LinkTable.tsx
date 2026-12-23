@@ -1,0 +1,92 @@
+import { useState } from "react";
+import { Link } from "react-router";
+
+import { describeError } from "../api/failures";
+import { exactTime } from "../app/time";
+import { TimeAgo } from "../app/TimeAgo";
+import { useSession } from "../session/session";
+import { Badge, Button, ConfirmDialog, type ListColumn, ListTable, useToast } from "../ui";
+import styles from "./sharing.module.css";
+import { type ShareLink, linksPath } from "./types";
+
+interface LinkTableProps {
+  links: readonly ShareLink[];
+  /** The title of the card that a link is for. */
+  cardName?: (cardId: string) => string | undefined;
+  /** Whether each one says of which dashboard it is. */
+  isWhole?: boolean;
+  /** Whether there are public links at all. If not, none of them works. */
+  enabled: boolean;
+  onRevoked: () => void;
+}
+
+const describeEnd = ({ expires_at }: ShareLink) => (expires_at === null ? "Without an end" : `Until ${exactTime(expires_at)}`);
+
+/** Public links, and what can be done about them. */
+export function LinkTable({ links, cardName, isWhole = false, enabled, onRevoked }: LinkTableProps) {
+  const [asked, setAsked] = useState<ShareLink>();
+  const nameOf = (link: ShareLink) => (link.card_id === null ? "The whole dashboard" : (cardName?.(link.card_id) ?? "One card"));
+  const columns: ListColumn<ShareLink>[] = [
+    {
+      header: "Link",
+      cell: (link) => (
+        <>
+          {isWhole ? <Link to={`/dashboards/${link.dashboard.id}`}>{link.dashboard.name}</Link> : nameOf(link)}
+          {" "}
+          {!link.works ? <Badge tone="warning">Does not work</Badge> : !enabled && <Badge>Turned off</Badge>}
+          <span className={styles.detail}>
+            {isWhole && `${nameOf(link)}. `}By {link.created_by.name}, <TimeAgo time={link.created_at} />. {describeEnd(link)}.
+          </span>
+        </>
+      ),
+    },
+    {
+      header: "Actions",
+      headerHidden: true,
+      cell: (link) => <Button onClick={() => { setAsked(link); }} aria-label={`Withdraw the link to ${isWhole ? link.dashboard.name : nameOf(link)}`}>Withdraw</Button>,
+    },
+  ];
+  return (
+    <>
+      <ListTable label="Public links" items={links} keyOf={({ id }) => id} columns={columns} />
+      <RevokeDialog link={asked} onClose={() => { setAsked(undefined); }} onRevoked={onRevoked} />
+    </>
+  );
+}
+
+function RevokeDialog({ link, onClose, onRevoked }: { link: ShareLink | undefined; onClose: () => void; onRevoked: () => void }) {
+  const { api } = useSession();
+  const toast = useToast();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string>();
+  const close = () => {
+    setError(undefined);
+    onClose();
+  };
+  async function revoke(id: string) {
+    setPending(true);
+    try {
+      await api.request(`${linksPath}/${id}`, { method: "DELETE" });
+      close();
+      toast("success", "The link does not work any more.");
+      onRevoked();
+    } catch (failure) {
+      setError(describeError(failure));
+    }
+    setPending(false);
+  }
+  return (
+    <ConfirmDialog
+      open={link !== undefined}
+      danger
+      title="Withdraw this link?"
+      confirmLabel="Withdraw link"
+      pending={pending}
+      error={error}
+      onCancel={close}
+      onConfirm={() => { if (link !== undefined) { void revoke(link.id); } }}
+    >
+      It stops working at once, everywhere, also in pages of other sites that show it. This cannot be undone, but you can make a new link.
+    </ConfirmDialog>
+  );
+}

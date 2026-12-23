@@ -1,16 +1,13 @@
-import { lazy, type ReactNode, Suspense, useMemo } from "react";
+import { type ReactNode, useMemo } from "react";
 
 import type { Card, Question } from "../api/types";
-import { Chart } from "../charts/Chart";
-import { toChartSpec } from "../questions/visualization";
+import { toChartSpec } from "../questions/chartSpec";
 import { StoredAge } from "../schedules/ScheduleStrip";
 import { ErrorBoundary, LoadingState } from "../ui";
 import { Answer } from "../workspace/QuestionWorkspace";
 import styles from "./CardFrame.module.css";
-import { Figures, isFigures } from "./Figures";
+import { CardResult } from "./CardResult";
 import { type CardRun, newestQuestion, runFor } from "./useCardRuns";
-
-const ResultsTable = lazy(async () => ({ default: (await import("../results/ResultsTable")).ResultsTable }));
 
 /** What a card shows, whether it is saved or not. */
 export type CardContent = Pick<Card, "kind" | "status" | "title" | "body" | "question">;
@@ -98,21 +95,7 @@ function QuestionContent({ question, title, run }: { question: Question; title: 
     <Answer
       execution={run.execution}
       shape={spec === undefined ? "rows" : "bars"}
-      draw={(result) =>
-        spec === undefined && isFigures(result) ? (
-          <Figures result={result} />
-        ) : spec === undefined ? (
-          <Suspense fallback={<LoadingState>Loading the table</LoadingState>}>
-            <div className={styles.table}>
-              <ResultsTable result={result} label={title} bare />
-            </div>
-          </Suspense>
-        ) : (
-          <div className={styles.chart}>
-            <Chart result={result} spec={spec} label={title} />
-          </div>
-        )
-      }
+      draw={(result) => <CardResult result={result} spec={spec} title={title} />}
     />
   );
 }

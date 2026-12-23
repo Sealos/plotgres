@@ -33,7 +33,7 @@ const (
 		"connect-src 'self'; " +
 		"base-uri 'none'; " +
 		"form-action 'self'; " +
-		"frame-ancestors 'none'"
+		noFrames
 )
 
 type contextKey int

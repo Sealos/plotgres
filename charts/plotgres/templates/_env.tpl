@@ -89,6 +89,14 @@ a test there fails if one is missing. Secret values are only referenced.
 - name: PLOTGRES_ALERTS_PER_USER
   value: {{ int64 . | quote }}
 {{- end }}
+{{- if kindIs "bool" .publicLinks }}
+- name: PLOTGRES_PUBLIC_LINKS
+  value: {{ .publicLinks | quote }}
+{{- end }}
+{{- with .embedOrigins }}
+- name: PLOTGRES_EMBED_ORIGINS
+  value: {{ join "," . | quote }}
+{{- end }}
 {{- with .logLevel }}
 - name: PLOTGRES_LOG_LEVEL
   value: {{ . | quote }}
@@ -262,6 +270,8 @@ PLOTGRES_RESULT_TOTAL_MEGABYTES: settings.resultTotalMegabytes
 PLOTGRES_RESULT_DAYS: settings.resultDays
 PLOTGRES_SCHEDULES_PER_USER: settings.schedulesPerUser
 PLOTGRES_ALERTS_PER_USER: settings.alertsPerUser
+PLOTGRES_PUBLIC_LINKS: settings.publicLinks
+PLOTGRES_EMBED_ORIGINS: settings.embedOrigins
 PLOTGRES_LOG_LEVEL: settings.logLevel
 PLOTGRES_LISTEN_ADDRESS: settings.listenAddress
 PLOTGRES_PASSWORD_SIGN_IN: signIn.passwords
