@@ -62,5 +62,5 @@ These last two were chosen because they answer common questions that otherwise n
 
 ## Consequences
 
-- Version 0.2.0 does not know the new parts. It would read a question without them, show other numbers, and lose them when somebody saves. This decision comes in the same version as the [folders](0017-library.md), for which all instances of 0.2.0 have to stop before the new one starts, so the two do not run side by side. The only way back to 0.2.0 is to restore a backup, as for every version.
+- Version 0.2.0 does not know the new parts. It would read a question without them, show other numbers, and lose them when somebody saves. This decision comes in the same version as the [folders](0017-library.md), for which only one version may run at a time: stop all instances of 0.2.0 before the first new one starts, as the [installation](../installation.md#update) and [Kubernetes](../kubernetes.md#upgrades) say. Nothing enforces that, and beside a new instance an old one does with these questions what is said above. The only way back to 0.2.0 is to restore a backup, as for every version.
 - The expressions for JSON are long in the SQL, about a line for a number and two for a date.

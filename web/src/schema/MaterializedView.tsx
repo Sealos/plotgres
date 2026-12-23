@@ -23,7 +23,7 @@ const useView = ({ connectionId, schema, name }: Place) =>
   useResource<MaterializedView>(`/api/connections/${connectionId}/materialized-view?${new URLSearchParams({ schema, name }).toString()}`);
 
 /** Only who may write SQL, and so gets the definition, can do something with the name of a statement. */
-function NotFilled({ name = "This view", definition }: { name?: string } & Pick<MaterializedView, "definition">) {
+function NotFilled({ name = "This view", definition }: { name?: string; definition: string | undefined }) {
   return (
     <p className={styles.warning}>
       <Icon name="warning" size={14} />

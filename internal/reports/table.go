@@ -224,7 +224,7 @@ func (t *table) section(title string, summary query.Summary) delivery.Section {
 	s := t.content(summary)
 	s.Title = title
 	if summary.HasGaps {
-		s.Note = strings.TrimSpace(s.Note + " Long gaps are not filled.") // As in the web app.
+		s.Note = strings.TrimSpace(s.Note + " Some periods without rows are missing.") // As in the web app.
 	}
 	return s
 }

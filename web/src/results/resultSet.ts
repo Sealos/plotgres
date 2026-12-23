@@ -66,7 +66,7 @@ export class ResultBuilder {
 }
 
 /** Said wherever a result with `hasGaps` is shown. */
-export const gapsText = "Long gaps are not filled";
+export const gapsText = "Some periods without rows are missing";
 
 const numericTypes = new Set(["smallint", "integer", "bigint", "numeric", "real", "double precision"]);
 

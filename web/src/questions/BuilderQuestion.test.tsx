@@ -616,7 +616,7 @@ it("says how a value inside JSON will be read, and how many do not fit", async (
   server.routes[keys] = () => Response.json({ rows: 100, keys: [
     { key: "at", types: ["string"], rows: 100, read_as: "timestamp", values: 100, unfit: { ...unfit, date: 0, timestamp: 3 } },
     { key: "nearly", types: ["string"], rows: 100, read_as: "text", values: 100, unfit: { ...unfit, date: 40 } },
-    { key: "price", types: ["number", "string"], rows: 50, read_as: "number", values: 50, unfit: { ...unfit, number: 1 } },
+    { key: "price", types: ["number", "object"], rows: 50, read_as: "number", values: 50, unfit: { ...unfit, number: 1 } },
   ] });
   open(built({ filters: [{ alias: "orders", column: "details", operator: "is_empty" }] }));
   await settled();

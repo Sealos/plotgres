@@ -150,7 +150,8 @@ WHERE n.nspname = $1 AND c.relname = $2 AND a.attname = $3 AND a.attnum > 0 AND 
 // The column, the table and the type are put in place of %s. It keeps the search_path, on
 // which the functions in a view can depend, so every name and operator is qualified. A
 // json column can have a key twice in one row. The patterns are those with which the query
-// builder reads values, and none of them needs more of a text than its start. A json document
+// builder reads values, and the start of a text is enough for them, unless something else follows a thousand
+// spaces. A json document
 // with \u0000 fails the statement, because PostgreSQL can take nothing out of it. The first row
 // of the answer, without a key, has the number of rows.
 const jsonKeysSQL = `

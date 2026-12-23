@@ -42,7 +42,7 @@ function detailOf(key: Key, rows: number | undefined): string {
   const type = typeOf(key);
   const unfit = unfitOf(key, type);
   const what = [
-    isObject(key) ? "has values inside" : isList(key) ? "list" : typeNames[type].toLowerCase(),
+    type === "text" && isObject(key) ? "has values inside" : type === "text" && isList(key) ? "list, read as text" : typeNames[type].toLowerCase(),
     ...(unfit > 0 ? [`${unfit.toLocaleString("en")} of ${(key.values ?? 0).toLocaleString("en")} do not fit`] : []),
   ].join(", ");
   if (key.rows === undefined || rows === undefined || rows === 0) {
