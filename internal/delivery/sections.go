@@ -49,7 +49,7 @@ type Table struct {
 	// LatestLast is for a time series with the oldest first. If there is no room for all rows, the
 	// last ones are shown, and Rows has those already.
 	LatestLast bool
-	// Later is how many of all rows are after now, so that they are not the latest. They are at the end of Rows, or
+	// Later is how many rows come from the first one after now on, so that they are not the latest. They are at the end of Rows, or
 	// left out if there is no room for all.
 	Later int64
 }
@@ -91,7 +91,11 @@ func (t *Table) Rest(rows, columns int) string {
 		parts = append(parts, fmt.Sprintf("The first %d of more than %d rows.", min(rows, len(t.Rows)), t.Total))
 	case int64(min(rows, len(t.Rows))) == t.Total:
 	case t.LatestLast && t.Later > 0:
-		parts = append(parts, fmt.Sprintf("The last %d of %d rows up to now. %d with a later date are not shown.", len(t.shown(rows)), t.Total-t.Later, t.Later))
+		after := fmt.Sprintf("%d rows after these are not shown.", t.Later)
+		if t.Later == 1 {
+			after = "1 row after these is not shown."
+		}
+		parts = append(parts, fmt.Sprintf("The last %d of %d rows up to now. ", len(t.shown(rows)), t.Total-t.Later)+after)
 	case t.LatestLast:
 		parts = append(parts, fmt.Sprintf("The last %d of %d rows.", len(t.shown(rows)), t.Total))
 	default:

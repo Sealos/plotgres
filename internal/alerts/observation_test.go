@@ -108,7 +108,6 @@ func TestTheRowThatCounts(t *testing.T) {
 		// A calendar to the end of the year, or a forecast.
 		"rows after now do not count": {latest, whole, append(slices.Clone(rising), [3]string{"2027-01-01 00:00:00+01", "0"}, [3]string{"2027-02-01 00:00:00+01", "900"}), finding{state: Triggered, value: "593", date: "Dec 2026 (not over yet)"}},
 		"one row is the latest":       {latest, whole, [][3]string{{"", "0"}}, finding{state: Triggered, value: "0"}},
-		"one row after now":           {latest, whole, [][3]string{{"2027-01-01 00:00:00+01", "900"}}, finding{state: Normal, value: "900", date: "Jan 2027"}},
 	} {
 		if got := read(t, test.c, test.summary, test.rows...); got != test.want {
 			t.Errorf("%s: %+v, want %+v", name, got, test.want)
@@ -134,8 +133,9 @@ func TestTheRowThatCounts(t *testing.T) {
 		"a cut result":                      {latest, cut, rising, "the latest one may be missing"},
 		"a cut result with only a date":     {latest, cut, [][3]string{{december, "1"}, {december, "1"}}, "the latest one may be missing"},
 		"a cut result that falls by chance": {latest, cut, falling, "the latest one may be missing"},
-		"as many rows as the limit":         {latest, query.Summary{Limited: true}, rising, "as many rows as its own limit allows"},
+		"as many rows as the limit":         {latest, query.Summary{Limited: true}, rising, "by a limit or an offset of its own"},
 		"still valid":                       {latest, whole, [][3]string{{october, "851"}, {"infinity", "2"}}, "“still valid”"},
+		"one row after now":                 {latest, whole, [][3]string{{"2027-01-01 00:00:00+01", "900"}}, "is after now"},
 		"only rows after now":               {latest, whole, [][3]string{{"2027-01-01 00:00:00+01", "1"}, {"2027-02-01 00:00:00+01", "2"}}, "is after now"},
 		"no such column":                    {by("Month"), whole, rising, "no column “Month”"},
 		"a text":                            {by("note"), whole, rising, "“note” has no dates or times"},

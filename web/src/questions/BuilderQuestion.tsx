@@ -322,7 +322,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
         execution={execution}
         stored={stored}
         outdated={outdated}
-        explanation={definition !== undefined && result !== undefined && <UnfinishedFilters definition={definition} isHeld={isHeld} onGoTo={goTo} />}
+        explanation={definition !== undefined && <UnfinishedFilters definition={definition} isHeld={isHeld} hasRows={result !== undefined || execution.state === "running"} onGoTo={goTo} />}
         idle={
           definition === undefined ? (
             <EmptyState title="Ask a question">Choose a table. Its rows appear here, and then you can filter and summarize them.</EmptyState>

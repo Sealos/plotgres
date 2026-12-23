@@ -284,3 +284,11 @@ func TestSizeIsLimited(t *testing.T) {
 		t.Errorf("too many defaults: %v", err)
 	}
 }
+
+func TestWords(t *testing.T) {
+	const sql = "SELECT a.\"b c\", 'x)' /* (LIMIT 1 */ FROM (SELECT 1 LIMIT 2) t -- LIMIT 3\nWHERE x = $$)$$ LIMIT {{ n }} OFFSET 10"
+	want := []string{"SELECT", "a", ".", "\"b c\"", ",", "'", "FROM", "()", "t", "WHERE", "x", "=", "'", "LIMIT", "{{ n }}", "OFFSET", "10"}
+	if got := Words(sql); !slices.Equal(got, want) {
+		t.Errorf("%q", got)
+	}
+}

@@ -342,8 +342,8 @@ func TestTheLatestRowsAreUpToNow(t *testing.T) {
 		shown   string
 		note    string
 	}{
-		"with later ones":         {query.Summary{}, due, "[2 3 23]", "The last 3 of 4 rows up to now. 2 with a later date are not shown."},
-		"with one without a date": {query.Summary{}, append(slices.Clone(due), [2]string{"", "0"}), "[2 3 23]", "The last 3 of 4 rows up to now. 3 with a later date are not shown."},
+		"with later ones":         {query.Summary{}, due, "[2 3 23]", "The last 3 of 4 rows up to now. 2 rows after these are not shown."},
+		"with one without a date": {query.Summary{}, append(slices.Clone(due), [2]string{"", "0"}), "[2 3 23]", "The last 3 of 4 rows up to now. 3 rows after these are not shown."},
 		"all fit":                 {query.Summary{}, due[3:], "[23 24 25]", ""},
 		"only later ones":         {query.Summary{}, [][2]string{row("2026-12-24"), row("2026-12-25"), row("2026-12-26"), row("2026-12-27")}, "[24 25 26]", "The first 3 of 4 rows."},
 		"with infinity":           {query.Summary{}, append(slices.Clone(due), [2]string{"infinity", "0"}), "[1 2 3]", "The first 3 of 7 rows."},

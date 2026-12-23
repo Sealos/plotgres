@@ -182,7 +182,7 @@ func (o *observation) readLatest(by string, summary query.Summary) (read reading
 	case timeline.Cut:
 		return read, fmt.Sprintf("The result has more rows than the connection allows, so the latest one may be missing. Sort the question by %s before anything else, with the newest first, or let it return fewer rows.", name)
 	case timeline.Limited:
-		return read, fmt.Sprintf("The question returns as many rows as its own limit allows, so the latest one may be missing. Sort it by %s before anything else, with the newest first, or remove the limit.", name)
+		return read, fmt.Sprintf("The question can leave out rows by a limit or an offset of its own, so the latest one may be missing. Sort it by %s before anything else, with the newest first, or remove the limit.", name)
 	case timeline.AllLater:
 		return read, fmt.Sprintf("Every date in the column %s is after now, so there is no latest row yet. Choose the first row if you mean the next one.", name)
 	case timeline.Undated:

@@ -147,10 +147,12 @@ export function isOldestFirst(result: ResultSet, column: number, moment: Moment)
  * the question sorts by this column before anything else, with the newest first, and the rows went on to an older date.
  */
 export function latestRow(result: ResultSet, column: number, moment: Moment): number | undefined {
-  if (result.rowCount === 1 && !result.truncated) {
+  const isCut = result.truncated || result.limited === true;
+  const { texts, times, falls, isEndless } = datesOf(result, column);
+  // There is nothing to choose, for example for a count and the last date of nothing.
+  if (result.rowCount === 1 && times[0] === undefined && !isEndless && !isCut) {
     return 0;
   }
-  const { texts, times, falls, isEndless } = datesOf(result, column);
   if (isEndless) {
     return undefined;
   }
@@ -172,7 +174,8 @@ export function latestRow(result: ResultSet, column: number, moment: Moment): nu
   if (possible < 0 || (possible !== certain && hasLater)) {
     return undefined;
   }
-  const isCut = result.truncated || result.limited === true;
-  const isLatestThere = result.columns[column]?.newest_first === true && falls && times.some((time, row) => row > possible && time !== times[possible]);
+  // If the question asks for the newest row alone, it has chosen between several with the same date.
+  const isLatestThere = result.columns[column]?.newest_first === true && falls &&
+    ((result.rowCount === 1 && !result.truncated) || times.some((time, row) => row > possible && time !== times[possible]));
   return isCut && !isLatestThere ? undefined : possible;
 }

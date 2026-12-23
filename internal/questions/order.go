@@ -7,61 +7,92 @@ import (
 	"strings"
 
 	"github.com/Sealos/plotgres/internal/builder"
+	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/query"
 )
 
-// Order is what a question says about which rows it returns: at most how many, and by what it sorts
-// first. Where that is not certain, it says nothing.
+// Order is what a question says about which rows it returns: at most how many, and by what it sorts first. It
+// says that rows can be missing where that is not certain, and nothing about the order where it is not.
 type Order struct {
-	// Limit is 0 without one, or if it is not known.
+	// Limit is 0 without one.
 	Limit int64
+	// maySkip is whether it has a limit whose number is not known, or leaves out the first rows.
+	maySkip bool
 	// column is the first one that it sorts by, if that is downwards. position is the same as a
 	// number from 1, which SQL can have in the place of the name.
 	column   string
 	position int
 }
 
-var (
-	// limitAtEnd is a limit of the whole query. One inside parentheses is followed by the closing one.
-	limitAtEnd = regexp.MustCompile(`(?i)\b(?:limit\s+(\d{1,15})|fetch\s+(?:first|next)\s+(\d{1,15})\s+rows?\s+only)\s*$`)
-	orderBy    = regexp.MustCompile(`(?i)\border\s+by\s`)
-	// newestFirst is a name or a number that is sorted downwards, before the next one or the end.
-	newestFirst = regexp.MustCompile(`(?i)^\s*(?:([a-z_][a-z0-9_$]*)|"((?:[^"]|"")+)"|(\d{1,4}))\s+desc(?:\s+nulls\s+(?:first|last))?\s*(?:,|$)`)
-)
+var unquotedName = regexp.MustCompile(`^[a-z_][a-z0-9_$]*$`)
 
-// OrderOfSQL reads the end of a query. It does not understand SQL, so it gives up where a comment or a
-// text could mean something else.
+// OrderOfSQL reads the end of a query, where a limit and an order of all of it are. It does not understand SQL: a limit in
+// a part of the query, in parentheses, belongs to what the query asks.
 func OrderOfSQL(sql string) (o Order) {
-	sql = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(sql), ";"))
-	end := sql
-	if at := limitAtEnd.FindStringSubmatchIndex(sql); at != nil && !isInComment(sql, at[0]) {
-		match := limitAtEnd.FindStringSubmatch(sql)
-		o.Limit, _ = strconv.ParseInt(match[1]+match[2], 10, 64)
-		end = sql[:at[0]]
+	words := parameters.Words(sql)
+	at := func(i int) string {
+		if i < 0 || i >= len(words) || words[i] == ";" {
+			return ""
+		}
+		if strings.HasPrefix(words[i], `"`) {
+			return words[i]
+		}
+		return strings.ToLower(words[i])
 	}
-	all := orderBy.FindAllStringIndex(end, -1)
-	if len(all) == 0 {
+	isEnd := func(i int) bool { return slices.Contains([]string{"", "limit", "offset", "fetch", "for"}, at(i)) }
+	order, skips := -1, false
+	for i := range words {
+		if before := at(i - 1); before == "as" || before == "." {
+			continue // It is a name.
+		}
+		switch at(i) {
+		case "order":
+			if at(i+1) == "by" {
+				order = i + 2
+			}
+		case "limit":
+			if limit, err := strconv.ParseInt(at(i+1), 10, 64); err == nil && isEnd(i+2) {
+				o.Limit = limit
+			} else if at(i+1) != "all" && at(i+1) != "null" {
+				o.maySkip = true
+			}
+		case "fetch":
+			next := i + 2
+			limit, err := strconv.ParseInt(at(next), 10, 64)
+			if err != nil {
+				limit = 1 // FETCH FIRST ROW ONLY
+			} else {
+				next++
+			}
+			if strings.HasPrefix(at(next), "row") && at(next+1) == "only" {
+				o.Limit = limit
+			} else {
+				o.maySkip = true
+			}
+		case "offset":
+			skips = skips || at(i+1) != "0"
+		}
+	}
+	o.maySkip = o.maySkip || skips
+	if order < 0 || skips || at(order+1) != "desc" {
 		return o
 	}
-	last := all[len(all)-1]
-	order := end[last[1]:]
-	if isInComment(sql, last[0]) || strings.ContainsAny(order, "'()") || strings.Contains(order, "--") || strings.Contains(order, "/*") || strings.Contains(order, "*/") ||
-		strings.Contains(order, "$$") || offset.MatchString(order) {
+	next := order + 2
+	if at(next) == "nulls" {
+		next += 2
+	}
+	if at(next) != "," && !isEnd(next) {
 		return o
 	}
-	if first := newestFirst.FindStringSubmatch(order); first != nil {
-		o.column = strings.ToLower(first[1]) + strings.ReplaceAll(first[2], `""`, `"`)
-		o.position, _ = strconv.Atoi(first[3])
+	first := at(order)
+	if position, err := strconv.Atoi(first); err == nil {
+		o.position = position
+	} else if name, isQuoted := strings.CutPrefix(first, `"`); isQuoted {
+		o.column = strings.ReplaceAll(strings.TrimSuffix(name, `"`), `""`, `"`)
+	} else if unquotedName.MatchString(first) {
+		o.column = first
 	}
 	return o
-}
-
-// offset leaves out the first rows, which are the latest.
-var offset = regexp.MustCompile(`(?i)\boffset\b`)
-
-// isInComment is whether a line has the start of a comment before a place.
-func isInComment(sql string, at int) bool {
-	return strings.Contains(sql[strings.LastIndexByte(sql[:at], '\n')+1:at], "--")
 }
 
 // OrderOfDefinition returns that of a built question.
@@ -87,8 +118,8 @@ func (o Order) Mark(columns []query.Column) {
 	}
 }
 
-// Complete says in a summary whether the limit of the question was reached.
+// Complete says in a summary whether the question itself can have left out rows.
 func (o Order) Complete(s query.Summary) query.Summary {
-	s.Limited = o.Limit > 0 && s.Rows >= o.Limit && s.Truncation == query.Complete
+	s.Limited = (o.maySkip || o.Limit > 0 && s.Rows >= o.Limit) && s.Truncation == query.Complete
 	return s
 }

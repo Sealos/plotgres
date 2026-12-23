@@ -207,8 +207,8 @@ const (
 	Known Unknown = iota
 	// Endless is infinity in the column, which often means "still valid".
 	Endless
-	// Cut is a result in which rows are missing, by a limit of the connection, and Limited one with as many
-	// rows as the question itself allows. The latest can be among those that are not there.
+	// Cut is a result in which rows are missing, by a limit of the connection, and Limited one from which
+	// the question itself can have left out rows. The latest can be among those that are not there.
 	Cut
 	Limited
 	// AllLater means that every date is after now, and Undated that there is none.
@@ -216,18 +216,19 @@ const (
 	Undated
 )
 
-// Find returns the number of the latest row, from 1, or why it is not known. A single row is always
-// the latest one: there is nothing to choose, for example between a count and the date of nothing. The
+// Find returns the number of the latest row, from 1, or why it is not known. A single row
+// without a date is the latest one: there is nothing to choose, for example for a count and the last date of nothing. The
 // result must have a row.
 func (d *Dates) Find(summary query.Summary) (int, Unknown) {
 	switch {
-	case d.Rows == 1 && summary.Truncation == query.Complete:
+	case d.Rows == 1 && d.Dated == 0 && d.Endless == 0 && summary.Truncation == query.Complete && !summary.Limited:
 		return 1, Known
 	case d.Endless > 0:
 		return 0, Endless
 	case summary.Truncation != query.Complete && !d.isLatestThere():
 		return 0, Cut
-	case summary.Limited && !d.isLatestThere():
+	// If the question asks for the newest row alone, it has chosen between several with the same date.
+	case summary.Limited && !d.isLatestThere() && !(d.Rows == 1 && d.column.NewestFirst && d.Latest == 1):
 		return 0, Limited
 	case d.Latest == 0 && d.Later > 0:
 		return 0, AllLater

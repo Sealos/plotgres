@@ -39,7 +39,7 @@ func TestTableAsText(t *testing.T) {
 		{Table{Rows: table.Rows, Columns: table.Columns, Total: 1000, AtLeast: true, HiddenColumns: 2}, 20, 3, "The first 3 of more than 1000 rows. 2 more columns are not shown."},
 		{Table{Columns: table.Columns}, 20, 3, "There are no rows."},
 		{Table{Rows: table.Rows, Columns: table.Columns, Total: 9, LatestLast: true}, 2, 3, "The last 2 of 9 rows."},
-		{Table{Rows: table.Rows, Columns: table.Columns, Total: 9, LatestLast: true, Later: 4}, 2, 3, "The last 2 of 5 rows up to now. 4 with a later date are not shown."},
+		{Table{Rows: table.Rows, Columns: table.Columns, Total: 9, LatestLast: true, Later: 4}, 2, 3, "The last 2 of 5 rows up to now. 4 rows after these are not shown."},
 		{Table{Rows: table.Rows, Columns: table.Columns, Total: 3, LatestLast: true, Later: 1}, 3, 3, ""},
 		{Table{Columns: table.Columns, AtLeast: true}, 20, 3, "The first row is too large to be shown."},
 	} {

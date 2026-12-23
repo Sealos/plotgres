@@ -27,7 +27,8 @@ func TestTheLatestRowIsUpToNow(t *testing.T) {
 	for sql, want := range map[string]string{
 		clocks: "is after now",
 		"SELECT at, n FROM (VALUES (date '2026-01-01', 1), ('infinity', 2)) x (at, n)": "still valid",
-		clocks + " LIMIT 4": "as its own limit allows",
+		clocks + " LIMIT 4":  "by a limit or an offset of its own",
+		clocks + " OFFSET 1": "by a limit or an offset of its own",
 	} {
 		if got := try("Etc/GMT+12", sql); got["state"] != "failed" || !strings.Contains(got["problem"].(string), want) {
 			t.Errorf("%s: %v", sql, got)
