@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/Sealos/plotgres/internal/catalog"
 )
@@ -76,10 +77,11 @@ func isUnique(c *catalog.Catalog, table *catalog.Table, columns []string, from *
 	return covered(table.PrimaryKey) || slices.ContainsFunc(table.Unique, covered)
 }
 
-// JoinSuggestion is a join along a foreign key, ready to be added to the definition.
+// JoinSuggestion is a join along a foreign key, ready to be added to the definition. If it
+// has none, it is a guess by names and types, which a person has to confirm.
 type JoinSuggestion struct {
 	Join Join `json:"join"`
-	// ForeignKey is the name of the constraint.
+	// ForeignKey is the name of the constraint, or empty for a guess.
 	ForeignKey string `json:"foreign_key"`
 	// MultipliesRows means that a row on the left can match several on the right, so
 	// that sums and counts of the tables already there would change.
@@ -90,6 +92,8 @@ type JoinSuggestion struct {
 // it has, then those that point to it. The joins are left joins, which keep every row,
 // and have aliases that are not used yet. A key along which the definition already joins
 // the table is left out, in both directions. There are none if no join can be added.
+//
+// Foreign tables have no foreign keys. For them, and only for them, guesses follow at the end.
 func SuggestJoins(c *catalog.Catalog, d Definition) []JoinSuggestion {
 	if len(d.Joins) >= maxJoins {
 		return []JoinSuggestion{}
@@ -109,7 +113,7 @@ func SuggestJoins(c *catalog.Catalog, d Definition) []JoinSuggestion {
 	}
 
 	suggestions := []JoinSuggestion{}
-	suggest := func(left use, key catalog.ForeignKey, schema, table string, leftColumns, rightColumns []string) {
+	suggest := func(left use, key, schema, table string, leftColumns, rightColumns []string) {
 		from, to := findTable(c, left.schema, left.table), findTable(c, schema, table)
 		if from == nil || to == nil || isJoined(d, left.alias, schema, table, leftColumns, rightColumns) {
 			return
@@ -126,14 +130,14 @@ func SuggestJoins(c *catalog.Catalog, d Definition) []JoinSuggestion {
 				Type: JoinLeft, LeftAlias: left.alias, Alias: free(table), Schema: schema, Table: table,
 				LeftColumns: slices.Clone(leftColumns), RightColumns: slices.Clone(rightColumns),
 			},
-			ForeignKey:     key.Name,
+			ForeignKey:     key,
 			MultipliesRows: !isUnique(c, to, rightColumns, from, leftColumns),
 		})
 	}
 	for _, left := range uses {
 		if table := findTable(c, left.schema, left.table); table != nil {
 			for _, key := range table.ForeignKeys {
-				suggest(left, key, key.References.Schema, key.References.Table, key.Columns, key.References.Columns)
+				suggest(left, key.Name, key.References.Schema, key.References.Table, key.Columns, key.References.Columns)
 			}
 		}
 		for i := range c.Schemas {
@@ -141,13 +145,92 @@ func SuggestJoins(c *catalog.Catalog, d Definition) []JoinSuggestion {
 				table := &c.Schemas[i].Tables[j]
 				for _, key := range table.ForeignKeys {
 					if key.References.Schema == left.schema && key.References.Table == left.table {
-						suggest(left, key, c.Schemas[i].Name, table.Name, key.References.Columns, key.Columns)
+						suggest(left, key.Name, c.Schemas[i].Name, table.Name, key.References.Columns, key.Columns)
 					}
 				}
 			}
 		}
 	}
+	guessed := 0
+	for _, left := range uses {
+		from := findTable(c, left.schema, left.table)
+		if from == nil {
+			continue
+		}
+		for i := range c.Schemas {
+			for j := range c.Schemas[i].Tables {
+				to := &c.Schemas[i].Tables[j]
+				if from == to || from.Kind != catalog.KindForeignTable && to.Kind != catalog.KindForeignTable {
+					continue
+				}
+				if leftColumn, rightColumn := guessPair(c, from, to); leftColumn != "" && guessed < maxGuesses {
+					before := len(suggestions)
+					suggest(left, "", c.Schemas[i].Name, to.Name, []string{leftColumn}, []string{rightColumn})
+					guessed += len(suggestions) - before
+				}
+			}
+		}
+	}
 	return suggestions
+}
+
+// maxGuesses keeps the list short enough to read.
+const maxGuesses = 20
+
+// guessPair finds a column of each table that probably mean the same, or nothing: one that is
+// named after the other table and its key, or a key of one that has the same name in both.
+func guessPair(c *catalog.Catalog, left, right *catalog.Table) (leftColumn, rightColumn string) {
+	if from, to := reference(c, left, right); from != "" {
+		return from, to
+	}
+	if from, to := reference(c, right, left); from != "" {
+		return to, from
+	}
+	for _, column := range left.Columns {
+		name := strings.ToLower(column.Name)
+		other, found := findColumn(right, column.Name)
+		if found && name != "id" && name != "name" && sameKind(c, column, other) &&
+			(strings.HasSuffix(name, "_id") || isKey(left, column.Name) || isKey(right, column.Name)) {
+			return column.Name, column.Name
+		}
+	}
+	return "", ""
+}
+
+// reference finds a column such as customer_id for a table customers, and the key of that.
+func reference(c *catalog.Catalog, from, to *catalog.Table) (column, key string) {
+	target, found := findColumn(to, "id")
+	if len(to.PrimaryKey) == 1 {
+		target, found = findColumn(to, to.PrimaryKey[0])
+	}
+	if !found {
+		return "", ""
+	}
+	table := strings.ToLower(to.Name)
+	words := []string{table, strings.TrimSuffix(table, "s"), strings.TrimSuffix(table, "es")}
+	if stem, isPlural := strings.CutSuffix(table, "ies"); isPlural {
+		words = append(words, stem+"y") // countries and country_id
+	}
+	for _, word := range words {
+		for _, candidate := range from.Columns {
+			if name := strings.ToLower(candidate.Name); (name == word+"_id" || name == word+"id") && sameKind(c, candidate, target) {
+				return candidate.Name, target.Name
+			}
+		}
+	}
+	return "", ""
+}
+
+// sameKind is stricter than joinable, for a guess: both have the same type, or are whole numbers.
+func sameKind(c *catalog.Catalog, left, right catalog.Column) bool {
+	l, r := columnType(c, left), columnType(c, right)
+	whole := func(name string) bool { return name == "smallint" || name == "integer" || name == "bigint" }
+	return joinable(c, left, right) && (l.name == r.name || whole(l.name) && whole(r.name) || l.category == catalog.CategoryText)
+}
+
+func isKey(table *catalog.Table, column string) bool {
+	single := func(key []string) bool { return len(key) == 1 && key[0] == column }
+	return single(table.PrimaryKey) || slices.ContainsFunc(table.Unique, single)
 }
 
 // isJoined reports whether a join already connects this use of a table to a use of the

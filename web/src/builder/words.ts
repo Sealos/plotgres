@@ -188,6 +188,10 @@ export const matchWords = (
 ) =>
   `${multiplies ? "can be several" : "at most one"} for each row of ${left_alias}, by ${(isOnLeft ? left_columns : right_columns).join(" and ")}`;
 
+/** A join of a foreign table, which has no keys: only names and types speak for it. */
+export const guessWords = ({ left_alias, left_columns, right_columns }: Pick<Join, "left_alias" | "left_columns" | "right_columns">, multiplies: boolean) =>
+  `${multiplies ? "can be several" : "at most one"} for each row of ${left_alias}, by the names ${left_alias}.${left_columns.join(" and ")} and ${right_columns.join(" and ")}. Check that they mean the same`;
+
 /** What a definition does, step by step, for places that do not show the builder. */
 export function stepsOf(definition: Definition): readonly { step: string; does: string }[] {
   const { source, joins, columns, filters, sorts, row_limit, fill_periods } = definition;

@@ -123,25 +123,29 @@ var policies = map[string]policy{
 	"PUT /api/connections/{id}": {server.Administrator, "", 200, func(a *api, s scene) request {
 		return request{"/api/connections/" + s.connection, a.settings}
 	}},
-	"POST /api/connections/{id}/test":               {server.Administrator, "", 200, at("/api/connections/{connection}/test", object{})},
-	"PUT /api/connections/{id}/grants/{user_id}":    {server.Administrator, "", 204, at("/api/connections/{connection}/grants/{user}", object{"access": "view"})},
-	"DELETE /api/connections/{id}/grants/{user_id}": {server.Administrator, "", 204, at("/api/connections/{connection}/grants/{user}", nil)},
-	"POST /api/connections/{id}/run":                {server.Editor, access.SQL, 200, at("/api/connections/{connection}/run", object{"sql": "SELECT 1"})},
-	"POST /api/connections/{id}/export":             {server.Editor, access.SQL, 200, at("/api/connections/{connection}/export", object{"sql": "SELECT 1"})},
-	"GET /api/connections/{id}/schema":              {server.Editor, access.Explore, 200, at("/api/connections/{connection}/schema", nil)},
-	"GET /api/connections/{id}/materialized-view":   {server.Editor, access.Explore, 200, at("/api/connections/{connection}/materialized-view?schema=public&name=stock", nil)},
-	"POST /api/connections/{id}/schema/refresh":     {server.Editor, access.Explore, 200, at("/api/connections/{connection}/schema/refresh", nil)},
-	"POST /api/connections/{id}/builder/compile":    {server.Editor, access.Explore, 200, at("/api/connections/{connection}/builder/compile", object{"definition": countItems})},
-	"POST /api/connections/{id}/builder/choices":    {server.Editor, access.Explore, 200, at("/api/connections/{connection}/builder/choices", object{"definition": countItems})},
-	"POST /api/connections/{id}/builder/run":        {server.Editor, access.Explore, 200, at("/api/connections/{connection}/builder/run", object{"definition": countItems})},
-	"POST /api/connections/{id}/builder/export":     {server.Editor, access.Explore, 200, at("/api/connections/{connection}/builder/export", object{"definition": countItems})},
-	"POST /api/connections/{id}/builder/json-keys":  {server.Editor, access.Explore, 200, at("/api/connections/{connection}/builder/json-keys", object{"schema": "public", "table": "items", "column": "details"})},
-	"GET /api/questions":                            {server.SignedIn, "", 200, at("/api/questions", nil)},
-	"GET /api/questions/{id}":                       {server.SignedIn, access.View, 200, at("/api/questions/{question}", nil)},
-	"DELETE /api/questions/{id}":                    {server.Editor, access.SQL, 204, at("/api/questions/{question}", nil)},
-	"POST /api/questions/{id}/run":                  {server.SignedIn, access.View, 200, at("/api/questions/{question}/run", object{})},
-	"POST /api/questions/{id}/export":               {server.SignedIn, access.View, 200, at("/api/questions/{question}/export", object{})},
-	"POST /api/questions":                           {server.Editor, access.SQL, 201, func(_ *api, s scene) request { return request{"/api/questions", questionOn(s.connection, "SELECT 1")} }},
+	"POST /api/connections/{id}/test":                  {server.Administrator, "", 200, at("/api/connections/{connection}/test", object{})},
+	"PUT /api/connections/{id}/grants/{user_id}":       {server.Administrator, "", 204, at("/api/connections/{connection}/grants/{user}", object{"access": "view"})},
+	"DELETE /api/connections/{id}/grants/{user_id}":    {server.Administrator, "", 204, at("/api/connections/{connection}/grants/{user}", nil)},
+	"POST /api/connections/{id}/run":                   {server.Editor, access.SQL, 200, at("/api/connections/{connection}/run", object{"sql": "SELECT 1"})},
+	"POST /api/connections/{id}/preview":               {server.Editor, access.Explore, 200, at("/api/connections/{connection}/preview", object{"schema": "public", "table": "items"})},
+	"POST /api/connections/{id}/export":                {server.Editor, access.SQL, 200, at("/api/connections/{connection}/export", object{"sql": "SELECT 1"})},
+	"GET /api/connections/{id}/schema":                 {server.Editor, access.Explore, 200, at("/api/connections/{connection}/schema", nil)},
+	"GET /api/connections/{id}/materialized-view":      {server.Editor, access.Explore, 200, at("/api/connections/{connection}/materialized-view?schema=public&name=stock", nil)},
+	"POST /api/connections/{id}/schema/refresh":        {server.Editor, access.Explore, 200, at("/api/connections/{connection}/schema/refresh", nil)},
+	"GET /api/connections/{id}/foreign-servers":        {server.Administrator, "", 200, at("/api/connections/{connection}/foreign-servers", nil)},
+	"POST /api/connections/{id}/foreign-servers/sql":   {server.Administrator, "", 422, at("/api/connections/{connection}/foreign-servers/sql", object{})},
+	"POST /api/connections/{id}/foreign-servers/check": {server.Administrator, "", 200, at("/api/connections/{connection}/foreign-servers/check", object{"server": "x"})},
+	"POST /api/connections/{id}/builder/compile":       {server.Editor, access.Explore, 200, at("/api/connections/{connection}/builder/compile", object{"definition": countItems})},
+	"POST /api/connections/{id}/builder/choices":       {server.Editor, access.Explore, 200, at("/api/connections/{connection}/builder/choices", object{"definition": countItems})},
+	"POST /api/connections/{id}/builder/run":           {server.Editor, access.Explore, 200, at("/api/connections/{connection}/builder/run", object{"definition": countItems})},
+	"POST /api/connections/{id}/builder/export":        {server.Editor, access.Explore, 200, at("/api/connections/{connection}/builder/export", object{"definition": countItems})},
+	"POST /api/connections/{id}/builder/json-keys":     {server.Editor, access.Explore, 200, at("/api/connections/{connection}/builder/json-keys", object{"schema": "public", "table": "items", "column": "details"})},
+	"GET /api/questions":                               {server.SignedIn, "", 200, at("/api/questions", nil)},
+	"GET /api/questions/{id}":                          {server.SignedIn, access.View, 200, at("/api/questions/{question}", nil)},
+	"DELETE /api/questions/{id}":                       {server.Editor, access.SQL, 204, at("/api/questions/{question}", nil)},
+	"POST /api/questions/{id}/run":                     {server.SignedIn, access.View, 200, at("/api/questions/{question}/run", object{})},
+	"POST /api/questions/{id}/export":                  {server.SignedIn, access.View, 200, at("/api/questions/{question}/export", object{})},
+	"POST /api/questions":                              {server.Editor, access.SQL, 201, func(_ *api, s scene) request { return request{"/api/questions", questionOn(s.connection, "SELECT 1")} }},
 	"PUT /api/questions/{id}": {server.Editor, access.SQL, 200, func(_ *api, s scene) request {
 		return request{"/api/questions/" + s.question, questionOn(s.connection, "SELECT 1", "version", 1)}
 	}},
@@ -220,12 +224,20 @@ var policies = map[string]policy{
 		board := a.dashboard(object{"kind": "text", "body": "Text", "x": 0, "y": 0, "width": 6, "height": 4})
 		return request{"/api/dashboards/" + board["id"].(string) + "/reports/preview", weekly()}
 	}},
-	"GET /api/reports/{id}":         {server.SignedIn, "", 404, at("/api/reports/{session}", nil)},
-	"GET /api/reports/{id}/runs":    {server.SignedIn, "", 404, at("/api/reports/{session}/runs", nil)},
-	"PUT /api/reports/{id}":         {server.SignedIn, "", 409, at("/api/reports/{session}", weekly())},
-	"DELETE /api/reports/{id}":      {server.SignedIn, "", 404, at("/api/reports/{session}", nil)},
-	"POST /api/reports/{id}/pause":  {server.SignedIn, "", 404, at("/api/reports/{session}/pause", nil)},
-	"POST /api/reports/{id}/resume": {server.SignedIn, "", 404, at("/api/reports/{session}/resume", nil)},
+	"GET /api/reports/{id}":           {server.SignedIn, "", 404, at("/api/reports/{session}", nil)},
+	"GET /api/reports/{id}/runs":      {server.SignedIn, "", 404, at("/api/reports/{session}/runs", nil)},
+	"PUT /api/reports/{id}":           {server.SignedIn, "", 409, at("/api/reports/{session}", weekly())},
+	"DELETE /api/reports/{id}":        {server.SignedIn, "", 404, at("/api/reports/{session}", nil)},
+	"POST /api/reports/{id}/pause":    {server.SignedIn, "", 404, at("/api/reports/{session}/pause", nil)},
+	"POST /api/reports/{id}/resume":   {server.SignedIn, "", 404, at("/api/reports/{session}/resume", nil)},
+	"GET /api/account/tokens":         {server.SignedIn, "", 200, at("/api/account/tokens", nil)},
+	"POST /api/account/tokens":        {server.SignedIn, "", 422, at("/api/account/tokens", object{})},
+	"DELETE /api/account/tokens/{id}": {server.SignedIn, "", 404, at("/api/account/tokens/{session}", nil)},
+	"GET /api/tokens":                 {server.Administrator, "", 200, at("/api/tokens", nil)},
+	"POST /api/tokens":                {server.Administrator, "", 422, at("/api/tokens", object{})},
+	"DELETE /api/tokens/{id}":         {server.Administrator, "", 404, at("/api/tokens/{session}", nil)},
+	"GET /api/api-settings":           {server.Administrator, "", 200, at("/api/api-settings", nil)},
+	"PUT /api/api-settings":           {server.Administrator, "", 200, at("/api/api-settings", object{"mcp": false})},
 	// One that has ended, because who may cancel depends on whose it is: see TestCancel.
 	"POST /api/executions/{id}/cancel": {server.SignedIn, "", 404, at("/api/executions/{execution}/cancel", nil)},
 }
@@ -275,6 +287,9 @@ func TestEveryRouteForEveryone(t *testing.T) {
 	routes := map[string]bool{}
 	for _, route := range a.modules.routes() {
 		name := route.Method + " " + route.Path
+		if len(route.Scopes) > 0 {
+			continue // For tokens only: see TestEveryRouteForTokens.
+		}
 		routes[name] = true
 		if p, ok := policies[name]; !ok {
 			t.Errorf("%s is not in the table of this test", name)
@@ -407,6 +422,7 @@ func TestHiddenLooksMissing(t *testing.T) {
 		{"GET", "/api/connections/ID", s.connection},
 		{"POST", "/api/connections/ID/run", s.connection},
 		{"GET", "/api/connections/ID/schema", s.connection},
+		{"POST", "/api/connections/ID/preview", s.connection},
 		{"POST", "/api/connections/ID/builder/compile", s.connection},
 		{"GET", "/api/questions/ID", s.question},
 		{"PUT", "/api/questions/ID", s.question},

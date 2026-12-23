@@ -10,6 +10,7 @@ import { exactTime } from "../app/time";
 import { TimeAgo } from "../app/TimeAgo";
 import { minPasswordLength, passwordProblem } from "../screens/passwords";
 import { useSession } from "../session/session";
+import { TokenSection } from "../tokens/TokenSection";
 import { PageHeader } from "../shell/AppShell";
 import { roleNames } from "../shell/navigation";
 import { identityName } from "./identityName";
@@ -23,6 +24,7 @@ export function AccountPage() {
   const { user } = useSession();
   const sessions = useResource<{ sessions: readonly OwnSession[] }>("/api/account/sessions");
   const signIn = useResource<OwnSignIn>("/api/account/identities");
+  const [passwords, setPasswords] = useState(0); // A new one ends the tokens.
   return (
     <>
       <PageHeader title="Your account" description={`${user.email}, ${roleNames[user.role].toLowerCase()}`} />
@@ -31,11 +33,12 @@ export function AccountPage() {
           <NameForm />
         </PageSection>
         {signIn.data?.password !== false && signIn.data?.has_password !== false && (
-          <PageSection title="Password" description="Changing it signs you out in every other browser.">
-            <PasswordForm connected={signIn.data?.identities ?? []} onChanged={sessions.reload} />
+          <PageSection title="Password" description="Changing it signs you out in every other browser, and ends your access tokens.">
+            <PasswordForm connected={signIn.data?.identities ?? []} onChanged={() => { sessions.reload(); setPasswords((count) => count + 1); }} />
           </PageSection>
         )}
         {signIn.data !== undefined && <ProviderSection signIn={signIn.data} onChanged={signIn.reload} />}
+        <TokenSection key={passwords} />
         <Sessions sessions={sessions} />
       </div>
     </>

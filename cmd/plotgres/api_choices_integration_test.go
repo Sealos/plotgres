@@ -157,6 +157,13 @@ func TestListsAreChecked(t *testing.T) {
 		a.t.Log(name)
 		colleague.send("POST", "/api/questions", questionOn(id, "SELECT 1", "parameters", declared)).wantError(http.StatusUnprocessableEntity, "invalid_choices")
 	}
+	// Before it is saved, a list says as little.
+	draft := func(question string) string {
+		return colleague.send("POST", "/api/choices", object{"parameter": "a", "parameters": []object{parameter("a", "text", "choices", object{"from": "question", "question_id": question})}}).failure()
+	}
+	if hidden, missing := draft(private), draft(missingID); hidden != missing || !strings.HasPrefix(hidden, "422") {
+		t.Errorf("a draft with a hidden question gives %q, and with a missing one %q", hidden, missing)
+	}
 	colleague.send("POST", "/api/questions", questionOn(id, "SELECT 1", "parameters", []object{parameter("a", "integer", "choices", values(object{"value": "x"}))})).
 		wantError(http.StatusUnprocessableEntity, "invalid_parameter_value")
 }

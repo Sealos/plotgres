@@ -1,0 +1,1577 @@
+{
+  "components": {
+    "responses": {
+      "Error": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/errorBody"
+            }
+          }
+        },
+        "description": "What went wrong. 401: the token does not work. 403: the token, the role or the access is not enough. 404: it does not exist, or the token may not know about it. 409: something changed meanwhile. 422: the input is not accepted, or the query failed. 429: too much at once, see Retry-After."
+      }
+    },
+    "schemas": {
+      "Running": {
+        "properties": {
+          "connection_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "question_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "started_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connection_id",
+          "id",
+          "question_id",
+          "started_at"
+        ],
+        "type": "object"
+      },
+      "card": {
+        "properties": {
+          "filters": {
+            "description": "The names of the filters that act on it.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "question",
+              "text"
+            ],
+            "type": "string"
+          },
+          "question": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/named"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "description": "Only a card that is ready has more than its identifier and kind.",
+            "enum": [
+              "ready",
+              "no_access",
+              "question_archived",
+              "question_deleted"
+            ],
+            "type": "string"
+          },
+          "text": {
+            "description": "Of a card of the kind text, in Markdown.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "filters",
+          "id",
+          "kind",
+          "question",
+          "status",
+          "text",
+          "title"
+        ],
+        "type": "object"
+      },
+      "cardRun": {
+        "properties": {
+          "filters": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "string",
+                "array",
+                "null"
+              ]
+            },
+            "description": "Values of filters by name, as text. One that is absent, null or empty has its default. One with multiple can have a list of texts.",
+            "type": "object"
+          },
+          "stored": {
+            "description": "Accept the stored result of a question with a schedule, if there is one for these values.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "column": {
+        "properties": {
+          "name": {
+            "description": "Can repeat.",
+            "type": "string"
+          },
+          "type": {
+            "description": "The type as PostgreSQL names it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type"
+        ],
+        "type": "object"
+      },
+      "connection": {
+        "properties": {
+          "access": {
+            "description": "What the token may do there: view, explore or sql. Each one includes those before.",
+            "enum": [
+              "view",
+              "explore",
+              "sql"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "access",
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "connectionList": {
+        "properties": {
+          "connections": {
+            "items": {
+              "$ref": "#/components/schemas/connection"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "connections"
+        ],
+        "type": "object"
+      },
+      "dashboard": {
+        "properties": {
+          "cards": {
+            "items": {
+              "$ref": "#/components/schemas/card"
+            },
+            "type": "array"
+          },
+          "description": {
+            "type": "string"
+          },
+          "filters": {
+            "items": {
+              "$ref": "#/components/schemas/filter"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "version": {
+            "description": "Increases with every change. Send it back with a change.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cards",
+          "description",
+          "filters",
+          "id",
+          "name",
+          "tags",
+          "updated_at",
+          "version"
+        ],
+        "type": "object"
+      },
+      "dashboardChange": {
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "version": {
+            "description": "The version that you read. If there is a newer one, the answer is 409.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "type": "object"
+      },
+      "dashboardItem": {
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "description",
+          "id",
+          "name",
+          "tags",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "dashboardList": {
+        "properties": {
+          "dashboards": {
+            "items": {
+              "$ref": "#/components/schemas/dashboardItem"
+            },
+            "type": "array"
+          },
+          "next_after": {
+            "description": "The value of the parameter after for the next page, or null on the last one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "dashboards",
+          "next_after"
+        ],
+        "type": "object"
+      },
+      "errorBody": {
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/errorDetail"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "type": "object"
+      },
+      "errorDetail": {
+        "properties": {
+          "code": {
+            "description": "For programs. It never changes for the same reason.",
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "hint": {
+            "type": "string"
+          },
+          "message": {
+            "description": "For people. It can change.",
+            "type": "string"
+          },
+          "position": {
+            "description": "The character of the SQL where the error is, from 1.",
+            "type": "integer"
+          },
+          "request_id": {
+            "description": "Finds the entries in the log of the server.",
+            "type": "string"
+          },
+          "sqlstate": {
+            "description": "Of an error of PostgreSQL, whose code is sql_error.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "request_id"
+        ],
+        "type": "object"
+      },
+      "executionList": {
+        "properties": {
+          "executions": {
+            "items": {
+              "$ref": "#/components/schemas/Running"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "executions"
+        ],
+        "type": "object"
+      },
+      "filter": {
+        "properties": {
+          "default_value": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "default_values": {
+            "description": "The default if there can be several values, in the place of default_value.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "label": {
+            "type": "string"
+          },
+          "multiple": {
+            "description": "Whether it can have several values at once, as a list of texts. The SQL then says = ANY({{name}}).",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "What the filters of a run call it.",
+            "type": "string"
+          },
+          "only_listed": {
+            "description": "Whether it takes only the values of its list. Any other one is refused with value_not_listed. Lists are made in the app, so what is sent here changes nothing.",
+            "type": "boolean"
+          },
+          "type": {
+            "enum": [
+              "text",
+              "integer",
+              "number",
+              "boolean",
+              "date",
+              "timestamp",
+              "uuid",
+              "period"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "default_value",
+          "label",
+          "name",
+          "type"
+        ],
+        "type": "object"
+      },
+      "foreignKey": {
+        "properties": {
+          "columns": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "references": {
+            "$ref": "#/components/schemas/reference"
+          }
+        },
+        "required": [
+          "columns",
+          "references"
+        ],
+        "type": "object"
+      },
+      "named": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "newQuestion": {
+        "properties": {
+          "connection_id": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "folder_id": {
+            "description": "The identifier of a folder, or personal for the personal folder. Without it, the question is in the folder at the top, where everybody with access to the connection sees it.",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "parameters": {
+            "items": {
+              "$ref": "#/components/schemas/parameter"
+            },
+            "type": "array"
+          },
+          "sql": {
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "connection_id",
+          "name",
+          "sql"
+        ],
+        "type": "object"
+      },
+      "parameter": {
+        "properties": {
+          "default_value": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "default_values": {
+            "description": "The default if there can be several values, in the place of default_value.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "label": {
+            "type": "string"
+          },
+          "multiple": {
+            "description": "Whether it can have several values at once, as a list of texts. The SQL then says = ANY({{name}}).",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "What {{name}} in the SQL and the values of a run call it.",
+            "type": "string"
+          },
+          "only_listed": {
+            "description": "Whether it takes only the values of its list. Any other one is refused with value_not_listed. Lists are made in the app, so what is sent here changes nothing.",
+            "type": "boolean"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "type": {
+            "description": "A period has the two places {{name.start}} and {{name.end}} in the SQL. Its value is a word such as last-7-days, or days such as 2026-01-01..2026-01-31.",
+            "enum": [
+              "text",
+              "integer",
+              "number",
+              "boolean",
+              "date",
+              "timestamp",
+              "uuid",
+              "period"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "default_value",
+          "label",
+          "name",
+          "required",
+          "type"
+        ],
+        "type": "object"
+      },
+      "period": {
+        "properties": {
+          "end": {
+            "description": "The day after the last one, or infinity.",
+            "type": "string"
+          },
+          "start": {
+            "description": "The first day, or -infinity.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "end",
+          "start"
+        ],
+        "type": "object"
+      },
+      "question": {
+        "properties": {
+          "connection": {
+            "$ref": "#/components/schemas/named"
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "description": "Whether it was written in SQL or built without.",
+            "enum": [
+              "sql",
+              "builder"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "parameters": {
+            "items": {
+              "$ref": "#/components/schemas/parameter"
+            },
+            "type": "array"
+          },
+          "sql": {
+            "description": "Null if it was built without SQL, or if the token may not see it, which needs the access sql.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "version": {
+            "description": "Increases with every change. Send it back with a change.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "connection",
+          "description",
+          "id",
+          "kind",
+          "name",
+          "parameters",
+          "sql",
+          "tags",
+          "updated_at",
+          "version"
+        ],
+        "type": "object"
+      },
+      "questionChange": {
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "parameters": {
+            "description": "All of them. One that keeps its name keeps its list of values, which only the app can change. Needs the scope sql:run too.",
+            "items": {
+              "$ref": "#/components/schemas/parameter"
+            },
+            "type": "array"
+          },
+          "sql": {
+            "description": "Only for a question of the kind sql. Needs the scope sql:run too.",
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "version": {
+            "description": "The version that you read. If there is a newer one, the answer is 409.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "type": "object"
+      },
+      "questionItem": {
+        "properties": {
+          "connection": {
+            "$ref": "#/components/schemas/named"
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "description": "Whether it was written in SQL or built without.",
+            "enum": [
+              "sql",
+              "builder"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connection",
+          "description",
+          "id",
+          "kind",
+          "name",
+          "tags",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "questionList": {
+        "properties": {
+          "next_after": {
+            "description": "The value of the parameter after for the next page, or null on the last one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/questionItem"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "next_after",
+          "questions"
+        ],
+        "type": "object"
+      },
+      "questionRun": {
+        "properties": {
+          "stored": {
+            "description": "Accept the stored result of a question with a schedule, if there is one for these values.",
+            "type": "boolean"
+          },
+          "values": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "string",
+                "array",
+                "null"
+              ]
+            },
+            "description": "Values of parameters by name, as text. One that is absent has its default, and null is NULL. One with multiple can have a list of texts.",
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "reference": {
+        "properties": {
+          "columns": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "schema": {
+            "type": "string"
+          },
+          "table": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "columns",
+          "schema",
+          "table"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "properties": {
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/column"
+            },
+            "type": "array"
+          },
+          "duration_ms": {
+            "type": "number"
+          },
+          "execution_id": {
+            "description": "Null for a stored result.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "periods": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/period"
+            },
+            "description": "The days that the periods among the values mean, by the name of the parameter. It is left out if there are none.",
+            "type": "object"
+          },
+          "question_version": {
+            "description": "The version of the question that ran. Null for SQL that is not saved.",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "row_count": {
+            "type": "integer"
+          },
+          "rows": {
+            "description": "Each value is the text of PostgreSQL, or null, so that nothing is lost.",
+            "items": {
+              "items": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "stored_at": {
+            "description": "When a stored result was made, or null if the query ran now.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "truncated": {
+            "description": "Whether rows are missing at the end, because of a limit of the connection.",
+            "type": "boolean"
+          },
+          "truncation_reason": {
+            "enum": [
+              "row_limit",
+              "byte_limit",
+              "row_too_large",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "columns",
+          "duration_ms",
+          "execution_id",
+          "question_version",
+          "row_count",
+          "rows",
+          "stored_at",
+          "truncated",
+          "truncation_reason"
+        ],
+        "type": "object"
+      },
+      "schema": {
+        "properties": {
+          "loaded_at": {
+            "description": "When Plotgres read it from the database. It is kept in memory.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "tables": {
+            "items": {
+              "$ref": "#/components/schemas/table"
+            },
+            "type": "array"
+          },
+          "truncated": {
+            "description": "Whether there are too many tables to list them all.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "loaded_at",
+          "tables",
+          "truncated"
+        ],
+        "type": "object"
+      },
+      "schemaColumn": {
+        "properties": {
+          "comment": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nullable": {
+            "type": "boolean"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "comment",
+          "name",
+          "nullable",
+          "type"
+        ],
+        "type": "object"
+      },
+      "sqlRun": {
+        "properties": {
+          "parameters": {
+            "description": "Declares each {{name}} in the SQL.",
+            "items": {
+              "$ref": "#/components/schemas/parameter"
+            },
+            "type": "array"
+          },
+          "sql": {
+            "type": "string"
+          },
+          "values": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "string",
+                "array",
+                "null"
+              ]
+            },
+            "description": "Values of parameters by name, as text. One that is absent has its default, and null is NULL. One with multiple can have a list of texts.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "sql"
+        ],
+        "type": "object"
+      },
+      "table": {
+        "properties": {
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/schemaColumn"
+            },
+            "type": "array"
+          },
+          "comment": {
+            "type": "string"
+          },
+          "foreign_keys": {
+            "items": {
+              "$ref": "#/components/schemas/foreignKey"
+            },
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "table",
+              "partitioned_table",
+              "view",
+              "materialized_view",
+              "foreign_table"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "primary_key": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "schema": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "columns",
+          "comment",
+          "foreign_keys",
+          "kind",
+          "name",
+          "primary_key",
+          "schema"
+        ],
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "token": {
+        "description": "An access token of Plotgres, which begins with plotgres_pat_ or plotgres_svc_. Its scopes: library:read, library:write, schema:read, sql:run.",
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "description": "The API of Plotgres for programs. This version can get new addresses and fields, so ignore what you do not know. Nothing that is here is removed or changes its meaning.",
+    "title": "Plotgres",
+    "version": "1"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/connections": {
+      "get": {
+        "description": "Needs any scope.",
+        "operationId": "get_connections",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/connectionList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "List the connections that the token may use"
+      }
+    },
+    "/connections/{id}/run": {
+      "post": {
+        "description": "Needs the access sql. With the header Accept: text/csv, the answer is a CSV file, with the limits of an export. An error before the first row has an HTTP status. If the query fails after that, the connection is cut, so that a part is never taken for all of it. Needs the scope sql:run.",
+        "operationId": "post_connections_id_run",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/sqlRun"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/result"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Run SQL"
+      }
+    },
+    "/connections/{id}/schema": {
+      "get": {
+        "description": "Needs the access explore. It has what the database user of the connection can read. Needs the scope schema:read.",
+        "operationId": "get_connections_id_schema",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/schema"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Read the tables and columns of a connection"
+      }
+    },
+    "/dashboards": {
+      "get": {
+        "description": "They are ordered by their identifiers. Needs the scope library:read.",
+        "operationId": "get_dashboards",
+        "parameters": [
+          {
+            "description": "Only those that have all of these words, or words that begin like them, in their name, description, tags, connection or the names of people.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many to return, from 1 to 200. The default is 100.",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The next_after of the previous page.",
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/dashboardList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "List dashboards"
+      }
+    },
+    "/dashboards/{id}": {
+      "get": {
+        "description": "Needs the scope library:read.",
+        "operationId": "get_dashboards_id",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/dashboard"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Read a dashboard"
+      },
+      "patch": {
+        "description": "What is left out stays. Needs the scope library:write.",
+        "operationId": "patch_dashboards_id",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/dashboardChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/dashboard"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Change the name, the description or the tags of a dashboard"
+      }
+    },
+    "/dashboards/{id}/cards/{card_id}/run": {
+      "post": {
+        "description": "With the header Accept: text/csv, the answer is a CSV file, with the limits of an export. An error before the first row has an HTTP status. If the query fails after that, the connection is cut, so that a part is never taken for all of it. Needs the scope library:read.",
+        "operationId": "post_dashboards_id_cards_card_id_run",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "card_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/cardRun"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/result"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Run the question of a card, with values for the filters of the dashboard"
+      }
+    },
+    "/executions": {
+      "get": {
+        "description": "A query that still waits for its place is not there. Needs any scope.",
+        "operationId": "get_executions",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/executionList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "List the queries that this token runs now"
+      }
+    },
+    "/executions/{id}/cancel": {
+      "post": {
+        "description": "To close the connection of a request cancels its query too. Needs any scope.",
+        "operationId": "post_executions_id_cancel",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Cancel a query that this token runs"
+      }
+    },
+    "/openapi.json": {
+      "get": {
+        "description": "Needs any scope.",
+        "operationId": "get_openapi_json",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Read this description"
+      }
+    },
+    "/questions": {
+      "get": {
+        "description": "They are ordered by their identifiers. Needs the scope library:read.",
+        "operationId": "get_questions",
+        "parameters": [
+          {
+            "description": "Only those that have all of these words, or words that begin like them, in their name, description, tags, connection or the names of people.",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many to return, from 1 to 200. The default is 100.",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The next_after of the previous page.",
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/questionList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "List questions"
+      },
+      "post": {
+        "description": "Needs a personal token with the scope sql:run too, and the access sql. Needs the scope library:write and sql:run.",
+        "operationId": "post_questions",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/newQuestion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/question"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Create a question that is written in SQL"
+      }
+    },
+    "/questions/{id}": {
+      "get": {
+        "description": "Needs the scope library:read.",
+        "operationId": "get_questions_id",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/question"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Read a question"
+      },
+      "patch": {
+        "description": "What is left out stays. Needs the access sql, or explore for the kind builder. Needs the scope library:write.",
+        "operationId": "patch_questions_id",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/questionChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/question"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Change a question"
+      }
+    },
+    "/questions/{id}/run": {
+      "post": {
+        "description": "With the header Accept: text/csv, the answer is a CSV file, with the limits of an export. An error before the first row has an HTTP status. If the query fails after that, the connection is cut, so that a part is never taken for all of it. Needs the scope library:read.",
+        "operationId": "post_questions_id_run",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/questionRun"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/result"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Run a question"
+      }
+    }
+  },
+  "security": [
+    {
+      "token": []
+    }
+  ],
+  "servers": [
+    {
+      "url": "/api/v1"
+    }
+  ]
+}

@@ -35,6 +35,10 @@ type Options struct {
 	// Authenticate identifies who sent a request, or returns ErrNotSignedIn. If
 	// nil, nobody is ever signed in.
 	Authenticate func(*http.Request) (User, error)
+	// EnterToken finds the token of a request, and counts the request within its limits until
+	// leave is called. It returns ErrNotSignedIn if there is none that works, or ErrTokenPaused. inspects is
+	// Route.InspectsToken. If nil, there are no tokens.
+	EnterToken func(w http.ResponseWriter, r *http.Request, inspects bool) (user User, leave func(), err error)
 	// Ready reports whether the server can do useful work.
 	Ready func(context.Context) error
 	// Started reports whether the modules can be used. Until then their routes

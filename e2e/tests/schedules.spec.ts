@@ -141,8 +141,11 @@ test.describe("as an administrator", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await screenshot(page, "schedules-phone");
     await page.setViewportSize({ width: 1280, height: 720 });
-    await row.getByRole("button").click();
-    await page.getByRole("menuitem", { name: "Pause" }).click();
+    // The menu closes if the page still moves after its size changed.
+    await expect(async () => {
+      await row.getByRole("button").click();
+      await page.getByRole("menuitem", { name: "Pause" }).click({ timeout: 2000 });
+    }).toPass();
     await expect(row).toContainText("An administrator paused it.");
 
     await page.goto(`/questions/${question.id}`);

@@ -203,6 +203,10 @@ test-terraform: ## Test the Terraform module without a cluster (needs Terraform,
 smoke-test: image ## Test the container image against a fresh PostgreSQL
 	scripts/smoke-test.sh plotgres:dev
 
+.PHONY: quick-start
+quick-start: ## Follow the installation and the first steps of docs on clean machines, with the released image
+	node e2e/quick-start/run.ts
+
 # What fails and what is only reported: see scripts/scan.sh.
 .PHONY: scan-go
 scan-go: ## Look for known vulnerabilities in the Go code

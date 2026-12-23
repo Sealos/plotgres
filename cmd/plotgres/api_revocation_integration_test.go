@@ -263,7 +263,11 @@ func (p *person) sendLate(method, path string, body any, change func()) answer {
 	}
 	r.ContentLength = int64(len(encoded))
 	r.Header.Set("Content-Type", "application/json")
-	r.Header.Set("Cookie", "__Host-plotgres_session="+p.cookie)
+	if p.token != "" {
+		r.Header.Set("Authorization", "Bearer "+p.token)
+	} else {
+		r.Header.Set("Cookie", "__Host-plotgres_session="+p.cookie)
+	}
 	r.Header.Set("Expect", "100-continue")
 	client := &http.Client{Transport: &http.Transport{ExpectContinueTimeout: time.Minute, DisableKeepAlives: true}}
 	response, err := client.Do(r)
@@ -276,141 +280,6 @@ func (p *person) sendLate(method, path string, body any, change func()) answer {
 		t.Fatal(err)
 	}
 	return answer{t, response.StatusCode, response.Header, string(content)}
-}
-
-// A request that was accepted before the access ended does nothing afterwards, however
-// slowly its body arrives.
-func TestLateBodiesDoNothing(t *testing.T) {
-	t.Parallel()
-	a := newAPI(t)
-	connection := a.connection()
-	a.createItems()
-	question := a.question(connection, "SELECT 1")
-	builder := "/api/connections/" + connection + "/builder/"
-	built := a.admin.send("POST", "/api/questions", builtOn(connection, countItems)).want(http.StatusCreated).id()
-	stored := a.question(connection, "SELECT 1", "name", "Stored")
-	a.admin.schedule(stored, daily)
-	a.admin.see(stored)
-	dashboard := a.dashboard(cardFor(question))
-	dashboardID, card := dashboard["id"].(string), cardsOf(dashboard)[0]["id"].(string)
-	const state = `SELECT concat_ws(' ', (SELECT count(*) FROM plotgres.executions), (SELECT string_agg(name, ',') FROM plotgres.questions),
-		(SELECT string_agg(name, ',') FROM plotgres.dashboards), (SELECT count(*) FROM plotgres.audit_events WHERE action = 'result_exported'),
-		(SELECT count(*) FROM plotgres.schedules))`
-
-	requests := map[string]struct {
-		method, path string
-		body         any
-		viewer       bool // whether a viewer may do it too
-		data         bool // whether it needs access to the connection
-	}{
-		"run":              {"POST", "/api/connections/" + connection + "/run", object{"sql": "SELECT 1"}, false, true},
-		"export":           {"POST", "/api/connections/" + connection + "/export", object{"sql": "SELECT 1"}, false, true},
-		"run a question":   {"POST", "/api/questions/" + question + "/run", object{}, true, true},
-		"export it":        {"POST", "/api/questions/" + question + "/export", object{}, true, true},
-		"run a card":       {"POST", "/api/dashboards/" + dashboardID + "/cards/" + card + "/run", object{}, true, true},
-		"stored result":    {"POST", "/api/questions/" + stored + "/run", object{"stored": true}, true, true},
-		"stored export":    {"POST", "/api/questions/" + stored + "/export", object{"stored": true}, true, true},
-		"schedule":         {"PUT", "/api/questions/" + question + "/schedule", daily, false, true},
-		"alert":            {"POST", "/api/questions/" + question + "/alerts", returnsRows, true, true},
-		"try an alert":     {"POST", "/api/questions/" + question + "/alerts/test", object{"condition": object{"kind": "rows"}}, true, true},
-		"preview a report": {"POST", "/api/dashboards/" + dashboardID + "/reports/preview", weekly(), true, false},
-		"create question":  {"POST", "/api/questions", questionOn(connection, "SELECT 2", "name", "New"), false, true},
-		"change question":  {"PUT", "/api/questions/" + question, questionOn(connection, "SELECT 2", "name", "New", "version", 1), false, true},
-		"compile":          {"POST", builder + "compile", object{"definition": countItems}, false, true},
-		"choices":          {"POST", builder + "choices", object{"definition": countItems}, false, true},
-		"keys":             {"POST", builder + "json-keys", object{"schema": "public", "table": "items", "column": "details"}, false, true},
-		"run the builder":  {"POST", builder + "run", object{"definition": countItems}, false, true},
-		"export from it":   {"POST", builder + "export", object{"definition": countItems}, false, true},
-		"run a built one":  {"POST", "/api/questions/" + built + "/run", object{}, true, true},
-		"create a built":   {"POST", "/api/questions", builtOn(connection, countItems), false, true},
-		"change a built":   {"PUT", "/api/questions/" + built, builtOn(connection, countItems, "name", "New", "version", 1), false, true},
-		"create dashboard": {"POST", "/api/dashboards", object{"name": "New", "cards": []object{}}, false, false},
-		"change dashboard": {"PUT", "/api/dashboards/" + dashboardID, object{"name": "New", "version": 1, "cards": []object{}}, false, false},
-	}
-	for name, request := range requests {
-		for how, end := range map[string]struct {
-			sql    string
-			status int
-			skip   bool
-		}{
-			"deactivated": {"UPDATE plotgres.users SET active = false WHERE id = $1", http.StatusUnauthorized, false},
-			"signed out":  {"DELETE FROM plotgres.sessions WHERE user_id = $1", http.StatusUnauthorized, false},
-			"expired":     {expire, http.StatusUnauthorized, false},
-			"not used":    {neglect, http.StatusUnauthorized, false},
-			"lower role":  {"UPDATE plotgres.users SET role = 'viewer' WHERE id = $1", http.StatusForbidden, request.viewer},
-			"no access":   {"UPDATE plotgres.connection_grants SET access = 'none' WHERE user_id = $1", http.StatusNotFound, !request.data},
-		} {
-			if end.skip {
-				continue
-			}
-			person := a.person("Person", server.RoleEditor)
-			a.grant(connection, person, access.SQL)
-			before := scan[string](t, a.metadata, state)
-			got := person.sendLate(request.method, request.path, request.body, func() { a.exec(end.sql, person.id) })
-			if got.status != end.status {
-				t.Errorf("%s, %s: status %d, want %d: %s", name, how, got.status, end.status, got.body)
-			}
-			if after := scan[string](t, a.metadata, state); after != before {
-				t.Errorf("%s, %s: changed %q to %q", name, how, before, after)
-			}
-		}
-	}
-
-	// A test signs in at the data server, with the stored password.
-	for _, path := range []string{"/api/connections/test", "/api/connections/" + connection + "/test"} {
-		for how, end := range map[string]struct {
-			sql    string
-			status int
-		}{
-			"deactivated": {"UPDATE plotgres.users SET active = false WHERE id = $1", http.StatusForbidden},
-			"signed out":  {"DELETE FROM plotgres.sessions WHERE user_id = $1", http.StatusUnauthorized},
-		} {
-			person := a.person("Person", server.RoleAdministrator)
-			if got := person.sendLate("POST", path, a.settings, func() { a.exec(end.sql, person.id) }); got.status != end.status {
-				t.Errorf("%s, %s: status %d, want %d: %s", path, how, got.status, end.status, got.body)
-			}
-		}
-	}
-
-	// A higher role in the meantime does no harm.
-	person := a.person("Person", server.RoleEditor)
-	person.sendLate("POST", "/api/dashboards", object{"name": "New", "cards": []object{cardFor(question)}}, func() {
-		a.exec("UPDATE plotgres.users SET role = 'administrator' WHERE id = $1", person.id)
-	}).want(http.StatusCreated)
-}
-
-// A deletion has no body, but can wait for someone else's change.
-func TestDeletionsAfterTheAccessEnded(t *testing.T) {
-	t.Parallel()
-	a := newAPI(t)
-	connection := a.connection()
-	question, dashboard := a.question(connection, "SELECT 1"), a.dashboard()["id"].(string)
-	other := connectLike(t, a.metadata)
-	a.admin.schedule(question, daily)
-	for _, path := range []string{"/api/questions/" + question, "/api/questions/" + question + "/schedule", "/api/dashboards/" + dashboard} {
-		person := a.person("Person", server.RoleEditor)
-		a.grant(connection, person, access.SQL)
-		tx, err := other.Begin(t.Context())
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := tx.Exec(t.Context(), "UPDATE plotgres.users SET active = false WHERE id = $1", person.id); err != nil {
-			t.Fatal(err)
-		}
-		done := make(chan answer, 1)
-		go func() { done <- person.send("DELETE", path, nil) }()
-		a.await("an answer or a wait for the lock", func() bool {
-			return len(done) > 0 || scan[bool](t, a.metadata, `SELECT EXISTS (SELECT FROM pg_stat_activity
-				WHERE datname = current_database() AND wait_event_type = 'Lock')`)
-		})
-		if err := tx.Commit(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-		(<-done).wantError(http.StatusUnauthorized, "sign_in_required")
-	}
-	if left := scan[int](t, a.metadata, "SELECT (SELECT count(*) FROM plotgres.questions) + (SELECT count(*) FROM plotgres.dashboards) + (SELECT count(*) FROM plotgres.schedules)"); left != 3 {
-		t.Errorf("%d of 3 are left", left)
-	}
 }
 
 // What the builder reads for someone is not a query of theirs in the history, but it ends

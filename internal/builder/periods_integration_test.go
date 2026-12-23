@@ -239,4 +239,7 @@ func TestTooManyPeriods(t *testing.T) {
 		}
 		equal(t, "change of "+row[0], row[3], want)
 	}
+	// With a row for each day and place nothing is missing, however many there are.
+	exec(t, conn, "TRUNCATE visits; INSERT INTO visits SELECT date '2026-01-01' + n / 1001, n % 1001 FROM generate_series(0, 1001 * 1000 - 1) n")
+	equal(t, "gaps in many rows", tellsGaps(t, conn, c, d), false)
 }

@@ -1,7 +1,7 @@
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { type KeyboardEvent, type ReactNode, useDeferredValue, useId, useMemo, useRef, useState } from "react";
 
-import { type Catalog, estimate, indexCatalog, kindNames, type TableKind } from "../sql/catalog";
+import { type Catalog, type CatalogTable, estimate, foreignSource, indexCatalog, kindNames, type TableKind } from "../sql/catalog";
 import { quoteName, quoteTable } from "../sql/quoting";
 import { Button, cx, EmptyState, ErrorState, Icon, IconButton, type IconName, LoadingState } from "../ui";
 import { MaterializedViewDetails } from "./MaterializedView";
@@ -20,6 +20,8 @@ export interface SchemaBrowserProps {
   onRefresh: () => void;
   /** Receives a name with the quotes it needs. Without it nothing can be inserted. */
   onInsert?: ((name: string) => void) | undefined;
+  /** Shows the first rows of a table. */
+  onPreview?: ((schema: string, table: CatalogTable) => void) | undefined;
   /** Buttons at the end of the search line. */
   actions?: ReactNode;
 }
@@ -44,14 +46,14 @@ function nameToInsert(row: SchemaRow, catalog: Catalog): string {
  * tree itself keeps the focus and names its active row, so that scrolling cannot
  * lose it. It fills the height of its container.
  */
-export function SchemaBrowser({ connectionId, catalog, loading = false, error, onRefresh, onInsert, actions }: SchemaBrowserProps) {
+export function SchemaBrowser({ connectionId, catalog, loading = false, error, onRefresh, onInsert, onPreview, actions }: SchemaBrowserProps) {
   const [query, setQuery] = useState("");
   const search = useDeferredValue(query);
 
   let content;
   if (catalog !== undefined) {
     // A search has its own open rows, and leaves those from before as they were.
-    content = <Tree connectionId={connectionId} catalog={catalog} query={search} onInsert={onInsert} />;
+    content = <Tree connectionId={connectionId} catalog={catalog} query={search} onInsert={onInsert} onPreview={onPreview} />;
   } else if (error === undefined) {
     content = <LoadingState>Reading the schema</LoadingState>;
   }
@@ -90,7 +92,7 @@ export function SchemaBrowser({ connectionId, catalog, loading = false, error, o
   );
 }
 
-function Tree({ connectionId, catalog, query, onInsert }: Pick<SchemaBrowserProps, "connectionId" | "onInsert"> & { catalog: Catalog; query: string }) {
+function Tree({ connectionId, catalog, query, onInsert, onPreview }: Pick<SchemaBrowserProps, "connectionId" | "onInsert" | "onPreview"> & { catalog: Catalog; query: string }) {
   const id = useId();
   const scroller = useRef<HTMLDivElement>(null);
   const [opened, setOpened] = useState<ReadonlyMap<string, boolean>>(new Map());
@@ -257,7 +259,12 @@ function Tree({ connectionId, catalog, query, onInsert }: Pick<SchemaBrowserProp
         The right and left arrow keys open and close.{onInsert !== undefined && " Enter puts the name into the query."}
       </p>
       {found >= 0 && (
-        <Details row={active} connectionId={connectionId} loadedAt={catalog.loaded_at}>
+        <Details row={active} connectionId={connectionId} loadedAt={catalog.loaded_at} servers={catalog.foreign_servers}>
+          {onPreview !== undefined && active.kind === "table" && (
+            <Button icon="table" variant="quiet" onClick={() => { onPreview(active.schema, active.table); }}>
+              Preview
+            </Button>
+          )}
           {onInsert !== undefined && (
             <Button icon="insert" variant="quiet" onClick={() => { onInsert(nameToInsert(active, catalog)); }}>
               Insert
@@ -352,7 +359,13 @@ function Row({ id, row, top, height, active, onPress, onInsert }: RowProps) {
 }
 
 /** What does not fit into the line of the active row. */
-function Details({ row, connectionId, loadedAt, children }: { row: SchemaRow; connectionId: string | undefined; loadedAt: string; children: ReactNode }) {
+function Details({ row, connectionId, loadedAt, servers, children }: {
+  row: SchemaRow;
+  connectionId: string | undefined;
+  loadedAt: string;
+  servers: Catalog["foreign_servers"];
+  children: ReactNode;
+}) {
   const facts: string[] = [];
   let comment: string | undefined;
   if (row.kind === "table") {
@@ -362,6 +375,7 @@ function Details({ row, connectionId, loadedAt, children }: { row: SchemaRow; co
       `${kindNames[kind]}, ${String(columns.length)} columns`,
       count === undefined ? "Number of rows unknown until it is analyzed" : `About ${count.toLocaleString("en")} rows, an estimate`,
     );
+    facts.push(...foreignSource(row.table, servers));
     if (hasChildren === true) {
       facts.push("Includes the rows of the tables that inherit from it");
     }

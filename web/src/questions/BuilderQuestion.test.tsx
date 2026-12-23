@@ -590,6 +590,19 @@ it("offers what belongs together only if that is about the tables of now", async
   expect(await screen.findByRole("option", { name: /for each row of orders/ })).toBeDefined();
 });
 
+it("lets a person confirm a join that is only a guess", async () => {
+  const join = { alias: "customers", schema: "public", table: "customers", type: "left", left_alias: "orders", left_columns: ["id"], right_columns: ["id"] } as const;
+  server.routes[choose] = () => chooses({ joins: [{ join, foreign_key: "", multiplies_rows: true }] });
+  open(built());
+  await settled();
+  press("Add a table");
+  expect(await screen.findByText("Could belong together")).toBeDefined();
+  expect(screen.queryByText("Belongs together")).toBeNull();
+  fireEvent.click(screen.getByRole("option", { name: /can be several for each row of orders, by the names orders\.id and id\. Check that they mean the same/ }));
+  // The columns are open, so that they can be read and corrected.
+  expect(await screen.findByLabelText("is the same as customers")).toBeDefined();
+});
+
 it("offers to count each row once only where the key belongs to one row", async () => {
   const warned = () => works({ warnings: [{ part: "columns[0]", message: "Rows can count more than once." }] });
   server.routes[compile] = warned;

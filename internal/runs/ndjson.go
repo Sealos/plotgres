@@ -97,20 +97,23 @@ func (o *ndjson) line(value any) error {
 }
 
 func (o *ndjson) Row(_ context.Context, values [][]byte) error {
-	return o.batches.add(true, func(b []byte, spill spill) []byte {
-		b = append(b, '[')
-		for i, value := range values {
-			if i > 0 {
-				b = append(b, ',')
-			}
-			if value == nil {
-				b = append(b, "null"...)
-				continue
-			}
-			b = appendString(b, value, spill)
+	return o.batches.add(true, func(b []byte, spill spill) []byte { return append(appendRow(b, values, spill), '\n') })
+}
+
+// appendRow writes a row as a JSON array.
+func appendRow(b []byte, values [][]byte, spill spill) []byte {
+	b = append(b, '[')
+	for i, value := range values {
+		if i > 0 {
+			b = append(b, ',')
 		}
-		return append(b, ']', '\n')
-	})
+		if value == nil {
+			b = append(b, "null"...)
+			continue
+		}
+		b = appendString(b, value, spill)
+	}
+	return append(b, ']')
 }
 
 // appendString writes a JSON string in pieces, because a control character takes

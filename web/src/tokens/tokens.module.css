@@ -1,0 +1,35 @@
+.detail {
+  display: block;
+  color: var(--color-text-muted);
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+.muted {
+  color: var(--color-text-muted);
+}
+
+.scopes {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.scopes legend {
+  margin-bottom: var(--space-2);
+  padding: 0;
+  font-weight: 600;
+}
+
+.choices {
+  display: grid;
+  gap: var(--space-3);
+}
+
+@media (width >= 48rem) {
+  .choices {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}

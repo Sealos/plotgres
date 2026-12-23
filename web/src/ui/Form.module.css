@@ -133,7 +133,10 @@ textarea.control {
 .checkbox {
   display: grid;
   grid-template-columns: auto 1fr;
+  align-content: start;
   column-gap: var(--space-2);
+  /* Several below each other can be hit with a finger. */
+  min-height: 1.5rem;
 }
 
 .checkbox > input {

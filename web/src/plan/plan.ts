@@ -5,7 +5,7 @@
  */
 
 export interface PlanWarning {
-  kind: "misestimate" | "sequential-scan";
+  kind: "misestimate" | "sequential-scan" | "foreign-scan";
   message: string;
 }
 
@@ -45,6 +45,8 @@ export interface Plan {
 
 /** From this many rows on, reading all of a table is worth a warning. */
 export const largeTable = 100_000;
+/** The same for a table of another database, whose rows all travel here. */
+export const largeForeignTable = 10_000;
 const misestimateFactor = 10;
 /** A wrong estimate of few rows does not change a plan. */
 const misestimateRows = 100;
@@ -56,12 +58,18 @@ const textIn = (node: Json, key: string) => (typeof node[key] === "string" ? nod
 
 const detailKeys = [
   "Index Cond", "Recheck Cond", "Hash Cond", "Merge Cond", "Join Filter", "Filter", "One-Time Filter", "Order By", "TID Cond", "Cache Key", "Sort Key", "Group Key",
+  "Remote SQL",
 ];
 
 export const formatCount = (value: number) => value.toLocaleString("en", { maximumFractionDigits: value < 10 ? 2 : 0 });
 
 function titleOf(node: Json): string {
   const type = textIn(node, "Node Type") ?? "Unknown step";
+  // Several tables that the other database joins or summarizes by itself.
+  const relations = textIn(node, "Relations");
+  if (relations !== undefined) {
+    return `${type} of ${relations}`;
+  }
   const relation = textIn(node, "Relation Name") ?? textIn(node, "CTE Name") ?? textIn(node, "Function Name");
   const schema = textIn(node, "Schema");
   const alias = textIn(node, "Alias");
@@ -169,6 +177,31 @@ function sequentialScan(node: Json, processes: number, reads: Reading, tableRows
       node.Filter === undefined
         ? "The query has no condition on this table that an index could use."
         : "If the filter keeps only few of them, an index on its columns can help."
+    }`,
+  };
+}
+
+/** Whether a step gets a whole table from another database, instead of what the query needs of it. */
+function foreignScan(node: Json, reads: Reading, tableRows: TableRows): PlanWarning | undefined {
+  const table = textIn(node, "Relation Name");
+  const remote = textIn(node, "Remote SQL");
+  if (textIn(node, "Node Type") !== "Foreign Scan" || table === undefined || remote === undefined || node.Relations !== undefined || reads === "part") {
+    return undefined;
+  }
+  // The names of columns come first, and those in quotes can be anything.
+  if (/ (?:WHERE|LIMIT|GROUP BY) /.test(remote.replaceAll(/"(?:[^"]|"")*"/g, "x"))) {
+    return undefined;
+  }
+  const rows = numberIn(node, "Actual Rows") ?? Math.max(tableRows(textIn(node, "Schema") ?? "", table) ?? 0, numberIn(node, "Plan Rows") ?? 0);
+  if (rows < largeForeignTable) {
+    return undefined;
+  }
+  return {
+    kind: "foreign-scan",
+    message: `Reads all of ${table} from another database, about ${formatCount(Number(rows.toPrecision(3)))} rows. ${
+      node.Filter === undefined
+        ? "A filter on this table, or a join by a column with an index there, can make that less."
+        : "The filter cannot run there, so it is applied here afterwards. One that compares a column with a value can."
     }`,
   };
 }
@@ -390,6 +423,7 @@ export function readPlan(json: unknown, tableRows: TableRows = () => undefined):
       // A wrong estimate spreads to the steps above. Only its origin is worth reading.
       visited.some((child) => child.wrong) ? undefined : wrong,
       loops === 0 ? undefined : sequentialScan(node, processes, reads, tableRows),
+      loops === 0 ? undefined : foreignScan(node, reads, tableRows),
     ].filter((warning) => warning !== undefined);
     steps[at] = {
       ...step,

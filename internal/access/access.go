@@ -152,25 +152,33 @@ func On(ctx context.Context, db DB, user server.User, connectionID string) (Leve
 }
 
 func levels(ctx context.Context, db DB, user server.User, only *string) (Levels, error) {
-	// A visitor has no role of their own. What they see depends on that of the maker of the link.
+	byDefault, grants := "c.default_access", "plotgres.connection_grants g ON g.connection_id = c.id AND g.user_id = $1"
+	if user.IsService() { // What everybody may do by default is not meant for it.
+		byDefault, grants = "'none'", "plotgres.api_token_grants g ON g.connection_id = c.id AND g.token_id = $1"
+	}
+	// A visitor has no role of their own. What they see depends on that of the maker of the link. The same
+	// goes for an administrator who uses a token, and has a lower role there.
 	rows, _ := db.Query(ctx, `
-		SELECT c.id, c.default_access, g.access, `+closedToVisitors+`, coalesce((SELECT role FROM plotgres.users WHERE id = $1), '')
+		SELECT c.id, `+byDefault+`, g.access, `+closedToVisitors+`, coalesce((SELECT role FROM plotgres.users WHERE id = $1), '')
 		FROM plotgres.connections c
-		LEFT JOIN plotgres.connection_grants g ON g.connection_id = c.id AND g.user_id = $1
+		LEFT JOIN `+grants+`
 		WHERE $2::uuid IS NULL OR c.id = $2`, user.ID, only)
 	found := Levels{}
 	var (
-		id        string
-		byDefault Level
-		grant     *Level
-		closed    bool
-		maker     server.Role
+		id      string
+		usual   Level
+		grant   *Level
+		closed  bool
+		present server.Role
 	)
-	_, err := pgx.ForEachRow(rows, []any{&id, &byDefault, &grant, &closed, &maker}, func() error {
-		if user.Link != nil {
-			found[id] = Effective(maker, byDefault, grant).forVisitor(closed)
-		} else {
-			found[id] = Effective(user.Role, byDefault, grant)
+	_, err := pgx.ForEachRow(rows, []any{&id, &usual, &grant, &closed, &present}, func() error {
+		switch {
+		case user.Link != nil:
+			found[id] = Effective(present, usual, grant).forVisitor(closed)
+		case user.Token != nil && !user.IsService():
+			found[id] = Effective(present, usual, grant)
+		default:
+			found[id] = Effective(user.Role, usual, grant)
 		}
 		return nil
 	})
@@ -183,9 +191,9 @@ func levels(ctx context.Context, db DB, user server.User, only *string) (Levels,
 // RequireAdministrator checks, in the transaction of a change, that the user still
 // is an active administrator. How they signed in does not matter: whoever takes that away
 // ends their session, which the caller checks. The lock makes a change of that wait. A visitor
-// is never one, also not with a link of an administrator.
+// is never one, also not with a link of an administrator, and neither is a token.
 func RequireAdministrator(ctx context.Context, tx pgx.Tx, user server.User) error {
-	if user.Link != nil {
+	if user.Link != nil || user.Token != nil {
 		return server.ErrRoleTooLow
 	}
 	tag, err := tx.Exec(ctx, `
@@ -211,7 +219,8 @@ const ValidSession = "(s.expires_at > now() AND s.last_seen_at > now() - interva
 // can wait. It locks the user, so whoever takes the access away comes before or after the
 // change. The context is that of the request, with the user as they are now. The owner of a
 // schedule, see server.WithOwner, has no session, and everything else is the same for them. For
-// a visitor, see server.WithVisitor, the public link is checked in its place.
+// a visitor, see server.WithVisitor, the public link is checked in its place, and for a request with
+// a token that token.
 type Recheck func(tx pgx.Tx, r *http.Request) (context.Context, error)
 
 // reviewInterval is how long it can take until Recheck.Read notices that the access ended.
@@ -226,6 +235,19 @@ type Need struct {
 	// QuestionID is there if it is about a saved question. That can become private to someone else, or go to the
 	// archive.
 	QuestionID string
+}
+
+// Again is for a request that changes nothing in the metadata, but does something else for
+// which it was only checked when it arrived. It returns the request with the user as they are now.
+func (c Recheck) Again(r *http.Request, db *pgxpool.Pool) (now *http.Request, err error) {
+	err = store.InTx(r.Context(), db, func(tx pgx.Tx) error {
+		ctx, err := c(tx, r)
+		if err == nil {
+			now = r.WithContext(ctx)
+		}
+		return err
+	})
+	return now, err
 }
 
 // Now checks whether a person has what is needed at this moment. It returns the request with
@@ -302,21 +324,24 @@ type Use struct {
 	// visitor with a link of theirs.
 	OwnerID string
 	Link    *server.Link
+	// Token is there instead of all of these if it came with a token.
+	Token *server.Token
 	Need
 }
 
 // UseBy is a use by someone as server.CurrentUser returns them. Whatever is watched is made here.
 func UseBy(user server.User, need Need) Use {
-	use := Use{SessionID: user.SessionID, Need: need}
+	use := Use{SessionID: user.SessionID, Token: user.Token, Need: need}
 	if user.Scheduled {
 		use.SessionID, use.OwnerID, use.Link = "", user.ID, user.Link
 	}
 	return use
 }
 
-// Ended returns the keys of the uses that would be refused now: the session or the public link ended if there
+// Ended returns the keys of the uses that would be refused now: the session, the public link or the token ended if there
 // was one, the connection is gone, the user is not active any more, their level is too low, or the question is
-// private to someone else, in the archive or deleted. For a visitor, every private question is.
+// private to someone else, in the archive or deleted. For a visitor, every private question is. For a token, those of
+// others are, also if it is that of an administrator.
 func Ended(ctx context.Context, db DB, uses map[string]Use) ([]string, error) {
 	var (
 		keys, connections []string
@@ -324,29 +349,41 @@ func Ended(ctx context.Context, db DB, uses map[string]Use) ([]string, error) {
 		links             []*string
 		alwaysOn          []bool
 		questions         []*string
+		tokens            []*string
+		needsMCP          []bool
+		signInDays        []*int
+		passwordsOff      []bool
 	)
 	for key, use := range uses {
 		keys, connections = append(keys, key), append(connections, use.ConnectionID)
 		sessions, owners = append(sessions, orNil(use.SessionID)), append(owners, orNil(use.OwnerID))
 		questions = append(questions, orNil(use.QuestionID))
-		link := server.Link{}
+		link, token := server.Link{}, server.Token{}
 		if use.Link != nil {
 			link = *use.Link
 		}
-		links, alwaysOn = append(links, orNil(link.ID)), append(alwaysOn, link.AlwaysOn)
+		if use.Token != nil {
+			token = *use.Token
+		}
+		links, alwaysOn = append(links, orNil(link.ID)), append(alwaysOn, link.AlwaysOn || token.AlwaysOn)
+		tokens, needsMCP = append(tokens, orNil(token.ID)), append(needsMCP, token.NeedsMCP)
+		signInDays, passwordsOff = append(signInDays, token.SignInDays), append(passwordsOff, token.PasswordsOff)
 	}
 	rows, _ := db.Query(ctx, `
-		SELECT use.key, coalesce(u.role, ''), c.default_access, g.access, coalesce(`+closedToVisitors+`, true),
+		SELECT use.key, coalesce(u.role, t.role, ''), CASE WHEN t.role IS NULL OR c.id IS NULL THEN c.default_access ELSE 'none' END, coalesce(g.access, tg.access), coalesce(`+closedToVisitors+`, true),
 			use.link_id IS NULL OR EXISTS (SELECT FROM plotgres.share_links l WHERE l.id = use.link_id AND `+ValidLink("use.always_on")+`),
 			use.question_id IS NOT NULL AND (q.id IS NULL OR q.archived_at IS NOT NULL
-				OR q.folder_id IS NULL AND (use.link_id IS NOT NULL OR coalesce(q.owner_id <> u.id AND u.role <> 'administrator', false)))
-		FROM unnest($1::text[], $2::uuid[], $3::uuid[], $4::uuid[], $5::uuid[], $6::boolean[], $7::uuid[])
-			AS use (key, session_id, owner_id, connection_id, link_id, always_on, question_id)
+				OR q.folder_id IS NULL AND (use.link_id IS NOT NULL OR use.token_id IS NOT NULL AND q.owner_id IS DISTINCT FROM u.id
+						OR coalesce(q.owner_id <> u.id AND u.role <> 'administrator', false)))
+		FROM unnest($1::text[], $2::uuid[], $3::uuid[], $4::uuid[], $5::uuid[], $6::boolean[], $7::uuid[], $8::uuid[], $9::boolean[], $10::integer[], $11::boolean[])
+			AS use (key, session_id, owner_id, connection_id, link_id, always_on, question_id, token_id, needs_mcp, sign_in_days, passwords_off)
+		LEFT JOIN plotgres.api_tokens t ON t.id = use.token_id AND `+TokenState(TokenTerms{"use.always_on", "use.needs_mcp", "use.sign_in_days", "use.passwords_off"})+` = '`+string(tokenWorks)+`'
 		LEFT JOIN plotgres.sessions s ON s.id = use.session_id AND `+ValidSession+`
-		LEFT JOIN plotgres.users u ON u.id = CASE WHEN use.session_id IS NULL THEN use.owner_id ELSE s.user_id END AND u.active
+		LEFT JOIN plotgres.users u ON u.id = CASE WHEN use.token_id IS NOT NULL THEN t.user_id WHEN use.session_id IS NULL THEN use.owner_id ELSE s.user_id END AND u.active
 		LEFT JOIN plotgres.connections c ON c.id = use.connection_id
 		LEFT JOIN plotgres.connection_grants g ON g.connection_id = c.id AND g.user_id = u.id
-		LEFT JOIN plotgres.questions q ON q.id = use.question_id`, keys, sessions, owners, connections, links, alwaysOn, questions)
+		LEFT JOIN plotgres.api_token_grants tg ON tg.connection_id = c.id AND tg.token_id = t.id AND t.role IS NOT NULL
+		LEFT JOIN plotgres.questions q ON q.id = use.question_id`, keys, sessions, owners, connections, links, alwaysOn, questions, tokens, needsMCP, signInDays, passwordsOff)
 	var (
 		ended     []string
 		key       string

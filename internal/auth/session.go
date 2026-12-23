@@ -16,6 +16,7 @@ import (
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
+	"github.com/Sealos/plotgres/internal/tokens"
 )
 
 const (
@@ -125,16 +126,17 @@ func (s *Service) renewSession(tx pgx.Tx, r *http.Request) (token string, err er
 	if _, err := tx.Exec(ctx, "DELETE FROM plotgres.sessions WHERE user_id = $1 AND id <> $2", user.ID, user.SessionID); err != nil {
 		return "", fmt.Errorf("end other sessions: %w", err)
 	}
-	return token, nil
+	return token, tokens.RevokeAllOf(ctx, tx, user.ID)
 }
 
-// revokeSessions must run after the statement that changes the user, so that it
-// sees sessions created while that statement waited for the row.
+// revokeSessions also ends the tokens of the user, because someone who knew the old password, or could sign
+// in as them in another way, can have made one. It must run after the statement that changes the
+// user, so that it sees sessions created while that statement waited for the row.
 func revokeSessions(ctx context.Context, tx pgx.Tx, userID string) error {
 	if _, err := tx.Exec(ctx, "DELETE FROM plotgres.sessions WHERE user_id = $1", userID); err != nil {
 		return fmt.Errorf("revoke sessions: %w", err)
 	}
-	return nil
+	return tokens.RevokeAllOf(ctx, tx, userID)
 }
 
 // deleteSessions deletes the sessions that fit the condition. valid is how many of them
@@ -162,7 +164,9 @@ func checkSession(ctx context.Context, tx pgx.Tx, user server.User) error {
 		return server.ErrSignInRequired
 	}
 	// Not by the token: it changes with the password, see renewSession.
-	tag, err := tx.Exec(ctx, "SELECT FROM plotgres.sessions s WHERE s.id = $1 AND s.user_id = $2 AND "+access.ValidSession, user.SessionID, user.ID)
+	tag, err := tx.Exec(ctx, `
+		SELECT FROM plotgres.sessions s JOIN plotgres.users u ON u.id = s.user_id
+		WHERE s.id = $1 AND u.id = $2 AND u.active AND `+access.ValidSession, user.SessionID, user.ID)
 	if err != nil {
 		return fmt.Errorf("check session: %w", err)
 	}
@@ -176,10 +180,21 @@ func checkSession(ctx context.Context, tx pgx.Tx, user server.User) error {
 func (s *Service) Recheck(tx pgx.Tx, r *http.Request) (context.Context, error) {
 	ctx := r.Context()
 	asked := server.CurrentUser(ctx)
-	user := server.User{SessionID: asked.SessionID, Scheduled: asked.Scheduled, Link: asked.Link}
+	user := server.User{SessionID: asked.SessionID, Scheduled: asked.Scheduled, Link: asked.Link, Token: asked.Token}
+	if asked.IsService() {
+		role, err := access.CheckToken(ctx, tx, asked)
+		if err != nil {
+			return nil, err
+		}
+		user.ID, user.Name, user.Role = asked.ID, asked.Name, role
+		return server.WithCurrentUser(ctx, user)
+	}
 	err := tx.QueryRow(ctx, "SELECT id, email, name, role FROM plotgres.users WHERE id = $1 AND active FOR SHARE", asked.ID).
 		Scan(&user.ID, &user.Email, &user.Name, &user.Role)
 	if errors.Is(err, pgx.ErrNoRows) {
+		if asked.Token != nil {
+			return nil, server.ErrTokenRequired
+		}
 		return nil, server.ErrSignInRequired
 	}
 	if err != nil {
@@ -188,6 +203,8 @@ func (s *Service) Recheck(tx pgx.Tx, r *http.Request) (context.Context, error) {
 	switch {
 	case user.Link != nil:
 		err = access.CheckLink(ctx, tx, user.ID, *user.Link)
+	case user.Token != nil:
+		_, err = access.CheckToken(ctx, tx, user)
 	case !user.Scheduled:
 		err = s.CheckOwnSession(tx, r)
 	}

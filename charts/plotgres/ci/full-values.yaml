@@ -35,6 +35,10 @@ settings:
   reportsPerUser: 6
   publicLinks: true
   embedOrigins: [https://intranet.example.com, "http://localhost:3000"]
+  apiTokens: true
+  apiTokenMaxDays: 30
+  apiTokenSignInDays: 0
+  mcp: false
   logLevel: debug
   listenAddress: ":9000"
 signIn:

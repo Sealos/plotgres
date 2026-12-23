@@ -323,8 +323,8 @@ func (s *Service) checkTimeZone(ctx context.Context, name string) error {
 	return nil
 }
 
-// summary is what everyone who may use a connection sees.
-type summary struct {
+// Summary is what everyone who may use a connection sees.
+type Summary struct {
 	ID     string       `json:"id"`
 	Name   string       `json:"name"`
 	Access access.Level `json:"access"`
@@ -339,16 +339,34 @@ type details struct {
 }
 
 type body struct {
-	summary
+	Summary
 	*details
 }
 
 func describe(user server.User, c record, level access.Level) body {
-	b := body{summary: summary{c.ID, c.Name, level}}
+	b := body{Summary: Summary{c.ID, c.Name, level}}
 	if user.Role == server.RoleAdministrator {
 		b.details = &details{c.settings, c.password != nil, c.created, c.updated}
 	}
 	return b
+}
+
+// List returns the connections that a user may know about, without their settings.
+func (s *Service) List(ctx context.Context, user server.User) ([]Summary, error) {
+	levels, err := access.All(ctx, s.db, user)
+	if err != nil {
+		return nil, err
+	}
+	rows, _ := s.db.Query(ctx, "SELECT id::text, name FROM plotgres.connections WHERE id = ANY ($1) ORDER BY lower(name), id", levels.Allowing(access.View))
+	found, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (c Summary, err error) {
+		err = row.Scan(&c.ID, &c.Name)
+		c.Access = levels.Of(c.ID)
+		return c, err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list connections: %w", err)
+	}
+	return found, nil
 }
 
 func (s *Service) list(w http.ResponseWriter, r *http.Request) {

@@ -86,8 +86,8 @@ type result struct {
 // the same values, settings of the connection and right to see errors. It has the dashboard,
 // because each has a limit of its own, and nobody should wait for that of another one.
 func flightKey(principal, identity string, c query.Connection, j job) string {
-	if j.questionID == nil || j.export {
-		// Whoever writes SQL can want it to run twice at once, and a file has other limits.
+	if j.questionID == nil || j.export || j.collected {
+		// Whoever writes SQL can want it to run twice at once, and the others have other limits.
 		return ""
 	}
 	hash := sha256.New()

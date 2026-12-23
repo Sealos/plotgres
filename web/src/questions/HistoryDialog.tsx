@@ -1,7 +1,12 @@
+import { use, useEffect, useState } from "react";
+
+import { withQuery } from "../activity/useFilters";
 import type { HistoryEntry, QuestionKind } from "../api/types";
+import { ConnectionsContext } from "../app/connections";
 import { PagedView } from "../app/PagedView";
+import { SearchField } from "../app/SearchField";
 import { type HistoryPage, RunFacts } from "../runs/history";
-import { Dialog, EmptyState } from "../ui";
+import { Dialog, EmptyState, Select } from "../ui";
 import { withoutExplain } from "./explain";
 import styles from "./HistoryDialog.module.css";
 
@@ -25,16 +30,51 @@ interface HistoryDialogProps {
 /** The queries that this person ran, newest first, to continue with one of them. */
 export function HistoryDialog({ open, onClose, ...props }: HistoryDialogProps) {
   return (
-    <Dialog open={open} wide title="Your recent queries" onClose={onClose}>
+    <Dialog open={open} wide loses={false} title="Your recent queries" onClose={onClose}>
       <History {...props} />
     </Dialog>
   );
 }
 
-function History({ onChoose, explanation }: Omit<HistoryDialogProps, "open" | "onClose">) {
+/** How long somebody has to stop typing until the server is asked. */
+const pause = 300;
+/** The server refuses more. */
+const longest = 200;
+
+function History(props: Omit<HistoryDialogProps, "open" | "onClose">) {
+  // Also those where this person may only look at tables now.
+  const connections = use(ConnectionsContext)?.data?.connections ?? [];
+  const [text, setText] = useState("");
+  const [asked, setAsked] = useState("");
+  const [connection, setConnection] = useState("");
+  useEffect(() => {
+    const timer = window.setTimeout(() => { setAsked(text.trim().slice(0, longest)); }, pause);
+    return () => { window.clearTimeout(timer); };
+  }, [text]);
+  const path = withQuery("/api/executions", { q: asked, connection_id: connection });
+  return (
+    <>
+      <div className={styles.filters}>
+        <SearchField label="Search SQL and questions" value={text} onChange={setText} autoFocus />
+        {connections.length > 1 && (
+          <Select
+            name="connection"
+            label="Connection"
+            value={connection}
+            onChange={(event) => { setConnection(event.target.value); }}
+            options={[{ value: "", label: "Every connection" }, ...connections.map(({ id, name }) => ({ value: id, label: name }))]}
+          />
+        )}
+      </div>
+      <div className={styles.found}><Found key={path} {...props} path={path} searching={path.includes("?")} /></div>
+    </>
+  );
+}
+
+function Found({ onChoose, explanation, path, searching }: Pick<HistoryDialogProps, "onChoose" | "explanation"> & { path: string; searching: boolean }) {
   return (
     <PagedView<HistoryPage, HistoryEntry>
-      path="/api/executions"
+      path={path}
       itemsOf={({ executions }) => executions.filter(({ sql }) => sql !== null)}
       loading="Loading your queries"
       failed="Your queries could not be loaded"
@@ -43,7 +83,13 @@ function History({ onChoose, explanation }: Omit<HistoryDialogProps, "open" | "o
       {(entries, complete) => (
         <>
           {explanation !== undefined && onChoose !== undefined && <p>{explanation}</p>}
-          {entries.length === 0 && complete && <EmptyState title="No queries yet">What you run appears here.</EmptyState>}
+          {entries.length === 0 && (
+            <div role="status">
+              {searching
+                ? <EmptyState title="Nothing found">{complete ? "None of your queries fits this. Old ones are deleted after a while." : "None of your newest queries fits this. An older one may."}</EmptyState>
+                : complete && <EmptyState title="No queries yet">What you run appears here.</EmptyState>}
+            </div>
+          )}
           <ul className={styles.list} aria-label="Queries">
             {entries.map((entry) => {
               const query = withoutExplain(entry.sql ?? "");

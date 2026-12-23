@@ -8,6 +8,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/server"
 )
@@ -24,17 +27,19 @@ var errTooManyTests = &server.APIError{Status: http.StatusTooManyRequests, Code:
 
 // Service shows the settings to administrators and sends test messages.
 type Service struct {
+	db           *pgxpool.Pool
 	sender       *Sender // nil if email is not configured
 	publicOrigin string
 	logger       *slog.Logger
+	recheck      access.Recheck
 
 	mu     sync.Mutex
 	recent []time.Time // tests of the last minute, oldest first
 }
 
 // New returns a Service. sender is nil if email is not configured.
-func New(sender *Sender, publicOrigin string, logger *slog.Logger) *Service {
-	return &Service{sender: sender, publicOrigin: publicOrigin, logger: logger}
+func New(db *pgxpool.Pool, sender *Sender, publicOrigin string, logger *slog.Logger, recheck access.Recheck) *Service {
+	return &Service{db: db, sender: sender, publicOrigin: publicOrigin, logger: logger, recheck: recheck}
 }
 
 // Routes returns the endpoints of this package.
@@ -77,6 +82,11 @@ func (s *Service) test(w http.ResponseWriter, r *http.Request) {
 		if s.sender == nil {
 			return ErrNotConfigured
 		}
+		now, err := s.recheck.Again(r, s.db)
+		if err != nil {
+			return err
+		}
+		user = server.CurrentUser(now.Context()) // The address can be another one now.
 		if !s.allowTest() {
 			return errTooManyTests
 		}

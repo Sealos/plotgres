@@ -35,6 +35,7 @@ export type WarningCode =
   | "replication"
   | "read_all_stats"
   | "metadata_functions"
+  | "metadata_server"
   | "row_security_owner";
 
 export interface ConnectionWarning {
@@ -63,6 +64,8 @@ const warningTexts: Record<WarningCode, (role: string) => string> = {
     `${role} sees the queries that everyone runs on this server, with the values in them.`,
   metadata_functions: (role) =>
     `${role} can call functions that run as someone who can read the data of Plotgres. Check what they show, or use another database.`,
+  metadata_server: (role) =>
+    `${role} can read foreign tables that may show the data of a Plotgres, because of their server, schema or columns. Check that they do not.`,
   row_security_owner: (role) => `${role} owns tables that do not force row-level security, so their policies do not apply to it.`,
 };
 

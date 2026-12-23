@@ -101,6 +101,22 @@ describe("the form of a report", () => {
     expect(server.sent("POST /api/dashboards/d1/reports/test")).toMatchObject([{ filters: { city: "Bern" }, destinations: [] }]);
   });
 
+  it("asks once before a click outside gives up what was entered", async () => {
+    open("/dashboards/d1", { "GET /api/dashboards/d1/reports": () => Response.json(settings) });
+    fireEvent.click(await screen.findByRole("button", { name: "More for this dashboard" }));
+    press("Reports", "menuitem");
+    fireEvent.click(await screen.findByRole("button", { name: "New report" }));
+    // As a browser does: both events come from typing.
+    fireEvent.input(await screen.findByLabelText("Name"), { target: { value: "Changed" } });
+    const dialog = screen.getByRole("dialog", { name: "Reports" });
+    fireEvent.pointerDown(dialog, { clientX: 5, clientY: 5 });
+    fireEvent.click(dialog, { clientX: 5, clientY: 5 });
+    expect(screen.getAllByRole("alertdialog")).toEqual([screen.getByRole("alertdialog", { name: "Leave without saving?" })]);
+    press("Discard changes");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
   it("says why there cannot be one", async () => {
     open("/dashboards/d1", { "GET /api/dashboards/d1/reports": () => Response.json({ ...settings, refusal: "The dashboard is empty." }) });
     fireEvent.click(await screen.findByRole("button", { name: "More for this dashboard" }));

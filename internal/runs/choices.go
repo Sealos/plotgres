@@ -77,7 +77,7 @@ func (s *Service) listOfQuestion(w http.ResponseWriter, r *http.Request) {
 		ListSearch
 		Values parameters.Values `json:"values"`
 	}
-	s.answerList(w, r, &in, func() (listAnswer, error) {
+	s.answerList(w, r, &in, func(r *http.Request) (listAnswer, error) {
 		id, err := access.PathID(r, "id")
 		if err != nil {
 			return listAnswer{}, err
@@ -103,7 +103,7 @@ func (s *Service) listOfDashboard(w http.ResponseWriter, r *http.Request) {
 		ListSearch
 		Filters dashboards.FilterValues `json:"filters"`
 	}
-	s.answerList(w, r, &in, func() (listAnswer, error) {
+	s.answerList(w, r, &in, func(r *http.Request) (listAnswer, error) {
 		dashboardID, err := access.PathID(r, "id")
 		if err != nil {
 			return listAnswer{}, err
@@ -135,7 +135,7 @@ func (s *Service) listOfDraft(w http.ResponseWriter, r *http.Request) {
 		Parameter  string                 `json:"parameter"`
 		Values     parameters.Values      `json:"values"`
 	}
-	s.answerList(w, r, &in, func() (listAnswer, error) {
+	s.answerList(w, r, &in, func(r *http.Request) (listAnswer, error) {
 		if err := (parameters.Template{}).Check(in.Parameters); err != nil {
 			return listAnswer{}, err
 		}
@@ -186,14 +186,18 @@ func (s *Service) ListForVisitor(w http.ResponseWriter, r *http.Request, visited
 	server.WriteJSON(w, http.StatusOK, answer)
 }
 
-func (s *Service) answerList(w http.ResponseWriter, r *http.Request, in interface{ validate() error }, search func() (listAnswer, error)) {
+func (s *Service) answerList(w http.ResponseWriter, r *http.Request, in interface{ validate() error }, search func(*http.Request) (listAnswer, error)) {
 	if !server.ReadJSON(w, r, in) {
 		return
 	}
 	var answer listAnswer
 	err := in.validate()
 	if err == nil {
-		answer, err = search()
+		// The body can have arrived long after the session was checked.
+		var now *http.Request
+		if now, err = s.recheck.Again(r, s.db); err == nil {
+			answer, err = search(now)
+		}
 	}
 	if err != nil {
 		server.WriteFailure(w, r, s.logger, err)
