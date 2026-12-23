@@ -64,7 +64,8 @@ const warningTexts: Record<WarningCode, (role: string) => string> = {
 };
 
 export function describeWarning({ code, role }: ConnectionWarning): string {
-  return warningTexts[code](role);
+  // The server can be newer than this page.
+  return Object.hasOwn(warningTexts, code) ? warningTexts[code](role) : `${role} can do more than read (${code}). Reload the page for an explanation.`;
 }
 
 /**
@@ -96,7 +97,8 @@ export const newConnection: ConnectionValues = {
   allowServerPrograms: false,
 };
 
-export function toConnectionInput(values: ConnectionValues): ConnectionInput {
+/** What to save or test. `before` is what is stored, or a new connection. */
+export function toConnectionInput(values: ConnectionValues, before: ConnectionValues): ConnectionInput {
   return {
     name: values.name,
     host: values.host,
@@ -113,7 +115,8 @@ export function toConnectionInput(values: ConnectionValues): ConnectionInput {
     time_zone: values.timeZone,
     default_access: values.defaultAccess,
     expose_user_identity: values.exposeUserIdentity,
-    allow_server_programs: values.allowServerPrograms,
+    // Left out if it stays, because older servers refuse what they do not know.
+    ...(values.allowServerPrograms === before.allowServerPrograms ? {} : { allow_server_programs: values.allowServerPrograms }),
   };
 }
 
@@ -134,7 +137,7 @@ export function toConnectionValues(connection: ConnectionDetails): ConnectionVal
     byteLimitMegabytes: connection.byte_limit_megabytes,
     timeZone: connection.time_zone,
     exposeUserIdentity: connection.expose_user_identity,
-    allowServerPrograms: connection.allow_server_programs,
+    allowServerPrograms: connection.allow_server_programs ?? false,
   };
 }
 

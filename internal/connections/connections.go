@@ -104,8 +104,19 @@ func (c *settings) fields() []any {
 type input struct {
 	Name string `json:"name"`
 	settings
+	// AllowServerPrograms hides that of the settings, to know whether it was sent: tabs
+	// that are older than it leave it out. See complete.
+	AllowServerPrograms *bool `json:"allow_server_programs"`
 	// Password is nil to keep the stored one, and empty for none.
 	Password *string `json:"password"`
+}
+
+// complete takes over from the stored settings what the client did not send.
+func (in *input) complete(stored settings) {
+	in.settings.AllowServerPrograms = stored.AllowServerPrograms
+	if in.AllowServerPrograms != nil {
+		in.settings.AllowServerPrograms = *in.AllowServerPrograms
+	}
 }
 
 // record is a connection as it is stored.
@@ -372,6 +383,7 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) {
 	if !server.ReadJSON(w, r, &in) {
 		return
 	}
+	in.complete(settings{})
 	ctx := r.Context()
 	if err := s.validate(ctx, &in); err != nil {
 		s.fail(w, r, err)
@@ -463,6 +475,7 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request) {
 			if c.place() != in.place() && !s.tests.allowSaving(server.CurrentUser(ctx).ID, in.place()) {
 				return errTooManyTests
 			}
+			in.complete(c.settings)
 			before := c
 			c.Name, c.settings = in.Name, in.settings
 			if in.Password != nil {

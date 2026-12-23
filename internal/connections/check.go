@@ -94,6 +94,7 @@ func (s *Service) testUnsaved(w http.ResponseWriter, r *http.Request) {
 	if !server.ReadJSON(w, r, &in) {
 		return
 	}
+	in.complete(settings{})
 	password := ""
 	if in.Password != nil {
 		password = *in.Password
@@ -123,6 +124,7 @@ func (s *Service) testSaved(w http.ResponseWriter, r *http.Request) {
 	if !server.ReadJSON(w, r, &in) {
 		return
 	}
+	in.complete(c.settings)
 	var password config.Secret
 	if in.Password != nil {
 		password = config.NewSecret([]byte(*in.Password))
