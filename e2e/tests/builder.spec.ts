@@ -166,7 +166,6 @@ test.describe("someone who may write SQL", () => {
     await add(page, "Add a filter", "ordered_at");
     await expect(panel(page).getByText("Enter a value to apply this filter.")).toBeVisible();
     await page.getByRole("button", { name: "Period: No value" }).click();
-    await screenshot(page, "builder-period");
     await page.getByRole("button", { name: "This year", exact: true }).click();
     await add(page, "Add a filter", "customer_id");
     await page.getByLabel("Condition").selectOption("is any of");
@@ -175,6 +174,8 @@ test.describe("someone who may write SQL", () => {
       await page.getByRole("option", { name: value, exact: true }).click();
     }
     await page.getByRole("button", { name: "Done", exact: true }).click();
+    // Not with an open list: a picture of the whole page can change its size, which closes it.
+    await screenshot(page, "builder-period");
     await add(page, "Add a group", "status");
     const expected = await written(library, connection, `select status, count(*) from orders
       where ordered_at >= date_trunc('year', current_date) and ordered_at < date_trunc('year', current_date) + interval '1 year' and customer_id in (1, 2) group by 1 order by 2 desc, 1`);
