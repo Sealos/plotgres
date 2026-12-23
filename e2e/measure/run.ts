@@ -21,6 +21,8 @@ const prefix = `${variable("DOCKER_PREFIX", "plotgres-dev")}-measure`;
 const port = Number(variable("MEASURE_PORT", "8092"));
 const parts = variable("PARTS", "pages cards crowd turns").split(" ");
 const repeats = Number(variable("REPEATS", "5"));
+/** The program of a browser, if that of Playwright is not installed. */
+const browser = variable("BROWSER_PATH", "");
 const password = "made-up password";
 const key = randomBytes(32).toString("base64");
 
@@ -128,8 +130,8 @@ async function roundTrips(version: Version, act: () => Promise<unknown>): Promis
 }
 
 async function measurePages(version: Version) {
-  const browser = await chromium.launch();
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const opened = await chromium.launch(browser === "" ? {} : { executablePath: browser });
+  const context = await opened.newContext({ viewport: { width: 1280, height: 800 } });
   const [name = "", value = ""] = version.cookie.split("=");
   await context.addCookies([{ name, value, url: version.url }]);
   const page = await context.newPage();
@@ -157,7 +159,7 @@ async function measurePages(version: Version) {
   await page.goto("about:blank");
   await visit("Open a dashboard", `/dashboards/${version.dashboard.id}`, () => page.goto(`${version.url}/dashboards/${version.dashboard.id}`));
   await context.close();
-  const fresh = await browser.newContext();
+  const fresh = await opened.newContext();
   await fresh.addCookies([{ name, value, url: version.url }]);
   const first = await fresh.newPage();
   let loaded = 0;
@@ -165,7 +167,7 @@ async function measurePages(version: Version) {
   await first.goto(`${version.url}/dashboards/${version.dashboard.id}`);
   await first.waitForLoadState("networkidle");
   note("Open a dashboard: files", version, loaded);
-  await browser.close();
+  await opened.close();
 }
 
 async function measureCards(version: Version) {

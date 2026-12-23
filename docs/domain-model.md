@@ -126,7 +126,7 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `api_tokens` | token_hash, user_id (null for a service token), role (only of a service token), name, created_by, expires_at, last_used_at |
 | `api_token_scopes` | token_id, scope: library:read, library:write, schema:read, sql:run or schedule:write |
 | `api_token_grants` | token_id, connection_id, access. Only of service tokens |
-| `executions` | user_id (null for a service token), token_id, token_name, share_link_id, connection_id, question_id, question_version (only of visitors), kind, sql (not of visitors), status, sqlstate, row_count, duration_ms, started_at, last_seen_at, cancel_requested_at, scheduled, private_to (the owner of a private question that was deleted) |
+| `executions` | user_id (null for a service token), token_id, token_name, share_link_id, connection_id, question_id, question_version (only of visitors and refreshes), kind, sql (not of these), status, sqlstate, row_count, duration_ms, started_at, last_seen_at, cancel_requested_at, scheduled, for_list, refreshed (by a dashboard that does so by itself), private_to (the owner of a private question that was deleted) |
 | `schedules` | kind, owner_id, frequency (`interval`, `daily`, `weekly` or `monthly`), interval_minutes, time_of_day, weekdays, month_day, time_zone, next_run_at, due_at, losses, claimed_at, paused_at, paused_by_owner, suspended_at |
 | `schedule_runs` | schedule_id, owner_id, scheduled_for, status, claims, failures, started_at, ended_at, error |
 | `question_schedules` | schedule_id, question_id (one schedule each) |

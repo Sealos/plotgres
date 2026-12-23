@@ -25,6 +25,7 @@ This starts PostgreSQL, the server and the web app. Open http://localhost:5173. 
 | `make e2e` | Runs the browser tests in a new environment |
 | `make smoke-test` | Builds the container image and tests it against a fresh PostgreSQL |
 | `make quick-start` | Follows the [installation](installation.md) and the [first steps](getting-started.md) with the released image, see [below](#the-guides-on-a-clean-machine) |
+| `make measure BEFORE=image AFTER=image` | [Compares two versions](#how-quick-it-is) with a large library and many people |
 | `make programs VERSION=v1.2.3` | Builds the [archives of a release](#programs-without-docker) into `bin/programs` |
 | `make site` | Builds the public website. See [Website](#website) |
 | `make site-check` | Builds the website and checks its links, anchors, examples and settings, and that it loads nothing from other hosts. Needs Docker Compose for its examples |
@@ -436,6 +437,16 @@ Never use `now()` or `random()` there. Changing existing data can break tests th
 - A machine has all rights on your computer. So its Docker has only a socket and does not listen on the network, and a process of its own removes the machine however the run ends, also with Ctrl-C or with its terminal. The run checks both.
 - `make quick-start PARTS=without-docker PROGRAMS=bin/programs` follows only one part, with programs that you built. Without `PROGRAMS` it takes those of the newest release. Nobody follows the part about macOS, which needs a Mac.
 - `quick-start.yml` runs it once a week, and by hand: `gh workflow run quick-start.yml`. No pull request waits for it. Run it yourself when you change one of the two documents.
+
+## How quick it is
+
+`make measure BEFORE=image AFTER=image` compares two versions of Plotgres, by default the newest release and `plotgres:dev`. It fills each one with 10,000 questions, 500 dashboards and 41 people, and prints a table. It takes about five minutes, and removes its containers at the end.
+
+- `PARTS="pages cards crowd turns"` chooses what is measured: what a page loads in a browser, how often a card waits for the database of Plotgres, 40 people who open a dashboard at the same moment, and how long somebody new waits.
+- **Bytes, elements of the page, files, round trips and the order of queries** are the same on every computer, so these are what to compare. The seconds are not. For them both versions take turns, `REPEATS` times (5), and only the two medians of one run can be compared.
+- Both servers have one processor. In the part with 40 people, each round trip to the database of Plotgres takes 5 ms longer, as if it was on another machine.
+- It uses three ports from `MEASURE_PORT` (8092) on, and the browser of Playwright, or the one at `BROWSER_PATH`.
+- Nothing in CI runs it. `TestCardNeedsFewRoundTrips` has a limit for the round trips of a card, so that they do not become more unnoticed. If it fails, look for a statement that could go with others: a `pgx.Batch`, and `store.SendLast` for the last one of a transaction.
 
 ## Known vulnerabilities
 

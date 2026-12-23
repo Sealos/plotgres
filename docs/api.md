@@ -61,7 +61,7 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `POST /api/library/move`, `POST /api/library/transfer` | editor. The owner or an administrator for what is or becomes private, and for a transfer | the level to edit each question |
 | `POST /api/library/archive`, `.../restore`, `.../delete` | editor. The owner or an administrator to delete for good | the level to edit each question |
 | `GET /api/library/archive`, `GET /api/library/owners` | editor | |
-| `GET /api/library/search` | any | |
+| `GET /api/library/search`, `GET /api/library/items`, `GET /api/library/facets` | any | `view` for each question |
 | `POST /api/library/favourite`, `GET /api/questions/{id}/usage` | any | `view` |
 | `GET /api/dashboards/{id}/usage` | any | |
 | `GET /api/dashboards/{id}/audience` | editor | |
@@ -255,6 +255,10 @@ Some filters act on cards that a person cannot see:
 - `GET /api/dashboards/{id}/audience` says who will not see all of a dashboard. `connections` has each connection of its cards without which some active people are, with the ids of those `cards`, the `count` of the people and, only for administrators, the first 100 of them as `people`. `filters` has the ids of the filters whose list of values comes from that connection, which these people do not get; `cards` can then be empty. Connections that the editor may not use are left out, and it is empty for a private dashboard.
 - A dashboard has `ask` if the person has no access to one of its cards: the names of up to three administrators.
 - `GET /api/library/search?q=…` has the `kind` and the `id` of what you may see and has all words of `q`, the best first, at most 1,000. A word can be the beginning of one. It looks at names, descriptions, tags, authors, owners, connections and, on connections where you have the level `sql`, at the SQL.
+- `GET /api/questions` and `GET /api/dashboards` have the first 200, by their names. `more` says whether there are others, and `total` how many there are.
+- `GET /api/library/items` has all of them, in pages of 100, or of `limit`, which is at most 200. `next_after` is the value of `after` for the next page, and has no other meaning. `items` are as in the lists, and only a question has a `visualization_type`. `order` is `name` or `folder`, which is the order of the tree. These narrow it, and all of them have to fit: `kind` (`question` or `dashboard`), `folder`, with `inside=true` also what is in the folders inside, `author`, `connection`, `type`, `tag`, which can be there several times, `own=true`, `favourite=true`, and `q`, which finds what the search does and what has each word anywhere in its name, description, tags, connection or folder. `item=question/…` or `item=dashboard/…`, up to 200 times, looks only at these.
+- `GET /api/library/facets` counts by what the items can be narrowed: `folders`, `tags`, `types`, `connections` and `authors`, each with `id`, `name` and `count`, and the `total`. `kind` is for one of the two kinds.
+- These lists and `GET /api/folders` have an `ETag`. With it in `If-None-Match`, the answer is 304 if nothing changed.
 - An item has at most 20 tags, of at most 50 characters. They are stored in lower case. `POST /api/tags/rename` takes `from` and `to`. If something has the tag `to` already, it answers 409 `tag_exists`, unless `merge` is true.
 
 ## Public links
