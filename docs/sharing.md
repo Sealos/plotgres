@@ -7,6 +7,8 @@ There are two ways to share a dashboard. Open it and press **Share**.
 | People who have an account | Send them the address of the page | The cards whose data they have access to |
 | Everybody else | Make a public link | What the maker of the link has access to. Nobody has to sign in |
 
+**Share** says how many people with an account will not see some of the cards, because they have no access to a connection. It also names the filters whose [list of values](daily-use.md#lists-to-choose-from) these people do not get. Only administrators read who they are, and can give them access there.
+
 Public links are off until an administrator allows them.
 
 ## Allow public links

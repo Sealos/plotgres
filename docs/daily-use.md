@@ -90,6 +90,8 @@ Choose a table in the schema, beside the SQL editor or on the page of its connec
 - **A value inside JSON** can be used like a column. Plotgres suggests names from some of the rows. Choose how to read it: as a text, number, date, or true or false. The list says how it will read each one, and how many of the values that it saw do not fit. A value that is something else is left empty, unless you want an error.
 - **Ask for this value each time**, in a filter, makes a field of it. With **is any of** and **is none of**, the field takes [several values](#several-values), and with **is within** a period. It can have a [list to choose from](#lists-to-choose-from). If the field is empty and has no default, the filter is left out.
 
+**Run**, **Export as CSV** and **Save** first take over what you are typing, also in an open list, and wait until lists that [follow another value](#lists-to-choose-from) were checked.
+
 If an answer takes more than four seconds, later changes wait until you press **Run**. Ctrl+Enter runs and Ctrl+S saves, as in the SQL editor.
 
 The tab **SQL** shows what Plotgres asks the database. With the level SQL, **Continue in SQL** opens it as a new question, and the first one stays as it is.
@@ -154,6 +156,7 @@ SELECT * FROM orders WHERE country = ANY({{countries}})
 - `IN ({{countries}})` does not work, because the list is one value. Plotgres says so.
 - **Without a value**, the list is `NULL`, as for every parameter. Use an [optional part](#optional-parts) if that should mean "all".
 - A list has at most 1,000 values. Texts, numbers, dates, times and UUIDs can have several.
+- `{{countries}} = other_list` is refused, because it compares the whole list, and that is rarely meant. If it is, write the type: `{{countries}}::text[]`. Next to `ARRAY[…]` or a value with a type such as `::text[]`, it is accepted as it is.
 - The values count together, once you close the list. You can paste them, one on each line.
 
 ### Lists to choose from
@@ -162,16 +165,16 @@ Under **Choose from**, where you set the type of a parameter, people get a list 
 
 - **A list written here:** one value on each line. To show something else than the value, write `IT = Italy`.
 - **The values of a column:** the different values that it has now. Another column can have what people read, for example the name for an ID.
-- **The result of a question:** its first column has the values and the second one what people read. You can also name the columns.
+- **The result of a question:** its first column has the values and the second one what people read. You can also name the columns, as they are called in the SQL or as the table shows them.
 
 How they work:
 
 - **People see only what they may see.** A list from a question is there only for people who can open that question, and a list from a column needs access to its connection. This is checked each time. Only someone who may explore a connection can offer its columns.
 - **A list is kept for two minutes** for the person who opened it. **Load again** reads it at once.
-- **Long lists are searched by typing.** 100 values are shown at a time. What is exactly what you typed comes first. A column is searched completely. A search in the result of a question ends after 5,000 values, but a whole value is found behind them too.
+- **Long lists are searched by typing.** 100 values are shown at a time. What is exactly what you typed comes first. If names are shown in place of the values, Enter takes a name that is exactly this or begins with it. A column is searched completely. A search in the result of a question ends after 5,000 values. With **Only values of this list**, a whole value is found behind them too. Without it, type the whole value and use it: its name appears then.
 - **Other values can be typed too**, unless **Only values of this list** is on. Then every other value is refused, also in the address, in exports, in public links and for [programs](public-api.md). The default always works. If a list is longer than its connection allows, or takes too long, a value that was not found is accepted, and a note says that it could not be checked.
 - **Somebody without access to where a list comes from** does not get its values. They can type one. With **Only values of this list**, they have only the default, so choose a question that everybody can open who needs the filter.
-- **Narrowed by:** a list can follow another value, such as the cities of the chosen country. Choose which column, or which parameter of the question, has that value. If you choose another country, or type one and leave the field, cities that are not in the list any more are taken away, and a note says so. Then both count together, and Back brings both of them back. What cannot be checked stays, with a note.
+- **Narrowed by:** a list can follow another value, such as the cities of the chosen country. Choose which column, or which parameter of the question, has that value. If you choose another country, or type one and leave the field, cities that are not in the list any more are taken away, and a note says so. Then both count together, and Back brings both of them back. What cannot be checked stays, with a note. A question then does not run, and is not exported, until you ask again.
 - **A public link** shows lists only if you allow it when you make the link, because a list shows all of its values.
 
 ## Filters of a dashboard
