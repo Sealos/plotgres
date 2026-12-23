@@ -39,7 +39,7 @@ openssl rand -base64 32
 - The key also protects what [connects Slack](configuration.md#slack), if an administrator entered that in Plotgres.
 - If you lose the key, you have to enter the password of every connection again, and connect Slack again. Everything else survives.
 - Do not commit the key to a Git repository, also not to a private one.
-- To replace the key, set the new one, and move the old one to `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS`, which you have to [add as a setting](configuration.md#add-or-change-a-setting). A stored password gets the new key when its connection is saved again. Keep the old key until you saved every connection, and the settings for Slack if they were entered in Plotgres. If environment variables set up Slack since then, the earlier settings are still stored: `DELETE FROM plotgres.slack_channels; DELETE FROM plotgres.slack_workspace;` removes them. This command, in the database of Plotgres, shows which connections share a key. When it gives one row, no password needs the old key any more:
+- To replace the key, set the new one, and move the old one to `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS`, which you have to [add as a setting](configuration.md#add-or-change-a-setting). A stored password gets the new key when its connection is saved again. Keep the old key until you saved every connection, and the settings for Slack if they were entered in Plotgres. If environment variables set up Slack since then, the earlier settings are still stored: `DELETE FROM plotgres.slack_channels; DELETE FROM plotgres.slack_workspace;` removes them. This command, in the database of Plotgres, shows which connections share a key. When it gives one row, no password needs the old key any more. In both commands, write the name of the schema instead of `plotgres` if you [chose another](configuration.md#the-schema), in double quotes if it has capital letters, spaces or other special characters:
 
   ```sql
   SELECT key_id, string_agg(name, ', ') AS connections FROM (
@@ -54,7 +54,7 @@ openssl rand -base64 32
 
 The key also encrypts the results of questions [with a schedule](daily-use.md#schedules), which are in the database of Plotgres, and the values in the history of [alerts](daily-use.md#alerts). Nothing else of your data is stored.
 
-- **Backups contain them**, encrypted. Someone who has a backup and the key can read them. To leave them out, add `--exclude-table-data='plotgres.question_result*'` to `pg_dump`. The next runs bring them back.
+- **Backups contain them**, encrypted. Someone who has a backup and the key can read them. To leave them out, add `--exclude-table-data='plotgres.question_result*'` to `pg_dump`. The next runs bring them back. **If you [chose another name for the schema](configuration.md#the-schema), write it instead of `plotgres`.** Otherwise the results stay in the backup, and `pg_dump` does not say so. A name with capital letters, spaces or other special characters needs double quotes: `--exclude-table-data='"My reports".question_result*'`.
 - If the key is lost or replaced, results that cannot be read count as missing. The questions run again, so there is nothing to do.
 - The access to the connection is checked each time a result is shown, and until its last row is sent. Results are deleted when the question, its defaults or the database of the connection change.
 - **Tell the database who runs a query** and stored results exclude each other, because each person can get other rows.

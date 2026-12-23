@@ -51,6 +51,9 @@ func TestRename(t *testing.T) {
 		"SELECT to_regclass('plotgres.users')":              "SELECT to_regclass('" + inLiteral + ".users')",
 		"DO $$ BEGIN PERFORM to_regnamespace('plotgres'); CREATE SCHEMA plotgres; END $$": "DO $$ BEGIN PERFORM to_regnamespace('" + inLiteral + "'); CREATE SCHEMA " + quoted + "; END $$",
 		"SELECT hashtextextended('plotgres isn''t ' || $1, 0)":                            "SELECT hashtextextended('" + inLiteral + " isn''t ' || $1, 0)",
+		"SELECT pg_advisory_xact_lock(7), pg_try_advisory_lock_shared(8), pg_advisory_unlock(9)": "SELECT pg_advisory_xact_lock(hashtextextended('" + inLiteral +
+			" lock 7', 0)), pg_try_advisory_lock_shared(hashtextextended('" + inLiteral + " lock 8', 0)), pg_advisory_unlock(hashtextextended('" + inLiteral + " lock 9', 0))",
+		"SELECT pg_advisory_xact_lock($1), pg_advisory_xact_lock( 7 ), 'pg_advisory_xact_lock(7)'": "SELECT pg_advisory_xact_lock($1), pg_advisory_xact_lock( 7 ), 'pg_advisory_xact_lock(7)'",
 		// How pgx writes values in the simple protocol.
 		"SELECT to_regclass( 'plotgres.users' ), 'it''s plotgres.users', plotgres.a": "SELECT to_regclass( 'plotgres.users' ), 'it''s plotgres.users', " + quoted + ".a",
 		"SELECT 1 -- plotgres.a isn't\n, plotgres.b":                                 "SELECT 1 -- plotgres.a isn't\n, " + quoted + ".b",

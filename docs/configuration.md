@@ -164,6 +164,8 @@ Plotgres keeps its tables in a schema of its own, called `plotgres`. Most people
 - It can have up to 63 bytes. `public`, `information_schema` and names that start with `pg_` are refused, and also an empty value, a space at the start or the end, control characters and `$$`.
 - Do not use a schema that has tables of another program. Plotgres refuses connections whose role can read anything in its schema.
 
+**Every Plotgres that connects to this database needs a version that has this setting.** Version 0.2.0 and older recognise the data of a Plotgres only if its schema is called `plotgres`. They do not refuse a role that can read a schema with another name, and they show its tables. People who write SQL there could then read what is in it: the hashes of passwords and sessions, the email addresses of users, saved questions, and the history of queries. Passwords of connections and stored results are encrypted. This is about other installations in the same database, and about those elsewhere that have a connection to it. Update them first. An older version also ignores the setting, so before you go back to one, rename the schema to `plotgres` again.
+
 Plotgres creates the schema if its role may. Otherwise create it as an administrator, here for the role `plotgres`. To run Plotgres, it needs no other right in the database:
 
 ```sql

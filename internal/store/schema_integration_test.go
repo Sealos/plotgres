@@ -96,6 +96,9 @@ func TestInstallationsHaveTheirOwnLocks(t *testing.T) {
 		if err := conn.QueryRow(t.Context(), lock, "x").Scan(&locked); err != nil || !locked {
 			t.Errorf("%s: %t, %v", name, locked, err)
 		}
+		if err := conn.QueryRow(t.Context(), "SELECT pg_try_advisory_lock(7203684113)").Scan(&locked); err != nil || !locked {
+			t.Errorf("%s: %t, %v", name, locked, err)
+		}
 		if err := conn.QueryRow(t.Context(), "SELECT pg_try_advisory_lock($1)", schema.LockKey(name)).Scan(&locked); err != nil || !locked {
 			t.Errorf("%s: %t, %v", name, locked, err)
 		}

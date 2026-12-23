@@ -49,7 +49,8 @@ type writer struct {
 
 var errPartialMessage = errors.New("a message to the metadata database is not complete")
 
-// Write expects whole messages, which is how pgx sends them.
+// Write expects one or more whole messages, which is how pgx sends them: Frontend.Flush
+// writes everything that was encoded, and CopyFrom one message at a time.
 func (w *writer) Write(p []byte) (int, error) {
 	// Only the message that starts a connection has no type. It begins with its length,
 	// whose first byte is zero.
@@ -117,6 +118,8 @@ func (batches) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) 
 //   - at the start of a string that is directly the argument of one of three functions. Two
 //     look for a name, and the third makes the key of an advisory lock, which has to differ
 //     between installations.
+//   - in an advisory lock whose key is one number written in the SQL. The key becomes a text
+//     with the name and that number.
 //
 // Every other string, comment and quoted name stays as it is. A string can be a value: in the
 // simple protocol pgx writes values into the SQL, but always with a space before them, so
@@ -130,6 +133,7 @@ type renamer struct {
 var tokens = regexp.MustCompile(`--[^\n]*` +
 	`|/\*(?s:.*?)\*/` +
 	`|\b(?:to_regclass|to_regnamespace|hashtextextended)\('plotgres\b(?:[^']|'')*'` +
+	`|\bpg_(?:try_)?advisory_(?:xact_|un)?lock(?:_shared)?\(\d+\)` +
 	`|'(?:[^']|'')*'` +
 	`|"plotgres"\.` + // This is how pgx.Identifier writes it, for example for COPY.
 	`|"(?:[^"]|"")*"` +
@@ -142,7 +146,7 @@ func newRenamer(name string) *renamer {
 }
 
 func (r *renamer) rename(sql string) string {
-	if !strings.Contains(sql, Default) {
+	if !strings.Contains(sql, Default) && !strings.Contains(sql, "advisory") {
 		return sql
 	}
 	return tokens.ReplaceAllStringFunc(sql, func(token string) string {
@@ -154,6 +158,9 @@ func (r *renamer) rename(sql string) string {
 		}
 		if strings.ContainsRune(`'"-/`, rune(token[0])) {
 			return token // A string, a quoted name or a comment.
+		}
+		if lock, number, found := strings.Cut(token, "("); found && strings.HasPrefix(lock, "pg_") {
+			return lock + "(hashtextextended('" + r.inLiteral + " lock " + strings.TrimSuffix(number, ")") + "', 0))"
 		}
 		return strings.Replace(token, "('"+Default, "('"+r.inLiteral, 1)
 	})

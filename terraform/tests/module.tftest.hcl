@@ -49,6 +49,61 @@ run "refuses_a_reserved_schema" {
   expect_failures = [var.database_schema]
 }
 
+run "refuses_a_schema_that_others_use" {
+  command = plan
+  variables {
+    database_schema = "public"
+  }
+  expect_failures = [var.database_schema]
+}
+
+run "refuses_an_empty_schema" {
+  command = plan
+  variables {
+    database_schema = ""
+  }
+  expect_failures = [var.database_schema]
+}
+
+run "refuses_a_long_schema" {
+  command = plan
+  variables {
+    database_schema = "öööööööööööööööööööööööööööööööö"
+  }
+  expect_failures = [var.database_schema]
+}
+
+run "refuses_a_schema_with_a_space_at_the_end" {
+  command = plan
+  variables {
+    database_schema = "reports "
+  }
+  expect_failures = [var.database_schema]
+}
+
+run "refuses_a_schema_with_a_line_break" {
+  command = plan
+  variables {
+    database_schema = "a\nb"
+  }
+  expect_failures = [var.database_schema]
+}
+
+run "refuses_a_schema_with_two_dollar_signs" {
+  command = plan
+  variables {
+    database_schema = "a$$b"
+  }
+  expect_failures = [var.database_schema]
+}
+
+run "accepts_a_schema_of_63_bytes" {
+  command = plan
+  variables {
+    database_schema = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  }
+}
+
 run "installs_the_version_of_this_repository" {
   assert {
     condition     = helm_release.plotgres.version == yamldecode(file("../charts/plotgres/Chart.yaml")).version

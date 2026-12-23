@@ -17,8 +17,9 @@ a test there fails if one is missing. Secret values are only referenced.
   {{- include "plotgres.secretRef" (list .existingSecret $secret "DATABASE_URL") | nindent 2 }}
 {{- end }}
 {{- with .schema }}
+{{- /* Kubernetes would replace $(NAME) with another variable. */}}
 - name: PLOTGRES_DATABASE_SCHEMA
-  value: {{ . | quote }}
+  value: {{ . | replace "$(" "$$(" | quote }}
 {{- end }}
 {{- end }}
 {{- with .Values.encryptionKey }}

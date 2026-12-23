@@ -138,7 +138,7 @@ Open <http://localhost:8080> and enter the token, your name, your email and a pa
 
 ## Back up
 
-Everything that Plotgres stores is in one schema of its database, called `plotgres`. If you set [another name](configuration.md#the-schema), write it in everything that follows wherever `plotgres` alone is the name of the schema: after `--schema`, `ALTER SCHEMA`, `RENAME TO` and `DROP SCHEMA`. Names such as `plotgres_before_restore` stay. A name with capital letters, spaces or other special characters also needs double quotes, inside the single ones: `--schema '"My reports"'`. Only the encryption key is somewhere else. Keep a copy of the key too, but [in another place than the backups](security.md#the-encryption-key).
+Everything that Plotgres stores is in one schema of its database, called `plotgres`. If you set [another name](configuration.md#the-schema), write it in everything that follows wherever `plotgres` is the name of a schema: after `--schema`, `ALTER SCHEMA`, `RENAME TO` and `DROP SCHEMA`. This is also true for the start of `plotgres_before_restore` and `plotgres_bad_restore`: with the name `reports`, write `reports_before_restore` and `reports_bad_restore`. **Otherwise you can rename or delete the data of another Plotgres in the same database.** If your name has more than 48 bytes, shorten the start of these two, because PostgreSQL cuts names after 63. A name with capital letters, spaces or other special characters also needs double quotes, inside the single ones: `--schema '"My reports"'` and `'ALTER SCHEMA "My reports" RENAME TO "My reports_before_restore"'`. Only the encryption key is somewhere else. Keep a copy of the key too, but [in another place than the backups](security.md#the-encryption-key).
 
 A backup contains the hashes of passwords, so nobody else may read it. Copy it to another machine. You can make one while Plotgres is in use.
 
@@ -235,7 +235,7 @@ This brings back the state of the backup: questions and dashboards, and users, p
 
 A backup goes back into the schema that it came from. To restore it under another name, restore it first, then [rename the schema](configuration.md#rename-the-schema).
 
-The present data is not deleted. Its schema gets the name `plotgres_before_restore`. If the restore fails, nothing in the database changes.
+The present data is not deleted. Its schema gets the name `plotgres_before_restore`, or one that starts with [your own name of the schema](#back-up). If the restore fails, nothing in the database changes.
 
 On a new machine, first [install Plotgres](#with-a-new-postgresql) with the encryption key from the old one, and start it once.
 
@@ -283,13 +283,13 @@ If there was an error, start the old container again with `docker start plotgres
 
 Sign in and check that everything is there. **Until then, never delete `plotgres_before_restore`.** It can be the only good copy of your data. You need `psql` for the rest. With Compose, `docker compose exec postgres psql -U plotgres` opens it.
 
-If everything is there, delete the old data. This cannot be undone:
+If everything is there, delete the old data. This cannot be undone. With [another name of the schema](#back-up), write it at the start, because `plotgres_before_restore` can belong to another Plotgres:
 
 ```sql
 DROP SCHEMA plotgres_before_restore CASCADE;
 ```
 
-If something is wrong, or if a restore says that `plotgres_before_restore` already exists and you never checked the earlier one, go back to the data from before. Stop Plotgres, then rename both schemas:
+If something is wrong, or if a restore says that `plotgres_before_restore` already exists and you never checked the earlier one, go back to the data from before. Stop Plotgres, then rename both schemas. With another name of the schema, write it in all four places:
 
 ```sql
 BEGIN;
@@ -325,10 +325,11 @@ DROP DATABASE plotgres;
 DROP ROLE plotgres;
 ```
 
-If it shares a database, **do not drop the database**. Connect to it, and replace `shop` with its name, and `plotgres` after `DROP SCHEMA` with the name of the schema if you chose another:
+If it shares a database, **do not drop the database**. Connect to it, and replace `shop` with its name, and `plotgres` after `DROP SCHEMA` and `IF EXISTS` with the name of the schema if you chose another, also at the start of the longer names. The others can belong to another Plotgres:
 
 ```sql
 DROP SCHEMA IF EXISTS plotgres_before_restore CASCADE;
+DROP SCHEMA IF EXISTS plotgres_bad_restore CASCADE;
 DROP SCHEMA plotgres CASCADE;
 REVOKE CREATE ON DATABASE shop FROM plotgres;
 DROP ROLE plotgres;

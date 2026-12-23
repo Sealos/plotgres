@@ -227,7 +227,7 @@ People can [choose the name](configuration.md#the-schema) of the schema of Plotg
 
 - It replaces `plotgres.`, `"plotgres".` and `SCHEMA plotgres`, written exactly so. The rest of a statement stays as it is, and so do strings, comments and values.
 - In a string, it replaces `plotgres` only at the start of an argument written directly in `to_regclass('plotgres…')`, `to_regnamespace('plotgres…')` or `hashtextextended('plotgres …')`. Do not write `'plotgres.users'::regclass`.
-- **Take advisory locks with a text that starts with `plotgres `**: `pg_advisory_xact_lock(hashtextextended('plotgres schedules of ' || $1, 0))`. So two installations in one database do not wait for each other. A number alone would be the same for both.
+- **Take advisory locks with a text that starts with `plotgres `**: `pg_advisory_xact_lock(hashtextextended('plotgres schedules of ' || $1, 0))`. So two installations in one database do not wait for each other. A number written in the SQL also works, but only as the single argument: `pg_advisory_xact_lock(7203684113)`. A key that is a parameter, or made of two numbers, would be the same for both. Never change the key of a lock that a release has, because two versions run at the same time during an update.
 - Do not write strings with backslashes, `E'it\'s'`: it would take the wrong part for a string.
 - It works only on connections of `store.Open`. A test that connects itself uses `testdb.Connect`. Give `testdb.Schema()` to both: the tests can then run with another name, as CI does for the packages that open a store:
 

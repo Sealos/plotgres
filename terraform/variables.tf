@@ -63,6 +63,15 @@ variable "database_schema" {
     condition     = var.database_schema == null || try(length(var.database_schema) > 0 && !startswith(var.database_schema, "pg_") && !contains(["public", "information_schema"], var.database_schema), false)
     error_message = "database_schema must be the name of a schema only for Plotgres: not public or information_schema, and nothing that starts with pg_."
   }
+  validation {
+    # 63 bytes are 84 characters in base64.
+    condition     = var.database_schema == null || try(length(base64encode(var.database_schema)) <= 84, false)
+    error_message = "database_schema can have at most 63 bytes, because PostgreSQL cuts longer names."
+  }
+  validation {
+    condition     = var.database_schema == null || try(trimspace(var.database_schema) == var.database_schema && !can(regex("\\p{Cc}|[$][$]", var.database_schema)), false)
+    error_message = "database_schema must not start or end with a space, and must not contain control characters or two dollar signs in a row."
+  }
 }
 
 # -- Encryption key --------------------------------------------------------------

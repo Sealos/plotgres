@@ -34,6 +34,9 @@ What the schema cannot check, or could only report by printing a secret value.
 {{- if or (hasPrefix "pg_" .) (has . (list "public" "information_schema")) (gt (len .) 63) }}
 {{- fail "\n\ndatabase.schema must be the name of a schema only for Plotgres, with at most 63 bytes: not public or information_schema, and nothing that starts with pg_." }}
 {{- end }}
+{{- if or (ne (trim .) .) (regexMatch "\\p{Cc}" .) (contains "$$" .) }}
+{{- fail "\n\ndatabase.schema must not start or end with a space, and must not contain control characters or $$." }}
+{{- end }}
 {{- end }}
 {{- end }}
 
