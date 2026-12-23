@@ -4,7 +4,7 @@ import type { Parameter, Question } from "../api/types";
 import { usePageNavigate } from "../app/late";
 import { BuilderPanel } from "../builder/BuilderPanel";
 import { isSortable } from "../builder/choices";
-import { asAsked, type Column, columnNames, type Definition, fromSent, isUnfinished, missingIn, parametersOf, placedIn, sortFirst, tablesOf, waitsAgain } from "../builder/definition";
+import { asAsked, type Column, columnNames, type Definition, filtersAlike, fromSent, isUnfinished, missingIn, parametersOf, placedIn, sortFirst, tablesOf, waitsAgain } from "../builder/definition";
 import { SqlPreview } from "../builder/SqlPreview";
 import { UnfinishedFilters } from "../builder/UnfinishedFilters";
 import { useChoices, useCompiled } from "../builder/useBuilder";
@@ -132,7 +132,12 @@ export function BuilderQuestion(props: QuestionEditorProps) {
     () => (typeof askedAbout === "string" ? definitionIn(askedAbout) : askedAbout !== undefined && editing.saved?.definition ? fromSent(editing.saved.definition) : undefined),
     [askedAbout, editing.saved],
   );
-  const isHeld = definition !== undefined && asked !== undefined && waitsAgain(definition, asked);
+  /** The last definition whose filters were those of the rows. It also has the ones that waited for a value then. */
+  const [applied, setApplied] = useState(definition);
+  if (applied !== definition && definition !== undefined && asked !== undefined && filtersAlike(definition, asked)) {
+    setApplied(definition);
+  }
+  const isHeld = definition !== undefined && asked !== undefined && waitsAgain(definition, applied !== undefined && filtersAlike(applied, asked) ? applied : asked);
 
   // A saved question shows its answer at once. Everything else is sent when it is known to work.
   const isReady = compiling.isCurrent && compiled?.sql != null;

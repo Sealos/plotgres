@@ -31,6 +31,7 @@ import {
   withPeriods,
   type Filter,
   waitsAgain,
+  withWindow,
 } from "./definition";
 import cases from "./column-names.json";
 import { fieldKey, fieldOf, insideKey, insideOf } from "./fields";
@@ -232,6 +233,15 @@ it("tells a filter that waits for a value from one that asks for an empty text",
   expect(isUnfinished(newFilter({ operator: "equals", parameter: "city" }))).toBe(false);
 });
 
+it("shows the periods without rows for the first change, and leaves what somebody chose since", () => {
+  const month = newColumn({ alias: "orders", column: "at", time_bucket: "month" });
+  const summary = { ...addGroup(addSummary(start, count), month), fill_periods: false };
+  const changed = withWindow(summary, 1, "change");
+  expect(changed.fill_periods).toBe(true);
+  expect(withWindow({ ...changed, fill_periods: false }, 1, "change_percent")).toMatchObject({ fill_periods: false, columns: [{}, { window_function: "change_percent" }] });
+  expect(withWindow(summary, 1, "running_total").fill_periods).toBe(false);
+});
+
 it("holds the rows only if a filter that they had lost its value", () => {
   const city = (...operands: string[]) => newFilter({ alias: "orders", column: "city", operator: "equals", operands });
   const id = (...operands: string[]) => newFilter({ alias: "orders", column: "id", operator: "equals", operands });
@@ -243,6 +253,10 @@ it("holds the rows only if a filter that they had lost its value", () => {
   expect(holds([city("Rome"), id()], [city("Rome")])).toBe(false);
   expect(holds([city("Oslo"), id()], [city("Rome")])).toBe(false);
   expect(holds([], [city("Rome")])).toBe(false);
+  // One that waited already has nothing to do with one that is removed.
+  expect(holds([id()], [city("Rome"), id()])).toBe(false);
+  expect(holds([city()], [city("Rome"), city()])).toBe(false);
+  expect(holds([city(), id()], [city("Rome"), id()])).toBe(true);
 });
 
 it("says what a percentage of the period needs after its group is gone", () => {

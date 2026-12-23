@@ -165,15 +165,23 @@ const isSameField = (a: Filter, b: Filter) => a.alias === b.alias && a.column ==
 
 /**
  * Whether a filter waits for a value now that the shown rows were filtered by. Then they stay until it has one:
- * whoever clears a value to type another one must not get the rows of everything meanwhile.
+ * whoever clears a value to type another one must not get the rows of everything meanwhile. `before` is the last
+ * definition to which the rows belonged, with the filters that waited then: those have nothing to do with it.
  */
-export function waitsAgain({ filters }: Pick<Definition, "filters">, shown: Pick<Definition, "filters">): boolean {
-  const waiting = filters.filter(isUnfinished);
-  const applied = filters.filter((filter) => !isUnfinished(filter));
-  const texts = new Set(applied.map((filter) => JSON.stringify(filter)));
-  const lost = shown.filters.filter((filter) => !texts.has(JSON.stringify(filter)));
-  return waiting.length > 0 && (applied.length < shown.filters.length || waiting.some((filter) => lost.some((other) => isSameField(filter, other))));
+export function waitsAgain({ filters }: Pick<Definition, "filters">, before: Pick<Definition, "filters">): boolean {
+  const split = (all: readonly Filter[]) => ({ waiting: all.filter(isUnfinished), applied: all.filter((filter) => !isUnfinished(filter)) });
+  const without = (all: readonly Filter[], known: readonly Filter[]) => {
+    const texts = new Set(known.map((filter) => JSON.stringify(filter)));
+    return all.filter((filter) => !texts.has(JSON.stringify(filter)));
+  };
+  const [now, then] = [split(filters), split(before.filters)];
+  const lost = without(then.applied, now.applied);
+  return (now.waiting.length > then.waiting.length && now.applied.length < then.applied.length) ||
+    without(now.waiting, then.waiting).some((filter) => lost.some((other) => isSameField(filter, other)));
 }
+
+/** Whether two definitions ask with the same filters. */
+export const filtersAlike = (a: Definition, b: Definition) => JSON.stringify(asAsked(a).filters) === JSON.stringify(asAsked(b).filters);
 
 /** The question without the filters that wait for a value. It is the same one if there are none. */
 export function asAsked(definition: Definition): Definition {
@@ -273,6 +281,15 @@ function insertColumn(definition: Definition, at: number, column: Column): Defin
 
 export function changeColumn(definition: Definition, at: number, changes: Partial<Column>): Definition {
   return { ...definition, columns: definition.columns.map((column, index) => (index === at ? { ...column, ...changes } : column)) };
+}
+
+/**
+ * Shows a number in another way. The first change also shows the periods without rows, see withPeriods. Later ones do
+ * not: somebody can have turned that off since.
+ */
+export function withWindow(definition: Definition, at: number, chosen: Column["window_function"]): Definition {
+  const next = changeColumn(definition, at, { window_function: chosen });
+  return definition.columns.some(isChange) ? next : withPeriods(next);
 }
 
 /** Adds a column to a list of rows. */

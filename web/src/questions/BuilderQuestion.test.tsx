@@ -225,6 +225,33 @@ it("keeps the rows while the value of their filter is typed again", async () => 
   expect((await screen.findByRole("note")).textContent).toContain("These rows are not filtered by it.");
 });
 
+it("shows other rows when a filter is removed while another one waits", async () => {
+  open(built(inRome));
+  await settled();
+  await pick("Add a filter", /^state/);
+  expect((await screen.findByRole("note")).textContent).toContain("These rows are not filtered by it.");
+  press(/^Remove city is Rome/);
+  await waitFor(() => { expect(ran()).toHaveLength(2); });
+  expect(ran()[1]?.filters).toEqual([]);
+  expect(screen.getByRole("note").textContent).toContain("These rows are not filtered by it.");
+});
+
+it("keeps the list of columns open after the settings of one were closed", async () => {
+  open(built({ columns: [{ alias: "orders", column: "id" }, { alias: "orders", column: "city" }] }));
+  await settled();
+  const list = () => screen.getByText("2 columns").closest("details");
+  expect(list()?.open).toBe(false);
+  fireEvent.click(screen.getByText("2 columns"));
+  await waitFor(() => { expect(list()?.open).toBe(true); });
+  press(/^city$/);
+  await screen.findByLabelText(/^Heading/);
+  press(/^city$/);
+  expect(screen.queryByLabelText(/^Heading/)).toBeNull();
+  expect(list()?.open).toBe(true);
+  fireEvent.click(screen.getByText("2 columns"));
+  await waitFor(() => { expect(list()?.open).toBe(false); });
+});
+
 it("names what keeps a question from running, and leads to it", async () => {
   server.routes[compile] = (body) => works(definitionOf(body).filters?.length === 1 ? { problems: [{ part: "filters[0].operands[0]", message: "The value must be a number." }], columns: [], sql: null } : {});
   open(built({ filters: [{ alias: "orders", column: "id", operator: "equals", operands: ["1"] }] }));
