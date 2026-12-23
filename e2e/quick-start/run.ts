@@ -2,29 +2,39 @@
 // from the documents, and only what they ask to replace is replaced. It uses the released image, as people do who
 // read the website. What they do in the browser is done with the API here, because the end-to-end tests do the rest.
 //
-// usage: make quick-start
+// usage: make quick-start [PARTS="compose own-server shared-server without-docker"] [PROGRAMS=folder]
+//
+// With PROGRAMS, a folder that scripts/build-programs.sh made, the part without Docker takes the program from there
+// and not from the newest release, so that a change can be tried before it is released.
 import { execFileSync, spawn } from "node:child_process";
 import { setTimeout } from "node:timers/promises";
 
 import { Document, replacing } from "./documents.ts";
-import { Machine, prompt } from "./machine.ts";
+import { Machine, prompt, withDocker, withSystemd } from "./machine.ts";
 import { expectEqual, Plotgres } from "./plotgres.ts";
 
 const installation = new Document("installation.md");
 const gettingStarted = new Document("getting-started.md");
 const prefix = process.env.DOCKER_PREFIX ?? "plotgres-dev";
 
+const everyPart = ["compose", "own-server", "shared-server", "without-docker"];
+const parts = process.env.PARTS ? process.env.PARTS.split(" ") : everyPart;
+const programs = process.env.PROGRAMS;
+
 const started = Date.now();
 const step = (text: string) => { console.log(`${String(Math.round((Date.now() - started) / 1000)).padStart(4)} s  ${text}`); };
 
-async function onNewMachine(name: string, follow: (machine: Machine) => void | Promise<void>) {
+async function onNewMachine(name: string, follow: (machine: Machine) => void | Promise<void>, kind = withDocker) {
+  if (!parts.includes(name)) {
+    return;
+  }
   step(`A new machine: ${name}`);
-  const machine = await Machine.start(`${prefix}-quick-start-${name}`);
+  const machine = await Machine.start(`${prefix}-quick-start-${name}`, kind);
   try {
     await follow(machine);
   } catch (error) {
     try {
-      console.error(machine.asRoot("for name in $(docker ps --all --format '{{.Names}}'); do echo \"=== $name\"; docker logs --tail 30 $name 2>&1; done"));
+      console.error(machine.logs());
     } catch { /* The first error says more. */ }
     throw error;
   } finally {
@@ -278,12 +288,115 @@ async function withOwnServer(machine: Machine, { version, tools, shared }: Serve
   expectEqual("the roles that are left", asAdministrator("\\pset tuples_only\nSELECT count(*) FROM pg_roles WHERE rolname LIKE 'plotgres%'").replace(/\D/g, ""), "0");
 }
 
+/** The newest release has no program before version 0.3.0. Delete this when that is released. */
+async function hasProgram(): Promise<boolean> {
+  const { url } = await fetch("https://github.com/Sealos/plotgres/releases/latest");
+  return programs !== undefined || !url.endsWith("/v0.2.0");
+}
+
+function withoutDocker(machine: Machine) {
+  const run = (folder: string, ...blocks: string[]) => machine.run(folder, ...blocks);
+  const plotgres = new Plotgres(machine);
+  const asAdministrator = (sql: string, where = "postgres") =>
+    machine.asRoot(`runuser -u postgres -- psql --set ON_ERROR_STOP=1 ${where} <<'END'\n${sql}\nEND`);
+  const ready = () => { run("~", "for _ in $(seq 60); do curl --silent --fail --output /dev/null http://localhost:8080/readyz && exit; sleep 1; done; exit 1"); };
+  const password = "0123456789abcdef";
+  const service = "Without Docker > Install the service";
+  asAdministrator(replacing(installation.code("With a PostgreSQL you already have", "sql"), { "change-me": password }));
+
+  step("Download the program and install the service");
+  let download = installation.code("Without Docker > Download", "sh");
+  if (programs !== undefined) {
+    machine.copy(programs, "/programs");
+    machine.asRoot("chmod -R a+rX /programs");
+    download = replacing(download, { "https://github.com/Sealos/plotgres/releases/latest/download": "file:///programs" });
+  }
+  // CI does this for each release, before it is published. Here it would need an account.
+  installation.code("Without Docker > Download", "sh", 1);
+  const version = run("~/download", download, installation.code(service, "sh")).trim().split("\n").at(-1) ?? "";
+  step(`It is version ${version}`);
+  run("~", installation.code(service, "sh", 1));
+  const settings = installation.code(service, "sh", 2);
+  const file = "/etc/plotgres/plotgres.env";
+  run("~", settings);
+  const written = machine.asRoot(`cat ${file}`);
+  run("~", settings);
+  expectEqual("the settings after the command ran again", machine.asRoot(`cat ${file}`), written);
+  expectEqual("who can read them", machine.asRoot(`stat -c '%a %U' ${file}`).trim(), "600 root");
+  const edited = replacing(written, { "change-me": password, "db.example.com": "localhost", "sslmode=verify-full": "sslmode=disable" });
+  machine.asRoot(`cat >${file} <<'__END__'\n${edited}__END__`);
+  machine.asRoot(`cat >/etc/systemd/system/plotgres.service <<'__END__'\n${installation.code(service, "ini")}__END__`);
+  // systemd ignores what it does not know, and only says so here.
+  expectEqual("what is wrong with the service", machine.asRoot("systemd-analyze verify plotgres.service 2>&1"), "");
+  run("~", installation.code(service, "sh", 3));
+  ready();
+  plotgres.setUp(run("~", installation.code(service, "sh", 4)));
+  checkAddresses(plotgres);
+  plotgres.addDashboard("Sales");
+  expectEqual("the user of the program", machine.asRoot("ps -o user= -C plotgres").trim(), "plotgres");
+  expectEqual("who can reach it", machine.asRoot("ss -ltnH 'sport = :8080' | awk '{print $4}'").trim(), "127.0.0.1:8080");
+  step(machine.asRoot("systemd-analyze security --no-pager plotgres.service | tail -n 1").trim());
+
+  step("Back up, update, and go back");
+  // The document says what to run in place of the container with the tools.
+  const access = `export PGPASSWORD=${password} PGSSLMODE=disable`;
+  const local = { "db.example.com": "localhost" };
+  const how = "Back up > With your own PostgreSQL";
+  const backup = backupIn(run("~/backups", access, replacing(installation.code(how, "sh", 1), local), installation.code(how, "sh", 2)));
+  run("~/update", download, installation.code("Without Docker > Update the program", "sh"));
+  ready();
+  plotgres.signIn();
+  expectEqual("the dashboards after the update", plotgres.dashboards(), "Sales");
+  plotgres.addDashboard("Later");
+  const back = "Without Docker > Go back to the version before";
+  const restoring = "Restore a backup > With your own PostgreSQL";
+  run("~", installation.code(back, "sh"));
+  expectEqual("the program after it was stopped", plotgres.stopped(), true);
+  run("~/backups", access, replacing(installation.code(restoring, "sh"), { "plotgres-2026-01-31-120000.sql": backup }), replacing(installation.code(restoring, "sh", 1), local));
+  run("~", installation.code(back, "sh", 1));
+  ready();
+  plotgres.signIn();
+  expectEqual("the dashboards after going back", plotgres.dashboards(), "Sales");
+
+  step("Start again with the machine");
+  machine.asRoot("systemctl is-enabled plotgres && systemctl kill --signal SIGKILL plotgres && sleep 6");
+  ready();
+
+  // Not before, because the password from before stops working.
+  step("Get a link for an administrator who cannot sign in");
+  const link = run("~", replacing(installation.code(service, "sh", 5), { "ada@example.com": "admin@example.com" }));
+  if (!link.includes("http://localhost:8080/")) {
+    throw new Error(`There is no link for the administrator in "${link}"`);
+  }
+
+  step("Remove the program");
+  run("~", installation.code("Without Docker > Remove the program", "sh"));
+  expectEqual("what is left of it", machine.asRoot("ls /usr/local/bin; getent passwd plotgres || true; systemctl list-unit-files --no-legend 'plotgres*' || true").trim(), "");
+}
+
+const unknown = parts.filter((part) => !everyPart.includes(part));
+if (unknown.length > 0) {
+  throw new Error(`There is no part ${unknown.join(", ")}, only ${everyPart.join(", ")}`);
+}
 await checkThatNoneStays();
 await onNewMachine("compose", withCompose);
 await onNewMachine("own-server", (machine) => withOwnServer(machine, { version: "18", tools: "18", shared: false }));
 await onNewMachine("shared-server", (machine) => withOwnServer(machine, { version: "14", tools: "16", shared: true }));
+const released = await hasProgram();
+if (released) {
+  await onNewMachine("without-docker", withoutDocker, withSystemd);
+} else {
+  step("The newest release has no program without Docker yet, so nothing follows that part");
+}
+if (parts.length < everyPart.length) {
+  step("These parts work as they are written.");
+  process.exit();
+}
 
-const unused = [...installation.unused(), ...gettingStarted.unused()];
+// Nobody follows the part about macOS: this needs a Mac.
+installation.code("Without Docker > macOS", "sh");
+installation.code("Without Docker > macOS", "sh", 1);
+const unused = [...installation.unused(), ...gettingStarted.unused()].filter((example) => released || !example.includes('"Without Docker'));
 if (unused.length > 0) {
   throw new Error(`Nothing follows these examples. Add them to e2e/quick-start/run.ts:\n${unused.join("\n")}`);
 }
