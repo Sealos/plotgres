@@ -12,7 +12,6 @@ These are the limits that you will notice first.
 - **Without SQL**, you cannot calculate with two columns, or join filters with "or" ([#127](https://github.com/Sealos/plotgres/issues/127)).
 - **Access** is given to each person, or by the groups of a sign-in provider. There are no groups in Plotgres itself ([#113](https://github.com/Sealos/plotgres/issues/113)).
 - **Embedding** shows the same to everybody who has the link. It cannot show each of your customers their own rows ([#39](https://github.com/Sealos/plotgres/issues/39)).
-- **Nothing is imported** from Metabase or Redash ([#42](https://github.com/Sealos/plotgres/issues/42)).
 
 ## Planned
 

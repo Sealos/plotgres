@@ -138,9 +138,9 @@ type mbReader struct {
 	snippets    map[string]string // by name
 	databases   map[int]mbDatabase
 	collections map[int]mbCollection
-	open        map[string]bool // the collections that everyone may see, with "root"
+	open        map[string]bool     // the collections that everyone may see, with "root"
 	questions   map[int]*mbQuestion // by the card
-	fields      sync.Map // of *mbFieldAnswer by identifier
+	fields      sync.Map            // of *mbFieldAnswer by identifier
 }
 
 // mbQuestion is a question with what dashboards need to connect their filters.

@@ -102,6 +102,8 @@ type itemReport struct {
 
 	local localItem
 	hash  []byte
+	// reconnected is whether the person chose another connection than the one that it has here.
+	reconnected bool
 }
 
 func (r *itemReport) writes() bool { return r.Action == Create || r.Action == Update }
@@ -146,6 +148,8 @@ type localItem struct {
 	archived   bool
 	private    bool
 	wasPrivate bool
+	// connectionID is that of a question.
+	connectionID string
 	// privateQuestions are those that a dashboard has now.
 	privateQuestions []string
 }
@@ -175,16 +179,17 @@ func readLocal(ctx context.Context, tx pgx.Tx, sourceID string) (localState, err
 		return state, fmt.Errorf("find imported connections: %w", err)
 	}
 	for _, kind := range []library.Kind{library.Question, library.Dashboard} {
-		private := "'{}'::text[]"
+		private, connection := "'{}'::text[]", "coalesce(t.connection_id::text, '')"
 		if kind == library.Dashboard {
+			connection = "''"
 			private = `ARRAY(SELECT q.id::text FROM plotgres.cards c JOIN plotgres.questions q ON q.id = c.question_id WHERE c.dashboard_id = t.id AND q.folder_id IS NULL AND q.archived_at IS NULL ORDER BY q.id)`
 		}
 		rows, _ := tx.Query(ctx, `
-			SELECT i.external_id, t.id::text, coalesce(t.version, 0), i.version, i.content_hash, t.archived_at IS NOT NULL, t.id IS NOT NULL AND t.folder_id IS NULL, i.was_private, `+private+`
+			SELECT i.external_id, t.id::text, coalesce(t.version, 0), i.version, i.content_hash, t.archived_at IS NOT NULL, t.id IS NOT NULL AND t.folder_id IS NULL, i.was_private, `+connection+`, `+private+`
 			FROM plotgres.imported_items i LEFT JOIN plotgres.`+string(kind)+`s t ON t.id = i.`+string(kind)+`_id
 			WHERE i.source_id = $1 AND i.kind = $2`, sourceID, kind)
 		var l localItem
-		if _, err := pgx.ForEachRow(rows, []any{&external, &l.id, &l.version, &l.imported, &l.hash, &l.archived, &l.private, &l.wasPrivate, &l.privateQuestions}, func() error {
+		if _, err := pgx.ForEachRow(rows, []any{&external, &l.id, &l.version, &l.imported, &l.hash, &l.archived, &l.private, &l.wasPrivate, &l.connectionID, &l.privateQuestions}, func() error {
 			l.known = true
 			state.items[kind][external] = l
 			return nil
@@ -268,7 +273,7 @@ func (p *plan) fingerprint() string {
 	parts := []any{p.Report, p.in.FolderID}
 	for _, list := range [][]*itemReport{p.Questions, p.Dashboards} {
 		for _, r := range list {
-			parts = append(parts, r.hash, r.local.version)
+			parts = append(parts, r.hash, r.local.version, r.reconnected)
 		}
 	}
 	return hex.EncodeToString(hashOf(parts...))
@@ -334,6 +339,7 @@ func (s *Service) decideConnections(ctx context.Context, tx pgx.Tx, p *plan, f *
 func (p *plan) decideItem(r *itemReport, kind library.Kind) {
 	named := reference{kind, r.ID}
 	again := slices.Contains(p.in.Overwrite, named)
+	same := slices.Equal(r.local.hash, r.hash) && !r.reconnected
 	switch l := r.local; {
 	case r.Result == Skipped:
 		r.Action = Impossible
@@ -347,9 +353,9 @@ func (p *plan) decideItem(r *itemReport, kind library.Kind) {
 		r.Action = Create
 	case l.archived:
 		r.Action = ArchivedIn
-	case l.version != l.imported && !again && !slices.Equal(l.hash, r.hash):
+	case l.version != l.imported && !again && !same:
 		r.Action = ChangedIn
-	case slices.Equal(l.hash, r.hash) && (l.version == l.imported || !again):
+	case same && (l.version == l.imported || !again):
 		r.Action = Unchanged
 	default:
 		r.Action = Update
@@ -454,14 +460,10 @@ func (p *plan) settleLists() {
 func (p *plan) finishQuestion(r *itemReport) {
 	q := p.questions[r.ID]
 	r.Result, r.Notes = q.result(), notesOf(&q.item)
-	target := ""
-	if c := p.connection(q.ConnectionID); c != nil {
-		target = c.ConnectionID
-		if c.Action == Create {
-			target = "new"
-		}
-	}
-	r.hash = hashOf(target, q.Name, q.Description, q.SQL, q.Parameters, q.Visualization)
+	// Which connection it uses is not a part of the hash, because one that is made now has no identifier yet.
+	c := p.connection(q.ConnectionID)
+	r.reconnected = r.local.isThere() && c != nil && c.ConnectionID != r.local.connectionID
+	r.hash = hashOf(q.Name, q.Description, q.SQL, q.Parameters, q.Visualization)
 	p.decideItem(r, library.Question)
 	p.decidePrivacy(r, q.Private)
 }

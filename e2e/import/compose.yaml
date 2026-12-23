@@ -1,0 +1,35 @@
+# Metabase and Redash with examples, to test the import with the real ones. See scripts/import-examples.sh. All
+# passwords are public, and nothing of it is for production.
+services:
+  shop:
+    image: postgres:18-alpine
+    environment: { POSTGRES_PASSWORD: examples }
+    command: -c fsync=off
+    volumes: ["./shop.sql:/docker-entrypoint-initdb.d/shop.sql:ro"]
+    healthcheck:
+      # Over TCP, because the temporary server of the first start has only a socket.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1"]
+      interval: 1s
+      timeout: 5s
+      retries: 120
+  metabase:
+    image: metabase/metabase:${IMPORT_METABASE:-v0.66.3}
+    environment: { JAVA_OPTS: -Xmx1200m, MB_ANON_TRACKING_ENABLED: "false", MB_CHECK_FOR_UPDATES: "false", MB_LOAD_SAMPLE_CONTENT: "false" }
+    mem_limit: 2g
+    ports: ["127.0.0.1:${IMPORT_METABASE_PORT:-3300}:3000"]
+    depends_on: { shop: { condition: service_healthy } }
+  redis:
+    image: redis:7-alpine
+  redash:
+    image: redash/redash:${IMPORT_REDASH:-26.9.0}
+    # Version 10 has no image for ARM.
+    platform: ${IMPORT_REDASH_PLATFORM:-}
+    entrypoint: ["sh", "-c", "/app/bin/docker-entrypoint create_db; exec /app/bin/docker-entrypoint server"]
+    environment:
+      REDASH_DATABASE_URL: postgresql://postgres:examples@shop/redash
+      REDASH_REDIS_URL: redis://redis:6379/0
+      REDASH_COOKIE_SECRET: examples
+      REDASH_SECRET_KEY: examples
+      REDASH_WEB_WORKERS: "1"
+    ports: ["127.0.0.1:${IMPORT_REDASH_PORT:-3301}:5000"]
+    depends_on: { shop: { condition: service_healthy }, redis: { condition: service_started } }

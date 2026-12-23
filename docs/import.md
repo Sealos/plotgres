@@ -1,0 +1,113 @@
+# Move from Metabase or Redash
+
+Plotgres can read an installation of Metabase or Redash, show what would become of its connections, questions and dashboards, and import them. The other product is only read. It goes on as before, so you can use both until you are sure.
+
+You need to be an administrator in both.
+
+| | Tested with | Others |
+|---|---|---|
+| Metabase, free or paid | 58 and 66 | Versions between them should work. Older ones can fail |
+| Redash | 10.1 and 26.9 | The versions between them should work |
+
+## In five steps
+
+1. **Make a key there.**
+   - *Metabase*: **Admin**, **Settings**, **Authentication**, **API keys**. Choose the group **Administrators**.
+   - *Redash*: your name, **Edit Profile**, **API Key**. It is yours, so you have to be an administrator there.
+2. **Look.** In Plotgres, open **Library**, the menu with the three dots, and **Import from Metabase or Redash**. Enter the address, as the server of Plotgres reaches it, and the key. Nothing is imported yet.
+3. **Read the report and choose.** For each database, make a new connection or use one that you have. Leave out what nobody needs. Everything is private to you at first.
+4. **Import**, and enter the passwords of the new connections. Passwords are never imported. Use a role that [can only read](security.md).
+5. **Compare** what is marked *approximated* with the numbers there. Then import again and choose a folder of the team. What is still private moves there, with its folders.
+
+Delete the key there when you are done. Plotgres does not store it.
+
+If Plotgres cannot reach the other product, look at [the allowed hosts](configuration.md#allowed-hosts). From a container, `localhost` is the container itself. Without `https://`, everyone on the way can read the key.
+
+## Who sees what
+
+- **Private at first.** Only you and other administrators see what you import, unless you choose a folder of the team.
+- **In a folder of the team**, everyone with an account sees the names, and the texts on dashboards. The results of a question are for those who may use its connection. A new connection is only for administrators until you [give others access](getting-started.md#roles-and-access-levels).
+- **What not everybody could see there stays private**: personal collections and collections that are closed to some people in Metabase, and drafts in Redash. You can share each of them later.
+- Users, groups and permissions are not imported.
+
+## Import again
+
+You can import as often as you want. Nothing is there twice.
+
+- What changed only there is updated.
+- What somebody changed here stays, unless you choose in the report to take it from there again.
+- What somebody deleted here stays deleted.
+- What was deleted there stays here.
+
+If the other product got a new address, choose the earlier installation in the form and enter the new address. Otherwise Redash counts as another installation.
+
+## What the report says
+
+| | Meaning |
+|---|---|
+| Converted | It does the same here |
+| Approximated | It is there, and something is different or cannot be known. The report says what, and what you can do |
+| Skipped | It is not imported, because it would not run, or would show other numbers without saying so |
+
+Nobody can prove that a query gives the same everywhere. So compare the numbers that matter, also of what is converted.
+
+## From Metabase
+
+| There | Here |
+|---|---|
+| Questions in SQL | The same SQL, with its parameters |
+| `{{name}}` | The same. A text, a number, a date, or true or false |
+| `[[ … ]]` | The same |
+| Field filters | The condition that they stand for, in the SQL, such as `[[AND country = ANY({{country}})]]`. Dates become a period |
+| Snippets, and `{{#12}}` | The SQL itself. A change of the original does not reach it any more |
+| Questions made without SQL, models and metrics | The SQL that Metabase makes of them. You change them as SQL, not in the query builder |
+| Line, area, bar, pie, scatter, number, pivot table and table | The same kinds. The colours are those of Plotgres |
+| Dashboards | Cards at their places, texts, and filters with what they act on, also on questions made without SQL |
+| Collections | Folders, up to 4 levels |
+
+**What Plotgres does not have**, and what becomes of it:
+
+- *Funnels, maps, gauges, progress bars, Sankey and waterfall charts, box plots*: a table, or bars.
+- *A second axis, goal and trend lines, lines and bars in one chart, stacking to 100 %*: the chart without them.
+- *The trend of a number*: a line.
+- *Tabs*: one below the other, with their names.
+- *What happens after a click, colours of cells, formats of columns in tables, frames with other sites*: left out.
+- *Columns that are hidden in a table*: shown. **Look at these before you share them.**
+- *Ranges of numbers as a filter*: two parameters, which you connect with filters yourself.
+- *Explorations by clicking, X-rays, and several databases other than PostgreSQL*: nothing.
+
+## From Redash
+
+| There | Here |
+|---|---|
+| Queries | The same SQL, with its parameters |
+| `'{{ name }}'` | `{{name}}`, without the quotes. Plotgres gives PostgreSQL the value apart from the SQL, so nobody can put SQL into it |
+| `'%{{ name }}%'` | `('%' \|\| {{name}} \|\| '%')` |
+| `IN ({{ names }})` with several values | `= ANY({{names}})` |
+| Date ranges | A period. Its end is the first day after it, so `'{{ r.end }}'` becomes `({{r.end}}::date - 1)` |
+| Dropdown lists, also from a query | The same |
+| Several charts of one query | A question for each, with the same SQL |
+| Line, column, area, pie, scatter, counter, pivot table and table | The same kinds. The colours are those of Plotgres |
+| Dashboards | Cards at their places, texts, and parameters as filters. A field or a fixed value of one card becomes a filter that acts only on that card |
+| Tags | Tags |
+
+**What Plotgres does not have**, and what becomes of it:
+
+- *A parameter that is a part of the SQL*, such as `ORDER BY {{ column }}` or the name of a table: the query is skipped. Write a question for each case, or `CASE {{column}} WHEN 'total' THEN total END`.
+- *Conditions in the SQL*, such as `{{#name}} … {{/name}}`: the query is skipped. `[[ … ]]` does this here.
+- *Cohorts, funnels, maps, Sankey and sunburst charts, word clouds, box plots, heat maps*: a table.
+- *Ranges with times, such as the last 24 hours*: a period of whole days.
+- *A date that is always today*: no default. Use a period, or `current_date` in the SQL.
+- *Filters over a result*, such as `country::filter`: left out.
+- *Queries over the results of queries, and sources other than PostgreSQL*: skipped. To ask several PostgreSQL databases at once, [combine them](combine-databases.md).
+
+"Last 7 days" of Redash begins 7 days ago and has today too. That makes 8 days, and so it does here.
+
+## For both
+
+- **Time zone and first day of the week** belong to the connection here. A new connection takes over those of Metabase. Redash has none, so choose them.
+- **Alerts, schedules and subscriptions** are counted in the report and not imported, so that nobody gets a message twice. Make them again under [Alerts and Reports](daily-use.md), and turn them off there.
+- **Public links and embedded dashboards** are not imported. Their addresses would be others in any case.
+- **History** of queries and of changes stays there.
+- **Texts** on dashboards are shown as they were written, with the signs of Markdown.
+- One import reads at most 5,000 questions and 1,000 dashboards, and a dashboard has at most 100 cards and 20 filters.

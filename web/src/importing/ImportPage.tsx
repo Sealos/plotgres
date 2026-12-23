@@ -18,6 +18,7 @@ import { PageHeader } from "../shell/AppShell";
 import { Button, EmptyState, Form, type FormErrors, LoadingState, PasswordField, requireFields, Select, TextField, textOf } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 import styles from "./ImportPage.module.css";
+import { Notes } from "./Notes";
 import { ReportItems } from "./ReportItems";
 import { type Choices, type ConnectionAction, type ImportedConnection, type ImportReport, type ImportSource, isWork, type Product, productNames, summarize } from "./report";
 
@@ -271,14 +272,6 @@ function ConnectionChoice({ connection, choices, onChange }: { connection: Impor
       />
       <Notes notes={chosen.action === "create" ? connection.notes : []} />
     </div>
-  );
-}
-
-export function Notes({ notes }: { notes: readonly { text: string; todo?: string }[] }) {
-  return notes.length === 0 ? null : (
-    <ul className={styles.notes}>
-      {notes.map(({ text, todo }) => <li key={text}>{text}{todo !== undefined && <> <strong>{todo}</strong></>}</li>)}
-    </ul>
   );
 }
 

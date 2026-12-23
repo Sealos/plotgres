@@ -6,7 +6,7 @@ import { SearchField } from "../app/SearchField";
 import { matches } from "../app/search";
 import { Badge, Button, Select } from "../ui";
 import styles from "./ImportPage.module.css";
-import { Notes } from "./ImportPage";
+import { Notes } from "./Notes";
 import { type Choices, describePlan, type ImportedItem, type ImportReport, type ItemKind, resultNames } from "./report";
 
 interface Row {

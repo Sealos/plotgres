@@ -35,6 +35,7 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `GET /api/connections/{id}/schema`, `POST /api/connections/{id}/schema/refresh` | editor | `explore` |
 | `GET /api/connections/{id}/materialized-view` | editor | `explore`, and `sql` for the definition |
 | `POST /api/connections/{id}/column-values` | editor | `sql` |
+| `GET /api/imports/sources`, `POST /api/imports/preview`, `POST /api/imports` | administrator | |
 | `GET /api/connections/{id}/foreign-servers`, `POST .../sql`, `POST .../check` | administrator | |
 | `POST /api/connections/{id}/builder/compile`, `.../choices`, `.../json-keys` | editor | `explore` |
 | `POST /api/connections/{id}/builder/run`, `.../builder/export` | editor | `explore` |
@@ -190,6 +191,20 @@ A table has `some_columns` if the role may not read all of it. A foreign table h
 - `GET /api/connections/{id}/foreign-servers` answers with the `servers` of `postgres_fdw` in the database of the connection, each with `name`, `host`, `port`, `database`, `tables` and `readable_tables`. `available` says whether the extension is there or can be installed.
 - `POST .../foreign-servers/sql` takes `host`, `port`, `database`, `tls_mode`, `certificate_file`, `server`, `local_schema` and `schemas`, a list of `{"name", "tables"}`. An empty list of tables means the whole schema. `remote_role` is optional: without it, there is a new name for each setup. `setup` is the code of an earlier setup, to get its SQL again. It answers with `there`, `here`, `undo_here` and `undo_there`, in this order of use, with the `setup`, the `remote_role` and the `owner` of the new tables, and with `notices` to read before. The SQL has `<password>` where a password belongs, and `<path of the certificate>` if `certificate_file` is needed and empty. It is 422 `foreign_metadata` if a schema has the data of a Plotgres.
 - `POST .../foreign-servers/check` takes `{"server"}`, reads one row of up to 50 of its tables, and answers with `works` and `findings`. Each has a `state`, which is `ok`, `warning` or `failed`, a `message`, and maybe `advice` and the `detail` that PostgreSQL gave.
+
+## Imports
+
+[ADR 41](adr/0041-import-from-other-products.md) has the reasons.
+
+- `POST /api/imports/preview` reads another product and answers with what an import would do. It takes `product`, which is `metabase` or `redash`, `address`, `key`, and what the person chose:
+  - `folder_id`: `personal`, or the folder into which the folders of the other product come. Empty is the folder at the top.
+  - `connections`: a list of `{"id", "action", "connection_id"}` with the identifier of the database there. The action is `create`, `use` or `left_out`. Without an entry, the server proposes one.
+  - `leave_out` and `overwrite`: lists of `{"kind", "id"}`. The second one has what was changed or deleted here and is taken from there again.
+  - `same_as`: the identifier of an earlier source whose address changed.
+- The answer has `connections`, `questions`, `dashboards` and `other`, which is what is never imported, in sentences. A question or a dashboard has a `result`, which is `converted`, `approximated` or `skipped`, an `action`, which is `create`, `update`, `unchanged`, `changed_here`, `archived_here`, `deleted_here`, `left_out` or `none`, `notes` with a `text` and a `todo`, `private` with its `private_reason`, `moves`, which is whether it leaves the personal folder, and `local_id` once it is in Plotgres. `tested` is whether Plotgres was tested with that version.
+- `POST /api/imports` takes the same and `plan`, the fingerprint from the preview. It reads everything again, and is 409 `import_changed` if it would do something else than was shown. It answers as the preview does. All of it is imported, or nothing.
+- What is wrong with the other product is 502: `source_unreachable`, `source_redirects`, `source_refused`, `source_certificate`, `source_too_slow`, `source_too_large` or `source_unexpected`. While another import reads, it is 409 `import_busy`.
+- `GET /api/imports/sources` has the installations from which something was imported.
 
 ## Visualizations
 

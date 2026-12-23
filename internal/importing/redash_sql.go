@@ -49,12 +49,16 @@ func (p rdParameter) hasNumbers() bool {
 	return len(known) > 0 && !slices.ContainsFunc(known, func(value string) bool { return !isNumber.MatchString(value) })
 }
 
-func (p rdParameter) isRange() bool { return strings.HasSuffix(p.Type, "-range") || strings.HasSuffix(p.Type, "-range-with-seconds") }
+func (p rdParameter) isRange() bool {
+	return strings.HasSuffix(p.Type, "-range") || strings.HasSuffix(p.Type, "-range-with-seconds")
+}
 
 func (p rdParameter) hasTime() bool { return strings.HasPrefix(p.Type, "datetime") }
 
 // quotes is whether Redash itself puts each of several values into quotes.
-func (p rdParameter) quotes() bool { return p.Multi != nil && p.Multi.Prefix == "'" && p.Multi.Suffix == "'" }
+func (p rdParameter) quotes() bool {
+	return p.Multi != nil && p.Multi.Prefix == "'" && p.Multi.Suffix == "'"
+}
 
 // convertSQL writes the query of Redash for Plotgres. Redash puts the text of a value into the SQL, and Plotgres gives it to
 // PostgreSQL apart from the SQL. So the quotes around it go.

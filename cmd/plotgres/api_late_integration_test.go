@@ -268,12 +268,21 @@ var lateRequests = map[string]lateRequest{
 		"host": "db.example.com", "port": 5432, "database": "x", "tls_mode": "disable", "server": "x", "local_schema": "x", "schemas": []object{{"name": "x"}},
 	})},
 	"POST /api/connections/{id}/foreign-servers/check": {make: ask("/api/connections/{connection}/foreign-servers/check", object{"server": "x"})},
-	"POST /api/connections/{id}/builder/compile":       {make: ask("/api/connections/{connection}/builder/compile", object{"definition": countItems})},
-	"POST /api/connections/{id}/builder/choices":       {make: ask("/api/connections/{connection}/builder/choices", object{"definition": countItems})},
-	"POST /api/connections/{id}/builder/run":           {make: ask("/api/connections/{connection}/builder/run", object{"definition": countItems})},
-	"POST /api/connections/{id}/builder/export":        {make: ask("/api/connections/{connection}/builder/export", object{"definition": countItems})},
-	"POST /api/connections/{id}/column-values":         {make: ask("/api/connections/{connection}/column-values", object{"schema": "public", "table": "items", "column": "name"})},
-	"POST /api/connections/{id}/builder/json-keys":     {make: ask("/api/connections/{connection}/builder/json-keys", object{"schema": "public", "table": "items", "column": "details"})},
+	"POST /api/imports/preview": {make: func(l *lateScene, _ *person) request {
+		return request{"/api/imports/preview", newOther(l.t, "redash-26").body(nil)}
+	}},
+	"POST /api/imports": {make: func(l *lateScene, _ *person) request {
+		o := newOther(l.t, "redash-26")
+		body := o.body(nil)
+		body["plan"] = o.preview(l.admin, nil)["plan"]
+		return request{"/api/imports", body}
+	}},
+	"POST /api/connections/{id}/builder/compile":   {make: ask("/api/connections/{connection}/builder/compile", object{"definition": countItems})},
+	"POST /api/connections/{id}/builder/choices":   {make: ask("/api/connections/{connection}/builder/choices", object{"definition": countItems})},
+	"POST /api/connections/{id}/builder/run":       {make: ask("/api/connections/{connection}/builder/run", object{"definition": countItems})},
+	"POST /api/connections/{id}/builder/export":    {make: ask("/api/connections/{connection}/builder/export", object{"definition": countItems})},
+	"POST /api/connections/{id}/column-values":     {make: ask("/api/connections/{connection}/column-values", object{"schema": "public", "table": "items", "column": "name"})},
+	"POST /api/connections/{id}/builder/json-keys": {make: ask("/api/connections/{connection}/builder/json-keys", object{"schema": "public", "table": "items", "column": "details"})},
 
 	"POST /api/questions": {make: func(l *lateScene, _ *person) request {
 		return request{"/api/questions", questionOn(l.connection, "SELECT 2", "name", "New")}

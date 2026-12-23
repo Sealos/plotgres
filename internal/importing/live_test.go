@@ -40,7 +40,9 @@ func (r *recorded) answer(key string, target any) error {
 	return json.Unmarshal(answer, target)
 }
 
-func (r *recorded) get(_ context.Context, path string, target any) error { return r.answer(path, target) }
+func (r *recorded) get(_ context.Context, path string, target any) error {
+	return r.answer(path, target)
+}
 
 func (r *recorded) compile(_ context.Context, path string, query, target any) error {
 	body, err := json.Marshal(query)
@@ -115,7 +117,7 @@ func TestLive(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if err := os.WriteFile("testdata/"+name+".json", append(encoded, '\n'), 0o600); err != nil {
+				if err := os.WriteFile("testdata/"+name+".json", append(encoded, '\n'), 0o644); err != nil {
 					t.Fatal(err)
 				}
 			}
