@@ -68,17 +68,17 @@ const outdatedAfter = 30_000;
 export function usePublicTables(connectionId: string | undefined, loadedAt: string | undefined): PublicTables {
   const isReady = connectionId !== undefined && loadedAt !== undefined;
   const { data, error, loading, reload } = useResource<PublicTablesAnswer>(isReady ? `/api/connections/${connectionId}/public-tables` : undefined);
-  const asked = useRef({ loadedAt, at: 0 });
+  const asked = useRef({ connectionId, loadedAt, at: 0 });
   useEffect(() => {
     if (loadedAt === undefined) {
       return;
     }
-    const before = asked.current.loadedAt;
-    asked.current = { loadedAt, at: Date.now() };
-    if (before !== undefined && before !== loadedAt) {
+    const before = asked.current;
+    asked.current = { connectionId, loadedAt, at: Date.now() };
+    if (before.connectionId === connectionId && before.loadedAt !== undefined && before.loadedAt !== loadedAt) {
       reload();
     }
-  }, [loadedAt, reload]);
+  }, [connectionId, loadedAt, reload]);
   useEffect(() => {
     const onReturn = () => {
       if (document.visibilityState === "visible" && Date.now() - asked.current.at > outdatedAfter) {

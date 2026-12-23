@@ -217,6 +217,7 @@ The effective access level of a user on a connection is the grant if there is on
 | Create a public link | if the dashboard is not private, editor with `view` on every connection of what it shows, when public links are enabled |
 | See whether a dashboard has a public link that works | editor |
 | List and withdraw public links | the link's creator, or an administrator |
+| See which tables public links use | `explore` on the connection |
 | Make an access token with one's own access, see and revoke one's own | any user, when tokens are enabled |
 | Make service tokens, see and revoke all tokens | administrator |
 | Manage connections, users, grants, groups and settings; see all history, schedules and audit events; change the owner of a schedule, an alert or a report, pause it and start it again; delete an alert or a report; cancel anyone's query | administrator |

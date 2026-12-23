@@ -19,7 +19,7 @@ import (
 	"github.com/Sealos/plotgres/internal/store"
 )
 
-// Everything here says which tables of a database people without an account can see something of. docs/adr/0027 has the
+// Everything here says which tables of a database people without an account can see something of. docs/adr/0028 has the
 // reasons. What a link shows is decided where visitors get it: by access.ValidLink, by the levels of access for a visitor, and by
 // library.MaySee. If a link shows something else than the questions of its cards, such as the choices of a filter, that belongs into
 // linkedOn and cardsShown.

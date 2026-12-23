@@ -32,6 +32,18 @@ Editors and administrators can make one, if they have access to every card that 
 
 Many people can look at the same time, so their queries have [small limits](#limits). If a card is slow, give its question a [schedule](daily-use.md#schedules). Then visitors see the stored result at once, and your database does nothing.
 
+## See which tables are public
+
+**Before you make a link**, the dialog lists the tables that it uses, for each connection: also those that a question only joins, those in a subquery, and those behind a view.
+
+**Later**, everybody who may [explore](daily-use.md) a connection sees a globe beside these tables, wherever Plotgres lists them: beside the SQL editor, in the query builder and on the page of the connection. A schema that is closed has it too. Choose the table to see which questions on which dashboards use it. The line above the tables counts them, and shows only these when you press it. Administrators can also open **Tables** beside each link in the settings.
+
+- **"Used by a public link" does not mean that all of a table is public.** People see what the cards show. Plotgres does not name the columns, because it could not do so for every question, and a list that is not complete would make the others look safe.
+- **A question mark means that Plotgres cannot tell.** A question that calls a function of your database can read any table through it, and nobody sees that from outside. The same holds for a question that does not work at the moment. The line above the tables says which question it is.
+- The globe disappears when the last link ends or is withdrawn, or when the question changes. If a link only stands still, for example because an administrator turned public links off, there is no globe, but the details of the table name it.
+- If somebody changes a view in the database, Plotgres notices it after 5 minutes, or when you press **Read the schema again**.
+- Plotgres does not know where the rows of a table came from. If a job copies `customers` into `report`, a link to `report` marks only `report`. If a [foreign table](combine-databases.md) shows a table of another database, the foreign table has the mark, and not the table there.
+
 ## Show it inside of another site
 
 1. An administrator adds the address of the site to **Sites that may show them in a frame**, for example `https://intranet.example.com`. It has no path, and a `*` is not possible. Each host counts by itself, also a subdomain. `PLOTGRES_EMBED_ORIGINS` does the same outside of the app.

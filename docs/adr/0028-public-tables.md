@@ -1,0 +1,90 @@
+# 28. Which tables are public
+
+Status: accepted
+
+## Context
+
+[A public link](0018-public-links.md) shows the results of questions, and nobody sees from outside which tables these read: a join, a subquery or a view can add one. Whoever looks at a database in Plotgres should see at all times which of its tables a public link uses, and whoever makes a link should see it before.
+
+The worst mistake is a table that looks private and is not. A mark too many is only a nuisance. So "nobody can tell" is an answer of its own, and is shown.
+
+## How the tables of a question are found
+
+**PostgreSQL parses the question, and then says which relations it locked.** In a transaction that only reads, Plotgres sends the SQL as a prepared statement that never runs. PostgreSQL then looks up every relation that it names, puts the definitions of views in their place, and locks each of these relations until the transaction ends. `pg_locks` has them. A savepoint gives the locks back before the next question.
+
+This was tried on PostgreSQL 14 and 18, beside the others:
+
+| | Locks after parsing | `EXPLAIN (VERBOSE, FORMAT JSON)` | The definition of a built question | `pg_depend` of a temporary view | A parser of our own |
+|---|---|---|---|---|---|
+| Joins that add nothing, `WHERE false`, CTEs that nothing uses | Found | The planner removes them | Found | Found | Found |
+| Views | The view and all behind it | Only what is behind it | Only the view | Only the view, then more queries | Only the name |
+| Names, quotes, `search_path` | PostgreSQL decides | PostgreSQL decides | Always with the schema | PostgreSQL decides | Has to imitate it |
+| Tables that the role may not read | Found | Fails | Found | Found | Found |
+| Runs functions of the customer | No | Yes: the planner calls stable and immutable ones | No | No | No |
+| Asks foreign servers | No | Can, for its estimates | No | No | No |
+| Needs values for parameters | No | Yes | No | Yes | No |
+| Works in a transaction that only reads | Yes | Yes | Yes | No, also with the right to make temporary tables | Yes |
+| New dependency | No | No | No | No | Large, and one version of PostgreSQL behind |
+
+The setting `debug_print_rewritten` would tell even the functions, but it writes the whole tree into the log of the customer's server.
+
+A question of the builder says itself which tables it starts from and joins, and calls nothing but functions of PostgreSQL. A query with only these tables is parsed in its place, which adds what is behind views. If a table is gone, the names of the definition still count.
+
+Then a query on the system catalogs adds what no lock tells:
+
+- **Materialized views**: what they were made of, through other views too, from their dependencies.
+- **Partitions and inheritance**: rows of a part are also rows of the table above, and the other way round. So both have the mark. The other parts do not.
+- **Foreign tables** count like others. The details of the table name their server, as before.
+- **Row-level security**: tables that a policy asks have the mark too, if the policy applies to the role. They decide which rows are seen.
+
+**What it cannot tell.** The body of a function is a text for PostgreSQL. So these questions have a doubt, and are named with the reason:
+
+- It calls a function, an operator or a cast that somebody made, itself or in a view behind it. Exceptions are functions of well-known extensions such as PostGIS and pg_trgm, unless they are in PL/pgSQL, and functions in C that say that they are immutable. Only someone with the rights of a superuser, or an extension that they allow, brings these.
+- It calls a function of PostgreSQL that takes SQL or the name of a table as a text, such as `query_to_xml` and `ts_stat`. `dblink` and `crosstab` are among the extensions that are not trusted.
+- It reads the statistics of PostgreSQL, which have values of all tables.
+- PostgreSQL does not accept it now, or did not answer.
+
+PostgreSQL does not tell the functions of a statement that was only parsed. So Plotgres looks for the names of those that are not trusted in the text of the question, also in strings and comments. That finds some too many. To read the text more exactly could miss one.
+
+**What nobody can tell**, and the documentation says: a table that was filled from another one, for example with `CREATE TABLE AS` or a trigger, and that a foreign table on one connection shows a table which is on another connection too. The mark is on the foreign table then.
+
+## When, and where it is kept
+
+It is found out when somebody looks, and kept in memory: by the connection with its settings and by the SQL, for 5 minutes, or 30 seconds if it is about a failure. Reading the schema again forgets it.
+
+- Which links, dashboards, cards and questions there are, and whose access counts, is read from the metadata each time. So a link that ends and a question that changes show at once. Only what a text of SQL means in the database is kept, and only the database can change that.
+- A question costs one round trip and about 3 ms, on both versions. Nothing of it is planned or runs, and nothing waits longer than a second for a lock. Without a public link, the database is not asked at all. It is asked with one session of the usual limits, by one request at a time for each connection, for at most 10 seconds. What is left then is unknown, and the next request goes on.
+- Storing it with the question would be wrong as soon as a view changes, would need work in the background to stay right, and a time when it is right again after an update or a restored backup.
+- A schedule that looks at every public question each night would cost more, and be a day late.
+
+## What counts as public
+
+The mark is there while somebody without an account can see something of the table: a link that works, to a whole dashboard or to one card, whose question is neither private nor in the archive, on a connection that is open to links, with the access that the maker has now. This is what `access.ValidLink`, the levels of a visitor and `library.MaySee` say, and nothing else decides it. It never waits for a click or a filter.
+
+**A link that stands still is no mark, and is named in the details**: when an administrator turned public links off, when a connection is closed to them, or when the maker lost the access. Nobody can see anything then, and a mark that is also there when nothing is public soon means nothing. But the table is public again as soon as that ends, without anybody making a link, so the details say which links that would be. A link that ended for good is not named.
+
+**The levels go down from the link to the table**, and each step has one place in the code. `sharing.linkedOn` and `cardsShown` know what a link shows, `questions.Source` what a question reads, and `catalog.LoadReads` what is behind that. When a question can start from another question, that belongs into `questions.Source`. The lists of choices of a filter, which come from a column or from a question and which a link can show, belong into the first two.
+
+## Who sees what
+
+- The mark is for whoever may explore the connection, because they see its tables. It is not in the public API and not for its tokens, which have no public links either.
+- The names of the question and of the dashboard come with it, if the person may see these. Others are counted without a name. If a link stands still because something is private or in the archive, those who cannot see that hear nothing, as everywhere.
+- Who made a link stays with the list of links.
+- The dialog for sharing is also for people with only `view` on a connection. They may not know the names of its tables, so they get the number.
+- Tables that the role of the connection cannot read itself, such as those behind a view, are not in the tree. The dialog names them for people who may write SQL, who could find them anyway, and counts them for others. Names of functions are also only for people who may write SQL.
+- Visitors get nothing of this.
+
+## Tables, not columns
+
+The words are "used by a public link", and not "public": a question shows some columns, rows or only sums.
+
+Columns are not named. PostgreSQL does not tell them after parsing, so they would be known for some questions and not for others, and a view or `SELECT *` hides them. A column that is only filtered or sorted by also says something about its values, and what a chart leaves out is another rule still. A list of public columns would tell people that the others are safe, and that is the mistake to avoid. The questions behind the mark are one click away, and show what they show.
+
+## Consequences
+
+- One function of the customer in one public question gives every other table of the connection a question mark. That is true, and the summary above the tree names the question.
+- A view that changes in the database is noticed after 5 minutes, or when the schema is read again.
+- A stored result can be older than a change of a view. For that time, it can have data of tables without a mark.
+- Somebody who can create functions in the database can call one like a function of a trusted extension, but not make it a part of that extension.
+- A new version of PostgreSQL can bring another function that reads a table by its name. `readingFunctions` in `internal/catalog/reads.go` has them.
+- If `pg_locks` is not readable for a role, everything is unknown.
