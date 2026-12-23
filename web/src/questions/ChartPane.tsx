@@ -6,10 +6,10 @@ import { combineOf, type Combine } from "../charts/decimal";
 import { createFormat, type DateStyle, type FormatSpec, type NumberStyle } from "../charts/format";
 import { canCombine, type ChartType, hasOneSeries } from "../charts/model";
 import { isNumeric, isTemporal, type ResultSet } from "../results/resultSet";
-import { visualizationIcons } from "../app/library";
+import { visualizationIcons, visualizationNames } from "../app/library";
 import { Button, Checkbox, EmptyState, Icon, Select, type SelectOption, TextField, useWide } from "../ui";
 import styles from "./ChartPane.module.css";
-import { canGroup, canStack, hasAxes, type NamedChartSpec, namedColumns, suggestChart, visualizationNames, withoutHidden } from "./visualization";
+import { canGroup, canStack, hasAxes, type NamedChartSpec, namedColumns, suggestChart, withoutHidden } from "./visualization";
 
 const chartTypes: readonly { value: ChartType; label: string }[] = [
   { value: "line", label: "Line" },

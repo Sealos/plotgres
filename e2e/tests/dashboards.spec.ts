@@ -60,11 +60,11 @@ test.describe("as an editor", () => {
         return [name, [Math.round(x), Math.round(y)]] as const;
       })),
     );
-    await expect(card(page, "Second").getByRole("gridcell", { name: "7" })).toBeVisible();
+    await expect(card(page, "Second").getByText("7", { exact: true })).toBeVisible();
     await expect(page.getByRole("slider")).toHaveCount(0);
     const saved = await places();
     await page.reload();
-    await expect(card(page, "Second").getByRole("gridcell", { name: "7" })).toBeVisible();
+    await expect(card(page, "Second").getByText("7", { exact: true })).toBeVisible();
     await expect(page.getByText("<b>Not bold</b>")).toBeVisible();
     expect(await places()).toEqual(saved);
   });
@@ -124,7 +124,7 @@ test("changes of a dashboard that someone deleted become a new one", async ({ pa
   await expect(offer).toContainText("My text");
   await screenshot(page, "dashboard-deleted");
   await offer.getByRole("button", { name: "Save as a new dashboard" }).click();
-  await expect(card(page, "Seven").getByRole("gridcell", { name: "7" })).toBeVisible();
+  await expect(card(page, "Seven").getByText("7", { exact: true })).toBeVisible();
   await expect(card(page, "Note")).toContainText("My text");
   expect(page.url()).not.toContain(dashboard.id);
 });
@@ -151,7 +151,7 @@ test.describe("as a viewer", () => {
     await library.send("DELETE", `/api/questions/${gone.id}`);
 
     await page.goto(`/dashboards/${dashboard.id}`);
-    await expect(card(page, works.name).getByRole("img", { name: /^Bar chart of products/ })).toBeVisible();
+    await expect(card(page, works.name).getByRole("list", { name: /^Bar chart of products/ })).toBeVisible();
     await expect(card(page, fails.name)).toContainText("The query failed");
     // Neither the SQL nor what it is about.
     await expect(card(page, fails.name)).not.toContainText("secret_column");
@@ -175,7 +175,7 @@ test.describe("as a viewer", () => {
       await route.continue();
     }, { times: 1 });
     await page.goto(`/dashboards/${dashboard.id}`);
-    await expect(card(page, february).getByRole("gridcell", { name: "2" })).toBeVisible();
+    await expect(card(page, february).getByText("2", { exact: true })).toBeVisible();
 
     await page.goto(`/questions/${question.id}`);
     await expect(page.getByRole("gridcell", { name: "2" })).toBeVisible();
@@ -220,8 +220,12 @@ test.describe("as a viewer", () => {
     ]);
     await page.goto(`/dashboards/${dashboard.id}`);
     await expect(card(page, pie.name).getByRole("img", { name: /^Pie chart/ })).toBeVisible();
-    await expect(card(page, pie.name).getByRole("list", { name: "Series" })).toBeHidden();
-    await expect(card(page, "Small").getByRole("list", { name: "Series" })).toBeVisible();
+    // Also where there is little room, and none of them is cut.
+    for (const name of [pie.name, "Small"]) {
+      const names = card(page, name).getByRole("list", { name: "Series" }).getByRole("button");
+      await expect(names).toHaveCount(7);
+      expect(await names.locator("span").evaluateAll((all) => all.filter((text) => text.scrollWidth > text.clientWidth + 1).length)).toBe(0);
+    }
     await expect(card(page, table.name).getByRole("gridcell").first()).toBeVisible();
     await expect(page.getByRole("gridcell", { selected: true })).toHaveCount(0);
     await screenshot(page, "dashboard-pie");

@@ -36,7 +36,7 @@ import {
 import { HistoryDialog } from "./HistoryDialog";
 import { QuestionDialogs, QuestionMenu, QuestionSubtitle } from "./QuestionControls";
 import { type QuestionEditorProps, useQuestionDraft } from "./useQuestionDraft";
-import { followColumns, isWhole, type NamedChartSpec, suggestChart } from "./visualization";
+import { followColumns, hasColumnsOf, isWhole, type NamedChartSpec, suggestChart } from "./visualization";
 
 /** An answer that took longer is asked for only on request. In milliseconds. */
 const slow = 4000;
@@ -281,6 +281,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
         saving={saving}
         view={view}
         onViewChange={setView}
+        keepsChart={(rows) => shownChart === undefined || hasColumnsOf(rows, shownChart)}
         chart={(rows) => (
           <ChartPane result={rows} label={title} chart={shownChart} onChange={(chart) => { change({ chart: toDraft(chart), showAs: "chart" }); }} />
         )}

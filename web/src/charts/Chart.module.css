@@ -16,6 +16,7 @@
   flex: 1;
   min-width: 0;
   min-height: 0;
+  overflow: auto;
 }
 
 /* The names and shares of the slices are a list beside it, largest first. */

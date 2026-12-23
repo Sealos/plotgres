@@ -1,10 +1,9 @@
-import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 
 import type { DashboardSummary, QuestionSummary } from "../api/types";
-import { type Facets, type LibraryKind, visualizationIcons } from "../app/library";
+import { type Facets, type LibraryKind, visualizationIcons, visualizationNames } from "../app/library";
 import { matches } from "../app/search";
-import { visualizationNames } from "../questions/visualization";
 import { Icon, type IconName, Kbd, Skeleton } from "../ui";
 import styles from "./SideList.module.css";
 
@@ -24,16 +23,21 @@ interface SideListProps {
   current: string | undefined;
   /** Left out where tabs above it name it. */
   heading?: boolean;
+  /** What was searched, if it has to last longer than the list. */
+  search?: readonly [text: string, onChange: (text: string) => void];
   /** Beside the title, such as a button to create one. */
   action?: ReactNode;
 }
 
 /** All dashboards or questions beside the one that is open. The arrow keys go from the search through the list. */
-export function SideList({ kind, items, current, heading = true, action }: SideListProps) {
+export function SideList({ kind, items, current, heading = true, search, action }: SideListProps) {
   const navigate = useNavigate();
-  const [text, setText] = useState("");
+  const own = useState("");
+  const [text, setText] = search ?? own;
   const side = useRef<HTMLDivElement>(null);
   const found = items?.filter((item) => matches(text, item.name, item.description));
+  const isLoaded = items !== undefined;
+  useEffect(() => { side.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest" }); }, [current, isLoaded]);
 
   function onKeyDown(event: KeyboardEvent) {
     const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];

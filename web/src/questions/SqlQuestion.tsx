@@ -18,7 +18,7 @@ import { HistoryDialog } from "./HistoryDialog";
 import { QuestionDialogs, QuestionMenu, QuestionSubtitle } from "./QuestionControls";
 import { type QuestionEditorProps, useQuestionDraft } from "./useQuestionDraft";
 import { useFittingView } from "./useFittingView";
-import { suggestChart } from "./visualization";
+import { hasColumnsOf, suggestChart } from "./visualization";
 
 /** The workspace of a question whose SQL this person may write. */
 export function SqlQuestion(props: QuestionEditorProps) {
@@ -149,6 +149,7 @@ export function SqlQuestion(props: QuestionEditorProps) {
         planOutdated={planOutdated}
         view={view}
         onViewChange={setView}
+        keepsChart={(rows) => draft.chart === undefined || hasColumnsOf(rows, draft.chart)}
         chart={(rows) => (
           <ChartPane
             result={rows}

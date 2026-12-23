@@ -85,7 +85,7 @@ ORDER BY month
 
 `{{since}}` is a parameter: a value that people can change without changing the SQL. Say what it is:
 
-1. Press **Parameters**, the button with the sliders above the editor.
+1. Press **Parameters** below the editor.
 2. Write `Since` as the label, choose the type **Date**, and set the default to 1 July 2025 (`2025-07-01`).
 3. Press **Done**.
 
@@ -106,7 +106,7 @@ A dashboard runs its questions again each time somebody opens it. **Edit**, then
 
 This is the same dashboard with three more questions:
 
-![A dashboard in Plotgres with four cards: orders per month as a line, revenue by category as stacked bars, revenue by country as a pie, and the latest orders as a table.](images/dashboard-light.webp)
+![A dashboard in Plotgres with four cards: orders per month as a line, revenue by category as stacked bars, revenue by country as a ring, and the latest orders as a table.](images/dashboard-light.webp)
 
 ## Invite a colleague
 

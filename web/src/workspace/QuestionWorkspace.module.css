@@ -113,7 +113,7 @@
   color: var(--color-text);
 }
 
-.choice button[aria-selected="true"] {
+.choice button[aria-pressed="true"] {
   background: var(--color-field);
   color: var(--color-text);
 }
@@ -207,9 +207,12 @@
   padding-right: var(--space-2);
 }
 
-/* Rows of the run before, until the new ones are there. */
-.earlier {
+.answer {
   height: 100%;
+}
+
+/* Rows of the run before, until the new ones are there. */
+.answer[data-earlier] {
   animation: dim 200ms 150ms forwards;
 }
 
@@ -237,6 +240,12 @@
 .outlinedPane {
   flex: none;
   background: var(--color-frame);
+}
+
+/* Below the choice between the list and the schema. */
+.outlinedList {
+  height: 100%;
+  padding-top: var(--bar);
 }
 
 .outlinedEditor {

@@ -723,7 +723,7 @@ function prepareSeries(result: ResultSet, located: Located, type: SeriesChart["t
       x,
       // Text can be dates too, as to_char makes it.
       keepWhole: isTemporal(xType) || isNumeric(xType) || x.every((label) => /^\d[\d\s.:/+-]*$|^\d{4}-\d\d-\d\d/.test(String(label))),
-      overTime: isTemporal(xType) && (xAxis === "time" || isAscending(texts)),
+      overTime: isTemporal(xType) && isAscending(order.map((point) => texts[point] ?? null)),
       xText: (index) => {
         const point = order[index] ?? -1;
         return (xAxis === "number" ? texts : namesOf())[point] ?? nullLabel;

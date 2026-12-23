@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DashboardSummary, QuestionSummary } from "../api/types";
 import { routes } from "../routes";
 import { testQuestion } from "../test/api";
+import { setSingleKeys } from "./shortcuts";
 
 const person = { id: "u1", name: "Ada", email: "ada@example.com", role: "administrator" };
 const author = { id: "u1", name: "Ada" };
@@ -77,6 +78,39 @@ describe("the line of tabs", () => {
     await waitFor(() => { expect(tabs()).toEqual(["Stock", "Users"]); });
   });
 
+  it("keeps the tab of a page that somebody decides not to leave", async () => {
+    const { path } = open("/dashboards/d1/edit");
+    fireEvent.click(await screen.findByRole("button", { name: "Name and refresh" }));
+    fireEvent.input(screen.getByLabelText("Name"), { target: { value: "Changed" } });
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Close Changed/ }));
+    fireEvent.click(within(await screen.findByRole("alertdialog", { name: "Leave without saving?" })).getByRole("button", { name: "Cancel" }));
+    expect(tabs()).toEqual(["Changed"]);
+    expect(path()).toBe("/dashboards/d1/edit");
+  });
+
+  it("keeps the filters of a dashboard, but does not store them", async () => {
+    const { go, router } = open("/dashboards/d1?country=IT");
+    await title("Sales");
+    await go("/dashboards/d2");
+    await title("Stock");
+    key("1");
+    await waitFor(() => { expect(router.state.location.search).toBe("?country=IT"); });
+    expect(JSON.stringify({ ...sessionStorage, ...localStorage })).not.toContain("IT");
+  });
+
+  it("gives the focus to the next tab when one that is not open is closed", async () => {
+    const { go } = open("/dashboards/d1");
+    await title("Sales");
+    await go("/dashboards/d2");
+    await title("Stock");
+    const close = screen.getByRole("button", { name: "Close Sales" });
+    close.focus();
+    fireEvent.click(close);
+    expect(tabs()).toEqual(["Stock"]);
+    expect(document.activeElement?.textContent).toBe("Stock");
+  });
+
   it("puts all of them into a menu when there is no room, from which the others can be closed", async () => {
     vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(200);
     const { go, path } = open("/dashboards/d1");
@@ -111,6 +145,30 @@ describe("the keyboard", () => {
     await waitFor(() => { expect(path()).toBe("/users"); });
   });
 
+  it("leaves the keys that work alone to people who turned them off", async () => {
+    const { path } = open("/dashboards/d1");
+    await title("Sales");
+    key("?");
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Keys that work alone" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    key("w");
+    key("g");
+    key("u");
+    expect(path()).toBe("/dashboards/d1");
+    key("k", { ctrlKey: true });
+    expect(await screen.findByRole("combobox", { name: "Go to" })).toBeDefined();
+    setSingleKeys(true);
+  });
+
+  it("goes on with a word that starts after G by accident", async () => {
+    const { path } = open("/dashboards/d1");
+    await title("Sales");
+    key("g");
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Search dashboards" }), { key: "u" });
+    key("u");
+    expect(path()).toBe("/dashboards/d1");
+  });
+
   it("shows what every key does", async () => {
     open("/dashboards/d1");
     await title("Sales");
@@ -122,11 +180,11 @@ describe("the keyboard", () => {
     open("/dashboards/d1");
     await title("Sales");
     vi.useFakeTimers();
-    key("Meta");
+    key("Control");
     expect(document.documentElement.dataset.hints).toBeUndefined();
     vi.advanceTimersByTime(500);
     expect(document.documentElement.dataset.hints).toBe("");
-    fireEvent.keyUp(document.body, { key: "Meta" });
+    fireEvent.keyUp(document.body, { key: "Control" });
     expect(document.documentElement.dataset.hints).toBeUndefined();
     vi.useRealTimers();
   });
@@ -142,7 +200,7 @@ describe("the search for everything", () => {
     await title("Stock");
     await go("/dashboards/d1");
     await title("Sales");
-    key("k", { metaKey: true });
+    key("k", { ctrlKey: true });
     const field = await screen.findByRole("combobox", { name: "Go to" });
     expect(options().slice(0, 3)).toEqual(["Stock", "Team", "Sales"]);
     fireEvent.keyDown(field, { key: "Enter" });

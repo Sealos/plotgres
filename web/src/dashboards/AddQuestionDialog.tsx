@@ -2,11 +2,11 @@ import { useState } from "react";
 
 import { describeError } from "../api/failures";
 import type { QuestionSummary } from "../api/types";
+import { visualizationNames } from "../app/library";
 import { useResource } from "../api/useResource";
 import { ResourceView } from "../app/ResourceView";
 import { matches } from "../app/search";
 import { SearchField } from "../app/SearchField";
-import { visualizationNames } from "../questions/visualization";
 import { Badge, Dialog, EmptyState } from "../ui";
 import styles from "./AddQuestionDialog.module.css";
 

@@ -29,6 +29,17 @@ export function useQuestions() {
   return library?.questions ?? own;
 }
 
+export const visualizationNames: Record<VisualizationType, string> = {
+  table: "Table",
+  line: "Line chart",
+  area: "Area chart",
+  bar: "Bar chart",
+  pie: "Pie chart",
+  scatter: "Scatter chart",
+  kpi: "KPI card",
+  pivot: "Pivot table",
+};
+
 export const visualizationIcons: Record<VisualizationType, IconName> = {
   table: "table",
   line: "chart-line",

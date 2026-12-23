@@ -1,4 +1,5 @@
 import { type ReactNode, type Ref, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Link, useLocation, useNavigate } from "react-router";
 
 import { type Library, visualizationIcons } from "../app/library";
@@ -33,9 +34,9 @@ interface StripProps {
 
 /** What is open. The current tab is the title of the page below it. */
 export function Strip({ library, userId, start, startRef, title }: StripProps) {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const navigate = useNavigate();
-  const { tabs, close: forget, keepOnly } = useOpenTabs(userId, pathname);
+  const { tabs, addressOf, close: forget, keepOnly } = useOpenTabs(userId, { pathname, search });
   const current = tabOf(pathname);
   const list = useRef<HTMLUListElement>(null);
   const strip = useRef<HTMLDivElement>(null);
@@ -66,15 +67,22 @@ export function Strip({ library, userId, start, startRef, title }: StripProps) {
   const go = (index: number) => {
     const next = shown[index];
     if (next !== undefined && index !== at) {
-      void navigate(pathOf(next.tab));
+      void navigate(addressOf(next.tab));
     }
   };
   const close = (tab: OpenTab) => {
     const index = shown.findIndex((other) => isSame(other.tab, tab));
-    forget(tab);
+    const next = shown[index + 1] ?? shown[index - 1];
     if (index === at) {
-      const next = shown[index + 1] ?? shown[index - 1];
-      void navigate(next === undefined ? `/${tab.kind}` : pathOf(next.tab));
+      forget(tab);
+      void navigate(next === undefined ? `/${tab.kind}` : addressOf(next.tab));
+      return;
+    }
+    const hadFocus = list.current?.children[index]?.contains(document.activeElement) === true;
+    flushSync(() => { forget(tab); });
+    if (hadFocus) {
+      // The button that had it is gone.
+      list.current?.children[Math.min(index, list.current.children.length - 1)]?.querySelector("a")?.focus();
     }
   };
   useShortcuts({
@@ -101,6 +109,10 @@ export function Strip({ library, userId, start, startRef, title }: StripProps) {
       reveal();
     });
     observer.observe(element);
+    // The list alone does not say when there is more room.
+    if (strip.current !== null) {
+      observer.observe(strip.current);
+    }
     return () => { observer.disconnect(); };
   }, [pathname, shown.length]);
 
@@ -121,7 +133,7 @@ export function Strip({ library, userId, start, startRef, title }: StripProps) {
                 }
               }}
             >
-              <Link to={pathOf(tab)} title={name} aria-current={index === at ? "page" : undefined}>
+              <Link to={addressOf(tab)} title={name} aria-current={index === at ? "page" : undefined}>
                 <Icon name={icon} size={14} />
                 <span className={styles.name}>{name}</span>
               </Link>
@@ -146,7 +158,7 @@ export function Strip({ library, userId, start, startRef, title }: StripProps) {
           <span className={styles.all}>
             <Menu label="Open tabs" trigger={(props) => <IconButton {...props} icon="chevron-down" label="All open tabs" />}>
               {shown.map(({ tab, icon, name }) => (
-                <MenuItem key={pathOf(tab)} icon={icon} onSelect={() => { void navigate(pathOf(tab)); }}>{name}</MenuItem>
+                <MenuItem key={pathOf(tab)} icon={icon} onSelect={() => { void navigate(addressOf(tab)); }}>{name}</MenuItem>
               ))}
               {current !== undefined && shown.length > 1 && (
                 <MenuGroup label="This tab">

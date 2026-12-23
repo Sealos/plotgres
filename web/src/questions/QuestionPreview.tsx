@@ -1,6 +1,6 @@
 import type { Question, QuestionSummary } from "../api/types";
 import { useResource } from "../api/useResource";
-import { visualizationIcons } from "../app/library";
+import { visualizationIcons, visualizationNames } from "../app/library";
 import { LinkButton } from "../app/LinkButton";
 import { ResourceView } from "../app/ResourceView";
 import { TimeAgo } from "../app/TimeAgo";
@@ -12,7 +12,6 @@ import { keywords, statementKeywords } from "../sql/vocabulary";
 import { Icon } from "../ui";
 import { toDeclaration } from "./draft";
 import styles from "./QuestionPreview.module.css";
-import { visualizationNames } from "./visualization";
 
 /** What a question is and how it is asked, without running it. */
 export function QuestionPreview({ question }: { question: QuestionSummary }) {

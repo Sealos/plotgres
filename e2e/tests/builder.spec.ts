@@ -108,7 +108,7 @@ test.describe("someone who may explore but not write SQL", () => {
       await page.getByRole("button", { name: "Create dashboard" }).click();
       await page.getByRole("button", { name: "Add question" }).click();
       await page.getByLabel("Search questions").fill(name);
-      await page.getByRole("button", { name }).click();
+      await page.getByRole("dialog").getByRole("button", { name }).click();
       await expect(page.getByRole("region", { name }).getByRole("img", { name: /with 8 points/ })).toBeVisible();
       await page.getByRole("button", { name: "Save" }).click();
       await expect(page.getByRole("button", { name: "Refresh" })).toBeVisible();

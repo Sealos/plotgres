@@ -8,7 +8,7 @@ import styles from "./AppShell.module.css";
 import { type Frame, FrameContext, useFrame } from "./frame";
 import { Logo } from "./Logo";
 import { type NavigationItem, letterOf, navigationFor, roleNames, type User } from "./navigation";
-import { useShortcuts } from "./shortcuts";
+import { isTyping, useShortcuts } from "./shortcuts";
 
 export interface CreateAction {
   label: string;
@@ -50,6 +50,10 @@ function useGoing(items: readonly NavigationItem[]): boolean {
     }
     const stop = () => { setGoing(false); };
     const onKeyDown = (event: KeyboardEvent) => {
+      if (isTyping(event)) {
+        stop();
+        return;
+      }
       const item = items.find((other) => letterOf(other) === event.key.toUpperCase());
       stop();
       if (item !== undefined && !event.metaKey && !event.ctrlKey) {

@@ -1,6 +1,6 @@
 import styles from "./Kbd.module.css";
 
-const isMac = /Mac|iPhone|iPad/.test(navigator.userAgent);
+export const isMac = /Mac|iPhone|iPad/.test(navigator.userAgent);
 
 /** "Mod" is the key for commands on this computer. */
 export const nameKeys = (keys: string) =>

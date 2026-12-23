@@ -40,9 +40,8 @@ it("has no place for SQL if this person may not see it", async () => {
 });
 
 it("shows the steps of a question that was built", async () => {
-  const { sql: _, ...question } = testQuestion({ kind: "builder", parameters });
   await show({
-    ...question,
+    ...testQuestion({ kind: "builder", parameters }),
     definition: { source: { alias: "orders", schema: "public", table: "orders" }, columns: [{ aggregate: "count" }, { alias: "orders", column: "country" }], sorts: [{ column: 0, descending: true }] },
   });
   expect(screen.getAllByRole("definition").map(({ textContent }) => textContent).slice(3)).toEqual(["orders", "Number of rows", "country", "Number of rows, descending"]);

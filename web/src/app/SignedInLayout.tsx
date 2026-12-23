@@ -126,9 +126,10 @@ export function SignedInLayout() {
     side = <SideList kind="dashboards" items={dashboards.data?.dashboards} current={open.id} action={newDashboard} />;
   }
   // A question has its own pane, which holds the list too.
+  const [listSearch, setListSearch] = useState("");
   const workspaceList = useMemo(
-    () => <SideList kind="questions" heading={false} items={questions.data?.questions} current={open?.id} />,
-    [questions.data, open?.id],
+    () => <SideList kind="questions" heading={false} items={questions.data?.questions} current={open?.id} search={[listSearch, setListSearch]} />,
+    [questions.data, open?.id, listSearch],
   );
 
   useHints();

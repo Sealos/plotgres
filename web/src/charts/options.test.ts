@@ -206,3 +206,11 @@ it("says the last value of a single line over time", () => {
   expect(chartOf({ type: "bar" }, ["12345", "1"])).toBeUndefined();
   expect(chartOf({}, [null, "1"])).toBeUndefined();
 });
+
+it("does not compare rows of the same day, or call one of them the latest", () => {
+  const result = resultFromColumns([{ name: "day", type: "date" }, { name: "n", type: "integer" }], [["2026-01-01", "2026-01-02", "2026-01-02"], ["100", "105", "7"]]);
+  const spec: ChartSpec = { type: "line", x: "day", series: [{ column: "n" }] };
+  const prepared = prepareChart(result, spec);
+  expect(prepared.state === "ready" && latestOf(prepared.chart as Drawing)).toBeUndefined();
+  expect(tooltipOf(optionFor(result, spec), [{ dataIndex: 2 }]).textContent).not.toContain("%");
+});

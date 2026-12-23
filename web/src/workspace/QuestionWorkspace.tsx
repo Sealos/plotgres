@@ -62,6 +62,8 @@ export interface QuestionWorkspaceProps {
   onSave?: (() => void) | undefined;
   saving?: boolean;
 
+  /** Whether the chart fits the rows of an earlier run, to keep it until new ones arrive. */
+  keepsChart?: (earlier: ResultSet) => boolean;
   /** Draws the result, and can hold the settings of the chart. */
   chart: (result: ResultSet) => ReactNode;
   /** The plan of the query. The tab is absent without one. */
@@ -103,6 +105,7 @@ export function QuestionWorkspace({
   onCancel,
   onSave,
   saving = false,
+  keepsChart = () => true,
   chart,
   plan,
   planOutdated,
@@ -144,17 +147,30 @@ export function QuestionWorkspace({
   };
 
   const frame = useFrame(title);
+  const running = execution.state === "running";
+  const ask = () => {
+    setCoversOnPhone(false);
+    setWrites(false);
+    onRun();
+  };
 
   useShortcuts({
+    "mod+enter": running ? undefined : () => { ask(); },
+    "mod+s": onSave === undefined ? undefined : () => {
+      if (!saving) {
+        onSave();
+      }
+    },
     t: () => { onViewChange("table"); },
     v: () => { onViewChange("chart"); },
     b: browser === undefined && !hasList ? undefined : () => { setBrowserOpen(!browserOpen); },
   });
 
-  const running = execution.state === "running";
   const shown = (view === "plan" && plan === undefined) || (view === "sql" && sql === undefined) ? "table" : view;
-  const answer = (draw: (result: ResultSet) => ReactNode, shape: "rows" | "bars" = "rows") => (
-    <Answer steady shape={shape} execution={execution} idle={idle} errorAction={errorAction?.(reveal)} draw={draw} />
+  // Rows of another connection never stay on the screen.
+  const keeps = (fits: (earlier: ResultSet) => boolean) => (earlier: ResultSet) => outdated !== "connection" && fits(earlier);
+  const answer = (draw: (result: ResultSet) => ReactNode, shape: "rows" | "bars" = "rows", fits: (earlier: ResultSet) => boolean = () => true) => (
+    <Answer keeps={keeps(fits)} shape={shape} execution={execution} idle={idle} errorAction={errorAction?.(reveal)} draw={draw} />
   );
 
   const toggle = (browser !== undefined || hasList) && (
@@ -183,9 +199,7 @@ export function QuestionWorkspace({
       aria-disabled={running && execution.cancelling === true}
       onClick={(event) => {
         if (!running) {
-          setCoversOnPhone(false);
-          setWrites(false);
-          onRun();
+          ask();
         } else if (event.detail < 2 && execution.cancelling !== true) {
           // The second press of a double click on Run is not a wish to cancel.
           onCancel();
@@ -218,13 +232,12 @@ export function QuestionWorkspace({
       <div className={styles.browser} style={{ width: sizes[browserKind] }}>
         {hasList && browser === undefined && <h2 className={styles.heading}>Questions</h2>}
         {hasList && browser !== undefined && (
-          <div role="tablist" aria-label="Side" className={styles.choice}>
+          <div role="group" aria-label="What is shown here" className={styles.choice}>
             {([["list", "Questions"], ["own", browserKind === "browser" ? "Schema" : "Builder"]] as const).map(([id, label]) => (
               <button
                 key={id}
                 type="button"
-                role="tab"
-                aria-selected={showsList === (id === "list")}
+                aria-pressed={showsList === (id === "list")}
                 onClick={() => {
                   setSide(id);
                   setSizes({ pane: id });
@@ -349,7 +362,7 @@ export function QuestionWorkspace({
                 {
                   id: "chart",
                   label: "Chart",
-                  content: answer((result) => <div className={styles.chart}>{chart(result)}</div>, "bars"),
+                  content: answer((result) => <div className={styles.chart}>{chart(result)}</div>, "bars", keepsChart),
                 },
                 ...(plan === undefined ? [] : [{ id: "plan" as const, label: "Plan", content: plan }]),
                 ...(sql === undefined ? [] : [{ id: "sql" as const, label: "SQL", content: sql }]),
@@ -371,7 +384,7 @@ export function Answer({
   idle = <EmptyState title="No result yet">Run the query to see its rows here.</EmptyState>,
   errorAction,
   shape = "rows",
-  steady = false,
+  keeps = () => false,
   draw,
 }: {
   execution: Execution;
@@ -379,8 +392,8 @@ export function Answer({
   errorAction?: ReactNode;
   /** Of its outline while it is awaited. */
   shape?: "rows" | "bars";
-  /** Keeps the earlier rows, dimmed, while the same place waits for new ones. */
-  steady?: boolean;
+  /** Whether the earlier rows stay, dimmed, while the same place waits for new ones. */
+  keeps?: (earlier: ResultSet) => boolean;
   draw: (result: ResultSet) => ReactNode;
 }) {
   const [earlier, setEarlier] = useState<ResultSet>();
@@ -392,16 +405,16 @@ export function Answer({
     case "idle":
       return idle;
     case "running":
-      if (execution.result === undefined) {
-        return steady && earlier !== undefined ? (
-          <div className={styles.earlier} inert>{draw(earlier)}</div>
-        ) : (
-          <LoadingState shape={shape}>Running the query</LoadingState>
-        );
-      }
-      return draw(execution.result);
-    case "succeeded":
-      return draw(execution.result);
+    case "succeeded": {
+      const isEarlier = execution.result === undefined;
+      const shown = execution.result ?? (earlier !== undefined && keeps(earlier) ? earlier : undefined);
+      return shown === undefined ? (
+        <LoadingState shape={shape}>Running the query</LoadingState>
+      ) : (
+        // The same element before and after, so that what was opened or switched off in it stays.
+        <div className={styles.answer} data-earlier={isEarlier || undefined} inert={isEarlier}>{draw(shown)}</div>
+      );
+    }
     case "cancelled":
       return <EmptyState title="Cancelled">The query was stopped before it finished.</EmptyState>;
     case "failed":

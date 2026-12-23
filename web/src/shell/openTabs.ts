@@ -30,15 +30,34 @@ function read(userId: string): readonly OpenTab[] {
   }
 }
 
+interface State {
+  tabs: readonly OpenTab[];
+  pathname: string;
+  /** One that is closed as soon as the page changes, unless the person stays to save something. */
+  leaving?: OpenTab | undefined;
+  /** The part of an address after the path, such as the filters of a dashboard. Not stored: it can have personal data. */
+  searches: ReadonlyMap<string, string>;
+}
+
 /** The dashboards and questions that are open in this tab of the browser, in the order in which they were opened. */
-export function useOpenTabs(userId: string, pathname: string) {
-  const [state, setState] = useState(() => ({ tabs: read(userId), pathname: "" }));
-  const write = (tabs: readonly OpenTab[]) => { setState({ tabs, pathname }); };
+export function useOpenTabs(userId: string, { pathname, search }: { pathname: string; search: string }) {
+  const [state, setState] = useState<State>(() => ({ tabs: read(userId), pathname: "", searches: new Map() }));
+  const current = tabOf(pathname);
   if (state.pathname !== pathname) {
-    const current = tabOf(pathname);
-    write(current === undefined || state.tabs.some((tab) => isSame(tab, current)) ? state.tabs : [...state.tabs, current].slice(-most));
+    const { leaving } = state;
+    const kept = leaving === undefined || isSame(leaving, current) ? state.tabs : state.tabs.filter((tab) => !isSame(tab, leaving));
+    setState({
+      ...state,
+      tabs: current === undefined || kept.some((tab) => isSame(tab, current)) ? kept : [...kept, current].slice(-most),
+      pathname,
+      leaving: undefined,
+    });
   }
-  const { tabs } = state;
+  const path = current && pathOf(current);
+  if (path !== undefined && (state.searches.get(path) ?? "") !== search) {
+    setState((last) => ({ ...last, searches: new Map(last.searches).set(path, search) }));
+  }
+  const { tabs, searches } = state;
   useEffect(() => {
     try {
       sessionStorage.setItem(keyFor(userId), tabs.map(pathOf).join(" "));
@@ -48,7 +67,11 @@ export function useOpenTabs(userId: string, pathname: string) {
   }, [userId, tabs]);
   return {
     tabs,
-    close: (tab: OpenTab) => { write(tabs.filter((other) => !isSame(other, tab))); },
-    keepOnly: (tab: OpenTab) => { write(tabs.filter((other) => isSame(other, tab))); },
+    /** Where a tab leads: to what its page showed last. */
+    addressOf: (tab: OpenTab) => pathOf(tab) + (searches.get(pathOf(tab)) ?? ""),
+    close: (tab: OpenTab) => {
+      setState((last) => (isSame(tab, current) ? { ...last, leaving: tab } : { ...last, tabs: last.tabs.filter((other) => !isSame(other, tab)) }));
+    },
+    keepOnly: (tab: OpenTab) => { setState((last) => ({ ...last, tabs: last.tabs.filter((other) => isSame(other, tab)) })); },
   };
 }

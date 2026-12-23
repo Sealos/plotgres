@@ -4,6 +4,7 @@ import { useSearchParams } from "react-router";
 import { describeError, toApiError } from "../api/failures";
 import type { ConnectionSummary, Question } from "../api/types";
 import { settle, useLatest, usePageNavigate } from "../app/late";
+import { useLibrary } from "../app/library";
 import { newQuestionNames } from "../connections/access";
 import { dropDraft, readDraft, writeDraft } from "../session/drafts";
 import { useSession } from "../session/session";
@@ -54,6 +55,7 @@ export function useQuestionDraft<D extends Draft>(
   const { api, user } = useSession();
   const navigate = usePageNavigate();
   const toast = useToast();
+  const library = useLibrary();
   const { kind } = empty;
   const newName = continues ?? newQuestionNames[kind];
   const [saved, setSaved] = useState(question);
@@ -138,6 +140,8 @@ export function useQuestionDraft<D extends Draft>(
     } finally {
       setSaving(false);
     }
+    // Its name and its kind of chart are also in the lists.
+    library?.questions.reload();
     toast("success", `${stored.name} was saved.`);
     if (signal.aborted) {
       // The person left. What they wrote after this was sent is still unsaved.

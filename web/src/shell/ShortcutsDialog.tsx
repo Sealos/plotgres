@@ -1,10 +1,11 @@
-import { Dialog, nameKeys } from "../ui";
+import { Checkbox, Dialog, nameKeys } from "../ui";
 import kbd from "../ui/Kbd.module.css";
 import styles from "./ShortcutsDialog.module.css";
-import { shortcuts } from "./shortcuts";
+import { setSingleKeys, shortcuts, useSingleKeys } from "./shortcuts";
 
 /** Everything that the keyboard can do. */
 export function ShortcutsDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const isOn = useSingleKeys();
   return (
     <Dialog open={open} wide title="Keyboard" onClose={onClose}>
       <div className={styles.groups}>
@@ -22,6 +23,13 @@ export function ShortcutsDialog({ open, onClose }: { open: boolean; onClose: () 
           </section>
         ))}
       </div>
+      <Checkbox
+        name="single-keys"
+        label="Keys that work alone"
+        hint="Such as C or W, without another key. Turn them off if you speak to your computer. This browser remembers it."
+        checked={isOn}
+        onChange={(event) => { setSingleKeys(event.target.checked); }}
+      />
     </Dialog>
   );
 }

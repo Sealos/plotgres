@@ -5,7 +5,7 @@ export { cx } from "./cx";
 export { Checkbox, PasswordField, Select, type SelectOption, TextArea, TextField } from "./fields";
 export { Form, type FormErrors, FormFields, requireFields, textOf } from "./Form";
 export { Icon, type IconName } from "./Icon";
-export { Hint, Kbd, nameKeys } from "./Kbd";
+export { Hint, Kbd, isMac, nameKeys } from "./Kbd";
 export { type ListColumn, ListTable } from "./ListTable";
 export { Menu, MenuChoice, MenuGroup, MenuItem } from "./Menu";
 export { Badge, EmptyState, ErrorState, LoadingState, Skeleton } from "./states";

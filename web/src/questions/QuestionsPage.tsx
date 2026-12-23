@@ -4,7 +4,7 @@ import { Link, useSearchParams } from "react-router";
 import type { QuestionKind, QuestionSummary } from "../api/types";
 import { useConnections } from "../app/connections";
 import { DeleteDialog } from "../app/DeleteDialog";
-import { fits, readFacets, useQuestions, visualizationIcons } from "../app/library";
+import { fits, readFacets, useQuestions, visualizationIcons, visualizationNames } from "../app/library";
 import { LinkButton } from "../app/LinkButton";
 import { groupByRecent, readRecent } from "../app/recent";
 import { ResourceView } from "../app/ResourceView";
@@ -13,15 +13,15 @@ import { SearchField } from "../app/SearchField";
 import { matches } from "../app/search";
 import { TimeAgo } from "../app/TimeAgo";
 import { canEdit, newQuestionPath } from "../connections/access";
-import { writeDraft } from "../session/drafts";
+import { hasDrafts, writeDraft } from "../session/drafts";
 import { useSession } from "../session/session";
 import { PageHeader } from "../shell/AppShell";
 import { EmptyState, IconButton, type ListColumn, ListTable, LoadingState, Menu, MenuItem, useVeryWide, useWide } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 import styles from "./QuestionsPage.module.css";
-import { UnlistedQuestions } from "./UnsavedQuestion";
-import { visualizationNames } from "./visualization";
 
+// Few people have some, and it needs all that a question can be.
+const UnlistedQuestions = lazy(async () => ({ default: (await import("./UnsavedQuestion")).UnlistedQuestions }));
 const QuestionPreview = lazy(async () => ({ default: (await import("./QuestionPreview")).QuestionPreview }));
 
 export function QuestionsPage() {
@@ -94,7 +94,7 @@ export function QuestionsPage() {
           <SearchField label="Search questions" value={search} onChange={setSearch} />
         )}
       </PageHeader>
-      {questions.data !== undefined && <UnlistedQuestions listed={questions.data.questions} />}
+      {questions.data !== undefined && hasDrafts() && <Suspense><UnlistedQuestions listed={questions.data.questions} /></Suspense>}
       <ResourceView resource={questions} loading="Loading the questions" failed="The questions could not be loaded">
         {({ questions: items }) => {
           if (items.length === 0) {

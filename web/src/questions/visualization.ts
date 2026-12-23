@@ -1,4 +1,4 @@
-import type { Visualization, VisualizationType } from "../api/types";
+import type { Visualization } from "../api/types";
 import { type Column, columnNames, newPlaces } from "../builder/definition";
 import { type ColorSlot, colorSlots } from "../charts/colors";
 import { combineOf, defaultCombine } from "../charts/decimal";
@@ -13,17 +13,6 @@ export interface NamedChartSpec extends ChartSpec {
   compare?: string;
   series: readonly { column: string; label?: string; color?: ColorSlot }[];
 }
-
-export const visualizationNames: Record<VisualizationType, string> = {
-  table: "Table",
-  line: "Line chart",
-  area: "Area chart",
-  bar: "Bar chart",
-  pie: "Pie chart",
-  scatter: "Scatter chart",
-  kpi: "KPI card",
-  pivot: "Pivot table",
-};
 
 export const tableVisualization: Visualization = {
   type: "table",

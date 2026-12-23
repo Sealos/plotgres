@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 
 import type { DashboardSummary } from "../api/types";
@@ -12,14 +12,16 @@ import { matches } from "../app/search";
 import { RowName } from "../app/RowName";
 import { SearchField } from "../app/SearchField";
 import { TimeAgo } from "../app/TimeAgo";
-import { writeDraft } from "../session/drafts";
+import { hasDrafts, writeDraft } from "../session/drafts";
 import { useSession } from "../session/session";
 import { PageHeader } from "../shell/AppShell";
 import { Button, EmptyState, IconButton, type ListColumn, ListTable, Menu, MenuItem, useWide } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 import { DashboardDialog } from "./DashboardDialog";
 import { dashboardDraftName } from "./draft";
-import { UnlistedDashboards } from "./UnsavedDashboard";
+
+// Few people have some, and it needs all that a dashboard can be.
+const UnlistedDashboards = lazy(async () => ({ default: (await import("./UnsavedDashboard")).UnlistedDashboards }));
 
 export function DashboardsPage() {
   usePageTitle("Dashboards");
@@ -75,7 +77,7 @@ export function DashboardsPage() {
           <SearchField label="Search dashboards" value={search} onChange={setSearch} />
         )}
       </PageHeader>
-      {dashboards.data !== undefined && <UnlistedDashboards listed={dashboards.data.dashboards} />}
+      {dashboards.data !== undefined && hasDrafts() && <Suspense><UnlistedDashboards listed={dashboards.data.dashboards} /></Suspense>}
       <ResourceView resource={dashboards} loading="Loading the dashboards" failed="The dashboards could not be loaded">
         {({ dashboards: items }) => {
           if (items.length === 0) {

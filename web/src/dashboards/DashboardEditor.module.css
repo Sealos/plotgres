@@ -14,7 +14,6 @@ p + .tools {
 .help {
   flex: 1 1 20rem;
   max-width: none;
-  margin-left: var(--space-2);
   color: var(--color-text-muted);
   font-size: var(--text-label);
 }
@@ -31,7 +30,7 @@ p + .tools {
 }
 
 .canvas {
-  min-width: 44rem;
+  min-width: 42rem;
 }
 
 .grid {

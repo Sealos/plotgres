@@ -1,13 +1,46 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
+
+import { isMac } from "../ui";
 
 const fields = 'input, textarea, select, [contenteditable="true"], [role="tree"], [role="menu"], [role="listbox"]';
+
+export const isTyping = ({ target }: Event) => target instanceof Element && target.closest(fields) !== null;
+
+const singleKeysName = "plotgres.single-keys";
+const listeners = new Set<() => void>();
+let singleKeys = true;
+try {
+  singleKeys = localStorage.getItem(singleKeysName) !== "off";
+} catch {
+  // Storage is blocked: they are on.
+}
+
+/** Keys that work alone get in the way of people who speak to their computer, so they can be turned off. */
+export function setSingleKeys(on: boolean) {
+  singleKeys = on;
+  try {
+    localStorage.setItem(singleKeysName, on ? "on" : "off");
+  } catch {
+    // It lasts until the page is closed.
+  }
+  listeners.forEach((listener) => { listener(); });
+}
+
+export const useSingleKeys = () =>
+  useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    () => singleKeys,
+  );
 
 /** Whether a key belongs to where the focus is, or to what covers the page. */
 function isTaken(event: KeyboardEvent): boolean {
   return (
-    event.defaultPrevented ||
+    !singleKeys ||
     event.repeat ||
-    (event.target instanceof Element && event.target.closest(fields) !== null) ||
+    isTyping(event) ||
     document.querySelector("dialog[open]") !== null
   );
 }
@@ -21,8 +54,11 @@ export function useShortcuts(actions: Readonly<Record<string, (() => void) | und
   useEffect(() => { latest.current = actions; });
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      const mod = event.metaKey || event.ctrlKey;
-      if (event.altKey || (mod ? document.querySelector("dialog[open]") !== null : isTaken(event))) {
+      const mod = isMac ? event.metaKey : event.ctrlKey;
+      const other = isMac ? event.ctrlKey : event.metaKey;
+      // Many keyboards have the brackets behind Alt.
+      const isPlain = !other && (!event.altKey || event.key === "[" || event.key === "]") && !(mod && event.shiftKey);
+      if (event.defaultPrevented || !isPlain || (mod ? document.querySelector("dialog[open]") !== null : isTaken(event))) {
         return;
       }
       const action = latest.current[`${mod ? "mod+" : ""}${event.key.toLowerCase()}`];
@@ -53,7 +89,7 @@ export function useHints() {
         return;
       }
       hide();
-      if (event.key === "Meta" || event.key === "Control") {
+      if (event.key === (isMac ? "Meta" : "Control")) {
         timer = window.setTimeout(() => { root.dataset.hints = ""; }, holding);
       }
     };

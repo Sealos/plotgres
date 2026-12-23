@@ -107,7 +107,7 @@ test.describe("as an editor", () => {
     });
     await page.goto(`/dashboards/${dashboard.id}?country=IT`);
     await expect(card(page, countries.name)).toContainText("The filter Country does not fit this card any more");
-    await expect(card(page, products.name).getByRole("gridcell").first()).toBeVisible();
+    await expect(card(page, products.name).getByRole("definition")).toBeVisible();
     await screenshot(page, "dashboard-filter-outdated");
 
     await page.getByRole("link", { name: "Edit" }).click();
@@ -171,7 +171,7 @@ test.describe("as a viewer", () => {
     );
     await page.goto(`/dashboards/${dashboard.id}`);
     await expect(card(page, needs.name)).toContainText("Enter a value for the filter Day.");
-    await expect(card(page, products.name).getByRole("gridcell").first()).toBeVisible();
+    await expect(card(page, products.name).getByRole("definition")).toBeVisible();
     await screenshot(page, "dashboard-filter-required");
     await page.goto(`/dashboards/${dashboard.id}?day=soon`);
     await expect(card(page, needs.name)).toContainText("The value of Day must be a date");
