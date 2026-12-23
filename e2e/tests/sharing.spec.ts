@@ -181,6 +181,109 @@ test.describe("as an editor", () => {
   });
 });
 
+/** A dashboard whose questions join tables and read a view, on a connection that editors can explore. */
+async function joined(library: Library, more: readonly string[] = []) {
+  await library.send("PUT", "/api/sharing", { enabled: true });
+  const connection = await library.connection({ default_access: "sql" });
+  const orders = await library.question(connection, "select o.id, c.name from orders o left join customers c on c.id = o.customer_id order by o.id limit 5", { name: "Newest orders" });
+  const months = await library.question(connection, "select month, sum(revenue) as revenue from monthly_sales group by month order by month limit 12", { name: "Revenue by month", ...chart("line", "month", "revenue") });
+  const others = await Promise.all(more.map((sql) => library.question(connection, sql, { name: "Something else" })));
+  const dashboard = await library.dashboard([
+    { question: orders, width: 6, height: 5 },
+    { question: months, x: 6, width: 6, height: 5 },
+    ...others.map((question, index) => ({ question, y: 5 + index * 4 })),
+  ], { name: unique("Partners") });
+  return { connection, dashboard };
+}
+
+test.describe("with an editor who explores the database", () => {
+  test.use({ role: "editor" });
+
+  test("the tables of a public link are listed before it is made, and marked until it ends", async ({ page, library }) => {
+    const { connection, dashboard } = await joined(library);
+    const marked = (name: string) => page.getByRole("treeitem", { name: new RegExp(`^${name}\\b.*, used by a public link`) });
+    await page.goto(`/dashboards/${dashboard.id}`);
+    await page.getByRole("button", { name: "Share" }).click();
+    const dialog = page.getByRole("dialog");
+    const tables = dialog.getByRole("list", { name: `Tables of ${connection.name}` });
+    await expect(tables.getByText("customers", { exact: true })).toBeVisible();
+    // What the materialized view was made of.
+    await expect(tables.getByText("order_lines", { exact: true })).toBeVisible();
+    await tables.scrollIntoViewIfNeeded();
+    await screenshot(page, "public-tables-dialog");
+    await dialog.getByLabel("Show", { exact: true }).selectOption({ label: "Only Newest orders" });
+    await expect(tables.getByRole("listitem")).toHaveText(["customers", "orders"]);
+    await dialog.getByRole("button", { name: "Make public link" }).click();
+    await expect(dialog.getByLabel("Public link", { exact: true })).toBeVisible();
+
+    await page.goto(`/questions/new?connection=${connection.id}`);
+    await expect(marked("orders")).toBeVisible();
+    await expect(marked("customers")).toBeVisible();
+    await expect(page.getByRole("treeitem", { name: /^products/ })).not.toContainText("public link");
+    await marked("orders").click();
+    const places = page.getByRole("list", { name: "Public links that use this table" });
+    await expect(places).toContainText(`Newest orders on ${dashboard.name}`);
+    await screenshot(page, "public-tables-tree");
+    await page.getByRole("button", { name: /^2 tables used by public links/ }).click();
+    await expect(page.getByRole("treeitem", { name: /^products/ })).toHaveCount(0);
+    await screenshot(page, "public-tables-filter");
+    await page.getByRole("button", { name: /^2 tables used by public links/ }).click();
+    // A schema that is closed keeps it, also with the keyboard.
+    await page.getByRole("tree", { name: "Tables and columns" }).focus();
+    await page.keyboard.press("Home");
+    await page.keyboard.press("ArrowLeft");
+    await expect(page.getByRole("treeitem", { name: /^public/ })).toContainText("has tables used by public links");
+    await page.keyboard.press("ArrowRight");
+    await marked("orders").click();
+    await places.getByRole("link", { name: dashboard.name }).click();
+    await expect(page).toHaveURL(new RegExp(`/dashboards/${dashboard.id}`));
+
+    await page.goto(`/questions/build?connection=${connection.id}`);
+    await expect(page.getByRole("option", { name: /^customers.*, used by a public link/ })).toBeVisible();
+    await screenshot(page, "public-tables-builder");
+    await page.getByRole("option", { name: /^customers/ }).click();
+    await expect(page.getByRole("region", { name: "Question" }).getByText(", used by a public link").first()).toBeAttached();
+
+    const { links } = await library.send<{ links: { id: string }[] }>("GET", `/api/dashboards/${dashboard.id}/share-links`);
+    await library.send("DELETE", `/api/share-links/${links[0]?.id ?? ""}`);
+    await page.goto(`/connections/${connection.id}`);
+    await expect(page.getByRole("treeitem", { name: /^orders/ })).toBeVisible();
+    await expect(page.getByRole("tree")).not.toContainText("public link");
+  });
+
+  test("tables have a question mark if Plotgres cannot tell, and the screen can be used by everyone", async ({ page, library }) => {
+    const { connection, dashboard } = await joined(library, ["select count(*) from pg_stats"]);
+    await library.send("POST", `/api/dashboards/${dashboard.id}/share-links`, {});
+    await page.goto(`/connections/${connection.id}`);
+    const products = page.getByRole("treeitem", { name: /^events/ });
+    await expect(products).toContainText("may be used by a public link");
+    await page.getByText("Public links may use other tables too").click();
+    await expect(page.getByRole("list", { name: "What Plotgres cannot tell" })).toContainText(`Something else on ${dashboard.name} reads the statistics of PostgreSQL`);
+    await screenshot(page, "public-tables-unknown");
+    await page.getByRole("treeitem", { name: /^orders/ }).click();
+    await expectAccessible(page, async () => { await expect(page.getByRole("list", { name: "Public links that use this table" })).toBeVisible(); });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await screenshot(page, "public-tables-phone");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  });
+});
+
+test.describe("with the settings", () => {
+  test.use({ role: "administrator" });
+
+  test("an administrator sees the tables of each link", async ({ page, library }) => {
+    const { connection, dashboard } = await joined(library);
+    await library.send("POST", `/api/dashboards/${dashboard.id}/share-links`, {});
+    await page.goto("/settings");
+    const link = page.getByRole("region", { name: "Public links" }).getByRole("row").filter({ hasText: dashboard.name });
+    await link.getByText(/^Tables/).click();
+    await expect(link.getByRole("list", { name: `Tables of ${connection.name}` })).toContainText("customers");
+    await link.scrollIntoViewIfNeeded();
+    await screenshot(page, "public-tables-settings");
+    await expectAccessible(page, async () => { await expect(link.getByRole("list", { name: `Tables of ${connection.name}` })).toBeVisible(); });
+  });
+});
+
 test("another site shows a dashboard only if it is listed", async ({ page, library, browserErrors }) => {
   browserErrors.expect(/frame-ancestors/);
   browserErrors.expect(/Content security policy: frame-ancestors/);
