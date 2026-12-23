@@ -24,6 +24,19 @@ it("asks once for each column, until the schema is read again", async () => {
   expect(request).toHaveBeenCalledTimes(3);
 });
 
+it("asks again after a while, and soon if there was nothing", async () => {
+  request.mockReset().mockRejectedValueOnce(new Error("no")).mockResolvedValue({ values: ["ch"] });
+  const catalog: Catalog = { loaded_at: "", schemas: [] };
+  const { result } = renderHook(() => useColumnValues("c1", catalog));
+  const start = Date.now();
+  const at = async (seconds: number) => {
+    vi.spyOn(Date, "now").mockReturnValue(start + seconds * 1000);
+    return result.current?.(country);
+  };
+  expect([await at(0), await at(20), await at(40), await at(300), await at(400)]).toEqual([[], [], ["ch"], ["ch"], ["ch"]]);
+  expect(request).toHaveBeenCalledTimes(3);
+});
+
 it("has no values if the request fails, and asks nothing without a schema", async () => {
   request.mockRejectedValue(new Error("no"));
   const { result } = renderHook(() => useColumnValues("c1", { loaded_at: "", schemas: [] }));

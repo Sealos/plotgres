@@ -132,9 +132,7 @@ function valuesInString(sql: string, at: number, tokens: readonly Token[], strin
   if (!isPlainString(string) || (string.to === at && !isOpen(string))) {
     return undefined;
   }
-  const last = tokens.at(-1);
-  // While a quote is open, the next one seems to close it, and strings after it seem to be between strings.
-  const ends = !(last !== undefined && isOpen(last)) || /^[^'\s]*'/.test(sql.slice(at, string.to));
+  const ends = isClosed(sql, at, tokens, string);
   const others = ends
     ? tokens.filter((token) => token !== string)
     : [
@@ -147,6 +145,19 @@ function valuesInString(sql: string, at: number, tokens: readonly Token[], strin
   return items.length === 0 && unknown === undefined
     ? undefined
     : { from: string.from + 1, to: ends ? string.to : at, items, inString: true, ...(unknown !== undefined && { unknown }) };
+}
+
+/** While a quote is open, the next one seems to close it, and strings after it seem to be between strings. */
+function isClosed(sql: string, at: number, tokens: readonly Token[], string: Token): boolean {
+  const last = tokens.at(-1);
+  return !(last !== undefined && isOpen(last)) || /^[^'\s]*'/.test(sql.slice(at, string.to));
+}
+
+/** Behind the string around an offset, or the offset itself if nothing closes the string. */
+export function endOfStringAt(sql: string, at: number): number {
+  const tokens = tokenize(sql);
+  const string = tokens.find(({ kind, from, to }) => kind === "string" && from < at && at <= to);
+  return string !== undefined && isClosed(sql, at, tokens, string) ? string.to : at;
 }
 
 interface ValueStyle {

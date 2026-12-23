@@ -45,6 +45,8 @@ type ColumnValues struct {
 	Values []string `json:"values"`
 	// Source is FromStatistics or FromRows, and empty without values.
 	Source string `json:"source,omitempty"`
+	// failed is whether there are none because it did not work, which can be different soon.
+	failed bool
 }
 
 // columnStatisticsSQL reads what PostgreSQL knows of a column already. The view pg_stats has nothing about
@@ -137,13 +139,18 @@ func LoadColumnValues(ctx context.Context, conn *pgconn.PgConn, prepare func(con
 	limited, cancel := context.WithDeadline(ctx, deadline.Add(2*time.Second))
 	defer cancel()
 	found, err := loadColumnValues(limited, conn, prepare, deadline, schema, table, column)
-	if ctx.Err() == nil && (errors.Is(err, ErrNotFound) || errors.Is(err, context.DeadlineExceeded) || sqlState(err) != "") {
-		return &ColumnValues{Values: []string{}}, nil
+	if ctx.Err() == nil && (errors.Is(err, ErrNotFound) || errors.Is(err, context.DeadlineExceeded) || isAnswer(sqlState(err))) {
+		return &ColumnValues{Values: []string{}, failed: !errors.Is(err, ErrNotFound)}, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("read the values of a column: %w", err)
 	}
 	return found, nil
+}
+
+// isAnswer is whether a statement failed, and not the session or the server.
+func isAnswer(state string) bool {
+	return state != "" && !strings.HasPrefix(state, "08") && (!strings.HasPrefix(state, "57") || state == queryCanceled)
 }
 
 func loadColumnValues(ctx context.Context, conn *pgconn.PgConn, prepare func(context.Context, *pgconn.PgConn) error, deadline time.Time, schema, table, column string) (*ColumnValues, error) {
@@ -292,5 +299,5 @@ func commonValues(values []string, numeric bool, source string) *ColumnValues {
 	if len(short) == 0 {
 		source = ""
 	}
-	return &ColumnValues{short, source}
+	return &ColumnValues{Values: short, Source: source}
 }

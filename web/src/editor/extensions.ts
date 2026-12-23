@@ -11,7 +11,7 @@ import { type EditorState, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, type KeyBinding, WidgetType } from "@codemirror/view";
 
 import type { Catalog } from "../sql/catalog";
-import { suggest, suggestCommon, type Suggestion, type Suggestions } from "../sql/completion";
+import { endOfStringAt, suggest, suggestCommon, type Suggestion, type Suggestions } from "../sql/completion";
 import { findParameters, malformedParameterMessage } from "../sql/parameters";
 import type { LoadValues, SqlProblem } from "./SqlEditor";
 
@@ -130,8 +130,10 @@ function apply(suggestion: Suggestion) {
     const parentheses = call !== undefined && view.state.sliceDoc(to, to + 1) !== "(" ? "()" : "";
     // A line break in a name can have another length in the text.
     const cursor = from + view.state.toText(text).length + (parentheses === "" ? 0 : call === "arguments" ? 1 : 2);
+    // The list compares its labels with the text up to the cursor. What follows in the string goes too.
+    const end = suffix === "" ? to : endOfStringAt(view.state.doc.toString(), to);
     view.dispatch({
-      changes: { from, to, insert: text + parentheses },
+      changes: { from, to: end, insert: text + parentheses },
       selection: { anchor: cursor },
       userEvent: "input.complete",
       annotations: pickedCompletion.of(completion),
@@ -209,9 +211,9 @@ export function completionSources(current: () => CompletionInput) {
 function resultOf({ from, to, items, inString = false }: Suggestions, typed: string): CompletionResult {
   return {
     from,
-    to,
     options: items.map(asCompletion),
-    ...(inString && { validFor: /^[^']*$/ }),
+    // The label is compared with all of the text up to `to`, and has no quote at its end. See `apply`.
+    ...(inString ? { validFor: /^[^']*$/ } : { to }),
     // Quotes and one-letter aliases change what fits.
     ...(!inString && typed.length > 1 && !typed.startsWith('"') && { validFor: /^[\p{L}\p{N}_$]*$/u }),
   };

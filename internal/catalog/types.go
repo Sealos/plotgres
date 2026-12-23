@@ -95,10 +95,11 @@ WITH RECURSIVE used(oid) AS (
 SELECT t.oid, format_type(t.oid, NULL), t.typtype::text, t.typcategory::text, t.typbasetype,
 	CASE WHEN t.typbasetype <> 0 THEN format_type(t.typbasetype, t.typtypmod) ELSE '' END,
 	coalesce(CASE WHEN t.typcategory = 'A' THEN t.typelem ELSE r.rngsubtype END, 0),
-	` + domainChecksSQL + `, e.enumlabel::text
+	` + domainChecksSQL + `, coalesce(NOT co.collisdeterministic, false), e.enumlabel::text
 FROM used
 JOIN pg_type t ON t.oid = used.oid
 LEFT JOIN pg_range r ON t.oid IN (r.rngtypid, r.rngmultitypid)
+LEFT JOIN pg_collation co ON co.oid = t.typcollation
 LEFT JOIN pg_enum e ON e.enumtypid = t.oid
 ORDER BY t.oid, e.enumsortorder`
 
@@ -113,6 +114,8 @@ type rawType struct {
 	element  uint32
 	labels   []string
 	checks   []string
+	// nondeterministic is whether different texts can be equal, also to those in a check.
+	nondeterministic bool
 	// checked is what the checks say.
 	checked check
 }
@@ -131,12 +134,15 @@ func loadTypes(ctx context.Context, conn *pgconn.PgConn, oids []uint32, maxLabel
 	var label *string
 	var enumBytes int
 	err := readCatalog(ctx, conn, typesSQL,
-		[]any{&row.oid, &row.name, &row.kind, &row.category, &row.base, &row.baseName, &row.element, &row.checks, &label},
+		[]any{&row.oid, &row.name, &row.kind, &row.category, &row.base, &row.baseName, &row.element, &row.checks, &row.nondeterministic, &label},
 		func() error {
 			t, known := set.types[row.oid]
 			if !known {
 				t, enumBytes = row, 0
 				t.checks = nil
+				if row.nondeterministic {
+					row.checks = nil
+				}
 				for _, text := range row.checks {
 					found := readCheck(text, domainValue)
 					if set.labelBytes+found.size() > maxLabelBytes {
@@ -176,7 +182,9 @@ func (s *typeSet) resolve(oid uint32) Type {
 	case t.base != 0:
 		resolved := s.resolve(t.base)
 		resolved.Base, resolved.Innermost = t.baseName, s.innermost(oid)
-		resolved.Allowed = s.checksOf(oid).allowed(resolved, resolved.Innermost)
+		if resolved.Category != CategoryArray { // Those of an array are about its elements.
+			resolved.Allowed = s.checksOf(oid).allowed(resolved, resolved.Innermost)
+		}
 		return resolved
 	case t.kind == "e":
 		return Type{Category: CategoryEnum, Values: t.labels}

@@ -228,12 +228,15 @@ describe("SqlEditor", () => {
     ["ends the string", "select * from customers where country = 'd", "select * from customers where country = 'de'"],
     ["ends the string, also if the value is already written", "select * from customers where country = 'de", "select * from customers where country = 'de'"],
     ["adds both quotes", "select * from customers where country = it", "select * from customers where country = 'it''s'"],
-  ])("with Enter on a value %s", async (_, sql, result) => {
+    ["uses the quote that is there", "select * from customers where country = '|'", "select * from customers where country = 'ch'"],
+    ["replaces the rest of the string", "select * from customers where country = 'd|ex' and id = 1", "select * from customers where country = 'de' and id = 1"],
+  ])("with Enter on a value %s", async (_, text, result) => {
     const onChange = vi.fn();
-    const { content, editor } = await open({ catalog: shopWithValues, onChange });
+    const [sql = "", rest = ""] = text.split("|");
+    const { content, editor } = await open({ catalog: shopWithValues, onChange, value: rest });
     act(() => { editor.insert(sql); });
     press(content, " ", 32, { ctrlKey: true });
-    const option = await screen.findByRole("option", { name: /de|it''s/, selected: true });
+    const option = await screen.findByRole("option", { name: /ch|de|it''s/, selected: true });
     expect(content.getAttribute("aria-activedescendant")).toBe(option.id);
     expect(await screen.findByText("Allowed by a check of the table customers")).toBeDefined();
     vi.spyOn(Date, "now").mockReturnValue(Date.now() + 100);

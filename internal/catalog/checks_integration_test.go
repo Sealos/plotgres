@@ -51,6 +51,7 @@ func TestValuesOfChecks(t *testing.T) {
 		{"varchar(10)", "x = 'a' OR x = 'b'", ab},
 		{"varchar(10)", "x::text = ANY (ARRAY['a'::varchar::text, 'b'::varchar::text])", ab},
 		{"char(3)", "x IN ('a', 'b')", ab},
+		{"text", "x = 'a  '::bpchar::text OR x = 'b '::text", []string{"a", "b "}},
 		{"text COLLATE \"C\"", "x IN ('a', 'b')", ab},
 		{"citext", "x::text IN ('a', 'b')", ab},
 		// Characters that mean something in SQL.
@@ -165,14 +166,17 @@ func TestValuesOfDomains(t *testing.T) {
 		CREATE DOMAIN free AS text CHECK (length(VALUE) < 5);
 		CREATE DOMAIN later AS text;
 		ALTER DOMAIN later ADD CHECK (VALUE IN ('a')) NOT VALID;
+		CREATE COLLATION ignores_case (provider = icu, locale = 'und-u-ks-level2', deterministic = false);
+		CREATE DOMAIN loose AS text COLLATE ignores_case CHECK (VALUE IN ('a'));
+		CREATE DOMAIN several AS country[] CHECK (cardinality(VALUE) > 1);
 		CREATE DOMAIN lists AS text[] CHECK (VALUE = ARRAY['a']);
 		CREATE TABLE t (country country, near near, nearer nearer, nearest nearest, grade grade, good good, code code, free free, later later,
-			countries country[], lists lists, moods mood[], plain text);
+			countries country[], loose loose, looses loose[], several several, lists lists, moods mood[], plain text);
 		CREATE VIEW v AS SELECT * FROM t;`)
 	c := mustLoad(t, conn)
 	want := map[string][]string{
 		"country": {"ch", "de", "it"}, "near": {"ch", "de"}, "nearer": {"ch", "de"}, "nearest": {"ch"}, "grade": {"1", "2"},
-		"good": {"ok", "happy"}, "code": {"a", "b"}, "countries": {"ch", "de", "it"},
+		"good": {"ok", "happy"}, "code": {"a", "b"}, "countries": {"ch", "de", "it"}, "several": {"ch", "de", "it"},
 	}
 	for _, table := range []string{"t", "v"} {
 		for _, column := range find(t, c, "public", table).Columns {
@@ -199,6 +203,11 @@ func TestWhereChecksHold(t *testing.T) {
 		CREATE FOREIGN DATA WRAPPER nothing;
 		CREATE SERVER nowhere FOREIGN DATA WRAPPER nothing;
 		CREATE FOREIGN TABLE elsewhere (x text CHECK (x IN ('a', 'b'))) SERVER nowhere;
+		CREATE TABLE with_foreign (x text CHECK (x IN ('a', 'b'))) PARTITION BY LIST (x);
+		CREATE TABLE middle PARTITION OF with_foreign DEFAULT PARTITION BY LIST (x);
+		CREATE FOREIGN TABLE foreign_part PARTITION OF middle DEFAULT SERVER nowhere;
+		CREATE TABLE with_foreign_child (x text CHECK (x IN ('a', 'b')));
+		CREATE FOREIGN TABLE foreign_child () INHERITS (with_foreign_child) SERVER nowhere;
 		CREATE TABLE secret (x text CHECK (x IN ('a', 'b')), hidden text CHECK (hidden IN ('very', 'secret')),
 			CHECK (x = 'a' OR hidden = 'secret'));
 		CREATE TABLE secret2 (x text CHECK (x IN ('c')));`)
@@ -211,7 +220,7 @@ func TestWhereChecksHold(t *testing.T) {
 	c := mustLoad(t, connect(t, databaseURL, "role", name))
 	for _, table := range c.Schemas[slices.IndexFunc(c.Schemas, func(s Schema) bool { return s.Name == "public" })].Tables {
 		want := []string{"a", "b"}
-		if slices.Contains([]string{"later", "only_parent", "child_of_it", "view", "elsewhere", "not_enforced"}, table.Name) {
+		if slices.Contains([]string{"later", "only_parent", "child_of_it", "view", "elsewhere", "not_enforced", "with_foreign", "with_foreign_child", "foreign_child"}, table.Name) {
 			want = nil
 		}
 		equal(t, table.Name, len(table.Columns), 1)
@@ -240,7 +249,10 @@ func TestChecksOfWideTables(t *testing.T) {
 	for i := range columns {
 		columns[i] = fmt.Sprintf(`c%d varchar CHECK (c%[1]d IN ('a', 'b'))`, i+1)
 	}
-	conn, _ := database(t, "CREATE TABLE t ("+strings.Join(columns, ", ")+")")
+	admin, databaseURL := database(t, "CREATE TABLE t ("+strings.Join(columns, ", ")+"); REVOKE USAGE ON SCHEMA information_schema FROM PUBLIC")
+	name := role(t, admin)
+	exec(t, admin, "GRANT SELECT ON t TO "+name)
+	conn := connect(t, databaseURL, "role", name)
 	for i, column := range find(t, mustLoad(t, conn), "public", "t").Columns {
 		want := []string{"a", "b"}
 		if i >= 80 {

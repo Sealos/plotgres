@@ -13,10 +13,11 @@ const types = {
   "5": { category: "number" },
   "6": { category: "array", element: "enum", values: ["sad", "it's ok", "happy"] },
   "7": { category: "enum", values: ["a\nb"] },
+  "8": { category: "array", element: "text", allowed: ["ch", "de"] },
 } satisfies Record<string, CatalogType>;
 
 const names: Record<keyof typeof types, string> = {
-  "1": "mood", "2": "boolean", "3": "country", "4": "text", "5": "integer", "6": "mood[]", "7": "lines",
+  "1": "mood", "2": "boolean", "3": "country", "4": "text", "5": "integer", "6": "mood[]", "7": "lines", "8": "country[]",
 };
 const table = (name: string, columns: Record<string, keyof typeof types | [keyof typeof types, string[]]>) => ({
   name,
@@ -35,7 +36,7 @@ const catalog: Catalog = {
       name: "public",
       tables: [
         table("orders", {
-          status: ["4", ["new", "paid", "sent"]], mood: "1", active: "2", country: "3", note: "4", priority: ["5", ["1", "2", "-3"]], moods: "6", lines: "7", "Ship to": "3",
+          status: ["4", ["new", "paid", "sent"]], mood: "1", active: "2", country: "3", note: "4", priority: ["5", ["1", "2", "-3"]], moods: "6", lines: "7", countries: "8", "Ship to": "3",
         }),
         table("people", { id: "5", country: "3", mood: "1", name: "4" }),
       ],
@@ -182,6 +183,9 @@ describe("inside of quotes", () => {
     expect(at("select * from orders where moods @> array['|']::mood[]")).toEqual(moods);
     expect(at("select * from orders where moods && array['sad', '|']::mood[]")).toEqual(["it''s ok", "happy", "sad"]);
     expect(at("select * from orders where moods = '|'")).toBeUndefined();
+    expect(at("select * from orders where '|' = any (countries)")).toEqual(["ch", "de"]);
+    expect(at("select * from orders where countries = '|'")).toBeUndefined();
+    expect(at("select * from orders where countries = |")).toEqual([]);
     expect(at("select * from orders where '|' = any (status)")).toBeUndefined();
   });
 

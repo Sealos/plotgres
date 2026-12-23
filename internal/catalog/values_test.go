@@ -32,9 +32,16 @@ func TestValuesCache(t *testing.T) {
 		t.Error("no error")
 	}
 	get("ann", "failed", 4) // An error is not kept.
+	slow := func() (*ColumnValues, error) { return &ColumnValues{failed: true}, nil }
+	if _, err := c.get(t.Context(), "ann", "slow", slow); err != nil {
+		t.Error(err)
+	}
+	get("ann", "slow", 4)
+	now = now.Add(keptFailureTime)
+	get("ann", "slow", 5)
 	for i := range 2 * maxKeptValues {
 		now = now.Add(time.Millisecond)
-		get("ann", fmt.Sprint(i), 5+i)
+		get("ann", fmt.Sprint(i), 6+i)
 	}
 	if len(c.kept) > maxKeptValues || len(c.reading) > 0 {
 		t.Errorf("%d kept, %d reading", len(c.kept), len(c.reading))

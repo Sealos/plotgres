@@ -194,7 +194,9 @@ export function fixedValues({ origin: { relation, column }, isElement }: ValuePl
     return { values: trueAndFalse, isText: false, info: `Allowed by the type ${column.type}` };
   }
   const ofColumn = isElement ? undefined : column.allowed;
-  const values = (ofColumn ?? type.allowed ?? (category === "enum" ? type.values : undefined))?.filter(isPlain) ?? [];
+  // Those of an array are about its elements.
+  const ofType = category === "array" ? undefined : (type.allowed ?? (category === "enum" ? type.values : undefined));
+  const values = (ofColumn ?? ofType)?.filter(isPlain) ?? [];
   return values.length === 0
     ? undefined
     : {

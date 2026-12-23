@@ -35,19 +35,32 @@ const plainText = "; SET LOCAL standard_conforming_strings = on; SET LOCAL quote
 // there because pg_class has few columns. Columns further behind have no list.
 //
 // A condition that is NOT VALID or NOT ENFORCED does not hold for every row, and neither does one with
-// NO INHERIT for the rows of child tables. PostgreSQL enforces none on foreign tables.
+// NO INHERIT for the rows of child tables. PostgreSQL enforces none on foreign tables,
+// also if they are partitions or children of the table.
 var tableChecksSQL = `
 	SELECT con.conrelid, 'c', ` + lentName + `, con.conkey, 0, NULL, ` + startOfCheck("lent.relation") + `
 	FROM pg_constraint con
 	JOIN pg_class c ON c.oid = con.conrelid AND c.relkind IN ('r', 'p')
 	CROSS JOIN LATERAL (SELECT CASE
 		WHEN con.conkey[1] BETWEEN 1 AND 30 THEN 'pg_class'::regclass::oid
-		WHEN con.conkey[1] BETWEEN 31 AND 80 THEN to_regclass('information_schema.routines')::oid
+		WHEN con.conkey[1] BETWEEN 31 AND 80 THEN (` + manyColumns + `)
 	END) lent(relation)
 	WHERE con.conrelid = ANY ($1::oid[]) AND con.contype = 'c' AND con.convalidated
 		AND cardinality(con.conkey) = 1 AND lent.relation IS NOT NULL
 		AND ` + isShortCheck + `
-		AND NOT (con.connoinherit AND EXISTS (SELECT FROM pg_inherits i WHERE i.inhparent = con.conrelid))`
+		AND NOT (con.connoinherit AND EXISTS (SELECT FROM pg_inherits i WHERE i.inhparent = con.conrelid))
+		AND con.conrelid NOT IN (
+			WITH RECURSIVE above(oid) AS (
+				SELECT i.inhparent FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid AND c.relkind = 'f'
+				UNION
+				SELECT i.inhparent FROM pg_inherits i JOIN above ON above.oid = i.inhrelid
+			)
+			SELECT oid FROM above
+		)`
+
+// manyColumns finds the view without its name in SQL, which would be an error for a role that may not use its schema.
+const manyColumns = `SELECT v.oid FROM pg_class v JOIN pg_namespace n ON n.oid = v.relnamespace
+			WHERE n.nspname = 'information_schema' AND v.relname = 'routines'`
 
 const lentName = `(SELECT quote_ident(a.attname) FROM pg_attribute a WHERE a.attrelid = lent.relation AND a.attnum = con.conkey[1])`
 
@@ -450,8 +463,11 @@ func (r *checkReader) value(from, to int) (checkedValue, bool) {
 func (v checkedValue) as(typeName string) (checkedValue, bool) {
 	kind := typeName
 	switch typeName {
-	case "text", "character varying", "bpchar":
+	case "text", "character varying":
 		kind = kindText
+	case "bpchar":
+		kind = kindText
+		v.text = strings.TrimRight(v.text, " ") // They mean nothing there.
 	case "smallint", "integer", "bigint":
 		kind = kindNumber
 		if !wholeNumber.MatchString(v.text) {

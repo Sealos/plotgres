@@ -9,7 +9,9 @@ import (
 const (
 	// keptValuesTime is long enough for somebody who writes a query.
 	keptValuesTime = 5 * time.Minute
-	maxKeptValues  = 500
+	// keptFailureTime is how long what did not work is not tried again.
+	keptFailureTime = 30 * time.Second
+	maxKeptValues   = 500
 )
 
 // valuesCache keeps the values of columns for a short time, each for the person who asked.
@@ -26,6 +28,14 @@ type keptValues struct {
 	at     time.Time
 }
 
+func (k keptValues) isOver(now time.Time) bool {
+	lasts := keptValuesTime
+	if k.values.failed {
+		lasts = keptFailureTime
+	}
+	return now.Sub(k.at) >= lasts
+}
+
 func newValuesCache() *valuesCache {
 	return &valuesCache{kept: map[string]keptValues{}, reading: map[string]chan struct{}{}, now: time.Now}
 }
@@ -35,7 +45,7 @@ func newValuesCache() *valuesCache {
 func (c *valuesCache) get(ctx context.Context, reader, key string, read func() (*ColumnValues, error)) (*ColumnValues, error) {
 	for {
 		c.mu.Lock()
-		if known, ok := c.kept[key]; ok && c.now().Sub(known.at) < keptValuesTime {
+		if known, ok := c.kept[key]; ok && !known.isOver(c.now()) {
 			c.mu.Unlock()
 			return known.values, nil
 		}
@@ -72,7 +82,7 @@ func (c *valuesCache) readNow(reader, key string, done chan struct{}, read func(
 func (c *valuesCache) keep(key string, values *ColumnValues) {
 	now, oldest := c.now(), ""
 	for other, each := range c.kept {
-		if now.Sub(each.at) >= keptValuesTime {
+		if each.isOver(now) {
 			delete(c.kept, other)
 		} else if oldest == "" || each.at.Before(c.kept[oldest].at) {
 			oldest = other
