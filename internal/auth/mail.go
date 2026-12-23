@@ -81,9 +81,13 @@ func (s *Service) composeInvitationToProvider(ctx context.Context, tx pgx.Tx, us
 	if err != nil {
 		return delivery.Message{}, err
 	}
+	var byEmail bool
+	if err := tx.QueryRow(ctx, "SELECT connect_by_email FROM plotgres.users WHERE id = $1", userID).Scan(&byEmail); err != nil {
+		return delivery.Message{}, fmt.Errorf("find how the user can connect: %w", err)
+	}
 	providers := s.methods.connecting(recipient, nil)
-	if len(providers) == 0 {
-		return delivery.Message{}, delivery.ErrObsolete // The settings changed meanwhile.
+	if !byEmail || len(providers) == 0 {
+		return delivery.Message{}, delivery.ErrObsolete // They could not sign in as it says.
 	}
 	return delivery.Message{
 		Title: "You have an account on Plotgres",

@@ -461,9 +461,12 @@ func TestMessagesWhilePasswordsAreOff(t *testing.T) {
 	reset := admin.create("reset@example.com", server.RoleViewer)
 	admin.create("forgot@example.com", server.RoleViewer)
 	invite("before").want(http.StatusCreated)
+	// The email does not connect this one, so the message could not say how to sign in.
+	refused := invite("refused").want(http.StatusCreated).decode()["id"]
+	a.exec("UPDATE plotgres.users SET connect_by_email = false WHERE id = $1", refused)
 	admin.send("POST", "/api/users/"+reset+"/password-link", object{"has_password": true, "send_email": true}).want(http.StatusNoContent)
 	a.sendResetLink(t.Context(), forgottenPassword{t.Context(), "forgot@example.com"})
-	if n := a.count("deliveries WHERE status = 'waiting'"); n != 3 {
+	if n := a.count("deliveries WHERE status = 'waiting'"); n != 4 {
 		t.Fatalf("%d messages wait", n)
 	}
 
@@ -483,6 +486,9 @@ func TestMessagesWhilePasswordsAreOff(t *testing.T) {
 	eventually(t, "nothing waits", func() bool { return a.count("deliveries WHERE status = 'waiting'") == 0 })
 	if n := a.count("deliveries WHERE status = 'cancelled' AND kind <> 'invitation'"); n != 2 {
 		t.Errorf("%d messages with a link were cancelled", n)
+	}
+	if n := a.count("deliveries WHERE status = 'cancelled' AND recipient = 'refused@example.com'"); n != 1 {
+		t.Error("someone whom the email does not connect was told to sign in")
 	}
 	sent := mail.all()
 	if len(sent) != 2 || sent[0].to != "before@example.com" || sent[1].to != "after@example.com" {

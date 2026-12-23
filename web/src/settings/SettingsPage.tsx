@@ -37,7 +37,7 @@ function Settings() {
             <PageSection title="Email" description="For links to choose a password, and to tell people that they have an account.">
               {settings === null ? (
                 <p>
-                  Email is not set up, so you tell people yourself, and hand over links to choose a password. To set it up, set <code>PLOTGRES_SMTP_HOST</code>,{" "}
+                  Email is not set up, so nobody gets a message from Plotgres, and you tell people yourself how to sign in. To set it up, set <code>PLOTGRES_SMTP_HOST</code>,{" "}
                   <code>PLOTGRES_SMTP_FROM</code> and <code>PLOTGRES_PUBLIC_URL</code>.
                 </p>
               ) : (
