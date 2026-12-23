@@ -132,6 +132,19 @@ var policies = map[string]policy{
 	"DELETE /api/questions/{id}/schedule":           {server.Editor, access.SQL, 204, at("/api/questions/{question}/schedule", nil)},
 	"POST /api/schedules/{id}/resume":               {server.Administrator, "", 204, at("/api/schedules/{schedule}/resume", nil)},
 	"PUT /api/schedules/{id}/owner":                 {server.Administrator, "", 422, at("/api/schedules/{schedule}/owner", object{})},
+	"GET /api/alerts":                               {server.SignedIn, "", 200, at("/api/alerts", nil)},
+	"GET /api/alerts/all":                           {server.Administrator, "", 200, at("/api/alerts/all", nil)},
+	"GET /api/questions/{id}/alerts":                {server.SignedIn, access.View, 200, at("/api/questions/{question}/alerts", nil)},
+	"POST /api/questions/{id}/alerts":               {server.SignedIn, access.View, 201, at("/api/questions/{question}/alerts", returnsRows)},
+	"POST /api/questions/{id}/alerts/test":          {server.SignedIn, access.View, 200, at("/api/questions/{question}/alerts/test", object{"condition": object{"kind": "rows"}})},
+	// Someone else's, which only administrators see: see TestAlertsBelongToTheirOwner.
+	"GET /api/alerts/{id}":         {server.SignedIn, "", 404, at("/api/alerts/{session}", nil)},
+	"GET /api/alerts/{id}/checks":  {server.SignedIn, "", 404, at("/api/alerts/{session}/checks", nil)},
+	"PUT /api/alerts/{id}":         {server.SignedIn, "", 404, at("/api/alerts/{session}", returnsRows)},
+	"DELETE /api/alerts/{id}":      {server.SignedIn, "", 404, at("/api/alerts/{session}", nil)},
+	"POST /api/alerts/{id}/mute":   {server.SignedIn, "", 404, at("/api/alerts/{session}/mute", object{"until": nil})},
+	"POST /api/alerts/{id}/pause":  {server.SignedIn, "", 404, at("/api/alerts/{session}/pause", nil)},
+	"POST /api/alerts/{id}/resume": {server.SignedIn, "", 404, at("/api/alerts/{session}/resume", nil)},
 	// One that has ended, because who may cancel depends on whose it is: see TestCancel.
 	"POST /api/executions/{id}/cancel": {server.SignedIn, "", 404, at("/api/executions/{execution}/cancel", nil)},
 }
@@ -309,6 +322,8 @@ func TestHiddenLooksMissing(t *testing.T) {
 		{"PUT", "/api/questions/ID", s.question},
 		{"DELETE", "/api/questions/ID", s.question},
 		{"POST", "/api/questions/ID/run", s.question},
+		{"GET", "/api/questions/ID/alerts", s.question},
+		{"POST", "/api/questions/ID/alerts/test", s.question},
 		{"POST", "/api/dashboards/" + s.dashboard + "/cards/ID/run", s.card},
 	} {
 		send := func(id string) answer {

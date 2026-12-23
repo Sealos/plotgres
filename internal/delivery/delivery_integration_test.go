@@ -435,3 +435,36 @@ func TestStoppingHasOneLimit(t *testing.T) {
 	}
 	b.want("waiting 1 2") // Until the claim ends.
 }
+
+// Somebody waits for a link to sign in, and an alert can have many messages before it.
+func TestAlertsLetOtherMessagesGoFirst(t *testing.T) {
+	t.Parallel()
+	b := newBox(t)
+	b.Compose(Alert, func(_ context.Context, _ pgx.Tx, about Request) (Message, error) {
+		if about.AlertCheckID == "" && about.Kind == Alert && about.Channel == Email && about.Recipient == recipient && about.UserID == b.user {
+			return Message{Title: "Alert"}, nil
+		}
+		return Message{}, ErrObsolete
+	})
+	for _, kind := range []Kind{Alert, Alert, Invitation} {
+		err := store.InTx(t.Context(), b.pool, func(tx pgx.Tx) error {
+			return b.Add(t.Context(), tx, Request{Channel: Email, Kind: kind, UserID: b.user, Recipient: recipient, Within: time.Hour})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !b.attempt() || b.channel.sent[0].Title != "Hello" {
+		t.Errorf("sent first: %v", b.channel.sent)
+	}
+	// What ends a link leaves alerts alone.
+	if err := store.InTx(t.Context(), b.pool, func(tx pgx.Tx) error { return Cancel(t.Context(), tx, b.user) }); err != nil {
+		t.Fatal(err)
+	}
+	if !b.attempt() || !b.attempt() || b.channel.count() != 3 || b.channel.sent[2].Title != "Alert" {
+		t.Errorf("sent: %v", b.channel.sent)
+	}
+	if got := b.Channels(); len(got) != 1 || got[0] != Email {
+		t.Errorf("channels = %v", got)
+	}
+}

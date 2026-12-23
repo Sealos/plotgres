@@ -30,6 +30,7 @@ settings:
   resultTotalMegabytes: 5000
   resultDays: 7
   schedulesPerUser: 10
+  alertsPerUser: 5
   logLevel: debug
   listenAddress: ":9000"
 signIn:

@@ -42,6 +42,10 @@ func TestConstraintsKeepInvalidStatesOut(t *testing.T) {
 			VALUES ('00000000-0000-0000-0000-000000000007', 'test', '00000000-0000-0000-0000-000000000001', 'weekly', '08:00', '{1,7}', 'UTC', now(), now());
 		INSERT INTO plotgres.schedule_runs (schedule_id, owner_id, scheduled_for)
 			VALUES ('00000000-0000-0000-0000-000000000007', '00000000-0000-0000-0000-000000000001', now());
+		INSERT INTO plotgres.alerts (schedule_id, question_id, name, condition, column_name, upper_bound, repeat, include_question, include_condition, include_value)
+			VALUES ('00000000-0000-0000-0000-000000000007', '00000000-0000-0000-0000-000000000003', 'A', 'above', 'n', 1, 'once', true, true, true);
+		INSERT INTO plotgres.alert_checks (id, alert_id, scheduled_for, state, notified)
+			VALUES ('00000000-0000-0000-0000-000000000008', '00000000-0000-0000-0000-000000000007', now(), 'normal', false);
 		INSERT INTO plotgres.questions (id, connection_id, name, kind, created_by)
 			VALUES ('00000000-0000-0000-0000-000000000006', '00000000-0000-0000-0000-000000000002', 'B', 'builder', '00000000-0000-0000-0000-000000000001');
 		INSERT INTO plotgres.builder_sources (question_id, alias, schema_name, table_name)
@@ -99,19 +103,30 @@ func TestConstraintsKeepInvalidStatesOut(t *testing.T) {
 		"UPDATE plotgres.filter_mappings SET filter_id = gen_random_uuid()":                                    "23503",
 		"INSERT INTO plotgres.dashboard_filters (dashboard_id, name, position, label, type) SELECT dashboard_id, name, 2, '', 'text' FROM plotgres.dashboard_filters": "23505",
 		"UPDATE plotgres.filter_mappings SET dashboard_id = '00000000-0000-0000-0000-000000000006'":                                                                   "23503",
-		"UPDATE plotgres.schedules SET losses = -1":              "23514",
-		"UPDATE plotgres.schedules SET kind = 'Test'":            "23514",
-		"UPDATE plotgres.schedules SET frequency = 'daily'":      "23514",
-		"UPDATE plotgres.schedules SET interval_minutes = 5":     "23514",
-		"UPDATE plotgres.schedules SET month_day = 1":            "23514",
-		"UPDATE plotgres.schedules SET time_zone = NULL":         "23514",
-		"UPDATE plotgres.schedules SET time_of_day = '24:00'":    "23514",
-		"UPDATE plotgres.schedules SET weekdays = '{}'":          "23514",
-		"UPDATE plotgres.schedules SET weekdays = '{0}'":         "23514",
-		"UPDATE plotgres.schedules SET weekdays = '{1,NULL}'":    "23514",
-		"UPDATE plotgres.schedule_runs SET status = 'succeeded'": "23514",
-		"UPDATE plotgres.schedule_runs SET ended_at = now()":     "23514",
-		"INSERT INTO plotgres.schedule_runs (schedule_id, owner_id, scheduled_for) SELECT schedule_id, owner_id, now() FROM plotgres.schedule_runs": "23505",
+		"UPDATE plotgres.schedules SET losses = -1":                         "23514",
+		"UPDATE plotgres.schedules SET kind = 'Test'":                       "23514",
+		"UPDATE plotgres.schedules SET frequency = 'daily'":                 "23514",
+		"UPDATE plotgres.schedules SET interval_minutes = 5":                "23514",
+		"UPDATE plotgres.schedules SET month_day = 1":                       "23514",
+		"UPDATE plotgres.schedules SET time_zone = NULL":                    "23514",
+		"UPDATE plotgres.schedules SET time_of_day = '24:00'":               "23514",
+		"UPDATE plotgres.schedules SET weekdays = '{}'":                     "23514",
+		"UPDATE plotgres.schedules SET weekdays = '{0}'":                    "23514",
+		"UPDATE plotgres.schedules SET weekdays = '{1,NULL}'":               "23514",
+		"UPDATE plotgres.schedule_runs SET status = 'succeeded'":            "23514",
+		"UPDATE plotgres.schedule_runs SET ended_at = now()":                "23514",
+		"UPDATE plotgres.alerts SET name = ' '":                             "23514",
+		"UPDATE plotgres.alerts SET column_name = NULL":                     "23514",
+		"UPDATE plotgres.alerts SET upper_bound = NULL":                     "23514",
+		"UPDATE plotgres.alerts SET lower_bound = 0":                        "23514",
+		"UPDATE plotgres.alerts SET condition = 'rows'":                     "23514",
+		"UPDATE plotgres.alerts SET condition = 'outside', lower_bound = 2": "23514",
+		"UPDATE plotgres.alerts SET repeat = 'after_pause'":                 "23514",
+		"UPDATE plotgres.alerts SET pause_minutes = 5":                      "23514",
+		"UPDATE plotgres.alerts SET state = 'normal'":                       "23514",
+		"UPDATE plotgres.alert_checks SET state = 'failed'":                 "23514", // Why?
+		"INSERT INTO plotgres.deliveries (channel, kind, user_id, recipient, expires_at, alert_check_id) SELECT 'email', 'invitation', created_by, 'a', now(), '00000000-0000-0000-0000-000000000008' FROM plotgres.dashboards": "23514",
+		"INSERT INTO plotgres.schedule_runs (schedule_id, owner_id, scheduled_for) SELECT schedule_id, owner_id, now() FROM plotgres.schedule_runs":                                                                             "23505",
 	} {
 		_, err := pool.Exec(t.Context(), sql)
 		code := ""

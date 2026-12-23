@@ -93,6 +93,8 @@ settings:
   # PLOTGRES_SCHEDULES_PER_USER: how many scheduled questions one person can have.
   # Default: 50.
   schedulesPerUser: null
+  # PLOTGRES_ALERTS_PER_USER: how many alerts one person can have. Default: 20.
+  alertsPerUser: null
   # PLOTGRES_LOG_LEVEL: debug, info, warn or error. Default: info.
   logLevel: ""
   # PLOTGRES_LISTEN_ADDRESS: port in the container, as ":8080", which is the default,
