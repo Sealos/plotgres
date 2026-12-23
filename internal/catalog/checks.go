@@ -439,12 +439,12 @@ func (r *checkReader) value(from, to int) (checkedValue, bool) {
 		if to != from+1 {
 			return checkedValue{}, false
 		}
-		text := r.textOf(parts[0])
+		text := r.textOf(parts[0]) // Copied below, because the condition can be long and the values stay in memory.
 		switch r.tokens[from].kind {
 		case '0':
-			return checkedValue{text: text}.as("numeric")
+			return checkedValue{text: strings.Clone(text)}.as("numeric")
 		case '\'':
-			return checkedValue{text: strings.Clone(strings.ReplaceAll(text[1:len(text)-1], "''", "'"))}, true // The condition can be long.
+			return checkedValue{text: strings.Clone(strings.ReplaceAll(text[1:len(text)-1], "''", "'"))}, true
 		}
 		return checkedValue{}, false
 	}

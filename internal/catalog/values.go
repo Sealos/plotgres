@@ -166,7 +166,7 @@ func loadColumnValues(ctx context.Context, conn *pgconn.PgConn, prepare func(con
 		if err != nil {
 			return err
 		}
-		types, err := loadTypes(ctx, conn, []uint32{known.typeOID}, 0)
+		types, err := loadTypes(ctx, conn, []uint32{known.typeOID}, 0, &space{})
 		if err != nil {
 			return err
 		}
@@ -221,22 +221,61 @@ func loadColumnValues(ctx context.Context, conn *pgconn.PgConn, prepare func(con
 	return commonValues(values, numeric, FromRows), nil
 }
 
-// isQuickToRead asks the planner. Its guess can be wrong, so there are other limits too.
+// plan is a part of what EXPLAIN says.
+type plan struct {
+	Type     string  `json:"Node Type"`
+	Schema   string  `json:"Schema"`
+	Relation string  `json:"Relation Name"`
+	Rows     float64 `json:"Plan Rows"`
+	Cost     float64 `json:"Total Cost"`
+	Plans    []plan  `json:"Plans"`
+}
+
+// foreign adds the foreign tables of a plan, also those below a view or a partitioned table. One without
+// a name is a join in the other database.
+func (p plan) foreign(schemas, tables []string) ([]string, []string) {
+	if p.Type == "Foreign Scan" {
+		schemas, tables = append(schemas, p.Schema), append(tables, p.Relation)
+	}
+	for _, part := range p.Plans {
+		schemas, tables = part.foreign(schemas, tables)
+	}
+	return schemas, tables
+}
+
+// analyzedSQL is whether PostgreSQL knows how large each of these tables is.
+const analyzedSQL = `
+SELECT NOT EXISTS (
+	SELECT FROM ROWS FROM (pg_catalog.unnest($1::pg_catalog.text[]), pg_catalog.unnest($2::pg_catalog.text[])) f(schema, name)
+	WHERE NOT EXISTS (
+		SELECT FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid OPERATOR(pg_catalog.=) c.relnamespace
+		WHERE n.nspname OPERATOR(pg_catalog.=) f.schema::pg_catalog.name AND c.relname OPERATOR(pg_catalog.=) f.name::pg_catalog.name
+			AND c.reltuples OPERATOR(pg_catalog.>=) 0::pg_catalog.float4
+	)
+)`
+
+// isQuickToRead asks the planner. Its guess can be wrong, so there are other limits too. About a foreign table
+// that was never analyzed it has no idea, and reading that one is work for another server.
 func isQuickToRead(ctx context.Context, conn *pgconn.PgConn, sql string) (bool, error) {
 	var text string
-	if err := readOne(ctx, conn, "EXPLAIN (FORMAT JSON) "+sql, []any{&text}); err != nil {
+	if err := readOne(ctx, conn, "EXPLAIN (VERBOSE, FORMAT JSON) "+sql, []any{&text}); err != nil {
 		return false, err
 	}
-	var plans []struct {
-		Plan struct {
-			Rows float64 `json:"Plan Rows"`
-			Cost float64 `json:"Total Cost"`
-		}
-	}
+	var plans []struct{ Plan plan }
 	if err := json.Unmarshal([]byte(text), &plans); err != nil || len(plans) != 1 {
 		return false, fmt.Errorf("read the plan: %w", errors.Join(err, errNoPlan))
 	}
-	return plans[0].Plan.Rows <= maxValueRows && plans[0].Plan.Cost <= maxValueCost, nil
+	top := plans[0].Plan
+	if top.Rows > maxValueRows || top.Cost > maxValueCost {
+		return false, nil
+	}
+	schemas, tables := top.foreign(nil, nil)
+	if len(tables) == 0 {
+		return true, nil
+	}
+	var known bool
+	err := readOne(ctx, conn, analyzedSQL, []any{&known}, schemas, tables)
+	return known, err
 }
 
 var errNoPlan = errors.New("the plan has another form")

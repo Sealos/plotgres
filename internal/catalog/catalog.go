@@ -164,7 +164,8 @@ type Table struct {
 // "A", while a unique column with another collation can have both.
 //
 // Allowed has all values that the column can have besides null, if a CHECK of the table lists them, as in
-// status IN ('new', 'paid'). It is empty if there is the least doubt. A list of the type is not repeated here.
+// status IN ('new', 'paid'). It is empty if there is the least doubt. Neither are there any for columns behind
+// the 80th, or if they do not fit into a catalog. A list of the type is not repeated here.
 type Column struct {
 	Name                      string   `json:"name"`
 	Position                  int16    `json:"position"`

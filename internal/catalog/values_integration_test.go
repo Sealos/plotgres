@@ -176,3 +176,32 @@ func TestValuesThatTakeTooLong(t *testing.T) {
 	exec(t, conn, "ANALYZE large")
 	expectValues(t, conn, "large", "country", FromStatistics, "a")
 }
+
+// PostgreSQL knows nothing about a foreign table that was never analyzed, not even that it is large. So
+// nobody reads it, also not through something else.
+func TestValuesOfForeignTables(t *testing.T) {
+	t.Parallel()
+	conn, _ := database(t, `
+		CREATE TABLE far AS SELECT 'ch' AS country, i AS id FROM generate_series(1, 100) i;
+		CREATE EXTENSION postgres_fdw;
+		DO $$ BEGIN EXECUTE format('CREATE SERVER here FOREIGN DATA WRAPPER postgres_fdw OPTIONS (dbname %L)', current_database()); END $$;`)
+	exec(t, conn, "CREATE USER MAPPING FOR CURRENT_USER SERVER here OPTIONS (user '"+conn.Config().User+`');
+		CREATE FOREIGN TABLE near (country text, id integer) SERVER here OPTIONS (table_name 'far');
+		CREATE FOREIGN TABLE "It's ""other""" (country text, id integer) SERVER here OPTIONS (table_name 'far');
+		CREATE VIEW view AS SELECT country FROM near;
+		CREATE VIEW joined AS SELECT a.country FROM near a JOIN near b USING (id);
+		CREATE VIEW both_kinds AS SELECT country FROM near UNION ALL SELECT country FROM "It's ""other""";
+		CREATE TABLE parts (country text, id integer) PARTITION BY LIST (country);
+		CREATE FOREIGN TABLE part PARTITION OF parts DEFAULT SERVER here OPTIONS (table_name 'far');`)
+	equal(t, "rows", scalar[int](t, conn, "SELECT count(*) FROM parts"), 100)
+	for _, table := range []string{"near", `It's "other"`, "view", "joined", "both_kinds", "parts"} {
+		expectValues(t, conn, table, "country", "")
+	}
+	exec(t, conn, "ANALYZE near")
+	expectValues(t, conn, "near", "country", FromStatistics, "ch")
+	expectValues(t, conn, "view", "country", FromRows, "ch")
+	expectValues(t, conn, "both_kinds", "country", "")
+	exec(t, conn, `ANALYZE "It's ""other"""; ANALYZE part`)
+	expectValues(t, conn, "both_kinds", "country", FromRows, "ch")
+	expectValues(t, conn, "parts", "country", FromRows, "ch")
+}

@@ -16,6 +16,10 @@ import (
 // maxCatalogBytes leaves room for about five times what 1,000 tables with 20,000 columns take.
 const maxCatalogBytes = 16 << 20
 
+// checkShare is the part of the limit that the values in conditions can have on top of it. With space of
+// their own, they take none from keys and labels, however many there are.
+const checkShare = 8
+
 // usableSchemas selects the schemas n that the catalog may show. PostgreSQL
 // reserves the prefix pg_ for itself. The data of a Plotgres is hidden whatever the name of
 // its schema. The subquery does not depend on n, so it runs once.
@@ -187,7 +191,7 @@ func namesOf(relation, columns string) string {
 }
 
 // Load reads what the role of the connection can read. A catalog above about
-// 16 MiB is cut and marked as truncated. Views are listed if the role can select
+// 16 MiB is cut and marked as truncated. If only values of conditions do not fit, it is not. Views are listed if the role can select
 // from them, although PostgreSQL may still refuse a view whose own access to the
 // tables below it is missing.
 //
@@ -227,6 +231,8 @@ func newLoader(conn *pgconn.PgConn, limit int) *loader {
 		locations: map[uint32]location{},
 		strings:   map[string]string{},
 		checks:    map[*Column]check{},
+
+		checkSpace: space{left: limit / checkShare},
 	}
 }
 
@@ -255,6 +261,8 @@ type loader struct {
 	strings map[string]string
 	// checks has what the conditions of tables say about a column.
 	checks map[*Column]check
+	// checkSpace is what is left for the values in conditions.
+	checkSpace space
 }
 
 // location finds a table by index, because appending moves them.
@@ -279,6 +287,20 @@ func (l *loader) reserve(bytes, limit int) bool {
 	}
 	l.catalog.size += bytes
 	return true
+}
+
+// space ends with the first thing that does not fit, so that smaller ones do not fill gaps.
+type space struct {
+	used, left int
+	full       bool
+}
+
+func (s *space) take(bytes int) bool {
+	s.full = s.full || bytes > s.left
+	if !s.full {
+		s.used, s.left = s.used+bytes, s.left-bytes
+	}
+	return !s.full
 }
 
 // Approximate sizes of the structs, with their share of allocation overhead.
@@ -374,11 +396,11 @@ func (l *loader) relations(ctx context.Context) error {
 }
 
 func (l *loader) types(ctx context.Context) error {
-	set, err := loadTypes(ctx, l.conn, slices.Collect(maps.Keys(l.catalog.Types)), l.limit-l.catalog.size)
+	set, err := loadTypes(ctx, l.conn, slices.Collect(maps.Keys(l.catalog.Types)), l.limit-l.catalog.size, &l.checkSpace)
 	if err != nil {
 		return err
 	}
-	l.catalog.size += set.labelBytes
+	l.catalog.size += set.labelBytes + l.checkSpace.used
 	l.catalog.Truncated = l.catalog.Truncated || set.truncated
 	for oid := range l.catalog.Types {
 		l.catalog.Types[oid] = set.resolve(oid)
@@ -423,13 +445,13 @@ func (l *loader) constraints(ctx context.Context) error {
 			}
 			return nil
 		}
-		if full {
-			return nil
-		}
 		if kind == "c" {
 			if _, ok := columnsOf(table, positions, names, &changed); ok {
-				full = !l.addCheck(table, positions[0], readCheck(condition, name))
+				l.addCheck(table, positions[0], readCheck(condition, name))
 			}
+			return nil
+		}
+		if full {
 			return nil
 		}
 
@@ -473,20 +495,16 @@ func (l *loader) constraints(ctx context.Context) error {
 	return nil
 }
 
-// addCheck adds what a condition says about a column, or returns false if there is no room for it.
-func (l *loader) addCheck(table *Table, position int16, found check) bool {
-	if !found.isList && len(found.not) == 0 {
-		return true
-	}
-	if !l.reserve(found.size(), l.limit) {
-		return false
+// addCheck adds what a condition says about a column, if there is space for it.
+func (l *loader) addCheck(table *Table, position int16, found check) {
+	if !found.isList && len(found.not) == 0 || !l.checkSpace.take(found.size()) {
+		return
 	}
 	at := slices.IndexFunc(table.Columns, func(c Column) bool { return c.Position == position })
 	column := &table.Columns[at]
 	if !column.NondeterministicCollation { // Other values can be equal to those in the list.
 		l.checks[column] = l.checks[column].and(found)
 	}
-	return true
 }
 
 // columnsOf returns the columns of a key, or false if one of them is not in the catalog.

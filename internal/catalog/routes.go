@@ -42,7 +42,7 @@ func (s *Service) Routes() []server.Route {
 		{Method: http.MethodGet, Path: "/api/connections/{id}/schema", Access: server.Editor, Handler: s.handler((*Cache).Get)},
 		{Method: http.MethodGet, Path: "/api/connections/{id}/materialized-view", Access: server.Editor, Handler: http.HandlerFunc(s.materializedView)},
 		{Method: http.MethodPost, Path: "/api/connections/{id}/column-values", Access: server.Editor, Handler: http.HandlerFunc(s.columnValues)},
-		{Method: http.MethodPost, Path: "/api/connections/{id}/schema/refresh", Access: server.Editor, Handler: s.handler((*Cache).Refresh)},
+		{Method: http.MethodPost, Path: "/api/connections/{id}/schema/refresh", Access: server.Editor, Handler: s.handler(s.refresh)},
 	}
 }
 
@@ -90,7 +90,13 @@ func (s *Service) Load(r *http.Request, connectionID string) (*Catalog, error) {
 
 // Renew is Load, but reads it from the database again.
 func (s *Service) Renew(r *http.Request, connectionID string) (*Catalog, error) {
-	return s.load(r, connectionID, (*Cache).Refresh)
+	return s.load(r, connectionID, s.refresh)
+}
+
+// refresh also forgets the values of columns, which the role may not have been allowed to read before.
+func (s *Service) refresh(cache *Cache, ctx context.Context, key string, load LoadFunc) (*Catalog, error) {
+	s.values.forget(key)
+	return cache.Refresh(ctx, key, load)
 }
 
 func (s *Service) load(r *http.Request, id string, read func(*Cache, context.Context, string, LoadFunc) (*Catalog, error)) (*Catalog, error) {
@@ -272,8 +278,8 @@ func (s *Service) valuesOf(r *http.Request, id string, in columnPlace) (*ColumnV
 	limited, cancel := context.WithTimeout(ctx, waitForValues)
 	defer cancel()
 	reader := fmt.Sprintf("%s %q %q", id, user.Principal(), user.Email)
-	key := fmt.Sprintf("%s %s %q %q %q %q", reader, cacheKey(connection), connection.TimeZone, in.Schema, in.Table, in.Column)
-	values, err := s.values.get(limited, reader, key, func() (values *ColumnValues, err error) {
+	key := valuesKey{cacheKey(connection), reader, fmt.Sprintf("%q %q %q %q", connection.TimeZone, in.Schema, in.Table, in.Column)}
+	values, err := s.values.get(limited, key, func() (values *ColumnValues, err error) {
 		err = s.queries.Borrow(limited, user.Principal(), connection, func(ctx context.Context, pg *pgconn.PgConn) (err error) {
 			asUser := func(ctx context.Context, pg *pgconn.PgConn) error {
 				return connection.ApplySettings(ctx, pg, user.Email)

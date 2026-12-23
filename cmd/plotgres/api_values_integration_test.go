@@ -51,8 +51,34 @@ func TestValuesForSuggestions(t *testing.T) {
 	if got := writer.valuesOf(connection, "orders", "country"); got != "[] <nil>" {
 		t.Errorf("although it is forbidden: %s", got)
 	}
+	// Whoever reads the log has to see whether data can be seen now that could not before.
+	if got, want := describe(a.admin.events("?kind=connection")[0]), "forbid_value_suggestions:false>true"; !strings.Contains(got, want) {
+		t.Errorf("the log has %q, want %q", got, want)
+	}
 	if schema := writer.send("GET", path+"/schema", nil).want(http.StatusOK).body; !strings.Contains(schema, `"allowed":["new","paid"]`) {
 		t.Errorf("without the values of the check: %s", schema)
+	}
+}
+
+// Whoever gets a new right does not have to wait until the server forgets that there was none.
+func TestValuesAfterARefresh(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.execData("CREATE TABLE orders (country text); INSERT INTO orders SELECT 'ch' FROM generate_series(1, 100); ANALYZE orders")
+	connection := a.connection()
+	writer, other := a.person("Writer", server.RoleEditor), a.person("Other", server.RoleEditor)
+	for _, p := range []*person{writer, other} {
+		a.grant(connection, p, access.SQL)
+		if got := p.valuesOf(connection, "orders", "country"); got != "[] <nil>" {
+			t.Errorf("without the right: %s", got)
+		}
+	}
+	a.execData("GRANT SELECT ON orders TO " + a.reader)
+	writer.send("POST", "/api/connections/"+connection+"/schema/refresh", nil).want(http.StatusOK)
+	for _, p := range []*person{writer, other} {
+		if got := p.valuesOf(connection, "orders", "country"); got != "[ch]statistics" {
+			t.Errorf("after the refresh: %s", got)
+		}
 	}
 }
 

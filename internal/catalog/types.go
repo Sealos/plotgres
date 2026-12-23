@@ -127,8 +127,9 @@ type typeSet struct {
 }
 
 // loadTypes keeps labels of enums up to a total size. An enum that does not fit,
-// and those after it, have none, because a part would look like all of them.
-func loadTypes(ctx context.Context, conn *pgconn.PgConn, oids []uint32, maxLabelBytes int) (*typeSet, error) {
+// and those after it, have none, because a part would look like all of them. The values in the
+// conditions of domains take from checks instead.
+func loadTypes(ctx context.Context, conn *pgconn.PgConn, oids []uint32, maxLabelBytes int, checks *space) (*typeSet, error) {
 	set := &typeSet{types: map[uint32]rawType{}}
 	var row rawType
 	var label *string
@@ -144,12 +145,7 @@ func loadTypes(ctx context.Context, conn *pgconn.PgConn, oids []uint32, maxLabel
 					row.checks = nil
 				}
 				for _, text := range row.checks {
-					found := readCheck(text, domainValue)
-					if set.labelBytes+found.size() > maxLabelBytes {
-						set.truncated = true
-					}
-					if !set.truncated {
-						set.labelBytes += found.size()
+					if found := readCheck(text, domainValue); checks.take(found.size()) {
 						t.checked = t.checked.and(found)
 					}
 				}

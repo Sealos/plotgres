@@ -4,6 +4,7 @@ package catalog
 
 import (
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -292,6 +293,80 @@ func TestLongChecks(t *testing.T) {
 	equal(t, "values", []int{len(columns[0].Allowed), len(columns[1].Allowed), len(columns[2].Allowed)}, []int{maxAllowed, 0, 0})
 	equal(t, "values of the domain", len(c.Types[find(t, c, "public", "of_domain").Columns[0].TypeOID].Allowed), 0)
 	equal(t, "truncated", c.Truncated, false)
+}
+
+// However many values the conditions list, and wherever a catalog is cut, it has the same tables, keys and
+// labels as without them.
+func TestChecksTakeNothingAway(t *testing.T) {
+	t.Parallel()
+	list := func(name string) string {
+		values := make([]string, 30)
+		for i := range values {
+			values[i] = fmt.Sprintf("'%s %d'", name, i)
+		}
+		return strings.Join(values, ", ")
+	}
+	conn, _ := database(t, `
+		CREATE DOMAIN d0 AS text CONSTRAINT listed CHECK (VALUE IN (`+list("d0")+`));
+		CREATE TYPE mood AS ENUM ('sad', 'ok', 'happy');
+		CREATE DOMAIN d1 AS text CONSTRAINT listed CHECK (VALUE IN (`+list("d1")+`));
+		CREATE TYPE size AS ENUM ('small', 'large');
+		CREATE TABLE a (id integer PRIMARY KEY, x text CONSTRAINT a_listed CHECK (x IN (`+list("a")+`)), d d0, mood mood);
+		CREATE TABLE b (id integer PRIMARY KEY REFERENCES a, x text UNIQUE CONSTRAINT a_listed CHECK (x IN (`+list("b")+`)), d d1, size size);
+		CREATE TABLE c (id integer PRIMARY KEY REFERENCES b, x text REFERENCES b (x));`)
+	const step = 200
+	var with []*Catalog
+	full := mustLoad(t, conn)
+	for limit := 0; limit < 12*full.size; limit += step {
+		c, err := load(t.Context(), conn.PgConn(), limit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.size > limit+limit/checkShare {
+			t.Errorf("limit %d: size = %d", limit, c.size)
+		}
+		with = append(with, c)
+	}
+	exec(t, conn, `ALTER TABLE a DROP CONSTRAINT a_listed; ALTER TABLE b DROP CONSTRAINT a_listed;
+		ALTER DOMAIN d0 DROP CONSTRAINT listed; ALTER DOMAIN d1 DROP CONSTRAINT listed`)
+	lists := map[int]bool{}
+	for i, c := range with {
+		without, err := load(t.Context(), conn.PgConn(), i*step)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := 0
+		count := func(allowed []string) {
+			if len(allowed) != 0 && len(allowed) != 30 {
+				t.Errorf("limit %d: %d values of 30", i*step, len(allowed))
+			}
+			found += len(allowed) / 30
+		}
+		for _, schema := range c.Schemas {
+			for _, table := range schema.Tables {
+				for at := range table.Columns {
+					count(table.Columns[at].Allowed)
+					table.Columns[at].Allowed = nil
+				}
+			}
+		}
+		for oid, known := range c.Types {
+			count(known.Allowed)
+			known.Allowed = nil
+			c.Types[oid] = known
+		}
+		if !without.Truncated {
+			lists[found] = true
+		}
+		c.LoadedAt, c.size, without.LoadedAt, without.size = time.Time{}, 0, time.Time{}, 0
+		if !reflect.DeepEqual(c, without) {
+			t.Fatalf("limit %d:\n%+v\nwithout conditions:\n%+v", i*step, c, without)
+		}
+	}
+	// The schema was complete with some of the lists, and with all of them.
+	if !lists[1] || !lists[4] {
+		t.Errorf("complete catalogs had these numbers of lists: %v", lists)
+	}
 }
 
 // No text can stop the reader, or keep it busy.
