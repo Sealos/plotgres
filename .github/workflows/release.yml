@@ -1,7 +1,8 @@
 name: Release
 
-# Keeps a pull request with the next version and its changelog. Merging it tags
-# the version and creates the GitHub release.
+# Keeps a pull request with the next version and its changelog. Merging it tags the
+# version and creates the GitHub release as a draft, which only maintainers see. CI
+# publishes the draft at its end, see "Releases" in docs/development.md.
 on:
   push:
     branches: [master]
@@ -20,7 +21,7 @@ jobs:
       contents: write
       issues: write # For the labels that release-please uses to track its state.
       pull-requests: write
-      actions: write # To publish the images, see below.
+      actions: write # To start CI for the version, see below.
     steps:
       - id: release
         uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
@@ -28,10 +29,10 @@ jobs:
           config-file: .github/release-please-config.json
           manifest-file: .github/release-please-manifest.json
       # GitHub starts no workflow for a tag that a workflow's own token creates, so
-      # the version would have no images. This runs even if the step above failed
+      # the version would never be published. This runs even if the step above failed
       # after creating the release, because a second attempt would not report the
       # tag again.
-      - name: Publish the images of the release
+      - name: Build and publish the version
         if: ${{ !cancelled() && steps.release.outputs.tag_name }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -42,5 +43,5 @@ jobs:
             gh workflow run ci.yml --ref "$TAG" && exit
             sleep $((attempt * 10))
           done
-          echo "::error::$TAG has no images. Run: gh workflow run ci.yml --ref $TAG"
+          echo "::error::Nothing builds $TAG, so it stays a draft. Run: gh workflow run ci.yml --ref $TAG"
           exit 1

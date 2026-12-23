@@ -308,6 +308,69 @@ jobs:
           tofu_wrapper: false
       - run: make test-terraform TERRAFORM=tofu
 
+  # The programs for people without Docker, from the Dockerfile of the image. They are
+  # built and tried for every change, so that a release has no surprise. Its files are
+  # the ones of this job.
+  programs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      built: ${{ steps.changes.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - id: changes
+        run: scripts/changes.sh >>"$GITHUB_OUTPUT"
+      - if: steps.changes.outputs.code == 'true'
+        run: node scripts/test-release.mjs
+      - if: steps.changes.outputs.code == 'true'
+        run: scripts/build-programs.sh "$VERSION" "$RUNNER_TEMP/programs"
+        env:
+          VERSION: &version ${{ github.ref_type == 'tag' && github.ref_name || 'development' }}
+      - if: steps.changes.outputs.code == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: programs
+          path: ${{ runner.temp }}/programs
+          compression-level: 0 # They are compressed.
+          if-no-files-found: error
+          # As long as GitHub can run the failed jobs of a release again.
+          retention-days: ${{ github.ref_type == 'tag' && 30 || 1 }}
+
+  # The machines with macOS have no Docker for a PostgreSQL, so there the program only
+  # says its version and what it needs.
+  try-program:
+    name: try program (${{ matrix.platform }})
+    if: needs.programs.outputs.built == 'true'
+    needs: programs
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: linux_amd64, runner: ubuntu-24.04, postgres: 14 18 }
+          - { platform: linux_arm64, runner: ubuntu-24.04-arm, postgres: 14 18 }
+          - { platform: darwin_amd64, runner: macos-15-intel, postgres: '' }
+          - { platform: darwin_arm64, runner: macos-15, postgres: '' }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: programs
+          path: ${{ runner.temp }}/programs
+      - env:
+          VERSION: *version
+          PLATFORM: ${{ matrix.platform }}
+          POSTGRES: ${{ matrix.postgres }}
+        run: |
+          # shellcheck disable=SC2086 # One argument for each version.
+          scripts/test-program.sh "$RUNNER_TEMP/programs/plotgres_$PLATFORM.tar.gz" "$VERSION" $POSTGRES
+
   # Publishes only what passed every check. The images have no tag until both
   # architectures are there, so nobody gets half a version.
   push-image:
@@ -315,7 +378,7 @@ jobs:
     if: >-
       github.repository == 'Sealos/plotgres' && github.event_name != 'pull_request' &&
       (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v'))
-    needs: [lint, unit, integration, web, image, e2e, chart, terraform]
+    needs: [lint, unit, integration, web, image, e2e, chart, terraform, try-program]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     permissions:
@@ -363,6 +426,7 @@ jobs:
           context: .
           outputs: type=image,name=ghcr.io/sealos/plotgres,push-by-digest=true,name-canonical=true,push=true
           labels: ${{ steps.metadata.outputs.labels }}
+          build-args: VERSION=${{ github.ref_type == 'tag' && github.ref_name || 'development' }}
           sbom: true
           provenance: mode=max
           cache-from: type=gha,scope=image-${{ matrix.arch }}
@@ -371,8 +435,83 @@ jobs:
           DIGEST: ${{ steps.build.outputs.digest }}
         run: echo "${{ matrix.arch }}=$DIGEST" >>"$GITHUB_OUTPUT"
 
+  # From here to "publish-release", the order matters. The release is a draft that only
+  # maintainers see. It gets its files first, then the images and the chart get their
+  # versions, and when all of that is there, the release becomes public. See "Releases"
+  # in docs/development.md.
+  attest-programs:
+    name: attest programs
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: push-image # It refuses a version that is not on master.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write # To sign the attestation as this workflow.
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/release.sh published "$GITHUB_REF_NAME" >>"$GITHUB_OUTPUT"
+      - if: steps.release.outputs.published != 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: programs
+          path: ${{ runner.temp }}/programs
+      - if: steps.release.outputs.published != 'true'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: ${{ runner.temp }}/programs/SHA256SUMS
+      # With the command of docs/installation.md. GitHub can need a moment.
+      - name: Check the attestation as people do
+        if: steps.release.outputs.published != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP/programs"
+          for file in plotgres_*.tar.gz; do
+            for pause in 5 15 30 60 0; do
+              if gh attestation verify "$file" --repo Sealos/plotgres \
+                --signer-workflow Sealos/plotgres/.github/workflows/ci.yml --source-ref "$GITHUB_REF"; then
+                continue 2
+              fi
+              sleep "$pause"
+            done
+            echo "::error::The attestation of $file cannot be verified."
+            exit 1
+          done
+
+  attach-programs:
+    name: attach programs
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: attest-programs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # To see the draft of the release and to upload its files.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: programs
+          path: ${{ runner.temp }}/programs
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/release.sh attach "$GITHUB_REF_NAME" "$RUNNER_TEMP/programs"
+
   publish:
-    needs: push-image
+    # A push to master has no release, so there the job before is skipped. For a version
+    # it must have succeeded.
+    if: >-
+      !cancelled() && needs.push-image.result == 'success' &&
+      (needs.attach-programs.result == 'success' || !startsWith(github.ref, 'refs/tags/'))
+    needs: [push-image, attach-programs]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -543,3 +682,20 @@ jobs:
         run: |
           helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$GITHUB_TOKEN"
           scripts/publish-chart.sh push "$VERSION" "$RUNNER_TEMP/plotgres-$VERSION.tgz"
+
+  # The last step, so whatever failed before, the release is still a draft.
+  publish-release:
+    name: publish release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [attach-programs, publish, publish-image-sizes, publish-chart]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # To publish the draft.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/release.sh publish "$GITHUB_REF_NAME"
