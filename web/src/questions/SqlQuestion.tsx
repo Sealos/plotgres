@@ -119,7 +119,7 @@ export function SqlQuestion(props: QuestionEditorProps) {
       if (resolved.ok) {
         void startExport(saved !== undefined && stored !== undefined ? savedExport(saved, resolved.values, stored) : requestFor("export", { sql: draft.sql, from: 0, values: resolved.values }));
       } else {
-        toast("error", "Some parameters need a value first.", { passes: true });
+        toast("error", "Some parameters need a value first.");
       }
     });
   };

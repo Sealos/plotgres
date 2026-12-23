@@ -12,6 +12,10 @@ const endsCondition = new Set(["and", "group", "order", "having", "limit", "offs
 
 const isWord = (token: Token | undefined, word: string) => token?.kind === "word" && token.text.toLowerCase() === word;
 
+/** Whether a condition ends before this token, or goes on with AND. */
+const isEnd = (token: Token | undefined) =>
+  token === undefined || token.text === ")" || token.text === ";" || (token.kind === "word" && endsCondition.has(token.text.toLowerCase()));
+
 /** The changes that give every WHERE a condition of its own if it has only optional parts. */
 function lonelyWheres(tokens: readonly Token[]): readonly { from: number; to: number; text: string }[] {
   const { parts, malformed, brackets } = optionalPartsIn(tokens);
@@ -24,33 +28,46 @@ function lonelyWheres(tokens: readonly Token[]): readonly { from: number; to: nu
       return [];
     }
     const changes = [{ from: token.to, to: token.to, text: " true" }];
-    let next = at + 1;
-    let part = parts.find(({ from }) => from === code[next]?.from);
-    if (part === undefined) {
-      return [];
-    }
-    while (part !== undefined) {
-      const { from, to } = part;
-      const inside = tokens.filter((other) => other.from >= from && other.to <= to && !brackets.has(other));
+    let next: number = at + 1;
+    let hasOr = false;
+    let count = 0;
+    let isClause = false;
+    for (;;) {
+      const part = parts.find(({ from }) => from === code[next]?.from);
+      if (part === undefined) {
+        break;
+      }
+      const inside = tokens.filter(({ from, to }) => from >= part.from && to <= part.to).filter((other) => !brackets.has(other));
       const [first] = inside;
       const last = inside.at(-1);
+      if (isEnd(first) && !isWord(first, "and")) {
+        isClause = true; // Such as [[ ORDER BY … ]].
+        break;
+      }
       // Its author joins it to what follows, or a comment or an OR makes it unclear what it means.
       if (first === undefined || last === undefined || inside.some(({ kind }) => kind === "comment") || isWord(first, "or") || isWord(last, "or") || isWord(last, "and")) {
         return [];
       }
+      const several = inside.some((other) => isWord(other, "or"));
+      hasOr ||= several;
+      count++;
       if (!isWord(first, "and")) {
-        const several = inside.some((other) => isWord(other, "or"));
         changes.push({ from: first.from, to: first.from, text: several ? "AND (" : "AND " });
         if (several) {
           changes.push({ from: last.to, to: last.to, text: ")" });
         }
       }
-      next = code.findIndex((other) => other.from >= to);
-      part = next === -1 ? undefined : parts.find((other) => other.from === code[next]?.from);
+      next = code.findIndex(({ from }) => from >= part.to);
+      if (next === -1) {
+        break;
+      }
     }
     const after = next === -1 ? undefined : code[next];
-    const isAlone = after === undefined || after.text === ")" || after.text === ";" || (after.kind === "word" && endsCondition.has(after.text.toLowerCase()));
-    return isAlone ? changes : [];
+    // Parentheses around an OR would change what an AND behind it belongs to.
+    if (count === 0 || (hasOr && (count > 1 || isWord(after, "and")))) {
+      return [];
+    }
+    return isClause || isEnd(after) ? changes : [];
   });
 }
 

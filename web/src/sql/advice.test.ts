@@ -7,6 +7,7 @@ it.each([
   ["select 1 from a where [[ b = {{b}} ]] [[ and c = {{c}} ]] order by 1", "select 1 from a where true [[ AND b = {{b}} ]] [[ and c = {{c}} ]] order by 1"],
   ["select (select 1 from a where [[ b = {{b}} or c = 1 ]])", "select (select 1 from a where true [[ AND (b = {{b}} or c = 1) ]])"],
   ["select 1 from a where [[ b = {{b}} ]] and c = 1", "select 1 from a where true [[ AND b = {{b}} ]] and c = 1"],
+  ["select 1 from a where [[ b = {{b}} ]] [[ order by {{c}} ]]", "select 1 from a where true [[ AND b = {{b}} ]] [[ order by {{c}} ]]"],
   ["select 1 from a where b == 1", "select 1 from a where b = 1"],
 ])("corrects %s", (sql, corrected) => {
   expect(adviceFor(sql)?.sql).toBe(corrected);
@@ -17,6 +18,9 @@ it.each([
   "select 1 from a where true [[ and b = {{b}} ]]",
   "select 1 from a where [[ b = {{b}} and ]] c = 1",
   "select 1 from a where [[ b = {{b}} ]] or c = 1",
+  "select 1 from a where [[ b = {{b}} or c = 1 ]] and d = 1",
+  "select 1 from a where [[ b = {{b}} or c = 1 ]] [[ and d = {{d}} ]]",
+  "select 1 from a where [[ order by {{b}} ]]",
   "select 1 from a where [[ b = {{b}} -- or not\n ]]",
   "select 1 from a where [[ b = {{b}}",
   "select '==', \"==\" from a -- ==",
