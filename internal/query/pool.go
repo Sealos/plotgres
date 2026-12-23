@@ -49,7 +49,7 @@ type pool struct {
 	retired  bool
 
 	// types caches the names of data types by their OID, since typesSince.
-	types      map[uint32]string
+	types      map[uint32]typeName
 	typesSince time.Time
 }
 

@@ -798,8 +798,9 @@ func (s *Service) execute(f *flight, user server.User, j job, connection query.C
 				f.tell(waitingForOthers)
 			}
 		},
-		Admitted: admitted,
-		Began:    j.began,
+		Admitted:      admitted,
+		Began:         j.began,
+		ConvertPlaces: !j.export, // A file has the values as PostgreSQL writes them.
 	}
 	to, recorder := s.recorded(ctx, j, f)
 	if recorder != nil {
@@ -1088,6 +1089,9 @@ func explainSQL(j job, statement parameters.Statement, sql *query.SQLError) *fai
 		f.Message = statement.Message(sql.Message)
 	}
 	f.Detail, f.Hint = sql.Detail, sql.Hint
+	if sql.InPlaces && f.Hint == "" {
+		f.Hint = "Plotgres asks PostGIS for the longitude and latitude of each place. If that failed, look for places outside of the area of their reference system, or return the column with ST_AsText."
+	}
 	if j.kind == questions.KindSQL { // Nobody wrote the SQL of the others.
 		f.Position = statement.Position(sql.Position)
 	}

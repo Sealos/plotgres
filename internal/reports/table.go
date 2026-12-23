@@ -144,13 +144,23 @@ func (t *table) textsOf(values [][]byte) []*string {
 		// A figure or a bar can be of a column that the table does not show.
 		if value != nil && (i < maxColumns || t.isDrawn(i)) {
 			text := string(value) // A number that is cut would be another one.
-			if !timeline.IsNumeric(t.columns[i].Type) || len(value) > maxDigits {
+			if place, ok := t.placeOf(i, text); ok {
+				text = place
+			} else if !timeline.IsNumeric(t.columns[i].Type) || len(value) > maxDigits {
 				text = oneLine(value)
 			}
 			row[i] = &text
 		}
 	}
 	return row
+}
+
+// placeOf writes a place in words, if the column has any. Nobody can read its coordinates in a message.
+func (t *table) placeOf(column int, text string) (string, bool) {
+	if v := t.question.Visualization; !t.columns[column].IsPlace() && (v.Type != questions.Map || column != t.indexOf(v.XColumn)) {
+		return "", false
+	}
+	return readable.Place(text)
 }
 
 // isSmaller is also true for what a pie leaves out.
@@ -265,6 +275,9 @@ func (t *table) slicesOf() (series, at int) { return t.single(questions.Pie) }
 func (t *table) section(title string, summary query.Summary) delivery.Section {
 	s := t.content(summary)
 	s.Title = title
+	if t.question.Visualization.Type == questions.Map && t.count > 0 {
+		s.Note = "Plotgres shows these places on a map."
+	}
 	if summary.HasGaps {
 		s.Note = strings.TrimSpace(s.Note + " Some periods without rows are missing.") // As in the web app.
 	}

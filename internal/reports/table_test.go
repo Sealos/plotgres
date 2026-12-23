@@ -416,3 +416,23 @@ func TestReportsMarkWhatIsNotOver(t *testing.T) {
 		}
 	}
 }
+
+// Nobody can read coordinates in an email.
+func TestPlacesAreInWords(t *testing.T) {
+	place, long := `{"type":"Point","coordinates":[4.9,52.37]}`, `{"points":900,"type":"LineString","coordinates":[`+strings.Repeat("[1.5,2.5],", 200)+`[1,2]]}`
+	x := "shape"
+	for name, test := range map[string]struct {
+		v    questions.Visualization
+		kind string
+		note string
+	}{
+		"a map":                     {questions.Visualization{Type: questions.Map, XColumn: &x}, "geography", "Plotgres shows these places on a map."},
+		"a map of GeoJSON":          {questions.Visualization{Type: questions.Map, XColumn: &x}, "jsonb", "Plotgres shows these places on a map."},
+		"a table with places in it": {questions.Visualization{Type: questions.Table}, "geometry", ""},
+	} {
+		section := sectionOf(t, test.v, []query.Column{{Name: "name", Type: "text"}, {Name: "shape", Type: test.kind}}, []string{"Shop", place}, []string{"Route", long}, []string{"Online", nullText})
+		if got := fmt.Sprint(section.Table.Rows); got != "[[Shop 52.37° N, 4.9° E] [Route Line with 900 points] [Online NULL]]" || section.Note != test.note {
+			t.Errorf("%s: %s, %q", name, got, section.Note)
+		}
+	}
+}

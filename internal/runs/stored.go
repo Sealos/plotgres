@@ -68,6 +68,10 @@ func (s *Service) deliverStored(w http.ResponseWriter, asked *http.Request, j *j
 			return err
 		}
 		if j.export {
+			// It was stored for the screen, where places are GeoJSON.
+			if converted, err := hasPlaces(ctx, stored); err != nil || converted {
+				return err
+			}
 			if err := store.InTx(ctx, s.db, func(tx pgx.Tx) error { return recordExport(ctx, tx, *j) }); err != nil {
 				return err
 			}
@@ -90,6 +94,28 @@ func (s *Service) deliverStored(w http.ResponseWriter, asked *http.Request, j *j
 	}
 	return true
 }
+
+// hasPlaces reports whether a stored result has columns of PostGIS.
+func hasPlaces(ctx context.Context, stored *results.Stored) (bool, error) {
+	var found placesFound
+	err := stored.Read(ctx, &found)
+	if errors.Is(err, errColumnsKnown) {
+		err = nil
+	}
+	return bool(found), err
+}
+
+// placesFound is a query.Consumer that reads nothing but the columns.
+type placesFound bool
+
+var errColumnsKnown = errors.New("the columns are known")
+
+func (f *placesFound) Columns(_ context.Context, columns []query.Column) error {
+	*f = placesFound(slices.ContainsFunc(columns, query.Column.IsPlace))
+	return errColumnsKnown
+}
+
+func (*placesFound) Row(context.Context, [][]byte) error { return nil }
 
 // explainStored describes why a stored result ends early.
 func (s *Service) explainStored(asked *http.Request, err error) *failure {

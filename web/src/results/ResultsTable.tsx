@@ -15,6 +15,7 @@ import { Badge, Button, cx, Dialog, ErrorBoundary } from "../ui";
 import { CellDetail } from "./CellDetail";
 import { type CellRange, copyText, rangeToText } from "./clipboard";
 import styles from "./ResultsTable.module.css";
+import { placeWriter } from "./places";
 import { dateWriter } from "./readable";
 import { displayText, gapsText, headingOf, isNumeric, isRightAligned, type ResultColumn, type ResultSet, type Value } from "./resultSet";
 import { nextSort, sorted, type TableSort } from "./sorting";
@@ -146,7 +147,7 @@ function Grid({ result, label, bare = false, sort, onHeading, onKeep }: GridProp
   const scroller = useRef<HTMLDivElement>(null);
   const fit = () => ({
     toRows: rowCount > 0,
-    writers: columns.map(({ name, type, period }) => (isNumeric(type) ? numberWriter(name, true) : dateWriter(period) ?? ((value: string) => displayText(value, type)))),
+    writers: columns.map(({ name, type, period }) => (isNumeric(type) ? numberWriter(name, true) : dateWriter(period) ?? placeWriter({ type }) ?? ((value: string) => displayText(value, type)))),
     widths: columns.map((_, column) => fittingWidth(result, column, 100, 360)),
   });
   const [fitted, setFitted] = useState(fit);

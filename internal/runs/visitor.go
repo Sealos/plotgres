@@ -228,7 +228,7 @@ func (o *forVisitor) Columns(ctx context.Context, columns []query.Column) error 
 	o.executionID = "" // So that it is left out.
 	columns = o.described.titled(columns)
 	for i := range columns {
-		if columns[i].TypeOID >= firstOwnType {
+		if columns[i].TypeOID >= firstOwnType && !columns[i].IsPlace() {
 			columns[i].Type = "text" // The name can have that of a schema. The page shows them all as texts.
 		}
 	}
@@ -280,6 +280,24 @@ func drawnColumns(v questions.Visualization, columns []query.Column) (positions 
 			positions = append(positions, position)
 		}
 		return true
+	}
+	if v.Type == questions.Map {
+		if v.XColumn == nil && (v.LatitudeColumn == nil || v.LongitudeColumn == nil) {
+			return nil, false
+		}
+		// Latitude and longitude are checked where they are drawn. Everything else can have any type.
+		for _, column := range []*string{v.XColumn, v.LatitudeColumn, v.LongitudeColumn, v.SizeColumn, v.GroupColumn} {
+			if column != nil && !add(*column, column == v.LatitudeColumn || column == v.LongitudeColumn || column == v.SizeColumn) {
+				return nil, false
+			}
+		}
+		for _, series := range v.Series {
+			if !add(series.Column, false) {
+				return nil, false
+			}
+		}
+		slices.Sort(positions)
+		return positions, true
 	}
 	if len(v.Series) == 0 || v.XColumn == nil && v.Type != questions.KPI ||
 		v.XColumn != nil && !add(*v.XColumn, false) || v.GroupColumn != nil && !add(*v.GroupColumn, false) || v.CompareColumn != nil && !add(*v.CompareColumn, true) {

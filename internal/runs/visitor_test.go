@@ -35,6 +35,10 @@ func TestVisitorsLearnOnlyWhatIsListed(t *testing.T) {
 
 // drawn returns the visualization with the columns that the page draws of it.
 func drawn(kind questions.ChartType, x, group, compare string, series ...string) questions.Visualization {
+	return visualizationOf(kind, x, group, compare, series...).Drawn()
+}
+
+func visualizationOf(kind questions.ChartType, x, group, compare string, series ...string) questions.Visualization {
 	optional := func(name string) *string {
 		if name == "" {
 			return nil
@@ -45,7 +49,7 @@ func drawn(kind questions.ChartType, x, group, compare string, series ...string)
 	for _, column := range series {
 		v.Series = append(v.Series, questions.Series{Column: column})
 	}
-	return v.Drawn()
+	return v
 }
 
 func TestVisitorsGetOnlyTheColumnsThatAreDrawn(t *testing.T) {
@@ -98,6 +102,10 @@ func TestVisitorsGetWhatThePageDraws(t *testing.T) {
 			Group   string              `json:"group_column"`
 			Compare string              `json:"compare_column"`
 			Series  []string            `json:"series"`
+
+			Latitude  *string `json:"latitude_column"`
+			Longitude *string `json:"longitude_column"`
+			Size      *string `json:"size_column"`
 		} `json:"visualization"`
 		Columns []string `json:"columns"` // nil if the chart cannot be drawn
 		Rows    int      `json:"rows"`
@@ -107,8 +115,8 @@ func TestVisitorsGetWhatThePageDraws(t *testing.T) {
 	}
 	var columns []query.Column
 	var row [][]byte
-	for _, name := range strings.Fields("secret day city orders returns m1 m2 m3 m4 m5 m6 m7 m8 m9 twice twice") {
-		kind := map[string]string{"secret": "text", "day": "date", "city": "text"}[name]
+	for _, name := range strings.Fields("secret day city orders returns m1 m2 m3 m4 m5 m6 m7 m8 m9 twice twice place north east") {
+		kind := map[string]string{"secret": "text", "day": "date", "city": "text", "place": "geometry"}[name]
 		if kind == "" {
 			kind = "integer"
 		}
@@ -117,7 +125,9 @@ func TestVisitorsGetWhatThePageDraws(t *testing.T) {
 	for _, test := range cases {
 		w := httptest.NewRecorder()
 		v := test.Visualization
-		out := &forVisitor{ndjson: ndjson{w: w, r: httptest.NewRequest("POST", "/", nil), batches: newBatches(w)}, visualization: drawn(v.Type, v.X, v.Group, v.Compare, v.Series...)}
+		all := visualizationOf(v.Type, v.X, v.Group, v.Compare, v.Series...)
+		all.LatitudeColumn, all.LongitudeColumn, all.SizeColumn = v.Latitude, v.Longitude, v.Size
+		out := &forVisitor{ndjson: ndjson{w: w, r: httptest.NewRequest("POST", "/", nil), batches: newBatches(w)}, visualization: all.Drawn()}
 		out.begin("")
 		err := (&result{described: true, columns: columns, rows: [][][]byte{row, row, row, row}}).sendTo(t.Context(), out)
 		out.end(query.Summary{Truncation: query.TruncatedRows}, nil)

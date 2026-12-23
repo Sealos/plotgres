@@ -93,6 +93,9 @@ type Request struct {
 	// all visitors together get at most a quarter of the slots of the connection.
 	Visitor bool
 	SQL     string
+	// ConvertPlaces gives the values of PostGIS as GeoJSON in longitude and latitude, see places.go. Other
+	// values, and a result without any of PostGIS, stay as they are.
+	ConvertPlaces bool
 	// Parameters are the values of $1, $2 and so on in PostgreSQL's text format.
 	// PostgreSQL infers their types. nil is NULL.
 	Parameters []*string
@@ -128,7 +131,11 @@ func (r Request) validate() error {
 type Column struct {
 	Name    string // not necessarily unique
 	TypeOID uint32
-	Type    string // as PostgreSQL writes it, for example "timestamp with time zone"
+	// Type is as PostgreSQL writes it, for example "timestamp with time zone". Those of PostGIS have no schema.
+	Type string
+
+	// postgis is the schema of PostGIS if the type belongs to it.
+	postgis string
 
 	// Title and Period are for people. This package leaves them empty, and only built questions
 	// have them. See builder.Heading.
@@ -542,7 +549,7 @@ func (e *Execution) Run(ctx context.Context, r Request, consumer Consumer) (Summ
 	ctx, cancel := context.WithCancelCause(ctx)
 	clean := make(chan struct{})
 	e.clean = clean
-	run := &run{manager: m, request: r, consumer: consumer, cancel: cancel}
+	run := &run{manager: m, request: r, consumer: consumer, cancel: cancel, before: -1}
 	// Resetting the session can take a while and nobody has to wait for it. The
 	// slot stays taken until then, so there are never more sessions than slots.
 	// It is deferred because a consumer can panic, as net/http makes handlers do.
@@ -638,6 +645,8 @@ type run struct {
 	release func()      // of the deadline
 	settle  func() bool // see abandonLater
 	summary Summary
+	// before is how many characters of Plotgres are before the SQL of the request, or -1 if it runs as it is.
+	before int
 }
 
 func (r *run) execute(ctx context.Context) error {
@@ -667,7 +676,7 @@ func (r *run) execute(ctx context.Context) error {
 	if errors.Is(err, ErrCopy) || errors.As(err, new(*SQLError)) {
 		return err
 	}
-	err = classify(ctx, err)
+	err = r.locate(classify(ctx, err))
 	if sql := new(SQLError); errors.As(err, &sql) && sql.SQLState == queryCanceled {
 		// Others can cancel a query too. The message that tells is translated.
 		sql.timedOut = sql.Foreign == ForeignTimedOut || time.Since(started) >= timeout
@@ -713,6 +722,10 @@ func (r *run) prepare(ctx context.Context) ([]Column, *pgconn.StatementDescripti
 				r.request.Began(now)
 			}
 			columns, err := r.manager.pools.columns(ctx, c, description, r.request.SQL)
+			if err != nil || !r.request.ConvertPlaces {
+				return columns, description, err
+			}
+			description, err = r.convertPlaces(ctx, columns, description)
 			return columns, description, err
 		}
 		if !c.reused || !c.pg.IsClosed() || ctx.Err() != nil {
