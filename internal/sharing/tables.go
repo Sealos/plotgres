@@ -52,63 +52,80 @@ type linkedQuestion struct {
 	dashboardFolder, dashboardOwner     string
 	questionFolder, questionOwner       string
 	dashboardArchived, questionArchived bool
+	connection                          string
 	maker                               string
 	works                               bool
 	links                               int
 }
 
-// linkedOn returns the questions of a connection to which links lead that did not end.
+// linkedOn returns the questions about the database of a connection to which links lead that did not end. Another connection can
+// lead to the same database, for example with another role.
 func (s *Service) linkedOn(ctx context.Context, tx pgx.Tx, connectionID string) ([]linkedQuestion, error) {
 	rows, _ := tx.Query(ctx, `
 		SELECT d.id::text, d.name, q.id::text, q.name, `+library.FolderOf("d")+`, `+library.OwnerOf("d")+`::text, `+library.FolderOf("q")+`, `+library.OwnerOf("q")+`::text,
-			d.archived_at IS NOT NULL, q.archived_at IS NOT NULL, u.id::text, `+access.ValidLink("$2::boolean")+` AS works, count(DISTINCT l.id)
-		FROM plotgres.share_links l
+			d.archived_at IS NOT NULL, q.archived_at IS NOT NULL, q.connection_id::text, u.id::text, `+access.ValidLink("$2::boolean")+` AS works, count(DISTINCT l.id)
+		FROM plotgres.connections asked
+		JOIN plotgres.connections o ON lower(o.host) = lower(asked.host) AND o.port = asked.port AND o.database = asked.database
+		JOIN plotgres.questions q ON q.connection_id = o.id
+		JOIN plotgres.cards c ON c.question_id = q.id
+		JOIN plotgres.dashboards d ON d.id = c.dashboard_id
+		JOIN plotgres.share_links l ON l.dashboard_id = d.id AND (l.card_id IS NULL OR l.card_id = c.id)
 		JOIN plotgres.users u ON u.id = l.created_by
-		JOIN plotgres.dashboards d ON d.id = l.dashboard_id
-		JOIN plotgres.cards c ON c.dashboard_id = d.id AND (l.card_id IS NULL OR c.id = l.card_id)
-		JOIN plotgres.questions q ON q.id = c.question_id
-		WHERE q.connection_id = $1 AND (l.expires_at IS NULL OR l.expires_at > now())
+		WHERE asked.id = $1 AND (l.expires_at IS NULL OR l.expires_at > now())
 		GROUP BY d.id, q.id, u.id, works
 		ORDER BY lower(d.name), d.id, lower(q.name), q.id, u.id`, connectionID, s.alwaysOn())
 	found, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (l linkedQuestion, err error) {
 		return l, row.Scan(&l.dashboard.ID, &l.dashboard.Name, &l.question.ID, &l.question.Name, &l.dashboardFolder, &l.dashboardOwner, &l.questionFolder, &l.questionOwner,
-			&l.dashboardArchived, &l.questionArchived, &l.maker, &l.works, &l.links)
+			&l.dashboardArchived, &l.questionArchived, &l.connection, &l.maker, &l.works, &l.links)
 	})
 	if err != nil {
-		return nil, fmt.Errorf("find the public questions of a connection: %w", err)
+		return nil, fmt.Errorf("find the public questions of a database: %w", err)
 	}
 	return found, nil
 }
 
-// visitorOf is a visitor with a link of this person, for access.On and access.All. Which link it is does not matter there.
+// visitorOf is a visitor with a link of this person, for access.All. Which link it is does not matter there.
 func visitorOf(maker string) server.User { return server.User{ID: maker, Link: &server.Link{}} }
 
-// placesOn returns where questions of a connection are public, as a user may know it, with the question of each. Links that are paused because
+// foundPlace is a place with what is needed to find its tables.
+type foundPlace struct {
+	place
+	question, connection string
+	// level is that of the user on the connection of the question.
+	level access.Level
+}
+
+// placesOn returns where questions about the database of a connection are public, as a user may know it. Links that are paused because
 // something is private or in the archive are left out for those who cannot see that: it is not told anywhere that it exists.
-func (s *Service) placesOn(ctx context.Context, tx pgx.Tx, user server.User, connectionID string) (places []place, ids []string, err error) {
+func (s *Service) placesOn(ctx context.Context, tx pgx.Tx, user server.User, connectionID string) ([]foundPlace, error) {
 	linked, err := s.linkedOn(ctx, tx, connectionID)
-	if err != nil {
-		return nil, nil, err
+	if err != nil || len(linked) == 0 {
+		return nil, err
 	}
-	shows := map[string]bool{} // by maker
+	mine, err := access.All(ctx, tx, user)
+	if err != nil {
+		return nil, err
+	}
+	makers := map[string]access.Levels{}
 	for _, l := range linked {
-		if _, known := shows[l.maker]; !known {
-			level, err := access.On(ctx, tx, visitorOf(l.maker), connectionID)
-			if err != nil {
-				return nil, nil, err
+		if makers[l.maker] == nil {
+			if makers[l.maker], err = access.All(ctx, tx, visitorOf(l.maker)); err != nil {
+				return nil, err
 			}
-			shows[l.maker] = level.Allows(access.View)
 		}
 	}
 	type key struct {
 		dashboard, question string
 		paused              bool
 	}
+	var places []foundPlace
 	index := map[key]int{}
 	for _, l := range linked {
-		paused := s.isForbidden() || !l.works || !shows[l.maker] || l.questionArchived || !library.MaySee(visitorOf(l.maker), l.questionFolder, l.questionOwner)
+		level := mine.Of(l.connection)
+		paused := s.isForbidden() || !l.works || !makers[l.maker].Of(l.connection).Allows(access.View) ||
+			l.questionArchived || !library.MaySee(visitorOf(l.maker), l.questionFolder, l.questionOwner)
 		seesDashboard := !l.dashboardArchived && library.MaySee(user, l.dashboardFolder, l.dashboardOwner)
-		seesQuestion := !l.questionArchived && library.MaySee(user, l.questionFolder, l.questionOwner)
+		seesQuestion := !l.questionArchived && level.Allows(access.View) && library.MaySee(user, l.questionFolder, l.questionOwner)
 		if paused && (!seesDashboard || !seesQuestion) {
 			continue
 		}
@@ -117,77 +134,122 @@ func (s *Service) placesOn(ctx context.Context, tx pgx.Tx, user server.User, con
 		if !known {
 			at = len(places)
 			index[k] = at
-			p := place{Paused: paused}
+			p := foundPlace{place: place{Paused: paused}, question: l.question.ID, connection: l.connection, level: level}
 			if seesDashboard {
 				p.Dashboard = &l.dashboard
 			}
 			if seesQuestion {
 				p.Question = &l.question
 			}
-			places, ids = append(places, p), append(ids, l.question.ID)
+			places = append(places, p)
 		}
 		places[at].Links += l.links
 	}
-	return places, ids, nil
+	return places, nil
 }
 
 // tablesOfConnection answers with the tables that public links read, for whoever may explore the connection.
 func (s *Service) tablesOfConnection(w http.ResponseWriter, r *http.Request) {
-	answer := struct {
-		Tables []publicTable `json:"tables"`
-		Places []place       `json:"places"`
-	}{[]publicTable{}, []place{}}
+	var (
+		places []foundPlace
+		tables []publicTable
+	)
 	id, err := access.PathID(r, "id")
 	if err == nil {
-		err = s.recheck.Read(r, s.db, access.Need{ConnectionID: id, Level: access.Explore}, func(r *http.Request, level access.Level) error {
-			var (
-				ids     []string
-				sources map[string]questions.Source
-			)
-			err := store.InSnapshot(r.Context(), s.db, func(tx pgx.Tx) error {
-				places, found, err := s.placesOn(r.Context(), tx, server.CurrentUser(r.Context()), id)
-				if err != nil {
-					return err
-				}
-				answer.Places, ids = append(answer.Places, places...), found
-				sources, err = questions.FindSources(r.Context(), tx, ids)
-				return err
-			})
-			if err != nil {
-				return err
-			}
-			reads, err := questions.ReadsOf(r, s.tables, id, sources)
-			if err != nil {
-				return err
-			}
-			byName := map[catalog.Relation]*publicTable{}
-			for i, question := range ids {
-				p, read := &answer.Places[i], reads[question]
-				if p.Doubt = read.Doubt; level.Allows(access.SQL) {
-					p.Functions = read.Functions
-				}
-				for _, t := range read.Relations {
-					if t.Unlisted {
-						continue // The schema does not have it, so there is nothing to mark.
-					}
-					name := catalog.Relation{Schema: t.Schema, Name: t.Name}
-					if byName[name] == nil {
-						byName[name] = &publicTable{Schema: t.Schema, Name: t.Name}
-					}
-					byName[name].Places = append(byName[name].Places, i)
-				}
-			}
-			for _, name := range slices.SortedFunc(maps.Keys(byName), compareRelations) {
-				answer.Tables = append(answer.Tables, *byName[name])
-			}
-			return nil
+		err = s.recheck.Read(r, s.db, access.Need{ConnectionID: id, Level: access.Explore}, func(r *http.Request, _ access.Level) (err error) {
+			places, tables, err = s.publicOn(r, id)
+			return err
 		})
 	}
 	if err != nil {
 		s.fail(w, r, fmt.Errorf("find the public tables of a connection: %w", err))
 		return
 	}
+	answer := struct {
+		Tables []publicTable `json:"tables"`
+		Places []place       `json:"places"`
+	}{append([]publicTable{}, tables...), []place{}}
+	for _, p := range places {
+		answer.Places = append(answer.Places, p.place)
+	}
 	server.WriteJSON(w, http.StatusOK, answer)
+}
+
+// publicOn finds the places and the tables. The caller has checked the access to the connection.
+func (s *Service) publicOn(r *http.Request, connectionID string) (places []foundPlace, tables []publicTable, err error) {
+	byConnection := map[string]map[string]questions.Source{}
+	err = store.InSnapshot(r.Context(), s.db, func(tx pgx.Tx) (err error) {
+		if places, err = s.placesOn(r.Context(), tx, server.CurrentUser(r.Context()), connectionID); err != nil {
+			return err
+		}
+		ids := make([]string, len(places))
+		for i, p := range places {
+			ids[i] = p.question
+		}
+		sources, err := questions.FindSources(r.Context(), tx, ids)
+		for _, p := range places {
+			if byConnection[p.connection] == nil {
+				byConnection[p.connection] = map[string]questions.Source{}
+			}
+			byConnection[p.connection][p.question] = sources[p.question]
+		}
+		return err
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	reads := map[string]catalog.Reads{}
+	for connection, sources := range byConnection {
+		found, err := questions.ReadsOf(r, s.tables, connection, sources)
+		if err != nil {
+			return nil, nil, err
+		}
+		maps.Copy(reads, found)
+	}
+	listed, err := s.listedOn(r, connectionID, places)
+	if err != nil {
+		return nil, nil, err
+	}
+	byName := map[catalog.Relation]*publicTable{}
+	for i := range places {
+		p, read := &places[i], reads[places[i].question]
+		if p.Doubt = read.Doubt; p.level.Allows(access.SQL) {
+			p.Functions = read.Functions
+		}
+		for _, t := range read.Relations {
+			name := catalog.Relation{Schema: t.Schema, Name: t.Name}
+			if p.connection == connectionID && t.Unlisted || p.connection != connectionID && !listed[name] {
+				continue // The schema does not have it, so there is nothing to mark, and nobody should learn of it here.
+			}
+			if byName[name] == nil {
+				byName[name] = &publicTable{Schema: t.Schema, Name: t.Name}
+			}
+			byName[name].Places = append(byName[name].Places, i)
+		}
+	}
+	for _, name := range slices.SortedFunc(maps.Keys(byName), compareRelations) {
+		tables = append(tables, *byName[name])
+	}
+	return places, tables, nil
+}
+
+// listedOn returns the tables that a connection has in its schema, if one of the places is on another connection: the role of
+// that one can read others.
+func (s *Service) listedOn(r *http.Request, connectionID string, places []foundPlace) (map[catalog.Relation]bool, error) {
+	if !slices.ContainsFunc(places, func(p foundPlace) bool { return p.connection != connectionID }) {
+		return nil, nil
+	}
+	known, err := s.tables.Load(r, connectionID)
+	if err != nil {
+		return nil, err
+	}
+	listed := map[catalog.Relation]bool{}
+	for _, schema := range known.Schemas {
+		for _, t := range schema.Tables {
+			listed[catalog.Relation{Schema: schema.Name, Name: t.Name}] = true
+		}
+	}
+	return listed, nil
 }
 
 func compareRelations(a, b catalog.Relation) int {
@@ -352,6 +414,9 @@ func (s *Service) tablesOfLink(w http.ResponseWriter, r *http.Request) {
 			return nil, nil, err
 		}
 		l, err := findOwn(ctx, tx, id, "")
+		if err == nil { // It can be private to someone else since, or in the archive.
+			err = library.RequireDashboard(ctx, tx, server.CurrentUser(ctx), l.Dashboard.ID)
+		}
 		if err != nil {
 			return nil, nil, err
 		}

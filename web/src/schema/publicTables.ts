@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { describeError } from "../api/failures";
 import type { Named } from "../api/types";
 import { useResource } from "../api/useResource";
+import { useRepeat } from "../dashboards/useRepeat";
 
 /** Why Plotgres cannot tell all tables that a question reads. Empty if it can. */
 export type Doubt = "" | "function" | "statistics" | "failed" | "unavailable" | "too_many";
@@ -43,14 +44,15 @@ export interface PublicTables {
 
 const keyOf = (schema: string, name: string) => `${schema}\0${name}`;
 
-export function toPublicTables(answer: PublicTablesAnswer | undefined, error: string | undefined, retry: () => void): PublicTables {
+/** With `isOld`, the answer is from before something that can have changed it, and the new one is on its way. */
+export function toPublicTables(answer: PublicTablesAnswer | undefined, error: string | undefined, retry: () => void, isOld = false): PublicTables {
   const known = new Map((answer?.tables ?? []).map(({ schema, name, places }) => [
     keyOf(schema, name), places.flatMap((index) => answer?.places[index] ?? []),
   ]));
   const doubtful = (answer?.places ?? []).filter(({ doubt, paused }) => doubt !== "" && !paused);
   const placesOf = (schema: string, name: string) => known.get(keyOf(schema, name)) ?? [];
   // An answer from before does not say how it is now.
-  const state = error !== undefined ? "failed" : answer === undefined ? "loading" : "known";
+  const state = error !== undefined ? "failed" : answer === undefined || isOld ? "loading" : "known";
   return {
     state,
     error,
@@ -62,12 +64,23 @@ export function toPublicTables(answer: PublicTablesAnswer | undefined, error: st
 }
 
 /** After this time, a page that comes back to the front asks again. */
-const outdatedAfter = 30_000;
+const outdatedAfter = 10_000;
+/** A page that stays in front asks this often, as the server asks the database. */
+const repeatedAfter = 300;
 
-/** Asks which tables are public, and again when the schema was read anew or somebody comes back to the page. */
+/** Asks which tables are public, and again when the schema was read anew, when somebody comes back to the page, and every few minutes. */
 export function usePublicTables(connectionId: string | undefined, loadedAt: string | undefined): PublicTables {
   const isReady = connectionId !== undefined && loadedAt !== undefined;
   const { data, error, loading, reload } = useResource<PublicTablesAnswer>(isReady ? `/api/connections/${connectionId}/public-tables` : undefined);
+  /** The answer that does not count any more, so that no table looks private because of it. */
+  const [outdated, setOutdated] = useState<PublicTablesAnswer>();
+  const askAnew = useCallback(() => {
+    setOutdated(data);
+    reload();
+  }, [data, reload]);
+  const latest = useRef(askAnew);
+  useEffect(() => { latest.current = askAnew; }, [askAnew]);
+  useRepeat({ seconds: isReady ? repeatedAfter : null, busy: loading, refresh: reload });
   const asked = useRef({ connectionId, loadedAt, at: 0 });
   useEffect(() => {
     if (loadedAt === undefined) {
@@ -76,9 +89,9 @@ export function usePublicTables(connectionId: string | undefined, loadedAt: stri
     const before = asked.current;
     asked.current = { connectionId, loadedAt, at: Date.now() };
     if (before.connectionId === connectionId && before.loadedAt !== undefined && before.loadedAt !== loadedAt) {
-      reload();
+      latest.current();
     }
-  }, [connectionId, loadedAt, reload]);
+  }, [connectionId, loadedAt]);
   useEffect(() => {
     const onReturn = () => {
       if (document.visibilityState === "visible" && Date.now() - asked.current.at > outdatedAfter) {
@@ -94,7 +107,8 @@ export function usePublicTables(connectionId: string | undefined, loadedAt: stri
     };
   }, [reload]);
   const failure = error === undefined || loading ? undefined : describeError(error);
-  return useMemo(() => toPublicTables(data, failure, reload), [data, failure, reload]);
+  const isOld = data !== undefined && data === outdated;
+  return useMemo(() => toPublicTables(data, failure, askAnew, isOld), [data, failure, askAnew, isOld]);
 }
 
 const list = new Intl.ListFormat("en", { type: "conjunction" });

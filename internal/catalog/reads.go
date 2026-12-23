@@ -47,6 +47,9 @@ type Reads struct {
 	Doubt     Doubt
 	// Functions are the names behind DoubtFunction, as far as they have one.
 	Functions []string
+
+	// asked is whether the database was asked about this query, however it answered.
+	asked bool
 }
 
 const (
@@ -90,6 +93,9 @@ const opaque = `(p.proname = ANY ($4::text[]) OR p.oid >= 16384
 // So the locks are the answer of its own parser: joins that the planner would remove are there, and no privilege is
 // needed. What a materialized view was made of is not locked, and comes from its dependencies.
 //
+// A continuous aggregate of TimescaleDB is a view on a table that TimescaleDB fills, and only a view that it keeps beside
+// that, with the same number, names the tables that it was made of.
+//
 // The rows of a table are also those of the tables above it that it is a part of, or inherits from, and those of the tables below. The partitions
 // of a table that the role can read are left out, as in Load.
 const readsSQL = `
@@ -98,16 +104,24 @@ WITH RECURSIVE behind(oid) AS (
 	WHERE l.locktype = 'relation' AND l.pid = pg_backend_pid()
 		AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
 	UNION
-	SELECT d.refobjid
-	FROM behind
-	JOIN pg_rewrite r ON r.ev_class = behind.oid AND r.ev_type = '1'
-	JOIN pg_depend d ON d.classid = 'pg_rewrite'::regclass AND d.objid = r.oid AND d.refclassid = 'pg_class'::regclass
+	SELECT next.oid
+	FROM behind CROSS JOIN LATERAL (
+		SELECT d.refobjid
+		FROM pg_rewrite r JOIN pg_depend d ON d.classid = 'pg_rewrite'::regclass AND d.objid = r.oid AND d.refclassid = 'pg_class'::regclass
+		WHERE r.ev_class = behind.oid AND r.ev_type = '1'
+		UNION ALL
+		SELECT source.oid
+		FROM pg_class kept JOIN pg_namespace n ON n.oid = kept.relnamespace AND n.nspname = '_timescaledb_internal'
+		JOIN pg_class source ON source.relnamespace = n.oid AND source.relname = replace(kept.relname, '_materialized_hypertable_', '_direct_view_')
+		WHERE kept.oid = behind.oid AND kept.relname ~ '^_materialized_hypertable_[0-9]+$'
+	) next(oid)
 ), below(oid) AS (
 	SELECT oid FROM behind
 	UNION
 	SELECT i.inhrelid
 	FROM below
-	JOIN pg_class c ON c.oid = below.oid AND NOT (c.relkind = 'p' AND ` + readableRelations + `)
+	JOIN pg_class c ON c.oid = below.oid
+	JOIN pg_namespace n ON n.oid = c.relnamespace AND NOT (c.relkind = 'p' AND ` + usableSchemas + ` AND ` + readableRelations + `)
 	JOIN pg_inherits i ON i.inhparent = below.oid
 ), family(oid) AS (
 	SELECT oid FROM below
@@ -117,8 +131,13 @@ WITH RECURSIVE behind(oid) AS (
 	SELECT c.oid FROM pg_class c WHERE c.relnamespace = 'pg_catalog'::regnamespace
 		AND c.relname IN ('pg_statistic', 'pg_stats', 'pg_statistic_ext_data', 'pg_stats_ext', 'pg_stats_ext_exprs', 'pg_largeobject')
 ), rules AS (
-	SELECT r.oid, r.ev_action::text AS action FROM behind JOIN pg_rewrite r ON r.ev_class = behind.oid AND r.ev_type = '1'
+	SELECT 'pg_rewrite'::regclass AS class, r.oid, r.ev_action::text AS action FROM behind JOIN pg_rewrite r ON r.ev_class = behind.oid AND r.ev_type = '1'
 	WHERE behind.oid >= 16384
+	UNION ALL
+	-- Policies decide which rows are seen. A view reads with the rights of its owner, to whom others can apply.
+	SELECT 'pg_policy'::regclass, p.oid, concat(p.polqual, p.polwithcheck) FROM behind JOIN pg_class c ON c.oid = behind.oid AND c.relrowsecurity
+	JOIN pg_policy p ON p.polrelid = c.oid
+	WHERE row_security_active(c.oid) OR EXISTS (SELECT FROM behind b JOIN pg_class v ON v.oid = b.oid WHERE v.relkind IN ('v', 'm') AND v.oid >= 16384)
 )
 SELECT 'relation' AS what, n.nspname::text AS schema, c.relname::text AS name, c.relkind::text AS kind, coalesce(` + usableSchemas + ` AND ` + readableRelations + `, false) AS flag
 FROM family JOIN pg_class c ON c.oid = family.oid JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -134,8 +153,8 @@ SELECT 'statistics', '', '', '', false FROM rules WHERE EXISTS (SELECT FROM tell
 UNION ALL
 SELECT 'called', '', p.proname::text, '', false FROM pg_proc p
 WHERE ` + opaque + ` AND (
-	p.oid IN (SELECT d.refobjid FROM rules JOIN pg_depend d ON d.classid = 'pg_rewrite'::regclass AND d.objid = rules.oid AND d.refclassid = 'pg_proc'::regclass)
-	OR p.oid IN (SELECT o.oprcode FROM rules JOIN pg_depend d ON d.classid = 'pg_rewrite'::regclass AND d.objid = rules.oid AND d.refclassid = 'pg_operator'::regclass
+	p.oid IN (SELECT d.refobjid FROM rules JOIN pg_depend d ON d.classid = rules.class AND d.objid = rules.oid AND d.refclassid = 'pg_proc'::regclass)
+	OR p.oid IN (SELECT o.oprcode FROM rules JOIN pg_depend d ON d.classid = rules.class AND d.objid = rules.oid AND d.refclassid = 'pg_operator'::regclass
 		JOIN pg_operator o ON o.oid = d.refobjid)
 	OR p.oid < 16384 AND EXISTS (SELECT FROM rules WHERE strpos(rules.action, ':funcid ' || p.oid || ' ') > 0))
 UNION ALL
@@ -156,8 +175,9 @@ SELECT 'called', '', p.proname::text, '', false FROM pg_cast c JOIN pg_proc p ON
 // LoadReads tells what each query reads, in the same order. A query is a list of ways to write it, of which the first
 // that PostgreSQL accepts counts, as when it runs. Parameters are $1, $2 and so on.
 //
-// Queries are SQL that people wrote, so PostgreSQL only parses them: nothing of them is planned or runs, no function of
-// a user is called, and no foreign server is asked. The connection must not be inside a transaction. After the time
+// Queries are SQL that people wrote, so PostgreSQL only parses them: nothing of them is planned or runs, and no foreign
+// server is asked. Only constants are read, such as '{1}'::positive[]. If their type is made of a domain, its check runs, which can be a
+// function of the customer. It does so each time that the question runs too, and also in a transaction that only reads. The connection must not be inside a transaction. After the time
 // until, what is left is unavailable, and so is all that follows an error.
 func LoadReads(ctx context.Context, conn *pgconn.PgConn, queries [][]string, until time.Time) ([]Reads, error) {
 	found := make([]Reads, len(queries))
@@ -196,6 +216,7 @@ func LoadReads(ctx context.Context, conn *pgconn.PgConn, queries [][]string, unt
 					return found, fmt.Errorf("look for the next tables: %w", err)
 				}
 			}
+			reads.asked = true
 			found[i] = reads
 			if err == nil {
 				break
@@ -325,16 +346,22 @@ func describe(sql string, rows [][]string) Reads {
 // escapedName matches identifiers such as U&"d\0061ta".
 var escapedName = regexp.MustCompile(`(?i)\bu&"`)
 
+// longName is the length in bytes from which a name can be the rest of a longer one. The last character can have four.
+const longName = 60
+
 // mayCall reports whether a query can call a function with this name. It looks at all of the text, also at strings and
 // comments, because to be wrong about where one ends would hide a call. With takesRow the function can also be written like a
 // column of a table: orders.total.
 func mayCall(sql, name string, takesRow bool) bool {
+	if len(name) >= longName {
+		return true // PostgreSQL cuts longer names to this one, so the query can go on after it.
+	}
 	const before, after = `(?is)(?:^|[^\w$])`, `(?:[^\w$]|$)`
 	pattern := before + regexp.QuoteMeta(strings.ReplaceAll(name, `"`, `""`))
 	if takesRow {
 		pattern += after
 	} else {
-		pattern += `"?\s*(?:\(|/\*|--)` // Between the name and the parenthesis there can be a comment.
+		pattern += `"?[\s\v]*(?:\(|/\*|--)` // Between the name and the parenthesis there can be a comment.
 	}
 	expression, err := regexp.Compile(pattern)
 	return err != nil || expression.MatchString(sql)

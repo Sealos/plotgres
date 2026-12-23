@@ -30,6 +30,8 @@ it("asks once the schema is there, and again when it was read anew or somebody c
 
   tables = [];
   rerender({ loadedAt: "2" });
+  // The answer from before does not count any more.
+  expect(result.current.statusOf("public", "customers")).toBe("maybe");
   await waitFor(() => { expect(result.current.statusOf("public", "orders")).toBe("no"); });
   expect(sent(route)).toHaveLength(2);
 

@@ -41,8 +41,8 @@ Many people can look at the same time, so their queries have [small limits](#lim
 - **"Used by a public link" does not mean that all of a table is public.** People see what the cards show. Plotgres does not name the columns, because it could not do so for every question, and a list that is not complete would make the others look safe.
 - **A question mark means that Plotgres cannot tell.** A question that calls a function of your database can read any table through it, and nobody sees that from outside. The same holds for a question that does not work at the moment. The line above the tables says which question it is.
 - The globe disappears when the last link ends or is withdrawn, or when the question changes. If a link only stands still, for example because an administrator turned public links off, there is no globe, but the details of the table name it.
-- If somebody changes a view in the database, Plotgres notices it after 5 minutes, or when you press **Read the schema again**.
-- Plotgres does not know where the rows of a table came from. If a job copies `customers` into `report`, a link to `report` marks only `report`. If a [foreign table](combine-databases.md) shows a table of another database, the foreign table has the mark, and not the table there.
+- If somebody changes a view in the database, Plotgres notices it after 5 to 10 minutes, or when you press **Read the schema again**.
+- Plotgres does not know where the rows of a table came from. If a job copies `customers` into `report`, a link to `report` marks only `report`. Two connections to the same database share their marks, but only if both have the same host, port and name of the database. If a [foreign table](combine-databases.md) shows a table of another database, the foreign table has the mark, and not the table there.
 
 ## Show it inside of another site
 

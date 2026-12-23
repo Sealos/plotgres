@@ -86,6 +86,7 @@ func FindSources(ctx context.Context, db access.DB, ids []string) (map[string]So
 // TableReader finds out what queries read. It is the Service of the package catalog.
 type TableReader interface {
 	Reads(r *http.Request, connectionID string, queries [][]string) ([]catalog.Reads, error)
+	Load(r *http.Request, connectionID string) (*catalog.Catalog, error)
 }
 
 // ReadsOf tells which tables questions of one connection read, by their identifiers. The caller checks what the user

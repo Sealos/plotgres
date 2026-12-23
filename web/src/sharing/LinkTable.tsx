@@ -42,7 +42,7 @@ export function LinkTable({ links, cardName, isWhole = false, enabled, onRevoked
             {isWhole && `${nameOf(link)}. `}By {link.created_by.name}, <TimeAgo time={link.created_at} />. {describeEnd(link)}.
           </span>
           {link.stopped !== null && <span className={styles.detail}>{whyStopped[link.stopped]}</span>}
-          {isWhole && <LinkTables link={link} works={link.works && enabled} />}
+          {isWhole && link.stopped !== "archive" && <LinkTables link={link} works={link.works && enabled} />}
         </>
       ),
     },

@@ -77,11 +77,16 @@ func (c *readsCache) find(k *knownReads, hashes [][sha256.Size]byte, found []Rea
 	return missing
 }
 
-func (c *readsCache) store(k *knownReads, hashes [][sha256.Size]byte, missing []int, answers []Reads) {
+// store keeps the answers. What the time was too short for is not kept, so that the next request asks about it, unless
+// the database failed.
+func (c *readsCache) store(k *knownReads, hashes [][sha256.Size]byte, missing []int, answers []Reads, failed bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := time.Now()
 	for i, reads := range answers {
+		if !reads.asked && !failed {
+			continue
+		}
 		kept := readsKept
 		if reads.Doubt == DoubtUnavailable || reads.Doubt == DoubtFailed {
 			kept = readsRetried
@@ -154,7 +159,7 @@ func (s *Service) Reads(r *http.Request, connectionID string, queries [][]string
 		s.logger.LogAttrs(ctx, slog.LevelWarn, "tables of queries not found", append(server.RequestAttrs(ctx),
 			slog.String("connection_id", connectionID), slog.Any("error", err))...)
 	}
-	s.reads.store(known, hashes, missing, answers)
+	s.reads.store(known, hashes, missing, answers, err != nil)
 	for i, at := range missing {
 		found[at] = answers[i]
 	}

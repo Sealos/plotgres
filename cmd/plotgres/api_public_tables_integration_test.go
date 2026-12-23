@@ -74,7 +74,7 @@ func TestTablesAreMarkedWhileALinkWorks(t *testing.T) {
 	a := newAPI(t)
 	a.allowLinks()
 	a.createTables()
-	connection, other := a.connection("name", "Shop"), a.connection("name", "Another")
+	connection, other := a.connection("name", "Shop"), a.connection("name", "Another", "database", "elsewhere")
 	joined := a.question(connection, "SELECT o.id FROM orders o LEFT JOIN customers c ON c.id = o.customer_id WHERE o.id = {{id}} OR o.id = {{id}}", "name", "Joined",
 		"parameters", []object{{"name": "id", "label": "", "type": "integer", "default_value": nil, "required": true}})
 	pay := a.question(connection, "SELECT id FROM salaries", "name", "Pay")
@@ -90,7 +90,7 @@ func TestTablesAreMarkedWhileALinkWorks(t *testing.T) {
 
 	_, one := a.admin.share(id, object{"card_id": card})
 	a.admin.wantMarks("a link for one card", connection, "customers orders")
-	a.admin.wantMarks("another connection to the same database", other, "")
+	a.admin.wantMarks("a connection to another database", other, "")
 	_, whole := a.admin.share(id, object{})
 	a.admin.wantMarks("a link for the dashboard", connection, "customers orders salaries")
 
@@ -225,6 +225,49 @@ func TestWhoLearnsWhatIsPublic(t *testing.T) {
 	for _, path := range []string{path, tables, "/api/connections/" + connection + "/public-tables"} {
 		visitor.send("GET", path, nil).wantError(http.StatusUnauthorized, "sign_in_required")
 	}
+}
+
+// Two connections can lead to one database, and what is public there is so on both.
+func TestMarksOfAnotherConnectionToTheSameDatabase(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.allowLinks()
+	a.createTables()
+	narrow := "test_narrow_" + newCode()
+	a.execData(fmt.Sprintf("CREATE ROLE %[1]s LOGIN PASSWORD 'made-up'; GRANT SELECT ON orders, sales TO %[1]s", narrow))
+	t.Cleanup(func() { a.execData("DROP OWNED BY " + narrow + "; DROP ROLE " + narrow) })
+	wide, second := a.connection("name", "Wide"), a.connection("name", "Narrow", "username", narrow, "password", "made-up")
+	explorer := a.person("Explorer", server.RoleEditor)
+	a.grant(second, explorer, access.SQL)
+	id := a.dashboard(cardFor(a.question(wide, "SELECT sales.id, peek() FROM sales, salaries", "name", "Zebra question")))["id"].(string)
+	a.admin.share(id, object{})
+	a.admin.wantMarks("the other connection", second, "orders sales ?function")
+	explorer.wantMarks("without access to the first", second, "orders sales ?function")
+	body := explorer.send("GET", "/api/connections/"+second+"/public-tables", nil).body
+	for _, secret := range []string{"salaries", "customers", "peek", "Zebra", "Wide"} {
+		if strings.Contains(body, secret) {
+			t.Errorf("%s is told: %s", secret, body)
+		}
+	}
+	a.admin.send("PUT", "/api/sharing", object{"enabled": false}).want(http.StatusOK)
+	explorer.wantMarks("paused, and about a question that they cannot see", second, "")
+}
+
+func TestTablesOfALinkWhoseDashboardBecamePrivate(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.allowLinks()
+	a.createTables()
+	connection := a.connection("name", "Shop", "default_access", "sql")
+	owner, maker := a.person("Owner", server.RoleEditor), a.person("Maker", server.RoleEditor)
+	question := owner.send("POST", "/api/questions", questionOn(connection, "SELECT id FROM orders")).want(http.StatusCreated).id()
+	id := owner.send("POST", "/api/dashboards", object{"name": "Dashboard", "cards": []object{cardFor(question)}}).want(http.StatusCreated).id()
+	_, link := maker.share(id, object{})
+	path := "/api/share-links/" + link + "/tables"
+	maker.send("GET", path, nil).want(http.StatusOK)
+	owner.send("POST", "/api/library/move", moveTo(library.Personal, ref("dashboard", id))).want(http.StatusNoContent)
+	maker.send("GET", path, nil).wantError(http.StatusNotFound, "not_found")
+	a.admin.send("GET", path, nil).want(http.StatusOK)
 }
 
 func TestPrivateAndArchivedPlacesAreNotTold(t *testing.T) {

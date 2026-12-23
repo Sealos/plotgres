@@ -20,7 +20,7 @@ This was tried on PostgreSQL 14 and 18, beside the others:
 | Views | The view and all behind it | Only what is behind it | Only the view | Only the view, then more queries | Only the name |
 | Names, quotes, `search_path` | PostgreSQL decides | PostgreSQL decides | Always with the schema | PostgreSQL decides | Has to imitate it |
 | Tables that the role may not read | Found | Fails | Found | Found | Found |
-| Runs functions of the customer | No | Yes: the planner calls stable and immutable ones | No | No | No |
+| Runs functions of the customer | Only the check of a domain, for some constants | Yes: the planner calls stable and immutable ones | No | As the first | No |
 | Asks foreign servers | No | Can, for its estimates | No | No | No |
 | Needs values for parameters | No | Yes | No | Yes | No |
 | Works in a transaction that only reads | Yes | Yes | Yes | No, also with the right to make temporary tables | Yes |
@@ -35,11 +35,12 @@ Then a query on the system catalogs adds what no lock tells:
 - **Materialized views**: what they were made of, through other views too, from their dependencies.
 - **Partitions and inheritance**: rows of a part are also rows of the table above, and the other way round. So both have the mark. The other parts do not.
 - **Foreign tables** count like others. The details of the table name their server, as before.
-- **Row-level security**: tables that a policy asks have the mark too, if the policy applies to the role. They decide which rows are seen.
+- **Row-level security**: tables that a policy asks have the mark too, if the policy applies to the role. They decide which rows are seen. If a policy calls a function that somebody made, that is a doubt like one in the question.
+- **Continuous aggregates of TimescaleDB**: the tables of the view that TimescaleDB keeps beside its copy. This follows from how TimescaleDB names them, and was tested with an imitation.
 
 **What it cannot tell.** The body of a function is a text for PostgreSQL. So these questions have a doubt, and are named with the reason:
 
-- It calls a function, an operator or a cast that somebody made, itself or in a view behind it. Exceptions are functions of well-known extensions such as PostGIS and pg_trgm, unless they are in PL/pgSQL, and functions in C that say that they are immutable. Only someone with the rights of a superuser, or an extension that they allow, brings these.
+- It calls a function, an operator or a cast that somebody made, itself, in a view behind it or in a policy. Exceptions are functions of well-known extensions such as PostGIS and pg_trgm, unless they are in PL/pgSQL, and functions in C that say that they are immutable. Only someone with the rights of a superuser, or an extension that they allow, brings these.
 - It calls a function of PostgreSQL that takes SQL or the name of a table as a text, such as `query_to_xml` and `ts_stat`. `dblink` and `crosstab` are among the extensions that are not trusted.
 - It reads the statistics of PostgreSQL, which have values of all tables.
 - PostgreSQL does not accept it now, or did not answer.
@@ -53,13 +54,15 @@ PostgreSQL does not tell the functions of a statement that was only parsed. So P
 It is found out when somebody looks, and kept in memory: by the connection with its settings and by the SQL, for 5 minutes, or 30 seconds if it is about a failure. Reading the schema again forgets it.
 
 - Which links, dashboards, cards and questions there are, and whose access counts, is read from the metadata each time. So a link that ends and a question that changes show at once. Only what a text of SQL means in the database is kept, and only the database can change that.
-- A question costs one round trip and about 3 ms, on both versions. Nothing of it is planned or runs, and nothing waits longer than a second for a lock. Without a public link, the database is not asked at all. It is asked with one session of the usual limits, by one request at a time for each connection, for at most 10 seconds. What is left then is unknown, and the next request goes on.
+- A question costs one round trip and about 3 ms, on both versions. Nothing of it is planned or runs, except that PostgreSQL reads constants: `'{1}'::positive[]` calls the check of a domain, as it does each time that the question runs. Nothing waits longer than a second for a lock. Without a public link, the database is not asked at all. It is asked with one session of the usual limits, by one request at a time for each connection, for at most 10 seconds. What is left then is unknown, and the next request goes on. An open page asks again every 5 minutes, and when somebody comes back to it.
 - Storing it with the question would be wrong as soon as a view changes, would need work in the background to stay right, and a time when it is right again after an update or a restored backup.
 - A schedule that looks at every public question each night would cost more, and be a day late.
 
 ## What counts as public
 
 The mark is there while somebody without an account can see something of the table: a link that works, to a whole dashboard or to one card, whose question is neither private nor in the archive, on a connection that is open to links, with the access that the maker has now. This is what `access.ValidLink`, the levels of a visitor and `library.MaySee` say, and nothing else decides it. It never waits for a click or a filter.
+
+**All connections to one database count together.** Often there is one with more rights and one with less. A question on either reads the same tables, so both have the mark. They are the same if host, port and name of the database are. The tree of one never names a table that only the other can read, nor a question that the person cannot see. Two names of one host are not recognised.
 
 **A link that stands still is no mark, and is named in the details**: when an administrator turned public links off, when a connection is closed to them, or when the maker lost the access. Nobody can see anything then, and a mark that is also there when nothing is public soon means nothing. But the table is public again as soon as that ends, without anybody making a link, so the details say which links that would be. A link that ended for good is not named.
 
@@ -83,7 +86,7 @@ Columns are not named. PostgreSQL does not tell them after parsing, so they woul
 ## Consequences
 
 - One function of the customer in one public question gives every other table of the connection a question mark. That is true, and the summary above the tree names the question.
-- A view that changes in the database is noticed after 5 minutes, or when the schema is read again.
+- A view that changes in the database is noticed after 5 minutes, on an open page after up to 10, or when the schema is read again.
 - A stored result can be older than a change of a view. For that time, it can have data of tables without a mark.
 - Somebody who can create functions in the database can call one like a function of a trusted extension, but not make it a part of that extension.
 - A new version of PostgreSQL can bring another function that reads a table by its name. `readingFunctions` in `internal/catalog/reads.go` has them.

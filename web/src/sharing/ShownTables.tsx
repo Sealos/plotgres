@@ -44,7 +44,7 @@ export function ShownTables({ path, card, cardName, children }: ShownTablesProps
     .map((each) => ({ ...each, cards: each.cards.filter(({ id }) => card === undefined || id === card) }))
     .filter(({ cards }) => cards.length > 0);
   if (shown.length === 0) {
-    return <p className={styles.muted}>It uses no tables.</p>;
+    return <p className={styles.muted}>It shows nothing of a table now.</p>;
   }
   return (
     <div className={styles.tables}>

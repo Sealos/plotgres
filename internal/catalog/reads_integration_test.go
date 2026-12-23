@@ -49,7 +49,18 @@ const readsShop = `
 	CREATE MATERIALIZED VIEW kept_statistics AS SELECT stanumbers1 FROM pg_statistic;
 	CREATE TABLE allowed (who text);
 	CREATE TABLE guarded (id int); ALTER TABLE guarded ENABLE ROW LEVEL SECURITY;
-	CREATE POLICY p ON guarded USING (EXISTS (SELECT FROM allowed WHERE who = current_user));`
+	CREATE POLICY p ON guarded USING (EXISTS (SELECT FROM allowed WHERE who = current_user));
+	CREATE FUNCTION may_see(int) RETURNS boolean LANGUAGE sql SECURITY DEFINER AS 'SELECT EXISTS (SELECT FROM secret WHERE id = $1)';
+	CREATE TABLE papers (id int); ALTER TABLE papers ENABLE ROW LEVEL SECURITY; CREATE POLICY p ON papers USING (may_see(id));
+	CREATE VIEW all_papers AS SELECT id FROM papers;
+	CREATE FUNCTION a_function_whose_name_has_as_many_bytes_as_a_name_can_have_here() RETURNS SETOF secret LANGUAGE sql AS 'SELECT * FROM secret';
+	CREATE SCHEMA closed;
+	CREATE TABLE closed.trips (id int) PARTITION BY LIST (id); CREATE TABLE trips_1 PARTITION OF closed.trips FOR VALUES IN (1);
+	CREATE VIEW all_trips AS SELECT id FROM closed.trips;
+	CREATE SCHEMA _timescaledb_internal;
+	CREATE TABLE _timescaledb_internal._materialized_hypertable_7 (n int);
+	CREATE VIEW _timescaledb_internal._direct_view_7 AS SELECT count(*) AS n FROM orders;
+	CREATE VIEW orders_per_day AS SELECT n FROM _timescaledb_internal._materialized_hypertable_7;`
 
 func readsAs(t *testing.T, conn *pgx.Conn, ways ...string) Reads {
 	t.Helper()
@@ -81,7 +92,8 @@ func TestReads(t *testing.T) {
 	reader := role(t, admin)
 	exec(t, admin, `GRANT USAGE ON SCHEMA archive, "Odd schema" TO `+reader+`;
 		GRANT SELECT ON customers, orders, other, archive.orders, "Odd schema"."Kunden ""wünsche"".2025", sales, names, totals, totals_again, over_totals,
-			visits, people, staff, guests, stock, guarded, peeking, near_orders, dumping, kept_dump, from_statistics, kept_statistics TO `+reader)
+			visits, people, staff, guests, stock, guarded, peeking, near_orders, dumping, kept_dump, from_statistics, kept_statistics,
+			papers, all_papers, closed.trips, trips_1, all_trips, orders_per_day TO `+reader)
 	conn := connect(t, databaseURL)
 	exec(t, conn, "SET ROLE "+reader)
 
@@ -121,6 +133,11 @@ func TestReads(t *testing.T) {
 		{"functions of an extension", "SELECT similarity(name, 'a'), name % 'a', name::citext = 'b' FROM customers", "customers", NoDoubt},
 		{"a word like a function", "SELECT id AS peek FROM orders", "orders", NoDoubt},
 
+		{"partition of a table in a closed schema", "SELECT id FROM all_trips", "(closed.trips) all_trips trips_1", NoDoubt},
+		{"continuous aggregate", "SELECT n FROM orders_per_day", "(_timescaledb_internal._direct_view_7) (_timescaledb_internal._materialized_hypertable_7) orders orders_per_day", NoDoubt},
+		{"function in a policy", "SELECT id FROM papers", "papers", DoubtFunction},
+		{"function in a policy behind a view", "SELECT id FROM all_papers", "all_papers papers", DoubtFunction},
+		{"function with a name that is cut", "SELECT id FROM a_function_whose_name_has_as_many_bytes_as_a_name_can_have_here_and_more()", "", DoubtFunction},
 		{"function", "SELECT id FROM peek()", "", DoubtFunction},
 		{"function with a comment", "SELECT id FROM PEEK /* x */ ()", "", DoubtFunction},
 		{"function with a schema", `SELECT "public" . "peek" ()`, "", DoubtFunction},
@@ -152,6 +169,11 @@ func TestReads(t *testing.T) {
 		})
 	}
 
+	t.Run("a vertical tab, which newer versions take for a space", func(t *testing.T) {
+		if got := readsAs(t, conn, "SELECT id FROM peek\v()"); got.Doubt != DoubtFunction && got.Doubt != DoubtFailed {
+			t.Errorf("reads %v", got)
+		}
+	})
 	t.Run("search_path", func(t *testing.T) {
 		exec(t, conn, "SET search_path = archive, public")
 		defer exec(t, conn, "RESET search_path")

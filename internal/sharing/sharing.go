@@ -78,7 +78,7 @@ func (s *Service) Routes() []server.Route {
 		{Method: http.MethodDelete, Path: "/api/share-links/{id}", Access: server.SignedIn, Handler: http.HandlerFunc(s.revoke)},
 		{Method: http.MethodGet, Path: "/api/dashboards/{id}/share-links", Access: server.Editor, Handler: http.HandlerFunc(s.listOfDashboard)},
 		{Method: http.MethodPost, Path: "/api/dashboards/{id}/share-links", Access: server.Editor, Handler: http.HandlerFunc(s.create)},
-		{Method: http.MethodGet, Path: "/api/share-links/{id}/tables", Access: server.SignedIn, Handler: http.HandlerFunc(s.tablesOfLink)},
+		{Method: http.MethodGet, Path: "/api/share-links/{id}/tables", Access: server.Editor, Handler: http.HandlerFunc(s.tablesOfLink)},
 		{Method: http.MethodGet, Path: "/api/dashboards/{id}/public-tables", Access: server.Editor, Handler: http.HandlerFunc(s.tablesOfDashboard)},
 		{Method: http.MethodGet, Path: "/api/connections/{id}/public-tables", Access: server.Editor, Handler: http.HandlerFunc(s.tablesOfConnection)},
 
