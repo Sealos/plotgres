@@ -239,7 +239,7 @@ const combinedQuestions: readonly Question[] = [
 FROM support.tickets -- In the database Support
 JOIN customers ON customers.id = customer_id
 WHERE rating IS NOT NULL
-  AND closed_at <= now() - interval '90 days' -- The others still have time.
+  AND closed_at + interval '90 days' <= now() -- The others still have time.
   AND ({{country}}::text IS NULL OR country = {{country}})
 GROUP BY rating
 ORDER BY rating`,

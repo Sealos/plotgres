@@ -480,8 +480,8 @@ test("the questions about both databases have the right numbers", async ({ page 
   const products = new Map((await read("Shop", "select id, name from products")).map(([id, name]) => [id, name ?? ""]));
   const lines = (await Promise.all([0, 1, 2].map((part) => read("Shop", `select order_id, product_id from order_lines where order_id % 3 = ${String(part)}`)))).flat();
   const tickets = (await read("Support", `select customer_id, order_id, topic, rating, extract(epoch from closed_at),
-    extract(epoch from now()) from tickets`))
-    .map(([customer, order, topic, rating, closed, now]) => ({ customer, order: order ?? null, topic: topic ?? "", rating, closed: closed === null ? undefined : Number(closed), now: Number(now) }));
+    extract(epoch from closed_at + interval '90 days'), extract(epoch from now()) from tickets`)) // Not all days have 24 hours.
+    .map(([customer, order, topic, rating, closed, until, now]) => ({ customer, order: order ?? null, topic: topic ?? "", rating, closed: closed === null ? undefined : Number(closed), until: Number(until), now: Number(now) }));
   const count = (values: string[]) => {
     const counts = new Map<string, number>();
     for (const value of values) {
@@ -489,7 +489,6 @@ test("the questions about both databases have the right numbers", async ({ page 
     }
     return counts;
   };
-  const day = 86_400;
 
   for (const country of [undefined, "Spain"]) {
     const answer = async (name: string) => {
@@ -510,8 +509,8 @@ test("the questions about both databases have the right numbers", async ({ page 
       .toEqual(count(lines.filter(([order]) => damaged.includes(order ?? "")).map(([, product]) => products.get(product ?? "") ?? "")));
     expect(byProduct[0]?.[0]).toBe("Glass teapot");
 
-    const rated = here.flatMap(({ customer, rating, closed, now }) => (rating === null || rating === undefined || closed === undefined || closed > now - 90 * day ? [] : [{
-      rating, returns: ordersHere.some((order) => order.customer === customer && order.at > closed && order.at <= closed + 90 * day),
+    const rated = here.flatMap(({ customer, rating, closed, until, now }) => (rating === null || rating === undefined || closed === undefined || until > now ? [] : [{
+      rating, returns: ordersHere.some((order) => order.customer === customer && order.at > closed && order.at <= until),
     }]));
     const ratings = [...new Set(rated.map(({ rating }) => rating))].sort();
     const shares = ratings.map((rating) => {
@@ -550,12 +549,9 @@ test("the two databases neither wait for each other nor hide what goes wrong", a
   expect(new Set(answers.map(({ rows }) => rows[0]?.[0])).size).toBe(1);
 
   // Only one of them works at a time. Whoever waits too long for the other learns why.
-  const [slow, waiting] = await Promise.all([
-    query(shop, "select count(*) from support.tickets, generate_series(1, 5000000000)"),
-    page.waitForTimeout(1000).then(() => query(support, "select count(*) from tickets")),
-  ]);
-  expect(slow.error?.code).toBe("query_timed_out");
-  expect(waiting.error?.code).toBe("data_server_too_many_connections");
+  const slow = query(shop, "select count(*) from support.tickets, generate_series(1, 5000000000)");
+  await expect.poll(async () => (await query(support, "select count(*) from tickets")).error?.code).toBe("data_server_too_many_connections");
+  expect((await slow).error?.code).toBe("query_timed_out");
   expect((await query(support, "select count(order_id) from tickets")).rows).toEqual(answers[0]?.rows);
 
   // Nobody can change the support, but if its table were not there, this is what people would see.
