@@ -30,6 +30,7 @@ interface Toast {
   countDown: ReturnType<typeof createCountdown>;
   tone: "success" | "error";
   message: string;
+  passes: boolean;
 }
 
 /** Its toasts go away with it, and what still wants to show one then is ignored. */
@@ -63,10 +64,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     };
   }, [waiting, host]);
 
-  const show = useCallback<ShowToast>((tone, message) => {
+  const show = useCallback<ShowToast>((tone, message, { passes = tone === "success" } = {}) => {
     nextId.current += 1;
-    const toast = { id: nextId.current, countDown: createCountdown(duration), tone, message };
-    setToasts((current) => [...current, toast]);
+    const toast = { id: nextId.current, countDown: createCountdown(duration), tone, message, passes };
+    setToasts((current) => [...current.filter((other) => other.tone !== tone || other.message !== message), toast]);
     setWaiting((current) => [...current, toast]);
   }, []);
   const dismiss = useCallback((id: number) => {
@@ -125,10 +126,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 }
 
 function ToastMessage({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number) => void }) {
-  const { id, countDown, tone, message } = toast;
+  const { id, countDown, tone, message, passes } = toast;
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
-  const stays = tone === "error" || hovered || focused;
+  const stays = !passes || hovered || focused;
 
   useEffect(() => (stays ? undefined : countDown(() => { onDismiss(id); })), [id, countDown, stays, onDismiss]);
 

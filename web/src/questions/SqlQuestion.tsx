@@ -25,6 +25,7 @@ import { MissingValues } from "../editor/MissingValues";
 import { noticeOf, QuestionDialogs, QuestionMenu, QuestionSubtitle } from "./QuestionControls";
 import { type QuestionEditorProps, useQuestionDraft } from "./useQuestionDraft";
 import { useFittingView } from "./useFittingView";
+import { useGivenValues } from "./useGivenValues";
 import { hasColumnsOf, suggestChart } from "./visualization";
 
 /** The workspace of a question whose SQL this person may write. */
@@ -35,7 +36,8 @@ export function SqlQuestion(props: QuestionEditorProps) {
   const editing = useQuestionDraft(props, emptyDraft, toSqlDraft);
   const { saved, draft, change, changeConnection, changed, connection, connections, title, onConnection, dialog, setDialog, saving } = editing;
 
-  const [values, setValues] = useState<ParameterInput>({});
+  const given = useGivenValues(question);
+  const [values, setValues] = useState<ParameterInput>(given);
   const [view, setView] = useState<ResultView>(draft.showAs);
   const [plan, setPlan] = useState<{ plan: unknown; about: Asked }>();
   const { answer, start, cancel, reset } = useRun();
@@ -51,24 +53,25 @@ export function SqlQuestion(props: QuestionEditorProps) {
   });
 
   // A saved question shows its answer at once. Unsaved SQL waits for its author.
-  const [answering, setAnswering] = useState(editing.wasRestored ? undefined : question);
+  const [answering, setAnswering] = useState(editing.wasRestored || question === undefined ? undefined : { question, given });
   const first = useMemo(() => {
-    if (answering?.sql === undefined) {
+    if (answering?.question.sql === undefined) {
       return undefined;
     }
-    const { sql, connection } = answering;
-    const { declarations } = toSqlDraft(answering);
-    const resolved = resolveParameters(declarationsFor(sql, declarations), {});
+    const { question, given } = answering;
+    const { sql = "", connection } = question;
+    const { declarations } = toSqlDraft(question);
+    const resolved = resolveParameters(declarationsFor(sql, declarations), given);
     if (!resolved.ok) {
       return undefined;
     }
     const { values } = resolved;
     const about = { connectionId: connection.id, query: sql, values };
-    if (answering.scheduled === true) {
-      return { request: { ...savedRun(answering, values, { stored: true }), questionVersion: answering.version }, about };
+    if (question.scheduled === true) {
+      return { request: { ...savedRun(question, values, { stored: true }), questionVersion: question.version }, about };
     }
     return {
-      request: { path: `/api/connections/${connection.id}/run`, body: { sql, parameters: withoutLists(toParameters(sql, declarations)), values, question_id: answering.id } },
+      request: { path: `/api/connections/${connection.id}/run`, body: { sql, parameters: withoutLists(toParameters(sql, declarations)), values, question_id: question.id } },
       about,
     };
   }, [answering]);
@@ -106,7 +109,7 @@ export function SqlQuestion(props: QuestionEditorProps) {
     // It runs with its defaults, unless it needs a value first.
     reset();
     setValues({});
-    setAnswering(newest);
+    setAnswering({ question: newest, given: {} });
   }
 
   const settling = useSettling();
@@ -116,7 +119,7 @@ export function SqlQuestion(props: QuestionEditorProps) {
       if (resolved.ok) {
         void startExport(saved !== undefined && stored !== undefined ? savedExport(saved, resolved.values, stored) : requestFor("export", { sql: draft.sql, from: 0, values: resolved.values }));
       } else {
-        toast("error", "Some parameters need a value first.");
+        toast("error", "Some parameters need a value first.", { passes: true });
       }
     });
   };
@@ -227,7 +230,7 @@ export function SqlQuestion(props: QuestionEditorProps) {
       <QuestionDialogs editing={editing} view={view} suggestion={suggestion} result={result} onLoad={show} onScheduled={(question) => {
         if (!changed) {
           setValues({});
-          setAnswering(question);
+          setAnswering({ question, given: {} });
         }
       }} />
       {preview}

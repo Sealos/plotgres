@@ -1,5 +1,6 @@
 import { useResource } from "../api/useResource";
 import { TimeAgo } from "../app/TimeAgo";
+import { SqlText } from "../editor/SqlText";
 import { Icon } from "../ui";
 import styles from "./MaterializedView.module.css";
 
@@ -55,7 +56,7 @@ export function MaterializedViewDetails(place: Place) {
       {data.definition !== undefined && (
         <details className={styles.definition}>
           <summary>Definition</summary>
-          <pre tabIndex={0}>{data.definition}</pre>
+          <pre tabIndex={0}><SqlText text={data.definition} /></pre>
         </details>
       )}
     </>

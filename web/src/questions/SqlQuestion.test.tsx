@@ -38,10 +38,10 @@ beforeEach(() => {
 });
 afterEach(() => { vi.unstubAllGlobals(); });
 
-function open(question?: Question) {
+function open(question?: Question, address = "/questions/x") {
   const onCreated = vi.fn();
   const element = <SqlQuestion connections={connections} {...(question === undefined ? {} : { question })} onCreated={onCreated} />;
-  const router = createMemoryRouter([{ path: "*", element }], { initialEntries: ["/questions/x"] });
+  const router = createMemoryRouter([{ path: "*", element }], { initialEntries: [address] });
   const page = render(
     <ToastProvider>
       <SessionContext value={testSession()}><RouterProvider router={router} /></SessionContext>
@@ -488,4 +488,12 @@ describe("tags of a draft", () => {
     expect(sent("PUT /api/questions/q1")[0]).not.toHaveProperty("tags");
     await waitFor(() => { expect(screen.queryByText("Not saved")).toBeNull(); });
   });
+});
+
+it("starts with the values in the address, such as those of a dashboard, and changes nothing that is saved", async () => {
+  const country = { name: "country", label: "", type: "text" as const, default_value: null, required: false };
+  open(testQuestion({ sql: "select 1 where {{country}} = 'IT'", parameters: [country] }), "/questions/q1?country=IT");
+  await waitFor(() => { expect(sent("POST /api/connections/c1/run")).toMatchObject([{ values: { country: "IT" } }]); });
+  expect(screen.getByLabelText<HTMLInputElement>(/^country/).value).toBe("IT");
+  expect(screen.queryByText("Not saved")).toBeNull();
 });

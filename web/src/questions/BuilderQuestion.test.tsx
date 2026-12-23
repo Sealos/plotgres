@@ -523,7 +523,8 @@ it("asks for a value with the present one as its default", async () => {
 it("offers to continue in SQL only to people who may write it, as another question", async () => {
   open(built());
   fireEvent.click(await screen.findByRole("tab", { name: "SQL" }));
-  expect(await screen.findByText("SELECT n")).toBeDefined();
+  expect((await screen.findByRole("group", { name: "SQL" })).textContent).toBe("SELECT n");
+  expect(screen.getByText("SELECT").dataset["kind"]).toBe("keyword");
   expect(screen.queryByRole("button", { name: "Continue in SQL" })).toBeNull();
 });
 

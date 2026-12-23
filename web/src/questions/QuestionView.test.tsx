@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
 import { expect, it, vi } from "vitest";
 
 import type { Question } from "../api/types";
@@ -11,10 +12,12 @@ import { tableVisualization } from "./visualization";
 
 const session = testSession();
 const onNewer = vi.fn();
-const page = (question: Question) => (
-  <ToastProvider>
-    <SessionContext value={session}><QuestionView question={question} onNewer={onNewer} /></SessionContext>
-  </ToastProvider>
+const page = (question: Question, address = "/questions/q1") => (
+  <MemoryRouter initialEntries={[address]}>
+    <ToastProvider>
+      <SessionContext value={session}><QuestionView question={question} onNewer={onNewer} /></SessionContext>
+    </ToastProvider>
+  </MemoryRouter>
 );
 /** A new object each time, as if it had been loaded again. */
 const question = () =>
@@ -37,6 +40,14 @@ it("runs with the values on the screen when the question is loaded again", async
   rerender(page(question()));
   await waitFor(() => { expect(sent(route)).toHaveLength(3); });
   expect(sent(route)).toEqual([{ values: { most: "2" } }, { values: { most: "5" } }, { values: { most: "5" } }]);
+});
+
+it("starts with the values in the address, such as those of a dashboard", async () => {
+  const { sent } = start();
+  render(page(question(), "/questions/q1?most=7&other=1"));
+  await screen.findByText(/^1 row in/);
+  expect(sent(route)).toEqual([{ values: { most: "7" } }]);
+  expect(screen.getByLabelText<HTMLInputElement>(/^Most/).value).toBe("7");
 });
 
 it("marks rows that belong to other values than those on the screen", async () => {

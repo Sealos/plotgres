@@ -112,6 +112,12 @@ describe("declarationsFor", () => {
   });
 });
 
+it("requires no parameter that is only in optional parts", () => {
+  const state = declaration("state", { required: true });
+  expect(declarationsFor("select 1 where true [[ and a = {{state}} ]]", [state])).toEqual([declaration("state")]);
+  expect(declarationsFor("select {{state}} where true [[ and a = {{state}} ]]", [state])).toEqual([state]);
+});
+
 it("takes a parameter with two sides for a period", () => {
   expect(declarationsFor("select {{day.start}}, {{other}}", [])).toEqual([declaration("day", { type: "period" }), declaration("other")]);
 });
