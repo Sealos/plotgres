@@ -2,14 +2,15 @@ import { describe, expect, it } from "vitest";
 
 import { daily, products, regions } from "../gallery/data";
 import { resultFromColumns, type Value } from "../results/resultSet";
-import { type ChartSpec, describeChart, isBlank, parseTime, prepareChart, type SeriesChart } from "./model";
+import { parseTime } from "./format";
+import { type ChartSpec, describeChart, type Drawing, isBlank, prepareChart, type SeriesChart } from "./model";
 
 function ready(...[result, spec]: Parameters<typeof prepareChart>) {
   const prepared = prepareChart(result, spec);
   if (prepared.state !== "ready") {
     throw new Error(`The chart is ${prepared.state}`);
   }
-  return prepared;
+  return { ...prepared, chart: prepared.chart as Drawing };
 }
 
 const pairs = (xType: string, x: Value[], y: Value[]) =>
@@ -48,7 +49,7 @@ describe("positions", () => {
 
   it("shortens timestamps at midnight to dates", () => {
     const result = pairs("timestamp with time zone", ["2026-01-01 00:00:00+01", "2026-02-01 00:00:00+01"], ["1", "2"]);
-    expect((ready(result, { ...line, type: "bar" }).chart as SeriesChart).x).toEqual(["2026-01-01", "2026-02-01"]);
+    expect((ready(result, { ...line, type: "bar" }).chart as SeriesChart).x).toEqual(["Jan 1, 2026", "Feb 1, 2026"]);
   });
 });
 
