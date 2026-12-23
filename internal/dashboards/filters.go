@@ -548,7 +548,7 @@ func CardToRun(ctx context.Context, tx pgx.Tx, user server.User, dashboardID, ca
 	case err != nil:
 		return card, fmt.Errorf("find the version of a dashboard: %w", err)
 	case version != nil && *version != current:
-		return card, errVersionConflict
+		return card, ErrVersionConflict
 	}
 	rows, _ := tx.Query(ctx, `
 		SELECT question_id FROM plotgres.cards

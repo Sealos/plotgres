@@ -25,6 +25,7 @@ import (
 	"github.com/Sealos/plotgres/internal/pgdial"
 	"github.com/Sealos/plotgres/internal/query"
 	"github.com/Sealos/plotgres/internal/questions"
+	"github.com/Sealos/plotgres/internal/reports"
 	"github.com/Sealos/plotgres/internal/results"
 	"github.com/Sealos/plotgres/internal/retention"
 	"github.com/Sealos/plotgres/internal/runs"
@@ -54,10 +55,11 @@ type modules struct {
 	outbox         *delivery.Outbox
 	jobs           *jobs.Service
 	alerts         *alerts.Service
+	reports        *reports.Service
 }
 
-// kept is told when a question or a connection changes. It has the stored results, and passes
-// on what concerns the alerts too.
+// kept is told when a question, a dashboard or a connection changes. It has the stored results, and passes
+// on what concerns the alerts and reports too.
 type kept struct{ *results.Service }
 
 func (k kept) QuestionDeleted(ctx context.Context, tx pgx.Tx, questionID string) error {
@@ -72,12 +74,24 @@ func (k kept) QuestionRestored(ctx context.Context, tx pgx.Tx, questionID string
 	return errors.Join(k.Service.QuestionRestored(ctx, tx, questionID), alerts.QuestionRestored(ctx, tx, questionID))
 }
 
+func (kept) DashboardArchived(ctx context.Context, tx pgx.Tx, dashboardID string) error {
+	return reports.DashboardArchived(ctx, tx, dashboardID)
+}
+
+func (kept) DashboardRestored(ctx context.Context, tx pgx.Tx, dashboardID string) error {
+	return reports.DashboardRestored(ctx, tx, dashboardID)
+}
+
+func (kept) DashboardDeleted(ctx context.Context, tx pgx.Tx, dashboardID string) error {
+	return reports.DashboardDeleted(ctx, tx, dashboardID)
+}
+
 func (k kept) QuestionChanged(ctx context.Context, tx pgx.Tx, questionID string) error {
 	return errors.Join(k.Service.QuestionChanged(ctx, tx, questionID), alerts.QuestionChanged(ctx, tx, questionID))
 }
 
 func (k kept) ConnectionChanged(ctx context.Context, tx pgx.Tx, connectionID string) error {
-	return errors.Join(k.Service.ConnectionChanged(ctx, tx, connectionID), alerts.ConnectionChanged(ctx, tx, connectionID))
+	return errors.Join(k.Service.ConnectionChanged(ctx, tx, connectionID), alerts.ConnectionChanged(ctx, tx, connectionID), reports.ConnectionChanged(ctx, tx, connectionID))
 }
 
 func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (*modules, error) {
@@ -119,7 +133,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 		dashboards:     dashboards.New(db, logger, authentication.Recheck),
 		audit:          audit.New(db, logger),
 		retention: retention.New(db, logger,
-			slices.Concat(audit.Retention(cfg.AuditDays), runs.Retention(cfg.HistoryDays, cfg.HistoryRows), results.Retention(cfg.ResultDays),
+			slices.Concat(audit.Retention(cfg.AuditDays), runs.Retention(cfg.HistoryDays, cfg.HistoryRows), results.Retention(cfg.ResultDays), reports.Retention(cfg.HistoryDays, cfg.HistoryRows),
 				[]retention.Rule{jobs.Retention(cfg.HistoryDays, cfg.HistoryRows), alerts.Retention(cfg.HistoryDays, cfg.HistoryRows), delivery.Retention()})...),
 		email:  email.New(sender, cfg.PublicOrigin, logger),
 		slack:  workspace,
@@ -132,15 +146,17 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 		Rows: int64(cfg.ExportRows), Bytes: int64(cfg.ExportMegabytes) * bytesPerMegabyte,
 	})
 	m.alerts = alerts.New(db, logger, authentication.Recheck, keys, outbox, m.runs, cfg.PublicOrigin, cfg.AlertsPerUser)
+	m.reports = reports.New(db, logger, authentication.Recheck, keys, outbox, m.runs, cfg.PublicOrigin, cfg.ReportsPerUser)
 	// The kinds of jobs go here.
-	m.jobs = jobs.New(db, logger, authentication.CheckOwnSession, stored.Job(m.runs), m.alerts)
+	m.jobs = jobs.New(db, logger, authentication.CheckOwnSession, stored.Job(m.runs), m.alerts, m.reports)
 	m.jobs.KeepToHalf(m.alerts.Name())
+	m.jobs.KeepToOne(m.reports.Name())
 	return m, nil
 }
 
 func (m *modules) routes() []server.Route {
 	return slices.Concat(m.authentication.Routes(), m.providers.Routes(), m.connections.Routes(), m.questions.Routes(), m.dashboards.Routes(), m.library.Routes(), m.runs.Routes(),
-		m.catalog.Routes(), m.audit.Routes(), m.jobs.Routes(), m.results.Routes(), m.alerts.Routes(), m.email.Routes(), m.slack.Routes(), m.outbox.Routes())
+		m.catalog.Routes(), m.audit.Routes(), m.jobs.Routes(), m.results.Routes(), m.alerts.Routes(), m.reports.Routes(), m.email.Routes(), m.slack.Routes(), m.outbox.Routes())
 }
 
 // background does the regular work of the modules until ctx ends. Queries are watched, and

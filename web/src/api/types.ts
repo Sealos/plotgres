@@ -469,3 +469,18 @@ export interface AuditEvent {
   changes: readonly { field: string; old: string | null; new: string | null }[];
   ip_address: string | null;
 }
+
+/** Where a question is used, as far as the person may see it. */
+export interface QuestionUsage {
+  dashboards: readonly Named[];
+  alerts: readonly Named[];
+  /** How many alerts of other people there are. Viewers are not told. */
+  other_alerts: number;
+}
+
+/** What depends on a dashboard. */
+export interface DashboardUsage {
+  reports: readonly Named[];
+  /** The same for reports. */
+  other_reports: number;
+}

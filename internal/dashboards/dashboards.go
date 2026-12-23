@@ -39,7 +39,8 @@ func (s *Service) Routes() []server.Route {
 		{Method: http.MethodPost, Path: "/api/dashboards", Access: server.Editor, Handler: http.HandlerFunc(s.create)},
 		{Method: http.MethodGet, Path: "/api/dashboards/{id}", Access: server.SignedIn, Handler: http.HandlerFunc(s.get)},
 		{Method: http.MethodPut, Path: "/api/dashboards/{id}", Access: server.Editor, Handler: http.HandlerFunc(s.update)},
-		{Method: http.MethodGet, Path: "/api/questions/{id}/usage", Access: server.SignedIn, Handler: http.HandlerFunc(s.usage)},
+		{Method: http.MethodGet, Path: "/api/questions/{id}/usage", Access: server.SignedIn, Handler: http.HandlerFunc(s.usageOfQuestion)},
+		{Method: http.MethodGet, Path: "/api/dashboards/{id}/usage", Access: server.SignedIn, Handler: http.HandlerFunc(s.usageOfDashboard)},
 	}
 }
 
@@ -186,7 +187,8 @@ func (in *input) validate() error {
 	return validateCards(in.Cards)
 }
 
-var errVersionConflict = &server.APIError{Status: http.StatusConflict, Code: "version_conflict",
+// ErrVersionConflict is for a request that was made for another version of a dashboard.
+var ErrVersionConflict = &server.APIError{Status: http.StatusConflict, Code: "version_conflict",
 	Message: "Someone else changed this dashboard in the meantime. Load it again to see the changes."}
 
 func (s *Service) create(w http.ResponseWriter, r *http.Request) {
@@ -221,7 +223,7 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request) {
 			return "", err
 		}
 		if version != in.Version {
-			return "", errVersionConflict
+			return "", ErrVersionConflict
 		}
 		_, err = tx.Exec(ctx, `
 			UPDATE plotgres.dashboards
@@ -284,33 +286,6 @@ func (s *Service) save(w http.ResponseWriter, r *http.Request, status int, event
 	}
 	s.info(r, event, saved.ID)
 	server.WriteJSON(w, status, saved)
-}
-
-// usage answers with the dashboards that show a question, of those that the user may know about.
-func (s *Service) usage(w http.ResponseWriter, r *http.Request) {
-	id, err := access.PathID(r, "id")
-	used := []questions.Named{}
-	if err == nil {
-		err = store.InSnapshot(r.Context(), s.db, func(tx pgx.Tx) error {
-			user := server.CurrentUser(r.Context())
-			if _, _, err := questions.Open(r.Context(), tx, user, id); err != nil {
-				return err
-			}
-			found, err := selectSummaries(r.Context(), tx, library.Listed("d", "$1")+`
-				AND EXISTS (SELECT FROM plotgres.cards c WHERE c.dashboard_id = d.id AND c.question_id = $2)`, user.ID, id)
-			for _, d := range found {
-				used = append(used, questions.Named{ID: d.ID, Name: d.Name})
-			}
-			return err
-		})
-	}
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	server.WriteJSON(w, http.StatusOK, struct {
-		Dashboards []questions.Named `json:"dashboards"`
-	}{used})
 }
 
 func (s *Service) fail(w http.ResponseWriter, r *http.Request, err error) {

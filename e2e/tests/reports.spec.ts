@@ -1,0 +1,152 @@
+import type { Page } from "@playwright/test";
+
+import { metadata, url } from "../environment.ts";
+import { expect, screenshot, test } from "../fixtures.ts";
+import { chart, unique } from "../library.ts";
+import { mailTo } from "../mail.ts";
+import { connect } from "../sample.ts";
+
+const row = (page: Page, name: string) => page.getByRole("table", { name: "Reports" }).getByRole("row", { name });
+const phone = { width: 390, height: 844 };
+const desktop = { width: 1280, height: 720 };
+
+/** Lets the next time of a report come. An instance looks once a minute. */
+async function passTime(name: string) {
+  await using database = await connect(metadata.login, metadata.database);
+  await database.client.query(
+    `UPDATE plotgres.schedules SET next_run_at = now() - interval '1 second', due_at = now() - interval '1 second'
+      WHERE id = (SELECT schedule_id FROM plotgres.reports WHERE name = $1)`, [name]);
+}
+
+test.describe("as a viewer", () => {
+  test.use({ role: "viewer" });
+
+  test("a report is previewed, tested, saved and sent by email", async ({ page, library, browser, browserErrors }) => {
+    browserErrors.expect(/status of 422/);
+    // The script of the fixtures, which looks for errors, cannot run in the email either.
+    browserErrors.expect(/Blocked script execution in 'about:srcdoc'/);
+    // An instance looks for what is due only once a minute.
+    test.setTimeout(240_000);
+    const connection = await library.connection({ default_access: "view" });
+    const hidden = await library.connection({ default_access: "none" });
+    const status = { parameters: [{ name: "country", label: "", type: "text", default_value: null, required: false }] };
+    const where = "WHERE country::text = coalesce({{country}}, country::text)";
+    const customers = await library.question(connection, `SELECT count(*) AS customers, count(*) FILTER (WHERE newsletter) AS newsletter FROM customers ${where}`, { name: unique("Customers"), ...status });
+    const interests = await library.question(connection, `SELECT interest, count(*) AS customers FROM customers, unnest(interests) AS interest ${where} GROUP BY 1 ORDER BY 2 DESC, 1`,
+      { name: unique("Customers by interest"), ...status, ...chart("bar", "interest", "customers") });
+    const months = await library.question(connection, "SELECT date_trunc('month', ordered_at)::date AS month, count(*) AS orders FROM orders GROUP BY 1 ORDER BY 1",
+      { name: unique("Orders by month"), ...chart("line", "month", "orders") });
+    const broken = await library.question(connection, "SELECT 1 / 0 AS broken", { name: unique("Margin") });
+    const secret = await library.question(hidden, "SELECT 1", { name: unique("Salaries") });
+    const mappings = [{ parameter: "country", filter: "country" }];
+    const board = await library.dashboard([
+      { body: "Good morning! These are the numbers of the week.", y: 0, width: 12, height: 2 },
+      { question: customers, y: 2, mappings }, { question: interests, y: 6, mappings }, { question: months, y: 10 }, { question: broken, y: 14 }, { question: secret, y: 18 },
+    ], { name: unique("Customers and orders"), filters: [{ name: "country", label: "Country", type: "text", default_value: null }] });
+    const name = unique("Monday numbers");
+    const recipient = `${name.replaceAll(" ", ".").toLowerCase()}@example.com`;
+    await page.goto(`/dashboards/${board.id}?country=IT`);
+    await page.getByRole("button", { name: "More for this dashboard" }).click();
+    await screenshot(page, "dashboard-menu");
+    await page.getByRole("menuitem", { name: "Reports" }).click();
+    await page.getByRole("button", { name: "New report" }).click();
+    const dialog = page.getByRole("dialog", { name: "Reports" });
+    await expect(dialog.getByLabel("Country")).toHaveValue("IT");
+    await expect(dialog.getByText("Recipients may have no access to Plotgres")).toBeVisible();
+    await dialog.getByLabel("Name", { exact: true }).fill(name);
+    await screenshot(page, "report-form");
+    await dialog.getByLabel("Add a CSV file for each result").check();
+    await dialog.getByRole("button", { name: "Preview" }).click();
+    const preview = page.getByRole("dialog", { name: "Preview" });
+    const email = preview.frameLocator('iframe[title="Email"]');
+    await expect(email.getByRole("heading", { name: board.name })).toBeVisible();
+    await expect(email.getByRole("heading", { name: interests.name })).toBeVisible();
+    await expect(preview.getByRole("group", { name: "Missing cards" })).toContainText("22012");
+    await expect(email.getByText("22012")).toHaveCount(0);
+    await expect(preview.getByText(`${customers.name}.csv`)).toBeVisible();
+    await screenshot(page, "report-preview");
+    await page.setViewportSize(phone);
+    await screenshot(page, "report-preview-phone");
+    await page.setViewportSize(desktop);
+    await preview.getByRole("button", { name: "Close", exact: true }).click();
+    await dialog.getByRole("button", { name: "Send a test to me" }).click();
+    await expect(dialog.getByText(/^Sent to /)).toBeVisible();
+
+    await dialog.getByLabel("Email addresses").fill("someone@example.org");
+    await dialog.getByRole("button", { name: "Save report" }).click();
+    await expect(dialog.getByText("This Plotgres may not send messages to someone@example.org.")).toBeVisible();
+    await dialog.getByLabel("Email addresses").fill(recipient);
+    await page.setViewportSize(phone);
+    await screenshot(page, "report-form-phone");
+    await page.setViewportSize(desktop);
+    await dialog.getByRole("button", { name: "Save report" }).click();
+    await expect(row(page, name)).toContainText("Not sent yet");
+    await screenshot(page, "reports-of-a-dashboard");
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+
+    await passTime(name);
+    await expect.poll(async () => {
+      await page.goto("/reports");
+      return row(page, name).textContent();
+    }, { timeout: 120_000, intervals: [2000] }).toContain("2 cards are missing");
+    const mail = await mailTo(recipient);
+    expect(mail.subject).toBe(name);
+    expect(mail.text).toContain("Country: IT");
+    expect(mail.text).toMatch(/customers: \d+/);
+    expect(mail.text).toMatch(/[▁▂▃▄▅▆▇█]{10}/);
+    expect(mail.text).toContain("Good morning!");
+    expect(mail.text).toContain("Its query failed or took too long.");
+    expect(mail.text).toContain("The owner of this report has no access to it.");
+    expect(mail.text).not.toContain(secret.name);
+    expect(mail.text).toContain(`${url}/dashboards/${board.id}?country=IT`);
+    expect(mail.html).not.toMatch(/<script|<img|url\(/i);
+    expect(mail.files).toContain(`${interests.name}.csv`);
+    // What a mail program shows, without any request.
+    for (const [size, viewport] of [["wide", { width: 900, height: 1200 }], ["narrow", phone]] as const) {
+      const context = await browser.newContext({ viewport, javaScriptEnabled: false, offline: true });
+      const program = await context.newPage();
+      await program.setContent(mail.html);
+      await expect(program.getByRole("link", { name: "Open the dashboard" })).toBeVisible();
+      await screenshot(program, `email-${size}`);
+      await context.close();
+    }
+
+    await row(page, name).getByRole("button", { name: `Actions for ${name}` }).click();
+    await page.getByRole("menuitem", { name: "History" }).click();
+    await expect(page.getByRole("table", { name: "Runs" })).toContainText(`${recipient}: sent`);
+    await screenshot(page, "report-history");
+    await page.getByRole("button", { name: "Close", exact: true }).click();
+    // What was found is gone once it is sent.
+    await using database = await connect(metadata.login, metadata.database);
+    const { rows } = await database.client.query("SELECT FROM plotgres.report_contents p JOIN plotgres.report_runs r ON r.id = p.run_id JOIN plotgres.reports o ON o.schedule_id = r.report_id WHERE o.name = $1", [name]);
+    expect(rows).toHaveLength(0);
+  });
+});
+
+test.describe("as an administrator", () => {
+  test.use({ role: "administrator" });
+
+  test("the reports of everybody are listed, and one is paused", async ({ page, library }) => {
+    const connection = await library.connection();
+    const board = await library.dashboard([{ question: await library.question(connection, "SELECT 1 AS one") }], { name: unique("Board") });
+    const name = unique("Every morning");
+    await library.send("POST", `/api/dashboards/${board.id}/reports`, {
+      name, schedule: { frequency: "daily", time: "07:00", time_zone: "Europe/Rome" }, filters: {}, include_files: false,
+      destinations: [{ channel: "email", recipient: "someone@example.com" }],
+    });
+    await page.goto("/dashboards");
+    await expect(page.getByRole("link", { name: board.name })).toBeVisible(); // Keys do nothing before the page is there.
+    await page.keyboard.press("g");
+    await page.keyboard.press("r");
+    await expect(page).toHaveURL(/\/reports$/);
+    await page.getByLabel("Search reports").fill(name);
+    await expect(row(page, name)).toContainText("Every day at 07:00, Europe/Rome");
+    await row(page, name).getByRole("button", { name: `Actions for ${name}` }).click();
+    await page.getByRole("menuitem", { name: "Pause" }).click();
+    await expect(row(page, name)).toContainText("The owner paused it.");
+    await page.getByLabel("Search reports").fill("");
+    await screenshot(page, "reports-administrator");
+    await page.setViewportSize(phone);
+    await screenshot(page, "reports-phone");
+  });
+});

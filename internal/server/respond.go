@@ -58,6 +58,24 @@ func WriteFailure(w http.ResponseWriter, r *http.Request, logger *slog.Logger, e
 	writeInternalError(w, r)
 }
 
+// Answer returns a handler that answers with what a function returns, or with 204 if that is
+// nil. A POST makes something new, so it is answered with 201.
+func Answer(logger *slog.Logger, answer func(*http.Request) (any, error)) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := answer(r)
+		switch {
+		case err != nil:
+			WriteFailure(w, r, logger, err)
+		case body == nil:
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == http.MethodPost:
+			WriteJSON(w, http.StatusCreated, body)
+		default:
+			WriteJSON(w, http.StatusOK, body)
+		}
+	})
+}
+
 func writeInternalError(w http.ResponseWriter, r *http.Request) {
 	WriteError(w, r, http.StatusInternalServerError, "internal_error", "Something went wrong. The server log has the details.")
 }

@@ -65,6 +65,10 @@ func RequireDashboard(ctx context.Context, db access.DB, user server.User, id st
 }
 
 func require(ctx context.Context, db access.DB, user server.User, kind Kind, id string) error {
+	return requireAs(ctx, db, kind, id, func(folder, owner string) bool { return MaySee(user, folder, owner) })
+}
+
+func requireAs(ctx context.Context, db access.DB, kind Kind, id string, allows func(folder, owner string) bool) error {
 	table, _ := kind.table()
 	var folder, owner string
 	rows, _ := db.Query(ctx, "SELECT "+FolderOf("i")+", "+OwnerOf("i")+"::text FROM "+table+" i WHERE i.id = $1 AND i.archived_at IS NULL", id)
@@ -72,10 +76,19 @@ func require(ctx context.Context, db access.DB, user server.User, kind Kind, id 
 	if err != nil {
 		return fmt.Errorf("find who may see a %s: %w", kind, err)
 	}
-	if tag.RowsAffected() == 0 || !MaySee(user, folder, owner) {
+	if tag.RowsAffected() == 0 || !allows(folder, owner) {
 		return access.ErrNotFound
 	}
 	return nil
+}
+
+// MaySend reports whether what somebody sees of an item may go to other people because of them. It is
+// stricter than MaySee: what is private is only for its owner to send, also if an administrator can open it.
+func MaySend(userID, folder, ownerID string) bool { return folder != Personal || ownerID == userID }
+
+// RequireToSend is RequireDashboard with the rule of MaySend.
+func RequireToSend(ctx context.Context, db access.DB, user server.User, dashboardID string) error {
+	return requireAs(ctx, db, Dashboard, dashboardID, func(folder, owner string) bool { return MaySend(user.ID, folder, owner) })
 }
 
 // Kind is what an item of the library is.
@@ -101,13 +114,17 @@ type Service struct {
 	content Content
 }
 
-// Content is told in the transaction of a change what happens to a question, because more belongs to it: a
-// schedule with its result, and alerts.
+// Content is told in the transaction of a change what happens to an item, because more belongs to it: to a
+// question a schedule with its result, and alerts, and to a dashboard its reports.
 type Content interface {
 	QuestionArchived(ctx context.Context, tx pgx.Tx, questionID string) error
 	QuestionRestored(ctx context.Context, tx pgx.Tx, questionID string) error
 	// QuestionDeleted is called before a question is deleted for good.
 	QuestionDeleted(ctx context.Context, tx pgx.Tx, questionID string) error
+	// The same for dashboards.
+	DashboardArchived(ctx context.Context, tx pgx.Tx, dashboardID string) error
+	DashboardRestored(ctx context.Context, tx pgx.Tx, dashboardID string) error
+	DashboardDeleted(ctx context.Context, tx pgx.Tx, dashboardID string) error
 }
 
 // New returns a Service. editing is the level that is needed to change a question of a kind,

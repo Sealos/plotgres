@@ -17,12 +17,12 @@ import (
 // come back. Until then, everyone gets the answers of something that does not exist.
 func (s *Service) archiveItems(ctx context.Context, tx pgx.Tx, items []item) error {
 	for _, i := range items {
-		action := audit.DashboardArchived
+		action, tell := audit.DashboardArchived, s.content.DashboardArchived
 		if i.Kind == Question {
-			action = audit.QuestionArchived
-			if err := s.content.QuestionArchived(ctx, tx, i.ID); err != nil {
-				return err
-			}
+			action, tell = audit.QuestionArchived, s.content.QuestionArchived
+		}
+		if err := tell(ctx, tx, i.ID); err != nil {
+			return err
 		}
 		if err := record(ctx, tx, action, i); err != nil {
 			return err
@@ -66,12 +66,12 @@ func (s *Service) restore(w http.ResponseWriter, r *http.Request) {
 	in.archived = true
 	s.answer(w, r, "items restored", s.changeItems(r, in, nil, func(ctx context.Context, tx pgx.Tx, items []item) error {
 		for _, i := range items {
-			action := audit.DashboardRestored
+			action, tell := audit.DashboardRestored, s.content.DashboardRestored
 			if i.Kind == Question {
-				action = audit.QuestionRestored
-				if err := s.content.QuestionRestored(ctx, tx, i.ID); err != nil {
-					return err
-				}
+				action, tell = audit.QuestionRestored, s.content.QuestionRestored
+			}
+			if err := tell(ctx, tx, i.ID); err != nil {
+				return err
 			}
 			if err := record(ctx, tx, action, i); err != nil {
 				return err
@@ -96,12 +96,12 @@ func (s *Service) deleteForGood(w http.ResponseWriter, r *http.Request) {
 			if !i.belongsTo(server.CurrentUser(ctx)) {
 				return errNotOwner(i)
 			}
-			action := audit.DashboardDeleted
+			action, tell := audit.DashboardDeleted, s.content.DashboardDeleted
 			if i.Kind == Question {
-				action = audit.QuestionDeleted
-				if err := s.content.QuestionDeleted(ctx, tx, i.ID); err != nil {
-					return err
-				}
+				action, tell = audit.QuestionDeleted, s.content.QuestionDeleted
+			}
+			if err := tell(ctx, tx, i.ID); err != nil {
+				return err
 			}
 			if err := record(ctx, tx, action, i); err != nil {
 				return err

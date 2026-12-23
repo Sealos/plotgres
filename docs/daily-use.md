@@ -22,8 +22,8 @@ The rail at the left leads to dashboards, questions and the other pages. Beside 
 - **The owner** of something is at first the person who made it. They can move it back to their personal folder, or give it to someone else with the menu of its line. Administrators can do this for everyone: **Private to others** has what somebody left behind.
 - **Tags** go across folders. A question or a dashboard can have several, and those in use are suggested while you type. An administrator can rename a tag everywhere, or merge it with another one.
 - **Favourites**, **Mine** and **Recent** are other ways to look at the library. Mark a favourite with the menu of its line. Only you see yours, and only this browser knows what you opened last.
-- **Details**, in the same menu, says who owns something, who changed it last and on which dashboards a question is. **Duplicate** makes a copy of a question, which you can change without affecting anyone. If you change a question that dashboards show, a line above the answer says how many.
-- **Archive** has what was deleted. **Restore** brings it back to where it was, with its cards, its schedule and its alerts. The owner and administrators can also delete it there for good.
+- **Details**, in the same menu, says who owns something, who changed it last, on which dashboards a question is, and which alerts and reports depend on it. **Duplicate** makes a copy of a question, which you can change without affecting anyone. If you change a question that dashboards show, a line above the answer says how many.
+- **Archive** has what was deleted. **Restore** brings it back to where it was, with its cards, its schedule, its alerts and its reports, which stand still until then. The owner and administrators can also delete it there for good.
 - **The search** of a list, and **Go to**, look for the words that you type in names, descriptions, tags, connections and the names of authors. If you may write SQL on a connection, they also find questions by their SQL: a table, a column or a comment.
 - **The lists** of dashboards, questions and the library can be narrowed to a folder and to tags at the same time. The address of the page has the folder, the tags and the search, so you can send it to a colleague. They see only what they may see.
 
@@ -209,6 +209,41 @@ An alert runs a question at certain times, and tells people when its answer need
 - Connections that tell the database who runs a query cannot have alerts. If an administrator does not allow stored results for a connection, messages and the history have no values. If a question moves to another connection, earlier values keep the rules of the one that they came from.
 
 Only you and administrators see your alerts. Administrators see all of them under **Alerts**, and can pause one, delete it or give it to someone else. The recipients stay then.
+
+## Reports
+
+A report sends a dashboard to people regularly, by email or to Slack. Everyone who may open a dashboard can make one: choose **Reports** in its menu. All your reports are under **Reports** in the navigation.
+
+- **Filters.** A new report begins with the values that are on the screen. A field that you leave empty has the default of the dashboard, as it is on the day of the report. If a filter with a value is removed from the dashboard later, nothing is sent until you save the report again.
+- **When.** Every hour, every day, on chosen days or every month, at a time in a time zone.
+- **To whom.** Up to 10 recipients: email addresses, which need [a mail server](configuration.md#email), and [channels of Slack](configuration.md#slack) that an administrator allows. Each one gets a message of their own.
+- **Recipients may have no access to Plotgres**, and see everything that is in the report. **Preview** shows the email before you save, and **Send a test to me** sends it to your own address.
+
+**What is in an email:**
+
+| Card | In the email |
+|---|---|
+| A key figure, or a single row with up to 6 numbers | The numbers, large, with the change if the figure compares two |
+| A bar or pie chart with one series | A table with a bar beside each row |
+| A line or area chart with one series | A small line of the whole chart, and a table |
+| Everything else | A table |
+| A text | The text |
+
+- A table has the first 20 rows and 8 columns, and says how many more there are. If the dashboard has more than 6 cards, each table has fewer rows, but at least 5. Sort the question so that the important rows come first.
+- **CSV files** have all rows, up to 2 MB for each file and 4 MB for all. A file that is cut says so in its last line. They follow the rules of the [export](#export-as-csv).
+- Slack gets the numbers, the first 10 rows and 5 columns of tables, and a link, but no files.
+- **Cards that could not be included** keep their place and say why. The history has more details for you. If a database was not available, the report is tried again for about 15 minutes before it goes out without the card.
+- A report runs at most 30 questions, for 15 minutes together.
+
+**What ends or changes a report:**
+
+- **It runs with your access**, as it is at that time. Cards that you may not see any more are missing. If none is left, nothing is sent. If you are deactivated, the report stands still until an administrator gives it to someone else.
+- **If its dashboard is deleted**, the report stands still, and goes on when someone restores the dashboard from the archive. If the dashboard is moved to a personal folder, only the reports of the owner of the dashboard are still sent, and not those of anybody else, not even of administrators.
+- **Pause** stops it, and drops what waits to be sent.
+- Connections that tell the database who runs a query, and those where an administrator does not allow stored results, cannot be in a report.
+- All reports of a person together send at most 200 messages a day.
+
+Only you and administrators see your reports. Administrators see all of them under **Reports**, and can pause one, delete it or give it to someone else. The recipients stay then.
 
 ## Export as CSV
 

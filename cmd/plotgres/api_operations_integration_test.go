@@ -696,8 +696,20 @@ func TestSecretsStayOutOfLogsAndEvents(t *testing.T) {
 	send(person, "POST", "/api/questions/"+zebras+"/alerts", alertWhen(above, "include", mentions, "destinations", to("bo@example.com"))).want(http.StatusCreated)
 	send(person, "POST", "/api/questions/"+failing+"/alerts", alertWhen(above, "destinations", to("bo@example.com"))).want(http.StatusCreated)
 	send(person, "POST", "/api/questions/"+zebras+"/alerts", alertWhen(object{"kind": "zebra"})).want(http.StatusUnprocessableEntity)
+	// A report with both, which says why one is missing. Its try and its messages have the rest.
+	report := a.dashboard(at0(cardFor(zebras), 0, "title", "zebra"), at0(cardFor(failing), 4))["id"].(string)
+	numbers := weekly("name", "zebra", "include_files", true, "destinations", to("dee@example.com"))
+	send(person, "POST", "/api/dashboards/"+report+"/reports/preview", numbers).want(http.StatusOK)
+	send(person, "POST", "/api/dashboards/"+report+"/reports/test", numbers).want(http.StatusNoContent)
+	send(person, "POST", "/api/dashboards/"+report+"/reports", with(numbers, "filters", object{"zebra": "zebra"})).want(http.StatusUnprocessableEntity)
+	send(person, "POST", "/api/dashboards/"+report+"/reports", with(numbers, "name", "Report")).want(http.StatusCreated)
 	worker := a.due()
 	a.awaitRun(failing, "failed")
+	a.await("the report", func() bool {
+		return slices.ContainsFunc(mail.Messages(), func(m testsmtp.Message) bool {
+			return m.To == "TO:<dee@example.com>" && strings.Contains(m.Content, "zebra: 7")
+		})
+	})
 	a.await("the messages of the alerts", func() bool {
 		return slices.ContainsFunc(mail.Messages(), func(m testsmtp.Message) bool { return strings.Contains(m.Content, "zebra: 7") })
 	})

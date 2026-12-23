@@ -10,6 +10,7 @@ const kinds: Record<string, string> = {
   password_reset: "Password reset by an administrator",
   password_forgotten: "Forgotten password",
   alert: "Alert",
+  report: "Report",
   delivery_failed: "A message to Slack that was not sent",
 };
 
@@ -19,6 +20,12 @@ export const describeKind = ({ kind }: Delivery) => kinds[kind] ?? kind.replaceA
 /** Where a message goes. The channel of a webhook is only known to Slack. */
 export const describeRecipient = ({ channel, recipient }: Pick<Delivery, "channel" | "recipient">) =>
   channel !== "slack" ? recipient : recipient === "webhook" ? "the channel of the webhook in Slack" : `${recipient} in Slack`;
+
+const outcomes: Record<Delivery["status"], string> = { waiting: "waiting", sent: "sent", failed: "not sent", cancelled: "cancelled" };
+
+/** "bo@example.com: sent", and why not if that is known. */
+export const describeMessage = ({ status, error, ...to }: Pick<Delivery, "channel" | "recipient" | "status"> & { error?: string }) =>
+  `${describeRecipient(to)}: ${outcomes[status]}${error === undefined ? "" : `. ${error}`}`;
 
 export const statusNames: Record<Delivery["status"], string> = {
   waiting: "Waiting",

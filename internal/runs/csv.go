@@ -38,7 +38,7 @@ func (o *csv) Columns(ctx context.Context, columns []query.Column) error {
 	o.batches.watch(ctx)
 	h := o.w.Header()
 	h.Set("Content-Type", "text/csv; charset=utf-8; header=present")
-	h.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": fileName(o.name)}))
+	h.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": FileName(o.name)}))
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Accel-Buffering", "no")
 	o.started, o.columns = true, len(columns)
@@ -59,19 +59,21 @@ func (o *csv) Columns(ctx context.Context, columns []query.Column) error {
 func (o *csv) Row(_ context.Context, values [][]byte) error { return o.write(values) }
 
 func (o *csv) write(values [][]byte) error {
-	return o.batches.add(true, func(b []byte, spill spill) []byte {
-		for i, value := range values {
-			if i > 0 {
-				b = append(b, ',')
-			}
-			// An empty line would not count as a row.
-			if value == nil && len(values) == 1 {
-				value = []byte{}
-			}
-			b = appendField(b, value, o.exact[i], spill)
+	return o.batches.add(true, func(b []byte, spill spill) []byte { return appendLine(b, values, o.exact, spill) })
+}
+
+func appendLine(b []byte, values [][]byte, exact []bool, spill spill) []byte {
+	for i, value := range values {
+		if i > 0 {
+			b = append(b, ',')
 		}
-		return append(b, '\r', '\n')
-	})
+		// An empty line would not count as a row.
+		if value == nil && len(values) == 1 {
+			value = []byte{}
+		}
+		b = appendField(b, value, exact[i], spill)
+	}
+	return append(b, '\r', '\n')
 }
 
 // end makes sure that nobody takes an incomplete file for a whole one. After a
@@ -112,8 +114,71 @@ func truncationNotice(summary query.Summary) string {
 	return fmt.Sprintf("INCOMPLETE: the export stopped after %d rows because of %s", summary.Rows, reason)
 }
 
-// fileName makes the name of a question safe on every system.
-func fileName(name string) string {
+// File is a query.Consumer that writes a result into memory, in the form of an export.
+type File struct {
+	limit   int
+	content []byte
+	exact   []bool
+	rows    int
+	full    bool
+}
+
+// NewFile returns a File that has at most this many bytes. It leaves out the first row that
+// does not fit, and all after it.
+func NewFile(limit int) *File { return &File{limit: limit} }
+
+// Columns implements query.Consumer. It can be called again as long as there was no row.
+func (f *File) Columns(_ context.Context, columns []query.Column) error {
+	names := make([][]byte, len(columns))
+	f.exact, f.content, f.full = make([]bool, len(columns)), nil, false
+	for i, column := range columns {
+		names[i] = []byte(column.Name)
+	}
+	f.add(names)
+	for i, column := range columns {
+		f.exact[i] = exactType[column.Type]
+	}
+	return nil
+}
+
+// Row implements query.Consumer.
+func (f *File) Row(_ context.Context, values [][]byte) error {
+	if f.add(values) {
+		f.rows++
+	}
+	return nil
+}
+
+func (f *File) add(values [][]byte) bool {
+	size := len(f.content)
+	for _, value := range values {
+		size += len(value)
+	}
+	if f.full || size > f.limit {
+		f.full = true
+		return false
+	}
+	before := len(f.content)
+	f.content = appendLine(f.content, values, f.exact, func(b []byte) []byte { return b })
+	if len(f.content) > f.limit { // With its quotes and commas.
+		f.content, f.full = f.content[:before], true
+	}
+	return !f.full
+}
+
+// End returns the file, how many rows it has and whether these are all. If they are not, the
+// last line says so, as in an export.
+func (f *File) End(summary query.Summary) (content []byte, rows int, whole bool) {
+	if !f.full && summary.Truncation == query.Complete {
+		return f.content, f.rows, true
+	}
+	notice := make([][]byte, max(len(f.exact), 1))
+	notice[0] = fmt.Appendf(nil, "INCOMPLETE: this file stops after %d rows, because the result has more than fits", f.rows)
+	return appendLine(f.content, notice, make([]bool, len(notice)), func(b []byte) []byte { return b }), f.rows, false
+}
+
+// FileName makes the name of a question safe on every system.
+func FileName(name string) string {
 	safe := strings.Map(func(r rune) rune {
 		if strings.ContainsRune(`/\:*?"<>|`, r) {
 			return '-'

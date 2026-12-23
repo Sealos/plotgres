@@ -227,6 +227,8 @@ func TestLoadRejects(t *testing.T) {
 		"previous keys twice":       {map[string]string{"PLOTGRES_PREVIOUS_ENCRYPTION_KEYS": testKey, "PLOTGRES_PREVIOUS_ENCRYPTION_KEYS_FILE": "/key"}, "not both"},
 		"no export rows":            {map[string]string{"PLOTGRES_EXPORT_MAX_ROWS": "0"}, "PLOTGRES_EXPORT_MAX_ROWS"},
 		"huge export":               {map[string]string{"PLOTGRES_EXPORT_MAX_MEGABYTES": "9999999999"}, "PLOTGRES_EXPORT_MAX_MEGABYTES"},
+		"no alerts":                 {map[string]string{"PLOTGRES_ALERTS_PER_USER": "0"}, "PLOTGRES_ALERTS_PER_USER"},
+		"no reports":                {map[string]string{"PLOTGRES_REPORTS_PER_USER": "0"}, "PLOTGRES_REPORTS_PER_USER"},
 		"allowlist of nothing":      {map[string]string{"PLOTGRES_ALLOWED_HOSTS": " "}, "PLOTGRES_ALLOWED_HOSTS"},
 		"allowlist with a gap":      {map[string]string{"PLOTGRES_ALLOWED_HOSTS": "db.internal,"}, "PLOTGRES_ALLOWED_HOSTS"},
 		"allowlist with wildcard":   {map[string]string{"PLOTGRES_ALLOWED_HOSTS": "*.internal"}, `"*.internal"`},
@@ -392,7 +394,7 @@ func TestSecretsAreNeverPrinted(t *testing.T) {
 
 func TestLimitsOfSchedules(t *testing.T) {
 	cfg, err := Load(env(nil))
-	if err != nil || cfg.ResultMegabytes != 10 || cfg.ResultTotalMegabytes != 1000 || cfg.ResultDays != 35 || cfg.SchedulesPerUser != 50 || cfg.AlertsPerUser != 20 {
+	if err != nil || cfg.ResultMegabytes != 10 || cfg.ResultTotalMegabytes != 1000 || cfg.ResultDays != 35 || cfg.SchedulesPerUser != 50 || cfg.AlertsPerUser != 20 || cfg.ReportsPerUser != 20 {
 		t.Errorf("defaults: %+v, %v", cfg, err)
 	}
 	_, err = Load(env(map[string]string{"PLOTGRES_RESULT_MAX_MEGABYTES": "20", "PLOTGRES_RESULT_TOTAL_MEGABYTES": "10"}))

@@ -331,6 +331,15 @@
           "maximum": 2147483647,
           "description": "PLOTGRES_ALERTS_PER_USER"
         },
+        "reportsPerUser": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 2147483647,
+          "description": "PLOTGRES_REPORTS_PER_USER"
+        },
         "logLevel": {
           "type": "string",
           "enum": [

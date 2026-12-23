@@ -44,7 +44,7 @@ func (r answer) failure() string {
 // Nobody but the owner and administrators can tell a private item from one that does not exist.
 func TestPrivateItemsAreHidden(t *testing.T) {
 	t.Parallel()
-	a := newAPI(t)
+	a := newAPI(t, withMail((&testsmtp.Server{}).Start(t)))
 	connection := a.connection()
 	owner, colleague := a.sql(connection, "Owner"), a.sql(connection, "Colleague")
 	question := owner.questionIn(library.Personal, connection)
@@ -74,6 +74,11 @@ func TestPrivateItemsAreHidden(t *testing.T) {
 		{"GET", "/api/dashboards/ID", dashboard, nil},
 		{"PUT", "/api/dashboards/ID", dashboard, object{"name": "New", "version": 7, "cards": []any{}}},
 		{"DELETE", "/api/dashboards/ID", dashboard, nil},
+		{"GET", "/api/dashboards/ID/usage", dashboard, nil},
+		{"GET", "/api/dashboards/ID/reports", dashboard, nil},
+		{"POST", "/api/dashboards/ID/reports", dashboard, weekly()},
+		{"POST", "/api/dashboards/ID/reports/preview", dashboard, weekly()},
+		{"POST", "/api/dashboards/ID/reports/test", dashboard, weekly()},
 		{"POST", "/api/dashboards/ID/cards/" + card + "/run", dashboard, object{}},
 		{"POST", "/api/library/move", question, object{"items": []object{ref("question", "ID")}, "folder_id": library.Top}},
 		{"POST", "/api/library/move", dashboard, object{"items": []object{ref("dashboard", "ID")}, "folder_id": library.Top, "with_questions": true}},

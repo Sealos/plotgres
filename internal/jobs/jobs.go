@@ -175,17 +175,16 @@ type Service struct {
 	checkSession func(pgx.Tx, *http.Request) error
 	kinds        map[string]Kind
 	names        []string
-	// halved are the kinds that leave half of the workers to the others, with how many of each
-	// run.
-	halved map[string]*atomic.Int64
-	limits limits
+	// bounded are the kinds that leave workers to the others.
+	bounded map[string]*bound
+	limits  limits
 	// ended wakes the loop, because the schedule of the job can be due again.
 	ended chan struct{}
 }
 
 // New returns a Service for these kinds of jobs. Every instance can run it.
 func New(db *pgxpool.Pool, logger *slog.Logger, checkSession func(pgx.Tx, *http.Request) error, kinds ...Kind) *Service {
-	s := &Service{db: db, logger: logger, checkSession: checkSession, kinds: map[string]Kind{}, halved: map[string]*atomic.Int64{}, limits: defaults, ended: make(chan struct{}, 1)}
+	s := &Service{db: db, logger: logger, checkSession: checkSession, kinds: map[string]Kind{}, bounded: map[string]*bound{}, limits: defaults, ended: make(chan struct{}, 1)}
 	for _, kind := range kinds {
 		s.kinds[kind.Name()] = kind
 		s.names = append(s.names, kind.Name())
@@ -193,22 +192,36 @@ func New(db *pgxpool.Pool, logger *slog.Logger, checkSession func(pgx.Tx, *http.
 	return s
 }
 
+// bound is how many jobs of a kind run on an instance, and how many may.
+type bound struct {
+	running atomic.Int64
+	most    func(workers int) int
+}
+
 // KeepToHalf lets jobs of a kind have at most half of the workers of an instance, so that many
 // of them cannot hold up the other kinds. It must be called before Work.
-func (s *Service) KeepToHalf(kind string) { s.halved[kind] = new(atomic.Int64) }
+func (s *Service) KeepToHalf(kind string) {
+	s.bounded[kind] = &bound{most: func(workers int) int { return max(1, workers/2) }}
+}
+
+// KeepToOne lets only one job of a kind run on an instance, because each takes long. It must be
+// called before Work.
+func (s *Service) KeepToOne(kind string) {
+	s.bounded[kind] = &bound{most: func(int) int { return 1 }}
+}
 
 // free returns the kinds of which another job may start.
 func (s *Service) free() []string {
 	return slices.DeleteFunc(slices.Clone(s.names), func(name string) bool {
-		running := s.halved[name]
-		return running != nil && running.Load() >= int64(max(1, s.limits.workers/2))
+		b := s.bounded[name]
+		return b != nil && b.running.Load() >= int64(b.most(s.limits.workers))
 	})
 }
 
 // count changes how many jobs of a kind run.
 func (s *Service) count(kind string, change int64) {
-	if running := s.halved[kind]; running != nil {
-		running.Add(change)
+	if b := s.bounded[kind]; b != nil {
+		b.running.Add(change)
 	}
 }
 

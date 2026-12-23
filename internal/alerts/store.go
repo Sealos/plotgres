@@ -3,8 +3,6 @@ package alerts
 import (
 	"context"
 	"fmt"
-	"slices"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -12,6 +10,7 @@ import (
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/jobs"
 	"github.com/Sealos/plotgres/internal/library"
+	"github.com/Sealos/plotgres/internal/recipients"
 	"github.com/Sealos/plotgres/internal/server"
 )
 
@@ -29,12 +28,7 @@ type inclusion struct {
 	Value     bool `json:"value"`
 }
 
-// destination is who gets the messages, for example an address of the channel email. The
-// channel decides what a recipient is.
-type destination struct {
-	Channel   string `json:"channel"`
-	Recipient string `json:"recipient"`
-}
+type destination = recipients.Recipient
 
 // alert is one as it is stored, with only the frequency of its schedule.
 type alert struct {
@@ -195,14 +189,4 @@ func (c *Condition) same(other *Condition) bool {
 		return a == nil && b == nil || a != nil && b != nil && number(*a).Cmp(number(*b)) == 0
 	}
 	return c.Kind == other.Kind && c.Column == other.Column && equal(c.Lower, other.Lower) && equal(c.Upper, other.Upper)
-}
-
-// recipients is how the audit log has the destinations.
-func recipients(destinations []destination) string {
-	names := make([]string, len(destinations))
-	for i, d := range destinations {
-		names[i] = d.Channel + ": " + d.Recipient
-	}
-	slices.Sort(names)
-	return strings.Join(names, ", ")
 }

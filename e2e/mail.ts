@@ -11,6 +11,8 @@ export interface Mail {
   html: string;
   /** Of the link to choose a password. */
   link: string;
+  /** The names of the files that came with it. */
+  files: readonly string[];
 }
 
 interface Summary {
@@ -22,6 +24,7 @@ interface Content {
   From: { Name: string; Address: string };
   Text: string;
   HTML: string;
+  Attachments: readonly { FileName: string }[];
 }
 
 async function read<T>(path: string): Promise<T> {
@@ -42,8 +45,8 @@ async function messagesTo(address: string): Promise<readonly Summary[]> {
 export async function mailTo(address: string, count = 1): Promise<Mail> {
   await expect.poll(async () => (await messagesTo(address)).length, { message: `email to ${address}`, timeout: 30_000 }).toBe(count);
   const [newest] = await messagesTo(address);
-  const { Subject, From, Text, HTML } = await read<Content>(`message/${newest?.ID ?? ""}`);
-  return { subject: Subject, from: `${From.Name} <${From.Address}>`, text: Text, html: HTML, link: /https?:\S+#\S+/.exec(Text)?.[0] ?? "" };
+  const { Subject, From, Text, HTML, Attachments } = await read<Content>(`message/${newest?.ID ?? ""}`);
+  return { subject: Subject, from: `${From.Name} <${From.Address}>`, text: Text, html: HTML, link: /https?:\S+#\S+/.exec(Text)?.[0] ?? "", files: Attachments.map(({ FileName }) => FileName) };
 }
 
 /** Whether an address has got nothing until now. */

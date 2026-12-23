@@ -81,6 +81,8 @@ const (
 	adminReason   = "An administrator paused it."
 	ownerReason   = "The owner paused it."
 	archiveReason = "Its question is in the archive."
+	// dashboardArchiveReason is for a report, which is about a dashboard.
+	dashboardArchiveReason = "Its dashboard is in the archive."
 )
 
 // State is a schedule with what it did last, as the API shows it.
@@ -204,6 +206,9 @@ func states(ctx context.Context, db access.DB, all bool, ids []string) ([]State,
 		}
 		if suspendedAt != nil {
 			b.Paused = &Pause{*suspendedAt, ByArchive, archiveReason}
+			if b.Kind == "report" {
+				b.Paused.Reason = dashboardArchiveReason
+			}
 		}
 		if err == nil && runID != nil {
 			run.ID, run.Status, run.Failures, run.ScheduledFor, run.StartedAt = *runID, *status, *failures, *scheduledFor, *startedAt

@@ -29,9 +29,10 @@ This document defines Plotgres vocabulary, metadata schema and permission rules.
 | **Share link** | A revocable secret URL that shows one dashboard without signing in. |
 | **Execution** | One run of a query. The history is a list of executions. |
 | **Schedule** | When a job runs, and the user whose access it has: its **owner**. |
-| **Job** | Work that Plotgres does on a schedule: it runs a question to store its result, or checks an alert. |
+| **Job** | Work that Plotgres does on a schedule: it runs a question to store its result, checks an alert, or sends a report. |
 | **Alert** | A condition for the result of a question, with a schedule, and whom to tell. |
 | **Check** | One time that an alert compared a result with its condition. |
+| **Report** | A dashboard with values for its filters, which is sent to people on a schedule. |
 | **Scheduled run** | One time that a job ran, with all its attempts. |
 | **Stored result** | The last result of a scheduled question, with the default values of its parameters. |
 | **Audit event** | Something that a person did, such as signing in or changing a role. |
@@ -65,6 +66,9 @@ erDiagram
     QUESTION ||--o{ ALERT : "is watched by"
     USER ||--o{ ALERT : owns
     ALERT ||--o{ ALERT_CHECK : "is checked in"
+    DASHBOARD ||--o{ REPORT : "is sent by"
+    USER ||--o{ REPORT : owns
+    REPORT ||--o{ REPORT_RUN : "ran in"
 ```
 
 ## Metadata schema
@@ -112,6 +116,12 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `alerts` | schedule_id, question_id, name, condition, column_name, lower_bound, upper_bound, condition_since, repeat, pause_minutes, include_question, include_condition, include_value, state, state_since, muted_until |
 | `alert_destinations` | alert_id, position, channel, recipient, told_state, told_for |
 | `alert_checks` | id (that of the scheduled run), alert_id, connection_id, scheduled_for, checked_at, state, value (encrypted), problem, notified, dropped |
+| `reports` | schedule_id, dashboard_id, name, include_files |
+| `report_filters` | report_id, filter_id (not a foreign key), value |
+| `report_destinations` | report_id, position, channel, recipient |
+| `report_runs` | id (that of the scheduled run), report_id, owner_id, scheduled_for, ran_at, problem, parts, dropped |
+| `report_omissions` | run_id, card_id, reason |
+| `report_contents` | run_id, position, connection_id, question_id (not a foreign key), only_name, created_at, data (encrypted). Only until the last message is sent |
 | `audit_events` | occurred_at, action, actor_id, actor_name, target_kind, target_id, target_name, connection_id, connection_name, ip_address |
 | `audit_event_changes` | event_id, position, field, old_value, new_value |
 | `instance_settings` | one row: public_links_enabled, setup_token_hash |
@@ -130,14 +140,15 @@ Rules that the schema alone does not express:
 - A schedule has at most one run that has not ended. `due_at` says when an instance has to look at it, and an instance that runs it keeps moving that time. See [ADR 11](adr/0011-scheduled-jobs.md).
 - A job has the access that the owner of its schedule has when it runs. Schedules of a deactivated user stand still.
 - Audit events refer to nothing with foreign keys, because they outlive it. They are stored in the transaction of the change.
-- Executions, scheduled runs, checks of alerts and audit events are deleted after a time that is [configured](configuration.md#history-and-audit-log).
+- Executions, scheduled runs, checks of alerts, runs of reports and audit events are deleted after a time that is [configured](configuration.md#history-and-audit-log).
 - A delivery does not have the text of its message, because that can contain a link which opens an account. The text is made when it is sent.
 - An alert has the identifier of its schedule. `state` is what the last check found, and `told_state` what a recipient was told last. A check names the connection that it read, whose rules its value keeps. See [ADR 16](adr/0016-alerts.md).
-- The results of questions with a schedule are stored, encrypted. No others are: every view of them runs the query. See [ADR 14](adr/0014-stored-results.md).
+- A report has the identifier of its schedule. The value of a filter stays after the filter is gone, and then stops the report. What a run found is deleted with its last message. See [ADR 21](adr/0021-scheduled-reports.md).
+- The results of questions with a schedule are stored, encrypted. No others are, except for what a report found until it is sent: every view of them runs the query. See [ADR 14](adr/0014-stored-results.md).
 - `query_version` increases when a question asks something else, and `source_version` when a connection can lead to other data. A stored result belongs to one of each. It is deleted with the change, and never shown with other ones.
 - A filter mapping names a parameter, which can disappear or change its type when the question is edited. The mapping stays, and the card fails instead of showing rows that are not filtered.
 - The search columns of `questions` and `dashboards` are generated. `sql_search` counts only for people with the level `sql`, because it would tell others what the SQL has.
-- `archived_at` marks what is in the archive. Its schedules have `suspended_at`, and do not run.
+- `archived_at` marks what is in the archive. Its schedules, alerts and reports have `suspended_at`, and do not run.
 - What has no folder is in the personal folder of its owner. A dashboard with a folder has no question without one.
 - Folders make a tree of at most 4 levels below the one at the top. Everyone who changes it waits for the others. See [ADR 17](adr/0017-library.md).
 - Questions and dashboards carry a `version`. Saving with an old version fails instead of overwriting someone else's edit.
@@ -164,11 +175,13 @@ The effective access level of a user on a connection is the grant if there is on
 | Delete something in the archive for good | its owner or an administrator, who may also edit it |
 | Duplicate a question | editor with the level needed to edit it |
 | Find a question by its SQL | editor with `sql` |
-| Mark favourites, see where a question is used | whoever may open it |
+| Mark favourites, see where something is used | whoever may open it. Of alerts and reports, one's own, and as an editor how many others there are |
 | Schedule a question, change or remove its schedule | editor with the level needed to edit it. Whoever saves the schedule becomes its owner |
 | See a stored result, and when the question runs | `view` on the connection, each time |
 | Make an alert on a question, try and change one's own | `view` on the connection. Every check needs it too |
 | Mute, pause and delete one's own alerts | any user |
+| Make a report of a dashboard, preview and change one's own | any user. Each time, it has the cards for whose connections its owner has `view`. If the dashboard is private, only its owner |
+| Pause and delete one's own reports | any user |
 | Create, rename and delete dashboards; arrange, retitle and remove cards; edit text cards | editor |
 | See the folders | any user |
 | Create, rename, move and delete folders | editor |
@@ -183,7 +196,7 @@ The effective access level of a user on a connection is the grant if there is on
 | See a dashboard's cards | `view` on each card's connection; other cards show "no access" |
 | Create a share link | editor with `view` on every connection of the dashboard, when public links are enabled |
 | List and revoke a dashboard's share links | the link's creator, or an administrator |
-| Manage connections, users, grants and settings; see all history, schedules and audit events; change the owner of a schedule or an alert, pause it and start it again; delete an alert; cancel anyone's query | administrator |
+| Manage connections, users, grants and settings; see all history, schedules and audit events; change the owner of a schedule, an alert or a report, pause it and start it again; delete an alert or a report; cancel anyone's query | administrator |
 
 Further rules:
 

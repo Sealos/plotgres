@@ -43,7 +43,9 @@ func (o *Outbox) finish(ctx context.Context, d claimed, sql string, args ...any)
 			return nil // It was cancelled or claimed again meanwhile.
 		}
 		if err == nil && status == "failed" {
-			reported, err = o.report(ctx, tx, d)
+			if reported, err = o.report(ctx, tx, d); err == nil {
+				err = o.tellFinished(ctx, tx, d)
+			}
 		}
 		return err
 	})

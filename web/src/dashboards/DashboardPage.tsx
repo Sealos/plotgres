@@ -10,6 +10,7 @@ import { usePageNavigate } from "../app/late";
 import { LinkButton } from "../app/LinkButton";
 import { ResourceView } from "../app/ResourceView";
 import { NotFoundPage } from "../pages/NotFoundPage";
+import { ReportsDialog } from "../reports/ReportsDialog";
 import { dropDraft, readDraft } from "../session/drafts";
 import { describeAge, withinSentence } from "../schedules/words";
 import { useSession } from "../session/session";
@@ -113,6 +114,7 @@ function OpenDashboard({
   const { runs, start, stop, cancel, running, finishedAt } = useCardRuns();
   const [deleting, setDeleting] = useState(false);
   const { act, dialogs } = useItemActions(resource.reload);
+  const [reporting, setReporting] = useState(false);
   const refresh = useRef<HTMLButtonElement>(null);
   const canEdit = user.role !== "viewer";
   const path = `/dashboards/${dashboard.id}`;
@@ -236,6 +238,7 @@ function OpenDashboard({
             >
               {canEdit && !wide && <MenuItem onSelect={() => { void navigate(`${path}/edit${search}`); }}>Edit</MenuItem>}
               <FilingItems item={{ kind: "dashboard", id: dashboard.id, name: dashboard.name, owner: dashboard.owner }} canChange={canEdit} onAct={act} />
+              <MenuItem onSelect={() => { setReporting(true); }}>Reports</MenuItem>
               {canEdit && <MenuItem danger onSelect={() => { setDeleting(true); }}>Delete</MenuItem>}
             </Menu>
           </>
@@ -263,6 +266,7 @@ function OpenDashboard({
         </div>
       )}
       {dialogs}
+      {reporting && <ReportsDialog dashboardId={dashboard.id} values={values} onClose={() => { setReporting(false); }} />}
       <DeleteDialog
         kind="dashboard"
         done="is in the archive now."
@@ -278,7 +282,7 @@ function OpenDashboard({
           }
         }}
       >
-        <ArchiveNote hasQuestion={false} />
+        <ArchiveNote hasDashboard />
       </DeleteDialog>
     </>
   );

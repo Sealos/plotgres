@@ -23,20 +23,20 @@ With many questions and dashboards, a flat list is not enough. People want to pu
 - Something private looks to others as if it did not exist: 404 at every address, not in lists, and not in the history, in alerts or on dashboards that had it before. `library.MaySee` decides that. A query of a question that runs while it becomes private ends for everyone else.
 - Moving an item to a folder of the team shares it. Only the owner or an administrator can move it back. What is new is shared as before, unless the person chooses the personal folder.
 - A dashboard that others see never has a private question. Adding one, sharing the dashboard, or making the question private is refused, and says why. Whoever does it can share the questions in the same step. All of these lock the question, so that two changes at the same time cannot get around it.
-- A schedule or an alert of someone who cannot see its question any more fails, as when they lose the access to its connection. It works again once they can see it.
+- A schedule or an alert of someone who cannot see its question any more fails, as when they lose the access to its connection. It works again once they can see it. A report of a dashboard that became private goes on only for the owner of the dashboard, because it carries the data to others.
 - Administrators can open what is private to others, because they answer for the instance and somebody has to when a person leaves. It is not in their ordinary lists, but in one of its own. Taking it over, sharing it and making it private are in the audit log.
 - The new owner has to be active, an editor or an administrator, and has to have access to the connection.
 
 **Deleting is archiving.** What is deleted goes to an archive, from which whoever may edit it can restore it.
 
 - In the archive, something counts as deleted everywhere, for everyone. So no page has a state of its own for it, except that the card of a dashboard says where its question went, to those who could see it.
-- It keeps its folder, its cards, its schedule and its alerts. The schedules are suspended, which is independent of a pause: one that was paused before is paused after it comes back too. The stored result is deleted.
+- It keeps its folder, its cards, its schedule, its alerts and its reports. The schedules are suspended, which is independent of a pause: one that was paused before is paused after it comes back too. The stored result is deleted.
 - Only what is in the archive can be deleted for good, and only by its owner or an administrator. A connection cannot be deleted while the archive has a question on it.
 - Nothing is deleted from the archive by itself. It is small, and a surprise would be worse.
 
 **A person's own order.** Favourites are stored on the server, so they are there in every browser. What was opened last stays in the browser, as before: it changes with every visit, and storing it would tell the server who looks at what.
 
-**Owner, author and editor** are three people. The author never changes, the owner decides who sees something, and the last editor is who changed what it asks or shows. Where a question is used lists only dashboards that the person can see.
+**Owner, author and editor** are three people. The author never changes, the owner decides who sees something, and the last editor is who changed what it asks or shows. Where a question is used lists only dashboards that the person can see. Of the alerts and reports that depend on something, people see their own, administrators all, and editors how many others there are, because they can stop them.
 
 **Deleting a folder that is not empty needs a choice** about its contents: they move to the folder above, or go to the archive as far as the person may delete them. The answer of the server does not say what is in it, because that can include questions that this person may not see.
 

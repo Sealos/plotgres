@@ -52,13 +52,13 @@ openssl rand -base64 32
 
 ### Stored results
 
-The key also encrypts the results of questions [with a schedule](daily-use.md#schedules), which are in the database of Plotgres, and the values in the history of [alerts](daily-use.md#alerts). Nothing else of your data is stored.
+The key also encrypts the results of questions [with a schedule](daily-use.md#schedules), which are in the database of Plotgres, the values in the history of [alerts](daily-use.md#alerts), and what a [report](daily-use.md#reports) found until it is sent. Nothing else of your data is stored.
 
-- **Backups contain them**, encrypted. Someone who has a backup and the key can read them. To leave them out, add `--exclude-table-data='plotgres.question_result*'` to `pg_dump`. The next runs bring them back. **If you [chose another name for the schema](configuration.md#the-schema), write it instead of `plotgres`.** Otherwise the results stay in the backup, and `pg_dump` does not say so. A name with capital letters, spaces or other special characters needs double quotes: `--exclude-table-data='"My reports".question_result*'`.
+- **Backups contain them**, encrypted. Someone who has a backup and the key can read them. To leave them out, add `--exclude-table-data='plotgres.question_result*'` to `pg_dump`. The next runs bring them back. Reports that wait for the mail server are in `plotgres.report_contents`, which the same option leaves out. **If you [chose another name for the schema](configuration.md#the-schema), write it instead of `plotgres`.** Otherwise the results stay in the backup, and `pg_dump` does not say so. A name with capital letters, spaces or other special characters needs double quotes: `--exclude-table-data='"My reports".question_result*'`.
 - If the key is lost or replaced, results that cannot be read count as missing. The questions run again, so there is nothing to do.
 - The access to the connection is checked each time a result is shown, and until its last row is sent. Results are deleted when the question, its defaults or the database of the connection change.
 - **Tell the database who runs a query** and stored results exclude each other, because each person can get other rows.
-- To have none, choose **Do not store results** in a connection. This forbids schedules there, and deletes the results that are there. Alerts are still possible, but neither their history nor their messages have a value. Pausing a schedule is not enough: an editor can remove it and make a new one.
+- To have none, choose **Do not store results** in a connection. This forbids schedules there, and deletes the results that are there. Alerts are still possible, but neither their history nor their messages have a value. Reports leave out the cards of the connection. Pausing a schedule is not enough: an editor can remove it and make a new one.
 
 [ADR 14](adr/0014-stored-results.md) describes this.
 
@@ -73,6 +73,19 @@ Everyone who may see a question can make an [alert](daily-use.md#alerts) on it, 
 - The alerts of one person send at most 200 messages a day together, and each message names that person. At most half of the workers of an instance check alerts at the same time.
 - The audit log has the recipients of every alert that somebody makes or changes. Administrators see all alerts, and can pause or delete them.
 - Connections that [tell the database who runs a query](#tell-the-database-who-runs-a-query) cannot have alerts.
+
+### Reports leave Plotgres
+
+Everyone who may open a dashboard can send it to any address that you allow, as a [report](daily-use.md#reports), with tables and files of what they may see. What holds for alerts holds for them too, and this:
+
+- Each time, a report has only the cards that its owner may see at that moment. If none is left, nothing is sent. The access is checked again before each message, and so is whether the dashboard and its questions are in the archive or private to someone else. An administrator can open a private dashboard of others, but not send it.
+- Cards that are missing say so, without the names of hidden ones, errors of PostgreSQL or names of connections.
+- What a report found is stored for at most 24 hours, encrypted, and deleted with its last message.
+- Connections that tell the database who runs a query, or where stored results are not allowed, are never in a report.
+- Values are escaped for HTML and for Slack, and files are protected against formulas in spreadsheets as [exports](daily-use.md#export-as-csv) are. An email loads nothing from the web, so nobody learns who opened it.
+- The audit log has the recipients of every report that somebody makes or changes, and every test that somebody sends to themselves. Administrators see all reports, and can pause or delete them.
+
+To forbid reports for a connection, choose **Do not store results** there.
 
 ## A read-only role for your data
 
@@ -309,7 +322,7 @@ Plotgres records each query: who ran it, when, the SQL and the outcome, but not 
 
 The values of the filters of a dashboard are in the address of the page. Plotgres does not log addresses with their values, but browsers keep them, and your reverse proxy probably logs them. See [Daily use](daily-use.md#filters-of-a-dashboard).
 
-The audit log, also under **Activity**, says who signed in or failed to, who asked for a new password, who changed users, connections, access, schedules, alerts and the settings for Slack, who started an export or deleted something, and who shared a private question or dashboard, made one private or gave it to another owner, with the time and the address. Of a changed connection it names the fields that changed, with the old and the new value only for the default access and for allowing a user that can control the server. It never has a password. An administrator of PostgreSQL can change it, so copy it elsewhere if you need proof against them.
+The audit log, also under **Activity**, says who signed in or failed to, who asked for a new password, who changed users, connections, access, schedules, alerts, reports and the settings for Slack, who started an export or deleted something, and who shared a private question or dashboard, made one private or gave it to another owner, with the time and the address. Of a changed connection it names the fields that changed, with the old and the new value only for the default access and for allowing a user that can control the server. It never has a password. An administrator of PostgreSQL can change it, so copy it elsewhere if you need proof against them.
 
 These are not in the audit log: a new or changed question or dashboard, and a query that someone cancelled. The history shows that a query was cancelled, and the server log says by whom.
 

@@ -15,10 +15,11 @@ const minutes = [5, 10, 15, 30];
 /** Those that the browser knows, and the chosen one. */
 const timeZones = (chosen: string) => [...new Set(["UTC", ...Intl.supportedValuesOf("timeZone"), chosen])].sort();
 
-export function TimingFields({ timing: { choice, setChoice, fields, set, isTimed }, label = "Run it", autoFocus = false }: {
+export function TimingFields({ timing: { choice, setChoice, fields, set, isTimed }, label = "Run it", autoFocus = false, atMostHourly = false }: {
   timing: Timing;
   label?: string;
   autoFocus?: boolean;
+  atMostHourly?: boolean;
 }) {
   return (
     <>
@@ -26,7 +27,7 @@ export function TimingFields({ timing: { choice, setChoice, fields, set, isTimed
         name="frequency"
         label={label}
         data-autofocus={autoFocus || undefined}
-        options={choices}
+        options={atMostHourly ? choices.filter(({ value }) => value !== "interval" || value === choice) : choices}
         value={choice}
         onChange={(event) => { setChoice(event.target.value as Choice); }}
       />

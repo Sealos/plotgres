@@ -7,12 +7,10 @@ You can connect databases, ask questions with or without SQL, draw charts, make 
 These are the limits that you will notice first.
 
 - **Dashboards cannot be shared** with someone who has no account ([#15](https://github.com/Sealos/plotgres/issues/15)).
-- **Dashboards cannot be sent** by email or to Slack ([#34](https://github.com/Sealos/plotgres/issues/34)). [Alerts](daily-use.md#alerts) can send a single value.
 - **Nobody outside the project has audited its security** ([#22](https://github.com/Sealos/plotgres/issues/22)). The project reviewed its own code before version 0.2.0 and fixed what it found.
 
 ## Planned
 
-- Dashboards sent on a schedule
 - Sign-in with SAML
 - Dashboards inside other websites
 

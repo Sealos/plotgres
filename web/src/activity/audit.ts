@@ -9,6 +9,7 @@ export const eventKinds = [
   { value: "access", label: "Access" },
   { value: "schedule", label: "Schedules" },
   { value: "alert", label: "Alerts" },
+  { value: "report", label: "Reports" },
   { value: "connection", label: "Connections" },
   { value: "slack", label: "Slack" },
   { value: "export", label: "Exports" },
@@ -51,6 +52,12 @@ const sentences: Record<string, (target: string | undefined, connection: string 
   alert_unmuted: (target) => `Ended the mute of the alert ${target ?? ""}`,
   alert_paused: (target) => `Paused the alert ${target ?? ""}`,
   alert_resumed: (target) => `Started the paused alert ${target ?? ""} again`,
+  report_created: (target) => `Made the report ${target ?? ""}`,
+  report_changed: (target) => `Changed the report ${target ?? ""}`,
+  report_deleted: (target) => `Deleted the report ${target ?? ""}`,
+  report_paused: (target) => `Paused the report ${target ?? ""}`,
+  report_resumed: (target) => `Started the paused report ${target ?? ""} again`,
+  report_tested: (target) => `Asked for a test of a report of ${target ?? ""}`,
   connection_created: (target) => `Added the connection ${target ?? ""}`,
   connection_changed: (target) => `Changed the connection ${target ?? ""}`,
   connection_deleted: (target) => `Deleted the connection ${target ?? ""}`,
@@ -95,6 +102,7 @@ const fieldNames: Record<string, string> = {
   expose_user_identity: "Telling the database who runs a query",
   forbid_stored_results: "Not storing results",
   allow_server_programs: "Allowing a user that can control the database server",
+  include_files: "CSV files",
   slack_method: "Connected with",
   slack_default_channel: "Default channel",
   slack_channels: "Channels that may be used",
@@ -110,7 +118,7 @@ function nameOfValue(field: string, value: string): string {
   if (field === "recipients") {
     return value === "" ? "nobody" : value;
   }
-  if (["owner", "tag", "slack_default_channel", "slack_channels"].includes(field)) {
+  if (["owner", "tag", "dashboard", "slack_default_channel", "slack_channels"].includes(field)) {
     return value; // A name, whatever it is.
   }
   if (field === "slack_method") {

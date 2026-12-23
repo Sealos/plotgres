@@ -1,4 +1,5 @@
 import type { Named, ScheduleOwner, SchedulePause, ScheduleTimes } from "../api/types";
+import type { Destination, SentMessage } from "../recipients/recipients";
 
 export type ConditionKind = "above" | "below" | "outside" | "rows" | "no_rows" | "failure";
 export type AlertState = "normal" | "triggered" | "failed";
@@ -21,11 +22,6 @@ export interface Inclusion {
   question: boolean;
   condition: boolean;
   value: boolean;
-}
-
-export interface Destination {
-  channel: string;
-  recipient: string;
 }
 
 /** What somebody chooses for an alert. */
@@ -61,7 +57,7 @@ export interface Check extends Omit<Outcome, "state"> {
 }
 
 export interface CheckWithMessages extends Check {
-  messages: readonly (Destination & { status: "waiting" | "sent" | "failed" | "cancelled"; error?: string })[];
+  messages: readonly SentMessage[];
 }
 
 export interface Alert extends AlertInput {
@@ -76,13 +72,6 @@ export interface Alert extends AlertInput {
   paused: SchedulePause | null;
   next_run_at: string;
   last_check: Check | null;
-}
-
-/** The channels of Slack that may be used. */
-export interface SlackChannels {
-  channels: readonly string[];
-  /** null if Slack is not connected. */
-  default: string | null;
 }
 
 export interface QuestionAlerts {

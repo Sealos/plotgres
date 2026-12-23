@@ -50,7 +50,9 @@ beforeEach(() => {
       "/api/library/owners": { owners: [author, { id: "u2", name: "Bo" }] },
       "/api/library/archive": { items: [{ kind: "question", id: id(9), name: "Old numbers", owner: author, connection: { id: "c1", name: "Shop" }, updated_at: shared.updated_at, archived_at: shared.updated_at, archived_by: { id: "u2", name: "Bo" } }] },
       [`/api/questions/${id(6)}`]: testQuestion({ id: id(6), name: "Orders", folder_id: sales, tags: ["daily"], updated_by: { id: "u2", name: "Bo" } }),
-      [`/api/questions/${id(6)}/usage`]: { dashboards: [{ id: id(4), name: "Overview" }] },
+      [`/api/questions/${id(6)}/usage`]: { dashboards: [{ id: id(4), name: "Overview" }], alerts: [{ id: "a1", name: "No orders" }], other_alerts: 2 },
+      [`/api/dashboards/${id(4)}`]: { ...dashboard(4, "Overview", topFolder), cards: [], filters: [] },
+      [`/api/dashboards/${id(4)}/usage`]: { reports: [{ id: "r1", name: "Weekly" }], other_reports: 1 },
       "/api/library/search?q=pallet_count": { items: [{ kind: "question", id: id(8) }] },
       "/api/library/private": { items: [{ kind: "dashboard", id: id(9), name: "Plans", owner: { id: "u3", name: "Cleo" }, connection: null, updated_at: shared.updated_at }] },
       "/api/dashboards": { dashboards: [dashboard(4, "Overview", topFolder, ["daily"]), dashboard(5, "Rome", italy, ["money"]), dashboard(9, "Draft", "personal")] },
@@ -254,6 +256,19 @@ describe("the archive", () => {
   });
 });
 
+it("says of a dashboard which reports stop with it", async () => {
+  open("/dashboards");
+  await table("Dashboards");
+  press("Actions for Overview");
+  press("Details", "menuitem");
+  const dialog = within(await screen.findByRole("dialog", { name: "Overview" }));
+  expect((await dialog.findByText("Reports")).nextElementSibling?.textContent).toBe("Weekly1 report of other people");
+  fireEvent.click(dialog.getByRole("button", { name: "Close" }));
+  press("Actions for Overview");
+  press("Delete", "menuitem");
+  expect((await screen.findByRole("alertdialog")).textContent).toContain("the reports of a dashboard are not sent");
+});
+
 it("also shows what only the server can find, such as by its SQL", async () => {
   open("/questions?search=pallet_count");
   expect(names(await table("Questions"))).toEqual(["Pallets"]);
@@ -269,6 +284,7 @@ describe("a question in the library", () => {
     expect(await dialog.findByRole("link", { name: "Overview" })).toBeDefined();
     expect(dialog.getByText("Last change").nextElementSibling?.textContent).toMatch(/ by Bo$/);
     expect(dialog.getByText("Sales")).toBeDefined();
+    expect(dialog.getByText("Alerts").nextElementSibling?.textContent).toBe("No orders2 alerts of other people");
   });
 
   it("is duplicated beside the original", async () => {

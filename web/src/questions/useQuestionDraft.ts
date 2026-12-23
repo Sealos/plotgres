@@ -4,7 +4,7 @@ import { useSearchParams } from "react-router";
 import { describeError, toApiError } from "../api/failures";
 import { alertsPath } from "../alerts/AlertsDialog";
 import type { QuestionAlerts } from "../alerts/types";
-import type { ConnectionSummary, Named, Question, QuestionSchedule } from "../api/types";
+import type { ConnectionSummary, Named, Question, QuestionSchedule, QuestionUsage } from "../api/types";
 import { useResource } from "../api/useResource";
 import { noteFolder, personalFolder } from "../app/folders";
 import { withoutSameTags } from "../app/TagsField";
@@ -110,7 +110,7 @@ export function useQuestionDraft<D extends Draft>(
   const schedule = useResource<QuestionSchedule>(saved?.scheduled === true ? schedulePath(saved.id) : undefined);
   const alerts = useResource<QuestionAlerts>(saved === undefined ? undefined : alertsPath(saved.id));
   /** Asked for once somebody changes something, because only then it matters. */
-  const usage = useResource<{ dashboards: readonly Named[] }>(saved !== undefined && changed ? `/api/questions/${saved.id}/usage` : undefined);
+  const usage = useResource<QuestionUsage>(saved !== undefined && changed ? `/api/questions/${saved.id}/usage` : undefined);
   const draftName = saved?.id ?? newName;
   useKeepDraft(draftName, changed ? draft : undefined);
   const [welcome] = useState(() => {

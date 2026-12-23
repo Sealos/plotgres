@@ -3,14 +3,15 @@ import { useEffect, useState } from "react";
 import { isAborted } from "../api/errors";
 import { describeError, toFormErrors } from "../api/failures";
 import { useLatest } from "../app/late";
+import { RecipientFields } from "../recipients/RecipientFields";
+import { type SlackChannels, useRecipients } from "../recipients/recipients";
+import styles from "../schedules/owned.module.css";
 import { TimingFields, TimingWords } from "../schedules/TimingFields";
 import { timingRefusals, useTiming } from "../schedules/timing";
-import { describeRecipient } from "../settings/deliveries";
 import { useSession } from "../session/session";
-import { Button, Checkbox, Form, type FormErrors, FormFields, FormProblems, Select, TextArea, TextField, useToast } from "../ui";
-import styles from "./alerts.module.css";
-import type { Alert, AlertInput, Condition, ConditionKind, Finding, QuestionAlerts, Repetition, SlackChannels } from "./types";
-import { addressesIn, comparesNumber, conditionNames, describeFinding, pauseOptions, repeatNames } from "./words";
+import { Button, Checkbox, Form, type FormErrors, FormFields, FormProblems, Select, TextField, useToast } from "../ui";
+import type { Alert, AlertInput, Condition, ConditionKind, Finding, QuestionAlerts, Repetition } from "./types";
+import { comparesNumber, conditionNames, describeFinding, pauseOptions, repeatNames } from "./words";
 
 const optionsOf = (names: Record<string, string>) => Object.entries(names).map(([value, label]) => ({ value, label }));
 const decimal = /^-?\d+(\.\d+)?$/;
@@ -44,19 +45,14 @@ export function AlertForm({ questionId, alert, settings, slack, columns, isQuest
   const [repeat, setRepeat] = useState<Repetition["kind"]>(alert?.repeat.kind ?? "once");
   const [pause, setPause] = useState(alert?.repeat.pause_minutes ?? 1440);
   const [include, setInclude] = useState(alert?.include ?? { question: false, condition: false, value: false });
-  const [addresses, setAddresses] = useState(() => alert?.destinations.filter(({ channel }) => channel === "email").map(({ recipient }) => recipient).join("\n") ?? "");
-  const [chosen, setChosen] = useState<readonly string[]>(() => alert === undefined
-    ? slack.default === null ? [] : [slack.default] // An administrator chose it to be suggested.
-    : alert.destinations.filter(({ channel }) => channel === "slack").map(({ recipient }) => recipient));
-  // One that may not be used any more can still be taken away.
-  const [channels] = useState(() => [...new Set([...slack.channels, ...chosen])]);
+  const recipients = useRecipients(alert?.destinations, slack);
   const timing = useTiming(alert?.schedule ?? null, "hourly");
   const [pending, setPending] = useState(false);
   const [errors, setErrors] = useState<FormErrors>();
   /** Those of the last try. */
   const [found, setFound] = useState<readonly string[]>([]);
 
-  const entered = JSON.stringify([name, kind, column, lower, upper, repeat, pause, include, addresses, chosen, timing.times]);
+  const entered = JSON.stringify([name, kind, column, lower, upper, repeat, pause, include, recipients.addresses, recipients.chosen, timing.times]);
   const [initial] = useState(entered);
   const changed = entered !== initial;
   useEffect(() => {
@@ -80,10 +76,7 @@ export function AlertForm({ questionId, alert, settings, slack, columns, isQuest
       ...(hasUpper && !decimal.test(upper.trim()) ? { upper: enter } : {}),
     };
   };
-  const refusals = { ...timingRefusals, invalid_name: "name", invalid_column: "column", invalid_bound: hasUpper ? "upper" : "lower", invalid_recipient: "recipients",
-    recipient_not_allowed: "recipients", too_many_destinations: "recipients",
-    // The first one that is not on the list any more. If the list is older, the message stands above the buttons.
-    channel_not_allowed: `slack ${chosen.find((channel) => !slack.channels.includes(channel)) ?? ""}` };
+  const refusals = { ...timingRefusals, invalid_name: "name", invalid_column: "column", invalid_bound: hasUpper ? "upper" : "lower", ...recipients.refusals };
 
   async function save() {
     const signal = requests.begin();
@@ -94,10 +87,7 @@ export function AlertForm({ questionId, alert, settings, slack, columns, isQuest
       schedule: timing.times,
       repeat: repeat === "after_pause" ? { kind: repeat, pause_minutes: pause } : { kind: repeat },
       include: { ...include, value: include.value && settings.may_include_value },
-      destinations: [
-        ...addressesIn(addresses).map((recipient) => ({ channel: "email", recipient })),
-        ...chosen.map((recipient) => ({ channel: "slack", recipient })),
-      ],
+      destinations: recipients.destinations,
     };
     try {
       await (alert === undefined
@@ -153,19 +143,9 @@ export function AlertForm({ questionId, alert, settings, slack, columns, isQuest
         {repeat === "after_pause" && (
           <Select name="pause" label="Pause" options={pauseOptions(pause)} value={String(pause)} onChange={(event) => { setPause(Number(event.target.value)); }} />
         )}
-        {settings.channels.includes("email") || addresses !== "" ? (
-          <TextArea name="recipients" label="Email addresses" optional rows={3} value={addresses} onChange={(event) => { setAddresses(event.target.value); }}
-            hint="One on each line. Without any recipient, the alert only shows its state in the list." />
-        ) : <p>This Plotgres cannot send email. {channels.length === 0 && "The alert only shows its state in the list, until an administrator sets up email or Slack."}</p>}
-        {channels.length > 0 && (
-          <fieldset className={styles.choices}>
-            <legend>Channels of Slack</legend>
-            {channels.map((channel) => (
-              <Checkbox key={channel} name={`slack ${channel}`} label={channel === "webhook" ? describeRecipient({ channel: "slack", recipient: channel }) : channel} checked={chosen.includes(channel)}
-                onChange={(event) => { setChosen(event.target.checked ? [...chosen, channel] : chosen.filter((other) => other !== channel)); }} />
-            ))}
-          </fieldset>
-        )}
+        <RecipientFields recipients={recipients} hasEmail={settings.channels.includes("email")} optional
+          hint="One on each line. Without any recipient, the alert only shows its state in the list."
+          nowhere="The alert only shows its state in the list, until an administrator sets up email or Slack." />
         <fieldset className={styles.choices}>
           <legend>What messages say besides the name</legend>
           <p>Recipients may have no access to Plotgres. Choose only what they may know.</p>

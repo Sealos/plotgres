@@ -27,9 +27,9 @@ function show(role: Role) {
 }
 
 it.each<[Role, string[]]>([
-  ["viewer", ["Dashboards", "Questions", "Library", "Alerts"]],
-  ["editor", ["Dashboards", "Questions", "Library", "Alerts", "Connections"]],
-  ["administrator", ["Dashboards", "Questions", "Library", "Alerts", "Connections", "Users", "Activity", "Settings"]],
+  ["viewer", ["Dashboards", "Questions", "Library", "Alerts", "Reports"]],
+  ["editor", ["Dashboards", "Questions", "Library", "Alerts", "Reports", "Connections"]],
+  ["administrator", ["Dashboards", "Questions", "Library", "Alerts", "Reports", "Connections", "Users", "Activity", "Settings"]],
 ])("shows a %s what the role can use", (role, labels) => {
   expect(show(role).map((link) => link.textContent)).toEqual(labels);
 });
@@ -43,7 +43,7 @@ it("offers to create only if there is something to create", () => {
 });
 
 it("marks the current section", () => {
-  expect(show("viewer").map((link) => link.getAttribute("aria-current"))).toEqual([null, "page", null, null]);
+  expect(show("viewer").map((link) => link.getAttribute("aria-current"))).toEqual([null, "page", null, null, null]);
 });
 
 it("gives each page a key of its own", () => {

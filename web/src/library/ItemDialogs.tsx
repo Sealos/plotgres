@@ -43,7 +43,7 @@ export function ItemDialogs({ action, items, open, onChanged, onClose }: ItemDia
         onClose={onClose}
         onDeleted={() => { onChanged?.(); }}
       >
-        <p>This cannot be undone. Cards of a question stay on their dashboards, and say that it is gone. Its schedule and all alerts on it are deleted too.</p>
+        <p>This cannot be undone. Cards of a question stay on their dashboards, and say that it is gone. Its schedule and all alerts on it are deleted too, and so are the reports of a dashboard.</p>
       </DeleteDialog>
     </>
   );
@@ -75,6 +75,7 @@ function MoveForm({ items, onChanged, onClose }: Omit<ItemDialogsProps, "action"
   return (
     <Form pending={pending} errors={errors} onSubmit={(values) => { void submit(values); }}>
       <FolderField />
+      {items.some(({ kind }) => kind === "dashboard") && <p>In your personal folder, only your own reports of a dashboard are still sent.</p>}
       {hasPrivate && <Checkbox name="questions" label="Move its private questions too" />}
       <div>
         <Button type="submit" variant="primary" pending={pending}>Move</Button>{" "}
@@ -152,7 +153,7 @@ function ArchiveItems({ items, open, onChanged, onClose }: Omit<ItemDialogsProps
         onChanged?.();
       }}
     >
-      <ArchiveNote hasQuestion={hasQuestion} />
+      <ArchiveNote hasQuestion={hasQuestion} hasDashboard={items.some(({ kind }) => kind === "dashboard")} />
     </DeleteDialog>
   );
 }

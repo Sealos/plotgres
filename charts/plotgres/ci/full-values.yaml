@@ -32,6 +32,7 @@ settings:
   resultDays: 7
   schedulesPerUser: 10
   alertsPerUser: 5
+  reportsPerUser: 6
   logLevel: debug
   listenAddress: ":9000"
 signIn:

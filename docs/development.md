@@ -70,6 +70,8 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/jobs` | Work on a schedule: when, as whom, retries and history |
 | `internal/results` | Schedules of questions, and their stored results |
 | `internal/alerts` | Alerts on the results of questions: conditions, checks and their messages |
+| `internal/reports` | Scheduled reports of dashboards: what they have, and their messages |
+| `internal/recipients` | To whom alerts and reports go |
 | `internal/store` | Metadata database: connection pool and migrations |
 | `internal/catalog` | What a connection's role can read: tables, columns, types, keys, the cache of it and its routes |
 | `internal/builder` | Turns the definition of a visual question into SQL |
@@ -98,6 +100,8 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `web/src/builder` | The visual query builder: the definition, its words, and the panel that changes it |
 | `web/src/schedules` | When a question runs, in words and as a form, and how old its result is |
 | `web/src/alerts` | The list of alerts, the form for one, and its history |
+| `web/src/reports` | The list of reports, the form for one with its preview, and its history |
+| `web/src/recipients` | The fields for whom alerts and reports tell |
 | `web/src/settings` | What the server is configured with, and the messages that it sent |
 | `web/src/activity` | What everybody does and did, for administrators |
 | `web/src/runs` | Running a query and exporting it from the browser, and what an answer is about |
@@ -145,12 +149,13 @@ server.Route{
 - A question or a dashboard can be private. `questions.Open` and `dashboards.open` know that. Whatever reads their tables in another way asks `library.MaySee`, or `library.RequireQuestion` in the transaction that stores or sends something about one, and uses `library.Listed` for lists. `TestPrivateItemsAreHidden` has every address with an identifier: add new ones there.
 - Record what administrators would want to know later with `audit.Record`, in the transaction of the change. A new action needs a kind in `internal/audit/audit.go` and words in `web/src/activity/audit.ts`. Never give it the value of something that can be a secret.
 - To tell someone something, add a kind to `internal/delivery` and a composer that writes the message when it is sent, then call `Outbox.Add` in the transaction of the change and `Outbox.Wake` after it. Never store what the message says: if it is about more than the user, name that in `Request.SubjectID`, which the composer gets. `Outbox.Accepts` tells whether a `Destination`, an address or a channel of Slack, may be used now. Ask it before the transaction. When a message to Slack fails for good, `Request.UserID` is who gets an email about it. Another way to send is a `delivery.Channel`, given to `delivery.New` in `modules.go`.
+- A long message has `Sections`, such as figures and tables, and `Files`. Each channel decides how much of it fits. If its content has to be stored until then, delete it with `Outbox.WhenFinished`.
 - A table that only grows needs a `retention.Rule`, see `cmd/plotgres/modules.go`.
 - Logs contain the route pattern, not the path, because paths can contain secrets such as share tokens. Do not log query strings, bodies, credentials, SQL or values. `TestSecretsStayOutOfLogsAndEvents` sends a marker through the main flows and looks for it: add new flows there.
 
 ## Add a kind of job
 
-`internal/jobs` runs work on schedules. [ADR 11](adr/0011-scheduled-jobs.md) has the rules. `internal/results/job.go` and `internal/alerts/job.go` are examples. To add one:
+`internal/jobs` runs work on schedules. [ADR 11](adr/0011-scheduled-jobs.md) has the rules. `internal/results/job.go`, `internal/alerts/job.go` and `internal/reports/job.go` are examples. To add one:
 
 1. Create a table for what the schedules are about, with `schedule_id uuid PRIMARY KEY REFERENCES plotgres.schedules ON DELETE CASCADE`.
 2. Implement `jobs.Kind`, and give it to `jobs.New` in `cmd/plotgres/modules.go`.
@@ -161,7 +166,8 @@ server.Route{
 - A job has no session. `server.WithOwner` makes the owner the current user, and `access.Recheck` then checks their role and access without one.
 - Store results with `run.Save`. It refuses if another instance has the run by now, or if the owner changed. Keep its transaction short, because the run cannot be renewed meanwhile. A run can be repeated, so replace what an earlier one stored.
 - If you record failures, ask `run.WillRetry` in `Save`, so that only the last attempt counts. A repeated run has the same `run.ID`.
-- If there can be very many of a kind, call `KeepToHalf`, so that they leave half of the workers to the others.
+- If there can be very many of a kind, call `KeepToHalf`, so that they leave half of the workers to the others. For one that takes long, call `KeepToOne`.
+- What a job is about can go to the archive. Call `jobs.Suspend` and `jobs.Restore` then, from `kept` in `modules.go`, and check with `internal/library` whether the owner may still see it, in each run and again before anything leaves Plotgres.
 - Return soon after the context ends. Set a time limit for everything that waits.
 - Return a `jobs.Failure` for what people should know, with `Final` if another attempt is useless. Its message is stored and shown, so it must not quote an error of PostgreSQL, which can contain SQL and values. Any error is also logged, so do not wrap such texts either.
 - Test it with several instances as in `internal/jobs/jobs_integration_test.go`. Tests let time go by with an `UPDATE` of `due_at` and `next_run_at`.
@@ -173,7 +179,7 @@ server.Route{
 - A result is about a `Source`: one version of what the question asks, on one version of its connection. Read it in the snapshot from which you read the question, with `SourceOf`. If you add something that changes what a question returns, increase one of the two versions with it, in `sameQuery` or in `source` of a connection.
 - A `Recorder` is a `query.Consumer`, so it can stand beside another one. What it stores is visible only after `Complete`.
 - `Stored.Read` gives a result to a `query.Consumer`, as if it had just been queried. The caller has checked the access before.
-- `Runner` runs a question for a job, with any `query.Consumer`. The checks of [alerts](adr/0016-alerts.md) use it too, and store no result.
+- `Runner` runs a question for a job, with any `query.Consumer`. The checks of [alerts](adr/0016-alerts.md) use it too, and store no result. [Reports](adr/0021-scheduled-reports.md) use `RunCard`, which does the same for a card with its filters.
 
 ## Users and sessions
 

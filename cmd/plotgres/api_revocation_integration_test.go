@@ -295,6 +295,7 @@ func TestLateBodiesDoNothing(t *testing.T) {
 		"schedule":         {"PUT", "/api/questions/" + question + "/schedule", daily, false, true},
 		"alert":            {"POST", "/api/questions/" + question + "/alerts", returnsRows, true, true},
 		"try an alert":     {"POST", "/api/questions/" + question + "/alerts/test", object{"condition": object{"kind": "rows"}}, true, true},
+		"preview a report": {"POST", "/api/dashboards/" + dashboardID + "/reports/preview", weekly(), true, false},
 		"create question":  {"POST", "/api/questions", questionOn(connection, "SELECT 2", "name", "New"), false, true},
 		"change question":  {"PUT", "/api/questions/" + question, questionOn(connection, "SELECT 2", "name", "New", "version", 1), false, true},
 		"compile":          {"POST", builder + "compile", object{"definition": countItems}, false, true},

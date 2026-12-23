@@ -100,6 +100,8 @@ settings:
   schedulesPerUser: null
   # PLOTGRES_ALERTS_PER_USER: how many alerts one person can have. Default: 20.
   alertsPerUser: null
+  # PLOTGRES_REPORTS_PER_USER: how many scheduled reports one person can have. Default: 20.
+  reportsPerUser: null
   # PLOTGRES_LOG_LEVEL: debug, info, warn or error. Default: info.
   logLevel: ""
   # PLOTGRES_LISTEN_ADDRESS: port in the container, as ":8080", which is the default,
