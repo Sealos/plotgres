@@ -17,6 +17,8 @@ export interface ApiClient {
   download(path: string, options?: RequestOptions): Promise<{ file: Blob; name: string }>;
 }
 
+const ndjson = "application/x-ndjson";
+
 interface ApiClientOptions {
   /**
    * For whom the requests are. The server refuses them once somebody else is signed in,
@@ -40,6 +42,9 @@ export function createApiClient({ userId, onSignedOut, onOtherUser }: ApiClientO
   async function send(path: string, options: RequestOptions, accept: string): Promise<Response> {
     const { method = "GET", body, signal } = options;
     const headers: Record<string, string> = { Accept: accept };
+    if (accept === ndjson) {
+      headers["Plotgres-Result-States"] = "1"; // This app knows the lines about the state.
+    }
     if (userId !== undefined) {
       headers["Plotgres-User-Id"] = userId;
     }
@@ -94,7 +99,7 @@ export function createApiClient({ userId, onSignedOut, onOtherUser }: ApiClientO
     },
     async *stream<T>(path: string, options: RequestOptions = {}) {
       const sentAt = performance.now();
-      const response = await send(path, options, "application/x-ndjson");
+      const response = await send(path, options, ndjson);
       if (response.body === null) {
         return;
       }

@@ -186,6 +186,8 @@ type person struct {
 	meant string
 	// address is where the proxy says that they are, if any.
 	address string
+	// older is true for the web app of a version that does not know the lines about the state.
+	older bool
 }
 
 // person creates a user and a session without the cost of hashing passwords.
@@ -221,6 +223,9 @@ func (p *person) start(ctx context.Context, method, path string, body any) incom
 		p.a.t.Fatal(err)
 	}
 	r.Header.Set("Content-Type", "application/json")
+	if !p.older {
+		r.Header.Set("Plotgres-Result-States", "1")
+	}
 	if p.cookie != "" {
 		r.Header.Set("Cookie", "__Host-plotgres_session="+p.cookie)
 	}
