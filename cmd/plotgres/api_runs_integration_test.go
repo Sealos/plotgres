@@ -348,15 +348,19 @@ func TestRunSavedQuestionAndCard(t *testing.T) {
 	viewer := a.person("Viewer", server.RoleViewer)
 	a.grant(id, viewer, access.View)
 	card := "/api/dashboards/" + dashboard["id"].(string) + "/cards/" + cardsOf(dashboard)[0]["id"].(string) + "/run"
-	for _, path := range []string{"/api/questions/" + question + "/run", card} {
-		for want, body := range map[string]object{"42": {}, "6": {"values": object{"n": "3"}}} {
-			if r := parse(t, viewer.send("POST", path, body).want(http.StatusOK).body); r.failure() != nil || *r.rows[0][0] != want {
-				t.Errorf("%s with %v: %q %v", path, body, texts(r.rows), r.last)
-			}
+	path := "/api/questions/" + question + "/run"
+	for want, request := range map[string]struct {
+		path string
+		body object
+	}{"42": {path, object{}}, "6": {path, object{"values": object{"n": "3"}}}, "42 ": {card, object{}}} {
+		if r := parse(t, viewer.send("POST", request.path, request.body).want(http.StatusOK).body); r.failure() != nil || *r.rows[0][0] != strings.TrimSpace(want) {
+			t.Errorf("%v: %q %v", request, texts(r.rows), r.last)
 		}
-		viewer.send("POST", path, object{"values": object{"n": nil}}).wantError(http.StatusUnprocessableEntity, "parameter_required")
-		viewer.send("POST", path, object{"values": object{"x": "1"}}).wantError(http.StatusUnprocessableEntity, "unknown_parameter")
 	}
+	viewer.send("POST", path, object{"values": object{"n": nil}}).wantError(http.StatusUnprocessableEntity, "parameter_required")
+	viewer.send("POST", path, object{"values": object{"x": "1"}}).wantError(http.StatusUnprocessableEntity, "unknown_parameter")
+	// Only the filters of the dashboard can set the parameters of a card, see TestFilters.
+	viewer.send("POST", card, object{"values": object{"n": "3"}}).wantError(http.StatusBadRequest, "invalid_json")
 	if r := a.admin.run(id, "SELECT 1"); r.source != nil {
 		t.Errorf("SQL that is not saved has the source %v", r.source)
 	}
@@ -529,7 +533,7 @@ func TestExecutionsOfACrashedInstanceEnd(t *testing.T) {
 	}
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
-	go a.modules.background(ctx)
+	go a.modules.background(ctx, ctx)
 	a.await("the end of the lost execution", func() bool { return status(crashed) == "interrupted" })
 	if status(running) != "running" || status(elsewhere) != "running" {
 		t.Errorf("status = %s here, %s in another instance", status(running), status(elsewhere))

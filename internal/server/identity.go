@@ -28,6 +28,9 @@ type User struct {
 	Email string
 	Name  string
 	Role  Role
+	// SessionID is that of the session in which they sent it. It stays the same if the
+	// session gets a new token meanwhile.
+	SessionID string
 }
 
 // ErrNotSignedIn is what Options.Authenticate returns for a request without a

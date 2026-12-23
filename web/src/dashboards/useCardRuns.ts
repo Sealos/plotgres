@@ -6,24 +6,21 @@ import type { Execution } from "../workspace/execution";
 import { type Asked, outdatedBy, ranFrom } from "../runs/answer";
 import { type Outcome, type RunRequest, run } from "../runs/run";
 
-/** One person can run three queries at once on a connection with the usual five places. */
-export const parallelCards = 3;
-
 /**
- * How often a card is tried again if it waited too long for other queries of the same
- * person. This happens on a connection with fewer places, or if other tabs run queries.
- * The server lets each try wait for some seconds.
+ * One person can run three queries at once on a connection with the usual five places.
+ * Where there are fewer, the server lets the others wait for them.
  */
-export const maxRetries = 5;
-
-const ownLimits: readonly (string | undefined)[] = ["principal", "principal_connection"];
-const waitedForOwn = (execution: Execution) => execution.state === "failed" && ownLimits.includes(execution.error.limit);
+export const parallelCards = 3;
 
 export interface CardJob extends RunRequest {
   /** Identifies the card. */
   key: string;
   /** As this page knows it. */
   question: Question;
+  /** What the filters give its parameters. */
+  values?: Readonly<Record<string, string>>;
+  /** Of the dashboard whose card it is. */
+  version?: number;
 }
 
 /** The last answer, which stays while the card is refreshed. */
@@ -33,11 +30,21 @@ export interface CardRun {
   /** The one that ran, loaded again if it was newer than what the page knew. */
   question: Question;
   refreshing: boolean;
+  /** Whether the answer is for other values of the filters than those that are asked for now. */
+  outdated?: boolean;
+  /** The version of the dashboard that it was for. */
+  version?: number | undefined;
 }
 
-/** What a card asks: its question with the default values. */
-export const askedBy = ({ connection, version }: Pick<Question, "connection" | "version">): Asked =>
-  ({ connectionId: connection.id, query: version, values: {} });
+/** What a card asks: its question with the values of the filters. */
+export const askedBy = ({ connection, version }: Pick<Question, "connection" | "version">, values: Asked["values"] = {}): Asked =>
+  ({ connectionId: connection.id, query: version, values });
+
+/** Whether two cards get the same values from the filters. */
+export const sameValues = (a: Asked["values"] = {}, b: Asked["values"] = {}): boolean => {
+  const names = Object.keys(a);
+  return names.length === Object.keys(b).length && names.every((name) => Object.hasOwn(b, name) && a[name] === b[name]);
+};
 
 /** The question that a card shows: its own, or that of its answer if it is newer. */
 export const newestQuestion = (question: Question, run: CardRun | undefined): Question =>
@@ -53,7 +60,7 @@ export function useCardRuns() {
   const [runs, setRuns] = useState<ReadonlyMap<string, CardRun>>(new Map());
   /** When the last answer arrived. */
   const [finishedAt, setFinishedAt] = useState<number>();
-  const work = useRef({ queue: [] as (CardJob & { controller: AbortController; retries: number })[], active: 0 });
+  const work = useRef({ queue: [] as (CardJob & { controller: AbortController })[], active: 0 });
   const latest = useRef(new Map<string, AbortController>());
 
   useEffect(() => {
@@ -69,8 +76,8 @@ export function useCardRuns() {
   }, []);
 
   /** Runs a card. The rows count only together with the question that they answer. */
-  const runCard = useCallback(async ({ question, path, body }: CardJob, signal: AbortSignal): Promise<Omit<CardRun, "refreshing">> => {
-    const asked = askedBy(question);
+  const runCard = useCallback(async ({ question, path, body, values }: CardJob, signal: AbortSignal): Promise<Omit<CardRun, "refreshing">> => {
+    const asked = askedBy(question, values);
     let about = asked;
     const execution = await run(api, { path, body }, signal, { onSource: (source) => { about = ranFrom(asked, source); } });
     if (about.query === asked.query || signal.aborted) {
@@ -79,7 +86,7 @@ export function useCardRuns() {
     const changed: Outcome = { state: "failed", error: { message: "The question of this card was changed just now. Refresh to see its answer." } };
     try {
       const newer = await api.request<Question>(`/api/questions/${question.id}`, { signal });
-      return newer.version === about.query ? { execution, about, question: newer } : { execution: changed, about: askedBy(newer), question: newer };
+      return newer.version === about.query ? { execution, about, question: newer } : { execution: changed, about: askedBy(newer, values), question: newer };
     } catch {
       return { execution: changed, about: asked, question };
     }
@@ -98,13 +105,14 @@ export function useCardRuns() {
         latest.current.get(job.key)?.abort();
         const controller = new AbortController();
         latest.current.set(job.key, controller);
-        queue.push({ ...job, controller, retries: maxRetries });
+        queue.push({ ...job, controller });
       }
       const startedAt = performance.now();
       setRuns((before) => {
         const next = new Map(before);
-        for (const { key, question } of jobs) {
-          next.set(key, { ...(before.get(key) ?? { execution: { state: "running", startedAt }, about: askedBy(question), question }), refreshing: true });
+        for (const { key, question, values } of jobs) {
+          const last = before.get(key) ?? { execution: { state: "running", startedAt }, about: askedBy(question, values), question };
+          next.set(key, { ...last, refreshing: true, outdated: !sameValues(last.about.values, values) });
         }
         return next;
       });
@@ -117,14 +125,8 @@ export function useCardRuns() {
         work.current.active++;
         void runCard(job, job.controller.signal).then((answer) => {
           work.current.active--;
-          const isLatest = latest.current.get(job.key) === job.controller;
-          if (isLatest && job.retries > 0 && waitedForOwn(answer.execution)) {
-            queue.unshift({ ...job, retries: job.retries - 1 });
-            if (work.current.active > 0) {
-              return; // The next one of them that ends makes room, and starts it.
-            }
-          } else if (isLatest) {
-            setRuns((before) => new Map(before).set(job.key, { ...answer, refreshing: false }));
+          if (latest.current.get(job.key) === job.controller) {
+            setRuns((before) => new Map(before).set(job.key, { ...answer, refreshing: false, version: job.version }));
             setFinishedAt(Date.now());
           }
           runNext();

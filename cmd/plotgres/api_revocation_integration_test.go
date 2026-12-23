@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"io"
@@ -494,19 +495,132 @@ func TestReadingTheSchemaAgainEndsWithTheAccess(t *testing.T) {
 	a.awaitActive(0)
 }
 
-// Whoever waits too long for their own queries is told so, because it is worth another try.
-func TestTheLimitThatWasReached(t *testing.T) {
+// executions is what the history has of a person.
+func (p *person) executions() string {
+	p.a.t.Helper()
+	return scan[string](p.a.t, p.a.metadata, "SELECT coalesce(string_agg(status, ',' ORDER BY started_at), '') FROM plotgres.executions WHERE user_id = $1", p.id)
+}
+
+// Only what has a place is a running query. Whoever waits for one is not in the history.
+func TestWaitingForAPlace(t *testing.T) {
 	t.Parallel()
 	a := newAPI(t)
+	a.work()
+	send := func(p *person, path string, body any) <-chan answer {
+		done := make(chan answer, 1)
+		go func() { done <- p.send("POST", path, body) }()
+		return done
+	}
 	connection := a.connection("max_connections", 1)
-	first := a.admin.start(t.Context(), "POST", "/api/connections/"+connection+"/run", object{"sql": endless})
+	person, other := a.person("Person", server.RoleEditor), a.person("Other", server.RoleEditor)
+	a.grant(connection, person, access.SQL)
+	a.grant(connection, other, access.SQL)
+	question := a.question(connection, "SELECT 'secret'::integer")
+	path := "/api/connections/" + connection + "/run"
+	elsewhere := person.again("elsewhere " + person.id)
+
+	ctx, leave := context.WithCancel(t.Context())
+	defer leave()
+	person.start(ctx, "POST", path, object{"sql": endless})
 	a.awaitActive(1)
-	if failure := a.admin.run(connection, "SELECT 1").failure(); failure["code"] != "too_many_queries" || failure["limit"] != "principal_connection" {
-		t.Errorf("the person who has the only place gets %v", failure)
+	signedOut, demoted := send(elsewhere, path, object{"sql": "SELECT 1"}), send(person, "/api/questions/"+question+"/run", object{})
+	// Longer than anyone waits for the queries of others.
+	(<-send(other, path, object{"sql": "SELECT 1"})).wantError(http.StatusTooManyRequests, "too_many_queries")
+	time.Sleep(time.Second)
+	if len(signedOut)+len(demoted) > 0 {
+		t.Fatal("somebody did not wait for their own query")
 	}
-	other := a.person("Admin", server.RoleAdministrator)
-	if failure := other.run(connection, "SELECT 1").failure(); failure["code"] != "too_many_queries" || failure["limit"] != "connection" {
-		t.Errorf("someone else gets %v", failure)
+	if got := person.executions(); got != "running" || other.executions() != "" {
+		t.Errorf("the history has %q and %q", got, other.executions())
 	}
-	_ = first.Body.Close()
+	hash := sha256.Sum256([]byte(elsewhere.cookie))
+	a.exec("DELETE FROM plotgres.sessions WHERE token_hash = $1", hash[:])
+	(<-signedOut).wantError(http.StatusUnauthorized, "sign_in_required")
+	a.exec("UPDATE plotgres.connection_grants SET access = 'view' WHERE user_id = $1", person.id)
+	// That also ends the query that has the place, because it needs more than that.
+	if got := (<-demoted).want(http.StatusOK).body; strings.Contains(got, "secret") || !strings.Contains(got, "sql_error") {
+		t.Errorf("someone who may only view gets %s", got)
+	}
+	a.await("both outcomes", func() bool { return person.executions() == "canceled,failed" })
+}
+
+// Two sessions of one person share a query. Each has only its own access.
+func TestReadersOfOneQueryEndByThemselves(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.work()
+	connection := a.connection("max_connections", 10)
+	path := "/api/questions/" + a.question(connection, "SELECT 'row', pg_advisory_xact_lock_shared(4713)::text") + "/run"
+	for _, endsFirst := range []bool{true, false} {
+		person := a.person("Person", server.RoleViewer)
+		a.grant(connection, person, access.View)
+		elsewhere := person.again("elsewhere " + person.id)
+		a.execData("SELECT pg_advisory_lock(4713)")
+		first := person.start(t.Context(), "POST", path, object{})
+		a.awaitActive(1)
+		second := elsewhere.waiting(t.Context(), path, object{})
+		ended := person
+		if !endsFirst {
+			ended = elsewhere
+		}
+		hash := sha256.Sum256([]byte(ended.cookie))
+		a.exec("DELETE FROM plotgres.sessions WHERE token_hash = $1", hash[:])
+		if !endsFirst {
+			if got := second(); !strings.Contains(got, "sign_in_required") {
+				t.Errorf("the second one gets %s", got)
+			}
+		} else {
+			time.Sleep(2500 * time.Millisecond) // Two rounds of looking.
+		}
+		a.awaitActive(1) // The other one still waits for it.
+		a.execData("SELECT pg_advisory_unlock(4713)")
+		got := parse(t, readAll(t, first))
+		if endsFirst {
+			if len(got.rows) != 0 || got.failure()["code"] != "query_canceled" {
+				t.Errorf("the first one gets %v %v", got.rows, got.last)
+			}
+			got = parse(t, second())
+		}
+		if got.failure() != nil || len(got.rows) != 1 {
+			t.Errorf("the other one gets %v %v", got.rows, got.last)
+		}
+		if got := person.executions(); got != "succeeded" {
+			t.Errorf("history = %s", got)
+		}
+	}
+}
+
+// A session gets a new token when its password changes, and what it asked for goes on.
+func TestANewTokenDoesNotEndRequests(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	connection := a.connection()
+	for _, path := range []string{"/api/connections/" + connection + "/run", "/api/questions"} {
+		body := object{"sql": "SELECT 1"}
+		status := http.StatusOK
+		if path == "/api/questions" {
+			body, status = questionOn(connection, "SELECT 1"), http.StatusCreated
+		}
+		person := a.person("Person", server.RoleEditor)
+		a.grant(connection, person, access.SQL)
+		person.sendLate("POST", path, body, func() {
+			a.exec("UPDATE plotgres.sessions SET token_hash = sha256('new') WHERE user_id = $1", person.id)
+		}).want(status)
+		a.exec("DELETE FROM plotgres.sessions WHERE user_id = $1", person.id)
+	}
+}
+
+// Tabs from before an update do not send it.
+func TestSettingThatIsNotSentStays(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	path := "/api/connections/" + a.connection("allow_server_programs", true)
+	old := with(a.settings, "name", "Renamed")
+	delete(old, "allow_server_programs")
+	if got := a.admin.send("PUT", path, old).want(http.StatusOK).decode()["allow_server_programs"]; got != true {
+		t.Errorf("it became %v", got)
+	}
+	if got := a.admin.send("PUT", path, with(old, "allow_server_programs", false)).want(http.StatusOK).decode()["allow_server_programs"]; got != false {
+		t.Errorf("it stayed %v", got)
+	}
 }

@@ -155,38 +155,51 @@ const ValidSession = "(s.expires_at > now() AND s.last_seen_at > now() - interva
 // request: its body can arrive long after the session was checked, and a transaction
 // can wait. It locks the user, so whoever takes the access away comes before or after the
 // change. The context is that of the request, with the user as they are now.
-type Recheck func(tx pgx.Tx, r *http.Request) (ctx context.Context, sessionID string, err error)
+type Recheck func(tx pgx.Tx, r *http.Request) (context.Context, error)
 
 // reviewInterval is how long it can take until Recheck.Read notices that the access ended.
 const reviewInterval = time.Second
 
 var errEnded = errors.New("the access ended")
 
+// Now checks whether a person has the level that is needed on a connection at this moment.
+// It returns the request with the user as they are now, and their level.
+func (c Recheck) Now(r *http.Request, db *pgxpool.Pool, connectionID string, needed Level) (now *http.Request, level Level, err error) {
+	err = store.InTx(r.Context(), db, func(tx pgx.Tx) error {
+		ctx, err := c(tx, r)
+		if err != nil {
+			return err
+		}
+		if level, err = On(ctx, tx, server.CurrentUser(ctx), connectionID); err != nil {
+			return err
+		}
+		now = r.WithContext(ctx)
+		return level.Check(needed)
+	})
+	return now, level, err
+}
+
+// WhyEnded is what to answer to a request whose access ended while it was in progress.
+func (c Recheck) WhyEnded(r *http.Request, db *pgxpool.Pool, connectionID string, needed Level) error {
+	if _, _, err := c.Now(r, db, connectionID, needed); err != nil {
+		return err
+	}
+	return ErrForbidden // They have it again, but what was in progress is gone.
+}
+
 // Read runs read for a person who has the level that is needed on a connection. If they
 // lose it, or their session, it cancels the context of the request that read gets, and
 // returns why. The user in that request, and the level, are those of now, because the
 // body can have arrived long after the session was checked.
 func (c Recheck) Read(r *http.Request, db *pgxpool.Pool, connectionID string, needed Level, read func(*http.Request, Level) error) error {
-	use := Use{ConnectionID: connectionID, Needed: needed}
-	check := func() (ctx context.Context, level Level, err error) {
-		err = store.InTx(r.Context(), db, func(tx pgx.Tx) (err error) {
-			if ctx, use.SessionID, err = c(tx, r); err != nil {
-				return err
-			}
-			if level, err = On(ctx, tx, server.CurrentUser(ctx), connectionID); err != nil {
-				return err
-			}
-			return level.Check(needed)
-		})
-		return ctx, level, err
-	}
-	ctx, level, err := check()
+	now, level, err := c.Now(r, db, connectionID, needed)
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithCancelCause(ctx)
+	use := Use{server.CurrentUser(now.Context()).SessionID, connectionID, needed}
+	ctx, cancel := context.WithCancelCause(now.Context())
 	defer cancel(nil)
-	go func(use Use) {
+	go func() {
 		ticker := time.NewTicker(reviewInterval)
 		defer ticker.Stop()
 		for {
@@ -201,15 +214,12 @@ func (c Recheck) Read(r *http.Request, db *pgxpool.Pool, connectionID string, ne
 				return
 			}
 		}
-	}(use)
+	}()
 	err = read(r.WithContext(ctx), level)
 	if !errors.Is(context.Cause(ctx), errEnded) {
 		return err
 	}
-	if _, _, err := check(); err != nil {
-		return err
-	}
-	return ErrForbidden // They have it again, but what was read is gone.
+	return c.WhyEnded(r, db, connectionID, needed)
 }
 
 // Use is something on a connection that takes longer than the request to start it.

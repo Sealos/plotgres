@@ -97,18 +97,18 @@ func createSession(ctx context.Context, tx pgx.Tx, userID, passwordHash string) 
 // others of the user. It stays the same session, so what the tabs of this browser run
 // goes on. The transaction must have locked the user, see revokeSessions.
 func (s *Service) renewSession(tx pgx.Tx, r *http.Request) (token string, err error) {
-	ctx, userID := r.Context(), server.CurrentUser(r.Context()).ID
+	ctx, user := r.Context(), server.CurrentUser(r.Context())
 	token = newToken()
 	tag, err := tx.Exec(ctx, `
-		UPDATE plotgres.sessions SET token_hash = $3, created_at = now(), last_seen_at = now(), expires_at = now() + $4::interval
-		WHERE token_hash = $1 AND user_id = $2`, s.sessionHash(r), userID, hashToken(token), sessionLifetime)
+		UPDATE plotgres.sessions SET token_hash = $2, created_at = now(), last_seen_at = now(), expires_at = now() + $3::interval
+		WHERE id = $1`, user.SessionID, hashToken(token), sessionLifetime)
 	if err != nil {
 		return "", fmt.Errorf("renew session: %w", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return "", server.ErrSignInRequired
 	}
-	if _, err := tx.Exec(ctx, "DELETE FROM plotgres.sessions WHERE user_id = $1 AND token_hash <> $2", userID, hashToken(token)); err != nil {
+	if _, err := tx.Exec(ctx, "DELETE FROM plotgres.sessions WHERE user_id = $1 AND id <> $2", user.ID, user.SessionID); err != nil {
 		return "", fmt.Errorf("end other sessions: %w", err)
 	}
 	return token, nil
@@ -135,52 +135,38 @@ func deleteSessions(ctx context.Context, tx pgx.Tx, condition string, args ...an
 	return deleted, valid, nil
 }
 
-// sessionHash is what the request's own session is stored as.
-func (s *Service) sessionHash(r *http.Request) []byte {
-	cookie, err := r.Cookie(s.cookieName())
-	if err != nil {
-		return nil // Not on a route that needs a session.
-	}
-	return hashToken(cookie.Value)
-}
-
 // CheckOwnSession refuses a request whose session ended after it was accepted.
 // Otherwise a session that was just ended could still end others or change its
 // user. The transaction must have locked the user, as whoever ends sessions does.
 func (s *Service) CheckOwnSession(tx pgx.Tx, r *http.Request) error {
-	_, err := s.ownSession(tx, r)
-	return err
-}
-
-func (s *Service) ownSession(tx pgx.Tx, r *http.Request) (id string, err error) {
-	err = tx.QueryRow(r.Context(), "SELECT s.id FROM plotgres.sessions s WHERE s.token_hash = $1 AND s.user_id = $2 AND "+access.ValidSession,
-		s.sessionHash(r), server.CurrentUser(r.Context()).ID).Scan(&id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", server.ErrSignInRequired
-	}
+	ctx, user := r.Context(), server.CurrentUser(r.Context())
+	// Not by the token: it changes with the password, see renewSession.
+	tag, err := tx.Exec(ctx, "SELECT FROM plotgres.sessions s WHERE s.id = $1 AND s.user_id = $2 AND "+access.ValidSession, user.SessionID, user.ID)
 	if err != nil {
-		return "", fmt.Errorf("check session: %w", err)
+		return fmt.Errorf("check session: %w", err)
 	}
-	return id, nil
+	if tag.RowsAffected() == 0 {
+		return server.ErrSignInRequired
+	}
+	return nil
 }
 
 // Recheck is an access.Recheck.
-func (s *Service) Recheck(tx pgx.Tx, r *http.Request) (ctx context.Context, sessionID string, err error) {
-	ctx = r.Context()
-	var user server.User
-	err = tx.QueryRow(ctx, "SELECT id, email, name, role FROM plotgres.users WHERE id = $1 AND active FOR SHARE", server.CurrentUser(ctx).ID).
+func (s *Service) Recheck(tx pgx.Tx, r *http.Request) (context.Context, error) {
+	ctx := r.Context()
+	user := server.User{SessionID: server.CurrentUser(ctx).SessionID}
+	err := tx.QueryRow(ctx, "SELECT id, email, name, role FROM plotgres.users WHERE id = $1 AND active FOR SHARE", server.CurrentUser(ctx).ID).
 		Scan(&user.ID, &user.Email, &user.Name, &user.Role)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, "", server.ErrSignInRequired
+		return nil, server.ErrSignInRequired
 	}
 	if err != nil {
-		return nil, "", fmt.Errorf("check user: %w", err)
+		return nil, fmt.Errorf("check user: %w", err)
 	}
-	if sessionID, err = s.ownSession(tx, r); err != nil {
-		return nil, "", err
+	if err := s.CheckOwnSession(tx, r); err != nil {
+		return nil, err
 	}
-	ctx, err = server.WithCurrentUser(ctx, user)
-	return ctx, sessionID, err
+	return server.WithCurrentUser(ctx, user)
 }
 
 // asOneself runs a change that a user makes to their own account.
@@ -210,11 +196,11 @@ func (s *Service) Authenticate(r *http.Request) (server.User, error) {
 		stale bool
 	)
 	err = s.db.QueryRow(ctx, `
-		SELECT u.id, u.email, u.name, u.role, s.last_seen_at < now() - $2::interval
+		SELECT u.id, u.email, u.name, u.role, s.id, s.last_seen_at < now() - $2::interval
 		FROM plotgres.sessions s
 		JOIN plotgres.users u ON u.id = s.user_id
 		WHERE s.token_hash = $1 AND u.active AND `+access.ValidSession, tokenHash, lastSeenPrecision).
-		Scan(&user.ID, &user.Email, &user.Name, &user.Role, &stale)
+		Scan(&user.ID, &user.Email, &user.Name, &user.Role, &user.SessionID, &stale)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return server.User{}, server.ErrNotSignedIn
 	}

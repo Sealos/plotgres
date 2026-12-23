@@ -74,7 +74,7 @@ export function SqlQuestion(props: QuestionEditorProps) {
   const planOutdated = plan && outdatedBy(plan.about, asking);
 
   const result = resultOf(execution);
-  const suggestion = result && suggestChart(result.columns);
+  const suggestion = useMemo(() => result && suggestChart(result), [result]);
 
   /** Shows a version without what this person changed. */
   function show(newest: Question) {

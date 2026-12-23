@@ -48,6 +48,11 @@
   overflow: auto;
 }
 
+/* Rows for other values of the filters, until the new ones are there. */
+.content[data-outdated] {
+  opacity: 0.4;
+}
+
 .note,
 .text {
   padding: var(--space-1) var(--space-3) var(--space-3);

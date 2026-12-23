@@ -146,6 +146,7 @@ Plotgres stores every query that somebody runs, and what people do: who signed i
 
 - **The history** is kept for 90 days, and has at most 500,000 queries. A dashboard with 10 cards that refreshes every minute for 8 hours a day writes 4,800 a day, so it reaches both limits at about the same time. 500,000 queries of 400 characters take about 400 MB in the database of Plotgres. Whichever limit is stricter counts. The SQL of all queries together can take 2,000 bytes for each query of the second limit, so 1 GB by default. If long queries need more, the oldest ones are deleted earlier. Between two rounds of deleting, the history can grow beyond its limits.
 - **The audit log** is kept for a year, because people often ask only months later who changed something. It has no limit on its size, except that only the newest 100,000 failed sign-ins stay: strangers can cause those.
+- Runs of [schedules](adr/0011-scheduled-jobs.md) have the same limits as the history, counted separately. No feature uses schedules yet.
 - To keep days practically for ever, set 36500, which is 100 years. 0 is refused.
 - PostgreSQL uses the space of deleted entries for new ones. It does not give it back to the disk by itself.
 

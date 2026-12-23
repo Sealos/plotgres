@@ -32,7 +32,6 @@ interface LastLine {
     detail?: string;
     hint?: string;
     position?: number;
-    limit?: string;
     /** There only if the server log says more. */
     request_id?: string;
   };
@@ -43,7 +42,7 @@ const isRow = (line: Line): line is readonly Value[] => Array.isArray(line);
 /** How often the rows that arrived so far are shown. Drawing each batch would slow down the rest. */
 const progressInterval = 150;
 
-function readError({ code, message, sqlstate, detail, hint, position, limit, request_id }: NonNullable<LastLine["error"]>): QueryError {
+function readError({ code, message, sqlstate, detail, hint, position, request_id }: NonNullable<LastLine["error"]>): QueryError {
   return {
     code,
     message,
@@ -51,7 +50,6 @@ function readError({ code, message, sqlstate, detail, hint, position, limit, req
     ...(detail === undefined ? {} : { detail }),
     ...(hint === undefined ? {} : { hint }),
     ...(position === undefined ? {} : { position }),
-    ...(limit === undefined ? {} : { limit }),
     ...(request_id === undefined ? {} : { requestId: request_id }),
   };
 }
@@ -96,7 +94,7 @@ export async function run(
           : { state: "failed", error: readError(last.error), duration };
       }
       if (onProgress !== undefined && performance.now() - shownAt >= progressInterval) {
-        onProgress(rows.snapshot());
+        onProgress(rows.snapshot(false, true));
         shownAt = performance.now();
       }
     }

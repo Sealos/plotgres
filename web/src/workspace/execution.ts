@@ -12,8 +12,6 @@ export interface QueryError extends SqlProblem {
   code?: string;
   /** Of an answer that refused the query before it started. */
   refusal?: string;
-  /** The limit that was reached if the query waited too long for others, see docs/api.md. */
-  limit?: string;
 }
 
 /** The state of the last run. Durations are in milliseconds. */

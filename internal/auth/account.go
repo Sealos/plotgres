@@ -21,8 +21,12 @@ type accountBody struct {
 	Role  server.Role `json:"role"`
 }
 
+func accountOf(user server.User) accountBody {
+	return accountBody{user.ID, user.Email, user.Name, user.Role}
+}
+
 func (s *Service) getAccount(w http.ResponseWriter, r *http.Request) {
-	server.WriteJSON(w, http.StatusOK, accountBody(server.CurrentUser(r.Context())))
+	server.WriteJSON(w, http.StatusOK, accountOf(server.CurrentUser(r.Context())))
 }
 
 // updateAccount changes only the name. The email is what people sign in with, so
@@ -34,7 +38,7 @@ func (s *Service) updateAccount(w http.ResponseWriter, r *http.Request) {
 	if !server.ReadJSON(w, r, &input) {
 		return
 	}
-	ctx, user := r.Context(), accountBody(server.CurrentUser(r.Context()))
+	ctx, user := r.Context(), accountOf(server.CurrentUser(r.Context()))
 	name := strings.TrimSpace(input.Name)
 	err := checkName(name)
 	if err == nil {
@@ -72,11 +76,11 @@ type sessionBody struct {
 
 func (s *Service) listOwnSessions(w http.ResponseWriter, r *http.Request) {
 	rows, _ := s.db.Query(r.Context(), `
-		SELECT s.id, s.created_at, s.last_seen_at, s.token_hash = $2 AS current
+		SELECT s.id, s.created_at, s.last_seen_at, s.id = $2 AS current
 		FROM plotgres.sessions s
 		WHERE s.user_id = $1 AND `+access.ValidSession+`
 		ORDER BY current DESC, s.last_seen_at DESC, s.id`,
-		server.CurrentUser(r.Context()).ID, s.sessionHash(r))
+		server.CurrentUser(r.Context()).ID, server.CurrentUser(r.Context()).SessionID)
 	sessions, err := pgx.CollectRows(rows, pgx.RowToStructByPos[sessionBody])
 	if err != nil {
 		s.fail(w, r, fmt.Errorf("list sessions: %w", err))
@@ -117,7 +121,7 @@ func (s *Service) endOwnSession(w http.ResponseWriter, r *http.Request) {
 func (s *Service) endOtherSessions(w http.ResponseWriter, r *http.Request) {
 	ctx, user := r.Context(), server.CurrentUser(r.Context())
 	err := s.asOneself(r, func(tx pgx.Tx) error {
-		_, valid, err := deleteSessions(ctx, tx, "user_id = $1 AND token_hash <> $2", user.ID, s.sessionHash(r))
+		_, valid, err := deleteSessions(ctx, tx, "user_id = $1 AND id <> $2", user.ID, user.SessionID)
 		if err != nil || valid == 0 {
 			return err
 		}

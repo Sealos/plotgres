@@ -82,7 +82,7 @@ func (s *Service) load(r *http.Request, id string, read func(*Cache, context.Con
 		return nil, err
 	}
 	catalog, err := read(s.cache, ctx, cacheKey(connection), func(ctx context.Context) (catalog *Catalog, err error) {
-		err = s.queries.Borrow(ctx, connection, func(ctx context.Context, pg *pgconn.PgConn) (err error) {
+		err = s.queries.Borrow(ctx, engine.UserPrincipal(server.CurrentUser(ctx).ID), connection, func(ctx context.Context, pg *pgconn.PgConn) (err error) {
 			catalog, err = Load(ctx, pg)
 			return err
 		})
@@ -132,7 +132,7 @@ func (s *Service) keysAt(r *http.Request, id string, in jsonPlace) (keys *JSONKe
 	if err != nil {
 		return nil, err
 	}
-	err = s.queries.Borrow(ctx, connection, func(ctx context.Context, pg *pgconn.PgConn) (err error) {
+	err = s.queries.Borrow(ctx, engine.UserPrincipal(user.ID), connection, func(ctx context.Context, pg *pgconn.PgConn) (err error) {
 		asUser := func(ctx context.Context, pg *pgconn.PgConn) error {
 			return connection.ApplySettings(ctx, pg, user.Email)
 		}

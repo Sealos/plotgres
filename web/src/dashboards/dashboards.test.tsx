@@ -12,7 +12,7 @@ import { DashboardEditor } from "./DashboardEditor";
 import { toDashboardDraft } from "./draft";
 import { DashboardView } from "./DashboardView";
 import { useAutoRefresh } from "./useAutoRefresh";
-import { askedBy, maxRetries, parallelCards, useCardRuns } from "./useCardRuns";
+import { askedBy, parallelCards, useCardRuns } from "./useCardRuns";
 
 const session = testSession();
 const Signed = ({ children }: { children: ReactNode }) => <SessionContext value={session}>{children}</SessionContext>;
@@ -50,49 +50,6 @@ describe("running cards", () => {
     expect([...result.current.runs.values()].map(({ execution }) => execution.state)).toEqual(
       jobs.map((_, index) => (index === 2 ? "failed" : "succeeded")),
     );
-  });
-
-  const busy = (limit: string) => ndjson([
-    { row_count: 0, duration_ms: 0, truncated: false, error: { code: "too_many_queries", message: "Try again shortly.", limit } },
-  ]);
-  const jobsOf = (count: number) => Array.from({ length: count }, (_, index) => ({ key: String(index), path: `/${String(index)}`, body: {}, question: testQuestion() }));
-  const good = () => ndjson([columnsLine(["n", "integer"]), ["1"], lastLine]);
-
-  it("tries a card again once another one has made room", async () => {
-    const asked: string[] = [];
-    const answers: ((response: Response) => void)[] = [];
-    vi.stubGlobal("fetch", vi.fn((path: string) => new Promise<Response>((resolve) => { asked.push(path); answers.push(resolve); })));
-    const { result } = renderHook(() => useCardRuns(), { wrapper: Signed });
-    const answer = (index: number, response: Response) => act(async () => { answers[index]?.(response); await new Promise((resolve) => setTimeout(resolve)); });
-    act(() => { result.current.start(jobsOf(4)); });
-    await answer(2, busy("principal_connection"));
-    // It would only wait again, and so would the fourth.
-    expect(asked).toEqual(["/0", "/1", "/2"]);
-    expect(result.current.runs.get("2")).toMatchObject({ refreshing: true, execution: { state: "running" } });
-    await answer(0, good());
-    expect(asked).toEqual(["/0", "/1", "/2", "/2", "/3"]);
-    for (const index of [1, 3, 4]) {
-      await answer(index, good());
-    }
-    expect(result.current.running).toBe(false);
-    expect([...result.current.runs.values()].map(({ execution }) => execution.state)).toEqual(Array(4).fill("succeeded"));
-  });
-
-  it("gives up after some tries, and at once if other people have the places", async () => {
-    let limit = "principal_connection";
-    const fetched = vi.fn(() => Promise.resolve(busy(limit)));
-    vi.stubGlobal("fetch", fetched);
-    const { result } = renderHook(() => useCardRuns(), { wrapper: Signed });
-    act(() => { result.current.start(jobsOf(1)); });
-    await waitFor(() => { expect(result.current.running).toBe(false); });
-    expect(result.current.runs.get("0")?.execution).toMatchObject({ state: "failed", error: { code: "too_many_queries" } });
-    expect(fetched).toHaveBeenCalledTimes(maxRetries + 1);
-
-    fetched.mockClear();
-    limit = "connection";
-    act(() => { result.current.start(jobsOf(1)); });
-    await waitFor(() => { expect(result.current.running).toBe(false); });
-    expect(fetched).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the last answer while it refreshes", async () => {
@@ -179,7 +136,7 @@ describe("saving a dashboard", () => {
 describe("editing a dashboard", () => {
   const dashboard: Dashboard = {
     id: "d1", name: "Sales", description: "", refresh_seconds: null, version: 1,
-    created_by: { id: "u1", name: "Ada" }, updated_at: "", cards: [text],
+    created_by: { id: "u1", name: "Ada" }, updated_at: "", filters: [], cards: [text],
   };
   /** Browsers ask before the page is left if the event is prevented. */
   const asks = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
