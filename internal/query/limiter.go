@@ -46,9 +46,11 @@ type limiter struct {
 	used map[limitKey]int
 	// own is the part of used that one principal has.
 	own map[ownKey]int
-	// waiting is in the order of the turns.
-	waiting  []*waiter
-	lastTurn uint64
+	// waiting is in the order in which they came, see inTurn.
+	waiting []*waiter
+	arrived uint64
+	// rounds has the highest round of those that got a slot of each connection, while it is in use.
+	rounds map[string]uint64
 	// joined counts the requests of each principal that wait without asking for a slot.
 	joined map[string]int
 }
@@ -64,9 +66,25 @@ type claim struct {
 	demands   []demand
 	// background waits until nobody else could use the slot.
 	background bool
-	// turn is the position in the queue: a lower one goes first. Zero is behind everyone.
-	// Whoever had a slot can ask again with the same turn.
-	turn uint64
+	turn       turn
+}
+
+// turn is the position in the queue. Whoever had a slot can ask again with the same turn. The zero value is for
+// somebody new.
+//
+// Of the people who wait for a connection, each one gets a slot before anyone gets a second one. So somebody new
+// waits behind at most one query of each of the others, however many those asked for. The first query of a person that
+// waits is in the next round, and each further one in the round after that.
+type turn struct{ round, arrival uint64 }
+
+// connection is the one whose slots the execution needs. It is empty if that is not saved.
+func (c claim) connection() string {
+	for _, d := range c.demands {
+		if d.limit == LimitConnection {
+			return d.id
+		}
+	}
+	return ""
 }
 
 type waiter struct {
@@ -95,7 +113,7 @@ type patience struct {
 }
 
 func newLimiter() *limiter {
-	return &limiter{used: map[limitKey]int{}, own: map[ownKey]int{}, joined: map[string]int{}}
+	return &limiter{used: map[limitKey]int{}, own: map[ownKey]int{}, rounds: map[string]uint64{}, joined: map[string]int{}}
 }
 
 // place is a slot that must be released once.
@@ -116,10 +134,10 @@ func (p *place) release() {
 func (l *limiter) acquire(ctx context.Context, p patience, c claim, waiting func(own bool)) (*place, error) {
 	started := time.Now()
 	l.mu.Lock()
-	again := c.turn != 0
+	again := c.turn != turn{}
 	if !again {
-		l.lastTurn++
-		c.turn = l.lastTurn
+		l.arrived++
+		c.turn = turn{l.nextRound(c), l.arrived}
 	}
 	if _, full := l.blocking(c.demands); !full {
 		l.take(c)
@@ -132,7 +150,7 @@ func (l *limiter) acquire(ctx context.Context, p patience, c claim, waiting func
 		return nil, &BusyError{Limit: LimitWaiting}
 	}
 	w := &waiter{claim: c, changed: make(chan struct{}, 1)}
-	index, _ := slices.BinarySearchFunc(l.waiting, c.turn, func(w *waiter, turn uint64) int { return cmp.Compare(w.turn, turn) })
+	index, _ := slices.BinarySearchFunc(l.waiting, c.turn.arrival, func(w *waiter, arrival uint64) int { return cmp.Compare(w.turn.arrival, arrival) })
 	l.waiting = slices.Insert(l.waiting, index, w)
 	l.noteOthers()
 
@@ -160,6 +178,7 @@ func (l *limiter) acquire(ctx context.Context, p patience, c claim, waiting func
 		}
 		if err != nil {
 			l.waiting = slices.Delete(l.waiting, index, index+1)
+			l.forgetRounds(c)
 			l.mu.Unlock()
 			return nil, err
 		}
@@ -239,7 +258,46 @@ func (l *limiter) blocking(demands []demand) (Limit, bool) {
 	return "", false
 }
 
+// nextRound is the one of somebody new. Background work has rounds of its own.
+func (l *limiter) nextRound(c claim) uint64 {
+	last := l.rounds[c.connection()]
+	for _, w := range l.waiting {
+		if c.principal != "" && w.principal == c.principal && w.background == c.background && w.connection() == c.connection() {
+			last = max(last, w.turn.round)
+		}
+	}
+	return last + 1
+}
+
+// forgetRounds is called after somebody left. The rounds begin again once nobody needs the connection.
+func (l *limiter) forgetRounds(c claim) {
+	connection := c.connection()
+	if l.used[limitKey{LimitConnection, connection}] == 0 && !slices.ContainsFunc(l.waiting, func(w *waiter) bool { return w.connection() == connection }) {
+		delete(l.rounds, connection)
+	}
+}
+
+// inTurn returns those that wait, with the next one first. The rounds of different connections cannot be compared, and
+// only few limits are for all of them. So each connection keeps the places in the queue in which its executions
+// came, and gives them away in the order of its rounds.
+func (l *limiter) inTurn() []*waiter {
+	of := map[string][]*waiter{}
+	for _, w := range l.waiting {
+		of[w.connection()] = append(of[w.connection()], w)
+	}
+	for _, waiting := range of {
+		slices.SortStableFunc(waiting, func(a, b *waiter) int { return cmp.Compare(a.turn.round, b.turn.round) })
+	}
+	ordered := make([]*waiter, len(l.waiting))
+	for i, w := range l.waiting {
+		waiting := of[w.connection()]
+		ordered[i], of[w.connection()] = waiting[0], waiting[1:]
+	}
+	return ordered
+}
+
 func (l *limiter) take(c claim) {
+	l.rounds[c.connection()] = max(l.rounds[c.connection()], c.turn.round)
 	for _, d := range c.demands {
 		l.used[d.limitKey]++
 		l.own[ownKey{d.limitKey, c.principal}]++
@@ -253,19 +311,21 @@ func (l *limiter) giveBack(c claim) {
 		decrement(l.used, d.limitKey)
 		decrement(l.own, ownKey{d.limitKey, c.principal})
 	}
+	waiting := l.inTurn()
 	for _, background := range []bool{false, true} {
-		l.waiting = slices.DeleteFunc(l.waiting, func(w *waiter) bool {
+		for _, w := range waiting {
 			if w.background != background {
-				return false
+				continue
 			}
 			if _, full := l.blocking(w.demands); full {
-				return false
+				continue
 			}
 			l.take(w.claim)
+			l.waiting = slices.DeleteFunc(l.waiting, func(other *waiter) bool { return other == w })
 			w.wake()
-			return true
-		})
+		}
 	}
+	l.forgetRounds(c)
 	l.noteOthers()
 }
 
