@@ -268,8 +268,8 @@ func link(s string) (label, address string, length int) {
 
 var (
 	forbidden = regexp.MustCompile("[\\x00-\\x20\\x7f\\\\<>\"`]")
-	// Nothing that looks like another host than it is, as in https://plotgres.example.com@other.example.com.
-	webAddress  = regexp.MustCompile(`^(?i:https?)://[^/?#@]+(?:[/?#][\s\S]*)?$`)
+	// Not with (?i), which also takes ſ for an s, as JavaScript does not. Nothing that looks like another host than it is, as in https://plotgres.example.com@other.example.com.
+	webAddress  = regexp.MustCompile(`^[hH][tT][tT][pP][sS]?://[^/?#@]+(?:[/?#][\s\S]*)?$`)
 	mailAddress = regexp.MustCompile(`^(?i:mailto):[^@?]+@[^@?]+(?:\?[\s\S]*)?$`)
 	// A second slash would begin the name of another host.
 	ownPage = regexp.MustCompile(`^/(?:[^/][\s\S]*)?$`)

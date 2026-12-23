@@ -4,6 +4,7 @@ import type { ApiError } from "../api/errors";
 import { Icon, IconButton } from "../ui";
 import styles from "./FullScreen.module.css";
 import { screenState } from "./screenState";
+import type { FailedCard } from "./useLastGood";
 import { useAwake, useNow, useOnline } from "./useFullScreen";
 
 interface FullScreenProps {
@@ -13,6 +14,7 @@ interface FullScreenProps {
   updatedAt: number | undefined;
   seconds: number | null;
   error: ApiError | undefined;
+  failed: readonly FailedCard[];
   /** Loads everything again. */
   reload: () => void;
   onLeave: () => void;
@@ -20,7 +22,7 @@ interface FullScreenProps {
 }
 
 /** A dashboard for a screen on the wall: without menus, and with how old its numbers are. */
-export function FullScreen({ name, filters, updatedAt, seconds, error, reload, onLeave, children }: FullScreenProps) {
+export function FullScreen({ name, filters, updatedAt, seconds, error, failed, reload, onLeave, children }: FullScreenProps) {
   useAwake();
   const now = useNow(5000);
   const online = useOnline();
@@ -31,7 +33,7 @@ export function FullScreen({ name, filters, updatedAt, seconds, error, reload, o
     }
     wasOnline.current = online;
   }, [online, reload]);
-  const { isWarning, text } = screenState({ now, updatedAt, seconds, online, error });
+  const { isWarning, text } = screenState({ now, updatedAt, seconds, online, error, failed });
   return (
     <div className={styles.screen}>
       <header className={styles.header}>

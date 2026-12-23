@@ -21,7 +21,7 @@ A dashboard was one page of cards. People want headings and links between them, 
 - **A table, `dashboard_tabs`, and `cards.tab_id`.** A dashboard without tabs has none, as before. With tabs, every card is on one: a card that does not say where goes onto the first. The database keeps a card from being on the tab of another dashboard, and refuses to delete a tab that has cards.
 - **In a request, a card names its tab by the name**, as it names filters. New tabs have no identifier yet, and programs and models can read names. So two tabs of a dashboard have different names. There are at most 20.
 - **The name of a tab is for everybody who may open the dashboard**, as the name of the dashboard and its texts are. The titles of cards without access stay hidden.
-- **Only the open tab asks the database.** What still runs when another one opens is stopped, and runs again later. After a refresh, a tab runs when it opens. Its time is that of its own numbers.
+- **Only the open tab asks the database.** What still runs when another one opens is stopped, and runs again later. While somebody edits, it goes on, because a card can move to another tab meanwhile. After a refresh, a tab runs when it opens. Its time is that of its own numbers.
 - **Filters are for the whole dashboard**, and stand above the tabs. A filter for one tab would be a second kind of filter, and nobody would see why the number on another tab is a different one.
 - The address has the tab as `tab-id`, a name that no filter can have. It is the identifier, so it goes on working after somebody renames the tab. If the tab is gone, the first one opens.
 - **A public link to the whole dashboard has the tabs that show something.** A tab whose cards are all left out is left out too, without a word, as such cards are. Visitors get a key for each tab that is good only for this link.
@@ -42,8 +42,8 @@ A dashboard was one page of cards. People want headings and links between them, 
 
 - It has an address, `/dashboards/<id>/screen`, so that a computer at the wall can open it when it starts. From the menu, or with F, the browser gives the whole screen. If the page is only opened by its address, the browser keeps its frame until somebody presses F11, because it allows no page to do that by itself.
 - It has no menus and no fields. The filters are written there with their values, because a number without them can be misunderstood. Tabs stay, for a screen that people can touch.
-- **It refreshes as the dashboard says**, and at once when the network comes back. It has no interval of its own, which would be a second place to set the same.
-- **It says when its numbers are not to be trusted**, with the time from which they are: when the server does not answer, when a refresh fails, and when the last answer is older than two intervals and half a minute. The numbers stay, because old ones with a time are better than none.
+- **It refreshes as the dashboard says**, and at once when the network comes back. It has no interval of its own, which would be a second place to set the same. If the server is not there yet when the computer starts, the page tries again by itself.
+- **It says when its numbers are not to be trusted**, with the time from which they are: when the server does not answer, when a refresh or a card fails, and when the last answer is older than two intervals and half a minute. The numbers stay, because old ones with a time are better than none.
 - It asks the browser to keep the screen awake. That needs HTTPS. Without it, the settings of the computer decide.
 - Escape ends it. It needs a session, which ends after 30 days. For a screen where nobody can sign in, there is a public link.
 

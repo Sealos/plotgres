@@ -223,7 +223,7 @@ Edit a dashboard and choose **Add tab**. The cards that are there go onto the fi
 
 - It has the texts, the tabs, the filters and the cards that you can see. A card without access is missing in the copy, and a message says how many are.
 - **Copy its questions too** makes questions of your own, in the same folder. Then you can change them without changing the original. Without it, both dashboards show the same questions. A question that you may not change is not copied, and stays the same one.
-- A private question cannot be on a copy that others see. Copy the questions too, or share it first.
+- A private question cannot be on a copy that others see. Copy the questions too, or share it first. If you may not change the question, only sharing it helps.
 - Public links, reports, schedules and alerts stay with the original.
 
 ## Show a dashboard on a screen on the wall

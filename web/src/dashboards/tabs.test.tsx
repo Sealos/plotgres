@@ -191,6 +191,32 @@ describe("the full screen", () => {
     expect(screen.getByRole("grid")).toBeDefined();
   });
 
+  it("keeps the numbers of a card whose query fails, and says so", async () => {
+    const { routes } = start("/dashboards/d1/screen");
+    await screen.findByRole("grid");
+    routes[runOf("a")] = () => ndjson([sourceLine(3), { error: { code: "connection_failed", message: "The database is away." } }]);
+    fireEvent.keyDown(document.body, { key: "r" });
+    expect(await screen.findByText(/^A card could not be refreshed\. Its numbers are from/)).toBeDefined();
+    expect(screen.getByRole("grid")).toBeDefined();
+    const refuse = (status: number, code: string) => () => Response.json({ error: { code, message: "No." } }, { status });
+    routes[runOf("a")] = refuse(502, "connection_failed");
+    fireEvent.keyDown(document.body, { key: "r" });
+    await settled();
+    expect(screen.getByRole("grid")).toBeDefined();
+    // Whoever lost the access does not go on seeing the rows.
+    routes[runOf("a")] = refuse(404, "not_found");
+    fireEvent.keyDown(document.body, { key: "r" });
+    await waitFor(() => { expect(screen.queryByRole("grid")).toBeNull(); });
+  });
+
+  it("tries again by itself if the server was not there at first", async () => {
+    const page = start("/dashboards/d1/screen", { "GET /api/dashboards/d1": () => Response.json({ error: { code: "starting", message: "It starts." } }, { status: 503 }) });
+    await screen.findByRole("button", { name: "Try again" });
+    page.routes["GET /api/dashboards/d1"] = () => Response.json(sales);
+    fireEvent(window, new Event("online"));
+    expect(await screen.findByRole("grid")).toBeDefined();
+  });
+
   it("keeps the screen awake while it is open", async () => {
     const release = vi.fn(() => Promise.resolve());
     const request = vi.fn(() => Promise.resolve({ released: false, release }));
@@ -205,12 +231,13 @@ describe("the full screen", () => {
 
   it("says how old the numbers are", () => {
     const now = new Date(2026, 0, 31, 12, 0, 0).getTime();
-    const seen = { now, updatedAt: now - 60_000, seconds: 30, online: true, error: undefined };
+    const seen = { now, updatedAt: now - 60_000, seconds: 30, online: true, error: undefined, failed: [] };
     expect(screenState(seen)).toEqual({ isWarning: false, text: "Updated 11:59:00, every 30 seconds" });
     expect(screenState({ ...seen, seconds: null })).toEqual({ isWarning: false, text: "Updated 11:59:00, does not refresh itself" });
     expect(screenState({ ...seen, seconds: 10 })).toEqual({ isWarning: true, text: "These numbers are old: from 11:59:00." });
     expect(screenState({ ...seen, online: false, updatedAt: now - 86_400_000 }).text).toBe("The connection is lost. These numbers are from 12:00:00 on January 30.");
     expect(screenState({ ...seen, error: new ApiError("internal", "It broke.") }).text).toBe("The last refresh failed. It broke. These numbers are from 11:59:00.");
+    expect(screenState({ ...seen, failed: [{ from: now - 120_000 }, {}] })).toEqual({ isWarning: true, text: "2 cards could not be refreshed. Their numbers are from 11:58:00." });
     expect(screenState({ ...seen, updatedAt: undefined })).toEqual({ isWarning: false, text: "" });
   });
 });

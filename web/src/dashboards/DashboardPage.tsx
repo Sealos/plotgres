@@ -35,7 +35,8 @@ import { cardsOn, tabFor, tabParameter, toEditedTabs, withTab } from "./tabs";
 import { UnsavedDashboard } from "./UnsavedDashboard";
 import { asFresh, type CardJob, useCardRuns } from "./useCardRuns";
 import { useAutoRefresh } from "./useAutoRefresh";
-import { enterFullScreen, useFullScreen } from "./useFullScreen";
+import { useLastGood } from "./useLastGood";
+import { enterFullScreen, useFullScreen, useRetry } from "./useFullScreen";
 import { sameValues, summaryOf } from "./values";
 
 const DashboardEditor = lazy(async () => ({ default: (await import("./DashboardEditor")).DashboardEditor }));
@@ -50,6 +51,8 @@ export function DashboardPage() {
   // Here, so that it also works while the dashboard cannot be shown.
   const leave = () => { void navigate(`/dashboards/${id}${search}`, { replace: true }); };
   useFullScreen(isScreen, leave);
+  // Nobody stands beside a computer at the wall that started before the server.
+  useRetry(isScreen && dashboard.data === undefined && dashboard.error !== undefined && dashboard.error.status !== 404, dashboard.reload);
   usePageTitle(dashboard.data?.name ?? "Dashboard");
   if (mode !== undefined && mode !== "edit" && !isScreen) {
     return <NotFoundPage />;
@@ -161,6 +164,9 @@ function OpenDashboard({
   const onTab = useMemo(() => cardsOn(dashboard.cards, tab), [dashboard, tab]);
   /** The saved cards that the editor shows, whose tab can be another one by now. */
   const [edited, setEdited] = useState<ReadonlySet<string>>();
+  if (!editing && edited !== undefined) {
+    setEdited(undefined); // The next editor can open with another tab.
+  }
   const allJobs = useMemo(() => jobsOf(dashboard, values), [dashboard, values]);
   /** Only what is on the screen asks the database. */
   const jobs = useMemo(() => {
@@ -217,6 +223,7 @@ function OpenDashboard({
     setFinished({ last: finishedAt, onTabs: new Map(finished.onTabs).set(tab, finishedAt) });
   }
   const updatedAt = finished.onTabs.get(tab);
+  const good = useLastGood(runs, finishedAt);
 
   /** Once a card took long, also when its stored result was made, the button stays. */
   const [isExpensive, setIsExpensive] = useState(false);
@@ -240,7 +247,8 @@ function OpenDashboard({
 
   const showFullScreen = () => {
     enterFullScreen();
-    void navigate(`${path}/screen${search}`);
+    // Replaced, as when it is left, so that Back leads to what was before the dashboard.
+    void navigate(`${path}/screen${search}`, { replace: true });
   };
   useShortcuts({
     f: editing || onLeaveScreen !== undefined || dashboard.cards.length === 0 ? undefined : showFullScreen,
@@ -278,10 +286,11 @@ function OpenDashboard({
     );
   }
 
+  const shownRuns = onLeaveScreen === undefined ? runs : good.runs;
   const view = onTab.length === 0 ? (
     <EmptyState title="There is nothing on this tab">{canEdit ? "Edit the dashboard to add something, or to move cards here." : "Nobody has added anything to it yet."}</EmptyState>
   ) : (
-    <DashboardView cards={onTab} runs={runs} filters={dashboard.filters} values={values} ask={dashboard.ask} onRunNow={(key) => { start(jobs.filter((job) => job.key === key).map(asFresh)); }} />
+    <DashboardView cards={onTab} runs={shownRuns} filters={dashboard.filters} values={values} ask={dashboard.ask} onRunNow={(key) => { start(jobs.filter((job) => job.key === key).map(asFresh)); }} />
   );
   const content = tab === undefined ? view : (
     // Replaced, because the arrow keys open one tab after the other.
@@ -295,6 +304,7 @@ function OpenDashboard({
         name={dashboard.name}
         filters={summaryOf(fields, values)}
         updatedAt={updatedAt}
+        failed={onTab.flatMap(({ id }) => good.failed.get(id) ?? [])}
         seconds={dashboard.refresh_seconds}
         error={resource.error}
         reload={resource.reload}
@@ -367,8 +377,8 @@ function OpenDashboard({
               values={values}
               expensive={isExpensive}
               loadList={loadList}
-              hints={hintsFor(fields, values, periodsOf(dashboard.cards, (index) => {
-                const run = runs.get(dashboard.cards[index]?.id ?? "");
+              hints={hintsFor(fields, values, periodsOf(onTab, (index) => {
+                const run = runs.get(onTab[index]?.id ?? "");
                 return run?.outdated === true ? undefined : run?.periods;
               }))}
               // Not replaced, so that Back returns to the values before.

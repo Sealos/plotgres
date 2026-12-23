@@ -46,6 +46,7 @@
   { "text": "[a](JaVaScRiPt:alert(1)) [b](data:text/html,x) [c](vbscript:x) [d](//evil.example) [e](/\\evil.example) [f](https://good.example@evil.example) [g](page) [h]() [](/x) [i](ftp://x) [j](/a b) [k](https://) [l](blob:x)", "blocks": [{ "kind": "paragraph", "lines": [[
     { "text": "[a](JaVaScRiPt:alert(1)) [b](data:text/html,x) [c](vbscript:x) [d](//evil.example) [e](/\\evil.example) [f](https://good.example@evil.example) [g](page) [h]() [](/x) [i](ftp://x) [j](/a b) [k](https://) [l](blob:x)" }
   ]] }] },
+  { "text": "[x](http\u017f://a.example)", "blocks": [{ "kind": "paragraph", "lines": [[{ "text": "[x](http\u017f://a.example)" }]] }] },
   { "text": "[a](java\tscript:x) [b](\u0001javascript:x) [c](https://x/\"onclick=\"y)", "blocks": [{ "kind": "paragraph", "lines": [[{ "text": "[a](java\tscript:x) [b](\u0001javascript:x) [c](https://x/\"onclick=\"y)" }]] }] },
   { "text": "<script>alert(1)</script> <img src=x onerror=alert(1)> &lt;b&gt; ![x](https://example.com/x.png)", "blocks": [{ "kind": "paragraph", "lines": [[
     { "text": "<script>alert(1)</script> <img src=x onerror=alert(1)> &lt;b&gt; !" }, { "text": "x", "link": "https://example.com/x.png" }

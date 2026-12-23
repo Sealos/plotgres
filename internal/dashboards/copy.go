@@ -168,8 +168,12 @@ func (c copying) question(q questions.Question) (string, error) {
 		id = copied
 		c.left.Lists += lists
 	case q.FolderID == library.Personal && (c.folderID != nil || q.Owner.ID != c.user.ID):
+		advice := "Copy the questions as well, or share it first."
+		if c.WithQuestions {
+			advice = "You may not change it, so it cannot be copied either. It has to be shared first."
+		}
 		return "", &server.APIError{Status: http.StatusConflict, Code: "private_question",
-			Message: fmt.Sprintf("%s is in a personal folder, and would be on a dashboard that somebody else can see too. Copy the questions as well, or share it first.", q.Name)}
+			Message: fmt.Sprintf("%s is in a personal folder, and would be on a dashboard that somebody else can see too. %s", q.Name, advice)}
 	case c.WithQuestions:
 		c.left.Shared++
 	}
