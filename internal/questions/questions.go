@@ -191,10 +191,13 @@ func Find(ctx context.Context, db access.DB, ids ...string) (map[string]Question
 	return find(ctx, db, false, ids...)
 }
 
+// mayRelax is whether a question q has a required parameter that could be only in optional parts, see parameters.Template.Relax.
+const mayRelax = `strpos(q.sql, '[[') > 0 AND EXISTS (SELECT FROM plotgres.question_parameters p WHERE p.question_id = q.id AND p.required)`
+
 func find(ctx context.Context, db access.DB, withSQL bool, ids ...string) (map[string]Question, error) {
 	found := make(map[string]Question, len(ids))
 	rows, _ := db.Query(ctx, `
-		SELECT q.id, c.id, c.name, q.name, q.description, q.kind, CASE WHEN $2 THEN q.sql END, q.version, u.id, u.name, `+library.FolderOf("q")+`, o.id, o.name, `+library.TagsOf(library.Question, "q.id")+`, q.created_at, q.updated_at,
+		SELECT q.id, c.id, c.name, q.name, q.description, q.kind, CASE WHEN $2 THEN q.sql END, CASE WHEN `+mayRelax+` THEN q.sql END, q.version, u.id, u.name, `+library.FolderOf("q")+`, o.id, o.name, `+library.TagsOf(library.Question, "q.id")+`, q.created_at, q.updated_at,
 			EXISTS (SELECT FROM plotgres.question_schedules s WHERE s.question_id = q.id), q.archived_at IS NOT NULL, e.id, e.name, q.updated_with_token, `+visualizationColumns+`
 		FROM plotgres.questions q
 		JOIN plotgres.connections c ON c.id = q.connection_id
@@ -206,12 +209,17 @@ func find(ctx context.Context, db access.DB, withSQL bool, ids ...string) (map[s
 	var (
 		q                    Question
 		editorID, editorName *string
+		optional             *string
 	)
-	_, err := pgx.ForEachRow(rows, append([]any{&q.ID, &q.Connection.ID, &q.Connection.Name, &q.Name, &q.Description, &q.Kind, &q.SQL,
+	withOptional := map[string]string{}
+	_, err := pgx.ForEachRow(rows, append([]any{&q.ID, &q.Connection.ID, &q.Connection.Name, &q.Name, &q.Description, &q.Kind, &q.SQL, &optional,
 		&q.Version, &q.CreatedBy.ID, &q.CreatedBy.Name, &q.FolderID, &q.Owner.ID, &q.Owner.Name, &q.Tags, &q.CreatedAt, &q.UpdatedAt, &q.Scheduled, &q.Archived, &editorID, &editorName, &q.UpdatedWithToken}, q.Visualization.fields()...), func() error {
 		q.Parameters, q.Visualization.Series = []parameters.Parameter{}, []Series{}
 		q.UpdatedBy = NamedOrNil(editorID, editorName)
 		found[q.ID] = q
+		if optional != nil {
+			withOptional[q.ID] = *optional
+		}
 		return nil
 	})
 	if err != nil {
@@ -235,6 +243,11 @@ func find(ctx context.Context, db access.DB, withSQL bool, ids ...string) (map[s
 	})
 	if err != nil {
 		return nil, fmt.Errorf("find parameters: %w", err)
+	}
+	for id, sql := range withOptional {
+		if template, err := parameters.Parse(sql); err == nil { // Otherwise running it says what is wrong.
+			template.Relax(found[id].Parameters)
+		}
 	}
 	if withSQL {
 		// Those of many questions are long too.

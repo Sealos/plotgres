@@ -6,6 +6,7 @@ import { useResource } from "../api/useResource";
 import { personalFolder } from "../app/folders";
 import { TimeAgo } from "../app/TimeAgo";
 import { describeDefinition } from "../builder/words";
+import { SqlText } from "../editor/SqlText";
 import { Button, Dialog } from "../ui";
 import { type Draft, toDraft } from "./draft";
 
@@ -69,7 +70,7 @@ function Choices<D extends Draft>({ questionId, mine, onClose, onLoad, onOverwri
       {theirs !== undefined && theirs.text !== contentOf(mine).text && (
         <details>
           <summary>{theirs.name}</summary>
-          <pre style={{ maxHeight: "14rem", overflow: "auto" }}>{theirs.text}</pre>
+          <pre style={{ maxHeight: "14rem", overflow: "auto" }}>{mine.kind === "sql" ? <SqlText text={theirs.text} /> : theirs.text}</pre>
         </details>
       )}
       <div role="alert">{error !== undefined && <p>{`Not saved. ${error}`}</p>}</div>

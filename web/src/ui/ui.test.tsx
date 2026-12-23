@@ -310,6 +310,27 @@ describe("Toasts", () => {
     fireEvent.click(screen.getByRole("button", { name }));
   };
 
+  it("show the same message only once, and let an error pass that the screen shows too", () => {
+    function Failing() {
+      const toast = useToast();
+      return (
+        <>
+          <Button onClick={() => { toast("error", "Lost."); }}>Lose</Button>
+          <Button onClick={() => { toast("error", "Not run.", { passes: true }); }}>Run</Button>
+        </>
+      );
+    }
+    render(<ToastProvider><Failing /></ToastProvider>);
+    press("Lose");
+    press("Lose");
+    press("Run");
+    press("Run");
+    expect(screen.getAllByRole("button", { name: "Dismiss" })).toHaveLength(2);
+    act(() => { vi.advanceTimersByTime(10_000); });
+    expect(screen.getAllByRole("button", { name: "Dismiss" })).toHaveLength(1);
+    expect(screen.queryAllByText("Not run.")).toHaveLength(0);
+  });
+
   it("announce only what is new", () => {
     render(<ToastProvider><Example /></ToastProvider>);
     press("First");
@@ -404,10 +425,15 @@ describe("Toasts", () => {
     render(<ToastProvider><Example /></ToastProvider>);
     press("First");
     press("Second");
-    press("First");
-    fireEvent.click(screen.getAllByRole("button", { name: "Dismiss" })[2] ?? document.body);
+    press("Save");
+    press("First"); // Again, so it is the last one now.
     settle();
-    expect([...screen.getByRole("alert").children].map((item) => item.textContent)).toEqual(["First.", "Second."]);
+    expect([...screen.getByRole("alert").children].map((item) => item.textContent)).toEqual(["Second.", "First."]);
+    press("Second");
+    press("First");
+    fireEvent.click(screen.getAllByRole("button", { name: "Dismiss" }).at(-1) ?? document.body);
+    settle();
+    expect([...screen.getByRole("alert").children].map((item) => item.textContent)).toEqual(["Second."]);
   });
 });
 

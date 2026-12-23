@@ -142,12 +142,21 @@ export function findParameters(sql: string): ParametersInText {
   };
 }
 
+const isIn = (parts: readonly OptionalPart[], { from }: ParameterUse) => parts.some((part) => part.from < from && from < part.to);
+
+/** The parameters that are only in optional parts, so that the query works without a value for them. */
+export function onlyOptionalIn(sql: string): ReadonlySet<string> {
+  const { uses, parts } = findParameters(sql);
+  const outside = new Set(uses.filter((use) => !isIn(parts, use)).map(({ name }) => name));
+  return new Set(uses.map(({ name }) => name).filter((name) => !outside.has(name)));
+}
+
 /** The parameters that are NULL somewhere in the query, because they have no value and are not only in optional parts. */
 export function nullsIn(sql: string, values: Readonly<Record<string, unknown>>): readonly string[] {
   const { uses, parts } = findParameters(sql);
   return [...new Set(
     uses
-      .filter(({ name, from }) => values[name] === null && !parts.some((part) => part.from < from && from < part.to))
+      .filter((use) => values[use.name] === null && !isIn(parts, use))
       .map(({ name }) => name),
   )];
 }
@@ -162,25 +171,24 @@ function malformedMessage({ text }: Token): string {
 /**
  * One declaration for each parameter in the text, in order. Those not declared yet
  * are optional texts, or periods if the text has their sides. Pass all that were ever declared: one that is taken out of the
- * text and put back then keeps its settings.
+ * text and put back then keeps its settings. One that is only in optional parts is never required, because they are for
+ * the case that it has no value.
  */
 export function declarationsFor(
   sql: string,
   declared: readonly ParameterDeclaration[],
 ): readonly ParameterDeclaration[] {
   const { uses } = findParameters(sql);
+  const optional = onlyOptionalIn(sql);
   const names = new Set(uses.map(({ name }) => name));
   const periods = new Set(uses.filter(({ side }) => side !== undefined).map(({ name }) => name));
-  return [...names].map(
-    (name) =>
-      declared.find((declaration) => declaration.name === name) ?? {
-        name,
-        label: "",
-        type: periods.has(name) ? "period" : "text",
-        defaultValue: null,
-        required: false,
-      },
-  );
+  return [...names].map((name) => {
+    const known = declared.find((declaration) => declaration.name === name);
+    if (known !== undefined) {
+      return known.required && optional.has(name) ? { ...known, required: false } : known;
+    }
+    return { name, label: "", type: periods.has(name) ? "period" : "text", defaultValue: null, required: false };
+  });
 }
 
 export function labelOf({ label, name }: ParameterDeclaration): string {

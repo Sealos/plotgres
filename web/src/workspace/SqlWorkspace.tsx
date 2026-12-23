@@ -9,18 +9,20 @@ import type { ResultSet } from "../results/resultSet";
 import type { Outdated } from "../runs/answer";
 import type { StoredInfo } from "../runs/run";
 import { SchemaBrowser, type SchemaBrowserProps } from "../schema/SchemaBrowser";
+import { adviceFor } from "../sql/advice";
 import { indexCatalog } from "../sql/catalog";
 import type { LoadList } from "../sql/choices";
 import {
   declarationsFor,
   findParameters,
+  onlyOptionalIn,
   type ParameterDeclaration,
   type ParameterInput,
   resolveParameters,
 } from "../sql/parameters";
 import type { SentValue } from "../sql/several";
 import { charactersBefore } from "../sql/tokens";
-import { Button, Dialog, Menu, MenuItem, useToast } from "../ui";
+import { Button, Dialog, Icon, Menu, MenuItem, useToast } from "../ui";
 import type { Execution } from "./execution";
 import { QuestionWorkspace, type ResultView } from "./QuestionWorkspace";
 import styles from "./SqlWorkspace.module.css";
@@ -116,6 +118,8 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
   const [problems, setProblems] = useState<Readonly<Record<string, string>>>();
 
   const parameters = useMemo(() => declarationsFor(sql, declarations), [sql, declarations]);
+  const optional = useMemo(() => onlyOptionalIn(sql), [sql]);
+  const advice = useMemo(() => adviceFor(sql), [sql]);
   // The editor adds those in the text, except the one that is being written.
   const names = useMemo(() => declarations.flatMap(({ name, type }) => (type === "period" ? [`${name}.start`, `${name}.end`] : [name])), [declarations]);
   const tableRows = useMemo(() => {
@@ -166,7 +170,7 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
       send({ ...run, values: resolved.values });
     } else {
       setProblems(resolved.problems);
-      toast("error", "Not run: some parameters need a value.");
+      toast("error", "Not run: some parameters need a value.", { passes: true });
     }
   }
 
@@ -300,18 +304,29 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
         notice={props.notice}
         explanation={props.explanation}
         parameters={
-          parameters.length === 0 ? undefined : (
-            <ParameterInputs
-              parameters={parameters}
-              values={values}
-              problems={problems}
-              loadList={props.loadList}
-              onChange={(next) => {
-                setProblems(undefined);
-                onValuesChange(next);
-              }}
-              onSubmit={runCurrent}
-            />
+          parameters.length === 0 && advice === undefined ? undefined : (
+            <>
+              {advice !== undefined && (
+                <div className={styles.advice} role="note">
+                  <Icon name="warning" size={14} />
+                  <p>{advice.message}</p>
+                  <Button variant="quiet" onClick={() => { editor.current?.replace(advice.sql); }}>Correct it</Button>
+                </div>
+              )}
+              {parameters.length > 0 && (
+                <ParameterInputs
+                  parameters={parameters}
+                  values={values}
+                  problems={problems}
+                  loadList={props.loadList}
+                  onChange={(next) => {
+                    setProblems(undefined);
+                    onValuesChange(next);
+                  }}
+                  onSubmit={runCurrent}
+                />
+              )}
+            </>
           )
         }
       />
@@ -325,6 +340,7 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
       >
         <ParameterPanel
           parameters={parameters}
+          optional={optional}
           list={(parameter) => props.list?.(parameter, parameters, declare)}
           onChange={declare}
         />

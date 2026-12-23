@@ -276,6 +276,13 @@ export default function CodeEditor(props: SqlEditorProps) {
         });
         view.focus();
       },
+      replace: (text) => {
+        if (view === undefined || view.state.readOnly) {
+          return;
+        }
+        view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text }, selection: { anchor: view.state.toText(text).length }, userEvent: "input" });
+        view.focus();
+      },
       format: async () => (view === undefined ? { ok: true, sql: known.current } : formatView(view)),
       current: () => (view === undefined ? { sql: known.current, from: 0 } : currentRun(view)),
       goToProblem: () => {

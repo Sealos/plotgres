@@ -592,7 +592,7 @@ What makes this safe:
 
 ### When you release
 
-1. Look at the last run of CI for `master`: it must be green. It has built and started the same programs, so what is new at the release is only the signature, the draft and the publication.
+1. Look at the last run of CI for `master`: it must be green. It has built the same programs and started those for Linux. Try the one for macOS on a Mac: `scripts/build-programs.sh development FOLDER darwin/arm64`, then `scripts/test-program.sh FOLDER/plotgres_darwin_arm64.tar.gz development 18`. So what is new at the release is only the signature, the draft and the publication.
 2. Approve the checks of the release pull request, read its changelog and merge it.
 3. In **Actions**, the run **Release** must be green after a minute, and a run of **CI** for the tag must have started. On the page of the releases there is one draft, which only maintainers see.
 4. CI takes about 20 minutes. If a job fails, read its error, and see the table above.
