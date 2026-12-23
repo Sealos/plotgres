@@ -1,0 +1,26 @@
+name: Quick start
+
+# Follows the installation and the first steps of docs once a week, on clean machines and with the released image,
+# as people do who read the website. A failed run stops nothing: it exists to tell somebody that the documents and
+# the newest release do not fit together. See e2e/quick-start/run.ts.
+on:
+  schedule:
+    - cron: "43 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  quick-start:
+    if: github.repository == 'Sealos/plotgres'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: make quick-start

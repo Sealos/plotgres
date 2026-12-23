@@ -11,7 +11,9 @@ interface AuditPage extends Page {
   events: readonly AuditEvent[];
 }
 
-const nobody = "Not signed in";
+/** Who did something, also with the token of a program. */
+const whoDid = ({ actor, token }: AuditEvent) =>
+  token == null ? (actor?.name ?? "Not signed in") : actor === null ? `Service token ${token.name}` : `${actor.name}, with the token ${token.name}`;
 
 /** Who did what, when and from where. */
 export function AuditLog() {
@@ -60,13 +62,13 @@ export function AuditLog() {
                     <span className={styles.text}>{describeEvent(event)}</span>
                     {event.changes.length > 0 && <span className={styles.detail}>{event.changes.map(describeChange).join(", ")}</span>}
                     <span className={styles.phoneFacts}>
-                      <span>{event.actor?.name ?? nobody}</span>
+                      <span>{whoDid(event)}</span>
                       {event.ip_address !== null && <span>{event.ip_address}</span>}
                     </span>
                   </>
                 ),
               },
-              { header: "Person", cell: ({ actor }) => actor?.name ?? nobody, wideOnly: true },
+              { header: "Person", cell: whoDid, wideOnly: true },
               { header: "Address", cell: ({ ip_address }) => ip_address ?? "Unknown", wideOnly: true },
               { header: "When", cell: ({ occurred_at }) => <TimeAgo time={occurred_at} /> },
             ]}

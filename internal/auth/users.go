@@ -176,7 +176,7 @@ func lockUser(ctx context.Context, tx pgx.Tx, id string) error {
 // administrators are the identifiers of those who can sign in.
 func (s *Service) asAdministrator(r *http.Request, change func(tx pgx.Tx, administrators []string) error) error {
 	ctx := r.Context()
-	if server.CurrentUser(ctx).Link != nil { // A visitor is not the maker of their link.
+	if user := server.CurrentUser(ctx); user.Link != nil || user.Token != nil { // A visitor is not the maker of their link.
 		return server.ErrRoleTooLow
 	}
 	actor := server.CurrentUser(ctx).ID

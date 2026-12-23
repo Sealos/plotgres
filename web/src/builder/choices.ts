@@ -23,10 +23,13 @@ export interface Options {
   /** It can also form groups. */
   sortable?: boolean;
   json_path?: boolean;
+  /** The values of the list can form groups. */
+  each_element?: boolean;
 }
 
 export interface JoinSuggestion {
   join: Join;
+  /** Empty for a guess by names and types. */
   foreign_key: string;
   multiplies_rows?: boolean;
 }

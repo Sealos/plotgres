@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strconv"
 	"sync"
 
 	"github.com/jackc/pgx/v5"
@@ -20,10 +21,13 @@ import (
 	"github.com/Sealos/plotgres/internal/dashboards"
 	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/email"
+	"github.com/Sealos/plotgres/internal/foreign"
 	"github.com/Sealos/plotgres/internal/jobs"
 	"github.com/Sealos/plotgres/internal/library"
+	"github.com/Sealos/plotgres/internal/mcp"
 	"github.com/Sealos/plotgres/internal/openid"
 	"github.com/Sealos/plotgres/internal/pgdial"
+	"github.com/Sealos/plotgres/internal/publicapi"
 	"github.com/Sealos/plotgres/internal/query"
 	"github.com/Sealos/plotgres/internal/questions"
 	"github.com/Sealos/plotgres/internal/reports"
@@ -36,6 +40,7 @@ import (
 	"github.com/Sealos/plotgres/internal/sharing"
 	"github.com/Sealos/plotgres/internal/slack"
 	"github.com/Sealos/plotgres/internal/store"
+	"github.com/Sealos/plotgres/internal/tokens"
 )
 
 const bytesPerMegabyte = 1_000_000
@@ -52,6 +57,7 @@ type modules struct {
 	library        *library.Service
 	runs           *runs.Service
 	catalog        *catalog.Service
+	foreign        *foreign.Service
 	audit          *audit.Service
 	retention      *retention.Job
 	results        *results.Service
@@ -62,6 +68,9 @@ type modules struct {
 	alerts         *alerts.Service
 	reports        *reports.Service
 	sharing        *sharing.Service
+	tokens         *tokens.Service
+	publicAPI      *publicapi.Service
+	mcp            *mcp.Service
 }
 
 // kept is told when a question, a dashboard or a connection changes. It has the stored results, and passes
@@ -110,9 +119,12 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 		return nil, err
 	}
 	dialer := pgdial.NewDialer(cfg.AllowedHosts, cfg.AllowedNetworks)
+	at := metadata.Pool().Config().ConnConfig
+	place := query.Metadata{Host: at.Host, Port: strconv.Itoa(int(at.Port)), Database: at.Database, Schema: cfg.DatabaseSchema}
 	queries, err := query.NewManager(query.Options{
 		Dialer:         dialer,
 		MetadataSystem: metadata.SystemIdentifier,
+		Metadata:       place,
 	})
 	if err != nil {
 		return nil, err
@@ -153,13 +165,14 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 		audit:          audit.New(db, logger),
 		retention: retention.New(db, logger,
 			slices.Concat(audit.Retention(cfg.AuditDays), runs.Retention(cfg.HistoryDays, cfg.HistoryRows), results.Retention(cfg.ResultDays), reports.Retention(cfg.HistoryDays, cfg.HistoryRows),
-				[]retention.Rule{jobs.Retention(cfg.HistoryDays, cfg.HistoryRows), alerts.Retention(cfg.HistoryDays, cfg.HistoryRows), delivery.Retention(), saml.Retention(), sharing.Retention()})...),
+				[]retention.Rule{jobs.Retention(cfg.HistoryDays, cfg.HistoryRows), alerts.Retention(cfg.HistoryDays, cfg.HistoryRows), delivery.Retention(), saml.Retention(), sharing.Retention(), tokens.Retention()})...),
 		email:  email.New(db, sender, cfg.PublicOrigin, logger, authentication.Recheck),
 		slack:  workspace,
 		outbox: outbox,
 	}
 	m.library = library.New(db, logger, authentication.Recheck, func(kind string) access.Level { return questions.Kind(kind).Editing() }, kept{stored})
 	m.catalog = catalog.New(db, logger, m.connections, queries, authentication.Recheck)
+	m.foreign = foreign.New(db, logger, m.connections, queries, m.catalog, authentication.Recheck, place)
 	m.questions = questions.New(db, logger, authentication.Recheck, m.catalog, kept{stored})
 	m.runs = runs.New(db, logger, m.connections, queries, authentication.Recheck, m.questions.Compiler(), stored, runs.ExportLimits{
 		Rows: int64(cfg.ExportRows), Bytes: int64(cfg.ExportMegabytes) * bytesPerMegabyte,
@@ -167,6 +180,9 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 	m.alerts = alerts.New(db, logger, authentication.Recheck, keys, outbox, m.runs, cfg.PublicOrigin, cfg.AlertsPerUser)
 	m.reports = reports.New(db, logger, authentication.Recheck, keys, outbox, m.runs, cfg.PublicOrigin, cfg.ReportsPerUser)
 	m.sharing = sharing.New(db, logger, authentication.Recheck, m.runs, cfg.Sharing)
+	m.tokens = tokens.New(db, logger, authentication.Recheck, authentication.ConfirmPassword, !cfg.SignIn.PasswordsOff, cfg.API)
+	m.publicAPI = publicapi.New(logger, m.connections, m.questions, m.dashboards, m.library, m.catalog, m.runs)
+	m.mcp = mcp.New(logger, m.tokens.ForMCP, m.connections, m.questions, m.dashboards, m.library, m.catalog, m.runs)
 	// The kinds of jobs go here.
 	m.jobs = jobs.New(db, logger, authentication.CheckOwnSession, stored.Job(m.runs), m.alerts, m.reports)
 	m.jobs.KeepToHalf(m.alerts.Name())
@@ -176,7 +192,8 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 
 func (m *modules) routes() []server.Route {
 	return slices.Concat(m.authentication.Routes(), m.providers.Routes(), m.saml.Routes(), m.connections.Routes(), m.questions.Routes(), m.dashboards.Routes(), m.library.Routes(), m.runs.Routes(),
-		m.catalog.Routes(), m.audit.Routes(), m.jobs.Routes(), m.results.Routes(), m.alerts.Routes(), m.reports.Routes(), m.email.Routes(), m.slack.Routes(), m.outbox.Routes(), m.sharing.Routes())
+		m.catalog.Routes(), m.foreign.Routes(), m.audit.Routes(), m.jobs.Routes(), m.results.Routes(), m.alerts.Routes(), m.reports.Routes(), m.email.Routes(), m.slack.Routes(), m.outbox.Routes(), m.sharing.Routes(),
+		m.tokens.Routes(), m.publicAPI.Routes(), m.mcp.Routes())
 }
 
 // background does the regular work of the modules until ctx ends. Queries are watched, and

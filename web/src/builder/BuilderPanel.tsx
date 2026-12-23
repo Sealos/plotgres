@@ -30,6 +30,8 @@ interface BuilderPanelProps {
   compiled: Compiled | undefined;
   /** Whether the places in it are those of this one. */
   fits: boolean;
+  /** Whether the rows on the screen are the answer to this definition. */
+  isAnswered: boolean;
   /** Why the server could not look at the definition. */
   failure: { error: ApiError; onRetry: () => void } | undefined;
   /** Something about the answer that the person should know, such as that it waits for Run. */
@@ -141,6 +143,7 @@ function Parts(props: BuilderPanelProps & { definition: Definition; takesFocus: 
     joinSuggestions: areChoicesCurrent ? (choices?.joins ?? []) : [],
     multiplyingJoins: areChoicesCurrent ? choices?.multiplying_joins : undefined,
     names: fits ? compiled.columns : [],
+    isAnswered: props.isAnswered,
     declarations,
     onDeclarationsChange,
     open,

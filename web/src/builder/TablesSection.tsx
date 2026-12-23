@@ -1,4 +1,5 @@
 import type { Catalog } from "../sql/catalog";
+import { MaterializedViewWarning } from "../schema/MaterializedView";
 import { Button, Checkbox, Icon, IconButton, Select } from "../ui";
 import styles from "./BuilderPanel.module.css";
 import { type JoinSuggestion, noticesAt } from "./choices";
@@ -16,28 +17,31 @@ import {
 import { columnOptions, tableGroups, tableKey, tableOf } from "./fields";
 import { Item, Section } from "./Item";
 import { Picker, type PickerGroup } from "./Picker";
-import { matchWords } from "./words";
+import { guessWords, matchWords } from "./words";
 
 const suggestionKey = (index: number) => `suggestion ${String(index)}`;
 
 /** The table that is asked, and those that belong to it. */
 export function TablesSection({ catalog }: { catalog: Catalog | undefined }) {
-  const { definition, onChange, tables, joinSuggestions: suggestions, problems, multiplyingJoins, setOpen } = useBuilding();
+  const { connectionId, isAnswered, definition, onChange, tables, joinSuggestions: suggestions, problems, multiplyingJoins, setOpen } = useBuilding();
   const { source, joins } = definition;
   const isOnLeft = ({ join, foreign_key: name }: JoinSuggestion) =>
     tables.table(join.left_alias)?.foreign_keys?.some((key) => key.name === name && String(key.columns) === String(join.left_columns)) === true;
   const groups: PickerGroup[] = [];
-  if (suggestions.length > 0) {
-    groups.push({
-      label: "Belongs together",
-      options: suggestions.map((suggestion, index) => ({
-        key: suggestionKey(index),
-        label: suggestion.join.table,
-        icon: "link",
-        ...(suggestion.join.schema === source.schema ? {} : { detail: suggestion.join.schema }),
-        description: matchWords(suggestion.join, suggestion.multiplies_rows === true, isOnLeft(suggestion)),
-      })),
-    });
+  // A guess has no foreign key. See guessWords.
+  for (const [label, isGuess] of [["Belongs together", false], ["Could belong together", true]] as const) {
+    const options = suggestions.flatMap((suggestion, index) => ((suggestion.foreign_key === "") !== isGuess ? [] : [{
+      key: suggestionKey(index),
+      label: suggestion.join.table,
+      icon: "link" as const,
+      ...(suggestion.join.schema === source.schema ? {} : { detail: suggestion.join.schema }),
+      description: isGuess
+        ? guessWords(suggestion.join, suggestion.multiplies_rows === true)
+        : matchWords(suggestion.join, suggestion.multiplies_rows === true, isOnLeft(suggestion)),
+    }]));
+    if (options.length > 0) {
+      groups.push({ label, options });
+    }
   }
   groups.push(...tableGroups(catalog).map((group) => ({ ...group, label: `Any table in ${group.label}` })));
 
@@ -48,6 +52,9 @@ export function TablesSection({ catalog }: { catalog: Catalog | undefined }) {
       const { alias, schema, table, type, left_alias, left_columns, right_columns } = suggestion.join;
       const found = tableOf(catalog, tableKey(schema, table));
       onChange(addJoin(definition, { alias, schema, table, type, left_alias, left_columns, right_columns }, found?.table));
+      if (suggestion.foreign_key === "") {
+        setOpen(part, true); // To confirm or correct it.
+      }
       return;
     }
     const found = tableOf(catalog, key);
@@ -91,6 +98,9 @@ export function TablesSection({ catalog }: { catalog: Catalog | undefined }) {
               trigger={(props) => <Button {...props} variant="quiet">Change<span className="visually-hidden"> the table</span></Button>}
             />
           </div>
+          {!isAnswered && [source, ...joins].map(({ alias, schema, table }) => tables.table(alias)?.kind === "materialized_view" && (
+            <MaterializedViewWarning key={`${alias} ${catalog?.loaded_at ?? ""}`} connectionId={connectionId} schema={schema} name={table} />
+          ))}
           {wrong.map(({ message }) => <p key={message} className={styles.problem}><Icon name="error" size={14} />{message}</p>)}
         </li>
         {joins.map((join, index) => (

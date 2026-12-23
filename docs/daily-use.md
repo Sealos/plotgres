@@ -70,18 +70,31 @@ A query is one SQL statement. Plotgres runs it in a read-only transaction, in wh
 
 Questions and changes to a dashboard that you did not save stay in the browser tab, also after a reload. Values in the fields of parameters do not. All of it is gone when you close the tab. Signing out removes it in every tab of the browser. A session that only expired does not: sign in again and go on.
 
+## Look at a table
+
+Choose a table in the schema, beside the SQL editor or on the page of its connection, and press **Preview**. You see its first 100 rows without writing a query. This also works for views. It needs the access **Explore**.
+
+- The rows are in no particular order, and only the columns are there that the connection may read.
+- It is a query like any other: it has the limits of the connection, and appears in [your recent queries](#your-recent-queries). Closing it stops the query.
+
 ## Questions without SQL
 
 **Create**, then **Question**, asks for a table and shows its first 1,000 rows. The panel on the left changes the question, from top to bottom, and the answer follows:
 
-- **Table** adds others. Those that a foreign key connects come first. If it says that rows are repeated, counts and sums of the first table can be too high: the place where this happens has a warning.
+- **Table** adds others. Those that a foreign key connects come first. Tables of [another database](combine-databases.md) have no such keys, so Plotgres suggests them by the names of their columns, and you confirm. If it says that rows are repeated, counts and sums of the first table can be too high: the place where this happens has a warning.
 - **Filter** keeps the rows that fit. Without a value it does nothing yet.
-- **Summarize** counts and calculates, and **For each** says for what: each country, or each month. A sum can also be shown as a running total, as the change since the period before, or as a percentage. The first calculation replaces the list of rows.
+- **Summarize** counts and calculates, and **For each** says for what: each country, or each month. The first calculation replaces the list of rows.
+- **Show it as**, in a calculation, compares its results: a running total, the change since the period before, a percentage, or a rank. A sentence below says how it treats groups and gaps.
+- **Show every month, also without rows**, in a group by time, adds the months that have none, with 0 for counts and sums. A change turns this on, because it compares only with the month right before, and is empty if that one is missing. It works for hours, days, weeks, quarters and years too. A gap of more than 1,000 of them stays open, so that one wrong date does no harm, and nothing is added if there would be more than a million rows. The result then says **Some periods without rows are missing**.
+- **A list** in **For each**, such as tags, makes a group for each of its values. An order with three tags is in three groups, so the groups together can be more than the total.
+- **A value inside JSON** can be used like a column. Plotgres suggests names from some of the rows. Choose how to read it: as a text, number, date, or true or false. The list says how it will read each one, and how many of the values that it saw do not fit. A value that is something else is left empty, unless you want an error.
 - **Ask for this value each time**, in a filter, makes a field of it. If the field is empty and has no default, the filter is left out.
 
 If an answer takes more than four seconds, later changes wait until you press **Run**. Ctrl+Enter runs and Ctrl+S saves, as in the SQL editor.
 
 The tab **SQL** shows what Plotgres asks the database. With the level SQL, **Continue in SQL** opens it as a new question, and the first one stays as it is.
+
+A **materialized view** is a table that the database computes from others and refreshes only when it is told to. The schema shows its size and when the database last made statistics about it, which is often, but not always, soon after a refresh. If the view was never filled, it has no data to ask for. Plotgres then says that there is no data yet, and to people who may write SQL also how to fill it.
 
 If a table or a column was renamed or removed, the question says which one is missing. An editor can open it and choose another.
 
@@ -267,15 +280,17 @@ Only you and administrators see your reports. Administrators see all of them und
 - **Explain** only estimates. The query does not run.
 - **Explain with ANALYZE** runs the query and measures each step. It takes as long as the query.
 
-The plan is a table. Each step stands above the steps whose rows it uses. **Own time** is the time of a step without the steps below it, so look for the longest bar. Only **Explain with ANALYZE** measures it. Plotgres also warns about two things:
+The plan is a table. Each step stands above the steps whose rows it uses. **Own time** is the time of a step without the steps below it, so look for the longest bar. Only **Explain with ANALYZE** measures it. Plotgres also warns about three things:
 
 - A step reads a whole table of 100,000 rows or more. If the query needs only a few of them, an index can help.
+- A step fetches all of a table of 10,000 rows or more from [another database](combine-databases.md#keep-it-fast).
 - The number of rows was very different from the estimate, at least ten times. `ANALYZE` of the table updates its statistics. An administrator of the database has to run it, because Plotgres only reads.
 
 ## Your recent queries
 
 **Recent queries** lists what you ran, newest first, with the result and the time of each query. Choose one to put its SQL back into the editor. It replaces what is there. From a question that is built, it opens as a new one.
 
-- You see only your own queries. Those whose SQL you may not see any more are not in the list.
+- **Search** finds queries by words in their SQL, and by the name of the saved question that ran. All words have to be there, in any order. You can also see only the queries of one connection.
+- You see only your own queries. Those whose SQL you may not see any more are neither in the list nor found: you lost the access to the connection, or the question became private to someone else.
 - The history has the SQL, but neither the results nor the values of parameters.
 - Administrators see the queries of everybody. Old ones are deleted, by default after 90 days. Do not write secrets into a query.

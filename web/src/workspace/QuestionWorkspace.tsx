@@ -464,7 +464,10 @@ export function Answer({
 }
 
 function Failure({ error, action }: { error: QueryError; action: ReactNode }) {
-  const { message, detail, hint, sqlState, requestId } = error;
+  const { code, message, detail, hint, sqlState, requestId } = error;
+  if (code === "view_not_filled") { // Nothing is wrong with the question.
+    return <EmptyState title="No data yet">{message}{detail !== undefined && <span className={styles.message}>{detail}</span>}</EmptyState>;
+  }
   return (
     <ErrorState title="The query failed" action={action} requestId={requestId}>
       <span className={styles.message}>{message}</span>

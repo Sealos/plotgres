@@ -98,6 +98,8 @@ func TestConstraintsKeepInvalidStatesOut(t *testing.T) {
 		"UPDATE plotgres.builder_columns SET time_bucket = 'day'":                                              "23514",
 		"UPDATE plotgres.builder_columns SET column_name = 'c'":                                                "23514",
 		"UPDATE plotgres.builder_columns SET json_type = 'text'":                                               "23514",
+		"UPDATE plotgres.builder_columns SET json_lenient = true":                                              "23514",
+		"UPDATE plotgres.builder_columns SET each_element = true":                                              "23514",
 		"UPDATE plotgres.builder_filters SET operator = 'like'":                                                "23514",
 		"UPDATE plotgres.builder_filters SET parameter_name = 'p'":                                             "23503",
 		"UPDATE plotgres.builder_filters SET json_path = '{}'":                                                 "23514",

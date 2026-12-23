@@ -22,8 +22,8 @@ const maxItems = 500
 // maxCopies is how many questions can be copied with one request.
 const maxCopies = 100
 
-// reference names an item.
-type reference struct {
+// Reference names an item.
+type Reference struct {
 	Kind Kind   `json:"kind"`
 	ID   string `json:"id"`
 }
@@ -31,11 +31,11 @@ type reference struct {
 // selection is the identifiers of the items that somebody chose, by their kind.
 type selection map[Kind][]string
 
-func parseSelection(items []reference) (selection, error) {
+func parseSelection(items []Reference) (selection, error) {
 	if len(items) == 0 || len(items) > maxItems {
 		return nil, server.Invalid("invalid_items", fmt.Sprintf("Choose from 1 to %d items.", maxItems))
 	}
-	chosen, seen := selection{}, map[reference]bool{}
+	chosen, seen := selection{}, map[Reference]bool{}
 	for _, item := range items {
 		if item.Kind != Question && item.Kind != Dashboard {
 			return nil, server.Invalid("invalid_items", "The kind of an item must be question or dashboard.")
@@ -55,7 +55,7 @@ func parseSelection(items []reference) (selection, error) {
 
 // item is a question or a dashboard as it was when it was locked.
 type item struct {
-	reference
+	Reference
 	name         string
 	folder       string // or Personal
 	owner        audit.Named
@@ -156,7 +156,7 @@ func (s *Service) lockForEditing(ctx context.Context, tx pgx.Tx, chosen selectio
 
 // together is a request about several items.
 type together struct {
-	Items []reference `json:"items"`
+	Items []Reference `json:"items"`
 	// WithQuestions includes the private questions on dashboards that are private too.
 	WithQuestions bool `json:"with_questions"`
 	// archived is whether they are in the archive.

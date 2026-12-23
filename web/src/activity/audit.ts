@@ -1,6 +1,7 @@
 import type { AccessLevel, AuditEvent } from "../api/types";
 import { accessNames } from "../connections/access";
 import { type Role, roleNames } from "../shell/navigation";
+import { scopeName } from "../tokens/types";
 
 /** The groups of events that the server can filter by. */
 export const eventKinds = [
@@ -13,6 +14,7 @@ export const eventKinds = [
   { value: "connection", label: "Connections" },
   { value: "slack", label: "Slack" },
   { value: "sharing", label: "Public links" },
+  { value: "api", label: "API and access tokens" },
   { value: "export", label: "Exports" },
   { value: "library", label: "Library" },
   { value: "deletion", label: "Deletions" },
@@ -79,6 +81,9 @@ const sentences: Record<string, (target: string | undefined, connection: string 
   share_link_created: (target) => `Made a public link to ${target ?? ""}`,
   share_link_revoked: (target) => `Withdrew a public link to ${target ?? ""}`,
   public_dashboard_changed: (target) => `Changed ${target ?? ""}, which has a public link`,
+  api_settings_changed: () => "Changed the settings for the API",
+  token_created: (target) => `Made the access token ${target ?? ""}`,
+  token_revoked: (target) => `Revoked the access token ${target ?? ""}`,
   result_exported: (target, connection) =>
     connection === undefined ? `Started an export of a query on ${target ?? ""}` : `Started an export of ${target ?? ""} from ${connection}`,
   question_deleted: (target, connection) => `Deleted the question ${target ?? ""} on ${connection ?? ""}`,
@@ -123,6 +128,12 @@ const fieldNames: Record<string, string> = {
   share_link_maker: "Made by",
   share_card: "Only the card",
   group_session_hours: "Hours until they sign in again",
+  api_tokens: "Access tokens",
+  token_max_days: "Longest time of a token in days",
+  token_sign_in_days: "Days without a sign-in until tokens pause",
+  mcp: "MCP server",
+  scopes: "Used for",
+  expires_at: "End",
   allow_server_programs: "Allowing a user that can control the database server",
   include_files: "CSV files",
   slack_method: "Connected with",
@@ -143,10 +154,13 @@ function nameOfValue(field: string, value: string): string {
   if (["group", "provider", "group_session_hours", "owner", "tag", "dashboard", "question", "slack_default_channel", "slack_channels", "share_link", "share_link_maker", "share_card", "expires_at"].includes(field)) {
     return value; // A name, whatever it is.
   }
+  if (field === "scopes") {
+    return value.split(", ").map(scopeName).join(", ");
+  }
   if (field === "slack_method") {
     return value === "webhook" ? "a webhook" : "a bot token";
   }
-  if (["active", "connect_by_email", "allow_server_programs", "forbid_public_links", "public_links"].includes(field)) {
+  if (["active", "connect_by_email", "allow_server_programs", "forbid_public_links", "public_links", "api_tokens", "mcp"].includes(field)) {
     return value === "true" ? "yes" : "no";
   }
   // Values of a newer version stay as they are.

@@ -24,8 +24,8 @@ const (
 	answerBytes = 10 << 20
 )
 
-// errEnough ends a result that has more than a visitor gets.
-var errEnough = errors.New("a visitor gets no more rows")
+// errEnough ends a result that has more than a visitor gets, or than Collect keeps.
+var errEnough = errors.New("nobody gets more rows of this")
 
 // answers has the results for visitors that are in memory. recent has the last ones by
 // flightKey, which names the link, the version of the question, the values and all settings of

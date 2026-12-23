@@ -356,6 +356,38 @@
           },
           "description": "PLOTGRES_EMBED_ORIGINS"
         },
+        "apiTokens": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "PLOTGRES_API_TOKENS"
+        },
+        "apiTokenMaxDays": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 3650,
+          "description": "PLOTGRES_API_TOKEN_MAX_DAYS"
+        },
+        "apiTokenSignInDays": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 3650,
+          "description": "PLOTGRES_API_TOKEN_SIGN_IN_DAYS"
+        },
+        "mcp": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "PLOTGRES_MCP"
+        },
         "logLevel": {
           "type": "string",
           "enum": [

@@ -485,8 +485,10 @@ export type ExecutionStatus = "running" | "succeeded" | "failed" | "canceled" | 
 /** What the current access of the user does not allow is null. */
 export interface HistoryEntry {
   id: string;
-  /** Who ran it. */
-  user: Named;
+  /** Who ran it. null if a service token did. */
+  user: Named | null;
+  /** The access token that ran it, if one did. */
+  token?: Named | null;
   status: ExecutionStatus;
   sqlstate: string | null;
   started_at: string;
@@ -521,6 +523,8 @@ export interface AuditEvent {
   /** The values are null, except for those that decide what someone may do. */
   changes: readonly { field: string; old: string | null; new: string | null }[];
   ip_address: string | null;
+  /** The access token with which it was done, if there was one. */
+  token?: Named | null;
 }
 
 /** Where a question is used, as far as the person may see it. */

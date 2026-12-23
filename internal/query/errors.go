@@ -49,6 +49,13 @@ type SQLError struct {
 	// BeforeStart is true if PostgreSQL refused the statement without running any
 	// of it, so there was no result either.
 	BeforeStart bool
+	// Foreign is there if another database failed, which a foreign table leads to. Detail
+	// can then have its address and the user there, which only administrators may know.
+	Foreign ForeignFailure
+
+	// NotFilled is true if the statement reads a materialized view that was never
+	// refreshed. The SQLSTATE of that has other meanings too.
+	NotFilled bool
 
 	timedOut bool
 }
@@ -102,7 +109,10 @@ func shorten(text string) string {
 	return text[:end] + "…" // A copy, so the whole text can be freed.
 }
 
-const queryCanceled = "57014"
+const (
+	queryCanceled          = "57014"
+	notInPrerequisiteState = "55000"
+)
 
 // classify turns any failure of an execution into one of the errors above or a
 // *pgdial.Error. ctx is the context of the execution.
@@ -120,6 +130,9 @@ func classify(ctx context.Context, err error) error {
 			Detail:   shorten(server.Detail),
 			Hint:     shorten(server.Hint),
 			Position: int(server.Position),
+			Foreign:  foreignFailure(server),
+			// The name of the function in PostgreSQL, because the message is translated.
+			NotFilled: server.Code == notInPrerequisiteState && server.Routine == "ExecOpenScanRelation",
 		}
 	}
 	if ctx.Err() != nil {
@@ -133,7 +146,9 @@ func classify(ctx context.Context, err error) error {
 		}
 	}
 	if isServer {
-		return &SQLError{SQLState: server.Code, Message: shorten(server.Message), Detail: shorten(server.Detail), Hint: shorten(server.Hint)}
+		foreign := foreignFailure(server)
+		return &SQLError{SQLState: server.Code, Message: shorten(server.Message), Detail: shorten(server.Detail), Hint: shorten(server.Hint),
+			Foreign: foreign, timedOut: foreign == ForeignTimedOut}
 	}
 	if connecting {
 		return known

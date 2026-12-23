@@ -1,0 +1,182 @@
+import type { Page } from "@playwright/test";
+
+import { expectAccessible } from "../accessibility.ts";
+import { metadata } from "../environment.ts";
+import { expect, test } from "../fixtures.ts";
+import { chart, type Library, unique } from "../library.ts";
+import { connect } from "../sample.ts";
+
+// The setup is in first-run.ts, and the page for visitors in sharing.spec.ts.
+
+const heading = (page: Page, name: string) => async () => { await expect(page.getByRole("heading", { name, level: 1 })).toBeVisible(); };
+
+test("the sign-in can be used by everyone", async ({ page, browserErrors }) => {
+  browserErrors.expect(/status of 401/);
+  await page.goto("/");
+  await expectAccessible(page, heading(page, "Sign in"));
+});
+
+async function sales(library: Library) {
+  const connection = await library.connection({ default_access: "sql" });
+  const months = await library.question(connection, "select month, sum(revenue) as revenue from monthly_sales group by month order by month limit 12",
+    { name: unique("Revenue by month"), ...chart("line", "month", "revenue") });
+  const countries = await library.question(connection, "select country, count(*) as customers from customers where country = coalesce({{country}}, country) group by 1 order by 2 desc, 1", {
+    name: unique("Customers by country"), ...chart("bar", "country", "customers"),
+    parameters: [{ name: "country", label: "Country", type: "text", default_value: null, required: false }],
+  });
+  const products = await library.question(connection, "select id, name, price from products order by id limit 20", { name: unique("Products") });
+  const total = await library.question(connection, "select count(*) as orders from orders", { name: unique("Orders") });
+  const dashboard = await library.dashboard([
+    { question: months, title: "Revenue" }, { question: countries, title: "Customers", x: 6, mappings: [{ parameter: "country", filter: "country" }] },
+    { question: products, title: "Products", y: 4 }, { question: total, title: "Orders", x: 6, y: 4 },
+    { body: "Only paid orders count.", title: "About these numbers", y: 8 },
+  ], { name: unique("Sales"), filters: [{ name: "country", label: "Country", type: "text", default_value: null }] });
+  return { connection, countries, dashboard };
+}
+
+test.describe("as an editor", () => {
+  test.use({ role: "editor" });
+
+  test("dashboards can be used by everyone", async ({ page, library }) => {
+    const { dashboard } = await sales(library);
+    const complete = async () => {
+      await expect(page.getByRole("img", { name: /^Line chart/ }).or(page.getByRole("list", { name: /^Bar chart/ })).first()).toBeVisible();
+      await expect(page.getByRole("grid")).toBeVisible();
+      await expect(page.getByText("Loading")).toHaveCount(0);
+    };
+    await page.goto(`/dashboards/${dashboard.id}`);
+    await expectAccessible(page, complete);
+    await page.goto(`/dashboards/${dashboard.id}/edit`);
+    await expectAccessible(page, async () => {
+      await complete();
+      await expect(page.getByRole("button", { name: "Add text" })).toBeVisible();
+    });
+  });
+
+  test("a question in SQL, its past queries and a table can be used by everyone", async ({ page, library }) => {
+    const { countries } = await sales(library);
+    await page.goto(`/questions/${countries.id}`);
+    await expectAccessible(page, async () => { await expect(page.getByRole("list", { name: /^Bar chart/ })).toBeVisible(); });
+    await page.getByRole("tab", { name: "Table" }).click();
+    await expectAccessible(page, async () => { await expect(page.getByRole("grid")).toBeVisible(); });
+
+    await page.getByRole("button", { name: "Recent queries", exact: true }).click();
+    await expectAccessible(page, async () => { await expect(page.getByRole("listitem").filter({ hasText: countries.name }).first()).toBeVisible(); });
+    await page.getByRole("searchbox", { name: "Search SQL and questions" }).fill("nobody wrote this");
+    await expectAccessible(page, async () => { await expect(page.getByRole("heading", { name: "Nothing found" })).toBeVisible(); });
+    await page.getByRole("dialog").getByRole("button", { name: "Close" }).click(); // Escape would only empty the search first.
+
+    const tree = page.getByRole("tree");
+    await tree.getByRole("treeitem", { name: /^orders/ }).click();
+    await expect(page.getByRole("button", { name: "Preview" })).toBeVisible();
+    await page.getByRole("button", { name: "Preview" }).click();
+    await expectAccessible(page, async () => { await expect(page.getByRole("grid", { name: "Rows of orders" })).toBeVisible(); });
+  });
+
+  test("a preview without rows can be used by everyone", async ({ page, library }) => {
+    await using database = await connect(metadata.login);
+    const schema = unique("empty").replace(" ", "_");
+    await database.client.query(`
+      CREATE SCHEMA ${schema};
+      CREATE MATERIALIZED VIEW ${schema}.unfilled AS SELECT 1 AS n WITH NO DATA;
+      CREATE VIEW ${schema}.broken AS SELECT 1 / (n - n) AS n FROM generate_series(1, 2) n;
+      GRANT USAGE ON SCHEMA ${schema} TO reader; GRANT SELECT ON ALL TABLES IN SCHEMA ${schema} TO reader`);
+    try {
+      const connection = await library.connection({ default_access: "explore" });
+      await page.goto(`/connections/${connection.id}`);
+      for (const [view, title] of [["unfilled", "This view has no data yet"], ["broken", "The query failed"]] as const) {
+        await page.getByRole("searchbox", { name: "Search tables and columns" }).fill(`${schema}.${view}`);
+        await page.getByRole("tree").getByRole("treeitem", { name: new RegExp(`^${view}\\b`) }).click();
+        await page.getByRole("button", { name: "Preview" }).click();
+        await expectAccessible(page, async () => { await expect(page.getByRole("dialog").getByText(title)).toBeVisible(); });
+        await page.keyboard.press("Escape");
+      }
+    } finally {
+      await database.client.query(`DROP SCHEMA ${schema} CASCADE`);
+    }
+  });
+
+  test("the builder can be used by everyone", async ({ page, library }) => {
+    const { connection } = await sales(library);
+    const customers = { alias: "customers", schema: "public", table: "customers" };
+    const question = await library.built(connection, {
+      source: customers, columns: [{ alias: "customers", column: "country" }, { aggregate: "count" }],
+      filters: [{ alias: "customers", column: "newsletter", operator: "equals", operands: ["true"] }], sorts: [{ column: 1, descending: true }], row_limit: 10,
+    });
+    await page.goto(`/questions/${question.id}`);
+    await expectAccessible(page, async () => { await expect(page.getByRole("grid")).toBeVisible(); });
+    // A phone shows the answer or the definition.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole("button", { name: "Change" }).click();
+    await expectAccessible(page, async () => { await expect(page.getByRole("region", { name: "Question", exact: true })).toBeVisible(); });
+  });
+
+  test("lists and the library can be used by everyone", async ({ page, library }) => {
+    const { dashboard, countries } = await sales(library);
+    await page.goto("/dashboards");
+    await expectAccessible(page, async () => { await expect(page.getByRole("link", { name: dashboard.name }).first()).toBeVisible(); });
+    await page.goto("/questions");
+    await expectAccessible(page, async () => { await expect(page.getByRole("link", { name: countries.name }).first()).toBeVisible(); });
+    await page.goto("/library");
+    await expectAccessible(page, async () => { await expect(page.getByRole("link", { name: countries.name }).first()).toBeVisible(); });
+  });
+
+  test("alerts and reports can be used by everyone", async ({ page, library }) => {
+    const { dashboard, countries } = await sales(library);
+    await page.goto(`/questions/${countries.id}`);
+    await page.getByRole("button", { name: "More for this question" }).click();
+    await page.getByRole("menuitem", { name: "Alerts" }).click();
+    await page.getByRole("button", { name: "New alert" }).click();
+    const alert = page.getByRole("dialog", { name: "Alerts" });
+    const save = alert.getByRole("button", { name: "Save alert" });
+    await expectAccessible(page, async () => { await expect(save).toBeVisible(); });
+    const name = unique("Many customers");
+    await alert.getByLabel("Name", { exact: true }).fill(name);
+    await alert.getByLabel("Column", { exact: true }).fill("customers");
+    await alert.getByLabel("Upper limit").fill("10");
+    await save.click();
+    await expect(save).toBeHidden();
+    await page.goto("/alerts");
+    await expectAccessible(page, async () => { await expect(page.getByRole("table", { name: "Alerts" }).getByRole("row", { name })).toBeVisible(); });
+
+    await page.goto(`/dashboards/${dashboard.id}`);
+    await page.getByRole("button", { name: "More for this dashboard" }).click();
+    await page.getByRole("menuitem", { name: "Reports" }).click();
+    await page.getByRole("button", { name: "New report" }).click();
+    const report = page.getByRole("dialog", { name: "Reports" });
+    const send = report.getByRole("button", { name: "Save report" });
+    await expectAccessible(page, async () => { await expect(send).toBeVisible(); });
+    await report.getByLabel("Name", { exact: true }).fill(name);
+    await report.getByLabel("Email addresses").fill("someone@example.com");
+    await send.click();
+    await expect(send).toBeHidden();
+    await page.goto("/reports");
+    await expectAccessible(page, async () => { await expect(page.getByRole("table", { name: "Reports" }).getByRole("row", { name })).toBeVisible(); });
+  });
+});
+
+test.describe("as an administrator", () => {
+  test.use({ role: "administrator" });
+
+  test("users and settings can be used by everyone", async ({ page, library }) => {
+    const { name } = await library.user("editor");
+    await page.goto("/users");
+    await expectAccessible(page, async () => { await expect(page.getByRole("link", { name })).toBeVisible(); });
+    await page.goto("/settings");
+    await expectAccessible(page, heading(page, "Settings"));
+    await page.goto("/activity/queries");
+    await expectAccessible(page, async () => { await expect(page.getByRole("table", { name: "Queries" })).toBeVisible(); });
+    await page.goto("/account");
+    await expectAccessible(page, heading(page, "Account"));
+  });
+
+  test("connections can be used by everyone", async ({ page, library }) => {
+    const connection = await library.connection();
+    await page.goto("/connections");
+    await expectAccessible(page, async () => { await expect(page.getByRole("link", { name: connection.name, exact: true })).toBeVisible(); });
+    await page.goto(`/connections/${connection.id}`);
+    await expectAccessible(page, async () => { await expect(page.getByLabel("Host")).toBeVisible(); });
+    await page.goto(`/connections/${connection.id}/schema`);
+    await expectAccessible(page, async () => { await expect(page.getByRole("treeitem", { name: /^orders/ })).toBeVisible(); });
+  });
+});

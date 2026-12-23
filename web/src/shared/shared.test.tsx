@@ -67,6 +67,11 @@ it("says the same for every link that does not work, and shows nothing of it any
   expect(screen.queryByText("7")).toBeNull();
 });
 
+it("says that long gaps are not filled", async () => {
+  open({ [run]: () => ndjson([columnsLine(["n", "integer"]), ["7"], { row_count: 1, truncated: false, has_gaps: true }]) });
+  expect(await screen.findByText("Some periods without rows are missing")).toBeDefined();
+});
+
 it("loads the dashboard again if it changed", async () => {
   let version = 4;
   const server = open({

@@ -394,9 +394,9 @@ func addIdentity(ctx context.Context, tx pgx.Tx, person Person, provider string,
 	return audit.Record(ctx, tx, audit.Event{Action: action, Actor: &audit.Named{ID: user.ID, Name: user.Name}, Changes: append(through(provider), changes...)})
 }
 
-// ConfirmPassword checks the password of the current user before they add another way to
-// sign in. Otherwise a stolen session could open the account for ever. It answers a
-// request that fails.
+// ConfirmPassword checks the password of the current user before they add another way in,
+// such as a provider or a token. Otherwise a stolen session could open the account for ever. It
+// answers a request that fails.
 func (s *Service) ConfirmPassword(w http.ResponseWriter, r *http.Request, password string) bool {
 	if err := errors.Join(s.checkPasswordsOn(), checkPasswordSize(password)); err != nil {
 		s.fail(w, r, err)
@@ -414,7 +414,7 @@ func (s *Service) ConfirmPassword(w http.ResponseWriter, r *http.Request, passwo
 	}
 	attempt.outcome(ctx, err)
 	if isRejection(err) {
-		s.warn(r, "connecting a provider refused: wrong password", slog.String("user_id", user.ID))
+		s.warn(r, "another way in was refused: wrong password", slog.String("user_id", user.ID))
 		err = errWrongPassword
 	}
 	if err != nil {

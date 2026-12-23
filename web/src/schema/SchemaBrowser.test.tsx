@@ -40,6 +40,19 @@ describe("SchemaBrowser", () => {
     expect(orders.getAttribute("aria-expanded")).toBe("false");
   });
 
+  it("says from which server a foreign table comes, and where that is only if it knows", () => {
+    const tables = [{ name: "stock", kind: "foreign_table" as const, columns: [], foreign: { server: "warehouse", schema: "old", table: "stock_2" } }];
+    const catalog = { loaded_at: "", schemas: [{ name: "public", tables }] };
+    const { unmount } = render(<SchemaBrowser catalog={catalog} onRefresh={vi.fn()} />);
+    fireEvent.click(screen.getByRole("treeitem", { name: /^stock/ }));
+    expect(screen.getByText("Shows old.stock_2 of the foreign server warehouse")).toBeDefined();
+    expect(screen.queryByText(/^Which is/)).toBeNull();
+    unmount();
+    open({ catalog: { ...catalog, foreign_servers: [{ name: "warehouse", host: "db.example.com", port: "5433", database: "goods" }] } });
+    fireEvent.click(screen.getByRole("treeitem", { name: /^stock/ }));
+    expect(screen.getByText("Which is goods on db.example.com, port 5433")).toBeDefined();
+  });
+
   it("is used with the keyboard", () => {
     const { onInsert } = open();
     press("ArrowDown", "ArrowDown", "ArrowRight");
@@ -54,6 +67,19 @@ describe("SchemaBrowser", () => {
     expect(active()?.textContent).toContain("orders");
     press("ArrowLeft");
     expect(names()).not.toContain("Order Date");
+  });
+
+  it("offers the rows of a table, and only of a table", () => {
+    const onPreview = vi.fn();
+    open({ onPreview });
+    press("ArrowDown", "ArrowUp");
+    expect(active()?.textContent).toContain("public");
+    expect(screen.queryByRole("button", { name: "Preview" })).toBeNull();
+    press("o");
+    fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+    expect(onPreview).toHaveBeenCalledWith("public", expect.objectContaining({ name: "orders" }));
+    press("ArrowRight", "ArrowRight");
+    expect(screen.queryByRole("button", { name: "Preview" })).toBeNull();
   });
 
   it("inserts names with their schema where it is needed", () => {

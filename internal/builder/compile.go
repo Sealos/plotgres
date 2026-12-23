@@ -58,8 +58,12 @@ type Query struct {
 	Columns  []string
 	Warnings []Warning
 
-	head, tail string
+	// The SQL is head, conditions, tail and end. gaps comes before the end, if it is asked for.
+	head, tail, gaps, end string
+
 	conditions []condition
+	// margin is the start of the lines with conditions, which can be inside of a WITH.
+	margin     string
 	parameters map[string]bool
 }
 
@@ -68,6 +72,10 @@ type Query struct {
 type Statement struct {
 	SQL    string
 	Values []string
+	// TellsGaps means that there is one more column at the end, which is not a part of the
+	// result. It is the same in all rows, and true if periods without rows are missing in it,
+	// because there would be too many.
+	TellsGaps bool
 }
 
 // relation is one use of a table in the definition.
@@ -111,9 +119,9 @@ func Compile(c *catalog.Catalog, d Definition) (*Query, error) {
 	for name := range b.parameters {
 		query.parameters[name] = true
 	}
-	selected, groups, nullable := b.columns(query)
+	list := b.columns(query)
 	query.conditions = b.filters()
-	order := b.sorts(query.Columns, nullable)
+	order := b.sorts(query.Columns, list.nullable)
 	if d.RowLimit < 0 || d.RowLimit > maxRowLimit {
 		b.fail("row_limit", "must be between 0 and %d", maxRowLimit)
 	}
@@ -122,16 +130,47 @@ func Compile(c *catalog.Catalog, d Definition) (*Query, error) {
 	}
 
 	query.Warnings = b.warnings()
-	query.head = "SELECT\n  " + strings.Join(selected, ",\n  ") + "\nFROM " + strings.Join(from, "\n")
-	if len(groups) > 0 {
-		query.tail += "\nGROUP BY " + strings.Join(groups, ", ")
+	if b.isFilling() {
+		query.margin = "  "
+	}
+	// Names can have line breaks, so this is not indented afterwards.
+	line := "\n" + query.margin
+	query.head = query.margin + "SELECT" + line + "  " + strings.Join(list.selected, ","+line+"  ") + line + "FROM " + strings.Join(from, line)
+	if len(list.groups) > 0 {
+		query.tail += line + "GROUP BY " + strings.Join(list.groups, ", ")
+	}
+	if b.isFilling() {
+		query.fillPeriods(list.fill)
+		if len(order) == 0 {
+			order = []string{list.fill.bucket} // Otherwise the added periods would come last.
+		}
 	}
 	if len(order) > 0 {
-		query.tail += "\nORDER BY " + strings.Join(order, ", ")
+		query.end += "\nORDER BY " + strings.Join(order, ", ")
 	}
 	if d.RowLimit > 0 {
-		query.tail += fmt.Sprintf("\nLIMIT %d", d.RowLimit)
+		query.end += fmt.Sprintf("\nLIMIT %d", d.RowLimit)
 	}
+	return query, nil
+}
+
+// Preview is a query for the first rows of a table, with every column that the role of the
+// connection can read. A question cannot have as many columns as a table. The error is of type
+// Errors if there is no such table.
+func Preview(c *catalog.Catalog, schema, table string, rows int) (*Query, error) {
+	b := &compiler{catalog: c, relations: map[string]relation{}}
+	from := b.relation("source", "previewed", schema, table, relation{})
+	if len(b.errors) > 0 {
+		return nil, b.errors
+	}
+	query := &Query{}
+	selected := []string{}
+	for _, column := range b.relations["previewed"].table.Columns {
+		query.Columns = append(query.Columns, column.Name)
+		selected = append(selected, quoteIdentifier(column.Name))
+	}
+	query.head = "SELECT " + strings.Join(selected, ", ") + "\nFROM " + from
+	query.tail = fmt.Sprintf("\nLIMIT %d", rows)
 	return query, nil
 }
 
@@ -165,8 +204,8 @@ func (q *Query) Bind(values map[string]string) (Statement, error) {
 		return Statement{}, problems
 	}
 
-	statement := Statement{Values: []string{}}
-	statement.SQL = q.write(active, func(o operand) string {
+	statement := Statement{Values: []string{}, TellsGaps: q.gaps != ""}
+	statement.SQL = q.write(active, q.gaps, func(o operand) string {
 		value := o.value
 		if o.parameter != "" {
 			value = values[o.parameter]
@@ -185,7 +224,7 @@ func (q *Query) Bind(values map[string]string) (Statement, error) {
 // skip a filter. It must bind each {{name}} separately, even if the name repeats,
 // and leave alone those inside quotes, also double ones.
 func (q *Query) SQL() string {
-	return q.write(q.conditions, func(o operand) string {
+	return q.write(q.conditions, "", func(o operand) string {
 		if o.parameter != "" {
 			return "{{" + o.parameter + "}}"
 		}
@@ -193,14 +232,14 @@ func (q *Query) SQL() string {
 	})
 }
 
-func (q *Query) write(conditions []condition, writeOperand func(operand) string) string {
+func (q *Query) write(conditions []condition, gaps string, writeOperand func(operand) string) string {
 	var sql strings.Builder
 	sql.WriteString(q.head)
 	for i, c := range conditions {
 		if i == 0 {
-			sql.WriteString("\nWHERE ")
+			sql.WriteString("\n" + q.margin + "WHERE ")
 		} else {
-			sql.WriteString("\n  AND ")
+			sql.WriteString("\n" + q.margin + "  AND ")
 		}
 		for _, part := range c.parts {
 			switch part := part.(type) {
@@ -211,7 +250,7 @@ func (q *Query) write(conditions []condition, writeOperand func(operand) string)
 			}
 		}
 	}
-	sql.WriteString(q.tail)
+	sql.WriteString(q.tail + gaps + q.end)
 	return sql.String()
 }
 
@@ -457,6 +496,10 @@ func (b *compiler) field(part string, f Field) (expression, bool) {
 			b.fail(part+".json_path", "is required to read a value as %s", f.JSONType)
 			return expression{}, false
 		}
+		if f.JSONLenient {
+			b.fail(part+".json_type", "is required to leave out what does not fit it")
+			return expression{}, false
+		}
 		return e, true
 	}
 
@@ -480,12 +523,29 @@ func (b *compiler) field(part string, f Field) (expression, bool) {
 	}
 	e.sql += jsonPathSQL(f.JSONPath)
 	e.name, e.t, e.nullable = f.JSONPath[len(f.JSONPath)-1], t, true
+	if f.JSONType == JSONText {
+		return e, true
+	}
+	cast := t.name
 	if f.JSONType == JSONTimestamp {
-		e.sql = "(" + e.sql + ")::timestamptz"
-	} else if f.JSONType != JSONText {
-		e.sql = "(" + e.sql + ")::" + t.name
+		cast = "timestamptz"
+	}
+	if f.JSONLenient {
+		e.sql = "substring(" + e.sql + " FROM '" + fitting[f.JSONType] + "')::" + cast
+	} else {
+		e.sql = "(" + e.sql + ")::" + cast
 	}
 	return e, true
+}
+
+// fitting has a regular expression for each type, whose first group is a text that the
+// cast to the type accepts. substring() returns null for everything else, so the cast
+// cannot fail. PostgreSQL has functions for this only since version 16.
+var fitting = map[JSONType]string{
+	JSONNumber:    catalog.NumberPattern,
+	JSONBoolean:   catalog.BooleanPattern,
+	JSONDate:      catalog.DatePattern,
+	JSONTimestamp: catalog.TimestampPattern,
 }
 
 // jsonPathSQL uses arrows, which only find keys, unless a number could be an index.
