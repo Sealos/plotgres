@@ -498,7 +498,7 @@ func TestConnectionsOfAUser(t *testing.T) {
 		var got []string
 		for _, item := range a.admin.send("GET", "/api/users/"+test.who.id+"/connections", nil).want(http.StatusOK).decode()["connections"].([]any) {
 			c := item.(object)
-			if c["id"] != byDefault[c["default_access"].(string)] || len(c) != 5 {
+			if c["id"] != byDefault[c["default_access"].(string)] || len(c) != 6 || len(c["groups"].([]any)) != 0 {
 				t.Errorf("connection = %v", c)
 			}
 			got = append(got, fmt.Sprintf("%v: %v %v", c["name"], c["grant"], c["access"]))
