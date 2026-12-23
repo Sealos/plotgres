@@ -402,6 +402,6 @@ test.describe("on a phone", () => {
     await page.getByLabel("Show it as").selectOption("Rank, from the largest");
     await expect(page.getByText("1 is the largest. Equal values share a rank.")).toBeVisible();
     await page.getByRole("button", { name: "Answer" }).click();
-    await expect(page.getByRole("columnheader", { name: /^count_rank/ })).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: /^Number of rows, rank/ })).toBeVisible();
   });
 });

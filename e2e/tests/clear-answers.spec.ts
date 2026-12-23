@@ -117,8 +117,9 @@ test.describe("as an administrator", () => {
     await expect(page.getByText("Rows of an earlier query")).toBeVisible();
     await expect(page.getByText(/^3 rows in/)).toBeVisible();
     await screenshot(page, "clear-unfinished-filter");
+    // A phone shows the answer without the panel.
     await page.setViewportSize(phone);
-    await page.getByRole("button", { name: "Answer", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Change", exact: true })).toBeVisible();
     await expect(note).toBeInViewport();
     await screenshot(page, "clear-unfinished-filter-phone");
     await note.getByRole("button", { name: "Go to the filter" }).click();
