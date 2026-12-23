@@ -4,7 +4,9 @@
 package runs
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -60,6 +62,7 @@ func (s *Service) Routes() []server.Route {
 		{Method: http.MethodPost, Path: "/api/connections/{id}/export", Access: server.Editor, Handler: s.handler(s.adHoc, s.exportCSV)},
 		{Method: http.MethodPost, Path: "/api/connections/{id}/builder/run", Access: server.Editor, Handler: s.handler(s.adHocBuilder, s.stream)},
 		{Method: http.MethodPost, Path: "/api/connections/{id}/builder/export", Access: server.Editor, Handler: s.handler(s.adHocBuilder, s.exportCSV)},
+		{Method: http.MethodPost, Path: "/api/connections/{id}/preview", Access: server.Editor, Handler: s.handler(s.preview, s.stream)},
 		{Method: http.MethodPost, Path: "/api/questions/{id}/run", Access: server.SignedIn, Handler: s.handler(s.question, s.stream)},
 		{Method: http.MethodPost, Path: "/api/questions/{id}/export", Access: server.SignedIn, Handler: s.handler(s.question, s.exportCSV)},
 		{Method: http.MethodPost, Path: "/api/dashboards/{id}/cards/{card_id}/run", Access: server.SignedIn, Handler: s.handler(s.card, s.stream)},
@@ -90,6 +93,9 @@ type job struct {
 	connectionID string
 	questionID   *string
 	version      int // of the question
+	// recordedAs is the saved question that somebody ran from its editor, if it asks exactly this. Only
+	// the history needs it: the text that was sent is what runs.
+	recordedAs *string
 	dashboardID  string
 	name         string // of the exported file
 	kind         questions.Kind
@@ -150,6 +156,7 @@ func (s *Service) adHoc(w http.ResponseWriter, r *http.Request) (j job, ok bool,
 		SQL        string                 `json:"sql"`
 		Parameters []parameters.Parameter `json:"parameters"`
 		Values     parameters.Values      `json:"values"`
+		QuestionID string                 `json:"question_id"`
 	}
 	if !server.ReadJSON(w, r, &in) {
 		return job{}, false, nil
@@ -169,8 +176,31 @@ func (s *Service) adHoc(w http.ResponseWriter, r *http.Request) (j job, ok bool,
 	if err := template.Check(in.Parameters); err != nil {
 		return job{}, false, err
 	}
-	j.statements, err = template.Bind(in.Parameters, in.Values)
+	if j.statements, err = template.Bind(in.Parameters, in.Values); err != nil {
+		return job{}, false, err
+	}
+	err = s.recordAs(r, &j, in.QuestionID, func(q questions.Question) bool { return q.SQL != nil && *q.SQL == in.SQL })
 	return j, err == nil, err
+}
+
+// recordAs names the saved question in the history, if the user may see it and it asks the same as the job.
+// Otherwise the query is one that belongs to no question, and nothing says why.
+func (s *Service) recordAs(r *http.Request, j *job, id string, same func(questions.Question) bool) error {
+	id, err := access.ParseID(id)
+	if err != nil {
+		return nil //nolint:nilerr // Most queries are about no question.
+	}
+	err = store.InSnapshot(r.Context(), s.db, func(tx pgx.Tx) error {
+		q, _, err := questions.Open(r.Context(), tx, server.CurrentUser(r.Context()), id)
+		if err == nil && q.Connection.ID == j.connectionID && same(q) {
+			j.recordedAs = &id
+		}
+		return err
+	})
+	if errors.Is(err, access.ErrNotFound) {
+		return nil
+	}
+	return err
 }
 
 // adHocBuilder runs a definition that is not saved.
@@ -179,6 +209,7 @@ func (s *Service) adHocBuilder(w http.ResponseWriter, r *http.Request) (job, boo
 		Definition *builder.Definition    `json:"definition"`
 		Parameters []parameters.Parameter `json:"parameters"`
 		Values     parameters.Values      `json:"values"`
+		QuestionID string                 `json:"question_id"`
 	}
 	if !server.ReadJSON(w, r, &in) {
 		return job{}, false, nil
@@ -192,18 +223,50 @@ func (s *Service) adHocBuilder(w http.ResponseWriter, r *http.Request) (job, boo
 		if err := questions.CheckDefinition(in.Definition, in.Parameters); err != nil {
 			return err
 		}
-		return s.build(r, &j, *in.Definition, in.Parameters, in.Values)
+		return s.build(r, &j, func(r *http.Request, renew bool) (questions.Built, error) {
+			return s.compiler.Build(r, id, *in.Definition, in.Parameters, in.Values, renew)
+		})
+	})
+	if err != nil {
+		return job{}, false, err
+	}
+	err = s.recordAs(r, &j, in.QuestionID, func(q questions.Question) bool { return q.Definition != nil && sameDefinition(*q.Definition, *in.Definition) })
+	return j, err == nil, err
+}
+
+// sameDefinition compares them as the API has them, where what is empty is left out.
+func sameDefinition(a, b builder.Definition) bool {
+	first, err := json.Marshal(a)
+	second, otherErr := json.Marshal(b)
+	return err == nil && otherErr == nil && bytes.Equal(first, second)
+}
+
+// preview runs a query for the first rows of a table, so that nobody has to write one.
+func (s *Service) preview(w http.ResponseWriter, r *http.Request) (job, bool, error) {
+	var in struct {
+		Schema string `json:"schema"`
+		Table  string `json:"table"`
+	}
+	if !server.ReadJSON(w, r, &in) {
+		return job{}, false, nil
+	}
+	id, err := access.PathID(r, "id")
+	if err != nil {
+		return job{}, false, err
+	}
+	j := job{connectionID: id, name: "result", kind: questions.KindBuilder, showSQL: true}
+	err = s.recheck.Read(r, s.db, j.need(), func(r *http.Request, _ access.Level) error {
+		return s.build(r, &j, func(r *http.Request, renew bool) (questions.Built, error) {
+			return s.compiler.Preview(r, id, in.Schema, in.Table, renew)
+		})
 	})
 	return j, err == nil, err
 }
 
-// build gives a job the SQL of a definition.
-func (s *Service) build(r *http.Request, j *job, d builder.Definition, declared []parameters.Parameter, values parameters.Values) error {
-	connectionID := j.connectionID
-	build := func(ctx context.Context, renew bool) (questions.Built, error) {
-		return s.compiler.Build(r.WithContext(ctx), connectionID, d, declared, values, renew)
-	}
-	built, err := build(r.Context(), false)
+// build gives a job the SQL that Plotgres writes. With renew, it is made from what the role of the
+// connection can read now, and not from memory.
+func (s *Service) build(r *http.Request, j *job, build func(r *http.Request, renew bool) (questions.Built, error)) error {
+	built, err := build(r, false)
 	if problems := new(questions.Problems); errors.As(err, problems) {
 		return j.apiError(*problems)
 	}
@@ -211,7 +274,7 @@ func (s *Service) build(r *http.Request, j *job, d builder.Definition, declared 
 		return err
 	}
 	j.sql, j.statements = built.SQL, []parameters.Statement{built.Statement}
-	j.rebuild = func(ctx context.Context) (questions.Built, error) { return build(ctx, true) }
+	j.rebuild = func(ctx context.Context) (questions.Built, error) { return build(r.WithContext(ctx), true) }
 	return nil
 }
 
@@ -320,7 +383,9 @@ func (s *Service) saved(r *http.Request, find func(pgx.Tx) (string, valuesFor, e
 	if q.Kind == questions.KindBuilder {
 		err := s.recheck.Read(r, s.db, j.need(), func(r *http.Request, level access.Level) error {
 			j.showSQL = level.Allows(j.kind.Editing())
-			return s.build(r, &j, *q.Definition, q.Parameters, values)
+			return s.build(r, &j, func(r *http.Request, renew bool) (questions.Built, error) {
+				return s.compiler.Build(r, q.Connection.ID, *q.Definition, q.Parameters, values, renew)
+			})
 		})
 		return j, err == nil, err
 	}

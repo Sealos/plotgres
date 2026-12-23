@@ -1,7 +1,7 @@
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { type KeyboardEvent, type ReactNode, useDeferredValue, useId, useMemo, useRef, useState } from "react";
 
-import { type Catalog, estimate, indexCatalog, kindNames, type TableKind } from "../sql/catalog";
+import { type Catalog, type CatalogTable, estimate, indexCatalog, kindNames, type TableKind } from "../sql/catalog";
 import { quoteName, quoteTable } from "../sql/quoting";
 import { Button, cx, EmptyState, ErrorState, Icon, IconButton, type IconName, LoadingState } from "../ui";
 import styles from "./SchemaBrowser.module.css";
@@ -17,6 +17,8 @@ export interface SchemaBrowserProps {
   onRefresh: () => void;
   /** Receives a name with the quotes it needs. Without it nothing can be inserted. */
   onInsert?: ((name: string) => void) | undefined;
+  /** Shows the first rows of a table. */
+  onPreview?: ((schema: string, table: CatalogTable) => void) | undefined;
   /** Buttons at the end of the search line. */
   actions?: ReactNode;
 }
@@ -41,14 +43,14 @@ function nameToInsert(row: SchemaRow, catalog: Catalog): string {
  * tree itself keeps the focus and names its active row, so that scrolling cannot
  * lose it. It fills the height of its container.
  */
-export function SchemaBrowser({ catalog, loading = false, error, onRefresh, onInsert, actions }: SchemaBrowserProps) {
+export function SchemaBrowser({ catalog, loading = false, error, onRefresh, onInsert, onPreview, actions }: SchemaBrowserProps) {
   const [query, setQuery] = useState("");
   const search = useDeferredValue(query);
 
   let content;
   if (catalog !== undefined) {
     // A search has its own open rows, and leaves those from before as they were.
-    content = <Tree catalog={catalog} query={search} onInsert={onInsert} />;
+    content = <Tree catalog={catalog} query={search} onInsert={onInsert} onPreview={onPreview} />;
   } else if (error === undefined) {
     content = <LoadingState>Reading the schema</LoadingState>;
   }
@@ -87,7 +89,7 @@ export function SchemaBrowser({ catalog, loading = false, error, onRefresh, onIn
   );
 }
 
-function Tree({ catalog, query, onInsert }: Pick<SchemaBrowserProps, "onInsert"> & { catalog: Catalog; query: string }) {
+function Tree({ catalog, query, onInsert, onPreview }: Pick<SchemaBrowserProps, "onInsert" | "onPreview"> & { catalog: Catalog; query: string }) {
   const id = useId();
   const scroller = useRef<HTMLDivElement>(null);
   const [opened, setOpened] = useState<ReadonlyMap<string, boolean>>(new Map());
@@ -255,6 +257,11 @@ function Tree({ catalog, query, onInsert }: Pick<SchemaBrowserProps, "onInsert">
       </p>
       {found >= 0 && (
         <Details row={active}>
+          {onPreview !== undefined && active.kind === "table" && (
+            <Button icon="table" variant="quiet" onClick={() => { onPreview(active.schema, active.table); }}>
+              Preview
+            </Button>
+          )}
           {onInsert !== undefined && (
             <Button icon="insert" variant="quiet" onClick={() => { onInsert(nameToInsert(active, catalog)); }}>
               Insert
