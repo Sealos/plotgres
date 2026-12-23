@@ -145,7 +145,7 @@ for row in result["rows"]:
 
 ### Limits
 
-- A token can send 120 requests at once and then 5 each second, and have 10 in progress. To list and cancel its queries, it can have 10 more, so a busy program can always stop what it runs. After that, the answer is 429, and `Retry-After` says how many seconds to wait.
+- A token can send 120 requests at once and then 5 each second, and have 10 in progress. To list and cancel its queries has the same limits once more, so a busy program can still stop what it runs. After that, the answer is 429, and `Retry-After` says how many seconds to wait.
 - Its queries count together with those that you run in the browser. So a script of yours can make you wait, but not your colleagues.
 - One person can have 50 tokens, and there can be 200 service tokens.
 

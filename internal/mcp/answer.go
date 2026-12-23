@@ -99,7 +99,7 @@ func (a answer) encode(tool string, asked piece) (string, error) {
 	}
 	notice := field("notice", asData)
 	space := maxAnswer - len(notice) - maxNotes - slack - len("{}")
-	fields, alone := []string{}, space
+	fields, notes, alone := []string{}, []string{}, space
 	for _, p := range a.parts {
 		if p.text == nil && !p.isAll {
 			alone -= len(field(p.name, p.value)) + 1
@@ -119,13 +119,12 @@ func (a answer) encode(tool string, asked piece) (string, error) {
 		left -= len(encoded) + 1
 		fields = append(fields, encoded)
 		if note != "" {
-			a.notes = append(a.notes, note)
+			notes = append(notes, note)
 		}
 	}
-	if len(a.notes) > 0 {
-		notes := strings.Join(a.notes, " ")
-		notes = beginning(notes, maxNotes-len(field("cut", ""))-1)
-		fields = append([]string{field("cut", notes)}, fields...)
+	if notes = append(notes, a.notes...); len(notes) > 0 { // How to go on comes first, because the others can be long.
+		text := beginning(strings.Join(notes, " "), maxNotes-len(field("cut", ""))-1)
+		fields = append([]string{field("cut", text)}, fields...)
 	}
 	return "{" + strings.Join(append([]string{notice}, fields...), ",") + "}", nil
 }

@@ -10,7 +10,7 @@ import (
 const (
 	burst       = 120
 	rate        = 5.0 // each second
-	maxParallel = 10  // and as many again for requests that inspect the others, see server.Route.InspectsToken
+	maxParallel = 10
 )
 
 // limits count the requests of tokens in memory. Only tokens that work are there, so there cannot be
@@ -24,7 +24,7 @@ type limits struct {
 type usage struct {
 	left    float64 // of the burst
 	at      time.Time
-	running map[bool]int // by whether they inspect the others
+	running int
 }
 
 func newLimits() *limits { return &limits{byToken: map[string]*usage{}, now: time.Now} }
@@ -34,26 +34,29 @@ func newLimits() *limits { return &limits{byToken: map[string]*usage{}, now: tim
 func (l *limits) enter(token string, inspects bool) (leave func(), retryAfter float64) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if inspects { // See server.Route.InspectsToken. With limits of its own, whoever is at the others can stop what runs.
+		token += " inspects"
+	}
 	now := l.now()
 	u := l.byToken[token]
 	if u == nil {
 		l.forget(now)
-		u = &usage{left: burst, at: now, running: map[bool]int{}}
+		u = &usage{left: burst, at: now}
 		l.byToken[token] = u
 	}
 	u.left, u.at = u.leftAt(now), now
 	switch {
-	case u.running[inspects] >= maxParallel:
+	case u.running >= maxParallel:
 		return nil, 1
 	case u.left < 1:
 		return nil, (1 - u.left) / rate
 	}
 	u.left--
-	u.running[inspects]++
+	u.running++
 	return func() {
 		l.mu.Lock()
 		defer l.mu.Unlock()
-		u.running[inspects]--
+		u.running--
 	}, 0
 }
 
@@ -64,7 +67,7 @@ func (u *usage) leftAt(now time.Time) float64 {
 // forget removes the tokens that nothing is known about any more. It needs the mutex.
 func (l *limits) forget(now time.Time) {
 	for token, u := range l.byToken {
-		if u.running[true]+u.running[false] == 0 && u.leftAt(now) >= burst {
+		if u.running == 0 && u.leftAt(now) >= burst {
 			delete(l.byToken, token)
 		}
 	}

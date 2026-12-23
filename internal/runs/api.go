@@ -222,7 +222,13 @@ func (e *CollectError) Error() string { return e.Message }
 // there is enough.
 func (s *Service) Collect(r *http.Request, a Ask, limits CollectLimits) (*Collected, error) {
 	deadline := time.Now().Add(s.CollectTimeout)
-	j, err := s.jobFor(r, a)
+	limited, stop := context.WithDeadline(r.Context(), deadline)
+	defer stop()
+	// To build a question can wait for a place too, for the schema.
+	j, err := s.jobFor(r.WithContext(limited), a)
+	if limited.Err() != nil && r.Context().Err() == nil {
+		return nil, s.collectTimedOut().forProgram()
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -237,6 +243,11 @@ func (s *Service) Collect(r *http.Request, a Ask, limits CollectLimits) (*Collec
 		return nil, c.failed.forProgram()
 	}
 	return c, nil
+}
+
+func (s *Service) collectTimedOut() *failure {
+	return simple("query_timed_out", fmt.Sprintf("The query was stopped after %g seconds, which is the most that it can take here, whatever the connection allows. "+
+		"The time in which it waited for other queries counts too.", s.CollectTimeout.Seconds()))
 }
 
 func (f *failure) forProgram() error {

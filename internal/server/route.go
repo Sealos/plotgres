@@ -50,7 +50,7 @@ type Route struct {
 	// then about the role that is behind the token.
 	Scopes []Scope
 	// InspectsToken is for a route with Scopes with which a token sees and stops what it runs. It
-	// also works while the token has as many other requests in progress as it may.
+	// has limits of its own, so it also works while the token is at those for its other requests.
 	InspectsToken bool
 	// MaxBody replaces the limit for the body of a Public route. The handler has to limit
 	// how many such bodies are read at once.

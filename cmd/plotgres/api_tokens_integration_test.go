@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/config"
@@ -743,7 +744,7 @@ func TestABusyTokenCancelsItsOwn(t *testing.T) {
 	// Some of them wait for their place, and all of them are in progress once the next one is refused.
 	a.awaitActive(8)
 	a.await("the limit", func() bool { return token.send("GET", "/api/v1/connections", nil).status == http.StatusTooManyRequests })
-	for ended := 0; ended < most; {
+	for ended := 0; ended < most; time.Sleep(200 * time.Millisecond) {
 		for _, e := range token.send("GET", "/api/v1/executions", nil).want(200).decode()["executions"].([]any) {
 			if got := token.send("POST", "/api/v1/executions/"+e.(object)["id"].(string)+"/cancel", nil); got.status == http.StatusNoContent {
 				(<-done).wantError(http.StatusUnprocessableEntity, "query_canceled")

@@ -63,7 +63,7 @@ func TestLimits(t *testing.T) {
 	for _, leave := range leaves {
 		leave()
 	}
-	for range burst - 2*maxParallel {
+	for range burst - maxParallel {
 		leave, _ := l.enter("a", false)
 		if leave == nil {
 			t.Fatal("refused within the burst")
@@ -73,6 +73,11 @@ func TestLimits(t *testing.T) {
 	leave, wait := l.enter("a", false)
 	if leave != nil || wait <= 0 || wait > 1/rate {
 		t.Errorf("after the burst: wait %v", wait)
+	}
+	if leave, _ := l.enter("a", true); leave == nil {
+		t.Error("after the burst, a token cannot stop what it runs")
+	} else {
+		leave()
 	}
 	now = now.Add(time.Second)
 	for range int(rate) {

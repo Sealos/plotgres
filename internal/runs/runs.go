@@ -6,7 +6,6 @@ package runs
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -773,8 +772,7 @@ func (s *Service) explain(r *http.Request, j job, statement parameters.Statement
 	case errors.As(err, &known):
 		return &failure{status: known.Status, Code: known.Code, Message: known.Message}
 	case errors.Is(err, query.ErrTimedOut) && !j.deadline.IsZero() && !time.Now().Before(j.deadline):
-		return simple("query_timed_out", fmt.Sprintf("The query was stopped after %g seconds, which is the most that it can take here, whatever the connection allows. "+
-			"The time in which it waited for other queries counts too.", s.CollectTimeout.Seconds()))
+		return s.collectTimedOut()
 	case errors.Is(err, query.ErrTimedOut):
 		return simple("query_timed_out", "The query took longer than this connection allows.")
 	case errors.As(err, &sql):

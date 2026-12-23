@@ -105,7 +105,9 @@ func TestNothingIsLongerThanTheLimit(t *testing.T) {
 	for i := range 8 {
 		a.parts = append(a.parts, long(fmt.Sprint("part", i), strings.Repeat("x", 100_000)))
 	}
-	decodeAnswer(t, a, piece{})
+	if note := decodeAnswer(t, a, piece{})["cut"].(string); !strings.Contains(note, `"part": "part7" and "skip": `) {
+		t.Errorf("long notes hide how to go on: %.300s", note)
+	}
 
 	if got := encodeError(strings.Repeat("\x01", 1_000_000)); len(got) > maxAnswer || !json.Valid([]byte(got)) || !strings.Contains(got, asData) {
 		t.Errorf("an error has %d bytes", len(got))
@@ -137,6 +139,8 @@ func TestAPartOfASchemaSaysSo(t *testing.T) {
 		}
 		if note, _ := decodeAnswer(t, a, piece{})["cut"].(string); !strings.Contains(note, "more tables and columns than Plotgres reads") {
 			t.Errorf("%v: note = %q", wanted, note)
+		} else if strings.Contains(note, "not there") {
+			t.Errorf("%v: nobody knows whether it is there: %q", wanted, note)
 		}
 	}
 }

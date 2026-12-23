@@ -212,7 +212,7 @@ test.describe("the examples of the guide", () => {
     const broken = await library.question(connection, "select repeat('x', 9000), 1 / (500 - n) from generate_series(1, 1000) n");
     for (const example of [run, file]) {
       const cut = await inShell(example?.replaceAll(question.id, broken.id).replace(/'\{"values": .*\}\}'/, "'{}'"));
-      expect(cut.code, "curl takes a part of a result for all of it").not.toBe(0);
+      expect(cut.code, cut.stderr).toBe(18); // A partial file.
     }
 
     // The settings for an AI application lead to the server.

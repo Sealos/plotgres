@@ -241,10 +241,25 @@ func TestToolsHaveALimitOfTimeInAll(t *testing.T) {
 	go func() { done <- token.send("POST", "/api/v1/connections/"+connection+"/run", object{"sql": endless}) }()
 	a.awaitActive(1)
 	ask()
-	if n := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.executions"); n != 2 {
+	a.admin.send("DELETE", "/api/tokens/"+token.id, nil).want(204)
+	<-done
+	// To build a question needs the schema, which has to wait for a place as well.
+	a.createItems()
+	full := a.connection("name", "Full", "max_connections", 1)
+	built := a.admin.send("POST", "/api/questions", builtOn(full, countItems)).want(http.StatusCreated).id()
+	b := a.another() // It has not read the schema yet.
+	b.work()
+	b.modules.runs.CollectTimeout = 2 * time.Second
+	busy := a.service("Busy", "editor", allScopes, full, "sql")
+	go func() { done <- busy.at(b).send("POST", "/api/v1/connections/"+full+"/run", object{"sql": endless}) }()
+	a.awaitActive(1)
+	if got := a.service("Service", "viewer", []string{"library:read"}, full, "view").at(b).tool("run_question", object{"id": built}); !got.failed || !strings.Contains(got.text, "stopped after 2 seconds") {
+		t.Errorf("a built question: %v", got)
+	}
+	if n := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.executions"); n != 3 {
 		t.Errorf("%d queries ran", n)
 	}
-	a.admin.send("DELETE", "/api/tokens/"+token.id, nil).want(204)
+	a.admin.send("DELETE", "/api/tokens/"+busy.id, nil).want(204)
 	<-done
 	// If the connection allows less, that is the reason.
 	a.modules.runs.CollectTimeout = time.Minute

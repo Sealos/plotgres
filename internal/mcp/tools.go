@@ -348,7 +348,7 @@ func (s *Service) collect(r *http.Request, ask runs.Ask) (a answer, err error) {
 	rows.more, rows.count = c.CutRows, "row_count"
 	a.parts = []part{columns, rows}
 	if c.CutValues {
-		a.note("Values that end with %s are cut. In SQL, substr reads the rest of one.", ellipsis)
+		a.note("Values that end with %s are cut. If you can use run_sql, substr reads the rest of one.", ellipsis)
 	}
 	return a, nil
 }
@@ -443,10 +443,10 @@ func describe(known *catalog.Catalog, wanted []string) (a answer, err error) {
 		}
 	}
 	if cut {
-		a.note("Comments that end with %s are cut. The functions obj_description and col_description of PostgreSQL have all of them.", ellipsis)
+		a.note("Comments that end with %s are cut. If you can use run_sql, obj_description and col_description have all of them.", ellipsis)
 	}
 	if known.Truncated {
-		a.note("The database has more tables and columns than Plotgres reads, so some are missing here. In SQL, pg_catalog has all of them.")
+		a.note("The database has more tables and columns than Plotgres reads, so some are missing here. If you can use run_sql, pg_catalog has all of them.")
 	}
 	switch {
 	case len(wanted) == 0:
@@ -460,7 +460,11 @@ func describe(known *catalog.Catalog, wanted []string) (a answer, err error) {
 		for i := range missing {
 			missing[i] = shorten(missing[i], 130)
 		}
-		a.note("These tables are not there: %s. Write names as schema.table, as in the list of all tables.", strings.Join(missing, ", "))
+		where := "there"
+		if known.Truncated {
+			where = "among those that Plotgres has read"
+		}
+		a.note("These tables are not "+where+": %s. Write names as schema.table, as in the list of all tables.", strings.Join(missing, ", "))
 	}
 	if len(described) == 1 { // Its columns can be read in pieces.
 		t := described[0]
