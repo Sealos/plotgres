@@ -13,7 +13,7 @@ test("from a database to a dashboard with live data", async ({ page, browserErro
   await page.getByLabel("Email").fill(accounts.administrator.email);
   await page.getByLabel("Password", { exact: true }).fill(accounts.administrator.password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Connections" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Connections", exact: true })).toBeVisible();
 
   await test.step("connect", async () => {
     await page.getByRole("link", { name: "New connection" }).click();
