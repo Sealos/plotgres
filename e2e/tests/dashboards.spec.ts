@@ -69,6 +69,20 @@ test.describe("as an editor", () => {
     expect(await places()).toEqual(saved);
   });
 
+  test("unsaved changes are not lost by accident", async ({ page, library }) => {
+    const dashboard = await library.dashboard([{ body: "A text", title: "Note" }]);
+    await page.goto(`/dashboards/${dashboard.id}/edit`);
+    await page.getByRole("button", { name: "More for Note" }).click();
+    await page.getByRole("menuitem", { name: "Remove" }).click();
+    await page.getByRole("link", { name: "Questions" }).click();
+    const dialog = page.getByRole("alertdialog", { name: "Leave without saving?" });
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(page.getByText("No cards yet")).toBeVisible();
+    await page.getByRole("main").getByRole("button", { name: "Cancel" }).first().click();
+    await dialog.getByRole("button", { name: "Discard changes" }).click();
+    await expect(card(page, "Note")).toBeVisible();
+  });
+
   test("a phone shows all of the grid while it is edited", async ({ page, library }) => {
     const question = await library.question(await library.connection(), "select 7 as orders_that_were_returned_within_thirty_days");
     const dashboard = await library.dashboard([{ question, title: "Left" }, { question, title: "Right", x: 6 }]);
@@ -94,51 +108,6 @@ test.describe("as an editor", () => {
     });
     expect(scrolls).toBe(0);
     await screenshot(page, "dashboard-edit-phone");
-  });});
-
-test.describe("as a viewer", () => {
-  test.use({ role: "viewer" });
-
-  test("a card that cannot be shown does not break the others", async ({ page, library }) => {
-    const open = await library.connection();
-    const closed = await library.connection({ default_access: "none" });
-    const works = await library.question(open, "select category, count(*) as products from products group by 1", {
-      name: unique("Products"),
-      ...chart("bar", "category", "products"),
-    });
-    const fails = await library.question(open, "select secret_column from orders", { name: unique("Broken") });
-    const hidden = await library.question(closed, "select 1", { name: unique("Hidden") });
-    const gone = await library.question(open, "select 1");
-    const dashboard = await library.dashboard([
-      { question: fails },
-      { question: hidden, x: 6 },
-      { question: gone, y: 4 },
-      { question: works, x: 6, y: 4 },
-    ]);
-    await library.send("DELETE", `/api/questions/${gone.id}`);
-
-    await page.goto(`/dashboards/${dashboard.id}`);
-    await expect(card(page, works.name).getByRole("list", { name: /^Bar chart of products/ })).toBeVisible();
-    await expect(card(page, fails.name)).toContainText("The query failed");
-    // Neither the SQL nor what it is about.
-    await expect(card(page, fails.name)).not.toContainText("secret_column");
-    await expect(card(page, "No access")).toContainText("You do not have access");
-    await expect(page.getByText(hidden.name)).toBeHidden();
-    await expect(card(page, "Question deleted")).toContainText("was deleted");
-    await screenshot(page, "dashboard-failing-cards");
-  });
-  test("unsaved changes are not lost by accident", async ({ page, library }) => {
-    const dashboard = await library.dashboard([{ body: "A text", title: "Note" }]);
-    await page.goto(`/dashboards/${dashboard.id}/edit`);
-    await page.getByRole("button", { name: "More for Note" }).click();
-    await page.getByRole("menuitem", { name: "Remove" }).click();
-    await page.getByRole("link", { name: "Questions" }).click();
-    const dialog = page.getByRole("alertdialog", { name: "Leave without saving?" });
-    await dialog.getByRole("button", { name: "Cancel" }).click();
-    await expect(page.getByText("No cards yet")).toBeVisible();
-    await page.getByRole("main").getByRole("button", { name: "Cancel" }).first().click();
-    await dialog.getByRole("button", { name: "Discard changes" }).click();
-    await expect(card(page, "Note")).toBeVisible();
   });
 });
 
@@ -185,7 +154,39 @@ test("changes of a dashboard that someone deleted become a new one", async ({ pa
   await expect(card(page, "Seven").getByText("7", { exact: true })).toBeVisible();
   await expect(card(page, "Note")).toContainText("My text");
   expect(page.url()).not.toContain(dashboard.id);
+});
 
+test.describe("as a viewer", () => {
+  test.use({ role: "viewer" });
+
+  test("a card that cannot be shown does not break the others", async ({ page, library }) => {
+    const open = await library.connection();
+    const closed = await library.connection({ default_access: "none" });
+    const works = await library.question(open, "select category, count(*) as products from products group by 1", {
+      name: unique("Products"),
+      ...chart("bar", "category", "products"),
+    });
+    const fails = await library.question(open, "select secret_column from orders", { name: unique("Broken") });
+    const hidden = await library.question(closed, "select 1", { name: unique("Hidden") });
+    const gone = await library.question(open, "select 1");
+    const dashboard = await library.dashboard([
+      { question: fails },
+      { question: hidden, x: 6 },
+      { question: gone, y: 4 },
+      { question: works, x: 6, y: 4 },
+    ]);
+    await library.send("DELETE", `/api/questions/${gone.id}`);
+
+    await page.goto(`/dashboards/${dashboard.id}`);
+    await expect(card(page, works.name).getByRole("list", { name: /^Bar chart of products/ })).toBeVisible();
+    await expect(card(page, fails.name)).toContainText("The query failed");
+    // Neither the SQL nor what it is about.
+    await expect(card(page, fails.name)).not.toContainText("secret_column");
+    await expect(card(page, "No access")).toContainText("You do not have access");
+    await expect(page.getByText(hidden.name)).toBeHidden();
+    await expect(card(page, "Question deleted")).toContainText("was deleted");
+    await screenshot(page, "dashboard-failing-cards");
+  });
 
   test("rows come with the name of the question that ran", async ({ page, library }) => {
     const [before, after] = [await library.connection(), await library.connection()];
@@ -292,5 +293,4 @@ test("changes of a dashboard that someone deleted become a new one", async ({ pa
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     await screenshot(page, "dashboard-phone");
   });
-
 });
