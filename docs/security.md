@@ -16,7 +16,7 @@ Plotgres stands between people and your databases. These are the borders that it
 
 It does not protect against these. Plan for them:
 
-- **Administrators of Plotgres.** They can use every connection, read every query in the history, and connect to every host that [you allow](configuration.md#allowed-hosts).
+- **Administrators of Plotgres.** They can use every connection, read every query in the history, see what is in the personal folders of others, and connect to every host that [you allow](configuration.md#allowed-hosts).
 - **Whoever controls the server of Plotgres, or has both its database and the key.** They can read the passwords of your databases.
 - **People with the level SQL, against each other.** Everyone who writes SQL on a connection uses the same database role. They can see the queries of the others on this connection while they run, with the values in them, in `pg_stat_activity`. They can also stop them with `pg_cancel_backend` and `pg_terminate_backend`. For people who must not see each other's work, make separate connections with separate roles.
 - **People with the level SQL, where you use [row-level security](#tell-the-database-who-runs-a-query).** They can pretend to be someone else.
@@ -309,7 +309,7 @@ Plotgres records each query: who ran it, when, the SQL and the outcome, but not 
 
 The values of the filters of a dashboard are in the address of the page. Plotgres does not log addresses with their values, but browsers keep them, and your reverse proxy probably logs them. See [Daily use](daily-use.md#filters-of-a-dashboard).
 
-The audit log, also under **Activity**, says who signed in or failed to, who asked for a new password, who changed users, connections, access, schedules, alerts and the settings for Slack, and who started an export or deleted something, with the time and the address. Of a changed connection it names the fields that changed, with the old and the new value only for the default access and for allowing a user that can control the server. It never has a password. An administrator of PostgreSQL can change it, so copy it elsewhere if you need proof against them.
+The audit log, also under **Activity**, says who signed in or failed to, who asked for a new password, who changed users, connections, access, schedules, alerts and the settings for Slack, who started an export or deleted something, and who shared a private question or dashboard, made one private or gave it to another owner, with the time and the address. Of a changed connection it names the fields that changed, with the old and the new value only for the default access and for allowing a user that can control the server. It never has a password. An administrator of PostgreSQL can change it, so copy it elsewhere if you need proof against them.
 
 These are not in the audit log: a new or changed question or dashboard, and a query that someone cancelled. The history shows that a query was cancelled, and the server log says by whom.
 

@@ -61,6 +61,9 @@ const sentences: Record<string, (target: string | undefined, connection: string 
     connection === undefined ? `Started an export of a query on ${target ?? ""}` : `Started an export of ${target ?? ""} from ${connection}`,
   question_deleted: (target, connection) => `Deleted the question ${target ?? ""} on ${connection ?? ""}`,
   dashboard_deleted: (target) => `Deleted the dashboard ${target ?? ""}`,
+  library_shared: (target) => `Shared ${target ?? ""}, which was private`,
+  library_made_private: (target) => `Moved ${target ?? ""} to their personal folder`,
+  library_transferred: (target) => `Gave ${target ?? ""} to another owner`,
   folder_deleted: (target) => `Deleted the folder ${target ?? ""}`,
   tag_renamed: () => "Renamed a tag",
 };

@@ -28,6 +28,11 @@
   background: var(--color-accent-soft);
 }
 
+.note {
+  padding: var(--space-2) 0;
+  color: var(--color-text-muted);
+}
+
 .path {
   display: flex;
   flex-wrap: wrap;

@@ -1,4 +1,5 @@
-import { expect, screenshot, test } from "../fixtures.ts";
+import { accounts } from "../environment.ts";
+import { expect, screenshot, signedOut, signIn, test } from "../fixtures.ts";
 import { unique } from "../library.ts";
 
 test.describe("as an editor", () => {
@@ -23,7 +24,7 @@ test.describe("as an editor", () => {
 
     await page.goto(`/library?search=${encodeURIComponent(question.name)}`);
     await page.getByRole("link", { name: question.name }).dragTo(filters.getByRole("link", { name: outer }));
-    await expect(page.getByText(`It is in ${outer} now.`)).toBeVisible();
+    await expect(page.getByText(`It is in ${outer} now.`).first()).toBeVisible();
 
     // The same for the dashboard, without a pointer.
     await page.getByRole("searchbox").fill(dashboard.name);
@@ -31,7 +32,7 @@ test.describe("as an editor", () => {
     await page.getByRole("button", { name: "Move to a folder" }).press("Enter");
     await page.getByLabel("Folder", { exact: true }).selectOption({ label: `\u2003\u2003${inner}` });
     await page.getByRole("button", { name: "Move", exact: true }).press("Enter");
-    await expect(page.getByText(`It is in ${outer} / ${inner} now.`)).toBeVisible();
+    await expect(page.getByText(`It is in ${outer} / ${inner} now.`).first()).toBeVisible();
 
     // Both are in the outer folder, one of them further inside.
     await page.goto("/library");
@@ -68,5 +69,41 @@ test.describe("as an editor", () => {
     await expect(page.getByRole("link", { name: one.name })).toBeVisible();
     await expect(page.getByRole("link", { name: `Remove the filter ${folder}` })).toBeVisible();
     await expect(page.getByRole("link", { name: `Remove the filter ${tag}` })).toBeVisible();
+  });
+
+  test("a private question is seen by nobody else until it is shared for a dashboard", async ({ page, library, browser, browserErrors }) => {
+    browserErrors.expect(/status of 404/);
+    const connection = await library.connection({ default_access: "sql" });
+    const dashboard = await library.dashboard([]);
+    const name = unique("Draft");
+    await page.goto(`/questions/new?connection=${connection.id}`);
+    await page.getByRole("textbox", { name: /^SQL of/ }).fill("select 7 as seven");
+    await page.keyboard.press("ControlOrMeta+s");
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Name").fill(name);
+    await dialog.getByLabel("Folder").selectOption("personal");
+    await dialog.getByRole("button", { name: "Save question" }).click();
+    await expect(page).toHaveURL(/questions\/[0-9a-f-]{36}$/);
+    const address = page.url();
+
+    const other = await browser.newContext({ storageState: signedOut });
+    await signIn(other.request, accounts.viewer);
+    const colleague = await other.newPage();
+    await colleague.goto(address);
+    await expect(colleague.getByRole("heading", { name: "Not found" })).toBeVisible();
+
+    await page.goto(`/dashboards/${dashboard.id}/edit`);
+    await page.getByRole("button", { name: "Add question" }).first().click();
+    await dialog.getByRole("searchbox").fill(name);
+    await dialog.getByRole("button", { name }).click();
+    await expect(dialog.getByText("is in your personal folder")).toBeVisible();
+    await screenshot(page, "library-share-question");
+    await dialog.getByRole("button", { name: "Share and add it" }).click();
+    await expect(page.getByRole("region", { name })).toBeVisible();
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByRole("button", { name: "Refresh" })).toBeVisible();
+    await colleague.goto(address);
+    await expect(colleague.getByRole("heading", { level: 1, name })).toBeVisible();
+    await other.close();
   });
 });

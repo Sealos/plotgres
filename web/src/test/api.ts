@@ -55,6 +55,7 @@ export const testQuestion = (changes: Partial<Question> = {}): Question => ({
   version: 3,
   created_by: { id: "u1", name: "Ada" },
   folder_id: topFolder,
+  owner: { id: "u1", name: "Ada" },
   tags: [],
   updated_at: "2026-01-31T12:00:00Z",
   ...changes,

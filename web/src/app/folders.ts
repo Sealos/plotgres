@@ -3,6 +3,9 @@ import type { Folder } from "../api/types";
 /** The team folder in which all others are. The server always has it. */
 export const topFolder = "00000000-0000-4000-8000-000000000001";
 
+/** The folder of each person that only they and administrators can see. It is not in the list of folders. */
+export const personalFolder = "personal";
+
 /** How deep folders can be below the one at the top. */
 export const deepest = 4;
 
@@ -14,6 +17,9 @@ export function pathTo(folders: readonly Folder[], id: string): readonly Folder[
 
 /** Such as "Sales / Italy". The folder at the top is only named by itself. */
 export function nameOfFolder(folders: readonly Folder[], id: string): string {
+  if (id === personalFolder) {
+    return "Personal";
+  }
   const path = pathTo(folders, id);
   return (path.length > 1 ? path.slice(1) : path).map(({ name }) => name).join(" / ");
 }
@@ -34,6 +40,9 @@ export function treeOf(folders: readonly Folder[], parent: string | null = null,
     .flatMap((folder) => [{ folder, level }, ...treeOf(folders, folder.id, level + 1)]);
 }
 
+/** Where something can be put. */
+export const placeOptions = (folders: readonly Folder[]) => [{ value: personalFolder, label: "Personal, only for you" }, ...folderOptions(folders)];
+
 /** For a list of choices, whose lines cannot be moved to the right with styles. */
 export const folderOptions = (folders: readonly Folder[]) =>
   treeOf(folders).map(({ folder: { id, name }, level }) => ({ value: id, label: `${"\u2003".repeat(level)}${name}` }));
@@ -44,7 +53,7 @@ const lastKey = (userId: string) => `plotgres.folder.${userId}`;
 export function lastFolder(userId: string, folders: readonly Folder[]): string {
   try {
     const last = localStorage.getItem(lastKey(userId));
-    return folders.some(({ id }) => id === last) ? (last ?? topFolder) : topFolder;
+    return last === personalFolder || folders.some(({ id }) => id === last) ? (last ?? topFolder) : topFolder;
   } catch {
     return topFolder; // Storage is blocked.
   }

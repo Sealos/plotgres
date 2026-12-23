@@ -409,7 +409,7 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
           )}
         </div>
       </div>
-      <AddQuestionDialog open={dialog === "question"} onClose={close} onAdd={addQuestion} />
+      <AddQuestionDialog open={dialog === "question"} onClose={close} onAdd={addQuestion} folderId={dashboard.folder_id} />
       <TextDialog card={writing} onClose={() => { setWriting(undefined); }} onSubmit={writeText} />
       <FiltersDialog
         open={dialog === "filters"}

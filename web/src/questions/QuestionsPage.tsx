@@ -9,7 +9,7 @@ import { fits, readFacets, useFolders, useQuestions, visualizationIcons, visuali
 import { LinkButton } from "../app/LinkButton";
 import { groupByRecent, readRecent } from "../app/recent";
 import { ResourceView } from "../app/ResourceView";
-import { RowName } from "../app/RowName";
+import { PrivateMark, RowName } from "../app/RowName";
 import { SearchField } from "../app/SearchField";
 import { matches } from "../app/search";
 import { Tags } from "../app/Tags";
@@ -55,8 +55,8 @@ export function QuestionsPage() {
   const columns: ListColumn<QuestionSummary>[] = [
     {
       header: "Name",
-      cell: ({ id, name, description, visualization_type }) => (
-        <RowName icon={visualizationIcons[visualization_type]} detail={description}><Link to={`/questions/${id}`}>{name}</Link></RowName>
+      cell: (item) => (
+        <RowName icon={visualizationIcons[item.visualization_type]} detail={item.description}><Link to={`/questions/${item.id}`}>{item.name}</Link><PrivateMark item={item} /></RowName>
       ),
     },
     // The preview has these too.

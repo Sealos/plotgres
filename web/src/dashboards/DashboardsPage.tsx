@@ -10,7 +10,7 @@ import { LinkButton } from "../app/LinkButton";
 import { groupByRecent, readRecent } from "../app/recent";
 import { ResourceView } from "../app/ResourceView";
 import { matches } from "../app/search";
-import { RowName } from "../app/RowName";
+import { PrivateMark, RowName } from "../app/RowName";
 import { SearchField } from "../app/SearchField";
 import { Tags } from "../app/Tags";
 import { TimeAgo } from "../app/TimeAgo";
@@ -48,7 +48,7 @@ export function DashboardsPage() {
   const columns: ListColumn<DashboardSummary>[] = [
     {
       header: "Name",
-      cell: ({ id, name, description }) => <RowName icon="dashboards" detail={description}><Link to={`/dashboards/${id}`}>{name}</Link></RowName>,
+      cell: (item) => <RowName icon="dashboards" detail={item.description}><Link to={`/dashboards/${item.id}`}>{item.name}</Link><PrivateMark item={item} /></RowName>,
     },
     // What is the same for all of them tells nothing.
     ...(hasAuthors ? [{ header: "Author", cell: ({ created_by }: DashboardSummary) => created_by.name, wideOnly: true }] : []),

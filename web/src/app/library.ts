@@ -103,6 +103,7 @@ export function readFacets(search: URLSearchParams): Facets {
 /** The address with one choice more or less. What was typed into the search stays. */
 export function withFacet(search: URLSearchParams, name: (typeof facetNames)[number] | "tag", value: string | undefined, chosen = false): string {
   const next = new URLSearchParams(search);
+  next.delete("view"); // Another page, to which the filters do not belong.
   if (name === "tag" && value !== undefined) {
     next.delete(name, value);
     if (!chosen) {

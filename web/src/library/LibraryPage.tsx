@@ -3,12 +3,12 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 
 import type { Folder } from "../api/types";
 import { ActiveFilters } from "../app/ActiveFilters";
-import { nameOfFolder, pathTo, topFolder } from "../app/folders";
+import { nameOfFolder, pathTo, personalFolder, topFolder } from "../app/folders";
 import { ItemMenu, mayChange, useItemActions } from "../app/ItemActions";
 import { fits, iconOf, isQuestion, type LibraryItem, pathOfItem, readFacets, useDashboards, useFolders, useQuestions } from "../app/library";
-import { countOf, referTo, startDrag } from "../app/moving";
+import { chosenFrom, countOf, startDrag } from "../app/moving";
 import { ResourceView } from "../app/ResourceView";
-import { RowName } from "../app/RowName";
+import { PrivateMark, RowName } from "../app/RowName";
 import { SearchField } from "../app/SearchField";
 import { matches } from "../app/search";
 import { Tags } from "../app/Tags";
@@ -21,13 +21,22 @@ import { Button, EmptyState, IconButton, type ListColumn, ListTable, Menu, MenuI
 import { usePageTitle } from "../ui/usePageTitle";
 import { type FolderAction, FolderDialogs } from "./FolderDialogs";
 import styles from "./LibraryPage.module.css";
+import { OthersPage } from "./OthersPage";
 
 type Row = { folder: Folder } | { item: LibraryItem };
 
-const keyOf = (row: Row) => ("folder" in row ? row.folder.id : `${referTo(row.item).kind} ${row.item.id}`);
+const keyOf = (row: Row) => ("folder" in row ? row.folder.id : `${chosenFrom(row.item).kind} ${row.item.id}`);
+
+const personal: Folder = { id: personalFolder, name: "Personal", parent_id: null };
 
 /** Questions and dashboards together, folder by folder. */
 export function LibraryPage() {
+  const { user } = useSession();
+  const [params] = useSearchParams();
+  return params.get("view") === "others" && user.role === "administrator" ? <OthersPage /> : <FolderPage />;
+}
+
+function FolderPage() {
   const { user } = useSession();
   const navigate = useNavigate();
   const wide = useWide();
@@ -42,9 +51,9 @@ export function LibraryPage() {
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const canEdit = user.role !== "viewer";
 
-  const path = pathTo(folders, facets.folder ?? topFolder);
-  const top = folders.find(({ id }) => id === topFolder);
-  const open = path.at(-1) ?? top;
+  const isPersonal = facets.folder === personalFolder;
+  const path = isPersonal ? [personal] : pathTo(folders, facets.folder ?? topFolder);
+  const open = path.at(-1) ?? folders.find(({ id }) => id === topFolder);
   const isTop = open?.id === topFolder;
   const title = open === undefined || isTop ? "Library" : open.name;
   usePageTitle(title);
@@ -81,7 +90,7 @@ export function LibraryPage() {
       ) : (
         <span
           className={styles.item}
-          onDragStart={(event) => { startDrag(event.dataTransfer, (selected.includes(row.item) ? selected : [row.item]).map(referTo)); }}
+          onDragStart={(event) => { startDrag(event.dataTransfer, (selected.includes(row.item) ? selected : [row.item]).map(chosenFrom)); }}
         >
           {canEdit && (
             <input
@@ -94,6 +103,7 @@ export function LibraryPage() {
           )}
           <RowName icon={iconOf(row.item)} detail={isSearching ? nameOfFolder(folders, row.item.folder_id) : row.item.description}>
             <Link to={pathOfItem(row.item)}>{row.item.name}</Link>
+            <PrivateMark item={row.item} />
           </RowName>
         </span>
       ),
@@ -115,7 +125,7 @@ export function LibraryPage() {
     { title: "Questions and dashboards", items: found.map((item) => ({ item })) },
   ].filter((group) => group.items.length > 0);
 
-  const menu: ReactNode = canEdit && open !== undefined && (!isTop || user.role === "administrator") && (
+  const menu: ReactNode = canEdit && open !== undefined && !isPersonal && (!isTop || user.role === "administrator") && (
     <Menu label="Library" trigger={(props) => <IconButton {...props} icon="more" label={isTop ? "More for the library" : "More for this folder"} />}>
       {!isTop && <MenuItem onSelect={() => { setAction("rename"); }}>Rename folder</MenuItem>}
       {!isTop && <MenuItem onSelect={() => { setAction("move"); }}>Move folder</MenuItem>}
@@ -126,9 +136,10 @@ export function LibraryPage() {
 
   return (
     <>
-      <PageHeader title={title} actions={canEdit && <>{<Button icon="plus" onClick={() => { setAction("create"); }}>New folder</Button>}{menu}</>}>
+      <PageHeader title={title} actions={canEdit && !isPersonal && <>{<Button icon="plus" onClick={() => { setAction("create"); }}>New folder</Button>}{menu}</>}>
         <SearchField label="Search the library" value={search} onChange={setSearch} />
       </PageHeader>
+      {isPersonal && <p className={styles.note}>Only you and administrators can see what is here. Move something to a folder of the team to share it.</p>}
       {path.length > 1 && (
         <nav aria-label="Folders above" className={styles.path}>
           {path.slice(0, -1).map((folder) => <FolderCrumb key={folder.id} folder={folder} canDrop={canEdit} />)}
@@ -140,7 +151,7 @@ export function LibraryPage() {
         {selected.length > 0 && (
           <>
             <span>{countOf(selected.length)} chosen</span>
-            <Button icon="folder" onClick={() => { act("move", selected); }}>Move to a folder</Button>
+            <Button icon="folder" onClick={() => { act("move", selected.map(chosenFrom)); }}>Move to a folder</Button>
             <Button variant="quiet" onClick={() => { setChosen(new Set()); }}>Choose none</Button>
           </>
         )}

@@ -2,7 +2,7 @@ import { type CSSProperties, type KeyboardEvent, type ReactNode, useEffect, useR
 import { Link, type LinkProps, useNavigate } from "react-router";
 
 import type { Folder } from "../api/types";
-import { isWithin, nameOfFolder, topFolder, treeOf } from "../app/folders";
+import { isWithin, nameOfFolder, personalFolder, topFolder, treeOf } from "../app/folders";
 import { type Facets, iconOf, isQuestion, type LibraryItem as Item, type LibraryKind, visualizationIcons, visualizationNames, withFacet } from "../app/library";
 import { matches } from "../app/search";
 import { useDropTarget } from "../app/useDropTarget";
@@ -39,8 +39,8 @@ export function SideList({ kind, items, folders, failure, current, heading = tru
   const side = useRef<HTMLDivElement>(null);
   const found = items?.filter((item) => matches(text, item.name, item.description, nameOfFolder(folders, item.folder_id), ...item.tags));
   // In the order of the folders. What is at the top needs no heading.
-  const groups = found && treeOf(folders).map(({ folder: { id } }) => ({ id, items: found.filter(({ folder_id }) => folder_id === id) }));
-  const placed = groups === undefined || found === undefined || groups.length === 0 ? [{ id: topFolder, items: found ?? [] }] : groups;
+  const groups = found && [...treeOf(folders).map(({ folder: { id } }) => id), personalFolder].map((id) => ({ id, items: found.filter(({ folder_id }) => folder_id === id) }));
+  const placed = groups === undefined || found === undefined || folders.length === 0 ? [{ id: topFolder, items: found ?? [] }] : groups;
   const first = placed.find((group) => group.items.length > 0)?.items[0];
   const isLoaded = items !== undefined;
   useEffect(() => { side.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest" }); }, [current, isLoaded]);
@@ -122,13 +122,25 @@ function count<Value extends { id: string; name: string }>(values: readonly Valu
   return [...found.values()].sort((a, b) => b.times - a.times || a.value.name.localeCompare(b.value.name));
 }
 
+/** For administrators, who find there what somebody left behind. */
+export function OthersLink({ isOpen }: { isOpen: boolean }) {
+  return (
+    <li>
+      <Link to="/library?view=others" aria-current={isOpen ? "true" : undefined}>
+        <Icon name="users" size={14} />
+        <span className={styles.name}>Private to others</span>
+      </Link>
+    </li>
+  );
+}
+
 /** A folder, on which questions and dashboards can be dropped. */
 function FolderLink({ id, canDrop, ...props }: LinkProps & { id: string; canDrop: boolean }) {
   return <Link {...props} {...useDropTarget(id, canDrop)} />;
 }
 
 /** Narrows the list of the page to a folder, tags, an author, a connection or a kind of chart. */
-export function SideFilters({ kind, items, folders, facets, address, canDrop }: Pick<SideListProps, "items" | "folders"> & { kind: LibraryKind | "library"; canDrop: boolean; facets: Facets; address: URLSearchParams }) {
+export function SideFilters({ kind, items, folders, facets, address, canDrop, more }: Pick<SideListProps, "items" | "folders"> & { kind: LibraryKind | "library"; canDrop: boolean; more?: ReactNode; facets: Facets; address: URLSearchParams }) {
   const questions = items?.filter(isQuestion) ?? [];
   type Name = Parameters<typeof withFacet>[1];
   const groups: readonly { name: Name; title: string; icon: IconName; chosen: readonly string[]; values: ReturnType<typeof count<{ id: string; name: string; icon?: IconName }>> }[] = [
@@ -143,8 +155,12 @@ export function SideFilters({ kind, items, folders, facets, address, canDrop }: 
     { name: "connection", title: "Connection", icon: "connections", chosen: [facets.connection ?? []].flat(), values: count(questions.map(({ connection }) => connection)) },
     { name: "author", title: "Author", icon: "user", chosen: [facets.author ?? []].flat(), values: count((items ?? []).map(({ created_by }) => created_by)) },
   ];
-  const isFiltered = Object.keys(facets).length > 0;
-  const tree = treeOf(folders).filter(({ level }) => level > 0);
+  const isFiltered = Object.keys(facets).length > 0 || address.has("view");
+  const hasPersonal = canDrop && (kind === "library" || facets.folder === personalFolder || (items ?? []).some(({ folder_id }) => folder_id === personalFolder));
+  const tree = [
+    ...(hasPersonal ? [{ folder: { id: personalFolder, name: "Personal" }, level: 1 }] : []),
+    ...treeOf(folders).filter(({ level }) => level > 0),
+  ];
   const link = (name: Name, value: string | undefined, isChosen: boolean) => ({ to: { pathname: `/${kind}`, search: withFacet(address, name, value, isChosen) }, replace: true, "aria-current": isChosen ? ("true" as const) : undefined });
   return (
     <div className={styles.side}>
@@ -164,6 +180,7 @@ export function SideFilters({ kind, items, folders, facets, address, canDrop }: 
                   <span className={styles.count}>{items.length}</span>
                 </Link>
               </li>
+              {more}
             </ul>
             {tree.length > 0 && (
               <section>
@@ -172,7 +189,7 @@ export function SideFilters({ kind, items, folders, facets, address, canDrop }: 
                   {tree.map(({ folder: { id, name }, level }) => (
                     <li key={id} style={{ "--level": level - 1 } as CSSProperties}>
                       <FolderLink {...link("folder", id, facets.folder === id)} id={id} canDrop={canDrop}>
-                        <Icon name="folder" size={14} />
+                        <Icon name={id === personalFolder ? "lock" : "folder"} size={14} />
                         <span className={styles.name}>{name}</span>
                         <span className={styles.count}>{items.filter(({ folder_id }) => isWithin(folders, id, folder_id)).length}</span>
                       </FolderLink>

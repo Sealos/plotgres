@@ -147,7 +147,9 @@ export interface Folder extends Named {
 
 /** How the library organises something. */
 export interface Filed {
+  /** "personal" if only the owner and administrators can see it. */
   folder_id: string;
+  owner: Named;
   /** In lower case, and sorted. */
   tags: readonly string[];
 }

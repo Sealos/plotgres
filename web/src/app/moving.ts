@@ -1,7 +1,7 @@
 import { describeError } from "../api/failures";
 import { useSession } from "../session/session";
 import { useToast } from "../ui";
-import { nameOfFolder } from "./folders";
+import { nameOfFolder, personalFolder } from "./folders";
 import { useLibrary, type LibraryItem, isQuestion } from "./library";
 
 /** Names an item in a request. */
@@ -10,7 +10,15 @@ export interface ItemReference {
   id: string;
 }
 
-export const referTo = (item: LibraryItem): ItemReference => ({ kind: isQuestion(item) ? "question" : "dashboard", id: item.id });
+/** Something that was chosen in a list. */
+export interface Chosen extends ItemReference {
+  name: string;
+}
+
+export const chosenFrom = (item: LibraryItem): Chosen => ({ kind: isQuestion(item) ? "question" : "dashboard", id: item.id, name: item.name });
+
+/** For a request, which accepts nothing else. */
+export const referTo = ({ kind, id }: ItemReference): ItemReference => ({ kind, id });
 
 export const countOf = (count: number) => (count === 1 ? "1 item" : `${String(count)} items`);
 
@@ -51,10 +59,11 @@ export function useMove() {
   const library = useLibrary();
   const reload = useReloadLibrary();
   const toast = useToast();
-  return async (items: readonly ItemReference[], folderId: string) => {
-    await api.request("/api/library/move", { method: "POST", body: { items, folder_id: folderId } });
+  return async (items: readonly ItemReference[], folderId: string, withQuestions = false) => {
+    await api.request("/api/library/move", { method: "POST", body: { items: items.map(referTo), folder_id: folderId, ...(withQuestions ? { with_questions: true } : {}) } });
     const folder = nameOfFolder(library?.folders.data?.folders ?? [], folderId);
-    toast("success", `${items.length === 1 ? "It is" : `${countOf(items.length)} are`} in ${folder} now.`);
+    const where = folderId === personalFolder ? "your personal folder" : folder;
+    toast("success", `${items.length === 1 ? "It is" : `${countOf(items.length)} are`} in ${where} now.`);
     reload();
   };
 }

@@ -17,7 +17,7 @@ interface ListTableProps<Item> {
   label: string;
   items: readonly Item[];
   /** The same items, split into named groups. */
-  groups?: readonly { title: string; items: readonly Item[] }[] | undefined;
+  groups?: readonly { /** If two can have the same title. */ key?: string; title: string; items: readonly Item[] }[] | undefined;
   keyOf: (item: Item) => string;
   /** The first column identifies the row, so it usually holds its link. */
   columns: readonly ListColumn<Item>[];
@@ -62,8 +62,8 @@ export function ListTable<Item>({ label, items, groups, keyOf, columns, edge = f
           ))}
         </tr>
       </thead>
-      {(groups ?? [{ title: "", items }]).map((group) => (
-        <tbody key={group.title}>
+      {(groups ?? [{ key: "", title: "", items }]).map((group) => (
+        <tbody key={group.key ?? group.title}>
           {group.title !== "" && (
             <tr className={styles.group}>
               <th scope="rowgroup" colSpan={columns.length}>{group.title}</th>

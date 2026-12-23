@@ -2,35 +2,64 @@ import { useState } from "react";
 
 import { describeError } from "../api/failures";
 import type { QuestionSummary } from "../api/types";
-import { visualizationNames } from "../app/library";
+import { nameOfFolder, personalFolder } from "../app/folders";
+import { useFolders, visualizationNames } from "../app/library";
+import { useMove } from "../app/moving";
 import { useResource } from "../api/useResource";
 import { ResourceView } from "../app/ResourceView";
 import { matches } from "../app/search";
 import { SearchField } from "../app/SearchField";
-import { Badge, Dialog, EmptyState } from "../ui";
+import { Badge, Button, Dialog, EmptyState } from "../ui";
 import styles from "./AddQuestionDialog.module.css";
 
 interface AddQuestionDialogProps {
   open: boolean;
   onClose: () => void;
   onAdd: (question: QuestionSummary) => Promise<void>;
+  /** The folder of the dashboard. If others see it, a private question has to be shared first. */
+  folderId: string;
 }
 
 /** Chooses one of the saved questions that this person may see. */
-export function AddQuestionDialog({ open, onClose, onAdd }: AddQuestionDialogProps) {
+export function AddQuestionDialog({ open, onClose, onAdd, folderId }: AddQuestionDialogProps) {
   return (
     <Dialog open={open} title="Add a question" onClose={onClose}>
-      <Questions onAdd={onAdd} />
+      <Questions onAdd={onAdd} folderId={folderId} />
     </Dialog>
   );
 }
 
-function Questions({ onAdd }: Pick<AddQuestionDialogProps, "onAdd">) {
+function Questions({ onAdd, folderId }: Pick<AddQuestionDialogProps, "onAdd" | "folderId">) {
+  const { folders } = useFolders();
+  const move = useMove();
+  /** A private one, about which the person has to decide. */
+  const [asking, setAsking] = useState<QuestionSummary>();
   const questions = useResource<{ questions: readonly QuestionSummary[] }>("/api/questions");
   const [search, setSearch] = useState("");
   const [pending, setPending] = useState<string>();
   const [error, setError] = useState<string>();
 
+  const add = (question: QuestionSummary, before: Promise<void> = Promise.resolve()) => {
+    setPending(question.id);
+    before.then(() => onAdd(question)).catch((failure: unknown) => {
+      setError(describeError(failure));
+      setPending(undefined);
+    });
+  };
+
+  if (asking !== undefined) {
+    const place = nameOfFolder(folders, folderId);
+    return (
+      <div className={styles.picker}>
+        <p><strong>{asking.name}</strong> is in your personal folder, and others can see this dashboard. Move the question to {place}, so that they can see it too?</p>
+        <div role="alert" className={styles.problem}>{error !== undefined && <p>{`The question was not added. ${error}`}</p>}</div>
+        <div>
+          <Button variant="primary" data-autofocus pending={pending !== undefined} onClick={() => { add(asking, move([{ kind: "question", id: asking.id }], folderId)); }}>Share and add it</Button>{" "}
+          <Button variant="quiet" onClick={() => { setAsking(undefined); setError(undefined); }}>Back</Button>
+        </div>
+      </div>
+    );
+  }
   return (
     <ResourceView resource={questions} loading="Loading the questions" failed="The questions could not be loaded">
       {({ questions: items }) => {
@@ -50,16 +79,15 @@ function Questions({ onAdd }: Pick<AddQuestionDialogProps, "onAdd">) {
                     type="button"
                     aria-disabled={pending !== undefined}
                     onClick={() => {
-                      if (pending === undefined) {
-                        setPending(question.id);
-                        onAdd(question).catch((failure: unknown) => {
-                          setError(describeError(failure));
-                          setPending(undefined);
-                        });
+                      if (pending === undefined && question.folder_id === personalFolder && folderId !== personalFolder) {
+                        setAsking(question);
+                      } else if (pending === undefined) {
+                        add(question);
                       }
                     }}
                   >
                     <span className={styles.name}>{question.name}</span>
+                    {question.folder_id === personalFolder && <Badge>Private</Badge>}
                     <Badge>{visualizationNames[question.visualization_type]}</Badge>
                     <span className={styles.connection}>{question.connection.name}</span>
                   </button>

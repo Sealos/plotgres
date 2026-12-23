@@ -17,7 +17,7 @@ const folders: Folder[] = [
   { id: stock, name: "Stock", parent_id: topFolder },
 ];
 const author = { id: "u1", name: "Ada" };
-const shared = { description: "", created_by: author, updated_at: "2026-01-31T12:00:00Z" };
+const shared = { description: "", created_by: author, owner: author, updated_at: "2026-01-31T12:00:00Z" };
 const dashboard = (key: number, name: string, folder_id: string, tags: string[] = []): DashboardSummary =>
   ({ ...shared, id: id(key), name, folder_id, tags, refresh_seconds: null, version: 1 });
 const question = (key: number, name: string, folder_id: string, tags: string[] = [], changes: Partial<QuestionSummary> = {}): QuestionSummary =>
@@ -43,7 +43,9 @@ beforeEach(() => {
       "/api/account": { ...author, email: "ada@example.com", role },
       "/api/connections": { connections: [{ id: "c1", name: "Shop", access: "sql" }] },
       "/api/folders": { folders },
-      "/api/dashboards": { dashboards: [dashboard(4, "Overview", topFolder, ["daily"]), dashboard(5, "Rome", italy, ["money"])] },
+      "/api/library/owners": { owners: [author, { id: "u2", name: "Bo" }] },
+      "/api/library/private": { items: [{ kind: "dashboard", id: id(9), name: "Plans", owner: { id: "u3", name: "Cleo" }, connection: null, updated_at: shared.updated_at }] },
+      "/api/dashboards": { dashboards: [dashboard(4, "Overview", topFolder, ["daily"]), dashboard(5, "Rome", italy, ["money"]), dashboard(9, "Draft", "personal")] },
       "/api/questions": { questions: [question(6, "Orders", sales, ["daily", "money"]), question(7, "Returns", sales, [], { access: "view" }), question(8, "Pallets", stock)] },
     };
     return Promise.resolve(path in answers ? Response.json(answers[path]) : Response.json({ error: { code: "not_found", message: "Nothing here." } }, { status: 404 }));
@@ -152,6 +154,44 @@ describe("several items", () => {
     await table("Library");
     expect(screen.queryByRole("checkbox")).toBeNull();
     expect(screen.queryByRole("button", { name: "New folder" })).toBeNull();
+  });
+});
+
+describe("the personal folder", () => {
+  it("is shared with its questions, after the person agreed", async () => {
+    open(`/library?folder=personal`);
+    expect(await screen.findByText(/Only you and administrators can see/)).toBeDefined();
+    expect(names(await table("Personal"))).toEqual(["Draft"]);
+    expect(screen.getByText("Private")).toBeDefined();
+    refuse["/api/library/move"] = { status: 409, code: "private_question", message: "Draft has the private question Costs." };
+    press("Actions for Draft");
+    press("Move to a folder", "menuitem");
+    fireEvent.change(await screen.findByLabelText("Folder"), { target: { value: sales } });
+    press("Move");
+    fireEvent.click(await screen.findByLabelText("Move its private questions too"));
+    refuse = {};
+    press("Move");
+    await waitFor(() => { expect(requests[1]?.body).toEqual({ items: [{ kind: "dashboard", id: id(9) }], folder_id: sales, with_questions: true }); });
+  });
+
+  it("of others is a list for administrators, who give it to somebody else", async () => {
+    open("/library");
+    await table("Library");
+    fireEvent.click(screen.getByRole("link", { name: "Private to others" }));
+    expect(names(await table("Private to others"))).toEqual(["Plans"]);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Choose Plans" }));
+    press("Change the owner");
+    fireEvent.change(await screen.findByLabelText("New owner"), { target: { value: "u2" } });
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Change the owner" }));
+    expect(await screen.findByText("Plans belongs to Bo now.")).toBeDefined();
+    expect(requests[0]?.body).toEqual({ items: [{ kind: "dashboard", id: id(9) }], owner_id: "u2", with_questions: true });
+  });
+
+  it("of others is not offered to editors", async () => {
+    role = "editor";
+    open("/library?view=others");
+    await table("Library");
+    expect(screen.queryByRole("link", { name: "Private to others" })).toBeNull();
   });
 });
 

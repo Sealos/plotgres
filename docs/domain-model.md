@@ -20,6 +20,8 @@ This document defines Plotgres vocabulary, metadata schema and permission rules.
 | **Dashboard** | An arrangement of cards. |
 | **Library** | All questions and dashboards, in folders. |
 | **Folder** | Holds questions, dashboards and other folders of the team. It gives and takes no access. |
+| **Personal folder** | What only its owner and administrators can see. Everyone who may create something has one. |
+| **Owner** of a question or a dashboard | Who decides whether others see it. At first its author. |
 | **Tag** | A word on questions and dashboards, across folders. |
 | **Card** | A question or a text block placed on a dashboard. |
 | **Filter** | A dashboard-wide input, mapped to parameters of its cards. |
@@ -83,7 +85,7 @@ All tables live in the `plotgres` schema of the metadata database. Primary keys 
 | `connection_grants` | connection_id, user_id, access |
 | `folders` | parent_id (null only for the one at the top), name |
 | `question_tags`, `dashboard_tags` | question_id or dashboard_id, name |
-| `questions` | connection_id, folder_id, name, description, kind (`sql` or `builder`), sql, version, query_version, created_by |
+| `questions` | connection_id, folder_id (null in a personal folder), owner_id (null while it is the author), name, description, kind (`sql` or `builder`), sql, version, query_version, created_by |
 | `question_parameters` | question_id, position, name, label, type, default_value, required |
 | `builder_sources` | question_id, alias, schema_name, table_name, row_limit |
 | `builder_joins` | question_id, position, type, left_alias, alias, schema_name, table_name |
@@ -94,7 +96,7 @@ All tables live in the `plotgres` schema of the metadata database. Primary keys 
 | `builder_sorts` | question_id, position, column_position, descending |
 | `visualizations` | question_id, type, x_column, group_column, compare_column, combine, stacked, show_legend, show_labels, show_totals, x_title, y_title, y_min, y_max, number_style, decimals, number_prefix, number_suffix, date_style |
 | `visualization_series` | question_id, position, column_name, label, color |
-| `dashboards` | folder_id, name, description, refresh_seconds, version, created_by |
+| `dashboards` | folder_id, owner_id, name, description, refresh_seconds, version, created_by |
 | `cards` | dashboard_id, kind (`question` or `text`), question_id, title, body, x, y, width, height |
 | `dashboard_filters` | id, dashboard_id, name, position, label, type, default_value |
 | `filter_mappings` | card_id, parameter_name, dashboard_id, filter_id |
@@ -132,6 +134,7 @@ Rules that the schema alone does not express:
 - The results of questions with a schedule are stored, encrypted. No others are: every view of them runs the query. See [ADR 14](adr/0014-stored-results.md).
 - `query_version` increases when a question asks something else, and `source_version` when a connection can lead to other data. A stored result belongs to one of each. It is deleted with the change, and never shown with other ones.
 - A filter mapping names a parameter, which can disappear or change its type when the question is edited. The mapping stays, and the card fails instead of showing rows that are not filtered.
+- What has no folder is in the personal folder of its owner. A dashboard with a folder has no question without one.
 - Folders make a tree of at most 4 levels below the one at the top. Everyone who changes it waits for the others. See [ADR 17](adr/0017-library.md).
 - Questions and dashboards carry a `version`. Saving with an old version fails instead of overwriting someone else's edit.
 - Deleting a connection that still has questions is refused. Deleting a question that is on a dashboard leaves a card that says so, without its title.
@@ -150,7 +153,7 @@ The effective access level of a user on a connection is the grant if there is on
 |---|---|
 | Ask for a link for a forgotten password | nobody needs to be signed in |
 | Sign in, change own name and password, connect a provider, see and end own sessions, see own history, cancel own queries | any user |
-| List and open questions, run them, export their result | `view` on the connection |
+| List and open questions, run them, export their result | `view` on the connection. If the question is private, also its owner or an administrator, for this and everything below |
 | Browse the schema, preview rows, run and save builder questions, see the SQL generated from them | editor with `explore` |
 | Write, run, explain and save SQL; see the SQL of a SQL question; convert a builder question to SQL | editor with `sql` |
 | Delete a question | editor with the level needed to edit it |
@@ -161,11 +164,14 @@ The effective access level of a user on a connection is the grant if there is on
 | Create, rename and delete dashboards; arrange, retitle and remove cards; edit text cards | editor |
 | See the folders | any user |
 | Create, rename, move and delete folders | editor |
-| Move something to another folder, change its tags | whoever may edit it |
+| Move something to another folder, which can share it, and change its tags | whoever may edit it |
+| Move something to the own personal folder, give it to another owner | its owner or an administrator, who may also edit it |
+| Add a private question to a dashboard | only if the dashboard is private to the same person |
+| List what is private to others | administrator |
 | Rename and merge tags | administrator |
 | Add a question to a dashboard | editor with `view` on the question's connection |
 | Add, change, map or delete a filter | editor with `view` on the connection of every card the filter is or becomes mapped to |
-| Open a dashboard | any user |
+| Open a dashboard | any user. A private one its owner or an administrator, for this and everything else |
 | See a dashboard's cards | `view` on each card's connection; other cards show "no access" |
 | Create a share link | editor with `view` on every connection of the dashboard, when public links are enabled |
 | List and revoke a dashboard's share links | the link's creator, or an administrator |
