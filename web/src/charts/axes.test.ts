@@ -83,6 +83,20 @@ describe("two axes", () => {
     expect(areas.axes[0]?.max).toBeGreaterThanOrEqual(98_000);
   });
 
+  it("stack areas although values on the other axis are below zero", () => {
+    const rows = result({ month: "text", a: "integer", b: "integer", growth: "numeric" }, ["Jan", "1", "2", "-0.02"], ["Feb", "2", "3", "0.1"]);
+    const spec: ChartSpec = { type: "area", x: "month", stacked: true, series: [{ column: "a" }, { column: "b" }, { column: "growth", rightAxis: true }] };
+    expect(ready(rows, spec).chart.type).toBe("area");
+    expect(ready(rows, { ...spec, series: [{ column: "a" }, { column: "growth" }] }).chart.type).toBe("line");
+  });
+
+  it("stay as they were chosen if the only series on the left is one too many", () => {
+    const names = Array.from({ length: 9 }, (_, index) => `n${String(index)}`);
+    const rows = result({ month: "text", ...Object.fromEntries(names.map((name) => [name, "integer"])) }, ["Jan", ...names.map(() => "1")], ["Feb", ...names.map(() => "2")]);
+    const { axes } = drawn(rows, { type: "line", x: "month", series: names.map((column, index) => ({ column, ...(index < 8 ? { rightAxis: true } : {}) })) });
+    expect(axes.map(({ show }) => show)).toEqual([false, true]);
+  });
+
   it("need different units", () => {
     expect([haveSameUnits(), haveSameUnits({ prefix: "€" }, { prefix: "€" }), haveSameUnits({}, { suffix: " kg" }), haveSameUnits({ numbers: "percent" }, {})]).toEqual([true, true, false, false]);
   });
@@ -109,6 +123,11 @@ describe("a goal", () => {
     expect(steps.series.slice(1)).toMatchObject([{ type: "line", step: "middle", data: [[0, 45_000], [1, 45_000], [2, 50_000]] }, { type: "scatter", data: [[0, 45_000]] }]);
     const same = result({ month: "text", revenue: "integer", target: "integer" }, ["Jan", "1", "5"], ["Feb", "2", "5"]);
     expect(drawn(same, one([{ column: "target", label: "Plan" }])).series.at(-1)?.markLine?.label.formatter()).toBe("Plan: 5");
+  });
+
+  it("has a mark where it is for one place only", () => {
+    const rows = result({ month: "text", n: "integer", plan: "integer" }, ["Jan", "1", null], ["Feb", "2", "5"], ["Mar", "3", null]);
+    expect(drawn(rows, { type: "bar", x: "month", series: [{ column: "n" }], goals: [{ column: "plan" }] }).series.at(-1)).toMatchObject({ type: "scatter", symbol: "rect", data: [[1, 5]] });
   });
 
   it("is said to people who cannot see it", () => {

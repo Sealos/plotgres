@@ -325,7 +325,8 @@ export function prepareChart(result: ResultSet, spec: ChartSpec, known = new Map
   if (noGoal !== undefined) {
     return incompatible(`"${headingOf(noGoal)}" is ${noGoal.type}, and a goal needs numbers. Choose another column.`);
   }
-  const places = placeSeries(spec, series);
+  // Of all, also those that are too many to be drawn: that is what was chosen and saved.
+  const places = placeSeries(spec, spec.series);
   const [first, ...others] = series.map(({ column, name, label, color }, index): LocatedSeries => ({ column, label: label ?? name, color, asLine: false, right: false, ...places[index] }));
   if (first === undefined) {
     return incompatible("Choose at least one column with numbers to draw.");
@@ -734,7 +735,7 @@ function splitGroups(groups: readonly Heading[], sizes: ReadonlyMap<Heading, str
 const isStacked = ({ stacked }: ChartSpec, type: ChartType) => stacked === true && kindOf(type).stacks;
 
 /** Whether some values are above zero and some below. */
-function hasBothSigns(points: Points): boolean {
+function hasBothSigns(points: Pick<Points, "rows" | "series">): boolean {
   let [above, below] = [false, false];
   for (const { valueAt } of points.series) {
     for (const point of points.rows.keys()) {
@@ -877,7 +878,12 @@ function prepareSeries(result: ResultSet, located: Located, chosen: SeriesChart[
 
   const notes: string[] = [];
   // Where a series changes to the other side of zero, its area would cover all of the others.
-  const hasBoth = chosen === "area" && isStacked(spec, chosen) && hasBothSigns(points);
+  const hasBoth = chosen === "area" && isStacked(spec, chosen) &&
+    // Each axis has a stack of its own, and one series alone on the right covers no other.
+    [false, true].some((right) => {
+      const stack = points.series.filter((_, index) => (group === undefined && located.series[index]?.right === true) === right);
+      return (!right || stack.length > 1) && hasBothSigns({ rows: points.rows, series: stack });
+    });
   const type = hasBoth ? "line" : chosen;
   if (hasBoth) {
     notes.push("Areas above and below zero cannot be stacked, so they are drawn as lines.");

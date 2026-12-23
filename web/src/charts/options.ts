@@ -207,7 +207,7 @@ export function seriesOption(
     useUTC: true,
     grid: { top: chart.goals.length > 0 ? 18 : 12, right: 12, bottom: 4, left: 4, outerBoundsMode: "same", outerBoundsContain: "all" },
     xAxis: horizontalAxis(chart, colors, width),
-    yAxis: verticalAxes(chart, series, colors, splitNumber),
+    yAxis: verticalAxes(chart, series, colors, splitNumber, height),
     tooltip: {
       ...tooltipBox,
       trigger: type === "scatter" ? "item" : "axis",
@@ -256,7 +256,7 @@ export function seriesOption(
 }
 
 /** The axis on the left, and the one on the right if there is one. `series` are those that are visible. */
-function verticalAxes(chart: SeriesChart, series: readonly Series[], colors: ChartColors, splitNumber: number): NonNullable<ChartOption["yAxis"]> {
+function verticalAxes(chart: SeriesChart, series: readonly Series[], colors: ChartColors, splitNumber: number, height: number): NonNullable<ChartOption["yAxis"]> {
   // Lengths and areas must start at zero to be compared. Positions need not.
   const { fromZero } = kindOf(chart.type);
   const shownOn = (right: boolean) => [
@@ -267,6 +267,8 @@ function verticalAxes(chart: SeriesChart, series: readonly Series[], colors: Cha
     type: "value" as const,
     splitNumber,
     ...axisTitle(title, colors, 48),
+    // The names of several series can be longer than the axis.
+    nameTruncate: { maxWidth: Math.max(height - 40, 40) },
     axisLine: { show: false },
     axisTick: { show: false },
     splitLine: { lineStyle: { color: colors.line } },
@@ -331,6 +333,8 @@ function drawGoal(chart: SeriesChart, goal: Goal, index: number, colors: ChartCo
     ];
   }
   const first = numbers.findIndex((number) => number !== null);
+  // No line reaches a number without neighbours, so it gets a short one of its own.
+  const alone = numbers.flatMap((number, position) => (number !== null && (numbers[position - 1] ?? null) === null && (numbers[position + 1] ?? null) === null ? [[at(position), number]] : []));
   return [
     { ...base, id: key, type: "line", step: "middle", showSymbol: false, lineStyle, data: numbers.map((number, position) => [at(position), number]) },
     {
@@ -342,6 +346,7 @@ function drawGoal(chart: SeriesChart, goal: Goal, index: number, colors: ChartCo
       label: { ...label, position: place.endsWith("Top") ? [2, -16] : [2, 5], align: "left", formatter: () => goal.label },
       data: first < 0 ? [] : [[at(first), numbers[first] ?? null]],
     },
+    ...(alone.length === 0 ? [] : [{ ...base, id: `${key} alone`, type: "scatter" as const, symbol: "rect", symbolSize: [28, 2], itemStyle: { color: colors.text }, data: alone }]),
   ];
 }
 
