@@ -5,23 +5,26 @@
  * runs first, because even the script of the page can be missing.
  */
 const address = new URL(".", /** @type {HTMLScriptElement} */ (document.currentScript).src);
-/** This page is the new one already, and is not loaded a second time. */
-const isRenewed = new URLSearchParams(window.location.search).has("renewed");
+/* No filter of a dashboard can have a name with a hyphen, and they are in the address too. */
+const openName = "demo-open";
+const renewedName = "demo-renewed";
+/** This page is the new one already. Until the next update it is not loaded again, whatever is missing. */
+const isRenewed = new URLSearchParams(window.location.search).has(renewedName);
+/** How long that is, in milliseconds since the page was opened. */
+const settled = 600_000;
 
 /** @type {Promise<boolean> | undefined} */
 let renewing;
 
 /** Loads the page again if the website has a newer one, and says whether it does. */
-window.renewDemo = () => (renewing ??= renew().catch(() => false).then((renews) => {
-  if (!renews) {
-    renewing = undefined; // The website may have a newer one the next time.
-  }
-  return renews;
+window.renewDemo = () => (renewing ??= renew().catch(() => false).finally(() => {
+  // The website may have a newer one the next time, or somebody stayed because of unsaved work.
+  renewing = undefined;
 }));
 
 async function renew() {
   const script = document.querySelector("script[type=module]")?.getAttribute("src");
-  if (isRenewed || script == null) {
+  if ((isRenewed && performance.now() < settled) || script == null) {
     return false;
   }
   const answer = await fetch(address, { cache: "reload", signal: AbortSignal.timeout(10_000) });
@@ -31,8 +34,8 @@ async function renew() {
   const { pathname, search, hash } = window.location;
   const target = new URL(address);
   // As 404.html of the website does it. The time makes it an address that no cache knows.
-  target.searchParams.set("open", new URLSearchParams(search).get("open") ?? pathname.slice(address.pathname.length) + search);
-  target.searchParams.set("renewed", String(Date.now()));
+  target.searchParams.set(openName, new URLSearchParams(search).get(openName) ?? pathname.slice(address.pathname.length) + search);
+  target.searchParams.set(renewedName, String(Date.now()));
   target.hash = hash;
   window.location.replace(target);
   return true;

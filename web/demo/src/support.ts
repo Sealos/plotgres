@@ -6,6 +6,7 @@ import sql from "./support.sql?raw";
 export const support: SecondDatabase = {
   sql,
   combine,
+  analyze: "ANALYZE support.tickets",
   // Only while the support is made.
   filesThere: {
     "/shop/orders": `SELECT id, customer_id, status, ordered_at, country,

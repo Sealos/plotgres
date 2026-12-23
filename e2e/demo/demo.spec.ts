@@ -132,8 +132,10 @@ test("somebody tries it, comes back, and starts again", async ({ page }) => {
   }
 
   await test.step("filter the dashboard", async () => {
-    await page.getByRole("textbox", { name: "Country" }).fill("Italy");
-    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "Country: No value" }).click();
+    const list = page.getByRole("dialog", { name: "Country" });
+    await expect(list.getByRole("option")).toHaveText(["Austria", "France", "Germany", "Italy", "Netherlands", "Spain"]);
+    await list.getByRole("option", { name: "Italy" }).click();
     await expect(page).toHaveURL(/\?country=Italy$/);
     const toSend = page.getByRole("region", { name: "Orders to send" });
     await expect(toSend.getByRole("gridcell", { name: "Italy" }).first()).toBeVisible();
@@ -484,8 +486,8 @@ test("a second dashboard joins two databases, and says which table is from where
   for (const card of cards) {
     await expect(chart(page, card)).toBeVisible();
   }
-  await page.getByRole("textbox", { name: "Country" }).fill("Spain");
-  await page.getByRole("button", { name: "Apply" }).click();
+  await page.getByRole("button", { name: "Country: No value" }).click();
+  await page.getByRole("dialog", { name: "Country" }).getByRole("option", { name: "Spain" }).click();
   await expect(page).toHaveURL(/\?country=Spain$/);
   await expect(page.getByRole("region", { name: cards[0] ?? "" }).getByRole("img", { name: /by Country, with 1 point/ })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
@@ -629,6 +631,33 @@ test("the two databases neither wait for each other nor hide what goes wrong", a
   expect((await query(support, "select count(order_id) from tickets")).rows).toEqual(answers[0]?.rows);
 });
 
+test("without memory for the support, the shop works, and only its questions fail", async ({ page, baseURL }) => {
+  await page.context().addCookies([{ name: "memory", value: "little", url: baseURL ?? "" }]);
+  let made = 0;
+  page.on("worker", (worker) => { made += worker.url().includes("database.worker") ? 1 : 0; });
+  await page.goto(demo);
+  await expect(chart(page, "Revenue by country")).toBeVisible();
+  const before = made;
+  const { Shop: shop = "", Support: support = "" } = await idsOf(page, "connections");
+  const query = (connection: string, sql: string) => run(page, `/api/connections/${connection}/run`, { sql, parameters: [], values: {} });
+  expect((await query(support, "select count(*) from tickets")).error?.code).toBe("data_server_no_database");
+  expect((await query(shop, "select count(*) from products")).rows).toEqual([["12"]]);
+  await goTo(page, "Dashboards");
+  await page.getByRole("main").getByRole("table").getByRole("link", { name: inBoth }).click();
+  await expect(page.getByRole("region", { name: "Orders again after a rating" }).getByText("The database server cannot reach the other database.")).toBeVisible();
+  expect(made).toBe(before);
+});
+
+test("somebody who comes back learns that the databases cannot be made", async ({ page }) => {
+  await page.goto(demo);
+  await expect(title(page, "Coffee and tea")).toBeVisible();
+  await page.route(/\/file_fdw[^/]*\.gz$/, (route) => route.fulfill({ status: 404 }));
+  await page.goto(demo);
+  await expect(page.getByText("The demo does not work here")).toBeVisible();
+  await expect(page.getByText(/file_fdw/)).toBeVisible();
+  problems = problems.filter((problem) => !problem.includes("file_fdw"));
+});
+
 test.describe("after an update of the website", () => {
   // The files that are missing, which this is about.
   const isExpected = (problem: string) => /could not be loaded|Failed to (?:fetch|load)|error loading|Importing a module script failed|MIME type|Loading module|Unable to preload|Load failed|^Error$|React error #520/i.test(problem);
@@ -656,7 +685,7 @@ test.describe("after an update of the website", () => {
       await page.goto(demo);
       await expect(title(page, "Coffee and tea")).toBeVisible();
       expect(await isOld(page)).toBe(false);
-      expect(pages.filter((url) => url.includes("renewed="))).toHaveLength(1);
+      expect(pages.filter((url) => url.includes("demo-renewed="))).toHaveLength(1);
       await expect(page).toHaveURL(/\/demo\/dashboards\/[\da-f-]{36}$/);
       await expect(note(page)).toContainText("Your changes stay here.");
       await goTo(page, "Questions");
@@ -671,6 +700,64 @@ test.describe("after an update of the website", () => {
     await expect.poll(() => isOld(page).catch(() => true)).toBe(false);
     await expect(title(page, "Library")).toBeVisible();
     await expect(page).toHaveURL(/\/demo\/library$/);
+  });
+
+  test("it does so again after the next update, but not at once", async ({ page }) => {
+    await page.addInitScript(() => {
+      const now = performance.now.bind(performance);
+      const passed = window as unknown as { passed?: number };
+      performance.now = () => now() + (passed.passed ?? 0);
+    });
+    const update = await openOldPage(page, "old");
+    await update();
+    await goTo(page, "Library");
+    await expect.poll(() => isOld(page).catch(() => true)).toBe(false);
+    await expect(title(page, "Library")).toBeVisible();
+    // The other build is the newer one now.
+    await page.context().addCookies([{ name: "build", value: "old", url: new URL(page.url()).origin }]);
+    const renews = () => page.evaluate(async () => (window as unknown as { renewDemo: () => Promise<boolean> }).renewDemo());
+    expect(await renews()).toBe(false);
+    await page.evaluate(() => { (window as unknown as { passed: number }).passed = 600_000; });
+    await goTo(page, "Alerts");
+    await expect.poll(() => isOld(page).catch(() => false)).toBe(true);
+    await expect(title(page, "Alerts")).toBeVisible();
+  });
+
+  test("somebody who stays because of unsaved work is asked again at the next failure", async ({ page }) => {
+    const update = await openOldPage(page, "old-scripts");
+    await page.getByRole("link", { name: "Edit" }).click();
+    await page.getByRole("button", { name: "Add text" }).click();
+    const text = page.getByRole("dialog", { name: "Add text" });
+    await text.getByRole("textbox").last().fill("Not saved");
+    await text.getByRole("button", { name: "Add text" }).click();
+    await update();
+    let asked = 0;
+    page.on("dialog", (dialog) => { asked++; void (asked === 1 ? dialog.dismiss() : dialog.accept()); });
+    const miss = () => page.evaluate(() => { window.dispatchEvent(new Event("vite:preloadError")); });
+    await miss();
+    await expect.poll(() => asked).toBe(1);
+    await expect(page.getByText("Not saved")).toBeVisible();
+    await miss();
+    await expect.poll(() => isOld(page).catch(() => true)).toBe(false);
+    expect(asked).toBe(2);
+  });
+
+  test("a filter that is called open stays in the address", async ({ page }) => {
+    const update = await openOldPage(page, "old");
+    const address = await page.evaluate(() => {
+      history.replaceState(null, "", "?open=Italy&renewed=yes");
+      return window.location.pathname + window.location.search;
+    });
+    await update();
+    await page.reload(); // By 404.html, as the address of a page in the demo.
+    await expect(title(page, "Coffee and tea")).toBeVisible();
+    await page.context().addCookies([{ name: "build", value: "old", url: new URL(page.url()).origin }]);
+    const isRenewing = page.waitForURL(/demo-renewed=/, { waitUntil: "commit" });
+    const seen = page.waitForRequest((request) => request.url().includes("demo-renewed="));
+    await page.evaluate(() => { void (window as unknown as { renewDemo: () => Promise<boolean> }).renewDemo(); });
+    await isRenewing.catch(() => undefined);
+    expect(new URL((await seen).url()).searchParams.get("demo-open")).toBe(address.slice(demo.length));
+    await expect(title(page, "Coffee and tea")).toBeVisible();
   });
 
   test("it loads the new page when the shop cannot start again", async ({ page }) => {

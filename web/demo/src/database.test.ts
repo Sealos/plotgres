@@ -1,6 +1,6 @@
 import { beforeEach, expect, test, vi } from "vitest";
 
-import { Database, isStopped } from "./database";
+import { Database, isMissing, isStopped } from "./database";
 import type { FromDatabase, PostgresFiles, ToDatabase } from "./messages";
 
 /** A worker that answers when the test says so. */
@@ -34,9 +34,9 @@ const worker = (index: number) => {
   return found;
 };
 /** The database can be used. */
-const open = (index: number) => {
+const open = (index: number, isAlone = false) => {
   worker(index).answer({ type: "open", version: "19.0" });
-  return settle().then(() => { worker(index).answer({ type: "complete" }); });
+  return settle().then(() => { worker(index).answer({ type: "complete", isAlone }); });
 };
 const start = () => new Database({} as PostgresFiles, {});
 const outcomeOf = (work: Promise<void>) => work.then(() => "done", (error: unknown) => (isStopped(error) ? "stopped" : error));
@@ -103,4 +103,16 @@ test("it tells when it cannot start again", async () => {
   worker(1).answer({ type: "failed", reason: "the second database is missing" });
   await expect(database.ready).rejects.toThrow("missing");
   expect(database.onNotRestarted).toHaveBeenCalledOnce();
+});
+
+test("without the second database, the first one goes on and is not made again", async () => {
+  const database = start();
+  await open(0, true);
+  const error: unknown = await database.execute(new Uint8Array(1), vi.fn(), true).catch((reason: unknown) => reason);
+  expect(isMissing(error)).toBe(true);
+  const shop = outcomeOf(database.execute(new Uint8Array(1), vi.fn()));
+  await settle();
+  worker(0).answer({ type: "done" });
+  expect(await shop).toBe("done");
+  expect(workers).toHaveLength(1);
 });

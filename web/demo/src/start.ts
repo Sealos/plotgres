@@ -50,7 +50,7 @@ async function doesNotWork(reason: string) {
   leaves = true;
   if (await window.renewDemo?.() !== true) {
     leaves = false;
-    giveUpWith("The demo does not work here", `It needs a current Chrome, Firefox or Safari, and about 1 GB of free memory. (${reason})`,
+    giveUpWith("The demo does not work here", `It needs a current Chrome, Firefox or Safari, and about 1.1 GB of free memory. (${reason})`,
       { label: "Try again", run: reload }, true);
   }
 }
@@ -81,7 +81,7 @@ async function forget() {
 
 /** The address of a page inside the demo. GitHub Pages has only this one, see 404.astro of the website. */
 function restoreAddress() {
-  const wanted = new URLSearchParams(window.location.search).get("open");
+  const wanted = new URLSearchParams(window.location.search).get("demo-open");
   if (wanted !== null) {
     history.replaceState(null, "", base + wanted + window.location.hash);
   }

@@ -17,6 +17,7 @@ import (
 // object plotgresDemo, and adds the function request to it:
 //
 //	databases: { address, exclusive, version, login, turn }[]
+//	connect(index): Promise<void>
 //	execute(index, message, onData): Promise<void>
 //	restart(index): void
 func Connect() {

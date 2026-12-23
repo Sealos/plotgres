@@ -21,6 +21,5 @@ COMMENT ON COLUMN support.tickets.order_id IS 'The order in the database Shop, i
 COMMENT ON COLUMN support.tickets.topic IS 'Late delivery, Damaged, Return or Question';
 COMMENT ON COLUMN support.tickets.status IS 'open or closed';
 COMMENT ON COLUMN support.tickets.rating IS 'From 1 to 5, by the customer, if they gave one';
-ANALYZE support.tickets;
 GRANT USAGE ON SCHEMA support TO plotgres_reader;
 GRANT SELECT ON support.tickets TO plotgres_reader;

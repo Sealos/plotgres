@@ -44,6 +44,9 @@ class RefusedError extends Error {
   }
 }
 
+/** The code for a server that cannot be reached. */
+const unreachable = "08001";
+
 /** The end of each part of a message, and of the last one. */
 const end = "\0";
 
@@ -76,7 +79,10 @@ export function join(parts: readonly Uint8Array[]): Uint8Array<ArrayBuffer> {
 }
 
 /** What the query answers, as the text format of COPY. */
-function copy(source: PGlite, query: string): Uint8Array {
+function copy(source: PGlite | undefined, query: string): Uint8Array {
+  if (source === undefined) {
+    throw new RefusedError({ C: unreachable, M: "could not connect to the other database" });
+  }
   const rows: Uint8Array[] = [];
   for (const { kind, body } of readMessages(source.execProtocolRawSync(writeMessage("Q", `${settings}COPY (${query}) TO STDOUT`)))) {
     if (kind === "E") {
@@ -92,9 +98,10 @@ function copy(source: PGlite, query: string): Uint8Array {
 
 /**
  * Makes a file in `reader`. Each time that it is opened and read, `source` is asked again.
+ * Without a source, every attempt to read it fails.
  * If that fails, `onError` learns why, because for PostgreSQL it is only a file that cannot be read.
  */
-export function mount(reader: PGlite, path: string, source: PGlite, query: string, onError?: (fields: ErrorFields) => void) {
+export function mount(reader: PGlite, path: string, source: PGlite | undefined, query: string, onError?: (fields: ErrorFields) => void) {
   const files = reader.Module.FS as unknown as Files;
   const device = files.makedev(major, minor++);
   files.registerDevice(device, {
@@ -128,6 +135,6 @@ export function explain(answer: Uint8Array<ArrayBuffer>, { C = "XX000", M = "", 
   }
   const size = 1 + new DataView(answer.buffer, answer.byteOffset).getUint32(start + 1);
   const fields = ["SERROR", "VERROR", `C${C}`, `M${M}`, ...(D === undefined ? [] : [`D${D}`]), ...(H === undefined ? [] : [`H${H}`]),
-    "Fconnection.c", "Rpgfdw_report_error"];
+    "Fconnection.c", C === unreachable ? "Rconnect_pg_server" : "Rpgfdw_report_error"];
   return join([answer.subarray(0, start), writeMessage("E", fields.join(end) + end), answer.subarray(start + size)]);
 }

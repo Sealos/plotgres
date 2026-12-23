@@ -329,7 +329,10 @@ async function fill(call: Call, timeZone: string) {
     }
     await request("POST", "/api/dashboards", {
       name, description, refresh_seconds: null, cards,
-      filters: [{ name: country.name, label: country.label, type: country.type, default_value: null }],
+      filters: [{
+        name: country.name, label: country.label, type: country.type, default_value: null,
+        choices: { from: "column", connection_id: connectionId, schema: "public", table: "customers", value_column: "country", only: true },
+      }],
     });
   }
 }

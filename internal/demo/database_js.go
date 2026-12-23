@@ -135,18 +135,24 @@ func (d *database) isFree() bool {
 	}
 }
 
-// greet accepts whoever connects, unless others keep the server busy: nobody else can
-// reach this address.
+// refuse answers somebody who connects with an error of PostgreSQL.
+func (s *session) refuse(code, message string) error {
+	refusal := &pgproto3.ErrorResponse{Severity: "FATAL", SeverityUnlocalized: "FATAL", Code: code, Message: message}
+	answer, err := refusal.Encode(nil)
+	if err == nil {
+		_, err = s.conn.Write(answer)
+	}
+	return errors.Join(errors.New(message), err)
+}
+
+// greet accepts whoever connects, unless the database is missing or others keep the server
+// busy: nobody else can reach this address.
 func (s *session) greet() error {
+	if err := await(s.host.Call("connect", s.index)); err != nil {
+		return s.refuse("3D000", "database does not exist")
+	}
 	if !s.isFree() {
-		full := &pgproto3.ErrorResponse{
-			Severity: "FATAL", SeverityUnlocalized: "FATAL", Code: "53300", Message: "sorry, too many clients already",
-		}
-		answer, err := full.Encode(nil)
-		if err == nil {
-			_, err = s.conn.Write(answer)
-		}
-		return errors.Join(errors.New("another connection has its turn for too long"), err)
+		return s.refuse("53300", "sorry, too many clients already")
 	}
 	id := binary.BigEndian.AppendUint32(nil, s.id)
 	var answer []byte

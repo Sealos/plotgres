@@ -109,6 +109,16 @@ test("an error of the other database takes the place of the one about the file",
   expect(explain(before, { M: "" })).toBe(before);
 });
 
+test("without the other database, reading says that it cannot be reached", async () => {
+  mount(reader, "/other/none", undefined, "SELECT 1", (fields) => { errors.push(fields); });
+  await reader.exec("CREATE FOREIGN TABLE nobody (id int) SERVER other OPTIONS (filename '/other/none')");
+  errors.length = 0;
+  await expect(rowsOf(reader, "SELECT * FROM nobody")).rejects.toMatchObject({ code: "58030" });
+  expect(errors).toMatchObject([{ C: "08001" }]);
+  const answer = new TextEncoder().encode("E\0\0\0\u0020SERROR\0VERROR\0C58030\0Mfile\0\0Z");
+  expect(new TextDecoder().decode(explain(answer, errors[0] ?? {}))).toContain("\0Rconnect_pg_server\0");
+});
+
 test("the tables of the demo fit together", async () => {
   const [shop, tickets] = await Promise.all([PGlite.create({ extensions: { file_fdw } }), PGlite.create()]);
   await shop.exec(shopSql);
@@ -119,7 +129,7 @@ test("the tables of the demo fit together", async () => {
   for (const [path, query] of Object.entries(support.filesHere)) {
     mount(shop, path, tickets, query);
   }
-  await shop.exec(support.combine);
+  await shop.exec(`${support.combine}; ${support.analyze}`);
 
   const columns = (table: string) => `SELECT attname, atttypid::regtype::text AS type, col_description(attrelid, attnum) AS comment
     FROM pg_attribute WHERE attrelid = '${table}'::regclass AND attnum > 0 ORDER BY attnum`;

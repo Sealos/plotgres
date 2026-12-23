@@ -1,5 +1,5 @@
 /* One PostgreSQL server: PGlite in a thread of its own, which it blocks while it works. */
-import { IdbFs, PGlite } from "@electric-sql/pglite";
+import { IdbFs, PGlite, type PGliteOptions } from "@electric-sql/pglite";
 import { file_fdw } from "@electric-sql/pglite/contrib/file_fdw";
 
 import { type ErrorFields, explain, join, mount } from "./bridge";
@@ -64,9 +64,29 @@ function noticeCrashes({ Module: engine }: PGlite) {
   };
 }
 
+/** PGlite waits forever if its program does not start, for example without memory. Only the browser says so. */
+async function create(options: PGliteOptions): Promise<PGlite> {
+  let giveUp: ((event: PromiseRejectionEvent) => void) | undefined;
+  const refused = new Promise<never>((_, reject) => {
+    giveUp = (event) => {
+      event.preventDefault(); // It is handled here.
+      // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+      reject(event.reason);
+    };
+    self.addEventListener("unhandledrejection", giveUp);
+  });
+  try {
+    return await Promise.race([PGlite.create(options), refused]);
+  } finally {
+    if (giveUp !== undefined) {
+      self.removeEventListener("unhandledrejection", giveUp);
+    }
+  }
+}
+
 async function open(files: PostgresFiles, { empty, store: name, sql, second }: DatabaseSetup) {
   kept = name === undefined ? undefined : new PatientFiles(name);
-  database = await PGlite.create({
+  database = await create({
     ...engine(files),
     ...(kept === undefined ? {} : { fs: kept }),
     ...(empty === undefined ? {} : { loadDataDir: empty }),
@@ -82,21 +102,33 @@ async function open(files: PostgresFiles, { empty, store: name, sql, second }: D
   if (second !== undefined) {
     await addSecond(files, empty, second);
   }
-  scope.postMessage({ type: "complete" });
+  scope.postMessage({ type: "complete", isAlone: second !== undefined && secondDatabase === undefined });
 }
 
-async function addSecond(files: PostgresFiles, empty: Blob | undefined, { sql, combine, filesHere, filesThere }: SecondDatabase) {
-  const other = await PGlite.create({ ...engine(files), ...(empty === undefined ? {} : { loadDataDir: empty }) });
-  noticeCrashes(other);
-  for (const [path, query] of Object.entries(filesThere)) {
-    mount(other, path, database, query);
+/** If a phone has no memory for the second database, only the questions about it fail. */
+async function addSecond(files: PostgresFiles, empty: Blob | undefined, { sql, combine, filesHere, filesThere, analyze }: SecondDatabase) {
+  try {
+    const other = await create({ ...engine(files), ...(empty === undefined ? {} : { loadDataDir: empty }) });
+    noticeCrashes(other);
+    for (const [path, query] of Object.entries(filesThere)) {
+      mount(other, path, database, query);
+    }
+    await other.exec(sql);
+    if (crash !== undefined) {
+      throw new Error(`PGlite crashed: ${reasonOf(crash)}`);
+    }
+    secondDatabase = other;
+  } catch (error) {
+    console.warn("The second database could not be made.", error);
+    crash = undefined; // If the first one broke too, what follows notices it.
   }
-  await other.exec(sql);
   for (const [path, query] of Object.entries(filesHere)) {
-    mount(database, path, other, query, (fields) => { refusals.push(fields); });
+    mount(database, path, secondDatabase, query, (fields) => { refusals.push(fields); });
   }
   await database.exec(combine);
-  secondDatabase = other;
+  if (secondDatabase !== undefined) {
+    await database.exec(analyze);
+  }
 }
 
 /** The position in the log of changes. It moves only if something was written. */
@@ -140,7 +172,7 @@ scope.onmessage = ({ data }) => {
       return;
     }
     if (data.type === "create") {
-      const created = await PGlite.create(engine(data.files));
+      const created = await create(engine(data.files));
       scope.postMessage({ type: "created", empty: await created.dumpDataDir("none") });
       return;
     }

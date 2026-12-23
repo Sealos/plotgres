@@ -5,6 +5,11 @@ const stopped = "the query was stopped";
 /** An error without a message means that the script of the worker is missing. */
 const notLoaded = "the database could not be loaded";
 
+const missing = "the second database could not be made";
+
+/** Whether only the second database is missing, so that starting again would not help. */
+export const isMissing = (error: unknown) => error instanceof Error && error.message === missing;
+
 /** Whether `restart` ended what ran. */
 export const isStopped = (error: unknown) => error instanceof Error && error.message === stopped;
 
@@ -33,6 +38,8 @@ export class Database {
   version: Promise<string>;
   /** When it can be used. */
   ready: Promise<void>;
+  /** Whether the second database could not be made. Known when it is ready. */
+  isAlone = false;
   /** Called if the browser refuses to keep changes. */
   onNotStored: (() => void) | undefined;
   /** Called if it does not open again after `restart`. */
@@ -59,6 +66,9 @@ export class Database {
       this.#stopWaiting = () => { reject(new Error(stopped)); };
       this.ready.then(() => { resolve(); }, reject);
     });
+    if (second && this.isAlone) {
+      throw new Error(missing);
+    }
     this.#onData = onData;
     await this.#send({ type: "execute", message, second }, [message.buffer]);
   }
@@ -101,7 +111,9 @@ export class Database {
     this.#opening = true;
     const version = this.#send({ type: "open", files: this.#files, ...this.#setup })
       .then((answer) => (answer.type === "open" ? answer.version : ""));
-    const ready = version.then(() => this.#next()).then(() => undefined).finally(() => { this.#opening = false; });
+    const ready = version.then(() => this.#next()).then((answer) => {
+      this.isAlone = answer.type === "complete" && answer.isAlone;
+    }).finally(() => { this.#opening = false; });
     // Whoever needs one of them learns about it.
     version.catch(() => undefined);
     ready.catch(() => undefined);

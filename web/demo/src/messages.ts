@@ -49,8 +49,10 @@ export interface DatabaseSetup {
 
 export interface SecondDatabase {
   sql: string;
-  /** Runs in the first one, when both are there. */
+  /** Runs in the first one, also if the second could not be made. */
   combine: string;
+  /** Runs there afterwards, and reads the second. */
+  analyze: string;
   /** Files whose content is the answer of the other database to a query. */
   filesHere: Record<string, string>;
   filesThere: Record<string, string>;
@@ -69,8 +71,8 @@ export type ToDatabase =
 /** `done` and `failed` are about the message before, because only one is executed at a time. */
 export type FromDatabase =
   | { type: "open"; version: string }
-  /** Comes after `open`, once the second database is there too. */
-  | { type: "complete" }
+  /** Comes after `open`, once it can be used: with the second database, unless that could not be made. */
+  | { type: "complete"; isAlone: boolean }
   | { type: "created"; empty: Blob }
   | { type: "data"; bytes: Uint8Array<ArrayBuffer> }
   | { type: "done" }
