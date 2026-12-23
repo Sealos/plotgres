@@ -63,10 +63,10 @@ func buildingTools() []tool {
 			"Everybody who uses the question sees the change. " + goesOut + asData,
 			scopes: writing, does: changes, editor: true, input: publicapi.InputSchema(questionEdit{}), run: (*Service).changeQuestion},
 		{name: "create_dashboard", title: "Save a dashboard", description: "Saves a new dashboard with questions that are saved already, texts and filters. Cards flow from the left to the right, so you need no places: only say how wide a card is. " + asData,
-			scopes: writing, does: adds, editor: true, parts: []string{"cards", "filters"}, input: placed(publicapi.InputSchema(publicapi.NewDashboard{})), run: (*Service).createDashboard},
+			scopes: writing, does: adds, editor: true, input: placed(publicapi.InputSchema(publicapi.NewDashboard{})), run: (*Service).createDashboard},
 		{name: "change_dashboard", title: "Change a dashboard", description: "Changes a dashboard: its name, cards and filters. What you leave out stays. Read it with get_dashboard first, and send its version. " +
 			"Everybody who uses the dashboard sees the change. " + goesOut + asData,
-			scopes: writing, does: changes, editor: true, parts: []string{"cards", "filters"}, input: publicapi.InputSchema(dashboardEdit{}), run: (*Service).changeDashboard},
+			scopes: writing, does: changes, editor: true, input: publicapi.InputSchema(dashboardEdit{}), run: (*Service).changeDashboard},
 		{name: "list_folders", title: "List the folders", description: "Lists the folders of the team, in which questions and dashboards are. Everybody sees what is in them, as far as they may use the connections. " + asData,
 			scopes: []server.Scope{server.ScopeReadLibrary}, parts: []string{"folders"}, input: input([]string{}, object{}), run: (*Service).listFolders},
 		{name: "create_folder", title: "Make a folder", description: "Makes a folder of the team. " + asData,
@@ -148,7 +148,7 @@ func (s *Service) createDashboard(r *http.Request, arguments json.RawMessage) (a
 	if err != nil {
 		return a, err
 	}
-	return describeDashboard(d), nil
+	return writtenDashboard(d), nil
 }
 
 func (s *Service) changeDashboard(r *http.Request, arguments json.RawMessage) (a answer, err error) {
@@ -164,7 +164,7 @@ func (s *Service) changeDashboard(r *http.Request, arguments json.RawMessage) (a
 	if err != nil {
 		return a, err
 	}
-	return describeDashboard(d), nil
+	return writtenDashboard(d), nil
 }
 
 // describeDashboard is the answer about a dashboard, whether it was read or changed.
@@ -208,6 +208,15 @@ func describeDashboard(d publicapi.Dashboard) (a answer) {
 	}
 	a.parts = []part{short("id", d.ID), short("name", d.Name), short("url", d.URL), short("version", d.Version), short("folder_id", d.FolderID), short("tags", d.Tags),
 		short("refresh_seconds", d.RefreshSeconds), long("description", d.Description), list("cards", cards), list("filters", d.Filters)}
+	return a
+}
+
+// writtenDashboard is the answer after a dashboard was written. To get the rest of it, the tool must not run again.
+func writtenDashboard(d publicapi.Dashboard) answer {
+	a := describeDashboard(d)
+	for i := range a.parts {
+		a.parts[i].rest = "It is saved. For the rest, call get_dashboard with its id, and do not repeat this call."
+	}
 	return a
 }
 

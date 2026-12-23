@@ -261,6 +261,10 @@ func (s *Service) save(r *http.Request, id string, schedule jobs.Schedule) (b *b
 		if refused != nil {
 			return refused
 		}
+		// Others would see results as old as the schedule makes them.
+		if err := library.KeepInside(ctx, tx, library.Question, id); err != nil {
+			return err
+		}
 		scheduleID, err := scheduleOf(ctx, tx, id)
 		if err != nil {
 			return err

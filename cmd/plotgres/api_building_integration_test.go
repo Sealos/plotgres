@@ -225,6 +225,28 @@ func TestToolsExplainWhatIsWrong(t *testing.T) {
 	}
 }
 
+// A long answer must not make a model write twice: it says how to read the rest.
+func TestALongAnswerDoesNotRepeatAChange(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t, tokensOn)
+	token := a.person("Owner", server.RoleEditor).issue("Assistant", allScopes...)
+	cards := []object{}
+	for range 10 {
+		cards = append(cards, object{"text": strings.Repeat("x", 10_000)})
+	}
+	made := token.does("create_dashboard", object{"name": "Long", "folder_id": library.Personal, "cards": cards})
+	if note := fmt.Sprint(made["cut"]); !strings.Contains(note, "call get_dashboard with its id") || strings.Contains(note, "skip") {
+		t.Errorf("note = %s", note)
+	}
+	token.refused("create_dashboard", object{"name": "Long", "folder_id": library.Personal, "cards": cards, "part": "cards", "skip": 5}, `no field "part"`)
+	if n := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.dashboards"); n != 1 {
+		t.Errorf("%d dashboards", n)
+	}
+	if got := token.whole("get_dashboard", object{"id": made["id"]}, "cards"); len(got) != 10 {
+		t.Errorf("%d cards", len(got))
+	}
+}
+
 // The annotations are how an application knows when to ask its person.
 func TestToolsSayWhatTheyDo(t *testing.T) {
 	t.Parallel()
@@ -360,6 +382,8 @@ func TestAChangeKeepsWhatIsHidden(t *testing.T) {
 	ids := cardIDs(token.a.parsed("get_dashboard", seen))
 	token.refused("change_dashboard", object{"id": id, "version": 1, "set_filters": []object{{"name": "both", "type": "integer", "default_value": "5"}}}, "cards that you cannot see")
 	token.refused("change_dashboard", object{"id": id, "version": 1, "remove_filters": []string{"both"}}, "cards that you cannot see")
+	token.refused("change_dashboard", object{"id": id, "version": 1, "change_cards": []object{{"id": ids[1], "title": "Mine"}}}, "only move it")
+	token.refused("change_dashboard", object{"id": id, "version": 1, "change_cards": []object{{"id": ids[1], "parameters": object{}}}}, "only move it")
 	changed := token.tool("change_dashboard", object{"id": id, "version": 1, "order_cards": []string{ids[1], ids[0]}, "set_filters": []object{{"name": "free", "type": "integer", "default_value": "5"}},
 		"change_cards": []object{{"id": ids[0], "parameters": object{"n": "free"}}}})
 	if changed.failed {
@@ -404,7 +428,7 @@ func TestATokenPublishesNothing(t *testing.T) {
 		question := owner.questionIn(folder, connection)
 		return item{question, owner.dashboardIn(folder, cardFor(question))}
 	}
-	goesOut := func(what string, i item, questionToo bool) {
+	goesOut := func(what string, i item) {
 		t.Helper()
 		for _, who := range []*person{token, service} {
 			path := "/api/v1/dashboards/" + i.board
@@ -415,9 +439,6 @@ func TestATokenPublishesNothing(t *testing.T) {
 				if got := who.send("PATCH", path, with(change, "version", 1)); got.status != http.StatusConflict || !strings.Contains(got.body, "goes_out") {
 					t.Errorf("%s: %s of the dashboard: %d %s", what, name, got.status, got.body)
 				}
-			}
-			if !questionToo {
-				continue
 			}
 			for name, change := range map[string]object{"sql": {"sql": "SELECT 2 AS n"}, "name": {"name": "All customers"}, "chart": {"visualization": object{"type": "kpi", "series": []object{{"column": "n"}}}}} {
 				if got := who.send("PATCH", "/api/v1/questions/"+i.question, with(change, "version", 1)); got.status != http.StatusConflict || !strings.Contains(got.body, "goes_out") {
@@ -432,7 +453,7 @@ func TestATokenPublishesNothing(t *testing.T) {
 
 	linked := scene(library.Top)
 	_, link := owner.share(linked.board, object{})
-	goesOut("a public link", linked, true)
+	goesOut("a public link", linked)
 	// Tags are only for people inside.
 	token.send("PATCH", "/api/v1/dashboards/"+linked.board, object{"version": 1, "tags": []string{"a"}}).want(200)
 	token.send("PATCH", "/api/v1/questions/"+linked.question, object{"version": 1, "tags": []string{"a"}}).want(200)
@@ -441,7 +462,7 @@ func TestATokenPublishesNothing(t *testing.T) {
 
 	reported := scene(library.Top)
 	owner.report(reported.board, weekly())
-	goesOut("a report", reported, true)
+	goesOut("a report", reported)
 	watched := scene(library.Top)
 	owner.alert(watched.question, with(returnsRows, "destinations", to("bo@example.com")))
 	if got := token.send("PATCH", "/api/v1/questions/"+watched.question, object{"version": 1, "sql": "SELECT 5"}); !strings.Contains(got.body, "goes_out") {
@@ -462,6 +483,19 @@ func TestATokenPublishesNothing(t *testing.T) {
 	private := scene(library.Top)
 	owner.share(private.board, object{})
 	owner.send("POST", "/api/library/move", moveTo(library.Personal, ref("dashboard", private.board))).want(204)
+	// Also while the link stands still, because nobody would look again before it goes on.
+	if got := token.send("PATCH", "/api/v1/dashboards/"+private.board, object{"version": 1, "name": "All customers"}); !strings.Contains(got.body, "goes_out") {
+		t.Errorf("a link of a private dashboard: %s", got.body)
+	}
+	archived := scene(library.Top)
+	owner.share(archived.board, object{})
+	owner.send("DELETE", "/api/dashboards/"+archived.board, nil).want(204)
+	if got := token.send("PATCH", "/api/v1/questions/"+archived.question, object{"version": 1, "sql": "SELECT 5"}); !strings.Contains(got.body, "goes_out") {
+		t.Errorf("a question on an archived dashboard with a link: %s", got.body)
+	}
+	if got := token.send("PUT", "/api/v1/questions/"+reported.question+"/schedule", daily); !strings.Contains(got.body, "goes_out") {
+		t.Errorf("a schedule for what goes out: %s", got.body)
+	}
 	move := moveTo(library.Top, ref("dashboard", private.board))
 	if got := token.send("POST", "/api/v1/library/move", move); !strings.Contains(got.body, "goes_out") {
 		t.Errorf("sharing a dashboard with a link: %d %s", got.status, got.body)

@@ -254,7 +254,7 @@ func (e Edit) apply(ctx context.Context, tx pgx.Tx, in *input, before body) erro
 	if err := e.applyFilters(in, before); err != nil {
 		return err
 	}
-	if err := e.applyCards(in); err != nil {
+	if err := e.applyCards(in, before); err != nil {
 		return err
 	}
 	return in.add(ctx, tx, e.AddCards)
@@ -294,7 +294,7 @@ func (e Edit) applyFilters(in *input, before body) error {
 	return nil
 }
 
-func (e Edit) applyCards(in *input) error {
+func (e Edit) applyCards(in *input, before body) error {
 	find := func(given string) (int, error) {
 		id, err := access.ParseID(given)
 		i := slices.IndexFunc(in.Cards, func(c cardInput) bool { return *c.ID == id })
@@ -313,6 +313,9 @@ func (e Edit) applyCards(in *input) error {
 			return err
 		}
 		c := &in.Cards[i]
+		if (change.Title != nil || change.Parameters != nil) && slices.ContainsFunc(before.Cards, func(b cardBody) bool { return b.ID == *c.ID && b.Status != statusReady }) {
+			return invalidCard("You cannot see what this card has, so you can only move it, change its size or remove it.")
+		}
 		if change.Size.isSet() {
 			resized[*c.ID] = true
 			change.Size.apply(&c.place)

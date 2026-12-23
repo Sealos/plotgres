@@ -7,7 +7,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/server"
 )
 
@@ -38,7 +37,9 @@ var ErrGoesOut = &server.APIError{Status: http.StatusConflict, Code: "goes_out",
 
 // KeepInside returns ErrGoesOut if a token changes something that others get without opening Plotgres. A model can be
 // led by what it reads, and must not be able to publish data in that way. People can: they see that something is
-// public. The item is locked, or was written by the transaction. What goes only to its own person does not count.
+// public. A link or a report that stands still counts too, because it goes on when the dashboard is shared or restored,
+// and nobody would know what changed meanwhile. What goes only to its own person does not count. The item is locked, or
+// was written by the transaction.
 func KeepInside(ctx context.Context, tx pgx.Tx, kind Kind, ids ...string) error {
 	if server.CurrentToken(ctx) == nil {
 		return nil
@@ -56,8 +57,8 @@ func KeepInside(ctx context.Context, tx pgx.Tx, kind Kind, ids ...string) error 
 	}
 	var goesOut bool
 	err := tx.QueryRow(ctx, `
-		SELECT `+alerts+` OR EXISTS (SELECT FROM plotgres.dashboards d WHERE d.archived_at IS NULL AND `+boards+` AND (
-			EXISTS (SELECT FROM plotgres.share_links l JOIN plotgres.users u ON u.id = l.created_by WHERE l.dashboard_id = d.id AND `+access.ValidLink("true")+`)
+		SELECT `+alerts+` OR EXISTS (SELECT FROM plotgres.dashboards d WHERE `+boards+` AND (
+			EXISTS (SELECT FROM plotgres.share_links l WHERE l.dashboard_id = d.id AND (l.expires_at IS NULL OR l.expires_at > now()))
 			OR EXISTS (SELECT FROM plotgres.reports r JOIN plotgres.report_destinations t ON t.report_id = r.schedule_id
 				JOIN plotgres.schedules s ON s.id = r.schedule_id JOIN plotgres.users u ON u.id = s.owner_id
 				WHERE r.dashboard_id = d.id AND `+toOthers+`)))`, ids).Scan(&goesOut)

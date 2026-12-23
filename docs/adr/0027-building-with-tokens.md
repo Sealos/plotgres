@@ -32,7 +32,7 @@ People want to say "make a dashboard of our sales" to an AI application, and get
 
 **What a token cannot do**
 
-- **It changes nothing that leaves Plotgres by itself**: a dashboard with a public link or a report to others, a question on such a dashboard or in a list there, or a question with an alert to others. A person who edits a public dashboard sees that it is public, and decides. A model that was led by a row in the database would publish the data of the company with one call, and nobody would look at it before. `library.KeepInside` decides it, in the transaction of the change. Also names and texts count, because data can be in them. Sharing a private dashboard whose link would work again counts too. Tags do not. The API has the same rule as the MCP server: a script and a model use the same tokens, and with two rules the model would take the weaker way.
+- **It changes nothing that leaves Plotgres by itself**: a dashboard with a public link or a report to others, a question on such a dashboard or in a list there, or a question with an alert to others. A person who edits a public dashboard sees that it is public, and decides. A model that was led by a row in the database would publish the data of the company with one call, and nobody would look at it before. `library.KeepInside` decides it, in the transaction of the change. Also names and texts count, because data can be in them. A link or a report that stands still, because the dashboard is private or in the archive, counts too: it goes on later, and nobody would know what changed meanwhile. So does a schedule, because others would then see results as old as it makes them. Tags do not. The API has the same rule as the MCP server: a script and a model use the same tokens, and with two rules the model would take the weaker way.
 - **Alerts tell only their person**, in the app or with an email to the address of the account. In the app a person can choose other addresses and channels. With a token, that would be a way to send data out again and again, also after the token was revoked.
 - It takes over no schedule. In the app, whoever changes the schedule of a colleague becomes its owner, and it then runs with other access.
 - It neither archives nor deletes. A card can be removed, and its question stays.
@@ -51,5 +51,6 @@ People want to say "make a dashboard of our sales" to an AI application, and get
 
 - Who wants to change a dashboard with a weekly report from an AI application has to do it in the app, or let it make a new one.
 - With `library:write`, a model can change every question and dashboard that its person can, if it does not leave Plotgres. The version before is not kept. So it is a scope to give with care, and the guide says so.
+- A person who makes a public link in the same moment in which a token changes a question can publish the change. The change of a question does not lock dashboards, because that would be the wrong order.
 - A new way in which something leaves Plotgres has to be added to `library.KeepInside`.
 - The definition of a built question is a promise now. New parts can be added to it.
