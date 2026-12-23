@@ -246,6 +246,7 @@
               "third",
               "half",
               "two_thirds",
+              "three_quarters",
               "full"
             ],
             "type": "string"
@@ -1189,6 +1190,7 @@
               "third",
               "half",
               "two_thirds",
+              "three_quarters",
               "full"
             ],
             "type": "string"

@@ -21,10 +21,10 @@ type (
 
 // Widths and Heights are the words, the smallest first.
 var (
-	Widths  = []Width{"quarter", "third", "half", "two_thirds", "full"}
+	Widths  = []Width{"quarter", "third", "half", "two_thirds", "three_quarters", "full"}
 	Heights = []Height{"small", "medium", "large"}
 
-	columnsOf = map[Width]int{"quarter": gridColumns / 4, "third": gridColumns / 3, "half": gridColumns / 2, "two_thirds": gridColumns * 2 / 3, "full": gridColumns}
+	columnsOf = map[Width]int{"quarter": gridColumns / 4, "third": gridColumns / 3, "half": gridColumns / 2, "two_thirds": gridColumns * 2 / 3, "three_quarters": gridColumns * 3 / 4, "full": gridColumns}
 	rowsOf    = map[Height]int{"small": 3, "medium": 6, "large": 9}
 )
 

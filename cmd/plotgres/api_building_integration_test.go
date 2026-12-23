@@ -198,7 +198,7 @@ func TestToolsExplainWhatIsWrong(t *testing.T) {
 		{"create_question", with(draft, "definition", object{"source": object{"schema": "public", "table": "itmes"}, "columns": []object{{"aggregate": "count"}}}), "itmes"},
 		{"create_question", with(draft, "sql", "SELECT 1", "folder_id", missingID), "folder does not exist"},
 		{"try_question", object{"connection_id": connection, "sql": "SELECT nothing FROM items"}, "42703"},
-		{"create_dashboard", card("width", "wide"), "quarter, third, half, two_thirds, full"},
+		{"create_dashboard", card("width", "wide"), "quarter, third, half, two_thirds, three_quarters, full"},
 		{"create_dashboard", card("width", "half", "place", object{"x": 0, "y": 0, "width": 3, "height": 3}), "either a place"},
 		{"create_dashboard", card("place", object{"x": 10, "y": 0, "width": 3, "height": 3}), "goes beyond the 12 columns"},
 		{"create_dashboard", card("parameters", object{"n": "size"}), "which this dashboard does not have"},
