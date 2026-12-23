@@ -32,6 +32,9 @@ export class Database {
   #worker: Worker | undefined;
   #onData: ((bytes: Uint8Array<ArrayBuffer>) => void) | undefined;
   #settle: ((outcome: FromDatabase) => void) | undefined;
+  #opening = false;
+  /** Gives up what waits until the database is open. */
+  #stopWaiting: (() => void) | undefined;
   readonly #onStored: (() => void)[] = [];
   readonly #files: PostgresFiles;
   readonly #setup: DatabaseSetup;
@@ -44,7 +47,10 @@ export class Database {
 
   /** Sends messages of the PostgreSQL protocol, and gives the answer to onData while it arrives. */
   async execute(message: Uint8Array<ArrayBuffer>, onData: (bytes: Uint8Array<ArrayBuffer>) => void): Promise<void> {
-    await this.ready;
+    await new Promise<void>((resolve, reject) => {
+      this.#stopWaiting = () => { reject(new Error(stopped)); };
+      this.ready.then(() => { resolve(); }, reject);
+    });
     this.#onData = onData;
     await this.#send({ type: "execute", message }, [message.buffer]);
   }
@@ -59,6 +65,10 @@ export class Database {
 
   /** Gives up what runs, the only way to stop it, and starts again. What was only in memory is made again. */
   restart() {
+    if (this.#opening) {
+      this.#stopWaiting?.(); // It is new already, and making it again would only take longer.
+      return;
+    }
     this.#worker?.terminate();
     this.#settle?.({ type: "failed", reason: stopped });
     this.ready = this.#open();
@@ -77,8 +87,13 @@ export class Database {
       }
     };
     worker.onerror = (event) => { this.#settle?.({ type: "failed", reason: event.message }); };
-    const answer = await this.#send({ type: "open", files: this.#files, ...this.#setup });
-    return answer.type === "open" ? answer.version : "";
+    this.#opening = true;
+    try {
+      const answer = await this.#send({ type: "open", files: this.#files, ...this.#setup });
+      return answer.type === "open" ? answer.version : "";
+    } finally {
+      this.#opening = false;
+    }
   }
 
   #send(message: ToDatabase, transfer: Transferable[] = []): Promise<FromDatabase> {

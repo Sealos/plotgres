@@ -5,6 +5,9 @@ import { type DatabaseSetup, type FromDatabase, type PostgresFiles, reasonOf, ty
 
 const scope = self as unknown as WorkerScope<ToDatabase, FromDatabase>;
 
+/** The status that PGlite gives to the end of a statement with an error, POSTGRES_MAIN_LONGJMP. */
+const leavesStatement = 100;
+
 /** Changes are stored once nothing has happened for this long. */
 const storeAfter = 300;
 
@@ -16,6 +19,8 @@ let database: PGlite;
 let complete = false;
 /** Undefined if they are only in memory. */
 let kept: PatientFiles | undefined;
+/** What broke PGlite, for example because the stack was full. */
+let crash: unknown;
 let timer: ReturnType<typeof setTimeout>;
 /** The position that was stored last. */
 let stored = "";
@@ -32,9 +37,27 @@ const engine = (files: PostgresFiles) => ({
   pgliteWasmModule: files.postgres,
   initdbWasmModule: files.initdb,
   fsBundle: files.postgresFiles,
-  // Less than usual, because everything is in memory anyway.
-  startParams: [...PGlite.defaultStartParams, "-c", "shared_buffers=16MB"],
+  // Less than usual, because everything is in memory anyway: the buffers, and the log of
+  // changes, whose files are 16 MB each otherwise.
+  startParams: [...PGlite.defaultStartParams, "-c", "shared_buffers=16MB", "-c", "min_wal_size=2MB", "-c", "max_wal_size=8MB"],
+  initDbStartParams: ["--wal-segsize=1"],
 });
+
+/** PGlite hides what breaks it, answers as if there were no rows, and may be damaged from then on. */
+function noticeCrashes({ Module: engine }: PGlite) {
+  const work = engine._PostgresMainLoopOnce.bind(engine);
+  engine._PostgresMainLoopOnce = () => {
+    try {
+      work();
+    } catch (error) {
+      // This is how it leaves a statement with an ordinary error.
+      if ((error as { status?: unknown }).status !== leavesStatement) {
+        crash = error;
+      }
+      throw error;
+    }
+  };
+}
 
 async function open(files: PostgresFiles, { empty, store: name, sql }: DatabaseSetup): Promise<string> {
   kept = name === undefined ? undefined : new PatientFiles(name);
@@ -43,6 +66,7 @@ async function open(files: PostgresFiles, { empty, store: name, sql }: DatabaseS
     ...(kept === undefined ? {} : { fs: kept }),
     ...(empty === undefined ? {} : { loadDataDir: empty }),
   });
+  noticeCrashes(database);
   if (sql !== undefined) {
     await database.exec(sql);
   }
@@ -104,11 +128,17 @@ scope.onmessage = ({ data }) => {
     await database.execProtocolRawStream(data.message, {
       syncToFs: false,
       onRawData: (view) => {
+        if (crash !== undefined) {
+          return; // The end of the answer would say that all is well.
+        }
         // It is part of the memory of PGlite.
         const bytes = new Uint8Array(view);
         scope.postMessage({ type: "data", bytes }, [bytes.buffer]);
       },
     });
+    if (crash !== undefined) {
+      throw new Error(`PGlite crashed: ${reasonOf(crash)}`);
+    }
     scope.postMessage({ type: "done" });
     if (kept !== undefined && complete) {
       storeLater(kept);

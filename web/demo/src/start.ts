@@ -43,12 +43,24 @@ function giveUpWith(message: string, why: string, action: { label: string; run: 
 
 const reload = () => { window.location.reload(); };
 
+/** Undefined if the browser blocks it, because then even asking for it is an error. */
+function storageOf(kind: "localStorage" | "sessionStorage"): Storage | undefined {
+  try {
+    return window[kind];
+  } catch {
+    return undefined;
+  }
+}
+
 /** Forgets everything of the demo in this browser. */
 async function forget() {
-  for (const storage of [localStorage, sessionStorage]) {
-    for (const key of Object.keys(storage).filter((name) => name.startsWith("plotgres."))) {
-      storage.removeItem(key);
+  for (const storage of [storageOf("localStorage"), storageOf("sessionStorage")]) {
+    for (const key of Object.keys(storage ?? {}).filter((name) => name.startsWith("plotgres."))) {
+      storage?.removeItem(key);
     }
+  }
+  if (!(await canStore())) {
+    return;
   }
   const databases = await indexedDB.databases();
   await Promise.all(
@@ -71,7 +83,7 @@ function restoreAddress() {
 }
 
 const isSupported = () =>
-  "WebAssembly" in window && "DecompressionStream" in window && "locks" in navigator && "databases" in indexedDB;
+  "WebAssembly" in window && "DecompressionStream" in window && "locks" in navigator;
 
 /** Whether the browser lets this page keep something. Some do not in private windows. */
 const canStore = () =>
@@ -84,7 +96,15 @@ const canStore = () =>
       indexedDB.deleteDatabase(name);
       resolve(true);
     };
-  });
+  }).catch(() => false); // Some do not even let it ask.
+
+/** Stops what runs in this tab. */
+let stop: (() => void) | undefined;
+
+function startAgain() {
+  stop?.();
+  forget().then(() => { window.location.replace(base); }, (error: unknown) => { window.alert(reasonOf(error)); });
+}
 
 function showLoading({ loaded, total }: { loaded: number; total: number }) {
   const megabytes = (bytes: number) => (bytes / 1e6).toFixed(1);
@@ -98,10 +118,13 @@ async function run() {
   const persistent = await canStore();
   const server = new ServerWorker();
   let givenUp = false;
+  stop = () => {
+    givenUp = true;
+    server.terminate();
+  };
   const fail = (reason: string) => {
     if (!givenUp) {
-      givenUp = true;
-      server.terminate();
+      stop?.();
       console.error(reason);
       giveUpWith("The demo does not work here", `It needs a current Chrome, Firefox or Safari, and about 1 GB of free memory. (${reason})`,
         { label: "Try again", run: reload }, true);
@@ -139,40 +162,28 @@ async function run() {
   import("../../src/routes").catch(() => undefined);
   const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
   server.postMessage({ type: "start", persistent, timeZone } satisfies ToServer);
-
-  const startAgain = () => {
-    givenUp = true;
-    server.terminate();
-    forget().then(() => { window.location.replace(base); }, (error: unknown) => { window.alert(reasonOf(error)); });
-  };
-  reset.onclick = startAgain;
-  element("demo-again", HTMLButtonElement).onclick = () => { dialog.showModal(); };
-  dialog.onclose = () => {
-    if (dialog.returnValue === "yes") {
-      startAgain();
-    }
-  };
-
-  return () => {
-    givenUp = true;
-    server.terminate();
-  };
 }
 
 /** Two tabs cannot use the same files. The one that asks last gets them. */
 function takeLock(options: LockOptions) {
-  let giveUp: (() => void) | undefined;
   navigator.locks
     .request(lockName, options, async (lock) => {
       if (lock === null) {
         inOtherTab("The demo is open in another tab");
         return;
       }
-      giveUp = await run();
+      await run();
       await new Promise(() => undefined); // Until the tab closes.
     })
+    .catch(async (error: unknown) => {
+      if (error instanceof DOMException && error.name === "SecurityError") {
+        await run(); // The browser blocks locks together with storage, so no other tab has the same files.
+      } else {
+        throw error;
+      }
+    })
     .catch((error: unknown) => {
-      giveUp?.();
+      stop?.();
       if (error instanceof DOMException && error.name === "AbortError") {
         inOtherTab("The demo went on in another tab");
       } else {
@@ -185,16 +196,23 @@ function inOtherTab(message: string) {
   giveUpWith(message, "It can be open in one tab at a time.", {
     label: "Use it here",
     run: () => {
-      sessionStorage.setItem("plotgres.demo.take", "");
+      storageOf("sessionStorage")?.setItem("plotgres.demo.take", "");
       reload();
     },
   }, false);
 }
 
 restoreAddress();
+reset.onclick = startAgain;
+element("demo-again", HTMLButtonElement).onclick = () => { dialog.showModal(); };
+dialog.onclose = () => {
+  if (dialog.returnValue === "yes") {
+    startAgain();
+  }
+};
 if (isSupported()) {
-  const steal = sessionStorage.getItem("plotgres.demo.take") !== null;
-  sessionStorage.removeItem("plotgres.demo.take");
+  const steal = typeof storageOf("sessionStorage")?.getItem("plotgres.demo.take") === "string";
+  storageOf("sessionStorage")?.removeItem("plotgres.demo.take");
   takeLock(steal ? { steal } : { ifAvailable: true });
 } else {
   giveUpWith("This browser cannot run the demo", "It needs a current Chrome, Firefox or Safari.", { label: "Try again", run: reload }, false);

@@ -43,6 +43,11 @@ let problems: string[];
 test.beforeEach(async ({ context, baseURL }) => { problems = await watch(context, baseURL); });
 test.afterEach(() => { expect(problems).toEqual([]); });
 
+async function openEditor(page: Page) {
+  await page.getByRole("link", { name: "Connections" }).click();
+  await page.getByRole("link", { name: "Write SQL on Shop" }).click();
+}
+
 async function writeAndRun(page: Page, sql: string) {
   await editor(page).click();
   await page.keyboard.press("ControlOrMeta+a");
@@ -67,8 +72,18 @@ test("somebody tries it, comes back, and starts again", async ({ page }) => {
     await expect(chart(page, card)).toBeVisible();
   }
 
+  await test.step("filter the dashboard", async () => {
+    await page.getByRole("textbox", { name: "Country" }).fill("Italy");
+    await page.getByRole("button", { name: "Apply" }).click();
+    await expect(page).toHaveURL(/\?country=Italy$/);
+    const toSend = page.getByRole("region", { name: "Orders to send" });
+    await expect(toSend.getByRole("gridcell", { name: "Italy" }).first()).toBeVisible();
+    await expect(toSend.getByRole("gridcell", { name: "Germany" })).toHaveCount(0);
+  });
+
   await test.step("write SQL", async () => {
     await page.getByRole("link", { name: "Connections" }).click();
+    await expect(page.getByText("it cannot connect to other databases")).toBeVisible();
     await page.getByRole("link", { name: "Write SQL on Shop" }).click();
     // The data ends today.
     await writeAndRun(page, "select current_user as who, max(ordered_at) > now() - interval '1 day' as fresh from orders");
@@ -112,8 +127,7 @@ test("somebody tries it, comes back, and starts again", async ({ page }) => {
 
 test("the database is protected, shows its plans, and survives a query that is stopped", async ({ page }) => {
   await page.goto(demo);
-  await page.getByRole("link", { name: "Connections" }).click();
-  await page.getByRole("link", { name: "Write SQL on Shop" }).click();
+  await openEditor(page);
   await writeAndRun(page, "delete from orders");
   await expect(page.getByText("cannot execute DELETE in a read-only transaction")).toBeVisible();
 
@@ -138,4 +152,51 @@ test("only one tab has the demo at a time", async ({ page, context }) => {
   await other.getByRole("button", { name: "Use it here" }).click();
   await expect(other.getByRole("heading", { name: "Coffee and tea" })).toBeVisible();
   await expect(page.getByText("The demo went on in another tab")).toBeVisible();
+});
+
+test("the shop comes back after a query that crashes PGlite", async ({ page }) => {
+  await page.goto(demo);
+  await openEditor(page);
+  // It fills the stack. PGlite hides that, and answers as if there were no rows.
+  await writeAndRun(page, "select repeat('[', 2000000)::json");
+  await expect(page.getByText("The connection to the server was lost.").first()).toBeVisible();
+  await writeAndRun(page, "select count(*) as products from products");
+  await expect(page.getByRole("gridcell", { name: "12" })).toBeVisible();
+});
+
+test("leaving during the first start does not leave half an example", async ({ page }) => {
+  // The log of the server says how far it is.
+  for (const route of ["/api/setup", "/api/questions", "/api/dashboards"]) {
+    const reached = page.waitForEvent("console", (message) => message.text().includes(route));
+    await page.goto(demo);
+    await reached;
+    // A slow computer: the database has time to store what is there, while the server is busy.
+    await page.workers().find((worker) => worker.url().includes("server.worker"))?.evaluate(() => {
+      const end = Date.now() + 1000;
+      while (Date.now() < end);
+    });
+  }
+  await page.goto(demo);
+  await expect(page.getByRole("heading", { name: "Coffee and tea" })).toBeVisible();
+  await expect(chart(page, "Revenue by country")).toBeVisible();
+  await page.getByRole("link", { name: "Questions" }).click();
+  await expect(page.getByRole("link", { name: "Orders of a customer" })).toBeVisible();
+});
+
+test("it works in a browser that blocks storage", async ({ page }) => {
+  // As Chrome does it if somebody blocks all cookies.
+  await page.addInitScript(() => {
+    const blocked = () => { throw new DOMException("Access is denied for this document.", "SecurityError"); };
+    for (const name of ["localStorage", "sessionStorage", "indexedDB"]) {
+      Object.defineProperty(window, name, { get: blocked });
+    }
+    navigator.locks.request = () => Promise.reject(new DOMException("Access is denied.", "SecurityError"));
+  });
+  await page.goto(demo);
+  await expect(page.getByRole("heading", { name: "Coffee and tea" })).toBeVisible();
+  await expect(note(page)).toContainText("Your changes are gone when you close it.");
+  await note(page).getByRole("button", { name: "Start again" }).click();
+  await page.getByRole("dialog", { name: "Start again?" }).getByRole("button", { name: "Start again" }).click();
+  await expect(page.getByText(/^(?:Loading|Starting)/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Coffee and tea" })).toBeVisible();
 });

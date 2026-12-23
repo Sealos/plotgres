@@ -6,6 +6,7 @@ import { useConnections } from "../app/connections";
 import { DeleteDialog } from "../app/DeleteDialog";
 import { LinkButton } from "../app/LinkButton";
 import { ResourceView } from "../app/ResourceView";
+import { inDemo } from "../demo";
 import { useSession } from "../session/session";
 import { PageHeader } from "../shell/AppShell";
 import { Badge, EmptyState, IconButton, type ListColumn, ListTable, Menu, MenuItem } from "../ui";
@@ -75,6 +76,7 @@ export function ConnectionsPage() {
     <>
       <PageHeader
         title="Connections"
+        {...(inDemo && { description: "The demo runs in your browser, so it cannot connect to other databases than its shop." })}
         actions={administrator && <LinkButton to="/connections/new" icon="plus">New connection</LinkButton>}
       />
       <ResourceView resource={connections} loading="Loading the connections" failed="The connections could not be loaded">
