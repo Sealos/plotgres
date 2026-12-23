@@ -30,7 +30,7 @@ type Relation struct {
 
 	// oid names it also after somebody renamed it.
 	oid uint32
-	// isDirect is whether the query reads it. The others are above or below such a table.
+	// isDirect is whether the query reads it. The others are above or below such a table, or only above with Query.Every.
 	isDirect bool
 }
 
@@ -39,6 +39,9 @@ type Query struct {
 	Ways parameters.Ways
 	// Kept are the relations of a stored result. People see its rows, although the query may read others now.
 	Kept []KeptRelation
+	// Every looks for each partition too, to keep them all with a result: later one can be a table of its own. Then
+	// Direct returns them.
+	Every bool
 }
 
 // KeptRelation is a relation as it was once.
@@ -181,6 +184,8 @@ func findUnwritten(ctx context.Context, conn *pgconn.PgConn) (functions []string
 type look struct {
 	conn *pgconn.PgConn
 	path []string
+	// every is Query.Every.
+	every bool
 	// until ends a query with very many ways.
 	until time.Time
 
@@ -195,6 +200,7 @@ type look struct {
 
 // query returns an error only if nothing more can be asked.
 func (l *look) query(ctx context.Context, q Query) error {
+	l.every = q.Every
 	if l.found.Relations == nil {
 		l.found.Relations = []Relation{}
 	}
@@ -260,7 +266,7 @@ func (l *look) try(ctx context.Context, sql string, kept []KeptRelation) (isAcce
 		l.stop()
 		return false, nil
 	}
-	reads, err := loadReads(ctx, l.conn, sql, l.path, kept)
+	reads, err := loadReads(ctx, l.conn, sql, l.path, kept, l.every)
 	if err == nil {
 		l.add(reads)
 		return true, nil
@@ -322,7 +328,7 @@ func (r Reads) Direct() (direct []KeptRelation) {
 }
 
 // loadReads takes one round trip. After an error, the caller goes back to the savepoint.
-func loadReads(ctx context.Context, conn *pgconn.PgConn, sql string, path []string, kept []KeptRelation) (Reads, error) {
+func loadReads(ctx context.Context, conn *pgconn.PgConn, sql string, path []string, kept []KeptRelation, every bool) (Reads, error) {
 	oids, schemas, names := make([]uint32, len(kept)), make([]string, len(kept)), make([]string, len(kept))
 	for i, k := range kept {
 		oids[i], schemas[i], names[i] = k.OID, k.Schema, k.Name
@@ -331,6 +337,7 @@ func loadReads(ctx context.Context, conn *pgconn.PgConn, sql string, path []stri
 	if err != nil {
 		return Reads{Doubt: DoubtFailed}, err
 	}
+	arguments = append(arguments, strconv.AppendBool(nil, every))
 	pipeline := conn.StartPipeline(ctx)
 	pipeline.SendQueryParams("SAVEPOINT plotgres_reads", nil, nil, nil, nil)
 	pipeline.SendPrepare("", sql, nil)
@@ -458,24 +465,26 @@ const longName = 60
 // before and after are what can stand beside a name.
 const before, after = `(?is)(?:^|[^\w$])`, `(?:[^\w$]|$)`
 
-// ofValue matches what can be the start of a function that is written like a field of a value: ('a'::text).peek,
-// tags[1].peek or $1.peek. There can be comments and other fields in between, so it looks only for the start.
-var ofValue = regexp.MustCompile(`(?:[)\]]|\$[0-9]+)[\s\v]*(?:\.|/\*|--)`)
-
 // mayCall reports whether a query can call a function with this name. It looks at all of the text, also at strings and
 // comments, because to be wrong about where one ends would hide a call.
 //
 // PostgreSQL also takes a function with one argument that is written like a column. kind says of what: "row" is a table,
-// as in orders.total, and "value" anything in parentheses.
+// as in orders.total, and "value" is anything else, as in ('a'::text).peek, tags[1].peek, $1.peek, or t.peek where t is
+// a function in FROM. So a column with that name behind a point counts too.
 func mayCall(sql, name, kind string) bool {
 	if len(name) >= longName {
 		return true // PostgreSQL cuts longer names to this one, so the query can go on after it.
 	}
 	pattern := before + regexp.QuoteMeta(strings.ReplaceAll(name, `"`, `""`))
-	if kind == "row" || kind == "value" && ofValue.MatchString(sql) {
+	if kind == "row" {
 		pattern += after
 	} else {
+		name := pattern[len(before):]
 		pattern += `"?[\s\v]*(?:\(|/\*|--)` // Between the name and the parenthesis there can be a comment.
+		if kind == "value" {
+			// So can there be between the point and the name.
+			pattern += `|(?:\.|\*/|--[^\r\n]*[\r\n])[\s\v]*"?` + name + after
+		}
 	}
 	expression, err := regexp.Compile(pattern)
 	return err != nil || expression.MatchString(sql)

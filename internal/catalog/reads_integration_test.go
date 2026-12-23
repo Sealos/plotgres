@@ -172,6 +172,7 @@ func TestReads(t *testing.T) {
 		{"function with escapes", `SELECT U&"p\0065ek"()`, "", DoubtFunction},
 		{"operator", "SELECT o <~> 1 FROM orders o", "orders", DoubtFunction},
 		{"SQL in a text", "SELECT query_to_xml('SELECT * FROM secret', true, false, '')", "", DoubtFunction},
+		{"SQL in a text, like a column", "SELECT s.ts_stat FROM lower('select to_tsvector(word) from secret') s", "", DoubtFunction},
 		{"SQL in a text for an extension", "SELECT * FROM crosstab('SELECT 1, 2, 3') AS t (a int, b int)", "", DoubtFunction},
 		{"function in a view", "SELECT id FROM peeking", "peeking", DoubtFunction},
 		{"operator in a view", "SELECT word FROM near_orders", "near_orders orders", DoubtFunction},
@@ -312,8 +313,9 @@ var callsShop = map[string]struct {
 	},
 	"column of a value": {
 		`CREATE FUNCTION peek(text) RETURNS text LANGUAGE plpgsql AS 'BEGIN RETURN (SELECT word FROM secret); END'`,
-		[]string{"SELECT ('a'::text).peek", "SELECT ('a'::text) /* x */ . -- y\n peek", "SELECT tags[1].peek FROM orders", "SELECT $1.peek", "SELECT (o).note.peek FROM orders o"},
-		[]string{"SELECT id AS peek FROM orders", "SELECT p.peek FROM (SELECT 1 AS peek) p"},
+		[]string{"SELECT ('a'::text).peek", "SELECT ('a'::text) /* x */ . -- y\n peek", "SELECT tags[1].peek FROM orders", "SELECT $1.peek", "SELECT (o).note.peek FROM orders o",
+			"SELECT t.peek FROM lower('a') t", "SELECT t.\n\"peek\" FROM ROWS FROM (lower('a')) t", "SELECT t./* x */peek FROM lower('a') t", "SELECT t. -- x\n peek FROM lower('a') t"},
+		[]string{"SELECT id AS peek FROM orders"},
 	},
 	"column of a row that becomes a text by itself": {
 		`CREATE CAST (orders AS text) WITH INOUT AS IMPLICIT; CREATE FUNCTION peek(text) RETURNS text LANGUAGE plpgsql AS 'BEGIN RETURN (SELECT word FROM secret); END'`,
@@ -457,6 +459,24 @@ func TestReadsOfStoredResults(t *testing.T) {
 	q.Ways = parameters.Plain("TABLE gone")
 	if got := readsOf(t, conn, q); !strings.Contains(relationNames(got), "hidden") || got.Doubt != DoubtFailed {
 		t.Errorf("a query that does not work any more reads %q with doubt %q", relationNames(got), got.Doubt)
+	}
+}
+
+// A partition that was read is a table of its own once somebody detached it.
+func TestReadsOfStoredPartitions(t *testing.T) {
+	t.Parallel()
+	conn, _ := database(t, `CREATE TABLE visits (day int) PARTITION BY LIST (day); CREATE TABLE visits_1 PARTITION OF visits FOR VALUES IN (1); CREATE TABLE visits_2 PARTITION OF visits FOR VALUES IN (2);
+		CREATE TABLE people (id int); CREATE TABLE staff () INHERITS (people)`)
+	q := forms([]string{"SELECT 1 FROM visits, people"})[0]
+	q.Every = true
+	kept := readsOf(t, conn, q).Direct()
+	q.Every, q.Kept = false, kept
+	if got := relationNames(readsOf(t, conn, q)); len(kept) != 5 || got != "people staff visits" {
+		t.Errorf("%d are kept, and it reads %q", len(kept), got)
+	}
+	exec(t, conn, "ALTER TABLE visits DETACH PARTITION visits_1; ALTER TABLE staff NO INHERIT people")
+	if got := relationNames(readsOf(t, conn, q)); got != "people staff visits visits_1" {
+		t.Errorf("after they were detached, it reads %q", got)
 	}
 }
 

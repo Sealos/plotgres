@@ -77,7 +77,7 @@ const outdatedAfter = 10_000;
 const repeatedAfter = 300;
 
 /** What can make a table public, or end that. */
-const changing = /^\/api\/(?:questions|dashboards|library|share-links|sharing|connections|schedules|users)(?:\/|$)/;
+const changing = /^\/api\/(?:questions|dashboards|library|share-links|sharing|connections|schedules|users|groups|group-settings)(?:\/|$)/;
 /** What only reads, although it is no GET. */
 const reading = /\/(?:run|export|choices|preview|json-keys|refresh|test|check|sql|cancel)$/;
 
@@ -91,6 +91,9 @@ export function usePublicTables(connectionId: string | undefined, loadedAt: stri
     setOutdated(data);
     reload();
   }, [data, reload]);
+  if (error !== undefined && outdated !== data) {
+    setOutdated(data); // Until another attempt succeeds, also while that runs.
+  }
   const latest = useRef(askAnew);
   useEffect(() => { latest.current = askAnew; }, [askAnew]);
   useEffect(() => (isReady ? onChange((path) => {

@@ -62,7 +62,7 @@ function toPart({ connection, tables, cards, lists = [] }: ShownConnection, { ca
     connection,
     names,
     hidden: used.length - names.length,
-    doubts: reading.filter(({ doubt }) => doubt !== "").map(({ title, doubt, functions }) => `There can be more: ${title} ${explainDoubt(doubt, functions)}.`),
+    doubts: [...new Set(reading.filter(({ doubt }) => doubt !== "").map(({ title, doubt, functions }) => `There can be more: ${title} ${explainDoubt(doubt, functions)}.`))],
   };
 }
 

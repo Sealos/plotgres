@@ -94,9 +94,10 @@ func (c *readsCache) store(k *knownReads, hashes [][sha256.Size]byte, missing []
 			continue
 		}
 		kept := readsKept
-		if reads.Doubt == DoubtUnavailable {
+		switch reads.Doubt { //nolint:exhaustive // The others are answers.
+		case DoubtUnavailable:
 			kept = readsRetried
-		} else if reads.Doubt == DoubtFailed {
+		case DoubtFailed:
 			kept = readsFailed
 		}
 		k.answers[hashes[missing[i]]] = readsAnswer{reads, now, now.Add(kept)}
@@ -126,7 +127,7 @@ func (s *Service) ReadsNow(ctx context.Context, principal string, connection eng
 		found, err = LoadReads(ctx, pg, []Query{q}, time.Now().Add(readsAtOnce))
 		return err
 	})
-	if err != nil && ctx.Err() == nil {
+	if err != nil {
 		s.logger.LogAttrs(ctx, slog.LevelWarn, "tables of a query not found", slog.String("connection_id", connection.ID), slog.Any("error", err))
 	}
 	return found[0]

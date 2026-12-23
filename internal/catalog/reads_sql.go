@@ -27,7 +27,7 @@ ORDER BY 1`
 
 // readsSQL describes the query $1 that was parsed right before in this transaction. $2 are the schemas in which its
 // names were looked for. $3 and $4 are trustedExtensions and readingFunctions. $5, $6 and $7 are the relations of a
-// stored result, see KeptRelation.
+// stored result, see KeptRelation. $8 is Query.Every.
 //
 // PostgreSQL locks each relation that a query names, until the end of the transaction, and also those behind its views.
 // So the locks are the answer of its own parser: joins that the planner would remove are there, and no privilege is
@@ -43,7 +43,9 @@ ORDER BY 1`
 // The kind of a function that is named says how it can be called without parentheses, see mayCall.
 const readsSQL = `
 WITH RECURSIVE stored AS (
+	-- A part of another one is found from there, as long as it is one.
 	SELECT * FROM unnest($5::oid[], $6::text[], $7::text[]) s(oid, schema, name)
+	WHERE NOT EXISTS (SELECT FROM pg_inherits i WHERE i.inhrelid = s.oid AND i.inhparent = ANY ($5::oid[]))
 ), behind(oid) AS (
 	(
 		SELECT l.relation FROM pg_locks l
@@ -77,7 +79,7 @@ WITH RECURSIVE stored AS (
 	SELECT i.inhrelid
 	FROM below
 	JOIN pg_class c ON c.oid = below.oid
-	JOIN pg_namespace n ON n.oid = c.relnamespace AND NOT (c.relkind = 'p' AND ` + usableSchemas + ` AND ` + readableRelations + `)
+	JOIN pg_namespace n ON n.oid = c.relnamespace AND ($8::boolean OR NOT (c.relkind = 'p' AND ` + usableSchemas + ` AND ` + readableRelations + `))
 	JOIN pg_inherits i ON i.inhparent = below.oid AND i.inhrelid NOT IN (SELECT oid FROM chunks)
 ), family(oid) AS (
 	SELECT oid FROM below
@@ -126,7 +128,7 @@ WITH RECURSIVE stored AS (
 )
 SELECT 'relation' AS what, n.nspname::text AS schema, c.relname::text AS name, c.relkind::text AS kind,
 	coalesce(` + usableSchemas + ` AND ` + readableRelations + `, false) AS flag,
-	c.oid::text AS oid, c.oid IN (SELECT oid FROM behind) AS direct,
+	c.oid::text AS oid, c.oid IN (SELECT oid FROM behind) OR $8::boolean AND c.oid IN (SELECT oid FROM below) AS direct,
 	CASE
 		WHEN c.oid NOT IN (SELECT oid FROM below) THEN ''
 		WHEN EXISTS (SELECT FROM pg_inherits i WHERE i.inhparent = c.oid AND i.inhrelid IN (SELECT oid FROM chunks)) THEN 'chunks'

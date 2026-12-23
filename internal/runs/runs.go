@@ -61,6 +61,9 @@ type Service struct {
 	CollectTimeout time.Duration
 }
 
+// tablesTime is how long a run that is over waits for the tables of its result.
+const tablesTime = 15 * time.Second
+
 // TableFinder finds out what a query reads. It is the Service of the package catalog.
 type TableFinder interface {
 	ReadsNow(ctx context.Context, principal string, connection query.Connection, q catalog.Query) catalog.Reads
@@ -806,14 +809,23 @@ func (s *Service) execute(f *flight, user server.User, j job, connection query.C
 		defer recorder.Discard()
 	}
 	// A public link shows the result for as long as it is stored, so the tables belong to it.
-	findTables := func(statements ...parameters.Statement) {
+	findTables := func(ctx context.Context, statements ...parameters.Statement) {
 		for _, r := range []*results.Recorder{recorder, j.recorder} {
 			if r != nil {
 				r.Reads(s.tables.ReadsNow(ctx, user.Principal(), connection, queryOf(statements)))
 			}
 		}
 	}
-	findTables(j.statements...)
+	findTablesInstead := func(statement parameters.Statement) {
+		for _, r := range []*results.Recorder{recorder, j.recorder} {
+			if r != nil {
+				r.ForgetReads()
+			}
+		}
+		execution.Leave() // As for the schema.
+		findTables(ctx, statement)
+	}
+	findTables(ctx, j.statements...)
 	statement, summary, err := tryStatements(ctx, execution, request, j.statements, to)
 	if j.rebuild != nil && isOutdated(err) && s.compiler.MayRebuild(j.connectionID, j.sql) {
 		// The schema in memory was older than the change that PostgreSQL noticed.
@@ -823,6 +835,7 @@ func (s *Service) execute(f *flight, user server.User, j job, connection query.C
 				s.compiler.NotRebuilt(j.connectionID, j.sql)
 			}
 		} else {
+			findTablesInstead(next.Statement)
 			statement, summary, err = tryStatements(ctx, execution, request, []parameters.Statement{next.Statement}, to)
 			if isOutdated(err) {
 				s.compiler.NotRebuilt(j.connectionID, next.SQL)
@@ -835,6 +848,7 @@ func (s *Service) execute(f *flight, user server.User, j job, connection query.C
 		helped := buildErr == nil && next.SQL != j.sql
 		// If some rows were delivered, only the next run can use the new schema.
 		if helped && summary.Rows == 0 {
+			findTablesInstead(next.Statement)
 			statement, summary, err = tryStatements(ctx, execution, request, []parameters.Statement{next.Statement}, to)
 			helped = !isFailedCast(err)
 		}
@@ -861,7 +875,10 @@ func (s *Service) execute(f *flight, user server.User, j job, connection query.C
 	// nothing for what never had a place.
 	s.history.finish(f.ctx, id, result)
 	if err == nil {
-		findTables(statement)
+		// The result is stored also if whoever asked for it is gone now.
+		detached, stop := context.WithTimeout(context.WithoutCancel(ctx), tablesTime)
+		findTables(detached, statement)
+		stop()
 	}
 	if recorder != nil && err == nil {
 		recorder.Save(summary) // Also before anyone sees the end.
@@ -875,7 +892,7 @@ func queryOf(statements []parameters.Statement) catalog.Query {
 	for _, statement := range statements {
 		way.SQL = append(way.SQL, statement.SQL)
 	}
-	return catalog.Query{Ways: parameters.Ways{All: []parameters.Way{way}}}
+	return catalog.Query{Ways: parameters.Ways{All: []parameters.Way{way}}, Every: true}
 }
 
 // identityOf is who the database hears of. A visitor is nobody, and then query refuses a

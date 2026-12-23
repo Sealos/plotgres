@@ -86,6 +86,9 @@ func (r *Recorder) Reads(reads catalog.Reads) {
 	}
 }
 
+// ForgetReads is for a query that did not run: another one runs in its place.
+func (r *Recorder) ForgetReads() { r.tables, r.doubt = nil, catalog.NoDoubt }
+
 // Columns can be called again as long as there was no row, when another form of the
 // statement runs.
 func (r *Recorder) Columns(ctx context.Context, columns []query.Column) error {

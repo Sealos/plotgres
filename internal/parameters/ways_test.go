@@ -68,9 +68,9 @@ func TestWaysHaveBothNumberings(t *testing.T) {
 func TestConditions(t *testing.T) {
 	t.Parallel()
 	for part, want := range map[string]bool{
-		"AND a = {{a}}": true, "or a = {{a}} -- from\n": true, "AND a IN (SELECT a FROM t ORDER BY 1 LIMIT {{a}})": true, `AND "from" = {{a}}`: true, "AND 'x, y' = {{a}}": true,
+		"AND a = {{a}}": true, "or a = {{a}} -- from\n": true, "AND a IN (SELECT a FROM t ORDER BY 1 LIMIT {{a}})": true, `AND "from" = {{a}}`: true, "AND 'x, y' = {{a}}": true, "AND a BETWEEN {{a}} AND 2": true,
 		"a = {{a}}": false, "AND a = {{a}} UNION SELECT 1": false, "AND a = {{a}}) x, (SELECT 1": false, "AND a = {{a}}, b": false,
-		"AND {{a}} GROUP BY 1": false, "{{a}} AND": false, "AND a BETWEEN {{a}} AND 2": false, "WHERE {{a}}": false,
+		"AND {{a}} GROUP BY 1": false, "{{a}} AND": false, "AND a BETWEEN {{a}}": false, "WHERE {{a}}": false,
 	} {
 		template, err := Parse("SELECT 1 FROM t WHERE b [[ " + part + " ]]")
 		if err != nil {

@@ -181,7 +181,7 @@ func (t Template) partGroups() []partGroup {
 var beyondCondition = []string{
 	"select", "values", "table", "with", "from", "where", "group", "having", "window", "order", "limit", "offset", "fetch", "for",
 	"union", "intersect", "except", "join", "inner", "left", "right", "full", "cross", "natural", "on", "using", "lateral",
-	"as", "when", "then", "else", "end", "returning", "into", "between",
+	"as", "when", "then", "else", "end", "returning", "into",
 }
 
 // conditions tells of each optional part whether it only adds a condition to one that is there: it begins with AND or OR, and
@@ -198,7 +198,7 @@ func (t Template) conditions() []bool {
 		}
 		inside := at > p.start
 		if inside && at == p.end-len("]]") {
-			found[part] = found[part] && depth == 0 && !first
+			found[part] = found[part] && depth == 0 && !first && !isBetween
 			at = p.end
 			part++
 			continue

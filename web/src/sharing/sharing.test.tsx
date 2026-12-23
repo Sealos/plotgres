@@ -221,6 +221,18 @@ it("asks before it makes a link without knowing the tables", async () => {
   expect(sent(`POST ${path}`)).toHaveLength(1);
 });
 
+it("asks too if the database could not be looked at", async () => {
+  const { sent } = open("/dashboards/d1", "editor", {
+    [`GET ${path}`]: () => Response.json({ ...off, enabled: true }),
+    "GET /api/dashboards/d1/public-tables": () => Response.json({ connections: [{ connection: { id: "c1", name: "Shop" }, tables: [], cards: [{ id: "a", tables: [], doubt: "unavailable" }], lists: [] }] }),
+  });
+  await share();
+  expect(await screen.findByText(/could not be looked at/)).toBeDefined();
+  await makeLink();
+  expect(screen.getByRole("alertdialog", { name: "Make the link without knowing its tables?" })).toBeDefined();
+  expect(sent(`POST ${path}`)).toHaveLength(0);
+});
+
 it("waits a few seconds for the tables before a link can be made, and then asks", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {

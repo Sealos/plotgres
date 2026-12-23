@@ -62,3 +62,18 @@ it("asks again after something was saved that can change it, and not after a que
   await waitFor(() => { expect(result.current.statusOf("public", "salaries")).toBe("yes"); });
   expect(sent(route)).toHaveLength(2);
 });
+
+it("does not trust an answer from before a failure while it asks again", async () => {
+  const known = () => Response.json({ tables: [], places: [] });
+  const server = serve({ [route]: known });
+  const { result } = renderHook(() => usePublicTables("c1", "1"), { wrapper });
+  await waitFor(() => { expect(result.current.statusOf("public", "orders")).toBe("no"); });
+  server.routes[route] = () => Response.json({ error: { code: "internal_error", message: "No." } }, { status: 500 });
+  act(() => { result.current.retry(); });
+  await waitFor(() => { expect(result.current.statusOf("public", "orders")).toBe("maybe"); });
+  const now = Date.now();
+  vi.spyOn(Date, "now").mockReturnValue(now + 60_000);
+  server.routes[route] = () => new Promise<Response>(() => undefined);
+  act(() => { window.dispatchEvent(new Event("focus")); });
+  expect(result.current.statusOf("public", "orders")).toBe("unknown");
+});

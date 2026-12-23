@@ -144,8 +144,10 @@ function useTablesToShow(dashboardId: string) {
     }
     return undefined;
   }, [tables.loading]);
-  const isKnown = tables.data !== undefined && tables.error === undefined;
-  return { tables, isKnown, isWaiting: tables.loading && !isKnown && !isLate };
+  const isAnswered = tables.data !== undefined && tables.error === undefined;
+  /** An answer about a database that could not be asked says nothing. */
+  const isKnown = isAnswered && !(tables.data?.connections ?? []).some(({ cards, lists = [] }) => [...cards, ...lists].some(({ doubt }) => doubt === "unavailable"));
+  return { tables, isKnown, isWaiting: tables.loading && !isAnswered && !isLate };
 }
 
 function NewLink({ dashboard, onCreated }: { dashboard: Dashboard; onCreated: (created: CreatedLink) => void }) {
@@ -157,6 +159,9 @@ function NewLink({ dashboard, onCreated }: { dashboard: Dashboard; onCreated: (c
   const { tables, isKnown, isWaiting } = useTablesToShow(dashboard.id);
   /** What was entered, while it is asked whether to go on without knowing the tables. */
   const [asked, setAsked] = useState<FormData>();
+  if (isKnown && asked !== undefined) {
+    setAsked(undefined); // The answer came meanwhile, and is to be read first.
+  }
   const cards = dashboard.cards.filter(({ kind, status }) => kind === "question" && status === "ready");
 
   async function create(values: FormData) {
@@ -221,7 +226,7 @@ function NewLink({ dashboard, onCreated }: { dashboard: Dashboard; onCreated: (c
       </ShownTables>
       <div><Button type="submit" variant="primary" icon="link" pending={pending || isWaiting}>Make public link</Button></div>
       <ConfirmDialog
-        open={asked !== undefined && !isKnown}
+        open={asked !== undefined}
         title="Make the link without knowing its tables?"
         confirmLabel="Make it anyway"
         onCancel={() => { setAsked(undefined); }}
