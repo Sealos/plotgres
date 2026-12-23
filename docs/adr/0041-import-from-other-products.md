@@ -1,0 +1,69 @@
+# 41. Import from Metabase and Redash
+
+Status: accepted
+
+## Context
+
+A team that has a hundred queries somewhere else does not type them again. What they have is SQL with parameters, charts, and dashboards with filters. Both products have ideas that Plotgres does not have, or has in another form. An import that is silent about these does harm: a number that is wrong looks like one that is right.
+
+## How the data gets here
+
+**Plotgres reads the API of the other product, with a key that an administrator enters for one import.**
+
+| | API with a key | A file from their export or a script | Their database |
+|---|---|---|---|
+| Who can do it | Whoever administers the other product: both make a key in their settings | Metabase exports only in its paid versions, Redash not at all. A script needs a shell, and somebody who trusts it | Whoever has access to that database, and it is often a file inside of a container |
+| Passwords of databases | Neither API ever gives them | Neither | Are in it, encrypted or not |
+| When the product changes | The API changes seldom | The script has to use the same API | The tables change with most versions |
+| SQL of what was made without SQL | Metabase writes it on request | Only if the script asks for it | Not there |
+| Needs a way from Plotgres to the other product | Yes | No | Yes |
+
+- **The key is never stored**, not logged, and in no answer. The browser keeps it while the page is open and sends it twice: for the dry run and for the import.
+- **Only administrators** can import, because the address is one that the server then opens. [The rules for outbound connections](0008-outbound-connections.md) hold: the same dialer, the list of allowed hosts, addresses that are always refused, no redirects and no proxy. A new address counts for the same limit as the test of a connection. No answer of the other side is quoted in an error, so the import is no way to read internal pages.
+- **The other product is only read.** All requests are `GET`, with one exception: Metabase compiles a question to SQL at `POST /api/dataset/native`. That runs nothing and stores nothing.
+- Without TLS, the key can be read on the way. This is allowed, because many run the other product beside Plotgres in one network, and the page says it.
+- **A file** would help where Plotgres cannot reach the other product. What converts does not know where the answers came from, so a file with them can be added.
+
+## A dry run, and then exactly that
+
+- Both read everything and make the same plan. The plan has a fingerprint, over all that is written and all that was decided. The import sends the one that the person saw. If the other product or Plotgres has changed since, the fingerprint is another one, and the import refuses and asks to look again. So nothing about it has to be stored between the two.
+- The import is one transaction. It is complete, or nothing happened.
+- For each question and dashboard, the report says whether it is converted, approximated or skipped, why, and what to do by hand. *Approximated* also means everything of which the import cannot know whether it still gives the same.
+- What would run and give other numbers without an error is skipped, and not approximated.
+
+## Doing it twice
+
+`imported_items` has for each thing the installation, its identifier there, and what it became here. An installation of Metabase has an identifier of its own. One of Redash has none, so its address counts, and the administrator can say that a new address is an earlier installation.
+
+| Since the last import | What happens |
+|---|---|
+| Nothing changed there | Nothing |
+| Changed there, not here | It is updated |
+| Changed here | It stays. The person can choose to overwrite it |
+| In the archive or deleted here | It stays so. What was deleted can be chosen to come again |
+
+- Whether it changed there is a hash of what the conversion gives. So a version of Plotgres that converts more also updates what was imported before.
+- Whether it changed here is its version. Moving it, its tags and its owner do not count.
+- What was deleted there stays here. Nothing is ever deleted by an import.
+- Cards and filters keep their identifiers in an update, because public links and reports refer to them.
+
+## Who sees what is imported
+
+- **Everything is private to the administrator at first**, unless they choose the folders of the team. Then they can look at it, and run the import again with the folders of the team: what is still private because of the import moves there.
+- **A new connection gives nobody access** but administrators.
+- What not everybody could see there stays private in any case: personal collections and collections that the group of all users of Metabase may not open, and drafts of Redash. A dashboard with a private question is private too.
+- Permissions, groups and people are not imported. They mean other things in each product, and to guess would sometimes give too much.
+
+## The conversion
+
+- Metabase and Redash both put values into the text of the SQL, or can. Plotgres binds them. So a parameter inside of quotes becomes a part of an expression, and `IN (…)` with a list becomes `= ANY(…)`. A value that is a piece of SQL, such as the name of a column, has no equal, and the question is skipped.
+- A field filter of Metabase becomes the condition that it stands for, in an optional part.
+- What was made in Metabase without SQL is imported as the SQL that Metabase makes of it, and marked. Filters of dashboards act on such questions without their SQL knowing it. To find the place, the import asks Metabase for the SQL once more with a condition on the column, and puts the parameter where that condition appeared. If that is not clear, the filter is left out and named.
+- Each chart of a query in Redash becomes a question of its own.
+- Each reader makes the same neutral description, and everything after it is shared. What Plotgres learns later, such as another kind of chart, changes only the function that converts it.
+
+## Consequences
+
+- Somebody who can enter the key of an administrator elsewhere can bring its SQL here. They could copy it by hand.
+- The first question to a new connection fails until somebody enters its password.
+- Alerts, schedules, subscriptions, public links and history are counted in the report and not imported. They would begin to send messages, or to publish, without anybody looking.
