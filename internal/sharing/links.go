@@ -133,6 +133,8 @@ func (s *Service) listOfDashboard(w http.ResponseWriter, r *http.Request) {
 		EmbedOrigins []string `json:"embed_origins"`
 		// Public is whether some link works now.
 		Public bool `json:"public"`
+		// Embedded is whether another site can show it now with signed tokens.
+		Embedded bool `json:"embedded"`
 		// Private is whether there cannot be one, because the dashboard is in a personal folder.
 		Private bool   `json:"private"`
 		Links   []link `json:"links"`
@@ -152,6 +154,14 @@ func (s *Service) listOfDashboard(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 			answer.Enabled, answer.EmbedOrigins = now.Enabled, now.EmbedOrigins
+			signed, err := s.embeddingOn(ctx, tx)
+			if err != nil {
+				return err
+			}
+			if err := tx.QueryRow(ctx, "SELECT $2 AND EXISTS (SELECT FROM plotgres.embeds e JOIN plotgres.users u ON u.id = e.created_by WHERE e.dashboard_id = $1 AND "+access.ValidEmbed("true")+")",
+				id, signed).Scan(&answer.Embedded); err != nil {
+				return err
+			}
 			rows, _ := tx.Query(ctx, selectLink()+"WHERE l.dashboard_id = $1 ORDER BY l.created_at DESC, l.id DESC", id)
 			links, err := pgx.CollectRows(rows, scanLink)
 			for _, l := range links {

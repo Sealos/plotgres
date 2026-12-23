@@ -112,6 +112,21 @@ func (q Question) UsedParameters() ([]parameters.Parameter, error) {
 	return used, nil
 }
 
+// AlwaysUses reports whether each place that uses a parameter is in what the question runs, and there is one. has says which
+// parameters have a value, see parameters.Template.Drops. What the SQL does with the parameter is up to whoever wrote it.
+// The question must come from Open.
+func (q Question) AlwaysUses(name string, has func(name string) bool) (bool, error) {
+	used, err := q.UsedParameters()
+	if err != nil || !slices.ContainsFunc(used, func(p parameters.Parameter) bool { return p.Name == name }) {
+		return false, err
+	}
+	if q.Kind == KindBuilder {
+		return true, nil // Each of its filters is a condition by itself.
+	}
+	template, err := parameters.Parse(*q.SQL)
+	return !template.Drops(name, has), err
+}
+
 // Periods returns those that the question asks for with its default values, also in the filters of a
 // built one. Its answer is about other days when they mean others. The question must come from Open.
 func (q Question) Periods() []string {
@@ -759,26 +774,34 @@ func ListError(err error) error {
 	return err
 }
 
-// recordPublicChange records the change of a question for each dashboard with a public link that
+// recordPublicChange records the change of a question for each dashboard with a public link or an embed that
 // shows it, because people without an account see what it returns from now on.
 func recordPublicChange(ctx context.Context, tx pgx.Tx, id, name string) error {
-	type dashboard struct{ ID, Name string }
-	rows, _ := tx.Query(ctx, `
-		SELECT d.id::text, d.name FROM plotgres.dashboards d
-		WHERE EXISTS (SELECT FROM plotgres.cards c WHERE c.dashboard_id = d.id AND c.question_id = $1)
-			AND EXISTS (SELECT FROM plotgres.share_links l WHERE l.dashboard_id = d.id) AND d.folder_id IS NOT NULL AND d.archived_at IS NULL
-		ORDER BY d.id`, id)
-	found, err := pgx.CollectRows(rows, pgx.RowToStructByPos[dashboard])
-	if err != nil {
-		return fmt.Errorf("find the public dashboards of a question: %w", err)
-	}
-	for _, d := range found {
-		err := audit.Record(ctx, tx, audit.Event{
-			Action: audit.PublicDashboardChanged, Actor: audit.CurrentUser(ctx), Target: audit.Dashboard(d.ID, d.Name),
-			Changes: []audit.Change{{Field: "question", New: &name}},
-		})
+	for _, way := range []struct {
+		action audit.Action
+		exists string
+	}{
+		{audit.PublicDashboardChanged, "EXISTS (SELECT FROM plotgres.share_links l WHERE l.dashboard_id = d.id)"},
+		{audit.EmbeddedDashboardChanged, "EXISTS (SELECT FROM plotgres.embeds e WHERE e.dashboard_id = d.id)"},
+	} {
+		type dashboard struct{ ID, Name string }
+		rows, _ := tx.Query(ctx, `
+			SELECT d.id::text, d.name FROM plotgres.dashboards d
+			WHERE EXISTS (SELECT FROM plotgres.cards c WHERE c.dashboard_id = d.id AND c.question_id = $1)
+				AND `+way.exists+` AND d.folder_id IS NOT NULL AND d.archived_at IS NULL
+			ORDER BY d.id`, id)
+		found, err := pgx.CollectRows(rows, pgx.RowToStructByPos[dashboard])
 		if err != nil {
-			return err
+			return fmt.Errorf("find the public dashboards of a question: %w", err)
+		}
+		for _, d := range found {
+			err := audit.Record(ctx, tx, audit.Event{
+				Action: way.action, Actor: audit.CurrentUser(ctx), Target: audit.Dashboard(d.ID, d.Name),
+				Changes: []audit.Change{{Field: "question", New: &name}},
+			})
+			if err != nil {
+				return err
+			}
 		}
 	}
 	return nil

@@ -532,6 +532,18 @@ func TestOnlyTheEmbeddedPageCanBeFramed(t *testing.T) {
 	}
 	assertError(t, request(handler, "POST", "/embed", "Content-Type", "application/json"), http.StatusMethodNotAllowed, "method_not_allowed")
 
+	// The other page has a switch of its own.
+	if got := policy("/embed/signed"); got != strict+noFrames {
+		t.Errorf("/embed/signed without embeds: %s", got)
+	}
+	options.SignedEmbedOrigins, options.EmbedOrigins = options.EmbedOrigins, nil
+	signedOnly := testHandler(t, options)
+	for target, want := range map[string]string{"/embed/signed?theme=dark": "frame-ancestors https://a.example http://localhost:3000", "/embed": noFrames, "/embed/signed/": noFrames} {
+		if got := request(signedOnly, "GET", target, "Accept", "text/html").Header().Get("Content-Security-Policy"); got != strict+want {
+			t.Errorf("%s with embeds only: %s", target, got)
+		}
+	}
+
 	sites = nil
 	if got := policy("/embed"); got != strict+noFrames {
 		t.Errorf("without sites: %s", got)

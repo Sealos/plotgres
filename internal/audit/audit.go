@@ -99,6 +99,14 @@ const (
 	// PublicDashboardChanged is for a dashboard that has a public link.
 	PublicDashboardChanged Action = "public_dashboard_changed"
 
+	EmbeddingChanged Action = "embedding_changed" // whether other sites can show dashboards with signed tokens
+	EmbedKeyCreated  Action = "embed_key_created"
+	EmbedKeyDeleted  Action = "embed_key_deleted"
+	EmbedSaved       Action = "embed_saved"
+	EmbedRemoved     Action = "embed_removed"
+	// EmbeddedDashboardChanged is PublicDashboardChanged for a dashboard with an embed.
+	EmbeddedDashboardChanged Action = "embedded_dashboard_changed"
+
 	APISettingsChanged Action = "api_settings_changed" // whether there are tokens and the MCP server, and for how long
 	TokenCreated       Action = "token_created"
 	TokenRevoked       Action = "token_revoked"
@@ -135,11 +143,12 @@ var kinds = map[string][]Action{
 	"report":     {ReportCreated, ReportChanged, ReportDeleted, ReportPaused, ReportResumed, ReportTested},
 	"connection": {ConnectionCreated, ConnectionChanged, ConnectionDeleted},
 	"slack":      {SlackConnected, SlackChanged, SlackDisconnected},
-	"sharing":    {PublicLinksChanged, ShareLinkCreated, ShareLinkRevoked, PublicDashboardChanged},
-	"api":        {APISettingsChanged, TokenCreated, TokenRevoked},
-	"export":     {ResultExported},
-	"deletion":   {ConnectionDeleted, QuestionArchived, DashboardArchived, QuestionDeleted, DashboardDeleted, ScheduleDeleted, AlertDeleted, ReportDeleted, FolderDeleted},
-	"library":    {QuestionArchived, QuestionRestored, DashboardArchived, DashboardRestored, LibraryShared, LibraryMadePrivate, LibraryTransferred, FolderDeleted, TagRenamed},
+	"sharing": {PublicLinksChanged, ShareLinkCreated, ShareLinkRevoked, PublicDashboardChanged,
+		EmbeddingChanged, EmbedKeyCreated, EmbedKeyDeleted, EmbedSaved, EmbedRemoved, EmbeddedDashboardChanged},
+	"api":      {APISettingsChanged, TokenCreated, TokenRevoked},
+	"export":   {ResultExported},
+	"deletion": {ConnectionDeleted, QuestionArchived, DashboardArchived, QuestionDeleted, DashboardDeleted, ScheduleDeleted, AlertDeleted, ReportDeleted, FolderDeleted},
+	"library":  {QuestionArchived, QuestionRestored, DashboardArchived, DashboardRestored, LibraryShared, LibraryMadePrivate, LibraryTransferred, FolderDeleted, TagRenamed},
 }
 
 // Named is something at the time of the event.

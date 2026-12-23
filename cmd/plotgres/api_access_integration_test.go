@@ -69,6 +69,17 @@ var policies = map[string]policy{
 	"GET /api/share-links/{id}/tables":        {server.Editor, "", 404, at("/api/share-links/{session}/tables", nil)},
 	"GET /api/dashboards/{id}/public-tables":  {server.Editor, "", 200, at("/api/dashboards/{dashboard}/public-tables", nil)},
 	"GET /api/connections/{id}/public-tables": {server.Editor, access.Explore, 200, at("/api/connections/{connection}/public-tables", nil)},
+	"GET /api/embedding":                      {server.Administrator, "", 200, at("/api/embedding", nil)},
+	"PUT /api/embedding":                      {server.Administrator, "", 200, at("/api/embedding", object{"enabled": false})},
+	"POST /api/embedding/keys":                {server.Administrator, "", 422, at("/api/embedding/keys", object{"name": ""})},
+	"DELETE /api/embedding/keys/{id}":         {server.Administrator, "", 404, at("/api/embedding/keys/{session}", nil)},
+	"GET /api/dashboards/{id}/embed":          {server.Editor, "", 200, at("/api/dashboards/{dashboard}/embed", nil)},
+	"PUT /api/dashboards/{id}/embed":          {server.Editor, "", 422, at("/api/dashboards/{dashboard}/embed", object{})},
+	"DELETE /api/dashboards/{id}/embed":       {server.Editor, "", 404, at("/api/dashboards/{dashboard}/embed", nil)},
+	// Nor a token of another site.
+	"GET /api/embed/dashboard":               {server.PublicLink, "", 404, at("/api/embed/dashboard", nil)},
+	"POST /api/embed/cards/{key}/run":        {server.PublicLink, "", 404, at("/api/embed/cards/{card}/run", object{})},
+	"POST /api/embed/filters/{name}/choices": {server.PublicLink, "", 404, at("/api/embed/filters/x/choices", object{})},
 	// None of these people has a link. The tests of public links have some.
 	"GET /api/public/dashboard":               {server.PublicLink, "", 404, at("/api/public/dashboard", nil)},
 	"POST /api/public/cards/{key}/run":        {server.PublicLink, "", 404, at("/api/public/cards/{card}/run", object{})},

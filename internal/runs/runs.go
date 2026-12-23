@@ -471,6 +471,8 @@ type given struct {
 	// written are the defaults that somebody wrote for a dashboard. As those of the question, they need not be in a
 	// list.
 	written parameters.Values
+	// needed are parameters whose value has to be in the query, because it decides whose rows somebody sees.
+	needed []string
 }
 
 // valuesFor gives the parameters that a question uses their values. It is called only after the
@@ -485,6 +487,13 @@ func (s *Service) cardToRun(r *http.Request, tx pgx.Tx, card Card, version *int)
 	if err != nil {
 		return "", nil, err
 	}
+	if user.Link != nil && user.Link.Signed != nil {
+		return found.QuestionID, func(declared []parameters.Parameter) (given, error) {
+			// No list is asked: whether a value is in one would tell something about the rows of others.
+			values, needed, err := found.SignedParameters(user.Link.Signed, card.Filters, declared)
+			return given{chosen: values, needed: needed}, err
+		}, nil
+	}
 	filters, err := found.Listed(r.Context(), tx, user, card.DashboardID)
 	return found.QuestionID, func(declared []parameters.Parameter) (given, error) {
 		values, err := found.ValuesForVisitor(card.Filters, declared)
@@ -494,7 +503,7 @@ func (s *Service) cardToRun(r *http.Request, tx pgx.Tx, card Card, version *int)
 		if err := s.checkListed(r, listOwner{}, filters, given{chosen: card.Filters.Given()}); err != nil {
 			return given{}, dashboards.AboutFilters(err)
 		}
-		return given{values, found.Defaults()}, nil
+		return given{chosen: values, written: found.Defaults()}, nil
 	}, err
 }
 
@@ -535,7 +544,10 @@ func (s *Service) saved(r *http.Request, find func(pgx.Tx) (string, valuesFor, e
 		return job{}, false, err
 	}
 	values := from.chosen
-	if checked {
+	if err := checkNeeded(q, from); err != nil {
+		return job{}, false, err
+	}
+	if visitor := server.CurrentUser(r.Context()).Link; checked && (visitor == nil || visitor.Signed == nil) {
 		if err := s.checkListed(r, listOwner{connectionID: q.Connection.ID, questionID: q.ID}, q.Parameters, from); err != nil {
 			return job{}, false, err
 		}
@@ -567,6 +579,30 @@ func (s *Service) saved(r *http.Request, find func(pgx.Tx) (string, valuesFor, e
 	}
 	err = j.bind(template, q.Parameters, values, now)
 	return j, err == nil, err
+}
+
+// errNotNeeded is for a query without a condition that it has to have.
+var errNotNeeded = server.Invalid("filter_not_applied", "A value that has to narrow this query does not reach it.")
+
+// checkNeeded refuses a query that lost a place of a needed parameter, for example with an optional part.
+func checkNeeded(q questions.Question, from given) error {
+	has := func(name string) bool {
+		if value, isGiven := from.chosen[name]; isGiven {
+			return len(value) > 0
+		}
+		i := slices.IndexFunc(q.Parameters, func(p parameters.Parameter) bool { return p.Name == name })
+		return i >= 0 && len(q.Parameters[i].Default()) > 0
+	}
+	for _, name := range from.needed {
+		reaches, err := q.AlwaysUses(name, has)
+		if err != nil {
+			return err
+		}
+		if !reaches || !has(name) {
+			return errNotNeeded
+		}
+	}
+	return nil
 }
 
 // bind gives a job the SQL that a person wrote, with these values.
@@ -680,7 +716,7 @@ func (s *Service) run(w http.ResponseWriter, asked *http.Request, j job, b *batc
 	}
 	var start func() *answer // nil unless the result has to be in memory
 	if j.visitor {
-		start = func() *answer { return s.answers.start(user.Link.ID) }
+		start = func() *answer { return s.answers.start(principal) }
 		if known := s.answers.find(key); known != nil {
 			defer known.leave()
 			out.begin("")

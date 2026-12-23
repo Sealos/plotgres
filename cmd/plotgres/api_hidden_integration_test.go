@@ -123,6 +123,9 @@ var quietRoutes = map[string]quiet{
 	"GET /api/dashboards/{id}/audience":         {hidden: one("dashboard", "/api/dashboards/ID/audience", nil), own: []string{"/api/dashboards/{dashboard}/audience"}},
 	"GET /api/dashboards/{id}/share-links":      {hidden: one("dashboard", "/api/dashboards/ID/share-links", nil), own: []string{"/api/dashboards/{dashboard}/share-links"}},
 	"POST /api/dashboards/{id}/share-links":     {hidden: one("dashboard", "/api/dashboards/ID/share-links", object{})},
+	"GET /api/dashboards/{id}/embed":            {hidden: one("dashboard", "/api/dashboards/ID/embed", nil), own: []string{"/api/dashboards/{dashboard}/embed"}},
+	"PUT /api/dashboards/{id}/embed":            {hidden: one("dashboard", "/api/dashboards/ID/embed", object{"signed": []string{"00000000-0000-0000-0000-000000000000"}})},
+	"DELETE /api/dashboards/{id}/embed":         {hidden: one("dashboard", "/api/dashboards/ID/embed", nil)},
 	"DELETE /api/share-links/{id}":              {hidden: one("link", "/api/share-links/ID", nil)},
 	"GET /api/share-links/{id}/tables":          {hidden: one("link", "/api/share-links/ID/tables", nil)},
 	"GET /api/dashboards/{id}/public-tables":    {hidden: one("dashboard", "/api/dashboards/ID/public-tables", nil), own: []string{"/api/dashboards/{dashboard}/public-tables"}},
@@ -294,7 +297,7 @@ func (s secrets) named(text string) bool {
 func TestPrivateItemsAreHidden(t *testing.T) {
 	t.Parallel()
 	mail := (&testsmtp.Server{}).Start(t)
-	a := newAPI(t, withMail(mail), publicLinksOn, tokensOn)
+	a := newAPI(t, withMail(mail), publicLinksOn, embeddingOn, tokensOn)
 	known := map[string]bool{}
 	for _, route := range a.modules.routes() {
 		if route.Access != server.SignedIn && route.Access != server.Editor {

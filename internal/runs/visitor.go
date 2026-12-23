@@ -55,8 +55,8 @@ func (s *Service) RunForVisitor(w http.ResponseWriter, r *http.Request, visit Vi
 		s.run(w, r, j, b, out)
 	}
 	if out.unfit {
-		s.logger.LogAttrs(r.Context(), slog.LevelInfo, "a card of a public link does not fit its result", append(server.RequestAttrs(r.Context()),
-			slog.String("share_link_id", server.CurrentUser(r.Context()).Link.ID), slog.String("question_id", *j.questionID))...)
+		s.logger.LogAttrs(r.Context(), slog.LevelInfo, "a card for a visitor does not fit its result", append(server.RequestAttrs(r.Context()),
+			server.CurrentUser(r.Context()).Link.LogAttr(), slog.String("question_id", *j.questionID))...)
 	}
 }
 
@@ -78,7 +78,7 @@ func (s *Service) storedForVisitor(w http.ResponseWriter, asked *http.Request, j
 		if err != nil || stored == nil {
 			return err
 		}
-		if found, err = s.loadStored(ctx, server.CurrentUser(ctx).Link.ID, stored); err != nil {
+		if found, err = s.loadStored(ctx, server.CurrentUser(ctx).Principal(), stored); err != nil {
 			return err
 		}
 		out.storedAt = &stored.At
@@ -103,9 +103,9 @@ func (s *Service) storedForVisitor(w http.ResponseWriter, asked *http.Request, j
 
 // loadStored reads a stored result into memory, unless it is there. The caller has to leave the
 // answer.
-func (s *Service) loadStored(ctx context.Context, linkID string, stored *results.Stored) (*answer, error) {
-	key := "stored " + linkID + " " + stored.ID() // No key of a flight looks like this.
-	return s.answers.load(ctx, key, linkID, func(a *answer) error {
+func (s *Service) loadStored(ctx context.Context, principal string, stored *results.Stored) (*answer, error) {
+	key := "stored " + principal + " " + stored.ID() // No key of a flight looks like this.
+	return s.answers.load(ctx, key, principal, func(a *answer) error {
 		a.summary = stored.Summary
 		err := stored.Read(ctx, a)
 		if errors.Is(err, errEnough) {
@@ -132,13 +132,13 @@ func (s *Service) refuse(w http.ResponseWriter, r *http.Request, j job, err erro
 	case errors.As(err, visible):
 		known = visible.APIError
 	case errors.As(err, &known):
-		s.logger.LogAttrs(r.Context(), slog.LevelInfo, "a card of a public link was refused", append(server.RequestAttrs(r.Context()),
-			slog.String("share_link_id", server.CurrentUser(r.Context()).Link.ID), slog.String("code", known.Code))...)
+		s.logger.LogAttrs(r.Context(), slog.LevelInfo, "a card for a visitor was refused", append(server.RequestAttrs(r.Context()),
+			server.CurrentUser(r.Context()).Link.LogAttr(), slog.String("code", known.Code))...)
 		known = toVisitor(known.Code)
 	case r.Context().Err() != nil:
 		return // Nobody is left to read it.
 	default:
-		s.logger.LogAttrs(r.Context(), slog.LevelError, "a card of a public link failed", append(server.RequestAttrs(r.Context()),
+		s.logger.LogAttrs(r.Context(), slog.LevelError, "a card for a visitor failed", append(server.RequestAttrs(r.Context()),
 			slog.Any("error", err))...)
 		known = errCardFailed
 	}

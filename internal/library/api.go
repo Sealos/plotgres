@@ -48,13 +48,13 @@ var ErrNoPlace = server.Invalid("folder_required",
 // ErrGoesOut is for a change by a token that others would get without opening Plotgres. It is the same for every reason,
 // because the person may not know of all of them, such as the alert of a colleague.
 var ErrGoesOut = &server.APIError{Status: http.StatusConflict, Code: "goes_out",
-	Message: "What is here also leaves Plotgres by itself, or can do so again: through a public link, or through a report or an alert that is not only for you. " +
+	Message: "What is here also leaves Plotgres by itself, or can do so again: through a public link, inside of another site, or through a report or an alert that is not only for you. " +
 		"A token cannot change that, because nobody would look at it before. This does not say what it is, because it can be of somebody else. " +
 		"Make a new question or a new dashboard, or ask the person to change this one in Plotgres."}
 
 // ErrOthersDepend is for a token that takes something away from others. It does not say from whom either.
 var ErrOthersDepend = &server.APIError{Status: http.StatusConflict, Code: "others_depend",
-	Message: "Others depend on what you want to move into the personal folder, and would lose it: through a public link, a report, an alert or a schedule that is not only for you, " +
+	Message: "Others depend on what you want to move into the personal folder, and would lose it: through a public link, inside of another site, through a report, an alert or a schedule that is not only for you, " +
 		"or because a shared dashboard or question, or one of somebody else, uses it. A token cannot take it away from them. The person can do it in Plotgres."}
 
 // KeepInside returns ErrGoesOut if a token changes something that others get without opening Plotgres. A model can be
@@ -89,6 +89,7 @@ func goesOut(ctx context.Context, tx pgx.Tx, kind Kind, ids []string) (out bool,
 	err = tx.QueryRow(ctx, `
 		SELECT `+alerts+` OR EXISTS (SELECT FROM plotgres.dashboards d WHERE `+boards+` AND (
 			EXISTS (SELECT FROM plotgres.share_links l WHERE l.dashboard_id = d.id AND (l.expires_at IS NULL OR l.expires_at > now()))
+			OR EXISTS (SELECT FROM plotgres.embeds e WHERE e.dashboard_id = d.id)
 			OR EXISTS (SELECT FROM plotgres.reports r JOIN plotgres.schedules s ON s.id = r.schedule_id
 				WHERE r.dashboard_id = d.id AND `+notOnlyFor("plotgres.report_destinations", "report_id")+`)))`,
 		ids, server.CurrentUser(ctx).ID).Scan(&out)
