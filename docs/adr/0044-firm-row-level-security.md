@@ -1,6 +1,6 @@
-# Row-level security that holds for people who write SQL
+# 44. Row-level security that holds for people who write SQL
 
-Status: work in progress for issue 114, stopped on 24 December 2026. Nothing is built, and ADR 44 is not written.
+Status: draft for issue 114, stopped on 24 December 2026. Nothing is decided and nothing is built.
 
 ## What was tried
 
@@ -51,5 +51,5 @@ As an addition to the present option, all its rules stay: no schedules, alerts, 
 ## Next
 
 1. Run the attempts on 14 and 18, directly and through PgBouncer, also with a value that is used again in another session.
-2. Write ADR 44 with the results.
+2. Finish this ADR with the results.
 3. If it holds, build it as an addition to `expose_user_identity`: an encrypted key for each connection, an address that makes a key and the SQL to show, the check, the form, documents and tests.
