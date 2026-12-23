@@ -12,7 +12,12 @@ const isRenewed = new URLSearchParams(window.location.search).has("renewed");
 let renewing;
 
 /** Loads the page again if the website has a newer one, and says whether it does. */
-window.renewDemo = () => (renewing ??= renew().catch(() => false));
+window.renewDemo = () => (renewing ??= renew().catch(() => false).then((renews) => {
+  if (!renews) {
+    renewing = undefined; // The website may have a newer one the next time.
+  }
+  return renews;
+}));
 
 async function renew() {
   const script = document.querySelector("script[type=module]")?.getAttribute("src");
@@ -43,7 +48,7 @@ window.addEventListener("error", ({ target }) => {
   }
   void window.renewDemo?.().then((renews) => {
     const text = document.getElementById("demo-text");
-    if (!renews && target instanceof HTMLScriptElement && text !== null) {
+    if (!renews && target instanceof HTMLScriptElement && target.type === "module" && text !== null) {
       text.textContent = "The demo could not be loaded. Reload the page to try again.";
       document.getElementById("demo-progress")?.remove();
     }

@@ -33,13 +33,18 @@ const worker = (index: number) => {
   }
   return found;
 };
+/** The database can be used. */
+const open = (index: number) => {
+  worker(index).answer({ type: "open", version: "19.0" });
+  return settle().then(() => { worker(index).answer({ type: "complete" }); });
+};
 const start = () => new Database({} as PostgresFiles, {});
 const outcomeOf = (work: Promise<void>) => work.then(() => "done", (error: unknown) => (isStopped(error) ? "stopped" : error));
 const settle = () => new Promise((resolve) => setTimeout(resolve));
 
 test("stopping what runs starts a new database", async () => {
   const database = start();
-  worker(0).answer({ type: "open", version: "19.0" });
+  await open(0);
   const first = outcomeOf(database.execute(new Uint8Array(1), vi.fn()));
   await settle();
   expect(worker(0).received).toEqual(["open", "execute"]);
@@ -58,7 +63,7 @@ test("stopping what waits for a database that is being made does not begin again
   expect(workers).toHaveLength(1);
   expect(worker(0).terminate).not.toHaveBeenCalled();
 
-  worker(0).answer({ type: "open", version: "19.0" });
+  await open(0);
   const next = outcomeOf(database.execute(new Uint8Array(1), vi.fn()));
   await settle();
   worker(0).answer({ type: "done" });
@@ -72,6 +77,30 @@ test("a database that could not be opened can be started again", async () => {
   worker(0).answer({ type: "failed", reason: "no memory" });
   await expect(database.ready).rejects.toThrow("no memory");
   database.restart();
+  await open(1);
+  await database.ready;
+  expect(await database.version).toBe("19.0");
+});
+
+test("cancelling while the second database is made does not make both again", async () => {
+  const database = start();
+  worker(0).answer({ type: "open", version: "19.0" });
+  expect(await database.version).toBe("19.0");
+  const waits = outcomeOf(database.execute(new Uint8Array(1), vi.fn()));
+  database.restart();
+  expect(await waits).toBe("stopped");
+  expect(workers).toHaveLength(1);
+});
+
+test("it tells when it cannot start again", async () => {
+  const database = start();
+  database.onNotRestarted = vi.fn();
+  await open(0);
+  await database.ready;
+  database.restart();
   worker(1).answer({ type: "open", version: "19.0" });
-  expect(await database.ready).toBe("19.0");
+  await settle();
+  worker(1).answer({ type: "failed", reason: "the second database is missing" });
+  await expect(database.ready).rejects.toThrow("missing");
+  expect(database.onNotRestarted).toHaveBeenCalledOnce();
 });

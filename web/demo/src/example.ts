@@ -229,7 +229,7 @@ const combinedQuestions: readonly Question[] = [
   },
   {
     name: "Orders again after a rating",
-    description: "How many of 100 customers ordered in the 90 days after their ticket was closed, by the rating that they gave",
+    description: "After how many of 100 tickets the customer ordered in the next 90 days, by the rating of the answer",
     sql: `SELECT rating, count(*) AS tickets,
   round(100 * avg(CASE WHEN EXISTS (
     SELECT FROM orders
@@ -249,27 +249,17 @@ ORDER BY rating`,
   },
   {
     name: "Late and damaged per 100 orders",
-    description: "Tickets from Support, for each 100 orders of the same month from Shop",
-    sql: `WITH placed AS (
-  SELECT date_trunc('month', ordered_at)::date AS month, count(*) AS orders
-  FROM orders
-  JOIN customers ON customers.id = customer_id
-  WHERE status <> 'cancelled' AND ({{country}}::text IS NULL OR country = {{country}})
-  GROUP BY month
-), asked AS (
-  SELECT date_trunc('month', opened_at)::date AS month,
-    count(*) FILTER (WHERE topic = 'Late delivery') AS late,
-    count(*) FILTER (WHERE topic = 'Damaged') AS damaged
-  FROM support.tickets -- In the database Support
-  JOIN customers ON customers.id = customer_id
-  WHERE {{country}}::text IS NULL OR country = {{country}}
-  GROUP BY month
-)
-SELECT month, round(100.0 * coalesce(late, 0) / orders, 1) AS late,
-  round(100.0 * coalesce(damaged, 0) / orders, 1) AS damaged
-FROM placed
-LEFT JOIN asked USING (month)
-WHERE month >= date_trunc('month', now()) - interval '12 months'
+    description: "Tickets from Support, about the orders of each month from Shop. For the latest orders, more can come",
+    sql: `SELECT date_trunc('month', ordered_at)::date AS month,
+  round(100.0 * count(*) FILTER (WHERE topic = 'Late delivery') / count(DISTINCT orders.id), 1) AS late,
+  round(100.0 * count(*) FILTER (WHERE topic = 'Damaged') / count(DISTINCT orders.id), 1) AS damaged
+FROM orders
+JOIN customers ON customers.id = customer_id
+LEFT JOIN support.tickets ON tickets.order_id = orders.id -- In the database Support
+WHERE orders.status <> 'cancelled'
+  AND ordered_at >= date_trunc('month', now()) - interval '12 months'
+  AND ({{country}}::text IS NULL OR country = {{country}})
+GROUP BY month
 ORDER BY month`,
     parameters: [country],
     visualization: chart("line", "month", { late: "Late", damaged: "Damaged" }),

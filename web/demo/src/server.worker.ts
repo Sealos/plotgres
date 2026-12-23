@@ -131,7 +131,7 @@ async function start(persistent: boolean, timeZone: string) {
       return compiled;
     }),
     import(/* @vite-ignore */ wasmExec),
-    ...databases.map(({ ready }) => ready),
+    ...databases.map(({ version }) => version),
   ]);
 
   host = {

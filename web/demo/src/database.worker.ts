@@ -15,8 +15,6 @@ const storeAfter = 300;
 
 let database: PGlite;
 let secondDatabase: PGlite | undefined;
-/** Until both can read each other. The server of Plotgres starts meanwhile. */
-let combined = Promise.resolve();
 /** Why the first could not read from the second, during what runs now. */
 const refusals: ErrorFields[] = [];
 /**
@@ -66,7 +64,7 @@ function noticeCrashes({ Module: engine }: PGlite) {
   };
 }
 
-async function open(files: PostgresFiles, { empty, store: name, sql, second }: DatabaseSetup): Promise<string> {
+async function open(files: PostgresFiles, { empty, store: name, sql, second }: DatabaseSetup) {
   kept = name === undefined ? undefined : new PatientFiles(name);
   database = await PGlite.create({
     ...engine(files),
@@ -79,11 +77,12 @@ async function open(files: PostgresFiles, { empty, store: name, sql, second }: D
     await database.exec(sql);
   }
   const { rows } = await database.query<{ server_version: string }>("SHOW server_version");
+  // The server of Plotgres needs only this to start, and does it while the second is made.
+  scope.postMessage({ type: "open", version: rows[0]?.server_version ?? "" });
   if (second !== undefined) {
-    combined = addSecond(files, empty, second);
-    combined.catch(() => undefined); // Whoever uses one of them learns about it.
+    await addSecond(files, empty, second);
   }
-  return rows[0]?.server_version ?? "";
+  scope.postMessage({ type: "complete" });
 }
 
 async function addSecond(files: PostgresFiles, empty: Blob | undefined, { sql, combine, filesHere, filesThere }: SecondDatabase) {
@@ -137,7 +136,7 @@ function storeLater(files: PatientFiles) {
 scope.onmessage = ({ data }) => {
   const work = async () => {
     if (data.type === "open") {
-      scope.postMessage({ type: "open", version: await open(data.files, data) });
+      await open(data.files, data);
       return;
     }
     if (data.type === "create") {
@@ -154,7 +153,6 @@ scope.onmessage = ({ data }) => {
       return;
     }
     await storing;
-    await combined;
     refusals.length = 0;
     const sinceRefusal: Uint8Array[] = [];
     const send = (bytes: Uint8Array<ArrayBuffer>) => { scope.postMessage({ type: "data", bytes }, [bytes.buffer]); };

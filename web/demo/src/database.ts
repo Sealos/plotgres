@@ -29,8 +29,10 @@ export function createEmpty(files: PostgresFiles): Promise<Blob> {
 
 /** A PostgreSQL server in a worker. It does one thing at a time, and whoever uses it waits for each. */
 export class Database {
-  /** The version of PostgreSQL. */
-  ready: Promise<string>;
+  /** The version of PostgreSQL, before the database can be used. */
+  version: Promise<string>;
+  /** When it can be used. */
+  ready: Promise<void>;
   /** Called if the browser refuses to keep changes. */
   onNotStored: (() => void) | undefined;
   /** Called if it does not open again after `restart`. */
@@ -48,7 +50,7 @@ export class Database {
   constructor(files: PostgresFiles, setup: DatabaseSetup) {
     this.#files = files;
     this.#setup = setup;
-    this.ready = this.#open();
+    ({ version: this.version, ready: this.ready } = this.#open());
   }
 
   /** Sends messages of the PostgreSQL protocol, and gives the answer to onData while it arrives. */
@@ -77,11 +79,11 @@ export class Database {
     }
     this.#worker?.terminate();
     this.#settle?.({ type: "failed", reason: stopped });
-    this.ready = this.#open();
+    ({ version: this.version, ready: this.ready } = this.#open());
     this.ready.catch(() => { this.onNotRestarted?.(); });
   }
 
-  async #open(): Promise<string> {
+  #open() {
     const worker = new DatabaseWorker();
     this.#worker = worker;
     worker.onmessage = ({ data }: MessageEvent<FromDatabase>) => {
@@ -97,15 +99,23 @@ export class Database {
     };
     worker.onerror = (event) => { this.#settle?.({ type: "failed", reason: event.message || notLoaded }); };
     this.#opening = true;
-    try {
-      const answer = await this.#send({ type: "open", files: this.#files, ...this.#setup });
-      return answer.type === "open" ? answer.version : "";
-    } finally {
-      this.#opening = false;
-    }
+    const version = this.#send({ type: "open", files: this.#files, ...this.#setup })
+      .then((answer) => (answer.type === "open" ? answer.version : ""));
+    const ready = version.then(() => this.#next()).then(() => undefined).finally(() => { this.#opening = false; });
+    // Whoever needs one of them learns about it.
+    version.catch(() => undefined);
+    ready.catch(() => undefined);
+    return { version, ready };
   }
 
   #send(message: ToDatabase, transfer: Transferable[] = []): Promise<FromDatabase> {
+    const answer = this.#next();
+    this.#worker?.postMessage(message, transfer);
+    return answer;
+  }
+
+  /** What the worker says next, apart from data. */
+  #next(): Promise<FromDatabase> {
     return new Promise((resolve, reject) => {
       this.#settle = (outcome) => {
         this.#settle = undefined;
@@ -115,7 +125,6 @@ export class Database {
           resolve(outcome);
         }
       };
-      this.#worker?.postMessage(message, transfer);
     });
   }
 }

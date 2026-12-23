@@ -48,7 +48,7 @@ WITH chances AS MATERIALIZED (
   SELECT *, date_trunc('second', ordered_at + CASE topic
     WHEN 'Late delivery' THEN interval '6 days' + wait * interval '5 days'
     WHEN 'Damaged' THEN interval '4 days' + wait * interval '3 days'
-    WHEN 'Return' THEN interval '1 day' + wait * interval '3 days'
+    WHEN 'Return' THEN interval '4 days' + wait * interval '4 days'
     ELSE wait * interval '2 days'
   END) AS opened_at
   FROM asked WHERE topic IS NOT NULL

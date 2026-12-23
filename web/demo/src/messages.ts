@@ -69,6 +69,8 @@ export type ToDatabase =
 /** `done` and `failed` are about the message before, because only one is executed at a time. */
 export type FromDatabase =
   | { type: "open"; version: string }
+  /** Comes after `open`, once the second database is there too. */
+  | { type: "complete" }
   | { type: "created"; empty: Blob }
   | { type: "data"; bytes: Uint8Array<ArrayBuffer> }
   | { type: "done" }

@@ -2,7 +2,7 @@
 // files are compiled only for JavaScript hosts, so no released program has them.
 //
 // Nothing in the server knows about it. In a browser, Go's net package connects only
-// within the program. This package listens there as two PostgreSQL servers, which are
+// within the program. This package listens there as three PostgreSQL servers, which are
 // PGlite, and gives JavaScript a function that sends requests to the HTTP server.
 //
 // The other half is in web/demo.

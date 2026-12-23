@@ -473,13 +473,15 @@ test("the questions about both databases have the right numbers", async ({ page 
   };
   // Each table by itself, from its own database. Everything else is calculated here.
   const countries = new Map((await read("Shop", "select id, country from customers")).map(([id, country]) => [id, country ?? ""]));
-  const orders = (await read("Shop", "select customer_id, extract(epoch from ordered_at), to_char(ordered_at, 'YYYY-MM-01'), status from orders"))
-    .filter(([, , , status]) => status !== "cancelled").map(([customer, at, month]) => ({ customer, at: Number(at), month: month ?? "" }));
+  const orders = (await read("Shop", "select id, customer_id, extract(epoch from ordered_at), to_char(ordered_at, 'YYYY-MM-01'), status from orders"))
+    .filter(([, , , , status]) => status !== "cancelled").map(([id, customer, at, month]) => ({ id: id ?? null, customer, at: Number(at), month: month ?? "" }));
+  const monthOf = new Map(orders.map(({ id, month }) => [id, month]));
+  const firstMonth = (await read("Shop", "select to_char(date_trunc('month', now()) - interval '12 months', 'YYYY-MM-01')"))[0]?.[0];
   const products = new Map((await read("Shop", "select id, name from products")).map(([id, name]) => [id, name ?? ""]));
   const lines = (await Promise.all([0, 1, 2].map((part) => read("Shop", `select order_id, product_id from order_lines where order_id % 3 = ${String(part)}`)))).flat();
   const tickets = (await read("Support", `select customer_id, order_id, topic, rating, extract(epoch from closed_at),
-    to_char(opened_at, 'YYYY-MM-01'), extract(epoch from now()) from tickets`))
-    .map(([customer, order, topic, rating, closed, month, now]) => ({ customer, order, topic: topic ?? "", rating, closed: closed === null ? undefined : Number(closed), month: month ?? "", now: Number(now) }));
+    extract(epoch from now()) from tickets`))
+    .map(([customer, order, topic, rating, closed, now]) => ({ customer, order: order ?? null, topic: topic ?? "", rating, closed: closed === null ? undefined : Number(closed), now: Number(now) }));
   const count = (values: string[]) => {
     const counts = new Map<string, number>();
     for (const value of values) {
@@ -519,9 +521,9 @@ test("the questions about both databases have the right numbers", async ({ page 
     const again = await answer("Orders again after a rating");
     expect(again).toEqual(shares);
 
-    const months = [...new Set(ordersHere.map(({ month }) => month))].sort().slice(-13);
+    const months = [...new Set(ordersHere.map(({ month }) => month))].filter((month) => month >= (firstMonth ?? "")).sort();
     const per100 = (month: string, topic: string) =>
-      (100 * here.filter((ticket) => ticket.month === month && ticket.topic === topic).length) / ordersHere.filter((order) => order.month === month).length;
+      (100 * here.filter((ticket) => ticket.topic === topic && monthOf.get(ticket.order) === month).length) / ordersHere.filter((order) => order.month === month).length;
     const perMonth = await answer("Late and damaged per 100 orders");
     expect(perMonth.map(([month]) => month)).toEqual(months);
     for (const [month, late, broken] of perMonth) {
