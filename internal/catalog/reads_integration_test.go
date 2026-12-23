@@ -480,6 +480,21 @@ func TestReadsOfStoredPartitions(t *testing.T) {
 	}
 }
 
+func TestReadsOfALockedTable(t *testing.T) {
+	t.Parallel()
+	conn, databaseURL := database(t, `CREATE TABLE orders (id int); CREATE TABLE secret (id int); CREATE FUNCTION peek() RETURNS bigint LANGUAGE sql AS 'SELECT count(*) FROM secret'`)
+	other := connect(t, databaseURL)
+	exec(t, other, "BEGIN; LOCK TABLE orders")
+	q := Query{Ways: parameters.Ways{All: []parameters.Way{{SQL: []string{"SELECT peek() FROM secret"}}, {SQL: []string{"TABLE orders"}}}}}
+	if got := readsOf(t, conn, q); relationNames(got) != "secret" || got.Doubt != DoubtUnavailable {
+		t.Errorf("reads %q with doubt %q", relationNames(got), got.Doubt)
+	}
+	exec(t, other, "ROLLBACK")
+	if got := readsOf(t, conn, q); relationNames(got) != "orders secret" || got.Doubt != DoubtFunction {
+		t.Errorf("without the lock it reads %q with doubt %q", relationNames(got), got.Doubt)
+	}
+}
+
 func TestReadsLeaveNoSavepoints(t *testing.T) {
 	t.Parallel()
 	conn, _ := database(t, "CREATE TABLE orders (id int)")

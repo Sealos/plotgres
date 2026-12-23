@@ -68,7 +68,7 @@ const (
 	DoubtTooMany Doubt = "too_many"
 	// DoubtParts means that some optional parts of its SQL could not be looked at.
 	DoubtParts Doubt = "parts"
-	// DoubtStored means that it is not known what a stored result has rows of.
+	// DoubtStored means that it is not known what a stored result has rows of, until the next run.
 	DoubtStored Doubt = "stored"
 )
 
@@ -288,9 +288,10 @@ func (l *look) stop() {
 	l.doubt(DoubtUnavailable)
 }
 
-// doubt keeps the first one.
+// doubt keeps the first one, but nothing hides that the database did not answer: then tables can be missing that it
+// would name, and it has to be asked again soon.
 func (l *look) doubt(why Doubt) {
-	if l.found.Doubt == NoDoubt {
+	if l.found.Doubt == NoDoubt || why == DoubtUnavailable {
 		l.found.Doubt = why
 	}
 }
