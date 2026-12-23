@@ -7,16 +7,20 @@ import { type Asked, outdatedBy, ranFrom } from "../runs/answer";
 import { type Outcome, type RunRequest, run } from "../runs/run";
 
 /**
- * Browsers open six connections to a server, and Plotgres runs six queries of a
- * dashboard at once. Four leave room for everything else on the page.
+ * One person can run three queries at once on a connection with the usual five places.
+ * Where there are fewer, the server lets the others wait for them.
  */
-export const parallelCards = 4;
+export const parallelCards = 3;
 
 export interface CardJob extends RunRequest {
   /** Identifies the card. */
   key: string;
   /** As this page knows it. */
   question: Question;
+  /** What the filters give its parameters. */
+  values?: Readonly<Record<string, string>>;
+  /** Of the dashboard whose card it is. */
+  version?: number;
 }
 
 /** The last answer, which stays while the card is refreshed. */
@@ -26,11 +30,21 @@ export interface CardRun {
   /** The one that ran, loaded again if it was newer than what the page knew. */
   question: Question;
   refreshing: boolean;
+  /** Whether the answer is for other values of the filters than those that are asked for now. */
+  outdated?: boolean;
+  /** The version of the dashboard that it was for. */
+  version?: number | undefined;
 }
 
-/** What a card asks: its question with the default values. */
-export const askedBy = ({ connection, version }: Pick<Question, "connection" | "version">): Asked =>
-  ({ connectionId: connection.id, query: version, values: {} });
+/** What a card asks: its question with the values of the filters. */
+export const askedBy = ({ connection, version }: Pick<Question, "connection" | "version">, values: Asked["values"] = {}): Asked =>
+  ({ connectionId: connection.id, query: version, values });
+
+/** Whether two cards get the same values from the filters. */
+export const sameValues = (a: Asked["values"] = {}, b: Asked["values"] = {}): boolean => {
+  const names = Object.keys(a);
+  return names.length === Object.keys(b).length && names.every((name) => Object.hasOwn(b, name) && a[name] === b[name]);
+};
 
 /** The question that a card shows: its own, or that of its answer if it is newer. */
 export const newestQuestion = (question: Question, run: CardRun | undefined): Question =>
@@ -62,8 +76,8 @@ export function useCardRuns() {
   }, []);
 
   /** Runs a card. The rows count only together with the question that they answer. */
-  const runCard = useCallback(async ({ question, path, body }: CardJob, signal: AbortSignal): Promise<Omit<CardRun, "refreshing">> => {
-    const asked = askedBy(question);
+  const runCard = useCallback(async ({ question, path, body, values }: CardJob, signal: AbortSignal): Promise<Omit<CardRun, "refreshing">> => {
+    const asked = askedBy(question, values);
     let about = asked;
     const execution = await run(api, { path, body }, signal, { onSource: (source) => { about = ranFrom(asked, source); } });
     if (about.query === asked.query || signal.aborted) {
@@ -72,7 +86,7 @@ export function useCardRuns() {
     const changed: Outcome = { state: "failed", error: { message: "The question of this card was changed just now. Refresh to see its answer." } };
     try {
       const newer = await api.request<Question>(`/api/questions/${question.id}`, { signal });
-      return newer.version === about.query ? { execution, about, question: newer } : { execution: changed, about: askedBy(newer), question: newer };
+      return newer.version === about.query ? { execution, about, question: newer } : { execution: changed, about: askedBy(newer, values), question: newer };
     } catch {
       return { execution: changed, about: asked, question };
     }
@@ -96,8 +110,9 @@ export function useCardRuns() {
       const startedAt = performance.now();
       setRuns((before) => {
         const next = new Map(before);
-        for (const { key, question } of jobs) {
-          next.set(key, { ...(before.get(key) ?? { execution: { state: "running", startedAt }, about: askedBy(question), question }), refreshing: true });
+        for (const { key, question, values } of jobs) {
+          const last = before.get(key) ?? { execution: { state: "running", startedAt }, about: askedBy(question, values), question };
+          next.set(key, { ...last, refreshing: true, outdated: !sameValues(last.about.values, values) });
         }
         return next;
       });
@@ -111,7 +126,7 @@ export function useCardRuns() {
         void runCard(job, job.controller.signal).then((answer) => {
           work.current.active--;
           if (latest.current.get(job.key) === job.controller) {
-            setRuns((before) => new Map(before).set(job.key, { ...answer, refreshing: false }));
+            setRuns((before) => new Map(before).set(job.key, { ...answer, refreshing: false, version: job.version }));
             setFinishedAt(Date.now());
           }
           runNext();

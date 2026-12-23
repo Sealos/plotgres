@@ -103,3 +103,23 @@ test("a stored password can be removed", async ({ page, library, browserErrors }
   await expect(page.getByLabel("Remove the stored password")).toBeHidden();
   expect(await library.send("GET", `/api/connections/${connection.id}`)).toMatchObject({ has_password: false });
 });
+
+test("a user that controls the server needs a decision", async ({ page, library, browserErrors }) => {
+  browserErrors.expect(/status of 422/);
+  const connection = await library.connection();
+  const allow = page.getByLabel("Allow a user that can control the database server");
+  await page.goto(`/connections/${connection.id}`);
+  await expect(allow).not.toBeChecked();
+  await allow.check();
+  await screenshot(page, "connection-server-programs");
+  await page.getByRole("button", { name: "Save connection" }).click();
+  await page.getByRole("link", { name: connection.name, exact: true }).click();
+  await expect(allow).toBeChecked();
+  // The data of Plotgres is on the same server, where the decision makes no difference.
+  await page.getByLabel("User", { exact: true }).fill("plotgres");
+  await page.getByLabel(/^Password/).fill("plotgres");
+  await page.getByRole("button", { name: "Test connection" }).click();
+  await expect(page.getByText(/can reach the files of the server that stores the Plotgres metadata/)).toBeVisible();
+  await expect(page.getByRole("link", { name: /security\/#a-read-only-role-for-your-data/ })).toBeVisible();
+  await screenshot(page, "connection-refused-role");
+});

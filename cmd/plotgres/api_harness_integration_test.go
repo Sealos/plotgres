@@ -80,6 +80,7 @@ func newAPI(t *testing.T, change ...func(*config.Config)) *api {
 		"name": "Shop", "host": parsed.Hostname(), "port": port, "database": parsed.Path[1:], "username": a.reader, "password": readerPassword,
 		"tls_mode": "disable", "ca_certificate": "", "max_connections": 5, "statement_timeout_seconds": 60, "row_limit": 1000,
 		"byte_limit_megabytes": 10, "time_zone": "UTC", "default_access": "none", "expose_user_identity": false,
+		"allow_server_programs": false,
 	}
 	a.admin = a.person("Admin", server.RoleAdministrator)
 	return a

@@ -6,7 +6,7 @@ import { type Role, roleNames } from "../shell/navigation";
 export const eventKinds = [
   { value: "sign_in", label: "Signing in and out" },
   { value: "user", label: "Users and passwords" },
-  { value: "access", label: "Access to connections" },
+  { value: "access", label: "Access" },
   { value: "connection", label: "Connections" },
   { value: "export", label: "Exports" },
   { value: "deletion", label: "Deletions" },
@@ -30,6 +30,8 @@ const sentences: Record<string, (target: string | undefined, connection: string 
   password_chosen: () => "Chose a password with a link",
   access_granted: (target, connection) => `Set the access of ${target ?? ""} to ${connection ?? ""}`,
   access_removed: (target, connection) => `Set the access of ${target ?? ""} to ${connection ?? ""} back to the default`,
+  schedule_reassigned: (target) => `Gave the schedule of ${target ?? ""} to someone else`,
+  schedule_resumed: (target) => `Started the paused schedule of ${target ?? ""} again`,
   connection_created: (target) => `Added the connection ${target ?? ""}`,
   connection_changed: (target) => `Changed the connection ${target ?? ""}`,
   connection_deleted: (target) => `Deleted the connection ${target ?? ""}`,
@@ -56,6 +58,7 @@ const fieldNames: Record<string, string> = {
   statement_timeout_seconds: "Query time limit",
   byte_limit_megabytes: "Size limit",
   expose_user_identity: "Telling the database who runs a query",
+  allow_server_programs: "Allowing a user that can control the database server",
 };
 
 const nameOfField = (field: string) => {
@@ -64,7 +67,10 @@ const nameOfField = (field: string) => {
 };
 
 function nameOfValue(field: string, value: string): string {
-  if (field === "active") {
+  if (field === "owner") {
+    return value; // A name, whatever it is.
+  }
+  if (field === "active" || field === "allow_server_programs") {
     return value === "true" ? "yes" : "no";
   }
   // Values of a newer version stay as they are.

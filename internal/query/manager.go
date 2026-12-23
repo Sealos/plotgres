@@ -43,6 +43,9 @@ type Connection struct {
 	TimeZone         string
 	// ExposeUserIdentity makes IdentitySetting available to the statement.
 	ExposeUserIdentity bool
+	// AllowServerPrograms accepts a role that can run programs or write files on the
+	// database server.
+	AllowServerPrograms bool
 }
 
 func (c Connection) validate() error {
@@ -72,7 +75,13 @@ type Request struct {
 	// caller must keep the two kinds apart, for example with a prefix.
 	Principal string
 	Dashboard string // empty if the query does not belong to one
-	SQL       string
+	// Admitted is called when the execution has its slot, before anything is sent to the
+	// data server. An error ends it. It can be nil.
+	Admitted func() error
+	// Background is for work that nobody waits for. It gets a slot only after
+	// everyone else who waits, and at most half of those of the connection.
+	Background bool
+	SQL        string
 	// Parameters are the values of $1, $2 and so on in PostgreSQL's text format.
 	// PostgreSQL infers their types. nil is NULL.
 	Parameters []*string
@@ -160,7 +169,9 @@ type Options struct {
 	MaxTotal        int           // executions and open connections, 20
 	MaxPerPrincipal int           // 8
 	MaxPerDashboard int           // 6
-	Wait            time.Duration // for a free slot, 10 seconds
+	Wait            time.Duration // for a slot that others hold, 10 seconds
+	OwnWait         time.Duration // for one that queries of the same principal hold, 5 minutes
+	MaxWaiting      int           // of one principal, 50
 	IdleTimeout     time.Duration // 5 minutes
 	MaxLifetime     time.Duration // 30 minutes
 }
@@ -192,6 +203,8 @@ func NewManager(options Options) (*Manager, error) {
 	setDefault(&options.MaxPerPrincipal, 8)
 	setDefault(&options.MaxPerDashboard, 6)
 	setDefault(&options.Wait, 10*time.Second)
+	setDefault(&options.OwnWait, 5*time.Minute)
+	setDefault(&options.MaxWaiting, 50)
 	setDefault(&options.IdleTimeout, 5*time.Minute)
 	setDefault(&options.MaxLifetime, 30*time.Minute)
 
@@ -309,7 +322,7 @@ func (m *Manager) forget(id string, e *execution) {
 // Check opens a new session for c and describes the server. It returns a
 // *RefusedError if Plotgres would refuse to run queries there, and ErrTimeZone if
 // the server does not know the time zone. Of c it uses only the target, the time
-// zone, ExposeUserIdentity and, if the connection is saved, its ID and
+// zone, ExposeUserIdentity, AllowServerPrograms and, if the connection is saved, its ID and
 // MaxConnections, within which the session counts.
 func (m *Manager) Check(ctx context.Context, c Connection) (Report, error) {
 	ctx, cancel := context.WithCancelCause(ctx)
@@ -325,7 +338,7 @@ func (m *Manager) Check(ctx context.Context, c Connection) (Report, error) {
 	if c.ID != "" {
 		demands = append(demands, demand{limitKey{LimitConnection, c.ID}, most})
 	}
-	release, err := m.limits.acquire(ctx, m.options.Wait, demands)
+	release, err := m.limits.acquire(ctx, m.patience(), claim{demands: demands})
 	if err != nil {
 		return Report{}, waitError(ctx, err)
 	}
@@ -336,7 +349,7 @@ func (m *Manager) Check(ctx context.Context, c Connection) (Report, error) {
 	}
 	defer leave()
 
-	session, err := m.pools.connect(ctx, c.Target, c.ExposeUserIdentity)
+	session, err := m.pools.connect(ctx, c)
 	if err != nil {
 		return Report{}, classifySetup(ctx, err)
 	}
@@ -355,6 +368,17 @@ func (m *Manager) Check(ctx context.Context, c Connection) (Report, error) {
 		return Report{}, classifySetup(ctx, accessError(err))
 	}
 	return report, nil
+}
+
+func (m *Manager) patience() patience {
+	return patience{m.options.Wait, m.options.OwnWait, m.options.MaxWaiting}
+}
+
+// UserPrincipal is the principal of a user.
+func UserPrincipal(id string) string { return "user:" + id }
+
+func principalConnection(principal string, c Connection) limitKey {
+	return limitKey{LimitPrincipalConnection, c.ID + " " + principal}
 }
 
 // waitError explains why no slot was given.
@@ -432,6 +456,9 @@ func (e *Execution) Run(ctx context.Context, r Request, consumer Consumer) (Summ
 	if err := r.validate(); err != nil {
 		return Summary{}, err
 	}
+	if isCopy(r.SQL) {
+		return Summary{}, ErrCopy
+	}
 	if ctx.Err() != nil {
 		return Summary{}, classify(ctx, ctx.Err())
 	}
@@ -439,18 +466,34 @@ func (e *Execution) Run(ctx context.Context, r Request, consumer Consumer) (Summ
 	ctx, cancel := context.WithCancelCause(ctx)
 
 	demands := []demand{
-		{limitKey{LimitConnection, r.Connection.ID}, r.Connection.MaxConnections},
+		// About half, so that nobody can keep all others out. The two limits of the principal
+		// come first: whoever has reached one only waits for their own queries, see isOwn.
+		{principalConnection(r.Principal, r.Connection), (r.Connection.MaxConnections + 1) / 2},
 		{limitKey{LimitPrincipal, r.Principal}, m.options.MaxPerPrincipal},
+		{limitKey{LimitConnection, r.Connection.ID}, r.Connection.MaxConnections},
 		{limitKey{LimitTotal, ""}, m.options.MaxTotal},
 	}
 	if r.Dashboard != "" {
 		demands = append(demands, demand{limitKey{LimitDashboard, r.Dashboard}, m.options.MaxPerDashboard})
 	}
-	release, err := m.limits.acquire(ctx, m.options.Wait, demands)
+	if r.Background {
+		demands = append(demands,
+			demand{limitKey{LimitBackground, r.Connection.ID}, max(1, r.Connection.MaxConnections/2)},
+			demand{limitKey{LimitBackground, ""}, max(1, m.options.MaxTotal/2)})
+	}
+	release, err := m.limits.acquire(ctx, m.patience(), claim{r.Principal, demands, r.Background})
 	if err != nil {
 		err = waitError(ctx, err)
 		cancel(nil)
 		return Summary{}, err
+	}
+
+	if r.Admitted != nil {
+		if err := r.Admitted(); err != nil {
+			release()
+			cancel(nil)
+			return Summary{}, err
+		}
 	}
 
 	run := &run{manager: m, request: r, consumer: consumer, cancel: cancel}

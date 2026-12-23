@@ -46,6 +46,8 @@ describe("the words for events", () => {
     [{ action: "result_exported", target: { kind: "connection", id: "c1", name: "Shop" } }, "Started an export of a query on Shop"],
     [{ action: "result_exported", target: { kind: "question", id: "q1", name: "Orders" }, connection: { id: "c1", name: "Shop" } }, "Started an export of Orders from Shop"],
     [{ action: "password_email_requested", target: { kind: "user", ...bo } }, "Asked for an email with a password link to Bo"],
+    [{ action: "schedule_resumed", target: { kind: "schedule", id: "s1", name: "Orders" } }, "Started the paused schedule of Orders again"],
+    [{ action: "schedule_reassigned", target: { kind: "schedule", id: "s1", name: "Orders" } }, "Gave the schedule of Orders to someone else"],
     [{ action: "share_link_created" }, "share link created"],
   ])("describe %o", (changes, words) => {
     expect(describeEvent(event(changes))).toBe(words);
@@ -57,6 +59,7 @@ describe("the words for events", () => {
     ["access", null, "sql", "Access: SQL"],
     ["access", "view", null, "Access: was View"],
     ["default_access", "none", "future", "Default access: from None to future"],
+    ["owner", "Ada", "view", "Owner: from Ada to view"],
     ["host", null, null, "Host"],
     ["max_connections", null, null, "Max connections"],
   ])("describe a change of %s", (field, old, current, words) => {

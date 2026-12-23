@@ -1,4 +1,4 @@
-# 11. Messages to people
+# 12. Messages to people
 
 Status: accepted
 
@@ -8,7 +8,7 @@ New users and people who forgot their password need a link. Alerts and reports w
 
 ## Decision
 
-- **A table is the queue.** A message is added in the transaction of what it is about. Each instance claims one at a time with `FOR UPDATE SKIP LOCKED`, sends it outside of the transaction and records the result. A claim ends after 2 minutes, so a message of an instance that died is sent by another one. A message can therefore arrive twice, but it is not lost.
+- **A table is the queue.** A message is added in the transaction of what it is about. Each instance claims one at a time with `FOR UPDATE SKIP LOCKED`, sends it outside of the transaction and records the result. A claim ends after 2 minutes, so a message of an instance that died is sent by another one. An instance that stops gives its message back at once. A message can therefore arrive twice, but it is not lost.
 - **The text is not stored.** The table has the kind of a message, the user and the address. A composer writes the text when it is sent. For a link this means that the token is made then, and the database only gets its hash, as for every other link. A later attempt makes a new token.
 - What ends a link also cancels the message that would bring one: a changed email or role, a deactivation, a newer link, a password. Both sides lock the user first, so one of them always sees the other. A message that the mail server is getting in that moment can still arrive. It is then recorded as sent, and its link does not work.
 - **Channels and kinds are apart.** A message is a title, paragraphs, a link and a note. Each channel shows it in its own way and escapes it. Retries, limits and the list do not know about email.

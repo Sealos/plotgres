@@ -97,7 +97,7 @@ const formats: Record<ParameterType, { accepts: (text: string) => boolean; messa
   date: { accepts: isDate, message: "Enter a date such as 2026-01-31." },
   timestamp: {
     accepts: (text) =>
-      isDate(text.slice(0, 10)) && /^.{10}[T ]([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d{1,6})?)?$/.test(text),
+      isDate(text.slice(0, 10)) && /^.{10}[T ]([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d{1,6})?)?(Z|[+-](0\d|1[0-5])(:?[0-5]\d)?)?$/.test(text),
     message: "Enter a date and a time such as 2026-01-31 18:00.",
   },
   uuid: {

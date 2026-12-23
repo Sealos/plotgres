@@ -39,6 +39,9 @@ const (
 	AccessGranted Action = "access_granted"
 	AccessRemoved Action = "access_removed"
 
+	ScheduleReassigned Action = "schedule_reassigned"
+	ScheduleResumed    Action = "schedule_resumed"
+
 	ConnectionCreated Action = "connection_created"
 	ConnectionChanged Action = "connection_changed"
 	ConnectionDeleted Action = "connection_deleted"
@@ -53,7 +56,7 @@ const (
 var kinds = map[string][]Action{
 	"sign_in":    {SignedIn, SignInFailed, SignedOut, SessionsEnded},
 	"user":       {SetupCompleted, UserCreated, UserChanged, PasswordChanged, PasswordSet, PasswordLinkCreated, PasswordEmailAsked, PasswordForgotten, PasswordReset, PasswordChosen},
-	"access":     {AccessGranted, AccessRemoved},
+	"access":     {AccessGranted, AccessRemoved, ScheduleReassigned, ScheduleResumed},
 	"connection": {ConnectionCreated, ConnectionChanged, ConnectionDeleted},
 	"export":     {ResultExported},
 	"deletion":   {ConnectionDeleted, QuestionDeleted, DashboardDeleted},
@@ -82,6 +85,9 @@ func Question(id, name string) *Target { return &Target{"question", Named{id, na
 
 // Dashboard is a target.
 func Dashboard(id, name string) *Target { return &Target{"dashboard", Named{id, name}} }
+
+// Schedule is a target.
+func Schedule(id, name string) *Target { return &Target{"schedule", Named{id, name}} }
 
 // Change is a field that has a new value. The values are nil unless they decide what
 // someone may do. Never give those of a secret, or of what could contain one.

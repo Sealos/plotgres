@@ -16,6 +16,11 @@ const (
 	LimitConnection Limit = "connection"
 	LimitPrincipal  Limit = "principal"
 	LimitDashboard  Limit = "dashboard"
+	// LimitPrincipalConnection is what one principal can have of a connection.
+	LimitPrincipalConnection Limit = "principal_connection"
+	// LimitBackground is what background work may use of the slots of a connection,
+	// and of all of them together.
+	LimitBackground Limit = "background"
 )
 
 type limitKey struct {
@@ -37,53 +42,134 @@ type limiter struct {
 	waiting []*waiter
 }
 
+// claim is what an execution asks for.
+type claim struct {
+	principal string // empty if nobody in particular asks
+	demands   []demand
+	// background waits until nobody else could use the slot.
+	background bool
+}
+
 type waiter struct {
-	demands  []demand
-	admitted chan struct{}
+	claim
+	// othersSince is when something else than the queries of the same principal began to
+	// hold it back. It is zero while only those do.
+	othersSince time.Time
+	admitted    chan struct{}
+}
+
+// patience is how long an execution waits for a slot.
+type patience struct {
+	// others is for slots that others hold, own for those of the same principal. Nobody
+	// else is in the way then, so there is no reason to give up soon.
+	others, own time.Duration
+	// most is how many executions of one principal can wait.
+	most int
 }
 
 func newLimiter() *limiter { return &limiter{used: make(map[limitKey]int)} }
 
-// acquire waits for a slot, at most for wait. Every successful call must be
-// followed by one call of release.
-func (l *limiter) acquire(ctx context.Context, wait time.Duration, demands []demand) (release func(), err error) {
-	release = func() { l.release(demands) }
+// acquire waits for a slot. Every successful call must be followed by one call of
+// release. Everyone who waits goes before background work.
+func (l *limiter) acquire(ctx context.Context, p patience, c claim) (release func(), err error) {
+	release = func() { l.release(c.demands) }
+	started := time.Now()
 	l.mu.Lock()
-	if _, full := l.blocking(demands); !full {
-		l.take(demands)
+	limit, full := l.blocking(c.demands)
+	if !full {
+		l.take(c.demands)
 		l.mu.Unlock()
 		return release, nil
 	}
-	w := &waiter{demands, make(chan struct{})}
+	if c.principal != "" && l.waitingFor(c.principal) >= p.most {
+		l.mu.Unlock()
+		return nil, &BusyError{Limit: limit}
+	}
+	w := &waiter{claim: c, admitted: make(chan struct{})}
 	l.waiting = append(l.waiting, w)
+	l.noteOthers()
 	l.mu.Unlock()
 
-	timer := time.NewTimer(wait)
+	timer := time.NewTimer(p.others)
 	defer timer.Stop()
-	select {
-	case <-w.admitted:
-		return release, nil
-	case <-ctx.Done():
-		err = context.Cause(ctx)
-	case <-timer.C:
-	}
-
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	index := slices.Index(l.waiting, w)
-	if index < 0 { // Admitted at the last moment.
-		if err == nil {
+	for {
+		select {
+		case <-w.admitted:
 			return release, nil
+		case <-ctx.Done():
+			err = context.Cause(ctx)
+		case <-timer.C:
 		}
-		l.giveBack(demands)
+
+		l.mu.Lock()
+		index := slices.Index(l.waiting, w)
+		if index < 0 { // Admitted at the last moment.
+			if err != nil {
+				l.giveBack(c.demands)
+				release = nil
+			}
+			l.mu.Unlock()
+			return release, err
+		}
+		if err == nil {
+			left := p.own - time.Since(started)
+			if w.othersSince.IsZero() {
+				// Others can come in the way later.
+				left = min(left, p.others)
+			} else {
+				left = min(left, p.others-time.Since(w.othersSince))
+			}
+			if left > 0 {
+				l.mu.Unlock()
+				timer.Reset(left)
+				continue
+			}
+			limit, _ := l.blocking(c.demands)
+			err = &BusyError{Limit: limit}
+		}
+		l.waiting = slices.Delete(l.waiting, index, index+1)
+		l.mu.Unlock()
 		return nil, err
 	}
-	l.waiting = slices.Delete(l.waiting, index, index+1)
-	if err == nil {
-		limit, _ := l.blocking(demands)
-		err = &BusyError{Limit: limit}
+}
+
+func (l *limiter) waitingFor(principal string) (count int) {
+	for _, w := range l.waiting {
+		if w.principal == principal {
+			count++
+		}
 	}
-	return nil, err
+	return count
+}
+
+// noteOthers updates othersSince of everyone who waits, after anything changed.
+func (l *limiter) noteOthers() {
+	for _, w := range l.waiting {
+		switch {
+		case !w.background && l.isOwn(w.demands):
+			w.othersSince = time.Time{}
+		case w.othersSince.IsZero():
+			w.othersSince = time.Now()
+		}
+	}
+}
+
+// isOwn reports whether only the queries of the same principal are in the way.
+func (l *limiter) isOwn(demands []demand) bool {
+	limit, _ := l.blocking(demands)
+	if limit != LimitConnection {
+		return limit == LimitPrincipal || limit == LimitPrincipalConnection
+	}
+	own, all := 0, 0
+	for _, d := range demands {
+		if d.limit == LimitPrincipalConnection {
+			own = l.used[d.limitKey]
+		}
+		if d.limit == LimitConnection {
+			all = l.used[d.limitKey]
+		}
+	}
+	return own >= all
 }
 
 func (l *limiter) release(demands []demand) {
@@ -105,21 +191,29 @@ func (l *limiter) take(demands []demand) {
 	for _, d := range demands {
 		l.used[d.limitKey]++
 	}
+	l.noteOthers()
 }
 
-// giveBack also admits those that fit now, in order of arrival.
+// giveBack also admits those that fit now, in order of arrival, and background work
+// after everyone else.
 func (l *limiter) giveBack(demands []demand) {
 	for _, d := range demands {
 		if l.used[d.limitKey]--; l.used[d.limitKey] == 0 {
 			delete(l.used, d.limitKey)
 		}
 	}
-	l.waiting = slices.DeleteFunc(l.waiting, func(w *waiter) bool {
-		if _, full := l.blocking(w.demands); full {
-			return false
-		}
-		l.take(w.demands)
-		close(w.admitted)
-		return true
-	})
+	for _, background := range []bool{false, true} {
+		l.waiting = slices.DeleteFunc(l.waiting, func(w *waiter) bool {
+			if w.background != background {
+				return false
+			}
+			if _, full := l.blocking(w.demands); full {
+				return false
+			}
+			l.take(w.demands)
+			close(w.admitted)
+			return true
+		})
+	}
+	l.noteOthers()
 }

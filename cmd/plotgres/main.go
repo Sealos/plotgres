@@ -12,16 +12,12 @@ import (
 	"os/signal"
 	"sync/atomic"
 	"syscall"
-	"time"
 
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
 	"github.com/Sealos/plotgres/web"
 )
-
-// backgroundGrace is for recording what was just done, such as that a message was sent.
-const backgroundGrace = 2 * time.Second
 
 const usage = `usage: plotgres [healthcheck]
 
@@ -96,21 +92,29 @@ func serve(ctx context.Context, getenv func(string) string, logs io.Writer) erro
 		}
 		started.Store(true)
 		return nil
-	}, app.background)
+	}, app.background, app.close)
 }
 
 // serveWhileStarting answers health checks during long migrations, so that an
 // orchestrator does not kill the server halfway. A failed start ends it. After a
-// successful one, background runs until the server stops.
+// successful one, background gets two contexts: the first ends when the server begins to
+// stop, and the second when the last request has ended. close then ends the queries of
+// people, before anything waits for the background.
 func serveWhileStarting(ctx context.Context, srv *server.Server, listener net.Listener,
-	start func(context.Context) error, background func(context.Context)) error {
+	start func(context.Context) error, background func(stopping, drained context.Context), close func()) error {
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
+	drained, finish := context.WithCancel(context.WithoutCancel(ctx))
+	defer finish()
 
-	startup, ended := make(chan error, 1), make(chan struct{})
+	startup := make(chan error, 1)
+	finished, done := context.WithCancel(context.Background())
 	go func() {
-		defer close(ended)
+		defer done()
 		err := start(ctx)
+		if err == nil {
+			defer background(ctx, drained)
+		}
 		if ctx.Err() != nil {
 			// The server is stopping anyway, which is not a failure of the start.
 			err = nil
@@ -119,15 +123,12 @@ func serveWhileStarting(ctx context.Context, srv *server.Server, listener net.Li
 			stop()
 		}
 		startup <- err
-		background(ctx)
 	}()
 
 	served := srv.Serve(ctx, listener)
 	stop()
-	err := errors.Join(<-startup, served)
-	select {
-	case <-ended:
-	case <-time.After(backgroundGrace):
-	}
-	return err
+	finish()
+	close()
+	<-finished.Done()
+	return errors.Join(<-startup, served)
 }

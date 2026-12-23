@@ -28,7 +28,7 @@ import (
 func (a *api) work() {
 	ctx, stop := context.WithCancel(context.Background())
 	var wg sync.WaitGroup
-	wg.Go(func() { a.modules.background(ctx) })
+	wg.Go(func() { a.modules.background(ctx, ctx) })
 	a.t.Cleanup(func() {
 		stop()
 		wg.Wait()
@@ -398,9 +398,9 @@ func TestAuditEvents(t *testing.T) {
 	step([]string{"Admin connection_changed connection=Shop row_limit"}, do(admin, "PUT", path, with(a.settings, "row_limit", 7, "password", nil), http.StatusOK))
 	step(nil, do(admin, "PUT", path, with(a.settings, "row_limit", 7, "password", nil), http.StatusOK))
 	step(nil, do(admin, "PUT", path, with(a.settings, "host", "elsewhere", "password", nil), http.StatusUnprocessableEntity))
-	step([]string{"Admin connection_changed connection=Store name host row_limit default_access:none>view password"},
-		do(admin, "PUT", path, with(a.settings, "name", "Store", "host", "elsewhere.example.com", "default_access", "view"), http.StatusOK))
-	step([]string{"Admin connection_changed connection=Shop name host default_access:view>none password"}, do(admin, "PUT", path, a.settings, http.StatusOK))
+	step([]string{"Admin connection_changed connection=Store name host row_limit default_access:none>view allow_server_programs:false>true password"},
+		do(admin, "PUT", path, with(a.settings, "name", "Store", "host", "elsewhere.example.com", "default_access", "view", "allow_server_programs", true), http.StatusOK))
+	step([]string{"Admin connection_changed connection=Shop name host default_access:view>none allow_server_programs:true>false password"}, do(admin, "PUT", path, a.settings, http.StatusOK))
 
 	question := a.question(connection, "SELECT 1", "name", "Orders")
 	dashboard := a.dashboard()["id"].(string)
@@ -664,7 +664,13 @@ func TestSecretsStayOutOfLogsAndEvents(t *testing.T) {
 	send(person, "POST", "/api/questions/"+saved+"/export", object{"values": values}).want(http.StatusOK)
 	send(person, "POST", "/api/questions", questionOn("zebra", "SELECT 'zebra'")).want(http.StatusNotFound)
 	board := a.dashboard(cardFor(saved), object{"kind": "text", "body": "zebra", "x": 0, "y": 5, "width": 6, "height": 4})
-	send(person, "POST", "/api/dashboards/"+board["id"].(string)+"/cards/"+cardsOf(board)[0]["id"].(string)+"/run", object{"values": values}).want(http.StatusOK)
+	filtered := object{"name": "zebra", "version": 1, "filters": []object{{"name": "zebra", "label": "zebra", "type": "text", "default_value": "zebra"}},
+		"cards": []object{with(keep(cardsOf(board)[0]), "mappings", []object{{"parameter": "zebra", "filter": "zebra"}})}}
+	send(person, "PUT", "/api/dashboards/"+board["id"].(string), with(filtered, "filters", []object{})).want(http.StatusUnprocessableEntity)
+	send(person, "PUT", "/api/dashboards/"+board["id"].(string), filtered).want(http.StatusOK)
+	run := "/api/dashboards/" + board["id"].(string) + "/cards/" + cardsOf(board)[0]["id"].(string) + "/run"
+	send(person, "POST", run, object{"filters": values}).want(http.StatusOK)
+	send(person, "POST", run, object{"filters": object{"zebra_other": "zebra"}}).want(http.StatusUnprocessableEntity)
 	send(person, "GET", "/api/zebra", nil).want(http.StatusNotFound)
 	send(person, "GET", "/api/questions/zebra?values=zebra", nil).want(http.StatusNotFound)
 	send(a.admin, "GET", "/api/audit-events?kind=zebra", nil).want(http.StatusUnprocessableEntity)

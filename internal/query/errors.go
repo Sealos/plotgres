@@ -18,7 +18,8 @@ var (
 	// ErrTimedOut means that the execution reached its statement timeout. A
 	// *SQLError can match it too.
 	ErrTimedOut = errors.New("the query took longer than the connection allows")
-	// ErrCopy means that the statement was COPY, whose output is not a result.
+	// ErrCopy means that the statement is COPY, whose output is not a result. It was not
+	// sent to the server.
 	ErrCopy = errors.New("COPY is not supported; use a SELECT statement")
 	// ErrClosed means that the manager is shutting down.
 	ErrClosed = errors.New("the server is shutting down")
@@ -64,10 +65,14 @@ func (e *BusyError) Error() string {
 	switch e.Limit {
 	case LimitConnection:
 		return "this connection is running as many queries as it allows; try again shortly"
+	case LimitPrincipalConnection:
+		return "you are running as many queries on this connection as one person may; try again shortly"
 	case LimitPrincipal:
 		return "you are running too many queries at once; try again shortly"
 	case LimitDashboard:
 		return "this dashboard is running too many queries at once; try again shortly"
+	case LimitBackground:
+		return "too much background work is running already; try again shortly"
 	case LimitTotal:
 	}
 	return "Plotgres is running too many queries at once; try again shortly"

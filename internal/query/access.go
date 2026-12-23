@@ -28,6 +28,12 @@ const (
 	// WarnReplication means that the role can read every change to the database
 	// by logical decoding, and create replication slots that fill its disk.
 	WarnReplication WarningCode = "replication"
+	// WarnReadStatements means that the role sees the statements that everyone runs on the
+	// server, with the values in them. A superuser has its own warning.
+	WarnReadStatements WarningCode = "read_all_stats"
+	// WarnMetadataFunctions means that the role can call a function that runs as someone
+	// who can read the Plotgres metadata. Whether it shows them is unknown.
+	WarnMetadataFunctions WarningCode = "metadata_functions"
 	// WarnRLSOwner is reported only for connections that expose the user's
 	// identity: a table's owner is exempt from its policies unless forced.
 	WarnRLSOwner WarningCode = "row_security_owner"
@@ -53,8 +59,10 @@ type RefusalReason string
 const (
 	RefusedMetadata    RefusalReason = "reads_metadata"
 	RefusedServerFiles RefusalReason = "reads_metadata_files"
-	RefusedIdentity    RefusalReason = "bypasses_row_security"
-	RefusedVersion     RefusalReason = "server_version"
+	// RefusedServerPrograms is only for connections without AllowServerPrograms.
+	RefusedServerPrograms RefusalReason = "runs_server_programs"
+	RefusedIdentity       RefusalReason = "bypasses_row_security"
+	RefusedVersion        RefusalReason = "server_version"
 )
 
 // RefusedError means that using the connection would defeat a protection.
@@ -63,14 +71,21 @@ type RefusedError struct {
 	Role   string
 }
 
+// roleGuide shows how to create a role that Plotgres accepts. On managed services this is
+// often the only way, because the role that they give to customers can do too much.
+const roleGuide = "https://sealos.github.io/plotgres/security/#a-read-only-role-for-your-data"
+
 func (e *RefusedError) Error() string {
+	const advice = "See " + roleGuide + " for how to create a role that can only read"
 	switch e.Reason {
 	case RefusedMetadata:
-		return fmt.Sprintf("role %q can read the Plotgres metadata, including password hashes; use a role without that access", e.Role)
+		return fmt.Sprintf("role %q can read the Plotgres metadata, including password hashes. "+advice, e.Role)
 	case RefusedServerFiles:
-		return fmt.Sprintf("role %q can reach the files of the server that stores the Plotgres metadata; use a role without that access", e.Role)
+		return fmt.Sprintf("role %q can reach the files of the server that stores the Plotgres metadata, or give itself that right. "+advice, e.Role)
+	case RefusedServerPrograms:
+		return fmt.Sprintf("role %q can run programs or write files on the database server, or give itself that right. "+advice+". Or allow this one in the settings of the connection", e.Role)
 	case RefusedIdentity:
-		return fmt.Sprintf("role %q is not subject to row-level security; use a role that is not a superuser and has neither BYPASSRLS nor REPLICATION", e.Role)
+		return fmt.Sprintf("role %q is not subject to row-level security; use a role that is not a superuser and has neither BYPASSRLS nor REPLICATION. "+advice, e.Role)
 	case RefusedVersion:
 		return "the server must run PostgreSQL 14 or later"
 	}
@@ -89,7 +104,7 @@ const reachableRoles = `
 WITH RECURSIVE session AS (
 	SELECT oid, rolsuper FROM pg_roles WHERE rolname = session_user
 ), reachable AS MATERIALIZED (
-	SELECT r.oid, r.rolname, r.rolsuper, r.rolbypassrls, r.rolreplication, r.oid <> session.oid AS other
+	SELECT r.oid, r.rolname, r.rolsuper, r.rolbypassrls, r.rolreplication, r.rolcreaterole, r.oid <> session.oid AS other
 	FROM pg_roles r, session
 	WHERE r.oid = session.oid OR NOT session.rolsuper AND pg_has_role(session.oid, r.oid, '%s')
 )`
@@ -138,6 +153,23 @@ const (
 		WHERE p.pronamespace = 'pg_catalog'::regnamespace AND p.proname IN ('pg_read_file', 'pg_read_binary_file')
 			AND has_function_privilege(r.oid, p.oid, 'EXECUTE'))`
 
+	// lo_export writes any file, also without membership. The others belong to adminpack.
+	writesFileFunctions = `EXISTS (
+		SELECT FROM pg_proc p
+		WHERE p.pronamespace = 'pg_catalog'::regnamespace AND p.proname IN ('lo_export', 'pg_file_write', 'pg_file_rename')
+			AND has_function_privilege(r.oid, p.oid, 'EXECUTE'))`
+
+	// Before version 16, CREATEROLE lets a role join pg_execute_server_program, even in
+	// the block that then runs the program: see docs/adr/0005 about read-only mode there.
+	createsAnyRole = "r.rolcreaterole AND current_setting('server_version_num')::int < 160000"
+
+	// A function shows what its owner can read. Those of triggers cannot be called.
+	runsMetadataFunctions = `EXISTS (
+		SELECT FROM pg_proc p
+		WHERE p.prosecdef AND p.prorettype NOT IN ('trigger'::regtype, 'event_trigger'::regtype)
+			AND has_function_privilege(r.oid, p.oid, 'EXECUTE') AND has_schema_privilege(r.oid, p.pronamespace, 'USAGE')
+			AND EXISTS (SELECT FROM exposed e WHERE has_any_column_privilege(p.proowner, e.oid, 'SELECT')))`
+
 	writesTables = `EXISTS (
 		SELECT FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 		WHERE c.relkind IN ('r', 'p', 'v', 'f') AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
@@ -150,24 +182,31 @@ const (
 )
 
 var (
+	runsPrograms = memberOf("pg_execute_server_program") + " OR " + createsAnyRole
+	readsFiles   = memberOf("pg_read_server_files") + " OR " + runsFileFunctions
+	writesFiles  = memberOf("pg_write_server_files") + " OR " + writesFileFunctions
+
 	refusalSQL = reachableRoles + exposedRelations + " SELECT " +
 		firstRole(readsMetadata) + ", " +
-		firstRole("r.rolsuper OR "+memberOf("pg_execute_server_program")+" OR "+memberOf("pg_read_server_files")+
-			" OR "+memberOf("pg_write_server_files")+" OR "+runsFileFunctions) + ", " +
+		firstRole("r.rolsuper OR "+runsPrograms+" OR "+readsFiles+" OR "+writesFiles) + ", " +
+		firstRole("r.rolsuper OR "+runsPrograms+" OR "+writesFiles) + ", " +
 		firstRole("r.rolsuper OR r.rolbypassrls OR r.rolreplication")
 
-	warningSQL = reachableRoles + " SELECT " +
+	warningSQL = reachableRoles + exposedRelations + " SELECT " +
 		firstRole("r.rolsuper") + ", " +
-		firstRole(memberOf("pg_execute_server_program")) + ", " +
-		firstRole(memberOf("pg_read_server_files")+" OR "+runsFileFunctions) + ", " +
-		firstRole(memberOf("pg_write_server_files")) + ", " +
+		firstRole(runsPrograms) + ", " +
+		firstRole(readsFiles) + ", " +
+		firstRole(writesFiles) + ", " +
 		firstRole("r.rolsuper OR "+memberOf("pg_write_all_data")+" OR "+writesTables) + ", " +
 		firstRole("NOT r.rolsuper AND "+memberOf("pg_read_all_data")) + ", " +
 		firstRole("r.rolsuper OR r.rolreplication") + ", " +
+		firstRole("NOT r.rolsuper AND "+memberOf("pg_read_all_stats")) + ", " +
+		firstRole(runsMetadataFunctions) + ", " +
 		firstRole(ownsUnforcedTables)
 
 	// In the order of the columns of warningSQL.
-	warningCodes = []WarningCode{WarnSuperuser, WarnExecuteProgram, WarnReadFiles, WarnWriteFiles, WarnWrite, WarnReadAll, WarnReplication, WarnRLSOwner}
+	warningCodes = []WarningCode{WarnSuperuser, WarnExecuteProgram, WarnReadFiles, WarnWriteFiles, WarnWrite, WarnReadAll,
+		WarnReplication, WarnReadStatements, WarnMetadataFunctions, WarnRLSOwner}
 )
 
 // inspector examines one open connection inside a read-only transaction.
@@ -224,16 +263,16 @@ func (in inspector) aboutRoles(ctx context.Context, sql string, columns int) ([]
 }
 
 // refusal returns a *RefusedError if the connection must not be used.
-func (in inspector) refusal(ctx context.Context, exposesIdentity bool, metadataSystem func(context.Context) (string, error)) error {
-	roles, err := in.aboutRoles(ctx, refusalSQL, 3)
+func (in inspector) refusal(ctx context.Context, c Connection, metadataSystem func(context.Context) (string, error)) error {
+	roles, err := in.aboutRoles(ctx, refusalSQL, 4)
 	if err != nil {
 		return err
 	}
-	metadata, files, bypass := roles[0], roles[1], roles[2]
+	metadata, files, programs, bypass := roles[0], roles[1], roles[2], roles[3]
 	if metadata != "" {
 		return &RefusedError{RefusedMetadata, metadata}
 	}
-	if exposesIdentity && bypass != "" {
+	if c.ExposeUserIdentity && bypass != "" {
 		return &RefusedError{RefusedIdentity, bypass}
 	}
 	if files == "" {
@@ -250,6 +289,9 @@ func (in inspector) refusal(ctx context.Context, exposesIdentity bool, metadataS
 	// A server that does not say which one it is could be the same.
 	if err != nil || system[0] == expected {
 		return &RefusedError{RefusedServerFiles, files}
+	}
+	if programs != "" && !c.AllowServerPrograms {
+		return &RefusedError{RefusedServerPrograms, programs}
 	}
 	return nil
 }

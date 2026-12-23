@@ -1,0 +1,179 @@
+package query
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"testing/synctest"
+	"time"
+)
+
+var testPatience = patience{others: 10 * time.Second, own: 5 * time.Minute, most: 3}
+
+// on is what somebody asks for on a connection, as Execution.Run does.
+func on(principal, connection string, most int, background bool) claim {
+	c := Connection{ID: connection}
+	demands := []demand{
+		{principalConnection(principal, c), (most + 1) / 2},
+		{limitKey{LimitPrincipal, principal}, 8},
+		{limitKey{LimitConnection, connection}, most},
+	}
+	if background {
+		demands = append(demands, demand{limitKey{LimitBackground, connection}, max(1, most/2)})
+	}
+	return claim{principal, demands, background}
+}
+
+type attempt struct {
+	release func()
+	err     error
+	took    time.Duration
+}
+
+func try(ctx context.Context, l *limiter, c claim) <-chan attempt {
+	done, started := make(chan attempt, 1), time.Now()
+	go func() {
+		release, err := l.acquire(ctx, testPatience, c)
+		done <- attempt{release, err, time.Since(started)}
+	}()
+	synctest.Wait()
+	return done
+}
+
+func taken(t *testing.T, l *limiter, c claim) (release func()) {
+	t.Helper()
+	select {
+	case a := <-try(t.Context(), l, c):
+		if a.err != nil {
+			t.Fatal(a.err)
+		}
+		return a.release
+	default:
+		t.Fatal("it has to wait")
+		return nil
+	}
+}
+
+func TestWaitingForOwnQueries(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newLimiter()
+		release := taken(t, l, on("a", "c", 2, false))
+		first, second := try(t.Context(), l, on("a", "c", 2, false)), try(t.Context(), l, on("a", "c", 2, false))
+		time.Sleep(4 * time.Minute)
+		release()
+		synctest.Wait()
+		got := <-first // In the order in which they came.
+		if got.err != nil || got.took != 4*time.Minute || len(second) > 0 {
+			t.Fatalf("the first one: %v after %s", got.err, got.took)
+		}
+		// Nobody waits forever.
+		if got := <-second; !errors.As(got.err, new(*BusyError)) || got.took != 5*time.Minute {
+			t.Errorf("the second one: %v after %s", got.err, got.took)
+		}
+		got.release()
+		if len(l.used) != 0 || len(l.waiting) != 0 {
+			t.Errorf("%v are left, and %d wait", l.used, len(l.waiting))
+		}
+	})
+}
+
+func TestWaitingForOthersIsShort(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newLimiter()
+		own, other := taken(t, l, on("a", "c", 2, false)), taken(t, l, on("b", "c", 2, false))
+		// A third person is only held back by others.
+		if got := <-try(t.Context(), l, on("x", "c", 2, false)); !errors.As(got.err, new(*BusyError)) || got.took != 10*time.Second {
+			t.Errorf("%v after %s", got.err, got.took)
+		}
+		// Who waits for their own query can lose the place to someone who came before. From
+		// then on others are in the way.
+		before := try(t.Context(), l, on("x", "c", 2, false))
+		done := try(t.Context(), l, on("a", "c", 2, false))
+		time.Sleep(9 * time.Second)
+		own()
+		if got := <-before; got.err != nil {
+			t.Fatal(got.err)
+		}
+		if got := <-done; !errors.As(got.err, new(*BusyError)) || got.took != 19*time.Second {
+			t.Errorf("%v after %s", got.err, got.took)
+		}
+		other()
+	})
+}
+
+func TestWaitingIsBoundedAndEnds(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newLimiter()
+		release := taken(t, l, on("a", "c", 2, false))
+		ctx, cancel := context.WithCancel(t.Context())
+		var waiting []<-chan attempt
+		for range testPatience.most {
+			waiting = append(waiting, try(ctx, l, on("a", "c", 2, false)))
+		}
+		if got := <-try(t.Context(), l, on("a", "c", 2, false)); !errors.As(got.err, new(*BusyError)) || got.took != 0 {
+			t.Errorf("one more: %v after %s", got.err, got.took)
+		}
+		taken(t, l, on("b", "c", 2, false))()
+		cancel()
+		for _, done := range waiting {
+			if got := <-done; !errors.Is(got.err, context.Canceled) {
+				t.Errorf("error = %v", got.err)
+			}
+		}
+		release()
+		if len(l.used) != 0 || len(l.waiting) != 0 {
+			t.Errorf("%v are left, and %d wait", l.used, len(l.waiting))
+		}
+	})
+}
+
+// The share of a person and that of jobs hold together. The jobs of a person count as theirs.
+func TestSharesOfPeopleAndJobs(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newLimiter()
+		job := taken(t, l, on("a", "c", 5, true))
+		taken(t, l, on("a", "c", 5, true))
+		thirdJob := try(t.Context(), l, on("b", "c", 5, true)) // Half of five are two.
+		taken(t, l, on("a", "c", 5, false))
+		person := try(t.Context(), l, on("a", "c", 5, false)) // Half of five are three.
+		taken(t, l, on("b", "c", 5, false))
+		taken(t, l, on("b", "c", 5, false))
+		// The connection is full now. A job does not wait as long as a person does.
+		if got := <-thirdJob; !errors.As(got.err, new(*BusyError)) || got.took != 10*time.Second {
+			t.Errorf("the third job: %v after %s", got.err, got.took)
+		}
+		lateJob := try(t.Context(), l, on("b", "c", 5, true))
+		time.Sleep(time.Second)
+		job()
+		synctest.Wait()
+		if len(person) != 1 || len(lateJob) != 0 {
+			t.Error("the place did not go to the person")
+		}
+		if got := <-lateJob; got.err == nil {
+			t.Error("there was no place for the job")
+		}
+	})
+}
+
+// What Plotgres reads for somebody waits for the only place if their own query has it.
+func TestBorrowingWaitsForOwnQueries(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newLimiter()
+		borrow := claim{principal: "a", demands: []demand{
+			{principalConnection("a", Connection{ID: "c"}), 1000}, {limitKey{LimitConnection, "c"}, 1},
+		}}
+		release := taken(t, l, on("a", "c", 1, false))
+		done := try(t.Context(), l, borrow)
+		time.Sleep(time.Minute)
+		release()
+		if got := <-done; got.err != nil {
+			t.Error(got.err)
+		} else {
+			got.release()
+		}
+		defer taken(t, l, on("b", "c", 1, false))()
+		if got := <-try(t.Context(), l, borrow); got.err == nil || got.took != 10*time.Second {
+			t.Errorf("behind someone else: %v after %s", got.err, got.took)
+		}
+	})
+}

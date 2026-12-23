@@ -460,6 +460,21 @@ it("goes on drawing the rows of an earlier query after a heading changed", async
   await waitFor(() => { expect(server.sent(put)).toMatchObject([{ visualization: { ...chartOf("Orders"), type: "line" } }]); });
 });
 
+it("groups by the same column after its heading changed", async () => {
+  const byState = { columns: [{ alias: "orders", column: "city" }, { alias: "orders", column: "state" }, { aggregate: "count", label: "Sales" }] } as const;
+  server.routes[run] = () => ndjson([columnsLine(["city", "text"], ["state", "text"], ["Sales", "bigint"]), ["Rome", "new", "1"], lastLine]);
+  open({ ...built(byState), visualization: { ...chartOf("Sales"), group_column: "state", combine: "sum" } });
+  await settled();
+  server.routes[compile] = never;
+  press(/^state/);
+  rename("Status");
+  // These rows still have the name of before.
+  expect(await screen.findByText("Rows of an earlier query")).toBeDefined();
+  expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "Group by" }).value).toBe("state");
+  press("Save");
+  await waitFor(() => { expect(server.sent(put)).toMatchObject([{ visualization: { group_column: "Status", combine: "sum" } }]); });
+});
+
 const twoSums = { columns: [{ alias: "orders", column: "city" }, { aggregate: "count", label: "A" }, { alias: "orders", column: "id", aggregate: "sum", label: "B" }] } as const;
 /** A is drawn. Then it is called C, and B is called A. */
 async function swapHeadings() {

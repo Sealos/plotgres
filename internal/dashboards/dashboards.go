@@ -22,12 +22,15 @@ import (
 
 // Service manages dashboards in the metadata database.
 type Service struct {
-	db     *pgxpool.Pool
-	logger *slog.Logger
+	db      *pgxpool.Pool
+	logger  *slog.Logger
+	recheck access.Recheck
 }
 
 // New returns a Service.
-func New(db *pgxpool.Pool, logger *slog.Logger) *Service { return &Service{db, logger} }
+func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck) *Service {
+	return &Service{db, logger, recheck}
+}
 
 // Routes returns the endpoints of this package.
 func (s *Service) Routes() []server.Route {
@@ -54,7 +57,8 @@ type summary struct {
 
 type body struct {
 	summary
-	Cards []cardBody `json:"cards"`
+	Filters []filterBody `json:"filters"`
+	Cards   []cardBody   `json:"cards"`
 }
 
 func selectSummaries(ctx context.Context, db access.DB, only *string) ([]summary, error) {
@@ -98,7 +102,11 @@ func open(ctx context.Context, tx pgx.Tx, user server.User, id string) (body, er
 		return body{}, err
 	}
 	shown, err := show(ctx, tx, user, cards)
-	return body{found[0], shown}, err
+	if err != nil {
+		return body{}, err
+	}
+	filters, err := showFilters(ctx, tx, id, shown)
+	return body{found[0], filters, shown}, err
 }
 
 func (s *Service) get(w http.ResponseWriter, r *http.Request) {
@@ -119,10 +127,14 @@ func (s *Service) get(w http.ResponseWriter, r *http.Request) {
 
 // input is a dashboard as an editor sends it, with all of its cards.
 type input struct {
-	Name           string      `json:"name"`
-	Description    string      `json:"description"`
-	RefreshSeconds *int        `json:"refresh_seconds"`
-	Cards          []cardInput `json:"cards"`
+	Name           string `json:"name"`
+	Description    string `json:"description"`
+	RefreshSeconds *int   `json:"refresh_seconds"`
+	// Filters stay as they are if they are left out.
+	Filters *[]filter `json:"filters"`
+	// KnownFilters are the IDs of those that the editor had seen. Without it, none is removed.
+	KnownFilters []string    `json:"known_filters"`
+	Cards        []cardInput `json:"cards"`
 	// Version is the one that was edited. It is ignored for a new dashboard.
 	Version int `json:"version"`
 }
@@ -137,6 +149,11 @@ func (in *input) validate() error {
 	}
 	if in.RefreshSeconds != nil {
 		if err := server.CheckNumber("refresh_seconds", *in.RefreshSeconds, 10, 86400); err != nil {
+			return err
+		}
+	}
+	if in.Filters != nil {
+		if err := validateFilters(*in.Filters); err != nil {
 			return err
 		}
 	}
@@ -187,19 +204,35 @@ func (s *Service) save(w http.ResponseWriter, r *http.Request, status int, event
 	if !server.ReadJSON(w, r, &in) {
 		return
 	}
-	ctx, user := r.Context(), server.CurrentUser(r.Context())
 	var saved body
 	err := in.validate()
 	if err == nil {
-		err = store.InTx(ctx, s.db, func(tx pgx.Tx) error {
+		err = store.InTx(r.Context(), s.db, func(tx pgx.Tx) error {
+			ctx, err := s.recheck(tx, r)
+			if err != nil {
+				return err
+			}
+			user := server.CurrentUser(ctx)
 			id, err := write(ctx, tx, in)
 			if err != nil {
 				return err
 			}
-			if err := writeCards(ctx, tx, user, id, in.Cards); err != nil {
+			// Also before the first look at the questions, so that they stay the same from then on.
+			if err := lockQuestions(ctx, tx, id); err != nil {
+				return err
+			}
+			old, err := findFilterState(ctx, tx, user, id)
+			if err != nil {
+				return err
+			}
+			ids, err := writeCards(ctx, tx, user, id, in.Cards)
+			if err != nil {
 				return err
 			}
 			if err := lockQuestions(ctx, tx, id); err != nil {
+				return err
+			}
+			if err := writeFilters(ctx, tx, user, id, old, in, ids); err != nil {
 				return err
 			}
 			saved, err = open(ctx, tx, user, id)
@@ -215,12 +248,15 @@ func (s *Service) save(w http.ResponseWriter, r *http.Request, status int, event
 }
 
 func (s *Service) delete(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
 	id, err := access.PathID(r, "id")
 	if err == nil {
-		err = store.InTx(ctx, s.db, func(tx pgx.Tx) error {
+		err = store.InTx(r.Context(), s.db, func(tx pgx.Tx) error {
+			ctx, err := s.recheck(tx, r)
+			if err != nil {
+				return err
+			}
 			var name string
-			err := tx.QueryRow(ctx, "DELETE FROM plotgres.dashboards WHERE id = $1 RETURNING name", id).Scan(&name)
+			err = tx.QueryRow(ctx, "DELETE FROM plotgres.dashboards WHERE id = $1 RETURNING name", id).Scan(&name)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return access.ErrNotFound
 			}

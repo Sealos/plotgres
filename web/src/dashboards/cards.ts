@@ -1,4 +1,4 @@
-import type { Card, CardInput, Dashboard, DashboardInput, Place, Question } from "../api/types";
+import type { Card, CardInput, Dashboard, DashboardFilter, DashboardInput, FilterMapping, Place, Question } from "../api/types";
 import type { CardContent } from "./CardFrame";
 import type { DashboardDetails } from "./DashboardDialog";
 
@@ -8,10 +8,20 @@ export interface EditedCard extends CardContent {
   key: string;
   id?: string | undefined;
   place: Place;
+  /** The filters of the parameters. What is absent stays as it is saved. */
+  mappings?: readonly FilterMapping[];
+}
+
+/** What is edited besides the cards. */
+export interface EditedDetails extends DashboardDetails {
+  /** Absent in a draft from before there were filters. */
+  filters?: readonly DashboardFilter[];
+  /** The ids of the saved filters that this person saw. A save removes no others. */
+  known?: readonly string[];
 }
 
 export const toEdited = (card: Card): EditedCard => {
-  const { id, kind, status, title, body, question, x, y, width, height } = card;
+  const { id, kind, status, title, body, question, mappings, x, y, width, height } = card;
   return {
     key: id,
     id,
@@ -20,6 +30,7 @@ export const toEdited = (card: Card): EditedCard => {
     ...(title === undefined ? {} : { title }),
     ...(body === undefined ? {} : { body }),
     ...(question === undefined ? {} : { question }),
+    ...(mappings === undefined ? {} : { mappings }),
     place: { x, y, width, height },
   };
 };
@@ -34,31 +45,78 @@ export const newQuestionCard = (key: string, question: Question, place: Place): 
 });
 
 /** undefined for a new card that shows nothing, which cannot be saved. */
-function toCardInput({ id, kind, status, title = "", body = "", question, place }: EditedCard): CardInput | undefined {
+function toCardInput({ id, kind, status, title = "", body = "", question, mappings, place }: EditedCard): CardInput | undefined {
+  const filters = mappings === undefined ? {} : { mappings };
   if (id !== undefined) {
     // What this person cannot see stays as it is.
-    return { ...place, id, ...(status === "ready" ? { title, ...(kind === "text" ? { body } : {}) } : {}) };
+    return { ...place, id, ...(status === "ready" ? { title, ...(kind === "text" ? { body } : filters) } : {}) };
   }
   if (kind === "text") {
     return { ...place, kind, body, title };
   }
-  return question && { ...place, kind, question_id: question.id, title };
+  return question && { ...place, kind, question_id: question.id, title, ...filters };
 }
 
-export function toDashboardInput(details: DashboardDetails, cards: readonly EditedCard[], version: number): DashboardInput {
-  return { ...details, version, cards: cards.map(toCardInput).filter((card) => card !== undefined) };
+export const idsOf = (filters: readonly DashboardFilter[]): readonly string[] => filters.flatMap(({ id }) => (id === undefined ? [] : [id]));
+
+export function toDashboardInput(
+  { filters, known = [], ...details }: EditedDetails,
+  cards: readonly EditedCard[],
+  version: number,
+): DashboardInput {
+  const sent = filters?.map(({ id, name, label, type, default_value }) => ({ ...(id === undefined ? {} : { id }), name, label, type, default_value }));
+  return { ...details, ...(sent === undefined ? {} : { filters: sent, known_filters: known }), version, cards: cards.map(toCardInput).filter((card) => card !== undefined) };
 }
 
 /**
  * The cards to save over a newer version of the dashboard. Those that someone else
- * removed are added again, except the ones whose content this person cannot see.
+ * removed are added again, except the ones whose content this person cannot see. The
+ * mappings name the filters of rebaseFilters.
  */
-export function rebase(cards: readonly EditedCard[], newest: Pick<Dashboard, "cards">): readonly EditedCard[] {
-  const known = new Set(newest.cards.map(({ id }) => id));
+export function rebase(
+  cards: readonly EditedCard[],
+  newest: Pick<Dashboard, "cards"> & Partial<Pick<Dashboard, "filters">>,
+  { filters = [], known = [] }: Pick<EditedDetails, "filters" | "known"> = {},
+): readonly EditedCard[] {
+  const saved = new Map(newest.cards.map((card) => [card.id, card]));
+  const namesOf = (some: readonly DashboardFilter[]) => new Set(some.map(({ name }) => name));
+  // This person cannot change which parameters these act on.
+  const locked = newest.filters?.filter((filter) => filter.locked) ?? [];
+  const lockedNames = namesOf(locked);
+  // They can have had other names here.
+  const mineLocked = namesOf(filters.filter(({ id }) => id !== undefined && locked.some((filter) => filter.id === id)));
+  const addedNames = namesOf(newest.filters?.filter((filter) => isAdded(filter, known)) ?? []);
   return cards.flatMap((card) => {
-    if (card.id === undefined || known.has(card.id)) {
-      return [card];
+    const theirs = card.id === undefined ? undefined : saved.get(card.id);
+    if (card.id !== undefined && theirs === undefined && card.status !== "ready") {
+      return [];
     }
-    return card.status === "ready" ? [{ ...card, id: undefined }] : [];
+    const next = theirs === undefined ? { ...card, id: undefined } : card;
+    if (card.mappings === undefined) {
+      return [next];
+    }
+    const without = (mappings: readonly FilterMapping[], others: readonly FilterMapping[]) =>
+      mappings.filter(({ parameter }) => !others.some((other) => other.parameter === parameter));
+    const kept = (theirs?.mappings ?? []).filter(({ filter }) => lockedNames.has(filter));
+    const mine = without(card.mappings.filter(({ filter }) => !mineLocked.has(filter)), kept);
+    const added = without((theirs?.mappings ?? []).filter(({ filter }) => addedNames.has(filter)), [...kept, ...mine]);
+    return [{ ...next, mappings: [...kept, ...mine, ...added] }];
   });
 }
+
+/** Whether this person had not loaded the filter when they began. */
+const isAdded = ({ id, locked }: DashboardFilter, known: readonly string[]) => !locked && id !== undefined && !known.includes(id);
+
+/**
+ * The filters to save over a newer version: mine, those that others added meanwhile, and
+ * those that this person cannot change, as they are there. One that is not there keeps its
+ * id: only the server knows whether it was removed, and is made again, or is hidden.
+ */
+export function rebaseFilters({ filters = [], known = [] }: Pick<EditedDetails, "filters" | "known">, newest: Pick<Dashboard, "filters">): readonly DashboardFilter[] {
+  const mine = filters.map((filter) => newest.filters.find(({ id, locked }) => locked && id === filter.id) ?? filter);
+  return [...mine, ...newest.filters.filter((filter) => (filter.locked || isAdded(filter, known)) && !mine.some(({ id }) => id === filter.id))];
+}
+
+/** A name that two filters have. */
+export const sharedName = (filters: readonly DashboardFilter[]): string | undefined =>
+  filters.find(({ name }, index) => filters.findIndex((other) => other.name === name) !== index)?.name;

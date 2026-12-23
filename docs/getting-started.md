@@ -69,7 +69,7 @@ Press **Test connection**. Plotgres signs in and looks at what the role may do.
 
 - **The connection works**, and nothing else: go on with **Save connection**.
 - **This database user can do more than read**: you can save it, but a role that can only read is safer. The test finds the usual dangers, not all of them. [This query](security.md#check-what-the-role-can-do) shows more.
-- If Plotgres refuses the role because it can read the data of Plotgres itself or the files of that server, use another role.
+- If Plotgres refuses the role because it can read the data of Plotgres itself or the files of that server, or because it can control the database server, use another role.
 
 ## Ask a first question
 
@@ -102,7 +102,7 @@ Press **Save** and name it `Orders per month`. **Show it as** decides what a das
 3. Drag the card by its title, and change its size at the corner. **Add text** adds a card with an explanation.
 4. Press **Save**.
 
-A dashboard runs its questions again each time somebody opens it. **Edit**, then **Name and refresh**, lets it refresh by itself while somebody looks at it. It always uses the defaults of the parameters.
+A dashboard runs its questions again each time somebody opens it. **Edit**, then **Name and refresh**, lets it refresh by itself while somebody looks at it. To change the start for all cards at once, [add a filter](daily-use.md#filters-of-a-dashboard).
 
 This is the same dashboard with three more questions:
 

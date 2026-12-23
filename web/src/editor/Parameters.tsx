@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { type ReactNode, useId } from "react";
 
 import {
   labelOf,
@@ -19,6 +19,10 @@ interface ParameterInputsProps {
   problems?: Readonly<Record<string, string>> | undefined;
   /** Enter in a field. */
   onSubmit: () => void;
+  /** What the fields are, for people who cannot see them. */
+  label?: string;
+  /** Buttons after the fields, one of which submits. The fields then take several lines on a phone. */
+  actions?: ReactNode;
 }
 
 const inputTypes: Record<Exclude<ParameterType, "boolean">, string> = {
@@ -30,6 +34,9 @@ const inputTypes: Record<Exclude<ParameterType, "boolean">, string> = {
   timestamp: "datetime-local",
   uuid: "text",
 };
+
+/** What a date and time field can hold. Others, such as one with an offset from a link, need a text field to be seen. */
+const localTime = /^(\d{4}-\d\d-\d\d[T ]\d\d:\d\d(:\d\d(\.\d{1,3})?)?)?$/;
 
 interface ValueFieldProps {
   name: string;
@@ -44,7 +51,7 @@ interface ValueFieldProps {
 }
 
 /** One value in the form that suits its type. */
-function ValueField({ name, label, type, value, fallback = null, optional = false, error, onChange }: ValueFieldProps) {
+export function ValueField({ name, label, type, value, fallback = null, optional = false, error, onChange }: ValueFieldProps) {
   const common = { name, label, optional, error };
   if (type === "boolean") {
     return (
@@ -65,7 +72,7 @@ function ValueField({ name, label, type, value, fallback = null, optional = fals
       {...common}
       // Date fields cannot show a placeholder.
       label={fallback !== null && (type === "date" || type === "timestamp") ? `${label} (default ${fallback.replace("T", " ")})` : label}
-      type={inputTypes[type]}
+      type={type === "timestamp" && !localTime.test(value) ? "text" : inputTypes[type]}
       inputMode={type === "number" ? "decimal" : type === "integer" ? "numeric" : undefined}
       autoComplete="off"
       value={value}
@@ -76,12 +83,13 @@ function ValueField({ name, label, type, value, fallback = null, optional = fals
 }
 
 /** One field for the value of each parameter, in a line. Enter submits. */
-export function ParameterInputs({ parameters, values, onChange, problems, onSubmit }: ParameterInputsProps) {
+export function ParameterInputs({ parameters, values, onChange, problems, onSubmit, label = "Parameters", actions }: ParameterInputsProps) {
   return (
     <form
       noValidate
-      aria-label="Parameters"
+      aria-label={label}
       className={styles.inputs}
+      data-wrap={actions !== undefined || undefined}
       onSubmit={(event) => {
         event.preventDefault();
         onSubmit();
@@ -105,7 +113,7 @@ export function ParameterInputs({ parameters, values, onChange, problems, onSubm
         );
       })}
       {/* Browsers submit on Enter only if there is a button, or a single field. */}
-      <button type="submit" hidden />
+      {actions === undefined ? <button type="submit" hidden /> : <div className={styles.actions}>{actions}</div>}
     </form>
   );
 }
@@ -171,7 +179,7 @@ export function DeclarationFields({ parameter, types, withoutValue, onChange }: 
   );
 }
 
-const typeOptions: readonly { value: ParameterType; label: string }[] = [
+export const typeOptions: readonly { value: ParameterType; label: string }[] = [
   { value: "text", label: "Text" },
   { value: "integer", label: "Whole number" },
   { value: "number", label: "Number" },

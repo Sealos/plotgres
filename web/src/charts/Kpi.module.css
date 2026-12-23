@@ -1,0 +1,36 @@
+.kpi {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: var(--space-1);
+  height: 100%;
+  text-align: center;
+  container-type: size;
+}
+
+.value,
+.null {
+  max-width: 100%;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  /* A number with very many digits is long even in the smallest size. */
+  overflow-wrap: anywhere;
+}
+
+.null {
+  color: var(--color-text-muted);
+}
+
+.label,
+.comparison {
+  max-width: 100%;
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+  overflow-wrap: anywhere;
+}
+
+.change {
+  color: var(--color-text);
+  font-weight: 600;
+}

@@ -36,15 +36,17 @@ type Service struct {
 	logger      *slog.Logger
 	connections *connections.Service
 	queries     *query.Manager
+	recheck     access.Recheck
 	compiler    *questions.Compiler
 	history     *history
+	flights     *flights
 	export      ExportLimits
 }
 
 // New returns a Service that must be closed before queries and db.
 func New(db *pgxpool.Pool, logger *slog.Logger, connections *connections.Service, queries *query.Manager,
-	compiler *questions.Compiler, export ExportLimits) *Service {
-	return &Service{db, logger, connections, queries, compiler, newHistory(db, logger), export}
+	recheck access.Recheck, compiler *questions.Compiler, export ExportLimits) *Service {
+	return &Service{db, logger, connections, queries, recheck, compiler, newHistory(db, logger), &flights{byKey: map[string]*flight{}}, export}
 }
 
 // Routes returns the endpoints of this package.
@@ -88,16 +90,26 @@ type job struct {
 	name         string // of the exported file
 	kind         questions.Kind
 	sql          string
-	// showSQL is whether the user may see the SQL, and so errors that quote it.
+	// showSQL is whether the user may see the SQL, and so errors that quote it. When the
+	// execution starts, it becomes what is true then.
 	showSQL bool
 	// statements are the forms of the query that PostgreSQL gets, see
 	// parameters.Template.Bind. There is at least one.
 	statements []parameters.Statement
 	// rebuild makes the statement of a built question again, with what the role of the
-	// connection can read now. It is nil for SQL that a person wrote.
-	rebuild func() (questions.Built, error)
+	// connection can read now. It is nil for SQL that a person wrote. The error can be
+	// questions.Problems, which not everybody may read.
+	rebuild func(context.Context) (questions.Built, error)
 	// export is whether the result becomes a file.
 	export bool
+}
+
+// needed is the level that the user needs on the connection as long as the query runs.
+func (j job) needed() access.Level {
+	if j.questionID != nil {
+		return access.View
+	}
+	return j.kind.Editing()
 }
 
 // handler joins what to run with how to deliver it. prepare checks the access of
@@ -153,38 +165,44 @@ func (s *Service) adHocBuilder(w http.ResponseWriter, r *http.Request) (job, boo
 	if !server.ReadJSON(w, r, &in) {
 		return job{}, false, nil
 	}
-	id, err := questions.ExploreForBuilder(r, s.db)
+	id, err := access.PathID(r, "id")
 	if err != nil {
 		return job{}, false, err
 	}
-	if err := questions.CheckDefinition(in.Definition, in.Parameters); err != nil {
-		return job{}, false, err
-	}
 	j := job{connectionID: id, name: "result", kind: questions.KindBuilder, showSQL: true}
-	err = s.build(r, &j, *in.Definition, in.Parameters, in.Values)
+	err = s.recheck.Read(r, s.db, id, j.needed(), func(r *http.Request, _ access.Level) error {
+		if err := questions.CheckDefinition(in.Definition, in.Parameters); err != nil {
+			return err
+		}
+		return s.build(r, &j, *in.Definition, in.Parameters, in.Values)
+	})
 	return j, err == nil, err
 }
 
 // build gives a job the SQL of a definition.
 func (s *Service) build(r *http.Request, j *job, d builder.Definition, declared []parameters.Parameter, values parameters.Values) error {
-	build := func(renew bool) (questions.Built, error) {
-		built, err := s.compiler.Build(r, j.connectionID, d, declared, values, renew)
-		if problems := new(questions.Problems); errors.As(err, problems) {
-			level := access.View
-			if j.showSQL {
-				level = j.kind.Editing()
-			}
-			return built, problems.APIError(level)
-		}
-		return built, err
+	connectionID := j.connectionID
+	build := func(ctx context.Context, renew bool) (questions.Built, error) {
+		return s.compiler.Build(r.WithContext(ctx), connectionID, d, declared, values, renew)
 	}
-	built, err := build(false)
+	built, err := build(r.Context(), false)
+	if problems := new(questions.Problems); errors.As(err, problems) {
+		return j.apiError(*problems)
+	}
 	if err != nil {
 		return err
 	}
 	j.sql, j.statements = built.SQL, []parameters.Statement{built.Statement}
-	j.rebuild = func() (questions.Built, error) { return build(true) }
+	j.rebuild = func(ctx context.Context) (questions.Built, error) { return build(ctx, true) }
 	return nil
+}
+
+// apiError explains the problems of a definition as far as the user may know them.
+func (j job) apiError(problems questions.Problems) *server.APIError {
+	if j.showSQL {
+		return problems.APIError(j.kind.Editing())
+	}
+	return problems.APIError(access.View)
 }
 
 type valuesInput struct {
@@ -196,11 +214,22 @@ func (s *Service) question(w http.ResponseWriter, r *http.Request) (job, bool, e
 	if !server.ReadJSON(w, r, &in) {
 		return job{}, false, nil
 	}
-	return s.saved(r, in.Values, func(pgx.Tx) (string, error) { return access.PathID(r, "id") })
+	id, err := access.PathID(r, "id")
+	if err != nil {
+		return job{}, false, err
+	}
+	return s.saved(r, func(pgx.Tx) (string, valuesFor, error) {
+		return id, func([]parameters.Parameter) (parameters.Values, error) { return in.Values, nil }, nil
+	})
 }
 
+// card runs the question of a card. Only the filters of the dashboard can give it values.
 func (s *Service) card(w http.ResponseWriter, r *http.Request) (job, bool, error) {
-	var in valuesInput
+	var in struct {
+		Filters dashboards.FilterValues `json:"filters"`
+		// Version is that of the dashboard which the client shows.
+		Version *int `json:"version"`
+	}
 	if !server.ReadJSON(w, r, &in) {
 		return job{}, false, nil
 	}
@@ -212,21 +241,30 @@ func (s *Service) card(w http.ResponseWriter, r *http.Request) (job, bool, error
 	if err != nil {
 		return job{}, false, err
 	}
-	j, ok, err := s.saved(r, in.Values, func(tx pgx.Tx) (string, error) {
-		return dashboards.QuestionOf(r.Context(), tx, dashboardID, cardID)
+	j, ok, err := s.saved(r, func(tx pgx.Tx) (string, valuesFor, error) {
+		card, err := dashboards.CardToRun(r.Context(), tx, dashboardID, cardID, in.Version)
+		return card.QuestionID, func(declared []parameters.Parameter) (parameters.Values, error) {
+			return card.Values(in.Filters, declared)
+		}, err
 	})
 	j.dashboardID = dashboardID
 	return j, ok, err
 }
 
+// valuesFor gives the parameters that a question uses their values. It is called only after the
+// access to the question was checked.
+type valuesFor func(declared []parameters.Parameter) (parameters.Values, error)
+
 // saved runs the question that find names.
-func (s *Service) saved(r *http.Request, values parameters.Values, find func(pgx.Tx) (string, error)) (job, bool, error) {
+func (s *Service) saved(r *http.Request, find func(pgx.Tx) (string, valuesFor, error)) (job, bool, error) {
 	var (
-		q     questions.Question
-		level access.Level
+		q       questions.Question
+		level   access.Level
+		resolve valuesFor
 	)
 	err := store.InSnapshot(r.Context(), s.db, func(tx pgx.Tx) error {
-		id, err := find(tx)
+		id, given, err := find(tx)
+		resolve = given
 		if err != nil {
 			return err
 		}
@@ -240,8 +278,19 @@ func (s *Service) saved(r *http.Request, values parameters.Values, find func(pgx
 		connectionID: q.Connection.ID, questionID: &q.ID, version: q.Version, name: q.Name, kind: q.Kind,
 		showSQL: level.Allows(q.Kind.Editing()),
 	}
+	used, err := q.UsedParameters()
+	if err != nil {
+		return job{}, false, err
+	}
+	values, err := resolve(used)
+	if err != nil {
+		return job{}, false, err
+	}
 	if q.Kind == questions.KindBuilder {
-		err := s.build(r, &j, *q.Definition, q.Parameters, values)
+		err := s.recheck.Read(r, s.db, j.connectionID, j.needed(), func(r *http.Request, level access.Level) error {
+			j.showSQL = level.Allows(j.kind.Editing())
+			return s.build(r, &j, *q.Definition, q.Parameters, values)
+		})
 		return j, err == nil, err
 	}
 	j.sql = *q.SQL
@@ -276,55 +325,130 @@ func (s *Service) exportCSV(w http.ResponseWriter, r *http.Request, j job) {
 	s.run(w, r, j, b, &csv{w: w, r: r, name: j.name, batches: b})
 }
 
-func (s *Service) run(w http.ResponseWriter, r *http.Request, j job, b *batches, out output) {
-	ctx, user := r.Context(), server.CurrentUser(r.Context())
-	connection, err := s.connections.Load(ctx, j.connectionID)
+func (s *Service) run(w http.ResponseWriter, asked *http.Request, j job, b *batches, out output) {
+	connection, err := s.connections.Load(asked.Context(), j.connectionID)
 	if err != nil {
-		server.WriteFailure(w, r, s.logger, err)
+		server.WriteFailure(w, asked, s.logger, err)
 		return
 	}
 	if j.export {
 		connection.RowLimit, connection.ByteLimit = s.export.Rows, s.export.Bytes
 	}
-	id, err := s.history.start(ctx, user, j)
+	// From here on, what the person may see is what they may see now. Their access is
+	// watched until the end, also while the query waits for its place.
+	r, level, err := s.recheck.Now(asked, s.db, j.connectionID, j.needed())
 	if err != nil {
-		server.WriteFailure(w, r, s.logger, err)
+		server.WriteFailure(w, asked, s.logger, err)
 		return
 	}
-	// Unless it is replaced below, this is what a panic leaves in the history.
+	j.showSQL = level.Allows(j.kind.Editing())
+	user := server.CurrentUser(r.Context())
+	ctx, end := context.WithCancelCause(r.Context())
+	defer end(nil)
+	r = r.WithContext(ctx)
+	defer s.history.watchReader(access.Use{SessionID: user.SessionID, ConnectionID: j.connectionID, Needed: j.needed()}, end)()
+
+	f, first := s.flights.join(ctx, flightKey(query.UserPrincipal(user.ID), user.Email, connection, j), out, b)
+	if !first {
+		s.logger.LogAttrs(ctx, slog.LevelDebug, "waiting for the same query", append(server.RequestAttrs(ctx), slog.String("connection_id", j.connectionID))...)
+		if f.wait(ctx) && f.tooLarge {
+			f, first = s.flights.join(ctx, "", out, b)
+		}
+	}
+	if first {
+		defer context.AfterFunc(ctx, func() { f.leave(true) })()
+		s.execute(f, user, j, connection)
+	}
+	begun := first && f.id != ""
+	if asked.Context().Err() == nil && ctx.Err() != nil && !begun {
+		server.WriteFailure(w, asked, s.logger, s.recheck.WhyEnded(asked, s.db, j.connectionID, j.needed()))
+		return
+	}
+	if ctx.Err() != nil && !first {
+		return // The client has left.
+	}
+	if f.refused != nil {
+		server.WriteFailure(w, r, s.logger, f.refused)
+		return
+	}
+	if !begun {
+		out.begin(f.id)
+	}
+	summary, err := f.summary, f.err
+	if ctx.Err() != nil && f.keeping {
+		// The others get the rows, and this one does not.
+		summary, err = query.Summary{}, query.ErrCanceled
+	} else {
+		f.deliver(r, out)
+	}
+	if err != nil {
+		r, j, err = s.recheckError(asked, r, j, err)
+	}
+	out.end(summary, s.explain(r, j, f.statement, f.id, err))
+}
+
+// recheckError decides again what the person may know about an error, because the query can
+// have waited and run for long.
+func (s *Service) recheckError(asked, r *http.Request, j job, err error) (*http.Request, job, error) {
+	now, level, checkErr := s.recheck.Now(asked, s.db, j.connectionID, j.needed())
+	j.showSQL = checkErr == nil && level.Allows(j.kind.Editing())
+	switch {
+	case checkErr == nil:
+		return now, j, err
+	case errors.As(checkErr, new(*server.APIError)):
+		return r, j, query.ErrCanceled
+	}
+	return r, j, err
+}
+
+// execute runs a job once for everyone who waits for f.
+func (s *Service) execute(f *flight, user server.User, j job, connection query.Connection) {
+	defer f.finish()
+	id := newID()
+	// Unless they are replaced below, these are what a panic leaves behind.
 	result := outcome{status: statusCanceled}
+	f.err = query.ErrCanceled
 	defer func() { s.history.finish(id, result) }()
 
-	// Before anyone gets the identifier, so that a cancellation is never too early.
-	ctx, execution, err := s.queries.Begin(ctx, id, principal(user.ID))
+	ctx, execution, err := s.queries.Begin(f.ctx, id, query.UserPrincipal(user.ID))
 	if err != nil {
-		result = outcomeOf(query.Summary{}, err)
-		if known := connections.Failure(err); known != nil {
-			err = known
-		}
-		server.WriteFailure(w, r, s.logger, err)
+		f.refused = failureOf(err)
 		return
 	}
 	defer execution.Close()
+	// Nobody joins one that was cancelled, which can take a moment to end.
+	defer context.AfterFunc(ctx, f.land)()
 
-	out.begin(id)
+	// The history has only what got a place, so that running means running.
+	record := func() error {
+		if f.id != "" {
+			return nil // It has begun, and this is another attempt.
+		}
+		if err := s.history.start(ctx, id, user, j); err != nil {
+			return err
+		}
+		f.id = id
+		f.out.begin(id)
+		return nil
+	}
 	request := query.Request{
 		Connection: connection,
 		Dashboard:  j.dashboardID,
 		// The email, because it is what policies and tables in a company's own
 		// database can know.
 		UserIdentity: user.Email,
+		Admitted:     record,
 	}
-	statement, summary, err := tryStatements(ctx, execution, request, j.statements, out)
+	statement, summary, err := tryStatements(ctx, execution, request, j.statements, f)
 	if j.rebuild != nil && isOutdated(err) && s.compiler.MayRebuild(j.connectionID, j.sql) {
 		// The schema in memory was older than the change that PostgreSQL noticed.
-		if next, buildErr := j.rebuild(); buildErr != nil {
+		if next, buildErr := j.rebuild(ctx); buildErr != nil {
 			err = buildErr
 			if ctx.Err() == nil && !questions.IsPassing(buildErr) {
 				s.compiler.NotRebuilt(j.connectionID, j.sql)
 			}
 		} else {
-			statement, summary, err = tryStatements(ctx, execution, request, []parameters.Statement{next.Statement}, out)
+			statement, summary, err = tryStatements(ctx, execution, request, []parameters.Statement{next.Statement}, f)
 			if isOutdated(err) {
 				s.compiler.NotRebuilt(j.connectionID, next.SQL)
 			}
@@ -332,23 +456,47 @@ func (s *Service) run(w http.ResponseWriter, r *http.Request, j job, b *batches,
 	} else if j.rebuild != nil && isFailedCast(err) && s.compiler.MayRebuild(j.connectionID, failedCast) {
 		// Usually only the value is wrong, and not the schema. So this happens once for all
 		// questions of the connection, and the error stays if it does not help.
-		next, buildErr := j.rebuild()
+		next, buildErr := j.rebuild(ctx)
 		helped := buildErr == nil && next.SQL != j.sql
 		// If some rows were delivered, only the next run can use the new schema.
 		if helped && summary.Rows == 0 {
-			statement, summary, err = tryStatements(ctx, execution, request, []parameters.Statement{next.Statement}, out)
+			statement, summary, err = tryStatements(ctx, execution, request, []parameters.Statement{next.Statement}, f)
 			helped = !isFailedCast(err)
 		}
 		if !helped && ctx.Err() == nil && !questions.IsPassing(buildErr) {
 			s.compiler.NotRebuilt(j.connectionID, failedCast)
 		}
 	}
+	if ctx.Err() != nil && errors.Is(err, context.Canceled) {
+		err = nil // End says how it was cancelled.
+	}
 	err = execution.End(ctx, err)
-	b.ended.Store(true)
+	if f.id == "" && ctx.Err() == nil && !errors.As(err, new(*query.BusyError)) && !errors.As(err, new(*server.APIError)) {
+		// It was refused without waiting, such as COPY, which people look for in the history.
+		if startErr := record(); startErr != nil {
+			err = startErr
+		}
+	}
+	if f.id == "" {
+		f.refused = failureOf(err)
+		return
+	}
+	f.ended()
 	result = outcomeOf(summary, err)
 	// Recorded first, so that whoever sees the end also finds it in the history.
 	s.history.finish(id, result)
-	out.end(summary, s.explain(r, j, statement, id, err))
+	f.statement, f.summary, f.err = statement, summary, err
+}
+
+// failureOf is the answer if a query never had a place.
+func failureOf(err error) error {
+	if known := connections.Failure(err); known != nil {
+		return known
+	}
+	if errors.Is(err, query.ErrCanceled) {
+		return server.Invalid("query_canceled", "The query was cancelled.")
+	}
+	return err
 }
 
 // tryStatements runs the first statement that PostgreSQL accepts, and returns it
@@ -409,8 +557,6 @@ func isFailedCast(err error) bool {
 	return errors.As(err, &sql) && !sql.BeforeStart && (sql.SQLState == "22007" || sql.SQLState == "22008")
 }
 
-func principal(userID string) string { return "user:" + userID }
-
 // cancel stops an execution. If another instance runs it, that one is asked to.
 func (s *Service) cancel(w http.ResponseWriter, r *http.Request) {
 	user := server.CurrentUser(r.Context())
@@ -424,7 +570,7 @@ func (s *Service) cancel(w http.ResponseWriter, r *http.Request) {
 			found = s.queries.Cancel(id)
 		} else {
 			owner = &user.ID
-			found = s.queries.CancelOwn(principal(user.ID), id)
+			found = s.queries.CancelOwn(query.UserPrincipal(user.ID), id)
 		}
 		if !found {
 			found, err = s.history.requestCancel(r.Context(), id, owner)
@@ -472,8 +618,11 @@ func (s *Service) explain(r *http.Request, j job, statement parameters.Statement
 	}
 	var sql *query.SQLError
 	var known *server.APIError
+	if problems := new(questions.Problems); errors.As(err, problems) { // The definition does not fit any more.
+		err = j.apiError(*problems)
+	}
 	switch {
-	case errors.As(err, &known): // The definition of a built question does not fit any more.
+	case errors.As(err, &known):
 		return &failure{status: known.Status, Code: known.Code, Message: known.Message}
 	case errors.Is(err, query.ErrTimedOut):
 		return simple("query_timed_out", "The query took longer than this connection allows.")
@@ -482,7 +631,7 @@ func (s *Service) explain(r *http.Request, j job, statement parameters.Statement
 	case errors.Is(err, query.ErrCanceled), errors.As(err, new(*query.ConsumerError)):
 		return simple("query_canceled", "The query was cancelled.")
 	case errors.Is(err, query.ErrCopy):
-		return simple("copy_not_supported", "COPY is not supported. Use a SELECT statement.")
+		return simple("copy_not_supported", "COPY is not supported, so it was not sent to the database. Use a SELECT statement.")
 	}
 	if errors.As(err, new(*query.RefusedError)) && server.CurrentUser(r.Context()).Role != server.RoleAdministrator {
 		// The reason names the database user, which only administrators may know.

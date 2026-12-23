@@ -128,8 +128,9 @@ Plotgres assumes that people open it with HTTPS. Then `PLOTGRES_PUBLIC_URL` is o
 
 - **You use plain HTTP**, for example `http://localhost:8080` for a test. Without the setting, signing in fails with an explanation, because browsers do not send a protected cookie over plain HTTP. [When you add a proxy](reverse-proxy.md), change it to the `https://` address: with an `http://` address the session cookie is not protected.
 - **A reverse proxy changes the `Host` header.** Without the setting, Plotgres can take requests of its own page for requests of another site and refuse them. Current browsers send another header that prevents this. Older ones do not.
-
 - **Plotgres sends email.** The links in it start with this address. Plotgres never takes it from a request, because whoever sends a request can write any address into it.
+
+**With an `https://` address**, Plotgres sends the header `Strict-Transport-Security`. Browsers that opened it once then use only HTTPS for this host name for one year, on every port. Do not run something else with plain HTTP under the same name. Other names, also below this one, are not affected.
 
 The address must not have a path. Plotgres cannot run below a path such as `https://example.com/plotgres`.
 
@@ -175,8 +176,9 @@ Set `PLOTGRES_TRUSTED_PROXIES` when a reverse proxy is in front of Plotgres, and
 
 Plotgres stores every query that somebody runs, and what people do: who signed in, who changed users, access or connections, who started an export or deleted something. Administrators see both under **Activity**. Old entries are deleted once an hour, also after Plotgres was stopped for a while.
 
-- **The history** is kept for 90 days, and has at most 500,000 queries. A dashboard with 10 cards that refreshes every minute for 8 hours a day writes 4,800 a day, so it reaches both limits at about the same time. 500,000 queries of 400 characters take about 400 MB in the database of Plotgres. Whichever limit is stricter counts. Very long queries take more space, so lower the number if they are common.
+- **The history** is kept for 90 days, and has at most 500,000 queries. A dashboard with 10 cards that refreshes every minute for 8 hours a day writes 4,800 a day, so it reaches both limits at about the same time. 500,000 queries of 400 characters take about 400 MB in the database of Plotgres. Whichever limit is stricter counts. The SQL of all queries together can take 2,000 bytes for each query of the second limit, so 1 GB by default. If long queries need more, the oldest ones are deleted earlier. Between two rounds of deleting, the history can grow beyond its limits.
 - **The audit log** is kept for a year, because people often ask only months later who changed something. It has no limit on its size, except that only the newest 100,000 failed sign-ins stay: strangers can cause those.
+- Runs of [schedules](adr/0011-scheduled-jobs.md) have the same limits as the history, counted separately. No feature uses schedules yet.
 - To keep days practically for ever, set 36500, which is 100 years. 0 is refused.
 - PostgreSQL uses the space of deleted entries for new ones. It does not give it back to the disk by itself.
 
