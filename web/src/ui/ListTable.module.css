@@ -50,7 +50,8 @@
 
 .edge thead th {
   position: sticky;
-  z-index: 1;
+  /* Above the links in the lines, which are above the link of the whole line. */
+  z-index: 2;
   top: var(--bar);
   box-shadow: inset 0 -1px var(--color-border);
 }
