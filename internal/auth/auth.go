@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/audit"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
@@ -191,8 +192,7 @@ func (s *Service) signOut(w http.ResponseWriter, r *http.Request) {
 			err := tx.QueryRow(ctx, `
 				DELETE FROM plotgres.sessions s USING plotgres.users u
 				WHERE s.token_hash = $1 AND u.id = s.user_id
-				RETURNING u.id, u.name, s.expires_at > now() AND s.last_seen_at > now() - $2::interval`,
-				hashToken(cookie.Value), sessionIdleTime).Scan(&user.ID, &user.Name, &valid)
+				RETURNING u.id, u.name, `+access.ValidSession, hashToken(cookie.Value)).Scan(&user.ID, &user.Name, &valid)
 			if err != nil || !valid {
 				return err
 			}
@@ -210,8 +210,8 @@ func (s *Service) signOut(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// changePassword ends every session of the user, and starts a new one for the
-// browser that asked.
+// changePassword ends every other session of the user, and starts that of the browser
+// that asked anew.
 func (s *Service) changePassword(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		CurrentPassword string `json:"current_password"`
@@ -241,17 +241,14 @@ func (s *Service) changePassword(w http.ResponseWriter, r *http.Request) {
 			return "", err
 		}
 		err = s.asOneself(r, func(tx pgx.Tx) error {
-			tag, err := tx.Exec(ctx, "UPDATE plotgres.users SET password_hash = $3 WHERE id = $1 AND password_hash = $2", user.ID, oldHash, newHash)
+			tag, err := tx.Exec(ctx, "UPDATE plotgres.users SET password_hash = $3, last_sign_in_at = now() WHERE id = $1 AND password_hash = $2", user.ID, oldHash, newHash)
 			if err != nil {
 				return fmt.Errorf("change password: %w", err)
 			}
 			if tag.RowsAffected() == 0 {
 				return errInvalidCredentials
 			}
-			if err := revokeSessions(ctx, tx, user.ID); err != nil {
-				return err
-			}
-			if session, err = createSession(ctx, tx, user.ID, newHash); err != nil {
+			if session, err = s.renewSession(tx, r); err != nil {
 				return err
 			}
 			return audit.Record(ctx, tx, audit.Event{Action: audit.PasswordChanged, Actor: audit.CurrentUser(ctx)})

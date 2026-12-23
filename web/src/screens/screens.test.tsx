@@ -1,7 +1,7 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { type ConnectionTest, type ConnectionValues, newConnection } from "./connection";
+import { type ConnectionTest, type ConnectionValues, describeWarning, newConnection, toConnectionInput, type WarningCode } from "./connection";
 import { ConnectionForm } from "./ConnectionForm";
 import { SetupScreen } from "./SetupScreen";
 import { SignInScreen } from "./SignInScreen";
@@ -64,6 +64,7 @@ describe("connection form", () => {
     byteLimitMegabytes: 50,
     timeZone: "UTC",
     exposeUserIdentity: false,
+    allowServerPrograms: false,
   };
 
   function setUp(props: { editing?: "with-password" | "without-password"; test?: ConnectionTest; initial?: ConnectionValues } = {}) {
@@ -180,6 +181,34 @@ describe("connection form", () => {
     type("Host", "elsewhere.internal");
     press("Save connection");
     expect(onSave).toHaveBeenCalledOnce();
+  });
+
+  it("allows a user that can control the server only on request", () => {
+    const { onTest, onSave } = setUp();
+    press("Test connection");
+    fireEvent.click(screen.getByLabelText("Allow a user that can control the database server"));
+    press("Save connection");
+    expect(onTest).toHaveBeenCalledWith(stored);
+    expect(onSave).toHaveBeenCalledWith({ ...stored, allowServerPrograms: true });
+  });
+
+  it("links to the guide, but to nothing else that a message names", () => {
+    const guide = "https://sealos.github.io/plotgres/security/#a-read-only-role-for-your-data";
+    setUp({ test: { state: "failed", message: `Role "x" is refused. See ${guide} for what to do.` } });
+    expect(screen.getByRole("link", { name: guide }).getAttribute("href")).toBe(guide);
+    expect(screen.getByText(/Role "x" is refused/).textContent).toBe(`Role "x" is refused. See ${guide} for what to do.`);
+    cleanup();
+    setUp({ test: { state: "failed", message: "The host https://other.example does not exist." } });
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  it("sends the switch for the server only if it changes", () => {
+    const sent = (now: boolean, before: boolean) => toConnectionInput({ ...stored, allowServerPrograms: now }, { ...stored, allowServerPrograms: before }).allow_server_programs;
+    expect([sent(true, true), sent(false, false), sent(true, false), sent(false, true)]).toEqual([undefined, undefined, true, false]);
+  });
+
+  it("shows a warning that only a newer server knows", () => {
+    expect(describeWarning({ code: "from_the_future" as WarningCode, role: "x" })).toContain("x can do more than read (from_the_future)");
   });
 
   it("shows warnings, and says when the test is out of date", () => {

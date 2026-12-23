@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"math"
 
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -16,10 +17,12 @@ import (
 // Connection.ApplySettings in that transaction. It must only read, because it is called again if a session that
 // was idle turns out to be dead.
 //
-// The session counts within the limits of the connection. Its statement timeout
+// The session counts within the limits of the connection, and as one of those that the
+// principal has there, but it is lent also if they have their share. Several people can
+// wait for what it reads. Its statement timeout
 // applies to each statement, whatever the role has, and the whole call can take a
 // little longer. The error is one of those of Execute.
-func (m *Manager) Borrow(ctx context.Context, c Connection, use func(context.Context, *pgconn.PgConn) error) error {
+func (m *Manager) Borrow(ctx context.Context, principal string, c Connection, use func(context.Context, *pgconn.PgConn) error) error {
 	if err := c.validate(); err != nil {
 		return err
 	}
@@ -30,14 +33,16 @@ func (m *Manager) Borrow(ctx context.Context, c Connection, use func(context.Con
 		return err
 	}
 	defer end()
-	release, err := m.limits.acquire(ctx, m.options.Wait, []demand{
+	within, _ := ctx.Value(executionKey{}).(*Execution)
+	place, err := m.limits.acquire(ctx, m.patience(), claim{principal: principal, turn: within.turn(), demands: []demand{
+		{principalConnection(principal, c), math.MaxInt},
 		{limitKey{LimitConnection, c.ID}, c.MaxConnections},
 		{limitKey{LimitTotal, ""}, m.options.MaxTotal},
-	}, false)
+	}}, nil)
 	if err != nil {
 		return waitError(ctx, err)
 	}
-	defer release()
+	defer place.release()
 
 	for fresh := false; ; fresh = true {
 		session, err := m.pools.get(ctx, c, fresh)

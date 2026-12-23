@@ -55,7 +55,7 @@ All tables live in the `plotgres` schema of the metadata database. Primary keys 
 | `users` | email (unique, case-insensitive), name, password_hash (null until one is chosen), role, active, last_sign_in_at |
 | `sessions` | token_hash, user_id, expires_at, last_seen_at |
 | `password_links` | user_id (one link each), token_hash, expires_at |
-| `connections` | name, host, port, database, username, password_ciphertext, key_id, tls_mode, ca_certificate, max_connections, statement_timeout_seconds, row_limit, byte_limit_megabytes, time_zone, default_access, expose_user_identity |
+| `connections` | name, host, port, database, username, password_ciphertext, key_id, tls_mode, ca_certificate, max_connections, statement_timeout_seconds, row_limit, byte_limit_megabytes, time_zone, default_access, expose_user_identity, allow_server_programs |
 | `connection_grants` | connection_id, user_id, access |
 | `questions` | connection_id, name, description, kind (`sql` or `builder`), sql, version, created_by |
 | `question_parameters` | question_id, position, name, label, type, default_value, required |
@@ -90,6 +90,7 @@ Rules that the schema alone does not express:
 - Parameter values are not stored in `executions`, because they may be personal data.
 - The instance that runs an execution renews its `last_seen_at`. An execution that nobody renews ends as `interrupted`, so a crash leaves none running.
 - An execution is cancelled by the instance that runs it. Others ask it with `cancel_requested_at`.
+- An execution ends when its user could not start it any more: the session is gone or expired, the user is not active, or the level is too low. The instance that runs it looks for that.
 - A schedule has at most one run that has not ended. `due_at` says when an instance has to look at it, and an instance that runs it keeps moving that time. See [ADR 11](adr/0011-scheduled-jobs.md).
 - A job has the access that the owner of its schedule has when it runs. Schedules of a deactivated user stand still.
 - Audit events refer to nothing with foreign keys, because they outlive it. They are stored in the transaction of the change.

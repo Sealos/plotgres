@@ -115,6 +115,8 @@ server.Route{
 - `server.CurrentUser(r.Context())` is the user who sent the request. It panics on a `Public` route, which has no user.
 - Read something that is spread over tables with `store.InSnapshot`. Use `store.InTx` for changes. It works the same whatever isolation level the database defaults to.
 - `GET` handlers must not change anything. Every other method is refused with 403 when it comes from another site, and with 415 unless its content type is `application/json`, even without a body.
+- A body can arrive half a minute after the session was checked. A change therefore calls `access.Recheck` first in its transaction, and goes on with the context that it returns. Changes to users and connections have their own `asAdministrator` and `asOneself`.
+- What reads from a data server for somebody, and is not a query in the history, goes through `Recheck.Read`. It checks the access, and stops the reading when the access ends. Use the request that it gives, also to decide what the person may see.
 - Read the body with `server.ReadJSON`, and answer errors with `server.WriteFailure`. Return a `server.APIError` for expected ones. For any other, it logs the cause and hides it from the client. Start other log entries with `server.RequestAttrs`.
 - Answer with `server.WriteJSON` and `server.WriteError`, so that all errors look the same: `{"error": {"code", "message", "request_id"}}`.
 - During startup, routes under `/api` answer 503 until the migrations finish, so handlers can rely on the schema. Known paths called with another method answer 405.
@@ -146,7 +148,7 @@ server.Route{
 
 [ADR 7](adr/0007-authentication.md) has the reasons. What it leaves open is set in `internal/auth`:
 
-- A session ends after 7 days without use, and 30 days after signing in. Changing a role applies to the next request.
+- A session ends after 7 days without use, and 30 days after signing in or changing the password. `access.ValidSession` is the only condition for that: use it wherever a session is read. Changing a role applies to the next request, and ends what the person may not run any more.
 - A link to choose a password works for 24 hours.
 - At most 2 passwords are hashed at once, in each instance. Others wait up to 20 seconds, then get 503.
 - After 20 failed attempts from one address (one /64 network for IPv6), further ones are refused with 429 for a time that doubles from 1 second to 1 minute. One address can have 100 attempts in progress, or one after too many failures. In total, 1,000 can be in progress; more get 503. Many fresh addresses together can still fill that limit, so nobody can sign in until their attempts end. People who are signed in are not affected. After 5 failures on one account, from anywhere, attempts on it are not refused but wait first, from half a second to 8 seconds. Failures are forgotten after 15 minutes without an attempt. Each instance counts separately, in memory. An attacker with very many addresses can still guess in parallel and keep the hashing busy, because stopping that would also lock people out.
@@ -244,7 +246,7 @@ Never use `now()` or `random()` there. Changing existing data can break tests th
 - The server knows what a definition of the builder can have: `builder/choices.ts` has its answer. Do not repeat these rules in the web app. Changes to a definition are functions in `builder/definition.ts`. They keep the sorts at their columns.
 - An answer of the builder follows each change, unless the last one was slow or was cancelled. Then it waits for Run. So does unsaved work that was made on another connection than the one that was chosen now: `isMoved` in its draft says so. A query that is already slow is not replaced by a change.
 - Hide what the role or the access level does not allow, but only as a courtesy: the server decides.
-- Cancelling a query closes its connection, which works with any number of instances. `runs/run.ts` reads every result.
+- Cancelling a query closes its connection, which works with any number of instances. `runs/run.ts` reads every result, also the lines that say what a query waits for. A dashboard runs at most 3 cards at once on each connection and 5 in all, see `dashboards/useCardRuns.ts`. The others wait in the browser.
 - Show a long list with `PagedView`, which loads more on request. On the server, `server.Cursor` marks where a page ended.
 - Pages that need the editor, charts or the grid are loaded with `lazy` in `routes.tsx`. The lists and the sign-in are part of the first load.
 - The values of the filters of a dashboard are only in the address, and `dashboards/filters.ts` reads them. A name of a filter has no hyphen, so an address can have other settings whose names have one.

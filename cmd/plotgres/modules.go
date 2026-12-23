@@ -55,17 +55,17 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 	m := &modules{
 		authentication: authentication,
 		connections:    connections.New(db, logger, keys, queries, authentication.CheckOwnSession),
-		dashboards:     dashboards.New(db, logger),
+		dashboards:     dashboards.New(db, logger, authentication.Recheck),
 		audit:          audit.New(db, logger),
 		retention: retention.New(db, logger,
-			append(audit.Retention(cfg.AuditDays), runs.Retention(cfg.HistoryDays, cfg.HistoryRows),
-				jobs.Retention(cfg.HistoryDays, cfg.HistoryRows))...),
+			slices.Concat(audit.Retention(cfg.AuditDays), runs.Retention(cfg.HistoryDays, cfg.HistoryRows),
+				[]retention.Rule{jobs.Retention(cfg.HistoryDays, cfg.HistoryRows)})...),
 		// The kinds of jobs go here. There are none yet, so it does nothing.
 		jobs: jobs.New(db, logger, authentication.CheckOwnSession),
 	}
-	m.catalog = catalog.New(db, logger, m.connections, queries)
-	m.questions = questions.New(db, logger, m.catalog)
-	m.runs = runs.New(db, logger, m.connections, queries, m.questions.Compiler(), runs.ExportLimits{
+	m.catalog = catalog.New(db, logger, m.connections, queries, authentication.Recheck)
+	m.questions = questions.New(db, logger, authentication.Recheck, m.catalog)
+	m.runs = runs.New(db, logger, m.connections, queries, authentication.Recheck, m.questions.Compiler(), runs.ExportLimits{
 		Rows: int64(cfg.ExportRows), Bytes: int64(cfg.ExportMegabytes) * bytesPerMegabyte,
 	})
 	return m, nil
@@ -76,11 +76,12 @@ func (m *modules) routes() []server.Route {
 		m.catalog.Routes(), m.audit.Routes(), m.jobs.Routes())
 }
 
-// background does the regular work of the modules until ctx ends.
-func (m *modules) background(ctx context.Context) {
+// background does the regular work of the modules until ctx ends. Queries are watched until
+// the last request has ended.
+func (m *modules) background(ctx, drained context.Context) {
 	var wg sync.WaitGroup
 	wg.Go(func() { m.authentication.CleanUp(ctx) })
-	wg.Go(func() { m.runs.Watch(ctx) })
+	wg.Go(func() { m.runs.Watch(drained) })
 	wg.Go(func() { m.retention.Run(ctx) })
 	wg.Go(func() { m.jobs.Work(ctx) })
 	wg.Wait()

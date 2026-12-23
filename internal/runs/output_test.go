@@ -6,6 +6,10 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/Sealos/plotgres/internal/query"
 )
 
 type largestWrite struct {
@@ -77,4 +81,41 @@ func TestFields(t *testing.T) {
 	if got := appendField(nil, nil, false, keep); len(got) != 0 {
 		t.Errorf("NULL becomes %q", got)
 	}
+}
+
+// Proxies give up when nothing arrives, so the last state is repeated until the end.
+func TestSignsOfLife(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		recorder := httptest.NewRecorder()
+		b := newBatches(recorder)
+		question := "q"
+		o := &ndjson{w: recorder, batches: b, job: job{questionID: &question, connectionID: "c", version: 3}}
+		expect := func(want ...string) {
+			t.Helper()
+			synctest.Wait()
+			b.mu.Lock() // The timers write to the recorder too.
+			defer b.mu.Unlock()
+			if got := recorder.Body.String(); got != strings.Join(append(want, ""), "\n") {
+				t.Errorf("got %s", got)
+			}
+			recorder.Body.Reset()
+		}
+		const waiting, runs = `{"execution_id":"1","state":"waiting_for_own"}`, `{"execution_id":"1","state":"running"}`
+		o.begin("1")
+		o.tell(waitingForOwn)
+		expect(`{"connection_id":"c","question_version":3}`, waiting)
+		time.Sleep(2*signOfLife + time.Second)
+		expect(waiting, waiting)
+		o.begin("1")
+		o.tell(running)
+		expect(runs)
+		time.Sleep(signOfLife)
+		expect(runs)
+		// The first row does not wait for others, although something was sent before.
+		_ = o.Row(t.Context(), [][]byte{[]byte("a")})
+		expect(`["a"]`)
+		o.end(query.Summary{Rows: 1}, nil)
+		time.Sleep(5 * signOfLife)
+		expect(`{"row_count":1,"duration_ms":0,"truncated":false}`)
+	})
 }

@@ -170,7 +170,7 @@ function SignInSection({ user, onChanged, onOutdated, onRefused }: UserSettingsP
       title: `Deactivate ${name}?`,
       confirm: "Deactivate",
       failed: `${name} was not deactivated.`,
-      text: "They are signed out everywhere at once and cannot sign in, and a link to choose a password stops working. A query that is already running finishes. Their questions and dashboards stay, and so does their access, for when you activate them again.",
+      text: "They are signed out everywhere at once and cannot sign in, and a link to choose a password stops working. Queries they are running are stopped. Their questions and dashboards stay, and so does their access, for when you activate them again.",
       run: () => setActive(false),
     },
   };

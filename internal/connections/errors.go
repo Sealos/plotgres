@@ -21,7 +21,7 @@ var (
 	errInvalidTimeZone = server.Invalid("invalid_time_zone", "Enter a time zone that PostgreSQL knows, for example UTC or Europe/Rome.")
 	errInvalidAccess   = server.Invalid("invalid_access", "The access level must be none, view, explore or sql.")
 	errTooManyTests    = &server.APIError{Status: http.StatusTooManyRequests, Code: "too_many_tests",
-		Message: "Too many connection tests. Wait a minute and try again."}
+		Message: "Too many connection tests or new hosts. Wait a minute and try again."}
 )
 
 func inUse(questions int) error {

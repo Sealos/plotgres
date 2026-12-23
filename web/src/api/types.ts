@@ -72,6 +72,8 @@ export interface ConnectionSettings {
   time_zone: string;
   default_access: AccessLevel;
   expose_user_identity: boolean;
+  /** Older servers do not know it. They can still answer during an update. */
+  allow_server_programs?: boolean;
 }
 
 export interface ConnectionInput extends ConnectionSettings {

@@ -38,6 +38,21 @@ func TestSecurityHeadersAreOnEveryResponse(t *testing.T) {
 	}
 }
 
+// Browsers remember it for a year, so it must not be there unless HTTPS is certain.
+func TestBrowsersAreToldToKeepHTTPS(t *testing.T) {
+	for origin, want := range map[string]string{
+		"https://plotgres.example.com": "max-age=31536000", "http://localhost:8080": "", "": "",
+	} {
+		options := testOptions()
+		options.PublicOrigin = origin
+		for _, target := range []string{"/", "/healthz", "/api/unknown"} {
+			if got := request(testHandler(t, options), "GET", target).Header().Get("Strict-Transport-Security"); got != want {
+				t.Errorf("%q, %s: %q, want %q", origin, target, got, want)
+			}
+		}
+	}
+}
+
 func TestRequestLogOmitsSecrets(t *testing.T) {
 	var logs bytes.Buffer
 	options := testOptions(Route{Method: "POST", Path: "/api/share/{token}", Access: Public, Handler: http.HandlerFunc(ok)})

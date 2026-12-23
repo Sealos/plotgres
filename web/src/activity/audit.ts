@@ -56,6 +56,7 @@ const fieldNames: Record<string, string> = {
   statement_timeout_seconds: "Query time limit",
   byte_limit_megabytes: "Size limit",
   expose_user_identity: "Telling the database who runs a query",
+  allow_server_programs: "Allowing a user that can control the database server",
 };
 
 const nameOfField = (field: string) => {
@@ -67,7 +68,7 @@ function nameOfValue(field: string, value: string): string {
   if (field === "owner") {
     return value; // A name, whatever it is.
   }
-  if (field === "active") {
+  if (field === "active" || field === "allow_server_programs") {
     return value === "true" ? "yes" : "no";
   }
   // Values of a newer version stay as they are.

@@ -78,6 +78,19 @@ describe("an ended session", () => {
     expect(onSignedOut).toHaveBeenCalledTimes(2);
   });
 
+  it("is reported if it ends after a stream began", async () => {
+    const last = (code: string) => () => Promise.resolve(new Response(`{"state":"waiting_for_own"}\n{"row_count":0,"error":{"code":"${code}"}}\n`));
+    for (const [code, times] of [["sign_in_required", 1], ["too_many_queries", 0]] as const) {
+      const { api, onSignedOut } = setUp(last(code));
+      const lines: unknown[] = [];
+      for await (const batch of api.stream("/api/rows")) {
+        lines.push(...batch);
+      }
+      expect(lines).toHaveLength(2);
+      expect(onSignedOut).toHaveBeenCalledTimes(times);
+    }
+  });
+
   it("is not a wrong password", async () => {
     const { api, onSignedOut } = setUp(failure(401, "invalid_credentials"));
     await expect(api.request("/api/session", { method: "POST" })).rejects.toMatchObject({ status: 401 });
