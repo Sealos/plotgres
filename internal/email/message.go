@@ -3,6 +3,7 @@ package email
 import (
 	"bytes"
 	"crypto/rand"
+	"encoding/base64"
 	"fmt"
 	"html"
 	"mime"
@@ -12,6 +13,7 @@ import (
 	"net/textproto"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Sealos/plotgres/internal/delivery"
 )
@@ -19,10 +21,13 @@ import (
 // write returns the message as it is sent, as plain text and as HTML. Nothing in it can
 // start another header: addresses and the title are encoded, and the rest is in the body.
 func write(from mail.Address, recipient string, m delivery.Message, at time.Time) []byte {
-	var (
-		out   bytes.Buffer
-		parts = multipart.NewWriter(&out)
-	)
+	// The two forms of the text are one part beside the files, if there are any.
+	texts, textType := alternatives(m)
+	content, contentType := texts, textType
+	if len(m.Files) > 0 {
+		content, contentType = withFiles(texts, textType, m.Files)
+	}
+	var out bytes.Buffer
 	_, domain, _ := strings.Cut(from.Address, "@")
 	to := mail.Address{Address: recipient}
 	for _, header := range [][2]string{
@@ -34,13 +39,21 @@ func write(from mail.Address, recipient string, m delivery.Message, at time.Time
 		// Keeps automatic replies, such as those of someone on holiday, from being sent.
 		{"Auto-Submitted", "auto-generated"},
 		{"MIME-Version", "1.0"},
-		{"Content-Type", `multipart/alternative; boundary="` + parts.Boundary() + `"`},
+		{"Content-Type", contentType},
 	} {
 		fmt.Fprintf(&out, "%s: %s\r\n", header[0], header[1])
 	}
 	out.WriteString("\r\n")
-	// Nothing below can fail, because it writes to memory.
-	for _, part := range [][2]string{{"text/plain", asText(m)}, {"text/html", asHTML(m)}} { // The best one comes last.
+	out.Write(content)
+	return out.Bytes()
+}
+
+// alternatives returns the text in both forms, and the type of that. Nothing in it can fail,
+// because it writes to memory.
+func alternatives(m delivery.Message) (content []byte, contentType string) {
+	var out bytes.Buffer
+	parts := multipart.NewWriter(&out)
+	for _, part := range [][2]string{{"text/plain", Text(m)}, {"text/html", HTML(m)}} { // The best one comes last.
 		w, _ := parts.CreatePart(textproto.MIMEHeader{
 			"Content-Type": {part[0] + "; charset=utf-8"}, "Content-Transfer-Encoding": {"quoted-printable"},
 		})
@@ -49,17 +62,47 @@ func write(from mail.Address, recipient string, m delivery.Message, at time.Time
 		_ = encoder.Close()
 	}
 	_ = parts.Close()
-	return out.Bytes()
+	return out.Bytes(), `multipart/alternative; boundary="` + parts.Boundary() + `"`
 }
 
-func asText(m delivery.Message) string {
-	blocks := append([]string{}, m.Paragraphs...)
+func withFiles(texts []byte, textType string, files []delivery.File) (content []byte, contentType string) {
+	var out bytes.Buffer
+	parts := multipart.NewWriter(&out)
+	w, _ := parts.CreatePart(textproto.MIMEHeader{"Content-Type": {textType}})
+	_, _ = w.Write(texts)
+	for _, file := range files {
+		w, _ := parts.CreatePart(textproto.MIMEHeader{
+			"Content-Type": {"text/csv; charset=utf-8; header=present"}, "Content-Transfer-Encoding": {"base64"},
+			"Content-Disposition": {mime.FormatMediaType("attachment", map[string]string{"filename": file.Name})},
+		})
+		const line = 57 // bytes, which are 76 characters
+		for rest := file.Content; len(rest) > 0; rest = rest[min(line, len(rest)):] {
+			_, _ = w.Write(append(base64.StdEncoding.AppendEncode(nil, rest[:min(line, len(rest))]), '\r', '\n'))
+		}
+	}
+	_ = parts.Close()
+	return out.Bytes(), `multipart/mixed; boundary="` + parts.Boundary() + `"`
+}
+
+// maxCellInText is how wide a column of a table is in plain text.
+const maxCellInText = 40
+
+// Text returns a message as plain text.
+func Text(m delivery.Message) string {
+	var blocks []string
+	if m.Heading != "" {
+		blocks = append(blocks, m.Heading)
+	}
+	blocks = append(blocks, m.Paragraphs...)
 	if len(m.Fields) > 0 {
 		lines := make([]string, len(m.Fields))
 		for i, field := range m.Fields {
 			lines[i] = field.Name + ": " + field.Value
 		}
 		blocks = append(blocks, strings.Join(lines, "\n"))
+	}
+	for _, section := range m.Sections {
+		blocks = append(blocks, sectionText(section))
 	}
 	if m.Link != nil {
 		blocks = append(blocks, m.Link.Label+":\n"+m.Link.URL)
@@ -70,14 +113,45 @@ func asText(m delivery.Message) string {
 	return strings.Join(blocks, "\n\n") + "\n"
 }
 
-// asHTML escapes everything it is given, also inside of attributes. The colours are those
+func sectionText(s delivery.Section) string {
+	var lines []string
+	add := func(text string) {
+		if text != "" {
+			lines = append(lines, text)
+		}
+	}
+	if s.Title != "" {
+		lines = append(lines, s.Title, strings.Repeat("=", utf8.RuneCountInString(s.Title)))
+	}
+	add(s.Text)
+	for _, f := range s.Figures {
+		add(f.Name + ": " + f.Value)
+		add(f.Detail)
+	}
+	add(s.Trend)
+	add(s.TrendNote)
+	if s.Table != nil {
+		if len(s.Table.Rows) > 0 {
+			add(s.Table.Text(len(s.Table.Rows), len(s.Table.Columns), maxCellInText))
+		}
+		add(s.Table.Rest(len(s.Table.Rows), len(s.Table.Columns)))
+	}
+	add(s.Note)
+	add(s.FileNote)
+	return strings.Join(lines, "\n")
+}
+
+// HTML returns a message as a page, see html.go for the longer ones. It escapes everything it is given, also inside of attributes. The colours are those
 // of the web app. There are no pictures and no style sheet, which many programs block.
-func asHTML(m delivery.Message) string {
+func HTML(m delivery.Message) string {
 	const paragraph = `<p style="margin:0 0 16px">`
 	var b strings.Builder
-	b.WriteString(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>` + html.EscapeString(m.Title) + `</title></head>` +
+	b.WriteString(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>` + html.EscapeString(m.Title) + `</title>` + headOf(m) + `</head>` +
 		`<body style="margin:0;padding:24px;background:#ffffff;color:#2b2a26;font:16px/1.5 system-ui,-apple-system,'Segoe UI',sans-serif">` +
-		`<div style="max-width:560px">`)
+		`<div style="max-width:` + widthOf(m) + `">`)
+	if m.Heading != "" {
+		b.WriteString(`<h1 style="margin:0 0 8px;font-size:24px;line-height:1.25">` + html.EscapeString(m.Heading) + "</h1>")
+	}
 	for _, text := range m.Paragraphs {
 		b.WriteString(paragraph + html.EscapeString(text) + "</p>")
 	}
@@ -89,14 +163,17 @@ func asHTML(m delivery.Message) string {
 		}
 		b.WriteString("</table>")
 	}
+	for _, section := range m.Sections {
+		writeSection(&b, section)
+	}
 	if m.Link != nil {
 		url := html.EscapeString(m.Link.URL)
 		b.WriteString(paragraph + `<a href="` + url + `" style="display:inline-block;padding:10px 16px;background:#f7e08a;color:#2b2a26;` +
 			`text-decoration:none;font-weight:600">` + html.EscapeString(m.Link.Label) + `</a></p>` +
-			paragraph + `Or open this address:<br><a href="` + url + `" style="color:#2b2a26;word-break:break-all">` + url + `</a></p>`)
+			paragraph + `Or open this address:<br><a href="` + url + `" class="ink" style="color:#2b2a26;word-break:break-all">` + url + `</a></p>`)
 	}
 	if m.Note != "" {
-		b.WriteString(`<p style="margin:0;color:#6b6759;font-size:14px">` + html.EscapeString(m.Note) + "</p>")
+		b.WriteString(`<p class="quiet" style="margin:0;color:#6b6759;font-size:14px">` + html.EscapeString(m.Note) + "</p>")
 	}
 	b.WriteString("</div></body></html>\n")
 	return b.String()

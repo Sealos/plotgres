@@ -59,7 +59,7 @@ func newAPI(t *testing.T, change ...func(*config.Config)) *api {
 	a := &api{t: t, logs: &lockedBuffer{}, metadata: connect(t, metadataURL), data: connect(t, dataURL)}
 
 	cfg := config.Config{EncryptionKey: config.NewSecret(make([]byte, 32)), ExportRows: 1000, ExportMegabytes: 10, HistoryDays: 90, HistoryRows: 1000, AuditDays: 365,
-		ResultMegabytes: 1, ResultTotalMegabytes: 10, ResultDays: 30, SchedulesPerUser: 5, AlertsPerUser: 5}
+		ResultMegabytes: 1, ResultTotalMegabytes: 10, ResultDays: 30, SchedulesPerUser: 5, AlertsPerUser: 5, ReportsPerUser: 5}
 	for _, f := range change {
 		f(&cfg)
 	}

@@ -143,13 +143,29 @@ var policies = map[string]policy{
 	"POST /api/questions/{id}/alerts":               {server.SignedIn, access.View, 201, at("/api/questions/{question}/alerts", returnsRows)},
 	"POST /api/questions/{id}/alerts/test":          {server.SignedIn, access.View, 200, at("/api/questions/{question}/alerts/test", object{"condition": object{"kind": "rows"}})},
 	// Someone else's, which only administrators see: see TestAlertsBelongToTheirOwner.
-	"GET /api/alerts/{id}":         {server.SignedIn, "", 404, at("/api/alerts/{session}", nil)},
-	"GET /api/alerts/{id}/checks":  {server.SignedIn, "", 404, at("/api/alerts/{session}/checks", nil)},
-	"PUT /api/alerts/{id}":         {server.SignedIn, "", 404, at("/api/alerts/{session}", returnsRows)},
-	"DELETE /api/alerts/{id}":      {server.SignedIn, "", 404, at("/api/alerts/{session}", nil)},
-	"POST /api/alerts/{id}/mute":   {server.SignedIn, "", 404, at("/api/alerts/{session}/mute", object{"until": nil})},
-	"POST /api/alerts/{id}/pause":  {server.SignedIn, "", 404, at("/api/alerts/{session}/pause", nil)},
-	"POST /api/alerts/{id}/resume": {server.SignedIn, "", 404, at("/api/alerts/{session}/resume", nil)},
+	"GET /api/alerts/{id}":             {server.SignedIn, "", 404, at("/api/alerts/{session}", nil)},
+	"GET /api/alerts/{id}/checks":      {server.SignedIn, "", 404, at("/api/alerts/{session}/checks", nil)},
+	"PUT /api/alerts/{id}":             {server.SignedIn, "", 404, at("/api/alerts/{session}", returnsRows)},
+	"DELETE /api/alerts/{id}":          {server.SignedIn, "", 404, at("/api/alerts/{session}", nil)},
+	"POST /api/alerts/{id}/mute":       {server.SignedIn, "", 404, at("/api/alerts/{session}/mute", object{"until": nil})},
+	"POST /api/alerts/{id}/pause":      {server.SignedIn, "", 404, at("/api/alerts/{session}/pause", nil)},
+	"POST /api/alerts/{id}/resume":     {server.SignedIn, "", 404, at("/api/alerts/{session}/resume", nil)},
+	"GET /api/reports":                 {server.SignedIn, "", 200, at("/api/reports", nil)},
+	"GET /api/reports/all":             {server.Administrator, "", 200, at("/api/reports/all", nil)},
+	"GET /api/dashboards/{id}/reports": {server.SignedIn, "", 200, at("/api/dashboards/{dashboard}/reports", nil)},
+	// There is no email here. What a dashboard may not send is in TestReportsAreRefused.
+	"POST /api/dashboards/{id}/reports":      {server.SignedIn, "", 409, at("/api/dashboards/{dashboard}/reports", weekly())},
+	"POST /api/dashboards/{id}/reports/test": {server.SignedIn, "", 409, at("/api/dashboards/{dashboard}/reports/test", weekly())},
+	"POST /api/dashboards/{id}/reports/preview": {server.SignedIn, "", 200, func(a *api, _ scene) request {
+		board := a.dashboard(object{"kind": "text", "body": "Text", "x": 0, "y": 0, "width": 6, "height": 4})
+		return request{"/api/dashboards/" + board["id"].(string) + "/reports/preview", weekly()}
+	}},
+	"GET /api/reports/{id}":         {server.SignedIn, "", 404, at("/api/reports/{session}", nil)},
+	"GET /api/reports/{id}/runs":    {server.SignedIn, "", 404, at("/api/reports/{session}/runs", nil)},
+	"PUT /api/reports/{id}":         {server.SignedIn, "", 409, at("/api/reports/{session}", weekly())},
+	"DELETE /api/reports/{id}":      {server.SignedIn, "", 404, at("/api/reports/{session}", nil)},
+	"POST /api/reports/{id}/pause":  {server.SignedIn, "", 404, at("/api/reports/{session}/pause", nil)},
+	"POST /api/reports/{id}/resume": {server.SignedIn, "", 404, at("/api/reports/{session}/resume", nil)},
 	// One that has ended, because who may cancel depends on whose it is: see TestCancel.
 	"POST /api/executions/{id}/cancel": {server.SignedIn, "", 404, at("/api/executions/{execution}/cancel", nil)},
 }

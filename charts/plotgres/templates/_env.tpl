@@ -89,6 +89,10 @@ a test there fails if one is missing. Secret values are only referenced.
 - name: PLOTGRES_ALERTS_PER_USER
   value: {{ int64 . | quote }}
 {{- end }}
+{{- with .reportsPerUser }}
+- name: PLOTGRES_REPORTS_PER_USER
+  value: {{ int64 . | quote }}
+{{- end }}
 {{- with .logLevel }}
 - name: PLOTGRES_LOG_LEVEL
   value: {{ . | quote }}
@@ -262,6 +266,7 @@ PLOTGRES_RESULT_TOTAL_MEGABYTES: settings.resultTotalMegabytes
 PLOTGRES_RESULT_DAYS: settings.resultDays
 PLOTGRES_SCHEDULES_PER_USER: settings.schedulesPerUser
 PLOTGRES_ALERTS_PER_USER: settings.alertsPerUser
+PLOTGRES_REPORTS_PER_USER: settings.reportsPerUser
 PLOTGRES_LOG_LEVEL: settings.logLevel
 PLOTGRES_LISTEN_ADDRESS: settings.listenAddress
 PLOTGRES_PASSWORD_SIGN_IN: signIn.passwords

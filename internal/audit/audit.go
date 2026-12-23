@@ -62,6 +62,14 @@ const (
 	AlertPaused  Action = "alert_paused"
 	AlertResumed Action = "alert_resumed"
 
+	// The same for reports. A test goes to the person who makes the report.
+	ReportCreated Action = "report_created"
+	ReportChanged Action = "report_changed"
+	ReportDeleted Action = "report_deleted"
+	ReportPaused  Action = "report_paused"
+	ReportResumed Action = "report_resumed"
+	ReportTested  Action = "report_tested"
+
 	ConnectionCreated Action = "connection_created"
 	ConnectionChanged Action = "connection_changed"
 	ConnectionDeleted Action = "connection_deleted"
@@ -84,10 +92,11 @@ var kinds = map[string][]Action{
 	"access":     {AccessGranted, AccessRemoved},
 	"schedule":   {ScheduleCreated, ScheduleChanged, ScheduleDeleted, ScheduleReassigned, SchedulePaused, ScheduleResumed},
 	"alert":      {AlertCreated, AlertChanged, AlertDeleted, AlertMuted, AlertUnmuted, AlertPaused, AlertResumed},
+	"report":     {ReportCreated, ReportChanged, ReportDeleted, ReportPaused, ReportResumed, ReportTested},
 	"connection": {ConnectionCreated, ConnectionChanged, ConnectionDeleted},
 	"slack":      {SlackConnected, SlackChanged, SlackDisconnected},
 	"export":     {ResultExported},
-	"deletion":   {ConnectionDeleted, QuestionDeleted, DashboardDeleted, ScheduleDeleted, AlertDeleted},
+	"deletion":   {ConnectionDeleted, QuestionDeleted, DashboardDeleted, ScheduleDeleted, AlertDeleted, ReportDeleted},
 }
 
 // Named is something at the time of the event.
@@ -119,6 +128,9 @@ func Schedule(id, name string) *Target { return &Target{"schedule", Named{id, na
 
 // Alert is a target. It has the identifier of its schedule.
 func Alert(id, name string) *Target { return &Target{"alert", Named{id, name}} }
+
+// Report is a target. It has the identifier of its schedule.
+func Report(id, name string) *Target { return &Target{"report", Named{id, name}} }
 
 // Change is a field that has a new value. The values are nil unless they decide what
 // someone may do, or where data goes. Never give those of a secret, or of what could contain one.

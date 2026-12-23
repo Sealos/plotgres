@@ -25,11 +25,14 @@ type Service struct {
 	db      *pgxpool.Pool
 	logger  *slog.Logger
 	recheck access.Recheck
+	// deleting is called before a dashboard is deleted, in the transaction of that.
+	deleting func(ctx context.Context, tx pgx.Tx, id string) error
 }
 
-// New returns a Service.
-func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck) *Service {
-	return &Service{db, logger, recheck}
+// New returns a Service. deleting is called before a dashboard is deleted, in the transaction
+// of that.
+func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck, deleting func(ctx context.Context, tx pgx.Tx, id string) error) *Service {
+	return &Service{db, logger, recheck, deleting}
 }
 
 // Routes returns the endpoints of this package.
@@ -160,7 +163,8 @@ func (in *input) validate() error {
 	return validateCards(in.Cards)
 }
 
-var errVersionConflict = &server.APIError{Status: http.StatusConflict, Code: "version_conflict",
+// ErrVersionConflict is for a request that was made for another version of a dashboard.
+var ErrVersionConflict = &server.APIError{Status: http.StatusConflict, Code: "version_conflict",
 	Message: "Someone else changed this dashboard in the meantime. Load it again to see the changes."}
 
 func (s *Service) create(w http.ResponseWriter, r *http.Request) {
@@ -187,7 +191,7 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request) {
 		case err != nil:
 			return "", err
 		case version != in.Version:
-			return "", errVersionConflict
+			return "", ErrVersionConflict
 		}
 		_, err = tx.Exec(ctx, `
 			UPDATE plotgres.dashboards
@@ -253,6 +257,13 @@ func (s *Service) delete(w http.ResponseWriter, r *http.Request) {
 		err = store.InTx(r.Context(), s.db, func(tx pgx.Tx) error {
 			ctx, err := s.recheck(tx, r)
 			if err != nil {
+				return err
+			}
+			// Locked first, so that nobody adds what deleting would miss.
+			if _, err := tx.Exec(ctx, "SELECT FROM plotgres.dashboards WHERE id = $1 FOR UPDATE", id); err != nil {
+				return err
+			}
+			if err := s.deleting(ctx, tx, id); err != nil {
 				return err
 			}
 			var name string

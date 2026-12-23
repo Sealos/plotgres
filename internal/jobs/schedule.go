@@ -51,6 +51,13 @@ type Schedule struct {
 // have 23 hours.
 func (s *Schedule) IsByDay() bool { return s.Frequency != Interval }
 
+// Same reports whether two schedules have the same times. Both must have been stored, or be
+// valid.
+func (s *Schedule) Same(other *Schedule) bool {
+	return s.Frequency == other.Frequency && s.IntervalMinutes == other.IntervalMinutes && s.Time == other.Time &&
+		slices.Equal(s.Weekdays, other.Weekdays) && s.MonthDay == other.MonthDay && s.TimeZone == other.TimeZone
+}
+
 var (
 	timeOfDay = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
 
@@ -204,6 +211,20 @@ func Create(ctx context.Context, tx pgx.Tx, kind, ownerID string, schedule Sched
 		return "", fmt.Errorf("create a schedule: %w", err)
 	}
 	return id, nil
+}
+
+// Count returns how many schedules of a kind a person has. Other requests of this person that
+// ask the same wait until the transaction ends. The lock is not that of their row, which
+// access.Recheck shares: two requests that both have it could not both get more.
+func Count(ctx context.Context, tx pgx.Tx, kind, ownerID string) (count int, err error) {
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('plotgres ' || $1::text || 's of ' || $2::text, 0))", kind, ownerID); err != nil {
+		return 0, fmt.Errorf("lock the schedules of a person: %w", err)
+	}
+	err = tx.QueryRow(ctx, "SELECT count(*) FROM plotgres.schedules WHERE owner_id = $1 AND kind = $2", ownerID, kind).Scan(&count)
+	if err != nil {
+		return 0, fmt.Errorf("count the schedules of a person: %w", err)
+	}
+	return count, nil
 }
 
 // Change replaces when a job runs. A run in progress goes on. A schedule that was paused

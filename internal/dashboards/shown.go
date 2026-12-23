@@ -1,0 +1,90 @@
+package dashboards
+
+import (
+	"context"
+	"slices"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Sealos/plotgres/internal/questions"
+	"github.com/Sealos/plotgres/internal/server"
+)
+
+// Shown is a dashboard as one person may see it, for other packages.
+type Shown struct {
+	ID, Name string
+	Version  int
+	// Filters are those that do something for this person.
+	Filters []ShownFilter
+	Cards   []ShownCard // in reading order
+}
+
+// ShownFilter is a filter that acts on at least one card.
+type ShownFilter struct {
+	ID, Name string
+	// Title is what people know it by.
+	Title string
+	// Default is empty if there is none.
+	Default string
+	// Required is whether a card cannot run without a value.
+	Required bool
+
+	filter filter
+}
+
+// Check returns an APIError if a value does not fit the type of the filter.
+func (f ShownFilter) Check(value string) error { return f.filter.check(value) }
+
+// ShownCard is a card. One that the person may not see has only its identifier.
+type ShownCard struct {
+	ID string
+	// Hidden is whether the person may not see its question, and Deleted whether that is gone.
+	Hidden, Deleted bool
+	// Title is that of the card, or else that of its question.
+	Title string
+	// Text is that of a card without a question.
+	Text     string
+	Question *questions.Question
+	// Filters are the names of those that act on it.
+	Filters []string
+}
+
+// Show returns a dashboard as a person may see it, or access.ErrNotFound. tx must be a
+// snapshot.
+func Show(ctx context.Context, tx pgx.Tx, user server.User, id string) (Shown, error) {
+	found, err := open(ctx, tx, user, id)
+	if err != nil {
+		return Shown{}, err
+	}
+	shown := Shown{ID: found.ID, Name: found.Name, Version: found.Version}
+	acting, required := map[string]bool{}, map[string]bool{}
+	for _, c := range found.Cards { // They come in reading order.
+		card := ShownCard{ID: c.ID, Hidden: c.Status == statusNoAccess, Deleted: c.Status == statusQuestionDeleted, Text: textOf(c.Body), Question: c.Question}
+		if c.Title != nil {
+			card.Title = *c.Title
+		}
+		if c.Question != nil {
+			if card.Title == "" {
+				card.Title = c.Question.Name
+			}
+			for _, m := range c.Mappings {
+				if !slices.Contains(card.Filters, m.Filter) {
+					card.Filters = append(card.Filters, m.Filter)
+				}
+				acting[m.Filter] = true
+				for _, p := range c.Question.Parameters {
+					if p.Name == m.Parameter && p.Required && p.DefaultValue == nil {
+						required[m.Filter] = true
+					}
+				}
+			}
+		}
+		shown.Cards = append(shown.Cards, card)
+	}
+	for _, f := range found.Filters {
+		if acting[f.Name] {
+			shown.Filters = append(shown.Filters, ShownFilter{f.ID, f.Name, f.title(), textOf(f.DefaultValue), required[f.Name], f.filter})
+		}
+	}
+	return shown, nil
+}

@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/dashboards"
 	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/pgdial"
 	"github.com/Sealos/plotgres/internal/query"
@@ -154,8 +155,44 @@ func (forJob) end(query.Summary, *failure) {}
 // until the query ends.
 func (s *Service) RunForJob(ctx context.Context, owner server.User, questionID string,
 	record func(*results.Source) (query.Consumer, error)) (query.Summary, error) {
-	asked := (&http.Request{}).WithContext(query.InBackground(server.WithOwner(ctx, owner)))
-	summary, err := s.runWhole(asked, questionID, true, record)
+	summary, err := s.runWhole(AsOwner(ctx, owner), wholeQuestion(questionID), true, func(j job) (query.Consumer, error) { return record(j.source) })
+	return summary, refusedJob(err)
+}
+
+// AsOwner returns the request of a job, which has the access of the owner of its schedule.
+func AsOwner(ctx context.Context, owner server.User) *http.Request {
+	return (&http.Request{}).WithContext(query.InBackground(server.WithOwner(ctx, owner)))
+}
+
+// wholeQuestion finds a question for its default values.
+func wholeQuestion(id string) func(pgx.Tx) (string, valuesFor, error) {
+	return func(pgx.Tx) (string, valuesFor, error) {
+		return id, func([]parameters.Parameter) (parameters.Values, error) { return nil, nil }, nil
+	}
+}
+
+// Card is a card of a dashboard with the values of its filters.
+type Card struct {
+	DashboardID, ID string
+	// Version is that of the dashboard from which the rest is.
+	Version int
+	Filters dashboards.FilterValues
+}
+
+// RunCard runs the question of a card, and gives the rows to something else than a browser.
+// scheduled is whether nobody waits for them: r is then from AsOwner. begin gets the
+// connection before the query runs. The errors are those of RunForJob, and
+// dashboards.ErrVersionConflict.
+func (s *Service) RunCard(r *http.Request, card Card, scheduled bool, begin func(connectionID string) (query.Consumer, error)) (query.Summary, error) {
+	summary, err := s.runWhole(r, func(tx pgx.Tx) (string, valuesFor, error) {
+		found, err := dashboards.CardToRun(r.Context(), tx, card.DashboardID, card.ID, &card.Version)
+		return found.QuestionID, func(declared []parameters.Parameter) (parameters.Values, error) {
+			return found.Values(card.Filters, declared)
+		}, err
+	}, scheduled, func(j job) (query.Consumer, error) { return begin(j.connectionID) })
+	if errors.Is(err, dashboards.ErrVersionConflict) {
+		return summary, err
+	}
 	return summary, refusedJob(err)
 }
 
@@ -163,26 +200,24 @@ func (s *Service) RunForJob(ctx context.Context, owner server.User, questionID s
 // request, and gives the rows to something else than their browser. A *results.RunError says
 // why the query failed, and an APIError why it did not start.
 func (s *Service) RunForPerson(r *http.Request, questionID string, to query.Consumer) (query.Summary, error) {
-	return s.runWhole(r, questionID, false, func(*results.Source) (query.Consumer, error) { return to, nil })
+	return s.runWhole(r, wholeQuestion(questionID), false, func(job) (query.Consumer, error) { return to, nil })
 }
 
 // runWhole runs a question for whoever sent the request, until its last row. The errors of the
 // query itself are those of failedJob.
-func (s *Service) runWhole(asked *http.Request, questionID string, scheduled bool,
-	record func(*results.Source) (query.Consumer, error)) (query.Summary, error) {
+func (s *Service) runWhole(asked *http.Request, find func(pgx.Tx) (string, valuesFor, error), scheduled bool,
+	begin func(job) (query.Consumer, error)) (query.Summary, error) {
 	ctx := asked.Context()
-	j, _, err := s.saved(asked, func(pgx.Tx) (string, valuesFor, error) {
-		return questionID, func([]parameters.Parameter) (parameters.Values, error) { return nil, nil }, nil
-	})
+	j, _, err := s.saved(asked, find)
 	if err != nil {
 		return query.Summary{}, err
 	}
 	j.scheduled = scheduled
-	consumer, err := record(j.source)
+	consumer, err := begin(j)
 	if err != nil {
 		return query.Summary{}, err
 	}
-	j.source = nil // What is stored of the result is up to record.
+	j.source = nil // What is stored of the result is up to begin.
 	connection, err := s.connections.Load(ctx, j.connectionID)
 	if err != nil {
 		return query.Summary{}, err

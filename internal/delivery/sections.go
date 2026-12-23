@@ -1,0 +1,131 @@
+package delivery
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"unicode/utf8"
+)
+
+// Section is a part of a long message, such as a card of a dashboard. Everything in it is
+// plain text, as in the rest of a Message.
+type Section struct {
+	Title string
+	// Text is what somebody wrote, with its line breaks.
+	Text string
+	// Figures are a few numbers that are read at once.
+	Figures []Figure
+	// Trend is a line of block characters that shows how a number went, and TrendNote says
+	// from where to where.
+	Trend, TrendNote string
+	Table            *Table
+	// Note is less important than the rest. FileNote is another one, about a file of the
+	// message, for channels that send files.
+	Note     string
+	FileNote string
+}
+
+// Figure is a number with its name. Detail can be empty.
+type Figure struct {
+	Name   string
+	Value  string
+	Detail string
+}
+
+// Table has the first rows of a result. No cell has a line break.
+type Table struct {
+	Columns []Column
+	Rows    [][]string
+	// Bars has a part of 1 for each row, to compare them at a glance. It can be empty.
+	Bars []float64
+	// Total is how many rows the result has, and HiddenColumns how many columns are not here.
+	Total         int64
+	HiddenColumns int
+	// AtLeast is whether the result has more rows than Total.
+	AtLeast bool
+}
+
+// Column is a column of a Table. Those with numbers are aligned to the right.
+type Column struct {
+	Name  string
+	Right bool
+}
+
+// File is a CSV file that comes with a message, for channels that send files.
+type File struct {
+	Name    string
+	Content []byte
+}
+
+// Rest says what is missing if a channel shows this many rows and columns. It is empty if
+// nothing is.
+func (t *Table) Rest(rows, columns int) string {
+	var parts []string
+	switch {
+	case t.Total == 0:
+		parts = append(parts, "There are no rows.")
+	case t.AtLeast:
+		parts = append(parts, fmt.Sprintf("The first %d of more than %d rows.", min(rows, len(t.Rows)), t.Total))
+	case int64(min(rows, len(t.Rows))) < t.Total:
+		parts = append(parts, fmt.Sprintf("The first %d of %d rows.", min(rows, len(t.Rows)), t.Total))
+	}
+	if hidden := t.HiddenColumns + max(0, len(t.Columns)-columns); hidden == 1 {
+		parts = append(parts, "1 more column is not shown.")
+	} else if hidden > 1 {
+		parts = append(parts, fmt.Sprintf("%d more columns are not shown.", hidden))
+	}
+	return strings.Join(parts, " ")
+}
+
+// Text returns the first rows and columns in lines, aligned for a font in which all characters
+// have the same width. A longer cell is cut to this width.
+func (t *Table) Text(rows, columns, width int) string {
+	columns = min(columns, len(t.Columns))
+	names := make([]string, columns)
+	for i, column := range t.Columns[:columns] {
+		names[i] = column.Name
+	}
+	lines := append([][]string{names}, t.Rows[:min(rows, len(t.Rows))]...)
+	widths := make([]int, columns)
+	for i, line := range lines {
+		line = slices.Clone(line[:columns])
+		for c := range line {
+			line[c] = Shorten(line[c], width)
+			widths[c] = max(widths[c], utf8.RuneCountInString(line[c]))
+		}
+		lines[i] = line
+	}
+	rule := make([]string, columns)
+	for c := range rule {
+		rule[c] = strings.Repeat("-", widths[c])
+	}
+	lines = slices.Insert(lines, 1, rule)
+	var b strings.Builder
+	for _, line := range lines {
+		for c, cell := range line {
+			space := strings.Repeat(" ", widths[c]-utf8.RuneCountInString(cell))
+			if t.Columns[c].Right {
+				line[c] = space + cell
+			} else {
+				line[c] = cell + space
+			}
+		}
+		b.WriteString(strings.TrimRight(strings.Join(line, "  "), " ") + "\n")
+	}
+	return strings.TrimSuffix(b.String(), "\n")
+}
+
+// Shorten cuts a text to this many characters, the last of which then is an ellipsis.
+func Shorten(text string, most int) string {
+	count := 0
+	cut := 0
+	for i := range text {
+		if count == most-1 {
+			cut = i
+		}
+		if count++; count > most {
+			return text[:cut] + "…"
+		}
+	}
+	return text
+}

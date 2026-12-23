@@ -27,6 +27,7 @@ Two settings are required: the address of its database and the encryption key. I
 | `PLOTGRES_RESULT_DAYS` | 35 | Days that a stored result is kept, unless a newer one replaces it |
 | `PLOTGRES_SCHEDULES_PER_USER` | 50 | Scheduled questions that one person can have |
 | `PLOTGRES_ALERTS_PER_USER` | 20 | [Alerts](daily-use.md#alerts) that one person can have |
+| `PLOTGRES_REPORTS_PER_USER` | 20 | [Reports](daily-use.md#reports) that one person can have |
 | `PLOTGRES_PASSWORD_SIGN_IN` | `true` | `false` [turns off passwords](sign-in.md#turn-off-passwords). It needs one of the providers below |
 | `PLOTGRES_SMTP_HOST` | none | Server that takes [email](#email), only its name. Without it, Plotgres sends none |
 | `PLOTGRES_SMTP_PORT` | 587 | Port of that server. The default is 465 with `PLOTGRES_SMTP_TLS=tls`, and 25 with `disable` |
