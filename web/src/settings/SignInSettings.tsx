@@ -18,8 +18,9 @@ export function SignInSettings() {
               <p>No provider is set up. With PLOTGRES_GOOGLE_CLIENT_ID and other variables, people can sign in with an account that they have elsewhere. The guide “Sign-in providers” in the documentation shows how.</p>
             )}
           </PageSection>
-          {providers.map(({ id, name, redirect_url: redirectUrl, entity_id: entityId, metadata_url: metadataUrl, settings: items }) => (
+          {providers.map(({ id, name, redirect_url: redirectUrl, entity_id: entityId, metadata_url: metadataUrl, problem, settings: items }) => (
             <PageSection key={id} title={`Sign-in with ${name}`} description={entityId === undefined ? "Secrets are never shown." : "None of these settings is secret."}>
+              {problem !== undefined && <p role="alert" className={styles.problem}>{problem}</p>}
               {entityId === undefined ? (
                 <p>Redirect address, as it has to be registered at the provider:<br /><code className={styles.setting}>{redirectUrl}</code></p>
               ) : (

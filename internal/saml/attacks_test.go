@@ -1,6 +1,7 @@
 package saml
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
@@ -8,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -41,13 +44,14 @@ func newService(t *testing.T, i *idp, change func(*config.SAMLProvider), certs .
 		change(configured)
 	}
 	logger := slog.New(slog.DiscardHandler)
-	provider, err := NewProvider(configured, logger, pgdial.NewDialer(nil, nil), testOrigin)
+	provider, err := NewProvider(configured, logger, nil, pgdial.NewDialer(nil, nil), testOrigin)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := provider.Check(t.Context()); err != nil {
 		t.Fatal(err)
 	}
+	provider.Load(t.Context())
 	s := New(nil, nil, logger, nil, testOrigin, provider)
 	var (
 		mu   sync.Mutex
@@ -188,19 +192,49 @@ func refused(t *testing.T, s *Service, f signin.Flow, document, want string) {
 func TestStatusOfTheProvider(t *testing.T) {
 	i := newIDP(t)
 	s := newService(t, i, nil)
+	logs := &bytes.Buffer{}
+	logger := slog.New(slog.NewJSONHandler(logs, nil))
+	s.flows = signin.NewFlows(nil, logger, nil, testOrigin)
+	const status = "urn:oasis:names:tc:SAML:2.0:status:"
+	for name, test := range map[string]struct {
+		codes []string
+		want  error
+		level string
+	}{
+		"not signed in there": {[]string{"Responder", "AuthnFailed"}, signin.ErrCancelled, "INFO"},
+		"not allowed there":   {[]string{"Requester", "RequestDenied"}, signin.ErrCancelled, "INFO"},
+		"another format":      {[]string{"Requester", "InvalidNameIDPolicy"}, errRefused, "WARN"},
+		"no reason":           {[]string{"Responder"}, errRefused, "WARN"},
+		"another version":     {[]string{"VersionMismatch"}, errRefused, "WARN"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFlow()
+			a := i.good(s.provider, requestID(f))
+			a.status = status + test.codes[0]
+			document := a.xml()
+			if len(test.codes) > 1 {
+				document = strings.Replace(document, a.status+`"/>`, a.status+`"><samlp:StatusCode Value="`+status+test.codes[1]+`"/></samlp:StatusCode>`, 1)
+			}
+			// A failure with an assertion is still a failure.
+			for _, document := range []string{wholeAssertion.ReplaceAllString(document, ""), i.sign(document, "Assertion", "", false)} {
+				logs.Reset()
+				_, err := s.identify(t.Context(), f, encode(document))
+				if told := s.flows.Explain(httptest.NewRequest(http.MethodPost, "/", nil), config.SAML, err); !errors.Is(told, test.want) {
+					t.Errorf("people are told %v, want %v", told, test.want)
+				}
+				if !strings.Contains(logs.String(), `"level":"`+test.level+`"`) || strings.Count(logs.String(), "\n") != 1 {
+					t.Errorf("the log is %s, want the level %s", logs, test.level)
+				}
+				for _, code := range test.codes {
+					if !strings.Contains(logs.String(), status+code) {
+						t.Errorf("the log is %s, without %s", logs, code)
+					}
+				}
+			}
+		})
+	}
 	f := newFlow()
-	a := i.good(s.provider, requestID(f))
-	a.status = "urn:oasis:names:tc:SAML:2.0:status:Responder"
-	document := wholeAssertion.ReplaceAllString(a.xml(), "")
-	if _, err := s.identify(t.Context(), f, encode(document)); !errors.Is(err, signin.ErrCancelled) {
-		t.Errorf("got %v", err)
-	}
-	// A failure with an assertion is still a failure.
-	if _, err := s.identify(t.Context(), f, encode(i.respond(a))); !errors.Is(err, signin.ErrCancelled) {
-		t.Errorf("got %v", err)
-	}
-	a.status = statusSuccess
-	refused(t, s, f, wholeAssertion.ReplaceAllString(a.xml(), ""), "no assertion")
+	refused(t, s, f, wholeAssertion.ReplaceAllString(i.good(s.provider, requestID(f)).xml(), ""), "no assertion")
 }
 
 func TestReplay(t *testing.T) {
@@ -413,37 +447,26 @@ func manyNamespaces(n int) string {
 	return declared.String()
 }
 
-func TestPlacesForLargeRequests(t *testing.T) {
-	var p places
-	release, ok := p.take("2001:db8::1")
-	for i := range maxPerAddress - 1 {
-		if _, more := p.take(fmt.Sprintf("2001:db8::%x", i+2)); !more {
-			ok = false
-		}
-	}
-	if _, more := p.take("2001:db8::ffff"); !ok || more {
-		t.Error("one network has too many places, or too few")
-	}
-	release()
-	if _, more := p.take("2001:db8::ffff"); !more {
-		t.Error("a place is not free again")
-	}
-	for i := range maxPlaces - maxPerAddress {
-		if _, more := p.take(fmt.Sprintf("192.0.2.%d", i)); !more {
-			t.Fatal("others have no place")
-		}
-	}
-	if _, more := p.take("198.51.100.1"); more {
-		t.Error("there is no limit for all together")
-	}
-}
-
 // TestASlowProviderStopsNobody asks while the metadata is being read.
 func TestASlowProviderStopsNobody(t *testing.T) {
 	i := newIDP(t)
 	s := newService(t, i, nil)
 	s.provider.source.turn <- struct{}{} // Someone is reading it, for ever.
 	f := newFlow()
+	if _, err := s.identify(t.Context(), f, encode(i.respond(i.good(s.provider, requestID(f))))); err != nil {
+		t.Error(err)
+	}
+	// Whoever has a wrong signature waits for it, and only a few can.
+	for range maxRenewing {
+		s.renewing <- struct{}{}
+	}
+	stranger := newIDP(t)
+	stranger.entityID = i.entityID
+	f = newFlow()
+	if _, err := s.identify(t.Context(), f, encode(stranger.respond(stranger.good(s.provider, requestID(f))))); !errors.Is(err, errBusy) {
+		t.Errorf("got %v", err)
+	}
+	f = newFlow()
 	if _, err := s.identify(t.Context(), f, encode(i.respond(i.good(s.provider, requestID(f))))); err != nil {
 		t.Error(err)
 	}
@@ -542,8 +565,6 @@ func TestMetadataOfTheProvider(t *testing.T) {
 		"several providers":           {`<EntitiesDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata">` + strings.TrimPrefix(good, `<?xml version="1.0"?>`) + `</EntitiesDescriptor>`, "several providers"},
 		"an application":              {strings.ReplaceAll(good, "IDPSSODescriptor", "SPSSODescriptor"), "metadata of an application"},
 		"no name":                     {strings.Replace(good, i.entityID, "", 1), "entity ID"},
-		"an expired one":              {strings.Replace(good, "entityID=", `validUntil="2020-01-01T00:00:00Z" entityID=`, 1), "valid only until"},
-		"an expired role":             {strings.Replace(good, "<IDPSSODescriptor", `<IDPSSODescriptor validUntil="2020-01-01T00:00:00Z"`, 1), "valid only until"},
 		"no address for the redirect": {strings.Replace(good, "HTTP-Redirect", "SOAP", 1), "HTTP-Redirect"},
 		"an address without TLS":      {i.metadata("http://idp.test/sign-in", i.cert), "https://"},
 		"a script as the address":     {i.metadata("javascript:alert(1)", i.cert), ""},
@@ -553,6 +574,63 @@ func TestMetadataOfTheProvider(t *testing.T) {
 			wantError := test.want != "" || name == "a script as the address"
 			if (err != nil) != wantError || err != nil && !strings.Contains(err.Error(), test.want) {
 				t.Errorf("got %v, want %q", err, test.want)
+			}
+		})
+	}
+}
+
+func TestMetadataThatHasExpired(t *testing.T) {
+	i := newIDP(t)
+	good := i.metadata("https://idp.test/sign-in", i.cert)
+	past := `validUntil="2020-01-02T03:04:05Z"`
+	for name, document := range map[string]string{
+		"the provider": strings.Replace(good, "entityID=", past+" entityID=", 1),
+		"its role":     strings.Replace(good, "<IDPSSODescriptor", "<IDPSSODescriptor "+past, 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newService(t, i, nil)
+			if problem := s.provider.source.problem(); problem != "" {
+				t.Errorf("there is a problem: %s", problem)
+			}
+			if err := os.WriteFile(s.provider.config.MetadataFile, []byte(document), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			// What can still be used is not replaced by it.
+			source := s.provider.source
+			source.asked = time.Now().Add(-retryDelay)
+			if m, err := source.get(t.Context(), true); err != nil || !m.until.IsZero() {
+				t.Errorf("got %+v, %v", m, err)
+			}
+
+			logs := &bytes.Buffer{}
+			provider, err := NewProvider(s.provider.config, slog.New(slog.NewJSONHandler(logs, nil)), nil, pgdial.NewDialer(nil, nil), testOrigin)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := provider.Check(t.Context()); err != nil {
+				t.Errorf("it stops the start: %v", err)
+			}
+			provider.Load(t.Context())
+			provider.source.asked = time.Time{}
+			provider.source.refresh(t.Context())
+			if strings.Count(logs.String(), "nobody can sign in with SAML") != 1 || !strings.Contains(logs.String(), "valid only until 2020-01-02T03:04:05Z") {
+				t.Errorf("the log does not say it once: %s", logs)
+			}
+			if _, err := provider.source.get(t.Context(), false); err == nil {
+				t.Error("it is used")
+			}
+			method := provider.Methods()[0]
+			if !strings.Contains(method.Problem(), "2020-01-02 03:04 UTC") || method.Issuers[0].Current() != issuerPrefix+i.entityID {
+				t.Errorf("the settings say %q about %q", method.Problem(), method.Issuers[0].Current())
+			}
+			// With another file, it works without a restart.
+			if err := os.WriteFile(s.provider.config.MetadataFile, []byte(good), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			provider.source.asked = time.Time{}
+			provider.source.refresh(t.Context())
+			if _, err := provider.source.get(t.Context(), false); err != nil || method.Problem() != "" {
+				t.Errorf("got %v and %q", err, method.Problem())
 			}
 		})
 	}

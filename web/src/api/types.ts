@@ -70,6 +70,8 @@ export interface SignInSettings {
     /** What Plotgres is called at a provider with SAML, and where it describes itself. */
     entity_id?: string;
     metadata_url?: string;
+    /** Why nobody can sign in with it at the moment. */
+    problem?: string;
     /** `value` is null for a secret. */
     settings: readonly { variable: string; value: string | null }[];
   })[];

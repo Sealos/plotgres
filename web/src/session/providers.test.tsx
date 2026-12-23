@@ -280,6 +280,16 @@ it("shows administrators the settings of the server, without secrets, and with t
   expect(await screen.findByText(/smtp.example.com, port 587/)).toBeDefined();
 });
 
+it("says in the settings why nobody can sign in with a provider", async () => {
+  const provider = { redirect_url: "https://plotgres.example/x", entity_id: "urn:example:plotgres", metadata_url: "https://plotgres.example/y", settings: [] };
+  open("/settings", {
+    "GET /api/account": () => Response.json(ada),
+    "GET /api/email": () => Response.json({ settings: null }),
+    "GET /api/sign-in/settings": () => Response.json({ password: true, providers: [{ ...provider, id: "saml", name: "Example", problem: "Its metadata was valid only until yesterday." }] }),
+  });
+  expect((await screen.findByText("Its metadata was valid only until yesterday.")).role).toBe("alert");
+});
+
 it("shows what a provider with SAML has to know", async () => {
   open("/settings", {
     "GET /api/account": () => Response.json(ada),

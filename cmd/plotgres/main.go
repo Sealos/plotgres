@@ -120,7 +120,7 @@ func printPasswordLink(ctx context.Context, email string, getenv func(string) st
 	defer metadata.Close()
 	logger := slog.New(slog.DiscardHandler)
 	// It has no channel, because this command sends nothing.
-	samlProvider, err := saml.NewProvider(cfg.SignIn.SAML, logger, pgdial.NewDialer(cfg.AllowedHosts, cfg.AllowedNetworks), cfg.PublicOrigin)
+	samlProvider, err := saml.NewProvider(cfg.SignIn.SAML, logger, metadata.Pool(), pgdial.NewDialer(cfg.AllowedHosts, cfg.AllowedNetworks), cfg.PublicOrigin)
 	if err != nil {
 		return err
 	}

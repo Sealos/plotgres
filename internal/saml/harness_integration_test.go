@@ -73,13 +73,14 @@ func openApp(t *testing.T, databaseURL string, configured *config.SAMLProvider, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	provider, err := NewProvider(configured, logger, dialer, testOrigin)
+	provider, err := NewProvider(configured, logger, metadata.Pool(), dialer, testOrigin)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := provider.Check(t.Context()); err != nil {
 		t.Fatal(err)
 	}
+	provider.Load(t.Context())
 	a := &app{t: t, db: metadata.Pool(), logs: logs}
 	a.auth = auth.New(a.db, logger, testOrigin, delivery.New(a.db, logger), auth.Methods{PasswordsOff: passwordsOff, Providers: provider.Methods()})
 	a.saml = New(a.db, a.auth, logger, keys, testOrigin, provider)

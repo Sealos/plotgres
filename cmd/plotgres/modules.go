@@ -88,7 +88,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 	}
 	db := metadata.Pool()
 	providers := openid.Providers(cfg.SignIn.Providers)
-	samlProvider, err := saml.NewProvider(cfg.SignIn.SAML, logger, dialer, cfg.PublicOrigin)
+	samlProvider, err := saml.NewProvider(cfg.SignIn.SAML, logger, db, dialer, cfg.PublicOrigin)
 	if err != nil {
 		return nil, err
 	}

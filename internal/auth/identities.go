@@ -37,14 +37,17 @@ type Provider struct {
 	// EntityID is the name of Plotgres at a provider with SAML, and MetadataURL is where the
 	// provider can read what it has to know. Both are empty for others.
 	EntityID, MetadataURL string
-	Settings              []config.Setting
+	// Problem says why nobody can sign in with the provider at the moment, for administrators,
+	// or nothing. It is nil for a provider that does not know.
+	Problem  func() string
+	Settings []config.Setting
 }
 
 // Issuer is whose people a provider can sign in.
 type Issuer struct {
 	URL string
-	// Current replaces URL if the provider says itself what it is called. It returns nothing
-	// as long as that is not known.
+	// Current replaces URL if the provider says itself what it is called. If it cannot be
+	// reached, that is the last name that is known. It returns nothing if there is none.
 	Current func() string
 	// Domains are those whose people are let in. Empty means everyone.
 	Domains []string
@@ -508,11 +511,16 @@ func (s *Service) getMethodSettings(w http.ResponseWriter, _ *http.Request) {
 		RedirectURL string           `json:"redirect_url"`
 		EntityID    string           `json:"entity_id,omitempty"`
 		MetadataURL string           `json:"metadata_url,omitempty"`
+		Problem     string           `json:"problem,omitempty"`
 		Settings    []config.Setting `json:"settings"`
 	}
 	providers := []settingsBody{}
 	for _, p := range s.methods.Providers {
-		providers = append(providers, settingsBody{providerBody{p.ID, p.Name}, p.RedirectURL, p.EntityID, p.MetadataURL, p.Settings})
+		problem := ""
+		if p.Problem != nil {
+			problem = p.Problem()
+		}
+		providers = append(providers, settingsBody{providerBody{p.ID, p.Name}, p.RedirectURL, p.EntityID, p.MetadataURL, problem, p.Settings})
 	}
 	server.WriteJSON(w, http.StatusOK, struct {
 		Password  bool           `json:"password"`

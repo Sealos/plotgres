@@ -6,9 +6,13 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"io"
+	"math/big"
 	"net"
 	"net/http"
 	"os"
@@ -76,9 +80,13 @@ func start(ctx context.Context, t *testing.T, databaseURL string) (status func(p
 // startLogging also copies the log to sink.
 func startLogging(ctx context.Context, t *testing.T, databaseURL string, sink io.Writer) (status func(path string) int, stopped <-chan error) {
 	t.Helper()
+	return startWith(ctx, t, environment(t, databaseURL), sink)
+}
+
+func startWith(ctx context.Context, t *testing.T, getenv func(string) string, sink io.Writer) (status func(path string) int, stopped <-chan error) {
+	t.Helper()
 	logs, logWriter := io.Pipe()
 	result := make(chan error, 1)
-	getenv := environment(t, databaseURL)
 	go func() {
 		err := run(ctx, nil, getenv, io.Discard, io.MultiWriter(sink, logWriter))
 		_ = logWriter.Close()
@@ -117,12 +125,15 @@ func startLogging(ctx context.Context, t *testing.T, databaseURL string, sink io
 
 func TestMetadataOfSAMLIsCheckedAtTheStart(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "metadata.xml")
-	if err := os.WriteFile(path, []byte("<html></html>"), 0o600); err != nil {
-		t.Fatal(err)
+	write := func(document string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(document), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	usual := environment(t, testdb.New(t))
-	for file, want := range map[string]string{path: "not metadata of SAML 2.0", path + ".missing": "no such file"} {
-		err := run(t.Context(), nil, func(name string) string {
+	with := func(file string) func(string) string {
+		return func(name string) string {
 			switch name {
 			case "PLOTGRES_PUBLIC_URL":
 				return "https://plotgres.example"
@@ -131,11 +142,56 @@ func TestMetadataOfSAMLIsCheckedAtTheStart(t *testing.T) {
 			default:
 				return usual(name)
 			}
-		}, io.Discard, io.Discard)
+		}
+	}
+	write("<html></html>")
+	for file, want := range map[string]string{path: "not metadata of SAML 2.0", path + ".missing": "no such file"} {
+		err := run(t.Context(), nil, with(file), io.Discard, io.Discard)
 		if err == nil || !strings.Contains(err.Error(), "invalid configuration") || !strings.Contains(err.Error(), "PLOTGRES_SAML_METADATA_FILE") || !strings.Contains(err.Error(), want) {
 			t.Errorf("got %v, want %q", err, want)
 		}
 	}
+
+	// Metadata that has expired stops only the sign-in with SAML.
+	write(expiredMetadata(t))
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	logs, logWriter := io.Pipe()
+	said := make(chan bool, 1)
+	go func() {
+		found := false
+		for scanner := bufio.NewScanner(logs); scanner.Scan(); {
+			found = found || strings.Contains(scanner.Text(), "nobody can sign in with SAML") && strings.Contains(scanner.Text(), "valid only until 2020-01-01")
+		}
+		said <- found
+	}()
+	status, stopped := startWith(ctx, t, with(path), logWriter)
+	awaitReady(t, status)
+	stop()
+	if err := <-stopped; err != nil {
+		t.Error(err)
+	}
+	_ = logWriter.Close()
+	if !<-said {
+		t.Error("the log does not say that nobody can sign in with SAML")
+	}
+}
+
+func expiredMetadata(t *testing.T) string {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := &x509.Certificate{SerialNumber: big.NewInt(1), NotAfter: time.Now().Add(time.Hour)}
+	certificate, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return `<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" entityID="https://idp.test" validUntil="2020-01-01T00:00:00Z">
+<IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"><KeyDescriptor use="signing"><KeyInfo xmlns="http://www.w3.org/2000/09/xmldsig#"><X509Data><X509Certificate>` +
+		base64.StdEncoding.EncodeToString(certificate) + `</X509Certificate></X509Data></KeyInfo></KeyDescriptor>
+<SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="https://idp.test/sign-in"/></IDPSSODescriptor></EntityDescriptor>`
 }
 
 func awaitReady(t *testing.T, status func(string) int) {
