@@ -42,6 +42,10 @@ func mapSettings(getenv func(string) string) (m Maps, err error) {
 			return Maps{}, errors.New(form)
 		}
 	}
+	// The map would stop at any other placeholder.
+	if strings.ContainsAny(strings.NewReplacer("{z}", "", "{x}", "", "{y}", "", "{r}", "").Replace(m.TilesURL), "{}") {
+		return Maps{}, errors.New(form)
+	}
 	if m.Attribution == "" || len(m.Attribution) > maxAttribution || strings.ContainsFunc(m.Attribution, unicode.IsControl) {
 		return Maps{}, errors.New("PLOTGRES_MAP_ATTRIBUTION must name the makers of the map in one line of at most 300 bytes, as their licence asks")
 	}

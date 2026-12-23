@@ -26,7 +26,7 @@ func TestMaps(t *testing.T) {
 	for _, wrong := range [][2]string{
 		{"", makers}, {"https://tiles.example.com/{z}/{x}/{y}?key=zebra", ""}, {"https://tiles.example.com/{z}/{x}?key=zebra", makers},
 		{"https://{s}.example.com/{z}/{x}/{y}?key=zebra", makers}, {"https://*.example.com/{z}/{x}/{y}", makers}, {"ftp://tiles.example.com/{z}/{x}/{y}", makers},
-		{"https://zebra:zebra@tiles.example.com/{z}/{x}/{y}", makers}, {"/{z}/{x}/{y}", makers}, {"https://a.example.com;script-src/{z}/{x}/{y}", makers},
+		{"https://zebra:zebra@tiles.example.com/{z}/{x}/{y}", makers}, {"/{z}/{x}/{y}", makers}, {"https://tiles.example.com/{z}/{x}/{y}?key={zebra}", makers}, {"https://a.example.com;script-src/{z}/{x}/{y}", makers},
 		{"https://tiles.example.com/{z}/{x}/{y}", "a\nb"}, {"https://tiles.example.com/{z}/{x}/{y}", strings.Repeat("a", 301)},
 	} {
 		if m, err := load(wrong[0], wrong[1]); err == nil || m != (Maps{}) || strings.Contains(err.Error(), "zebra") {
