@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/questions"
 	"github.com/Sealos/plotgres/internal/server"
@@ -534,8 +535,11 @@ type CardQuery struct {
 // is the one of the dashboard that the client shows, or nil for whichever there is: with
 // another one, the filters, their defaults or their mappings could be others than those on
 // the screen. The caller checks the user's access to the question.
-func CardToRun(ctx context.Context, tx pgx.Tx, dashboardID, cardID string, version *int) (CardQuery, error) {
+func CardToRun(ctx context.Context, tx pgx.Tx, user server.User, dashboardID, cardID string, version *int) (CardQuery, error) {
 	card := CardQuery{fed: map[string]filter{}}
+	if err := library.RequireDashboard(ctx, tx, user, dashboardID); err != nil {
+		return card, err
+	}
 	var current int
 	err := tx.QueryRow(ctx, "SELECT version FROM plotgres.dashboards WHERE id = $1", dashboardID).Scan(&current)
 	switch {

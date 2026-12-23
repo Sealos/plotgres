@@ -18,7 +18,7 @@ const settled = () => act(async () => { await new Promise((resolve) => setTimeou
 function start(path: string, more: Record<string, Handler> = {}, cards: readonly Card[] = [text]) {
   const dashboard: Dashboard = {
     id: "d1", name: "Sales", description: "", refresh_seconds: null, version: 1,
-    created_by: { id: "u1", name: "Ada" }, updated_at: "2026-01-31T12:00:00Z", filters: [], cards,
+    created_by: { id: "u1", name: "Ada" }, folder_id: "00000000-0000-4000-8000-000000000001", owner: { id: "u1", name: "Ada" }, tags: [], updated_at: "2026-01-31T12:00:00Z", filters: [], cards,
   };
   const state: { role: string; dashboard: Dashboard | undefined } = { role: "editor", dashboard };
   const server = serve({

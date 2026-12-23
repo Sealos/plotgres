@@ -7,9 +7,25 @@ What helps when you work with Plotgres every day. [Getting started](getting-star
 The rail at the left leads to dashboards, questions and the other pages. Beside it is a list: what else there is of the same kind, or what narrows the list on the page.
 
 - **What you opened stays in the line of tabs**, also after a reload. The current tab is the title of the page, and the buttons of the page are at the end of the line. If there is no room for all of them, a menu after them has every open tab. After twelve, the one that you opened first gives way.
-- **Go to**, with Ctrl+K, finds dashboards, questions, pages and what you can create. It starts with what you opened last, and so do the lists. Only this browser knows what that was.
+- **Go to**, with Ctrl+K, finds dashboards, questions, folders, pages and what you can create. It starts with what you opened last, and so do the lists. Only this browser knows what that was.
 - **The list of questions** says more about one of them at the right, if the window is wide enough: what it is about, its connection and author, and its SQL or its steps. Point at a question, or go to it with the arrow keys. People who may not see the SQL do not see it here either.
 - **On a phone**, the pages are at the bottom, with the rest behind **More**. A question shows its result or its SQL, and **SQL** and **Result** change between them. While a dashboard is edited, the grid is as wide as the screen. **More** also has the list of keys, for a phone or a narrow window with a keyboard.
+
+## The library
+
+**Library** has questions and dashboards together, in folders. Folders only keep things in order: who may see the data of a question is decided by its connection, in whatever folder it is.
+
+- **Folders** can be up to four levels deep. Editors create them, and rename, move or delete the open one with the menu at the top. When you delete a folder, you choose what happens to its contents: they move to the folder above, or go to the archive.
+- **To move something**, drag it onto a folder, or use **Move to a folder** in the menu of its line. For several at once, choose them with the boxes before their names.
+- **When you save something new**, Plotgres asks for the folder and suggests the one that you chose last.
+- **Personal** is a folder that only you and administrators can see. Nobody else finds what is in it, also not in the history or on a dashboard. Move something to a folder of the team to share it. A dashboard that others see cannot have a private question, so Plotgres asks whether to share the question first.
+- **The owner** of something is at first the person who made it. They can move it back to their personal folder, or give it to someone else with the menu of its line. Administrators can do this for everyone: **Private to others** has what somebody left behind.
+- **Tags** go across folders. A question or a dashboard can have several, and those in use are suggested while you type. An administrator can rename a tag everywhere, or merge it with another one.
+- **Favourites**, **Mine** and **Recent** are other ways to look at the library. Mark a favourite with the menu of its line. Only you see yours, and only this browser knows what you opened last.
+- **Details**, in the same menu, says who owns something, who changed it last and on which dashboards a question is. **Duplicate** makes a copy of a question, which you can change without affecting anyone. If you change a question that dashboards show, a line above the answer says how many.
+- **Archive** has what was deleted. **Restore** brings it back to where it was, with its cards, its schedule and its alerts. The owner and administrators can also delete it there for good.
+- **The search** of a list, and **Go to**, look for the words that you type in names, descriptions, tags, connections and the names of authors. If you may write SQL on a connection, they also find questions by their SQL: a table, a column or a comment.
+- **The lists** of dashboards, questions and the library can be narrowed to a folder and to tags at the same time. The address of the page has the folder, the tags and the search, so you can send it to a colleague. They see only what they may see.
 
 ## Shortcuts
 
@@ -20,7 +36,7 @@ On a Mac, use ⌘ in place of Ctrl, except for the list of suggestions. Hold Ctr
 | Ctrl+K | Go to a dashboard, a question or a page |
 | / | Search the list |
 | C | Create something |
-| G, then the first letter of a page | Go there: G and Q for questions. Alerts have L |
+| G, then the first letter of a page | Go there: G and Q for questions. Alerts have L, and the library has B |
 | 1 to 9, [ and ] | Go to an open tab, the one before or the next one |
 | W | Close the tab |
 | B | Show or hide the list or the schema at the side |

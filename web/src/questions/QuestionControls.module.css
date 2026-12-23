@@ -32,3 +32,9 @@
 .connection:hover {
   background: var(--color-control-hover);
 }
+
+.used {
+  max-width: none;
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+}

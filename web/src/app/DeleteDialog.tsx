@@ -7,15 +7,19 @@ import { ConfirmDialog, useToast } from "../ui";
 interface DeleteDialogProps {
   /** What to delete, or undefined while the dialog is closed. */
   item: { path: string; name: string } | undefined;
+  /** Sent with POST in place of DELETE, for something else than one address. */
+  body?: object | undefined;
   /** What it is, such as "question". */
   kind: string;
+  /** What a message says about it afterwards. */
+  done?: string;
   onClose: () => void;
   onDeleted: () => void;
   /** What happens to other things. */
   children: ReactNode;
 }
 
-export function DeleteDialog({ item, kind, onClose, onDeleted, children }: DeleteDialogProps) {
+export function DeleteDialog({ item, body, kind, done = "was deleted.", onClose, onDeleted, children }: DeleteDialogProps) {
   const { api } = useSession();
   const toast = useToast();
   const [pending, setPending] = useState(false);
@@ -39,11 +43,11 @@ export function DeleteDialog({ item, kind, onClose, onDeleted, children }: Delet
     running.current = attempt;
     setPending(true);
     try {
-      await api.request(item.path, { method: "DELETE" });
+      await api.request(item.path, body === undefined ? { method: "DELETE" } : { method: "POST", body });
       if (isCurrent()) {
         close();
       }
-      toast("success", `${item.name} was deleted.`);
+      toast("success", `${item.name} ${done}`);
       onDeleted();
     } catch (failure) {
       if (isCurrent()) {

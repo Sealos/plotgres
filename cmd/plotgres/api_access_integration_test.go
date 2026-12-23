@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/server"
 )
 
@@ -41,6 +42,13 @@ func at(path string, body any) func(*api, scene) request {
 	return func(_ *api, s scene) request {
 		return request{strings.NewReplacer("{connection}", s.connection, "{question}", s.question, "{dashboard}", s.dashboard,
 			"{card}", s.card, "{user}", s.other.id, "{execution}", s.execution, "{session}", s.session, "{schedule}", s.schedule).Replace(path), body}
+	}
+}
+
+// withQuestion is a request about several items, here the question.
+func withQuestion(path string, body object) func(*api, scene) request {
+	return func(_ *api, s scene) request {
+		return request{path, with(body, "items", []object{ref("question", s.question)})}
 	}
 }
 
@@ -119,30 +127,50 @@ var policies = map[string]policy{
 	}},
 	"DELETE /api/dashboards/{id}":                   {server.Editor, "", 204, at("/api/dashboards/{dashboard}", nil)},
 	"POST /api/dashboards/{id}/cards/{card_id}/run": {server.SignedIn, access.View, 200, at("/api/dashboards/{dashboard}/cards/{card}/run", object{})},
-	"GET /api/executions":                           {server.SignedIn, "", 200, at("/api/executions", nil)},
-	"GET /api/executions/all":                       {server.Administrator, "", 200, at("/api/executions/all", nil)},
-	"GET /api/audit-events":                         {server.Administrator, "", 200, at("/api/audit-events", nil)},
-	"GET /api/deliveries":                           {server.Administrator, "", 200, at("/api/deliveries", nil)},
-	"GET /api/email":                                {server.Administrator, "", 200, at("/api/email", nil)},
-	"POST /api/email/test":                          {server.Administrator, "", 409, at("/api/email/test", nil)},
-	"GET /api/slack":                                {server.Administrator, "", 200, at("/api/slack", nil)},
-	"PUT /api/slack":                                {server.Administrator, "", 409, at("/api/slack", object{"method": "webhook", "secret": slackWebhook})},
-	"DELETE /api/slack":                             {server.Administrator, "", 204, at("/api/slack", nil)},
-	"POST /api/slack/test":                          {server.Administrator, "", 409, at("/api/slack/test", object{})},
-	"GET /api/slack/channels":                       {server.SignedIn, "", 200, at("/api/slack/channels", nil)},
-	"GET /api/schedules":                            {server.Administrator, "", 200, at("/api/schedules", nil)},
-	"GET /api/schedule-runs":                        {server.Administrator, "", 200, at("/api/schedule-runs", nil)},
-	"POST /api/schedules/{id}/pause":                {server.Administrator, "", 204, at("/api/schedules/{schedule}/pause", nil)},
-	"GET /api/questions/{id}/schedule":              {server.SignedIn, access.View, 200, at("/api/questions/{question}/schedule", nil)},
-	"PUT /api/questions/{id}/schedule":              {server.Editor, access.SQL, 200, at("/api/questions/{question}/schedule", daily)},
-	"DELETE /api/questions/{id}/schedule":           {server.Editor, access.SQL, 204, at("/api/questions/{question}/schedule", nil)},
-	"POST /api/schedules/{id}/resume":               {server.Administrator, "", 204, at("/api/schedules/{schedule}/resume", nil)},
-	"PUT /api/schedules/{id}/owner":                 {server.Administrator, "", 422, at("/api/schedules/{schedule}/owner", object{})},
-	"GET /api/alerts":                               {server.SignedIn, "", 200, at("/api/alerts", nil)},
-	"GET /api/alerts/all":                           {server.Administrator, "", 200, at("/api/alerts/all", nil)},
-	"GET /api/questions/{id}/alerts":                {server.SignedIn, access.View, 200, at("/api/questions/{question}/alerts", nil)},
-	"POST /api/questions/{id}/alerts":               {server.SignedIn, access.View, 201, at("/api/questions/{question}/alerts", returnsRows)},
-	"POST /api/questions/{id}/alerts/test":          {server.SignedIn, access.View, 200, at("/api/questions/{question}/alerts/test", object{"condition": object{"kind": "rows"}})},
+	"GET /api/folders":                              {server.SignedIn, "", 200, at("/api/folders", nil)},
+	"POST /api/folders":                             {server.Editor, "", 422, at("/api/folders", object{"name": ""})},
+	"PATCH /api/folders/{id}":                       {server.Editor, "", 404, at("/api/folders/{session}", object{})},
+	"DELETE /api/folders/{id}":                      {server.Editor, "", 404, at("/api/folders/{session}", nil)},
+	"POST /api/library/move":                        {server.Editor, access.SQL, 204, withQuestion("/api/library/move", object{"folder_id": library.Top})},
+	// Whose it is counts too: see TestTakingOver.
+	"POST /api/library/transfer":    {server.Editor, "", 422, withQuestion("/api/library/transfer", object{"owner_id": "x"})},
+	"GET /api/library/owners":       {server.Editor, "", 200, at("/api/library/owners", nil)},
+	"GET /api/library/private":      {server.Administrator, "", 200, at("/api/library/private", nil)},
+	"GET /api/questions/{id}/usage": {server.SignedIn, access.View, 200, at("/api/questions/{question}/usage", nil)},
+	"GET /api/library/archive":      {server.Editor, "", 200, at("/api/library/archive", nil)},
+	"POST /api/library/archive":     {server.Editor, access.SQL, 204, withQuestion("/api/library/archive", object{})},
+	// It is not in the archive.
+	"POST /api/library/restore": {server.Editor, "", 404, withQuestion("/api/library/restore", object{})},
+	"POST /api/library/delete":  {server.Editor, "", 404, withQuestion("/api/library/delete", object{})},
+	"POST /api/library/favourite": {server.SignedIn, access.View, 204, func(_ *api, s scene) request {
+		return request{"/api/library/favourite", with(ref("question", s.question), "favourite", true)}
+	}},
+	"GET /api/library/search":              {server.SignedIn, "", 200, at("/api/library/search?q=a", nil)},
+	"POST /api/tags/rename":                {server.Administrator, "", 404, at("/api/tags/rename", object{"from": "a", "to": "b"})},
+	"GET /api/executions":                  {server.SignedIn, "", 200, at("/api/executions", nil)},
+	"GET /api/executions/all":              {server.Administrator, "", 200, at("/api/executions/all", nil)},
+	"GET /api/audit-events":                {server.Administrator, "", 200, at("/api/audit-events", nil)},
+	"GET /api/deliveries":                  {server.Administrator, "", 200, at("/api/deliveries", nil)},
+	"GET /api/email":                       {server.Administrator, "", 200, at("/api/email", nil)},
+	"POST /api/email/test":                 {server.Administrator, "", 409, at("/api/email/test", nil)},
+	"GET /api/slack":                       {server.Administrator, "", 200, at("/api/slack", nil)},
+	"PUT /api/slack":                       {server.Administrator, "", 409, at("/api/slack", object{"method": "webhook", "secret": slackWebhook})},
+	"DELETE /api/slack":                    {server.Administrator, "", 204, at("/api/slack", nil)},
+	"POST /api/slack/test":                 {server.Administrator, "", 409, at("/api/slack/test", object{})},
+	"GET /api/slack/channels":              {server.SignedIn, "", 200, at("/api/slack/channels", nil)},
+	"GET /api/schedules":                   {server.Administrator, "", 200, at("/api/schedules", nil)},
+	"GET /api/schedule-runs":               {server.Administrator, "", 200, at("/api/schedule-runs", nil)},
+	"POST /api/schedules/{id}/pause":       {server.Administrator, "", 204, at("/api/schedules/{schedule}/pause", nil)},
+	"GET /api/questions/{id}/schedule":     {server.SignedIn, access.View, 200, at("/api/questions/{question}/schedule", nil)},
+	"PUT /api/questions/{id}/schedule":     {server.Editor, access.SQL, 200, at("/api/questions/{question}/schedule", daily)},
+	"DELETE /api/questions/{id}/schedule":  {server.Editor, access.SQL, 204, at("/api/questions/{question}/schedule", nil)},
+	"POST /api/schedules/{id}/resume":      {server.Administrator, "", 204, at("/api/schedules/{schedule}/resume", nil)},
+	"PUT /api/schedules/{id}/owner":        {server.Administrator, "", 422, at("/api/schedules/{schedule}/owner", object{})},
+	"GET /api/alerts":                      {server.SignedIn, "", 200, at("/api/alerts", nil)},
+	"GET /api/alerts/all":                  {server.Administrator, "", 200, at("/api/alerts/all", nil)},
+	"GET /api/questions/{id}/alerts":       {server.SignedIn, access.View, 200, at("/api/questions/{question}/alerts", nil)},
+	"POST /api/questions/{id}/alerts":      {server.SignedIn, access.View, 201, at("/api/questions/{question}/alerts", returnsRows)},
+	"POST /api/questions/{id}/alerts/test": {server.SignedIn, access.View, 200, at("/api/questions/{question}/alerts/test", object{"condition": object{"kind": "rows"}})},
 	// Someone else's, which only administrators see: see TestAlertsBelongToTheirOwner.
 	"GET /api/alerts/{id}":         {server.SignedIn, "", 404, at("/api/alerts/{session}", nil)},
 	"GET /api/alerts/{id}/checks":  {server.SignedIn, "", 404, at("/api/alerts/{session}/checks", nil)},
@@ -169,6 +197,8 @@ var builderPolicies = map[string]policy{
 	"PUT /api/questions/{id}": {server.Editor, access.Explore, 200, func(_ *api, s scene) request {
 		return request{"/api/questions/" + s.question, builtOn(s.connection, countItems, "version", 1)}
 	}},
+	"POST /api/library/archive":                     {server.Editor, access.Explore, 204, withQuestion("/api/library/archive", object{})},
+	"POST /api/library/move":                        {server.Editor, access.Explore, 204, withQuestion("/api/library/move", object{"folder_id": library.Top})},
 	"POST /api/dashboards":                          policies["POST /api/dashboards"],
 	"POST /api/dashboards/{id}/cards/{card_id}/run": policies["POST /api/dashboards/{id}/cards/{card_id}/run"],
 }

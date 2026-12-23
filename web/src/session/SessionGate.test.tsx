@@ -509,7 +509,7 @@ describe("unsaved SQL that has no page any more", () => {
     });
     fireEvent.click(await screen.findByRole("button", { name: "Actions for Orders" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
-    fireEvent.click(screen.getByRole("button", { name: "Delete question" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete question" }));
     expect(await screen.findByText("No questions yet")).toBeDefined();
     expect(draft("q1")).toBeNull();
     expect(screen.queryByText("select 2 as mine")).toBeNull();

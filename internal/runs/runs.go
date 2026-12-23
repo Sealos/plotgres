@@ -123,6 +123,15 @@ func (j job) needed() access.Level {
 	return j.kind.Editing()
 }
 
+// useBy is what the access of the user is watched for as long as the job runs.
+func (j job) useBy(user server.User) access.Use {
+	use := access.UseBy(user, j.connectionID, j.needed())
+	if j.questionID != nil {
+		use.QuestionID = *j.questionID
+	}
+	return use
+}
+
 // handler joins what to run with how to deliver it. prepare checks the access of
 // the user. It returns false if it has answered the request.
 func (s *Service) handler(prepare func(http.ResponseWriter, *http.Request) (job, bool, error),
@@ -259,7 +268,7 @@ func (s *Service) card(w http.ResponseWriter, r *http.Request) (job, bool, error
 		return job{}, false, err
 	}
 	j, ok, err := s.saved(r, func(tx pgx.Tx) (string, valuesFor, error) {
-		card, err := dashboards.CardToRun(r.Context(), tx, dashboardID, cardID, in.Version)
+		card, err := dashboards.CardToRun(r.Context(), tx, server.CurrentUser(r.Context()), dashboardID, cardID, in.Version)
 		return card.QuestionID, func(declared []parameters.Parameter) (parameters.Values, error) {
 			return card.Values(in.Filters, declared)
 		}, err
@@ -388,7 +397,7 @@ func (s *Service) run(w http.ResponseWriter, asked *http.Request, j job, b *batc
 	ctx, end := context.WithCancelCause(r.Context())
 	defer end(nil)
 	r = r.WithContext(ctx)
-	defer s.history.watchReader(access.UseBy(user, j.connectionID, j.needed()), end)()
+	defer s.history.watchReader(j.useBy(user), end)()
 	refuse := func(id string, err error) { out.end(query.Summary{}, s.explain(r, j, parameters.Statement{}, id, err)) }
 
 	principal := query.UserPrincipal(user.ID)

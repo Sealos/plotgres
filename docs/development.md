@@ -62,6 +62,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/access` | The access level of a user on a connection. Every handler that touches one asks it |
 | `internal/connections` | Stored connections, their tests and grants |
 | `internal/parameters` | `{{name}}` in SQL, and the validation of values |
+| `internal/library` | Folders and tags of questions and dashboards, and what is done with several of them |
 | `internal/questions`, `internal/dashboards` | Saved questions and dashboards |
 | `internal/runs` | Running queries over HTTP, CSV export and the history |
 | `internal/audit` | Audit events: recording and listing them |
@@ -92,6 +93,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `web/src/routes.tsx`, `web/src/app` | The addresses of the web app, and what its pages share |
 | `web/src/session` | Setup, sign-in, the signed-in user and unsaved work |
 | `web/src/connections`, `web/src/questions`, `web/src/dashboards` | The pages of each area, connected to the API |
+| `web/src/library` | The page with all folders, and the dialogs for moving and deleting |
 | `web/src/users`, `web/src/account` | The administration of users, and what everyone changes about themselves |
 | `web/src/builder` | The visual query builder: the definition, its words, and the panel that changes it |
 | `web/src/schedules` | When a question runs, in words and as a form, and how old its result is |
@@ -140,6 +142,7 @@ server.Route{
 - `internal/runs/shared.go` runs identical queries of a person once. What decides that two are identical is `flightKey`: add everything there that can change the rows or who may see them.
 - A request that was cut off is logged as `request aborted`, without a status.
 - PostgreSQL can use one plan of a prepared statement for all values of its parameters. That plan has no use for a partial index, and is slow for values that are rare. Write a constant, such as a status, into the SQL. `TestListsFindWhatIsRareWithAnIndex` checks the lists.
+- A question or a dashboard can be private. `questions.Open` and `dashboards.open` know that. Whatever reads their tables in another way asks `library.MaySee`, or `library.RequireQuestion` in the transaction that stores or sends something about one, and uses `library.Listed` for lists. `TestPrivateItemsAreHidden` has every address with an identifier: add new ones there.
 - Record what administrators would want to know later with `audit.Record`, in the transaction of the change. A new action needs a kind in `internal/audit/audit.go` and words in `web/src/activity/audit.ts`. Never give it the value of something that can be a secret.
 - To tell someone something, add a kind to `internal/delivery` and a composer that writes the message when it is sent, then call `Outbox.Add` in the transaction of the change and `Outbox.Wake` after it. Never store what the message says: if it is about more than the user, name that in `Request.SubjectID`, which the composer gets. `Outbox.Accepts` tells whether a `Destination`, an address or a channel of Slack, may be used now. Ask it before the transaction. When a message to Slack fails for good, `Request.UserID` is who gets an email about it. Another way to send is a `delivery.Channel`, given to `delivery.New` in `modules.go`.
 - A table that only grows needs a `retention.Rule`, see `cmd/plotgres/modules.go`.
@@ -323,7 +326,8 @@ Never use `now()` or `random()` there. Changing existing data can break tests th
 - `AppShell` has two layouts: `page` for lists and forms, `workspace` for screens made of panes, which get the full height and width. Lists of things to open use `ListTable`, one line each.
 - The shell is a rail, a column beside the page and the line of open tabs. The current tab is the title of the page, so pages put their title, their status and their buttons there with `PageHeader`, and a workspace its panes into the column: see `shell/frame.ts`. All of it is inside `<main>`. Without the shell, as in tests of one page, `PageHeader` shows them itself. Below 48rem, which is also a wide window at 200 %, `useWide` is false: the navigation is at the bottom, and a query and its result take turns.
 - Four grounds replace lines: the frame, a quiet sheet, a white sheet or cards, and what floats. `data-sheet="quiet"` on a part of a page gives its sheet and its tab the quiet ground, for cards to lie on.
-- The shell loads the lists of dashboards and questions once and shares them with `useDashboards` and `useQuestions`. Open tabs are kept in the session storage, and what was opened last in the local storage. Both have only addresses. The names come from the lists, which know what a person may see.
+- The shell loads the lists of dashboards, questions and folders once and shares them with `useDashboards`, `useQuestions` and `useFolders`. What is done with an item in a list goes through `useItemActions`, whose dialogs load when they are needed.
+- A link to a question or a dashboard can be dropped on whatever uses `useDropTarget`. There has to be a way with the keyboard that does the same. Open tabs are kept in the session storage, and what was opened last in the local storage. Both have only addresses. The names come from the lists, which know what a person may see.
 - Keys that act on the page are declared with `useShortcuts`, listed in `shell/shortcuts.ts`, and shown on their button with `keys`. They do nothing while somebody types or a dialog is open.
 - Charts and the results table are large, so import `charts/Chart` freely, but load `results/ResultsTable` with `lazy`.
 - Values from a database are untrusted text. Never build HTML from them, and do not convert numbers: use PostgreSQL's text except to place a mark in a chart. `charts/decimal.ts` adds them up exactly, and `charts/format.ts` writes them in the language of the browser.

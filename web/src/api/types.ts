@@ -139,6 +139,25 @@ export interface Named {
   name: string;
 }
 
+/** Holds questions and dashboards, and other folders. */
+export interface Folder extends Named {
+  /** null only for the one at the top. */
+  parent_id: string | null;
+}
+
+/** How the library organises something. */
+export interface Filed {
+  /** "personal" if only the owner and administrators can see it. */
+  folder_id: string;
+  owner: Named;
+  /** In lower case, and sorted. */
+  tags: readonly string[];
+  /** Who changed it last. null if nobody knows. */
+  updated_by?: Named | null;
+  /** Whether this person marked it. Only in the lists. */
+  favourite?: boolean;
+}
+
 /** What everyone who may use a connection sees. */
 export interface ConnectionSummary extends Named {
   access: AccessLevel;
@@ -221,7 +240,7 @@ export interface Visualization {
 /** Written in SQL, or built visually. */
 export type QuestionKind = "sql" | "builder";
 
-export interface QuestionSummary extends Named {
+export interface QuestionSummary extends Named, Filed {
   connection: Named;
   access: AccessLevel;
   description: string;
@@ -231,7 +250,7 @@ export interface QuestionSummary extends Named {
   updated_at: string;
 }
 
-export interface Question extends Named {
+export interface Question extends Named, Filed {
   connection: Named;
   access: AccessLevel;
   description: string;
@@ -285,8 +304,8 @@ export interface ScheduleOwner extends Named {
 
 export interface SchedulePause {
   at: string;
-  /** Only an administrator ends the pause of one. */
-  by: "owner" | "administrator" | "plotgres";
+  /** Only an administrator ends the pause of one. In the archive, it ends when the question comes back. */
+  by: "owner" | "administrator" | "plotgres" | "archive";
   reason: string;
 }
 
@@ -328,11 +347,14 @@ export interface QuestionInput {
   definition?: SentDefinition;
   parameters: readonly Parameter[];
   visualization: Visualization;
+  /** Only for a new question. Without it, the question goes to the top. */
+  folder_id?: string;
+  tags?: readonly string[];
   /** The one that was edited. A new question has none. */
   version?: number;
 }
 
-export interface DashboardSummary extends Named {
+export interface DashboardSummary extends Named, Filed {
   description: string;
   refresh_seconds: number | null;
   version: number;
@@ -374,7 +396,7 @@ export interface Card extends Place {
   id: string;
   kind: "question" | "text";
   /** Unless it is ready, the card has only its kind and its place. */
-  status: "ready" | "no_access" | "question_deleted";
+  status: "ready" | "no_access" | "question_deleted" | "question_archived";
   title?: string;
   body?: string;
   question?: Question;
@@ -403,6 +425,9 @@ export interface DashboardInput {
   /** The ids of those that this person saw. The others stay. */
   known_filters?: readonly string[];
   cards: readonly CardInput[];
+  /** Only for a new dashboard. */
+  folder_id?: string;
+  tags?: readonly string[];
   version?: number;
 }
 

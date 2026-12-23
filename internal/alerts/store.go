@@ -11,6 +11,8 @@ import (
 
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/jobs"
+	"github.com/Sealos/plotgres/internal/library"
+	"github.com/Sealos/plotgres/internal/server"
 )
 
 // repetition is how often recipients are told, as the API has it.
@@ -36,10 +38,15 @@ type destination struct {
 
 // alert is one as it is stored, with only the frequency of its schedule.
 type alert struct {
-	id             string // also that of its schedule
-	name           string
-	questionID     string
-	questionName   string
+	id           string // also that of its schedule
+	name         string
+	questionID   string
+	questionName string
+	// questionFolder and questionOwner decide who may know about the question, see library.MaySee.
+	questionFolder string
+	questionOwner  string
+	// archived is whether the question is in the archive, where it counts as deleted.
+	archived       bool
 	connectionID   string
 	connectionName string
 	// identity is whether the connection tells the database who runs a query, and forbidden
@@ -64,6 +71,14 @@ func (a *alert) telling(d destination) telling {
 	}
 }
 
+// requireQuestion returns access.ErrNotFound if the owner of the alert may not see its question any more.
+func (a *alert) requireQuestion(ctx context.Context, db access.DB, owner server.User) error {
+	if a.archived || !library.MaySee(owner, a.questionFolder, a.questionOwner) {
+		return access.ErrNotFound
+	}
+	return access.Require(ctx, db, owner, a.connectionID, access.View)
+}
+
 // find returns an alert, or access.ErrNotFound. The caller checks who asks.
 func find(ctx context.Context, db access.DB, id string) (*alert, error) {
 	found, err := list(ctx, db, "a.schedule_id = $1", id)
@@ -80,7 +95,7 @@ func find(ctx context.Context, db access.DB, id string) (*alert, error) {
 // constant of this package.
 func list(ctx context.Context, db access.DB, condition string, args ...any) ([]*alert, error) {
 	rows, _ := db.Query(ctx, `
-		SELECT a.schedule_id::text, a.name, q.id::text, q.name, c.id::text, c.name, c.expose_user_identity, c.forbid_stored_results,
+		SELECT a.schedule_id::text, a.name, q.id::text, q.name, `+library.FolderOf("q")+`, `+library.OwnerOf("q")+`::text, q.archived_at IS NOT NULL, c.id::text, c.name, c.expose_user_identity, c.forbid_stored_results,
 			a.condition, coalesce(a.column_name, ''), a.lower_bound::text, a.upper_bound::text, a.condition_since,
 			a.repeat, coalesce(a.pause_minutes, 0), a.include_question, a.include_condition, a.include_value,
 			a.state, a.state_since, CASE WHEN a.muted_until > now() THEN a.muted_until END, s.frequency
@@ -92,7 +107,7 @@ func list(ctx context.Context, db access.DB, condition string, args ...any) ([]*
 		ORDER BY lower(a.name), a.schedule_id`, args...)
 	found, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*alert, error) {
 		a := &alert{destinations: []destination{}, known: map[destination]knowledge{}}
-		err := row.Scan(&a.id, &a.name, &a.questionID, &a.questionName, &a.connectionID, &a.connectionName, &a.identity, &a.forbidden,
+		err := row.Scan(&a.id, &a.name, &a.questionID, &a.questionName, &a.questionFolder, &a.questionOwner, &a.archived, &a.connectionID, &a.connectionName, &a.identity, &a.forbidden,
 			&a.condition.Kind, &a.condition.Column, &a.condition.Lower, &a.condition.Upper, &a.conditionSince,
 			&a.repeat.Kind, &a.repeat.PauseMinutes, &a.include.Question, &a.include.Condition, &a.include.Value,
 			&a.state, &a.stateSince, &a.mutedUntil, &a.schedule.Frequency)

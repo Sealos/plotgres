@@ -12,6 +12,7 @@ export const eventKinds = [
   { value: "connection", label: "Connections" },
   { value: "slack", label: "Slack" },
   { value: "export", label: "Exports" },
+  { value: "library", label: "Library" },
   { value: "deletion", label: "Deletions" },
 ];
 
@@ -60,6 +61,15 @@ const sentences: Record<string, (target: string | undefined, connection: string 
     connection === undefined ? `Started an export of a query on ${target ?? ""}` : `Started an export of ${target ?? ""} from ${connection}`,
   question_deleted: (target, connection) => `Deleted the question ${target ?? ""} on ${connection ?? ""}`,
   dashboard_deleted: (target) => `Deleted the dashboard ${target ?? ""}`,
+  question_archived: (target) => `Moved the question ${target ?? ""} to the archive`,
+  question_restored: (target) => `Restored the question ${target ?? ""}`,
+  dashboard_archived: (target) => `Moved the dashboard ${target ?? ""} to the archive`,
+  dashboard_restored: (target) => `Restored the dashboard ${target ?? ""}`,
+  library_shared: (target) => `Shared ${target ?? ""}, which was private`,
+  library_made_private: (target) => `Moved ${target ?? ""} to their personal folder`,
+  library_transferred: (target) => `Gave ${target ?? ""} to another owner`,
+  folder_deleted: (target) => `Deleted the folder ${target ?? ""}`,
+  tag_renamed: () => "Renamed a tag",
 };
 
 export function describeEvent({ action, target, connection, changes }: AuditEvent): string {
@@ -100,7 +110,7 @@ function nameOfValue(field: string, value: string): string {
   if (field === "recipients") {
     return value === "" ? "nobody" : value;
   }
-  if (["owner", "slack_default_channel", "slack_channels"].includes(field)) {
+  if (["owner", "tag", "slack_default_channel", "slack_channels"].includes(field)) {
     return value; // A name, whatever it is.
   }
   if (field === "slack_method") {

@@ -4,8 +4,10 @@ import { useSearchParams } from "react-router";
 import { describeError, toApiError } from "../api/failures";
 import { alertsPath } from "../alerts/AlertsDialog";
 import type { QuestionAlerts } from "../alerts/types";
-import type { ConnectionSummary, Question, QuestionSchedule } from "../api/types";
+import type { ConnectionSummary, Named, Question, QuestionSchedule } from "../api/types";
 import { useResource } from "../api/useResource";
+import { noteFolder, personalFolder } from "../app/folders";
+import { withoutSameTags } from "../app/TagsField";
 import { settle, useLatest, usePageNavigate } from "../app/late";
 import { useLibrary, withoutQuestion } from "../app/library";
 import { newQuestionNames } from "../connections/access";
@@ -15,7 +17,7 @@ import { useSession } from "../session/session";
 import { useKeepDraft } from "../session/useKeepDraft";
 import { useToast } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
-import { type Draft, isChanged, parseDraft, redefine, toQuestionInput } from "./draft";
+import { type Draft, isChanged, isNewDraft, parseDraft, redefine, toQuestionInput } from "./draft";
 
 export interface QuestionEditorProps {
   /** Those on which this person may make such a question. */
@@ -30,14 +32,16 @@ export interface QuestionEditorProps {
   onCreated: (question: Question) => void;
 }
 
+const nowhere: readonly Named[] = [];
+
 export type QuestionDialogName = "save" | "copy" | "history" | "delete" | "schedule" | "alerts";
 
 /** Applies what was saved in the dialog. A chart that somebody changed meanwhile is also how they want to see it. */
 function settleDraft<D extends Draft>(current: D, sent: D, stored: D): D {
-  const { name, description, showAs } = stored;
+  const { name, description, tags, showAs } = stored;
   // Its columns can have other names by now.
   const { chart } = stored.kind === "builder" && current.kind === "builder" && current.definition ? redefine(stored, current.definition) : stored;
-  return settle(current, sent, { name, description, ...(current.chart === sent.chart ? { showAs, chart } : {}) } as Partial<D>);
+  return settle(current, sent, { name, description, tags, ...(current.chart === sent.chart ? { showAs, chart } : {}) } as Partial<D>);
 }
 
 /** What changes do to a question need, in the words of its kind. */
@@ -105,6 +109,8 @@ export function useQuestionDraft<D extends Draft>(
   const changed = useMemo(() => isChanged(draft, saved), [draft, saved]);
   const schedule = useResource<QuestionSchedule>(saved?.scheduled === true ? schedulePath(saved.id) : undefined);
   const alerts = useResource<QuestionAlerts>(saved === undefined ? undefined : alertsPath(saved.id));
+  /** Asked for once somebody changes something, because only then it matters. */
+  const usage = useResource<{ dashboards: readonly Named[] }>(saved !== undefined && changed ? `/api/questions/${saved.id}/usage` : undefined);
   const draftName = saved?.id ?? newName;
   useKeepDraft(draftName, changed ? draft : undefined);
   const [welcome] = useState(() => {
@@ -141,13 +147,16 @@ export function useQuestionDraft<D extends Draft>(
     try {
       stored = await api.request<Question>(id === undefined ? "/api/questions" : `/api/questions/${id}`, {
         method: id === undefined ? "POST" : "PUT",
-        body: toQuestionInput(next, saved?.visualization),
+        body: id === undefined ? toQuestionInput(next, saved?.visualization) : withoutSameTags(toQuestionInput({ ...next, folderId: undefined }, saved?.visualization), saved?.tags),
       });
     } finally {
       setSaving(false);
     }
     // Its name and its kind of chart are also in the lists.
     library?.questions.reload();
+    if (id === undefined && next.folderId !== undefined) {
+      noteFolder(user.id, next.folderId);
+    }
     toast("success", `${stored.name} was saved.`);
     if (signal.aborted) {
       // The person left. What they wrote after this was sent is still unsaved.
@@ -157,7 +166,7 @@ export function useQuestionDraft<D extends Draft>(
     setSaved(stored);
     // What was changed meanwhile stays, as a change of the new version.
     setDraft((current) => ({
-      ...settleDraft(current, draft, { ...next, name: stored.name, description: stored.description }),
+      ...settleDraft(current, draft, { ...next, name: stored.name, description: stored.description, tags: stored.tags }),
       version: stored.version,
     }));
     setConflict(undefined);
@@ -201,6 +210,8 @@ export function useQuestionDraft<D extends Draft>(
 
   return {
     connections,
+    /** Whether a copy would show others what only this person can see. Nobody knows it of a question that is gone. */
+    mayBePrivate: saved === undefined ? continues !== undefined && !isNewDraft(continues) : saved.folder_id === personalFolder,
     connection,
     saved,
     draft,
@@ -213,6 +224,16 @@ export function useQuestionDraft<D extends Draft>(
     /** Those that the person sees, on the saved question. */
     alerts: alerts.data?.alerts ?? [],
     reloadAlerts: alerts.reload,
+    /** The dashboards that will show what is not saved yet. */
+    usedOn: usage.data?.dashboards ?? nowhere,
+    /** After the question was moved or got another owner, which is no change of what it asks. */
+    refile: () => {
+      if (saved !== undefined) {
+        api.request<Question>(`/api/questions/${saved.id}`).then(({ folder_id, owner }) => {
+          setSaved((current) => current && { ...current, folder_id, owner });
+        }).catch(() => undefined); // Then the next save says what is wrong.
+      }
+    },
     changeSchedule: (next: QuestionSchedule) => {
       setSaved((current) => current && { ...current, scheduled: next.schedule !== null });
       schedule.replace(next);

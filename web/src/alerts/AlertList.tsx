@@ -49,7 +49,7 @@ export function AlertList({ alerts, isWhole = false, onEdit, onChanged }: AlertL
     const path = `/api/alerts/${alert.id}`;
     const pausePath = isAdministrator ? `/api/schedules/${alert.id}` : path;
     // What an administrator paused, only an administrator starts again.
-    const mayStart = isAdministrator || alert.paused?.by !== "administrator";
+    const mayStart = alert.paused?.by !== "archive" && (isAdministrator || alert.paused?.by !== "administrator");
     const mayTakeOver = isAdministrator && !isOwner && alert.paused?.by === "owner";
     return (
       <Menu label={`Actions for ${alert.name}`} trigger={(props) => <IconButton {...props} icon="more" label={`Actions for ${alert.name}`} pending={asked.has(alert.id)} />}>
@@ -73,10 +73,10 @@ export function AlertList({ alerts, isWhole = false, onEdit, onChanged }: AlertL
   const columns: ListColumn<Alert>[] = [
     {
       header: "Name",
-      cell: ({ name, condition, schedule, question, owner }) => (
+      cell: ({ name, condition, schedule, question, owner, paused }) => (
         <>
           {isWhole && question !== null ? <Link to={`/questions/${question.id}`}>{name}</Link> : name}
-          {isWhole && <span className={styles.detail}>{question === null ? "You have no access to its question any more" : `On ${question.name}`}</span>}
+          {isWhole && <span className={styles.detail}>{question === null ? (paused?.by === "archive" ? "Its question is in the archive" : "You have no access to its question any more") : `On ${question.name}`}</span>}
           <span className={styles.detail}>{describeCondition(condition)}</span>
           <span className={styles.detail}>{describeSchedule(schedule)}</span>
           {isWhole && isAdministrator && <span className={cx(styles.detail, styles.phoneOnly)}>{owner.name}</span>}

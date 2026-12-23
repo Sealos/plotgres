@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { describeError } from "../api/failures";
 import type { Dashboard, QuestionSummary } from "../api/types";
+import { personalFolder } from "../app/folders";
 import { usePageNavigate } from "../app/late";
 import { UnsavedWork } from "../app/UnsavedWork";
 import { draftNames, dropDraft, readDraft, writeDraft } from "../session/drafts";
@@ -45,11 +46,12 @@ export function UnsavedDashboard({ id }: { id: string }) {
       // The questions can have changed since, and a filter that does not fit is refused.
       const filters = rebaseFilters(details, { filters: [] });
       const fitting = await Promise.all(kept.map((card) => fitted(api, card, filters)));
-      const created = await api.request<Dashboard>("/api/dashboards", { method: "POST", body: toDashboardInput({ ...details, filters, known: [] }, fitting, 0) });
+      const created = await api.request<Dashboard>("/api/dashboards", { method: "POST", // It could have been private, so it is until somebody shares it.
+        body: toDashboardInput({ ...details, filters, known: [], folder_id: personalFolder }, fitting, 0) });
       dropDraft(user.id, name, draft);
       const lost = cards.length - kept.length;
       const note = lost === 0 ? "" : ` Without ${lost === 1 ? "a card" : `${String(lost)} cards`} whose question is gone or not yours to see.`;
-      toast("success", `${created.name} was saved as a new dashboard.${note}`);
+      toast("success", `${created.name} was saved as a new dashboard, in your personal folder.${note}`);
       await navigate(`/dashboards/${created.id}`);
     } catch (error) {
       toast("error", `The dashboard was not saved. ${describeError(error)}`);

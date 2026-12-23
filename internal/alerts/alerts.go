@@ -15,10 +15,12 @@ import (
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/jobs"
+	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/query"
 	"github.com/Sealos/plotgres/internal/results"
 	"github.com/Sealos/plotgres/internal/retention"
 	"github.com/Sealos/plotgres/internal/secret"
+	"github.com/Sealos/plotgres/internal/server"
 )
 
 // Runner runs a saved question with its default values, and with the access that a person has
@@ -60,10 +62,9 @@ func Retention(days, rows int) retention.Rule {
 // QuestionDeleted deletes the alerts of a question. It belongs to the transaction of the
 // deletion, before it.
 func QuestionDeleted(ctx context.Context, tx pgx.Tx, questionID string) error {
-	rows, _ := tx.Query(ctx, "SELECT schedule_id::text FROM plotgres.alerts WHERE question_id = $1 ORDER BY 1", questionID)
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	ids, err := schedulesOf(ctx, tx, questionID)
 	if err != nil {
-		return fmt.Errorf("find the alerts of a question: %w", err)
+		return err
 	}
 	for _, id := range ids {
 		if err := jobs.Delete(ctx, tx, id); err != nil {
@@ -71,6 +72,33 @@ func QuestionDeleted(ctx context.Context, tx pgx.Tx, questionID string) error {
 		}
 	}
 	return nil
+}
+
+func schedulesOf(ctx context.Context, tx pgx.Tx, questionID string) ([]string, error) {
+	rows, _ := tx.Query(ctx, "SELECT schedule_id::text FROM plotgres.alerts WHERE question_id = $1 ORDER BY 1", questionID)
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("find the alerts of a question: %w", err)
+	}
+	return ids, nil
+}
+
+// QuestionArchived stops the alerts of a question until it comes back.
+func QuestionArchived(ctx context.Context, tx pgx.Tx, questionID string) error {
+	ids, err := schedulesOf(ctx, tx, questionID)
+	if err != nil {
+		return err
+	}
+	return jobs.Suspend(ctx, tx, ids)
+}
+
+// QuestionRestored starts them again.
+func QuestionRestored(ctx context.Context, tx pgx.Tx, questionID string) error {
+	ids, err := schedulesOf(ctx, tx, questionID)
+	if err != nil {
+		return err
+	}
+	return jobs.Restore(ctx, tx, ids)
 }
 
 // ConnectionChanged deletes the values in the history of checks if nothing from this
@@ -108,9 +136,14 @@ type origin struct {
 	forbidden bool
 }
 
-// showsValue reports whether someone with these levels may see the value of a check.
-func (a *alert) showsValue(levels access.Levels, from origin) bool {
-	return !a.forbidden && !from.forbidden && levels.Of(a.connectionID).Allows(access.View) && levels.Of(from.connectionID).Allows(access.View)
+// showsQuestion reports whether a user with these levels may know about the question.
+func (a *alert) showsQuestion(user server.User, levels access.Levels) bool {
+	return !a.archived && levels.Of(a.connectionID).Allows(access.View) && library.MaySee(user, a.questionFolder, a.questionOwner)
+}
+
+// showsValue reports whether a user with these levels may see the value of a check.
+func (a *alert) showsValue(user server.User, levels access.Levels, from origin) bool {
+	return !a.forbidden && !from.forbidden && a.showsQuestion(user, levels) && levels.Of(from.connectionID).Allows(access.View)
 }
 
 // sealValue encrypts what a check found, because the key protects everything that is stored of

@@ -167,7 +167,7 @@ func TestBuiltQuestion(t *testing.T) {
 	author.send("PUT", path, builtOn(id, countItems, "version", 1)).wantError(http.StatusConflict, "version_conflict")
 	// It never becomes another kind, and nothing of it stays.
 	a.admin.send("PUT", path, questionOn(id, "SELECT 1", "version", 2)).wantError(http.StatusUnprocessableEntity, "invalid_kind")
-	author.send("DELETE", path, nil).want(http.StatusNoContent)
+	author.destroy("question", strings.TrimPrefix(path, "/api/questions/"))
 	if left := scan[int](t, a.metadata, `SELECT (SELECT count(*) FROM plotgres.builder_sources) + (SELECT count(*) FROM plotgres.builder_columns)
 		+ (SELECT count(*) FROM plotgres.builder_filters) + (SELECT count(*) FROM plotgres.builder_filter_operands)`); left != 0 {
 		t.Errorf("%d rows are left", left)
@@ -182,7 +182,7 @@ func TestDeleteBuiltQuestionWithParameters(t *testing.T) {
 	id := a.connection()
 	question := a.admin.send("POST", "/api/questions", builtOn(id, salesByMaker, "parameters", []object{since})).want(http.StatusCreated).id()
 	a.admin.send("PUT", "/api/questions/"+question, builtOn(id, salesByMaker, "parameters", []object{with(since, "label", "From")}, "version", 1)).want(http.StatusOK)
-	a.admin.send("DELETE", "/api/questions/"+question, nil).want(http.StatusNoContent)
+	a.admin.destroy("question", question)
 }
 
 func TestCompile(t *testing.T) {
@@ -401,7 +401,7 @@ func TestBuiltQuestionsAreAudited(t *testing.T) {
 			got = append(got, describe(event))
 		}
 	}
-	if want := "Edda question_deleted question=Items @Shop, Edda result_exported question=Items @Shop, Edda result_exported connection=Shop"; strings.Join(got, ", ") != want {
+	if want := "Edda question_archived question=Items @Shop, Edda result_exported question=Items @Shop, Edda result_exported connection=Shop"; strings.Join(got, ", ") != want {
 		t.Errorf("events = %q\nwant %q", got, want)
 	}
 }

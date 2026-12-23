@@ -408,9 +408,13 @@ func TestAuditEvents(t *testing.T) {
 	step(nil, func() { person.run(connection, "SELECT 1") })
 	step([]string{"Bob result_exported connection=Shop"}, do(person, "POST", path+"/export", object{"sql": "SELECT 1"}, http.StatusOK))
 	step([]string{"Bob result_exported question=Orders @Shop"}, do(person, "POST", "/api/questions/"+question+"/export", object{}, http.StatusOK))
-	step([]string{"Bob question_deleted question=Orders @Shop"}, do(person, "DELETE", "/api/questions/"+question, nil, http.StatusNoContent))
+	step([]string{"Bob question_archived question=Orders @Shop"}, do(person, "DELETE", "/api/questions/"+question, nil, http.StatusNoContent))
 	step(nil, do(person, "DELETE", "/api/questions/"+question, nil, http.StatusNotFound))
-	step([]string{"Bob dashboard_deleted dashboard=Dashboard"}, do(person, "DELETE", "/api/dashboards/"+dashboard, nil, http.StatusNoContent))
+	step([]string{"Bob dashboard_archived dashboard=Dashboard"}, do(person, "DELETE", "/api/dashboards/"+dashboard, nil, http.StatusNoContent))
+	step([]string{"Admin question_restored question=Orders @Shop"}, do(admin, "POST", "/api/library/restore", these(ref("question", question)), http.StatusNoContent))
+	step([]string{"Admin question_archived question=Orders @Shop"}, do(admin, "POST", "/api/library/archive", these(ref("question", question)), http.StatusNoContent))
+	step([]string{"Admin question_deleted question=Orders @Shop"}, do(admin, "POST", "/api/library/delete", these(ref("question", question)), http.StatusNoContent))
+	step([]string{"Admin dashboard_deleted dashboard=Dashboard"}, do(admin, "POST", "/api/library/delete", these(ref("dashboard", dashboard)), http.StatusNoContent))
 	step([]string{"Admin access_removed user=Bob @Shop access:sql>"}, do(admin, "DELETE", path+"/grants/"+id, nil, http.StatusNoContent))
 	step([]string{"Admin connection_deleted connection=Shop"}, do(admin, "DELETE", path, nil, http.StatusNoContent))
 
@@ -466,7 +470,7 @@ func TestAuditEvents(t *testing.T) {
 	}
 	count := func(query string) int { return len(admin.events(query)) }
 	found := map[string]bool{}
-	for _, kind := range []string{"sign_in", "user", "access", "connection", "export", "deletion"} {
+	for _, kind := range []string{"sign_in", "user", "access", "connection", "export", "deletion", "library"} {
 		for _, event := range admin.events("?kind=" + kind) {
 			found[event["id"].(string)] = true
 		}
@@ -476,7 +480,7 @@ func TestAuditEvents(t *testing.T) {
 	}
 	// Nobody has to be signed in to fail, but the event is about Bo.
 	for query, want := range map[string]int{
-		"?kind=sign_in": 18, "?kind=access": 3, "?kind=export": 2, "?kind=deletion": 3, "?kind=connection": 5,
+		"?kind=sign_in": 18, "?kind=access": 3, "?kind=export": 2, "?kind=deletion": 6, "?kind=connection": 5,
 		"?kind=export&user_id=" + id: 2, "?kind=export&user_id=" + admin.id: 0, "?user_id=" + id: 33,
 		"?kind=user&from=" + url.QueryEscape(time.Now().Add(time.Hour).Format(time.RFC3339)): 0,
 		"?to=" + url.QueryEscape(time.Now().Add(-time.Hour).Format(time.RFC3339)):            0,

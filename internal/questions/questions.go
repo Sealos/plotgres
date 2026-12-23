@@ -18,8 +18,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Sealos/plotgres/internal/access"
-	"github.com/Sealos/plotgres/internal/audit"
 	"github.com/Sealos/plotgres/internal/builder"
+	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
@@ -53,6 +53,14 @@ type Named struct {
 	Name string `json:"name"`
 }
 
+// NamedOrNil is for what a LEFT JOIN found.
+func NamedOrNil(id, name *string) *Named {
+	if id == nil {
+		return nil
+	}
+	return &Named{*id, *name}
+}
+
 // Question is a saved query as the API shows it.
 type Question struct {
 	ID          string       `json:"id"`
@@ -69,10 +77,18 @@ type Question struct {
 	Visualization Visualization          `json:"visualization"`
 	Version       int                    `json:"version"`
 	CreatedBy     Named                  `json:"created_by"`
-	CreatedAt     time.Time              `json:"created_at"`
-	UpdatedAt     time.Time              `json:"updated_at"`
+	// FolderID is library.Personal if only the owner and administrators may know about the question.
+	FolderID  string    `json:"folder_id"`
+	Owner     Named     `json:"owner"`
+	Tags      []string  `json:"tags"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 	// Scheduled is whether the results are stored, see the package results.
 	Scheduled bool `json:"scheduled"`
+	// Archived is whether it is in the archive, where it counts as deleted for everybody.
+	Archived bool `json:"-"`
+	// UpdatedBy is who changed it last, or nil if nobody knows.
+	UpdatedBy *Named `json:"updated_by"`
 }
 
 // UsedParameters leaves out the parameters that nothing uses, such as those in a part of the
@@ -114,8 +130,6 @@ type Service struct {
 type Results interface {
 	// QuestionChanged is called after a question began to ask something else.
 	QuestionChanged(ctx context.Context, tx pgx.Tx, questionID string) error
-	// QuestionDeleted is called before a question is deleted.
-	QuestionDeleted(ctx context.Context, tx pgx.Tx, questionID string) error
 }
 
 // New returns a Service.
@@ -133,13 +147,18 @@ func (s *Service) Routes() []server.Route {
 		{Method: http.MethodPost, Path: "/api/questions", Access: server.Editor, Handler: http.HandlerFunc(s.create)},
 		{Method: http.MethodGet, Path: "/api/questions/{id}", Access: server.SignedIn, Handler: http.HandlerFunc(s.get)},
 		{Method: http.MethodPut, Path: "/api/questions/{id}", Access: server.Editor, Handler: http.HandlerFunc(s.update)},
-		{Method: http.MethodDelete, Path: "/api/questions/{id}", Access: server.Editor, Handler: http.HandlerFunc(s.delete)},
 	}...)
 }
 
+// MaySee reports whether a user with this level on its connection may know about the question. Everyone who
+// got it from Find has to ask.
+func (q Question) MaySee(user server.User, level access.Level) bool {
+	return !q.Archived && level.Allows(access.View) && library.MaySee(user, q.FolderID, q.Owner.ID)
+}
+
 // Find returns the questions with these identifiers, without their SQL and definitions,
-// because those of many questions are long. The caller checks the access of the user and
-// applies Question.For. For db, see Open.
+// because those of many questions are long. The caller asks Question.MaySee and applies
+// Question.For. For db, see Open.
 func Find(ctx context.Context, db access.DB, ids ...string) (map[string]Question, error) {
 	return find(ctx, db, false, ids...)
 }
@@ -147,17 +166,23 @@ func Find(ctx context.Context, db access.DB, ids ...string) (map[string]Question
 func find(ctx context.Context, db access.DB, withSQL bool, ids ...string) (map[string]Question, error) {
 	found := make(map[string]Question, len(ids))
 	rows, _ := db.Query(ctx, `
-		SELECT q.id, c.id, c.name, q.name, q.description, q.kind, CASE WHEN $2 THEN q.sql END, q.version, u.id, u.name, q.created_at, q.updated_at,
-			EXISTS (SELECT FROM plotgres.question_schedules s WHERE s.question_id = q.id), `+visualizationColumns+`
+		SELECT q.id, c.id, c.name, q.name, q.description, q.kind, CASE WHEN $2 THEN q.sql END, q.version, u.id, u.name, `+library.FolderOf("q")+`, o.id, o.name, `+library.TagsOf(library.Question, "q.id")+`, q.created_at, q.updated_at,
+			EXISTS (SELECT FROM plotgres.question_schedules s WHERE s.question_id = q.id), q.archived_at IS NOT NULL, e.id, e.name, `+visualizationColumns+`
 		FROM plotgres.questions q
 		JOIN plotgres.connections c ON c.id = q.connection_id
 		JOIN plotgres.users u ON u.id = q.created_by
+		JOIN plotgres.users o ON o.id = `+library.OwnerOf("q")+`
+		LEFT JOIN plotgres.users e ON e.id = `+library.EditorOf("q")+`
 		JOIN plotgres.visualizations v ON v.question_id = q.id
 		WHERE q.id = ANY ($1)`, ids, withSQL)
-	var q Question
+	var (
+		q                    Question
+		editorID, editorName *string
+	)
 	_, err := pgx.ForEachRow(rows, append([]any{&q.ID, &q.Connection.ID, &q.Connection.Name, &q.Name, &q.Description, &q.Kind, &q.SQL,
-		&q.Version, &q.CreatedBy.ID, &q.CreatedBy.Name, &q.CreatedAt, &q.UpdatedAt, &q.Scheduled}, q.Visualization.fields()...), func() error {
+		&q.Version, &q.CreatedBy.ID, &q.CreatedBy.Name, &q.FolderID, &q.Owner.ID, &q.Owner.Name, &q.Tags, &q.CreatedAt, &q.UpdatedAt, &q.Scheduled, &q.Archived, &editorID, &editorName}, q.Visualization.fields()...), func() error {
 		q.Parameters, q.Visualization.Series = []parameters.Parameter{}, []Series{}
+		q.UpdatedBy = NamedOrNil(editorID, editorName)
 		found[q.ID] = q
 		return nil
 	})
@@ -212,6 +237,9 @@ func findWith(ctx context.Context, db access.DB, user server.User, id string, ne
 	if err != nil {
 		return Question{}, access.None, err
 	}
+	if !q.MaySee(user, level) {
+		return Question{}, access.None, access.ErrNotFound
+	}
 	return q, level, level.Check(needed(q))
 }
 
@@ -225,7 +253,13 @@ type listed struct {
 	Kind              Kind         `json:"kind"`
 	VisualizationType ChartType    `json:"visualization_type"`
 	CreatedBy         Named        `json:"created_by"`
+	FolderID          string       `json:"folder_id"`
+	Owner             Named        `json:"owner"`
+	Tags              []string     `json:"tags"`
 	UpdatedAt         time.Time    `json:"updated_at"`
+	UpdatedBy         *Named       `json:"updated_by"`
+	// Favourite is whether the user who asks marked it.
+	Favourite bool `json:"favourite"`
 }
 
 func (s *Service) list(w http.ResponseWriter, r *http.Request) {
@@ -236,16 +270,20 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) {
 			return nil, err
 		}
 		rows, _ := s.db.Query(ctx, `
-			SELECT q.id, c.id, c.name, q.name, q.description, q.kind, v.type, u.id, u.name, q.updated_at
+			SELECT q.id, c.id, c.name, q.name, q.description, q.kind, v.type, u.id, u.name, `+library.FolderOf("q")+`, o.id, o.name, `+library.TagsOf(library.Question, "q.id")+`, q.updated_at, e.id, e.name, `+library.FavouriteOf(library.Question, "q.id", "$2")+`
 			FROM plotgres.questions q
 			JOIN plotgres.connections c ON c.id = q.connection_id
 			JOIN plotgres.users u ON u.id = q.created_by
+			JOIN plotgres.users o ON o.id = `+library.OwnerOf("q")+`
+			LEFT JOIN plotgres.users e ON e.id = `+library.EditorOf("q")+`
 			JOIN plotgres.visualizations v ON v.question_id = q.id
-			WHERE q.connection_id = ANY ($1)
-			ORDER BY lower(q.name), q.id`, levels.Allowing(access.View))
+			WHERE q.connection_id = ANY ($1) AND `+library.Listed("q", "$2")+`
+			ORDER BY lower(q.name), q.id`, levels.Allowing(access.View), server.CurrentUser(ctx).ID)
 		questions, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (q listed, err error) {
+			var editorID, editorName *string
 			err = row.Scan(&q.ID, &q.Connection.ID, &q.Connection.Name, &q.Name, &q.Description, &q.Kind, &q.VisualizationType,
-				&q.CreatedBy.ID, &q.CreatedBy.Name, &q.UpdatedAt)
+				&q.CreatedBy.ID, &q.CreatedBy.Name, &q.FolderID, &q.Owner.ID, &q.Owner.Name, &q.Tags, &q.UpdatedAt, &editorID, &editorName, &q.Favourite)
+			q.UpdatedBy = NamedOrNil(editorID, editorName)
 			q.Access = levels.Of(q.Connection.ID)
 			return q, err
 		})
@@ -292,6 +330,11 @@ type input struct {
 	Definition    *builder.Definition    `json:"definition"`
 	Parameters    []parameters.Parameter `json:"parameters"`
 	Visualization Visualization          `json:"visualization"`
+	// FolderID is where a new question goes, or empty for the folder at the top. It is ignored for others,
+	// which are moved with the library.
+	FolderID string `json:"folder_id"`
+	// Tags stay as they are if they are left out.
+	Tags *[]string `json:"tags"`
 	// Version is the one that was edited. It is ignored for a new question.
 	Version int `json:"version"`
 }
@@ -306,6 +349,13 @@ func (in *input) validate() error {
 		server.CheckText("description", in.Description, 0, 2000),
 	); err != nil {
 		return err
+	}
+	if in.Tags != nil {
+		tags, err := library.CleanTags(*in.Tags)
+		if err != nil {
+			return err
+		}
+		in.Tags = &tags
 	}
 	if err := in.validateQuery(); err != nil {
 		return err
@@ -424,10 +474,14 @@ func ParseSQL(sql string) (parameters.Template, error) {
 
 func (s *Service) create(w http.ResponseWriter, r *http.Request) {
 	s.save(w, r, http.StatusCreated, "question created", func(ctx context.Context, tx pgx.Tx, in input) (id string, err error) {
+		folderID, err := library.Place(ctx, tx, in.FolderID)
+		if err != nil {
+			return "", err
+		}
 		err = tx.QueryRow(ctx, `
-			INSERT INTO plotgres.questions (connection_id, name, description, kind, sql, created_by)
-			VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-			in.ConnectionID, in.Name, in.Description, in.Kind, in.SQL, server.CurrentUser(ctx).ID).Scan(&id)
+			INSERT INTO plotgres.questions (connection_id, name, description, kind, sql, folder_id, created_by, owner_id)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $7) RETURNING id`,
+			in.ConnectionID, in.Name, in.Description, in.Kind, in.SQL, folderID, server.CurrentUser(ctx).ID).Scan(&id)
 		return id, err
 	})
 }
@@ -450,9 +504,9 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request) {
 		}
 		_, err = tx.Exec(ctx, `
 			UPDATE plotgres.questions
-			SET connection_id = $2, name = $3, description = $4, sql = $5, version = version + 1, updated_at = now(),
+			SET connection_id = $2, name = $3, description = $4, sql = $5, version = version + 1, updated_at = now(), updated_by = $7,
 				query_version = query_version + CASE WHEN $6 THEN 0 ELSE 1 END
-			WHERE id = $1`, q.ID, in.ConnectionID, in.Name, in.Description, in.SQL, same)
+			WHERE id = $1`, q.ID, in.ConnectionID, in.Name, in.Description, in.SQL, same, server.CurrentUser(ctx).ID)
 		if err == nil && !same {
 			err = s.results.QuestionChanged(ctx, tx, q.ID)
 		}
@@ -513,6 +567,11 @@ func (s *Service) save(w http.ResponseWriter, r *http.Request, status int, event
 			if err := writeParts(ctx, tx, id, in); err != nil {
 				return err
 			}
+			if in.Tags != nil {
+				if err := library.WriteTags(ctx, tx, library.Question, id, *in.Tags); err != nil {
+					return err
+				}
+			}
 			saved, level, err = Open(ctx, tx, user, id)
 			return err
 		})
@@ -540,37 +599,6 @@ func writeParts(ctx context.Context, tx pgx.Tx, id string, in input) error {
 	}
 	in.Visualization.queue(batch, id)
 	return tx.SendBatch(ctx, batch).Close()
-}
-
-func (s *Service) delete(w http.ResponseWriter, r *http.Request) {
-	var id string
-	err := store.InTx(r.Context(), s.db, func(tx pgx.Tx) error {
-		ctx, err := s.recheck(tx, r)
-		if err != nil {
-			return err
-		}
-		q, err := lockForEditing(ctx, tx, r)
-		if err != nil {
-			return err
-		}
-		id = q.ID
-		if err := s.results.QuestionDeleted(ctx, tx, id); err != nil {
-			return err
-		}
-		if _, err = tx.Exec(ctx, "DELETE FROM plotgres.questions WHERE id = $1", id); err != nil {
-			return err
-		}
-		return audit.Record(ctx, tx, audit.Event{
-			Action: audit.QuestionDeleted, Actor: audit.CurrentUser(ctx), Target: audit.Question(id, q.Name),
-			Connection: &audit.Named{ID: q.Connection.ID, Name: q.Connection.Name},
-		})
-	})
-	if err != nil {
-		s.fail(w, r, fmt.Errorf("delete question: %w", err))
-		return
-	}
-	s.info(r, "question deleted", id)
-	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Service) fail(w http.ResponseWriter, r *http.Request, err error) {

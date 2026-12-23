@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/alerts"
 	"github.com/Sealos/plotgres/internal/audit"
 	"github.com/Sealos/plotgres/internal/auth"
@@ -19,6 +20,7 @@ import (
 	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/email"
 	"github.com/Sealos/plotgres/internal/jobs"
+	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/openid"
 	"github.com/Sealos/plotgres/internal/pgdial"
 	"github.com/Sealos/plotgres/internal/query"
@@ -41,6 +43,7 @@ type modules struct {
 	connections    *connections.Service
 	questions      *questions.Service
 	dashboards     *dashboards.Service
+	library        *library.Service
 	runs           *runs.Service
 	catalog        *catalog.Service
 	audit          *audit.Service
@@ -59,6 +62,14 @@ type kept struct{ *results.Service }
 
 func (k kept) QuestionDeleted(ctx context.Context, tx pgx.Tx, questionID string) error {
 	return errors.Join(k.Service.QuestionDeleted(ctx, tx, questionID), alerts.QuestionDeleted(ctx, tx, questionID))
+}
+
+func (k kept) QuestionArchived(ctx context.Context, tx pgx.Tx, questionID string) error {
+	return errors.Join(k.Service.QuestionArchived(ctx, tx, questionID), alerts.QuestionArchived(ctx, tx, questionID))
+}
+
+func (k kept) QuestionRestored(ctx context.Context, tx pgx.Tx, questionID string) error {
+	return errors.Join(k.Service.QuestionRestored(ctx, tx, questionID), alerts.QuestionRestored(ctx, tx, questionID))
 }
 
 func (k kept) QuestionChanged(ctx context.Context, tx pgx.Tx, questionID string) error {
@@ -114,6 +125,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 		slack:  workspace,
 		outbox: outbox,
 	}
+	m.library = library.New(db, logger, authentication.Recheck, func(kind string) access.Level { return questions.Kind(kind).Editing() }, kept{stored})
 	m.catalog = catalog.New(db, logger, m.connections, queries, authentication.Recheck)
 	m.questions = questions.New(db, logger, authentication.Recheck, m.catalog, kept{stored})
 	m.runs = runs.New(db, logger, m.connections, queries, authentication.Recheck, m.questions.Compiler(), stored, runs.ExportLimits{
@@ -127,7 +139,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 }
 
 func (m *modules) routes() []server.Route {
-	return slices.Concat(m.authentication.Routes(), m.providers.Routes(), m.connections.Routes(), m.questions.Routes(), m.dashboards.Routes(), m.runs.Routes(),
+	return slices.Concat(m.authentication.Routes(), m.providers.Routes(), m.connections.Routes(), m.questions.Routes(), m.dashboards.Routes(), m.library.Routes(), m.runs.Routes(),
 		m.catalog.Routes(), m.audit.Routes(), m.jobs.Routes(), m.results.Routes(), m.alerts.Routes(), m.email.Routes(), m.slack.Routes(), m.outbox.Routes())
 }
 

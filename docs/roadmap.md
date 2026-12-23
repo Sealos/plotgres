@@ -14,7 +14,6 @@ These are the limits that you will notice first.
 
 - Dashboards sent on a schedule
 - Sign-in with SAML
-- Folders and tags for questions and dashboards
 - Dashboards inside other websites
 
 Everything that is planned is in the [issues](https://github.com/Sealos/plotgres/issues). Your own wishes are welcome there.

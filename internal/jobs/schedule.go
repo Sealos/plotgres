@@ -286,6 +286,25 @@ func pauseOwn(ctx context.Context, tx pgx.Tx, id, sql string) (bool, error) {
 	return tag.RowsAffected() > 0, nil
 }
 
+// Suspend keeps schedules from running while what they are about is in the archive, and Restore ends that.
+// A run in progress goes on, and cannot save anything that needs what it is about. Neither changes whether
+// a schedule is paused. If it is overdue afterwards, it runs soon.
+func Suspend(ctx context.Context, tx pgx.Tx, ids []string) error {
+	return suspend(ctx, tx, ids, "now()")
+}
+
+// Restore is the opposite of Suspend.
+func Restore(ctx context.Context, tx pgx.Tx, ids []string) error {
+	return suspend(ctx, tx, ids, "NULL")
+}
+
+func suspend(ctx context.Context, tx pgx.Tx, ids []string, at string) error {
+	if _, err := tx.Exec(ctx, "UPDATE plotgres.schedules SET suspended_at = "+at+" WHERE id = ANY ($1)", ids); err != nil {
+		return fmt.Errorf("suspend or restore schedules: %w", err)
+	}
+	return nil
+}
+
 // Delete removes a schedule with its runs, and what refers to it. A run in progress is
 // told to stop within half a minute, and cannot save anything any more.
 func Delete(ctx context.Context, tx pgx.Tx, id string) error {

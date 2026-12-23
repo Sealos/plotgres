@@ -30,6 +30,7 @@ export interface NavigationItem {
 const items: readonly (NavigationItem & { roles: readonly Role[] })[] = [
   { label: "Dashboards", path: "/dashboards", icon: "dashboards", roles: ["administrator", "editor", "viewer"] },
   { label: "Questions", path: "/questions", icon: "questions", roles: ["administrator", "editor", "viewer"] },
+  { label: "Library", path: "/library", icon: "folder", letter: "B", roles: ["administrator", "editor", "viewer"] },
   { label: "Alerts", path: "/alerts", icon: "bell", letter: "L", roles: ["administrator", "editor", "viewer"] },
   // Editors browse the schema of the connections they may explore.
   { label: "Connections", path: "/connections", icon: "connections", roles: ["administrator", "editor"] },

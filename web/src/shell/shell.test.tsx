@@ -9,9 +9,9 @@ import { setSingleKeys } from "./shortcuts";
 
 const person = { id: "u1", name: "Ada", email: "ada@example.com", role: "administrator" };
 const author = { id: "u1", name: "Ada" };
-const dashboard = (id: string, name: string): DashboardSummary => ({ id, name, description: "", created_by: author, updated_at: "2026-01-31T12:00:00Z", refresh_seconds: null, version: 1 });
+const dashboard = (id: string, name: string): DashboardSummary => ({ id, name, description: "", created_by: author, folder_id: "00000000-0000-4000-8000-000000000001", owner: { id: "u1", name: "Ada" }, tags: [], updated_at: "2026-01-31T12:00:00Z", refresh_seconds: null, version: 1 });
 const question = (id: string, name: string, changes: Partial<QuestionSummary> = {}): QuestionSummary => ({
-  id, name, description: "", connection: { id: "c1", name: "Shop" }, access: "sql", kind: "sql", visualization_type: "table", created_by: author, updated_at: "2026-01-31T12:00:00Z", ...changes,
+  id, name, description: "", connection: { id: "c1", name: "Shop" }, access: "sql", kind: "sql", visualization_type: "table", created_by: author, folder_id: "00000000-0000-4000-8000-000000000001", owner: { id: "u1", name: "Ada" }, tags: [], updated_at: "2026-01-31T12:00:00Z", ...changes,
 });
 const dashboards = [dashboard("d1", "Sales"), dashboard("d2", "Stock"), dashboard("d3", "Team")];
 const questions = [question("q1", "Orders"), question("q2", "Revenue", { visualization_type: "bar", description: "Without tax" }), question("q3", "Visits")];
@@ -20,7 +20,7 @@ let answers: Record<string, unknown>;
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
-  const whole = ({ id, name, description }: DashboardSummary) => ({ id, name, description, refresh_seconds: null, filters: [], version: 1, cards: [] });
+  const whole = (item: DashboardSummary) => ({ ...item, filters: [], cards: [] });
   answers = {
     "/api/account": person,
     "/api/connections": { connections: [{ id: "c1", name: "Shop", access: "sql" }] },
@@ -297,7 +297,7 @@ describe("the search for everything", () => {
     search("new conn");
     expect(options()).toEqual(["New connection"]);
     search("nothing like this");
-    expect(screen.getByText("Nothing has these words in its name.")).toBeDefined();
+    expect(screen.getByText("Nothing has these words.")).toBeDefined();
     search("activity");
     fireEvent.keyDown(field, { key: "Enter" });
     await waitFor(() => { expect(path()).toBe("/activity"); });

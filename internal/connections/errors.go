@@ -24,11 +24,19 @@ var (
 		Message: "Too many connection tests or new hosts. Wait a minute and try again."}
 )
 
-func inUse(questions int) error {
-	message := fmt.Sprintf("%d questions use this connection. Delete them or move them to another connection first.", questions)
+func inUse(questions, archived int) error {
+	var parts []string
 	if questions == 1 {
-		message = "1 question uses this connection. Delete it or move it to another connection first."
+		parts = append(parts, "1 question uses this connection. Delete it or move it to another connection first.")
+	} else if questions > 1 {
+		parts = append(parts, fmt.Sprintf("%d questions use this connection. Delete them or move them to another connection first.", questions))
 	}
+	if archived == 1 {
+		parts = append(parts, "1 question in the archive uses this connection. Delete it there for good, or restore it to move it.")
+	} else if archived > 1 {
+		parts = append(parts, fmt.Sprintf("%d questions in the archive use this connection. Delete them there for good, or restore them to move them.", archived))
+	}
+	message := strings.Join(parts, " ")
 	return &server.APIError{Status: http.StatusConflict, Code: "connection_in_use", Message: message}
 }
 

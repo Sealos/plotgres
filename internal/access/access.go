@@ -231,6 +231,8 @@ type Use struct {
 	OwnerID      string
 	ConnectionID string
 	Needed       Level
+	// QuestionID is there if it is a saved question, which can become private to someone else.
+	QuestionID string
 }
 
 // UseBy is a use by someone as server.CurrentUser returns them.
@@ -243,32 +245,38 @@ func UseBy(user server.User, connectionID string, needed Level) Use {
 }
 
 // Ended returns the keys of the uses that would be refused now: the session ended if there was one, the
-// connection is gone, the user is not active any more, or their level is too low.
+// connection is gone, the user is not active any more, their level is too low, or the question is private to
+// someone else.
 func Ended(ctx context.Context, db DB, uses map[string]Use) ([]string, error) {
 	var (
 		keys, connections []string
 		sessions, owners  []*string
+		questions         []*string
 	)
 	for key, use := range uses {
 		keys, connections = append(keys, key), append(connections, use.ConnectionID)
 		sessions, owners = append(sessions, orNil(use.SessionID)), append(owners, orNil(use.OwnerID))
+		questions = append(questions, orNil(use.QuestionID))
 	}
 	rows, _ := db.Query(ctx, `
-		SELECT use.key, coalesce(u.role, ''), c.default_access, g.access
-		FROM unnest($1::text[], $2::uuid[], $3::uuid[], $4::uuid[]) AS use (key, session_id, owner_id, connection_id)
+		SELECT use.key, coalesce(u.role, ''), c.default_access, g.access,
+			coalesce(q.folder_id IS NULL AND q.owner_id <> u.id AND u.role <> 'administrator', false)
+		FROM unnest($1::text[], $2::uuid[], $3::uuid[], $4::uuid[], $5::uuid[]) AS use (key, session_id, owner_id, connection_id, question_id)
 		LEFT JOIN plotgres.sessions s ON s.id = use.session_id AND `+ValidSession+`
 		LEFT JOIN plotgres.users u ON u.id = CASE WHEN use.session_id IS NULL THEN use.owner_id ELSE s.user_id END AND u.active
 		LEFT JOIN plotgres.connections c ON c.id = use.connection_id
-		LEFT JOIN plotgres.connection_grants g ON g.connection_id = c.id AND g.user_id = u.id`, keys, sessions, owners, connections)
+		LEFT JOIN plotgres.connection_grants g ON g.connection_id = c.id AND g.user_id = u.id
+		LEFT JOIN plotgres.questions q ON q.id = use.question_id`, keys, sessions, owners, connections, questions)
 	var (
 		ended     []string
 		key       string
 		role      server.Role
 		byDefault *Level // nil if the connection is gone
 		grant     *Level
+		hidden    bool
 	)
-	_, err := pgx.ForEachRow(rows, []any{&key, &role, &byDefault, &grant}, func() error {
-		if byDefault == nil || !Effective(role, *byDefault, grant).Allows(uses[key].Needed) {
+	_, err := pgx.ForEachRow(rows, []any{&key, &role, &byDefault, &grant, &hidden}, func() error {
+		if hidden || byDefault == nil || !Effective(role, *byDefault, grant).Allows(uses[key].Needed) {
 			ended = append(ended, key)
 		}
 		return nil

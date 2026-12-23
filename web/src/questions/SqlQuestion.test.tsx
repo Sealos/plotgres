@@ -218,8 +218,8 @@ it("asks for another connection if that of a draft is gone, and sends nothing un
   press("Run");
   press("Save");
   expect((await screen.findAllByText(/Choose another connection first/)).length).toBeGreaterThan(0);
-  // The alerts on it are read, and nothing is asked or changed.
-  expect(requests.filter(({ route }) => route !== "GET /api/questions/q1/alerts")).toEqual([]);
+  // Its alerts and its dashboards are read, and nothing is asked or changed.
+  expect(requests.filter(({ route }) => !["GET /api/questions/q1/alerts", "GET /api/questions/q1/usage"].includes(route))).toEqual([]);
   // Also if it is the only one, or the first.
   fireEvent.change(select, { target: { value: "c1" } });
   press("Save");
@@ -355,4 +355,12 @@ describe("a chart whose columns are gone", () => {
     await screen.findByText(/^1 row in/);
     expect(isShown("Chart")).toBe("true");
   });
+});
+
+it("suggests the personal folder for a copy of something private", async () => {
+  localStorage.setItem("plotgres.folder.u1", "00000000-0000-4000-8000-000000000001");
+  open(testQuestion({ folder_id: "personal" }));
+  press("More for this question");
+  fireEvent.click(screen.getByRole("menuitem", { name: "Save as a new question" }));
+  expect((await screen.findByLabelText<HTMLSelectElement>("Folder")).value).toBe("personal");
 });

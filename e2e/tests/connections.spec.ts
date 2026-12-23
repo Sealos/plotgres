@@ -84,7 +84,7 @@ test("a connection with questions cannot be deleted", async ({ page, library, br
   const dialog = page.getByRole("alertdialog");
   await dialog.getByRole("button", { name: "Delete connection" }).click();
   await expect(dialog.getByText(/^1 question uses this connection/)).toBeVisible();
-  await library.send("DELETE", `/api/questions/${question.id}`);
+  await library.deleteForGood("question", question);
   await dialog.getByRole("button", { name: "Delete connection" }).click();
   await expect(page.getByRole("link", { name: connection.name, exact: true })).toBeHidden();
 });

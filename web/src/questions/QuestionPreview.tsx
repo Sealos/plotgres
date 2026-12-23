@@ -15,7 +15,7 @@ import styles from "./QuestionPreview.module.css";
 
 /** What a question is and how it is asked, without running it. */
 export function QuestionPreview({ question }: { question: QuestionSummary }) {
-  const { id, name, description, visualization_type: type, connection, created_by: author, updated_at: changed } = question;
+  const { id, name, description, visualization_type: type, connection, created_by: author, updated_at: changed, updated_by: editor } = question;
   // The list has no definitions. The server leaves out what this person may not see.
   const whole = useResource<Question>(`/api/questions/${encodeURIComponent(id)}`);
   return (
@@ -32,7 +32,7 @@ export function QuestionPreview({ question }: { question: QuestionSummary }) {
         <dt>Author</dt>
         <dd>{author.name}</dd>
         <dt>Last change</dt>
-        <dd><TimeAgo time={changed} /></dd>
+        <dd><TimeAgo time={changed} />{editor != null && ` by ${editor.name}`}</dd>
       </dl>
       <ResourceView resource={whole} loading="Loading the question" failed="The question could not be loaded">
         {({ sql, definition, parameters }) => (

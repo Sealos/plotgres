@@ -1,0 +1,149 @@
+// Package library organises questions and dashboards: folders, tags and what is done with
+// several of them at once. Folders never grant or restrict access to data. That stays with
+// the connections, see the package access.
+package library
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"net/http"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/server"
+)
+
+// Top is the identifier of the team folder in which all others are. It always exists.
+const Top = "00000000-0000-4000-8000-000000000001"
+
+// Personal stands for the personal folder of the owner of an item. It has no row of its own: such
+// an item has no folder. Only its owner and administrators may know that it exists.
+const Personal = "personal"
+
+// FolderOf is SQL for the folder of an item as the API has it, and OwnerOf for its owner. The
+// argument is the alias of its table.
+func FolderOf(alias string) string {
+	return "coalesce(" + alias + ".folder_id::text, '" + Personal + "')"
+}
+
+// OwnerOf is the identifier of the owner in SQL.
+func OwnerOf(alias string) string {
+	return "coalesce(" + alias + ".owner_id, " + alias + ".created_by)"
+}
+
+// Listed is SQL for whether an item belongs into the lists of a user, whose identifier is the
+// second argument. Administrators find what is private to others with a list of its own.
+func Listed(alias, user string) string {
+	return "(" + alias + ".archived_at IS NULL AND (" + alias + ".folder_id IS NOT NULL OR " + alias + ".owner_id = " + user + "))"
+}
+
+// EditorOf is the identifier of who changed an item last, in SQL. It is null if nobody knows: older versions
+// did not record it.
+func EditorOf(alias string) string {
+	return "coalesce(" + alias + ".updated_by, CASE WHEN " + alias + ".version = 1 THEN " + alias + ".created_by END)"
+}
+
+// MaySee reports whether a user may know about an item with this folder and owner. For a question,
+// they also need access to its connection.
+func MaySee(user server.User, folder, ownerID string) bool {
+	return folder != Personal || ownerID == user.ID || user.Role == server.RoleAdministrator
+}
+
+// RequireQuestion returns access.ErrNotFound if a user may not know about a question any more, or if it is in
+// the archive. It does
+// not look at the connection. It is for work that began when they still could.
+func RequireQuestion(ctx context.Context, db access.DB, user server.User, id string) error {
+	return require(ctx, db, user, Question, id)
+}
+
+// RequireDashboard is the same for a dashboard.
+func RequireDashboard(ctx context.Context, db access.DB, user server.User, id string) error {
+	return require(ctx, db, user, Dashboard, id)
+}
+
+func require(ctx context.Context, db access.DB, user server.User, kind Kind, id string) error {
+	table, _ := kind.table()
+	var folder, owner string
+	rows, _ := db.Query(ctx, "SELECT "+FolderOf("i")+", "+OwnerOf("i")+"::text FROM "+table+" i WHERE i.id = $1 AND i.archived_at IS NULL", id)
+	tag, err := pgx.ForEachRow(rows, []any{&folder, &owner}, func() error { return nil })
+	if err != nil {
+		return fmt.Errorf("find who may see a %s: %w", kind, err)
+	}
+	if tag.RowsAffected() == 0 || !MaySee(user, folder, owner) {
+		return access.ErrNotFound
+	}
+	return nil
+}
+
+// Kind is what an item of the library is.
+type Kind string
+
+// The kinds, as the API has them.
+const (
+	Question  Kind = "question"
+	Dashboard Kind = "dashboard"
+)
+
+// table returns the names of the table of a kind and of the column that refers to it.
+func (k Kind) table() (table, reference string) {
+	return "plotgres." + string(k) + "s", string(k) + "_id"
+}
+
+// Service manages folders and tags.
+type Service struct {
+	db      *pgxpool.Pool
+	logger  *slog.Logger
+	recheck access.Recheck
+	editing func(questionKind string) access.Level
+	content Content
+}
+
+// Content is told in the transaction of a change what happens to a question, because more belongs to it: a
+// schedule with its result, and alerts.
+type Content interface {
+	QuestionArchived(ctx context.Context, tx pgx.Tx, questionID string) error
+	QuestionRestored(ctx context.Context, tx pgx.Tx, questionID string) error
+	// QuestionDeleted is called before a question is deleted for good.
+	QuestionDeleted(ctx context.Context, tx pgx.Tx, questionID string) error
+}
+
+// New returns a Service. editing is the level that is needed to change a question of a kind,
+// which the package questions knows. That one is built on this one.
+func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck, editing func(questionKind string) access.Level, content Content) *Service {
+	return &Service{db, logger, recheck, editing, content}
+}
+
+// Routes returns the endpoints of this package.
+func (s *Service) Routes() []server.Route {
+	return []server.Route{
+		{Method: http.MethodGet, Path: "/api/folders", Access: server.SignedIn, Handler: http.HandlerFunc(s.listFolders)},
+		{Method: http.MethodPost, Path: "/api/folders", Access: server.Editor, Handler: http.HandlerFunc(s.createFolder)},
+		{Method: http.MethodPatch, Path: "/api/folders/{id}", Access: server.Editor, Handler: http.HandlerFunc(s.changeFolder)},
+		{Method: http.MethodDelete, Path: "/api/folders/{id}", Access: server.Editor, Handler: http.HandlerFunc(s.deleteFolder)},
+		{Method: http.MethodPost, Path: "/api/library/move", Access: server.Editor, Handler: http.HandlerFunc(s.move)},
+		{Method: http.MethodPost, Path: "/api/library/transfer", Access: server.Editor, Handler: http.HandlerFunc(s.transfer)},
+		{Method: http.MethodGet, Path: "/api/library/owners", Access: server.Editor, Handler: http.HandlerFunc(s.listOwners)},
+		{Method: http.MethodGet, Path: "/api/library/private", Access: server.Administrator, Handler: http.HandlerFunc(s.listPrivate)},
+		{Method: http.MethodDelete, Path: "/api/questions/{id}", Access: server.Editor, Handler: s.archiveOne(Question)},
+		{Method: http.MethodDelete, Path: "/api/dashboards/{id}", Access: server.Editor, Handler: s.archiveOne(Dashboard)},
+		{Method: http.MethodPost, Path: "/api/library/archive", Access: server.Editor, Handler: http.HandlerFunc(s.archive)},
+		{Method: http.MethodGet, Path: "/api/library/archive", Access: server.Editor, Handler: http.HandlerFunc(s.listArchive)},
+		{Method: http.MethodPost, Path: "/api/library/restore", Access: server.Editor, Handler: http.HandlerFunc(s.restore)},
+		{Method: http.MethodPost, Path: "/api/library/delete", Access: server.Editor, Handler: http.HandlerFunc(s.deleteForGood)},
+		{Method: http.MethodPost, Path: "/api/library/favourite", Access: server.SignedIn, Handler: http.HandlerFunc(s.favourite)},
+		{Method: http.MethodGet, Path: "/api/library/search", Access: server.SignedIn, Handler: http.HandlerFunc(s.find)},
+		{Method: http.MethodPost, Path: "/api/tags/rename", Access: server.Administrator, Handler: http.HandlerFunc(s.renameTag)},
+	}
+}
+
+func (s *Service) fail(w http.ResponseWriter, r *http.Request, err error) {
+	server.WriteFailure(w, r, s.logger, err)
+}
+
+func (s *Service) info(ctx context.Context, event string, attrs ...slog.Attr) {
+	s.logger.LogAttrs(ctx, slog.LevelInfo, event, append(append(server.RequestAttrs(ctx),
+		slog.String("actor_id", server.CurrentUser(ctx).ID)), attrs...)...)
+}

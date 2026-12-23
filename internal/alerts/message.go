@@ -54,7 +54,7 @@ func (s *Service) compose(ctx context.Context, tx pgx.Tx, about delivery.Request
 	}
 	a, err := find(ctx, tx, alertID)
 	if err == nil {
-		err = access.Require(ctx, tx, owner, a.connectionID, access.View)
+		err = a.requireQuestion(ctx, tx, owner)
 	}
 	if err == nil {
 		err = access.Require(ctx, tx, owner, from.connectionID, access.View)

@@ -194,7 +194,7 @@ func (s *Service) runWhole(asked *http.Request, questionID string, scheduled boo
 	user := server.CurrentUser(r.Context())
 	watched, end := context.WithCancelCause(r.Context())
 	defer end(nil)
-	defer s.history.watchReader(access.UseBy(user, j.connectionID, j.needed()), end)()
+	defer s.history.watchReader(j.useBy(user), end)()
 
 	// Without a key, so that no person waits for it.
 	f, _ := s.flights.join(watched, "", forJob{consumer}, &batches{})
