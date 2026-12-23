@@ -190,15 +190,25 @@ func (t Template) conditions() []bool {
 	found := make([]bool, len(t.parts))
 	isBetween := false // whether BETWEEN still waits for its AND
 	part, depth, first := 0, 0, true
+	places := t.places
+	var before [3]string // the words right before, or empty for something else
 	for at := 0; at < len(t.sql) && part < len(t.parts); {
 		p := t.parts[part]
 		if at == p.start {
-			at, depth, first, found[part] = at+len("[["), 0, true, true
+			at, depth, first, found[part], before = at+len("[["), 0, true, true, [3]string{}
 			continue
 		}
 		inside := at > p.start
+		if len(places) > 0 && at == places[0].start { // Its name is not a word of the SQL.
+			if inside && first {
+				found[part] = false
+			}
+			at, places, before = places[0].end, places[1:], [3]string{}
+			continue
+		}
 		if inside && at == p.end-len("]]") {
-			found[part] = found[part] && depth == 0 && !first && !isBetween
+			// After DISTINCT, a FROM behind the part would belong to it.
+			found[part] = found[part] && depth == 0 && !first && !isBetween && before[2] != "distinct"
 			at = p.end
 			part++
 			continue
@@ -215,8 +225,10 @@ func (t Template) conditions() []bool {
 		}
 		if inside {
 			begins := word == "and" && !isBetween || word == "or"
+			// IS DISTINCT FROM and IS NOT DISTINCT FROM compare two values.
+			compares := word == "from" && (before == [3]string{"is", "not", "distinct"} || before[1] == "is" && before[2] == "distinct")
 			switch {
-			case first && !begins, depth == 0 && (c == ',' || c == ';' || slices.Contains(beyondCondition, word)):
+			case first && !begins, depth == 0 && !compares && (c == ',' || c == ';' || slices.Contains(beyondCondition, word)):
 				found[part] = false
 			case c == '(' || c == '[':
 				depth++
@@ -233,6 +245,7 @@ func (t Template) conditions() []bool {
 		case "and":
 			isBetween = false
 		}
+		before = [3]string{before[1], before[2], word}
 		at = end
 	}
 	return found

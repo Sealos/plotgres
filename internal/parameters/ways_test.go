@@ -69,6 +69,10 @@ func TestConditions(t *testing.T) {
 	t.Parallel()
 	for part, want := range map[string]bool{
 		"AND a = {{a}}": true, "or a = {{a}} -- from\n": true, "AND a IN (SELECT a FROM t ORDER BY 1 LIMIT {{a}})": true, `AND "from" = {{a}}`: true, "AND 'x, y' = {{a}}": true, "AND a BETWEEN {{a}} AND 2": true,
+		"AND a <= {{period.end}}": true, "AND a = {{from}} OR a = {{ limit }}": true, "AND a = {{order}}": true, "AND a = {{on}}": true, "AND a = {{between}} AND b": true,
+		"AND a IS DISTINCT FROM {{a}}": true, "AND a is /* x */ not distinct\n from {{a}}": true,
+		"AND a IS DISTINCT FROM {{a}} FROM u": false, "AND {{a}} FROM u": false, "AND {{a}} DISTINCT FROM u": false, `AND {{a}} "is" DISTINCT FROM u`: false, "AND {{a}} IS DISTINCT": false,
+		"{{and}} = 1": false, "AND {{end}} END": false,
 		"a = {{a}}": false, "AND a = {{a}} UNION SELECT 1": false, "AND a = {{a}}) x, (SELECT 1": false, "AND a = {{a}}, b": false,
 		"AND {{a}} GROUP BY 1": false, "{{a}} AND": false, "AND a BETWEEN {{a}}": false, "WHERE {{a}}": false,
 	} {
@@ -83,6 +87,10 @@ func TestConditions(t *testing.T) {
 	template, _ := Parse("SELECT 1 WHERE b BETWEEN 1 [[ AND {{a}} ]] AND 3 [[ AND c = {{c}} ]]")
 	if got := template.conditions(); got[0] || !got[1] {
 		t.Errorf("after BETWEEN: %v", got)
+	}
+	template, _ = Parse("SELECT {{between}} WHERE b [[ AND c = {{c}} ]]")
+	if got := template.conditions(); !got[0] {
+		t.Error("a parameter called between counts as the word")
 	}
 }
 
