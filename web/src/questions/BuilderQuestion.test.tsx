@@ -153,6 +153,25 @@ it("leaves out a filter without a value, and then follows what is chosen", async
   expect(screen.queryByText(/Not applied/)).toBeNull();
 });
 
+it("sorts in the database what was sorted on the screen, only if somebody wants it", async () => {
+  // Without a layout, the table shows no cells.
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(900);
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(600);
+  for (const [size, value] of [["clientWidth", 900], ["clientHeight", 600], ["scrollWidth", 9000], ["scrollHeight", 9000]] as const) {
+    vi.spyOn(Element.prototype, size, "get").mockReturnValue(value);
+  }
+  server.routes[compile] = () => works({ columns: ["city", "count"] });
+  server.routes[run] = () => ndjson([columnsLine(["city", "text"], ["count", "bigint"]), ["Rome", "1"], ["Bari", "2"], { ...lastLine, row_count: 2, truncated: true }]);
+  open(built({ columns: [{ alias: "orders", column: "city" }, { aggregate: "count" }], sorts: [{ column: 0 }] }));
+  fireEvent.click(await screen.findByRole("columnheader", { name: /^count/ }));
+  expect(screen.queryByText("Not saved")).toBeNull();
+  expect(ran()).toHaveLength(1);
+  press("Sort all rows in the database");
+  await waitFor(() => { expect(ran()).toHaveLength(2); });
+  expect(ran()[1]?.sorts).toEqual([{ column: 1, descending: false }, { column: 0, descending: false }]);
+  expect(screen.getByText("Not saved")).toBeDefined();
+});
+
 it("names what keeps a question from running, and leads to it", async () => {
   server.routes[compile] = (body) => works(definitionOf(body).filters?.length === 1 ? { problems: [{ part: "filters[0].operands[0]", message: "The value must be a number." }], columns: [], sql: null } : {});
   open(built({ filters: [{ alias: "orders", column: "id", operator: "equals", operands: ["1"] }] }));

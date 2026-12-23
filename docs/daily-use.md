@@ -91,7 +91,7 @@ In SQL, write `{{name}}` where a value goes, without quotes. A field for it appe
 
 - **A parameter is a value.** It cannot be a table, a column or a part of a name. `orders_{{year}}` does not work.
 - **It does nothing inside quotes.** Write `now() - {{days}} * interval '1 day'`, not `interval '{{days}} days'`. To search in a text, write `name ILIKE '%' || {{word}} || '%'`.
-- **A field that you leave empty** uses the default. Without a default, the value is `NULL`, and a comparison with `NULL` finds no rows. If empty should mean "everything", say so:
+- **A field that you leave empty** uses the default. Without a default, the value is `NULL`, and a comparison with `NULL` finds no rows. If nothing is found for this reason, a note above the result says so. If empty should mean "everything", say so:
 
   ```sql
   SELECT * FROM orders WHERE {{country}}::text IS NULL OR country = {{country}}
@@ -118,6 +118,8 @@ The values are in the address of the page, for example `?since=2026-01-01&countr
 ## Results and their limits
 
 A result ends at 10,000 rows or 50 MB, unless an administrator changed the connection. Then the number of rows starts with "First", and the table says that more rows exist. A chart is then drawn from an incomplete result too. A query is stopped after 60 seconds, which an administrator can change too. A single row of more than 4 MB also ends the result, and an export, before that row. No setting changes that.
+
+**Press the heading of a column** to sort the rows by it, once more for the other direction, and a third time for the order of the query. Numbers, dates and durations are sorted by their value and not as text, and `NULL` comes last. This is only on your screen: nothing is saved, and files keep the order of the query. If the result ended at a limit, only its rows are sorted, and the table says so. A question [without SQL](#questions-without-sql) can then sort all rows in the database, or keep the order. In SQL, write `ORDER BY`. Shift and a press select the column, to copy it.
 
 If a badge says "Rows of an earlier query" or "Rows of earlier values", you changed something after the last run. Run again.
 

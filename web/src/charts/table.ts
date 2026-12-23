@@ -27,7 +27,7 @@ const names = new Intl.Collator("en", { numeric: true });
 export const nameOf = (value: Value) => value ?? "\0NULL";
 
 /** Where a date or time stands among others. Approximate where parseTime has no position, in the far past or future. */
-function timeRank(text: string): number {
+export function timeRank(text: string): number {
   const time = parseTime(text);
   if (time !== null) {
     return time.instant;

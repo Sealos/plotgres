@@ -270,6 +270,10 @@ export function moveColumn(definition: Definition, at: number, step: -1 | 1): De
   return withColumns(definition, swap(definition.columns, moved, other), swap(positions(definition.columns.length), at, to));
 }
 
+/** Sorts by a column first, and then by the others as before. */
+export const sortFirst = (definition: Definition, column: number, descending: boolean): Definition =>
+  ({ ...definition, sorts: [{ column, descending }, ...definition.sorts.filter((sort) => sort.column !== column)] });
+
 /** Adds a calculation. The first one replaces the rows. */
 export function addSummary(definition: Definition, column: Column): Definition {
   if (isSummary(definition)) {

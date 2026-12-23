@@ -115,7 +115,7 @@ describe("keyboard", () => {
     const before = parseInt(heading.style.width);
     press("ArrowRight", { altKey: true });
     expect(parseInt(heading.style.width)).toBe(before + 16);
-    press("Enter");
+    press(" ");
     expect(screen.getByText("Selected 1 whole column")).toBeDefined();
   });
 
@@ -226,7 +226,7 @@ describe("changing results", () => {
     const { rerender } = render(table(builder.snapshot()));
     screen.getAllByRole("gridcell")[0]?.focus();
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "ArrowUp" });
-    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Enter" });
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: " " });
     const status = screen.getByRole("status").textContent;
     expect(status).toBe("Selected 1 whole column");
     builder.append([["b"], ["c"]]);
@@ -268,7 +268,7 @@ describe("selecting whole rows and columns", () => {
   });
 
   it.each([
-    ["a column", (press: ReturnType<typeof show>["press"]) => { press("ArrowUp"); press("Enter"); }, "1\n2\n3"],
+    ["a column", (press: ReturnType<typeof show>["press"]) => { press("ArrowUp"); press(" "); }, "1\n2\n3"],
     ["everything", (press: ReturnType<typeof show>["press"]) => { press("a", { ctrlKey: true }); }, "1\ta\n2\tb\n3\tc"],
   ])("includes rows that arrive after %s was selected", (_, select, copied) => {
     const writeText = vi.fn(() => Promise.resolve());
@@ -325,6 +325,74 @@ it("writes what the builder made for people, and copies what PostgreSQL wrote", 
   expect(dialog.getByText("at_month", { selector: "code" })).toBeDefined();
   expect(dialog.getByLabelText("Value").textContent).toBe("2025-01-01 00:00:00+00");
   vi.unstubAllGlobals();
+});
+
+describe("sorting by a heading", () => {
+  const columns = [{ name: "n", type: "integer" }, { name: "city", type: "text" }];
+  const values = [["10", "9", null, "100"], ["Rome", "Oslo", "Bern", "Paris"]];
+  const shown = (column: number) => screen.getAllByRole("row").slice(1).map((row) => within(row).getAllByRole("gridcell")[column]?.textContent);
+  const heading = (name: string) => screen.getByRole("columnheader", { name: new RegExp(name) });
+  const cities = () => shown(1);
+
+  it("sorts by the type with a click, then the other way, then not at all", () => {
+    show(resultFromColumns(columns, values));
+    fireEvent.click(heading("^n"));
+    expect(cities()).toEqual(["Oslo", "Rome", "Paris", "Bern"]);
+    expect(heading("n").getAttribute("aria-sort")).toBe("ascending");
+    fireEvent.click(heading("n"));
+    expect(cities()).toEqual(["Paris", "Rome", "Oslo", "Bern"]);
+    expect(heading("n").getAttribute("aria-sort")).toBe("descending");
+    fireEvent.click(heading("n"));
+    expect(cities()).toEqual(["Rome", "Oslo", "Bern", "Paris"]);
+    expect(heading("^n").getAttribute("aria-sort")).toBeNull();
+    // Changing a width is no wish to sort.
+    fireEvent.click(screen.getByTestId("resize-0"));
+    expect(heading("^n").getAttribute("aria-sort")).toBeNull();
+  });
+
+  it("works with the keyboard, copies what is shown, and stays after a refresh", async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    const { rerender } = render(<ResultsTable result={resultFromColumns(columns, values)} label="Orders" />);
+    act(() => { screen.getAllByRole("gridcell")[1]?.focus(); });
+    const press = (key: string, more: object = {}) => { fireEvent.keyDown(document.activeElement ?? document.body, { key, ...more }); };
+    press("ArrowUp");
+    press("Enter");
+    expect(cities()).toEqual(["Bern", "Oslo", "Paris", "Rome"]);
+    expect(document.activeElement).toBe(heading("city"));
+    press("ArrowDown");
+    press("c", { ctrlKey: true });
+    await waitFor(() => { expect(writeText).toHaveBeenCalledWith("Bern"); });
+    rerender(<ResultsTable result={resultFromColumns([...columns], [["1", "2"], ["Rome", "Bari"]])} label="Orders" />);
+    expect(cities()).toEqual(["Bari", "Rome"]);
+    rerender(<ResultsTable result={resultFromColumns([{ name: "n", type: "integer" }, { name: "town", type: "text" }], [["1", "2"], ["Rome", "Bari"]])} label="Orders" />);
+    expect(cities()).toEqual(["Rome", "Bari"]);
+    vi.unstubAllGlobals();
+  });
+
+  it("says that only a part is sorted, and offers the database where it can", () => {
+    const onSort = vi.fn();
+    const { rerender } = render(<ResultsTable result={resultFromColumns(columns, values, true)} label="Orders" />);
+    fireEvent.click(heading("^n"));
+    expect(screen.getByText("Only these rows are sorted, more exist")).toBeDefined();
+    expect(screen.queryByRole("button", { name: /in the database/ })).toBeNull();
+    rerender(<ResultsTable result={resultFromColumns(columns, values, true)} label="Orders" onSort={onSort} />);
+    fireEvent.click(heading("n"));
+    fireEvent.click(screen.getByRole("button", { name: "Sort all rows in the database" }));
+    expect(onSort).toHaveBeenCalledWith(expect.objectContaining({ name: "n" }), true);
+    expect(cities()).toEqual(["Rome", "Oslo", "Bern", "Paris"]);
+  });
+
+  it("waits until every row is here", () => {
+    const rows = new ResultBuilder(columns);
+    rows.append([["2", "Rome"], ["1", "Oslo"]]);
+    const { rerender } = render(<ResultsTable result={rows.snapshot(false, true)} label="Orders" />);
+    fireEvent.click(heading("^n"));
+    expect(cities()).toEqual(["Rome", "Oslo"]);
+    expect(screen.getByText("Sorted once all rows are here")).toBeDefined();
+    rerender(<ResultsTable result={rows.snapshot()} label="Orders" />);
+    expect(cities()).toEqual(["Oslo", "Rome"]);
+  });
 });
 
 it("says that a query returned nothing", () => {

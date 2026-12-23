@@ -61,6 +61,7 @@ export interface SqlWorkspaceProps {
   /** See QuestionWorkspace. */
   runLabel?: string;
   notice?: ReactNode;
+  explanation?: ReactNode;
   /** Buttons for the question as a whole, after Save. */
   actions?: ReactNode;
   /** More buttons beside those of the editor. */
@@ -273,6 +274,7 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
           />
         }
         notice={props.notice}
+        explanation={props.explanation}
         parameters={
           parameters.length === 0 ? undefined : (
             <ParameterInputs

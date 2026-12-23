@@ -5,6 +5,7 @@ import { AlertStrip } from "../alerts/AlertStrip";
 import type { QuestionAlerts } from "../alerts/types";
 import type { Question, QuestionSchedule } from "../api/types";
 import { useResource } from "../api/useResource";
+import { MissingValues } from "../editor/MissingValues";
 import { ParameterInputs } from "../editor/Parameters";
 import { AddToDashboard } from "../dashboards/AddToDashboard";
 import { useSession } from "../session/session";
@@ -149,6 +150,7 @@ export function QuestionView({
             Export as CSV
           </Button>
         }
+        explanation={question.kind === "sql" && outdated === undefined && <MissingValues declarations={declarations} values={answer.about?.values} result={resultOf(execution)} />}
         runLabel={scheduled ? "Run now" : "Run"}
         notice={scheduled || ownAlerts.length > 0 ? (
           <>

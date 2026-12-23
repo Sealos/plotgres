@@ -3,7 +3,7 @@ import { type KeyboardEvent, useCallback, useEffect, useLayoutEffect, useMemo, u
 import type { Parameter, Question } from "../api/types";
 import { usePageNavigate } from "../app/late";
 import { BuilderPanel } from "../builder/BuilderPanel";
-import { asAsked, type Column, type Definition, isUnfinished, parametersOf, placedIn } from "../builder/definition";
+import { asAsked, type Column, columnNames, type Definition, isUnfinished, parametersOf, placedIn, sortFirst } from "../builder/definition";
 import { SqlPreview } from "../builder/SqlPreview";
 import { useChoices, useCompiled } from "../builder/useBuilder";
 import { itemOf, partName } from "../builder/words";
@@ -326,6 +326,13 @@ export function BuilderQuestion(props: QuestionEditorProps) {
         view={view}
         calls={calls}
         onViewChange={setView}
+        // The rows have to be those of the question on the screen, so that a name stands for the same column.
+        onSort={definition === undefined || outdated !== undefined ? undefined : ({ name }, descending) => {
+          const column = columnNames(definition.columns).indexOf(name);
+          if (column >= 0) {
+            change(redefine(draft, sortFirst(definition, column, descending)));
+          }
+        }}
         keepsChart={(rows) => shownChart === undefined || hasColumnsOf(rows, shownChart)}
         chart={(rows) => (
           <ChartPane result={rows} label={title} chart={shownChart} onChange={(chart) => { change({ chart: toDraft(chart), showAs: "chart" }); }} />

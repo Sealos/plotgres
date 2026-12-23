@@ -15,6 +15,7 @@ import { ChartPane } from "./ChartPane";
 import { declarationsForPast, emptyDraft, toParameters, toSqlDraft } from "./draft";
 import { explainSql, readExplain } from "./explain";
 import { HistoryDialog } from "./HistoryDialog";
+import { MissingValues } from "../editor/MissingValues";
 import { noticeOf, QuestionDialogs, QuestionMenu, QuestionSubtitle } from "./QuestionControls";
 import { type QuestionEditorProps, useQuestionDraft } from "./useQuestionDraft";
 import { useFittingView } from "./useFittingView";
@@ -139,6 +140,14 @@ export function SqlQuestion(props: QuestionEditorProps) {
           });
         }}
         notice={noticeOf(editing, stored)}
+        explanation={outdated === undefined && (
+          <MissingValues
+            declarations={asking.declarations}
+            values={answer.about?.values}
+            result={result}
+            onRequire={(name) => { change({ declarations: asking.declarations.map((each) => (each.name === name ? { ...each, required: true } : each)) }); }}
+          />
+        )}
         runLabel={saved?.scheduled === true && !changed ? "Run now" : "Run"}
         onCancel={cancel}
         onSave={editing.save}
