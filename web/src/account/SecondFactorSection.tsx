@@ -20,11 +20,11 @@ export function SecondFactorSection({ factor, onChanged }: { factor: NonNullable
   const region = useRef<HTMLElement>(null);
   const toast = useToast();
   const { since, recovery_codes: codes, required } = factor;
-  /** The codes are shown only once, so nothing but the end of that step closes the dialog. */
-  const [showsCodes, setShowsCodes] = useState(false);
+  /** The codes are shown only once, so nothing but the end closes the dialog from when they are asked for. */
+  const [codesStep, setCodesStep] = useState<"asked" | "shown">();
   const close = () => {
     setAsking(undefined);
-    setShowsCodes(false);
+    setCodesStep(undefined);
   };
   return (
     <PageSection ref={region} id="second-factor" title="Second factor" description="A code from an app on your phone, asked for after your password. Whoever learns your password still cannot sign in.">
@@ -43,8 +43,8 @@ export function SecondFactorSection({ factor, onChanged }: { factor: NonNullable
           </div>
         </>
       )}
-      <Dialog open={asking === "setup"} title={showsCodes ? "Store your recovery codes" : "Set up a second factor"} dismissible={!showsCodes} onClose={close}>
-        <SetUp isActive={since !== null} onStored={() => { setShowsCodes(true); onChanged(); }} onDone={() => { close(); toast("success", "The second factor is on. Other browsers were signed out."); }} />
+      <Dialog open={asking === "setup"} title={codesStep === "shown" ? "Store your recovery codes" : "Set up a second factor"} dismissible={codesStep === undefined} onClose={close}>
+        <SetUp isActive={since !== null} onCodes={(step) => { setCodesStep(step); if (step === "shown") { onChanged(); } }} onDone={() => { close(); toast("success", "The second factor is on. Other browsers were signed out."); }} />
       </Dialog>
       <Dialog open={asking === "remove"} title="Turn off the second factor?" onClose={close}>
         <Remove onDone={() => { close(); onChanged(); toast("success", "The second factor is off. Other browsers were signed out."); region.current?.focus(); }} />
@@ -92,7 +92,7 @@ function Proof({ withCode, submit, label, danger = false, onDone }: {
   );
 }
 
-function SetUp({ isActive, onStored, onDone }: { isActive: boolean; onStored: () => void; onDone: () => void }) {
+function SetUp({ isActive, onCodes, onDone }: { isActive: boolean; onCodes: (step: "asked" | "shown" | undefined) => void; onDone: () => void }) {
   const { api } = useSession();
   // What it was when the dialog opened: it changes before the recovery codes are shown.
   const [replaces] = useState(isActive);
@@ -103,12 +103,14 @@ function SetUp({ isActive, onStored, onDone }: { isActive: boolean; onStored: ()
 
   async function finish(ticket: string, code: string) {
     setPending(true);
+    onCodes("asked");
     try {
       const { recovery_codes: made } = await api.request<{ recovery_codes: readonly string[] }>(path, { method: "PUT", body: { ticket, code } });
       setCodes(made);
-      onStored();
+      onCodes("shown");
     } catch (error) {
       setErrors(toFormErrors(error, fieldOf));
+      onCodes(undefined);
     }
     setPending(false);
   }

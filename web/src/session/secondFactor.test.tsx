@@ -1,6 +1,6 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import { beforeEach, expect, it } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 
 import { routes as pages } from "../routes";
 import { type Handler, serve, signInRequired } from "../test/server";
@@ -94,6 +94,38 @@ it("sets up an app where it is required, and shows the recovery codes before any
   await waitFor(() => { expect(screen.queryByText("cccc-dddd")).toBeNull(); });
 });
 
+it("keeps the recovery codes on the screen when somebody comes back to the tab", async () => {
+  const { state, routes } = start("/account", {
+    "GET /api/account/identities": () => Response.json({ password: true, has_password: true, providers: [], identities: [] }),
+    [session]: (body) => {
+      if (!("ticket" in (body as object))) {
+        return refusal("second_factor_setup_required");
+      }
+      state.signedIn = true;
+      return Response.json({ ...ada, recovery_codes: ["aaaa-bbbb"] });
+    },
+    "POST /api/second-factor": () => Response.json(setup),
+  }, true);
+  await screen.findByRole("heading", { name: "Your account" });
+  state.signedIn = false;
+  fireEvent.focus(window);
+  const again = within(await screen.findByRole("dialog", { name: "Your session has ended" }));
+  fireEvent.input(again.getByLabelText("Password"), { target: { value: "secret words" } });
+  fireEvent.click(again.getByRole("button", { name: "Sign in" }));
+  fireEvent.input(await again.findByLabelText("Code that the app shows"), { target: { value: "123456" } });
+  fireEvent.click(again.getByRole("button", { name: "Turn on" }));
+  await again.findByText("aaaa-bbbb");
+  // For example from the password manager. The session is there, but the codes are not stored yet.
+  const asked = vi.fn(() => Response.json(ada));
+  routes["GET /api/account"] = asked;
+  fireEvent.focus(window);
+  expect(asked).not.toHaveBeenCalled();
+  expect(again.getByText("aaaa-bbbb")).toBeDefined();
+  fireEvent.click(again.getByLabelText("I have stored the codes"));
+  fireEvent.click(again.getByRole("button", { name: "Continue" }));
+  await waitFor(() => { expect(screen.queryByText("aaaa-bbbb")).toBeNull(); });
+});
+
 it("replaces the app of an account only with a code of the present one", async () => {
   const path = "/api/account/second-factor";
   const own = { password: true, has_password: true, providers: [], identities: [], second_factor: { since: "2026-12-01T12:00:00Z", recovery_codes: 1, required: true } };
@@ -115,6 +147,7 @@ it("replaces the app of an account only with a code of the present one", async (
   expect(sent(`POST ${path}`)).toEqual([{ password: "secret words", code: "111111" }]);
   type("Code that the app shows", "222222");
   press("Turn on");
+  expect(screen.queryByRole("button", { name: "Close" })).toBeNull(); // The codes are on their way.
   expect(await screen.findByText("aaaa-bbbb")).toBeDefined();
   expect(screen.queryByRole("button", { name: "Close" })).toBeNull(); // They are not shown again.
   expect(sent(`PUT ${path}`)).toEqual([{ ticket: "T1", code: "222222" }]);

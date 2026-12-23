@@ -154,9 +154,10 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request) {
 		passed   bool
 		recovery []string
 	)
-	known := err == nil
-	if known {
-		passed, err = s.passSecondFactor(ctx, user, passwordHash, input.Code)
+	codeRefused := false
+	if err == nil {
+		passed, err = s.passSecondFactor(ctx, user, passwordHash, input.Code, func(pgx.Tx) error { return nil })
+		codeRefused = errors.Is(err, errWrongCode) || errors.Is(err, errCodesStopped)
 	}
 	if err == nil {
 		err = store.InTx(ctx, s.db, func(tx pgx.Tx) (err error) {
@@ -178,6 +179,11 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request) {
 			}
 			if err := s.endReplacedSession(tx, r); err != nil {
 				return err
+			}
+			if recovery != nil { // The others did not prove the second factor that is there now.
+				if _, _, err := deleteSessions(ctx, tx, "user_id = $1 AND token_hash <> $2", user.ID, hashToken(session)); err != nil {
+					return err
+				}
 			}
 			if ends {
 				active, err := s.endWithPassword(ctx, tx, &user)
@@ -205,7 +211,7 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request) {
 				attrs = append(attrs, slog.String("user_id", user.ID))
 			}
 			var changes []audit.Change
-			if known {
+			if codeRefused {
 				// Somebody has the password. That is worth more attention than a wrong one.
 				attrs = append(attrs, slog.String("reason", reasonOf(err)))
 				changes = append(changes, audit.Change{Field: "second_factor"})

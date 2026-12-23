@@ -26,6 +26,7 @@ import (
 	"github.com/Sealos/plotgres/internal/testdb"
 	"github.com/Sealos/plotgres/internal/testslack"
 	"github.com/Sealos/plotgres/internal/testsmtp"
+	"github.com/Sealos/plotgres/internal/testssh"
 )
 
 // lateRequest is a request that changes something, sent by someone who may do it until it
@@ -298,8 +299,8 @@ var lateRequests = map[string]lateRequest{
 
 	"POST /api/connections":      {make: func(l *lateScene, _ *person) request { return request{"/api/connections", l.settings} }},
 	"POST /api/connections/test": {make: func(l *lateScene, _ *person) request { return request{"/api/connections/test", l.settings} }},
-	"POST /api/connections/ssh-host-key": {make: func(*lateScene, *person) request {
-		return request{"/api/connections/ssh-host-key", object{"host": "127.0.0.1", "port": 1}}
+	"POST /api/connections/ssh-host-key": {make: func(l *lateScene, _ *person) request {
+		return request{"/api/connections/ssh-host-key", object{"host": "127.0.0.1", "port": int(testssh.New(l.t).Port)}}
 	}},
 	"PUT /api/connections/{id}": {make: func(l *lateScene, _ *person) request {
 		return request{"/api/connections/" + l.api.connection(), with(l.settings, "name", "Changed")}

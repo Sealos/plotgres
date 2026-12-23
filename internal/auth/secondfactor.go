@@ -89,8 +89,9 @@ func deleteFactor(ctx context.Context, tx pgx.Tx, userID string) (deleted bool, 
 
 // passSecondFactor checks and uses up a code, for someone whose password was just checked. passed
 // is false if they have no second factor. It has a transaction of its own, because a wrong code
-// has to be counted although nothing else happens.
-func (s *Service) passSecondFactor(ctx context.Context, user accountBody, passwordHash, code string) (passed bool, err error) {
+// has to be counted although nothing else happens. check runs before a code is used up, once the
+// user is locked.
+func (s *Service) passSecondFactor(ctx context.Context, user accountBody, passwordHash, code string, check func(pgx.Tx) error) (passed bool, err error) {
 	var refusal error
 	err = store.InTx(ctx, s.db, func(tx pgx.Tx) error {
 		passed, refusal = false, nil // It can run again.
@@ -105,6 +106,9 @@ func (s *Service) passSecondFactor(ctx context.Context, user accountBody, passwo
 		if !same {
 			return errInvalidCredentials
 		}
+		if err := check(tx); err != nil {
+			return err
+		}
 		found, err := findFactor(ctx, tx, user.ID)
 		if err != nil || found == nil {
 			return err
@@ -114,8 +118,10 @@ func (s *Service) passSecondFactor(ctx context.Context, user accountBody, passwo
 			return errCodeRequired
 		case recoveryCode.MatchString(code):
 			refusal, err = s.useRecoveryCode(ctx, tx, user, code)
-		default:
+		case appCode.MatchString(code):
 			refusal, err = s.useAppCode(ctx, tx, user.ID, *found, code)
+		default:
+			refusal = errWrongCode // It can be neither, so it is no guess to count.
 		}
 		passed = err == nil && refusal == nil
 		return err
@@ -253,6 +259,17 @@ func (s *Service) secondFactorRequired(ctx context.Context, db querier) (require
 	return required, nil
 }
 
+// holdSecondFactorRequired is the same for a change that depends on it: until its end, nobody can
+// begin to require one, so whoever does so sees the sessions that it made. Lock the user first.
+func (s *Service) holdSecondFactorRequired(ctx context.Context, tx pgx.Tx) (bool, error) {
+	if s.methods.RequireSecondFactor == nil {
+		if _, err := tx.Exec(ctx, "SELECT FROM plotgres.instance_settings FOR SHARE"); err != nil {
+			return false, fmt.Errorf("lock settings: %w", err)
+		}
+	}
+	return s.secondFactorRequired(ctx, tx)
+}
+
 // settleSecondFactor decides, for a sign-in with a password, whether what was proven is enough
 // now. The user must be locked. With a ticket, it stores the second factor of it.
 func (s *Service) settleSecondFactor(ctx context.Context, tx pgx.Tx, user accountBody, passed bool, ticket, code string) (recovery []string, passwordOnly bool, err error) {
@@ -266,7 +283,7 @@ func (s *Service) settleSecondFactor(ctx context.Context, tx pgx.Tx, user accoun
 	case found != nil:
 		return nil, false, nil
 	}
-	required, err := s.secondFactorRequired(ctx, tx)
+	required, err := s.holdSecondFactorRequired(ctx, tx)
 	switch {
 	case err != nil:
 		return nil, false, err
@@ -350,7 +367,7 @@ func (s *Service) confirmBoth(w http.ResponseWriter, r *http.Request, password, 
 		err = errInvalidCredentials // Someone else has got the email since the request started.
 	}
 	if err == nil {
-		passed, err = s.passSecondFactor(ctx, owner, passwordHash, code)
+		passed, err = s.passSecondFactor(ctx, owner, passwordHash, code, func(tx pgx.Tx) error { return s.CheckOwnSession(tx, r) })
 	}
 	attempt.outcome(ctx, err)
 	if errors.Is(err, errInvalidCredentials) {
@@ -454,6 +471,12 @@ func (s *Service) removeOwnSecondFactor(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	err = s.asOneself(r, func(tx pgx.Tx) error {
+		// Again, because checking the password takes a while.
+		if required, err := s.holdSecondFactorRequired(ctx, tx); err != nil {
+			return err
+		} else if required {
+			return errSecondFactorNeeded
+		}
 		deleted, err := deleteFactor(ctx, tx, user.ID)
 		if err != nil {
 			return err

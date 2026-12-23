@@ -260,6 +260,10 @@ func TestRequiringASecondFactor(t *testing.T) {
 	if c.cookie != nil {
 		t.Fatal("a session began without a second factor")
 	}
+	// A mistake there is no sign that somebody else has the password.
+	if n := a.count("audit_event_changes WHERE field = 'second_factor'"); n != 0 {
+		t.Errorf("%d warnings about a second factor that was not there", n)
+	}
 	if codes := c.send("POST", "/api/session", with(phoneOfBo.code())).want(http.StatusOK).decode()["recovery_codes"].([]any); len(codes) != recoveryCodes {
 		t.Errorf("recovery codes: %v", codes)
 	}
