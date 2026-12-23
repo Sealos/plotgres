@@ -151,7 +151,7 @@ export function ArchivePage() {
   return (
     <ListedPage
       title="Archive"
-      note="What was deleted, as far as you may change it. Restored, it is where it was, with its cards, its schedule and its alerts."
+      note="What was deleted, as far as you may change it. Restored, it is where it was, with its cards, its schedule, its alerts and its reports. Public links of a dashboard work again too, for everybody who has them."
       empty="Nothing was deleted."
       items={items}
       canOpen={false}
@@ -205,6 +205,7 @@ function RestoreDialog({ name, isOne, reason, onRestore, onClose }: { name: stri
           <span>{isOne ? "Share it, in the folder of the dashboard" : "Share them, each in the folder of its dashboard"}</span>
         </label>
       </fieldset>
+      {choice === "share" && <p>If the dashboard has a public link, everybody who has that sees the answers too.</p>}
     </ConfirmDialog>
   );
 }

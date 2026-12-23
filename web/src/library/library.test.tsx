@@ -210,6 +210,7 @@ describe("the personal folder", () => {
     press("Actions for Draft");
     press("Move to a folder", "menuitem");
     fireEvent.change(await screen.findByLabelText("Folder"), { target: { value: sales } });
+    expect(screen.getByText(/^If someone made a public link to it/)).toBeDefined();
     press("Move");
     fireEvent.click(await screen.findByLabelText("Move its private questions too"));
     refuse = {};

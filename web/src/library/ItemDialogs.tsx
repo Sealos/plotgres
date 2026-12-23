@@ -104,6 +104,9 @@ function MoveForm({ items, onChanged, onClose }: Omit<ItemDialogsProps, "action"
     <Form pending={pending} errors={errors} onSubmit={(values) => { void submit(values); }}>
       <FolderField places={places} value={folder} onChange={setChosen} />
       {folder === personalFolder && items.some(({ kind }) => kind === "dashboard") && <p>In your personal folder, only your own reports of a dashboard are still sent. Its public links stop at once, and work again when you share it.</p>}
+      {folder !== "" && folder !== personalFolder && items.some(({ kind, folder_id: from }) => kind === "dashboard" && (from ?? personalFolder) === personalFolder) && (
+        <p>If someone made a public link to it or a report of it before it was private, that works again too. Share in the dashboard says whether it is public.</p>
+      )}
       <GoesAlong {...along} />
       {hasPrivate && <Checkbox name="questions" label="Move its private questions too" />}
       <div>
