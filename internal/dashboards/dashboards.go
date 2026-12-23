@@ -15,6 +15,7 @@ import (
 
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/audit"
+	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/questions"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
@@ -51,6 +52,8 @@ type summary struct {
 	RefreshSeconds *int            `json:"refresh_seconds"`
 	Version        int             `json:"version"`
 	CreatedBy      questions.Named `json:"created_by"`
+	FolderID       string          `json:"folder_id"`
+	Tags           []string        `json:"tags"`
 	CreatedAt      time.Time       `json:"created_at"`
 	UpdatedAt      time.Time       `json:"updated_at"`
 }
@@ -63,12 +66,12 @@ type body struct {
 
 func selectSummaries(ctx context.Context, db access.DB, only *string) ([]summary, error) {
 	rows, _ := db.Query(ctx, `
-		SELECT d.id, d.name, d.description, d.refresh_seconds, d.version, u.id, u.name, d.created_at, d.updated_at
+		SELECT d.id, d.name, d.description, d.refresh_seconds, d.version, u.id, u.name, d.folder_id, `+library.TagsOf(library.Dashboard, "d.id")+`, d.created_at, d.updated_at
 		FROM plotgres.dashboards d JOIN plotgres.users u ON u.id = d.created_by
 		WHERE $1::uuid IS NULL OR d.id = $1
 		ORDER BY lower(d.name), d.id`, only)
 	found, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (d summary, err error) {
-		return d, row.Scan(&d.ID, &d.Name, &d.Description, &d.RefreshSeconds, &d.Version, &d.CreatedBy.ID, &d.CreatedBy.Name, &d.CreatedAt, &d.UpdatedAt)
+		return d, row.Scan(&d.ID, &d.Name, &d.Description, &d.RefreshSeconds, &d.Version, &d.CreatedBy.ID, &d.CreatedBy.Name, &d.FolderID, &d.Tags, &d.CreatedAt, &d.UpdatedAt)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("find dashboards: %w", err)
@@ -135,6 +138,10 @@ type input struct {
 	// KnownFilters are the IDs of those that the editor had seen. Without it, none is removed.
 	KnownFilters []string    `json:"known_filters"`
 	Cards        []cardInput `json:"cards"`
+	// FolderID is where a new dashboard goes, or empty for the folder at the top. It is ignored for others.
+	FolderID string `json:"folder_id"`
+	// Tags stay as they are if they are left out.
+	Tags *[]string `json:"tags"`
 	// Version is the one that was edited. It is ignored for a new dashboard.
 	Version int `json:"version"`
 }
@@ -152,6 +159,13 @@ func (in *input) validate() error {
 			return err
 		}
 	}
+	if in.Tags != nil {
+		tags, err := library.CleanTags(*in.Tags)
+		if err != nil {
+			return err
+		}
+		in.Tags = &tags
+	}
 	if in.Filters != nil {
 		if err := validateFilters(*in.Filters); err != nil {
 			return err
@@ -165,9 +179,13 @@ var errVersionConflict = &server.APIError{Status: http.StatusConflict, Code: "ve
 
 func (s *Service) create(w http.ResponseWriter, r *http.Request) {
 	s.save(w, r, http.StatusCreated, "dashboard created", func(ctx context.Context, tx pgx.Tx, in input) (id string, err error) {
+		folderID, err := library.Place(ctx, tx, in.FolderID)
+		if err != nil {
+			return "", err
+		}
 		err = tx.QueryRow(ctx, `
-			INSERT INTO plotgres.dashboards (name, description, refresh_seconds, created_by) VALUES ($1, $2, $3, $4) RETURNING id`,
-			in.Name, in.Description, in.RefreshSeconds, server.CurrentUser(ctx).ID).Scan(&id)
+			INSERT INTO plotgres.dashboards (name, description, refresh_seconds, folder_id, created_by) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+			in.Name, in.Description, in.RefreshSeconds, folderID, server.CurrentUser(ctx).ID).Scan(&id)
 		return id, err
 	})
 }
@@ -216,6 +234,11 @@ func (s *Service) save(w http.ResponseWriter, r *http.Request, status int, event
 			id, err := write(ctx, tx, in)
 			if err != nil {
 				return err
+			}
+			if in.Tags != nil {
+				if err := library.WriteTags(ctx, tx, library.Dashboard, id, *in.Tags); err != nil {
+					return err
+				}
 			}
 			// Also before the first look at the questions, so that they stay the same from then on.
 			if err := lockQuestions(ctx, tx, id); err != nil {

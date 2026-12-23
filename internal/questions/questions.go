@@ -20,6 +20,7 @@ import (
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/audit"
 	"github.com/Sealos/plotgres/internal/builder"
+	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
@@ -69,6 +70,8 @@ type Question struct {
 	Visualization Visualization          `json:"visualization"`
 	Version       int                    `json:"version"`
 	CreatedBy     Named                  `json:"created_by"`
+	FolderID      string                 `json:"folder_id"`
+	Tags          []string               `json:"tags"`
 	CreatedAt     time.Time              `json:"created_at"`
 	UpdatedAt     time.Time              `json:"updated_at"`
 	// Scheduled is whether the results are stored, see the package results.
@@ -147,7 +150,7 @@ func Find(ctx context.Context, db access.DB, ids ...string) (map[string]Question
 func find(ctx context.Context, db access.DB, withSQL bool, ids ...string) (map[string]Question, error) {
 	found := make(map[string]Question, len(ids))
 	rows, _ := db.Query(ctx, `
-		SELECT q.id, c.id, c.name, q.name, q.description, q.kind, CASE WHEN $2 THEN q.sql END, q.version, u.id, u.name, q.created_at, q.updated_at,
+		SELECT q.id, c.id, c.name, q.name, q.description, q.kind, CASE WHEN $2 THEN q.sql END, q.version, u.id, u.name, q.folder_id, `+library.TagsOf(library.Question, "q.id")+`, q.created_at, q.updated_at,
 			EXISTS (SELECT FROM plotgres.question_schedules s WHERE s.question_id = q.id), `+visualizationColumns+`
 		FROM plotgres.questions q
 		JOIN plotgres.connections c ON c.id = q.connection_id
@@ -156,7 +159,7 @@ func find(ctx context.Context, db access.DB, withSQL bool, ids ...string) (map[s
 		WHERE q.id = ANY ($1)`, ids, withSQL)
 	var q Question
 	_, err := pgx.ForEachRow(rows, append([]any{&q.ID, &q.Connection.ID, &q.Connection.Name, &q.Name, &q.Description, &q.Kind, &q.SQL,
-		&q.Version, &q.CreatedBy.ID, &q.CreatedBy.Name, &q.CreatedAt, &q.UpdatedAt, &q.Scheduled}, q.Visualization.fields()...), func() error {
+		&q.Version, &q.CreatedBy.ID, &q.CreatedBy.Name, &q.FolderID, &q.Tags, &q.CreatedAt, &q.UpdatedAt, &q.Scheduled}, q.Visualization.fields()...), func() error {
 		q.Parameters, q.Visualization.Series = []parameters.Parameter{}, []Series{}
 		found[q.ID] = q
 		return nil
@@ -225,6 +228,8 @@ type listed struct {
 	Kind              Kind         `json:"kind"`
 	VisualizationType ChartType    `json:"visualization_type"`
 	CreatedBy         Named        `json:"created_by"`
+	FolderID          string       `json:"folder_id"`
+	Tags              []string     `json:"tags"`
 	UpdatedAt         time.Time    `json:"updated_at"`
 }
 
@@ -236,7 +241,7 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) {
 			return nil, err
 		}
 		rows, _ := s.db.Query(ctx, `
-			SELECT q.id, c.id, c.name, q.name, q.description, q.kind, v.type, u.id, u.name, q.updated_at
+			SELECT q.id, c.id, c.name, q.name, q.description, q.kind, v.type, u.id, u.name, q.folder_id, `+library.TagsOf(library.Question, "q.id")+`, q.updated_at
 			FROM plotgres.questions q
 			JOIN plotgres.connections c ON c.id = q.connection_id
 			JOIN plotgres.users u ON u.id = q.created_by
@@ -245,7 +250,7 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) {
 			ORDER BY lower(q.name), q.id`, levels.Allowing(access.View))
 		questions, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (q listed, err error) {
 			err = row.Scan(&q.ID, &q.Connection.ID, &q.Connection.Name, &q.Name, &q.Description, &q.Kind, &q.VisualizationType,
-				&q.CreatedBy.ID, &q.CreatedBy.Name, &q.UpdatedAt)
+				&q.CreatedBy.ID, &q.CreatedBy.Name, &q.FolderID, &q.Tags, &q.UpdatedAt)
 			q.Access = levels.Of(q.Connection.ID)
 			return q, err
 		})
@@ -292,6 +297,11 @@ type input struct {
 	Definition    *builder.Definition    `json:"definition"`
 	Parameters    []parameters.Parameter `json:"parameters"`
 	Visualization Visualization          `json:"visualization"`
+	// FolderID is where a new question goes, or empty for the folder at the top. It is ignored for others,
+	// which are moved with the library.
+	FolderID string `json:"folder_id"`
+	// Tags stay as they are if they are left out.
+	Tags *[]string `json:"tags"`
 	// Version is the one that was edited. It is ignored for a new question.
 	Version int `json:"version"`
 }
@@ -306,6 +316,13 @@ func (in *input) validate() error {
 		server.CheckText("description", in.Description, 0, 2000),
 	); err != nil {
 		return err
+	}
+	if in.Tags != nil {
+		tags, err := library.CleanTags(*in.Tags)
+		if err != nil {
+			return err
+		}
+		in.Tags = &tags
 	}
 	if err := in.validateQuery(); err != nil {
 		return err
@@ -424,10 +441,14 @@ func ParseSQL(sql string) (parameters.Template, error) {
 
 func (s *Service) create(w http.ResponseWriter, r *http.Request) {
 	s.save(w, r, http.StatusCreated, "question created", func(ctx context.Context, tx pgx.Tx, in input) (id string, err error) {
+		folderID, err := library.Place(ctx, tx, in.FolderID)
+		if err != nil {
+			return "", err
+		}
 		err = tx.QueryRow(ctx, `
-			INSERT INTO plotgres.questions (connection_id, name, description, kind, sql, created_by)
-			VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-			in.ConnectionID, in.Name, in.Description, in.Kind, in.SQL, server.CurrentUser(ctx).ID).Scan(&id)
+			INSERT INTO plotgres.questions (connection_id, name, description, kind, sql, folder_id, created_by)
+			VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+			in.ConnectionID, in.Name, in.Description, in.Kind, in.SQL, folderID, server.CurrentUser(ctx).ID).Scan(&id)
 		return id, err
 	})
 }
@@ -512,6 +533,11 @@ func (s *Service) save(w http.ResponseWriter, r *http.Request, status int, event
 			}
 			if err := writeParts(ctx, tx, id, in); err != nil {
 				return err
+			}
+			if in.Tags != nil {
+				if err := library.WriteTags(ctx, tx, library.Question, id, *in.Tags); err != nil {
+					return err
+				}
 			}
 			saved, level, err = Open(ctx, tx, user, id)
 			return err

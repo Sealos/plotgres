@@ -74,6 +74,9 @@ const (
 
 	QuestionDeleted  Action = "question_deleted"
 	DashboardDeleted Action = "dashboard_deleted"
+
+	FolderDeleted Action = "folder_deleted"
+	TagRenamed    Action = "tag_renamed" // or became one with another
 )
 
 // kinds group the actions, to filter by them.
@@ -87,7 +90,8 @@ var kinds = map[string][]Action{
 	"connection": {ConnectionCreated, ConnectionChanged, ConnectionDeleted},
 	"slack":      {SlackConnected, SlackChanged, SlackDisconnected},
 	"export":     {ResultExported},
-	"deletion":   {ConnectionDeleted, QuestionDeleted, DashboardDeleted, ScheduleDeleted, AlertDeleted},
+	"deletion":   {ConnectionDeleted, QuestionDeleted, DashboardDeleted, ScheduleDeleted, AlertDeleted, FolderDeleted},
+	"library":    {FolderDeleted, TagRenamed},
 }
 
 // Named is something at the time of the event.
@@ -113,6 +117,9 @@ func Question(id, name string) *Target { return &Target{"question", Named{id, na
 
 // Dashboard is a target.
 func Dashboard(id, name string) *Target { return &Target{"dashboard", Named{id, name}} }
+
+// Folder is a target.
+func Folder(id, name string) *Target { return &Target{"folder", Named{id, name}} }
 
 // Schedule is a target.
 func Schedule(id, name string) *Target { return &Target{"schedule", Named{id, name}} }

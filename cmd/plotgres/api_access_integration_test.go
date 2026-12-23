@@ -43,6 +43,11 @@ func at(path string, body any) func(*api, scene) request {
 	}
 }
 
+// withQuestion is a request about several items, here the question.
+func withQuestion(path string, body object) func(*api, scene) request {
+	return func(_ *api, s scene) request { return request{path, with(body, "items", []object{ref("question", s.question)})} }
+}
+
 var policies = map[string]policy{
 	"GET /api/setup":            {server.Public, "", 200, at("/api/setup", nil)},
 	"POST /api/setup":           {server.Public, "", 409, at("/api/setup", object{})},
@@ -118,6 +123,12 @@ var policies = map[string]policy{
 	}},
 	"DELETE /api/dashboards/{id}":                   {server.Editor, "", 204, at("/api/dashboards/{dashboard}", nil)},
 	"POST /api/dashboards/{id}/cards/{card_id}/run": {server.SignedIn, access.View, 200, at("/api/dashboards/{dashboard}/cards/{card}/run", object{})},
+	"GET /api/folders":                             {server.SignedIn, "", 200, at("/api/folders", nil)},
+	"POST /api/folders":                            {server.Editor, "", 422, at("/api/folders", object{"name": ""})},
+	"PATCH /api/folders/{id}":                      {server.Editor, "", 404, at("/api/folders/{session}", object{})},
+	"DELETE /api/folders/{id}":                     {server.Editor, "", 404, at("/api/folders/{session}", nil)},
+	"POST /api/library/move":                       {server.Editor, access.SQL, 204, withQuestion("/api/library/move", object{})},
+	"POST /api/tags/rename":                        {server.Administrator, "", 404, at("/api/tags/rename", object{"from": "a", "to": "b"})},
 	"GET /api/executions":                           {server.SignedIn, "", 200, at("/api/executions", nil)},
 	"GET /api/executions/all":                       {server.Administrator, "", 200, at("/api/executions/all", nil)},
 	"GET /api/audit-events":                         {server.Administrator, "", 200, at("/api/audit-events", nil)},
@@ -168,6 +179,7 @@ var builderPolicies = map[string]policy{
 	"PUT /api/questions/{id}": {server.Editor, access.Explore, 200, func(_ *api, s scene) request {
 		return request{"/api/questions/" + s.question, builtOn(s.connection, countItems, "version", 1)}
 	}},
+	"POST /api/library/move":                        {server.Editor, access.Explore, 204, withQuestion("/api/library/move", object{})},
 	"POST /api/dashboards":                          policies["POST /api/dashboards"],
 	"POST /api/dashboards/{id}/cards/{card_id}/run": policies["POST /api/dashboards/{id}/cards/{card_id}/run"],
 }
