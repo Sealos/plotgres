@@ -134,7 +134,7 @@ test.describe("as an editor", () => {
 
     await page.getByRole("dialog").getByRole("button", { name: /^Withdraw the link/ }).click();
     await page.getByRole("button", { name: "Withdraw link" }).click();
-    await expect(page.getByText("The link does not work any more.")).toBeVisible();
+    await expect(page.getByText("The link does not work any more.").first()).toBeVisible();
     await visitor.reload();
     await expect(visitor.getByRole("heading", { name: "This link does not work" })).toBeVisible();
     await screenshot(visitor, "shared-gone");

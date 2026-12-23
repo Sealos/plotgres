@@ -87,7 +87,7 @@ test.describe("as an administrator", () => {
     await page.goto("/settings#api");
     await row.getByRole("button", { name: `Revoke the token ${name}` }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Revoke token" }).click();
-    await expect(page.getByText(`The token ${name} does not work any more.`)).toBeVisible();
+    await expect(page.getByText(`The token ${name} does not work any more.`).first()).toBeVisible();
     expect((await robot.get("/api/v1/questions")).status()).toBe(401);
   });
 });
