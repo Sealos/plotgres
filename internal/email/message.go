@@ -54,6 +54,13 @@ func write(from mail.Address, recipient string, m delivery.Message, at time.Time
 
 func asText(m delivery.Message) string {
 	blocks := append([]string{}, m.Paragraphs...)
+	if len(m.Fields) > 0 {
+		lines := make([]string, len(m.Fields))
+		for i, field := range m.Fields {
+			lines[i] = field.Name + ": " + field.Value
+		}
+		blocks = append(blocks, strings.Join(lines, "\n"))
+	}
 	if m.Link != nil {
 		blocks = append(blocks, m.Link.Label+":\n"+m.Link.URL)
 	}
@@ -73,6 +80,14 @@ func asHTML(m delivery.Message) string {
 		`<div style="max-width:560px">`)
 	for _, text := range m.Paragraphs {
 		b.WriteString(paragraph + html.EscapeString(text) + "</p>")
+	}
+	if len(m.Fields) > 0 {
+		b.WriteString(`<table style="margin:0 0 16px;border-collapse:collapse">`)
+		for _, field := range m.Fields {
+			b.WriteString(`<tr><th style="padding:2px 16px 2px 0;text-align:left;vertical-align:top;font-weight:600">` + html.EscapeString(field.Name) +
+				`</th><td style="padding:2px 0;white-space:pre-wrap;word-break:break-word">` + html.EscapeString(field.Value) + `</td></tr>`)
+		}
+		b.WriteString("</table>")
 	}
 	if m.Link != nil {
 		url := html.EscapeString(m.Link.URL)

@@ -63,6 +63,8 @@ type Config struct {
 	LogLevel         slog.Level
 	// SMTP is nil if Plotgres sends no email.
 	SMTP *SMTP
+	// Slack is nil if the environment does not set it.
+	Slack *Slack
 }
 
 // SMTPTLS says how a connection to the SMTP server is encrypted. No mode falls back
@@ -94,7 +96,7 @@ type SMTP struct {
 func Load(getenv func(string) string) (Config, error) {
 	var (
 		cfg  Config
-		errs [20]error
+		errs [21]error
 	)
 	cfg.DatabaseURL, errs[0] = databaseURL(getenv)
 	cfg.EncryptionKey, errs[1] = encryptionKey(getenv)
@@ -118,6 +120,7 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	cfg.SignIn, errs[18] = signIn(getenv)
 	cfg.SMTP, errs[19] = smtp(getenv)
+	cfg.Slack, errs[20] = slack(getenv)
 
 	if err := errors.Join(errs[:]...); err != nil {
 		return Config{}, err

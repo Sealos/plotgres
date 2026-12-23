@@ -122,6 +122,23 @@ refuses 'an SMTP password without encryption' 'without encryption' "${mail[@]}" 
 refuses 'an unknown TLS mode of SMTP' 'smtp' "${mail[@]}" --set smtp.tls=prefer
 contains 'puts the SMTP password into the Secret' "PLOTGRES_SMTP_PASSWORD: $(printf hunter2 | base64)" "${mail[@]}" --set smtp.username=plotgres,smtp.password=hunter2
 
+slack=("${minimal[@]}" --set settings.publicUrl=https://plotgres.example.com,slack.botToken=xoxb-hunter2,slack.defaultChannel=alerts)
+webhook=("${minimal[@]}" --set settings.publicUrl=https://plotgres.example.com,slack.webhookUrl=https://hooks.slack.com/services/T/B/hunter2)
+contains 'works without the values of Slack' 'kind: Deployment' "${minimal[@]}" --set slack=null
+contains 'puts the Slack token into the Secret' "PLOTGRES_SLACK_BOT_TOKEN: $(printf xoxb-hunter2 | base64)" "${slack[@]}"
+contains 'puts the Slack webhook into the Secret' 'PLOTGRES_SLACK_WEBHOOK_URL: aHR0cHM6' "${webhook[@]}"
+refuses 'a Slack token without a channel' 'needs slack.defaultChannel' "${slack[@]}" --set slack.defaultChannel=
+refuses 'a Slack channel without a token' 'only work with a bot token' "${minimal[@]}" --set slack.defaultChannel=alerts
+refuses 'Slack channels with a webhook' 'only work with a bot token' "${webhook[@]}" --set 'slack.channels={sales}'
+refuses 'a Slack webhook next to a token' 'either a webhook or a bot token' "${slack[@]}" --set slack.webhookUrlFile=/run/slack
+refuses 'two Slack tokens' 'only one of slack.botToken' "${slack[@]}" --set slack.botTokenFile=/run/slack
+refuses 'two Slack webhooks' 'only one of slack.webhookUrl' "${webhook[@]}" --set slack.webhookUrlSecret.name=mine
+refuses 'a Slack webhook at another host' 'hooks.slack.com' "${webhook[@]}" --set slack.webhookUrl=https://example.com/services/T/B/hunter2
+refuses 'a Slack token of another kind' 'starts with xoxb-' "${slack[@]}" --set slack.botToken=xoxp-hunter2
+refuses 'a Slack token as the file' 'absolute path' "${slack[@]}" --set slack.botToken=,slack.botTokenFile=xoxb-hunter2
+refuses 'Slack without a public URL' 'needs settings.publicUrl' "${slack[@]}" --set settings.publicUrl=
+refuses 'two Slack channels as one' 'channels' "${slack[@]}" --set 'slack.channels={a b}'
+
 # An upgrade with --reuse-values renders the new templates with the values of the old
 # chart, so what is new is missing. A map that somebody then sets has only what they set.
 old="$work/old"
@@ -135,6 +152,8 @@ contains 'then takes an SMTP password' "PLOTGRES_SMTP_PASSWORD: $(printf hunter2
 contains 'then takes a Secret by its name' 'key: "PLOTGRES_SMTP_PASSWORD"' "${mail[@]}" --set smtp.username=plotgres,smtp.passwordSecret.name=mine
 refuses 'then an SMTP user without a password' 'belong together' "${mail[@]}" --set smtp.username=plotgres
 refuses 'then a sender without a host' 'without smtp.host' "${minimal[@]}" --set smtp.from=plotgres@example.com
+contains 'then takes a Slack token' "PLOTGRES_SLACK_BOT_TOKEN: $(printf xoxb-hunter2 | base64)" "${slack[@]}"
+contains 'then takes a Secret for Slack by its name' 'key: "PLOTGRES_SLACK_BOT_TOKEN"' "${slack[@]}" --set slack.botToken=,slack.botTokenSecret.name=mine
 chart=$new
 
 contains 'encodes the database user and name' \

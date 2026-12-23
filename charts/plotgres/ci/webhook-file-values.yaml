@@ -1,0 +1,9 @@
+# The same, from a mounted file.
+database:
+  url: postgres://plotgres:made-up@postgres:5432/plotgres?sslmode=disable
+encryptionKey:
+  value: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+settings:
+  publicUrl: https://plotgres.example.com
+slack:
+  webhookUrlFile: /run/secrets/plotgres/slack

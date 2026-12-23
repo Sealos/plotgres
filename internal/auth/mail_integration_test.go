@@ -33,8 +33,8 @@ type mailed struct {
 }
 
 func (m *mailbox) Name() string { return delivery.Email }
-func (m *mailbox) Accepts(recipient string) bool {
-	return strings.HasSuffix(recipient, "@example.com")
+func (m *mailbox) Accepts(_ context.Context, recipient string) (bool, error) {
+	return strings.HasSuffix(recipient, "@example.com"), nil
 }
 func (m *mailbox) Send(_ context.Context, recipient string, message delivery.Message) error {
 	m.mu.Lock()

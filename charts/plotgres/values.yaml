@@ -198,6 +198,34 @@ smtp:
   # PLOTGRES_SMTP_PASSWORD_FILE: path in the container, see extraVolumes.
   passwordFile: ""
 
+# -- Slack -----------------------------------------------------------------------
+# For messages to channels. Optional: without it, an administrator can connect a workspace
+# in Plotgres. Set a webhook, for one channel, or a bot token with a default channel. Also
+# needs settings.publicUrl.
+slack:
+  # PLOTGRES_SLACK_WEBHOOK_URL: the address of an incoming webhook. Use at most one of the
+  # three. The chart stores this one in a Secret.
+  webhookUrl: ""
+  # A Secret of yours that contains the address.
+  webhookUrlSecret:
+    name: ""
+    key: PLOTGRES_SLACK_WEBHOOK_URL
+  # PLOTGRES_SLACK_WEBHOOK_URL_FILE: path in the container, see extraVolumes.
+  webhookUrlFile: ""
+  # PLOTGRES_SLACK_BOT_TOKEN: starts with xoxb-. Use at most one of the three. The chart
+  # stores this one in a Secret.
+  botToken: ""
+  # A Secret of yours that contains the token.
+  botTokenSecret:
+    name: ""
+    key: PLOTGRES_SLACK_BOT_TOKEN
+  # PLOTGRES_SLACK_BOT_TOKEN_FILE: path in the container, see extraVolumes.
+  botTokenFile: ""
+  # PLOTGRES_SLACK_DEFAULT_CHANNEL, for example "#alerts". Required with a token.
+  defaultChannel: ""
+  # PLOTGRES_SLACK_CHANNELS: other channels that may be used. Default: only the one above.
+  channels: []
+
 # Any other environment variable, as in a pod: value, or valueFrom with a
 # secretKeyRef or configMapKeyRef. Settings listed above are refused here.
 extraEnv: []
