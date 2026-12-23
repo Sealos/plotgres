@@ -334,7 +334,7 @@ A question with `"scheduled": true` runs on a [schedule](#schedule-of-a-question
 
 Entries come newest first, at most 50 at a time, and fewer if they have more than 1 MB of SQL together. `next_before` is the value of `?before=` for the next page, and has no other meaning. What the user's current access does not allow is `null`: without `view` an entry has only its status, SQLSTATE, start and duration, and the SQL needs the level that its `kind` needs: `sql`, or `explore` if it was built. If the question is private to someone else now, its name and its SQL are `null` too.
 
-`GET /api/executions` takes `connection_id`, and `q` to search. `q` has at most 200 characters. An entry is found if each word is somewhere in its SQL or in the name of its question, in upper or lower case. What is `null` in an entry is not searched. One page of a search looks at 100,000 entries, so it can have few or none although `next_before` is there. A connection without `view` answers 404.
+`GET /api/executions` takes `connection_id`, and `q` to search. `q` has at most 200 characters. An entry is found if each word is somewhere in its SQL or in the name of its question, in upper or lower case. The first 20 different words count. What is `null` in an entry is not searched. One page of a search looks at 100,000 entries, so it can have few or none although `next_before` is there. A connection without `view` answers 404.
 
 `run` and `export` on a connection, also those of the builder, take a `question_id`. If the user may see that question, and it asks exactly what was sent, apart from an `EXPLAIN` before it, the history names it. Otherwise the field changes nothing.
 

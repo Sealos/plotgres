@@ -180,7 +180,10 @@ func (s *Service) adHoc(w http.ResponseWriter, r *http.Request) (j job, ok bool,
 	if j.statements, err = template.Bind(in.Parameters, in.Values); err != nil {
 		return job{}, false, err
 	}
-	err = s.recordAs(r, &j, in.QuestionID, func(q questions.Question) bool { return q.SQL != nil && *q.SQL == withoutExplain(in.SQL) })
+	err = s.recordAs(r, &j, in.QuestionID, func(q questions.Question) bool {
+		// The saved SQL can begin with an EXPLAIN of its own.
+		return q.SQL != nil && (*q.SQL == in.SQL || *q.SQL == withoutExplain(in.SQL))
+	})
 	return j, err == nil, err
 }
 

@@ -56,6 +56,7 @@ func TestSearchInTheOwnHistory(t *testing.T) {
 		{"month 5", "", "SELECT 5"}, // One word in the name, and one in the SQL.
 		{"revenue orders", "", ""},
 		{"nothing", "", ""},
+		{strings.Repeat("orders ORDERS ", 13) + "3", "", "SELECT 3 AS orders"}, // Repeated words do not count.
 		{"", second, "SELECT 'Größe', E'\\\\x'; SELECT 3 AS orders"},
 		{" ", second, "SELECT 'Größe', E'\\\\x'; SELECT 3 AS orders"},
 	} {
@@ -64,7 +65,9 @@ func TestSearchInTheOwnHistory(t *testing.T) {
 		}
 	}
 	editor.send("GET", "/api/executions?q="+strings.Repeat("a", 201), nil).wantError(http.StatusUnprocessableEntity, "invalid_search")
-	editor.send("GET", "/api/executions?q=%00", nil).wantError(http.StatusUnprocessableEntity, "invalid_search")
+	for _, text := range []string{"%00", "%ff", "select+%C3"} {
+		editor.send("GET", "/api/executions?q="+text, nil).wantError(http.StatusUnprocessableEntity, "invalid_search")
+	}
 	for _, hidden := range []string{a.connection(), missingID, "x"} {
 		editor.send("GET", "/api/executions?connection_id="+hidden, nil).wantError(http.StatusNotFound, "not_found")
 	}
@@ -197,6 +200,31 @@ func TestSQLOfPrivateQuestionsIsHiddenInTheHistory(t *testing.T) {
 	}
 	if got := owner.recall("margin", ""); got != "SELECT 1 AS margin" {
 		t.Errorf("after the deletion the owner finds %s", got)
+	}
+}
+
+// The SQL of a saved question can be an EXPLAIN itself, also one that looks like those of the web app.
+func TestQuestionsThatExplainAreNamedInTheHistory(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	connection := a.connection()
+	owner, colleague := a.sql(connection, "Owner"), a.sql(connection, "Colleague")
+	path := "/api/connections/" + connection + "/run"
+	var private []object
+	for _, sql := range []string{"EXPLAIN (FORMAT JSON, VERBOSE) SELECT 1 AS margin", "EXPLAIN (COSTS OFF) SELECT 2 AS margin", "EXPLAIN SELECT 3 AS margin"} {
+		question := owner.send("POST", "/api/questions", questionOn(connection, sql, "name", "Plan")).want(http.StatusCreated).id()
+		colleague.send("POST", path, object{"sql": sql, "question_id": question}).want(http.StatusOK)
+		private = append(private, ref("question", question))
+	}
+	if got := colleague.history("/api/executions?q=plan"); len(got) != 3 {
+		t.Errorf("%d of 3 runs name their question", len(got))
+	}
+	owner.send("POST", "/api/library/move", moveTo(library.Personal, private...)).want(http.StatusNoContent)
+	if got := colleague.recall("margin", ""); got != "" {
+		t.Errorf("the colleague finds %s", got)
+	}
+	if got := colleague.recall("", connection); got != "-; -; -" {
+		t.Errorf("the list has %s", got)
 	}
 }
 

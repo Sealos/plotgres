@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -18,6 +19,9 @@ import (
 
 const (
 	maxHistorySearch = 200 // characters
+	// maxSearchWords is how many different words count, because each is looked for in every execution. People who
+	// search for more paste SQL, and its first words find it.
+	maxSearchWords = 20
 	// searchDepth is how many executions one page of a search looks at. The next page goes on from there. So a
 	// request takes about as long however much somebody ran, and there is no index that every query of a
 	// dashboard would have to write to. Only few people ever have as many.
@@ -64,10 +68,25 @@ func (s *Service) readSearch(r *http.Request) (connection string, find search, e
 			return "", nil, err
 		}
 	}
-	if words := strings.Fields(text); len(words) > 0 {
+	if words := searchWords(text); len(words) > 0 {
 		find = func(args []any) (string, []any) { return mayFind(user, levels, words, args) }
 	}
 	return connection, find, nil
+}
+
+// searchWords returns the first different words of a text. Upper and lower case make no difference, but the words stay
+// as they were written, because PostgreSQL may change the case of fewer letters.
+func searchWords(text string) []string {
+	var words []string
+	for word := range strings.FieldsSeq(text) {
+		if len(words) == maxSearchWords {
+			break
+		}
+		if !slices.ContainsFunc(words, func(other string) bool { return strings.EqualFold(other, word) }) {
+			words = append(words, word)
+		}
+	}
+	return words
 }
 
 // mayFind is the condition that an execution e of its user, with its question q, has all the words in what scanEntry
