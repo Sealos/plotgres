@@ -188,8 +188,9 @@ func TestColumnNames(t *testing.T) {
 	if err := json.Unmarshal(content, &cases); err != nil || len(cases) == 0 {
 		t.Fatalf("%d cases, %v", len(cases), err)
 	}
+	formulas := []Formula{{"total", []FormulaOperand{value("orders", "id", ""), constant("2", Times)}}}
 	for _, test := range cases {
-		query := mustCompile(t, shop(), Definition{Source: orders, Joins: []Join{withCustomer}, Columns: test.Columns})
+		query := mustCompile(t, shop(), Definition{Source: orders, Joins: []Join{withCustomer}, Formulas: formulas, Columns: test.Columns})
 		equal(t, test.Name, query.Columns, test.Names)
 		var names []string
 		for _, heading := range Headings(Definition{Columns: test.Columns}) {

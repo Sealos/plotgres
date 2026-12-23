@@ -3,24 +3,24 @@
     "name": "formulas",
     "columns": [
       {
-        "formula": "gross",
+        "formula": "total",
         "aggregate": "sum"
       },
       {
-        "formula": "gross"
+        "formula": "total"
       },
       {
         "alias": "orders",
-        "column": "gross"
+        "column": "total"
       },
       {
         "aggregate": "count"
       }
     ],
     "names": [
-      "sum_gross",
-      "gross",
-      "gross_2",
+      "sum_total",
+      "total",
+      "total_2",
       "count"
     ]
   },
