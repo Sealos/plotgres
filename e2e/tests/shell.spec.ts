@@ -20,6 +20,13 @@ test.describe("as an editor", () => {
     await expect(tabs(page)).toHaveText([first.name, second.name]);
     await page.keyboard.press("1");
     await expect(page.getByText("The first")).toBeVisible();
+    // With the pointer too: the number of the key is in the same place.
+    await page.getByRole("button", { name: `Close ${second.name}` }).click();
+    await expect(tabs(page)).toHaveText([first.name]);
+    await page.goBack();
+    await expect(tabs(page)).toHaveText([first.name, second.name]);
+    await tabs(page).first().click();
+    await expect(page.getByText("The first")).toBeVisible();
     await page.keyboard.press("w");
     await expect(page.getByText("The second")).toBeVisible();
     await expect(tabs(page)).toHaveText([second.name]);
