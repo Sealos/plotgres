@@ -4,6 +4,7 @@ import { Link } from "react-router";
 import type { HistoryEntry } from "../api/types";
 import { exactTime } from "../app/time";
 import { TimeAgo } from "../app/TimeAgo";
+import { SqlText } from "../editor/SqlText";
 import { withoutExplain } from "../questions/explain";
 import { statusNames } from "../runs/history";
 import { Badge, Dialog, type ListColumn, ListTable } from "../ui";
@@ -67,7 +68,7 @@ function QueryCell({ entry: { sql, user, token, connection, question, started_at
   return (
     <>
       <button type="button" className={styles.query} aria-haspopup="dialog" onClick={onOpen}>
-        {query === undefined ? (isPublic === true ? "Query of a visitor" : "SQL hidden") : <code>{query.sql}</code>}
+        {query === undefined ? (isPublic === true ? "Query of a visitor" : "SQL hidden") : <code><SqlText text={query.sql} /></code>}
       </button>
       {query?.explained === true && <Badge>Plan</Badge>}
       {scheduled === true && <Badge>Scheduled</Badge>}
@@ -101,7 +102,7 @@ function Details({ entry }: { entry: HistoryEntry }) {
       <dl className={styles.facts}>
         {facts.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}
       </dl>
-      {sql === null ? <p>{entry.public === true ? ofVisitor(entry) : hidden}</p> : <pre className={styles.sql} tabIndex={0} role="region" aria-label="SQL">{withoutExplain(sql).sql}</pre>}
+      {sql === null ? <p>{entry.public === true ? ofVisitor(entry) : hidden}</p> : <pre className={styles.sql} tabIndex={0} role="region" aria-label="SQL"><SqlText text={withoutExplain(sql).sql} /></pre>}
       {entry.for_list === true && <p>It read the values of a list from which people choose. They do not find it among their own queries.</p>}
       {sql_cut && <p>This is only the beginning of the SQL.</p>}
     </>

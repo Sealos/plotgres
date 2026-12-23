@@ -1,16 +1,21 @@
 import type { CSSProperties } from "react";
 import { Link } from "react-router";
 
-import type { Card } from "../api/types";
+import type { Card, Filter } from "../api/types";
+import type { ParameterInput } from "../sql/parameters";
 import { IconButton } from "../ui";
 import { CardFrame, nameOf, titleOf, withAnswer } from "./CardFrame";
 import styles from "./DashboardView.module.css";
+import { addressOfQuestion } from "./filters";
 import { gap, gridColumns, rowHeight } from "./grid";
 import type { CardRun } from "./useCardRuns";
 
 interface DashboardViewProps {
   cards: readonly Card[];
   runs: ReadonlyMap<string, CardRun>;
+  filters: readonly Filter[];
+  /** Of the filters. A question opens with those of its card. */
+  values: ParameterInput;
   /** See Dashboard. */
   ask?: readonly string[] | undefined;
   /** Runs a card whose result can be stored. */
@@ -20,7 +25,7 @@ interface DashboardViewProps {
 const gridStyle = { "--columns": gridColumns, "--row": `${String(rowHeight)}px`, "--gap": `${String(gap)}px` } as CSSProperties;
 
 /** The cards at their places. On phones one below the other, in reading order. */
-export function DashboardView({ cards, runs, ask, onRunNow }: DashboardViewProps) {
+export function DashboardView({ cards, runs, filters, values, ask, onRunNow }: DashboardViewProps) {
   const inOrder = [...cards].sort((a, b) => a.y - b.y || a.x - b.x);
   // Next to stored ones, it matters which are not.
   const isMixed = cards.some(({ id }) => runs.get(id)?.stored !== undefined);
@@ -41,7 +46,7 @@ export function DashboardView({ cards, runs, ask, onRunNow }: DashboardViewProps
             actions={card.question?.scheduled === true ? (
               <IconButton icon="refresh" label={`Run ${nameOf(card)} now`} pending={runs.get(card.id)?.refreshing === true} onClick={() => { onRunNow?.(card.id); }} />
             ) : undefined}
-            heading={card.question === undefined ? undefined : <Link to={`/questions/${card.question.id}`}>{titleOf(card)}</Link>}
+            heading={card.question === undefined ? undefined : <Link to={addressOfQuestion(card, values, filters)}>{titleOf(card)}</Link>}
           />
         </div>
       ))}

@@ -17,7 +17,7 @@ it("shows the size, the age of the statistics and the definition", async () => {
   open({ size_bytes: 1_572_864, populated: true, analyzed_at: new Date(Date.now() - 7_200_000).toISOString(), definition: "SELECT 1" });
   expect(await screen.findByText("1.5 MB with its indexes")).toBeDefined();
   expect(screen.getByText("2 hours ago").tagName).toBe("TIME");
-  expect(screen.getByText("SELECT 1")).toBeDefined();
+  expect(screen.getByText("SELECT").closest("pre")?.textContent).toBe("SELECT 1");
 });
 
 it("warns if it is not filled, and has no definition for those who may not read SQL", async () => {

@@ -36,9 +36,10 @@ const connectionsOf = async (page: Page) =>
   ((await (await page.request.get("/api/connections")).json()) as { connections: { id: string; access: string }[] }).connections;
 
 async function addGroup(page: Page, provider: string, group: string, role: string, connection: { name: string }, access: string) {
-  await page.goto("/settings#groups");
+  await page.goto("/users/groups");
   await page.getByRole("button", { name: "Add a group" }).click();
-  const dialog = page.getByRole("dialog", { name: "Add a group" });
+  await page.getByRole("menuitem", { name: "Use a group of a sign-in provider" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add a group of a sign-in provider" });
   await dialog.getByLabel("Provider").selectOption(provider);
   await dialog.getByLabel("Group", { exact: true }).fill(group);
   await dialog.getByLabel("Role").selectOption(role);
@@ -55,10 +56,15 @@ test.describe("as an administrator", () => {
     const connection = await library.connection({ default_access: "none" });
     await forget(page, "Data Team");
     await addGroup(page, "Example Inc.", "Data Team", "Editor: create and change dashboards and questions", connection, "SQL");
-    const groups = page.getByRole("table", { name: "Groups that give something" });
+    const groups = page.getByRole("table", { name: "Groups", exact: true });
     await expect(groups.getByRole("row", { name: /Data Team/ })).toContainText(`SQL on ${connection.name}`);
-    await expect(groups.getByRole("row", { name: /Everyone/ })).toContainText("Set by the server");
-    await page.getByRole("heading", { name: "Groups", exact: true }).scrollIntoViewIfNeeded();
+    await page.reload(); // Without the message.
+    await expect(groups).toBeVisible();
+    await screenshot(page, "groups-list");
+    await groups.getByRole("link", { name: "Everyone" }).click();
+    await expect(page.getByText("which an environment variable of the server sets")).toBeVisible();
+    await page.goto("/settings#groups");
+    await page.getByRole("heading", { name: "Groups at providers", exact: true }).scrollIntoViewIfNeeded();
     await screenshot(page, "groups-settings");
 
     await using greta = await elsewhere(browser);
@@ -87,8 +93,12 @@ test.describe("as an administrator", () => {
     await screenshot(page, "groups-connection-access");
 
     // Without the group, the other one is left.
-    await page.goto("/settings#groups");
-    await page.getByRole("button", { name: "Remove “Data Team”" }).click();
+    await page.goto("/users/groups");
+    await groups.getByRole("link", { name: "Data Team" }).click();
+    await expect(page.getByRole("table", { name: "People in this group" })).toContainText("Greta Grouped");
+    await expect(page.getByText("Example Inc. decides who is in this group, so it cannot be changed here.")).toBeVisible();
+    await screenshot(page, "groups-provider");
+    await page.getByRole("button", { name: "Remove", exact: true }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Remove" }).click();
     await expect(groups.getByRole("row", { name: /Data Team/ })).toBeHidden();
     expect(await roleOf(greta.page)).toBe("viewer");
@@ -147,13 +157,13 @@ test.describe("on a phone, as an administrator", () => {
   test.use({ role: "administrator", viewport: { width: 375, height: 740 } });
 
   test("the groups fit", async ({ page }) => {
-    await page.goto("/settings#groups");
-    await expect(page.getByRole("table", { name: "Groups that give something" })).toBeVisible();
-    await page.getByRole("heading", { name: "Groups", exact: true }).scrollIntoViewIfNeeded();
+    await page.goto("/users/groups");
+    await expect(page.getByRole("table", { name: "Groups", exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await screenshot(page, "groups-phone");
     await page.getByRole("button", { name: "Add a group" }).click();
-    await expect(page.getByRole("dialog", { name: "Add a group" })).toBeVisible();
+    await page.getByRole("menuitem", { name: "Use a group of a sign-in provider" }).click();
+    await expect(page.getByRole("dialog", { name: "Add a group of a sign-in provider" })).toBeVisible();
     await screenshot(page, "groups-phone-add");
   });
 });

@@ -1,7 +1,40 @@
-import type { AccessLevel, ProviderGroup } from "../api/types";
+import type { AccessLevel, AnyGroup, ProviderGroup } from "../api/types";
 import type { Role } from "../shell/navigation";
 
+/** The groups at sign-in providers. */
 export const groupsPath = "/api/groups";
+
+/** The groups that were made in Plotgres. */
+export const peopleGroupsPath = "/api/people-groups";
+
+/** The page of a group. */
+export const pageOf = ({ id, provider }: Pick<AnyGroup, "provider"> & { id: string }) => `/users/groups/${provider === null ? "" : "provider/"}${id}`;
+
+export interface GivenAccess {
+  connection_id: string;
+  name: string;
+  access: AccessLevel;
+}
+
+/** A group that was made in Plotgres. */
+export interface PeopleGroup {
+  id: string;
+  name: string;
+  created_at: string;
+  /** How many people are in it. */
+  members: number;
+  access: readonly GivenAccess[];
+}
+
+export interface GroupPerson {
+  id: string;
+  name: string;
+  email: string;
+  role: Role;
+  active: boolean;
+}
+
+export const countPeople = (count: number) => (count === 1 ? "1 person" : `${String(count)} people`);
 
 /** What a group at a sign-in provider gives. */
 export interface GroupMapping extends ProviderGroup {
@@ -12,7 +45,7 @@ export interface GroupMapping extends ProviderGroup {
   role_from_environment: boolean;
   /** How many people of Plotgres were in it at their last sign-in. */
   members: number;
-  access: readonly { connection_id: string; name: string; access: AccessLevel }[];
+  access: readonly GivenAccess[];
 }
 
 export interface GroupProvider {

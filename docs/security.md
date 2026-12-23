@@ -93,6 +93,7 @@ To forbid reports for a connection, choose **Do not store results** there.
 With a [public link](sharing.md), everybody who has it sees a dashboard without signing in. They are off until an administrator allows them, or `PLOTGRES_PUBLIC_LINKS` does. Before you do:
 
 - **Every editor can then make data public** that they have access to. To keep a connection out of it, turn on **Never show it in public links** in that connection.
+- **You see which tables that concerns.** The dialog lists them before a link is made, and later [a globe marks them](sharing.md#see-which-tables-are-public) in the list of tables.
 - **A link can be passed on**, and Plotgres cannot know by whom. Give it an end. Whoever thinks that a link got into the wrong hands withdraws it.
 - **Everything on the dashboard counts**: the texts, the titles, the names of columns, the filters with their defaults, and what editors add later. They see a mark that it is public, and their changes are in the audit log.
 - **Of a table, all columns can be read.** Of a chart or a pivot table only those that it draws, but with all of their rows. Of a key figure only its number, and the one that it is compared with.
@@ -350,6 +351,12 @@ If you let [groups at a provider](sign-in.md#groups) decide about roles and acce
 - Plotgres stores only which of the groups in your list a person is in, and how many groups the provider named. The names of others are not stored and not logged.
 - The last administrator who can sign in keeps the role, whatever the groups say. Another one counts also if they have it only from a group and left since, so [keep one by hand](sign-in.md#administrators-from-groups).
 
+### Groups that are made in Plotgres
+
+Administrators decide who is in [these groups](getting-started.md#groups), and only they see them. No sign-in confirms or ends them, so take people out when their work changes. A deactivated person stays in the group, without any access, and has it again when you activate them.
+
+**An exception for one person does not limit what a group gives.** If you choose None for somebody who is in a group with SQL on this connection, they still have SQL. The page of the person says which group it is.
+
 ### Links by email
 
 With email, everyone can ask for a link for a forgotten password at the sign-in.
@@ -372,7 +379,8 @@ A query or an export that runs is stopped within about a second, on every instan
 - they are deactivated, or their role or access level is too low now
 - the session that started it ended: they signed out, or changed their password in another browser, or signed in again there, or an administrator ended the session or reset the password, or it [reached its limit](#what-plotgres-does)
 - the connection was deleted
-- they signed in again without the group that gave them the access or the role, or an administrator changed what the group gives
+- they signed in again without the group at the provider that gave them the access or the role
+- an administrator took them out of a group, deleted it, or changed what it gives
 
 The same holds while Plotgres reads the tables and columns of a connection, the keys in a JSON column, or the values of a column, for someone who writes a question. Who changes their own password stays signed in at that browser, and what its tabs run goes on.
 
@@ -396,7 +404,7 @@ Plotgres records each query: who ran it, when, the SQL and the outcome, but not 
 
 The values of the filters of a dashboard are in the address of the page. Plotgres does not log addresses with their values, but browsers keep them, and your reverse proxy probably logs them. See [Daily use](daily-use.md#filters-of-a-dashboard).
 
-The audit log, also under **Activity**, says who signed in or failed to, who asked for a new password, who changed users, connections, access, what groups give, schedules, alerts, reports, public links, access tokens and the settings for Slack and the API, who started an export or deleted something, and who shared a private question or dashboard, made one private or gave it to another owner, with the time and the address. Of a changed connection it names the fields that changed, with the old and the new value only for the default access and for allowing a user that can control the server. It never has a password. An administrator of PostgreSQL can change it, so copy it elsewhere if you need proof against them.
+The audit log, also under **Activity**, says who signed in or failed to, who asked for a new password, who changed users, connections, access, groups and who is in them, schedules, alerts, reports, public links, access tokens and the settings for Slack and the API, who started an export or deleted something, and who shared a private question or dashboard, made one private or gave it to another owner, with the time and the address. Of a changed connection it names the fields that changed, with the old and the new value only for the default access and for allowing a user that can control the server. It never has a password. An administrator of PostgreSQL can change it, so copy it elsewhere if you need proof against them.
 
 These are not in the audit log: a new or changed question or dashboard, unless the dashboard is public, and a query that someone cancelled. The history shows that a query was cancelled, and the server log says by whom.
 

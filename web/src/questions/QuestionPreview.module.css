@@ -65,20 +65,3 @@
   line-height: 1.6;
   overflow: auto;
 }
-
-.sql [data-kind="keyword"] {
-  color: var(--syntax-keyword);
-}
-
-.sql [data-kind$="string"] {
-  color: var(--syntax-string);
-}
-
-.sql [data-kind="number"] {
-  color: var(--syntax-number);
-}
-
-.sql [data-kind="comment"] {
-  color: var(--color-text-muted);
-  font-style: italic;
-}

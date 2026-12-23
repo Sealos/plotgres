@@ -8,7 +8,7 @@ interface UnsavedWorkProps {
   /** Why it has no page any more, and what can be done with it. */
   explanation: ReactNode;
   /** What to copy, and what it is. */
-  text: string;
+  text: ReactNode;
   textLabel: string;
   /** Such as a button that saves it as something new. */
   action?: ReactNode;

@@ -6,9 +6,10 @@ import type { Card, Dashboard, DashboardFilter, Parameter } from "../api/types";
 import { routes as pages } from "../routes";
 import { clearDrafts } from "../session/drafts";
 import { columnsLine, lastLine, ndjson, sourceLine, testQuestion } from "../test/api";
+import { writeList } from "../sql/several";
 import { type Handler, serve } from "../test/server";
 import { rebase, rebaseFilters, sharedName, toDashboardInput, toEdited } from "./cards";
-import { givenTo, listFrom, outdatedCards, putFilter, removeFilter, suggestFilter, targetsOn, toFields, valuesFor, valuesIn, withValuesIn } from "./filters";
+import { addressOfQuestion, givenTo, listFrom, outdatedCards, putFilter, removeFilter, suggestFilter, targetsOn, toFields, valuesFor, valuesIn, withValuesIn } from "./filters";
 
 const parameter = (name: string, changes: Partial<Parameter> = {}): Parameter => ({ name, label: "", type: "text", default_value: null, required: false, ...changes });
 const filter = (name: string, changes: Partial<DashboardFilter> = {}): DashboardFilter => ({ id: `f-${name}`, name, label: "", type: "text", default_value: null, locked: false, ...changes });
@@ -51,6 +52,21 @@ describe("filters", () => {
     expect(toFields(several, [taking])).toEqual([{ name: "city", label: "", type: "text", defaultValue: '["Oslo","Bern"]', required: false, multiple: true }]);
     expect(outdatedCards(filter("city", { multiple: true }), [toEdited(orders)])).toEqual(["Orders"]);
     expect(outdatedCards(filter("city"), [toEdited(taking)])).toEqual([]);
+  });
+
+  it("go along to the question of a card, by the names of its parameters", () => {
+    const several = card("Several", 0, [parameter("towns", { multiple: true }), parameter("since", { type: "date" })], [
+      { parameter: "towns", filter: "city" }, { parameter: "since", filter: "since" },
+    ]);
+    const listed = [filter("city", { multiple: true }), filter("since", { type: "date", default_value: "2026-01-31" })];
+    expect(addressOfQuestion(orders, { city: "Rome & Oslo", unused: "x" }, filters)).toBe("/questions/q-Orders?city=Rome+%26+Oslo");
+    expect(addressOfQuestion(places, { city: "Rome" }, filters)).toBe("/questions/q-Places");
+    const address = addressOfQuestion(several, { city: writeList(["Rome", "Oslo"]) }, listed);
+    expect(address).toBe("/questions/q-Several?towns=Rome&towns=Oslo&since=2026-01-31");
+    expect(valuesIn(new URLSearchParams(address.split("?")[1]), several.question?.parameters ?? [])).toEqual({ towns: writeList(["Rome", "Oslo"]), since: "2026-01-31" });
+    // One value for a parameter that can have several.
+    const single = valuesIn(new URLSearchParams(addressOfQuestion(several, { city: "Rome" }, [filter("city")]).split("?")[1]), several.question?.parameters ?? []);
+    expect(single).toEqual({ towns: writeList(["Rome"]) });
   });
 
   it("count as other values if only the default changes", () => {

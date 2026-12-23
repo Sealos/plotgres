@@ -7,6 +7,7 @@ import { UnsavedWork } from "../app/UnsavedWork";
 import { describeDefinition } from "../builder/words";
 import { canEdit, newQuestionPath } from "../connections/access";
 import { dashboardOfDraft } from "../dashboards/draft";
+import { SqlText } from "../editor/SqlText";
 import { draftNames, readDraft, writeDraft } from "../session/drafts";
 import { useSession } from "../session/session";
 import { type Draft, isEmptyDraft, isNewDraft, newKindOf, parseDraft } from "./draft";
@@ -42,7 +43,7 @@ export function UnsavedQuestion({ name }: { name: string }) {
           {canContinue ? "You can save what you made as a new question." : mayNot}
         </>
       }
-      text={textOf(draft)}
+      text={draft.kind === "sql" ? <SqlText text={draft.sql} /> : textOf(draft)}
       textLabel={text}
       action={
         canContinue && (

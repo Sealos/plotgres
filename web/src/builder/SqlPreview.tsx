@@ -1,3 +1,4 @@
+import { SqlText } from "../editor/SqlText";
 import { Badge, Button, EmptyState, useToast } from "../ui";
 import styles from "./SqlPreview.module.css";
 
@@ -44,7 +45,7 @@ export function SqlPreview({ sql, onContinue, hasParameters, isCurrent }: SqlPre
             : `This makes a new question, and this one stays as it is.${hasParameters ? " In SQL, every value that is asked for is required." : ""}`}
         </p>
       </div>
-      <pre tabIndex={0} role="group" aria-label="SQL">{sql}</pre>
+      <pre tabIndex={0} role="group" aria-label="SQL"><SqlText text={sql} /></pre>
     </div>
   );
 }

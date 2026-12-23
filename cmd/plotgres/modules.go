@@ -23,6 +23,7 @@ import (
 	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/email"
 	"github.com/Sealos/plotgres/internal/foreign"
+	"github.com/Sealos/plotgres/internal/groups"
 	"github.com/Sealos/plotgres/internal/jobs"
 	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/mcp"
@@ -53,6 +54,7 @@ type modules struct {
 	saml           *saml.Service
 	samlProvider   *saml.Provider
 	connections    *connections.Service
+	groups         *groups.Service
 	questions      *questions.Service
 	dashboards     *dashboards.Service
 	library        *library.Service
@@ -163,6 +165,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 		saml:           saml.New(db, authentication, logger, keys, cfg.PublicOrigin, samlProvider),
 		samlProvider:   samlProvider,
 		connections:    connections.New(db, logger, keys, queries, authentication.CheckOwnSession, kept{stored}),
+		groups:         groups.New(db, logger, authentication.CheckOwnSession),
 		results:        stored,
 		calendars:      calendars,
 		dashboards:     dashboards.New(db, logger, authentication.Recheck),
@@ -178,12 +181,12 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 	m.catalog = catalog.New(db, logger, m.connections, queries, authentication.Recheck)
 	m.foreign = foreign.New(db, logger, m.connections, queries, m.catalog, authentication.Recheck, place)
 	m.questions = questions.New(db, logger, authentication.Recheck, m.catalog, kept{stored}, calendars)
-	m.runs = runs.New(db, logger, m.connections, queries, authentication.Recheck, m.questions.Compiler(), calendars, stored, runs.ExportLimits{
+	m.runs = runs.New(db, logger, m.connections, queries, authentication.Recheck, m.questions.Compiler(), calendars, stored, m.catalog, runs.ExportLimits{
 		Rows: int64(cfg.ExportRows), Bytes: int64(cfg.ExportMegabytes) * bytesPerMegabyte,
 	}, cfg.HistoryRows)
 	m.alerts = alerts.New(db, logger, authentication.Recheck, keys, outbox, m.runs, cfg.PublicOrigin, cfg.AlertsPerUser)
 	m.reports = reports.New(db, logger, authentication.Recheck, keys, outbox, m.runs, calendars, cfg.PublicOrigin, cfg.ReportsPerUser)
-	m.sharing = sharing.New(db, logger, authentication.Recheck, m.runs, cfg.Sharing)
+	m.sharing = sharing.New(db, logger, authentication.Recheck, m.runs, m.catalog, cfg.Sharing)
 	m.tokens = tokens.New(db, logger, authentication.Recheck, authentication.ConfirmPassword, !cfg.SignIn.PasswordsOff, cfg.API)
 	m.publicAPI = publicapi.New(logger, cfg.PublicOrigin, m.connections, m.questions, m.dashboards, m.library, m.catalog, m.runs, m.results, m.alerts)
 	m.mcp = mcp.New(logger, m.tokens.ForMCP, m.publicAPI, m.connections, m.questions, m.dashboards, m.library, m.catalog, m.runs)
@@ -195,7 +198,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 }
 
 func (m *modules) routes() []server.Route {
-	return slices.Concat(m.authentication.Routes(), m.providers.Routes(), m.saml.Routes(), m.connections.Routes(), m.questions.Routes(), m.dashboards.Routes(), m.library.Routes(), m.runs.Routes(),
+	return slices.Concat(m.authentication.Routes(), m.providers.Routes(), m.saml.Routes(), m.connections.Routes(), m.groups.Routes(), m.questions.Routes(), m.dashboards.Routes(), m.library.Routes(), m.runs.Routes(),
 		m.catalog.Routes(), m.foreign.Routes(), m.audit.Routes(), m.jobs.Routes(), m.results.Routes(), m.alerts.Routes(), m.reports.Routes(), m.email.Routes(), m.slack.Routes(), m.outbox.Routes(), m.sharing.Routes(),
 		m.tokens.Routes(), m.publicAPI.Routes(), m.mcp.Routes())
 }

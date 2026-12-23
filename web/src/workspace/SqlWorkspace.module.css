@@ -9,3 +9,20 @@
   font-size: var(--text-label);
   line-height: 1.4;
 }
+
+.advice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+.advice > svg {
+  flex: none;
+  color: var(--color-warning);
+}
+
+.advice p {
+  flex: 0 1 auto;
+  max-width: none;
+}

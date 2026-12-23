@@ -29,6 +29,7 @@ import { resultOf } from "../workspace/execution";
 import { QuestionWorkspace, type ResultView } from "../workspace/QuestionWorkspace";
 import { ChartPane } from "./ChartPane";
 import { useFittingView } from "./useFittingView";
+import { useGivenValues } from "./useGivenValues";
 import {
   type BuilderDraft,
   convertedDraftName,
@@ -73,7 +74,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
   const { draft, change, changeConnection, connection, connections, title, onConnection, dialog, setDialog, saving, draftName } = editing;
   const { connectionId, definition, declarations } = draft;
 
-  const [values, setValues] = useState<ParameterInput>({});
+  const [values, setValues] = useState<ParameterInput>(useGivenValues(props.question));
   const [problems, setProblems] = useState<Readonly<Record<string, string>>>();
   const [openPart, setOpenPart] = useState<string>();
   const [view, setView] = useState<ResultView>(draft.showAs);

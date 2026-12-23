@@ -31,6 +31,7 @@ import { ResultButtons } from "./ResultButtons";
 import { TablePane } from "./TablePane";
 import { toSent } from "./tableColumns";
 import { useFittingView } from "./useFittingView";
+import { useGivenValues } from "./useGivenValues";
 import { toAxis, toChartSpec } from "./visualization";
 
 const parameterRefusals = new Set(["unknown_parameter", "parameter_required", "invalid_parameter_value"]);
@@ -52,13 +53,14 @@ export function QuestionView({
   const { answer, start, cancel } = useRun();
   const { exporting, start: startExport } = useExport();
   const declarations = useMemo(() => question.parameters.map(toDeclaration), [question]);
-  const [values, setValues] = useState<ParameterInput>({});
+  const given = useGivenValues(question);
+  const [values, setValues] = useState<ParameterInput>(given);
   const [problems, setProblems] = useState<Readonly<Record<string, string>>>();
   const source = { connectionId: question.connection.id, query: question.version };
-  /** The last run. The first one has the defaults. */
+  /** The last run. The first one has the values of the address, and otherwise the defaults. */
   const [asked, setAsked] = useState<Asked & { isFresh?: boolean } | undefined>(() => {
-    const defaults = resolveParameters(declarations, {});
-    return defaults.ok ? { ...source, values: defaults.values } : undefined;
+    const first = resolveParameters(declarations, given);
+    return first.ok ? { ...source, values: first.values } : undefined;
   });
   // Only on this screen: nothing here is saved.
   const [chart, setChart] = useState(() => toChartSpec(question.visualization));

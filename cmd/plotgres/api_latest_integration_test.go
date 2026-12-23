@@ -217,3 +217,24 @@ func TestTheLatestRowOfAPeriod(t *testing.T) {
 		}
 	}
 }
+
+// A parameter that is only in optional parts is for the case that it has no value, also if somebody made it required.
+func TestNothingIsRequiredInOptionalParts(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	connection := a.connection()
+	required := func(name string) object { return parameter(name, "text", "required", true) }
+	question := a.question(connection, "SELECT 1 AS n WHERE true [[ AND 'x' = {{state}} ]]", "parameters", []object{required("state")})
+	a.admin.send("POST", "/api/questions/"+question+"/run", object{}).want(http.StatusOK)
+	got := a.admin.send("GET", "/api/questions/"+question, nil).want(http.StatusOK).decode()
+	if is := got["parameters"].([]any)[0].(object)["required"]; is != false {
+		t.Errorf("required: %v", is)
+	}
+	for _, card := range cardsOf(a.dashboard(cardFor(question))) {
+		if is := card["question"].(object)["parameters"].([]any)[0].(object)["required"]; is != false {
+			t.Errorf("required on a dashboard: %v", is)
+		}
+	}
+	both := a.question(connection, "SELECT {{state}} AS n WHERE true [[ AND 'x' = {{state}} ]]", "parameters", []object{required("state")})
+	a.admin.send("POST", "/api/questions/"+both+"/run", object{}).want(http.StatusUnprocessableEntity)
+}

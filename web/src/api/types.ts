@@ -51,8 +51,15 @@ export interface ProviderGroup {
   group: string;
 }
 
-/** What such a group gives on a connection. */
-export interface GroupGrant extends ProviderGroup {
+/** A group of either kind. */
+export interface AnyGroup {
+  /** null if it was made in Plotgres. */
+  provider: string | null;
+  group: string;
+}
+
+/** What a group gives on a connection. */
+export interface GroupGrant extends AnyGroup {
   id: string;
   access: AccessLevel;
 }
@@ -161,7 +168,7 @@ export interface UserConnection extends Named {
   default_access: AccessLevel;
   /** null if the default applies. */
   grant: AccessLevel | null;
-  /** Those of the user at sign-in providers that give something here. */
+  /** Those of the user that give something here. */
   groups?: readonly GroupGrant[];
   access: AccessLevel;
 }
@@ -254,12 +261,12 @@ export interface Grant {
   access: AccessLevel;
 }
 
-/** Who may use a connection beside its default: by hand, and through groups at sign-in providers. */
+/** Who may use a connection beside its default: by hand, and through groups. */
 export interface Grants {
   grants: readonly Grant[];
   groups?: readonly GroupGrant[];
   /** One for each person and group. */
-  members?: readonly (Grant & ProviderGroup & { id: string; active?: boolean })[];
+  members?: readonly (Grant & AnyGroup & { id: string; active?: boolean })[];
 }
 
 export interface Parameter {
