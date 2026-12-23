@@ -97,6 +97,9 @@ func TestGoodAnswers(t *testing.T) {
 		"the names of the provider and of Plotgres": func(a *answer) {
 			a.qualifiers = fmt.Sprintf(` NameQualifier="%s" SPNameQualifier="%s"`, i.entityID, s.provider.entityID)
 		},
+		"roles as Keycloak sends them": func(a *answer) {
+			a.attributes = append(a.attributes, [2]string{"Role", "a"}, [2]string{"Role", "b"})
+		},
 		"400 groups": func(a *answer) {
 			a.more = "<saml:AttributeStatement><saml:Attribute Name=\"groups\">" + strings.Repeat("<saml:AttributeValue>a group with a name</saml:AttributeValue>", 400) + "</saml:Attribute></saml:AttributeStatement>"
 		},
@@ -145,7 +148,7 @@ func TestAnswersThatSayTheWrongThing(t *testing.T) {
 		"SAML 1.1":                        {func(a *answer) { a.version = "1.1" }, "Version"},
 		"a condition that is not known":   {func(a *answer) { a.conditions = `<x:Weekday xmlns:x="urn:x">Monday</x:Weekday>` }, "unrecognised conditions"},
 		"no ID":                           {func(a *answer) { a.id, a.sign = "", []string{"Response"} }, "no ID"},
-		"the same attribute twice":        {func(a *answer) { a.attributes = append(a.attributes, [2]string{"email", "admin@example.com"}) }, "there twice"},
+		"the same attribute twice":        {func(a *answer) { a.attributes = append(a.attributes, [2]string{"email", "admin@example.com"}) }, "several values"},
 		"two emails": {func(a *answer) {
 			a.attributes[0][1] = "ada@example.com</saml:AttributeValue><saml:AttributeValue>admin@example.com"
 		}, "several values"},

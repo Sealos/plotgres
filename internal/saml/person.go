@@ -38,10 +38,7 @@ func (p *Provider) person(assertion *saml.Assertion) (auth.Person, error) {
 			return auth.Person{}, fmt.Errorf("%w: the session at the provider has ended", auth.ErrNotConfirmed)
 		}
 	}
-	attributes, err := readAttributes(assertion)
-	if err != nil {
-		return auth.Person{}, fmt.Errorf("%w: %w", auth.ErrNotConfirmed, err)
-	}
+	attributes := readAttributes(assertion)
 	subject, err := p.subject(assertion, attributes)
 	if err != nil {
 		return auth.Person{}, fmt.Errorf("%w: %w", auth.ErrNotConfirmed, err)
@@ -116,14 +113,13 @@ func identifier(kind, value string) (string, error) {
 // attributes are the values by the name of the attribute.
 type attributes map[string][]string
 
-func readAttributes(assertion *saml.Assertion) (attributes, error) {
+// readAttributes puts together what is there several times: Keycloak sends each role of a
+// person as an attribute of its own.
+func readAttributes(assertion *saml.Assertion) attributes {
 	found := attributes{}
 	for _, statement := range assertion.AttributeStatements {
 		for _, attribute := range statement.Attributes {
-			if _, exists := found[attribute.Name]; exists {
-				return nil, fmt.Errorf("the attribute %q is there twice", attribute.Name)
-			}
-			values := []string{}
+			values := found[attribute.Name]
 			for _, value := range attribute.Values {
 				if text := strings.TrimSpace(value.Value); text != "" {
 					values = append(values, text)
@@ -132,7 +128,7 @@ func readAttributes(assertion *saml.Assertion) (attributes, error) {
 			found[attribute.Name] = values
 		}
 	}
-	return found, nil
+	return found
 }
 
 // one returns nothing if the attribute is missing, and an error if it has several values:

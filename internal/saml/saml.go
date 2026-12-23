@@ -9,6 +9,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -266,7 +267,7 @@ func (s *Service) receive(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	_ = page.Execute(w, struct{ Response, State string }{r.PostForm.Get("SAMLResponse"), r.PostForm.Get("RelayState")})
+	_, _ = io.WriteString(w, answerPage(r.PostForm.Get("SAMLResponse"), r.PostForm.Get("RelayState")))
 }
 
 //go:embed continue.js

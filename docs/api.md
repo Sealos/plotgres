@@ -79,11 +79,13 @@ A `PUT` replaces the whole resource. Questions and dashboards send back the `ver
 
 ## Sign-in through a provider
 
-`{provider}` is `oidc`, `google` or `microsoft`. One that is not configured is 404. [Sign-in providers](sign-in.md) has the rules.
+`{provider}` is `oidc`, `google`, `microsoft` or `saml`. One that is not configured is 404. [Sign-in providers](sign-in.md) has the rules.
 
 1. `GET /api/sign-in` answers with `password`, whether passwords work, and `providers`, each with `id` and `name`.
 2. `POST /api/sign-in/{provider}` takes `{"return_to"}`, a path in Plotgres, and answers with the `url` of the provider. It sets a cookie that lasts 10 minutes. A `return_to` that leads elsewhere becomes `/`.
 3. The provider sends the browser to the page `/sign-in/{provider}/callback`, which passes `code`, `state`, `iss` and `error` on to `POST /api/sign-in/{provider}/complete`. This sets the session and answers with `return_to`. It works once, and only in the browser that started.
+
+For `saml`, the third step is different. The provider lets the browser send a form with `SAMLResponse` and `RelayState` to `POST /api/sign-in/saml/acs`. It is the only route that takes a form, and a request from another site. It checks and changes nothing, and answers with a page that leads to `/sign-in/saml/callback`. This page sends `{"response", "state"}` to `POST /api/sign-in/saml/complete`. `GET /api/sign-in/saml/metadata` describes Plotgres for the provider, without a session.
 
 - `POST /api/account/identities/{provider}` takes the current `password` and starts the same way. At the end, the provider is connected to the user who asked, if the session is still theirs. It is 401 `sign_in_required` if the session ended meanwhile, and 403 `other_person` if someone else is signed in.
 - With `DELETE`, an administrator also ends the sessions of the user. The email does not connect the user again. Nobody can disconnect their own last way in, with either route: 409 `only_way_in`.

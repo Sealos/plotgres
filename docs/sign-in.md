@@ -1,6 +1,6 @@
 # Sign-in providers
 
-People can sign in with an account that they already have at Google, at Microsoft, or at any provider that speaks OpenID Connect, such as Keycloak or Okta. You set this up with environment variables. Nothing has to be entered in Plotgres.
+People can sign in with an account that they already have at Google, at Microsoft, or at any provider that speaks OpenID Connect or SAML 2.0, such as Keycloak or Okta. You set this up with environment variables. Nothing has to be entered in Plotgres.
 
 **`PLOTGRES_PUBLIC_URL` is required**, because the provider sends people back to this address. [Add or change a setting](configuration.md#add-or-change-a-setting) says where to write the variables. With Kubernetes, use [the values of the chart](kubernetes.md#sign-in-providers).
 
@@ -157,6 +157,131 @@ PLOTGRES_OIDC_DEFAULT_ROLE=viewer
 - The issuer needs `https://`. `http://` works only for `localhost` and names that end in `.localhost`, for tests.
 - If the certificate of the provider is from an authority of your own, put the certificate of that authority into a folder, add the folder to the container as a volume, and set `SSL_CERT_DIR` to its path.
 
+## SAML
+
+Use this only if your provider has no OpenID Connect, which is simpler and has fewer ways to go wrong. The rules for people, domains and roles are the same.
+
+Register Plotgres at the provider with these two values, or with its metadata, which has both. Administrators also see them under **Settings**.
+
+| What providers call it | Value |
+|---|---|
+| ACS URL, reply URL, single sign-on URL | `https://plotgres.example.com/api/sign-in/saml/acs` |
+| Entity ID, identifier, audience | `https://plotgres.example.com/api/sign-in/saml/metadata`, or your `PLOTGRES_SAML_ENTITY_ID` |
+| Metadata | `https://plotgres.example.com/api/sign-in/saml/metadata` |
+
+```text
+PLOTGRES_SAML_METADATA_URL=https://login.example.com/saml/metadata
+PLOTGRES_SAML_NAME=Example Inc.
+PLOTGRES_SAML_EMAIL_ATTRIBUTE=email
+PLOTGRES_SAML_NAME_ATTRIBUTE=name
+PLOTGRES_SAML_ALLOWED_DOMAINS=example.com
+PLOTGRES_SAML_DEFAULT_ROLE=viewer
+```
+
+- **The metadata** of the provider says where people sign in, and which certificates it signs with. Plotgres trusts it, so its address needs `https://`. If the provider has only a file, set `PLOTGRES_SAML_METADATA_FILE` to its path in the container. The file must describe one provider.
+- **The attributes** are the exact names that the provider sends, not the friendly names. If one is missing, the log lists the names that arrived.
+- **None of these settings is secret.** Plotgres needs no key for SAML.
+- **People always start at Plotgres.** A tile or link at the provider that signs people in directly does not work. Let it lead to `https://plotgres.example.com/sign-in/saml` instead.
+
+### Who someone is
+
+Plotgres must know people again, also after their name or email changed. It uses the `NameID` if its format is persistent, and asks the provider for one. If yours cannot send that, name an attribute in `PLOTGRES_SAML_ID_ATTRIBUTE` that never changes and is never given to someone else, such as the number of the account or of the employee.
+
+Refused are
+
+- a transient `NameID`, which is another one at each sign-in,
+- an email or a user name as the `NameID`, also if it is called persistent. The next person with the address would get the account.
+- an attribute with an `@` in its value, for the same reason. The attributes `subject-id`, `pairwise-id` and `eduPersonUniqueId` of universities are accepted.
+
+Decide this before people sign in. If you change it later, or the entity ID of the provider changes, Plotgres takes everyone for someone new, and their email does not connect them again: [see above](#who-can-sign-in).
+
+### Whether an email is verified
+
+SAML has no way to say it. With `PLOTGRES_SAML_ALLOWED_DOMAINS`, you say that the provider sends only correct addresses of these domains. **Do not set it if people can enter their own email at the provider without a check.** Someone could enter the address of an administrator of Plotgres. If the provider can send an attribute `email_verified`, Plotgres refuses everyone for whom it is not `true`.
+
+### When the certificate changes
+
+If the metadata has an address, there is nothing to do. Plotgres reads it every hour, and also when a signature does not fit. It accepts all certificates in it, so nobody notices the change if the provider lists the new one beside the old one.
+
+With a file, replace the file. It can have both certificates. Plotgres reads it again in the same way, without a restart.
+
+A certificate that has expired is refused.
+
+### Keycloak
+
+These settings were tried with Keycloak 26.8.4.
+
+1. Open your realm, then **Clients**, then **Create client**. The type is **SAML**. The **Client ID** is the entity ID of Plotgres, `https://plotgres.example.com/api/sign-in/saml/metadata`.
+2. As the only **Valid redirect URI**, and as **Master SAML Processing URL**, enter `https://plotgres.example.com/api/sign-in/saml/acs`. Save.
+3. In the client under **Settings**, set **Name ID format** to **persistent**. Leave **Sign documents** on. Under **Keys**, turn off **Client signature required**.
+4. Under **Client scopes**, open the scope that ends in **-dedicated**, and add these mappers:
+
+   | Mapper | Property | SAML attribute name |
+   |---|---|---|
+   | User Property | `email` | `email` |
+   | User Property | `emailVerified` | `email_verified` |
+   | User Property | `firstName` | `name` |
+
+5. Set the variables:
+
+   ```text
+   PLOTGRES_SAML_METADATA_URL=https://login.example.com/realms/example/protocol/saml/descriptor
+   PLOTGRES_SAML_NAME=Example Inc.
+   PLOTGRES_SAML_ALLOWED_DOMAINS=example.com
+   PLOTGRES_SAML_DEFAULT_ROLE=viewer
+   ```
+
+The mapper for `emailVerified` matters if people can change their own email.
+
+### Okta
+
+This is from the documentation of Okta. It was not tried with a real account, so check who you are after the first sign-in.
+
+1. In the Admin Console, open **Applications**, then **Create App Integration**, and choose **SAML 2.0**.
+2. **Single sign-on URL** is the ACS URL of Plotgres, also for the recipient and the destination. **Audience URI (SP Entity ID)** is the entity ID.
+3. Add these attribute statements. The first one is the ID of the user in Okta, because the application username is usually an email, also with the format persistent.
+
+   | Name | Value |
+   |---|---|
+   | `id` | `user.getInternalProperty("id")` |
+   | `email` | `user.email` |
+   | `name` | `user.displayName` |
+
+4. Open **Sign On** and copy the metadata URL.
+
+```text
+PLOTGRES_SAML_METADATA_URL=https://example.okta.com/app/EXAMPLE/sso/saml/metadata
+PLOTGRES_SAML_NAME=Okta
+PLOTGRES_SAML_ID_ATTRIBUTE=id
+PLOTGRES_SAML_ALLOWED_DOMAINS=example.com
+PLOTGRES_SAML_DEFAULT_ROLE=viewer
+```
+
+### Microsoft Entra ID
+
+[Microsoft with OpenID Connect](#microsoft) is the better choice: there, Microsoft says whether an email is verified. This is from the documentation of Microsoft and was not tried with a real directory.
+
+1. In the Microsoft Entra admin center, open **Enterprise apps**, create an application of your own, and choose **SAML** under **Single sign-on**.
+2. **Identifier (Entity ID)** and **Reply URL (Assertion Consumer Service URL)** are the two values from above.
+3. Leave **Attributes & Claims** as they are. The email must come from `user.mail`.
+4. Copy the **App Federation Metadata Url**.
+
+```text
+PLOTGRES_SAML_METADATA_URL=https://login.microsoftonline.com/TENANT/federationmetadata/2007-06/federationmetadata.xml?appid=APPLICATION
+PLOTGRES_SAML_NAME=Microsoft
+PLOTGRES_SAML_ID_ATTRIBUTE=http://schemas.microsoft.com/identity/claims/objectidentifier
+PLOTGRES_SAML_EMAIL_ATTRIBUTE=http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress
+PLOTGRES_SAML_NAME_ATTRIBUTE=http://schemas.microsoft.com/identity/claims/displayname
+PLOTGRES_SAML_ALLOWED_DOMAINS=example.com
+PLOTGRES_SAML_DEFAULT_ROLE=viewer
+```
+
+Do not add groups to the claims, or the answer can be too large.
+
+### What is not supported
+
+Sign-in that starts at the provider, signed requests, encrypted assertions, signatures with SHA-1 or with ECDSA, keys of RSA below 2,048 bits, and signing out at both places. Turn off encryption and the signature of requests at the provider.
+
 ## Turn off passwords
 
 With `PLOTGRES_PASSWORD_SIGN_IN=false`, people can sign in only through a provider. Passwords stay stored, but do not work, and there are no links to choose one, also not [by email](configuration.md#email). An invitation by email then says how to sign in. Someone who has not signed in yet can get it again: open them under **Users** and choose **Send an invitation**.
@@ -212,8 +337,10 @@ The page says what the person can do. The log of Plotgres says the rest, in the 
 | "Your account in Plotgres is connected to someone else" | The person was created again at the provider, or the address belongs to someone else now. If it is the same person, an administrator disconnects the old one, and the person connects again [as described above](#who-can-sign-in). If not, see [When an email address gets a new owner](#when-an-email-address-gets-a-new-owner) |
 | "You are signed out, so nothing was connected" | The session ended while the person was at the provider. They sign in and choose **Connect** again |
 | "There is an account in Plotgres with your email, but it is not connected to you" | The email alone does not open this account: it was connected or deactivated before, or there is no list of domains for Microsoft |
+| "The provider did not confirm who you are" | The log says what is wrong with the answer. For SAML, this is often an entity ID that differs, a `NameID` that is [not accepted](#who-someone-is), or a clock that is more than 3 minutes off |
+| `metadata of the provider` in the log | The address does not answer, or is that of a page. Open it in a browser: it must be XML that starts with `EntityDescriptor` |
 | `invalid_client` in the log | The client ID or the secret is wrong, the secret expired, or the client is registered for another authentication method than the entry names |
 
-Plotgres connects to the provider itself, on port 443, and not through an HTTP proxy. The hosts are `accounts.google.com`, `oauth2.googleapis.com` and `www.googleapis.com` for Google, `login.microsoftonline.com` for Microsoft, and that of the issuer. They do not have to be in `PLOTGRES_ALLOWED_HOSTS`. If another provider uses more hosts than that of its issuer, add those to the list, if you have one.
+Plotgres connects to the provider itself, on port 443, and not through an HTTP proxy. The hosts are `accounts.google.com`, `oauth2.googleapis.com` and `www.googleapis.com` for Google, `login.microsoftonline.com` for Microsoft, that of the issuer, and that of `PLOTGRES_SAML_METADATA_URL`. They do not have to be in `PLOTGRES_ALLOWED_HOSTS`. If another provider uses more hosts than that of its issuer, add those to the list, if you have one.
 
-[ADR 13](adr/0013-sign-in-providers.md) has the reasons for these rules.
+[ADR 13](adr/0013-sign-in-providers.md) has the reasons for these rules, and [ADR 20](adr/0020-saml.md) those for SAML.
