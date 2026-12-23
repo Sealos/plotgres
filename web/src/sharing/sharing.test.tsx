@@ -118,6 +118,50 @@ it("makes a link, shows it once with the code for other sites, and withdraws it"
   expect(screen.getByRole("button", { name: "Make public link" })).toBeDefined();
 });
 
+it("asks before a click outside takes a new link away, and keeps it when another one is withdrawn", async () => {
+  const older = { ...link, id: "l0", card_id: "a" };
+  let links: ShareLink[] = [older];
+  open("/dashboards/d1", "editor", {
+    [`GET ${path}`]: () => Response.json({ ...off, enabled: true, links }),
+    [`POST ${path}`]: () => {
+      links = [link, older];
+      return Response.json({ link, token: "secret-token" }, { status: 201 });
+    },
+    "DELETE /api/share-links/l0": () => {
+      links = [link];
+      return new Response(null, { status: 204 });
+    },
+  });
+  // Dialogs have no size in these tests, so everything but 0, 0 is outside.
+  const clickOutside = () => {
+    const dialog = screen.getByRole("dialog", { name: "Share Sales" });
+    fireEvent.pointerDown(dialog, { clientX: 5, clientY: 5 });
+    fireEvent.click(dialog, { clientX: 5, clientY: 5 });
+  };
+  await share();
+  await screen.findByRole("button", { name: "Make public link" });
+  clickOutside(); // Nothing is lost yet.
+  expect(screen.queryByRole("dialog")).toBeNull();
+
+  await share();
+  fireEvent.click(await screen.findByRole("button", { name: "Make public link" }));
+  await screen.findByLabelText("Public link");
+  fireEvent.click(await screen.findByRole("button", { name: "Withdraw the link to By city" }));
+  press("Withdraw link");
+  await waitFor(() => { expect(screen.queryByRole("button", { name: "Withdraw the link to By city" })).toBeNull(); });
+  expect(screen.getByLabelText<HTMLInputElement>("Public link").value).toContain("secret-token");
+
+  clickOutside();
+  expect(screen.getByRole("alertdialog", { name: "Close this?" }).textContent).toContain("The public link is not shown again.");
+  press("Cancel");
+  expect(screen.getByLabelText<HTMLInputElement>("Public link").value).toContain("secret-token");
+  clickOutside();
+  press("Close anyway");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await share();
+  expect(await screen.findByRole("button", { name: "Make public link" })).toBeDefined();
+});
+
 it("says that a private dashboard has no public link, and why old ones do not work", async () => {
   open("/dashboards/d1", "editor", { [`GET ${path}`]: () => Response.json({ ...off, enabled: true, private: true, links: [{ ...link, works: false, stopped: "private" }] }) });
   await share();

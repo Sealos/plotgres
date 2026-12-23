@@ -261,6 +261,19 @@ type Need struct {
 	QuestionID string
 }
 
+// Again is for a request that changes nothing in the metadata, but does something else for
+// which it was only checked when it arrived. It returns the request with the user as they are now.
+func (c Recheck) Again(r *http.Request, db *pgxpool.Pool) (now *http.Request, err error) {
+	err = store.InTx(r.Context(), db, func(tx pgx.Tx) error {
+		ctx, err := c(tx, r)
+		if err == nil {
+			now = r.WithContext(ctx)
+		}
+		return err
+	})
+	return now, err
+}
+
 // Now checks whether a person has what is needed at this moment. It returns the request with
 // the user as they are now, and their level on the connection.
 func (c Recheck) Now(r *http.Request, db *pgxpool.Pool, need Need) (now *http.Request, level Level, err error) {

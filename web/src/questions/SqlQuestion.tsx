@@ -6,6 +6,7 @@ import { type Answer, answerFor, type Asked, outdatedBy } from "../runs/answer";
 import { type RunRequest, savedExport, savedRun } from "../runs/run";
 import { useExport } from "../runs/useExport";
 import { useRun } from "../runs/useRun";
+import { useTablePreview } from "../schema/TablePreview";
 import { declarationsFor, type ParameterInput, resolveParameters } from "../sql/parameters";
 import { Button, useToast } from "../ui";
 import { resultOf } from "../workspace/execution";
@@ -34,10 +35,12 @@ export function SqlQuestion(props: QuestionEditorProps) {
   const { answer, start, cancel, reset } = useRun();
   const { exporting, start: startExport } = useExport();
   const schema = useSchema(connection?.id);
+  const { preview, onPreview } = useTablePreview(connection?.id);
 
   const requestFor = (action: "run" | "export", { sql, values }: SqlRequest, sent = sql): RunRequest => ({
     path: `/api/connections/${draft.connectionId}/${action}`,
-    body: { sql: sent, parameters: toParameters(sql, draft.declarations), values },
+    // The server decides whether this still is that question, for the history.
+    body: { sql: sent, parameters: toParameters(sql, draft.declarations), values, ...(saved === undefined ? {} : { question_id: saved.id }) },
   });
 
   // A saved question shows its answer at once. Unsaved SQL waits for its author.
@@ -58,7 +61,7 @@ export function SqlQuestion(props: QuestionEditorProps) {
       return { request: { ...savedRun(answering, values, { stored: true }), questionVersion: answering.version }, about };
     }
     return {
-      request: { path: `/api/connections/${connection.id}/run`, body: { sql, parameters: toParameters(sql, declarations), values } },
+      request: { path: `/api/connections/${connection.id}/run`, body: { sql, parameters: toParameters(sql, declarations), values, question_id: answering.id } },
       about,
     };
   }, [answering]);
@@ -119,7 +122,7 @@ export function SqlQuestion(props: QuestionEditorProps) {
         }
         sql={draft.sql}
         onSqlChange={(sql) => { change({ sql }); }}
-        schema={schema}
+        schema={{ ...schema, onPreview }}
         declarations={draft.declarations}
         onDeclarationsChange={(declarations) => { change({ declarations }); }}
         values={values}
@@ -202,6 +205,7 @@ export function SqlQuestion(props: QuestionEditorProps) {
           setAnswering(question);
         }
       }} />
+      {preview}
       <HistoryDialog
         open={dialog === "history"}
         onClose={() => { setDialog(undefined); }}

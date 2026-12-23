@@ -32,6 +32,13 @@ it("adds rows of a long pivot table on request, and its totals have them from th
   expect(screen.queryByRole("button", { name: "Show more rows" })).toBeNull();
 });
 
+it("says that long gaps are not filled, in the chart and in its table", async () => {
+  render(<Chart result={{ ...result(3), hasGaps: true }} spec={pivot} label="Orders" />);
+  expect(screen.getByText("Some periods without rows are missing")).toBeDefined();
+  fireEvent.click(screen.getByRole("button", { name: "Show as table" }));
+  expect(await screen.findAllByText("Some periods without rows are missing")).toHaveLength(1);
+});
+
 it("says that columns are missing", () => {
   render(<Chart result={result(90)} spec={{ ...pivot, x: "channel", group: "day" }} label="Orders" />);
   expect(screen.getByText("Showing the first 60 of 90 columns.")).toBeDefined();

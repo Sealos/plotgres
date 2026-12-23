@@ -16,7 +16,7 @@ import { CellDetail } from "./CellDetail";
 import { type CellRange, copyText, rangeToText } from "./clipboard";
 import styles from "./ResultsTable.module.css";
 import { dateWriter } from "./readable";
-import { displayText, headingOf, isNumeric, isRightAligned, type ResultColumn, type ResultSet, type Value } from "./resultSet";
+import { displayText, gapsText, headingOf, isNumeric, isRightAligned, type ResultColumn, type ResultSet, type Value } from "./resultSet";
 import { nextSort, sorted, type TableSort } from "./sorting";
 import { numberWriter } from "./writeNumber";
 
@@ -557,6 +557,7 @@ function Grid({ result, label, bare = false, sort, onHeading, onKeep }: GridProp
         {onKeep !== undefined && result.partial !== true && (
           <Button variant="quiet" onClick={onKeep}>{result.truncated ? "Sort all rows in the database" : "Keep this order in the question"}</Button>
         )}
+        {result.hasGaps === true && <Badge tone="warning">{gapsText}</Badge>}
         <span role="status" className={styles.notice}>
           {notice !== "" ? notice : intent !== undefined && selection !== undefined && describe(intent, selection)}
         </span>

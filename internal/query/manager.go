@@ -175,6 +175,9 @@ type Summary struct {
 	Bytes      int64
 	Truncation Truncation
 	Duration   time.Duration // without the wait for a slot
+	// HasGaps means that a built question should show periods without rows, and some are
+	// missing because there would be too many. A Manager does not know it: runs sets it.
+	HasGaps bool
 }
 
 // Options configure a Manager. Zero values have defaults for a server with 1 GB

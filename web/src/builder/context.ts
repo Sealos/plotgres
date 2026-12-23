@@ -24,6 +24,8 @@ export interface Building {
   multiplyingJoins: readonly number[] | undefined;
   /** The names of the columns of the result, if they are known. */
   names: readonly string[];
+  /** Whether the database just answered this question, so nothing keeps it from doing so. */
+  isAnswered: boolean;
   declarations: readonly ParameterDeclaration[];
   onDeclarationsChange: (declarations: readonly ParameterDeclaration[]) => void;
   /** The part whose settings are open, such as filters[2]. */

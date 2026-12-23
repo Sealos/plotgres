@@ -56,7 +56,7 @@ const changeConnection = () => { fireEvent.change(screen.getByLabelText("Connect
 
 it("runs a saved question at once, and unsaved changes only on request", async () => {
   const { unmount } = open(testQuestion());
-  await waitFor(() => { expect(sent("POST /api/connections/c1/run")).toEqual([{ sql: "select 1 as n", parameters: [], values: {} }]); });
+  await waitFor(() => { expect(sent("POST /api/connections/c1/run")).toEqual([{ sql: "select 1 as n", parameters: [], values: {}, question_id: "q1" }]); });
   changeConnection();
   expect(await screen.findByText("Not saved")).toBeDefined();
   unmount();

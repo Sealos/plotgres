@@ -1,6 +1,6 @@
 import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import type { ResultSet } from "../results/resultSet";
+import { gapsText, type ResultSet } from "../results/resultSet";
 import { Badge, Button, EmptyState, ErrorBoundary, IconButton, LoadingState } from "../ui";
 import { areLying, Bars } from "./Bars";
 import styles from "./Chart.module.css";
@@ -168,6 +168,7 @@ export function Chart({ result, spec, label, onGroup }: ChartProps) {
         {!asTable && result.truncated && spec.type !== "kpi" && (
           <Badge tone="warning">Drawn from the first {result.rowCount.toLocaleString("en")} rows, more exist</Badge>
         )}
+        {!asTable && result.hasGaps === true && <Badge tone="warning">{gapsText}</Badge>}
         {drawing !== undefined && isBlank(drawing, hidden) && (
           <p>Every visible slice is zero, so there is nothing to draw.</p>
         )}

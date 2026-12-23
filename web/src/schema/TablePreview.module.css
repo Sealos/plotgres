@@ -1,0 +1,33 @@
+.preview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.line p:focus {
+  outline: none;
+}
+
+.line button {
+  flex: none;
+}
+
+/* A fixed height, because only the rows in view are in the page. */
+.rows {
+  height: min(32rem, calc(100dvh - 13rem));
+  min-height: 12rem;
+  overflow: auto;
+}
+
+.table {
+  height: 100%;
+}

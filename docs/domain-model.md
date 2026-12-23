@@ -96,11 +96,11 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `question_favourites`, `dashboard_favourites` | user_id, question_id or dashboard_id |
 | `questions` | connection_id, folder_id (null in a personal folder), owner_id (null while it is the author), updated_by, archived_at, archived_by, name, description, kind (`sql` or `builder`), sql, search, sql_search, version, query_version, created_by |
 | `question_parameters` | question_id, position, name, label, type, default_value, required |
-| `builder_sources` | question_id, alias, schema_name, table_name, row_limit |
+| `builder_sources` | question_id, alias, schema_name, table_name, row_limit, fill_periods |
 | `builder_joins` | question_id, position, type, left_alias, alias, schema_name, table_name |
 | `builder_join_columns` | question_id, join_position, position, left_column, right_column |
-| `builder_columns` | question_id, position, source_alias, column_name, json_path, json_type, aggregate, time_bucket, window_function, label |
-| `builder_filters` | question_id, position, source_alias, column_name, json_path, json_type, operator, parameter_name |
+| `builder_columns` | question_id, position, source_alias, column_name, json_path, json_type, aggregate, time_bucket, window_function, label, json_lenient, each_element |
+| `builder_filters` | question_id, position, source_alias, column_name, json_path, json_type, operator, parameter_name, json_lenient |
 | `builder_filter_operands` | question_id, filter_position, position, value |
 | `builder_sorts` | question_id, position, column_position, descending |
 | `visualizations` | question_id, type, x_column, group_column, compare_column, combine, stacked, show_legend, show_labels, show_totals, x_title, y_title, y_min, y_max, number_style, decimals, number_prefix, number_suffix, date_style |
@@ -111,11 +111,11 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `filter_mappings` | card_id, parameter_name, dashboard_id, filter_id |
 | `share_links` | token_hash, dashboard_id, card_id (null for the whole dashboard), created_by, expires_at |
 | `embed_origins` | origin, position. The sites that may show public links |
-| `executions` | user_id, share_link_id, connection_id, question_id, question_version (only of visitors), kind, sql (not of visitors), status, sqlstate, row_count, duration_ms, started_at, last_seen_at, cancel_requested_at, scheduled |
+| `executions` | user_id, share_link_id, connection_id, question_id, question_version (only of visitors), kind, sql (not of visitors), status, sqlstate, row_count, duration_ms, started_at, last_seen_at, cancel_requested_at, scheduled, private_to (the owner of a private question that was deleted) |
 | `schedules` | kind, owner_id, frequency (`interval`, `daily`, `weekly` or `monthly`), interval_minutes, time_of_day, weekdays, month_day, time_zone, next_run_at, due_at, losses, claimed_at, paused_at, paused_by_owner, suspended_at |
 | `schedule_runs` | schedule_id, owner_id, scheduled_for, status, claims, failures, started_at, ended_at, error |
 | `question_schedules` | schedule_id, question_id (one schedule each) |
-| `question_results` | question_id, query_version, connection_id, source_version, key_id, started_at, completed_at, byte_count, row_count, duration_ms, truncation |
+| `question_results` | question_id, query_version, connection_id, source_version, key_id, started_at, completed_at, byte_count, row_count, duration_ms, truncation, has_gaps |
 | `question_result_chunks` | result_id, position, data |
 | `alerts` | schedule_id, question_id, name, condition, column_name, latest_by, oldest_by, lower_bound, upper_bound, condition_since, repeat, pause_minutes, include_question, include_condition, include_value, state, state_since, muted_until |
 | `alert_destinations` | alert_id, position, channel, recipient, told_state, told_for |
@@ -174,8 +174,8 @@ The effective access level of a user on a connection is the grant if there is on
 | Ask for a link for a forgotten password | nobody needs to be signed in |
 | Sign in, change own name and password, connect a provider, see and end own sessions, see own history, cancel own queries | any user |
 | List and open questions, run them, export their result | `view` on the connection. If the question is private, also its owner or an administrator, for this and everything below |
-| Browse the schema, preview rows, run and save builder questions, see the SQL generated from them | editor with `explore` |
-| Write, run, explain and save SQL; see the SQL of a SQL question; convert a builder question to SQL | editor with `sql` |
+| Browse the schema, preview rows, see the size and state of materialized views, run and save builder questions, see the SQL generated from them | editor with `explore` |
+| Write, run, explain and save SQL; see the SQL of a SQL question and of a materialized view; convert a builder question to SQL | editor with `sql` |
 | Delete a question, which moves it to the archive, and restore it | editor with the level needed to edit it |
 | Delete something in the archive for good | its owner or an administrator, who may also edit it |
 | Duplicate a question | editor with the level needed to edit it |
@@ -211,7 +211,7 @@ Further rules:
 - Editing a question needs the level for its kind on both its current and its new connection. Any such editor may edit it, not only its author.
 - The schema browser and the query builder do not offer `pg_catalog`, `information_schema` or other system schemas, because `pg_stat_activity` would reveal other people's SQL to someone with only `explore`.
 - An error of PostgreSQL can quote the query, so someone who may not see the SQL of a question gets only a general message and the SQLSTATE.
-- History shows the SQL of an execution only if the user's current level allows it for that execution's `kind`: `explore` for builder runs, `sql` for SQL runs. The question's name is shown only with `view`. Otherwise the entry shows just its time, duration and outcome.
+- History shows the SQL of an execution only if the user's current level allows it for that execution's `kind`: `explore` for builder runs, `sql` for SQL runs. The question's name is shown only with `view`. Otherwise the entry shows just its time, duration and outcome. If the question is private to someone else now, its name and its SQL are hidden, also after it was deleted for good. The search in the own history finds only what is shown.
 - Every request through a public link checks that public links are enabled, the link has not ended, its dashboard is neither private nor in the archive, and its creator is still an active editor or administrator. Turning the setting off therefore stops existing links.
 - A visitor has the role `viewer`, whoever made the link, and is never an administrator. A public link runs with its creator's current access, but never with more than `view`. If the creator loses access to a connection, its cards are left out. A link that has no question left to show does not work.
 - A request through a public link can set only the dashboard's filters. Every other parameter keeps its default.

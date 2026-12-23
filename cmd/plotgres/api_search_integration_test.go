@@ -68,6 +68,7 @@ func TestSearch(t *testing.T) {
 		t.Errorf("the archive is found: %s", got)
 	}
 	reader.send("GET", "/api/library/search?q="+strings.Repeat("a", 201), nil).wantError(http.StatusUnprocessableEntity, "invalid_search")
+	reader.send("GET", "/api/library/search?q=%ff", nil).wantError(http.StatusUnprocessableEntity, "invalid_search")
 }
 
 // The longest SQL can be saved, whatever its words are.

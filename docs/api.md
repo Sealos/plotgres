@@ -25,7 +25,9 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `POST /api/connections/test`, `POST /api/connections/{id}/test` | administrator | |
 | `GET /api/connections/{id}/grants`, `PUT` and `DELETE /api/connections/{id}/grants/{user_id}` | administrator | |
 | `POST /api/connections/{id}/run`, `POST /api/connections/{id}/export` | editor | `sql` |
+| `POST /api/connections/{id}/preview` | editor | `explore` |
 | `GET /api/connections/{id}/schema`, `POST /api/connections/{id}/schema/refresh` | editor | `explore` |
+| `GET /api/connections/{id}/materialized-view` | editor | `explore`, and `sql` for the definition |
 | `POST /api/connections/{id}/builder/compile`, `.../choices`, `.../json-keys` | editor | `explore` |
 | `POST /api/connections/{id}/builder/run`, `.../builder/export` | editor | `explore` |
 | `GET /api/questions`, `GET /api/questions/{id}` | any. Private ones only for their owner and administrators, here and below | `view` |
@@ -143,7 +145,11 @@ For `saml`, the third step is different. The provider lets the browser send a fo
 
 `GET /api/connections/{id}/schema` describes the schemas, tables, columns and keys that the role of the connection can read. `internal/catalog/catalog.go` lists the fields. The first request reads them from the database, and later ones come from memory until `POST /api/connections/{id}/schema/refresh` reads them again. Both answer with the same body. Each instance has its own copy, so a refresh does not reach the others. Changed settings of the connection apply at once everywhere.
 
+`GET /api/connections/{id}/materialized-view?schema=public&name=monthly_sales` asks the database about one materialized view: `size_bytes` with its indexes, `populated`, `analyzed_at` if the database knows when it made the statistics, and the `definition` for those who may write SQL. If the view is locked for more than five seconds, for example by a refresh, the answer is 422 `query_timed_out`.
+
 Reading can take a while, here and for the routes of the builder below. If the access of the user ends meanwhile, it stops within about a second, and the answer is 401, 403 or 404.
+
+`POST /api/connections/{id}/preview` takes `{"schema", "table"}` and answers with a [result stream](#result-stream) of the first 100 rows of a table or a view, in no particular order. It has the columns that the role can read. The query has the limits of the connection, and is in the history as a built one. If the role cannot read such a table, the answer is 422 `invalid_definition`. A materialized view that was never filled fails with the `sqlstate` `55000`.
 
 ## Visualizations
 
@@ -223,8 +229,8 @@ Some filters act on cards that a person cannot see:
 The two routes for visitors take the token in the header `Plotgres-Link`. They never look at the session.
 
 - `GET /api/public/dashboard` answers with the name, texts, filters and cards. A card has a `key`, which only this link knows.
-- `POST /api/public/cards/{key}/run` takes `version`, that of the dashboard, and `filters`. It answers with lines as in the [result stream](#result-stream), but with less in them: `{"stored_at"}` if the result was stored, `{"state": "waiting"}` or `{"state": "running"}`, `{"columns"}` without the time zone, the rows, and at the end `{"row_count", "truncated", "error"}`. If the visualization is not a table, `columns` and the rows have only the columns that it draws, and of a key figure only the first row. If the result does not have them, there are none, and the error is `card_failed`.
-- Every reason for which a link or a card is not there is 404 `link_not_found`. The other errors are 409 `dashboard_changed`, 429 `busy`, 422 `card_slow`, 422 `card_failed`, and those about the value of a filter. After the first line, they are in the last one.
+- `POST /api/public/cards/{key}/run` takes `version`, that of the dashboard, and `filters`. It answers with lines as in the [result stream](#result-stream), but with less in them: `{"stored_at"}` if the result was stored, `{"state": "waiting"}` or `{"state": "running"}`, `{"columns"}` without the time zone, the rows, and at the end `{"row_count", "truncated", "has_gaps", "error"}`. If the visualization is not a table, `columns` and the rows have only the columns that it draws, and of a key figure only the first row. If the result does not have them, there are none, and the error is `card_failed`.
+- Every reason for which a link or a card is not there is 404 `link_not_found`. The other errors are 409 `dashboard_changed`, 429 `busy`, 422 `card_slow`, 422 `card_empty` if there is no data yet, 422 `card_failed`, and those about the value of a filter. After the first line, they are in the last one.
 
 ## Built questions
 
@@ -240,6 +246,8 @@ A question has the `kind` `sql`, with its `sql`, or `builder`, with a `definitio
 ```
 
 - Its `parameters` are those of the question and not part of the definition. A filter names one in `parameter`. If it has no value, the filter is left out.
+- `json_lenient` in a column or a filter makes a value inside JSON empty if it does not fit its `json_type`. Without it, such a value fails the query.
+- `each_element` in a column makes a group for each value of a list. `fill_periods` in the definition adds the periods without rows between two that have some and are at most 1,000 periods apart, if all periods and groups together are at most a million. It does nothing unless exactly one column has a `time_bucket` and another one an `aggregate`.
 - The definition is compiled against what the role of the connection can read. A question that does not work is not saved: 422 `invalid_definition` says why. This is not checked again if a change keeps the connection, the definition and the parameters, such as a new name. One that stops working, because a table or a column is gone, can still be read and gets the same error when it runs. Only someone with `explore` is told the names.
 - People with `view` get neither the definition nor the SQL.
 
@@ -247,7 +255,7 @@ The routes under `/api/connections/{id}/builder` are for definitions that are no
 
 - `compile` answers with the `sql`, the names of the `columns` and `warnings`. If something is wrong, `sql` is null and `problems` has each `message` with its `part`, such as `filters[2].operands[0]`.
 - `choices` answers with suggested `joins` along foreign keys, `multiplying_joins`, the positions of present joins that can repeat rows, and with the operators, calculations and time periods for each type: `types` by the `type_oid` of a column, `json_types` for values inside JSON, and `rows` for calculations without a column.
-- `json-keys` takes `{"schema", "table", "column", "path"}` and answers with the `keys` that some of the rows have there, among those that the person may see. The column must be `jsonb`.
+- `json-keys` takes `{"schema", "table", "column", "path"}` and answers with the `keys` that some of the rows have there, among those that the person may see. It looks at up to 1,000 rows, for at most five seconds, and stores nothing. `rows` is how many it saw. Each key has its `types`, the number of `rows` that have it, and `values`, how many are not null. `read_as` is the type that at least 95 of 100 values fit, or `text`, and `unfit` has for each other type how many values would be empty. The column must be `json` or `jsonb`.
 - `run` and `export` take `{"definition", "parameters", "values"}` and answer as the routes for SQL do.
 
 To continue in SQL, create a new question of the kind `sql` with the `sql` of `compile`. Make its parameters required, because SQL cannot leave out a filter.
@@ -288,7 +296,8 @@ The `run` routes answer with `application/x-ndjson`: one JSON value in each line
 4. An array is a row. Each value is PostgreSQL's text, or `null`.
 5. The last line is an object with `row_count`. If it is missing, the connection was lost and the result is incomplete.
    - `truncated` is true if rows are missing at the end. `truncation_reason` is then `row_limit`, `byte_limit` or `row_too_large`.
-   - `error` is there if the query failed, also after some rows. It has a `code` and a `message`. For an error of PostgreSQL, the code is `sql_error`, and `sqlstate` is there too. Without the access to change the question, the `message` is a general one, because those of PostgreSQL quote the query. If the server log says more about it, there is a `request_id` to find it. With that access, there can also be `detail`, `hint` and `position`, which counts characters (Unicode code points, not UTF-16 units) of the SQL as it was written, from 1. Built questions have no `position`. Texts of PostgreSQL that are longer than 10,000 bytes are cut and end with `…`.
+   - `has_gaps` is there and true if a built question should show periods without rows, and some are missing because there would be too many.
+   - `error` is there if the query failed, also after some rows. It has a `code` and a `message`. For an error of PostgreSQL, the code is `sql_error`, and `sqlstate` is there too. The code `view_not_filled` means that the query reads a materialized view that was never refreshed. Its `message` says so only to people with the level `sql`. Without the access to change the question, the `message` is a general one, because those of PostgreSQL quote the query. If the server log says more about it, there is a `request_id` to find it. With that access, there can also be `detail`, `hint` and `position`, which counts characters (Unicode code points, not UTF-16 units) of the SQL as it was written, from 1. Built questions have no `position`. Texts of PostgreSQL that are longer than 10,000 bytes are cut and end with `…`.
 
 Problems that are known before the first line, such as a missing parameter, have an HTTP status and the usual error body instead. After it, the status is 200 whatever happens, and `error` in the last line has the same `code`. So look for `sign_in_required` there too.
 
@@ -332,7 +341,11 @@ A question with `"scheduled": true` runs on a [schedule](#schedule-of-a-question
 
 ## History
 
-Entries come newest first, at most 50 at a time, and fewer if they have more than 1 MB of SQL together. `next_before` is the value of `?before=` for the next page, and has no other meaning. What the user's current access does not allow is `null`: without `view` an entry has only its status, SQLSTATE, start and duration, and the SQL needs the level that its `kind` needs: `sql`, or `explore` if it was built.
+Entries come newest first, at most 50 at a time, and fewer if they have more than 1 MB of SQL together. `next_before` is the value of `?before=` for the next page, and has no other meaning. What the user's current access does not allow is `null`: without `view` an entry has only its status, SQLSTATE, start and duration, and the SQL needs the level that its `kind` needs: `sql`, or `explore` if it was built. If the question is private to someone else now, its name and its SQL are `null` too.
+
+`GET /api/executions` takes `connection_id`, and `q` to search. `q` has at most 200 characters. An entry is found if each word is somewhere in its SQL or in the name of its question, in upper or lower case. The first 20 different words count. What is `null` in an entry is not searched. One page of a search looks at 100,000 entries, so it can have few or none although `next_before` is there. A connection without `view` answers 404.
+
+`run` and `export` on a connection, also those of the builder, take a `question_id`. If the user may see that question, and it asks exactly what was sent, apart from an `EXPLAIN` before it, the history names it. Otherwise the field changes nothing.
 
 `status` is `running`, `succeeded`, `failed`, `canceled`, `timed_out` or `interrupted`. The last one means that the instance running the query stopped without recording its end. This is noticed after two minutes.
 

@@ -22,6 +22,7 @@ var aggregateTitles = map[Aggregate]string{
 
 var windowTitles = map[WindowFunction]string{
 	RunningTotal: ", running total", Change: ", change since the period before", PercentOfTotal: ", percent of the total",
+	ChangePercent: ", change since the period before in percent", PercentOfPeriod: ", percent of the period", Rank: ", rank from the largest",
 }
 
 // Headings returns those of a definition. It needs no catalog, so the definition is not checked.

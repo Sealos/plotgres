@@ -23,9 +23,9 @@ func findDefinition(ctx context.Context, db access.DB, id string) (*builder.Defi
 func readDefinition(ctx context.Context, db access.DB, id string) (*builder.Definition, error) {
 	d := &builder.Definition{Joins: []builder.Join{}, Columns: []builder.Column{}, Filters: []builder.Filter{}, Sorts: []builder.Sort{}}
 	rows, _ := db.Query(ctx, `
-		SELECT alias, schema_name, table_name, coalesce(row_limit, 0) FROM plotgres.builder_sources WHERE question_id = $1`, id)
+		SELECT alias, schema_name, table_name, coalesce(row_limit, 0), fill_periods FROM plotgres.builder_sources WHERE question_id = $1`, id)
 	_, err := pgx.CollectExactlyOneRow(rows, func(row pgx.CollectableRow) (struct{}, error) {
-		return struct{}{}, row.Scan(&d.Source.Alias, &d.Source.Schema, &d.Source.Table, &d.RowLimit)
+		return struct{}{}, row.Scan(&d.Source.Alias, &d.Source.Schema, &d.Source.Table, &d.RowLimit, &d.FillPeriods)
 	})
 	if err != nil {
 		return nil, err
@@ -47,10 +47,11 @@ func readDefinition(ctx context.Context, db access.DB, id string) (*builder.Defi
 
 	rows, _ = db.Query(ctx, `
 		SELECT coalesce(source_alias, ''), coalesce(column_name, ''), json_path, coalesce(json_type, ''), coalesce(time_bucket, ''),
-			coalesce(aggregate, ''), coalesce(window_function, ''), coalesce(label, '')
+			coalesce(aggregate, ''), coalesce(window_function, ''), coalesce(label, ''),
+			json_lenient, each_element
 		FROM plotgres.builder_columns WHERE question_id = $1 ORDER BY position`, id)
 	d.Columns, err = pgx.AppendRows(d.Columns, rows, func(row pgx.CollectableRow) (c builder.Column, err error) {
-		err = row.Scan(&c.Alias, &c.Column, &c.JSONPath, &c.JSONType, &c.TimeBucket, &c.Aggregate, &c.WindowFunction, &c.Label)
+		err = row.Scan(&c.Alias, &c.Column, &c.JSONPath, &c.JSONType, &c.TimeBucket, &c.Aggregate, &c.WindowFunction, &c.Label, &c.JSONLenient, &c.EachElement)
 		return c, err
 	})
 	if err != nil {
@@ -58,12 +59,12 @@ func readDefinition(ctx context.Context, db access.DB, id string) (*builder.Defi
 	}
 
 	rows, _ = db.Query(ctx, `
-		SELECT source_alias, column_name, json_path, coalesce(json_type, ''), operator, coalesce(parameter_name, ''),
+		SELECT source_alias, column_name, json_path, coalesce(json_type, ''), operator, coalesce(parameter_name, ''), json_lenient,
 			ARRAY(SELECT o.value FROM plotgres.builder_filter_operands o
 				WHERE o.question_id = f.question_id AND o.filter_position = f.position ORDER BY o.position)
 		FROM plotgres.builder_filters f WHERE question_id = $1 ORDER BY position`, id)
 	d.Filters, err = pgx.AppendRows(d.Filters, rows, func(row pgx.CollectableRow) (f builder.Filter, err error) {
-		err = row.Scan(&f.Alias, &f.Column, &f.JSONPath, &f.JSONType, &f.Operator, &f.Parameter, &f.Operands)
+		err = row.Scan(&f.Alias, &f.Column, &f.JSONPath, &f.JSONType, &f.Operator, &f.Parameter, &f.JSONLenient, &f.Operands)
 		return f, err
 	})
 	if err != nil {
@@ -117,8 +118,8 @@ func queueRemoval(batch *pgx.Batch, id string) {
 // queueDefinition writes a definition that was compiled, after the parameters. The
 // constraints of the tables are for what this package misses.
 func queueDefinition(batch *pgx.Batch, id string, d builder.Definition) {
-	batch.Queue(`INSERT INTO plotgres.builder_sources (question_id, alias, schema_name, table_name, row_limit)
-		VALUES ($1, $2, $3, $4, nullif($5, 0))`, id, d.Source.Alias, d.Source.Schema, d.Source.Table, d.RowLimit)
+	batch.Queue(`INSERT INTO plotgres.builder_sources (question_id, alias, schema_name, table_name, row_limit, fill_periods)
+		VALUES ($1, $2, $3, $4, nullif($5, 0), $6)`, id, d.Source.Alias, d.Source.Schema, d.Source.Table, d.RowLimit, d.FillPeriods)
 	for i, j := range d.Joins {
 		batch.Queue(`INSERT INTO plotgres.builder_joins (question_id, position, type, left_alias, alias, schema_name, table_name)
 			VALUES ($1, $2, $3, $4, $5, $6, $7)`, id, i+1, j.Type, j.LeftAlias, j.Alias, j.Schema, j.Table)
@@ -128,15 +129,16 @@ func queueDefinition(batch *pgx.Batch, id string, d builder.Definition) {
 	}
 	for i, c := range d.Columns {
 		batch.Queue(`INSERT INTO plotgres.builder_columns
-				(question_id, position, source_alias, column_name, json_path, json_type, time_bucket, aggregate, window_function, label)
-			VALUES ($1, $2, nullif($3, ''), nullif($4, ''), $5, nullif($6, ''), nullif($7, ''), nullif($8, ''), nullif($9, ''), nullif($10, ''))`,
-			id, i+1, c.Alias, c.Column, path(c.Field), c.JSONType, c.TimeBucket, c.Aggregate, c.WindowFunction, c.Label)
+				(question_id, position, source_alias, column_name, json_path, json_type, time_bucket, aggregate, window_function, label,
+					json_lenient, each_element)
+			VALUES ($1, $2, nullif($3, ''), nullif($4, ''), $5, nullif($6, ''), nullif($7, ''), nullif($8, ''), nullif($9, ''), nullif($10, ''), $11, $12)`,
+			id, i+1, c.Alias, c.Column, path(c.Field), c.JSONType, c.TimeBucket, c.Aggregate, c.WindowFunction, c.Label, c.JSONLenient, c.EachElement)
 	}
 	for i, f := range d.Filters {
 		batch.Queue(`INSERT INTO plotgres.builder_filters
-				(question_id, position, source_alias, column_name, json_path, json_type, operator, parameter_name)
-			VALUES ($1, $2, $3, $4, $5, nullif($6, ''), $7, nullif($8, ''))`,
-			id, i+1, f.Alias, f.Column, path(f.Field), f.JSONType, f.Operator, f.Parameter)
+				(question_id, position, source_alias, column_name, json_path, json_type, operator, parameter_name, json_lenient)
+			VALUES ($1, $2, $3, $4, $5, nullif($6, ''), $7, nullif($8, ''), $9)`,
+			id, i+1, f.Alias, f.Column, path(f.Field), f.JSONType, f.Operator, f.Parameter, f.JSONLenient)
 		if len(f.Operands) > 0 {
 			batch.Queue(`INSERT INTO plotgres.builder_filter_operands (question_id, filter_position, position, value)
 				SELECT $1, $2, position, value FROM unnest($3::text[]) WITH ORDINALITY AS operand (value, position)`, id, i+1, f.Operands)

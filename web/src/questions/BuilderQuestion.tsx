@@ -97,7 +97,8 @@ export function BuilderQuestion(props: QuestionEditorProps) {
 
   const requestFor = (action: "run" | "export", resolved: Asked["values"]): RunRequest => ({
     path: `/api/connections/${connectionId}/builder/${action}`,
-    body: { definition: whole, parameters, values: resolved },
+    // The server decides whether this still is that question, for the history.
+    body: { definition: whole, parameters, values: resolved, ...(editing.saved === undefined ? {} : { question_id: editing.saved.id }) },
   });
   // What happens later acts on what the screen has then: an answer arrives, or a key first
   // completes what is typed.
@@ -285,6 +286,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
             compiled={compiled}
             fits={compiling.fits}
             areChoicesCurrent={choices.isCurrent}
+            isAnswered={execution.state === "succeeded" && outdated === undefined}
             failure={
               failure && {
                 error: failure,

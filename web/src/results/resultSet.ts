@@ -28,6 +28,8 @@ export interface ResultSet {
   readonly timeZone?: string | undefined;
   /** When the query ran, in milliseconds. */
   readonly askedAt?: number | undefined;
+  /** Periods without rows should be there, and some are not, because there would be too many. */
+  readonly hasGaps?: boolean;
   value(row: number, column: number): Value;
 }
 
@@ -65,7 +67,7 @@ export class ResultBuilder {
     }
   }
 
-  snapshot(truncated = false, partial = false): ResultSet {
+  snapshot(truncated = false, partial = false, hasGaps = false): ResultSet {
     const rows = this.#rows;
     return {
       ...this.#time,
@@ -73,10 +75,14 @@ export class ResultBuilder {
       rowCount: rows.length,
       truncated,
       partial,
+      hasGaps,
       value: (row, column) => rows[row]?.[column] ?? null,
     };
   }
 }
+
+/** Said wherever a result with `hasGaps` is shown. */
+export const gapsText = "Some periods without rows are missing";
 
 const numericTypes = new Set(["smallint", "integer", "bigint", "numeric", "real", "double precision"]);
 

@@ -26,8 +26,20 @@ interface ShareDialogProps {
 
 /** The address for people with an account, and public links for everybody else. */
 export function ShareDialog({ open, dashboard, sharing, onClose }: ShareDialogProps) {
+  /** The link that is shown now, for the only time. */
+  const [created, setCreated] = useState<CreatedLink>();
+  const isShown = created !== undefined && sharing?.data?.enabled === true && !sharing.data.private;
   return (
-    <Dialog open={open} wide title={`Share ${dashboard.name}`} onClose={onClose}>
+    <Dialog
+      open={open}
+      wide
+      title={`Share ${dashboard.name}`}
+      {...(!isShown ? {} : { loses: "The public link is not shown again. You can make a new one." })}
+      onClose={() => {
+        setCreated(undefined);
+        onClose();
+      }}
+    >
       <section className={styles.section} aria-labelledby="share-people">
         <h3 id="share-people">People with an account</h3>
         <CopyField
@@ -45,7 +57,7 @@ export function ShareDialog({ open, dashboard, sharing, onClose }: ShareDialogPr
           <h3 id="share-public">Everybody with a public link</h3>
           {inDemo ? <p>The demo is only in your browser, so nobody else could open a link to it.</p> : (
             <ResourceView resource={sharing} loading="Loading the public links" failed="The public links could not be loaded">
-              {(data) => <PublicLinks dashboard={dashboard} sharing={data} onChanged={sharing.reload} />}
+              {(data) => <PublicLinks dashboard={dashboard} sharing={data} created={created} onCreated={setCreated} onChanged={sharing.reload} />}
             </ResourceView>
           )}
         </section>
@@ -54,9 +66,17 @@ export function ShareDialog({ open, dashboard, sharing, onClose }: ShareDialogPr
   );
 }
 
-function PublicLinks({ dashboard, sharing, onChanged }: { dashboard: Dashboard; sharing: DashboardSharing; onChanged: () => void }) {
+interface PublicLinksProps {
+  dashboard: Dashboard;
+  sharing: DashboardSharing;
+  created: CreatedLink | undefined;
+  /** With the new link, or undefined once it is not needed any more. */
+  onCreated: (created: CreatedLink | undefined) => void;
+  onChanged: () => void;
+}
+
+function PublicLinks({ dashboard, sharing, created, onCreated, onChanged }: PublicLinksProps) {
   const { user } = useSession();
-  const [created, setCreated] = useState<CreatedLink>();
   const cardName = (id: string) => {
     const card = dashboard.cards.find((other) => other.id === id);
     return card && nameOf(card);
@@ -73,14 +93,14 @@ function PublicLinks({ dashboard, sharing, onChanged }: { dashboard: Dashboard; 
       )}
       {sharing.private && <p>This dashboard is in a personal folder, so nobody can open it with a public link. Move it to a folder of the team first.</p>}
       {enabled && !sharing.private && (created === undefined
-        ? <NewLink dashboard={dashboard} onCreated={(link) => { setCreated(link); onChanged(); }} />
+        ? <NewLink dashboard={dashboard} onCreated={(link) => { onCreated(link); onChanged(); }} />
         : (
           <NewestLink
             key={created.link.id}
             created={created}
             title={created.link.card_id === null ? dashboard.name : (cardName(created.link.card_id) ?? dashboard.name)}
             canEmbed={sharing.embed_origins.length > 0}
-            onDone={() => { setCreated(undefined); }}
+            onDone={() => { onCreated(undefined); }}
           />
         ))}
       {links.length > 0 && (
@@ -88,8 +108,10 @@ function PublicLinks({ dashboard, sharing, onChanged }: { dashboard: Dashboard; 
           links={links}
           cardName={cardName}
           enabled={enabled}
-          onRevoked={() => {
-            setCreated(undefined);
+          onRevoked={(id) => {
+            if (id === created?.link.id) {
+              onCreated(undefined);
+            }
             onChanged();
           }}
         />

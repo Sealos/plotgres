@@ -18,7 +18,8 @@ export function CardResult({ result, spec, title }: { result: ResultSet; spec: C
       </div>
     );
   }
-  if (isFigures(result)) {
+  // The table has room to say that periods are missing.
+  if (isFigures(result) && result.hasGaps !== true) {
     return <Figures result={result} />;
   }
   return (

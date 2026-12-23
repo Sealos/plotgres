@@ -23,12 +23,13 @@ func (a *api) createItems() {
 		CREATE TABLE items (id int PRIMARY KEY, maker_id int NOT NULL REFERENCES makers, state state NOT NULL, price numeric(10,2) NOT NULL,
 			made_at timestamptz NOT NULL, details jsonb NOT NULL);
 		CREATE TABLE parts (item_id int NOT NULL REFERENCES items, name text NOT NULL);
+		CREATE MATERIALIZED VIEW stock AS SELECT 7 AS pieces;
 		INSERT INTO makers VALUES (1, 'Ada'), (2, 'Bob');
 		INSERT INTO items SELECT n, 1 + n % 2, CASE WHEN n % 3 = 0 THEN 'sold' ELSE 'new' END::state, n * 1.5,
 			timestamptz '2026-01-15 12:00Z' + n * interval '10 days', jsonb_build_object('size', jsonb_build_object('width', n))
 			FROM generate_series(1, 12) n;
 		INSERT INTO parts SELECT id, part FROM items, unnest(ARRAY['a', 'b']) part;
-		GRANT SELECT ON makers, items, parts TO ` + a.reader)
+		GRANT SELECT ON makers, items, parts, stock TO ` + a.reader)
 }
 
 var (
@@ -239,7 +240,7 @@ func TestCompile(t *testing.T) {
 		t.Errorf("choices = %s", choices.body)
 	}
 	keys := editor.send("POST", "/api/connections/"+id+"/builder/json-keys", object{"schema": "public", "table": "items", "column": "details", "path": []string{"size"}}).want(http.StatusOK)
-	if fmt.Sprint(keys.decode()["keys"]) != "[map[key:width types:[number]]]" {
+	if fmt.Sprint(keys.decode()["keys"]) != "[map[key:width read_as:number rows:12 types:[number] unfit:map[boolean:11 date:12 number:0 timestamp:12] values:12]]" {
 		t.Errorf("keys = %s", keys.body)
 	}
 	for _, other := range []string{"price", "colour"} {

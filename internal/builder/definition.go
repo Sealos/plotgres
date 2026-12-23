@@ -25,8 +25,11 @@
 //     clocks go back, the repeated hour gives two buckets.
 //   - Descending sorts put empty values last, as ascending ones do.
 //   - A jsonb path yields text, which is cast to the chosen type. Numbers stored as
-//     text therefore work. A value that cannot be cast, such as "n/a" as a number,
-//     fails the query, because leaving it out would give a wrong total.
+//     text therefore work. If the field is JSONLenient, a value that does not fit the type,
+//     such as "n/a" as a number, is empty. Otherwise it fails the query: that is how
+//     questions from before version 0.3.0 work, whose SQL must not change.
+//   - EachElement puts a row into the group of every element of its array, as often as the
+//     element is there. Rows with an empty array or without one are in no group.
 //
 // # Window functions
 //
@@ -35,14 +38,32 @@
 //   - A running total and a change are ordered by the time bucket, and separate for
 //     each combination of the other groups.
 //   - Periods without rows are not in the result. A running total is still right for
-//     the periods that are. A change compares with the last period that has rows,
-//     which can be further back than one period. The first one is empty.
+//     the periods that are. A change compares only with the period right before: the SQL
+//     checks its date. If that one is not in the result, the change is empty, as it is for the
+//     first period.
 //   - Rows without a time form a group of their own, which comes after the last period.
 //     It has no change, because no period comes before it. Its running total is that of
 //     all rows, with and without a time: the column ends at the total, and rows that miss
 //     a time do not go unnoticed. The running totals of the periods leave them out.
 //   - A percent of total is the share of all groups together, also of the one without a
-//     time, so the shares add up to 100. It is empty if the total is zero.
+//     time, so the shares add up to 100. It is empty if the total is zero. A percent of
+//     period is the same among the rows of one period.
+//   - A change in percent is of the size of the earlier value, so that it is positive if
+//     the value grew, also from below zero. It is empty if the earlier value is zero.
+//   - A rank is 1 for the largest value. Equal values have the same rank, and the next one
+//     leaves a gap. With a time bucket and other groups, each period has its own ranks. An
+//     empty value has no rank.
+//
+// # Periods without rows
+//
+// With FillPeriods, the result also has the periods without rows between two that have some,
+// if the second one is at most 1,000 periods after the first, for each combination of the other
+// groups. If all periods and groups together are more than a million, none is added. So one
+// wrong date changes nothing for the others. Counts and sums are zero in an added period,
+// because nothing was added up, and other aggregates are empty. The window functions see
+// these periods. If some are missing, Statement.TellsGaps has the result say so, and no
+// change goes over them. Without a sort, the result is sorted by the period. FillPeriods
+// does nothing unless exactly one column has a time bucket and another one an aggregate.
 //
 // # Safety
 //
@@ -64,7 +85,10 @@ type Definition struct {
 	Filters []Filter `json:"filters,omitempty"`
 	Sorts   []Sort   `json:"sorts,omitempty"`
 	// RowLimit is zero for no limit besides the one of the connection.
-	RowLimit   int         `json:"row_limit,omitempty"`
+	RowLimit int `json:"row_limit,omitempty"`
+	// FillPeriods adds the periods of the only time bucket that have no rows, see above.
+	FillPeriods bool `json:"fill_periods,omitempty"`
+
 	Parameters []Parameter `json:"parameters,omitempty"`
 }
 
@@ -110,12 +134,15 @@ const (
 )
 
 // Field is a column of a table, or a value inside a json or jsonb column. JSONPath
-// holds keys, or indexes of arrays, and goes together with JSONType.
+// holds keys, or indexes of arrays, and goes together with JSONType. JSONLenient makes a
+// value that does not fit the type empty.
 type Field struct {
 	Alias    string   `json:"alias,omitempty"`
 	Column   string   `json:"column,omitempty"`
 	JSONPath []string `json:"json_path,omitempty"`
 	JSONType JSONType `json:"json_type,omitempty"`
+
+	JSONLenient bool `json:"json_lenient,omitempty"`
 }
 
 // Aggregate summarises the rows of a group.
@@ -152,13 +179,19 @@ const (
 	RunningTotal   WindowFunction = "running_total"
 	Change         WindowFunction = "change"
 	PercentOfTotal WindowFunction = "percent_of_total"
+
+	ChangePercent   WindowFunction = "change_percent"
+	PercentOfPeriod WindowFunction = "percent_of_period"
+	Rank            WindowFunction = "rank"
 )
 
-// Column is a column of the result. It has at most one of TimeBucket and Aggregate.
+// Column is a column of the result. It has at most one of TimeBucket, Aggregate and
+// EachElement, which forms a group for each element of an array.
 // Count without a field counts rows. An empty Label gives a name made from the rest.
 type Column struct {
 	Field
 	TimeBucket     TimeBucket     `json:"time_bucket,omitempty"`
+	EachElement    bool           `json:"each_element,omitempty"`
 	Aggregate      Aggregate      `json:"aggregate,omitempty"`
 	WindowFunction WindowFunction `json:"window_function,omitempty"`
 	Label          string         `json:"label,omitempty"`
