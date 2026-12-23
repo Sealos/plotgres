@@ -261,7 +261,9 @@ jobs:
       - if: steps.changes.outputs.code == 'true'
         run: make lint-e2e
       - if: steps.changes.outputs.code == 'true'
-        run: pnpm exec playwright install --with-deps --only-shell chromium
+        # Without --with-deps: the machine has the libraries, because it has Chrome. The rest are
+        # fonts, which sometimes take minutes to arrive.
+        run: pnpm exec playwright install --only-shell chromium
         working-directory: e2e
       - if: steps.changes.outputs.code == 'true'
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1

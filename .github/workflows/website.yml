@@ -82,7 +82,7 @@ jobs:
       - if: steps.demo.outputs.build == 'true'
         run: |
           make e2e/node_modules/.modules.yaml
-          cd e2e && pnpm exec playwright install --with-deps --only-shell chromium
+          cd e2e && pnpm exec playwright install --only-shell chromium # See ci.yml.
       - if: steps.demo.outputs.build == 'true'
         run: make demo-test
       - name: Keep the traces and screenshots of failed tests
