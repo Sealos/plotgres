@@ -164,14 +164,14 @@ Plotgres keeps its tables in a schema of its own, called `plotgres`. Most people
 - It can have up to 63 bytes. `public`, `information_schema` and names that start with `pg_` are refused, and also an empty value, a space at the start or the end, control characters and `$$`.
 - Do not use a schema that has tables of another program. Plotgres refuses connections whose role can read anything in its schema.
 
-Plotgres creates the schema if its role may. Otherwise create it as an administrator, here for the role `plotgres`. It needs no other right in the database:
+Plotgres creates the schema if its role may. Otherwise create it as an administrator, here for the role `plotgres`. To run Plotgres, it needs no other right in the database:
 
 ```sql
 CREATE SCHEMA reports;
 GRANT USAGE, CREATE ON SCHEMA reports TO plotgres;
 ```
 
-If this role should also [restore backups](installation.md#restore-a-backup), make it the owner instead: `CREATE SCHEMA reports AUTHORIZATION plotgres`.
+If this role should also [restore backups](installation.md#restore-a-backup), make it the owner instead, with `CREATE SCHEMA reports AUTHORIZATION plotgres`. For the restore itself, it must also be allowed to create schemas.
 
 ### Rename the schema
 

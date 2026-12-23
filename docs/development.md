@@ -229,7 +229,7 @@ People can [choose the name](configuration.md#the-schema) of the schema of Plotg
 - In a string, it replaces `plotgres` only at the start of an argument written directly in `to_regclass('plotgres…')`, `to_regnamespace('plotgres…')` or `hashtextextended('plotgres …')`. Do not write `'plotgres.users'::regclass`.
 - **Take advisory locks with a text that starts with `plotgres `**: `pg_advisory_xact_lock(hashtextextended('plotgres schedules of ' || $1, 0))`. So two installations in one database do not wait for each other. A number alone would be the same for both.
 - Do not write strings with backslashes, `E'it\'s'`: it would take the wrong part for a string.
-- It works only on connections of `store.Open`. A test that connects itself uses `testdb.Connect`. Give `testdb.Schema()` to both: the tests can then run with another name, as CI does for `cmd/plotgres` and `internal/store`:
+- It works only on connections of `store.Open`. A test that connects itself uses `testdb.Connect`. Give `testdb.Schema()` to both: the tests can then run with another name, as CI does for the packages that open a store:
 
   ```sh
   make test-integration PLOTGRES_TEST_DATABASE_SCHEMA='My "BI" data'

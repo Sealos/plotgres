@@ -133,8 +133,10 @@ func TestSchemaWhereTheRoleMayOnlyCreateTables(t *testing.T) {
 		})
 		s, _ := start(t, testdb.WithParameters(t, databaseURL, map[string][]string{"role": {role}}), name)
 		addUser(t, s, "ada")
-		if got := scalar[string](t, s.pool, "SELECT string_agg(DISTINCT tableowner::text, ',') FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema') AND tableowner = current_user"); got != role {
-			t.Errorf("the tables belong to %s", got)
+		var owners string
+		err := admin.QueryRow(t.Context(), "SELECT coalesce(string_agg(DISTINCT tableowner::text, ','), '') FROM pg_tables WHERE schemaname = $1", name).Scan(&owners)
+		if err != nil || owners != role {
+			t.Errorf("the tables in %s belong to %q, %v", name, owners, err)
 		}
 	}
 }

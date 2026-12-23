@@ -32,8 +32,8 @@ func TestLockKeysDiffer(t *testing.T) {
 		t.Errorf("the default has the key %x", got)
 	}
 	// Later versions must make the same.
-	if got := LockKey("bi"); got != LockKey("bi") || got == LockKey("Bi") || got == LockKey(Default) {
-		t.Errorf("bi has the key %x", got)
+	if got := LockKey("bi"); got != -2456991656701848695 || got == LockKey("Bi") || got == LockKey(Default) {
+		t.Errorf("bi has the key %d", got)
 	}
 }
 

@@ -32,7 +32,7 @@ The metadata has hashes of passwords. Until now, the protections that keep it aw
 
 ## Consequences
 
-- SQL has to be written in the few forms that the lexer knows. [Development](../development.md#the-name-of-the-schema) lists them. A mistake shows as a missing table in the tests with another name, which CI runs.
+- SQL has to be written in the few forms that the lexer knows. [Development](../development.md#the-name-of-the-schema) lists them. A mistake shows as a missing table in the tests with another name, which CI runs. A lock that is only a number shows nowhere: two installations would wait for each other.
 - Whoever may create tables with exactly these columns in a schema of the data can make Plotgres refuse a role that can read them. Before, a schema called `plotgres` did the same.
 - Copies of single tables of the metadata are not recognised, as before.
 - `$$` in a name is refused, because it would end the block of code in the first migration.

@@ -138,7 +138,7 @@ Open <http://localhost:8080> and enter the token, your name, your email and a pa
 
 ## Back up
 
-Everything that Plotgres stores is in one schema of its database, called `plotgres`. If you set [another name](configuration.md#the-schema), write it instead of `plotgres` after `--schema` and `ALTER SCHEMA` in everything that follows. A name with capital letters, spaces or other special characters also needs double quotes, inside the single ones: `--schema '"My reports"'`. Only the encryption key is somewhere else. Keep a copy of the key too, but [in another place than the backups](security.md#the-encryption-key).
+Everything that Plotgres stores is in one schema of its database, called `plotgres`. If you set [another name](configuration.md#the-schema), write it in everything that follows wherever `plotgres` alone is the name of the schema: after `--schema`, `ALTER SCHEMA`, `RENAME TO` and `DROP SCHEMA`. Names such as `plotgres_before_restore` stay. A name with capital letters, spaces or other special characters also needs double quotes, inside the single ones: `--schema '"My reports"'`. Only the encryption key is somewhere else. Keep a copy of the key too, but [in another place than the backups](security.md#the-encryption-key).
 
 A backup contains the hashes of passwords, so nobody else may read it. Copy it to another machine. You can make one while Plotgres is in use.
 
