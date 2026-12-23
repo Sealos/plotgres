@@ -2,7 +2,7 @@ import type { Visualization } from "../api/types";
 import { type Column, columnNames, newPlaces } from "../builder/definition";
 import { colorSlots } from "../charts/colors";
 import { combineOf, defaultCombine } from "../charts/decimal";
-import { canCombine, type ChartSpec, hasOneSeries } from "../charts/model";
+import { canCombine, type ChartSpec, hasOneSeries, mostGroups } from "../charts/model";
 import { isNumeric, isTemporal, type ResultColumn, type ResultSet, type Value } from "../results/resultSet";
 import type { NamedChartSpec } from "./chartSpec";
 
@@ -135,17 +135,19 @@ const isIdentifier = (name: string) => /(^|_)id$/i.test(name);
 
 /**
  * Whether rows share a place on the axis that `group` tells apart. More groups than colours would
- * hide the small ones, and a name for each row is no group.
+ * hide the small ones. Over time that is still better than one line through all of them, and
+ * the chart says so. A name for each row is no group.
  */
 function areGroups(result: ResultSet, x: ResultColumn, group: ResultColumn): boolean {
   const [xColumn, groupColumn] = [result.columns.indexOf(x), result.columns.indexOf(group)];
+  const most = isTemporal(x.type) ? mostGroups : colorSlots.length;
   const places = new Set<Value>();
   const groups = new Set<Value>();
-  for (let row = 0; row < result.rowCount && groups.size <= colorSlots.length; row++) {
+  for (let row = 0; row < result.rowCount && groups.size <= most; row++) {
     places.add(result.value(row, xColumn));
     groups.add(result.value(row, groupColumn));
   }
-  return groups.size <= colorSlots.length && places.size < result.rowCount;
+  return groups.size <= most && places.size < result.rowCount;
 }
 
 /**

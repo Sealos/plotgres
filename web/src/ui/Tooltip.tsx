@@ -12,6 +12,8 @@ interface TooltipProps {
   keys?: string | undefined;
   /** Where it opens, if there is room. */
   side?: "bottom" | "right";
+  /** Also opens with a press, for text that touch could not read otherwise. */
+  onPress?: boolean;
   /** The text is already the name of the control, so it is not announced again. */
   repeatsLabel?: boolean;
   /** Renders the control. Spread the props on it. */
@@ -19,7 +21,7 @@ interface TooltipProps {
 }
 
 /** A short explanation, shown on hover and on keyboard focus. Escape hides it. */
-export function Tooltip({ text, keys, side = "bottom", repeatsLabel = false, children }: TooltipProps) {
+export function Tooltip({ text, keys, side = "bottom", repeatsLabel = false, onPress = false, children }: TooltipProps) {
   const id = useId();
   const popover = useRef<HTMLSpanElement>(null);
   const timer = useRef<number>(undefined);
@@ -75,6 +77,7 @@ export function Tooltip({ text, keys, side = "bottom", repeatsLabel = false, chi
       }}
       onPointerLeave={hide}
       onPointerDown={hide}
+      onClick={onPress ? () => { show(0); } : undefined}
       onFocus={(event) => {
         if (event.target.matches(":focus-visible")) {
           show(0);

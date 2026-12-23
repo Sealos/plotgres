@@ -1,7 +1,8 @@
-import { isNumeric, isTemporal, type ResultSet, type Value } from "../results/resultSet";
+import { headingOf, isNumeric, isTemporal, type Period, type ResultColumn, type ResultSet, type Value } from "../results/resultSet";
 import { assignColors, type ColorSlot, colorSlots, colorsInOrder } from "./colors";
 import { averageDigits, combineOf, type Combine, combineValues, compareNumbers, decimalsOf } from "./decimal";
 import { areDatesTooShort, areDays, browserLanguage, categoryLabels, createFormat, type Format, type FormatSpec, nullLabel, parseTime } from "./format";
+import { isGoingOn, periodOf, periodToSummarize } from "./periods";
 import { type Cells, crossTable, type Heading, inOrder, nameOf, sharedCells } from "./table";
 
 export type ChartType = "line" | "area" | "bar" | "pie" | "scatter" | "kpi" | "pivot";
@@ -90,6 +91,10 @@ export interface SeriesChart {
   series: readonly Series[];
   /** The first row of the result behind each position. */
   rows: readonly number[];
+  /** The position of the period that was not over when the query ran, if there is one. */
+  goingOn: number | undefined;
+  /** Whether a line through every point would be a solid block. Then it shows averages of neighbours. */
+  isDense: boolean;
   labels: boolean;
   titles: { x: string; y: string };
   limits: { min: number | undefined; max: number | undefined };
@@ -143,7 +148,14 @@ export type PreparedChart =
   /** Until every row is here, because sums of some of them would look like those of all. */
   | { state: "waiting" }
   | { state: "incompatible"; reason: string }
-  | { state: "ready"; chart: Drawing | KpiCard | PivotTable; notes: readonly string[] };
+  | { state: "ready"; chart: Drawing | KpiCard | PivotTable; notes: readonly string[]; advice?: Advice };
+
+/** What is wrong with the choice of columns, and what probably makes it right. */
+export interface Advice {
+  text: string;
+  /** Columns by which the values can be grouped, so that each point has one row. */
+  groups: readonly { name: string; heading: string }[];
+}
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : `${n.toLocaleString("en")} ${many}`);
 
@@ -199,8 +211,10 @@ function countedKeys() {
 
 interface LocatedColumn {
   column: number;
+  /** For people. */
   name: string;
   type: string;
+  period?: Period | undefined;
 }
 
 /** A chart whose columns were found in the result. */
@@ -258,8 +272,8 @@ export function prepareChart(result: ResultSet, spec: ChartSpec, known = new Map
   }
   const locate = (reference: ColumnReference): LocatedColumn => {
     const column = typeof reference === "number" ? reference : columns.findIndex(({ name }) => name === reference);
-    const { name = "", type = "" } = columns[column] ?? {};
-    return { column, name: namesakes(name) > 1 ? `${name} (column ${String(column + 1)})` : name, type };
+    const { name = "", type = "", title, period } = columns[column] ?? {};
+    return { column, name: namesakes(name) > 1 ? `${name} (column ${String(column + 1)})` : (title ?? name), type, period };
   };
 
   const series = shown.map((item) => ({ ...item, ...locate(item.column) }));
@@ -325,7 +339,7 @@ function shortDateNotes(texts: readonly Value[], type: string, format: Format): 
   return areDatesTooShort(texts, type, format) ? [`Several dates are in the same ${format.dates}, so they are written in full.`] : [];
 }
 const datesOf = (headings: readonly Heading[], column: LocatedColumn, format: Format) =>
-  shortDateNotes(headings.map(({ value }) => value), column.type, format);
+  shortDateNotes(headings.map(({ value }) => value), column.type, format.forPeriod(column.period));
 
 function prepareKpi(result: ResultSet, { series: [{ column, label }], compare, format }: Located): PreparedChart {
   return {
@@ -642,8 +656,75 @@ function hasBothSigns(points: Points): boolean {
   return above && below;
 }
 
+/**
+ * Says that several rows have the same place, although no groups were chosen: a line would run up and
+ * down between them. Proposes the columns that tell such rows apart.
+ */
+function adviceFor(result: ResultSet, { x, series, spec }: Located): Advice | undefined {
+  const places = new Map<string, number>();
+  for (let row = 0; row < result.rowCount; row++) {
+    const text = result.value(row, x.column);
+    if (text !== null) {
+      places.set(text, (places.get(text) ?? 0) + 1);
+    }
+  }
+  const shared = [...places].find(([, count]) => count > 1);
+  if (shared === undefined) {
+    return undefined;
+  }
+  const isShown = (column: ResultColumn, index: number) => index === x.column || series.some((each) => each.column === index) || column.name === "";
+  const groups = result.columns.flatMap((column, index) => {
+    if (isShown(column, index) || isNumeric(column.type) || result.columns.some((other) => other !== column && other.name === column.name)) {
+      return [];
+    }
+    const names = new Set<Value>();
+    const pairs = new Set<string>();
+    for (let row = 0; row < result.rowCount && names.size <= mostGroups; row++) {
+      const name = result.value(row, index);
+      names.add(name);
+      pairs.add(JSON.stringify([result.value(row, x.column), name]));
+    }
+    // One name for all tells nothing apart, and neither does one that leaves most rows together.
+    return names.size > 1 && names.size <= mostGroups && pairs.size - places.size > (result.rowCount - places.size) / 2 ? [{ name: column.name, heading: headingOf(column) }] : [];
+  });
+  const [text, count] = shared;
+  const written = isTemporal(x.type) ? writtenPlace(text, x, spec) : text;
+  return {
+    text: `Several rows have the same ${x.name}: ${plural(count, "row", "rows")} for ${written}. ${groups.length > 0 ? "Group them by another column, so that each group is drawn by itself." : "Summarize them in the question, so that there is one row for each."}`,
+    groups,
+  };
+}
+
+const writtenPlace = (text: string, { period }: LocatedColumn, spec: ChartSpec) => createFormat(spec.format).forPeriod(period).date(text, !/^\d{4}-\d\d-\d\d( 00:00:00([+-][\d:]+)?)?$/.test(text));
+
+/** More names than this are a list and not groups. */
+export const mostGroups = 30;
+
+/** Above this many points, a chart can be a solid block, see isDense. */
+export const manyPoints = 2000;
+
+/** Whether a line goes up and down so often that nothing is left between. A long smooth one does not. */
+function isDense(numbers: readonly (number | null)[]): boolean {
+  if (numbers.length <= manyPoints) {
+    return false;
+  }
+  let [min, max, way] = [Infinity, -Infinity, 0];
+  let before: number | null = null;
+  for (const number of numbers) {
+    if (number !== null) {
+      min = Math.min(min, number);
+      max = Math.max(max, number);
+      way += before === null ? 0 : Math.abs(number - before);
+      before = number;
+    }
+  }
+  // How many times the line crosses the whole height.
+  return max > min && way / (max - min) > 500;
+}
+
 function prepareSeries(result: ResultSet, located: Located, chosen: SeriesChart["type"]): PreparedChart {
-  const { spec, group, format, known } = located;
+  const { spec, group, known } = located;
+  const format = located.format.forPeriod(located.x.period);
   const { column: xColumn, name: xName, type: xType } = located.x;
   const xAxis = chosen === "bar" ? "category" : isNumeric(xType) ? "number" : isTemporal(xType) ? "time" : "category";
   if (chosen === "scatter" && xAxis === "category") {
@@ -742,12 +823,25 @@ function prepareSeries(result: ResultSet, located: Located, chosen: SeriesChart[
   if (inexact > 0) {
     notes.push(`${plural(inexact, "value is", "values are")} too large to be drawn exactly. The tooltip and the table are exact.`);
   }
+  // Rows in a wrong place say more than any number of them.
+  const advice = group === undefined && type !== "scatter" && result.partial !== true ? adviceFor(result, located) : undefined;
+  const isBlock = (type === "line" || type === "area") && !stacked && series.some(({ numbers }) => isDense(numbers));
+  if (isBlock || (type === "bar" && x.length > manyPoints)) {
+    const period = isTemporal(xType) ? periodToSummarize(texts[order[0] ?? 0] ?? null, texts[order.at(-1) ?? 0] ?? null) : undefined;
+    notes.push(`${plural(x.length, "point is", "points are")} too many to be told apart${isBlock ? ", so the line shows averages of neighbours" : ""}. Summarize them in the question${period === undefined ? "" : `, for example for each ${period}`}.`);
+  }
+  const column = result.columns[xColumn];
+  const period = column && periodOf(column, texts);
+  const goingOn = period === undefined || result.truncated || result.partial === true ? -1 : order.findIndex((point) => isGoingOn(texts[point] ?? null, period, result));
   return {
     state: "ready",
     notes,
+    ...(advice === undefined ? {} : { advice }),
     chart: {
       type,
       stacked,
+      goingOn: goingOn < 0 ? undefined : goingOn,
+      isDense: isBlock,
       xAxis,
       xLabel: xName,
       x,
@@ -821,8 +915,9 @@ function preparePie(result: ResultSet, { spec, series, x, format, known }: Locat
     notes.push(`A pie shows one series. This one is "${valueName}".`);
   }
   const texts = Array.from({ length: result.rowCount }, (_, row) => result.value(row, x.column));
-  const names = categoryLabels(texts, x.type, format);
-  notes.push(...shortDateNotes(texts, x.type, format));
+  const dated = format.forPeriod(x.period);
+  const names = categoryLabels(texts, x.type, dated);
+  notes.push(...shortDateNotes(texts, x.type, dated));
   const keyOf = countedKeys();
   const parts = names.flatMap((label, row) => {
     const text = result.value(row, valueColumn);
@@ -867,15 +962,25 @@ export function percentage(value: number, total: number, decimals: 0 | 1): strin
 }
 
 /** The last value of a single line over time, which is what most people look for first. */
-export function latestOf(chart: Drawing): { value: string; at: string } | undefined {
+export function latestOf(chart: Drawing): { value: string; at: string; before?: { value: string; at: string } } | undefined {
   if (chart.type === "pie" || (chart.type !== "line" && chart.type !== "area") || !chart.overTime || chart.series.length !== 1) {
     return undefined;
   }
   const last = chart.x.length - 1;
-  const value = chart.series[0]?.valueAt(last);
+  const at = (index: number) => {
+    const value = chart.series[0]?.valueAt(index);
+    return value === undefined || value === null ? undefined : { value: chart.format.number(value), at: chart.xText(index) };
+  };
   // One point is no history.
-  return last < 1 || value === undefined || value === null ? undefined : { value: chart.format.number(value), at: chart.xText(last) };
+  const latest = last < 1 ? undefined : at(last);
+  // What is not over yet looks like a fall, so the one before stands beside it.
+  const before = chart.goingOn === last ? at(last - 1) : undefined;
+  return latest && { ...latest, ...(before === undefined ? {} : { before }) };
 }
+
+/** Says that a period is not over yet, or is an empty text. */
+export const goingOnNote = (chart: Drawing) =>
+  chart.type === "pie" || chart.goingOn === undefined ? "" : `${chart.xText(chart.goingOn)} is not over yet, so its values can still change.`;
 
 /** Whether only slices of zero are visible, so that a pie has nothing to draw. */
 export function isBlank(chart: Drawing, hidden: ReadonlySet<string>): boolean {
@@ -892,5 +997,5 @@ export function describeChart(chart: Drawing, hidden: ReadonlySet<string>): stri
   }
   const names = chart.series.filter(({ key }) => !hidden.has(key)).map(({ label }) => label);
   const kind = { line: "Line", area: "Area", bar: "Bar", scatter: "Scatter" }[chart.type];
-  return `${kind} chart of ${names.join(", ")} by ${chart.xLabel}, with ${plural(chart.x.length, "point", "points")}.`;
+  return `${kind} chart of ${names.join(", ")} by ${chart.xLabel}, with ${plural(chart.x.length, "point", "points")}.${chart.goingOn === undefined ? "" : ` ${goingOnNote(chart)}`}`;
 }

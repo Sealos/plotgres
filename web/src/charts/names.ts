@@ -40,6 +40,16 @@ function cutNames(names: readonly string[], width: number, inMiddle: boolean): s
 }
 
 /**
+ * Names in a list for this width: whole ones stay, and long ones lose their end, or their middle if
+ * two would look the same.
+ */
+export function shortNames(names: readonly string[], width: number): readonly string[] {
+  const count = new Set(names).size;
+  const [atEnd, inMiddle] = [cutNames(names, width, false), cutNames(names, width, true)];
+  return new Set(atEnd).size < count && new Set(inMiddle).size > new Set(atEnd).size ? inMiddle : atEnd;
+}
+
+/**
  * How the names of categories are written. Names can be cut, but never so that two of them look the
  * same. Dates and numbers are wrong without their end. Room for every name, if
  * that leaves enough to read. Otherwise some are left out.

@@ -1,4 +1,4 @@
-import { isTemporal } from "../results/resultSet";
+import { isTemporal, type Period } from "../results/resultSet";
 import { canonical, decimalsOf, rounded } from "./decimal";
 
 export type NumberStyle = "auto" | "plain" | "compact" | "percent";
@@ -54,7 +54,10 @@ export const areDays = (texts: readonly (string | null)[], type: string) =>
 /** The language of the browser, not that of its operating system. */
 export const browserLanguage = () => (navigator.language === "" ? "en" : navigator.language);
 
-const dateParts: Record<Exclude<DateStyle, "iso">, Intl.DateTimeFormatOptions> = {
+/** Quarters are only written where the builder made them. Nobody can choose them. */
+type WrittenStyle = DateStyle | "quarter";
+
+const dateParts: Record<Exclude<WrittenStyle, "iso" | "quarter">, Intl.DateTimeFormatOptions> = {
   auto: { year: "numeric", month: "short", day: "numeric" },
   short: { year: "numeric", month: "2-digit", day: "2-digit" },
   long: { year: "numeric", month: "long", day: "numeric" },
@@ -64,13 +67,26 @@ const dateParts: Record<Exclude<DateStyle, "iso">, Intl.DateTimeFormatOptions> =
 
 const day = 86_400_000;
 
-export type Format = ReturnType<typeof createFormat>;
+const quarterOf = (clock: number) => {
+  const date = new Date(clock);
+  return `Q${String(Math.floor(date.getUTCMonth() / 3) + 1)} ${String(date.getUTCFullYear())}`;
+};
+
+export interface Format {
+  forPeriod: (period: Period | undefined) => Format;
+  readonly dates: WrittenStyle;
+  number: (text: string) => string;
+  tick: (value: number, step: number, largest: number) => string;
+  notZero: (text: string) => string;
+  date: (text: string, withTime: boolean, style?: WrittenStyle) => string;
+  timeTick: (clock: number, isFirst?: boolean) => string;
+}
 
 /**
  * Writes the values of a chart. `language` is a tag such as "de-CH". `mostDigits` after the point
  * are written if the settings do not say how many. Only averages have more, see combineValues.
  */
-export function createFormat(spec: FormatSpec = {}, language = browserLanguage(), mostDigits = Infinity) {
+export function createFormat(spec: Omit<FormatSpec, "dates"> & { dates?: WrittenStyle } = {}, language = browserLanguage(), mostDigits = Infinity): Format {
   const { numbers = "auto", decimals, prefix = "", suffix = "", dates = "auto", fromFiveDigits = false } = spec;
   const useGrouping = numbers !== "plain" && (fromFiveDigits ? "min2" : "always");
   const known = new Map<string, Intl.NumberFormat | Intl.DateTimeFormat>();
@@ -118,6 +134,13 @@ export function createFormat(spec: FormatSpec = {}, language = browserLanguage()
   });
 
   return {
+    /** The same for dates that were cut to a period, unless a person chose how dates are written. */
+    forPeriod(period: Period | undefined) {
+      return dates === "auto" && (period === "month" || period === "quarter" || period === "year")
+        ? createFormat({ ...spec, dates: period }, language, mostDigits)
+        : this;
+    },
+
     /** Of dates, "month" for example. An axis has no use for more ticks than that. */
     dates,
 
@@ -181,10 +204,13 @@ export function createFormat(spec: FormatSpec = {}, language = browserLanguage()
     },
 
     /** Writes a date or a time of PostgreSQL. `withTime` is false if the time says nothing, see areDays. */
-    date(text: string, withTime: boolean, style: DateStyle = dates): string {
+    date(text: string, withTime: boolean, style: WrittenStyle = dates): string {
       const time = parseTime(text);
       if (time === null || style === "iso") {
         return withTime ? text : text.replace(midnight, "");
+      }
+      if (style === "quarter") {
+        return quarterOf(time.clock);
       }
       const parts = dateParts[style];
       return dateFormat({ ...parts, ...(withTime && style !== "month" && style !== "year" ? timeOf(time.clock) : {}) }).format(Math.floor(time.clock + 1e-4));
@@ -196,6 +222,9 @@ export function createFormat(spec: FormatSpec = {}, language = browserLanguage()
       const date = new Date(clock);
       const startsMonth = isDay && date.getUTCDate() === 1;
       const startsYear = startsMonth && date.getUTCMonth() === 0;
+      if (dates === "quarter") {
+        return isFirst || (startsMonth && date.getUTCMonth() % 3 === 0) ? quarterOf(clock) : "";
+      }
       if (!isFirst && ((dates === "month" && !startsMonth) || (dates === "year" && !startsYear))) {
         return "";
       }

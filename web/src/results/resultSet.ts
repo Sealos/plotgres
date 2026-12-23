@@ -24,6 +24,10 @@ export interface ResultSet {
   readonly truncated: boolean;
   /** More rows are on their way. */
   readonly partial?: boolean;
+  /** That of the connection, in which periods begin and end. */
+  readonly timeZone?: string | undefined;
+  /** When the query ran, in milliseconds. */
+  readonly askedAt?: number | undefined;
   value(row: number, column: number): Value;
 }
 
@@ -48,9 +52,11 @@ export function resultFromColumns(
 export class ResultBuilder {
   readonly #columns: readonly ResultColumn[];
   readonly #rows: (readonly Value[])[] = [];
+  readonly #time: Pick<ResultSet, "timeZone" | "askedAt">;
 
-  constructor(columns: readonly ResultColumn[]) {
+  constructor(columns: readonly ResultColumn[], time: Pick<ResultSet, "timeZone" | "askedAt"> = {}) {
     this.#columns = columns;
+    this.#time = time;
   }
 
   append(rows: readonly (readonly Value[])[]) {
@@ -62,6 +68,7 @@ export class ResultBuilder {
   snapshot(truncated = false, partial = false): ResultSet {
     const rows = this.#rows;
     return {
+      ...this.#time,
       columns: this.#columns,
       rowCount: rows.length,
       truncated,

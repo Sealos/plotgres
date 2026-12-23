@@ -116,7 +116,7 @@ export const runShared = (token: string, key: string, body: { version: number; f
           if ("stored_at" in line) {
             storedAt = line.stored_at;
           } else if ("columns" in line) {
-            rows = new ResultBuilder(line.columns);
+            rows = new ResultBuilder(line.columns, { askedAt: storedAt === undefined ? Date.now() : Date.parse(storedAt) });
           } else if ("row_count" in line) {
             if (line.error !== undefined) {
               throw new ApiError(line.error.code, line.error.message);

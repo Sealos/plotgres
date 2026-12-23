@@ -353,6 +353,7 @@ type result struct {
 	id      string
 	source  object // of a saved question
 	columns []object
+	zone    string // the time zone of the connection
 	rows    [][]*string
 	states  []string // each once, in their order
 	last    object
@@ -389,6 +390,7 @@ func parse(t *testing.T, body string) (r result) {
 		var line struct {
 			ID      string   `json:"execution_id"`
 			Columns []object `json:"columns"`
+			Zone    string   `json:"time_zone"`
 			Version int      `json:"question_version"`
 			State   string   `json:"state"`
 		}
@@ -407,7 +409,7 @@ func parse(t *testing.T, body string) (r result) {
 				r.states = append(r.states, line.State)
 			}
 		} else if line.Columns != nil {
-			r.id, r.columns = line.ID, line.Columns
+			r.id, r.columns, r.zone = line.ID, line.Columns, line.Zone
 		} else if err := json.Unmarshal(lines.Bytes(), &r.last); err != nil {
 			t.Fatalf("%q: %v", lines.Text(), err)
 		}

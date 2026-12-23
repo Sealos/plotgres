@@ -49,7 +49,7 @@ export interface Source {
 }
 
 /** The lines of a result, see docs/api.md. */
-type Line = readonly Value[] | Source | StateLine | { columns: readonly ResultColumn[] } | LastLine;
+type Line = readonly Value[] | Source | StateLine | { columns: readonly ResultColumn[]; time_zone?: string } | LastLine;
 
 /** Sent at each change, and again and again so that no proxy takes the connection for dead. */
 interface StateLine {
@@ -111,6 +111,7 @@ export async function run(
   let rows = new ResultBuilder([]);
   let hasColumns = false;
   let shownAt = -Infinity;
+  let storedAt: number | undefined;
   try {
     for await (const lines of api.stream<Line>(path, { method: "POST", body, signal })) {
       const arrived: (readonly Value[])[] = [];
@@ -119,11 +120,12 @@ export async function run(
         if (isRow(line)) {
           arrived.push(line);
         } else if ("question_version" in line) {
+          storedAt = line.stored && Date.parse(line.stored.at);
           onSource?.(line);
         } else if ("state" in line) {
           onState?.(waitingIn[line.state]);
         } else if ("columns" in line) {
-          rows = new ResultBuilder(line.columns);
+          rows = new ResultBuilder(line.columns, { timeZone: line.time_zone, askedAt: storedAt ?? Date.now() });
           hasColumns = true;
         } else {
           last = line;

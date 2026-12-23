@@ -1,12 +1,12 @@
 import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { ResultSet } from "../results/resultSet";
-import { Badge, EmptyState, ErrorBoundary, IconButton, LoadingState } from "../ui";
+import { Badge, Button, EmptyState, ErrorBoundary, IconButton, LoadingState } from "../ui";
 import { areLying, Bars } from "./Bars";
 import styles from "./Chart.module.css";
 import type { ColorSlot } from "./colors";
 import { Kpi } from "./Kpi";
-import { type ChartSpec, type Drawing, isBlank, latestOf, outsideNotes, percentage, prepareChart } from "./model";
+import { type ChartSpec, type Drawing, goingOnNote, isBlank, latestOf, outsideNotes, percentage, prepareChart } from "./model";
 import { leavesOutNames } from "./names";
 import { Pivot } from "./Pivot";
 
@@ -30,13 +30,15 @@ interface ChartProps {
   spec: ChartSpec;
   /** Names the chart for screen readers, for example the name of the question. */
   label: string;
+  /** Groups the values by a column. Absent where the chart cannot be changed. */
+  onGroup?: ((column: string) => void) | undefined;
 }
 
 /**
  * Draws a result, or shows it as a table on request. It fills the height of its
  * container. Memoise `spec`: a new object redraws the chart.
  */
-export function Chart({ result, spec, label }: ChartProps) {
+export function Chart({ result, spec, label, onGroup }: ChartProps) {
   const [asTable, setAsTable] = useState(false);
   const [switchedOff, setSwitchedOff] = useState<ReadonlySet<string>>(new Set());
   // What a filter leaves keeps its colour.
@@ -97,15 +99,18 @@ export function Chart({ result, spec, label }: ChartProps) {
   } else if (prepared.chart.type === "pivot") {
     content = <Pivot chart={prepared.chart} label={label} />;
   } else if (lying !== undefined) {
-    content = <Bars chart={lying} />;
+    content = <Bars chart={lying} width={size?.width ?? 0} />;
   } else if (size !== undefined) {
     content = <ChartCanvas chart={prepared.chart} hidden={hidden} />;
   }
 
   const visible = entries.filter(({ key }) => !hidden.has(key)).length;
 
+  const advice = asTable || prepared.state !== "ready" ? undefined : prepared.advice;
   const notes = asTable || prepared.state !== "ready" ? [] : [
     ...prepared.notes,
+    // The latest value says it already.
+    ...(drawing === undefined || latest?.before !== undefined || goingOnNote(drawing) === "" ? [] : [goingOnNote(drawing)]),
     ...(drawing === undefined ? [] : outsideNotes(drawing, hidden)),
     ...(drawing !== undefined && drawing.type !== "pie" && lying === undefined && leavesOutNames(drawing, size?.width ?? 0) ? ["There is no room for every name. Point at the chart, or show it as a table."] : []),
   ];
@@ -114,7 +119,10 @@ export function Chart({ result, spec, label }: ChartProps) {
     <figure ref={figure} className={styles.chart} data-pie={pie !== undefined || undefined} aria-label={label}>
       {latest !== undefined && (
         <p className={styles.latest}>
-          <strong>{latest.value}</strong> <span>Latest, {latest.at}</span>
+          <strong>{latest.value}</strong>{" "}
+          {latest.before === undefined
+            ? <span>Latest, {latest.at}</span>
+            : <span>so far in {latest.at}, which is not over yet. {latest.before.at}: {latest.before.value}</span>}
         </p>
       )}
       {/* A single series is named by the title of the question. */}
@@ -162,6 +170,14 @@ export function Chart({ result, spec, label }: ChartProps) {
         )}
         {drawing !== undefined && isBlank(drawing, hidden) && (
           <p>Every visible slice is zero, so there is nothing to draw.</p>
+        )}
+        {advice !== undefined && (
+          <div className={styles.advice} role="note">
+            <p>{advice.text}</p>
+            {onGroup !== undefined && advice.groups.slice(0, 3).map(({ name, heading }) => (
+              <Button key={name} onClick={() => { onGroup(name); }}>{`Group by ${heading}`}</Button>
+            ))}
+          </div>
         )}
         {notes.map((note) => <p key={note}>{note}</p>)}
       </figcaption>

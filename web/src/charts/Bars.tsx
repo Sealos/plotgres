@@ -1,7 +1,8 @@
 import styles from "./Bars.module.css";
 import { nullLabel } from "./format";
 import { describeChart, type Drawing, type SeriesChart } from "./model";
-import { areInSequence, leavesOutNames } from "./names";
+import { Tooltip } from "../ui";
+import { areInSequence, leavesOutNames, shortNames } from "./names";
 
 /** The least height of a bar with its name, in pixels. The same as in the styles. */
 const lowest = 22;
@@ -25,20 +26,28 @@ export function areLying(chart: Drawing, width: number, height: number): chart i
 }
 
 /** Bars of a single series, as a list: the values are exact, and everyone can read them. */
-export function Bars({ chart }: { chart: SeriesChart }) {
+export function Bars({ chart, width }: { chart: SeriesChart; width: number }) {
   const [series] = chart.series;
   if (series === undefined) {
     return null;
   }
+  const names = series.numbers.map((_, index) => chart.xText(index));
+  // As in the styles.
+  const shorter = shortNames(names, width * 0.4);
   const longest = series.numbers.reduce<number>((most, number) => Math.max(most, number ?? 0), 0);
   return (
     <ol className={styles.bars} aria-label={describeChart(chart, none)} tabIndex={0}>
       {series.numbers.map((number, index) => {
-        const name = chart.xText(index);
+        const [name = "", shown = name] = [names[index], shorter[index]];
         const value = series.valueAt(index);
         return (
           <li key={index}>
-            <span className={styles.name} title={name}>{name}</span>
+            {shown === name ? <span className={styles.name}>{name}</span> : (
+              // The whole name is read by pointing at it, by touching it and with the keyboard.
+              <Tooltip text={name} repeatsLabel onPress>
+                {(props) => <button {...props} type="button" aria-label={name} className={styles.name}>{shown}</button>}
+              </Tooltip>
+            )}
             <span className={styles.track}>
               {number !== null && number > 0 && (
                 <span className={styles.bar} style={{ width: `${String((number / longest) * 100)}%`, background: `var(--chart-${String(series.color)})` }} />

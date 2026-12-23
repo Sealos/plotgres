@@ -85,7 +85,8 @@ func (o *ndjson) Columns(ctx context.Context, columns []query.Column) error {
 	return o.line(struct {
 		ExecutionID string       `json:"execution_id,omitempty"`
 		Columns     []columnBody `json:"columns"`
-	}{o.executionID, described})
+		TimeZone    string       `json:"time_zone,omitempty"`
+	}{o.executionID, described, o.job.timeZone})
 }
 
 func (o *ndjson) line(value any) error {

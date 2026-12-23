@@ -6,6 +6,7 @@ package runs
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -113,6 +114,8 @@ type job struct {
 	visitor bool
 	// headings are those of a built question.
 	headings []builder.Heading
+	// timeZone is that of the connection, in which a month begins and ends. It is empty if nobody needs it.
+	timeZone string
 	// visualization is how the question is drawn.
 	visualization questions.Visualization
 	// source is what a stored result of this job would be about. It is nil if none is stored,
@@ -375,6 +378,12 @@ type output interface {
 }
 
 func (s *Service) stream(w http.ResponseWriter, r *http.Request, j job) {
+	// If the connection is gone, the run says so.
+	err := s.db.QueryRow(r.Context(), "SELECT time_zone FROM plotgres.connections WHERE id = $1", j.connectionID).Scan(&j.timeZone)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		server.WriteFailure(w, r, s.logger, fmt.Errorf("find the time zone of a connection: %w", err))
+		return
+	}
 	b := newBatches(w)
 	defer b.end() // Also after a panic, nothing may be sent once this returns.
 	if s.deliverStored(w, r, &j, func() output { return &ndjson{w: w, r: r, batches: b, job: j} }) {
