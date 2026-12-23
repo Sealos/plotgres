@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.2.0](https://github.com/Sealos/plotgres/compare/v0.1.0...v0.2.0) (2026-12-23)
+
+
+### Added
+
+* add a live demo that runs in the browser ([#94](https://github.com/Sealos/plotgres/issues/94)) ([bd438d1](https://github.com/Sealos/plotgres/commit/bd438d188ff5f060cf4fac61a4fca00f51d75e16))
+* add a Terraform module ([#79](https://github.com/Sealos/plotgres/issues/79)) ([bc54c84](https://github.com/Sealos/plotgres/commit/bc54c843ff3b097e21796a4df6bb3c10b0e4a68b))
+* add KPI cards, pivot tables, grouped charts and chart settings ([#85](https://github.com/Sealos/plotgres/issues/85)) ([6fe3a3c](https://github.com/Sealos/plotgres/commit/6fe3a3c6dc23f3b063df63e5b31c9ecadc46fed4))
+* build questions without SQL ([#74](https://github.com/Sealos/plotgres/issues/74)) ([e35955e](https://github.com/Sealos/plotgres/commit/e35955ec13a017b45e2dc7c122927fc353735d70))
+* close dialogs with a click outside ([#99](https://github.com/Sealos/plotgres/issues/99)) ([adb0b56](https://github.com/Sealos/plotgres/commit/adb0b56e301a5c6215c7b03a6bb8738c81eeead0))
+* filter dashboards ([#83](https://github.com/Sealos/plotgres/issues/83)) ([a73a449](https://github.com/Sealos/plotgres/commit/a73a4499fe5163ce2202dfee889be579df50fa2b))
+* redesign the app ([#93](https://github.com/Sealos/plotgres/issues/93)) ([e357f1a](https://github.com/Sealos/plotgres/commit/e357f1a9bbaa305efa4dae82ec7ea22ea6f037f6))
+* run questions on a schedule ([#92](https://github.com/Sealos/plotgres/issues/92)) ([99d2421](https://github.com/Sealos/plotgres/commit/99d2421778a0f0fa5731a690ccb8fac3e4ccb741))
+* run scheduled jobs in PostgreSQL ([#81](https://github.com/Sealos/plotgres/issues/81)) ([545b1aa](https://github.com/Sealos/plotgres/commit/545b1aacdd5fbf905255daefc25fbb9d931b17d2))
+* send alerts on results of questions ([#96](https://github.com/Sealos/plotgres/issues/96)) ([f401ba0](https://github.com/Sealos/plotgres/commit/f401ba0cacf127504cedb1447c66cd4914d34160))
+* send invitations and password links by email ([#90](https://github.com/Sealos/plotgres/issues/90)) ([766dec4](https://github.com/Sealos/plotgres/commit/766dec42d2bf106c7f3634495d99ee543ba14585))
+* send messages to Slack ([#95](https://github.com/Sealos/plotgres/issues/95)) ([2e2ec7b](https://github.com/Sealos/plotgres/commit/2e2ec7b5cc762540e3992ceaf9837fa52714f07b))
+* sign in with Google, Microsoft and OpenID Connect ([#89](https://github.com/Sealos/plotgres/issues/89)) ([4cb8db9](https://github.com/Sealos/plotgres/commit/4cb8db925598cd876ff94a6d3a0353486277ec75))
+
+
+### Fixed
+
+* end access at once, and refuse roles that can run programs ([#87](https://github.com/Sealos/plotgres/issues/87)) ([7c6c5c2](https://github.com/Sealos/plotgres/commit/7c6c5c2c8de9bb82d09d74c49f21e6f0dc506bb1))
+* keep results in tabs that were opened before an update ([#98](https://github.com/Sealos/plotgres/issues/98)) ([ccb3a62](https://github.com/Sealos/plotgres/commit/ccb3a628f31379821eff5850dea427c58d952a23))
+
 ## 0.1.0 (2026-12-22)
 
 
