@@ -81,6 +81,9 @@ const (
 	Slack = "slack"
 )
 
+// SlackWebhook is the recipient for the channel of a webhook, which only Slack knows.
+const SlackWebhook = "webhook"
+
 // Error is a failed attempt. Reason is shown to administrators, so it has no secret.
 type Error struct {
 	Reason string
@@ -146,6 +149,7 @@ type Outbox struct {
 // New returns an Outbox for the channels that are configured.
 func New(db *pgxpool.Pool, logger *slog.Logger, channels ...Channel) *Outbox {
 	o := &Outbox{db: db, logger: logger, channels: map[string]Channel{}, composers: map[Kind]Composer{}, wake: map[string]chan struct{}{}, pause: pause, stop: stopTimeout}
+	o.Compose(Failed, composeFailed)
 	for _, channel := range channels {
 		o.channels[channel.Name()] = channel
 		o.wake[channel.Name()] = make(chan struct{}, 1)
@@ -278,9 +282,9 @@ func (o *Outbox) next(ctx, late context.Context, channel Channel) (found bool, e
 		return false, fmt.Errorf("claim a delivery: %w", err)
 	}
 	if d.expired {
-		return true, o.update(late, `
+		return true, o.finish(late, d, `
 			UPDATE plotgres.deliveries SET status = 'failed', sending = false, finished_at = now(), error = coalesce(error, 'It could not be sent in time.')
-			WHERE id = $1 AND attempts = $2 AND status = 'waiting'`, d.id, d.attempt)
+			WHERE id = $1 AND attempts = $2 AND status = 'waiting' RETURNING status`)
 	}
 	message, err := o.compose(ctx, d)
 	if err == nil {
@@ -313,6 +317,7 @@ func (o *Outbox) claim(ctx context.Context, channel Channel) (d claimed, err err
 			WITH due AS MATERIALIZED (
 				SELECT id FROM plotgres.deliveries
 				WHERE status = 'waiting' AND channel = $1 AND next_attempt_at <= now()
+					AND NOT EXISTS (SELECT FROM plotgres.delivery_pauses WHERE channel = $1 AND until > now())
 				-- Somebody waits for the others, and one alert can have many messages.
 				ORDER BY kind = 'alert', next_attempt_at LIMIT 1 FOR UPDATE SKIP LOCKED)
 			UPDATE plotgres.deliveries d SET attempts = attempts + 1, sending = true, next_attempt_at = now() + $2::interval
@@ -357,17 +362,24 @@ func (o *Outbox) fail(ctx context.Context, d claimed, cause error) error {
 		level = slog.LevelError
 	}
 	o.logger.LogAttrs(ctx, level, "message not sent", append(d.attrs(), slog.Any("error", cause))...)
+	if failure.RetryAfter > 0 {
+		if err := o.hold(ctx, d.To.Channel, failure.RetryAfter); err != nil {
+			return err
+		}
+	}
 	reason := failure.Reason
 	if runes := []rune(reason); len(runes) > maxReason {
 		reason = string(runes[:maxReason]) + "…"
 	}
 	delay := delays[min(d.attempt, len(delays))-1]
-	return o.update(ctx, `
+	return o.finish(ctx, d, `
 		UPDATE plotgres.deliveries SET error = $4, sending = false,
-			next_attempt_at = least(now() + $5::interval, now() + (expires_at - created_at) / 4, expires_at - $6::interval),
+			next_attempt_at = CASE WHEN $7::interval > '0' THEN now() + $7::interval
+				ELSE least(now() + $5::interval, now() + (expires_at - created_at) / 4, expires_at - $6::interval) END,
 			status = CASE WHEN $3 OR now() >= expires_at - $6::interval THEN 'failed' ELSE 'waiting' END,
 			finished_at = CASE WHEN $3 OR now() >= expires_at - $6::interval THEN now() END
-		WHERE id = $1 AND attempts = $2 AND status = 'waiting'`, d.id, d.attempt, failure.Permanent, reason, delay, lastChance)
+		WHERE id = $1 AND attempts = $2 AND status = 'waiting' RETURNING status`,
+		failure.Permanent, reason, delay, lastChance, failure.RetryAfter)
 }
 
 // sent records what cannot be undone, so it does not matter whether the message was

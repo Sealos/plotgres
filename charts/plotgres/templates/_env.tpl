@@ -212,6 +212,30 @@ a test there fails if one is missing. Secret values are only referenced.
   {{- include "plotgres.secretRef" (list .passwordSecret $secret "PLOTGRES_SMTP_PASSWORD") | nindent 2 }}
 {{- end }}
 {{- end }}
+{{- with include "plotgres.slack" . | fromYaml }}
+{{- if .webhookUrlFile }}
+- name: PLOTGRES_SLACK_WEBHOOK_URL_FILE
+  value: {{ .webhookUrlFile | quote }}
+{{- else if or .webhookUrl .webhookUrlSecret.name }}
+- name: PLOTGRES_SLACK_WEBHOOK_URL
+  {{- include "plotgres.secretRef" (list .webhookUrlSecret $secret "PLOTGRES_SLACK_WEBHOOK_URL") | nindent 2 }}
+{{- end }}
+{{- if .botTokenFile }}
+- name: PLOTGRES_SLACK_BOT_TOKEN_FILE
+  value: {{ .botTokenFile | quote }}
+{{- else if or .botToken .botTokenSecret.name }}
+- name: PLOTGRES_SLACK_BOT_TOKEN
+  {{- include "plotgres.secretRef" (list .botTokenSecret $secret "PLOTGRES_SLACK_BOT_TOKEN") | nindent 2 }}
+{{- end }}
+{{- with .defaultChannel }}
+- name: PLOTGRES_SLACK_DEFAULT_CHANNEL
+  value: {{ . | quote }}
+{{- end }}
+{{- with .channels }}
+- name: PLOTGRES_SLACK_CHANNELS
+  value: {{ join "," . | quote }}
+{{- end }}
+{{- end }}
 {{- with .Values.extraEnv }}
 {{ toYaml . }}
 {{- end }}
@@ -267,6 +291,12 @@ PLOTGRES_SMTP_ALLOWED_DOMAINS: smtp.allowedDomains
 PLOTGRES_SMTP_USERNAME: smtp.username
 PLOTGRES_SMTP_PASSWORD: smtp.password or smtp.passwordSecret
 PLOTGRES_SMTP_PASSWORD_FILE: smtp.passwordFile
+PLOTGRES_SLACK_WEBHOOK_URL: slack.webhookUrl or slack.webhookUrlSecret
+PLOTGRES_SLACK_WEBHOOK_URL_FILE: slack.webhookUrlFile
+PLOTGRES_SLACK_BOT_TOKEN: slack.botToken or slack.botTokenSecret
+PLOTGRES_SLACK_BOT_TOKEN_FILE: slack.botTokenFile
+PLOTGRES_SLACK_DEFAULT_CHANNEL: slack.defaultChannel
+PLOTGRES_SLACK_CHANNELS: slack.channels
 {{- end }}
 
 {{- define "plotgres.databaseURL" -}}

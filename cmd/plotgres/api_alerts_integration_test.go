@@ -15,6 +15,7 @@ import (
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/server"
+	"github.com/Sealos/plotgres/internal/testslack"
 	"github.com/Sealos/plotgres/internal/testsmtp"
 )
 
@@ -710,5 +711,27 @@ func TestChangeAnAlert(t *testing.T) {
 	rest := a.admin.send("GET", "/api/alerts/"+id+"/checks?before="+page["next_before"].(string), nil).want(http.StatusOK).decode()
 	if len(page["checks"].([]any)) != 50 || len(rest["checks"].([]any)) != 12 || rest["next_before"] != nil {
 		t.Errorf("the pages have %d and %d checks", len(page["checks"].([]any)), len(rest["checks"].([]any)))
+	}
+}
+
+func TestAlertsGoToSlack(t *testing.T) {
+	t.Parallel()
+	fake := new(testslack.Server).Start(t)
+	a := newAPI(t, withPublicOrigin)
+	a.useSlack(fake)
+	a.post()
+	question := a.question(a.connection(), "SELECT 20 AS n")
+	toSlack := func(channel string) object {
+		return alertWhen(above10, "include", object{"value": true}, "destinations", []object{{"channel": "slack", "recipient": channel}})
+	}
+	path := "/api/questions/" + question + "/alerts"
+	a.admin.send("POST", path, toSlack("#sales")).wantError(http.StatusUnprocessableEntity, "recipient_not_allowed")
+	a.admin.send("PUT", "/api/slack", viaToken()).want(http.StatusOK)
+	a.admin.send("POST", path, toSlack("#other")).wantError(http.StatusUnprocessableEntity, "recipient_not_allowed")
+	id := a.admin.alert(question, toSlack("#sales"))
+	a.check(id)
+	a.await("a message", func() bool { return len(fake.Requests()) == 1 })
+	if got := fake.Requests()[0]; got.Message["channel"] != "#sales" || !strings.Contains(got.Body, "Alert: Stock") || !strings.Contains(got.Body, "20") {
+		t.Errorf("the message is %s", got.Body)
 	}
 }

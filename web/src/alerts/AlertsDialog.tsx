@@ -2,10 +2,10 @@ import { useState } from "react";
 
 import { useResource } from "../api/useResource";
 import { ResourceView } from "../app/ResourceView";
-import { Dialog } from "../ui";
+import { Dialog, LoadingState } from "../ui";
 import { AlertForm } from "./AlertForm";
 import { AlertList, NewAlert } from "./AlertList";
-import type { Alert, QuestionAlerts } from "./types";
+import type { Alert, QuestionAlerts, SlackChannels } from "./types";
 
 export const alertsPath = (questionId: string) => `/api/questions/${questionId}/alerts`;
 
@@ -29,6 +29,7 @@ export function AlertsDialog({ open, onClose, ...props }: AlertsDialogProps) {
 
 function Content({ questionId, alert, onClose, onSaved }: Omit<AlertsDialogProps, "open">) {
   const alerts = useResource<QuestionAlerts>(alertsPath(questionId));
+  const slack = useResource<SlackChannels>("/api/slack/channels");
   const [editing, setEditing] = useState<Alert | "new" | undefined>(alert);
   const leave = () => {
     if (alert === undefined) {
@@ -39,11 +40,12 @@ function Content({ questionId, alert, onClose, onSaved }: Omit<AlertsDialogProps
   };
   return (
     <ResourceView resource={alerts} loading="Loading the alerts" failed="The alerts could not be loaded">
-      {(data) => editing !== undefined ? (
+      {(data) => editing !== undefined ? slack.loading ? <LoadingState>Loading the channels</LoadingState> : (
         <AlertForm
           questionId={questionId}
           alert={editing === "new" ? undefined : editing}
           settings={data}
+          slack={slack.data ?? { channels: [], default: null }}
           onCancel={leave}
           onSaved={() => {
             alerts.reload();

@@ -1,4 +1,5 @@
 import { describeTime } from "../schedules/words";
+import { describeRecipient } from "../settings/deliveries";
 import type { Alert, AlertState, CheckWithMessages, Condition, ConditionKind, Finding, Repetition } from "./types";
 
 export const conditionNames: Record<ConditionKind, string> = {
@@ -75,7 +76,7 @@ export function describeMessages({ notified, messages }: CheckWithMessages): rea
   if (messages.length === 0) {
     return [notified ? "Messages were made" : "Nobody was told"];
   }
-  return messages.map(({ recipient, status, error }) => `${recipient}: ${messageStates[status]}${error === undefined ? "" : `. ${error}`}`);
+  return messages.map(({ status, error, ...to }) => `${describeRecipient(to)}: ${messageStates[status]}${error === undefined ? "" : `. ${error}`}`);
 }
 
 /** The addresses in a text, separated by lines, commas, semicolons or spaces. */

@@ -66,7 +66,7 @@ func (s *Service) compose(ctx context.Context, tx pgx.Tx, about delivery.Request
 func (a *alert) message(state State, value string, at time.Time, origin string) delivery.Message {
 	m := delivery.Message{
 		Link: &delivery.Link{Label: "Open the question", URL: origin + "/questions/" + a.questionID},
-		Note: "Someone added you to this alert in Plotgres. You need an account there to open the link.",
+		Note: "Someone set up this alert in Plotgres and chose to send it here. You need an account there to open the link.",
 	}
 	var what string
 	switch state {

@@ -26,6 +26,7 @@ People want to be told when a number is too high, when a list of problems is not
 
 - An alert is normal, triggered or failed, or was not checked yet. Its row keeps the state, and what recipients were told last. Both are written in one transaction with the messages, through `Run.Save`. So a restart or another instance changes nothing.
 - A check has the identifier of its scheduled run. If a run is repeated because its outcome was lost, it finds its check and does nothing.
+- If every message about a check was cancelled before it was sent, for example because the alert was muted meanwhile, it counts as not told, and the next check says it again if it is still so.
 - A message is sent when the state is another one than what recipients know: once, at every check, or again after a pause while it stays so. When it is normal again, they are told once. What happens while an alert is muted is compared in the same way when that ends.
 - A pause is measured between the regular times of the checks and not between the moments when they ran. Otherwise an hourly check with a pause of one hour would skip every second message.
 - A failed check is told like a triggered one, in other words. If nobody were told, silence would look like "normal".
@@ -48,7 +49,7 @@ People want to be told when a number is too high, when a list of problems is not
 
 **Limits**
 
-- One person can have 20 alerts, each with 10 recipients, and checks are at least 5 minutes apart. Recipients must have a domain that `PLOTGRES_SMTP_ALLOWED_DOMAINS` lists, if it is set.
+- One person can have 20 alerts, each with 10 recipients, and checks are at least 5 minutes apart. Email goes only to the domains in `PLOTGRES_SMTP_ALLOWED_DOMAINS`, if it is set, and Slack only to the channels that an administrator chose.
 - Connections that tell the database who runs a query cannot have alerts. Unlike a stored result, an alert is only about what its owner sees. But it tells others, and row-level security is there to keep exactly that apart. If somebody turns the setting on later, the checks fail and say why.
 
 ## Alternatives
@@ -57,7 +58,7 @@ People want to be told when a number is too high, when a list of problems is not
 - **Conditions in SQL** need nothing but "returns rows", and that remains possible. But most people have a question with a number, and no right to change it.
 - **Compare in the database of the connection**: exact too, but it would wrap the SQL of people in other SQL, which changes what it means.
 - **Several conditions in one alert, or one for each row**: useful, but much harder to explain. A question can return only the rows that matter.
-- **Tell the owner by email when an alert fails**: they are told if they are a recipient. Slack will need a message to owners when a channel is gone, which is a matter of the delivery.
+- **Tell the owner by email when an alert fails**: they are told if they are a recipient. When a message to Slack cannot be sent, the owner gets an email about that, see [ADR 12](0012-messages.md).
 
 ## Consequences
 

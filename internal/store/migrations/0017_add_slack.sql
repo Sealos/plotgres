@@ -7,6 +7,13 @@ ALTER TABLE plotgres.deliveries
     ADD CONSTRAINT deliveries_kind_check CHECK (kind IN ('invitation', 'password_reset', 'password_forgotten', 'delivery_failed')),
     ADD COLUMN subject_id uuid;
 
+-- Until when a channel takes no message, because it said so. It holds for all instances, and
+-- also for messages that are added meanwhile.
+CREATE TABLE plotgres.delivery_pauses (
+    channel text        PRIMARY KEY,
+    until   timestamptz NOT NULL
+);
+
 -- The workspace that an administrator connected in the app. The settings of the server win
 -- over it. There is at most one.
 CREATE TABLE plotgres.slack_workspace (

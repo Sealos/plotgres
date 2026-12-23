@@ -12,7 +12,7 @@ These are the limits that you will notice first.
 
 ## Planned
 
-- Alerts in Slack ([#32](https://github.com/Sealos/plotgres/issues/32)), and reports on a schedule
+- Reports on a schedule
 - Sign-in with SAML
 - Folders and tags for questions and dashboards
 - Dashboards inside other websites

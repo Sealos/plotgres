@@ -158,6 +158,12 @@ Each setting of Plotgres has a value. Those you leave empty are not passed on, s
 | `smtp.username` | `PLOTGRES_SMTP_USERNAME` | none | User of the SMTP server |
 | `smtp.password` or `smtp.passwordSecret` | `PLOTGRES_SMTP_PASSWORD` | none | Its password |
 | `smtp.passwordFile` | `PLOTGRES_SMTP_PASSWORD_FILE` | none | Path of a file with the password, in place of the two above |
+| `slack.webhookUrl` or `slack.webhookUrlSecret` | `PLOTGRES_SLACK_WEBHOOK_URL` | none | Address of an incoming webhook of [Slack](configuration.md#slack). Also needs `settings.publicUrl` |
+| `slack.webhookUrlFile` | `PLOTGRES_SLACK_WEBHOOK_URL_FILE` | none | Path of a file with the address, in place of the two above |
+| `slack.botToken` or `slack.botTokenSecret` | `PLOTGRES_SLACK_BOT_TOKEN` | none | Bot token of a Slack app, in place of a webhook. Also needs `settings.publicUrl` |
+| `slack.botTokenFile` | `PLOTGRES_SLACK_BOT_TOKEN_FILE` | none | Path of a file with the token, in place of the two above |
+| `slack.defaultChannel` | `PLOTGRES_SLACK_DEFAULT_CHANNEL` | required with a token | Channel that is suggested |
+| `slack.channels` | `PLOTGRES_SLACK_CHANNELS` | only the default one | Other channels that may be used |
 
 [values.yaml](../charts/plotgres/values.yaml) explains every other value: image, resources, scheduling, security, service and so on. A misspelled value is an error.
 
@@ -191,6 +197,20 @@ smtp:
 ```
 
 If `networkPolicy.egress` is set, it must also allow the SMTP server and its port.
+
+### Slack
+
+```yaml
+settings:
+  publicUrl: https://plotgres.example.com
+slack:
+  botTokenSecret:
+    name: plotgres
+    key: PLOTGRES_SLACK_BOT_TOKEN
+  defaultChannel: "#alerts"
+```
+
+For a webhook, set only `slack.webhookUrlSecret`. If `networkPolicy.egress` is set, it must also allow port 443 to `slack.com` and `hooks.slack.com`. A NetworkPolicy knows no names and Slack has no fixed addresses, so that means port 443 to every public address.
 
 ### Secrets
 

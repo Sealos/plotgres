@@ -14,7 +14,7 @@ const alert: Alert = {
   id: "a1", name: "Stock is low", question: { id: "q1", name: "Stock" }, owner: ada,
   condition: { kind: "below", column: "pieces", lower: "20" }, schedule: { frequency: "interval", interval_minutes: 60 },
   repeat: { kind: "after_pause", pause_minutes: 1440 }, include: { question: true, condition: false, value: false },
-  destinations: [{ channel: "email", recipient: "bo@example.com" }, { channel: "slack", recipient: "C1" }],
+  destinations: [{ channel: "email", recipient: "bo@example.com" }, { channel: "slack", recipient: "#gone" }],
   state: "triggered", state_since: "2026-01-31T09:00:00Z", muted_until: null, paused: null, next_run_at: "2026-01-31T10:00:00Z",
   last_check: { id: "k1", checked_at: "2026-01-31T09:00:00Z", state: "triggered", value: "12", problem: null, notified: true },
 };
@@ -28,6 +28,7 @@ function open(path: string, routes: Record<string, Handler>, role = "editor", id
       const question = testQuestion(role === "viewer" ? { access: "view" } : {});
       return Response.json(role === "viewer" ? { ...question, sql: undefined } : question);
     },
+    "GET /api/slack/channels": () => Response.json({ channels: ["#alerts", "#sales"], default: "#alerts" }),
     "POST /api/questions/q1/run": () => ndjson([sourceLine(3), columnsLine(["pieces", "integer"]), ["12"], lastLine]),
     ...routes,
   });
@@ -53,6 +54,7 @@ describe("the form of an alert", () => {
     }, "viewer");
     fireEvent.click(await screen.findByRole("button", { name: "Alerts" }));
     fireEvent.click(await screen.findByRole("button", { name: "New alert" }));
+    await screen.findByLabelText("Name");
     const dialog = within(screen.getByRole("dialog", { name: "Alerts" }));
     expect(dialog.getByText(/Recipients may have no access to Plotgres/)).toBeDefined();
     expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Try it" }).disabled).toBe(true);
@@ -69,13 +71,15 @@ describe("the form of an alert", () => {
     fill("Lower limit", "20.5"); // The answer was about another one.
     expect(dialog.queryByText(/The condition is met now/)).toBeNull();
     fill(/^Email addresses/, "bo@example.com, cy@example.com\nbo@example.com");
+    fireEvent.click(screen.getByLabelText("#alerts")); // It is suggested.
+    fireEvent.click(screen.getByLabelText("#sales"));
     fireEvent.click(screen.getByLabelText("The condition, with its column and limits"));
     press("Save alert");
     expect((await row()).textContent).toContain("pieces is below 20");
     expect(server.sent("POST /api/questions/q1/alerts")).toEqual([{
       name: "Stock is low", condition: { kind: "below", column: "pieces", lower: "20.5" }, schedule: { frequency: "interval", interval_minutes: 60 },
       repeat: { kind: "once" }, include: { question: false, condition: true, value: false },
-      destinations: [{ channel: "email", recipient: "bo@example.com" }, { channel: "email", recipient: "cy@example.com" }],
+      destinations: [{ channel: "email", recipient: "bo@example.com" }, { channel: "email", recipient: "cy@example.com" }, { channel: "slack", recipient: "#sales" }],
     }]);
   });
 
@@ -92,7 +96,7 @@ describe("the form of an alert", () => {
     press("More for this question");
     press("Alerts", "menuitem");
     fireEvent.click(await screen.findByRole("button", { name: "New alert" }));
-    expect(screen.getByText(/This Plotgres cannot send email/)).toBeDefined();
+    expect(await screen.findByText(/This Plotgres cannot send email/)).toBeDefined();
     expect(screen.getByLabelText<HTMLInputElement>("The value, or the number of rows").disabled).toBe(true);
   });
 });
@@ -136,7 +140,7 @@ describe("the list of alerts", () => {
     fill("Name", "Stock is very low");
     press("Save alert");
     await waitFor(() => { expect(screen.queryByRole("dialog", { name: "Edit alert" })).toBeNull(); });
-    // What this form does not show is kept.
+    // Also the channel that may not be used any more.
     expect(server.sent("PUT /api/alerts/a1")).toEqual([expect.objectContaining({
       name: "Stock is very low", repeat: alert.repeat, destinations: alert.destinations, schedule: alert.schedule, condition: alert.condition,
     })]);

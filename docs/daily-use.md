@@ -181,7 +181,7 @@ An alert runs a question at certain times, and tells people when its answer need
 **Try it** runs the question now and shows what the alert would find. Nothing is sent.
 
 - **If Plotgres cannot tell**, the check has failed, and is never counted as normal. This happens if the value is `NULL` or a text, if there is no row or no such column, or if the question fails. Use `coalesce(…, 0)` in the query if `NULL` means zero to you, and `::numeric` for numbers that are stored as text.
-- **Messages.** Recipients are told once when the condition is met, at every check, or again after a pause. They are also told when an alert cannot be checked, and once when all is normal again. Email needs [a mail server](configuration.md#email). Without recipients, the alert only shows its state in the list.
+- **Messages.** Recipients are told once when the condition is met, at every check, or again after a pause. They are also told when an alert cannot be checked, and once when all is normal again. They go to email addresses, which needs [a mail server](configuration.md#email), and to the [channels of Slack](configuration.md#slack) that an administrator allows. Without recipients, the alert only shows its state in the list.
 - **Recipients may have no access to Plotgres.** A message has the name of the alert and a link, so do not write a secret into the name. The name of the question, the condition and the value are in it only if you choose them.
 - **Mute** stops the messages until a time, and the checks go on. If the condition is still met afterwards, recipients are told then. **Pause** stops the checks too.
 - **The history** shows each check, its value, and whether the messages were sent.

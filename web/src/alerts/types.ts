@@ -69,6 +69,13 @@ export interface Alert extends AlertInput {
   last_check: Check | null;
 }
 
+/** The channels of Slack that may be used. */
+export interface SlackChannels {
+  channels: readonly string[];
+  /** null if Slack is not connected. */
+  default: string | null;
+}
+
 export interface QuestionAlerts {
   alerts: readonly Alert[];
   /** Why there cannot be one. */
