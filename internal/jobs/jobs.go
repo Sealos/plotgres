@@ -73,6 +73,7 @@ type Run struct {
 	claim   int
 	kind    Kind
 	db      *pgxpool.Pool
+	limits  limits
 	claimed time.Time // of this computer, only to measure how long ago it was
 }
 
@@ -87,6 +88,25 @@ func (r *Run) Save(ctx context.Context, f func(pgx.Tx) error) error {
 		}
 		return f(tx)
 	})
+}
+
+// WillRetry reports whether the run gets another attempt if this one fails now, with an error
+// that is not final. A job that records failures asks, within Save, so that it records only
+// one that counts.
+func (r *Run) WillRetry(ctx context.Context, tx pgx.Tx) (bool, error) {
+	var next, now time.Time
+	if err := tx.QueryRow(ctx, "SELECT next_run_at, now() FROM plotgres.schedules WHERE id = $1", r.ScheduleID).Scan(&next, &now); err != nil {
+		return false, fmt.Errorf("find the next attempt: %w", err)
+	}
+	_, retry := r.nextAttempt(next, now)
+	return retry, nil
+}
+
+// nextAttempt returns when another attempt would start, and whether there is one. If the next
+// regular time comes first, it is the next attempt.
+func (r *Run) nextAttempt(next, now time.Time) (time.Time, bool) {
+	again := now.Add(r.limits.delay << (r.Attempt - 1))
+	return again, r.Attempt < r.limits.attempts && again.Before(next)
 }
 
 var (
@@ -268,7 +288,7 @@ func (s *Service) claim(ctx context.Context) (run *Run, wait time.Duration, err 
 // then due again at its next regular time, which can be now.
 func (s *Service) claimNext(ctx context.Context, tx pgx.Tx) (*Run, time.Duration, error) {
 	var (
-		run       = &Run{db: s.db}
+		run       = &Run{db: s.db, limits: s.limits}
 		schedule  Schedule
 		kind      string
 		active    bool
@@ -533,8 +553,7 @@ func (s *Service) finish(ctx context.Context, run *Run, failure error, interrupt
 		}
 		text, due := message(failure), next
 		status = "failed"
-		// If the next regular time comes first, it is the next attempt.
-		if again := now.Add(s.limits.delay << (run.Attempt - 1)); run.Attempt < s.limits.attempts && !final(failure) && again.Before(next) {
+		if again, retry := run.nextAttempt(next, now); retry && !final(failure) {
 			status, due = "waiting", again
 		} else if !next.After(now) {
 			// The job takes longer than its interval. It fails with pauses all the same.

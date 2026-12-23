@@ -30,7 +30,9 @@ type RunError struct {
 	Message string
 	// Passing is whether another attempt can succeed although nobody changes anything.
 	Passing bool
-	Err     error // can be nil
+	// Canceled is whether a person ended it, which says nothing about the question.
+	Canceled bool
+	Err      error // can be nil
 }
 
 func (e *RunError) Error() string {

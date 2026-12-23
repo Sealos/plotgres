@@ -2,10 +2,14 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"slices"
 	"sync"
 
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Sealos/plotgres/internal/alerts"
 	"github.com/Sealos/plotgres/internal/audit"
 	"github.com/Sealos/plotgres/internal/auth"
 	"github.com/Sealos/plotgres/internal/catalog"
@@ -44,6 +48,19 @@ type modules struct {
 	email          *email.Service
 	outbox         *delivery.Outbox
 	jobs           *jobs.Service
+	alerts         *alerts.Service
+}
+
+// kept is told when a question or a connection changes. It has the stored results, and passes
+// on what concerns the alerts too.
+type kept struct{ *results.Service }
+
+func (k kept) QuestionDeleted(ctx context.Context, tx pgx.Tx, questionID string) error {
+	return errors.Join(k.Service.QuestionDeleted(ctx, tx, questionID), alerts.QuestionDeleted(ctx, tx, questionID))
+}
+
+func (k kept) ConnectionChanged(ctx context.Context, tx pgx.Tx, connectionID string) error {
+	return errors.Join(k.Service.ConnectionChanged(ctx, tx, connectionID), alerts.ConnectionChanged(ctx, tx, connectionID))
 }
 
 func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (*modules, error) {
@@ -80,29 +97,30 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 	m := &modules{
 		authentication: authentication,
 		providers:      openid.New(authentication, logger, keys, dialer, cfg.PublicOrigin, providers),
-		connections:    connections.New(db, logger, keys, queries, authentication.CheckOwnSession, stored),
+		connections:    connections.New(db, logger, keys, queries, authentication.CheckOwnSession, kept{stored}),
 		results:        stored,
 		dashboards:     dashboards.New(db, logger, authentication.Recheck),
 		audit:          audit.New(db, logger),
 		retention: retention.New(db, logger,
 			slices.Concat(audit.Retention(cfg.AuditDays), runs.Retention(cfg.HistoryDays, cfg.HistoryRows), results.Retention(cfg.ResultDays),
-				[]retention.Rule{jobs.Retention(cfg.HistoryDays, cfg.HistoryRows), delivery.Retention()})...),
+				[]retention.Rule{jobs.Retention(cfg.HistoryDays, cfg.HistoryRows), alerts.Retention(cfg.HistoryDays, cfg.HistoryRows), delivery.Retention()})...),
 		email:  email.New(sender, cfg.PublicOrigin, logger),
 		outbox: outbox,
 	}
 	m.catalog = catalog.New(db, logger, m.connections, queries, authentication.Recheck)
-	m.questions = questions.New(db, logger, authentication.Recheck, m.catalog, stored)
+	m.questions = questions.New(db, logger, authentication.Recheck, m.catalog, kept{stored})
 	m.runs = runs.New(db, logger, m.connections, queries, authentication.Recheck, m.questions.Compiler(), stored, runs.ExportLimits{
 		Rows: int64(cfg.ExportRows), Bytes: int64(cfg.ExportMegabytes) * bytesPerMegabyte,
 	})
+	m.alerts = alerts.New(db, logger, authentication.Recheck, keys, outbox, m.runs, cfg.PublicOrigin, cfg.AlertsPerUser)
 	// The kinds of jobs go here.
-	m.jobs = jobs.New(db, logger, authentication.CheckOwnSession, stored.Job(m.runs))
+	m.jobs = jobs.New(db, logger, authentication.CheckOwnSession, stored.Job(m.runs), m.alerts)
 	return m, nil
 }
 
 func (m *modules) routes() []server.Route {
 	return slices.Concat(m.authentication.Routes(), m.providers.Routes(), m.connections.Routes(), m.questions.Routes(), m.dashboards.Routes(), m.runs.Routes(),
-		m.catalog.Routes(), m.audit.Routes(), m.jobs.Routes(), m.results.Routes(), m.email.Routes(), m.outbox.Routes())
+		m.catalog.Routes(), m.audit.Routes(), m.jobs.Routes(), m.results.Routes(), m.alerts.Routes(), m.email.Routes(), m.outbox.Routes())
 }
 
 // background does the regular work of the modules until ctx ends. Queries are watched, and
