@@ -13,6 +13,7 @@ import { type Building, BuildingContext, type Focus } from "./context";
 import { type Definition, isSummary, startWith, tablesOf } from "./definition";
 import { tableGroups, tableOf } from "./fields";
 import { FilterSection } from "./FilterSection";
+import { FormulaSection } from "./FormulaSection";
 import { OptionList } from "./Picker";
 import { TablesSection } from "./TablesSection";
 
@@ -139,7 +140,8 @@ function Parts(props: BuilderPanelProps & { definition: Definition; takesFocus: 
     const last = focused.current;
     if (last !== undefined && !last.control.isConnected && document.activeElement === document.body) {
       const place = [last.item, last.section].find((each) => each?.isConnected === true);
-      place?.querySelector("button")?.focus();
+      // The section of the formulas goes away with the last of them.
+      (place?.querySelector("button") ?? document.getElementById(sectionId("filters")))?.focus();
     }
   });
   const said = [
@@ -186,6 +188,7 @@ function Parts(props: BuilderPanelProps & { definition: Definition; takesFocus: 
           </div>
         )}
         <TablesSection catalog={schema.catalog} publicTables={schema.publicTables} />
+        <FormulaSection />
         <FilterSection />
         {!isSummary(definition) && <ColumnsSection />}
         <SummarySection />

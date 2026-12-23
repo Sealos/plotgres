@@ -6,15 +6,16 @@ import type { TypeCategory } from "../sql/catalog";
 import { type Choices, type ChoiceSource, sourceFor } from "../sql/choices";
 import { labelOf, type ParameterDeclaration } from "../sql/parameters";
 import { readList, writeList } from "../sql/several";
-import { Checkbox, Select } from "../ui";
+import { Button, Checkbox, Select } from "../ui";
 import styles from "./BuilderPanel.module.css";
 import { type OperatorOption, optionsOf, parameterTypes } from "./choices";
 import { useBuilding } from "./context";
-import { changeFilter, type Field, type Filter, isUnfinished, missingIn, newFilter, type Operator, parameterName, type Tables, usesOf } from "./definition";
+import { addFilter, changeFilter, type Definition, type Field, type Filter, filterUnits, isUnfinished, joinFilter, missingIn, newFilter, type Operator, parameterName, removeFilter, type Tables, usesOf } from "./definition";
 import { columnGroups, fieldOf } from "./fields";
 import { FieldSettings } from "./FieldSettings";
 import { Item, Section } from "./Item";
 import { Operands } from "./Operands";
+import { Picker } from "./Picker";
 import { fieldName, filterName, filterValue, keyName, operatorName } from "./words";
 
 const firstOperators: Partial<Record<TypeCategory, Operator>> = {
@@ -40,9 +41,42 @@ function keepOperands({ operator, operands }: Filter, { operator: next, operands
   return count !== "many" && kept.every((value) => value === "") ? [] : kept;
 }
 
-export function FilterSection() {
+/** Adds a filter on the column of a key, beside another one or on its own, and opens it. */
+function useAdding() {
   const { definition, onChange, tables, choices, setOpen } = useBuilding();
-  const { filters } = definition;
+  return (key: string, beside?: number) => {
+    const field = fieldOf(key);
+    const operator = firstOperator(tables, field, optionsOf(choices, tables, field)?.operators ?? []);
+    const added = addFilter(definition, newFilter({ ...field, operator, operands: tables.category(field) === "boolean" ? ["true"] : [] }), beside);
+    onChange(added.definition);
+    setOpen(`filters[${String(added.at)}]`, true);
+  };
+}
+
+/** What stands between filters that count as one. It is the other word than between the rest. */
+const insideWord = ({ match_any: matchAny }: Pick<Definition, "match_any">) => (matchAny ? "and" : "or");
+
+/** A button for a filter that counts together with another one. */
+function AddBeside({ index }: { index: number }) {
+  const { definition, tables } = useBuilding();
+  const add = useAdding();
+  const label = definition.match_any ? "And another filter" : "Or another filter";
+  return (
+    <Picker
+      label={label}
+      groups={columnGroups(definition, tables)}
+      empty="There is no column."
+      onChoose={(key) => { add(key, index); }}
+      trigger={(props) => <Button {...props} variant="quiet" icon="plus" className={styles.start}>{label}</Button>}
+    />
+  );
+}
+
+export function FilterSection() {
+  const { definition, onChange, tables } = useBuilding();
+  const add = useAdding();
+  const { filters, match_any: matchAny } = definition;
+  const units = filterUnits(filters);
   return (
     <Section
       section="filters"
@@ -50,25 +84,46 @@ export function FilterSection() {
       add="Add a filter"
       groups={columnGroups(definition, tables)}
       empty="There is no column."
-      onAdd={(key) => {
-        const field = fieldOf(key);
-        const category = tables.category(field);
-        const operator = firstOperator(tables, field, optionsOf(choices, tables, field)?.operators ?? []);
-        onChange({ ...definition, filters: [...filters, newFilter({ ...field, operator, operands: category === "boolean" ? ["true"] : [] })] });
-        setOpen(`filters[${String(filters.length)}]`, true);
-      }}
+      onAdd={(key) => { add(key); }}
     >
+      {units.length > 1 && (
+        <label className={styles.match}>
+          Rows have to match
+          <select
+            className={styles.direction}
+            value={matchAny ? "any" : "all"}
+            onChange={(event) => { onChange({ ...definition, match_any: event.target.value === "any" }); }}
+          >
+            <option value="all">all of these</option>
+            <option value="any">any of these</option>
+          </select>
+        </label>
+      )}
       {filters.length > 0 && (
         <ul className={styles.items}>
-          {filters.map((filter, index) => <FilterItem key={index} filter={filter} index={index} />)}
+          {units.map((unit) => {
+            const items = unit.flatMap((index) => {
+              const filter = filters[index];
+              return filter === undefined ? [] : [<FilterItem key={index} filter={filter} index={index} isGrouped={unit.length > 1} />];
+            });
+            const [first = 0] = unit;
+            return items.length === 1 ? items : (
+              <li key={`group ${String(first)}`} className={styles.group}>
+                <div role="group" aria-label={`Filters joined with ${insideWord(definition)}`}>
+                  <ul className={styles.items} data-between={insideWord(definition)}>{items}</ul>
+                  <AddBeside index={first} />
+                </div>
+              </li>
+            );
+          })}
         </ul>
       )}
     </Section>
   );
 }
 
-function FilterItem({ filter, index }: { filter: Filter; index: number }) {
-  const { definition, onChange, tables, choices, declarations } = useBuilding();
+function FilterItem({ filter, index, isGrouped }: { filter: Filter; index: number; isGrouped: boolean }) {
+  const { definition, onChange, tables, choices, declarations, setOpen } = useBuilding();
   const category = tables.category(filter);
   const operators = optionsOf(choices, tables, filter)?.operators ?? [];
   const option = operators.find(({ operator }) => operator === filter.operator);
@@ -99,6 +154,13 @@ function FilterItem({ filter, index }: { filter: Filter; index: number }) {
   const values = comparesWhole.has(filter.operator) ? tables.values(filter) : [];
   const source = useColumnValues(filter, category, values.length > 0);
   const isWaiting = isUnfinished(filter);
+  /** Those with which it can count together. In a group, the first one stands for the others. */
+  const others = filterUnits(definition.filters).map((unit) => unit.filter((at) => at !== index)).filter((unit) => unit.length > 0);
+  const present = isGrouped ? definition.filters.findIndex(({ group }, at) => at !== index && group === filter.group) : -1;
+  const nameAt = (at: number) => {
+    const other = definition.filters[at];
+    return other === undefined ? "" : filterName(other, definition, tables.category(other), label);
+  };
   const isNullable = tables.column(filter)?.nullable === true;
   return (
     <Item
@@ -112,7 +174,7 @@ function FilterItem({ filter, index }: { filter: Filter; index: number }) {
         </span>
       }
       waitsFor={isWaiting ? `Not applied: enter ${missingIn(filter)}.` : undefined}
-      onRemove={() => { onChange({ ...definition, filters: definition.filters.toSpliced(index, 1) }); }}
+      onRemove={() => { onChange(removeFilter(definition, index)); }}
     >
       <FieldSettings field={filter} onChange={changeField} />
       {operators.length > 0 && (
@@ -155,6 +217,24 @@ function FilterItem({ filter, index }: { filter: Filter; index: number }) {
         />
       )}
       {(option?.parameter_types ?? []).length > 0 && option !== undefined && <ParameterSettings filter={filter} option={option} change={change} />}
+      {others.length > 0 && (
+        <Select
+          name="beside"
+          label={`Joined with “${insideWord(definition)}” to`}
+          value={String(present)}
+          options={[
+            { value: "-1", label: "No other filter" },
+            ...others.map((unit) => ({ value: String(unit[0]), label: unit.map((at) => nameAt(at)).join(` ${insideWord(definition)} `) })),
+          ]}
+          onChange={(event) => {
+            const beside = Number(event.target.value);
+            const joined = joinFilter(definition, index, beside < 0 ? undefined : beside);
+            onChange(joined.definition);
+            setOpen(`filters[${String(joined.at)}]`);
+          }}
+        />
+      )}
+      {!isGrouped && <AddBeside index={index} />}
     </Item>
   );
 }
@@ -193,14 +273,15 @@ function ParameterSettings({ filter, option, change }: { filter: Filter; option:
   const declare = (changed: ParameterDeclaration) => {
     onDeclarationsChange(declarations.map((known) => (known.name === changed.name ? changed : known)));
   };
+  const base = filter.json_path.at(-1) ?? (filter.formula === "" ? filter.column : filter.formula);
   const add = () => {
-    const name = parameterName(filter.json_path.at(-1) ?? filter.column, new Set(declarations.map((known) => known.name)));
+    const name = parameterName(base, new Set(declarations.map((known) => known.name)));
     // The value so far is the default, so the answer stays the same.
     const value = option.several === true ? writeList(filter.operands) : (filter.operands[0] ?? "");
     const fitting = /[T ]\d/.test(value) && types.includes("timestamp") ? "timestamp" : type;
     onDeclarationsChange([
       ...declarations,
-      { name, label: keyName(filter.json_path.at(-1) ?? filter.column), type: fitting, defaultValue: value === "" ? null : value, required: false, ...(option.several === true ? { multiple: true } : {}) },
+      { name, label: keyName(base), type: fitting, defaultValue: value === "" ? null : value, required: false, ...(option.several === true ? { multiple: true } : {}) },
     ]);
     change({ parameter: name, operands: [] });
   };

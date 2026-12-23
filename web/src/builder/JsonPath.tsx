@@ -57,7 +57,7 @@ const isObject = ({ types }: Pick<Key, "types">) => types.includes("object");
 const isList = ({ types }: Pick<Key, "types">) => types.includes("array");
 
 /** Chooses a value inside a JSON column, key by key, from what some of the rows have. */
-export function JsonPath({ field, onChange }: { field: Field; onChange: (changes: Pick<Field, "json_path" | "json_type" | "json_lenient">) => void }) {
+export function JsonPath({ field, onChange, isNumber = false }: { field: Field; onChange: (changes: Pick<Field, "json_path" | "json_type" | "json_lenient">) => void; /** Only a number is wanted, so there is no choice. */ isNumber?: boolean }) {
   const { api } = useSession();
   const { connectionId, definition } = useBuilding();
   const id = useId();
@@ -165,7 +165,7 @@ export function JsonPath({ field, onChange }: { field: Field; onChange: (changes
           <Button onClick={addTyped}>Use</Button>
         </div>
       )}
-      {type !== "" && (
+      {type !== "" && !isNumber && (
         <Select
           name="json-type"
           label="Read it as"
@@ -174,7 +174,7 @@ export function JsonPath({ field, onChange }: { field: Field; onChange: (changes
           onChange={(event) => { readAs(path, event.target.value as JsonType); }}
         />
       )}
-      {type !== "" && type !== "text" && (
+      {type !== "" && type !== "text" && !isNumber && (
         <Checkbox
           name="json-lenient"
           label={`Leave a value empty if it is not ${fittingNames[type]}`}

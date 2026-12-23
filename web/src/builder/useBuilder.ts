@@ -95,7 +95,7 @@ function questionFor(connectionId: string | undefined, what: "compile" | "choice
 
 /** Whether the parts of two definitions have the same places, so that a notice about one is at the right place in the other. */
 const haveSamePlaces = (a: Definition, b: Definition) =>
-  (["joins", "columns", "filters", "sorts"] as const).every((name) => a[name].length === b[name].length);
+  (["joins", "formulas", "columns", "filters", "sorts"] as const).every((name) => a[name].length === b[name].length);
 
 /** The SQL of a definition, or what is wrong with it. */
 export function useCompiled(

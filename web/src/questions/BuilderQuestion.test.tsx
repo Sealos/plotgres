@@ -30,7 +30,7 @@ const types = {
 };
 const jsonTypes = {
   text: { operators, aggregates: [{ aggregate: "count" }, { aggregate: "minimum" }], sortable: true },
-  number: { operators: [], aggregates: [{ aggregate: "count" }, { aggregate: "minimum", window_functions: ["change"] }], sortable: true },
+  number: { operators: [], aggregates: [{ aggregate: "count" }, { aggregate: "sum" }, { aggregate: "minimum", window_functions: ["change"] }], sortable: true },
 };
 const catalog = {
   loaded_at: "1",
@@ -1055,4 +1055,39 @@ it("says so while it is not known whether its table is public", async () => {
   await act(async () => { answer(Response.json({ tables: [{ schema: "public", name: "orders", places: [0] }], places: [{ dashboard: null, question: null, links: 1, paused: false, doubt: "" }] })); await Promise.resolve(); });
   expect(await screen.findByText(", used by a public link")).toBeDefined();
   expect(screen.queryByText("Looking for tables that public links use.")).toBeNull();
+});
+
+it("calculates between columns once somebody asks for it", async () => {
+  open(built());
+  await settled();
+  expect(screen.queryByText("Formulas")).toBeNull();
+  await pick("Add a calculation", /^New formula/);
+  // The table has only its key as a number, so the first guess is a fixed one.
+  const first = await screen.findByRole("combobox", { name: "Value 1" });
+  await waitFor(() => { expect(document.activeElement).toBe(first); });
+  fireEvent.change(first, { target: { value: within(first).getByRole<HTMLOptionElement>("option", { name: "id" }).value } });
+  fireEvent.change(screen.getByRole("textbox", { name: "Number of value 2" }), { target: { value: "1,19" } });
+  await waitFor(() => {
+    expect(ran().at(-1)).toMatchObject({
+      formulas: [{ name: "id_times_1_19", operands: [{ alias: "orders", column: "id", operator: "" }, { operator: "times", number: "1.19" }] }],
+      columns: [{ aggregate: "count" }, { formula: "id_times_1_19", aggregate: "sum" }],
+    });
+  });
+  press("Remove the formula id_times_1_19");
+  await waitFor(() => { expect(ran().at(-1)).toMatchObject({ formulas: [], columns: [{ aggregate: "count" }] }); });
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add a filter" }));
+});
+
+it("joins filters with or, and changes how the rest is joined", async () => {
+  open(built({ filters: [{ alias: "orders", column: "city", operator: "equals", operands: ["Rome"] }, { alias: "orders", column: "place", operator: "is_empty" }] }));
+  await settled();
+  fireEvent.click(screen.getByRole("button", { name: /^city is Rome/ }));
+  press("Or another filter");
+  fireEvent.click(within(await screen.findByRole("listbox")).getByRole("option", { name: /^place/ }));
+  const group = await screen.findByRole("group", { name: "Filters joined with or" });
+  fireEvent.change(within(group).getByRole("textbox", { name: "Value" }), { target: { value: "x" } });
+  await waitFor(() => { expect(ran().at(-1)).toMatchObject({ match_any: false, filters: [{ column: "city", group: 1 }, { column: "place", group: 1 }, { column: "place", group: 0 }] }); });
+  fireEvent.change(screen.getByRole("combobox", { name: "Rows have to match" }), { target: { value: "any" } });
+  await waitFor(() => { expect(ran().at(-1)).toMatchObject({ match_any: true }); });
+  expect(screen.getByRole("group", { name: "Filters joined with and" })).toBeDefined();
 });

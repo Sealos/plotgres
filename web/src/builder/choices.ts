@@ -52,6 +52,9 @@ export function optionsOf(choices: Choices | undefined, tables: Tables, field: F
   if (choices === undefined) {
     return undefined;
   }
+  if (field.formula !== "") {
+    return choices.json_types.number; // Both are a number without a limit.
+  }
   if (field.column === "") {
     return { operators: [], aggregates: choices.rows };
   }

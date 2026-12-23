@@ -1,5 +1,30 @@
 [
   {
+    "name": "formulas",
+    "columns": [
+      {
+        "formula": "gross",
+        "aggregate": "sum"
+      },
+      {
+        "formula": "gross"
+      },
+      {
+        "alias": "orders",
+        "column": "gross"
+      },
+      {
+        "aggregate": "count"
+      }
+    ],
+    "names": [
+      "sum_gross",
+      "gross",
+      "gross_2",
+      "count"
+    ]
+  },
+  {
     "name": "columns as they are, and one with the same name",
     "columns": [
       {
