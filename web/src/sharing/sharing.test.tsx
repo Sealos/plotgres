@@ -1,0 +1,149 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { createMemoryRouter, RouterProvider } from "react-router";
+import { expect, it } from "vitest";
+
+import { describeChange, describeEvent } from "../activity/audit";
+import type { Card, Dashboard } from "../api/types";
+import { routes } from "../routes";
+import { ndjson, sourceLine, testQuestion } from "../test/api";
+import { type Handler, serve } from "../test/server";
+import { embedCode, linkAddress } from "./embed";
+import type { DashboardSharing, ShareLink } from "./types";
+
+const link: ShareLink = {
+  id: "l1", dashboard: { id: "d1", name: "Sales" }, card_id: null, created_by: { id: "u1", name: "Ada" }, created_at: "2026-01-31T12:00:00Z",
+  expires_at: "2026-03-01T12:00:00Z", works: true, stopped: null,
+};
+const card: Card = { id: "a", kind: "question", status: "ready", title: "By city", question: testQuestion(), x: 0, y: 0, width: 6, height: 4 };
+const dashboard: Dashboard = {
+  id: "d1", name: "Sales", description: "", refresh_seconds: null, version: 1, created_by: { id: "u1", name: "Ada" }, updated_at: "2026-01-31T12:00:00Z",
+  folder_id: "f1", owner: { id: "u1", name: "Ada" }, tags: [],
+  filters: [], cards: [card],
+};
+const off: DashboardSharing = { enabled: false, embed_origins: [], public: false, private: false, links: [] };
+const path = "/api/dashboards/d1/share-links";
+
+function open(address: string, role: string, more: Record<string, Handler> = {}) {
+  const server = serve({
+    "GET /api/account": () => Response.json({ id: "u1", name: "Ada", email: "ada@example.com", role }),
+    "GET /api/dashboards/d1": () => Response.json(dashboard),
+    "POST /api/dashboards/d1/cards/a/run": () => ndjson([sourceLine(3)]),
+    "GET /api/slack": () => Response.json({ settings: null }),
+    "GET /api/email": () => Response.json({ settings: null }),
+    ...more,
+  });
+  render(<RouterProvider router={createMemoryRouter(routes, { initialEntries: [address] })} />);
+  return server;
+}
+const press = (name: string) => { fireEvent.click(screen.getByRole("button", { name })); };
+const share = async () => { fireEvent.click(await screen.findByRole("button", { name: "Share" })); };
+
+it("gives a viewer only the address for people with an account", async () => {
+  const { sent } = open("/dashboards/d1", "viewer");
+  await share();
+  expect(screen.getByLabelText("Address")).toBeDefined();
+  expect(screen.queryByText("Everybody with a public link")).toBeNull();
+  expect(sent(`GET ${path}`)).toEqual([]);
+});
+
+it("says who can allow public links", async () => {
+  open("/dashboards/d1", "editor", { [`GET ${path}`]: () => Response.json(off) });
+  await share();
+  expect(await screen.findByText(/An administrator can allow them/)).toBeDefined();
+  expect(screen.queryByRole("button", { name: "Make public link" })).toBeNull();
+});
+
+it("makes a link, shows it once with the code for other sites, and withdraws it", async () => {
+  let sharing: DashboardSharing = { ...off, enabled: true, embed_origins: ["https://a.example"] };
+  const { sent } = open("/dashboards/d1", "editor", {
+    [`GET ${path}`]: () => Response.json(sharing),
+    [`POST ${path}`]: () => {
+      sharing = { ...sharing, public: true, links: [{ ...link, card_id: "a" }] };
+      return Response.json({ link: sharing.links[0], token: "secret-token" }, { status: 201 });
+    },
+    "DELETE /api/share-links/l1": () => {
+      sharing = { ...sharing, public: false, links: [] };
+      return new Response(null, { status: 204 });
+    },
+  });
+  await share();
+  fireEvent.change(await screen.findByLabelText("Show"), { target: { value: "a" } });
+  fireEvent.change(screen.getByLabelText("The link ends"), { target: { value: "" } });
+  press("Make public link");
+  const { origin } = window.location;
+  expect((await screen.findByLabelText<HTMLInputElement>("Public link")).value).toBe(`${origin}/shared#secret-token`);
+  expect(sent(`POST ${path}`)).toEqual([{ card_id: "a", expires_in_days: null }]);
+  expect(await screen.findByText("Public")).toBeDefined();
+  fireEvent.change(screen.getByLabelText("Colours inside of another site"), { target: { value: "dark" } });
+  expect(screen.getByLabelText<HTMLTextAreaElement>("Code for another site").value).toContain(`<iframe src="${origin}/embed?theme=dark#secret-token" title="By city"`);
+
+  press("Withdraw the link to By city");
+  press("Withdraw link");
+  await waitFor(() => { expect(screen.queryByText("Public")).toBeNull(); });
+  expect(screen.queryByLabelText("Public link")).toBeNull();
+  expect(screen.getByRole("button", { name: "Make public link" })).toBeDefined();
+});
+
+it("says that a private dashboard has no public link, and why old ones do not work", async () => {
+  open("/dashboards/d1", "editor", { [`GET ${path}`]: () => Response.json({ ...off, enabled: true, private: true, links: [{ ...link, works: false, stopped: "private" }] }) });
+  await share();
+  expect(await screen.findByText(/Move it to a folder of the team first/)).toBeDefined();
+  expect(screen.queryByRole("button", { name: "Make public link" })).toBeNull();
+  const line = screen.getByRole("row", { name: /The whole dashboard/ });
+  expect(line.textContent).toContain("Stopped");
+  expect(line.textContent).toContain("It works again when that is shared.");
+});
+
+it("writes code that a title cannot break out of", () => {
+  const code = embedCode("https://p.example", "t", `"><script>alert(1)</script>`, "light");
+  expect(code).toContain(`title="&quot;>&lt;script>alert(1)&lt;/script>"`);
+  expect(code).toContain(`src="https://p.example/embed?theme=light#t"`);
+  const frame = new DOMParser().parseFromString(code, "text/html");
+  expect(frame.querySelectorAll("script")).toHaveLength(1);
+  expect(frame.querySelector("iframe")?.title).toBe(`"><script>alert(1)</script>`);
+  expect(linkAddress("https://p.example", "t")).toBe("https://p.example/shared#t");
+});
+
+it("lets an administrator allow links, list the sites and withdraw any link", async () => {
+  const settings = { enabled: false, enabled_source: "app", embed_origins: [] as string[], embed_origins_source: "app" };
+  let links = [link, { ...link, id: "l2", works: false }];
+  const server = open("/settings", "administrator", {
+    "GET /api/sharing": () => Response.json(settings),
+    "PUT /api/sharing": () => Response.json({ error: { code: "invalid_embed_origins", message: "Each site must be an address." } }, { status: 422 }),
+    "GET /api/share-links": () => Response.json({ links, next_before: null }),
+    "DELETE /api/share-links/l1": () => {
+      links = links.slice(1);
+      return new Response(null, { status: 204 });
+    },
+  });
+  const region = await screen.findByRole("region", { name: "Public links" });
+  fireEvent.click(within(region).getByLabelText("Allow public links"));
+  fireEvent.input(within(region).getByLabelText(/^Sites that may show them/), { target: { value: "https://a.example, b\nhttps://c.example\n" } });
+  fireEvent.click(within(region).getByRole("button", { name: "Save" }));
+  expect(await screen.findByText("Each site must be an address.")).toBeDefined();
+  expect(server.sent("PUT /api/sharing")).toEqual([{ enabled: true, embed_origins: ["https://a.example", "b", "https://c.example"] }]);
+  expect(within(region).getByText("Does not work")).toBeDefined();
+  expect(within(region).getByText("Turned off")).toBeDefined();
+
+  fireEvent.click(within(region).getAllByRole("button", { name: "Withdraw the link to Sales" })[0] ?? region);
+  press("Withdraw link");
+  await waitFor(() => { expect(screen.getAllByRole("button", { name: "Withdraw the link to Sales" })).toHaveLength(1); });
+});
+
+it("does not offer to change what the server sets", async () => {
+  open("/settings", "administrator", {
+    "GET /api/sharing": () => Response.json({ enabled: true, enabled_source: "environment", embed_origins: ["https://a.example"], embed_origins_source: "environment" }),
+    "GET /api/share-links": () => Response.json({ links: [], next_before: null }),
+  });
+  const region = await screen.findByRole("region", { name: "Public links" });
+  expect(within(region).getByLabelText<HTMLInputElement>("Allow public links").disabled).toBe(true);
+  expect(within(region).queryByRole("button", { name: "Save" })).toBeNull();
+  expect(within(region).getByText("PLOTGRES_EMBED_ORIGINS")).toBeDefined();
+});
+
+it("describes the events of the audit log", () => {
+  const event = { id: "1", occurred_at: "", actor: null, connection: null, ip_address: null, changes: [], target: { kind: "dashboard", id: "d1", name: "Sales" } };
+  expect(describeEvent({ ...event, action: "share_link_created" })).toBe("Made a public link to Sales");
+  expect(describeChange({ field: "public_links", old: "false", new: "true" })).toBe("Public links: from no to yes");
+  expect(describeChange({ field: "embed_origins", old: "", new: "https://a.example" })).toBe("Sites that may show them: from nobody to https://a.example");
+});

@@ -44,7 +44,7 @@ func (r answer) failure() string {
 // Nobody but the owner and administrators can tell a private item from one that does not exist.
 func TestPrivateItemsAreHidden(t *testing.T) {
 	t.Parallel()
-	a := newAPI(t, withMail((&testsmtp.Server{}).Start(t)))
+	a := newAPI(t, withMail((&testsmtp.Server{}).Start(t)), publicLinksOn)
 	connection := a.connection()
 	owner, colleague := a.sql(connection, "Owner"), a.sql(connection, "Colleague")
 	question := owner.questionIn(library.Personal, connection)
@@ -75,6 +75,8 @@ func TestPrivateItemsAreHidden(t *testing.T) {
 		{"PUT", "/api/dashboards/ID", dashboard, object{"name": "New", "version": 7, "cards": []any{}}},
 		{"DELETE", "/api/dashboards/ID", dashboard, nil},
 		{"GET", "/api/dashboards/ID/usage", dashboard, nil},
+		{"GET", "/api/dashboards/ID/share-links", dashboard, nil},
+		{"POST", "/api/dashboards/ID/share-links", dashboard, object{}},
 		{"GET", "/api/dashboards/ID/reports", dashboard, nil},
 		{"POST", "/api/dashboards/ID/reports", dashboard, weekly()},
 		{"POST", "/api/dashboards/ID/reports/preview", dashboard, weekly()},

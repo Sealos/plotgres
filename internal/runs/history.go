@@ -151,9 +151,14 @@ func (h *history) start(ctx context.Context, id string, user server.User, j job)
 	h.running[id] = true
 	h.mu.Unlock()
 	err := store.InTx(ctx, h.db, func(tx pgx.Tx) error {
+		var link *string
+		if user.Link != nil {
+			link = &user.Link.ID
+		}
 		_, err := tx.Exec(ctx, `
-			INSERT INTO plotgres.executions (id, user_id, connection_id, question_id, kind, sql, scheduled) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-			id, user.ID, j.connectionID, j.questionID, j.kind, j.sql, j.scheduled)
+			INSERT INTO plotgres.executions (id, user_id, connection_id, question_id, kind, sql, scheduled, share_link_id)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+			id, user.ID, j.connectionID, j.questionID, j.kind, j.sql, j.scheduled, link)
 		if err != nil || !j.export {
 			return err
 		}
@@ -346,6 +351,10 @@ func (h *history) runningIDs() []string {
 // queries reach the limit of rows first.
 const storedSQLPerRow = 2000
 
+// visitorsInHistory is the part of the history that visitors with public links can fill, as one
+// in so many. So nobody can push the queries of people out of it by opening a link again and again.
+const visitorsInHistory = 5
+
 // Retention returns how long the history is kept: this many days, at most this many
 // executions, and SQL in proportion to them. The last one has a rule of its own, because
 // it reads much more and can fail without the others.
@@ -354,7 +363,11 @@ func Retention(days, rows int) []retention.Rule {
 	bytes := rule
 	rule.Days, rule.Rows = days, rows
 	bytes.Name, bytes.Bytes, bytes.Size = "long executions", int64(rows)*storedSQLPerRow, "pg_column_size(sql)"
-	return []retention.Rule{rule, bytes}
+	visitors := retention.Rule{Name: "executions of public links", Table: rule.Table, Time: rule.Time, Except: rule.Except,
+		Where: "share_link_id IS NOT NULL", Rows: max(1, rows/visitorsInHistory)}
+	visitorBytes := visitors
+	visitorBytes.Name, visitorBytes.Rows, visitorBytes.Bytes, visitorBytes.Size = "long executions of public links", 0, max(1, bytes.Bytes/visitorsInHistory), bytes.Size
+	return []retention.Rule{visitors, visitorBytes, rule, bytes}
 }
 
 // entry is an execution in the history. The fields that can be nil are hidden
@@ -375,11 +388,13 @@ type entry struct {
 	SQLCut bool `json:"sql_cut"`
 	// Scheduled is whether a schedule of the user ran it.
 	Scheduled bool `json:"scheduled"`
+	// Public is whether a visitor ran it through a public link of the user.
+	Public bool `json:"public"`
 }
 
-// listOwn leaves out what schedules ran: people look for what they wrote.
+// listOwn leaves out what schedules and visitors ran: people look for what they wrote.
 func (s *Service) listOwn(w http.ResponseWriter, r *http.Request) {
-	s.list(w, r, newestFirst, "e.user_id = $1 AND NOT e.scheduled", server.CurrentUser(r.Context()).ID)
+	s.list(w, r, newestFirst, "e.user_id = $1 AND NOT e.scheduled AND e.share_link_id IS NULL", server.CurrentUser(r.Context()).ID)
 }
 
 // listAll can be filtered by user_id, connection_id and status, and sorted by
@@ -546,7 +561,7 @@ func (s *Service) each(ctx context.Context, user server.User, sql, condition, or
 	}
 	rows, err := s.db.Query(ctx, `
 		SELECT e.id, u.id, u.name, e.status, e.sqlstate, e.started_at, e.duration_ms, e.row_count, e.kind, `+sql+`,
-			c.id, c.name, q.id, q.name, q.connection_id, `+library.FolderOf("q")+`, `+library.OwnerOf("q")+`::text, e.scheduled
+			c.id, c.name, q.id, q.name, q.connection_id, `+library.FolderOf("q")+`, `+library.OwnerOf("q")+`::text, e.scheduled, e.share_link_id IS NOT NULL
 		FROM plotgres.executions e
 		JOIN plotgres.users u ON u.id = e.user_id
 		LEFT JOIN plotgres.connections c ON c.id = e.connection_id
@@ -583,7 +598,7 @@ func scanEntry(row pgx.Row, user server.User, levels access.Levels) (entry, erro
 		questionOwner                                                      *string
 	)
 	err := row.Scan(&e.ID, &e.User.ID, &e.User.Name, &e.Status, &e.SQLState, &e.StartedAt, &e.DurationMS, &rowCount, &kind, &sql,
-		&connectionID, &connectionName, &questionID, &questionName, &questionOn, &questionFolder, &questionOwner, &e.Scheduled)
+		&connectionID, &connectionName, &questionID, &questionName, &questionOn, &questionFolder, &questionOwner, &e.Scheduled, &e.Public)
 	if err != nil {
 		return entry{}, err
 	}

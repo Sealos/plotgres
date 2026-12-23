@@ -52,7 +52,7 @@ beforeEach(() => {
       [`/api/questions/${id(6)}`]: testQuestion({ id: id(6), name: "Orders", folder_id: sales, tags: ["daily"], updated_by: { id: "u2", name: "Bo" } }),
       [`/api/questions/${id(6)}/usage`]: { dashboards: [{ id: id(4), name: "Overview" }], alerts: [{ id: "a1", name: "No orders" }], other_alerts: 2 },
       [`/api/dashboards/${id(4)}`]: { ...dashboard(4, "Overview", topFolder), cards: [], filters: [] },
-      [`/api/dashboards/${id(4)}/usage`]: { reports: [{ id: "r1", name: "Weekly" }], other_reports: 1 },
+      [`/api/dashboards/${id(4)}/usage`]: { reports: [{ id: "r1", name: "Weekly" }], other_reports: 1, public_links: 2 },
       "/api/library/search?q=pallet_count": { items: [{ kind: "question", id: id(8) }] },
       "/api/library/private": { items: [{ kind: "dashboard", id: id(9), name: "Plans", owner: { id: "u3", name: "Cleo" }, connection: null, updated_at: shared.updated_at }] },
       "/api/dashboards": { dashboards: [dashboard(4, "Overview", topFolder, ["daily"]), dashboard(5, "Rome", italy, ["money"]), dashboard(9, "Draft", "personal")] },
@@ -263,10 +263,11 @@ it("says of a dashboard which reports stop with it", async () => {
   press("Details", "menuitem");
   const dialog = within(await screen.findByRole("dialog", { name: "Overview" }));
   expect((await dialog.findByText("Reports")).nextElementSibling?.textContent).toBe("Weekly1 report of other people");
+  expect(dialog.getByText("Public links").nextElementSibling?.textContent).toMatch(/^2/);
   fireEvent.click(dialog.getByRole("button", { name: "Close" }));
   press("Actions for Overview");
   press("Delete", "menuitem");
-  expect((await screen.findByRole("alertdialog")).textContent).toContain("the reports of a dashboard are not sent");
+  expect((await screen.findByRole("alertdialog")).textContent).toContain("the reports of a dashboard are not sent. Its public links stop at once");
 });
 
 it("also shows what only the server can find, such as by its SQL", async () => {

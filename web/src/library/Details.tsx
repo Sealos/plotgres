@@ -63,6 +63,7 @@ export function Details({ item: { kind, id }, onClose }: { item: Chosen; onClose
             </>
           )}
           {dashboardUsage.data !== undefined && <Scheduled kind="report" mine={dashboardUsage.data.reports} others={dashboardUsage.data.other_reports} onClose={onClose} />}
+          {dashboardUsage.data !== undefined && dashboardUsage.data.public_links > 0 && <><dt>Public links</dt><dd>{`${String(dashboardUsage.data.public_links)}, which stop if it becomes private`}</dd></>}
           {dashboardUsage.error !== undefined && <><dt>Reports</dt><dd>{dashboardUsage.error.message}</dd></>}
         </dl>
       )}

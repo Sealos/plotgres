@@ -1,0 +1,189 @@
+import { useState } from "react";
+import { Link } from "react-router";
+
+import { toFormErrors } from "../api/failures";
+import type { Dashboard } from "../api/types";
+import type { Resource } from "../api/useResource";
+import { ResourceView } from "../app/ResourceView";
+import { nameOf } from "../dashboards/CardFrame";
+import { inDemo } from "../demo";
+import { useSession } from "../session/session";
+import { Button, Dialog, Form, type FormErrors, FormFields, Select, textOf } from "../ui";
+import { CopyField } from "./CopyField";
+import { type EmbedTheme, embedCode, linkAddress } from "./embed";
+import { LinkTable } from "./LinkTable";
+import styles from "./sharing.module.css";
+import { type CreatedLink, dashboardLinksPath, type DashboardSharing } from "./types";
+
+interface ShareDialogProps {
+  open: boolean;
+  dashboard: Dashboard;
+  /** Absent for people who may not make it public. */
+  sharing: Resource<DashboardSharing> | undefined;
+  onClose: () => void;
+}
+
+/** The address for people with an account, and public links for everybody else. */
+export function ShareDialog({ open, dashboard, sharing, onClose }: ShareDialogProps) {
+  return (
+    <Dialog open={open} wide title={`Share ${dashboard.name}`} onClose={onClose}>
+      <section className={styles.section} aria-labelledby="share-people">
+        <h3 id="share-people">People with an account</h3>
+        <CopyField
+          name="address"
+          label="Address"
+          value={window.location.href}
+          hint="With the values of the filters that you see now. Everyone sees only the cards whose data they have access to."
+          copy="Copy address"
+          copied="The address was copied."
+        />
+      </section>
+      {sharing !== undefined && (
+        <section className={styles.section} aria-labelledby="share-public">
+          <h3 id="share-public">Everybody with a public link</h3>
+          {inDemo ? <p>The demo is only in your browser, so nobody else could open a link to it.</p> : (
+            <ResourceView resource={sharing} loading="Loading the public links" failed="The public links could not be loaded">
+              {(data) => <PublicLinks dashboard={dashboard} sharing={data} onChanged={sharing.reload} />}
+            </ResourceView>
+          )}
+        </section>
+      )}
+    </Dialog>
+  );
+}
+
+function PublicLinks({ dashboard, sharing, onChanged }: { dashboard: Dashboard; sharing: DashboardSharing; onChanged: () => void }) {
+  const { user } = useSession();
+  const [created, setCreated] = useState<CreatedLink>();
+  const cardName = (id: string) => {
+    const card = dashboard.cards.find((other) => other.id === id);
+    return card && nameOf(card);
+  };
+  const { enabled, links } = sharing;
+  return (
+    <>
+      {!enabled && (
+        <p>
+          Public links are turned off. {user.role === "administrator"
+            ? <>You can allow them in the <Link to="/settings">settings</Link>.</>
+            : "An administrator can allow them in the settings."}
+        </p>
+      )}
+      {sharing.private && <p>This dashboard is in a personal folder, so nobody can open it with a public link. Move it to a folder of the team first.</p>}
+      {enabled && !sharing.private && (created === undefined
+        ? <NewLink dashboard={dashboard} onCreated={(link) => { setCreated(link); onChanged(); }} />
+        : (
+          <NewestLink
+            key={created.link.id}
+            created={created}
+            title={created.link.card_id === null ? dashboard.name : (cardName(created.link.card_id) ?? dashboard.name)}
+            canEmbed={sharing.embed_origins.length > 0}
+            onDone={() => { setCreated(undefined); }}
+          />
+        ))}
+      {links.length > 0 && (
+        <LinkTable
+          links={links}
+          cardName={cardName}
+          enabled={enabled}
+          onRevoked={() => {
+            setCreated(undefined);
+            onChanged();
+          }}
+        />
+      )}
+      {links.length === 0 && sharing.public && <p className={styles.muted}>Someone else made a public link to this dashboard. They and administrators can withdraw it.</p>}
+    </>
+  );
+}
+
+const ends = [
+  { value: "7", label: "After 7 days" },
+  { value: "30", label: "After 30 days" },
+  { value: "90", label: "After 90 days" },
+  { value: "365", label: "After a year" },
+  { value: "", label: "Never" },
+];
+
+function NewLink({ dashboard, onCreated }: { dashboard: Dashboard; onCreated: (created: CreatedLink) => void }) {
+  const { api } = useSession();
+  const [pending, setPending] = useState(false);
+  const [errors, setErrors] = useState<FormErrors>();
+  const cards = dashboard.cards.filter(({ kind, status }) => kind === "question" && status === "ready");
+
+  async function create(values: FormData) {
+    const [card, days] = [textOf(values, "card"), textOf(values, "expires")];
+    setPending(true);
+    try {
+      onCreated(await api.request<CreatedLink>(dashboardLinksPath(dashboard.id), {
+        method: "POST",
+        body: { card_id: card === "" ? null : card, expires_in_days: days === "" ? null : Number(days) },
+      }));
+    } catch (error) {
+      setErrors(toFormErrors(error, { invalid_card: "card" }));
+      setPending(false);
+    }
+  }
+
+  return (
+    <Form pending={pending} errors={errors} onSubmit={(values) => { void create(values); }}>
+      <p>
+        Everybody who has the link sees the texts and the data of these cards, also what changes later. They need no account, and can
+        change the filters. The link runs with your access and stops when you lose it, and while the dashboard is private or in the archive.
+      </p>
+      <FormFields saving={pending}>
+        <div className={styles.choices}>
+          <Select name="card" label="Show" options={[{ value: "", label: "The whole dashboard" }, ...cards.map((card) => ({ value: card.id, label: `Only ${nameOf(card)}` }))]} />
+          <Select name="expires" label="The link ends" defaultValue="30" options={ends} />
+        </div>
+      </FormFields>
+      <div><Button type="submit" variant="primary" icon="link" pending={pending}>Make public link</Button></div>
+    </Form>
+  );
+}
+
+const themes: { value: EmbedTheme; label: string }[] = [
+  { value: "system", label: "As the device of the reader" },
+  { value: "light", label: "Light" },
+  { value: "dark", label: "Dark" },
+];
+
+/** The only time that a link is shown: the server has just its hash. */
+function NewestLink({ created: { token }, title, canEmbed, onDone }: { created: CreatedLink; title: string; canEmbed: boolean; onDone: () => void }) {
+  const [theme, setTheme] = useState<EmbedTheme>("system");
+  const { origin } = window.location;
+  return (
+    <>
+      <CopyField
+        name="link"
+        label="Public link"
+        value={linkAddress(origin, token)}
+        hint="Copy it now. It is not shown again, but you can make a new one."
+        copy="Copy link"
+        copied="The link was copied."
+        primary
+      />
+      {canEmbed ? (
+        <>
+          <Select
+            name="theme"
+            label="Colours inside of another site"
+            value={theme}
+            options={themes}
+            onChange={({ target }) => { setTheme(themes.find(({ value }) => value === target.value)?.value ?? "system"); }}
+          />
+          <CopyField
+            name="code"
+            label="Code for another site"
+            value={embedCode(origin, token, title, theme)}
+            hint="It works only in pages of the sites that an administrator listed in the settings."
+            copy="Copy code"
+            copied="The code was copied."
+            rows={6}
+          />
+        </>
+      ) : <p className={styles.muted}>To show it inside of another site, an administrator first has to list that site in the settings.</p>}
+      <div><Button onClick={onDone}>Make another link</Button></div>
+    </>
+  );
+}

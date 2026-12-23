@@ -75,11 +75,13 @@ func (s *Service) usageOfQuestion(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// usageOfDashboard answers with its reports.
+// usageOfDashboard answers with its reports, and for editors with how many public links work. That is
+// also their number while public links are turned off for all, because they count again afterwards.
 func (s *Service) usageOfDashboard(w http.ResponseWriter, r *http.Request) {
 	var answer struct {
 		Reports      []questions.Named `json:"reports"`
 		OtherReports int               `json:"other_reports"`
+		PublicLinks  int               `json:"public_links"`
 	}
 	s.usage(w, r, &answer, func(ctx context.Context, tx pgx.Tx, user server.User, id string) error {
 		if err := library.RequireDashboard(ctx, tx, user, id); err != nil {
@@ -87,7 +89,16 @@ func (s *Service) usageOfDashboard(w http.ResponseWriter, r *http.Request) {
 		}
 		reports, err := findScheduled(ctx, tx, user, "plotgres.reports", "dashboard_id", id)
 		answer.Reports, answer.OtherReports = reports.mine, reports.others
-		return err
+		if err != nil || user.Role == server.RoleViewer {
+			return err
+		}
+		err = tx.QueryRow(ctx, `
+			SELECT count(*) FROM plotgres.share_links l JOIN plotgres.users u ON u.id = l.created_by
+			WHERE l.dashboard_id = $1 AND `+access.ValidLink("true"), id).Scan(&answer.PublicLinks)
+		if err != nil {
+			return fmt.Errorf("count the public links of a dashboard: %w", err)
+		}
+		return nil
 	})
 }
 

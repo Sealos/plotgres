@@ -14,10 +14,12 @@ import { ReportsDialog } from "../reports/ReportsDialog";
 import { dropDraft, readDraft } from "../session/drafts";
 import { describeAge, withinSentence } from "../schedules/words";
 import { useSession } from "../session/session";
+import { ShareDialog } from "../sharing/ShareDialog";
+import { dashboardLinksPath, type DashboardSharing } from "../sharing/types";
 import { PageHeader } from "../shell/AppShell";
 import { useShortcuts } from "../shell/shortcuts";
 import type { ParameterInput } from "../sql/parameters";
-import { Button, EmptyState, IconButton, LoadingState, Menu, MenuItem, useWide } from "../ui";
+import { Badge, Button, EmptyState, IconButton, LoadingState, Menu, MenuItem, useWide } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 import type { DashboardEditorProps } from "./DashboardEditor";
 import styles from "./DashboardPage.module.css";
@@ -26,8 +28,9 @@ import { dashboardDraftName, parseDashboardDraft } from "./draft";
 import { FilterBar } from "./FilterBar";
 import { givenTo, toFields, valuesFor, valuesIn, withValuesIn } from "./filters";
 import { UnsavedDashboard } from "./UnsavedDashboard";
-import { asFresh, type CardJob, sameValues, useCardRuns } from "./useCardRuns";
+import { asFresh, type CardJob, useCardRuns } from "./useCardRuns";
 import { useAutoRefresh } from "./useAutoRefresh";
+import { sameValues } from "./values";
 
 const DashboardEditor = lazy(async () => ({ default: (await import("./DashboardEditor")).DashboardEditor }));
 
@@ -113,10 +116,15 @@ function OpenDashboard({
   const wide = useWide();
   const { runs, start, stop, cancel, running, finishedAt } = useCardRuns();
   const [deleting, setDeleting] = useState(false);
-  const { act, dialogs } = useItemActions(resource.reload);
   const [reporting, setReporting] = useState(false);
   const refresh = useRef<HTMLButtonElement>(null);
   const canEdit = user.role !== "viewer";
+  const sharing = useResource<DashboardSharing>(canEdit ? dashboardLinksPath(dashboard.id) : undefined);
+  const { act, dialogs } = useItemActions(() => {
+    resource.reload();
+    sharing.reload(); // A private dashboard has no public links.
+  });
+  const [isSharing, setIsSharing] = useState(false);
   const path = `/dashboards/${dashboard.id}`;
   const draftName = dashboardDraftName(dashboard.id);
   /** What was unsaved when somebody confirmed the deletion. */
@@ -199,6 +207,7 @@ function OpenDashboard({
           onStop={stop}
           onSaved={resource.replace}
           onGone={resource.reload}
+          isPublic={sharing.data?.public === true}
           onClose={() => navigate(path + search)}
         />
       </Suspense>
@@ -213,6 +222,7 @@ function OpenDashboard({
         compact
         status={
           <span className={styles.updated}>
+            {sharing.data?.public === true && <><Badge tone="warning">Public</Badge> </>}
             {refreshing ? "Refreshing" : finishedAt !== undefined && `Updated ${clock.format(finishedAt)}`}
             {/* A phone has no room for it, and each card says it too. */}
             {wide && !refreshing && oldest !== undefined && `, oldest result ${withinSentence(describeAge(oldest))}`}
@@ -230,6 +240,11 @@ function OpenDashboard({
               <Button ref={refresh} variant="quiet" keys="R" pending={resource.loading} onClick={resource.reload}>Refresh</Button>
             ) : (
               <IconButton ref={refresh} icon="refresh" label="Refresh" pending={resource.loading} onClick={resource.reload} />
+            )}
+            {wide ? (
+              <Button variant="quiet" onClick={() => { setIsSharing(true); }}>Share</Button>
+            ) : (
+              <IconButton icon="link" label="Share" onClick={() => { setIsSharing(true); }} />
             )}
             {canEdit && wide && <LinkButton to={`${path}/edit${search}`} keys="E">Edit</LinkButton>}
             <Menu
@@ -267,6 +282,7 @@ function OpenDashboard({
       )}
       {dialogs}
       {reporting && <ReportsDialog dashboardId={dashboard.id} values={values} onClose={() => { setReporting(false); }} />}
+      <ShareDialog open={isSharing} dashboard={dashboard} sharing={canEdit ? sharing : undefined} onClose={() => { setIsSharing(false); }} />
       <DeleteDialog
         kind="dashboard"
         done="is in the archive now."

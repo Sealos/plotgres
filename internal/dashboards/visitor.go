@@ -1,0 +1,198 @@
+package dashboards
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"slices"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/parameters"
+	"github.com/Sealos/plotgres/internal/questions"
+	"github.com/Sealos/plotgres/internal/server"
+)
+
+// minVisitorRefresh is how often the page of a visitor may load everything again.
+const minVisitorRefresh = 60
+
+// VisitorView is a dashboard, or one card of it, as everyone with a public link sees it. It has
+// only what the page needs to draw it: every field here is public.
+type VisitorView struct {
+	// Name and Description are empty if the link is for one card.
+	Name           string          `json:"name"`
+	Description    string          `json:"description"`
+	RefreshSeconds *int            `json:"refresh_seconds"`
+	Version        int             `json:"version"`
+	Filters        []visitorFilter `json:"filters"`
+	Cards          []visitorCard   `json:"cards"`
+}
+
+// visitorFilter is a filter that does something on a card which is shown.
+type visitorFilter struct {
+	Name         string          `json:"name"`
+	Label        string          `json:"label"`
+	Type         parameters.Type `json:"type"`
+	DefaultValue *string         `json:"default_value"`
+	// Required is whether some card shows nothing without a value.
+	Required bool `json:"required"`
+}
+
+type visitorCard struct {
+	// Key names the card for this link only, see visitorKey.
+	Key  string   `json:"key"`
+	Kind cardKind `json:"kind"`
+	place
+	Title         string                   `json:"title"`
+	Body          string                   `json:"body,omitempty"`
+	Visualization *questions.Visualization `json:"visualization,omitempty"`
+	// Filters are the names of those that act on it.
+	Filters []string `json:"filters"`
+}
+
+// visitorKey stands for the identifier of a card, which would also be good for the rest of
+// the API. Nobody can compute one from the other.
+func visitorKey(link server.Link, cardID string) string {
+	hash := sha256.Sum256([]byte("plotgres card " + link.ID + " " + cardID))
+	return hex.EncodeToString(hash[:12])
+}
+
+// OpenForVisitor returns what the link of the current user shows, which must come from
+// server.WithVisitor, or access.ErrLinkGone if that is nothing. Cards that the link cannot show
+// are left out without a word. cardID is nil for the whole dashboard. tx must be a snapshot.
+func OpenForVisitor(ctx context.Context, tx pgx.Tx, dashboardID string, cardID *string) (VisitorView, error) {
+	visitor := server.CurrentUser(ctx)
+	dashboard, err := open(ctx, tx, visitor, dashboardID)
+	if err != nil {
+		return VisitorView{}, err
+	}
+	view := VisitorView{Version: dashboard.Version, Filters: []visitorFilter{}, Cards: []visitorCard{}}
+	if dashboard.RefreshSeconds != nil {
+		seconds := max(*dashboard.RefreshSeconds, minVisitorRefresh)
+		view.RefreshSeconds = &seconds
+	}
+	if cardID == nil {
+		view.Name, view.Description = dashboard.Name, dashboard.Description
+	}
+	var shown []cardBody
+	questionCards, shownQuestions := 0, 0
+	for _, c := range dashboard.Cards {
+		if cardID != nil && c.ID != *cardID {
+			continue
+		}
+		if c.Kind == questionCard {
+			questionCards++
+		}
+		if c.Status != statusReady {
+			continue
+		}
+		if c.Question != nil {
+			shownQuestions++
+		}
+		shown = append(shown, c)
+	}
+	// Without access to any of the data, the texts around it are not worth a link either.
+	if len(shown) == 0 && cardID != nil || questionCards > 0 && shownQuestions == 0 {
+		return VisitorView{}, access.ErrLinkGone
+	}
+	for _, f := range dashboard.Filters {
+		if acts, required := actsOn(f.filter, shown); acts {
+			view.Filters = append(view.Filters, visitorFilter{f.Name, f.Label, f.Type, f.DefaultValue, required})
+		}
+	}
+	closeGaps(shown)
+	if cardID != nil {
+		shown[0].X, shown[0].Width = 0, gridColumns
+	}
+	for _, c := range shown {
+		view.Cards = append(view.Cards, forVisitor(*visitor.Link, c, view.Filters))
+	}
+	return view, nil
+}
+
+// closeGaps moves cards up as far as they go, as the web app does while somebody arranges them.
+// Otherwise a gap would tell that a card was left out. The cards are in the order of their places.
+func closeGaps(cards []cardBody) {
+	for i := range cards {
+		c, y := &cards[i], 0
+		for _, above := range cards[:i] {
+			if above.X < c.X+c.Width && c.X < above.X+above.Width {
+				y = max(y, above.Y+above.Height)
+			}
+		}
+		c.Y = y
+	}
+}
+
+// actsOn reports whether a filter gives one of these cards a value, and whether one of them
+// needs it.
+func actsOn(f filter, cards []cardBody) (acts, required bool) {
+	for _, c := range cards {
+		for _, m := range c.Mappings {
+			if m.Filter != f.Name {
+				continue
+			}
+			for _, p := range c.Question.Parameters {
+				if p.Name == m.Parameter && p.Type == f.Type {
+					acts = true
+					required = required || f.DefaultValue == nil && p.Required && p.DefaultValue == nil
+				}
+			}
+		}
+	}
+	return acts, required
+}
+
+func forVisitor(link server.Link, c cardBody, filters []visitorFilter) visitorCard {
+	v := visitorCard{Key: visitorKey(link, c.ID), Kind: c.Kind, place: c.place, Title: *c.Title, Filters: []string{}}
+	if c.Body != nil {
+		v.Body = *c.Body
+	}
+	if c.Question == nil {
+		return v
+	}
+	v.Visualization = &c.Question.Visualization
+	if v.Title == "" {
+		v.Title = c.Question.Name
+	}
+	for _, f := range filters {
+		if slices.ContainsFunc(c.Mappings, func(m mapping) bool { return m.Filter == f.Name }) {
+			v.Filters = append(v.Filters, f.Name)
+		}
+	}
+	return v
+}
+
+// CardForVisitor returns the identifier of the card that a link knows by this key, or
+// access.ErrLinkGone. only is the card that the link is for, or nil for all of them.
+func CardForVisitor(ctx context.Context, db access.DB, link server.Link, dashboardID string, only *string, key string) (string, error) {
+	rows, _ := db.Query(ctx, "SELECT id::text FROM plotgres.cards WHERE dashboard_id = $1 AND ($2::uuid IS NULL OR id = $2)", dashboardID, only)
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return "", fmt.Errorf("find the card of a public link: %w", err)
+	}
+	for _, id := range ids {
+		if visitorKey(link, id) == key {
+			return id, nil
+		}
+	}
+	return "", access.ErrLinkGone
+}
+
+// FilterError is an error about what a person entered in the filters. It names nothing else
+// than a filter that they see.
+type FilterError struct{ *server.APIError }
+
+// Unwrap returns the answer.
+func (e FilterError) Unwrap() error { return e.APIError }
+
+// ValuesForVisitor is Values, whose errors are a FilterError if a visitor may read them.
+func (c CardQuery) ValuesForVisitor(given FilterValues, declared []parameters.Parameter) (parameters.Values, error) {
+	values, err := c.Values(given, declared)
+	if known, ok := err.(*server.APIError); ok && known.Code != errCodeOutdatedFilter { //nolint:errorlint // Values does not wrap them.
+		return nil, FilterError{known}
+	}
+	return values, err
+}

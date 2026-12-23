@@ -180,6 +180,8 @@ export interface ConnectionSettings {
   expose_user_identity: boolean;
   /** Older servers do not know these two. They can still answer during an update. */
   forbid_stored_results?: boolean;
+  /** Absent from servers that do not have it. */
+  forbid_public_links?: boolean;
   allow_server_programs?: boolean;
 }
 
@@ -451,6 +453,8 @@ export interface HistoryEntry {
   sql_cut: boolean;
   /** Whether a schedule of the person ran it. */
   scheduled?: boolean;
+  /** Whether a visitor ran it through a public link of the person. */
+  public?: boolean;
 }
 
 /** Something that a person did, for administrators only. Names are as they were at that time. */
@@ -483,4 +487,6 @@ export interface DashboardUsage {
   reports: readonly Named[];
   /** The same for reports. */
   other_reports: number;
+  /** How many public links show it. Viewers are not told. */
+  public_links: number;
 }

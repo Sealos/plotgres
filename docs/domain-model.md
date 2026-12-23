@@ -26,7 +26,8 @@ This document defines Plotgres vocabulary, metadata schema and permission rules.
 | **Tag** | A word on questions and dashboards, across folders. |
 | **Card** | A question or a text block placed on a dashboard. |
 | **Filter** | A dashboard-wide input, mapped to parameters of its cards. |
-| **Share link** | A revocable secret URL that shows one dashboard without signing in. |
+| **Public link** | A revocable secret URL that shows one dashboard, or one card of it, without signing in. |
+| **Visitor** | Someone who opened a public link. |
 | **Execution** | One run of a query. The history is a list of executions. |
 | **Schedule** | When a job runs, and the user whose access it has: its **owner**. |
 | **Job** | Work that Plotgres does on a schedule: it runs a question to store its result, checks an alert, or sends a report. |
@@ -86,7 +87,7 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `slack_channels` | channel, position, is_default |
 | `deliveries` | channel, kind, user_id, subject_id, recipient, status, attempts, sending, next_attempt_at, expires_at, finished_at, error |
 | `user_identities` | user_id, issuer, subject (unique together), domain, last_used_at. One for each user and issuer |
-| `connections` | name, host, port, database, username, password_ciphertext, key_id, tls_mode, ca_certificate, max_connections, statement_timeout_seconds, row_limit, byte_limit_megabytes, time_zone, default_access, expose_user_identity, allow_server_programs, forbid_stored_results, source_version |
+| `connections` | name, host, port, database, username, password_ciphertext, key_id, tls_mode, ca_certificate, max_connections, statement_timeout_seconds, row_limit, byte_limit_megabytes, time_zone, default_access, expose_user_identity, allow_server_programs, forbid_stored_results, forbid_public_links, source_version |
 | `connection_grants` | connection_id, user_id, access |
 | `folders` | parent_id (null only for the one at the top), name |
 | `question_tags`, `dashboard_tags` | question_id or dashboard_id, name |
@@ -106,8 +107,9 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `cards` | dashboard_id, kind (`question` or `text`), question_id, title, body, x, y, width, height |
 | `dashboard_filters` | id, dashboard_id, name, position, label, type, default_value |
 | `filter_mappings` | card_id, parameter_name, dashboard_id, filter_id |
-| `share_links` | dashboard_id, token_hash, created_by, expires_at, revoked_at |
-| `executions` | user_id or share_link_id, connection_id, question_id, kind, sql, status, sqlstate, row_count, duration_ms, started_at, last_seen_at, cancel_requested_at, scheduled |
+| `share_links` | token_hash, dashboard_id, card_id (null for the whole dashboard), created_by, expires_at |
+| `embed_origins` | origin, position. The sites that may show public links |
+| `executions` | user_id, share_link_id, connection_id, question_id, kind, sql, status, sqlstate, row_count, duration_ms, started_at, last_seen_at, cancel_requested_at, scheduled |
 | `schedules` | kind, owner_id, frequency (`interval`, `daily`, `weekly` or `monthly`), interval_minutes, time_of_day, weekdays, month_day, time_zone, next_run_at, due_at, losses, paused_at, paused_by_owner, suspended_at |
 | `schedule_runs` | schedule_id, owner_id, scheduled_for, status, claims, failures, started_at, ended_at, error |
 | `question_schedules` | schedule_id, question_id (one schedule each) |
@@ -132,7 +134,8 @@ Rules that the schema alone does not express:
 - A `jsonb` path yields text, so `json_type` records the type to cast it to before filtering or aggregating.
 - A definition names tables and columns. Their OIDs would be others after the database is restored from a dump. If one is gone, the question says which, and an editor can repair it.
 - Window functions need no extra columns: they are ordered by the question's time bucket and partitioned by its other groups.
-- An execution belongs to a user or to a share link, never both. Runs from a link can be traced to that link.
+- An execution with a `share_link_id` was run by a visitor, with the access of `user_id`, who made the link. The link can be gone by now.
+- A public link that is withdrawn is deleted. It is also deleted with its card, its maker and its dashboard, if that is deleted for good. While the dashboard is private or in the archive, the link only stops.
 - Parameter values are not stored in `executions`, because they may be personal data.
 - The instance that runs an execution renews its `last_seen_at`. An execution that nobody renews ends as `interrupted`, so a crash leaves none running.
 - An execution is cancelled by the instance that runs it. Others ask it with `cancel_requested_at`.
@@ -194,8 +197,9 @@ The effective access level of a user on a connection is the grant if there is on
 | Add, change, map or delete a filter | editor with `view` on the connection of every card the filter is or becomes mapped to |
 | Open a dashboard | any user. A private one its owner or an administrator, for this and everything else |
 | See a dashboard's cards | `view` on each card's connection; other cards show "no access" |
-| Create a share link | editor with `view` on every connection of the dashboard, when public links are enabled |
-| List and revoke a dashboard's share links | the link's creator, or an administrator |
+| Create a public link | if the dashboard is not private, editor with `view` on every connection of what it shows, when public links are enabled |
+| See whether a dashboard has a public link that works | editor |
+| List and withdraw public links | the link's creator, or an administrator |
 | Manage connections, users, grants and settings; see all history, schedules and audit events; change the owner of a schedule, an alert or a report, pause it and start it again; delete an alert or a report; cancel anyone's query | administrator |
 
 Further rules:
@@ -205,12 +209,12 @@ Further rules:
 - The schema browser and the query builder do not offer `pg_catalog`, `information_schema` or other system schemas, because `pg_stat_activity` would reveal other people's SQL to someone with only `explore`.
 - An error of PostgreSQL can quote the query, so someone who may not see the SQL of a question gets only a general message and the SQLSTATE.
 - History shows the SQL of an execution only if the user's current level allows it for that execution's `kind`: `explore` for builder runs, `sql` for SQL runs. The question's name is shown only with `view`. Otherwise the entry shows just its time, duration and outcome.
-- Every request through a share link checks that public links are enabled, the link is active, and its creator is still an active editor or administrator. Turning the setting off therefore stops existing links.
-- A share link runs with its creator's current access. If the creator loses access to a connection, its cards stop working.
-- A request through a share link can set only the dashboard's filters. Every other parameter keeps its default.
+- Every request through a public link checks that public links are enabled, the link has not ended, its dashboard is neither private nor in the archive, and its creator is still an active editor or administrator. Turning the setting off therefore stops existing links.
+- A public link runs with its creator's current access, but never with more than `view`. If the creator loses access to a connection, its cards are left out. A link that has no question left to show does not work.
+- A request through a public link can set only the dashboard's filters. Every other parameter keeps its default.
 - Changing what a shared dashboard shows requires access to the data involved, so nobody can use another person's link to publish data they cannot see. The editor shows when a dashboard is public, and each change to a public dashboard is an audit event. Content added by someone who later loses access stays until it is removed or the link's creator loses access.
-- Cards on a connection that exposes the user's identity are never shown through a share link, because there is no user whose rows they could show.
-- Identical concurrent queries, with the same parameter values, are merged only for the same user or the same share link, so row-level security cannot leak rows between users.
+- Cards on a connection that exposes the user's identity are never shown through a public link, because there is no user whose rows they could show. Neither are those of a connection that forbids it.
+- Identical concurrent queries, with the same parameter values, are merged only for the same user or the same public link, so row-level security cannot leak rows between users.
 
 ## MVP acceptance
 

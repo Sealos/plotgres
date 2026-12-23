@@ -56,6 +56,10 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `GET /api/dashboards/{id}/usage` | any | |
 | `GET /api/library/private` | administrator | |
 | `POST /api/tags/rename` | administrator | |
+| `GET` and `POST /api/dashboards/{id}/share-links` | editor | `view` for each card that a new link would show |
+| `DELETE /api/share-links/{id}` | who made it, or an administrator | |
+| `GET /api/share-links`, `GET` and `PUT /api/sharing` | administrator | |
+| `GET /api/public/dashboard`, `POST /api/public/cards/{key}/run` | nobody needs to be signed in: the public link in the header counts | |
 | `GET /api/executions` (one's own), `POST /api/executions/{id}/cancel` | any | |
 | `GET /api/executions/all` | administrator | |
 | `GET /api/schedules`, `PUT /api/schedules/{id}/owner`, `POST /api/schedules/{id}/pause`, `POST /api/schedules/{id}/resume`, `GET /api/schedule-runs` | administrator | |
@@ -129,6 +133,7 @@ A `PUT` replaces the whole resource. Questions and dashboards send back the `ver
 - A changed grant applies to the next request, and to queries that run: those that the user could not start any more end with `query_canceled`. Other changed settings apply to the next request only.
 - `allow_server_programs` accepts a role that can run programs or write files on the database server. Without it, tests and queries answer 422 `refused_runs_server_programs`. If it is left out, a change keeps what is stored, and it is false for a new connection.
 - `forbid_stored_results` keeps the results of questions from being [stored](#stored-results), and deletes those that are. It can be left out in the same way.
+- `forbid_public_links` keeps its cards out of every [public link](#public-links), at once. It can be left out too.
 
 ## Schema
 
@@ -196,9 +201,24 @@ Some filters act on cards that a person cannot see:
 - `GET /api/library/private` has the private items of others, with their `kind` and `owner`.
 - `DELETE /api/questions/{id}`, `DELETE /api/dashboards/{id}` and, for several `items`, `POST /api/library/archive` move something to the archive. After that, every address of it answers 404. `GET /api/library/archive` has what you may restore, with `archived_at` and `archived_by`. `POST /api/library/restore` and `POST /api/library/delete`, which deletes for good and is for the owner and administrators, take `items` too.
 - `POST /api/library/favourite` takes a `kind`, an `id` and `favourite`. The lists have `favourite` for whoever asks, and `updated_by`, which is null if nobody knows.
-- `GET /api/questions/{id}/usage` has the `dashboards` with the question that you may see, and its `alerts`. `GET /api/dashboards/{id}/usage` has the `reports` of a dashboard. Both have those of the user, or all for an administrator. `other_alerts` and `other_reports` say how many more there are, and are 0 for viewers.
+- `GET /api/questions/{id}/usage` has the `dashboards` with the question that you may see, and its `alerts`. `GET /api/dashboards/{id}/usage` has the `reports` of a dashboard. Both have those of the user, or all for an administrator. `other_alerts` and `other_reports` say how many more there are, and are 0 for viewers. So is `public_links`, the number of links to the dashboard that work or would if public links are turned on.
 - `GET /api/library/search?q=…` has the `kind` and the `id` of what you may see and has all words of `q`, the best first, at most 1,000. A word can be the beginning of one. It looks at names, descriptions, tags, authors, owners, connections and, on connections where you have the level `sql`, at the SQL.
 - An item has at most 20 tags, of at most 50 characters. They are stored in lower case. `POST /api/tags/rename` takes `from` and `to`. If something has the tag `to` already, it answers 409 `tag_exists`, unless `merge` is true.
+
+## Public links
+
+[ADR 18](adr/0018-public-links.md) has the reasons.
+
+- `GET /api/sharing` answers with `enabled` and `embed_origins`, the sites that may show links in a frame. `enabled_source` and `embed_origins_source` are `environment` or `app`. `PUT` takes one or both of the first two. It is 409 `set_by_environment` for what the environment decides, and 422 `invalid_embed_origins` for what is not the origin of a site.
+- `POST /api/dashboards/{id}/share-links` takes `card_id`, or null for the whole dashboard, and `expires_in_days`, or null for no end. It answers with `{"link", "token"}`. This is the only answer with the token. It is 403 `public_links_off` if there are none, 409 `private_dashboard` if the dashboard is in a personal folder, 422 `share_no_access` if the user cannot see all of it, and 422 `share_nothing` if no connection of the cards allows it.
+- `GET` of the same address answers with `enabled`, `embed_origins`, `public`, which is whether some link works, `private`, which is whether there cannot be one, and `links`: those of the user, or all for an administrator. `GET /api/share-links` has those of everybody, in pages of 50, like the history.
+- `works` of a link is false if it is too old, if its maker may not share any more, or while its dashboard is not shown to anybody through it: `stopped` is then `private` or `archive`, and otherwise null.
+
+The two routes for visitors take the token in the header `Plotgres-Link`. They never look at the session.
+
+- `GET /api/public/dashboard` answers with the name, texts, filters and cards. A card has a `key`, which only this link knows.
+- `POST /api/public/cards/{key}/run` takes `version`, that of the dashboard, and `filters`. It answers with lines as in the [result stream](#result-stream), but with less in them: `{"stored_at"}` if the result was stored, `{"state": "waiting"}` or `{"state": "running"}`, `{"columns"}`, the rows, and at the end `{"row_count", "truncated", "error"}`.
+- Every reason for which a link or a card is not there is 404 `link_not_found`. The other errors are 409 `dashboard_changed`, 429 `busy`, 422 `card_slow`, 422 `card_failed`, and those about the value of a filter. After the first line, they are in the last one.
 
 ## Built questions
 

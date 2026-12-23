@@ -340,6 +340,22 @@
           "maximum": 2147483647,
           "description": "PLOTGRES_REPORTS_PER_USER"
         },
+        "publicLinks": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "PLOTGRES_PUBLIC_LINKS"
+        },
+        "embedOrigins": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "string",
+            "pattern": "^(none|https?://[^/,;*\\s]+)$"
+          },
+          "description": "PLOTGRES_EMBED_ORIGINS"
+        },
         "logLevel": {
           "type": "string",
           "enum": [

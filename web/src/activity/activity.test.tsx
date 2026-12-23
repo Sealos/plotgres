@@ -48,7 +48,7 @@ describe("the words for events", () => {
     [{ action: "password_email_requested", target: { kind: "user", ...bo } }, "Asked for an email with a password link to Bo"],
     [{ action: "schedule_resumed", target: { kind: "schedule", id: "s1", name: "Orders" } }, "Started the paused schedule of Orders again"],
     [{ action: "schedule_reassigned", target: { kind: "schedule", id: "s1", name: "Orders" } }, "Gave the schedule of Orders to someone else"],
-    [{ action: "share_link_created" }, "share link created"],
+    [{ action: "something_newer" }, "something newer"],
   ])("describe %o", (changes, words) => {
     expect(describeEvent(event(changes))).toBe(words);
   });

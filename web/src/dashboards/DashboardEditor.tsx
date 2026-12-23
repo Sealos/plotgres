@@ -12,7 +12,7 @@ import { useSession } from "../session/session";
 import { useKeepDraft } from "../session/useKeepDraft";
 import { withoutSameTags } from "../app/TagsField";
 import { PageHeader } from "../shell/AppShell";
-import { Button, Dialog, EmptyState, IconButton, Menu, MenuItem, useToast } from "../ui";
+import { Badge, Button, Dialog, EmptyState, IconButton, Menu, MenuItem, useToast } from "../ui";
 import { AddQuestionDialog } from "./AddQuestionDialog";
 import { CardFrame, nameOf, withAnswer } from "./CardFrame";
 import { type EditedCard, type EditedDetails, idsOf, newQuestionCard, rebase, rebaseFilters, sharedName, toDashboardInput, toEdited } from "./cards";
@@ -42,6 +42,8 @@ export interface DashboardEditorProps {
   /** The dashboard does not exist any more. */
   onGone: () => void;
   onClose: () => Promise<void> | void;
+  /** Whether people without an account see what is saved, through a public link. */
+  isPublic?: boolean;
 }
 
 const gridConfig = { cols: gridColumns, rowHeight, margin: [gap, gap], containerPadding: [0, 0] } as const;
@@ -82,7 +84,7 @@ const previewsOf = (cards: readonly EditedCard[]): CardJob[] =>
   );
 
 /** Arranges the cards of a dashboard. Nothing is saved until the person says so. */
-export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop, onSaved, onGone, onClose }: DashboardEditorProps) {
+export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop, onSaved, onGone, onClose, isPublic = false }: DashboardEditorProps) {
   const { api, user } = useSession();
   const toast = useToast();
   const [before] = useState(() => ({ details: detailsOf(dashboard), cards: arrange(dashboard.cards.map(toEdited)) }));
@@ -335,6 +337,7 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
         title={details.name}
         {...(details.description === "" ? {} : { description: details.description })}
         compact
+        {...(isPublic && { status: <Badge tone="warning">Public: everybody with the link sees what you save</Badge> })}
         actions={
           <>
             <Button variant="quiet" onClick={() => { void onClose(); }}>Cancel</Button>

@@ -75,6 +75,8 @@ type Config struct {
 	SMTP *SMTP
 	// Slack is nil if the environment does not set it.
 	Slack *Slack
+	// Sharing is about public links of dashboards.
+	Sharing Sharing
 }
 
 // SMTPTLS says how a connection to the SMTP server is encrypted. No mode falls back
@@ -106,7 +108,7 @@ type SMTP struct {
 func Load(getenv func(string) string) (Config, error) {
 	var (
 		cfg  Config
-		errs [24]error
+		errs [25]error
 	)
 	cfg.DatabaseURL, errs[0] = databaseURL(getenv)
 	cfg.EncryptionKey, errs[1] = encryptionKey(getenv)
@@ -134,6 +136,7 @@ func Load(getenv func(string) string) (Config, error) {
 	cfg.AlertsPerUser, errs[21] = positiveNumber(getenv, "PLOTGRES_ALERTS_PER_USER", 20, math.MaxInt32)
 	cfg.ReportsPerUser, errs[22] = positiveNumber(getenv, "PLOTGRES_REPORTS_PER_USER", 20, math.MaxInt32)
 	cfg.DatabaseSchema, errs[23] = databaseSchema(getenv)
+	cfg.Sharing, errs[24] = sharing(getenv)
 
 	if err := errors.Join(errs[:]...); err != nil {
 		return Config{}, err

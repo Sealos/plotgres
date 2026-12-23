@@ -57,9 +57,10 @@ type flight struct {
 	news   chan struct{} // closed when now changes
 
 	// Only for the goroutine that runs the query, until settled is closed.
-	keeping bool
-	kept    result
-	placed  bool // whether it had a place, and so is in the history
+	keepsAll bool // even if nobody else waits, see recent. Also, a slow client then holds no place.
+	keeping  bool
+	kept     result
+	placed   bool // whether it had a place, and so is in the history
 
 	// settled is closed once the others can go on. The rest is how it ended, which they
 	// can read then.
@@ -196,7 +197,7 @@ func (f *flight) wait(ctx context.Context, out output) bool {
 func (f *flight) Columns(ctx context.Context, columns []query.Column) error {
 	f.flights.mu.Lock()
 	f.landLocked()
-	f.keeping = f.others > 0
+	f.keeping = f.others > 0 || f.keepsAll
 	f.flights.mu.Unlock()
 	if !f.keeping {
 		return f.out.Columns(ctx, columns)

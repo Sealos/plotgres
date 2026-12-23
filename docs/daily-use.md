@@ -23,7 +23,7 @@ The rail at the left leads to dashboards, questions and the other pages. Beside 
 - **Tags** go across folders. A question or a dashboard can have several, and those in use are suggested while you type. An administrator can rename a tag everywhere, or merge it with another one.
 - **Favourites**, **Mine** and **Recent** are other ways to look at the library. Mark a favourite with the menu of its line. Only you see yours, and only this browser knows what you opened last.
 - **Details**, in the same menu, says who owns something, who changed it last, on which dashboards a question is, and which alerts and reports depend on it. **Duplicate** makes a copy of a question, which you can change without affecting anyone. If you change a question that dashboards show, a line above the answer says how many.
-- **Archive** has what was deleted. **Restore** brings it back to where it was, with its cards, its schedule, its alerts and its reports, which stand still until then. The owner and administrators can also delete it there for good.
+- **Archive** has what was deleted. **Restore** brings it back to where it was, with its cards, its schedule, its alerts, its reports and its public links, which stand still until then. The owner and administrators can also delete it there for good.
 - **The search** of a list, and **Go to**, look for the words that you type in names, descriptions, tags, connections and the names of authors. If you may write SQL on a connection, they also find questions by their SQL: a table, a column or a comment.
 - **The lists** of dashboards, questions and the library can be narrowed to a folder and to tags at the same time. The address of the page has the folder, the tags and the search, so you can send it to a colleague. They see only what they may see.
 
@@ -244,6 +244,10 @@ A report sends a dashboard to people regularly, by email or to Slack. Everyone w
 - All reports of a person together send at most 200 messages a day.
 
 Only you and administrators see your reports. Administrators see all of them under **Reports**, and can pause one, delete it or give it to someone else. The recipients stay then.
+
+## Share a dashboard
+
+**Share**, above a dashboard, has the address for people with an account. If an administrator allows it, you can also make a public link for everybody else, and show the dashboard inside of another site. See [Share a dashboard](sharing.md).
 
 ## Export as CSV
 

@@ -53,12 +53,21 @@ func withQuestion(path string, body object) func(*api, scene) request {
 }
 
 var policies = map[string]policy{
-	"GET /api/setup":            {server.Public, "", 200, at("/api/setup", nil)},
-	"POST /api/setup":           {server.Public, "", 409, at("/api/setup", object{})},
-	"POST /api/session":         {server.Public, "", 401, at("/api/session", object{})},
-	"DELETE /api/session":       {server.Public, "", 204, at("/api/session", nil)},
-	"GET /api/sign-in":          {server.Public, "", 200, at("/api/sign-in", nil)},
-	"GET /api/sign-in/settings": {server.Administrator, "", 200, at("/api/sign-in/settings", nil)},
+	"GET /api/sharing":                      {server.Administrator, "", 200, at("/api/sharing", nil)},
+	"PUT /api/sharing":                      {server.Administrator, "", 200, at("/api/sharing", object{"enabled": false})},
+	"GET /api/share-links":                  {server.Administrator, "", 200, at("/api/share-links", nil)},
+	"DELETE /api/share-links/{id}":          {server.SignedIn, "", 404, at("/api/share-links/{session}", nil)},
+	"GET /api/dashboards/{id}/share-links":  {server.Editor, "", 200, at("/api/dashboards/{dashboard}/share-links", nil)},
+	"POST /api/dashboards/{id}/share-links": {server.Editor, "", 422, at("/api/dashboards/{dashboard}/share-links", object{"expires_in_days": 0})},
+	// None of these people has a link. The tests of public links have some.
+	"GET /api/public/dashboard":        {server.PublicLink, "", 404, at("/api/public/dashboard", nil)},
+	"POST /api/public/cards/{key}/run": {server.PublicLink, "", 404, at("/api/public/cards/{card}/run", object{})},
+	"GET /api/setup":                   {server.Public, "", 200, at("/api/setup", nil)},
+	"POST /api/setup":                  {server.Public, "", 409, at("/api/setup", object{})},
+	"POST /api/session":                {server.Public, "", 401, at("/api/session", object{})},
+	"DELETE /api/session":              {server.Public, "", 204, at("/api/session", nil)},
+	"GET /api/sign-in":                 {server.Public, "", 200, at("/api/sign-in", nil)},
+	"GET /api/sign-in/settings":        {server.Administrator, "", 200, at("/api/sign-in/settings", nil)},
 	// None is configured. The tests of the package openid have some.
 	"POST /api/sign-in/{provider}":                    {server.Public, "", 404, at("/api/sign-in/google", object{})},
 	"POST /api/sign-in/{provider}/complete":           {server.Public, "", 404, at("/api/sign-in/google/complete", object{})},
@@ -133,13 +142,13 @@ var policies = map[string]policy{
 	"DELETE /api/folders/{id}":                      {server.Editor, "", 404, at("/api/folders/{session}", nil)},
 	"POST /api/library/move":                        {server.Editor, access.SQL, 204, withQuestion("/api/library/move", object{"folder_id": library.Top})},
 	// Whose it is counts too: see TestTakingOver.
-	"POST /api/library/transfer":    {server.Editor, "", 422, withQuestion("/api/library/transfer", object{"owner_id": "x"})},
-	"GET /api/library/owners":       {server.Editor, "", 200, at("/api/library/owners", nil)},
-	"GET /api/library/private":      {server.Administrator, "", 200, at("/api/library/private", nil)},
-	"GET /api/questions/{id}/usage": {server.SignedIn, access.View, 200, at("/api/questions/{question}/usage", nil)},
+	"POST /api/library/transfer":     {server.Editor, "", 422, withQuestion("/api/library/transfer", object{"owner_id": "x"})},
+	"GET /api/library/owners":        {server.Editor, "", 200, at("/api/library/owners", nil)},
+	"GET /api/library/private":       {server.Administrator, "", 200, at("/api/library/private", nil)},
+	"GET /api/questions/{id}/usage":  {server.SignedIn, access.View, 200, at("/api/questions/{question}/usage", nil)},
 	"GET /api/dashboards/{id}/usage": {server.SignedIn, "", 200, at("/api/dashboards/{dashboard}/usage", nil)},
-	"GET /api/library/archive":      {server.Editor, "", 200, at("/api/library/archive", nil)},
-	"POST /api/library/archive":     {server.Editor, access.SQL, 204, withQuestion("/api/library/archive", object{})},
+	"GET /api/library/archive":       {server.Editor, "", 200, at("/api/library/archive", nil)},
+	"POST /api/library/archive":      {server.Editor, access.SQL, 204, withQuestion("/api/library/archive", object{})},
 	// It is not in the archive.
 	"POST /api/library/restore": {server.Editor, "", 404, withQuestion("/api/library/restore", object{})},
 	"POST /api/library/delete":  {server.Editor, "", 404, withQuestion("/api/library/delete", object{})},
@@ -224,7 +233,7 @@ var builderPolicies = map[string]policy{
 func (p policy) want(role server.Role, level access.Level) int {
 	rank := map[server.Role]server.Access{"": server.Public, server.RoleViewer: server.SignedIn, server.RoleEditor: server.Editor, server.RoleAdministrator: server.Administrator}
 	switch {
-	case p.role == server.Public:
+	case p.role == server.Public || p.role == server.PublicLink:
 		return p.allowed
 	case role == "":
 		return http.StatusUnauthorized
@@ -309,6 +318,9 @@ func TestEveryRouteForEveryone(t *testing.T) {
 				}
 			}
 
+			if p.role == server.PublicLink {
+				return // Nobody looks at who is signed in.
+			}
 			// A request that names its user is done for nobody else, also where nobody is identified.
 			s := v.scene()
 			who, request := a.person("Someone", server.RoleAdministrator), p.request(a, s)

@@ -46,14 +46,23 @@ type staticFiles struct {
 	assets map[string]asset
 }
 
-// newStaticFiles serves a Vite build. A nil files means the binary was built
-// without the web app.
-func newStaticFiles(files fs.FS) (http.Handler, error) {
-	if files == nil {
+// newWebApp serves a Vite build, and returns the routes of the page for visitors. A nil
+// WebApp means the binary was built without the web app.
+func newWebApp(options Options) (http.Handler, []Route, error) {
+	if options.WebApp == nil {
 		return readOnly(func(w http.ResponseWriter, r *http.Request) {
 			WriteError(w, r, http.StatusNotFound, "web_app_missing", "This binary was built without the web app.")
-		}), nil
+		}), nil, nil
 	}
+	s, err := newStaticFiles(options.WebApp)
+	if err != nil {
+		return nil, nil, err
+	}
+	shared := s.sharedPages(options)
+	return readOnly(s.find), shared, nil
+}
+
+func newStaticFiles(files fs.FS) (*staticFiles, error) {
 	s := &staticFiles{files: files, assets: map[string]asset{}}
 	err := fs.WalkDir(files, ".", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() || path.Ext(name) == ".br" || path.Ext(name) == ".gz" {
@@ -66,10 +75,12 @@ func newStaticFiles(files fs.FS) (http.Handler, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read the web app: %w", err)
 	}
-	if _, ok := s.assets[indexFile]; !ok {
-		return nil, fmt.Errorf("the web app has no %s", indexFile)
+	for _, name := range []string{indexFile, sharedFile} {
+		if _, ok := s.assets[name]; !ok {
+			return nil, fmt.Errorf("the web app has no %s", name)
+		}
 	}
-	return readOnly(s.find), nil
+	return s, nil
 }
 
 func readOnly(next http.HandlerFunc) http.Handler {
@@ -154,9 +165,11 @@ func (s *staticFiles) serve(w http.ResponseWriter, r *http.Request, a asset) {
 		return
 	}
 	h.Set("Cache-Control", a.cacheControl)
-	h.Set("ETag", v.etag)
 	h.Set("Vary", "Accept-Encoding")
-	if matchesETag(strings.Join(r.Header.Values("If-None-Match"), ","), v.etag) {
+	if a.cacheControl != "no-store" {
+		h.Set("ETag", v.etag)
+	}
+	if h.Get("ETag") != "" && matchesETag(strings.Join(r.Header.Values("If-None-Match"), ","), v.etag) {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}

@@ -102,6 +102,14 @@ settings:
   alertsPerUser: null
   # PLOTGRES_REPORTS_PER_USER: how many scheduled reports one person can have. Default: 20.
   reportsPerUser: null
+  # PLOTGRES_PUBLIC_LINKS: true allows public links of dashboards, for people without an
+  # account, and false forbids them. Default: an administrator decides in Plotgres, where
+  # they are off at first.
+  publicLinks: null
+  # PLOTGRES_EMBED_ORIGINS: sites that may show public links in a frame, for example
+  # https://intranet.example.com, or only "none" to forbid it. Default: an administrator
+  # decides in Plotgres.
+  embedOrigins: []
   # PLOTGRES_LOG_LEVEL: debug, info, warn or error. Default: info.
   logLevel: ""
   # PLOTGRES_LISTEN_ADDRESS: port in the container, as ":8080", which is the default,

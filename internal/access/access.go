@@ -70,6 +70,49 @@ func Effective(role server.Role, byDefault Level, grant *Level) Level {
 	return None
 }
 
+// closedToVisitors is whether nothing of the connection c may be shown through a public link: an
+// administrator forbids it, or its rows depend on who asks, and a visitor is nobody.
+const closedToVisitors = "(c.expose_user_identity OR c.forbid_public_links)"
+
+// forVisitor is what a visitor may do with the level of the person who made their link.
+func (l Level) forVisitor(closed bool) Level {
+	if closed || !l.Allows(View) {
+		return None
+	}
+	return View
+}
+
+// ValidLink is the condition for a row l of plotgres.share_links, with the row u of
+// plotgres.users who made it, that works now. alwaysOn is an expression, see server.Link.
+// Whoever uses a link needs this, as ValidSession for a session. While its dashboard is private or in the
+// archive, a link does not work, whoever made it. It works again afterwards.
+func ValidLink(alwaysOn string) string {
+	return "((l.expires_at IS NULL OR l.expires_at > now()) AND l.created_by = u.id AND u.active AND u.role IN ('administrator', 'editor')" +
+		" AND EXISTS (SELECT FROM plotgres.dashboards shared WHERE shared.id = l.dashboard_id AND shared.folder_id IS NOT NULL AND shared.archived_at IS NULL)" +
+		" AND (" + alwaysOn + " OR (SELECT public_links_enabled FROM plotgres.instance_settings)))"
+}
+
+// ErrLinkGone answers alike for every link that does not work, whatever the reason, and for
+// one that never existed.
+var ErrLinkGone = &server.APIError{Status: http.StatusNotFound, Code: "link_not_found",
+	Message: "This link does not work. It can be incomplete, too old or withdrawn. Ask the person who gave it to you."}
+
+// CheckLink returns ErrLinkGone if the link does not work now, or not for this user. The
+// caller has locked the user.
+func CheckLink(ctx context.Context, tx pgx.Tx, userID string, link server.Link) error {
+	var valid bool
+	err := tx.QueryRow(ctx, `
+		SELECT EXISTS (SELECT FROM plotgres.share_links l JOIN plotgres.users u ON u.id = l.created_by
+			WHERE l.id = $1 AND u.id = $2 AND `+ValidLink("$3::boolean")+`)`, link.ID, userID, link.AlwaysOn).Scan(&valid)
+	if err != nil {
+		return fmt.Errorf("check a public link: %w", err)
+	}
+	if !valid {
+		return ErrLinkGone
+	}
+	return nil
+}
+
 // DB is a pool or a transaction.
 type DB interface {
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
@@ -110,7 +153,7 @@ func On(ctx context.Context, db DB, user server.User, connectionID string) (Leve
 
 func levels(ctx context.Context, db DB, user server.User, only *string) (Levels, error) {
 	rows, _ := db.Query(ctx, `
-		SELECT c.id, c.default_access, g.access
+		SELECT c.id, c.default_access, g.access, `+closedToVisitors+`
 		FROM plotgres.connections c
 		LEFT JOIN plotgres.connection_grants g ON g.connection_id = c.id AND g.user_id = $1
 		WHERE $2::uuid IS NULL OR c.id = $2`, user.ID, only)
@@ -119,9 +162,13 @@ func levels(ctx context.Context, db DB, user server.User, only *string) (Levels,
 		id        string
 		byDefault Level
 		grant     *Level
+		closed    bool
 	)
-	_, err := pgx.ForEachRow(rows, []any{&id, &byDefault, &grant}, func() error {
+	_, err := pgx.ForEachRow(rows, []any{&id, &byDefault, &grant, &closed}, func() error {
 		found[id] = Effective(user.Role, byDefault, grant)
+		if user.Link != nil {
+			found[id] = found[id].forVisitor(closed)
+		}
 		return nil
 	})
 	if err != nil {
@@ -156,7 +203,8 @@ const ValidSession = "(s.expires_at > now() AND s.last_seen_at > now() - interva
 // request: its body can arrive long after the session was checked, and a transaction
 // can wait. It locks the user, so whoever takes the access away comes before or after the
 // change. The context is that of the request, with the user as they are now. The owner of a
-// schedule, see server.WithOwner, has no session, and everything else is the same for them.
+// schedule, see server.WithOwner, has no session, and everything else is the same for them. For
+// a visitor, see server.WithVisitor, the public link is checked in its place.
 type Recheck func(tx pgx.Tx, r *http.Request) (context.Context, error)
 
 // reviewInterval is how long it can take until Recheck.Read notices that the access ended.
@@ -227,8 +275,10 @@ func (c Recheck) Read(r *http.Request, db *pgxpool.Pool, connectionID string, ne
 // Use is something on a connection that takes longer than the request to start it.
 type Use struct {
 	SessionID string
-	// OwnerID is there instead of a session if a schedule of this user started it.
+	// OwnerID is there instead of a session if a schedule of this user started it, or a
+	// visitor with a link of theirs.
 	OwnerID      string
+	Link         *server.Link
 	ConnectionID string
 	Needed       Level
 	// QuestionID is there if it is a saved question, which can become private to someone else.
@@ -239,44 +289,63 @@ type Use struct {
 func UseBy(user server.User, connectionID string, needed Level) Use {
 	use := Use{SessionID: user.SessionID, ConnectionID: connectionID, Needed: needed}
 	if user.Scheduled {
-		use.SessionID, use.OwnerID = "", user.ID
+		use.SessionID, use.OwnerID, use.Link = "", user.ID, user.Link
 	}
 	return use
 }
 
-// Ended returns the keys of the uses that would be refused now: the session ended if there was one, the
-// connection is gone, the user is not active any more, their level is too low, or the question is private to
-// someone else.
+// Ended returns the keys of the uses that would be refused now: the session or the public link ended if there
+// was one, the connection is gone, the user is not active any more, their level is too low, or the question
+// is private to someone else. For a visitor, a question in the archive is gone too.
 func Ended(ctx context.Context, db DB, uses map[string]Use) ([]string, error) {
 	var (
 		keys, connections []string
 		sessions, owners  []*string
+		links             []*string
+		alwaysOn          []bool
 		questions         []*string
 	)
 	for key, use := range uses {
 		keys, connections = append(keys, key), append(connections, use.ConnectionID)
 		sessions, owners = append(sessions, orNil(use.SessionID)), append(owners, orNil(use.OwnerID))
 		questions = append(questions, orNil(use.QuestionID))
+		link := server.Link{}
+		if use.Link != nil {
+			link = *use.Link
+		}
+		links, alwaysOn = append(links, orNil(link.ID)), append(alwaysOn, link.AlwaysOn)
 	}
 	rows, _ := db.Query(ctx, `
-		SELECT use.key, coalesce(u.role, ''), c.default_access, g.access,
-			coalesce(q.folder_id IS NULL AND q.owner_id <> u.id AND u.role <> 'administrator', false)
-		FROM unnest($1::text[], $2::uuid[], $3::uuid[], $4::uuid[], $5::uuid[]) AS use (key, session_id, owner_id, connection_id, question_id)
+		SELECT use.key, coalesce(u.role, ''), c.default_access, g.access, coalesce(`+closedToVisitors+`, true),
+			use.link_id IS NULL OR EXISTS (SELECT FROM plotgres.share_links l WHERE l.id = use.link_id AND `+ValidLink("use.always_on")+`),
+			coalesce(CASE WHEN use.link_id IS NULL THEN q.folder_id IS NULL AND q.owner_id <> u.id AND u.role <> 'administrator'
+				ELSE q.folder_id IS NULL OR q.archived_at IS NOT NULL END, false)
+		FROM unnest($1::text[], $2::uuid[], $3::uuid[], $4::uuid[], $5::uuid[], $6::boolean[], $7::uuid[])
+			AS use (key, session_id, owner_id, connection_id, link_id, always_on, question_id)
 		LEFT JOIN plotgres.sessions s ON s.id = use.session_id AND `+ValidSession+`
 		LEFT JOIN plotgres.users u ON u.id = CASE WHEN use.session_id IS NULL THEN use.owner_id ELSE s.user_id END AND u.active
 		LEFT JOIN plotgres.connections c ON c.id = use.connection_id
 		LEFT JOIN plotgres.connection_grants g ON g.connection_id = c.id AND g.user_id = u.id
-		LEFT JOIN plotgres.questions q ON q.id = use.question_id`, keys, sessions, owners, connections, questions)
+		LEFT JOIN plotgres.questions q ON q.id = use.question_id`, keys, sessions, owners, connections, links, alwaysOn, questions)
 	var (
 		ended     []string
 		key       string
 		role      server.Role
 		byDefault *Level // nil if the connection is gone
 		grant     *Level
-		hidden    bool
+		closed    bool // to visitors
+		works     bool // the link, if there is one
+		hidden    bool // the question
 	)
-	_, err := pgx.ForEachRow(rows, []any{&key, &role, &byDefault, &grant, &hidden}, func() error {
-		if hidden || byDefault == nil || !Effective(role, *byDefault, grant).Allows(uses[key].Needed) {
+	_, err := pgx.ForEachRow(rows, []any{&key, &role, &byDefault, &grant, &closed, &works, &hidden}, func() error {
+		level := None
+		if byDefault != nil && works && !hidden {
+			level = Effective(role, *byDefault, grant)
+		}
+		if uses[key].Link != nil {
+			level = level.forVisitor(closed)
+		}
+		if !level.Allows(uses[key].Needed) {
 			ended = append(ended, key)
 		}
 		return nil

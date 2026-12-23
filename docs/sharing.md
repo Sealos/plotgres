@@ -1,0 +1,73 @@
+# Share a dashboard
+
+There are two ways to share a dashboard. Open it and press **Share**.
+
+| With | How | They see |
+|---|---|---|
+| People who have an account | Send them the address of the page | The cards whose data they have access to |
+| Everybody else | Make a public link | What the maker of the link has access to. Nobody has to sign in |
+
+Public links are off until an administrator allows them.
+
+## Allow public links
+
+An administrator opens **Settings**, then **Public links**, and turns on **Allow public links**. To decide it outside of Plotgres, set [`PLOTGRES_PUBLIC_LINKS`](configuration.md#all-settings) to `true` or `false`. Then it cannot be changed in the app.
+
+**Turning it off stops every link at once.** They work again when you turn it on again. To end a link for good, withdraw it.
+
+Read [what a public link means for your data](security.md#public-links) first.
+
+## Make a public link
+
+Editors and administrators can make one, if they have access to every card that it would show. Under **Share**, choose the whole dashboard or one card, and when the link ends. Then copy the link. **It is shown only once**, because Plotgres keeps only a hash of it. If you lose it, make a new one.
+
+- Everybody who has the link sees the texts, the charts and the tables, and can change the filters. They see later changes of the dashboard too, so it is marked as **Public** for everyone who can edit it.
+- They do not see the SQL, the names of your databases or who made what, and cannot export. Descriptions of questions are left out too.
+- **The link runs with your access**, as it is at that time. Cards that you lose access to disappear. The link stops if nothing is left, if you are deactivated, or if you are not an editor any more. If that is given back to you, it works again, unless somebody withdrew it.
+- **A private dashboard has no public link.** If the dashboard is moved to a personal folder or to the archive, its links stop at once, and work again when it is shared or restored. A question in the archive disappears from it without a word.
+- Cards of some connections are always left out: those that [tell the database who runs a query](security.md#tell-the-database-who-runs-a-query), and those that an administrator set to **Never show it in public links**.
+- To withdraw a link, press **Withdraw** beside it. It stops within a second, and what runs for a visitor ends. What is on a screen already stays there until the page loads something again. You see the links that you made. Administrators see all of them in the settings.
+- You can preset filters. Add them after the link, as in `https://plotgres.example.com/shared#<link>?country=Italy`. This is not a protection: everybody can remove them.
+
+Many people can look at the same time, so their queries have [small limits](#limits). If a card is slow, give its question a [schedule](daily-use.md#schedules). Then visitors see the stored result at once, and your database does nothing.
+
+## Show it inside of another site
+
+1. An administrator adds the address of the site to **Sites that may show them in a frame**, for example `https://intranet.example.com`. It has no path, and a `*` is not possible. Each host counts by itself, also a subdomain. `PLOTGRES_EMBED_ORIGINS` does the same outside of the app.
+2. Make a public link. Below it is the **Code for another site**. Put it into the page.
+
+The code shows `/embed` in place of `/shared`. That page has no title and no navigation. Choose its colours in the dialog, or in the address:
+
+| Address | Colours |
+|---|---|
+| `/embed#<link>` | As the device of the reader |
+| `/embed?theme=light#<link>` | Light |
+| `/embed?theme=dark#<link>` | Dark |
+
+If the frame stays empty, look at the console of the browser. A message about `frame-ancestors` means that the site is not in the list, or that a page around it is not: with several frames inside of each other, all of them count. A frame with the attribute `sandbox` does not work without `allow-scripts` and `allow-same-origin`.
+
+Everybody can read the list of sites in the headers of `/embed`. If the name of a customer is a secret, do not use a host that contains it.
+
+### Its height
+
+The page tells the one around it how high it is, each time that this changes. The code from the dialog already uses this. To write your own, listen for this message:
+
+```json
+{ "type": "plotgres:height", "height": 812 }
+```
+
+`height` is in pixels. Check that `event.origin` is the address of your Plotgres, and find the frame whose `contentWindow` is `event.source`. Only the sites in the list get the message. The page listens to no messages itself.
+
+If the site has a content security policy, it needs `frame-src` with the address of your Plotgres, and has to allow the script.
+
+## Limits
+
+These protect your database, and people who work with Plotgres, from many visitors. Each instance counts by itself.
+
+- All visitors together get at most a quarter of the places of a connection, at least one, and wait behind everybody who is signed in. One link gets at most half of that, and at least one. If a connection has only one place, a visitor can still keep others waiting for up to 30 seconds, so give it at least two.
+- A query for a visitor ends after 30 seconds, 10,000 rows or 5 MB, or earlier if the connection says so.
+- An answer that was just given is given again for one minute. It is kept in memory only. With a schedule, visitors get the stored result.
+- One address can send 300 requests at once and then 5 each second, with 30 at the same time. Opening a dashboard needs one request, and one for each card. People behind one router share this. One link gets 3,000 requests at once and then 50 each second, with 60 at the same time. The page waits by itself when there are too many.
+- Set [`PLOTGRES_TRUSTED_PROXIES`](reverse-proxy.md) behind a proxy. Otherwise all visitors seem to have its address and share one limit.
+- A dashboard that refreshes by itself does so at most once a minute for visitors.
+- A dashboard can have 50 links.

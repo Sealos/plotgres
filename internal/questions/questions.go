@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/audit"
 	"github.com/Sealos/plotgres/internal/builder"
 	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/parameters"
@@ -572,6 +573,9 @@ func (s *Service) save(w http.ResponseWriter, r *http.Request, status int, event
 					return err
 				}
 			}
+			if err := recordPublicChange(ctx, tx, id, in.Name); err != nil {
+				return err
+			}
 			saved, level, err = Open(ctx, tx, user, id)
 			return err
 		})
@@ -583,6 +587,31 @@ func (s *Service) save(w http.ResponseWriter, r *http.Request, status int, event
 	}
 	s.info(r, event, saved.ID)
 	server.WriteJSON(w, status, saved.For(level))
+}
+
+// recordPublicChange records the change of a question for each dashboard with a public link that
+// shows it, because people without an account see what it returns from now on.
+func recordPublicChange(ctx context.Context, tx pgx.Tx, id, name string) error {
+	type dashboard struct{ ID, Name string }
+	rows, _ := tx.Query(ctx, `
+		SELECT d.id::text, d.name FROM plotgres.dashboards d
+		WHERE EXISTS (SELECT FROM plotgres.cards c WHERE c.dashboard_id = d.id AND c.question_id = $1)
+			AND EXISTS (SELECT FROM plotgres.share_links l WHERE l.dashboard_id = d.id)
+		ORDER BY d.id`, id)
+	found, err := pgx.CollectRows(rows, pgx.RowToStructByPos[dashboard])
+	if err != nil {
+		return fmt.Errorf("find the public dashboards of a question: %w", err)
+	}
+	for _, d := range found {
+		err := audit.Record(ctx, tx, audit.Event{
+			Action: audit.PublicDashboardChanged, Actor: audit.CurrentUser(ctx), Target: audit.Dashboard(d.ID, d.Name),
+			Changes: []audit.Change{{Field: "question", New: &name}},
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // writeParts replaces the definition, the parameters and the visualization.

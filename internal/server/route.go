@@ -21,9 +21,12 @@ const (
 	Editor
 	// Administrator routes accept administrators only.
 	Administrator
+	// PublicLink routes are for visitors with a public link, which the handler checks. They
+	// never look at the session.
+	PublicLink
 )
 
-func (a Access) valid() bool { return a >= Public && a <= Administrator }
+func (a Access) valid() bool { return a >= Public && a <= PublicLink }
 
 // Route is the only way to expose a handler.
 type Route struct {
@@ -70,7 +73,7 @@ func newMux(options Options, routes, fallbacks []Route) (*http.ServeMux, error) 
 		handler := route.Handler
 		if changesState(route.Method) {
 			handler = requireJSON(handler)
-			if route.Access == Public {
+			if route.Access == Public || route.Access == PublicLink {
 				handler = withBodyLimit(maxPublicBodySize, handler)
 			}
 		}

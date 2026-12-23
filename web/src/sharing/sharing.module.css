@@ -1,0 +1,31 @@
+.section {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.section + .section {
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-border);
+}
+
+.detail {
+  display: block;
+  color: var(--color-text-muted);
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+.muted {
+  color: var(--color-text-muted);
+}
+
+.choices {
+  display: grid;
+  gap: var(--space-3);
+}
+
+@media (width >= 48rem) {
+  .choices {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}

@@ -33,6 +33,8 @@ settings:
   schedulesPerUser: 10
   alertsPerUser: 5
   reportsPerUser: 6
+  publicLinks: true
+  embedOrigins: [https://intranet.example.com, "http://localhost:3000"]
   logLevel: debug
   listenAddress: ":9000"
 signIn:

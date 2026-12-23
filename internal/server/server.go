@@ -42,6 +42,9 @@ type Options struct {
 	Started func() bool
 	// WebApp is the built web app, or nil if the binary does not contain it.
 	WebApp fs.FS
+	// EmbedOrigins returns the sites that may show public links in a frame now, as
+	// config.Origin writes them. Nil means none, ever.
+	EmbedOrigins func(context.Context) []string
 	// Routes are the endpoints of the other modules.
 	Routes []Route
 }
@@ -85,7 +88,7 @@ func newServer(options Options, readTimeout, writeTimeout time.Duration) (*Serve
 }
 
 func newHandler(options Options, writeTimeout time.Duration) (http.Handler, error) {
-	webApp, err := newStaticFiles(options.WebApp)
+	webApp, shared, err := newWebApp(options)
 	if err != nil {
 		return nil, err
 	}
@@ -93,7 +96,7 @@ func newHandler(options Options, writeTimeout time.Duration) (http.Handler, erro
 	if err != nil {
 		return nil, err
 	}
-	routes := slices.Concat(options.Routes, []Route{
+	routes := slices.Concat(options.Routes, shared, []Route{
 		{http.MethodGet, "/healthz", Public, http.HandlerFunc(health)},
 		{http.MethodGet, "/readyz", Public, ready(options.Ready, options.Logger)},
 	})

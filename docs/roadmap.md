@@ -6,12 +6,10 @@ You can connect databases, ask questions with or without SQL, draw charts, make 
 
 These are the limits that you will notice first.
 
-- **Dashboards cannot be shared** with someone who has no account ([#15](https://github.com/Sealos/plotgres/issues/15)).
 - **Nobody outside the project has audited its security** ([#22](https://github.com/Sealos/plotgres/issues/22)). The project reviewed its own code before version 0.2.0 and fixed what it found.
 
 ## Planned
 
 - Sign-in with SAML
-- Dashboards inside other websites
 
 Everything that is planned is in the [issues](https://github.com/Sealos/plotgres/issues). Your own wishes are welcome there.
