@@ -58,7 +58,7 @@ A parameter with several values is one array: `country = ANY({{countries}})`.
 
 ## Lists to choose from
 
-A list is written by hand, or comes from a column or from a saved question. It belongs to a parameter or to a filter. A filter that is made for a parameter starts with a copy of its list, and has its own from then on.
+A list is written by hand, or comes from a column or from a saved question. It belongs to a parameter or to a filter. A filter that is made for a parameter starts with a copy of its list, if the editor may know where that comes from, and has its own from then on.
 
 **Who sees the values**
 
@@ -73,7 +73,7 @@ A list is written by hand, or comes from a column or from a saved question. It b
 
 **Other values are accepted**, unless the author says otherwise. A list helps to write a value, and is no protection by itself: what somebody may see depends on their access. With "only values of this list", each run looks the value up, for people, jobs and visitors alike. The default is what the author wrote, so it is not looked up. Then dashboards and schedules need no other query.
 
-**Depending lists.** The author says which column, or which parameter of the question, has the value of another field. Nothing is taken from foreign keys, which many databases do not have. When a value changes, what the lists that depend on it do not offer any more is taken away, and a note says so. Otherwise a dashboard would show nothing for a city in the wrong country. A strict list on a card is narrowed only by filters that also act on that card, because a card hears of no others.
+**Depending lists.** The author says which column, or which parameter of the question, has the value of another field. Nothing is taken from foreign keys, which many databases do not have. When a value changes, what the lists that depend on it do not offer any more is taken away, and a note says so. Otherwise a dashboard would show nothing for a city in the wrong country. A strict list also tells a visitor of a public link whether a value is in it, one at a time, also if the link shows no lists. Nothing else would refuse the value. A strict list on a card is narrowed only by filters that also act on that card, because a card hears of no others.
 
 ## The builder
 
@@ -86,3 +86,7 @@ A list is written by hand, or comes from a column or from a saved question. It b
 - What is chosen counts at once, and what is typed with Enter or when the field is left. Half a word is no value.
 - A button "Apply" is there only if a card took more than 5 seconds. Then several changes should start the queries once. It stays for as long as the page is open. Visitors of a public link always have it, because they use the database of somebody else and their requests are limited.
 - A phone shows one line that says what is chosen, and opens the fields when it is pressed, if there are more than two.
+
+## During an update
+
+An instance of the version before this one does not know these parts. While both run, it takes only the last value of a filter that has several in a report, and a question or a dashboard that is saved there loses its lists and "several values". Stop the old instances first, as [Kubernetes](../kubernetes.md) describes, if people or schedules are at work during the update.

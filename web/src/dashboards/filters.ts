@@ -1,6 +1,7 @@
 import type { ApiClient } from "../api/client";
 import type { Card, DashboardFilter, Filter, FilterMapping, Parameter, Question } from "../api/types";
 import type { ParameterDeclaration, ParameterInput } from "../sql/parameters";
+import type { Choices } from "../sql/choices";
 import type { PeriodDays } from "../sql/periods";
 import { fromSeveral, readList, type SentValue, toSentValue, toSeveral, writeList } from "../sql/several";
 import type { EditedCard } from "./cards";
@@ -142,9 +143,25 @@ export function suggestFilter(filters: readonly Filter[], cards: readonly Edited
   if (first === undefined) {
     return { filter: { name: "", label: "", type: free[0]?.parameter.type ?? "text", default_value: null }, chosen: [] };
   }
-  const { name, label, type, multiple, choices } = first;
+  const { name, label, type, multiple } = first;
   const alike = free.filter(({ parameter }) => parameter.name === name && parameter.type === type && parameter.multiple === multiple);
-  return { filter: { name, label, type, ...fromSeveral(toSeveral(first)), ...(choices === undefined ? {} : { choices }) }, chosen: alike.map(({ key }) => key) };
+  return { filter: { name, label, type, ...fromSeveral(toSeveral(first)) }, chosen: alike.map(({ key }) => key) };
+}
+
+/**
+ * The list of a parameter, for a filter that gives it its value. The question is one that was loaded by itself, because a
+ * dashboard comes without the lists. What it depends on is known by the filters of the same card.
+ */
+export function listFrom(question: Question, parameter: string, mappings: readonly FilterMapping[] = []): Choices | undefined {
+  const choices = question.parameters.find(({ name }) => name === parameter)?.choices;
+  if (choices === undefined || choices.hidden === true) {
+    return undefined; // Whoever may not know where it comes from cannot offer it anew.
+  }
+  const dependsOn = (choices.depends_on ?? []).flatMap(({ on, target = "" }) => {
+    const filter = mappings.find((mapping) => mapping.parameter === on)?.filter;
+    return filter === undefined ? [] : [{ on: filter, target }];
+  });
+  return { ...choices, depends_on: dependsOn, ...(choices.from === "column" ? { connection_id: question.connection.id } : {}) };
 }
 
 export interface FilterState {

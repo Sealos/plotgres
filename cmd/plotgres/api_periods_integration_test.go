@@ -259,7 +259,7 @@ func TestPeriodsAndSeveralValuesInTheBuilder(t *testing.T) {
 		return fmt.Sprint(rowsOf(r), " ", r.source["stored"] != nil)
 	}
 	for _, step := range []struct{ at, want string }{
-		{"2026-12-23T12:00:00Z", "2026-12-13 7 false"}, {"2026-12-26T22:59:59Z", "2026-12-13 7 true"}, {"2026-12-26T23:00:00Z", "2026-12-20 7 false"}, {"2026-12-28T00:00:00Z", "2026-12-20 7 true"},
+		{"2026-12-23T12:00:00Z", "2026-12-13|7 false"}, {"2026-12-26T22:59:59Z", "2026-12-13|7 true"}, {"2026-12-26T23:00:00Z", "2026-12-20|7 false"}, {"2026-12-28T00:00:00Z", "2026-12-20|7 true"},
 	} {
 		c.set(a, step.at)
 		if got := see(); got != step.want {

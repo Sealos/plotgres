@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 
-import type { Filter } from "../api/types";
+import type { Filter, Question } from "../api/types";
 import { typeOptions, ValueField } from "../editor/Parameters";
 import { ListSettings, problemWithList } from "../lists/ListSettings";
+import { useSession } from "../session/session";
 import { canBeSeveral, canHaveList, type ParameterType, problemWith } from "../sql/parameters";
 import { fromSeveral, readList, toSeveral, writeList } from "../sql/several";
 import { Button, Checkbox, Dialog, Form, Icon, Select, TextField, textOf } from "../ui";
 import { nameOf } from "./CardFrame";
-import { feedsInto, type FilterState, outdatedCards, putFilter, removeFilter, suggestFilter, targetsOn, titleOfFilter } from "./filters";
+import { feedsInto, type FilterState, listFrom, outdatedCards, putFilter, removeFilter, suggestFilter, targetsOn, titleOfFilter } from "./filters";
 import styles from "./FiltersDialog.module.css";
 
 const maxFilters = 20;
@@ -142,6 +143,25 @@ function FilterForm({ filter, chosen: chosenBefore, before, state: { filters, ca
   const [fallback, setFallback] = useState(toSeveral(filter).defaultValue ?? "");
   const [multiple, setMultiple] = useState(filter.multiple === true);
   const [choices, setChoices] = useState(filter.choices);
+  const isTouched = useRef(false);
+  const { api } = useSession();
+  // A new filter begins with the list of its first parameter.
+  const [origin] = useState(() => (before === undefined ? targetsOn(cards).find(({ key }) => chosenBefore.includes(key)) : undefined));
+  useEffect(() => {
+    if (origin?.card.question === undefined) {
+      return;
+    }
+    const controller = new AbortController();
+    api.request<Question>(`/api/questions/${origin.card.question.id}`, { signal: controller.signal }).then((question) => {
+      const list = listFrom(question, origin.parameter.name, origin.card.mappings);
+      if (list !== undefined && !isTouched.current) {
+        setChoices(list);
+      }
+    }, () => {
+      // Then it starts without one.
+    });
+    return () => { controller.abort(); };
+  }, [api, origin]);
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set(chosenBefore));
   const targets = targetsOn(cards);
   const fitting = targets.filter(({ parameter }) => feedsInto({ type, multiple }, parameter));
@@ -216,7 +236,7 @@ function FilterForm({ filter, chosen: chosenBefore, before, state: { filters, ca
         <ListSettings
           parameter={{ name: "filter", ...(choices === undefined ? {} : { choices }) }}
           others={filters.filter(({ name }) => name !== before).map((other) => ({ name: other.name, label: other.label, type: other.type, defaultValue: null, required: false }))}
-          onChange={setChoices}
+          onChange={(next) => { isTouched.current = true; setChoices(next); }}
         />
       )}
       <fieldset className={styles.targets}>

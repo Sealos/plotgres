@@ -8,7 +8,7 @@ import { clearDrafts } from "../session/drafts";
 import { columnsLine, lastLine, ndjson, sourceLine, testQuestion } from "../test/api";
 import { type Handler, serve } from "../test/server";
 import { rebase, rebaseFilters, sharedName, toDashboardInput, toEdited } from "./cards";
-import { givenTo, outdatedCards, putFilter, removeFilter, suggestFilter, targetsOn, toFields, valuesFor, valuesIn, withValuesIn } from "./filters";
+import { givenTo, listFrom, outdatedCards, putFilter, removeFilter, suggestFilter, targetsOn, toFields, valuesFor, valuesIn, withValuesIn } from "./filters";
 
 const parameter = (name: string, changes: Partial<Parameter> = {}): Parameter => ({ name, label: "", type: "text", default_value: null, required: false, ...changes });
 const filter = (name: string, changes: Partial<DashboardFilter> = {}): DashboardFilter => ({ id: `f-${name}`, name, label: "", type: "text", default_value: null, locked: false, ...changes });
@@ -68,6 +68,21 @@ describe("filters", () => {
     expect(targetsOn(mapped).map((target) => target.filter)).toEqual(["city", "city", undefined]);
     // The next one is about what is left.
     expect(suggestFilter(next, mapped).filter).toMatchObject({ name: "size", type: "integer" });
+  });
+
+  it("start with the list of their parameter, which knows its connection and the other filters", () => {
+    const choices = { from: "column" as const, schema: "public", table: "places", value_column: "city", depends_on: [{ on: "land", target: "country" }, { on: "size", target: "size" }] };
+    const question = testQuestion({ parameters: [parameter("city", { choices }), parameter("land"), parameter("size"), parameter("hidden", { choices: { from: "", hidden: true } })] });
+    expect(listFrom(question, "city", [{ parameter: "land", filter: "country" }])).toEqual({ ...choices, connection_id: question.connection.id, depends_on: [{ on: "country", target: "country" }] });
+    expect(listFrom(question, "hidden")).toBeUndefined();
+    expect(listFrom(question, "land")).toBeUndefined();
+  });
+
+  it("follow the other filters that their lists depend on", () => {
+    const city = filter("city", { choices: { from: "question", question_id: "q", depends_on: [{ on: "since", target: "day" }] } });
+    const state = { filters: [city, filter("since", { type: "date" })], cards: [] };
+    expect(putFilter(state, filter("start", { type: "date" }), new Set(), "since").filters[0]?.choices?.depends_on).toEqual([{ on: "start", target: "day" }]);
+    expect(removeFilter(state, "since").filters[0]?.choices?.depends_on).toEqual([]);
   });
 
   it("take their mappings with them when they are renamed or removed, and touch no other card", () => {

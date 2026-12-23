@@ -375,3 +375,84 @@ func TestLongListsAreSearchedByTheDatabase(t *testing.T) {
 	}
 	a.admin.send("POST", run, object{"values": object{"city": "Place 07000"}}).wantError(http.StatusUnprocessableEntity, "value_not_listed")
 }
+
+// A list can depend on a filter that somebody cannot see. They do not learn of it, and keep it.
+func TestListsThatDependOnHiddenFilters(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.places()
+	open, secret := a.connection("name", "Open", "default_access", "explore"), a.connection("name", "Secret")
+	question := func(connection string) string {
+		return a.question(connection, "SELECT {{city}}::text, {{country}}::text", "parameters", []object{parameter("city", "text"), parameter("country", "text")})
+	}
+	mine := question(open)
+	board := a.admin.send("POST", "/api/dashboards", object{"name": "Board", "filters": []object{
+		with(filter("city", "text"), "choices", fromColumn("city", "connection_id", open, "depends_on", on("zebra", "country", "code", "code"))), filter("zebra", "text"), filter("code", "text"),
+	}, "cards": []object{with(cardFor(mine), "mappings", feeds("city", "city", "country", "code")), with(cardFor(question(secret)), "y", 5, "mappings", feeds("country", "zebra"))}}).want(http.StatusCreated).decode()
+	path := "/api/dashboards/" + board["id"].(string)
+	editor := a.person("Editor", server.RoleEditor)
+	stored := func() string {
+		t.Helper()
+		return fmt.Sprint(filtersOf(a.admin.send("GET", path, nil).want(http.StatusOK).decode())[0]["choices"].(object)["depends_on"])
+	}
+	save := func(version int, change func(filters []object) []object) {
+		t.Helper()
+		seen := editor.send("GET", path, nil).want(http.StatusOK)
+		if strings.Contains(seen.body, "zebra") {
+			t.Fatalf("the editor sees %s", seen.body)
+		}
+		shown, sentAgain, cards := seen.decode(), []object{}, []object{}
+		for _, f := range filtersOf(shown) {
+			f = with(f)
+			delete(f, "locked")
+			sentAgain = append(sentAgain, f)
+		}
+		for _, c := range cardsOf(shown) {
+			cards = append(cards, keep(c))
+		}
+		editor.send("PUT", path, object{"name": "Board", "version": version, "filters": change(sentAgain), "known_filters": known(shown), "cards": cards}).want(http.StatusOK)
+	}
+	save(1, func(filters []object) []object { return filters })
+	if got := stored(); got != "[map[on:zebra target:country] map[on:code target:code]]" {
+		t.Errorf("after a change of nothing: %s", got)
+	}
+	// Another column keeps what they do not know of, and a new name is followed.
+	save(2, func(filters []object) []object {
+		filters[0]["choices"] = with(filters[0]["choices"].(object), "label_column", "name")
+		return filters
+	})
+	if got := stored(); got != "[map[on:code target:code] map[on:zebra target:country]]" {
+		t.Errorf("after another column: %s", got)
+	}
+
+	// Without the level for the source, they can still remove a filter that the list depends on.
+	a.grant(open, editor, access.View)
+	save(3, func(filters []object) []object {
+		if filters[0]["choices"].(object)["hidden"] != true {
+			t.Errorf("the source is not hidden: %v", filters[0])
+		}
+		filters[0]["choices"] = with(filters[0]["choices"].(object), "depends_on", []object{})
+		return filters[:1]
+	})
+	if got := stored(); got != "[map[on:zebra target:country]]" {
+		t.Errorf("after the removal of a filter: %s", got)
+	}
+}
+
+// If the database is away for a moment, a report tries again, and does not leave the card out for good.
+func TestPassingFailuresOfListsStayPassing(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.places()
+	id := a.connection()
+	question := a.question(id, "SELECT {{city}}::text", "parameters", []object{parameter("city", "text", "choices", fromColumn("city", "only", true))})
+	a.execData("ALTER ROLE " + a.reader + " CONNECTION LIMIT 0")
+	r := a.admin.send("POST", "/api/questions/"+question+"/run", object{"values": object{"city": "Rome"}})
+	if r.status < 500 && r.status != http.StatusTooManyRequests && !strings.Contains(r.body, "data_server_") {
+		t.Errorf("a database that is away looks like a broken list: %d %s", r.status, r.body)
+	}
+	a.execData("ALTER ROLE " + a.reader + " CONNECTION LIMIT -1")
+	if r := a.admin.runAt("/api/questions/"+question+"/run", object{"values": object{"city": "Rome"}}); r.failure() != nil {
+		t.Errorf("afterwards: %v", r.last)
+	}
+}

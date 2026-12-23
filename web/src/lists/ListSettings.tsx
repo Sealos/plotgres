@@ -52,7 +52,7 @@ export function ListSettings({ parameter: { name, choices }, others, connectionI
           onChange(from === "" ? undefined : { from, ...(choices?.only === true ? { only: true } : {}), ...(from === "values" ? { values: [] } : {}) });
         }}
       />
-      {choices?.from === "values" && <Written name={name} values={choices.values ?? []} onChange={(values) => { change({ values }); }} />}
+      {choices?.from === "values" && <Written key={name} name={name} values={choices.values ?? []} onChange={(values) => { change({ values }); }} />}
       {choices?.from === "column" && <OfColumn name={name} choices={choices} others={others} connectionId={connectionId} onChange={change} />}
       {choices?.from === "question" && <OfQuestion name={name} choices={choices} others={others} onChange={change} />}
       {choices !== undefined && (

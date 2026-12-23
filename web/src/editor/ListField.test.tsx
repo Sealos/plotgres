@@ -57,6 +57,14 @@ describe("one value from a list", () => {
     expect(onChange).toHaveBeenCalledWith("fran");
   });
 
+  it("waits for the answer if Enter is pressed before it is there", async () => {
+    const { onChange, type, press } = await open({ source: sourceOf(countries) });
+    type("ital");
+    press("Enter"); // The list still begins with Germany.
+    expect(onChange).not.toHaveBeenCalled();
+    await waitFor(() => { expect(onChange.mock.calls).toEqual([["IT"]]); });
+  });
+
   it("is only one of the list if nothing else is allowed", async () => {
     const { names, type, press, onChange } = await open({ source: sourceOf(countries, { only: true }) });
     type("Spain");
@@ -105,6 +113,16 @@ describe("several values", () => {
     expect(onChange).not.toHaveBeenCalled();
     act(() => { fireEvent.click(button); });
     expect(onChange.mock.calls).toEqual([['["DE","Atlantis"]']]);
+  });
+
+  it("stay in view if the shown part of the list does not have them", async () => {
+    const { names, press, type } = await open({ source: sourceOf(countries), multiple: true });
+    type("Atlantis");
+    await waitFor(() => { expect(names()).toEqual(["Add “Atlantis”"]); });
+    press("Enter");
+    await waitFor(() => { expect(names()).toEqual(["Atlantis", "GermanyDE", "FranceFR", "ItalyIT"]); });
+    fireEvent.click(screen.getByRole("option", { name: "Atlantis" }));
+    expect(names()).toEqual(["GermanyDE", "FranceFR", "ItalyIT"]);
   });
 
   it("are typed or pasted without a list, and checked", async () => {

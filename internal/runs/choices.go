@@ -63,6 +63,9 @@ type listOwner struct {
 	level access.Level
 }
 
+// listBusy is the code of a list that could be there in a moment.
+const listBusy = "choices_unavailable"
+
 var (
 	errNoList     = server.Invalid("choices_failed", "This list does not exist any more. Someone who can edit it can choose another one.")
 	errListHidden = server.Invalid("choices_failed", "You cannot see the question that gives this list.")
@@ -257,6 +260,8 @@ func (s *Service) checkListed(r *http.Request, owner listOwner, all []parameters
 func listError(err error) error {
 	known, failed := new(server.APIError), new(results.RunError)
 	switch {
+	case errors.As(err, &failed) && failed.Passing:
+		return &server.APIError{Status: http.StatusServiceUnavailable, Code: listBusy, Message: "The list could not be loaded now. " + failed.Message}
 	case errors.As(err, &failed):
 		return server.Invalid("choices_failed", "The list could not be loaded. "+failed.Message)
 	case errors.As(err, new(questions.Problems)):

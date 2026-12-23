@@ -1,4 +1,4 @@
-import { type ClipboardEvent, type KeyboardEvent, useCallback, useEffect, useId, useRef, useState } from "react";
+import { type ClipboardEvent, type KeyboardEvent, useCallback, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { isAborted } from "../api/errors";
@@ -81,6 +81,12 @@ export function ListField({ name, label, type, value, multiple, source, fallback
             aria-label={label}
             className={cx(popoverStyles.popover, open && styles.panel)}
             style={{ positionAnchor: `--list-${id}` }}
+            // Before a click outside does something, such as running with these values.
+            onBeforeToggle={(event) => {
+              if (event.newState === "closed") {
+                commit();
+              }
+            }}
             onToggle={(event) => {
               const isOpen = event.newState === "open";
               setOpen(isOpen);
@@ -171,7 +177,9 @@ function Panel({ label, type, chosen: chosenBefore, multiple, source, labels, cl
   const wrong = typed === "" || source?.only === true ? undefined : problemWithValue(type, typed);
   const choices = found?.choices ?? [];
   const nameOf = (value: string) => choices.find((choice) => choice.value === value)?.label ?? labels.get(value) ?? value;
-  const kept = typed === "" && multiple ? [...new Set([...first, ...(source === undefined ? chosen : [])])] : [];
+  const isInFound = (value: string) => choices.some((choice) => choice.value === value);
+  // Also those that the shown part of the list does not have, so that each of them can be taken away.
+  const kept = typed === "" && multiple ? [...new Set([...first, ...chosen.filter((value) => !isInFound(value))])] : [];
   const isListed = choices.some(({ value, label: name }) => value === typed || name === typed);
   const options: (Choice & { isNew?: boolean })[] = [
     ...kept.map((value) => ({ value, label: nameOf(value) })),
@@ -198,6 +206,19 @@ function Panel({ label, type, chosen: chosenBefore, multiple, source, labels, cl
       setActiveKey(value);
     }
   };
+  /** Whether Enter was pressed before the answer was there. */
+  const waits = useRef(false);
+  const chooseActive = useEffectEvent(() => {
+    if (active !== undefined) {
+      choose(active.value);
+    }
+  });
+  useEffect(() => {
+    if (waits.current && !loading) {
+      waits.current = false;
+      chooseActive();
+    }
+  }, [loading]);
   const moveTo = (index: number) => {
     const next = options[(index + options.length) % options.length];
     if (next !== undefined) {
@@ -221,8 +242,10 @@ function Panel({ label, type, chosen: chosenBefore, multiple, source, labels, cl
     } else if (event.key === "PageUp") {
       moveTo(Math.max(activeIndex - 8, 0));
     } else if (event.key === "Enter") {
-      // It would submit the form around it. While the answer is on its way, nobody knows what comes first.
-      if (active !== undefined && !(loading && typed !== "")) {
+      // It would submit the form around it.
+      if (loading && typed !== "") {
+        waits.current = true; // Until the answer is there, the list has what fits the search before.
+      } else if (active !== undefined) {
         choose(active.value);
       }
     } else if (event.key === "Backspace" && query === "" && multiple && chosen.length > 0) {
@@ -262,7 +285,7 @@ function Panel({ label, type, chosen: chosenBefore, multiple, source, labels, cl
           autoComplete="off"
           spellCheck={false}
           value={query}
-          onChange={(event) => { setQuery(event.target.value); setActiveKey(undefined); }}
+          onChange={(event) => { setQuery(event.target.value); setActiveKey(undefined); waits.current = false; }}
           onKeyDown={onKeyDown}
           onPaste={onPaste}
         />
@@ -306,12 +329,13 @@ function Panel({ label, type, chosen: chosenBefore, multiple, source, labels, cl
 
 /** Asks the source for what fits a search. The last answer stays until the next one is there. */
 function useFound(source: ChoiceSource | undefined, query: string) {
-  const [state, setState] = useState<{ found?: FoundChoices; problem?: string; loading: boolean }>({ loading: source !== undefined });
+  const [state, setState] = useState<{ found?: FoundChoices; problem?: string; about?: string }>({});
   const [round, setRound] = useState(0);
   const current = useRef(source);
   useEffect(() => { current.current = source; });
   const asked = useRef(0);
   const search = query.trim();
+  const about = JSON.stringify([search, round]);
   useEffect(() => {
     if (current.current === undefined) {
       return;
@@ -320,12 +344,12 @@ function useFound(source: ChoiceSource | undefined, query: string) {
     const refresh = asked.current !== round;
     const timer = setTimeout(() => {
       asked.current = round;
-      setState(({ found }) => ({ loading: true, ...(found === undefined ? {} : { found }) }));
+      setState(({ found }) => (found === undefined ? {} : { found }));
       current.current?.load({ search, selected: [], refresh }, controller.signal).then(
-        (found) => { setState({ found, loading: false }); },
+        (found) => { setState({ found, about }); },
         (error: unknown) => {
           if (!isAborted(error, controller.signal)) {
-            setState({ problem: describeError(error), loading: false });
+            setState({ problem: describeError(error), about });
           }
         },
       );
@@ -334,7 +358,8 @@ function useFound(source: ChoiceSource | undefined, query: string) {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [search, round]);
+  }, [search, round, about]);
   const refresh = useCallback(() => { setRound((before) => before + 1); }, []);
-  return { ...state, refresh };
+  // From the first letter on, and not only once the server is asked.
+  return { found: state.found, problem: state.about === about ? state.problem : undefined, loading: source !== undefined && state.about !== about, refresh };
 }

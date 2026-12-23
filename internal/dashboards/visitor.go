@@ -105,7 +105,18 @@ func OpenForVisitor(ctx context.Context, tx pgx.Tx, dashboardID string, cardID *
 	}
 	for _, f := range dashboard.Filters {
 		if acts, required := actsOn(f.filter, shown); acts {
-			view.Filters = append(view.Filters, visitorFilter{f.Name, f.Label, f.Type, f.DefaultValue, f.Multiple, f.DefaultValues, required, listFor(visitor, f.filter)})
+			view.Filters = append(view.Filters, visitorFilter{f.Name, f.Label, f.Type, f.DefaultValue, f.Multiple, f.DefaultValues, required, nil})
+		}
+	}
+	if visitor.Link.ShowLists {
+		for i := range view.Filters {
+			at := slices.IndexFunc(dashboard.Filters, func(f filterBody) bool { return f.Name == view.Filters[i].Name })
+			if list := dashboard.Filters[at].Choices; list != nil {
+				// The names of other filters are nobody's business.
+				view.Filters[i].Choices = list.Without(func(d parameters.Dependency) bool {
+					return !slices.ContainsFunc(view.Filters, func(f visitorFilter) bool { return f.Name == d.On })
+				})
+			}
 		}
 	}
 	closeGaps(shown)
@@ -116,13 +127,6 @@ func OpenForVisitor(ctx context.Context, tx pgx.Tx, dashboardID string, cardID *
 		view.Cards = append(view.Cards, forVisitor(*visitor.Link, c, view.Filters))
 	}
 	return view, nil
-}
-
-func listFor(visitor server.User, f filter) *parameters.Choices {
-	if !visitor.Link.ShowLists {
-		return nil
-	}
-	return f.Choices.ForUse()
 }
 
 // ListForVisitor is FilterWithList for the visitor of the current user, by the name of the filter. It

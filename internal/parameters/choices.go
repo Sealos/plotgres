@@ -77,6 +77,18 @@ func (c *Choices) ForUse() *Choices {
 	return used
 }
 
+// Without returns the list without some of what it depends on.
+func (c *Choices) Without(left func(Dependency) bool) *Choices {
+	next := *c
+	next.DependsOn = nil
+	for _, d := range c.DependsOn {
+		if !left(d) {
+			next.DependsOn = append(next.DependsOn, d)
+		}
+	}
+	return &next
+}
+
 func invalidChoices(p Parameter, format string, args ...any) error {
 	return server.Invalid("invalid_choices", fmt.Sprintf("The list of %s ", p.Name)+fmt.Sprintf(format, args...))
 }

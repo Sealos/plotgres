@@ -160,11 +160,37 @@ test.describe("someone who may explore but not write SQL", () => {
 test.describe("someone who may write SQL", () => {
   test.use({ role: "administrator" });
 
+  test("filters by a period and by values that a column has", async ({ page, library }) => {
+    const connection = await library.connection({ time_zone: "Europe/Rome" });
+    await startWith(page, connection, "orders");
+    await add(page, "Add a filter", "ordered_at");
+    await expect(panel(page).getByText("Enter a value to apply this filter.")).toBeVisible();
+    await page.getByRole("button", { name: "Period: No value" }).click();
+    await screenshot(page, "builder-period");
+    await page.getByRole("button", { name: "This year", exact: true }).click();
+    await add(page, "Add a filter", "customer_id");
+    await page.getByLabel("Condition").selectOption("is any of");
+    await page.getByRole("button", { name: "Values: No value" }).click();
+    for (const value of ["1", "2"]) {
+      await page.getByRole("option", { name: value, exact: true }).click();
+    }
+    await page.getByRole("button", { name: "Done", exact: true }).click();
+    await add(page, "Add a group", "status");
+    const expected = await written(library, connection, `select status, count(*) from orders
+      where ordered_at >= date_trunc('year', current_date) and ordered_at < date_trunc('year', current_date) + interval '1 year' and customer_id in (1, 2) group by 1 order by 2 desc, 1`);
+    await expect(page.getByText(new RegExp(`^${String(expected.length - 1)} rows? in`))).toBeVisible();
+    const sorted = (rows: unknown[]) => rows.map((row) => JSON.stringify(row)).sort();
+    expect(sorted(await exported(page))).toEqual(sorted(expected));
+    await page.getByRole("tab", { name: "SQL" }).click();
+    await expect(page.getByRole("tabpanel")).toContainText("date_trunc('year', current_date)");
+  });
+
   test("asks for a value, and continues in SQL with the same answer", async ({ page, library }) => {
     const connection = await library.connection();
     const name = unique("Orders per status");
     await startWith(page, connection, "orders");
     await add(page, "Add a filter", "ordered_at");
+    await page.getByLabel("Condition").selectOption("is on or after");
     await page.getByRole("textbox", { name: "Value", exact: true }).fill("2026-01-01");
     await page.getByRole("checkbox", { name: "Ask for this value each time" }).check();
     await page.getByRole("textbox", { name: "Label" }).fill("Since");
@@ -244,7 +270,9 @@ test.describe("someone who may write SQL", () => {
     await startWith(page, connection, "orders");
     await add(page, "Add a filter", "discount_percent");
     await page.getByLabel("Condition").selectOption("is");
-    await page.getByRole("textbox", { name: "Value", exact: true }).fill("20");
+    await page.getByRole("button", { name: "Value: No value" }).click();
+    await page.getByRole("combobox", { name: /for Value$/ }).fill("20");
+    await page.getByRole("dialog", { name: "Value" }).getByRole("option").first().click();
     await add(page, "Add a filter", "customer_id");
     await page.getByLabel("Condition").selectOption("is less than");
     await page.getByRole("textbox", { name: "Value", exact: true }).fill("30");

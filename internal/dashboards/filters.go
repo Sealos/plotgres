@@ -57,7 +57,15 @@ func declared(filters []filter) []parameters.Parameter {
 
 func (f filter) equal(other filter) bool {
 	return f.Name == other.Name && f.Label == other.Label && f.Type == other.Type &&
-		f.Multiple == other.Multiple && slices.Equal(f.parameter().Default(), other.parameter().Default()) && (reflect.DeepEqual(f.Choices, other.Choices) || other.Choices != nil && other.Choices.Hidden)
+		f.Multiple == other.Multiple && slices.Equal(f.parameter().Default(), other.parameter().Default()) && f.hasList(other.Choices)
+}
+
+// hasList reports whether what somebody sent is the list of the filter, as far as they know it.
+func (f filter) hasList(sent *parameters.Choices) bool {
+	if f.Choices == nil || sent == nil {
+		return f.Choices == sent
+	}
+	return sent.Hidden || reflect.DeepEqual(sent, f.Choices.Without(func(d parameters.Dependency) bool { return !slices.Contains(sent.DependsOn, d) }))
 }
 
 // title is what people know the filter by.
@@ -124,72 +132,84 @@ func validateFilters(filters []filter) error {
 	return nil
 }
 
-// checkLists makes sure that a person may use where a new list comes from. What others chose before
-// stays as it is.
+// checkLists makes sure that a person may use where a new list comes from. A list that they did not
+// change stays as it is, also what they do not know about it.
 func (change *filterChange) checkLists(ctx context.Context, tx pgx.Tx) error {
+	isSecret := func(d parameters.Dependency) bool {
+		return slices.ContainsFunc(change.after, func(f filter) bool { return f.Name == d.On && change.reaches[f.ID].isSecret() })
+	}
 	for i := range change.after {
 		f := &change.after[i]
-		stored, isStored := withID(change.filters, f.ID)
-		if f.Choices == nil || isStored && reflect.DeepEqual(f.Choices, stored.Choices) {
+		if f.Choices == nil {
 			continue
 		}
-		if f.Choices.Hidden {
-			f.Choices = stored.withNames(f.Choices)
+		stored, _ := withID(change.filters, f.ID)
+		kept := change.renamed(stored.Choices)
+		if f.Choices.Hidden || kept != nil && (reflect.DeepEqual(f.Choices, stored.Choices) || reflect.DeepEqual(f.Choices, kept.Without(isSecret))) {
+			f.Choices = kept
 			continue
 		}
-		switch f.Choices.From {
-		case parameters.FromColumn:
-			id, err := access.ParseID(f.Choices.ConnectionID)
-			if err != nil {
-				return invalidFilter("Choose the connection of the list of %s.", f.title())
+		if err := change.checkSource(ctx, tx, f); err != nil {
+			return err
+		}
+		if kept != nil && kept.From == f.Choices.From && kept.Table == f.Choices.Table && kept.QuestionID == f.Choices.QuestionID {
+			for _, d := range kept.DependsOn {
+				if isSecret(d) {
+					f.Choices.DependsOn = append(f.Choices.DependsOn, d)
+				}
 			}
-			if err := access.Require(ctx, tx, change.user, id, access.Explore); err != nil {
-				return err
-			}
-			f.Choices.ConnectionID = id
-		case parameters.FromQuestion:
-			f.Choices.ConnectionID = ""
-			if f.Choices.QuestionID == "" {
-				continue
-			}
-			id, err := access.ParseID(f.Choices.QuestionID)
-			if err != nil {
-				return err
-			}
-			q, _, err := questions.Open(ctx, tx, change.user, id)
-			if err != nil {
-				return questions.ListError(err)
-			}
-			if err := checkPrivate(ctx, tx, q, change.dashboardID); err != nil {
-				return err
-			}
-			f.Choices.QuestionID = id
-		case parameters.FromValues:
-			f.Choices.ConnectionID = ""
 		}
 	}
-	return parameters.CheckChoices(declared(change.known()))
+	return parameters.CheckChoices(declared(change.after))
 }
 
-// known are the filters after the change that the person knows of.
-func (change *filterChange) known() []filter {
-	return slices.DeleteFunc(slices.Clone(change.after), func(f filter) bool { return change.reaches[f.ID].isSecret() })
-}
-
-// withNames is the stored list of a filter, for somebody who may not know where it comes from. The
-// filters that it depends on can have other names since.
-func (f filter) withNames(sent *parameters.Choices) *parameters.Choices {
-	if f.Choices == nil {
+// renamed is a stored list with the names that the filters have after the change, without those that
+// are gone.
+func (change *filterChange) renamed(c *parameters.Choices) *parameters.Choices {
+	if c == nil {
 		return nil
 	}
-	kept := *f.Choices
-	kept.DependsOn = slices.Clone(kept.DependsOn)
-	for i := range kept.DependsOn {
-		if len(sent.DependsOn) == len(kept.DependsOn) {
-			kept.DependsOn[i].On = sent.DependsOn[i].On
+	next := *c
+	next.DependsOn = nil
+	for _, d := range c.DependsOn {
+		i := slices.IndexFunc(change.filters, func(f filter) bool { return f.Name == d.On })
+		if i < 0 {
+			continue
+		}
+		if now, ok := withID(change.after, change.filters[i].ID); ok {
+			next.DependsOn = append(next.DependsOn, parameters.Dependency{On: now.Name, Target: d.Target})
 		}
 	}
-	return &kept
+	return &next
+}
+
+// checkSource also puts the list of a filter in its canonical form.
+func (change *filterChange) checkSource(ctx context.Context, tx pgx.Tx, f *filter) error {
+	c := f.Choices
+	if c.From != parameters.FromColumn {
+		c.ConnectionID = ""
+	}
+	switch {
+	case c.From == parameters.FromColumn:
+		id, err := access.ParseID(c.ConnectionID)
+		if err != nil {
+			return invalidFilter("Choose the connection of the list of %s.", f.title())
+		}
+		c.ConnectionID = id
+		return access.Require(ctx, tx, change.user, id, access.Explore)
+	case c.From == parameters.FromQuestion && c.QuestionID != "":
+		id, err := access.ParseID(c.QuestionID)
+		if err != nil {
+			return err
+		}
+		q, _, err := questions.Open(ctx, tx, change.user, id)
+		if err != nil {
+			return questions.ListError(err)
+		}
+		c.QuestionID = id
+		return checkPrivate(ctx, tx, q, change.dashboardID)
+	}
+	return nil
 }
 
 // checkLimits compares only what the person can see, because the rest is a secret. It can
@@ -304,6 +324,9 @@ func showFilters(ctx context.Context, tx pgx.Tx, user server.User, dashboardID s
 	for _, f := range filters {
 		if r := reaches[f.ID]; !r.isSecret() {
 			if f.Choices != nil {
+				f.Choices = f.Choices.Without(func(d parameters.Dependency) bool {
+					return slices.ContainsFunc(filters, func(other filter) bool { return other.Name == d.On && reaches[other.ID].isSecret() })
+				})
 				mayKnow, err := maySeeSource(ctx, tx, user, f.Choices)
 				if err != nil {
 					return nil, err

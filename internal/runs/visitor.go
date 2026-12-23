@@ -163,7 +163,7 @@ func toVisitor(code string) *server.APIError {
 		return access.ErrLinkGone
 	case "version_conflict":
 		return errChanged
-	case "too_many_queries", "shutting_down", ErrBusy.Code:
+	case "too_many_queries", "shutting_down", listBusy, ErrBusy.Code:
 		return ErrBusy
 	case errListFailed.Code:
 		return errListFailed
