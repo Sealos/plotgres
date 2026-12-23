@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"math"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -300,7 +299,7 @@ func (t *table) section(title string, summary query.Summary) delivery.Section {
 	shown := t.columns[:min(len(t.columns), maxColumns)]
 	write := make([]func(string) string, len(shown))
 	for i, column := range shown {
-		s.Table.Columns = append(s.Table.Columns, delivery.Column{Name: oneLine([]byte(column.Name)), Right: isNumeric(column.Type) || column.Type == "money"})
+		s.Table.Columns = append(s.Table.Columns, delivery.Column{Name: oneLine([]byte(column.Heading())), Right: isNumeric(column.Type) || column.Type == "money"})
 		write[i] = t.writer(i)
 	}
 	for _, row := range t.rows {
@@ -323,8 +322,7 @@ func rowsInWords(count int) string {
 	return numberStyle{}.group(strconv.Itoa(count)) + " rows"
 }
 
-// midnight is the time in what date_trunc makes, which says nothing.
-var midnight = regexp.MustCompile(` 00:00:00([+-][0-9:]+)?$`)
+var midnight = readable.Midnight
 
 // writer returns how the values of a column are written for people.
 func (t *table) writer(column int) func(string) string {
@@ -341,6 +339,8 @@ func (t *table) writer(column int) func(string) string {
 			}
 			return "false"
 		}
+	case isTemporal(c.Type) && c.Period != "":
+		return func(text string) string { return readable.Date(text, c.Period) }
 	case isTemporal(c.Type) && !slices.ContainsFunc(t.rows, func(row []*string) bool { return row[column] != nil && !midnight.MatchString(*row[column]) }):
 		return withoutMidnight
 	}
@@ -362,13 +362,13 @@ func (t *table) figures() []delivery.Figure {
 		}
 		f, style := delivery.Figure{Name: v.Series[0].Label, Value: nullText}, styleOf(v)
 		if f.Name == "" {
-			f.Name = oneLine([]byte(v.Series[0].Column))
+			f.Name = oneLine([]byte(t.columns[column].Heading()))
 		}
 		if first[column] != nil {
 			f.Value = delivery.Shorten(style.write(*first[column]), maxCell)
 		}
 		if before >= 0 {
-			f.Detail = delivery.Shorten(style.compare(first[column], first[before], oneLine([]byte(t.columns[before].Name))), 2*maxCell)
+			f.Detail = delivery.Shorten(style.compare(first[column], first[before], oneLine([]byte(t.columns[before].Heading()))), 2*maxCell)
 		}
 		return []delivery.Figure{f}
 	}
@@ -377,7 +377,7 @@ func (t *table) figures() []delivery.Figure {
 	}
 	figures := make([]delivery.Figure, len(t.columns))
 	for i, column := range t.columns {
-		if figures[i] = (delivery.Figure{Name: oneLine([]byte(column.Name)), Value: nullText}); first[i] != nil {
+		if figures[i] = (delivery.Figure{Name: oneLine([]byte(column.Heading())), Value: nullText}); first[i] != nil {
 			figures[i].Value = delivery.Shorten(styleOfColumn(column.Name, false).write(*first[i]), maxCell)
 		}
 	}
@@ -412,7 +412,9 @@ func (t *table) inOrder() []point {
 	_, at := t.trendOf()
 	slices.SortStableFunc(points, func(a, b point) int { return cmp.Compare(a.order, b.order) })
 	for i := range points {
-		if isTemporal(t.columns[at].Type) && !t.hasTimes {
+		if period := t.columns[at].Period; period != "" {
+			points[i].at = readable.Date(points[i].at, period)
+		} else if isTemporal(t.columns[at].Type) && !t.hasTimes {
 			points[i].at = withoutMidnight(points[i].at)
 		}
 	}

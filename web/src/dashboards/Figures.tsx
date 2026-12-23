@@ -1,7 +1,7 @@
 import { type CSSProperties, useLayoutEffect, useRef, useState } from "react";
 
 import { nullLabel } from "../charts/format";
-import { isNumeric, type ResultSet } from "../results/resultSet";
+import { headingOf, isNumeric, type ResultSet } from "../results/resultSet";
 import { numberWriter } from "../results/writeNumber";
 import styles from "./Figures.module.css";
 
@@ -13,9 +13,10 @@ export const isFigures = ({ rowCount, columns }: ResultSet) =>
 
 /** The numbers of a single row, large, each with the name of its column. All have one size, in which the longest fits. */
 export function Figures({ result }: { result: ResultSet }) {
-  const figures = result.columns.map(({ name }, column) => {
+  const figures = result.columns.map((described, column) => {
+    const { name } = described;
     const value = result.value(0, column);
-    return { name, text: value === null ? nullLabel : numberWriter(name, false)(value) };
+    return { name: headingOf(described), text: value === null ? nullLabel : numberWriter(name, false)(value) };
   });
   const longest = Math.max(...figures.map(({ text }) => text.length));
   return (

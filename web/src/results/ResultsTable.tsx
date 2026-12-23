@@ -14,7 +14,8 @@ import { Badge, Button, cx, ErrorBoundary } from "../ui";
 import { CellDetail } from "./CellDetail";
 import { type CellRange, copyText, rangeToText } from "./clipboard";
 import styles from "./ResultsTable.module.css";
-import { displayText, isNumeric, isRightAligned, type ResultColumn, type ResultSet, type Value } from "./resultSet";
+import { dateWriter } from "./readable";
+import { displayText, headingOf, isNumeric, isRightAligned, type ResultColumn, type ResultSet, type Value } from "./resultSet";
 import { numberWriter } from "./writeNumber";
 
 const rowHeight = 28;
@@ -59,10 +60,12 @@ const count = (n: number, noun: string) => `${n.toLocaleString("en")} ${noun}${n
 
 /** Wide enough for the longest text among the first rows. */
 function fittingWidth(result: ResultSet, column: number, sample: number, maxWidth: number): number {
-  const { name = "" } = result.columns[column] ?? {};
-  let longest = Math.max(name.length * 1.05, 4);
+  const { name = "", title, period } = result.columns[column] ?? {};
+  const write = dateWriter(period);
+  let longest = Math.max((title ?? name).length * 1.05, 4);
   for (let row = 0; row < Math.min(sample, result.rowCount); row++) {
-    longest = Math.max(longest, result.value(row, column)?.length ?? 0);
+    const value = result.value(row, column);
+    longest = Math.max(longest, (value === null || write === undefined ? value : write(value))?.length ?? 0);
   }
   const commas = isNumeric(result.columns[column]?.type ?? "") ? longest / 6 : 0;
   return clamp(Math.ceil((longest + commas) * 7.2) + 26, 64, maxWidth);
@@ -108,7 +111,7 @@ function Grid({ result, label, bare = false }: ResultsTableProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const fit = () => ({
     toRows: rowCount > 0,
-    writers: columns.map(({ name, type }) => (isNumeric(type) ? numberWriter(name, true) : (value: string) => displayText(value, type))),
+    writers: columns.map(({ name, type, period }) => (isNumeric(type) ? numberWriter(name, true) : dateWriter(period) ?? ((value: string) => displayText(value, type)))),
     widths: columns.map((_, column) => fittingWidth(result, column, 100, 360)),
   });
   const [fitted, setFitted] = useState(fit);
@@ -584,6 +587,7 @@ interface HeaderCellProps {
 function HeaderCell({ id, column, index, position, start, width, tabStop, marked, onResize, onFit }: HeaderCellProps) {
   const drag = useRef<{ x: number; width: number }>(undefined);
   const { name, type } = column;
+  const heading = headingOf(column);
   return (
     <div
       id={id}
@@ -596,7 +600,7 @@ function HeaderCell({ id, column, index, position, start, width, tabStop, marked
       className={cx(styles.heading, isRightAligned(type) && styles.right, tabStop && marked && styles.active)}
       style={{ left: start, width }}
     >
-      <span className={styles.name}>{name === "" ? `Column ${String(index + 1)}` : name}</span>
+      <span className={styles.name}>{heading === "" ? `Column ${String(index + 1)}` : heading}</span>
       <span className="visually-hidden">{type}</span>
       {/* Alt and the arrow keys do the same. */}
       <span

@@ -308,6 +308,25 @@ it("counts the column with the numbers of the rows only where there is one", () 
   expect(numbers()).toEqual(["3", "1", "1"]);
 });
 
+it("writes what the builder made for people, and copies what PostgreSQL wrote", async () => {
+  const writeText = vi.fn(() => Promise.resolve());
+  vi.stubGlobal("navigator", { language: "en-GB", clipboard: { writeText } });
+  const { press } = show(resultFromColumns(
+    [{ name: "at_month", type: "timestamp with time zone", title: "Month of at", period: "month" }, { name: "count", type: "bigint", title: "Number of rows" }],
+    [["2025-01-01 00:00:00+00", null], ["7", "8"]],
+  ));
+  expect(screen.getByRole("columnheader", { name: /^Month of at/ }).title).toBe("at_month\ntimestamp with time zone");
+  expect(screen.getByRole("gridcell", { name: "Jan 2025" })).toBeDefined();
+  await screen.findByRole("button", { name: /^Copy/ });
+  press("c", { ctrlKey: true });
+  await waitFor(() => { expect(writeText).toHaveBeenCalledWith("2025-01-01 00:00:00+00"); });
+  press("Enter");
+  const dialog = within(screen.getByRole("dialog", { name: "Month of at" }));
+  expect(dialog.getByText("at_month", { selector: "code" })).toBeDefined();
+  expect(dialog.getByLabelText("Value").textContent).toBe("2025-01-01 00:00:00+00");
+  vi.unstubAllGlobals();
+});
+
 it("says that a query returned nothing", () => {
   render(<ResultsTable result={orders(0)} label="Orders" />);
   expect(screen.getByText("The query ran and returned no rows.")).toBeDefined();

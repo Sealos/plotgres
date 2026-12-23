@@ -1,5 +1,5 @@
 import { browserLanguage, parseTime } from "../charts/format";
-import type { Period, ResultColumn } from "./resultSet";
+import type { Period } from "./resultSet";
 
 const midnight = / 00:00:00([+-][\d:]+)?$/;
 
@@ -35,7 +35,7 @@ export function writePeriod(text: string, period: Period | undefined, language =
 }
 
 /** How a column writes its dates, or undefined if they stay as PostgreSQL wrote them. */
-export const dateWriter = ({ period }: Pick<ResultColumn, "period">) =>
+export const dateWriter = (period: Period | undefined) =>
   period === undefined ? undefined : (text: string) => writePeriod(text, period);
 
 /** The beginning of the period with a clock time, see parseTime. */

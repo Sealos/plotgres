@@ -213,6 +213,26 @@ func TestTables(t *testing.T) {
 	}
 }
 
+// What the builder made is written for people, and files keep the names and the text of PostgreSQL.
+func TestHeadingsAndPeriods(t *testing.T) {
+	columns := []query.Column{{Name: "placed_month", Title: "Month of placed", Period: "month", Type: "timestamp with time zone"}, {Name: "count", Title: "Number of rows", Type: "bigint"}}
+	rows := [][]string{{"2026-09-01 00:00:00+02", "1"}, {"2026-10-01 00:00:00+02", "2"}, {"2026-11-01 00:00:00+01", "3"}, {"NULL", "4"}}
+	got := sectionOf(t, drawn(questions.Line, "placed_month", "count"), columns, rows...)
+	if want := [][]string{{"Oct 2026", "2"}, {"Nov 2026", "3"}, {"NULL", "4"}}; !reflect.DeepEqual(got.Table.Rows, want) || got.Table.Columns[0].Name != "Month of placed" || got.Table.Columns[1].Name != "Number of rows" {
+		t.Errorf("the table is %+v", got.Table)
+	}
+	if want := "From 1 (Sept 2026) to 3 (Nov 2026). Lowest 1, highest 3."; got.TrendNote != want {
+		t.Errorf("the trend is %q", got.TrendNote)
+	}
+	kpi := questions.Visualization{Type: questions.KPI, Series: []questions.Series{{Column: "count"}}}
+	if got := sectionOf(t, kpi, columns, rows...).Figures; len(got) != 1 || got[0].Name != "Number of rows" {
+		t.Errorf("the figure is %+v", got)
+	}
+	if got := sectionOf(t, questions.Visualization{Type: questions.Table}, columns[1:], []string{"12"}).Figures; len(got) != 1 || got[0].Name != "Number of rows" {
+		t.Errorf("the figures of a row are %+v", got)
+	}
+}
+
 func TestBars(t *testing.T) {
 	columns := []query.Column{{Name: "country", Type: "text"}, {Name: "sales", Type: "numeric"}}
 	for name, test := range map[string]struct {
