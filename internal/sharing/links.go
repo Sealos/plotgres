@@ -354,6 +354,17 @@ func checkCards(ctx context.Context, tx pgx.Tx, dashboardID string, cardID *stri
 	return nil
 }
 
+// findOwn returns a link that the user made, or any for an administrator. lock comes at the end of the SQL.
+func findOwn(ctx context.Context, tx pgx.Tx, id, lock string) (link, error) {
+	user := server.CurrentUser(ctx)
+	rows, _ := tx.Query(ctx, selectLink()+"WHERE l.id = $1 AND ($2 OR l.created_by = $3) "+lock, id, user.Role == server.RoleAdministrator, user.ID)
+	found, err := pgx.CollectExactlyOneRow(rows, scanLink)
+	if isNoRows(err) {
+		return link{}, access.ErrNotFound
+	}
+	return found, err
+}
+
 // revoke deletes a link. Queries that run through it end within a second.
 func (s *Service) revoke(w http.ResponseWriter, r *http.Request) {
 	id, err := access.PathID(r, "id")
@@ -363,13 +374,7 @@ func (s *Service) revoke(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return err
 			}
-			user := server.CurrentUser(ctx)
-			rows, _ := tx.Query(ctx, selectLink()+"WHERE l.id = $1 AND ($2 OR l.created_by = $3) FOR UPDATE OF l",
-				id, user.Role == server.RoleAdministrator, user.ID)
-			found, err := pgx.CollectExactlyOneRow(rows, scanLink)
-			if isNoRows(err) {
-				return access.ErrNotFound
-			}
+			found, err := findOwn(ctx, tx, id, "FOR UPDATE OF l")
 			if err != nil {
 				return err
 			}

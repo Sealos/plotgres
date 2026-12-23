@@ -327,3 +327,12 @@ func dollarQuotedLength(text string) int {
 	}
 	return len(text)
 }
+
+// Ways returns the SQL of the statements that Bind gives, for work that needs no values.
+func (t Template) Ways() []string {
+	ways := []string{t.statement(nil, false).SQL}
+	if len(t.places) > len(t.Names) {
+		ways = append(ways, t.statement(nil, true).SQL)
+	}
+	return ways
+}

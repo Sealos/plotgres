@@ -179,7 +179,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 	}, cfg.HistoryRows)
 	m.alerts = alerts.New(db, logger, authentication.Recheck, keys, outbox, m.runs, cfg.PublicOrigin, cfg.AlertsPerUser)
 	m.reports = reports.New(db, logger, authentication.Recheck, keys, outbox, m.runs, cfg.PublicOrigin, cfg.ReportsPerUser)
-	m.sharing = sharing.New(db, logger, authentication.Recheck, m.runs, cfg.Sharing)
+	m.sharing = sharing.New(db, logger, authentication.Recheck, m.runs, m.catalog, cfg.Sharing)
 	m.tokens = tokens.New(db, logger, authentication.Recheck, authentication.ConfirmPassword, !cfg.SignIn.PasswordsOff, cfg.API)
 	m.publicAPI = publicapi.New(logger, m.connections, m.questions, m.dashboards, m.library, m.catalog, m.runs)
 	m.mcp = mcp.New(logger, m.tokens.ForMCP, m.connections, m.questions, m.dashboards, m.library, m.catalog, m.runs)
