@@ -341,7 +341,7 @@ type trial struct {
 	Visualization *visualization    `json:"visualization,omitempty" doc:"As in create_question. The answer says if it names a column that the result does not have."`
 
 	// What says nothing about the result is checked too, so that the arguments of create_question fit.
-	Name        string   `json:"name,omitempty" doc:"As in create_question. This and the next ones are only checked."`
+	Name        string   `json:"name,omitempty" doc:"As in create_question. It and the next ones change nothing about the result. Whether the folder exists is only checked when the question is saved."`
 	Description string   `json:"description,omitempty"`
 	FolderID    string   `json:"folder_id,omitempty"`
 	Tags        []string `json:"tags,omitempty"`

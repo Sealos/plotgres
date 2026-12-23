@@ -226,14 +226,16 @@ func (s *Service) move(w http.ResponseWriter, r *http.Request) {
 	if !server.ReadJSON(w, r, &in) {
 		return
 	}
-	s.answer(w, r, "items moved", s.moveItems(r, in.together, in.FolderID))
+	_, err := s.moveItems(r, in.together, in.FolderID)
+	s.answer(w, r, "items moved", err)
 }
 
-func (s *Service) moveItems(r *http.Request, in together, chosenFolder string) error {
+// moveItems returns what it moved, also what came along.
+func (s *Service) moveItems(r *http.Request, in together, chosenFolder string) (moved []item, err error) {
 	// An administrator who takes the dashboard of someone else gets it with its questions, as with a transfer.
 	in.WithQuestions = in.WithQuestions || chosenFolder == Personal
 	var folderID *string
-	return s.changeItems(r, in, func(ctx context.Context, tx pgx.Tx) (err error) {
+	err = s.changeItems(r, in, func(ctx context.Context, tx pgx.Tx) (err error) {
 		if chosenFolder == "" { // Without a choice, nothing is shared by accident.
 			return server.Invalid("unknown_folder", "Choose a folder.")
 		}
@@ -251,6 +253,7 @@ func (s *Service) moveItems(r *http.Request, in together, chosenFolder string) e
 				return err
 			}
 		}
+		moved = items
 		shared, hidden := selection{}, selection{}
 		for _, i := range items {
 			var err error
@@ -281,8 +284,9 @@ func (s *Service) moveItems(r *http.Request, in together, chosenFolder string) e
 				return fmt.Errorf("move items: %w", err)
 			}
 		}
-		if folderID != nil && len(shared[Dashboard]) > 0 { // Their public links begin to work again.
-			if err := KeepInside(ctx, tx, Dashboard, shared[Dashboard]...); err != nil {
+		// Public links begin to work again, and so do the alerts of others and lists on public dashboards.
+		for _, kind := range []Kind{Dashboard, Question} {
+			if err := KeepInside(ctx, tx, kind, shared[kind]...); err != nil {
 				return err
 			}
 		}
@@ -291,6 +295,7 @@ func (s *Service) moveItems(r *http.Request, in together, chosenFolder string) e
 		}
 		return keepForOthers(ctx, tx, hidden)
 	})
+	return moved, err
 }
 
 // checkPrivacy refuses a change after which a dashboard of the team would have a private question. A question in

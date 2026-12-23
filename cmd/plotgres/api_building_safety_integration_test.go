@@ -132,6 +132,16 @@ func TestATokenTakesNothingAway(t *testing.T) {
 	owner.alert(own, returnsRows)
 	owner.schedule(own, daily)
 	token.send("POST", "/api/v1/library/move", moveTo(library.Personal, ref("dashboard", board), ref("question", own), ref("question", list))).want(204)
+	// Attack: let something go on that the person stopped by making it private.
+	paused, public := owner.questionIn(library.Top, connection), owner.questionIn(library.Top, connection)
+	colleague.alert(paused, returnsRows)
+	owner.share(owner.send("POST", "/api/dashboards", object{"name": "Board", "folder_id": library.Top, "cards": []object{}, "filters": []object{fromQuestion("city", public)}}).want(http.StatusCreated).id(), object{})
+	for _, id := range []string{paused, public} {
+		owner.send("POST", "/api/library/move", hide("question", id)).want(204)
+		token.send("POST", "/api/v1/library/move", moveTo(library.Top, ref("question", id))).wantError(http.StatusConflict, "goes_out")
+	}
+	along := owner.dashboardIn(library.Personal, cardFor(paused))
+	token.send("POST", "/api/v1/library/move", with(moveTo(library.Top, ref("dashboard", along)), "with_questions", true)).wantError(http.StatusConflict, "goes_out")
 	// People may take away what is theirs.
 	owner.send("POST", "/api/library/move", hide("dashboard", linked)).want(204)
 }
@@ -246,7 +256,8 @@ func TestChangesNameTheToken(t *testing.T) {
 	withToken("question", question, true)
 	withToken("dashboard", board, true)
 	token.does("create_folder", object{"name": "Sales"})
-	token.does("move_items", moveTo(library.Personal, ref("question", question)))
+	private := owner.questionIn(library.Personal, connection)
+	token.does("move_items", with(moveTo(library.Top, ref("dashboard", owner.dashboardIn(library.Personal, cardFor(private)))), "with_questions", true))
 	token.does("schedule_question", with(daily, "question_id", question))
 	token.does("create_alert", with(quietAlert, "question_id", question))
 
@@ -259,7 +270,7 @@ func TestChangesNameTheToken(t *testing.T) {
 		if strings.Contains(line, token.token) {
 			t.Errorf("the secret is in the log: %v", entry["msg"])
 		}
-		if entry["msg"] == "items moved" && !strings.Contains(line, question) {
+		if entry["msg"] == "items moved" && !strings.Contains(line, private) {
 			t.Errorf("the log does not say what was moved: %s", line)
 		}
 		if entry["token_id"] == token.id && entry["actor_id"] == owner.id {

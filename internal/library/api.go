@@ -28,14 +28,15 @@ func (s *Service) CreateFolder(r *http.Request, name string, parentID *string) (
 // Move puts items into a folder, which can be Personal. withQuestions takes the private questions on private
 // dashboards along. The log has what was moved, because nothing else has it for a move between two folders of the team.
 func (s *Service) Move(r *http.Request, items []Reference, folderID string, withQuestions bool) error {
-	if err := s.moveItems(r, together{Items: items, WithQuestions: withQuestions}, folderID); err != nil {
+	moved, err := s.moveItems(r, together{Items: items, WithQuestions: withQuestions}, folderID)
+	if err != nil {
 		return err
 	}
-	moved := make([]string, len(items))
-	for i, item := range items {
-		moved[i] = string(item.Kind) + " " + item.ID
+	names := make([]string, len(moved))
+	for i, item := range moved {
+		names[i] = string(item.Kind) + " " + item.ID
 	}
-	s.info(r.Context(), "items moved", slog.String("folder_id", folderID), slog.Any("items", moved))
+	s.info(r.Context(), "items moved", slog.String("folder_id", folderID), slog.Any("items", names))
 	return nil
 }
 
