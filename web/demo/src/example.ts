@@ -201,7 +201,7 @@ const combinedQuestions: readonly Question[] = [
     },
     parameters: [country],
     visualization: chart("bar", "Country", { Tickets: "" }, { group_column: "Topic", stacked: true }),
-    place: [0, 0, 6, 6],
+    place: [0, 0, 7, 6],
   },
   {
     name: "Tickets about damage by product",
@@ -225,7 +225,7 @@ const combinedQuestions: readonly Question[] = [
     },
     parameters: [country],
     visualization: chart("bar", "Product", { Tickets: "" }, { show_labels: true }),
-    place: [6, 0, 6, 6],
+    place: [7, 0, 5, 6],
   },
   {
     name: "Orders again after a rating",

@@ -92,7 +92,7 @@ type question struct {
 
 	Visualization visualization `json:"visualization"`
 	FolderID      string        `json:"folder_id" doc:"The folder in which it is, or personal."`
-	URL           string        `json:"url" doc:"The address of its page. If the server has no PLOTGRES_PUBLIC_URL, it is only the path, such as /dashboards/ and the identifier."`
+	URL           string        `json:"url" doc:"The address of its page. If the server has no PLOTGRES_PUBLIC_URL, it is only the path, such as /questions/ and the identifier."`
 }
 
 func (s *Service) questionOf(q questions.Question) question {

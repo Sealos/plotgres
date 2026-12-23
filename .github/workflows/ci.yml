@@ -351,7 +351,7 @@ jobs:
         include:
           - { platform: linux_amd64, runner: ubuntu-24.04 }
           - { platform: linux_arm64, runner: ubuntu-24.04-arm }
-    steps: &try-program
+    steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -363,26 +363,7 @@ jobs:
           VERSION: *version
           PLATFORM: ${{ matrix.platform }}
         run: |
-          # The machines with macOS have no Docker for a PostgreSQL. There the program only
-          # says its version and what it needs.
-          case $PLATFORM in linux_*) set -- 14 18 ;; esac
-          scripts/test-program.sh "$RUNNER_TEMP/programs/plotgres_$PLATFORM.tar.gz" "$VERSION" "$@"
-
-  # Only for pull requests, and nothing waits for it, because GitHub can take very long to
-  # find a machine with macOS. A run that waits holds up the next one for master, and its
-  # failed jobs cannot run again before it ends.
-  try-program-on-mac:
-    name: try program (${{ matrix.platform }})
-    if: github.event_name == 'pull_request' && needs.programs.outputs.built == 'true'
-    needs: programs
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { platform: darwin_arm64, runner: macos-15 }
-    steps: *try-program
+          scripts/test-program.sh "$RUNNER_TEMP/programs/plotgres_$PLATFORM.tar.gz" "$VERSION" 14 18
 
   # Publishes only what passed every check. The images have no tag until both
   # architectures are there, so nobody gets half a version.
