@@ -187,11 +187,7 @@ async function run() {
 /** Two tabs cannot use the same files. The one that asks last gets them. */
 function takeLock(options: LockOptions) {
   navigator.locks
-    .request(lockName, options, async (lock) => {
-      if (lock === null) {
-        inOtherTab("The demo is open in another tab");
-        return;
-      }
+    .request(lockName, options, async () => {
       await run();
       await new Promise(() => undefined); // Until the tab closes.
     })
@@ -206,6 +202,8 @@ function takeLock(options: LockOptions) {
       stop?.();
       if (error instanceof DOMException && error.name === "AbortError") {
         inOtherTab("The demo went on in another tab");
+      } else if (error instanceof DOMException && error.name === "TimeoutError") {
+        inOtherTab("The demo is open in another tab");
       } else {
         giveUpWith("The demo does not work here", reasonOf(error), { label: "Try again", run: reload }, true);
       }
@@ -233,7 +231,8 @@ dialog.onclose = () => {
 if (isSupported()) {
   const steal = typeof storageOf("sessionStorage")?.getItem("plotgres.demo.take") === "string";
   storageOf("sessionStorage")?.removeItem("plotgres.demo.take");
-  takeLock(steal ? { steal } : { ifAvailable: true });
+  // A tab that was just closed or reloaded needs a moment to end.
+  takeLock(steal ? { steal } : { signal: AbortSignal.timeout(2000) });
 } else {
   giveUpWith("This browser cannot run the demo", "It needs a current Chrome, Firefox or Safari.", { label: "Try again", run: reload }, false);
 }
