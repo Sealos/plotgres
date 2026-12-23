@@ -21,6 +21,8 @@ export type FromServer =
   | { type: "ready"; home: string | undefined; updated: boolean }
   /** The browser refused to keep a change, for example because its storage is full. */
   | { type: "notStored" }
+  /** The shop could not be made again, for example because its files are gone. */
+  | { type: "notRestarted" }
   /** Nothing works any more. */
   | { type: "failed"; reason: string }
   | { type: "head"; id: number; status: number; headers: Headers }
@@ -41,6 +43,19 @@ export interface DatabaseSetup {
   store?: string | undefined;
   /** Runs once, when it is new. */
   sql?: string;
+  /** Another server in the same thread, which the first can ask while it works. */
+  second?: SecondDatabase;
+}
+
+export interface SecondDatabase {
+  sql: string;
+  /** Runs in the first one, also if the second could not be made. */
+  combine: string;
+  /** Runs there afterwards, and reads the second. */
+  analyze: string;
+  /** Files whose content is the answer of the other database to a query. */
+  filesHere: Record<string, string>;
+  filesThere: Record<string, string>;
 }
 
 /** From the server to a database. */
@@ -49,13 +64,15 @@ export type ToDatabase =
   /** Answered with `created`. */
   | { type: "create"; files: PostgresFiles }
   /** Messages of the PostgreSQL protocol. */
-  | { type: "execute"; message: Uint8Array<ArrayBuffer> }
+  | { type: "execute"; message: Uint8Array<ArrayBuffer>; second: boolean }
   /** Answered with `stored`, once every change so far is in IndexedDB. */
   | { type: "store" };
 
 /** `done` and `failed` are about the message before, because only one is executed at a time. */
 export type FromDatabase =
   | { type: "open"; version: string }
+  /** Comes after `open`, once it can be used: with the second database, unless that could not be made. */
+  | { type: "complete"; isAlone: boolean }
   | { type: "created"; empty: Blob }
   | { type: "data"; bytes: Uint8Array<ArrayBuffer> }
   | { type: "done" }

@@ -1,7 +1,9 @@
 /* One PostgreSQL server: PGlite in a thread of its own, which it blocks while it works. */
-import { IdbFs, PGlite } from "@electric-sql/pglite";
+import { IdbFs, PGlite, type PGliteOptions } from "@electric-sql/pglite";
+import { file_fdw } from "@electric-sql/pglite/contrib/file_fdw";
 
-import { type DatabaseSetup, type FromDatabase, type PostgresFiles, reasonOf, type ToDatabase, type WorkerScope } from "./messages";
+import { type ErrorFields, explain, join, mount } from "./bridge";
+import { type DatabaseSetup, type FromDatabase, type PostgresFiles, reasonOf, type SecondDatabase, type ToDatabase, type WorkerScope } from "./messages";
 
 const scope = self as unknown as WorkerScope<ToDatabase, FromDatabase>;
 
@@ -12,6 +14,9 @@ const leavesStatement = 100;
 const storeAfter = 300;
 
 let database: PGlite;
+let secondDatabase: PGlite | undefined;
+/** Why the first could not read from the second, during what runs now. */
+const refusals: ErrorFields[] = [];
 /**
  * Nothing is stored before somebody asks for it the first time, when the example is
  * complete. Otherwise leaving during the first start would leave half of it.
@@ -59,19 +64,71 @@ function noticeCrashes({ Module: engine }: PGlite) {
   };
 }
 
-async function open(files: PostgresFiles, { empty, store: name, sql }: DatabaseSetup): Promise<string> {
+/** PGlite waits forever if its program does not start, for example without memory. Only the browser says so. */
+async function create(options: PGliteOptions): Promise<PGlite> {
+  let giveUp: ((event: PromiseRejectionEvent) => void) | undefined;
+  const refused = new Promise<never>((_, reject) => {
+    giveUp = (event) => {
+      event.preventDefault(); // It is handled here.
+      // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+      reject(event.reason);
+    };
+    self.addEventListener("unhandledrejection", giveUp);
+  });
+  try {
+    return await Promise.race([PGlite.create(options), refused]);
+  } finally {
+    if (giveUp !== undefined) {
+      self.removeEventListener("unhandledrejection", giveUp);
+    }
+  }
+}
+
+async function open(files: PostgresFiles, { empty, store: name, sql, second }: DatabaseSetup) {
   kept = name === undefined ? undefined : new PatientFiles(name);
-  database = await PGlite.create({
+  database = await create({
     ...engine(files),
     ...(kept === undefined ? {} : { fs: kept }),
     ...(empty === undefined ? {} : { loadDataDir: empty }),
+    ...(second === undefined ? {} : { extensions: { file_fdw } }),
   });
   noticeCrashes(database);
   if (sql !== undefined) {
     await database.exec(sql);
   }
   const { rows } = await database.query<{ server_version: string }>("SHOW server_version");
-  return rows[0]?.server_version ?? "";
+  // The server of Plotgres needs only this to start, and does it while the second is made.
+  scope.postMessage({ type: "open", version: rows[0]?.server_version ?? "" });
+  if (second !== undefined) {
+    await addSecond(files, empty, second);
+  }
+  scope.postMessage({ type: "complete", isAlone: second !== undefined && secondDatabase === undefined });
+}
+
+/** If a phone has no memory for the second database, only the questions about it fail. */
+async function addSecond(files: PostgresFiles, empty: Blob | undefined, { sql, combine, filesHere, filesThere, analyze }: SecondDatabase) {
+  try {
+    const other = await create({ ...engine(files), ...(empty === undefined ? {} : { loadDataDir: empty }) });
+    noticeCrashes(other);
+    for (const [path, query] of Object.entries(filesThere)) {
+      mount(other, path, database, query);
+    }
+    await other.exec(sql);
+    if (crash !== undefined) {
+      throw new Error(`PGlite crashed: ${reasonOf(crash)}`);
+    }
+    secondDatabase = other;
+  } catch (error) {
+    console.warn("The second database could not be made.", error);
+    crash = undefined; // If the first one broke too, what follows notices it.
+  }
+  for (const [path, query] of Object.entries(filesHere)) {
+    mount(database, path, secondDatabase, query, (fields) => { refusals.push(fields); });
+  }
+  await database.exec(combine);
+  if (secondDatabase !== undefined) {
+    await database.exec(analyze);
+  }
 }
 
 /** The position in the log of changes. It moves only if something was written. */
@@ -111,11 +168,11 @@ function storeLater(files: PatientFiles) {
 scope.onmessage = ({ data }) => {
   const work = async () => {
     if (data.type === "open") {
-      scope.postMessage({ type: "open", version: await open(data.files, data) });
+      await open(data.files, data);
       return;
     }
     if (data.type === "create") {
-      const created = await PGlite.create(engine(data.files));
+      const created = await create(engine(data.files));
       scope.postMessage({ type: "created", empty: await created.dumpDataDir("none") });
       return;
     }
@@ -128,7 +185,10 @@ scope.onmessage = ({ data }) => {
       return;
     }
     await storing;
-    await database.execProtocolRawStream(data.message, {
+    refusals.length = 0;
+    const sinceRefusal: Uint8Array[] = [];
+    const send = (bytes: Uint8Array<ArrayBuffer>) => { scope.postMessage({ type: "data", bytes }, [bytes.buffer]); };
+    await (data.second ? secondDatabase ?? database : database).execProtocolRawStream(data.message, {
       syncToFs: false,
       onRawData: (view) => {
         if (crash !== undefined) {
@@ -136,11 +196,19 @@ scope.onmessage = ({ data }) => {
         }
         // It is part of the memory of PGlite.
         const bytes = new Uint8Array(view);
-        scope.postMessage({ type: "data", bytes }, [bytes.buffer]);
+        if (refusals.length === 0) {
+          send(bytes);
+        } else {
+          sinceRefusal.push(bytes);
+        }
       },
     });
     if (crash !== undefined) {
       throw new Error(`PGlite crashed: ${reasonOf(crash)}`);
+    }
+    const refusal = refusals.at(-1);
+    if (refusal !== undefined) {
+      send(explain(join(sinceRefusal), refusal));
     }
     scope.postMessage({ type: "done" });
     if (kept !== undefined && complete) {

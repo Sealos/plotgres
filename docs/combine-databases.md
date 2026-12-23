@@ -1,6 +1,6 @@
 # Combine databases
 
-One question can use tables of several PostgreSQL databases. PostgreSQL does the work with its extension [`postgres_fdw`](https://www.postgresql.org/docs/current/postgres-fdw.html): the tables of another database appear as foreign tables next to those of a connection. You write and build questions with them as with any other table.
+One question can use tables of several PostgreSQL databases. PostgreSQL does the work with its extension [`postgres_fdw`](https://www.postgresql.org/docs/current/postgres-fdw.html): the tables of another database appear as foreign tables next to those of a connection. You write and build questions with them as with any other table. The [demo](https://sealos.github.io/plotgres/demo/) has a dashboard with such questions.
 
 Plotgres only reads your databases, so it does not set this up itself. It writes the SQL, an administrator of each database runs it, and Plotgres then checks what works.
 
