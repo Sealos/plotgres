@@ -163,6 +163,8 @@ var quietRoutes = map[string]quiet{
 	"GET /api/account/tokens":         {not: oneself},
 	"POST /api/account/tokens":        {not: oneself},
 	"DELETE /api/account/tokens/{id}": {not: oneself},
+	"POST /api/oauth/check":           {not: oneself},
+	"POST /api/oauth/agree":           {not: oneself},
 
 	"GET /api/v1/connections":             {lists: []string{"/api/v1/connections"}},
 	"GET /api/v1/connections/{id}/schema": {not: onlyConnection},

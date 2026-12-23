@@ -39,6 +39,7 @@ settings:
   apiTokenMaxDays: 30
   apiTokenSignInDays: 0
   mcp: false
+  mcpApplicationHosts: [claude.ai, "app.example.com:8443"]
   logLevel: debug
   listenAddress: ":9000"
 signIn:

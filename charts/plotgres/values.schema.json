@@ -388,6 +388,15 @@
           ],
           "description": "PLOTGRES_MCP"
         },
+        "mcpApplicationHosts": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9.-]+(:[0-9]{1,5})?$"
+          },
+          "description": "PLOTGRES_MCP_APPLICATION_HOSTS"
+        },
         "logLevel": {
           "type": "string",
           "enum": [

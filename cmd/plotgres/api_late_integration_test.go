@@ -208,6 +208,8 @@ var lateRequests = map[string]lateRequest{
 	"POST /api/sign-in/saml/complete":         {not: "As for the other providers. The package auth checks the session for both."},
 	"POST /api/account/identities/{provider}": {not: "It changes nothing. It answers with an address, and the session is checked when the person comes back from there."},
 	"POST /api/account/identities/saml":       {not: "The same."},
+	"POST /api/oauth/token":                   {not: "The code or the refresh token takes the place of the session: see TestApplicationsLoseWhatTheirPersonLoses."},
+	"POST /api/oauth/check":                   {not: "It changes nothing, and says only what the application says about itself."},
 	"DELETE /api/session":                     {not: "It ends the session itself. If that has ended already, there is nothing left to do."},
 	"POST /api/public/cards/{key}/run":        {not: "A link takes the place of the session: see TestVisitorsStopWithTheLink."},
 	"POST /api/public/filters/{name}/choices": {not: "The same: see TestVisitorsSeeListsOnlyIfTheMakerAllowsIt."},
@@ -402,6 +404,11 @@ var lateRequests = map[string]lateRequest{
 	"POST /api/email/test": {make: ask("/api/email/test", nil)},
 
 	"POST /api/account/tokens": {make: newToken("/api/account/tokens", object{})},
+	"POST /api/oauth/agree": {change: applicationsPossible, make: func(l *lateScene, who *person) request {
+		app := l.application()
+		l.exec("INSERT INTO plotgres.application_hosts (host, position) VALUES ($1, 1)", app.host)
+		return newToken("/api/oauth/agree", object{"query": app.query()})(l, who)
+	}},
 	"DELETE /api/account/tokens/{id}": {make: func(_ *lateScene, who *person) request {
 		return request{"/api/account/tokens/" + who.issue("Program", "library:read").id, nil}
 	}},

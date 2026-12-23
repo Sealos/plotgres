@@ -239,7 +239,11 @@ func (p *person) start(ctx context.Context, method, path string, body any) incom
 		r.Header.Set("Plotgres-Result-States", "1")
 	}
 	if p.cookie != "" {
-		r.Header.Set("Cookie", "__Host-plotgres_session="+p.cookie)
+		name := "__Host-plotgres_session"
+		if strings.HasPrefix(p.a.config.PublicOrigin, "http://") {
+			name = strings.TrimPrefix(name, "__Host-")
+		}
+		r.Header.Set("Cookie", name+"="+p.cookie)
 	}
 	if p.meant != "" {
 		r.Header.Set("Plotgres-User-Id", p.meant)

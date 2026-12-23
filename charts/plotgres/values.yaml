@@ -127,6 +127,10 @@ settings:
   # access token, and false forbids it. Default: an administrator decides in Plotgres, where
   # it is off at first.
   mcp: null
+  # PLOTGRES_MCP_APPLICATION_HOSTS: hosts of applications that people can connect to the MCP
+  # server by signing in, for example claude.ai, or only "none" to forbid it. Needs publicUrl
+  # with https://. Default: an administrator decides in Plotgres, where there are none at first.
+  mcpApplicationHosts: []
   # PLOTGRES_LOG_LEVEL: debug, info, warn or error. Default: info.
   logLevel: ""
   # PLOTGRES_LISTEN_ADDRESS: port in the container, as ":8080", which is the default,
