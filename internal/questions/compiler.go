@@ -214,7 +214,7 @@ func (s *Service) builderRoutes() []server.Route {
 				var body any
 				id, err := access.PathID(r, "id")
 				if err == nil {
-					err = s.recheck.Read(r, s.db, id, KindBuilder.Editing(), func(r *http.Request, _ access.Level) (err error) {
+					err = s.recheck.Read(r, s.db, access.Need{ConnectionID: id, Level: KindBuilder.Editing()}, func(r *http.Request, _ access.Level) (err error) {
 						if err := CheckDefinition(in.Definition, in.Parameters); err != nil {
 							return err
 						}

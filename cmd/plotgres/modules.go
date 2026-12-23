@@ -92,6 +92,10 @@ func (kept) DashboardDeleted(ctx context.Context, tx pgx.Tx, dashboardID string)
 	return reports.DashboardDeleted(ctx, tx, dashboardID)
 }
 
+func (kept) CopyQuestion(ctx context.Context, tx pgx.Tx, questionID, ownerID string) (string, error) {
+	return questions.Copy(ctx, tx, questionID, ownerID)
+}
+
 func (k kept) QuestionChanged(ctx context.Context, tx pgx.Tx, questionID string) error {
 	return errors.Join(k.Service.QuestionChanged(ctx, tx, questionID), alerts.QuestionChanged(ctx, tx, questionID))
 }

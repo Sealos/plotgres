@@ -138,7 +138,7 @@ function DeleteFolder({ folder, open, onClose, onLeave }: Omit<FolderDialogsProp
           <span>Delete the folders in it too, and put all questions and dashboards into the archive</span>
         </label>
       </fieldset>
-      {contents === "archive" && <ArchiveNote hasQuestion hasDashboard />}
+      {contents === "archive" && <ArchiveNote questions={2} dashboards={2} />}
       <p>The folder can have questions that you may not see or change. They move to {nameOfFolder(folders, parent)} in any case.</p>
     </ConfirmDialog>
   );

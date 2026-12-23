@@ -45,8 +45,8 @@ export function useQuestions() {
 export function useFolders() {
   const library = useLibrary();
   const own = useResource<{ folders: readonly Folder[] }>(library === undefined ? "/api/folders" : undefined);
-  const { data, reload } = library?.folders ?? own;
-  return { folders: data?.folders ?? none, reload };
+  const { data, error, reload } = library?.folders ?? own;
+  return { folders: data?.folders ?? none, isLoaded: data !== undefined, error, reload };
 }
 
 /** The tags of what this person may see, for suggestions. */

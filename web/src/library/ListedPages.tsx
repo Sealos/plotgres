@@ -1,11 +1,11 @@
 import { type ReactNode, useState } from "react";
 import { Link } from "react-router";
 
-import { describeError } from "../api/failures";
+import { describeError, toApiError } from "../api/failures";
 import type { Named } from "../api/types";
 import { type Resource, useResource } from "../api/useResource";
 import { type Act, useItemActions } from "../app/ItemActions";
-import { type Chosen, countOf, referTo, useReloadLibrary } from "../app/moving";
+import { type Chosen, countOf, nameOf, referTo, useReloadLibrary } from "../app/moving";
 import { ResourceView } from "../app/ResourceView";
 import { RowName } from "../app/RowName";
 import { SearchField } from "../app/SearchField";
@@ -14,8 +14,9 @@ import { TimeAgo } from "../app/TimeAgo";
 import { useListSearch } from "../app/useListSearch";
 import { useSession } from "../session/session";
 import { PageHeader } from "../shell/AppShell";
-import { Button, EmptyState, type ListColumn, ListTable, useToast } from "../ui";
+import { Button, ConfirmDialog, EmptyState, type ListColumn, ListTable, useToast } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
+import choiceStyles from "./FolderDialogs.module.css";
 import styles from "./LibraryPage.module.css";
 
 /** An item in a list that is not a part of the library of everybody. */
@@ -127,14 +128,24 @@ export function ArchivePage() {
   const { act, dialogs } = useItemActions(items.reload);
   const reload = useReloadLibrary();
   const toast = useToast();
+  /** What cannot come back until the person decides about its private questions, and why. */
+  const [asked, setAsked] = useState<{ items: readonly ListedItem[]; reason: string }>();
+  const sendRestore = async (selected: readonly ListedItem[], choice?: PrivateChoice) => {
+    await api.request("/api/library/restore", { method: "POST", body: { items: selected.map(referTo), ...(choice === undefined ? {} : { private_questions: choice }) } });
+    toast("success", `${nameOf(selected)} ${selected.length === 1 ? "is" : "are"} back.`);
+    items.reload();
+    reload();
+  };
   const restore = async (selected: readonly ListedItem[]) => {
     try {
-      await api.request("/api/library/restore", { method: "POST", body: { items: selected.map(referTo) } });
-      toast("success", selected.length === 1 ? `${selected[0]?.name ?? ""} is back.` : `${countOf(selected.length)} are back.`);
-      items.reload();
-      reload();
+      await sendRestore(selected);
     } catch (error) {
-      toast("error", `Nothing was restored. ${describeError(error)}`);
+      const { code, message } = toApiError(error);
+      if (code === "restored_question_private") {
+        setAsked({ items: selected, reason: message });
+      } else {
+        toast("error", `Nothing was restored. ${describeError(error)}`);
+      }
     }
   };
   return (
@@ -153,7 +164,47 @@ export function ArchivePage() {
         </>
       )}
       columns={[owner, { header: "Deleted", cell: ({ archived_at, archived_by }) => archived_at !== undefined && <><TimeAgo time={archived_at} />{` by ${archived_by?.name ?? ""}`}</>, wideOnly: true }]}
-      dialogs={dialogs}
+      dialogs={
+        <>
+          {dialogs}
+          {asked !== undefined && <RestoreDialog name={nameOf(asked.items)} isOne={asked.items.length === 1} reason={asked.reason} onRestore={(choice) => sendRestore(asked.items, choice)} onClose={() => { setAsked(undefined); }} />}
+        </>
+      }
     />
+  );
+}
+
+/** What to do with a private question whose dashboard was shared while it was in the archive. */
+type PrivateChoice = "remove" | "share";
+
+function RestoreDialog({ name, isOne, reason, onRestore, onClose }: { name: string; isOne: boolean; reason: string; onRestore: (choice: PrivateChoice) => Promise<void>; onClose: () => void }) {
+  const [choice, setChoice] = useState<PrivateChoice>("remove");
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string>();
+  async function restore() {
+    setPending(true);
+    try {
+      await onRestore(choice);
+      onClose();
+    } catch (failure) {
+      setError(describeError(failure));
+      setPending(false);
+    }
+  }
+  return (
+    <ConfirmDialog open title={`Restore ${name}?`} confirmLabel="Restore" pending={pending} error={error} onCancel={onClose} onConfirm={() => { void restore(); }}>
+      <p>{reason}</p>
+      <fieldset className={choiceStyles.choice}>
+        <legend>What happens to what is private?</legend>
+        <label>
+          <input type="radio" name="private" checked={choice === "remove"} onChange={() => { setChoice("remove"); }} />
+          <span>{isOne ? "Keep it private, and take it off the shared dashboard" : "Keep them private, and take them off the shared dashboards"}</span>
+        </label>
+        <label>
+          <input type="radio" name="private" checked={choice === "share"} onChange={() => { setChoice("share"); }} />
+          <span>{isOne ? "Share it, in the folder of the dashboard" : "Share them, each in the folder of its dashboard"}</span>
+        </label>
+      </fieldset>
+    </ConfirmDialog>
   );
 }

@@ -357,6 +357,8 @@ export interface QuestionInput {
   /** Only for a new question. Without it, the question goes to the top. */
   folder_id?: string;
   tags?: readonly string[];
+  /** Those from which this person began. One that is gone since does not come back. */
+  known_tags?: readonly string[];
   /** The one that was edited. A new question has none. */
   version?: number;
 }
@@ -435,6 +437,8 @@ export interface DashboardInput {
   /** Only for a new dashboard. */
   folder_id?: string;
   tags?: readonly string[];
+  /** Those from which this person began. One that is gone since does not come back. */
+  known_tags?: readonly string[];
   version?: number;
 }
 

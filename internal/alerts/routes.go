@@ -15,6 +15,7 @@ import (
 	"github.com/Sealos/plotgres/internal/audit"
 	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/jobs"
+	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/questions"
 	"github.com/Sealos/plotgres/internal/recipients"
@@ -393,7 +394,10 @@ func (s *Service) checkQuestion(ctx context.Context, tx pgx.Tx, id string, in *i
 
 // checkCount refuses one more alert for someone who has as many as allowed.
 func (s *Service) checkCount(ctx context.Context, tx pgx.Tx, user server.User) error {
-	count, err := jobs.Count(ctx, tx, kindName, user.ID)
+	if err := jobs.LockCount(ctx, tx, kindName, user.ID); err != nil {
+		return err
+	}
+	count, err := library.CountSchedules(ctx, tx, user, "plotgres.alerts")
 	if err != nil {
 		return err
 	}

@@ -59,12 +59,25 @@ func (s *Service) archiveOne(kind Kind) http.Handler {
 }
 
 func (s *Service) restore(w http.ResponseWriter, r *http.Request) {
-	var in together
+	var in struct {
+		together
+		// PrivateQuestions is what to do with private questions on dashboards that others see by now: share or
+		// remove. Without it, they are refused.
+		PrivateQuestions string `json:"private_questions"`
+	}
 	if !server.ReadJSON(w, r, &in) {
 		return
 	}
 	in.archived = true
-	s.answer(w, r, "items restored", s.changeItems(r, in, nil, func(ctx context.Context, tx pgx.Tx, items []item) error {
+	s.answer(w, r, "items restored", s.changeItems(r, in.together, func(ctx context.Context, tx pgx.Tx) error {
+		switch in.PrivateQuestions {
+		case "", "share":
+			return nil
+		case "remove":
+			return lockDashboardsOf(ctx, tx, in.Items)
+		}
+		return server.Invalid("invalid_private_questions", "Private questions can only be shared or removed.")
+	}, func(ctx context.Context, tx pgx.Tx, items []item) error {
 		for _, i := range items {
 			action, tell := audit.DashboardRestored, s.content.DashboardRestored
 			if i.Kind == Question {
@@ -80,8 +93,92 @@ func (s *Service) restore(w http.ResponseWriter, r *http.Request) {
 		if err := setArchived(ctx, tx, items, false); err != nil {
 			return err
 		}
+		if err := settlePrivate(ctx, tx, items, in.PrivateQuestions); err != nil {
+			return err
+		}
 		return checkPrivacy(ctx, tx, server.CurrentUser(ctx), idsOf(items))
 	}))
+}
+
+// lockDashboardsOf locks the dashboards that show questions, before these, in the order of whoever saves one.
+func lockDashboardsOf(ctx context.Context, tx pgx.Tx, items []reference) error {
+	questions := []string{}
+	for _, i := range items {
+		if i.Kind == Question {
+			questions = append(questions, i.ID)
+		}
+	}
+	_, err := tx.Exec(ctx, `
+		SELECT FROM plotgres.dashboards WHERE id IN (SELECT dashboard_id FROM plotgres.cards WHERE question_id = ANY ($1)) ORDER BY id FOR UPDATE`, questions)
+	if err != nil {
+		return fmt.Errorf("lock the dashboards of questions: %w", err)
+	}
+	return nil
+}
+
+// settlePrivate does what the person chose with private questions that come back to a dashboard which was shared
+// meanwhile: share puts each into the folder of its dashboard, the first one by name if there are several, and
+// remove takes it off all of them.
+func settlePrivate(ctx context.Context, tx pgx.Tx, items []item, choice string) error {
+	var (
+		question, dashboard, name, folder string
+		first, dashboards                 = "", []string{}
+		folders                           = map[string]string{} // by question
+	)
+	rows, _ := tx.Query(ctx, `
+		SELECT q.id::text, d.id::text, d.name, d.folder_id::text
+		FROM plotgres.cards c JOIN plotgres.questions q ON q.id = c.question_id JOIN plotgres.dashboards d ON d.id = c.dashboard_id
+		WHERE q.id = ANY ($1) AND q.folder_id IS NULL AND d.folder_id IS NOT NULL
+		ORDER BY lower(q.name), q.id, d.archived_at IS NOT NULL, lower(d.name), d.id`, idsOf(items)[Question])
+	_, err := pgx.ForEachRow(rows, []any{&question, &dashboard, &name, &folder}, func() error {
+		if first == "" {
+			first = name
+		}
+		if _, known := folders[question]; !known {
+			folders[question] = folder
+		}
+		dashboards = append(dashboards, dashboard)
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("look for private questions on shared dashboards: %w", err)
+	}
+	if len(folders) == 0 {
+		return nil
+	}
+	private := []item{}
+	for _, i := range items {
+		if _, found := folders[i.ID]; found {
+			private = append(private, i)
+		}
+	}
+	switch choice {
+	case "share":
+		for _, i := range private {
+			if _, err := tx.Exec(ctx, "UPDATE plotgres.questions SET folder_id = $2 WHERE id = $1", i.ID, folders[i.ID]); err != nil {
+				return fmt.Errorf("share a restored question: %w", err)
+			}
+			if err := record(ctx, tx, audit.LibraryShared, i); err != nil {
+				return err
+			}
+		}
+		return nil
+	case "remove":
+		_, err := tx.Exec(ctx, "DELETE FROM plotgres.cards WHERE question_id = ANY ($1) AND dashboard_id = ANY ($2)", idsOf(private)[Question], dashboards)
+		if err == nil {
+			_, err = tx.Exec(ctx, "UPDATE plotgres.dashboards SET version = version + 1, updated_at = now(), updated_by = $2 WHERE id = ANY ($1)", dashboards, server.CurrentUser(ctx).ID)
+		}
+		if err != nil {
+			return fmt.Errorf("take restored questions off dashboards: %w", err)
+		}
+		return nil
+	}
+	message := fmt.Sprintf("%s is private, and the dashboard %s that has it was shared meanwhile.", private[0].name, first)
+	if len(private) > 1 {
+		message = fmt.Sprintf("%d of these questions are private, and dashboards that have them were shared meanwhile. The first is %s on %s.", len(private), private[0].name, first)
+	}
+	return &server.APIError{Status: http.StatusConflict, Code: "restored_question_private",
+		Message: message + " Share what is private too, or keep it private and take it off the dashboard."}
 }
 
 // deleteForGood deletes what is in the archive. A card of a question stays, and says that it is gone.

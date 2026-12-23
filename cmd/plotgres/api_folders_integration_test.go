@@ -209,6 +209,50 @@ func TestMovingItems(t *testing.T) {
 	}
 }
 
+// Work that began before a tag got another name does not bring the old one back.
+func TestTagsThatWereRenamedMeanwhile(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	connection := a.connection()
+	question := a.question(connection, "SELECT 1", "tags", []string{"cash", "daily"})
+	dashboard := a.admin.send("POST", "/api/dashboards", object{"name": "D", "cards": []any{}, "tags": []string{"cash"}}).want(http.StatusCreated).id()
+	a.admin.send("POST", "/api/tags/rename", object{"from": "cash", "to": "money"}).want(http.StatusNoContent)
+	for _, test := range []struct {
+		tags, known []string
+		want        string
+	}{
+		{[]string{"cash", "daily", "new"}, []string{"cash", "daily"}, "[daily money new]"},
+		{[]string{"cash", "new"}, []string{"cash", "daily"}, "[money new]"},
+		{[]string{"cash"}, nil, "[cash]"},
+	} {
+		version := scan[int](t, a.metadata, "SELECT version FROM plotgres.questions WHERE id = $1", question)
+		body := questionOn(connection, "SELECT 1", "version", version, "tags", test.tags)
+		if test.known != nil {
+			body["known_tags"] = test.known
+		}
+		if got := fmt.Sprint(a.admin.send("PUT", "/api/questions/"+question, body).want(http.StatusOK).decode()["tags"]); got != test.want {
+			t.Errorf("%v from %v: %s", test.tags, test.known, got)
+		}
+	}
+	saved := a.admin.send("PUT", "/api/dashboards/"+dashboard, object{"name": "D", "version": 1, "cards": []any{}, "tags": []string{"cash", "new"}, "known_tags": []string{"cash"}}).want(http.StatusOK).decode()
+	if got := fmt.Sprint(saved["tags"]); got != "[money new]" {
+		t.Errorf("the dashboard has %s", got)
+	}
+	// Something new from old work: only what nothing has any more is left out.
+	a.admin.send("POST", "/api/tags/rename", object{"from": "cash", "to": "money", "merge": true}).want(http.StatusNoContent)
+	copied := a.admin.send("POST", "/api/questions", questionOn(connection, "SELECT 1", "tags", []string{"cash", "new", "own"}, "known_tags", []string{"cash", "new"})).want(http.StatusCreated).decode()
+	if got := fmt.Sprint(copied["tags"]); got != "[new own]" {
+		t.Errorf("the copy has %s", got)
+	}
+	// A tag that only hidden items have looks like one that nothing has.
+	a.question(connection, "SELECT 1", "tags", []string{"layoffs"}, "folder_id", library.Personal)
+	a.question(a.connection(), "SELECT 1", "tags", []string{"mergers"})
+	guess := []string{"layoffs", "mergers", "money", "nothing"}
+	if got := fmt.Sprint(a.sql(connection, "Editor").send("POST", "/api/questions", questionOn(connection, "SELECT 1", "tags", guess, "known_tags", guess)).want(http.StatusCreated).decode()["tags"]); got != "[money]" {
+		t.Errorf("somebody learns of %s", got)
+	}
+}
+
 func TestTags(t *testing.T) {
 	t.Parallel()
 	a := newAPI(t)

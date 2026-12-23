@@ -3,6 +3,7 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import type { ConnectionDetails, Question, QuestionSummary } from "../api/types";
+import { topFolder } from "../app/folders";
 import { routes as pages } from "../routes";
 import type { Role } from "../shell/navigation";
 import { columnsLine, lastLine, ndjson, testQuestion } from "../test/api";
@@ -43,6 +44,7 @@ function start(path: string, role: Role, more: Record<string, Handler> = {}) {
       return question === undefined ? missing() : signedIn(() => questionFor(question))(undefined, new Headers());
     },
     "GET /api/dashboards": signedIn(() => ({ dashboards: [] })),
+    "GET /api/folders": signedIn(() => ({ folders: [{ id: topFolder, name: "Team", parent_id: null }] })),
     "POST /api/connections/c1/run": () => ndjson([columnsLine(["n", "integer"]), ["1"], lastLine]),
     "POST /api/questions/q1/run": () => ndjson([columnsLine(["n", "integer"]), ["1"], lastLine]),
     ...more,
@@ -499,7 +501,7 @@ describe("unsaved SQL that has no page any more", () => {
     expect(await screen.findByText("select 3 as other")).toBeDefined();
   });
 
-  it("goes away with a question that this person deletes", async () => {
+  it("stays when this person deletes the question, for when it comes back from the archive", async () => {
     keep("q1", "select 2 as mine");
     const { state } = start("/questions", "editor", {
       "DELETE /api/questions/q1": () => {
@@ -511,10 +513,7 @@ describe("unsaved SQL that has no page any more", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
     fireEvent.click(await screen.findByRole("button", { name: "Delete question" }));
     expect(await screen.findByText("No questions yet")).toBeDefined();
-    expect(draft("q1")).toBeNull();
-    expect(screen.queryByText("select 2 as mine")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /^Account/ }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
-    expect(screen.queryByRole("alertdialog", { name: "Sign out without saving?" })).toBeNull();
+    expect(draft("q1")?.sql).toBe("select 2 as mine");
+    expect(await screen.findByText(/If it is in the archive, restore it to go on with it/)).toBeDefined();
   });
 });

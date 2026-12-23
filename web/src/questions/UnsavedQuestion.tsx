@@ -38,7 +38,7 @@ export function UnsavedQuestion({ name }: { name: string }) {
       title={draft.name === "" ? title : `${title} of ${draft.name}`}
       explanation={
         <>
-          {!isNewDraft(name) && "This question was deleted, or you may not change it any more. "}
+          {!isNewDraft(name) && "This question was deleted, or you may not change it any more. If it is in the archive, restore it to go on with it. "}
           {canContinue ? "You can save what you made as a new question." : mayNot}
         </>
       }

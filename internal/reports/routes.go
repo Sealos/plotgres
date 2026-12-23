@@ -315,6 +315,21 @@ func lockDashboard(ctx context.Context, tx pgx.Tx, id string) error {
 	return nil
 }
 
+// countOf returns how many reports a user has, for the limit. As for alerts, those of a dashboard that is in the
+// archive, or that the user cannot see any more, do not count.
+func countOf(ctx context.Context, tx pgx.Tx, user server.User) (count int, err error) {
+	if err := jobs.LockCount(ctx, tx, kindName, user.ID); err != nil {
+		return 0, err
+	}
+	found, err := list(ctx, tx, "s.owner_id = $1", user.ID)
+	for _, r := range found {
+		if r.showsDashboard(user) {
+			count++
+		}
+	}
+	return count, err
+}
+
 func (s *Service) create(r *http.Request, in *input) (any, error) {
 	dashboardID, err := access.PathID(r, "id")
 	if err != nil {
@@ -335,7 +350,7 @@ func (s *Service) create(r *http.Request, in *input) (any, error) {
 			return err
 		}
 		user := server.CurrentUser(ctx)
-		count, err := jobs.Count(ctx, tx, kindName, user.ID)
+		count, err := countOf(ctx, tx, user)
 		if err != nil {
 			return err
 		}

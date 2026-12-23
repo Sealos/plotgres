@@ -17,6 +17,7 @@ import (
 
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/auth"
+	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/server"
 )
 
@@ -109,6 +110,13 @@ func TestWhatRunsEndsWithTheAccess(t *testing.T) {
 		return func(s scenery) { admin.send("PATCH", "/api/users/"+s.person.id, changes).want(http.StatusOK) }
 	}
 
+	questionsOf := func(s scenery) string {
+		return scan[string](t, a.metadata, "SELECT id::text FROM plotgres.questions WHERE connection_id = $1", s.connection)
+	}
+	hide := func(s scenery) {
+		admin.send("POST", "/api/library/move", moveTo(library.Personal, ref("question", questionsOf(s)))).want(http.StatusNoContent)
+	}
+
 	for name, test := range map[string]struct {
 		run       func(scenery) (string, any)
 		change    func(scenery)
@@ -151,6 +159,14 @@ func TestWhatRunsEndsWithTheAccess(t *testing.T) {
 		"lower grant":                  {sql, grant(access.View), false},
 		"a grant that is still enough": {export, grant(access.View), true},
 		"no access":                    {export, grant(access.None), false},
+		"question private to another":  {question, hide, false},
+		"export of a private question": {export, hide, false},
+		"question in the archive": {question, func(s scenery) {
+			admin.send("POST", "/api/library/archive", object{"items": []object{ref("question", questionsOf(s))}}).want(http.StatusNoContent)
+		}, false},
+		"export of an archived question": {export, func(s scenery) {
+			admin.send("DELETE", "/api/questions/"+questionsOf(s), nil).want(http.StatusNoContent)
+		}, false},
 		"grant removed": {card, func(s scenery) {
 			admin.send("DELETE", "/api/connections/"+s.connection+"/grants/"+s.person.id, nil).want(http.StatusNoContent)
 		}, false},

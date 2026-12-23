@@ -60,7 +60,7 @@ func (s *Service) deliverStored(w http.ResponseWriter, asked *http.Request, j *j
 		return false
 	}
 	var out output // nil until there is something to deliver
-	err := s.recheck.Read(asked, s.db, j.connectionID, j.needed(), func(r *http.Request, level access.Level) error {
+	err := s.recheck.Read(asked, s.db, j.need(), func(r *http.Request, level access.Level) error {
 		ctx := r.Context()
 		j.showSQL = level.Allows(j.kind.Editing())
 		stored, err := s.results.Find(ctx, *j.source)
@@ -223,14 +223,14 @@ func (s *Service) runWhole(asked *http.Request, find func(pgx.Tx) (string, value
 	if err != nil {
 		return query.Summary{}, err
 	}
-	r, _, err := s.recheck.Now(asked, s.db, j.connectionID, j.needed())
+	r, _, err := s.recheck.Now(asked, s.db, j.need())
 	if err != nil {
 		return query.Summary{}, err
 	}
 	user := server.CurrentUser(r.Context())
 	watched, end := context.WithCancelCause(r.Context())
 	defer end(nil)
-	defer s.history.watchReader(j.useBy(user), end)()
+	defer s.history.watchReader(access.UseBy(user, j.need()), end)()
 
 	// Without a key, so that no person waits for it.
 	f, _ := s.flights.join(watched, "", forJob{consumer}, &batches{})
@@ -242,7 +242,7 @@ func (s *Service) runWhole(asked *http.Request, find func(pgx.Tx) (string, value
 	case ctx.Err() != nil:
 		return f.summary, context.Cause(ctx)
 	case watched.Err() != nil:
-		return f.summary, s.recheck.WhyEnded(asked, s.db, j.connectionID, j.needed())
+		return f.summary, s.recheck.WhyEnded(asked, s.db, j.need())
 	case errors.As(f.err, new(*server.APIError)):
 		// Making the statement again failed, in words for this person only.
 		return f.summary, f.err

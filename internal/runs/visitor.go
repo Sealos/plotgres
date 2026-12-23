@@ -76,7 +76,7 @@ func (s *Service) storedForVisitor(w http.ResponseWriter, asked *http.Request, j
 			found.leave()
 		}
 	}()
-	err := s.recheck.Read(asked, s.db, j.connectionID, j.needed(), func(r *http.Request, _ access.Level) error {
+	err := s.recheck.Read(asked, s.db, j.need(), func(r *http.Request, _ access.Level) error {
 		ctx := r.Context()
 		stored, err := s.results.Find(ctx, *j.source)
 		if err != nil || stored == nil {

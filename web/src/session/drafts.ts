@@ -75,9 +75,15 @@ export function writeDraft(userId: string, name: string, value: unknown): boolea
 
 /** Removes the draft if it is still this one. */
 export function dropDraft(userId: string, name: string, value: unknown) {
-  if (JSON.stringify(readDraft(userId, name)) === JSON.stringify(value)) {
+  if (!hasNewerDraft(userId, name, value)) {
     writeDraft(userId, name, undefined);
   }
+}
+
+/** Whether there is a draft that is not this one. */
+export function hasNewerDraft(userId: string, name: string, value: unknown): boolean {
+  const kept = readDraft(userId, name);
+  return kept !== null && JSON.stringify(kept) !== JSON.stringify(value);
 }
 
 export const hasDrafts = () => draftKeys().length > 0;

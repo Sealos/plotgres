@@ -156,6 +156,8 @@ type input struct {
 	FolderID string `json:"folder_id"`
 	// Tags stay as they are if they are left out.
 	Tags *[]string `json:"tags"`
+	// KnownTags are those from which the editor began, see library.WriteTags.
+	KnownTags []string `json:"known_tags"`
 	// Version is the one that was edited. It is ignored for a new dashboard.
 	Version int `json:"version"`
 }
@@ -255,7 +257,7 @@ func (s *Service) save(w http.ResponseWriter, r *http.Request, status int, event
 				return err
 			}
 			if in.Tags != nil {
-				if err := library.WriteTags(ctx, tx, library.Dashboard, id, *in.Tags); err != nil {
+				if err := library.WriteTags(ctx, tx, library.Dashboard, id, r.Method == http.MethodPost, *in.Tags, in.KnownTags); err != nil {
 					return err
 				}
 			}

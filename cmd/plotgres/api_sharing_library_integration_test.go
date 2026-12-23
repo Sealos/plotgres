@@ -3,6 +3,7 @@
 package main
 
 import (
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/server"
+	"github.com/Sealos/plotgres/internal/testsmtp"
 )
 
 // What an editor files away is gone for visitors at once, and a private dashboard gets no link.
@@ -101,4 +103,63 @@ func TestALinkOfAnAdministratorShowsNothingPrivate(t *testing.T) {
 	a.admin.send("POST", "/api/dashboards/"+dashboard+"/share-links", object{}).wantError(http.StatusConflict, "private_dashboard")
 	owner.send("POST", "/api/library/move", moveTo(library.Top, ref("dashboard", dashboard), ref("question", question))).want(http.StatusNoContent)
 	link.only().want(http.StatusOK)
+}
+
+// Reports, alerts and links of what is given away stay with whoever made them, and end when that person cannot see
+// it any more.
+func TestGivingAwayLeavesReportsAlertsAndLinks(t *testing.T) {
+	t.Parallel()
+	mail := (&testsmtp.Server{}).Start(t)
+	a := newAPI(t, withMail(mail), publicLinksOn)
+	a.execData("CREATE TABLE counter AS SELECT 12 AS n; GRANT SELECT ON counter TO " + a.reader)
+	connection := a.connection()
+	owner, colleague, heir := a.sql(connection, "Owner"), a.sql(connection, "Colleague"), a.sql(connection, "Heir")
+	question := owner.send("POST", "/api/questions", questionOn(connection, "SELECT n FROM counter")).want(http.StatusCreated).id()
+	dashboard := owner.dashboardIn("", cardFor(question))
+	mine, theirs := owner.report(dashboard, weekly("name", "Mine")), colleague.report(dashboard, weekly("name", "Theirs"))
+	alert := colleague.alert(question, alertWhen(above10, "name", "Too many", "destinations", to("bo@example.com")))
+	link, _ := owner.share(dashboard, object{})
+
+	items := []object{ref("dashboard", dashboard), ref("question", question)}
+	staying := func(p *person) string {
+		got := p.send("POST", "/api/library/transfer/preview", these(items...)).want(http.StatusOK).decode()
+		names := []string{}
+		for _, kind := range []string{"moved", "copied", "reports", "alerts"} {
+			for _, one := range got[kind].([]any) {
+				names = append(names, kind+": "+one.(object)["name"].(string))
+			}
+		}
+		return fmt.Sprint(names, got["public_links"])
+	}
+	if got, want := staying(owner), "[reports: Mine] 1"; got != want {
+		t.Errorf("the owner reads %s, want %s", got, want)
+	}
+	if got, want := staying(a.admin), "[reports: Mine reports: Theirs alerts: Too many] 1"; got != want {
+		t.Errorf("an administrator reads %s, want %s", got, want)
+	}
+	owner.send("POST", "/api/library/transfer", with(these(items...), "owner_id", heir.id)).want(http.StatusNoContent)
+	link.only().want(http.StatusOK)
+	a.post()
+	a.runDue(a.nothingDue)
+	a.awaitSent()
+	sent := titles(mail)
+	if len(sent) != 3 || a.problemOf(mine) != "" || a.problemOf(theirs) != "" {
+		t.Errorf("while everybody sees it, messages = %q", sent)
+	}
+
+	heir.send("POST", "/api/library/move", moveTo(library.Personal, items...)).want(http.StatusNoContent)
+	link.open().gone("the link of the owner before")
+	a.runDue(a.nothingDue)
+	a.awaitSent()
+	for _, id := range []string{mine, theirs} {
+		if problem := a.problemOf(id); !strings.Contains(problem, "private to someone else now") {
+			t.Errorf("the problem of a report is %q", problem)
+		}
+	}
+	if q := colleague.alertOf(alert)["question"]; q != nil {
+		t.Errorf("the alert still names %v", q)
+	}
+	for _, title := range titles(mail)[len(sent):] {
+		t.Errorf("a message was sent for someone who cannot see it: %s", title)
+	}
 }

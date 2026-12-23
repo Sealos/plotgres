@@ -7,12 +7,12 @@ import type { QuestionAlerts } from "../alerts/types";
 import type { ConnectionSummary, Named, Question, QuestionSchedule, QuestionUsage } from "../api/types";
 import { useResource } from "../api/useResource";
 import { noteFolder, personalFolder } from "../app/folders";
-import { withoutSameTags } from "../app/TagsField";
+import { noteLostTags, withoutSameTags } from "../app/TagsField";
 import { settle, useLatest, usePageNavigate } from "../app/late";
 import { useLibrary, withoutQuestion } from "../app/library";
 import { newQuestionNames } from "../connections/access";
 import { schedulePath } from "../schedules/ScheduleDialog";
-import { dropDraft, readDraft, writeDraft } from "../session/drafts";
+import { dropDraft, hasNewerDraft, readDraft, writeDraft } from "../session/drafts";
 import { useSession } from "../session/session";
 import { useKeepDraft } from "../session/useKeepDraft";
 import { useToast } from "../ui";
@@ -143,12 +143,10 @@ export function useQuestionDraft<D extends Draft>(
   async function write(next: D, id: string | undefined) {
     const signal = writing.begin();
     setSaving(true);
+    const body = id === undefined ? toQuestionInput(next, saved?.visualization) : withoutSameTags(toQuestionInput({ ...next, folderId: undefined }, saved?.visualization), saved?.tags);
     let stored: Question;
     try {
-      stored = await api.request<Question>(id === undefined ? "/api/questions" : `/api/questions/${id}`, {
-        method: id === undefined ? "POST" : "PUT",
-        body: id === undefined ? toQuestionInput(next, saved?.visualization) : withoutSameTags(toQuestionInput({ ...next, folderId: undefined }, saved?.visualization), saved?.tags),
-      });
+      stored = await api.request<Question>(id === undefined ? "/api/questions" : `/api/questions/${id}`, { method: id === undefined ? "POST" : "PUT", body });
     } finally {
       setSaving(false);
     }
@@ -157,7 +155,7 @@ export function useQuestionDraft<D extends Draft>(
     if (id === undefined && next.folderId !== undefined) {
       noteFolder(user.id, next.folderId);
     }
-    toast("success", `${stored.name} was saved.`);
+    toast("success", `${stored.name} was saved.${noteLostTags(body.tags, stored.tags)}`);
     if (signal.aborted) {
       // The person left. What they wrote after this was sent is still unsaved.
       dropDraft(user.id, draftName, draft);
@@ -168,6 +166,7 @@ export function useQuestionDraft<D extends Draft>(
     setDraft((current) => ({
       ...settleDraft(current, draft, { ...next, name: stored.name, description: stored.description, tags: stored.tags }),
       version: stored.version,
+      knownTags: stored.tags,
     }));
     setConflict(undefined);
     if (id === undefined) {
@@ -261,13 +260,15 @@ export function useQuestionDraft<D extends Draft>(
       setSaved(newest);
       setDraft(read(newest));
     },
-    /** After the question was deleted. The draft is that of the moment when the person confirmed. */
+    /**
+     * After the question was deleted. The draft is that of the moment when the person confirmed. It stays, for when
+     * the question comes back from the archive.
+     */
     leaveDeleted: () => {
-      dropDraft(user.id, draftName, draft);
       if (saved !== undefined) {
         withoutQuestion(library?.questions, saved.id);
       }
-      if (readDraft(user.id, draftName) === null) {
+      if (!hasNewerDraft(user.id, draftName, draft)) {
         void navigate("/questions", { replace: true });
       } else {
         toast("success", 'What you wrote meanwhile is still here. "Save as a new question" keeps it.');
