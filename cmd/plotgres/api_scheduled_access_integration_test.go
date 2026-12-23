@@ -178,8 +178,9 @@ func TestScheduledRunsWaitBehindPeople(t *testing.T) {
 	a.awaitActive(2) // Each instance counts its own.
 	started := time.Now()
 	jobs := map[string]<-chan error{"a question": owner.asJob(question), "reading the schema": owner.at(b).asJob(built)}
-	time.Sleep(200 * time.Millisecond)
-	// Somebody who needs the same schema waits for longer than the job that began to read it.
+	// Somebody who needs the same schema later still waits when the job that began to read it
+	// gives up. Each of them has 10 seconds, so there is time between the two.
+	time.Sleep(5 * time.Second)
 	schema := make(chan answer, 1)
 	go func() { schema <- a.admin.at(b).send("GET", "/api/connections/"+connection+"/schema", nil) }()
 	for name, done := range jobs {
