@@ -24,6 +24,7 @@ This starts PostgreSQL, the server and the web app. Open http://localhost:5173. 
 | `make e2e-up` | Runs Plotgres with sample data and accounts. See [end-to-end tests](#end-to-end-tests) |
 | `make e2e` | Runs the browser tests in a new environment |
 | `make smoke-test` | Builds the container image and tests it against a fresh PostgreSQL |
+| `make quick-start` | Follows the [installation](installation.md) and the [first steps](getting-started.md) with the released image, see [below](#the-guides-on-a-clean-machine) |
 | `make site` | Builds the public website. See [Website](#website) |
 | `make site-check` | Builds the website and checks its links, anchors, examples and settings, and that it loads nothing from other hosts. Needs Docker Compose for its examples |
 | `make demo` | Builds [the demo](#the-demo), which `make site` then includes |
@@ -384,6 +385,15 @@ Never use `now()` or `random()` there. Changing existing data can break tests th
 - Production files are compressed during the build. The binary contains the web app only when compiled with `-tags webapp`, so Go tests do not need a web build.
 - pnpm refuses package versions younger than three days.
 - `packageManager` in each `package.json` has the hash of pnpm, which Corepack checks when it builds the image. Dependabot does not update pnpm: run `corepack use pnpm@<version>` in `web`, `website` and `e2e`.
+
+## The guides on a clean machine
+
+`make quick-start` does what [installation](installation.md) and [getting started](getting-started.md) say, on machines on which nothing was installed before. Each is a container with a Docker of its own, so it needs a Docker that allows `--privileged`, and downloads the images each time. It takes about five minutes.
+
+- Every command comes from the documents. `e2e/quick-start/run.ts` only says in which order, and what to replace where the text asks for it. If the text to replace is gone, or if an example is new and nothing follows it, the run fails.
+- It uses the image `latest`, as readers do: once with Compose, once with a PostgreSQL 18 that is there already, and once with a database that Plotgres shares on PostgreSQL 14. Each time it makes a backup, restores it, updates and removes everything.
+- What people do in the browser is done with the API. The server that is there already has no certificate of a public authority, so that part uses a private network and `sslmode=disable`, as the document allows.
+- `quick-start.yml` runs it once a week, and by hand: `gh workflow run quick-start.yml`. No pull request waits for it. Run it yourself when you change one of the two documents.
 
 ## Known vulnerabilities
 
