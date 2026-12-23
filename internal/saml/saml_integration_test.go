@@ -222,7 +222,7 @@ func TestTheFormFromAnotherSite(t *testing.T) {
 	for _, values := range []url.Values{{"SAMLResponse": {hostile}}, {"RelayState": {hostile}}, {"RelayState": {strings.Repeat("a", maxState+1)}}} {
 		form("/api/sign-in/saml/acs", values.Encode(), urlencoded).want(http.StatusBadRequest)
 	}
-	got := form("/api/sign-in/saml/acs", "SAMLResponse=PHg", urlencoded).want(http.StatusOK)
+	got := form("/api/sign-in/saml/acs", "SAMLResponse=PHg%2B", urlencoded).want(http.StatusOK)
 	if strings.Count(got.text, "<script") != 1 || got.header.Get("Set-Cookie") != "" || got.header.Get("Cache-Control") != "no-store" ||
 		!strings.Contains(got.header.Get("Content-Security-Policy"), "script-src 'self';") {
 		t.Errorf("the page is %s with %v", got.text, got.header)
@@ -233,6 +233,18 @@ func TestTheFormFromAnotherSite(t *testing.T) {
 	form("/api/sign-in/saml/acs", "SAMLResponse=%zz", urlencoded).want(http.StatusBadRequest)
 	form("/api/sign-in/saml/acs", "SAMLResponse="+strings.Repeat("a", maxBody), urlencoded).want(http.StatusRequestEntityTooLarge)
 	form("/api/sign-in/saml/acs", "{}", "application/json").want(http.StatusUnsupportedMediaType)
+	// The browser shows a refusal, wherever it comes from.
+	for name, refused := range map[string]reply{
+		"cannot be read": form("/api/sign-in/saml/acs", "SAMLResponse="+url.QueryEscape(hostile), urlencoded),
+		"is too large":   form("/api/sign-in/saml/acs", "SAMLResponse="+strings.Repeat("a", maxBody), urlencoded),
+		"content type":   form("/api/sign-in/saml/acs", "{}", "application/json"),
+	} {
+		if policy := refused.header.Get("Content-Security-Policy"); !strings.HasPrefix(refused.header.Get("Content-Type"), "text/html") || !strings.Contains(refused.text, name) ||
+			!strings.Contains(refused.text, `<a href="/sign-in/saml">`) || !strings.Contains(refused.text, refused.header.Get("X-Request-Id")) || strings.Contains(refused.text, "<script") ||
+			policy != got.header.Get("Content-Security-Policy") || !strings.Contains(policy, "default-src 'none'") || refused.header.Get("Cache-Control") != "no-store" {
+			t.Errorf("%s: the page is %s with %v", name, refused.text, refused.header)
+		}
+	}
 	b.send("GET", "/api/sign-in/saml/acs", nil).want(http.StatusMethodNotAllowed)
 
 	// Everything else is as strict as before.
@@ -243,12 +255,12 @@ func TestTheFormFromAnotherSite(t *testing.T) {
 			}
 		}
 	}
-	// A place is needed to send a large body.
-	for range maxPerAddress { // The address of httptest.
-		a.saml.places.take("192.0.2.1")
+	// A place is needed to have an answer checked, but not to hand one on.
+	for range maxWorking {
+		a.saml.working <- struct{}{}
 	}
-	form("/api/sign-in/saml/acs", "SAMLResponse=a", urlencoded).want(http.StatusServiceUnavailable)
-	b.complete("a", "b").want(http.StatusServiceUnavailable)
+	form("/api/sign-in/saml/acs", "SAMLResponse=PHg%2B", urlencoded).want(http.StatusOK)
+	b.complete("a", "b").want(http.StatusServiceUnavailable).wantError("busy")
 
 	script := b.send("GET", "/api/sign-in/saml/continue.js", nil).want(http.StatusOK)
 	if !strings.HasPrefix(script.header.Get("Content-Type"), "text/javascript") || !strings.Contains(script.text, "/sign-in/saml/callback") {
@@ -541,5 +553,68 @@ func TestDialerDecidesWhereTheMetadataIs(t *testing.T) {
 	a.browser().send("POST", "/api/sign-in/saml", object{"return_to": "/"}).want(http.StatusBadGateway)
 	if !strings.Contains(a.logs.String(), "169.254.169.254") {
 		t.Errorf("the log does not say why: %s", a.logs)
+	}
+}
+
+// TestTheProviderIsDownAtTheStart has people who came from it before.
+func TestTheProviderIsDownAtTheStart(t *testing.T) {
+	t.Parallel()
+	i := newIDP(t)
+	var down atomic.Bool
+	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if down.Load() {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		_, _ = io.WriteString(w, i.metadata("https://idp.test/sign-in", i.cert))
+	}))
+	t.Cleanup(web.Close)
+	configured := i.configured()
+	configured.MetadataFile, configured.MetadataURL = "", strings.Replace(web.URL, "127.0.0.1", "localhost", 1)+"/metadata"
+	databaseURL := testdb.New(t)
+	open := func() *app { return openApp(t, databaseURL, configured, true, pgdial.NewDialer(nil, nil)) }
+	warned := func(a *app) bool {
+		a.auth.WarnIfLockedOut(t.Context())
+		return strings.Contains(a.logs.String(), "no administrator can sign in")
+	}
+	a := open()
+	ada, bob := a.user("ada@example.com", "administrator"), a.user("bob@example.com", "administrator")
+	a.browser().signIn(i, as("1", "ada@example.com")).want(http.StatusOK)
+
+	down.Store(true)
+	a = open()
+	a.browser().send("POST", "/api/sign-in/saml", object{"return_to": "/"}).want(http.StatusBadGateway)
+	if warned(a) {
+		t.Error("the log says that nobody can sign in, but it is only the provider that is down")
+	}
+	b := a.session(bob)
+	users := b.send("GET", "/api/users", nil).want(http.StatusOK)
+	if !strings.Contains(users.text, `"connected_providers":["Example Inc."]`) || strings.Count(users.text, `"has_identity":true`) != 1 {
+		t.Errorf("the users are %s", users.text)
+	}
+	if settings := b.send("GET", "/api/sign-in/settings", nil); !strings.Contains(settings.text, "metadata cannot be read") {
+		t.Errorf("the settings are %s", settings.text)
+	}
+	// Ada is the only one who can sign in, so Bob can go and she cannot.
+	b.send("PATCH", "/api/users/"+ada, object{"role": "viewer"}).want(http.StatusConflict).wantError("last_administrator")
+	a.session(ada).send("PATCH", "/api/users/"+bob, object{"role": "viewer"}).want(http.StatusOK)
+
+	// If the database does not answer at the start, the name is found later.
+	source := a.saml.provider.source
+	source.issuer.Store(nil)
+	source.refresh(t.Context())
+	if source.issuer.Load() == nil {
+		t.Error("the name of the provider is not looked for again")
+	}
+
+	// The name belongs to the address. Another provider would not let Ada in.
+	configured.MetadataURL += "/other"
+	if a = open(); !warned(a) {
+		t.Error("a provider that was never seen has the name of another one")
+	}
+	down.Store(false)
+	a = open()
+	if name := a.text("SELECT metadata_url || ' ' || issuer FROM plotgres.saml_provider"); name != configured.MetadataURL+" saml:https://idp.test/entity" {
+		t.Errorf("stored is %s", name)
 	}
 }

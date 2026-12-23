@@ -60,7 +60,15 @@ type metadata struct {
 }
 
 func (m *metadata) usable(now time.Time) bool {
-	return m != nil && now.Before(m.read.Add(longestUse)) && (m.until.IsZero() || now.Before(m.until))
+	return m != nil && now.Before(m.read.Add(longestUse)) && m.expired(now) == nil
+}
+
+// expired returns an error if the provider says that the metadata is not valid any more.
+func (m *metadata) expired(now time.Time) error {
+	if m.until.IsZero() || now.Before(m.until) {
+		return nil
+	}
+	return fmt.Errorf("the metadata of the provider was valid only until %s", m.until.UTC().Format(time.RFC3339))
 }
 
 // source reads metadata and keeps it.
@@ -68,16 +76,22 @@ type source struct {
 	config *config.SAMLProvider
 	logger *slog.Logger
 	client *http.Client
+	// issuers is for an address only. A file is always there.
+	issuers issuers
 
-	// issuer is what the provider is called, as soon as that is known.
+	// issuer is what the provider is called, or was called last. It is nil if that was never
+	// known.
 	issuer atomic.Pointer[string]
 
 	turn chan struct{} // held while asking the provider
+	kept string        // the issuer that is stored. Whoever has the turn can use it.
 
 	mu    sync.Mutex // guards the fields below, and is never held while waiting
-	known *metadata
+	known *metadata  // can have expired
 	err   error
 	asked time.Time
+	// reported is why nobody can sign in, as the log has it, or empty.
+	reported string
 }
 
 // get returns the metadata of the provider. With renew, something was signed with a
@@ -100,8 +114,39 @@ func (s *source) get(ctx context.Context, renew bool) (*metadata, error) {
 	return nil, errors.New("the metadata of the provider has expired")
 }
 
+// problem says why nobody can sign in, for administrators. It is empty if there is nothing.
+func (s *source) problem() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now()
+	switch {
+	case s.known.usable(now):
+		return ""
+	case s.known != nil && s.known.expired(now) != nil:
+		return fmt.Sprintf("Nobody can sign in with this provider, because its metadata was valid only until %s. "+
+			"Plotgres needs new metadata of the provider.", s.known.until.UTC().Format("2006-01-02 15:04 UTC"))
+	default:
+		return "Nobody can sign in with this provider, because its metadata cannot be read. The server log says why."
+	}
+}
+
+// recall finds out what the provider was called last, before it is asked.
+func (s *source) recall(ctx context.Context) error {
+	if s.config.MetadataURL == "" || s.issuer.Load() != nil {
+		return nil
+	}
+	issuer, err := s.issuers.recall(ctx, s.config.MetadataURL)
+	if err == nil && issuer != "" {
+		s.issuer.CompareAndSwap(nil, &issuer)
+	}
+	return err
+}
+
 // refresh reads metadata that is missing or older than its lifetime.
 func (s *source) refresh(ctx context.Context) {
+	if err := s.recall(ctx); err != nil && ctx.Err() == nil {
+		s.logger.LogAttrs(ctx, slog.LevelError, "the last name of the provider is unknown", slog.String("provider", config.SAML), slog.String("error", err.Error()))
+	}
 	_ = s.ask(ctx, func(known *metadata) bool {
 		return known == nil || !time.Now().Before(known.read.Add(metadataLifetime))
 	})
@@ -145,16 +190,46 @@ func (s *source) ask(ctx context.Context, due func(known *metadata) bool) error 
 	if err == nil && previous != nil && found.entity.EntityID != previous.entity.EntityID {
 		err = fmt.Errorf("the metadata has another entity ID now, %q in place of %q. Restart Plotgres if this is right", found.entity.EntityID, previous.entity.EntityID)
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.err = err; err == nil {
-		s.known = found
-		issuer := issuerPrefix + found.entity.EntityID
-		s.issuer.Store(&issuer)
-	} else if usable != nil {
-		s.logger.LogAttrs(ctx, slog.LevelWarn, "metadata of the provider could not be read again, so the last one is used", slog.String("provider", config.SAML), slog.String("error", signin.Why(err)))
+	s.took(ctx, found, err)
+	if issuer := s.issuer.Load(); err == nil && s.config.MetadataURL != "" && s.kept != *issuer {
+		if err := s.issuers.keep(context.WithoutCancel(ctx), s.config.MetadataURL, *issuer); err != nil {
+			s.logger.LogAttrs(ctx, slog.LevelError, "the name of the provider could not be stored", slog.String("provider", config.SAML), slog.String("error", err.Error()))
+		} else {
+			s.kept = *issuer
+		}
 	}
 	return nil
+}
+
+// took keeps what was read, or why it could not be. Metadata that has expired still says
+// what the provider is called, but it does not replace any that can be used.
+func (s *source) took(ctx context.Context, found *metadata, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now()
+	last := s.known.usable(now)
+	if err == nil {
+		err = found.expired(now)
+		if err == nil || !last {
+			s.known = found
+			issuer := issuerPrefix + found.entity.EntityID
+			s.issuer.Store(&issuer)
+		}
+	}
+	s.err = err
+	attrs := []slog.Attr{slog.String("provider", config.SAML)}
+	if err != nil {
+		attrs = append(attrs, slog.String("error", signin.Why(err)))
+	}
+	switch {
+	case err == nil:
+		s.reported = ""
+	case last:
+		s.logger.LogAttrs(ctx, slog.LevelWarn, "metadata of the provider could not be read again, so the last one is used", attrs...)
+	case s.reported != err.Error(): // It is tried again every minute.
+		s.reported = err.Error()
+		s.logger.LogAttrs(ctx, slog.LevelError, "nobody can sign in with SAML, because the metadata of the provider cannot be used", attrs...)
+	}
 }
 
 func (s *source) read(ctx context.Context) (*metadata, error) {
@@ -207,6 +282,7 @@ func (s *source) fetch(ctx context.Context) ([]byte, error) {
 }
 
 // parseMetadata returns the one provider that a document describes. from is where it is from.
+// The metadata can have expired.
 func parseMetadata(document []byte, from string) (*metadata, error) {
 	if len(document) > maxMetadata {
 		return nil, fmt.Errorf("it has more than %d MiB", maxMetadata>>20)
@@ -267,9 +343,6 @@ func parseMetadata(document []byte, from string) (*metadata, error) {
 	m := &metadata{entity: entity, signInURL: signInURL, until: entity.ValidUntil}
 	if end := role.ValidUntil; end != nil && !end.IsZero() && (m.until.IsZero() || end.Before(m.until)) {
 		m.until = *end
-	}
-	if !m.until.IsZero() && !time.Now().Before(m.until) {
-		return nil, fmt.Errorf("it was valid only until %s", m.until.UTC().Format(time.RFC3339))
 	}
 	return m, nil
 }

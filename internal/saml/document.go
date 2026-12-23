@@ -18,6 +18,9 @@ const (
 	encryptionNamespace = "http://www.w3.org/2001/04/xmlenc#"
 
 	statusSuccess = "urn:oasis:names:tc:SAML:2.0:status:Success"
+	// These two mean that the person did not sign in, or may not.
+	statusAuthnFailed   = "urn:oasis:names:tc:SAML:2.0:status:AuthnFailed"
+	statusRequestDenied = "urn:oasis:names:tc:SAML:2.0:status:RequestDenied"
 )
 
 // The limits of an answer. One with the groups of a person has a few hundred elements.

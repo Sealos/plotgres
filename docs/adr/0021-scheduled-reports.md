@@ -36,6 +36,7 @@ People want the numbers of a dashboard in their inbox or in a channel, without o
 - **All of it is deleted at once**, in the same transaction, when its owner pauses the report or changes the values of its filters, when the report or its dashboard is deleted, also if the dashboard only goes to the archive, and when a connection with data in it must not be in reports any more. When a connection is deleted, only its parts are deleted at once.
 - **Everything else is found before each sending**, and cancels the message. Until then nobody gets it, but what the run found stays, until the next attempt of the last message. That is the case if
   - the owner lost the access to a connection in it, also to one of which it has only the name of a card that is missing, or was deactivated,
+  - the dashboard is private to someone else now, or a question in it is private to someone else or in the archive,
   - an administrator paused the report or gave it to someone else,
   - the recipient was removed, or there is a newer run for the same one,
   - it is an email, and the report now has files and had none, or the other way round,

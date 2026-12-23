@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -30,8 +31,16 @@ type errorDetail struct {
 }
 
 // WriteError sends the error shape shared by every endpoint. Clients match on
-// code; message is for people and must not contain internal details.
+// code; message is for people and must not contain internal details. A route with an
+// ErrorPage gets that instead.
 func WriteError(w http.ResponseWriter, r *http.Request, status int, code, message string) {
+	if page, ok := r.Context().Value(errorPageKey).(func(*APIError, string) string); ok {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, page(&APIError{status, code, message}, RequestID(r.Context())))
+		return
+	}
 	WriteJSON(w, status, errorBody{errorDetail{code, message, RequestID(r.Context())}})
 }
 

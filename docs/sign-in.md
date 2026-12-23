@@ -207,6 +207,8 @@ With a file, replace the file. It can have both certificates. Plotgres reads it 
 
 A certificate that has expired is refused.
 
+Metadata can say until when it is valid. After that, nobody can sign in with this provider until Plotgres gets new metadata. Everything else goes on, also passwords. **Settings** and the log say it. With a file, replace it in time.
+
 ### Keycloak
 
 These settings were tried with Keycloak 26.8.4.
@@ -338,7 +340,10 @@ The page says what the person can do. The log of Plotgres says the rest, in the 
 | "You are signed out, so nothing was connected" | The session ended while the person was at the provider. They sign in and choose **Connect** again |
 | "There is an account in Plotgres with your email, but it is not connected to you" | The email alone does not open this account: it was connected or deactivated before, or there is no list of domains for Microsoft |
 | "The provider did not confirm who you are" | The log says what is wrong with the answer. For SAML, this is often an entity ID that differs, a `NameID` that is [not accepted](#who-someone-is), or a clock of the provider that is more than 3 minutes ahead or 90 seconds behind |
-| `metadata of the provider` in the log | The address does not answer, or is that of a page. Open it in a browser: it must be XML that starts with `EntityDescriptor` |
+| "The provider did not let you continue, or you cancelled" | The person cancelled, could not sign in at the provider, or may not use Plotgres there. SAML calls this `AuthnFailed` or `RequestDenied` |
+| "The provider refused the request of Plotgres" | Only for SAML. The entry has the status codes of the provider, and the log of the provider usually says more. `InvalidNameIDPolicy` means that it has no persistent `NameID`: [name an attribute](#who-someone-is). `Requester` alone often means that Plotgres is not registered with its entity ID or ACS URL, or that the provider wants signed requests. `Responder` alone is a fault of the provider |
+| "The answer of the provider is too large", "cannot be read" or "took too long to arrive" | Only for SAML. Too large is usually a person with many groups: do not send them. For the others, try again |
+| `metadata of the provider` in the log | The address does not answer, or is that of a page. Open it in a browser: it must be XML that starts with `EntityDescriptor`. `valid only until` means that the metadata has expired |
 | `invalid_client` in the log | The client ID or the secret is wrong, the secret expired, or the client is registered for another authentication method than the entry names |
 
 Plotgres connects to the provider itself, on port 443, and not through an HTTP proxy. The hosts are `accounts.google.com`, `oauth2.googleapis.com` and `www.googleapis.com` for Google, `login.microsoftonline.com` for Microsoft, that of the issuer, and that of `PLOTGRES_SAML_METADATA_URL`. They do not have to be in `PLOTGRES_ALLOWED_HOSTS`. If another provider uses more hosts than that of its issuer, add those to the list, if you have one.

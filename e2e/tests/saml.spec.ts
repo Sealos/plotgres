@@ -58,6 +58,23 @@ test("an answer that this browser did not ask for signs nobody in", async ({ pag
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
 });
 
+test("a form that cannot be read shows a page that leads back to the sign-in", async ({ page, browserErrors }) => {
+  browserErrors.expect(/status of 40[01]/);
+  await page.goto("/sign-in/saml");
+  await page.evaluate(() => {
+    const form = document.createElement("form");
+    form.method = "post";
+    form.action = "/api/sign-in/saml/acs";
+    document.body.append(form);
+    form.submit();
+  });
+  await expect(page.getByRole("heading", { name: "That did not work" })).toBeVisible();
+  await expect(page.getByText("The answer of the provider cannot be read.")).toBeVisible();
+  await screenshot(page, "saml-form-refused");
+  await page.getByRole("link", { name: "Back to the sign-in" }).click();
+  await expect(page.getByRole("button", { name: "Sign in with Example SAML" })).toBeVisible();
+});
+
 test("a person connects a provider with SAML to their account", async ({ page, library }) => {
   const person = await library.user("editor");
   await signIn(page.context().request, person);

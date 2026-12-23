@@ -42,6 +42,9 @@ type Route struct {
 	// everywhere else. The handler must change nothing, and trust nothing in it. The
 	// browser sends no cookies of Plotgres with it.
 	FormFromAnySite bool
+	// ErrorPage makes a page of HTML out of a refusal, for a route with FormFromAnySite: the
+	// browser shows whatever it answers. Without it, a refusal is JSON.
+	ErrorPage func(refused *APIError, requestID string) string
 	// MaxBody replaces the limit for the body of a Public route. The handler has to limit
 	// how many such bodies are read at once.
 	MaxBody int64
@@ -59,6 +62,8 @@ func (r Route) validate() error {
 		return fmt.Errorf("route %q has no handler", r.pattern())
 	case r.FormFromAnySite && (r.Access != Public || r.Method != http.MethodPost):
 		return fmt.Errorf("route %q takes a form from any site, so it must be public and POST", r.pattern())
+	case r.ErrorPage != nil && !r.FormFromAnySite:
+		return fmt.Errorf("route %q has a page for errors, but takes no form", r.pattern())
 	}
 	return nil
 }
