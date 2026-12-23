@@ -90,12 +90,53 @@ type omission struct {
 
 // collected is what a run found.
 type collected struct {
-	parts []part // the first one has the head
-	// connections has where each part is from. It is empty for what is from none.
-	connections []string
-	omissions   []omission
+	parts     []part   // the first one has the head
+	origins   []origin // of each part
+	omissions []omission
 	// passing is the detail of a card that another attempt could include, or empty.
 	passing string
+}
+
+// origin is where a part is from. It is empty for what is from no connection.
+type origin struct {
+	connectionID string
+	// onlyName is whether the part has no data, but the name of a card that is missing. The owner
+	// needs the access for that too, but what the connection forbids does not matter.
+	onlyName bool
+}
+
+func (o origin) isAllowed(levels access.Levels, rule rules) bool {
+	return o.connectionID == "" || levels.Of(o.connectionID).Allows(access.View) && (o.onlyName || rule.refusal() == "")
+}
+
+// connections returns where the parts are from, each once.
+func (c *collected) connections() []string {
+	var ids []string
+	for _, o := range c.origins {
+		if o.connectionID != "" && !slices.Contains(ids, o.connectionID) {
+			ids = append(ids, o.connectionID)
+		}
+	}
+	return ids
+}
+
+// check returns errChanged if someone may not have all of what was found any more. The queries
+// can have taken long.
+func (c *collected) check(ctx context.Context, tx pgx.Tx, user server.User) error {
+	levels, err := access.All(ctx, tx, user)
+	if err != nil {
+		return err
+	}
+	allowed, err := findRules(ctx, tx, c.connections())
+	if err != nil {
+		return err
+	}
+	for _, o := range c.origins {
+		if rule, exists := allowed[o.connectionID]; !exists && o.connectionID != "" || !o.isAllowed(levels, rule) {
+			return errChanged
+		}
+	}
+	return nil
 }
 
 var errChanged = &jobs.Failure{Message: "The dashboard, the report or a connection changed while it ran."}
@@ -251,7 +292,7 @@ func (s *Service) collect(r *http.Request, scheduled bool, what content, most ti
 	}
 
 	c := collection{Service: s, r: r.WithContext(ctx), scheduled: scheduled, what: what, dashboard: dashboard, filters: filters, names: map[string]bool{},
-		collected: collected{parts: []part{{}}, connections: []string{""}}}
+		collected: collected{parts: []part{{}}, origins: []origin{{}}}}
 	c.rows = min(max(rowsOfAll/max(len(dashboard.Cards), 1), minRows), maxRows)
 	for _, card := range dashboard.Cards {
 		if err := c.add(card, why[card.ID]); err != nil {
@@ -363,6 +404,7 @@ func (c *collection) explain(card dashboards.ShownCard, err error) error {
 	case c.r.Context().Err() != nil:
 		return c.late(card)
 	case errors.Is(err, access.ErrNotFound):
+		card.Title, card.Question = "", nil // It is hidden now, so nobody may learn its name.
 		c.omit(card, whyNoAccess, whyNoAccess)
 	case errors.As(err, &known):
 		why := whyUnfit
@@ -383,12 +425,15 @@ func (c *collection) explain(card dashboards.ShownCard, err error) error {
 }
 
 func (c *collection) omit(card dashboards.ShownCard, why, detail string) {
-	title := card.Title
+	title, from := card.Title, origin{}
 	if title == "" {
 		title = hiddenTitle
 	}
+	if card.Question != nil {
+		from = origin{card.Question.Connection.ID, true}
+	}
 	c.omissions = append(c.omissions, omission{card.ID, title, why, detail})
-	c.parts, c.connections = append(c.parts, part{Section: delivery.Section{Title: title, Note: "This card is missing. " + why}}), append(c.connections, "")
+	c.parts, c.origins = append(c.parts, part{Section: delivery.Section{Title: title, Note: "This card is missing. " + why}}), append(c.origins, from)
 }
 
 func (c *collection) include(card dashboards.ShownCard, connectionID string, section delivery.Section, file *delivery.File) {
@@ -401,7 +446,7 @@ func (c *collection) include(card dashboards.ShownCard, connectionID string, sec
 	if file != nil {
 		c.files += len(file.Content)
 	}
-	c.parts, c.connections = append(c.parts, part{Section: section, File: file}), append(c.connections, connectionID)
+	c.parts, c.origins = append(c.parts, part{Section: section, File: file}), append(c.origins, origin{connectionID, false})
 }
 
 func sizeOf(section delivery.Section) int {

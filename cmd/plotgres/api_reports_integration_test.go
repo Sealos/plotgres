@@ -520,3 +520,44 @@ func TestReportIsNotMadeAfterTheAccessEnded(t *testing.T) {
 		t.Errorf("%d reports, %d messages", got, len(mail.Messages()))
 	}
 }
+
+// The name of a card that is missing belongs to its connection too.
+func TestNamesOfMissingCardsNeedTheAccess(t *testing.T) {
+	t.Parallel()
+	mail := (&testsmtp.Server{}).Start(t)
+	a := newAPI(t, withMail(mail))
+	open, closing := a.connection(), a.connection("name", "Closing")
+	owner := a.person("Owner", server.RoleViewer)
+	a.grant(open, owner, access.View)
+	a.grant(closing, owner, access.View)
+	broken := a.question(closing, "SELECT 1/0", "name", "Secret layoffs")
+	board := a.dashboard(at0(cardFor(a.question(open, "SELECT 1 AS n")), 0), at0(cardFor(broken), 4))
+	id := owner.report(board["id"], weekly())
+	if run := a.deliver(id); run["missing"] != 1.0 || a.contents() != 3 {
+		t.Fatalf("the run is %v", run)
+	}
+	a.grant(closing, owner, access.None)
+	a.post()
+	a.awaitSent()
+	if got := mail.Messages(); len(got) != 0 || a.contents() != 0 {
+		t.Errorf("%d messages, %d parts", len(got), a.contents())
+	}
+
+	// While a query before it runs.
+	a.grant(closing, owner, access.View)
+	slow, unlock := a.lock(4721)
+	board = a.dashboard(at0(cardFor(a.question(open, slow)), 0), at0(cardFor(broken), 4))
+	owner.send("DELETE", "/api/reports/"+id, nil).want(http.StatusNoContent)
+	id = owner.report(board["id"], weekly())
+	a.runDue(func() bool {
+		if scan[int](t, a.data, "SELECT count(*) FROM pg_stat_activity WHERE usename = $1 AND state = 'active'", a.reader) == 1 {
+			a.grant(closing, owner, access.None)
+			unlock()
+		}
+		return a.nothingDue()
+	})
+	a.awaitSent()
+	if got := mail.Messages(); len(got) != 1 || strings.Contains(got[0].Content, "layoffs") || !strings.Contains(got[0].Content, "A card that cannot be shown") {
+		t.Errorf("the messages are %v", got)
+	}
+}

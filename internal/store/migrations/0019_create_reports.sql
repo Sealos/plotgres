@@ -62,8 +62,11 @@ CREATE TABLE plotgres.report_contents (
     id            uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
     run_id        uuid        NOT NULL REFERENCES plotgres.report_runs ON DELETE CASCADE,
     position      integer     NOT NULL CHECK (position >= 0),
-    -- Where the data is from. Null for what is not from a connection.
+    -- Where it is from. Null for what is not from a connection.
     connection_id uuid        REFERENCES plotgres.connections ON DELETE CASCADE,
+    -- Whether it has no data, but the name of a card that is missing. Its owner needs the access
+    -- for that too.
+    only_name     boolean     NOT NULL,
     created_at    timestamptz NOT NULL DEFAULT now(),
     data          bytea       NOT NULL,
     UNIQUE (run_id, position)

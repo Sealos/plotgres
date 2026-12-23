@@ -56,7 +56,9 @@ function Content({ dashboardId, reportId, values = none, onClose, onSaved, onCha
   };
   return (
     <ResourceView resource={reports} loading="Loading the reports" failed="The reports could not be loaded">
-      {(data) => editing !== undefined ? (
+      {(data) => editing !== undefined && editing !== "new" && !data.reports.some(({ id }) => id === editing) ? (
+        <p>This report was deleted, or belongs to someone else now.</p>
+      ) : editing !== undefined ? (
         <ResourceView resource={dashboard} loading="Loading the dashboard" failed="The dashboard could not be loaded">
           {(shown) => slack.loading ? <LoadingState>Loading the channels</LoadingState> : (
             <ReportForm

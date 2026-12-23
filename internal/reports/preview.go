@@ -114,14 +114,8 @@ func (s *Service) trial(w http.ResponseWriter, r *http.Request, sends bool,
 			if ctx, err = s.recheck(tx, r); err != nil {
 				return err
 			}
-			levels, err := access.All(ctx, tx, server.CurrentUser(ctx))
-			if err != nil {
-				return err
-			}
-			for _, connectionID := range found.connections {
-				if connectionID != "" && !levels.Of(connectionID).Allows(access.View) {
-					return access.ErrForbidden
-				}
+			if err := found.check(ctx, tx, server.CurrentUser(ctx)); err != nil {
+				return asRequested(err)
 			}
 			if !sends {
 				return nil

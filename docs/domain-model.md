@@ -109,7 +109,7 @@ All tables live in the `plotgres` schema of the metadata database. Primary keys 
 | `report_destinations` | report_id, position, channel, recipient |
 | `report_runs` | id (that of the scheduled run), report_id, owner_id, scheduled_for, ran_at, problem, parts, dropped |
 | `report_omissions` | run_id, card_id, reason |
-| `report_contents` | run_id, position, connection_id, created_at, data (encrypted). Only until the last message is sent |
+| `report_contents` | run_id, position, connection_id, only_name, created_at, data (encrypted). Only until the last message is sent |
 | `audit_events` | occurred_at, action, actor_id, actor_name, target_kind, target_id, target_name, connection_id, connection_name, ip_address |
 | `audit_event_changes` | event_id, position, field, old_value, new_value |
 | `instance_settings` | one row: public_links_enabled, setup_token_hash |

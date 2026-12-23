@@ -103,18 +103,18 @@ func (s *Service) read(ctx context.Context, tx pgx.Tx, owner server.User, runID 
 		return nil, err
 	}
 	rows, _ := tx.Query(ctx, `
-		SELECT p.position, coalesce(p.connection_id::text, ''), coalesce(c.expose_user_identity, false), coalesce(c.forbid_stored_results, false), p.data
+		SELECT p.position, coalesce(p.connection_id::text, ''), coalesce(c.expose_user_identity, false), coalesce(c.forbid_stored_results, false), p.only_name, p.data
 		FROM plotgres.report_contents p LEFT JOIN plotgres.connections c ON c.id = p.connection_id
 		WHERE p.run_id = $1 ORDER BY p.position`, runID)
 	var (
-		parts        []part
-		position     int
-		connectionID string
-		allowed      rules
-		sealed       []byte
+		parts    []part
+		position int
+		from     origin
+		allowed  rules
+		sealed   []byte
 	)
-	_, err = pgx.ForEachRow(rows, []any{&position, &connectionID, &allowed.identity, &allowed.forbidden, &sealed}, func() error {
-		if connectionID != "" && (allowed.refusal() != "" || !levels.Of(connectionID).Allows(access.View)) {
+	_, err = pgx.ForEachRow(rows, []any{&position, &from.connectionID, &allowed.identity, &allowed.forbidden, &from.onlyName, &sealed}, func() error {
+		if !from.isAllowed(levels, allowed) {
 			return delivery.ErrObsolete
 		}
 		p, ok := s.open(runID, position, count, sealed)

@@ -27,6 +27,7 @@ func TestTableAsText(t *testing.T) {
 		{Table{Rows: table.Rows, Columns: table.Columns, Total: 3}, 2, 2, "The first 2 of 3 rows. 1 more column is not shown."},
 		{Table{Rows: table.Rows, Columns: table.Columns, Total: 1000, AtLeast: true, HiddenColumns: 2}, 20, 3, "The first 3 of more than 1000 rows. 2 more columns are not shown."},
 		{Table{Columns: table.Columns}, 20, 3, "There are no rows."},
+		{Table{Columns: table.Columns, AtLeast: true}, 20, 3, "The first row is too large to be shown."},
 	} {
 		if got := test.table.Rest(test.rows, test.columns); got != test.want {
 			t.Errorf("rest = %q, want %q", got, test.want)

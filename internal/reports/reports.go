@@ -82,7 +82,7 @@ func ConnectionChanged(ctx context.Context, tx pgx.Tx, connectionID string) erro
 	_, err := tx.Exec(ctx, `
 		DELETE FROM plotgres.report_contents WHERE run_id IN (
 			SELECT p.run_id FROM plotgres.report_contents p JOIN plotgres.connections c ON c.id = p.connection_id
-			WHERE c.id = $1 AND (c.expose_user_identity OR c.forbid_stored_results))`, connectionID)
+			WHERE c.id = $1 AND NOT p.only_name AND (c.expose_user_identity OR c.forbid_stored_results))`, connectionID)
 	if err != nil {
 		return fmt.Errorf("delete the contents of reports: %w", err)
 	}

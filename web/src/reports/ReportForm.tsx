@@ -118,7 +118,8 @@ export function ReportForm({ dashboard, report, settings, slack, values: onScree
         <Checkbox name="includeFiles" label="Add a CSV file for each result" checked={includeFiles} onChange={(event) => { setIncludeFiles(event.target.checked); }}
           hint="Only to emails. A file has at most 2 MB, and all together 4 MB." />
       </FormFields>
-      <ReportTrial dashboardId={dashboard.id} report={body} isReady={Object.keys(problems()).length === 0} mayTest={settings.may_test} />
+      {/* An answer about something else would mislead. Recipients and times do not change it. */}
+      <ReportTrial key={JSON.stringify([body.name, body.filters, body.include_files, body.schedule.time_zone])} dashboardId={dashboard.id} report={body} isReady={Object.keys(problems()).length === 0} mayTest={settings.may_test} />
       <FormProblems />
       <div>
         <Button type="submit" variant="primary" pending={pending}>Save report</Button>{" "}

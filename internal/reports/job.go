@@ -96,6 +96,8 @@ func (s *Service) Run(ctx context.Context, run *jobs.Run) error {
 	switch {
 	case errors.Is(err, errRetried):
 		return failure
+	case errors.Is(err, errChanged):
+		return errors.Join(err, s.recordLast(ctx, run, errChanged.Message))
 	case err != nil:
 		return err
 	case failure == nil:
@@ -105,14 +107,22 @@ func (s *Service) Run(ctx context.Context, run *jobs.Run) error {
 	return &jobs.Failure{Message: failure.Message, Final: true, Err: failure.Err}
 }
 
+// recordLast records why a run failed, unless there is another attempt.
+func (s *Service) recordLast(ctx context.Context, run *jobs.Run, problem string) error {
+	return run.Save(ctx, func(tx pgx.Tx) error {
+		if retried, err := run.WillRetry(ctx, tx); err != nil || retried {
+			return err
+		}
+		return s.recordFailure(ctx, tx, run, problem, 0)
+	})
+}
+
 // record stores what a run found together with the messages, so that there is never one without
 // the other. It returns the channels that have a new message, or why there is none.
 func (s *Service) record(ctx context.Context, tx pgx.Tx, run *jobs.Run, before *report, found *collected) (channels []string, problem string, err error) {
 	// Whoever changes what a connection allows deletes the contents afterwards, and so either
 	// sees this one or has changed the setting.
-	used := slices.Compact(slices.Sorted(slices.Values(found.connections)))
-	used = slices.DeleteFunc(used, func(id string) bool { return id == "" })
-	if _, err := tx.Exec(ctx, "SELECT FROM plotgres.connections WHERE id = ANY ($1::uuid[]) ORDER BY id FOR SHARE", used); err != nil {
+	if _, err := tx.Exec(ctx, "SELECT FROM plotgres.connections WHERE id = ANY ($1::uuid[]) ORDER BY id FOR SHARE", found.connections()); err != nil {
 		return nil, "", fmt.Errorf("lock the connections of a report: %w", err)
 	}
 	if _, err := tx.Exec(ctx, "SELECT FROM plotgres.reports WHERE schedule_id = $1 FOR UPDATE", run.ScheduleID); err != nil {
@@ -127,18 +137,8 @@ func (s *Service) record(ctx context.Context, tx pgx.Tx, run *jobs.Run, before *
 	}
 	// What was read must not be sent for someone who lost the access meanwhile, or from a
 	// connection that does not allow it any more. The next attempt leaves it out.
-	levels, err := access.All(ctx, tx, run.Owner)
-	if err != nil {
+	if err := found.check(ctx, tx, run.Owner); err != nil {
 		return nil, "", err
-	}
-	allowed, err := findRules(ctx, tx, used)
-	if err != nil {
-		return nil, "", err
-	}
-	for _, id := range used {
-		if rule, exists := allowed[id]; !exists || rule.refusal() != "" || !levels.Of(id).Allows(access.View) {
-			return nil, "", errChanged
-		}
 	}
 	if repeated, err := isRecorded(ctx, tx, run.ID); err != nil || repeated {
 		return nil, "", err
@@ -191,8 +191,8 @@ func (s *Service) store(ctx context.Context, tx pgx.Tx, run *jobs.Run, found *co
 		if err != nil {
 			return err
 		}
-		batch.Queue("INSERT INTO plotgres.report_contents (run_id, position, connection_id, data) VALUES ($1, $2, nullif($3, '')::uuid, $4)",
-			run.ID, i, found.connections[i], sealed)
+		batch.Queue("INSERT INTO plotgres.report_contents (run_id, position, connection_id, only_name, data) VALUES ($1, $2, nullif($3, '')::uuid, $4, $5)",
+			run.ID, i, found.origins[i].connectionID, found.origins[i].onlyName, sealed)
 	}
 	if err := tx.SendBatch(ctx, batch).Close(); err != nil {
 		return fmt.Errorf("store what a report found: %w", err)

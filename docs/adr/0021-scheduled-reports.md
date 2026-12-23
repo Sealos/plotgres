@@ -30,7 +30,7 @@ People want the numbers of a dashboard in their inbox or in a channel, without o
 - Messages are otherwise written when they are sent, and their text is not stored ([ADR 12](0012-messages.md)). For a report, that would run every query again for each recipient and each attempt, and recipients would get different numbers.
 - So what a run finds is in `report_contents`, compressed and then encrypted with AES-256-GCM and the key of the passwords. There is one row for each card. Each is bound to the run, to its place and to how many there are.
 - **It is deleted in the transaction that records the end of the last message**, whether that was sent, failed or was cancelled. Messages are tried for 24 hours, so this is the longest time. It is also deleted at once when the report is paused by its owner, gets other content or is deleted, when the dashboard or a connection is deleted, and when a connection must not be in reports any more. What an instance left behind is deleted after 2 days.
-- Before each sending, the access of the owner to every connection in it is checked again. If any of it is lost, or the report was paused, given to someone else or has a newer run for the same recipient, the message is cancelled.
+- Before each sending, the access of the owner to every connection in it is checked again, also to those of which it has only the name of a card that is missing. If any of it is lost, or the report was paused, given to someone else or has a newer run for the same recipient, the message is cancelled.
 - The text of the message, with the name of the owner and the link, is still written when it is sent.
 
 **What a message has**
@@ -51,7 +51,7 @@ People want the numbers of a dashboard in their inbox or in a channel, without o
 **Charts are not pictures**
 
 - **There is no headless browser**, which would add several hundred megabytes to an image of about 20, and a large target.
-- Bars and slices with one series have a bar beside each row, made of table cells. A line with one series has a line of block characters, such as ▁▃▂█, with its first, last, lowest and highest value. Both need no picture, work with blocked images, and say most of what such a chart says at a glance.
+- Bars and slices with one series have a bar beside each row, made of table cells. A line with one series is drawn with up to 30 columns, also of table cells, and as block characters such as ▁▃▂█ in plain text and in Slack. Beside it are its first, last, lowest and highest value. Both need no picture, work with blocked images, and say most of what such a chart says at a glance.
 - Charts with several series, scatter plots and pivot tables are tables. The link shows the chart.
 
 **Before it is saved**
@@ -83,4 +83,5 @@ People want the numbers of a dashboard in their inbox or in a channel, without o
 - A report that fails is on the list of its owner, in red, and under **Activity**. Nobody is told by email.
 - An email that was sent cannot be taken back.
 - Mail programs that cut long messages show the beginning. The files and the link are complete.
-- A line that ends early in a font without block characters looks uneven. The numbers beside it are right.
+- In plain text and in Slack, the line of block characters looks uneven in a font that lacks some of them. The numbers beside it are right.
+- Deleting a dashboard deletes its reports. The audit log has only the dashboard, as for a question and its alerts.

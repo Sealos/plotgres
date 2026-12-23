@@ -65,6 +65,8 @@ type File struct {
 func (t *Table) Rest(rows, columns int) string {
 	var parts []string
 	switch {
+	case t.Total == 0 && t.AtLeast:
+		parts = append(parts, "The first row is too large to be shown.")
 	case t.Total == 0:
 		parts = append(parts, "There are no rows.")
 	case t.AtLeast:
