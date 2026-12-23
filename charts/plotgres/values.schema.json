@@ -331,6 +331,24 @@
           "maximum": 2147483647,
           "description": "PLOTGRES_ALERTS_PER_USER"
         },
+        "versionDays": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 36500,
+          "description": "PLOTGRES_VERSION_DAYS"
+        },
+        "versionMaxCount": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 2147483647,
+          "description": "PLOTGRES_VERSION_MAX_COUNT"
+        },
         "reportsPerUser": {
           "type": [
             "integer",

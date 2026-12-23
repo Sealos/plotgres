@@ -130,6 +130,8 @@ Each setting of Plotgres has a value. Those you leave empty are not passed on, s
 | `settings.resultDays` | `PLOTGRES_RESULT_DAYS` | 35 | Days that a stored result is kept, unless a newer one replaces it |
 | `settings.schedulesPerUser` | `PLOTGRES_SCHEDULES_PER_USER` | 50 | Scheduled questions that one person can have |
 | `settings.alertsPerUser` | `PLOTGRES_ALERTS_PER_USER` | 20 | Alerts that one person can have |
+| `settings.versionDays` | `PLOTGRES_VERSION_DAYS` | 365 | Days that an earlier version of a question or a dashboard is kept, from when it was replaced |
+| `settings.versionMaxCount` | `PLOTGRES_VERSION_MAX_COUNT` | 100 | Earlier versions of each question and each dashboard |
 | `settings.reportsPerUser` | `PLOTGRES_REPORTS_PER_USER` | 20 | Scheduled reports that one person can have |
 | `settings.publicLinks` | `PLOTGRES_PUBLIC_LINKS` | an administrator decides, off at first | `true` allows [public links](sharing.md) of dashboards, `false` forbids them |
 | `settings.embedOrigins` | `PLOTGRES_EMBED_ORIGINS` | an administrator decides, none at first | List of sites that may show them in a frame, or `[none]` |

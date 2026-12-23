@@ -391,6 +391,22 @@ func TestSecretsAreNeverPrinted(t *testing.T) {
 	}
 }
 
+func TestVersions(t *testing.T) {
+	cfg, err := Load(env(nil))
+	if err != nil || cfg.VersionDays != 365 || cfg.VersionCount != 100 {
+		t.Errorf("defaults: %d days, %d versions, %v", cfg.VersionDays, cfg.VersionCount, err)
+	}
+	cfg, err = Load(env(map[string]string{"PLOTGRES_VERSION_DAYS": "30", "PLOTGRES_VERSION_MAX_COUNT": "5"}))
+	if err != nil || cfg.VersionDays != 30 || cfg.VersionCount != 5 {
+		t.Errorf("%d days, %d versions, %v", cfg.VersionDays, cfg.VersionCount, err)
+	}
+	for _, name := range []string{"PLOTGRES_VERSION_DAYS", "PLOTGRES_VERSION_MAX_COUNT"} {
+		if _, err := Load(env(map[string]string{name: "0"})); err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("%s=0: %v", name, err)
+		}
+	}
+}
+
 func TestLimitsOfSchedules(t *testing.T) {
 	cfg, err := Load(env(nil))
 	if err != nil || cfg.ResultMegabytes != 10 || cfg.ResultTotalMegabytes != 1000 || cfg.ResultDays != 35 || cfg.SchedulesPerUser != 50 || cfg.AlertsPerUser != 20 || cfg.ReportsPerUser != 20 {
