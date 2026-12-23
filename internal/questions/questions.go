@@ -244,8 +244,8 @@ func findWith(ctx context.Context, db access.DB, user server.User, id string, ne
 	return q, level, level.Check(needed(q))
 }
 
-// listed is a question in the list. It leaves out what only its own page needs.
-type listed struct {
+// Listed is a question in the list. It leaves out what only its own page needs.
+type Listed struct {
 	ID                string       `json:"id"`
 	Connection        Named        `json:"connection"`
 	Access            access.Level `json:"access"`
@@ -263,42 +263,44 @@ type listed struct {
 	Favourite bool `json:"favourite"`
 }
 
+// List returns the questions that belong into the lists of a user.
+func (s *Service) List(ctx context.Context, user server.User) ([]Listed, error) {
+	levels, err := access.All(ctx, s.db, user)
+	if err != nil {
+		return nil, err
+	}
+	rows, _ := s.db.Query(ctx, `
+		SELECT q.id, c.id, c.name, q.name, q.description, q.kind, v.type, u.id, u.name, `+library.FolderOf("q")+`, o.id, o.name, `+library.TagsOf(library.Question, "q.id")+`, q.updated_at, e.id, e.name, `+library.FavouriteOf(library.Question, "q.id", "$2")+`
+		FROM plotgres.questions q
+		JOIN plotgres.connections c ON c.id = q.connection_id
+		JOIN plotgres.users u ON u.id = q.created_by
+		JOIN plotgres.users o ON o.id = `+library.OwnerOf("q")+`
+		LEFT JOIN plotgres.users e ON e.id = `+library.EditorOf("q")+`
+		JOIN plotgres.visualizations v ON v.question_id = q.id
+		WHERE q.connection_id = ANY ($1) AND `+library.Listed("q", "$2")+`
+		ORDER BY lower(q.name), q.id`, levels.Allowing(access.View), user.ID)
+	questions, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (q Listed, err error) {
+		var editorID, editorName *string
+		err = row.Scan(&q.ID, &q.Connection.ID, &q.Connection.Name, &q.Name, &q.Description, &q.Kind, &q.VisualizationType,
+			&q.CreatedBy.ID, &q.CreatedBy.Name, &q.FolderID, &q.Owner.ID, &q.Owner.Name, &q.Tags, &q.UpdatedAt, &editorID, &editorName, &q.Favourite)
+		q.UpdatedBy = NamedOrNil(editorID, editorName)
+		q.Access = levels.Of(q.Connection.ID)
+		return q, err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list questions: %w", err)
+	}
+	return questions, nil
+}
+
 func (s *Service) list(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	questions, err := func() ([]listed, error) {
-		levels, err := access.All(ctx, s.db, server.CurrentUser(ctx))
-		if err != nil {
-			return nil, err
-		}
-		rows, _ := s.db.Query(ctx, `
-			SELECT q.id, c.id, c.name, q.name, q.description, q.kind, v.type, u.id, u.name, `+library.FolderOf("q")+`, o.id, o.name, `+library.TagsOf(library.Question, "q.id")+`, q.updated_at, e.id, e.name, `+library.FavouriteOf(library.Question, "q.id", "$2")+`
-			FROM plotgres.questions q
-			JOIN plotgres.connections c ON c.id = q.connection_id
-			JOIN plotgres.users u ON u.id = q.created_by
-			JOIN plotgres.users o ON o.id = `+library.OwnerOf("q")+`
-			LEFT JOIN plotgres.users e ON e.id = `+library.EditorOf("q")+`
-			JOIN plotgres.visualizations v ON v.question_id = q.id
-			WHERE q.connection_id = ANY ($1) AND `+library.Listed("q", "$2")+`
-			ORDER BY lower(q.name), q.id`, levels.Allowing(access.View), server.CurrentUser(ctx).ID)
-		questions, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (q listed, err error) {
-			var editorID, editorName *string
-			err = row.Scan(&q.ID, &q.Connection.ID, &q.Connection.Name, &q.Name, &q.Description, &q.Kind, &q.VisualizationType,
-				&q.CreatedBy.ID, &q.CreatedBy.Name, &q.FolderID, &q.Owner.ID, &q.Owner.Name, &q.Tags, &q.UpdatedAt, &editorID, &editorName, &q.Favourite)
-			q.UpdatedBy = NamedOrNil(editorID, editorName)
-			q.Access = levels.Of(q.Connection.ID)
-			return q, err
-		})
-		if err != nil {
-			return nil, fmt.Errorf("list questions: %w", err)
-		}
-		return questions, nil
-	}()
+	questions, err := s.List(r.Context(), server.CurrentUser(r.Context()))
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	server.WriteJSON(w, http.StatusOK, struct {
-		Questions []listed `json:"questions"`
+		Questions []Listed `json:"questions"`
 	}{questions})
 }
 
@@ -393,17 +395,17 @@ func (in *input) validateQuery() error {
 // compileInput makes sure that a built question works when it is saved. If only its name or
 // its chart changes, the database is not asked: it may have changed, or be away. The access
 // of the user comes first, because problems tell what the database has.
-func (s *Service) compileInput(r *http.Request, in input) error {
+func (s *Service) compileInput(r *http.Request, id string, in input) error {
 	if in.Kind != KindBuilder {
 		return nil
 	}
 	return s.recheck.Read(r, s.db, access.Need{ConnectionID: in.ConnectionID, Level: in.Kind.Editing()}, func(r *http.Request, _ access.Level) error {
-		return s.compileBuilt(r, in)
+		return s.compileBuilt(r, id, in)
 	})
 }
 
-func (s *Service) compileBuilt(r *http.Request, in input) error {
-	if asksTheSame, err := s.asksTheSame(r, in); err != nil || asksTheSame {
+func (s *Service) compileBuilt(r *http.Request, id string, in input) error {
+	if asksTheSame, err := s.asksTheSame(r, id, in); err != nil || asksTheSame {
 		return err
 	}
 	query, err := s.compiler.Compile(r, in.ConnectionID, *in.Definition, in.Parameters)
@@ -425,16 +427,12 @@ func (s *Service) compileBuilt(r *http.Request, in input) error {
 }
 
 // asksTheSame reports whether a built question is saved with what it already asks.
-func (s *Service) asksTheSame(r *http.Request, in input) (bool, error) {
-	if r.Method != http.MethodPut {
+func (s *Service) asksTheSame(r *http.Request, id string, in input) (bool, error) {
+	if id == "" {
 		return false, nil // It is a new one.
 	}
-	id, err := access.PathID(r, "id")
-	if err != nil {
-		return false, err
-	}
 	var q Question
-	err = store.InSnapshot(r.Context(), s.db, func(tx pgx.Tx) (err error) {
+	err := store.InSnapshot(r.Context(), s.db, func(tx pgx.Tx) (err error) {
 		q, _, err = Open(r.Context(), tx, server.CurrentUser(r.Context()), id)
 		return err
 	})
@@ -476,45 +474,66 @@ func ParseSQL(sql string) (parameters.Template, error) {
 }
 
 func (s *Service) create(w http.ResponseWriter, r *http.Request) {
-	s.save(w, r, http.StatusCreated, "question created", func(ctx context.Context, tx pgx.Tx, in input) (id string, err error) {
-		folderID, err := library.Place(ctx, tx, in.FolderID)
-		if err != nil {
-			return "", err
-		}
-		err = tx.QueryRow(ctx, `
-			INSERT INTO plotgres.questions (connection_id, name, description, kind, sql, folder_id, created_by, owner_id)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $7) RETURNING id`,
-			in.ConnectionID, in.Name, in.Description, in.Kind, in.SQL, folderID, server.CurrentUser(ctx).ID).Scan(&id)
-		return id, err
-	})
+	s.save(w, r, http.StatusCreated, "question created", insert)
+}
+
+func insert(ctx context.Context, tx pgx.Tx, in input) (id string, err error) {
+	folderID, err := library.Place(ctx, tx, in.FolderID)
+	if err != nil {
+		return "", err
+	}
+	err = tx.QueryRow(ctx, `
+		INSERT INTO plotgres.questions (connection_id, name, description, kind, sql, folder_id, created_by, owner_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $7) RETURNING id`,
+		in.ConnectionID, in.Name, in.Description, in.Kind, in.SQL, folderID, server.CurrentUser(ctx).ID).Scan(&id)
+	return id, err
 }
 
 func (s *Service) update(w http.ResponseWriter, r *http.Request) {
 	s.save(w, r, http.StatusOK, "question updated", func(ctx context.Context, tx pgx.Tx, in input) (string, error) {
-		q, err := lockForEditing(ctx, tx, r)
+		id, err := access.PathID(r, "id")
 		if err != nil {
 			return "", err
 		}
-		if q.Version != in.Version {
-			return "", errVersionConflict
-		}
-		if q.Kind != in.Kind {
-			return "", server.Invalid("invalid_kind", "The kind of a question cannot change. Save a new question instead.")
-		}
-		same, err := sameQuery(q, in)
-		if err != nil {
+		return s.replace(ctx, tx, id, in)
+	})
+}
+
+// replace changes the row of a question. A service token leaves no name as that of the last editor.
+func (s *Service) replace(ctx context.Context, tx pgx.Tx, id string, in input) (string, error) {
+	q, err := lockForEditing(ctx, tx, id)
+	if err != nil {
+		return "", err
+	}
+	if q.Version != in.Version {
+		return "", errVersionConflict
+	}
+	if q.Kind != in.Kind {
+		return "", server.Invalid("invalid_kind", "The kind of a question cannot change. Save a new question instead.")
+	}
+	same, err := sameQuery(q, in)
+	if err != nil {
+		return "", err
+	}
+	if user := server.CurrentUser(ctx); !same && user.IsService() {
+		// It could not run the question there either. Others would, in their own name.
+		var named bool
+		if err := tx.QueryRow(ctx, "SELECT expose_user_identity FROM plotgres.connections WHERE id = $1", in.ConnectionID).Scan(&named); err != nil {
 			return "", err
 		}
-		_, err = tx.Exec(ctx, `
+		if named {
+			return "", errNobodyToName
+		}
+	}
+	_, err = tx.Exec(ctx, `
 			UPDATE plotgres.questions
 			SET connection_id = $2, name = $3, description = $4, sql = $5, version = version + 1, updated_at = now(), updated_by = $7,
 				query_version = query_version + CASE WHEN $6 THEN 0 ELSE 1 END
-			WHERE id = $1`, q.ID, in.ConnectionID, in.Name, in.Description, in.SQL, same, server.CurrentUser(ctx).ID)
-		if err == nil && !same {
-			err = s.results.QuestionChanged(ctx, tx, q.ID)
-		}
-		return q.ID, err
-	})
+			WHERE id = $1`, q.ID, in.ConnectionID, in.Name, in.Description, in.SQL, same, server.CurrentUser(ctx).PersonID())
+	if err == nil && !same {
+		err = s.results.QuestionChanged(ctx, tx, q.ID)
+	}
+	return q.ID, err
 }
 
 // Copy saves a question once more, in the personal folder of someone else. Its author stays, and so does who changed
@@ -550,13 +569,9 @@ func Copy(ctx context.Context, tx pgx.Tx, id, ownerID string) (string, error) {
 	return copied, nil
 }
 
-// lockForEditing returns the question of the path if the user may change it. It
+// lockForEditing returns a question if the user may change it. It
 // makes other changes wait until the transaction ends.
-func lockForEditing(ctx context.Context, tx pgx.Tx, r *http.Request) (Question, error) {
-	id, err := access.PathID(r, "id")
-	if err != nil {
-		return Question{}, err
-	}
+func lockForEditing(ctx context.Context, tx pgx.Tx, id string) (Question, error) {
 	if _, err := tx.Exec(ctx, "SELECT FROM plotgres.questions WHERE id = $1 FOR UPDATE", id); err != nil {
 		return Question{}, fmt.Errorf("lock question: %w", err)
 	}
@@ -572,6 +587,25 @@ func (s *Service) save(w http.ResponseWriter, r *http.Request, status int, event
 	if !server.ReadJSON(w, r, &in) {
 		return
 	}
+	id := ""
+	if status != http.StatusCreated {
+		var err error
+		if id, err = access.PathID(r, "id"); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
+	saved, err := s.store(r, id, in, event, write)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	server.WriteJSON(w, status, saved)
+}
+
+// store is save for an input that was read. id is empty for a new question.
+func (s *Service) store(r *http.Request, id string, in input, event string,
+	write func(ctx context.Context, tx pgx.Tx, in input) (id string, err error)) (Question, error) {
 	level := access.None
 	saved, err := func() (saved Question, err error) {
 		if err := in.validate(); err != nil {
@@ -580,7 +614,7 @@ func (s *Service) save(w http.ResponseWriter, r *http.Request, status int, event
 		if in.ConnectionID, err = access.ParseID(in.ConnectionID); err != nil {
 			return saved, err
 		}
-		if err := s.compileInput(r, in); err != nil {
+		if err := s.compileInput(r, id, in); err != nil {
 			return saved, err
 		}
 		err = store.InTx(r.Context(), s.db, func(tx pgx.Tx) error {
@@ -596,32 +630,31 @@ func (s *Service) save(w http.ResponseWriter, r *http.Request, status int, event
 			if err := access.Require(ctx, tx, user, in.ConnectionID, in.Kind.Editing()); err != nil {
 				return err
 			}
-			id, err := write(ctx, tx, in)
+			savedID, err := write(ctx, tx, in)
 			if err != nil {
 				return err
 			}
-			if err := writeParts(ctx, tx, id, in); err != nil {
+			if err := writeParts(ctx, tx, savedID, in); err != nil {
 				return err
 			}
 			if in.Tags != nil {
-				if err := library.WriteTags(ctx, tx, library.Question, id, r.Method == http.MethodPost, *in.Tags, in.KnownTags); err != nil {
+				if err := library.WriteTags(ctx, tx, library.Question, savedID, id == "", *in.Tags, in.KnownTags); err != nil {
 					return err
 				}
 			}
-			if err := recordPublicChange(ctx, tx, id, in.Name); err != nil {
+			if err := recordPublicChange(ctx, tx, savedID, in.Name); err != nil {
 				return err
 			}
-			saved, level, err = Open(ctx, tx, user, id)
+			saved, level, err = Open(ctx, tx, user, savedID)
 			return err
 		})
 		return saved, err
 	}()
 	if err != nil {
-		s.fail(w, r, fmt.Errorf("save question: %w", err))
-		return
+		return Question{}, fmt.Errorf("save question: %w", err)
 	}
 	s.info(r, event, saved.ID)
-	server.WriteJSON(w, status, saved.For(level))
+	return saved.For(level), nil
 }
 
 // recordPublicChange records the change of a question for each dashboard with a public link that

@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -49,13 +50,17 @@ type Service struct {
 	flights     *flights
 	answers     *answers
 	export      ExportLimits
+	// CollectTimeout is how long Collect can take, also while a query waits for its place. Clients of the MCP
+	// server give up at about that time, and nothing tells them that it goes on. It is a minute, and tests change
+	// it before the first request.
+	CollectTimeout time.Duration
 }
 
 // New returns a Service that must be closed before queries and db. historyRows is the same as for
 // Retention.
 func New(db *pgxpool.Pool, logger *slog.Logger, connections *connections.Service, queries *query.Manager,
 	recheck access.Recheck, compiler *questions.Compiler, results *results.Service, export ExportLimits, historyRows int) *Service {
-	return &Service{db, logger, connections, queries, recheck, compiler, newHistory(db, logger, historyRows), results, &flights{byKey: map[string]*flight{}}, newAnswers(), export}
+	return &Service{db, logger, connections, queries, recheck, compiler, newHistory(db, logger, historyRows), results, &flights{byKey: map[string]*flight{}}, newAnswers(), export, time.Minute}
 }
 
 // Routes returns the endpoints of this package.
@@ -127,6 +132,10 @@ type job struct {
 	order questions.Order
 	// timeZone is that of the connection, in which a month begins and ends. It is there only for a stream.
 	timeZone string
+	// collected is whether the result goes into memory for a program, see Collect.
+	collected bool
+	// deadline is when it ends then, whether it runs or waits. It is zero for everything else.
+	deadline time.Time
 	// visualization is how the question is drawn.
 	visualization questions.Visualization
 	// source is what a stored result of this job would be about. It is nil if none is stored,
@@ -181,18 +190,8 @@ func (s *Service) adHoc(w http.ResponseWriter, r *http.Request) (j job, ok bool,
 	if err != nil {
 		return job{}, false, err
 	}
-	if err := access.Require(r.Context(), s.db, server.CurrentUser(r.Context()), id, questions.KindSQL.Editing()); err != nil {
-		return job{}, false, err
-	}
-	j = job{connectionID: id, name: "result", kind: questions.KindSQL, sql: in.SQL, showSQL: true, showDatabase: true, order: questions.OrderOfSQL(in.SQL)}
-	template, err := questions.ParseSQL(in.SQL)
+	j, err = s.written(r, id, in.SQL, in.Parameters, in.Values)
 	if err != nil {
-		return job{}, false, err
-	}
-	if err := template.Check(in.Parameters); err != nil {
-		return job{}, false, err
-	}
-	if j.statements, err = template.Bind(in.Parameters, in.Values); err != nil {
 		return job{}, false, err
 	}
 	err = s.recordAs(r, &j, in.QuestionID, func(q questions.Question) bool {
@@ -200,6 +199,23 @@ func (s *Service) adHoc(w http.ResponseWriter, r *http.Request) (j job, ok bool,
 		return q.SQL != nil && (*q.SQL == in.SQL || *q.SQL == withoutExplain(in.SQL))
 	})
 	return j, err == nil, err
+}
+
+// written runs SQL that is not saved, if the user may run any on this connection.
+func (s *Service) written(r *http.Request, connectionID, sql string, declared []parameters.Parameter, values parameters.Values) (j job, err error) {
+	if err := access.Require(r.Context(), s.db, server.CurrentUser(r.Context()), connectionID, questions.KindSQL.Editing()); err != nil {
+		return job{}, err
+	}
+	j = job{connectionID: connectionID, name: "result", kind: questions.KindSQL, sql: sql, showSQL: true, showDatabase: true, order: questions.OrderOfSQL(sql)}
+	template, err := questions.ParseSQL(sql)
+	if err != nil {
+		return job{}, err
+	}
+	if err := template.Check(declared); err != nil {
+		return job{}, err
+	}
+	j.statements, err = template.Bind(declared, values)
+	return j, err
 }
 
 var explainPrefix = regexp.MustCompile(`^EXPLAIN \([A-Z, ]+\) `)
@@ -343,11 +359,16 @@ func (s *Service) question(w http.ResponseWriter, r *http.Request) (job, bool, e
 	if err != nil {
 		return job{}, false, err
 	}
-	j, ok, err := s.saved(r, func(pgx.Tx) (string, valuesFor, error) {
-		return id, func([]parameters.Parameter) (parameters.Values, error) { return in.Values, nil }, nil
-	})
+	j, ok, err := s.saved(r, questionWith(id, in.Values))
 	j.acceptStored = in.Stored
 	return j, ok, err
+}
+
+// questionWith finds a question for these values.
+func questionWith(id string, values parameters.Values) func(pgx.Tx) (string, valuesFor, error) {
+	return func(pgx.Tx) (string, valuesFor, error) {
+		return id, func([]parameters.Parameter) (parameters.Values, error) { return values, nil }, nil
+	}
 }
 
 // card runs the question of a card. Only the filters of the dashboard can give it values.
@@ -370,14 +391,19 @@ func (s *Service) card(w http.ResponseWriter, r *http.Request) (job, bool, error
 	if err != nil {
 		return job{}, false, err
 	}
-	j, ok, err := s.saved(r, func(tx pgx.Tx) (string, valuesFor, error) {
-		card, err := dashboards.CardToRun(r.Context(), tx, server.CurrentUser(r.Context()), dashboardID, cardID, in.Version)
-		return card.QuestionID, func(declared []parameters.Parameter) (parameters.Values, error) {
-			return card.Values(in.Filters, declared)
-		}, err
-	})
+	j, ok, err := s.saved(r, cardWith(r, dashboardID, cardID, in.Version, in.Filters))
 	j.dashboardID, j.acceptStored = dashboardID, in.Stored
 	return j, ok, err
+}
+
+// cardWith finds the question of a card for these values of its filters.
+func cardWith(r *http.Request, dashboardID, cardID string, version *int, filters dashboards.FilterValues) func(pgx.Tx) (string, valuesFor, error) {
+	return func(tx pgx.Tx) (string, valuesFor, error) {
+		card, err := dashboards.CardToRun(r.Context(), tx, server.CurrentUser(r.Context()), dashboardID, cardID, version)
+		return card.QuestionID, func(declared []parameters.Parameter) (parameters.Values, error) {
+			return card.Values(filters, declared)
+		}, err
+	}
 }
 
 // valuesFor gives the parameters that a question uses their values. It is called only after the
@@ -500,10 +526,23 @@ func (s *Service) exportCSV(w http.ResponseWriter, r *http.Request, j job) {
 }
 
 func (s *Service) run(w http.ResponseWriter, asked *http.Request, j job, b *batches, out output) {
-	connection, err := s.connections.Load(asked.Context(), j.connectionID)
-	if err != nil {
+	refuseEarly := func(err error) {
+		if j.collected { // There is nobody to answer yet.
+			out.end(query.Summary{}, s.explain(asked, j, parameters.Statement{}, "", err))
+			return
+		}
 		s.refuse(w, asked, j, err)
+	}
+	connection, err := s.connections.Load(asked.Context(), j.connectionID)
+	if err == nil && connection.ExposeUserIdentity && server.CurrentUser(asked.Context()).IsService() {
+		err = errNobodyToName
+	}
+	if err != nil {
+		refuseEarly(err)
 		return
+	}
+	if j.collected {
+		connection.StatementTimeout = min(connection.StatementTimeout, s.CollectTimeout)
 	}
 	if j.visitor {
 		limitForVisitor(&connection)
@@ -515,7 +554,7 @@ func (s *Service) run(w http.ResponseWriter, asked *http.Request, j job, b *batc
 	// watched until the end, also while the query waits for its place.
 	r, level, err := s.recheck.Now(asked, s.db, j.need())
 	if err != nil {
-		s.refuse(w, asked, j, err)
+		refuseEarly(err)
 		return
 	}
 	j.setLevel(level)
@@ -528,6 +567,9 @@ func (s *Service) run(w http.ResponseWriter, asked *http.Request, j job, b *batc
 
 	principal := user.Principal()
 	key := flightKey(principal, user.Email, connection, j)
+	if key != "" && user.Token != nil { // So that the history says what each token ran.
+		key += " " + user.Token.ID
+	}
 	var start func() *answer // nil unless the result has to be in memory
 	if j.visitor {
 		start = func() *answer { return s.answers.start(user.Link.ID) }
@@ -615,7 +657,13 @@ func (s *Service) execute(f *flight, user server.User, j job, connection query.C
 	f.err = query.ErrCanceled
 	defer func() { s.history.finish(f.ctx, id, result) }()
 
-	ctx, execution, err := s.queries.Begin(f.ctx, id, user.Principal())
+	limited := f.ctx
+	if !j.deadline.IsZero() {
+		var stop context.CancelFunc
+		limited, stop = context.WithDeadline(limited, j.deadline)
+		defer stop()
+	}
+	ctx, execution, err := s.queries.Begin(limited, id, user.Principal())
 	if err != nil {
 		f.err = err
 		return
@@ -688,7 +736,7 @@ func (s *Service) execute(f *flight, user server.User, j job, connection query.C
 			s.compiler.NotRebuilt(j.connectionID, failedCast)
 		}
 	}
-	if errors.Is(err, errEnough) { // For visitors only.
+	if errors.Is(err, errEnough) { // For visitors and Collect only.
 		summary.Truncation, err = query.TruncatedBytes, nil
 	}
 	if ctx.Err() != nil && errors.Is(err, context.Canceled) {
@@ -854,6 +902,10 @@ func (s *Service) explain(r *http.Request, j job, statement parameters.Statement
 	switch {
 	case errors.As(err, &known):
 		return &failure{status: known.Status, Code: known.Code, Message: known.Message}
+	case errors.As(err, &sql) && sql.Foreign != "":
+		return explainForeign(server.CurrentUser(r.Context()), j, sql)
+	case errors.Is(err, query.ErrTimedOut) && !j.deadline.IsZero() && !time.Now().Before(j.deadline):
+		return s.collectTimedOut()
 	case errors.Is(err, query.ErrTimedOut):
 		return simple("query_timed_out", "The query took longer than this connection allows.")
 	case errors.As(err, &sql):
@@ -881,6 +933,34 @@ func (s *Service) explain(r *http.Request, j job, statement parameters.Statement
 
 func simple(code, message string) *failure {
 	return &failure{status: http.StatusUnprocessableEntity, Code: code, Message: message}
+}
+
+// foreignCode is the beginning of the codes for failures of another database, which the
+// query reads through foreign tables.
+const foreignCode = "foreign_server_"
+
+// explainForeign says what is wrong with another database. Its address and its user are
+// details of a connection, so only administrators get them.
+func explainForeign(user server.User, j job, sql *query.SQLError) *failure {
+	f := simple(foreignCode+string(sql.Foreign), sql.Foreign.Message())
+	f.SQLState = sql.SQLState
+	if user.Role == server.RoleAdministrator && j.showSQL {
+		f.Detail = strings.TrimSpace(sql.Message + "\n" + sql.Detail)
+		f.Hint = "Check the other databases on the page of the connection."
+		return f
+	}
+	if sql.Foreign == query.ForeignCanceled {
+		return f // There is nothing to check.
+	}
+	f.Message += " An administrator can check it on the page of the connection."
+	switch sql.SQLState {
+	// A table, a column or a privilege. Other texts can name a server or a user.
+	case "42P01", "42703", "42501":
+		if j.showSQL {
+			f.Detail = sql.Message
+		}
+	}
+	return f
 }
 
 // notFilled is the code of a query that reads a materialized view that was never refreshed.

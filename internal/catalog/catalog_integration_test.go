@@ -449,6 +449,8 @@ func TestRestrictedRole(t *testing.T) {
 	equal(t, "schemas", len(c.Schemas), 1)
 	equal(t, "columns of target", columnList(find(t, c, "public", "target")), []string{"id"})
 	partly := find(t, c, "public", "partly")
+	equal(t, "partly has more columns", partly.SomeColumns, true)
+	equal(t, "refers has all columns", find(t, c, "public", "refers").SomeColumns, false)
 	equal(t, "columns of partly", columnList(partly), []string{"id", "target_id", "target_code", "secret_id", "hidden_id"})
 	equal(t, "primary key with an unreadable column", partly.PrimaryKey, []string(nil))
 	equal(t, "unique", partly.Unique, [][]string{{"id"}})
@@ -802,18 +804,16 @@ func TestJSONKeys(t *testing.T) {
 		t.Errorf("%d keys, truncated = %v", len(wide.Keys), wide.Truncated)
 	}
 
-	// The values of many keys are compared with the types in time, and a type is suggested from some of them.
+	// Only 100 values of each key are compared with the types, because that is slow: with all of them, 100 keys took seconds.
 	exec(t, conn, `CREATE TABLE measured AS SELECT (SELECT jsonb_object_agg('k' || k, CASE k % 4
 			WHEN 0 THEN to_jsonb(k * n + 1000) WHEN 1 THEN to_jsonb('2026-01-02T10:11:12.123456+01:00'::text)
-			WHEN 2 THEN to_jsonb(repeat('lorem ipsum ', 80)) ELSE to_jsonb(k = n) END) FROM generate_series(1, 100) k)
+			WHEN 2 THEN to_jsonb(repeat('lorem ipsum ', 80)) ELSE to_jsonb(k = n) END) FROM generate_series(1, 8) k)
 		|| CASE WHEN n = 1 THEN '{"zip": 5}' ELSE '{"zip": "00123"}' END::jsonb || CASE WHEN n > 900 THEN '{"late": 1}' ELSE '{"late": null}' END::jsonb AS body
 		FROM generate_series(1, 1000) n`)
-	start := time.Now()
 	measured, err := keys("measured", "body")
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("%d keys after %v", len(measured.Keys), time.Since(start))
 	suggested := map[string]string{}
 	for _, key := range measured.Keys {
 		suggested[key.Key] = fmt.Sprint(key.ReadAs, " ", key.Rows, " ", key.Values)

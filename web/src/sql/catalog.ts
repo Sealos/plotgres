@@ -11,6 +11,8 @@ export interface Catalog {
   schemas: readonly CatalogSchema[];
   /** By the `type_oid` of a column. */
   types?: Readonly<Record<string, CatalogType>>;
+  /** Where foreign tables lead. Only administrators get it. */
+  foreign_servers?: readonly { name: string; host?: string; port?: string; database?: string }[];
 }
 
 /** Groups types that accept the same filters and calculations. */
@@ -39,6 +41,10 @@ export interface CatalogTable {
   /** The planner's estimate. Absent until the table is analyzed. */
   estimated_rows?: number;
   has_children?: boolean;
+  /** The connection may read only some columns, and the others are not here. */
+  some_columns?: boolean;
+  /** Where the rows of a foreign table are. The names are absent if it is no table of PostgreSQL. */
+  foreign?: { server: string; schema?: string; table?: string };
   columns: readonly CatalogColumn[];
   primary_key?: readonly string[];
   unique?: readonly (readonly string[])[];
@@ -67,6 +73,19 @@ export const kindNames: Record<TableKind, string> = {
   materialized_view: "materialized view",
   foreign_table: "foreign table",
 };
+
+/** Where the rows of a foreign table come from, in words. */
+export function foreignSource({ foreign }: CatalogTable, servers: Catalog["foreign_servers"] = []): readonly string[] {
+  if (foreign === undefined) {
+    return [];
+  }
+  const { server, schema, table } = foreign;
+  const place = servers.find(({ name }) => name === server);
+  return [
+    table === undefined ? `Read from the foreign server ${server}` : `Shows ${schema === undefined ? "" : `${schema}.`}${table} of the foreign server ${server}`,
+    ...(place === undefined ? [] : [`Which is ${place.database ?? "a database"} on ${place.host ?? "an unknown host"}, port ${place.port ?? "5432"}`]),
+  ];
+}
 
 /** A table and the schema it is in. */
 export interface Relation {

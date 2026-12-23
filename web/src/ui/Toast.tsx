@@ -82,8 +82,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     if (toasts.length > 0 && region.current?.contains(document.activeElement) === true) {
       return;
     }
-    region.current?.togglePopover(false);
-    region.current?.togglePopover(toasts.length > 0);
+    // The dialog around it can be gone together with the list that it was about. It then moves at once,
+    // and this runs again.
+    if (region.current?.isConnected === true) {
+      region.current.togglePopover(false);
+      region.current.togglePopover(toasts.length > 0);
+    }
   }, [toasts, host]);
 
   const list = (tone: Toast["tone"]) =>

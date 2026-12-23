@@ -81,7 +81,7 @@ Choose a table in the schema, beside the SQL editor or on the page of its connec
 
 **Create**, then **Question**, asks for a table and shows its first 1,000 rows. The panel on the left changes the question, from top to bottom, and the answer follows:
 
-- **Table** adds others. Those that a foreign key connects come first. If it says that rows are repeated, counts and sums of the first table can be too high: the place where this happens has a warning.
+- **Table** adds others. Those that a foreign key connects come first. Tables of [another database](combine-databases.md) have no such keys, so Plotgres suggests them by the names of their columns, and you confirm. If it says that rows are repeated, counts and sums of the first table can be too high: the place where this happens has a warning.
 - **Filter** keeps the rows that fit. Without a value it is left out, and the panel and the result say **Not applied**. If you clear a value to type another one, the rows from before stay until then. Give it a value or remove it before you save, export or continue in SQL. **Between** needs both values.
 - **Summarize** counts and calculates, and **For each** says for what: each country, or each month. The first calculation replaces the list of rows.
 - **Show it as**, in a calculation, compares its results: a running total, the change since the period before, a percentage, or a rank. A sentence below says how it treats groups and gaps.
@@ -308,9 +308,10 @@ Only you and administrators see your reports. Administrators see all of them und
 - **Explain** only estimates. The query does not run.
 - **Explain with ANALYZE** runs the query and measures each step. It takes as long as the query.
 
-The plan is a table. Each step stands above the steps whose rows it uses. **Own time** is the time of a step without the steps below it, so look for the longest bar. Only **Explain with ANALYZE** measures it. Plotgres also warns about two things:
+The plan is a table. Each step stands above the steps whose rows it uses. **Own time** is the time of a step without the steps below it, so look for the longest bar. Only **Explain with ANALYZE** measures it. Plotgres also warns about three things:
 
 - A step reads a whole table of 100,000 rows or more. If the query needs only a few of them, an index can help.
+- A step fetches all of a table of 10,000 rows or more from [another database](combine-databases.md#keep-it-fast).
 - The number of rows was very different from the estimate, at least ten times. `ANALYZE` of the table updates its statistics. An administrator of the database has to run it, because Plotgres only reads.
 
 ## Your recent queries

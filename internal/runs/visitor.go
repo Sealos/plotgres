@@ -162,7 +162,7 @@ var (
 // looks the same.
 func toVisitor(code string) *server.APIError {
 	switch code {
-	case access.ErrLinkGone.Code, access.ErrNotFound.Code, access.ErrForbidden.Code, server.ErrSignInRequired.Code:
+	case access.ErrLinkGone.Code, access.ErrNotFound.Code, access.ErrForbidden.Code, server.ErrSignInRequired.Code, server.ErrTokenRequired.Code:
 		return access.ErrLinkGone
 	case "version_conflict":
 		return errChanged

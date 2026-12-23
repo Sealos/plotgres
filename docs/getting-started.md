@@ -157,5 +157,6 @@ docker compose exec -T postgres psql -U plotgres --set ON_ERROR_STOP=1 \
 ## Next
 
 - [Daily use](daily-use.md): shortcuts, questions without SQL, charts, filters, folders, schedules, alerts, reports and exports.
+- [Combine databases](combine-databases.md): tables of several databases in one question.
 - [Security](security.md): the role for your data, users and the encryption key.
 - [Back up](installation.md#back-up) before you update.

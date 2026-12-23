@@ -183,11 +183,15 @@ func (h *history) start(ctx context.Context, id string, user server.User, j job)
 		// The question has the SQL. Visitors can run it very often, and it can be long.
 		link, sql, version = &user.Link.ID, nil, &j.version
 	}
+	var tokenID, tokenName *string
+	if user.Token != nil {
+		tokenID, tokenName = &user.Token.ID, &user.Token.Name
+	}
 	err := store.InTx(ctx, h.db, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `
-			INSERT INTO plotgres.executions (id, user_id, connection_id, question_id, question_version, kind, sql, scheduled, share_link_id)
-			VALUES ($1, $2, $3, coalesce($4, (SELECT id FROM plotgres.questions WHERE id = $10)), $5, $6, $7, $8, $9)`,
-			id, user.ID, j.connectionID, j.questionID, version, j.kind, sql, j.scheduled, link, j.recordedAs)
+			INSERT INTO plotgres.executions (id, user_id, connection_id, question_id, question_version, kind, sql, scheduled, share_link_id, token_id, token_name)
+			VALUES ($1, $2, $3, coalesce($4, (SELECT id FROM plotgres.questions WHERE id = $12)), $5, $6, $7, $8, $9, $10, $11)`,
+			id, user.PersonID(), j.connectionID, j.questionID, version, j.kind, sql, j.scheduled, link, tokenID, tokenName, j.recordedAs)
 		if err != nil || !j.export {
 			return err
 		}
@@ -407,8 +411,10 @@ func visitorRetention(rows int) retention.Rule {
 // entry is an execution in the history. The fields that can be nil are hidden
 // from a user whose current level on the connection does not allow them.
 type entry struct {
-	ID         string           `json:"id"`
-	User       questions.Named  `json:"user"`
+	ID string `json:"id"`
+	// User is nil if a service token ran it. Token is there if any token did.
+	User       *questions.Named `json:"user"`
+	Token      *questions.Named `json:"token"`
 	Status     string           `json:"status"`
 	SQLState   *string          `json:"sqlstate"`
 	StartedAt  time.Time        `json:"started_at"`
@@ -607,9 +613,9 @@ func (s *Service) each(ctx context.Context, user server.User, sql, condition, or
 	}
 	rows, err := s.db.Query(ctx, `
 		SELECT e.id, u.id, u.name, e.status, e.sqlstate, e.started_at, e.duration_ms, e.row_count, e.kind, `+sql+`,
-			c.id, c.name, q.id, q.name, q.archived_at IS NOT NULL, q.connection_id, `+library.FolderOf("q")+`, `+library.OwnerOf("q")+`::text, e.scheduled, e.share_link_id IS NOT NULL, e.question_version, e.private_to::text
+			c.id, c.name, q.id, q.name, q.archived_at IS NOT NULL, q.connection_id, `+library.FolderOf("q")+`, `+library.OwnerOf("q")+`::text, e.scheduled, e.share_link_id IS NOT NULL, e.question_version, e.private_to::text, e.token_id::text, e.token_name
 		FROM plotgres.executions e
-		JOIN plotgres.users u ON u.id = e.user_id
+		LEFT JOIN plotgres.users u ON u.id = e.user_id
 		LEFT JOIN plotgres.connections c ON c.id = e.connection_id
 		LEFT JOIN plotgres.questions q ON q.id = e.question_id
 		WHERE `+condition+`
@@ -644,12 +650,14 @@ func scanEntry(row pgx.Row, user server.User, levels access.Levels) (entry, erro
 		questionFolder                                                     string
 		questionOwner, privateTo                                           *string
 		questionArchived                                                   bool
+		userID, userName, tokenID, tokenName                               *string
 	)
-	err := row.Scan(&e.ID, &e.User.ID, &e.User.Name, &e.Status, &e.SQLState, &e.StartedAt, &e.DurationMS, &rowCount, &kind, &sql,
-		&connectionID, &connectionName, &questionID, &questionName, &questionArchived, &questionOn, &questionFolder, &questionOwner, &e.Scheduled, &e.Public, &version, &privateTo)
+	err := row.Scan(&e.ID, &userID, &userName, &e.Status, &e.SQLState, &e.StartedAt, &e.DurationMS, &rowCount, &kind, &sql,
+		&connectionID, &connectionName, &questionID, &questionName, &questionArchived, &questionOn, &questionFolder, &questionOwner, &e.Scheduled, &e.Public, &version, &privateTo, &tokenID, &tokenName)
 	if err != nil {
 		return entry{}, err
 	}
+	e.User, e.Token = questions.NamedOrNil(userID, userName), questions.NamedOrNil(tokenID, tokenName)
 	level := access.None
 	if connectionID != nil {
 		level = levels.Of(*connectionID)

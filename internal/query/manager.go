@@ -187,12 +187,15 @@ type Summary struct {
 }
 
 // Options configure a Manager. Zero values have defaults for a server with 1 GB
-// of memory, except for the first two, which are required.
+// of memory, except for Dialer and MetadataSystem, which are required.
 type Options struct {
 	Dialer *pgdial.Dialer
 	// MetadataSystem returns system_identifier from pg_control_system() on the
 	// server that stores the metadata.
 	MetadataSystem func(context.Context) (string, error)
+	// Metadata is where that is. Without it, foreign tables that lead there are
+	// recognised only by their names and columns.
+	Metadata Metadata
 
 	MaxTotal        int           // executions and open connections, 20
 	MaxPerPrincipal int           // 8
@@ -242,6 +245,7 @@ func NewManager(options Options) (*Manager, error) {
 		pools: &pools{
 			dialer:         options.Dialer,
 			metadataSystem: options.MetadataSystem,
+			metadata:       options.Metadata,
 			max:            options.MaxTotal,
 			idleTimeout:    options.IdleTimeout,
 			maxLifetime:    options.MaxLifetime,
@@ -383,7 +387,7 @@ func (m *Manager) Check(ctx context.Context, c Connection) (Report, error) {
 	}
 	defer closeSession(session.pg)
 	report := Report{ServerVersion: session.pg.ParameterStatus("server_version")}
-	err = inspect(ctx, session.pg, func(ctx context.Context, in inspector) (err error) {
+	err = inspect(ctx, session.pg, m.options.Metadata, func(ctx context.Context, in inspector) (err error) {
 		if report.Warnings, err = in.warnings(ctx, c.ExposeUserIdentity); err != nil {
 			return err
 		}
@@ -662,7 +666,7 @@ func (r *run) execute(ctx context.Context) error {
 	err = classify(ctx, err)
 	if sql := new(SQLError); errors.As(err, &sql) && sql.SQLState == queryCanceled {
 		// Others can cancel a query too. The message that tells is translated.
-		sql.timedOut = time.Since(started) >= timeout
+		sql.timedOut = sql.Foreign == ForeignTimedOut || time.Since(started) >= timeout
 	}
 	return err
 }

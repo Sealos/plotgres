@@ -1,6 +1,6 @@
 # HTTP API
 
-The web app and the server are one release, so this API can change with any version. [Development](development.md#add-a-route) describes what all routes share: sessions, errors and content types. The [domain model](domain-model.md#permissions) has the rules behind the access levels.
+The web app and the server are one release, so this API can change with any version. For your own programs, use [the public API](public-api.md), which stays. The addresses here accept no access token. [Development](development.md#add-a-route) describes what all routes share: sessions, errors and content types. The [domain model](domain-model.md#permissions) has the rules behind the access levels.
 
 ## Routes
 
@@ -20,6 +20,8 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `GET /api/account/identities`, `POST /api/account/identities/{provider}`, `DELETE /api/account/identities/{id}` | any, for their own | |
 | `GET /api/sign-in/settings` | administrator | |
 | `GET /api/users/{id}/identities`, `DELETE /api/users/{id}/identities/{identity_id}` | administrator | |
+| `GET` and `POST /api/account/tokens`, `DELETE /api/account/tokens/{id}` | any, for their own | |
+| `GET` and `POST /api/tokens`, `DELETE /api/tokens/{id}`, `GET` and `PUT /api/api-settings` | administrator | |
 | `GET /api/connections`, `GET /api/connections/{id}` | any | `view` |
 | `POST /api/connections`, `PUT` and `DELETE /api/connections/{id}` | administrator | |
 | `POST /api/connections/test`, `POST /api/connections/{id}/test` | administrator | |
@@ -28,6 +30,7 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `POST /api/connections/{id}/preview` | editor | `explore` |
 | `GET /api/connections/{id}/schema`, `POST /api/connections/{id}/schema/refresh` | editor | `explore` |
 | `GET /api/connections/{id}/materialized-view` | editor | `explore`, and `sql` for the definition |
+| `GET /api/connections/{id}/foreign-servers`, `POST .../sql`, `POST .../check` | administrator | |
 | `POST /api/connections/{id}/builder/compile`, `.../choices`, `.../json-keys` | editor | `explore` |
 | `POST /api/connections/{id}/builder/run`, `.../builder/export` | editor | `explore` |
 | `GET /api/questions`, `GET /api/questions/{id}` | any. Private ones only for their owner and administrators, here and below | `view` |
@@ -149,7 +152,17 @@ For `saml`, the third step is different. The provider lets the browser send a fo
 
 Reading can take a while, here and for the routes of the builder below. If the access of the user ends meanwhile, it stops within about a second, and the answer is 401, 403 or 404.
 
-`POST /api/connections/{id}/preview` takes `{"schema", "table"}` and answers with a [result stream](#result-stream) of the first 100 rows of a table or a view, in no particular order. It has the columns that the role can read. The query has the limits of the connection, and is in the history as a built one. If the role cannot read such a table, the answer is 422 `invalid_definition`. A materialized view that was never filled fails with the `sqlstate` `55000`.
+`POST /api/connections/{id}/preview` takes `{"schema", "table"}` and answers with a [result stream](#result-stream) of the first 100 rows of a table or a view, in no particular order. It has the columns that the role can read. The query has the limits of the connection, and is in the history as a built one. If the role cannot read such a table, the answer is 422 `invalid_definition`. A materialized view that was never filled fails with the code `view_not_filled`.
+
+A table has `some_columns` if the role may not read all of it. A foreign table has `foreign`, with the `server` and the `schema` and `table` there. Administrators also get `foreign_servers`, with the `host`, `port` and `database` of each.
+
+## Other databases
+
+[Combine databases](combine-databases.md) explains what these are for. They change nothing: the SQL is for someone else to run.
+
+- `GET /api/connections/{id}/foreign-servers` answers with the `servers` of `postgres_fdw` in the database of the connection, each with `name`, `host`, `port`, `database`, `tables` and `readable_tables`. `available` says whether the extension is there or can be installed.
+- `POST .../foreign-servers/sql` takes `host`, `port`, `database`, `tls_mode`, `certificate_file`, `server`, `local_schema` and `schemas`, a list of `{"name", "tables"}`. An empty list of tables means the whole schema. `remote_role` is optional: without it, there is a new name for each setup. `setup` is the code of an earlier setup, to get its SQL again. It answers with `there`, `here`, `undo_here` and `undo_there`, in this order of use, with the `setup`, the `remote_role` and the `owner` of the new tables, and with `notices` to read before. The SQL has `<password>` where a password belongs, and `<path of the certificate>` if `certificate_file` is needed and empty. It is 422 `foreign_metadata` if a schema has the data of a Plotgres.
+- `POST .../foreign-servers/check` takes `{"server"}`, reads one row of up to 50 of its tables, and answers with `works` and `findings`. Each has a `state`, which is `ok`, `warning` or `failed`, a `message`, and maybe `advice` and the `detail` that PostgreSQL gave.
 
 ## Visualizations
 
@@ -232,6 +245,16 @@ The two routes for visitors take the token in the header `Plotgres-Link`. They n
 - `POST /api/public/cards/{key}/run` takes `version`, that of the dashboard, and `filters`. It answers with lines as in the [result stream](#result-stream), but with less in them: `{"stored_at"}` if the result was stored, `{"state": "waiting"}` or `{"state": "running"}`, `{"columns"}` without the time zone and with shorter titles for values inside JSON, the rows, and at the end `{"row_count", "truncated", "has_gaps", "limited", "error"}`. If the visualization is not a table, `columns` and the rows have only the columns that it draws, and of a key figure only the first row. If the result does not have them, there are none, and the error is `card_failed`.
 - Every reason for which a link or a card is not there is 404 `link_not_found`. The other errors are 409 `dashboard_changed`, 429 `busy`, 422 `card_slow`, 422 `card_empty` if there is no data yet, 422 `card_failed`, and those about the value of a filter. After the first line, they are in the last one.
 
+## Access tokens
+
+[ADR 23](adr/0023-public-api.md) has the reasons, and [the guide](public-api.md) the addresses that accept a token.
+
+- `GET /api/api-settings` answers with `enabled`, `max_days`, `sign_in_days` and `mcp`, each with a `_source`, which is `environment` or `app`, and `needs_password`. `PUT` takes one or more of the four. It is 409 `set_by_environment` for what the environment decides.
+- `GET /api/account/tokens` has the user's `tokens`, and what a new one needs: `enabled`, `mcp`, `max_days` and `needs_password`. `POST` takes `name`, `scopes`, `expires_in_days` and, if `needs_password` is true, the `password`: otherwise 403 `wrong_password`. It is 409 `password_changed` if that changed meanwhile. It answers with `{"token", "secret"}`. This is the only answer with the secret. It is 403 `api_tokens_off` if there are none, and 409 `too_many_tokens` for a person with 50.
+- `POST /api/tokens` makes a service token. It takes a `role`, which is `editor` or `viewer`, and `grants`, such as `[{"connection_id": "5b1e…", "access": "view"}]`. `GET /api/tokens` has the tokens of everybody, in pages of 50 like the history. Of a service token, `user` is null.
+- Each token has `pauses_at`, when it stops until its person signs in again, or null if it never does, and `paused`. [When people leave](public-api.md#when-people-leave) says why.
+- `DELETE` revokes a token. A token that expired stays in the lists for 30 days.
+
 ## Built questions
 
 A question has the `kind` `sql`, with its `sql`, or `builder`, with a `definition` from which the server makes the SQL. The kind never changes. `internal/builder/definition.go` describes the definition and what it means:
@@ -254,7 +277,7 @@ A question has the `kind` `sql`, with its `sql`, or `builder`, with a `definitio
 The routes under `/api/connections/{id}/builder` are for definitions that are not saved. The first two take `{"definition", "parameters"}`.
 
 - `compile` answers with the `sql`, the names of the `columns` and `warnings`. If something is wrong, `sql` is null and `problems` has each `message` with its `part`, such as `filters[2].operands[0]`.
-- `choices` answers with suggested `joins` along foreign keys, `multiplying_joins`, the positions of present joins that can repeat rows, and with the operators, calculations and time periods for each type: `types` by the `type_oid` of a column, `json_types` for values inside JSON, and `rows` for calculations without a column.
+- `choices` answers with suggested `joins` along foreign keys, and for foreign tables also by names and types, then with an empty `foreign_key`, `multiplying_joins`, the positions of present joins that can repeat rows, and with the operators, calculations and time periods for each type: `types` by the `type_oid` of a column, `json_types` for values inside JSON, and `rows` for calculations without a column.
 - `json-keys` takes `{"schema", "table", "column", "path"}` and answers with the `keys` that some of the rows have there, among those that the person may see. It looks at up to 1,000 rows, for at most five seconds, and stores nothing. `rows` is how many it saw. Each key has its `types`, the number of `rows` that have it, and `values`, how many are not null. `read_as` is the type that at least 95 of 100 values fit, or `text`, and `unfit` has for each other type how many values would be empty. The column must be `json` or `jsonb`.
 - `run` and `export` take `{"definition", "parameters", "values"}` and answer as the routes for SQL do.
 
@@ -298,7 +321,7 @@ The `run` routes answer with `application/x-ndjson`: one JSON value in each line
    - `truncated` is true if rows are missing at the end. `truncation_reason` is then `row_limit`, `byte_limit` or `row_too_large`.
    - `has_gaps` is there and true if a built question should show periods without rows, and some are missing because there would be too many.
    - `limited` is there and true if there are as many rows as the question itself returns at most, by its row limit or a `LIMIT` at the end of its SQL. It is also true if that SQL has an `OFFSET`, or a limit whose number is not in it. More rows can exist then.
-   - `error` is there if the query failed, also after some rows. It has a `code` and a `message`. For an error of PostgreSQL, the code is `sql_error`, and `sqlstate` is there too. The code `view_not_filled` means that the query reads a materialized view that was never refreshed. Its `message` says so only to people with the level `sql`. Without the access to change the question, the `message` is a general one, because those of PostgreSQL quote the query. If the server log says more about it, there is a `request_id` to find it. With that access, there can also be `detail`, `hint` and `position`, which counts characters (Unicode code points, not UTF-16 units) of the SQL as it was written, from 1. Built questions have no `position`. Texts of PostgreSQL that are longer than 10,000 bytes are cut and end with `…`.
+   - `error` is there if the query failed, also after some rows. It has a `code` and a `message`. For an error of PostgreSQL, the code is `sql_error`, and `sqlstate` is there too. The code `view_not_filled` means that the query reads a materialized view that was never refreshed. Its `message` says so only to people with the level `sql`. Without the access to change the question, the `message` is a general one, because those of PostgreSQL quote the query. If a foreign table was read and the other database failed, the code begins with `foreign_server_`, such as `foreign_server_unreachable`, and only administrators get its address. If the server log says more about it, there is a `request_id` to find it. With that access, there can also be `detail`, `hint` and `position`, which counts characters (Unicode code points, not UTF-16 units) of the SQL as it was written, from 1. Built questions have no `position`. Texts of PostgreSQL that are longer than 10,000 bytes are cut and end with `…`.
 
 Problems that are known before the first line, such as a missing parameter, have an HTTP status and the usual error body instead. After it, the status is 200 whatever happens, and `error` in the last line has the same `code`. So look for `sign_in_required` there too.
 
@@ -353,6 +376,8 @@ Entries come newest first, at most 50 at a time, and fewer if they have more tha
 `GET /api/executions/all` has the queries of everyone. It takes `user_id`, `connection_id` and `status`, and `order=slowest` for those that took longest, which leaves out the ones without a duration. `status=running&order=oldest` has all running queries at once, the oldest first. Their SQL is cut after 10,000 characters, and after 200 once the entries before have more than 1 MB of it together. `sql_cut` says so. An administrator sees the SQL of everyone, because their level is `sql` on every connection.
 
 `public` is true if a visitor ran the query through a public link of the user. It has no `sql` then, but `question_version`, the version of the question whose SQL ran. `scheduled` is true if a schedule of the user ran the query. `GET /api/executions` leaves both out.
+
+`token` has the `id` and the `name` of the access token that ran the query, and is null otherwise. `user` is null for a service token, which is nobody. `GET /api/executions` also has what the tokens of the user ran.
 
 Old entries are deleted, see [Configuration](configuration.md#history-and-audit-log).
 
@@ -503,9 +528,10 @@ The answers have the same fields, and these:
 }
 ```
 
+- `token` is the access token with which it was done, or null. With a service token, there is no `actor`.
 - `actor` is null if nobody was signed in. `target` is null if it is the actor, and also for a renamed tag and after a failed sign-in with an unknown email. The email itself is not recorded.
 - `connection` is the one that is involved if it is not the target, for example that of an exported question.
-- `changes` names the fields. The values are there only for `role`, `active`, `access`, `default_access`, `allow_server_programs`, the `owner` of a schedule, the `recipients` of an alert or a report, the `dashboard` of a new report, a renamed `tag`, and the method and channels for Slack.
+- `changes` names the fields. The values are there only for `role`, `active`, `access`, `default_access`, `allow_server_programs`, the `owner` of a schedule, the `recipients` of an alert or a report, the `dashboard` of a new report, a renamed `tag`, what an access token may do and its end, the settings for the API, and the method and channels for Slack.
 - Names are as they were at that time, and what they belong to can be gone.
-- `user_id` finds what a user did and what was done to them. `kind` is `sign_in`, `user`, `access`, `schedule`, `alert`, `report`, `connection`, `slack`, `export`, `library` or `deletion`. `from` and `to` are times such as `2026-01-31T00:00:00Z`, and `to` itself is not included.
+- `user_id` finds what a user did and what was done to them. `kind` is `sign_in`, `user`, `access`, `schedule`, `alert`, `report`, `connection`, `slack`, `api`, `export`, `library` or `deletion`. `from` and `to` are times such as `2026-01-31T00:00:00Z`, and `to` itself is not included.
 - `internal/audit/audit.go` lists the actions. A change that changes nothing has no event.

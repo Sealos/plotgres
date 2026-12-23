@@ -47,6 +47,23 @@ describe("readPlan", () => {
     expect(inner?.actual).toMatchObject({ time: 20, ownTime: 20, loops: 100 });
   });
 
+  it("warns if a whole table comes from another database", () => {
+    const scan = (sql: string, more: Record<string, unknown> = {}) =>
+      steps(step("Foreign Scan", { "Relation Name": "stock", Schema: "wh", "Plan Rows": 50_000, "Remote SQL": sql, ...more }))[0];
+    const all = scan('SELECT item, " WHERE " FROM public.stock');
+    expect(all?.title).toBe("Foreign Scan on wh.stock");
+    expect(all?.details).toEqual(['Remote SQL: SELECT item, " WHERE " FROM public.stock']);
+    expect(all?.warnings).toMatchObject([{ kind: "foreign-scan", message: expect.stringContaining("Reads all of stock from another database, about 50,000 rows.") as string }]);
+    expect(scan("SELECT item FROM public.stock", { Filter: "(f(item) > 5)" })?.warnings[0]?.message).toContain("applied here afterwards");
+    expect(scan("SELECT item FROM public.stock WHERE ((item = 5))")?.warnings).toEqual([]);
+    expect(scan("SELECT item FROM public.stock LIMIT 5::bigint")?.warnings).toEqual([]);
+    expect(scan("SELECT item FROM public.stock", { "Plan Rows": 100 })?.warnings).toEqual([]);
+    const joined = scan("SELECT r1.a FROM (public.a r1 INNER JOIN public.b r2 ON (TRUE))", { "Relation Name": undefined, Relations: "(wh.a) INNER JOIN (wh.b)" });
+    expect(joined).toMatchObject({ title: "Foreign Scan of (wh.a) INNER JOIN (wh.b)", warnings: [] });
+    // Below LIMIT only a part is read.
+    expect(steps(step("Limit", { Plans: [step("Foreign Scan", { "Relation Name": "stock", "Plan Rows": 50_000, "Remote SQL": "SELECT a FROM b" })] }))[1]?.warnings).toEqual([]);
+  });
+
   it("does not add up the time of parallel processes", () => {
     const [gather, scan] = steps(
       step("Gather", { ...run(30, 100), "Workers Launched": 2, "Workers Planned": 2, Plans: [step("Seq Scan", run(10, 90, 3))] }),
