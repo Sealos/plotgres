@@ -46,8 +46,9 @@ People want the numbers of a dashboard in their inbox or in a channel, without o
 
 **What a message has**
 
-- An email has the name of the dashboard, the values of the filters, the time, and the cards in reading order. A key figure, and a single row of up to 6 numbers, are figures. Everything else is a table with the first rows and up to 8 columns, and says how many more there are. A text card is text.
+- An email has the name of the dashboard, the values of the filters, the time, and the cards in reading order. A key figure, and a single row of up to 6 numbers, are figures. Everything else is a table with some rows and up to 8 columns, and says how many more there are. A text card is text.
 - A table has 20 rows if there are up to 6 cards, and fewer with more, at least 5. Gmail cuts a message after about 100 KB of HTML.
+- These are the first rows. Of a time series with the oldest first they are the last ones, because questions usually begin with the oldest month and people want to know the latest. A list of things with a date is no time series: of invoices by their due date, the first ones matter. A result that was cut at the limit of the connection does not end with the latest row, so it is shown from its beginning. A key figure stays the first row, as in the app.
 - CSV files are optional, one for each result. They are written by the code of the [export](../api.md#csv-export), so they have the same rules, also against formulas in spreadsheets. A file has at most 2 MB, and all of a message 4 MB. With at most 300 KB of text, a message stays below the 10 MB that many mail servers accept, also after the encoding.
 - A file that does not fit ends with a line that says so, as an export does. The email says how many rows are in it.
 - Slack gets the figures, tables with 10 rows and 5 columns as text, and the link. It does not get files, which would need another permission of the app. What does not fit into one message is counted.

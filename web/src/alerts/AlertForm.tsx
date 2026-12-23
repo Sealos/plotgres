@@ -56,7 +56,7 @@ export function AlertForm({ questionId, alert, settings, slack, columns, isQuest
   const [fields, setFields] = useState(columns);
   const [column, setColumn] = useState(alert?.condition.column ?? onlyNumber(columns));
   /** Until somebody chooses, a new alert reads the latest row if there is one. */
-  const [row, setRow] = useState<string | undefined>(alert === undefined || alert.condition.column === undefined ? undefined : (alert.condition.latest_by ?? firstRow));
+  const [row, setRow] = useState<string | undefined>(alert?.condition.column === undefined ? undefined : (alert.condition.latest_by ?? firstRow));
   const latestBy = row ?? datesIn(fields)[0]?.name ?? firstRow;
   const [oldestBy, setOldestBy] = useState(alert?.oldest_by ?? null);
   const [lower, setLower] = useState(alert?.condition.lower ?? "");

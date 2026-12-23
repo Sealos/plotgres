@@ -35,6 +35,17 @@ type cases struct {
 		Rows   [][]*string
 		Slices [][]string
 	}
+	Figures []struct {
+		Name  string
+		Rows  [][]*string
+		Value string
+	}
+	Tables []struct {
+		Name  string
+		Rows  [][]*string
+		Shown []string
+		Note  string
+	}
 }
 
 type style struct {
@@ -52,7 +63,7 @@ func readCases(t *testing.T) (c cases) {
 	if err == nil {
 		err = json.Unmarshal(content, &c)
 	}
-	if err != nil || len(c.Numbers)*len(c.Cells)*len(c.Changes)*len(c.Lines)*len(c.Bars)*len(c.Pies) == 0 {
+	if err != nil || len(c.Numbers)*len(c.Cells)*len(c.Changes)*len(c.Lines)*len(c.Bars)*len(c.Pies)*len(c.Figures)*len(c.Tables) == 0 {
 		t.Fatalf("the cases cannot be read: %v", err)
 	}
 	return c

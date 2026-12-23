@@ -243,9 +243,9 @@ A report sends a dashboard to people regularly, by email or to Slack. Everyone w
 | Everything else | A table |
 | A text | The text |
 
-- A table has the first 20 rows and 8 columns, and says how many more there are. If the dashboard has more than 6 cards, each table has fewer rows, but at least 5. Sort the question so that the important rows come first.
+- A table has the first 20 rows and 8 columns, and says how many more there are. Of a time series with the oldest first it has the **last** 20 rows instead, in the same order: “The last 20 of 24 rows”. A time series is a chart over dates, a question of the builder for each month or another period, or a date with nothing but numbers beside it. A result with more rows than the connection allows is shown from its beginning. If the dashboard has more than 6 cards, each table has fewer rows, but at least 5. Sort the question so that the important rows come first.
 - **CSV files** have all rows, up to 2 MB for each file and 4 MB for all. A file that is cut says so in its last line. They follow the rules of the [export](#export-as-csv).
-- Slack gets the numbers, the first 10 rows and 5 columns of tables, and a link, but no files.
+- Slack gets the numbers, 10 rows and 5 columns of tables, and a link, but no files.
 - **Cards that could not be included** keep their place and say why. The history has more details for you. If a database was not available, the report is tried again for about 15 minutes before it goes out without the card.
 - A report runs at most 30 questions, for 5 minutes together.
 - Each instance of Plotgres makes one report at a time, and people take turns. If the next time comes before a report could be made, or you change its schedule before, the history has it as **Missed**, with the reason.

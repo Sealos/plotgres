@@ -74,6 +74,87 @@ func TestChartsAreThoseOfTheApp(t *testing.T) {
 			t.Errorf("%s: %v, want %v", test.Name, got, want)
 		}
 	}
+	for _, test := range c.Figures {
+		kpi := questions.Visualization{Type: questions.KPI, Series: []questions.Series{{Column: "y"}}}
+		if got := tableOf(t, kpi, columns("date"), test.Rows...).section("", query.Summary{}).Figures; len(got) != 1 || got[0].Value != test.Value {
+			t.Errorf("%s: %+v, want %s", test.Name, got, test.Value)
+		}
+	}
+	for _, test := range c.Tables {
+		for _, v := range []questions.Visualization{{Type: questions.Table}, drawn(questions.Line, "x", "y"), drawn(questions.Bar, "x", "y")} {
+			got, shown := tableOf(t, v, columns("date"), test.Rows...).section("", query.Summary{Rows: int64(len(test.Rows))}), []string{}
+			for _, row := range got.Table.Rows {
+				shown = append(shown, row[1])
+			}
+			if note := got.Table.Rest(3, 8); !reflect.DeepEqual(shown, test.Shown) || note != test.Note {
+				t.Errorf("%s as a %s: %v %q, want %v %q", test.Name, v.Type, shown, note, test.Shown, test.Note)
+			}
+			// What the chart ends with is the same row.
+			if v.Type == questions.Line && test.Note != "" && strings.HasPrefix(test.Note, "The last") && !strings.Contains(got.TrendNote, " to "+latestIn(test.Rows)+" (") {
+				t.Errorf("%s: the trend is %s", test.Name, got.TrendNote)
+			}
+		}
+	}
+}
+
+// latestIn returns the number of the last row with a date.
+func latestIn(rows [][]*string) (latest string) {
+	for _, row := range rows {
+		if row[0] != nil {
+			latest = *row[1]
+		}
+	}
+	return latest
+}
+
+// Not everything with a date is a time series: of open invoices, the first ones matter.
+func TestWhatIsATimeSeries(t *testing.T) {
+	due, amount, text, id := query.Column{Name: "due", Type: "date"}, query.Column{Name: "amount", Type: "numeric"}, query.Column{Name: "customer", Type: "text"}, query.Column{Name: "invoice_id", Type: "integer"}
+	month := query.Column{Name: "due_month", Type: "date", Period: "month"}
+	for name, test := range map[string]struct {
+		v       questions.Visualization
+		columns []query.Column
+		want    bool
+	}{
+		"a date and amounts":            {questions.Visualization{Type: questions.Table}, []query.Column{due, amount}, true},
+		"a list of invoices":            {questions.Visualization{Type: questions.Table}, []query.Column{due, amount, id}, false},
+		"a list of customers":           {questions.Visualization{Type: questions.Table}, []query.Column{due, text, amount}, false},
+		"months for each customer":      {questions.Visualization{Type: questions.Table}, []query.Column{month, text, amount}, true},
+		"a chart of the same":           {drawn(questions.Line, "due", "amount"), []query.Column{due, text, amount}, true},
+		"a chart by customer":           {drawn(questions.Bar, "customer", "amount"), []query.Column{due, text, amount}, false},
+		"two dates":                     {questions.Visualization{Type: questions.Table}, []query.Column{due, amount, {Name: "paid", Type: "date"}}, false},
+		"a pie, with the largest first": {drawn(questions.Pie, "due", "amount"), []query.Column{due, amount}, false},
+	} {
+		if err := (func() error {
+			table := newTable(&questions.Question{Visualization: test.v}, 2)
+			if err := table.Columns(t.Context(), test.columns); err != nil {
+				return err
+			}
+			for _, date := range []string{"2026-01-01", "2026-01-02", "2026-01-03"} {
+				row := [][]byte{}
+				for _, c := range test.columns {
+					value := "1"
+					if c.Type == "date" {
+						value = date
+					}
+					row = append(row, []byte(value))
+				}
+				if err := table.Row(t.Context(), row); err != nil {
+					return err
+				}
+			}
+			if got := table.section("", query.Summary{Rows: 3}).Table.Rest(2, 8) == "The last 2 of 3 rows."; got != test.want {
+				t.Errorf("%s: %t", name, got)
+			}
+			// The end of what was cut is not the latest.
+			if got := table.section("", query.Summary{Rows: 3, Truncation: query.TruncatedRows}).Table; got.LatestLast {
+				t.Errorf("%s: the end of a cut result", name)
+			}
+			return nil
+		})(); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func drawn(kind questions.ChartType, x, series string) questions.Visualization {

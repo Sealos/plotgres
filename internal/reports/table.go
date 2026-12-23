@@ -14,6 +14,7 @@ import (
 	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/query"
 	"github.com/Sealos/plotgres/internal/questions"
+	"github.com/Sealos/plotgres/internal/readable"
 )
 
 const (
@@ -29,8 +30,8 @@ const (
 	largest = 1e300
 )
 
-// table is a query.Consumer that keeps the first rows of a result, and what a trend and bars
-// need of all rows. Whatever it shows of a chart is what the web app shows for the same result:
+// table is a query.Consumer that keeps the first rows of a result, the last ones of a time series,
+// and what a trend and bars need of all rows. Whatever it shows of a chart is what the web app shows for the same result:
 // web/src/charts/reportCases.json has examples that the tests of both check.
 type table struct {
 	question *questions.Question
@@ -39,6 +40,13 @@ type table struct {
 	rows     [][]*string // the first columns only
 	count    int
 	points   []point
+	// timeline is the column of a time series, or -1. Its rows come with the oldest first as long
+	// as rising is true. Then last has the latest ones.
+	timeline int
+	rising   bool
+	date     time.Time // of the last row that has one
+	moved    bool      // whether any date is later than the first
+	last     [][]*string
 	// hasTimes is whether any position of a trend has a time that says something.
 	hasTimes bool
 	// longest is the largest value of a bar chart or a pie, and negative whether one is below zero.
@@ -57,6 +65,8 @@ func newTable(q *questions.Question, most int) *table { return &table{question: 
 // Columns implements query.Consumer. It can be called again as long as there was no row.
 func (t *table) Columns(_ context.Context, columns []query.Column) error {
 	t.columns = slices.Clone(columns)
+	t.timeline = t.findTimeline()
+	t.rising = t.timeline >= 0
 	return nil
 }
 
@@ -64,6 +74,7 @@ func (t *table) Columns(_ context.Context, columns []query.Column) error {
 func (t *table) Row(_ context.Context, values [][]byte) error {
 	t.count++
 	t.keep(values)
+	t.follow(values)
 	if series, at := t.trendOf(); series >= 0 && t.count <= maxPoints {
 		t.addPoint(values[at], values[series], t.columns[at].Type)
 	}
@@ -87,6 +98,60 @@ func (t *table) keep(values [][]byte) {
 	if place >= t.most {
 		return
 	}
+	t.rows = slices.Insert(t.rows, place, t.textsOf(values))
+	t.rows = t.rows[:min(len(t.rows), t.most)]
+}
+
+// follow keeps the last rows as long as they are the latest ones.
+func (t *table) follow(values [][]byte) {
+	if !t.rising {
+		return
+	}
+	// Rows without a date have no place in time. They stay where the question has them.
+	if at, ok := readable.Time(string(values[t.timeline])); ok {
+		if at.Before(t.date) { // The first one is after the zero time.
+			t.rising, t.last = false, nil
+			return
+		}
+		t.moved = t.moved || !t.date.IsZero() && at.After(t.date)
+		t.date = at
+	}
+	if t.last = append(t.last, t.textsOf(values)); len(t.last) > t.most {
+		t.last[0] = nil
+		t.last = t.last[1:]
+	}
+}
+
+// findTimeline returns the column by which the result is a time series, or -1. A list of things that have
+// a date is none: of invoices by their due date, the first ones matter. So it has to be the axis of a
+// chart, a date that the builder cut to a period, or the only column besides amounts.
+func (t *table) findTimeline() int {
+	v := t.question.Visualization
+	if v.Type == questions.Pie || v.Type == questions.KPI {
+		return -1
+	}
+	if at := t.indexOf(v.XColumn); v.Type != questions.Table && at >= 0 && isTemporal(t.columns[at].Type) {
+		return at
+	}
+	found := -1
+	for i, column := range t.columns {
+		switch {
+		case isTemporal(column.Type) && column.Period != "":
+			return i
+		case isTemporal(column.Type) && found < 0:
+			found = i
+		case !isNumeric(column.Type) || isReference(column.Name):
+			found = len(t.columns) // Something else than amounts.
+		}
+	}
+	if found == len(t.columns) {
+		return -1
+	}
+	return found
+}
+
+// textsOf returns the values of a row that can be shown.
+func (t *table) textsOf(values [][]byte) []*string {
 	row := make([]*string, len(values))
 	for i, value := range values {
 		// A figure or a bar can be of a column that the table does not show.
@@ -98,8 +163,7 @@ func (t *table) keep(values [][]byte) {
 			row[i] = &text
 		}
 	}
-	t.rows = slices.Insert(t.rows, place, row)
-	t.rows = t.rows[:min(len(t.rows), t.most)]
+	return row
 }
 
 // isSmaller is also true for what a pie leaves out.
@@ -143,12 +207,8 @@ func toNumber(text []byte) (float64, bool) {
 // toTime returns the position of a date or a time. Infinity and years before 1 or after 9999 have
 // none.
 func toTime(text string) (float64, bool) {
-	for _, layout := range []string{"2006-01-02", "2006-01-02 15:04:05", "2006-01-02 15:04:05-07", "2006-01-02 15:04:05-07:00", "2006-01-02 15:04:05-07:00:00"} {
-		if at, err := time.Parse(layout, text); err == nil {
-			return float64(at.UnixMicro()), true
-		}
-	}
-	return 0, false
+	at, ok := readable.Time(text)
+	return float64(at.UnixMicro()), ok
 }
 
 // oneLine is a value without line breaks, and not longer than a cell.
@@ -231,7 +291,12 @@ func (t *table) section(title string, summary query.Summary) delivery.Section {
 		return s
 	}
 	s.Trend, s.TrendNote = t.trend(summary)
-	s.Table = &delivery.Table{Rows: [][]string{}, Total: summary.Rows, AtLeast: summary.Truncation != query.Complete, HiddenColumns: max(0, len(t.columns)-maxColumns)}
+	// In a result that was cut, the last rows are not the latest.
+	latestLast := t.rising && t.moved && summary.Truncation == query.Complete
+	if latestLast {
+		t.rows = t.last
+	}
+	s.Table = &delivery.Table{Rows: [][]string{}, Total: summary.Rows, AtLeast: summary.Truncation != query.Complete, HiddenColumns: max(0, len(t.columns)-maxColumns), LatestLast: latestLast}
 	shown := t.columns[:min(len(t.columns), maxColumns)]
 	write := make([]func(string) string, len(shown))
 	for i, column := range shown {
