@@ -119,6 +119,9 @@ const (
 	LibraryMadePrivate Action = "library_made_private" // the other way
 	LibraryTransferred Action = "library_transferred"
 
+	// LibraryImported is for what came from another product. Its connections have events of their own.
+	LibraryImported Action = "library_imported"
+
 	FolderDeleted Action = "folder_deleted"
 	TagRenamed    Action = "tag_renamed" // or became one with another
 )
@@ -139,7 +142,7 @@ var kinds = map[string][]Action{
 	"api":        {APISettingsChanged, TokenCreated, TokenRevoked},
 	"export":     {ResultExported},
 	"deletion":   {ConnectionDeleted, QuestionArchived, DashboardArchived, QuestionDeleted, DashboardDeleted, ScheduleDeleted, AlertDeleted, ReportDeleted, FolderDeleted},
-	"library":    {QuestionArchived, QuestionRestored, DashboardArchived, DashboardRestored, LibraryShared, LibraryMadePrivate, LibraryTransferred, FolderDeleted, TagRenamed},
+	"library":    {QuestionArchived, QuestionRestored, DashboardArchived, DashboardRestored, LibraryShared, LibraryMadePrivate, LibraryTransferred, LibraryImported, FolderDeleted, TagRenamed},
 }
 
 // Named is something at the time of the event.

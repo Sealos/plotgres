@@ -1,0 +1,118 @@
+import type { AccessLevel } from "../api/types";
+
+export type Product = "metabase" | "redash";
+
+export const productNames: Record<Product, string> = { metabase: "Metabase", redash: "Redash" };
+
+/** An installation from which something was imported before. */
+export interface ImportSource {
+  id: string;
+  product: Product;
+  address: string;
+  last_imported_at: string;
+}
+
+export interface Note {
+  text: string;
+  todo?: string;
+}
+
+export type ConnectionAction = "create" | "use" | "left_out";
+
+export interface ImportedConnection {
+  id: string;
+  name: string;
+  address: string;
+  database: string;
+  action: ConnectionAction;
+  connection_id?: string;
+  connection_name?: string;
+  default_access: AccessLevel;
+  problem?: string;
+  notes: readonly Note[];
+}
+
+export type ItemAction = "create" | "update" | "unchanged" | "changed_here" | "archived_here" | "deleted_here" | "left_out" | "none";
+
+export interface ImportedItem {
+  id: string;
+  name: string;
+  folder: readonly string[];
+  connection_id?: string;
+  result: "converted" | "approximated" | "skipped";
+  action: ItemAction;
+  private: boolean;
+  private_reason?: string;
+  moves: boolean;
+  notes: readonly Note[];
+  local_id?: string;
+}
+
+/** What an import would do, or did. */
+export interface ImportReport {
+  plan: string;
+  product: Product;
+  version: string;
+  tested: boolean;
+  address: string;
+  connections: readonly ImportedConnection[];
+  questions: readonly ImportedItem[];
+  dashboards: readonly ImportedItem[];
+  other: readonly string[];
+}
+
+export type ItemKind = "question" | "dashboard";
+
+export interface Choices {
+  same_as: string;
+  folder_id: string;
+  connections: readonly { id: string; action: ConnectionAction; connection_id: string }[];
+  leave_out: readonly { kind: ItemKind; id: string }[];
+  overwrite: readonly { kind: ItemKind; id: string }[];
+}
+
+export const resultNames: Record<ImportedItem["result"], string> = { converted: "Converted", approximated: "Approximated", skipped: "Skipped" };
+
+const plans: Record<ItemAction, string> = {
+  create: "New",
+  update: "Updated, because it changed there",
+  unchanged: "Nothing to do: it is here as it is there",
+  changed_here: "Stays as it is, because somebody changed it here",
+  archived_here: "Stays in the archive",
+  deleted_here: "Stays deleted, because somebody deleted it here",
+  left_out: "Left out",
+  none: "Not imported",
+};
+
+/** What happens to something, in words. */
+export function describePlan({ action, moves }: ImportedItem): string {
+  if (!moves) {
+    return plans[action];
+  }
+  return action === "update" ? "Updated, and moved to a folder of the team" : "Moved to a folder of the team";
+}
+
+/** Whether something is written or moved. */
+export const isWork = ({ action, moves }: ImportedItem) => action === "create" || action === "update" || moves;
+
+const count = (n: number, word: string) => `${n === 1 ? "one" : n.toLocaleString("en")} ${word}${n === 1 ? "" : "s"}`;
+
+/** Such as "3 questions and one dashboard". Empty if there are none. */
+export function countItems(questions: number, dashboards: number): string {
+  return [questions > 0 ? count(questions, "question") : "", dashboards > 0 ? count(dashboards, "dashboard") : ""].filter((text) => text !== "").join(" and ");
+}
+
+/** What the import does as a whole, in sentences. */
+export function summarize({ questions, dashboards, connections }: ImportReport): string[] {
+  const of = (matches: (item: ImportedItem) => boolean) => countItems(questions.filter(matches).length, dashboards.filter(matches).length);
+  const lines: [string, string][] = [
+    ["New", of(({ action }) => action === "create")],
+    ["Updated", of(({ action }) => action === "update")],
+    ["Shared with the team", of(({ moves }) => moves)],
+    ["New connections", connections.filter(({ action, problem }) => action === "create" && problem === undefined).map(({ name }) => name).join(", ")],
+    ["Not changed", of((item) => !isWork(item) && item.action !== "none" && item.action !== "left_out")],
+    ["Left out", of(({ action }) => action === "left_out")],
+    ["Skipped", of(({ action }) => action === "none")],
+  ];
+  return lines.filter(([, what]) => what !== "").map(([label, what]) => `${label}: ${what}`);
+}

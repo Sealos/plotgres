@@ -1,0 +1,310 @@
+package importing
+
+import (
+	"encoding/json"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/Sealos/plotgres/internal/parameters"
+	"github.com/Sealos/plotgres/internal/questions"
+)
+
+// replay converts the answers of a product that TestLive recorded.
+func replay(t *testing.T, product Product, name string) *found {
+	t.Helper()
+	encoded, err := os.ReadFile("testdata/" + name + ".json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	answers := &recorded{}
+	if err := json.Unmarshal(encoded, &answers.Answers); err != nil {
+		t.Fatal(err)
+	}
+	f, err := readFrom(t.Context(), product, answers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range f.Questions {
+		if q.Why == nil {
+			if err := q.draft().Check(); err != nil {
+				t.Errorf("%s: %v\n%s", q.Name, err, q.SQL)
+			}
+		}
+	}
+	return f
+}
+
+func (f *found) question(t *testing.T, name string) *foundQuestion {
+	t.Helper()
+	i := slices.IndexFunc(f.Questions, func(q *foundQuestion) bool { return q.Name == name })
+	if i < 0 {
+		t.Fatalf("there is no question %q", name)
+	}
+	return f.Questions[i]
+}
+
+func (i *item) says(t *testing.T, part string) {
+	t.Helper()
+	if !slices.ContainsFunc(notesOf(i), func(n note) bool { return strings.Contains(n.Text, part) }) {
+		t.Errorf("%s does not say %q: %+v", i.Name, part, notesOf(i))
+	}
+}
+
+func contains(t *testing.T, sql, part string) {
+	t.Helper()
+	if !strings.Contains(sql, part) {
+		t.Errorf("this does not have %q:\n%s", part, sql)
+	}
+}
+
+func textOf(value *string) string {
+	if value == nil {
+		return "nothing"
+	}
+	return *value
+}
+
+func TestMetabase(t *testing.T) {
+	for _, version := range []string{"metabase-58", "metabase-66"} {
+		t.Run(version, func(t *testing.T) {
+			f := replay(t, Metabase, version)
+			if f.Instance == "" || len(f.Connections) != 1 || f.Connections[0].Host != "pg" || f.Connections[0].Username != "reader" || f.Connections[0].FirstWeekday != "sunday" {
+				t.Errorf("the installation is %q with %+v", f.Instance, f.Connections)
+			}
+
+			revenue := f.question(t, "Revenue by day")
+			contains(t, revenue.SQL, `(TRUE [[AND "public"."orders"."created_at" >= {{created.start}} AND "public"."orders"."created_at" < {{created.end}}]]) [[AND status = {{status}}]] AND status <> 'refunded'`)
+			created, _ := revenue.parameter("created")
+			if status, _ := revenue.parameter("status"); created.Type != parameters.Period || textOf(created.DefaultValue) != "last-31-days-including-current" || status.Type != parameters.Text || status.Required {
+				t.Errorf("the parameters are %+v", revenue.Parameters)
+			}
+			if v := revenue.Visualization; v.Type != questions.Line || *v.XColumn != "day" || v.Series[0].Column != "revenue" || v.YTitle != "EUR" {
+				t.Errorf("the chart is %+v", v)
+			}
+			revenue.says(t, "goal line")
+			revenue.says(t, "Snippets")
+			if !slices.Equal(revenue.Folder, []string{"Sales"}) || revenue.Private != "" || revenue.Description != "Paid and open orders" {
+				t.Errorf("it is in %v, private %q", revenue.Folder, revenue.Private)
+			}
+
+			byCountry := f.question(t, "Orders by country")
+			contains(t, byCountry.SQL, "o.total >= {{least}} AND (TRUE [[AND c.country = ANY({{country}})]])")
+			if country, _ := byCountry.parameter("country"); !country.Multiple || country.Choices == nil || country.Choices.Table != "customers" {
+				t.Errorf("the country is %+v", country)
+			}
+			if v := byCountry.Visualization; !v.Stacked || *v.GroupColumn != "status" {
+				t.Errorf("the chart is %+v", v)
+			}
+			if v := f.question(t, "Total").Visualization; v.Type != questions.KPI || v.NumberPrefix != "€" || *v.Decimals != 0 {
+				t.Errorf("the key figure is %+v", v)
+			}
+
+			built := f.question(t, "Built without SQL")
+			built.says(t, "without SQL")
+			contains(t, built.SQL, `(TRUE [[AND "public"."orders"."created_at" >= {{when.start}} AND "public"."orders"."created_at" < {{when.end}}]])`)
+			f.question(t, "On top of another").says(t, `"States"`)
+			f.question(t, "Steps").says(t, `"funnel"`)
+			f.question(t, "Good orders").says(t, "model")
+			contains(t, f.question(t, "Orders by month and unit").SQL, `date_trunc({{unit}}, "public"."orders"."created_at")`)
+			for _, name := range []string{"For the board", "My own"} {
+				if f.question(t, name).Private == "" {
+					t.Errorf("%s would become visible to everybody", name)
+				}
+			}
+			if top := f.question(t, "At the top"); top.Private != "" || len(top.Folder) != 0 {
+				t.Errorf("the one at the top is %+v", top.item)
+			}
+
+			d := f.Dashboards[0]
+			names := []string{}
+			for _, filter := range d.Filters {
+				names = append(names, filter.Name)
+			}
+			if !slices.Equal(names, []string{"when", "country", "state"}) || textOf(d.Filters[0].DefaultValue) != "last-7-days" {
+				t.Errorf("the filters are %+v", d.Filters)
+			}
+			if country := d.Filters[1].Choices; country == nil || country.Values[1] != (parameters.Choice{Value: "France", Label: "La France"}) {
+				t.Errorf("the list is %+v", country)
+			}
+			if state := d.Filters[2]; state.Multiple || state.Choices == nil || state.Choices.ValueColumn != "status" {
+				t.Errorf("the state is %+v", state)
+			}
+			d.says(t, "tabs")
+			d.says(t, `"iframe"`)
+			d.says(t, `"Nothing"`)
+			acts := map[string]map[string]string{}
+			for _, c := range d.Cards {
+				if c.QuestionID != "" {
+					acts[c.QuestionID] = c.Parameters
+				}
+			}
+			if acts[revenue.ID]["created"] != "when" || acts[revenue.ID]["status"] != "state" || acts[built.ID]["when"] != "when" || acts[byCountry.ID]["country"] != "country" {
+				t.Errorf("the filters act on %v", acts)
+			}
+			checkPlaces(t, d)
+		})
+	}
+}
+
+// checkPlaces makes sure that no card covers another one.
+func checkPlaces(t *testing.T, d *foundDashboard) {
+	t.Helper()
+	for i, a := range d.Cards {
+		if a.X < 0 || a.Width < 1 || a.X+a.Width > gridColumns || a.Height < 1 {
+			t.Errorf("a card is at %+v", a)
+		}
+		for _, b := range d.Cards[:i] {
+			if a.X < b.X+b.Width && b.X < a.X+a.Width && a.Y < b.Y+b.Height && b.Y < a.Y+a.Height {
+				t.Errorf("these cover each other: %+v and %+v", a, b)
+			}
+		}
+	}
+}
+
+func TestRedash(t *testing.T) {
+	for _, version := range []string{"redash-10", "redash-26"} {
+		t.Run(version, func(t *testing.T) {
+			f := replay(t, Redash, version)
+			revenue := f.question(t, "Revenue by day")
+			contains(t, revenue.SQL, "BETWEEN {{When.start}} AND ({{When.end}}::date - 1)\n  AND status = ANY({{State}}) AND total >= {{least}}")
+			when, _ := revenue.parameter("When")
+			state, _ := revenue.parameter("State")
+			if textOf(when.DefaultValue) != "last-31-days-including-current" || !slices.Equal(state.DefaultValues, []string{"paid", "open"}) || state.Choices.ValueColumn != "value" || state.Choices.LabelColumn != "name" {
+				t.Errorf("the parameters are %+v", revenue.Parameters)
+			}
+			if giver := f.question(t, "States"); state.Choices.QuestionID != giver.ID {
+				t.Errorf("the list comes from %s, and not from %s", state.Choices.QuestionID, giver.ID)
+			}
+			if v := revenue.Visualization; v.Type != questions.Line || *v.GroupColumn != "status" || *v.YMin != 0 {
+				t.Errorf("the chart is %+v", v)
+			}
+			revenue.says(t, "2 charts")
+			if bars := f.question(t, "Revenue by day: Stacked bars"); !bars.Visualization.Stacked || bars.SQL != revenue.SQL {
+				t.Errorf("the second chart is %+v", bars.Visualization)
+			}
+			contains(t, f.question(t, "Customers with a name").SQL, "ILIKE ('%' || {{part_of_name}} || '%') AND country = {{country}} AND created_at < {{until}}")
+			if v := f.question(t, "Total").Visualization; v.Type != questions.KPI || *v.CompareColumn != "goal" || v.NumberPrefix != "EUR" {
+				t.Errorf("the key figure is %+v", v)
+			}
+			if v := f.question(t, "Pivot").Visualization; v.Type != questions.Pivot || v.Combine != "sum" || !v.ShowTotals {
+				t.Errorf("the pivot table is %+v", v)
+			}
+			if raw := f.question(t, "Sorted as you like"); raw.Why == nil {
+				t.Error("a name of a column is no value")
+			}
+			if elsewhere := f.question(t, "Somewhere else"); elsewhere.Why == nil {
+				t.Error("this is not PostgreSQL")
+			}
+			if draft := f.question(t, "A draft"); draft.Private == "" {
+				t.Error("a draft would become visible to everybody")
+			}
+
+			d := f.Dashboards[0]
+			labels := []string{}
+			for _, filter := range d.Filters {
+				labels = append(labels, filter.Label)
+			}
+			if !slices.Equal(labels, []string{"When", "State", "least of Revenue by day", "since of Total", "least of Revenue by day: Stacked bars"}) {
+				t.Errorf("the filters are %q", labels)
+			}
+			if textOf(d.Filters[2].DefaultValue) != "50" {
+				t.Errorf("the fixed value is %+v", d.Filters[2])
+			}
+			checkPlaces(t, d)
+			if last := d.Cards[len(d.Cards)-1]; last.X != 6 || last.Width != 6 {
+				t.Errorf("the last card is at %+v", last)
+			}
+		})
+	}
+}
+
+// TestRedashSQL has the ways in which people write parameters.
+func TestRedashSQL(t *testing.T) {
+	span := rdParameter{Name: "r", Type: "date-range", Value: json.RawMessage(`{"start":"2026-01-01","end":"2026-01-31"}`)}
+	times := rdParameter{Name: "r", Type: "datetime-range", Value: json.RawMessage(`"d_this_month"`)}
+	day := rdParameter{Name: "d", Type: "date", Value: json.RawMessage(`"2026-01-31"`)}
+	word := rdParameter{Name: "my word", Type: "text", Value: json.RawMessage(`"a"`)}
+	digits := rdParameter{Name: "n", Type: "text", Value: json.RawMessage(`"5"`)}
+	ids := rdParameter{Name: "ids", Type: "enum", Enum: "1\n2\n3", Value: json.RawMessage(`["1","2"]`)}
+	ids.Multi = &struct {
+		Prefix    string `json:"prefix"`
+		Suffix    string `json:"suffix"`
+		Separator string `json:"separator"`
+	}{"", "", ","}
+	for _, c := range []struct {
+		name, sql string
+		with      rdParameter
+		want      string // or empty if it cannot be converted
+	}{
+		{"a text", "x = '{{ my word }}'", word, "x = {{my_word}}"},
+		{"three braces", "x = '{{{my word}}}'", word, "x = {{my_word}}"},
+		{"a part of a text", "x LIKE '{{my word}}%'", word, "x LIKE ({{my_word}} || '%')"},
+		{"a quote in the text", "x = 'it''s {{my word}}'", word, "x = ('it''s ' || {{my_word}})"},
+		{"a cast", "x = '{{my word}}'::uuid", word, "x = {{my_word}}::uuid"},
+		{"a type before it", "x > date '{{d}}'", day, "x > CAST({{d}} AS date)"},
+		{"an interval", "x > now() - INTERVAL '{{n}} days'", digits, "x > now() - CAST(({{n}} || ' days') AS interval)"},
+		{"a name of a column", "SELECT {{my word}} FROM t", word, ""},
+		{"a name in quotes", `SELECT "{{my word}}" FROM t`, word, ""},
+		{"a part of a name", "SELECT * FROM t_{{n}}", digits, "SELECT * FROM t_{{n}}"},
+		{"digits without quotes", "x = {{n}}", digits, "x = {{n}}"},
+		{"a comment", "SELECT 1 -- {{my word}}\n", word, "SELECT 1 -- {{my word}}\n"},
+		{"a day and a time", "x <= '{{d}} 23:59:59'", day, "x <= ({{d}}::date + time '23:59:59')"},
+		{"a range", "x BETWEEN '{{r.start}}' AND '{{r.end}}'", span, "x BETWEEN {{r.start}} AND ({{r.end}}::date - 1)"},
+		{"a range and a time", "x <= '{{ r.end }} 23:59'", span, "x <= (({{r.end}}::date - 1)::date + time '23:59')"},
+		{"a range of times", "x <= '{{r.end}}'", times, "x <= ({{r.end}}::date - interval '1 minute')"},
+		{"a range without a side", "x = '{{r}}'", span, ""},
+		{"several numbers", "x IN ({{ids}})", ids, "x = ANY({{ids}})"},
+		{"none of several", "x NOT IN ( {{ ids }} )", ids, "x <> ALL({{ids}})"},
+		{"several in a text", "x = ANY(string_to_array('{{ids}}', ','))", ids, "x = ANY(string_to_array(array_to_string({{ids}}::text[], ','), ','))"},
+		{"a condition", "SELECT 1 {{#my word}} WHERE x {{/my word}}", word, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			q := &rdQuestion{query: &rdQuery{Query: c.sql}, inputs: map[string]string{}, foundQuestion: &foundQuestion{}}
+			q.query.Options.Parameters = []rdParameter{c.with}
+			err := q.convertSQL()
+			if c.want == "" {
+				if err == nil {
+					t.Errorf("it became %s", q.SQL)
+				}
+				return
+			}
+			if err != nil || q.SQL != c.want {
+				t.Errorf("it became %s, %v", q.SQL, err)
+			}
+		})
+	}
+}
+
+func TestPeriods(t *testing.T) {
+	// The days are those that Metabase itself gives in its SQL.
+	for value, want := range map[string]string{
+		"past7days": "last-7-days", "past7days~": "last-8-days-including-current", "past1days": "yesterday", "past3months~": "last-4-months-including-current",
+		"thisweek": "this-week", "lastmonth": "last-month", "thisday": "today",
+		"2026-01-05~": "2026-01-06..", "~2026-01-05": "..2026-01-04", "2026-02": "2026-02-01..2026-02-28", "Q1-2026": "2026-01-01..2026-03-31",
+		"2026-01-01~2026-01-31": "2026-01-01..2026-01-31", "2026-01-05": "2026-01-05..2026-01-05", "2026-01-05T10:00:00~2026-01-06": "2026-01-05..2026-01-06",
+		"d_last_7_days": "last-8-days-including-current", "past12hours": "", "next7days": "", "exclude-days-Mon": "", "~": "",
+	} {
+		if got, ok := convertValue(parameters.Period, value); got != want || ok != (want != "") {
+			t.Errorf("%s became %q", value, got)
+		}
+		if p := (parameters.Parameter{Name: "p", Type: parameters.Period}); want != "" && p.CheckValue(parameters.One(want)) != nil {
+			t.Errorf("Plotgres does not know %s", want)
+		}
+	}
+}
+
+func TestAddresses(t *testing.T) {
+	for text, want := range map[string][2]string{
+		"https://Metabase.example.org/": {"https://metabase.example.org", "metabase.example.org:443"},
+		"http://redash:5000/default":    {"http://redash:5000/default", "redash:5000"},
+		" https://example.org/bi ":      {"https://example.org/bi", "example.org:443"},
+		"metabase.example.org":          {}, "ftp://example.org": {}, "https://user:secret@example.org": {}, "https://example.org/?x=1": {}, "https://": {}, "": {},
+	} {
+		address, place, err := parseAddress(text)
+		if (err == nil) != (want[0] != "") || address != want[0] || place != want[1] {
+			t.Errorf("%q became %q at %q, %v", text, address, place, err)
+		}
+	}
+}

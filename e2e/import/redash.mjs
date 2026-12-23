@@ -21,6 +21,9 @@ export async function fillRedash(address, shop) {
     headers.Authorization = `Key ${key}`;
     delete headers.Cookie;
 
+    // Since version 26, the grid has 12 columns in the place of 6.
+    const columns = Number((await call("GET", "/api/session")).client_config.version.split(".")[0]) < 26 ? 1 : 2;
+
     const source = await call("POST", "/api/data_sources", { name: "Shop", type: "pg", options: { host: shop.host, port: shop.port, user: "reader", password: "reader", dbname: "shop", sslmode: "disable" } });
     const other = await call("POST", "/api/data_sources", { name: "Not PostgreSQL", type: "url", options: { url: "https://example.org" } });
 
@@ -57,7 +60,7 @@ export async function fillRedash(address, shop) {
     await query("Somewhere else", "path: /", [], { data_source_id: other.id });
 
     let dashboard = await call("POST", "/api/dashboards", { name: "Shop today" });
-    const place = (col, row, sizeX, sizeY) => ({ isHidden: false, position: { col: 2 * col, row, sizeX: 2 * sizeX, sizeY, autoHeight: false } });
+    const place = (col, row, sizeX, sizeY) => ({ isHidden: false, position: { col: columns * col, row, sizeX: columns * sizeX, sizeY, autoHeight: false } });
     const widget = (visualization_id, text, options) => call("POST", "/api/widgets", { dashboard_id: dashboard.id, visualization_id, text, width: 1, options });
     const mapped = (name, type, mapTo = name, value = null) => ({ [name]: { name, type, mapTo, value, title: "" } });
     await widget(null, "## Money\nNumbers from the *night*", place(0, 0, 6, 2));

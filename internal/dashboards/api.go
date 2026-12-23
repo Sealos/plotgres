@@ -452,3 +452,60 @@ func lockVersion(ctx context.Context, tx pgx.Tx, id string, expected int) error 
 	}
 	return nil
 }
+
+// PlacedCard is a card of a dashboard that is described completely. ID is that of the card that it already is, or empty.
+type PlacedCard struct {
+	ID string
+	CardDraft
+}
+
+// Put saves a complete dashboard within a larger change, for the person of the request. id is empty for a new one. The one
+// with an id keeps its folder, its owner and its tags, and a filter that has the name of an earlier one stays that filter.
+// Every card needs a place. It returns the version, and the identifiers of the cards in their order.
+func (s *Service) Put(ctx context.Context, tx pgx.Tx, id string, d Draft, cards []PlacedCard) (saved Summary, cardIDs []string, err error) {
+	filters := slices.Clone(d.Filters)
+	in := input{Name: d.Name, Description: d.Description, RefreshSeconds: d.RefreshSeconds, Filters: &filters, FolderID: d.FolderID, Tags: &d.Tags}
+	for _, c := range cards {
+		next := cardInput{Kind: textCard, Title: &c.Title, Body: c.Text}
+		if c.QuestionID != nil {
+			next.Kind, next.QuestionID, next.Mappings = questionCard, c.QuestionID, mappingsOf(c.Parameters)
+		}
+		if c.ID != "" {
+			next.ID, next.QuestionID = &c.ID, nil // A card keeps its question.
+		}
+		if c.Size.Place == nil {
+			return Summary{}, nil, errors.New("a card has no place")
+		}
+		next.place = *c.Size.Place
+		in.Cards = append(in.Cards, next)
+	}
+	compact(in.places(), func(*place) bool { return false })
+	write := insert
+	if id != "" {
+		in.Tags = nil
+		if _, err := tx.Exec(ctx, "SELECT FROM plotgres.dashboards WHERE id = $1 FOR UPDATE", id); err != nil {
+			return Summary{}, nil, err
+		}
+		before, err := findFilters(ctx, tx, id)
+		if err != nil {
+			return Summary{}, nil, err
+		}
+		for _, f := range before {
+			in.KnownFilters = append(in.KnownFilters, f.ID)
+			if i := slices.IndexFunc(filters, func(next filter) bool { return next.Name == f.Name }); i >= 0 {
+				filters[i].ID = f.ID
+			}
+		}
+		write = func(ctx context.Context, tx pgx.Tx, in *input) (string, error) {
+			if err := library.RequireDashboard(ctx, tx, server.CurrentUser(ctx), id); err != nil {
+				return "", err
+			}
+			return id, replace(ctx, tx, id, in)
+		}
+	}
+	if err := in.validate(); err != nil {
+		return Summary{}, nil, err
+	}
+	b, cardIDs, err := put(ctx, tx, id == "", in, write)
+	return b.Summary, cardIDs, err
+}

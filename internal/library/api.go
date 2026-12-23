@@ -2,12 +2,14 @@ package library
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Sealos/plotgres/internal/audit"
 	"github.com/Sealos/plotgres/internal/server"
 )
 
@@ -134,4 +136,53 @@ func keepForOthers(ctx context.Context, tx pgx.Tx, ids selection) error {
 		return ErrOthersDepend
 	}
 	return nil
+}
+
+// FolderPath returns the folder with this path of names below another one, and makes what is missing. What is too deep for
+// Plotgres stays in the last folder that fits. The request is that of an editor.
+func FolderPath(ctx context.Context, tx pgx.Tx, parent string, path []string) (string, error) {
+	folders, err := lockTree(ctx, tx)
+	if err != nil {
+		return "", err
+	}
+	at, err := folders.find(&parent)
+	if err != nil {
+		return "", err
+	}
+	for _, name := range path[:min(len(path), max(maxLevels-folders.level(at), 0))] {
+		// In the way of PostgreSQL, which decides what is the same name.
+		rows, _ := tx.Query(ctx, "SELECT id::text FROM plotgres.folders WHERE parent_id = $1 AND lower(name) = lower($2)", at, name)
+		found, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return "", fmt.Errorf("find a folder: %w", err)
+		}
+		if len(found) > 0 {
+			at = found[0]
+			continue
+		}
+		if len(folders) > maxFolders {
+			return "", errManyFolder
+		}
+		parent := at
+		if err := tx.QueryRow(ctx, "INSERT INTO plotgres.folders (name, parent_id) VALUES ($1, $2) RETURNING id::text", name, parent).Scan(&at); err != nil {
+			return "", fmt.Errorf("create a folder: %w", err)
+		}
+		folders[at] = folder{ID: at, Name: name, ParentID: &parent}
+	}
+	return at, nil
+}
+
+// Share moves private items into a folder of the team within a larger change. The person of the request administers
+// Plotgres.
+func Share(ctx context.Context, tx pgx.Tx, kind Kind, id, folderID string) error {
+	table, _ := kind.table()
+	i := item{Reference: Reference{kind, id}}
+	err := tx.QueryRow(ctx, "UPDATE "+table+" SET folder_id = $2 WHERE id = $1 AND folder_id IS NULL RETURNING name", id, folderID).Scan(&i.name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil // It is shared already.
+	}
+	if err != nil {
+		return fmt.Errorf("share an item: %w", err)
+	}
+	return record(ctx, tx, audit.LibraryShared, i)
 }
