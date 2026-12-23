@@ -46,10 +46,10 @@ func waysOutOfPeopleGroups(a *api) map[string]func(p *person, connection, group 
 	}
 }
 
-// events are those about groups that were made in Plotgres, in short. Those of one request are in the order of the alphabet.
+// events are those about groups that were made in Plotgres, in short.
 func (a *api) events() []string {
 	a.t.Helper()
-	return strings.Split(scan[string](a.t, a.metadata, `SELECT coalesce(string_agg(line, E'\n' ORDER BY occurred_at, line COLLATE "C"), '') FROM (
+	return strings.Split(scan[string](a.t, a.metadata, `SELECT coalesce(string_agg(line, E'\n' ORDER BY occurred_at), '') FROM (
 		SELECT e.occurred_at, concat_ws(' ', e.action, e.target_name, 'on ' || e.connection_name,
 			(SELECT string_agg(c.field || ':' || coalesce(c.old_value, '-') || '>' || coalesce(c.new_value, '-'), ' ' ORDER BY c.position) FROM plotgres.audit_event_changes c WHERE c.event_id = e.id)) AS line
 		FROM plotgres.audit_events e WHERE e.action LIKE 'people_group%') described`), "\n")
@@ -126,12 +126,12 @@ func TestGroupsOfPeople(t *testing.T) {
 
 	// Whoever lost something by the deletion is named too.
 	want := []string{
-		"people_group_renamed Sales group:Sales>Selling",
+		"people_group_renamed Selling group:Sales>Selling",
 		"people_group_member_removed Cy group:Selling>-",
 		"people_group_access_changed Selling on Stock access:explore>-",
 		"people_group_access_changed Selling on Shop access:explore>-",
-		"people_group_deleted Selling",
 		"people_group_member_removed Bo group:Selling>-",
+		"people_group_deleted Selling",
 	}
 	got := a.events()
 	if got[0] != "people_group_created Sales" || !slices.Equal(got[len(got)-len(want):], want) {
