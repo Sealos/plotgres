@@ -254,6 +254,45 @@ test.describe("with an editor who explores the database", () => {
     await expect(page.getByRole("tree")).not.toContainText("public link");
   });
 
+  test("the tables of the lists of filters are listed once visitors may see these, and then marked", async ({ page, library }) => {
+    const { connection } = await joined(library);
+    const question = await library.question(connection, "select id, total from orders [[ where status::text = {{status}} ]] limit 5", {
+      name: "Orders", parameters: [{ name: "status", label: "", type: "text", default_value: null, required: false }],
+    });
+    const dashboard = await library.dashboard([{ question, mappings: [{ parameter: "status", filter: "product" }] }], {
+      name: unique("Partners"),
+      filters: [{ name: "product", label: "Product", type: "text", default_value: null, choices: { from: "column", connection_id: connection.id, schema: "public", table: "products", value_column: "name" } }],
+    });
+    await page.goto(`/dashboards/${dashboard.id}`);
+    await page.getByRole("button", { name: "Share" }).click();
+    const dialog = page.getByRole("dialog");
+    const tables = dialog.getByRole("list", { name: `Tables of ${connection.name}` }).getByRole("listitem");
+    await expect(tables).toHaveText(["orders"]);
+    await dialog.getByLabel("Visitors may see the lists of the filters").check();
+    await expect(tables).toHaveText(["orders", "products"]);
+    await screenshot(page, "public-tables-lists");
+    await dialog.getByRole("button", { name: "Make public link" }).click();
+    await expect(dialog.getByLabel("Public link", { exact: true })).toBeVisible();
+    await page.goto(`/questions/new?connection=${connection.id}`);
+    await page.getByRole("treeitem", { name: /^products\b.*, used by a public link/ }).click();
+    await expect(page.getByRole("list", { name: "Public links that use this table" })).toHaveText(`The list of the filter “Product” on ${dashboard.name}`);
+  });
+
+  test("the button of a line stays at its end", async ({ page, library }) => {
+    const { connection, dashboard } = await joined(library);
+    await library.send("POST", `/api/dashboards/${dashboard.id}/share-links`, {});
+    // PostgreSQL has no estimate for a view, and the sample has only one that has.
+    await page.route(`**/api/connections/${connection.id}/schema`, async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, body: (await response.text()).replaceAll(/"estimated_rows":\d+,/g, "") });
+    });
+    await page.goto(`/questions/new?connection=${connection.id}`);
+    const row = page.getByRole("treeitem", { name: /^monthly_sales\b.*, used by a public link/ });
+    await row.hover();
+    const [line, button] = await Promise.all([row.boundingBox(), row.getByTitle("Insert the name").boundingBox()]);
+    expect((line?.x ?? 0) + (line?.width ?? 0) - (button?.x ?? 0) - (button?.width ?? 0)).toBeLessThan(4);
+  });
+
   test("tables have a question mark if Plotgres cannot tell, and the screen can be used by everyone", async ({ page, library }) => {
     const { connection, dashboard } = await joined(library, ["select count(*) from pg_stats"]);
     await library.send("POST", `/api/dashboards/${dashboard.id}/share-links`, {});

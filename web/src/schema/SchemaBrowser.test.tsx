@@ -198,13 +198,32 @@ describe("SchemaBrowser", () => {
     it("says so while it is not known", () => {
       const retry = vi.fn();
       const { unmount } = render(<SchemaBrowser catalog={shop} onRefresh={vi.fn()} publicTables={toPublicTables(undefined, undefined, retry)} />);
-      expect(row(/^orders/).textContent).toContain("may be used");
+      // The answer is on its way, which is no doubt. Nothing says that it is private either.
+      expect(row(/^orders/).textContent).not.toContain("used");
+      expect(row(/^Stock/).textContent).not.toContain("used");
+      expect(screen.getByText("Looking for tables that public links use.")).toBeDefined();
+      fireEvent.click(row(/^orders/));
+      expect(screen.getByLabelText("Details").textContent).toContain("Plotgres is looking whether a public link uses it.");
       unmount();
       const again = show({ tables: [], places: [] }, "The server did not answer.");
       expect(row(/^orders/).textContent).toContain("may be used");
       expect(screen.getByRole("status").textContent).toContain("The server did not answer.");
       fireEvent.click(screen.getByRole("button", { name: "Try again" }));
       expect(again).toHaveBeenCalledOnce();
+    });
+
+    it("names the lists of filters", () => {
+      show({
+        tables: [table("orders", [0, 1, 2])],
+        places: [
+          place({ question: null, list: { filter: "City", from: "column" } }), place({ question: { id: "q2", name: "Cities" }, list: { filter: "City", from: "question" } }),
+          place({ dashboard: null, question: null, list: { filter: null, from: "question" } }),
+        ],
+      });
+      fireEvent.click(row(/^orders/));
+      expect(within(screen.getByRole("list", { name: "Public links that use this table" })).getAllByRole("listitem").map(({ textContent }) => textContent)).toEqual([
+        "The list of the filter “City” on Sales", "Cities, for the list of the filter “City” on Sales", "The list of a filter on a dashboard that you cannot see",
+      ]);
     });
 
     it("has no mark for paused links, but names them, and hides what the person may not see", () => {

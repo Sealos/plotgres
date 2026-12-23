@@ -329,3 +329,188 @@ func TestMarksWhereTheEnvironmentDecides(t *testing.T) {
 	forbidding.serve()
 	a.admin.at(&forbidding).wantMarks("forbidden there", connection, "orders*")
 }
+
+// A connection that can read only a partition has it in its schema, while the question of another one names only the
+// table above.
+func TestMarksOfPartitionsOnAnotherConnection(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.allowLinks()
+	narrow := "test_narrow_" + newCode()
+	a.execData(fmt.Sprintf(`
+		CREATE TABLE visits (id int, day int) PARTITION BY LIST (day); CREATE TABLE visits_1 PARTITION OF visits FOR VALUES IN (1); CREATE TABLE visits_2 PARTITION OF visits FOR VALUES IN (2);
+		CREATE TABLE other (id int); GRANT SELECT ON visits, visits_1, visits_2, other TO %[2]s;
+		CREATE ROLE %[1]s LOGIN PASSWORD 'made-up'; GRANT SELECT ON visits_1, visits_2, other TO %[1]s`, narrow, a.reader))
+	t.Cleanup(func() { a.execData("DROP OWNED BY " + narrow + "; DROP ROLE " + narrow) })
+	wide, second := a.connection("name", "Wide"), a.connection("name", "Narrow", "username", narrow, "password", "made-up")
+	question := a.question(wide, "SELECT id FROM visits")
+	a.admin.share(a.dashboard(cardFor(question))["id"].(string), object{})
+	a.admin.wantMarks("where the table is", wide, "visits")
+	a.admin.wantMarks("where only its partitions are", second, "visits_1 visits_2")
+
+	a.admin.send("PUT", "/api/questions/"+question, questionOn(wide, "SELECT id FROM visits_2", "version", 1)).want(http.StatusOK)
+	a.admin.wantMarks("one partition", second, "visits_2")
+	a.admin.wantMarks("one partition, where the table is", wide, "visits visits_2")
+}
+
+// A view that changed is noticed on all connections to its database, and at once by who is about to make a link.
+func TestReadingTheSchemaAgainIsForTheDatabase(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.allowLinks()
+	a.createTables()
+	first, second := a.connection("name", "First"), a.connection("name", "Second")
+	id := a.dashboard(cardFor(a.question(first, "SELECT 1 FROM sales")))["id"].(string)
+	a.admin.share(id, object{})
+	a.admin.wantMarks("before", second, "customers orders sales")
+	dialog := func() string {
+		t.Helper()
+		return fmt.Sprint(a.admin.send("GET", "/api/dashboards/"+id+"/public-tables", nil).want(http.StatusOK).decode()["connections"].([]any)[0].(object)["tables"])
+	}
+	if got := dialog(); strings.Contains(got, "salaries") {
+		t.Errorf("the dialog lists %s", got)
+	}
+	a.execData("CREATE OR REPLACE VIEW sales AS SELECT o.id, c.name FROM orders o JOIN customers c ON c.id = o.customer_id WHERE o.id NOT IN (SELECT id FROM salaries)")
+	a.admin.send("POST", "/api/connections/"+second+"/schema/refresh", nil).want(http.StatusOK)
+	a.admin.wantMarks("read again on the other connection", second, "customers orders salaries sales")
+	a.admin.wantMarks("and here", first, "customers orders salaries sales")
+}
+
+func TestMarksOfOptionalParts(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.allowLinks()
+	a.createTables()
+	connection := a.connection("name", "Shop")
+	question := a.question(connection, "SELECT id FROM orders WHERE true [[ AND id IN (SELECT id FROM salaries WHERE id = {{pay}}) ]]", "name", "Pay",
+		"parameters", []object{{"name": "pay", "label": "", "type": "integer", "default_value": nil, "required": false}})
+	a.admin.share(a.dashboard(cardFor(question))["id"].(string), object{})
+	a.admin.wantMarks("a table in an optional part", connection, "orders salaries")
+}
+
+func TestMarksOfTheListsOfFilters(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.allowLinks()
+	a.createTables()
+	a.execData("CREATE TABLE places (city text, country text); CREATE TABLE lands (country text); CREATE TABLE shown (id int); CREATE TABLE unused (city text)")
+	connection, second := a.connection("name", "Shop"), a.connection("name", "Geo")
+	maker, explorer := a.person("Maker", server.RoleEditor), a.person("Explorer", server.RoleEditor)
+	a.grant(connection, maker, access.SQL)
+	a.grant(second, maker, access.SQL)
+	a.grant(second, explorer, access.Explore)
+	question := a.question(connection, "SELECT id, {{city}}::text, {{country}}::text FROM shown", "name", "Shown", "parameters", []object{parameter("city", "text"), parameter("country", "text")})
+	plain := a.question(connection, "SELECT 1 FROM orders", "name", "Plain")
+	lands := a.question(second, "SELECT country FROM lands", "name", "Lands")
+	board := a.admin.send("POST", "/api/dashboards", object{"name": "Board",
+		"cards": []object{with(cardFor(question), "mappings", feeds("city", "city", "country", "country")), with(cardFor(plain), "y", 4)},
+		"filters": []object{
+			with(filter("city", "text", "label", "City"), "choices", object{"from": "column", "connection_id": connection, "schema": "public", "table": "places", "value_column": "city", "depends_on": on("country", "country")}),
+			with(filter("country", "text"), "choices", object{"from": "question", "question_id": lands}),
+			with(filter("unused", "text"), "choices", object{"from": "column", "connection_id": connection, "schema": "public", "table": "unused", "value_column": "city"}),
+		}}).want(http.StatusCreated).decode()
+	id := board["id"].(string)
+
+	_, silent := maker.share(id, object{})
+	a.admin.wantMarks("lists that the link does not show", connection, "orders shown")
+	_, whole := maker.share(id, object{"show_lists": true})
+	a.admin.wantMarks("lists that it shows", connection, "lands orders places shown")
+	a.admin.send("DELETE", "/api/share-links/"+silent, nil).want(http.StatusNoContent)
+	if body := explorer.send("GET", "/api/connections/"+second+"/public-tables", nil).body; strings.Contains(body, "City") || strings.Contains(body, `"country"`) || strings.Contains(body, "Shown") || !strings.Contains(body, "places") {
+		t.Errorf("someone who does not see the card is told: %s", body)
+	}
+
+	lists := func(p *person, path string) string {
+		t.Helper()
+		found := []string{}
+		for _, c := range p.send("GET", path, nil).want(http.StatusOK).decode()["connections"].([]any) {
+			for _, l := range c.(object)["lists"].([]any) {
+				list, names := l.(object), []string{}
+				for _, i := range list["tables"].([]any) {
+					names = append(names, fmt.Sprint(c.(object)["tables"].([]any)[int(i.(float64))].(object)["name"]))
+				}
+				found = append(found, fmt.Sprint(c.(object)["connection"].(object)["name"], ":", list["filter"], ":", strings.Join(names, "+"), ":", len(list["cards"].([]any))))
+			}
+		}
+		return strings.Join(found, " ")
+	}
+	const all = "Shop:City:places:1 Geo:country:lands:1"
+	if got := lists(maker, "/api/dashboards/"+id+"/public-tables"); got != all {
+		t.Errorf("before a link: %s", got)
+	}
+	if got := lists(maker, "/api/share-links/"+whole+"/tables"); got != all {
+		t.Errorf("the link with lists: %s", got)
+	}
+	_, silent = maker.share(id, object{})
+	if got := lists(maker, "/api/share-links/"+silent+"/tables"); got != "" {
+		t.Errorf("the link without lists: %s", got)
+	}
+
+	a.grant(second, maker, access.None)
+	a.admin.wantMarks("a list that the maker may not see any more", connection, "lands* orders places shown")
+	a.grant(second, maker, access.SQL)
+	a.admin.send("DELETE", "/api/share-links/"+whole, nil).want(http.StatusNoContent)
+	var other, filtered string
+	for _, c := range cardsOf(board) {
+		if c["question"].(object)["id"] == plain {
+			other = c["id"].(string)
+		} else {
+			filtered = c["id"].(string)
+		}
+	}
+	a.admin.send("DELETE", "/api/share-links/"+silent, nil).want(http.StatusNoContent)
+	_, one := maker.share(id, object{"card_id": other, "show_lists": true})
+	a.admin.wantMarks("a card on which no filter acts", connection, "orders")
+	a.admin.send("DELETE", "/api/share-links/"+one, nil).want(http.StatusNoContent)
+	maker.share(id, object{"card_id": filtered, "show_lists": true})
+	a.admin.wantMarks("a card on which they act", connection, "lands places shown")
+}
+
+// A stored result has the rows of what a view was when it ran. Visitors get it until the next run.
+func TestMarksOfStoredResults(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.allowLinks()
+	a.createTables()
+	a.execData("CREATE VIEW pay AS SELECT id FROM salaries")
+	connection := a.connection("name", "Shop")
+	question := a.question(connection, "SELECT id FROM pay", "name", "Pay")
+	a.admin.share(a.dashboard(cardFor(question))["id"].(string), object{})
+	a.admin.schedule(question, daily)
+	a.admin.see(question)
+	if got := a.storedResults(); got != 1 {
+		t.Fatalf("%d results are stored", got)
+	}
+	refresh := func() { a.admin.send("POST", "/api/connections/"+connection+"/schema/refresh", nil).want(http.StatusOK) }
+	a.admin.wantMarks("stored now", connection, "pay salaries")
+	a.execData("CREATE OR REPLACE VIEW pay AS SELECT id FROM orders; ALTER TABLE salaries RENAME TO wages")
+	refresh()
+	a.admin.wantMarks("the view is another one since", connection, "orders pay wages")
+
+	a.exec("UPDATE plotgres.question_results SET tables_doubt = NULL")
+	a.exec("DELETE FROM plotgres.question_result_tables")
+	a.admin.wantMarks("stored by an older version", connection, "orders pay ?stored")
+
+	b := a.due()
+	a.await("the next run", func() bool {
+		return scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.question_results WHERE completed_at IS NOT NULL AND tables_doubt = ''") == 1
+	})
+	a.admin.at(b).wantMarks("after the next run", connection, "orders pay")
+}
+
+// PostgreSQL writes each query that it refuses into its log, so a page that stays open must not make it do so all the time.
+func TestAQuestionThatFailsIsNotAskedAgain(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.allowLinks()
+	a.createTables()
+	connection := a.connection("name", "Shop")
+	id := a.dashboard(cardFor(a.question(connection, "SELECT id FROM later")))["id"].(string)
+	a.admin.share(id, object{})
+	a.admin.wantMarks("the table is missing", connection, "?failed")
+	a.execData("CREATE TABLE later (id int)")
+	a.admin.send("GET", "/api/dashboards/"+id+"/public-tables", nil).want(http.StatusOK)
+	a.admin.wantMarks("asked again", connection, "?failed")
+	a.admin.send("POST", "/api/connections/"+connection+"/schema/refresh", nil).want(http.StatusOK)
+	a.admin.wantMarks("after the schema was read again", connection, "later")
+}

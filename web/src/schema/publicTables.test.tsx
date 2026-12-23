@@ -31,7 +31,7 @@ it("asks once the schema is there, and again when it was read anew or somebody c
   tables = [];
   rerender({ loadedAt: "2" });
   // The answer from before does not count any more.
-  expect(result.current.statusOf("public", "customers")).toBe("maybe");
+  expect(result.current.statusOf("public", "customers")).toBe("unknown");
   await waitFor(() => { expect(result.current.statusOf("public", "orders")).toBe("no"); });
   expect(sent(route)).toHaveLength(2);
 
@@ -41,4 +41,24 @@ it("asks once the schema is there, and again when it was read anew or somebody c
   vi.spyOn(Date, "now").mockReturnValue(now + 60_000);
   act(() => { window.dispatchEvent(new Event("focus")); });
   await waitFor(() => { expect(sent(route)).toHaveLength(3); });
+});
+
+it("asks again after something was saved that can change it, and not after a query", async () => {
+  let tables: unknown[] = [];
+  const { sent } = serve({
+    [route]: () => Response.json({ tables, places: [{ dashboard: null, question: null, links: 1, paused: false, doubt: "" }] }),
+    "PUT /api/questions/q1": () => Response.json({}),
+    "POST /api/questions/q1/run": () => Response.json({}),
+  });
+  const { result } = renderHook(() => usePublicTables("c1", "1"), { wrapper });
+  await waitFor(() => { expect(result.current.statusOf("public", "salaries")).toBe("no"); });
+  await act(() => session.api.request("/api/questions/q1/run", { method: "POST" }));
+  expect(sent(route)).toHaveLength(1);
+
+  tables = [{ schema: "public", name: "salaries", places: [0] }];
+  await act(() => session.api.request("/api/questions/q1", { method: "PUT" }));
+  // Until the new answer is there, nothing says that it is private.
+  expect(result.current.statusOf("public", "salaries")).not.toBe("no");
+  await waitFor(() => { expect(result.current.statusOf("public", "salaries")).toBe("yes"); });
+  expect(sent(route)).toHaveLength(2);
 });

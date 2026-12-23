@@ -28,15 +28,23 @@ This was tried on PostgreSQL 14 and 18, beside the others:
 
 The setting `debug_print_rewritten` would tell even the functions, but it writes the whole tree into the log of the customer's server.
 
+Only the parsing took part in this comparison. What Plotgres then asks the catalogs about each query makes it about 15 ms in all.
+
+**Optional parts of the SQL**, `[[ ... ]]`, are there or not, depending on the values. A part can name a table, and it can also hide one: with `WITH [[ secret AS (SELECT {{x}}), ]] ...`, the name `secret` means the table only without the part. So each combination is parsed, and all that any of them reads counts. Parts that only add a condition, which begin with `AND` or `OR` and end with it, cannot change what the rest means. They are parsed all at once, and one by one only if PostgreSQL refuses that. So a query with ten conditions still costs one round trip. With more than five others that need different parameters, not all combinations are looked at, and that is a doubt. So is a part that PostgreSQL refuses each time.
+
+**A stored result** of a question with a schedule has the rows of what a view was when the query ran, and a public link shows it until the next run. If that fails, it can be long. So the tables are also found right before and after each run whose result is stored, and are kept with it, in `question_result_tables`. They count together with what the question reads now. They are kept with their identifiers in the database, which find a table that got another name, and with their names, which find one that was made again. A result from before Plotgres did this is a doubt until the next run.
+
+**The lists of filters** count if the link shows them, with the column or the question that gives them: only those whose filter acts on a card that the link shows, as visitors get them.
+
 A question of the builder says itself which tables it starts from and joins, and calls nothing but functions of PostgreSQL. A query with only these tables is parsed in its place, which adds what is behind views. If a table is gone, the names of the definition still count.
 
 Then a query on the system catalogs adds what no lock tells:
 
 - **Materialized views**: what they were made of, through other views too, from their dependencies.
-- **Partitions and inheritance**: rows of a part are also rows of the table above, and the other way round. So both have the mark. The other parts do not.
+- **Partitions and inheritance**: rows of a part are also rows of the table above, and the other way round. So both have the mark. The other parts do not. The partitions of a table that the role can read are not in the tree, and can be thousands, so they are not looked up. The question only notes that it reads all of them. If another connection to the database has a partition in its tree, because its role cannot read the table above, Plotgres finds the way up from there.
 - **Foreign tables** count like others. The details of the table name their server, as before.
 - **Row-level security**: tables that a policy asks have the mark too, if the policy applies to the role. They decide which rows are seen. If a policy calls a function that somebody made, that is a doubt like one in the question.
-- **Continuous aggregates of TimescaleDB**: the tables of the view that TimescaleDB keeps beside its copy. This follows from how TimescaleDB names them, and was tested with an imitation.
+- **Continuous aggregates of TimescaleDB**: the tables of the view that TimescaleDB keeps beside its copy. The chunks of a hypertable are like partitions. If a role can see the tables in which TimescaleDB keeps compressed rows, all of them have the mark as soon as some hypertable has it. This follows from how TimescaleDB names them, and was tested with an imitation.
 
 **What it cannot tell.** The body of a function is a text for PostgreSQL. So these questions have a doubt, and are named with the reason:
 
@@ -45,16 +53,32 @@ Then a query on the system catalogs adds what no lock tells:
 - It reads the statistics of PostgreSQL, which have values of all tables.
 - PostgreSQL does not accept it now, or did not answer.
 
+A function can also be called without its name and parentheses. These ways were tried on PostgreSQL 14 and 18:
+
+| How | What Plotgres does |
+|---|---|
+| Like a column of a row, `orders.peek`: the argument is the row, a domain over it, any type, a list of rows (`VARIADIC`), or something that a row becomes by a cast that happens by itself. Other arguments can have defaults | The name anywhere in the text is a doubt |
+| Like a field of any other value: `('a'::text).peek`, `tags[1].peek`, `$1.peek` | The same, if something in the text can be the start of that |
+| An operator, also behind words such as `LIKE`, `BETWEEN` and `IN` | A doubt if the operator is in the text. The usual ones always count |
+| The negation or the mirror image of an operator, which the planner puts in its place | As the operator |
+| A cast, with or without a word | A doubt for every question on the connection |
+| Sorting, grouping and comparing with an operator class that somebody made, reading and writing a type, the functions of a range | The same |
+| The check of a domain, when a value becomes one: also in an array, a range, or as a field of a row that is made from JSON or a text | A doubt if such a type is in the text. The name of a table counts only if the query can make rows of it |
+| All of these in a view, a materialized view or a policy | Found from what these depend on |
+| Columns that are computed when they are read, since PostgreSQL 18 | The same, although PostgreSQL still refuses functions that somebody made there |
+| Defaults, triggers, stored generated columns | Nothing: they run when a row is written |
+
 PostgreSQL does not tell the functions of a statement that was only parsed. So Plotgres looks for the names of those that are not trusted in the text of the question, also in strings and comments. That finds some too many. To read the text more exactly could miss one.
 
 **What nobody can tell**, and the documentation says: a table that was filled from another one, for example with `CREATE TABLE AS` or a trigger, and that a foreign table on one connection shows a table which is on another connection too. The mark is on the foreign table then.
 
 ## When, and where it is kept
 
-It is found out when somebody looks, and kept in memory: by the connection with its settings and by the SQL, for 5 minutes, or 30 seconds if it is about a failure. Reading the schema again forgets it.
+It is found out when somebody looks, and kept in memory: by the connection with its settings and by the SQL, for 5 minutes, or 30 seconds if the database did not answer. Reading the schema again forgets it for all connections to the database, at the instance that is asked. The dialog for a new link takes no answer that is older than 10 seconds.
 
 - Which links, dashboards, cards and questions there are, and whose access counts, is read from the metadata each time. So a link that ends and a question that changes show at once. Only what a text of SQL means in the database is kept, and only the database can change that.
-- A question costs one round trip and about 3 ms, on both versions. Nothing of it is planned or runs, except that PostgreSQL reads constants: `'{1}'::positive[]` calls the check of a domain, as it does each time that the question runs. Nothing waits longer than a second for a lock. Without a public link, the database is not asked at all. It is asked with one session of the usual limits, by one request at a time for each connection, for at most 10 seconds. What is left then is unknown, and the next request goes on. An open page asks again every 5 minutes, and when somebody comes back to it.
+- **A query that PostgreSQL refuses is asked again only after 30 minutes**, or when somebody reads the schema again. PostgreSQL writes each of them into its log, with its text. Until then there is a question mark, so nothing looks private because of it.
+- A question costs one round trip and about 15 ms, on both versions. Nothing of it is planned or runs, except that PostgreSQL reads constants: `'{1}'::positive[]` calls the check of a domain, as it does each time that the question runs. Nothing waits longer than a second for a lock. Without a public link, the database is not asked at all. It is asked with one session of the usual limits, by one request at a time for each connection, for at most 10 seconds. What is left then is unknown, and the next request goes on. An open page asks again every 5 minutes, and when somebody comes back to it.
 - Storing it with the question would be wrong as soon as a view changes, would need work in the background to stay right, and a time when it is right again after an update or a restored backup.
 - A schedule that looks at every public question each night would cost more, and be a day late.
 
@@ -66,7 +90,7 @@ The mark is there while somebody without an account can see something of the tab
 
 **A link that stands still is no mark, and is named in the details**: when an administrator turned public links off, when a connection is closed to them, or when the maker lost the access. Nobody can see anything then, and a mark that is also there when nothing is public soon means nothing. But the table is public again as soon as that ends, without anybody making a link, so the details say which links that would be. A link that ended for good is not named.
 
-**The levels go down from the link to the table**, and each step has one place in the code. `sharing.linkedOn` and `cardsShown` know what a link shows, `questions.Source` what a question reads, and `catalog.LoadReads` what is behind that. When a question can start from another question, that belongs into `questions.Source`. The lists of choices of a filter, which come from a column or from a question and which a link can show, belong into the first two.
+**The levels go down from the link to the table**, and each step has one place in the code. `sharing.linkedOn` and `cardsShown` know what a link shows, `questions.Source` what a question reads, and `catalog.LoadReads` what is behind that. When a question can start from another question, that belongs into `questions.Source`. The lists of filters are in the first two.
 
 ## Who sees what
 
@@ -87,7 +111,8 @@ Columns are not named. PostgreSQL does not tell them after parsing, so they woul
 
 - One function of the customer in one public question gives every other table of the connection a question mark. That is true, and the summary above the tree names the question.
 - A view that changes in the database is noticed after 5 minutes, on an open page after up to 10, or when the schema is read again.
-- A stored result can be older than a change of a view. For that time, it can have data of tables without a mark.
+- Answers that visitors share in memory live for one minute, and those of lists for two. After a view changed, they can have rows of a table without a mark for that time. So can a page that somebody left open.
+- A list that accepts no other values tells a visitor whether a value is in it, also if the link shows no lists ([ADR 26](0026-filters-and-parameters.md)). Its table has no mark for that: nobody can read it, only try values one at a time.
 - Somebody who can create functions in the database can call one like a function of a trusted extension, but not make it a part of that extension.
 - A new version of PostgreSQL can bring another function that reads a table by its name. `readingFunctions` in `internal/catalog/reads.go` has them.
 - If `pg_locks` is not readable for a role, everything is unknown.
