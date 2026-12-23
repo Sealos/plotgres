@@ -14,7 +14,9 @@ async function watch(context: BrowserContext, baseURL = ""): Promise<string[]> {
   const problems: string[] = [];
   context.on("console", (message) => {
     // GitHub Pages answers with 404 for a page inside the demo, and then the demo opens it.
-    if (message.type() === "error" && !message.text().includes("status of 404")) {
+    // Firefox reports a request that the app gave up, because the demo makes its answer.
+    const harmless = /status of 404|Failed to read data from the ReadableStream: .AbortError/;
+    if (message.type() === "error" && !harmless.test(message.text())) {
       problems.push(message.text());
     }
   });
