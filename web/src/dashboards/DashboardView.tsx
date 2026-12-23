@@ -11,6 +11,8 @@ import type { CardRun } from "./useCardRuns";
 interface DashboardViewProps {
   cards: readonly Card[];
   runs: ReadonlyMap<string, CardRun>;
+  /** See Dashboard. */
+  ask?: readonly string[] | undefined;
   /** Runs a card whose result can be stored. */
   onRunNow?: (key: string) => void;
 }
@@ -18,7 +20,7 @@ interface DashboardViewProps {
 const gridStyle = { "--columns": gridColumns, "--row": `${String(rowHeight)}px`, "--gap": `${String(gap)}px` } as CSSProperties;
 
 /** The cards at their places. On phones one below the other, in reading order. */
-export function DashboardView({ cards, runs, onRunNow }: DashboardViewProps) {
+export function DashboardView({ cards, runs, ask, onRunNow }: DashboardViewProps) {
   const inOrder = [...cards].sort((a, b) => a.y - b.y || a.x - b.x);
   // Next to stored ones, it matters which are not.
   const isMixed = cards.some(({ id }) => runs.get(id)?.stored !== undefined);
@@ -35,6 +37,7 @@ export function DashboardView({ cards, runs, onRunNow }: DashboardViewProps) {
             card={card}
             run={runs.get(card.id)}
             showsAge={isMixed}
+            ask={ask}
             actions={card.question?.scheduled === true ? (
               <IconButton icon="refresh" label={`Run ${nameOf(card)} now`} pending={runs.get(card.id)?.refreshing === true} onClick={() => { onRunNow?.(card.id); }} />
             ) : undefined}

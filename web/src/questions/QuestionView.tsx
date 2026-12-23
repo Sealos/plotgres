@@ -5,7 +5,10 @@ import { AlertStrip } from "../alerts/AlertStrip";
 import type { QuestionAlerts } from "../alerts/types";
 import type { Question, QuestionSchedule } from "../api/types";
 import { useResource } from "../api/useResource";
+import { MissingValues } from "../editor/MissingValues";
 import { ParameterInputs } from "../editor/Parameters";
+import { AddToDashboard } from "../dashboards/AddToDashboard";
+import { useSession } from "../session/session";
 import { answerFor, type Asked, outdatedBy } from "../runs/answer";
 import { savedExport, savedRun } from "../runs/run";
 import { useExport } from "../runs/useExport";
@@ -20,7 +23,7 @@ import { QuestionWorkspace, type ResultView } from "../workspace/QuestionWorkspa
 import { ChartPane } from "./ChartPane";
 import { toDeclaration } from "./draft";
 import { useFittingView } from "./useFittingView";
-import { toChartSpec } from "./visualization";
+import { toAxis, toChartSpec } from "./visualization";
 
 const parameterRefusals = new Set(["unknown_parameter", "parameter_required", "invalid_parameter_value"]);
 
@@ -37,6 +40,7 @@ export function QuestionView({
   notice?: ReactNode;
 }) {
   usePageTitle(question.name);
+  const { user } = useSession();
   const { answer, start, cancel } = useRun();
   const { exporting, start: startExport } = useExport();
   const declarations = useMemo(() => question.parameters.map(toDeclaration), [question]);
@@ -52,6 +56,7 @@ export function QuestionView({
   const [chart, setChart] = useState(() => toChartSpec(question.visualization));
   const [view, setView] = useState<ResultView>(chart === undefined ? "table" : "chart");
   const [alerting, setAlerting] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [loaded, setLoaded] = useState(question);
   if (loaded !== question) {
     // It was loaded again, for example after signing in again, so it also runs again.
@@ -130,7 +135,12 @@ export function QuestionView({
         view={view}
         onViewChange={setView}
         chart={(result) => <ChartPane result={result} label={question.name} chart={chart} onChange={setChart} />}
-        actions={<IconButton icon="bell" label="Alerts" onClick={() => { setAlerting(true); }} />}
+        actions={
+          <>
+            {user.role !== "viewer" && <Button icon="dashboards" onClick={() => { setAdding(true); }}>Add to dashboard</Button>}
+            <IconButton icon="bell" label="Alerts" onClick={() => { setAlerting(true); }} />
+          </>
+        }
         resultActions={
           <Button
             variant="quiet"
@@ -140,6 +150,7 @@ export function QuestionView({
             Export as CSV
           </Button>
         }
+        explanation={question.kind === "sql" && outdated === undefined && <MissingValues declarations={declarations} sql={question.sql} values={answer.about?.values} result={resultOf(execution)} />}
         runLabel={scheduled ? "Run now" : "Run"}
         notice={scheduled || ownAlerts.length > 0 ? (
           <>
@@ -156,7 +167,8 @@ export function QuestionView({
           </>
         }
       />
-      <AlertsDialog open={alerting} questionId={id} columns={resultOf(execution)?.columns.map(({ name }) => name) ?? []} onClose={() => { setAlerting(false); alerts.reload(); }} />
+      {user.role !== "viewer" && <AddToDashboard open={adding} question={question} onClose={() => { setAdding(false); }} onMoved={onNewer} />}
+      <AlertsDialog open={alerting} questionId={id} result={resultOf(execution)} axis={toAxis(question.visualization)} onClose={() => { setAlerting(false); alerts.reload(); }} />
     </>
   );
 }

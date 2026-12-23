@@ -112,6 +112,7 @@ var quietRoutes = map[string]quiet{
 		{"card", "/api/dashboards/{dashboard}/cards/ID/run", object{}},
 	}},
 	"GET /api/dashboards/{id}/usage":            {hidden: one("dashboard", "/api/dashboards/ID/usage", nil), own: []string{"/api/dashboards/{dashboard}/usage"}},
+	"GET /api/dashboards/{id}/audience":         {hidden: one("dashboard", "/api/dashboards/ID/audience", nil), own: []string{"/api/dashboards/{dashboard}/audience"}},
 	"GET /api/dashboards/{id}/share-links":      {hidden: one("dashboard", "/api/dashboards/ID/share-links", nil), own: []string{"/api/dashboards/{dashboard}/share-links"}},
 	"POST /api/dashboards/{id}/share-links":     {hidden: one("dashboard", "/api/dashboards/ID/share-links", object{})},
 	"DELETE /api/share-links/{id}":              {hidden: one("link", "/api/share-links/ID", nil)},

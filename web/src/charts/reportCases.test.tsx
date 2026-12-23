@@ -17,6 +17,9 @@ interface Cases {
   changes: readonly { style: FormatSpec; now: Value; before: Value; written: string }[];
   lines: readonly { name: string; type: string; rows: readonly Value[][]; points: readonly string[][] }[];
   bars: readonly { name: string; rows: readonly Value[][]; lengths: readonly number[] | null }[];
+  figures: readonly { name: string; rows: readonly Value[][]; value: string }[];
+  /** What a report with room for 3 rows shows of a table: the values of the last column. */
+  tables: readonly { name: string; rows: readonly Value[][]; shown: readonly string[]; note: string }[];
   pies: readonly { name: string; rows: readonly Value[][]; slices: readonly string[][] }[];
 }
 const cases = saved as unknown as Cases;
@@ -62,6 +65,19 @@ it.each(cases.bars)("compares bars: $name", ({ rows, lengths }) => {
   }
   const numbers = (chart.series[0]?.numbers ?? []).map((number) => number ?? 0);
   expect(areLying(chart, 600, 600) ? numbers.map((number) => number / Math.max(...numbers)) : null).toEqual(lengths);
+});
+
+it.each(cases.figures)("shows as a figure $name", ({ rows, value }) => {
+  const chart = drawn("kpi", "date", rows);
+  expect(chart.type === "kpi" && chart.value).toBe(value);
+});
+
+it.each(cases.tables.filter(({ note }) => note.startsWith("The last")))("ends a chart with a row that the table of a report has: $name", ({ rows, shown }) => {
+  const chart = drawn("line", "date", rows);
+  if (chart.type !== "line") {
+    throw new Error(chart.type);
+  }
+  expect(shown).toContain(chart.series[0]?.valueAt(chart.x.length - 1));
 });
 
 it.each(cases.pies)("sorts slices: $name", ({ rows, slices }) => {

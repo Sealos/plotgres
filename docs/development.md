@@ -67,6 +67,8 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/access` | The access level of a user on a connection. Every handler that touches one asks it |
 | `internal/connections` | Stored connections, their tests and grants |
 | `internal/parameters` | `{{name}}` in SQL, and the validation of values |
+| `internal/readable` | Dates of periods in words, for messages |
+| `internal/timeline` | Whether a result is a time series, and which of its rows is the latest. `web/src/results/timeline.ts` has the same rules |
 | `internal/library` | Folders and tags of questions and dashboards, and what is done with several of them |
 | `internal/questions`, `internal/dashboards` | Saved questions and dashboards |
 | `internal/runs` | Running queries over HTTP, CSV export and the history |
@@ -408,6 +410,7 @@ Never use `now()` or `random()` there. Changing existing data can break tests th
 - Keys that act on the page are declared with `useShortcuts`, listed in `shell/shortcuts.ts`, and shown on their button with `keys`. They do nothing while somebody types or a dialog is open.
 - Charts and the results table are large, so import `charts/Chart` freely, but load `results/ResultsTable` with `lazy`.
 - Values from a database are untrusted text. Never build HTML from them, and do not convert numbers: use PostgreSQL's text except to place a mark in a chart. `charts/decimal.ts` adds them up exactly, and `charts/format.ts` writes them in the language of the browser.
+- The server gives the columns of a built question a `title` and a `period` for people, see `internal/builder/headings.go`. Show `headingOf(column)`, and send, save and copy the `name`. `results/readable.ts` and `internal/readable` write the dates of a period, and `results/readableCases.json` has cases for both.
 - Names decide the colours of groups and slices, see `charts/colors.ts`. Columns have those of the palette in their order. Colours that look alike with colour vision deficiency are not given to neighbours, nor to any two of up to four series. Names that a filter leaves keep theirs all the same.
 - Bars that compare one number of things with names are a list of HTML, `charts/Bars.tsx`. They need no ECharts, and everyone can read them. The names of slices are a list too.
 - `charts/model.ts` decides what can be drawn. If a chart leaves out, combines or cannot place a value, it says so in a note.

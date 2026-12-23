@@ -34,21 +34,16 @@ test.describe("as a viewer", () => {
     await page.getByRole("button", { name: "New alert" }).click();
     const dialog = page.getByRole("dialog", { name: "Alerts" });
     await dialog.getByLabel("Name", { exact: true }).fill(name);
-    await dialog.getByLabel("Column", { exact: true }).fill("sales");
     await dialog.getByLabel("Upper limit").fill("10");
     await dialog.getByRole("button", { name: "Try it" }).click();
-    await expect(dialog.getByText("The result has no column “sales”.")).toBeVisible();
-    // The columns of the result are offered.
-    await expect.poll(() => dialog.getByLabel("Column", { exact: true }).evaluate((field) =>
-      [...(field as HTMLInputElement).list?.options ?? []].map(({ value }) => value))).toEqual(["orders"]);
+    // The only column with numbers is chosen.
+    await expect(dialog.getByLabel("Column", { exact: true })).toHaveValue("orders");
     // What was entered is not lost by accident.
     await page.keyboard.press("Escape");
     const leaving = page.getByRole("alertdialog", { name: "Leave without saving?" });
     await leaving.getByRole("button", { name: "Cancel" }).click();
     await expect(leaving).toBeHidden();
-    await dialog.getByLabel("Column", { exact: true }).fill("orders");
-    await dialog.getByRole("button", { name: "Try it" }).click();
-    await expect(dialog.getByText(/The condition is met now\. orders: \d+\./)).toBeVisible();
+    await expect(dialog.getByText(/The condition is met now\. orders: \d+ in the first row\./)).toBeVisible();
     await screenshot(page, "alert-form");
     await dialog.getByLabel("Email addresses").fill("someone@example.org");
     await dialog.getByRole("button", { name: "Save alert" }).click();

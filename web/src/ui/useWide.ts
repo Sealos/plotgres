@@ -14,3 +14,6 @@ export const useWide = watch("(width >= 48rem)");
 
 /** Whether there is room for a third column, beside a list and its filters. */
 export const useVeryWide = watch("(width >= 70rem)");
+
+/** Whether the navigation can have words and still leave the page as much as a usual window has. */
+export const useWidest = watch("(width >= 90rem)");

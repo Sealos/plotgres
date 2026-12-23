@@ -137,6 +137,8 @@ func TestBuiltQuestion(t *testing.T) {
 		for day, values := range map[string]object{"2026-02-10": {}, "2026-04-01": {"since": "2026-04-01"}, "2000-01-01": {"since": nil}} {
 			if r := run(values); r.failure() != nil || rowsOf(r) != want(day) {
 				t.Errorf("%s with %v:\n%s\nwant\n%s\n%v", name, values, rowsOf(r), want(day), r.last)
+			} else if first := r.columns[0]; first["name"] != "made_at_month" || first["title"] != "Month of made at" || first["period"] != "month" || r.columns[3]["title"] != nil || r.zone != "UTC" {
+				t.Errorf("%s: the columns are %v in %q", name, r.columns, r.zone)
 			}
 		}
 	}

@@ -132,7 +132,7 @@ test.describe("as an editor", () => {
     await expectAccessible(page, async () => { await expect(save).toBeVisible(); });
     const name = unique("Many customers");
     await alert.getByLabel("Name", { exact: true }).fill(name);
-    await alert.getByLabel("Column", { exact: true }).fill("customers");
+    await alert.getByLabel("Column", { exact: true }).selectOption("customers");
     await alert.getByLabel("Upper limit").fill("10");
     await save.click();
     await expect(save).toBeHidden();

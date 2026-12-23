@@ -170,6 +170,29 @@ export function filterValue({ operator, operands, parameter }: Filter, labelOf: 
 export const filterName = (filter: Filter, definition: Pick<Definition, "joins">, category: TypeCategory, labelOf = (name: string) => name) =>
   `${fieldName(filter, definition)} ${operatorName(filter.operator, category)} ${filterValue(filter, labelOf)}`.trim();
 
+/** The item of the panel that a part belongs to, such as filters[2] for filters[2].operands[0]. */
+export const itemOf = (part: string) => /^(joins|columns|filters|sorts)\[\d+\]/.exec(part)?.[0];
+
+/** What a part of a definition is called within a sentence: "the filter on country". */
+export function partName(part: string, definition: Definition): string {
+  const [, list, position] = /^(joins|columns|filters|sorts)\[(\d+)\]/.exec(part) ?? [];
+  const index = Number(position);
+  const [filter, column, join, sort] = [definition.filters[index], definition.columns[index], definition.joins[index], definition.sorts[index]];
+  const named = (each: Column | undefined) => (each === undefined ? undefined : `“${columnName(each, definition, "other")}”`);
+  switch (list) {
+    case "filters":
+      return filter === undefined ? "a filter" : `the filter on ${fieldName(filter, definition)}`;
+    case "columns":
+      return named(column) ?? "a column";
+    case "joins":
+      return join === undefined ? "a table" : `the table ${join.table}`;
+    case "sorts":
+      return `the sort by ${named(sort && definition.columns[sort.column]) ?? "a column"}`;
+    default:
+      return "the question";
+  }
+}
+
 /**
  * How many rows of a joined table belong to one row on the left, and by which columns. Those
  * of the foreign key say it, because several can refer to the same table. `isOnLeft` is

@@ -4,6 +4,8 @@ import { useResource } from "../api/useResource";
 import { ResourceView } from "../app/ResourceView";
 import { useUnsavedChanges } from "../app/useUnsavedChanges";
 import type { SlackChannels } from "../recipients/recipients";
+import type { ResultSet } from "../results/resultSet";
+import type { Axis } from "../results/timeline";
 import { Dialog, LoadingState } from "../ui";
 import { AlertForm } from "./AlertForm";
 import { AlertList, NewAlert } from "./AlertList";
@@ -16,8 +18,10 @@ interface AlertsDialogProps {
   questionId: string;
   /** Opens the form of this alert, and closes with it. Without one, the dialog lists those of the question. */
   alert?: Alert | undefined;
-  /** The names of the columns of the last result, to choose from. */
-  columns?: readonly string[];
+  /** The last result, whose columns are there to choose from. */
+  result?: ResultSet | undefined;
+  /** What the question draws. */
+  axis?: Axis | undefined;
   /** Whether the page has changes of the question that are not saved. */
   isQuestionChanged?: boolean;
   onClose: () => void;
@@ -44,7 +48,7 @@ interface ContentProps extends Omit<AlertsDialogProps, "open"> {
   ask: (action: () => void) => void;
 }
 
-function Content({ questionId, alert, columns = [], isQuestionChanged = false, onClose, onSaved, onChanged, ask }: ContentProps) {
+function Content({ questionId, alert, result, axis, isQuestionChanged = false, onClose, onSaved, onChanged, ask }: ContentProps) {
   const alerts = useResource<QuestionAlerts>(alertsPath(questionId));
   const slack = useResource<SlackChannels>("/api/slack/channels");
   const [editing, setEditing] = useState<Alert | "new" | undefined>(alert);
@@ -63,7 +67,8 @@ function Content({ questionId, alert, columns = [], isQuestionChanged = false, o
           alert={editing === "new" ? undefined : editing}
           settings={data}
           slack={slack.data ?? { channels: [], default: null }}
-          columns={columns}
+          result={result}
+          axis={axis}
           isQuestionChanged={isQuestionChanged}
           onChanged={onChanged}
           onCancel={() => { ask(leave); }}

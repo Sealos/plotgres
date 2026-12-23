@@ -149,23 +149,25 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
     );
   };
 
-  function add(make: (key: string) => EditedCard) {
-    const card = make(newKey());
-    setCards((current) => arrange([...current, card]));
+  function add(added: readonly EditedCard[]) {
+    const [card] = added;
+    if (card === undefined) {
+      return;
+    }
+    setCards((current) => arrange([...current, ...added]));
     // It is at the end, where it can be out of sight.
     window.requestAnimationFrame(() => {
       const element = document.querySelector<HTMLElement>(`[data-card="${card.key}"]`);
       element?.scrollIntoView({ block: "center" });
       element?.querySelector<HTMLElement>("button[data-drag-handle]")?.focus({ preventScroll: true });
     });
-    return card;
   }
 
-  async function addQuestion({ id }: QuestionSummary) {
+  async function addQuestions(chosen: readonly QuestionSummary[]) {
     const signal = adding.begin();
-    let question: Question;
+    let questions: readonly Question[];
     try {
-      question = await api.request<Question>(`/api/questions/${id}`, { signal });
+      questions = await Promise.all(chosen.map(({ id }) => api.request<Question>(`/api/questions/${id}`, { signal })));
     } catch (error) {
       if (signal.aborted) {
         return;
@@ -176,21 +178,27 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
       return;
     }
     close();
-    const card = add((key) => newQuestionCard(key, question, freePlace(cards.map((card) => card.place), 6, 5)));
-    onRun(previewsOf([card]));
+    const places = cards.map((card) => card.place);
+    const added = questions.map((question) => {
+      const free = freePlace(places, 6, 5);
+      places.push(free);
+      return newQuestionCard(newKey(), question, free);
+    });
+    add(added);
+    onRun(previewsOf(added));
   }
 
   function writeText(card: EditedCard | "new", title: string, body: string) {
     setWriting(undefined);
     if (card === "new") {
-      add((key) => ({
-        key,
+      add([{
+        key: newKey(),
         kind: "text",
         status: "ready",
         title,
         body,
         place: freePlace(cards.map((other) => other.place), 6, 2),
-      }));
+      }]);
       return;
     }
     setCards((current) =>
@@ -413,7 +421,7 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
           )}
         </div>
       </div>
-      <AddQuestionDialog open={dialog === "question"} onClose={close} onAdd={addQuestion} folderId={dashboard.folder_id} />
+      <AddQuestionDialog open={dialog === "question"} onClose={close} onAdd={addQuestions} folderId={dashboard.folder_id} />
       <TextDialog card={writing} onClose={() => { setWriting(undefined); }} onSubmit={writeText} />
       <FiltersDialog
         open={dialog === "filters"}

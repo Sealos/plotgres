@@ -5,7 +5,7 @@ import { Checkbox, Select } from "../ui";
 import styles from "./BuilderPanel.module.css";
 import { type OperatorOption, optionsOf, parameterTypes } from "./choices";
 import { useBuilding } from "./context";
-import { changeFilter, type Field, type Filter, newFilter, type Operator, parameterName } from "./definition";
+import { changeFilter, type Field, type Filter, isUnfinished, missingIn, newFilter, type Operator, parameterName } from "./definition";
 import { columnGroups, fieldOf } from "./fields";
 import { FieldSettings } from "./FieldSettings";
 import { Item, Section } from "./Item";
@@ -81,7 +81,7 @@ function FilterItem({ filter, index }: { filter: Filter; index: number }) {
       change({ ...changes, operator: firstOperator(tables.category(next), possible), operands: [], parameter: "" });
     }
   };
-  const isWaiting = option !== undefined && option.operands !== "none" && filter.parameter === "" && filter.operands.length === 0;
+  const isWaiting = isUnfinished(filter);
   const isNullable = tables.column(filter)?.nullable === true;
   return (
     <Item
@@ -94,7 +94,7 @@ function FilterItem({ filter, index }: { filter: Filter; index: number }) {
           <strong>{filterValue(filter, label)}</strong>
         </span>
       }
-      waitsFor={isWaiting ? "Enter a value to apply this filter." : undefined}
+      waitsFor={isWaiting ? `Not applied: enter ${missingIn(filter)}.` : undefined}
       onRemove={() => { onChange({ ...definition, filters: definition.filters.toSpliced(index, 1) }); }}
     >
       <FieldSettings field={filter} onChange={changeField} />

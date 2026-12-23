@@ -10,7 +10,7 @@ import { serve } from "../test/server";
 import { ToastProvider } from "../ui";
 
 // A phone, or a window at 200 %.
-vi.mock("../ui/useWide", () => ({ useWide: () => false, useVeryWide: () => false }));
+vi.mock("../ui/useWide", () => ({ useWide: () => false, useVeryWide: () => false, useWidest: () => false }));
 
 const connections = [{ id: "c1", name: "Shop", access: "sql" as const }];
 const runs = "POST /api/connections/c1/run";

@@ -61,6 +61,12 @@ h2.start {
   box-shadow: 0 0 0 1px var(--color-accent-edge);
 }
 
+/* It is not a part of the question yet. */
+.waiting {
+  outline: 1px dashed var(--color-control-border);
+  outline-offset: -1px;
+}
+
 .wrong {
   box-shadow: 0 0 0 1px var(--color-danger);
 }

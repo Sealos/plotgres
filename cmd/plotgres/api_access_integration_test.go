@@ -170,6 +170,7 @@ var policies = map[string]policy{
 	"GET /api/library/owners":            {server.Editor, "", 200, at("/api/library/owners", nil)},
 	"GET /api/library/private":           {server.Administrator, "", 200, at("/api/library/private", nil)},
 	"GET /api/questions/{id}/usage":      {server.SignedIn, access.View, 200, at("/api/questions/{question}/usage", nil)},
+	"GET /api/dashboards/{id}/audience":  {server.Editor, "", 200, at("/api/dashboards/{dashboard}/audience", nil)},
 	"GET /api/dashboards/{id}/usage":     {server.SignedIn, "", 200, at("/api/dashboards/{dashboard}/usage", nil)},
 	"GET /api/library/archive":           {server.Editor, "", 200, at("/api/library/archive", nil)},
 	"POST /api/library/archive":          {server.Editor, access.SQL, 204, withQuestion("/api/library/archive", object{})},

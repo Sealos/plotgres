@@ -458,6 +458,8 @@ export interface Card extends Place {
 export interface Dashboard extends DashboardSummary {
   filters: readonly DashboardFilter[];
   cards: readonly Card[];
+  /** The names of administrators, for a person who has no access to a card. */
+  ask?: readonly string[];
 }
 
 export type CardInput = Place &
