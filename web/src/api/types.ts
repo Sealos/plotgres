@@ -194,6 +194,8 @@ export interface Filed {
   tags: readonly string[];
   /** Who changed it last. null if nobody knows. */
   updated_by?: Named | null;
+  /** Whether a program did that, with an access token. */
+  updated_with_token?: boolean;
   /** Whether this person marked it. Only in the lists. */
   favourite?: boolean;
 }

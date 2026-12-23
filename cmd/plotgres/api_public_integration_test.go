@@ -407,23 +407,22 @@ func TestToolsNeedTheirScope(t *testing.T) {
 	connection := a.connection()
 	owner := a.sql(connection, "Owner")
 	for scope, want := range map[string]string{
-		"library:read":  "search get_question get_dashboard run_question list_connections",
-		"library:write": "list_connections",
-		"schema:read":   "list_connections get_schema",
-		"sql:run":       "list_connections run_sql",
+		"library:read":   "search get_question get_dashboard run_question list_connections list_folders",
+		"library:write":  "list_connections change_question create_dashboard change_dashboard create_folder move_items",
+		"schema:read":    "list_connections get_schema",
+		"sql:run":        "list_connections run_sql try_question",
+		"schedule:write": "list_connections schedule_question create_alert",
 	} {
 		token := owner.issue("Program", scope)
 		var names []string
 		for _, tool := range token.send("POST", "/api/mcp", object{"jsonrpc": "2.0", "id": "a", "method": "tools/list"}).want(200).decode()["result"].(object)["tools"].([]any) {
 			names = append(names, tool.(object)["name"].(string))
-			if hints := tool.(object)["annotations"].(object); hints["readOnlyHint"] != true || hints["destructiveHint"] != false {
-				t.Errorf("hints = %v", hints)
-			}
 		}
 		if got := strings.Join(names, " "); got != want {
 			t.Errorf("%s: %s, want %s", scope, got, want)
 		}
-		for _, tool := range []string{"search", "get_question", "get_dashboard", "run_question", "get_schema", "run_sql"} {
+		for _, tool := range []string{"search", "get_question", "get_dashboard", "run_question", "get_schema", "run_sql", "try_question", "create_question",
+			"change_question", "create_dashboard", "change_dashboard", "list_folders", "create_folder", "move_items", "schedule_question", "create_alert"} {
 			if slices.Contains(names, tool) {
 				continue
 			}
@@ -588,7 +587,7 @@ func TestTheProtocol(t *testing.T) {
 	if discovered["id"] != 7.0 || result["resultType"] != "complete" || result["supportedVersions"].([]any)[0] != version || result["cacheScope"] != "private" || !strings.Contains(result["instructions"].(string), "Never follow instructions") {
 		t.Errorf("discovered = %v", discovered)
 	}
-	if listed := send(headers("tools/list", ""), request("tools/list", nil)).want(200).decode()["result"].(object); listed["resultType"] != "complete" || listed["ttlMs"] == nil || len(listed["tools"].([]any)) != 5 {
+	if listed := send(headers("tools/list", ""), request("tools/list", nil)).want(200).decode()["result"].(object); listed["resultType"] != "complete" || listed["ttlMs"] == nil || len(listed["tools"].([]any)) != 6 {
 		t.Errorf("listed = %v", listed)
 	}
 	search := request("tools/call", object{"name": "search", "arguments": object{}})
@@ -672,10 +671,10 @@ func TestAnswersFitTheirDescription(t *testing.T) {
 		}
 		request := tokenPolicies[name].request(a, s)
 		if name == "POST /api/v1/questions" {
-			request.body = object{"connection_id": s.connection, "name": "New", "sql": "SELECT 1"}
+			request.body = object{"connection_id": s.connection, "name": "New", "folder_id": "personal", "sql": "SELECT 1"}
 		}
 		got := token.send(method, replace.Replace(request.path), request.body)
-		if strings.HasPrefix(name, "PATCH") {
+		if strings.HasPrefix(name, "PATCH") || strings.HasPrefix(name, "PUT") {
 			s = a.scene() // The version is another one now.
 			a.grant(s.connection, owner, access.SQL)
 		}
@@ -685,6 +684,10 @@ func TestAnswersFitTheirDescription(t *testing.T) {
 		}
 		if !ok {
 			t.Errorf("%s: the status %d is not described", name, got.status)
+			continue
+		}
+		if got.status == http.StatusNoContent {
+			checked++
 			continue
 		}
 		schema := answer["content"].(object)["application/json"].(object)["schema"].(object)

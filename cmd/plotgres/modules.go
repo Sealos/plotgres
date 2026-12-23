@@ -185,8 +185,8 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 	m.reports = reports.New(db, logger, authentication.Recheck, keys, outbox, m.runs, calendars, cfg.PublicOrigin, cfg.ReportsPerUser)
 	m.sharing = sharing.New(db, logger, authentication.Recheck, m.runs, cfg.Sharing)
 	m.tokens = tokens.New(db, logger, authentication.Recheck, authentication.ConfirmPassword, !cfg.SignIn.PasswordsOff, cfg.API)
-	m.publicAPI = publicapi.New(logger, m.connections, m.questions, m.dashboards, m.library, m.catalog, m.runs)
-	m.mcp = mcp.New(logger, m.tokens.ForMCP, m.connections, m.questions, m.dashboards, m.library, m.catalog, m.runs)
+	m.publicAPI = publicapi.New(logger, cfg.PublicOrigin, m.connections, m.questions, m.dashboards, m.library, m.catalog, m.runs, m.results, m.alerts)
+	m.mcp = mcp.New(logger, m.tokens.ForMCP, m.publicAPI, m.connections, m.questions, m.dashboards, m.library, m.catalog, m.runs)
 	// The kinds of jobs go here.
 	m.jobs = jobs.New(db, logger, authentication.CheckOwnSession, stored.Job(m.runs), m.alerts, m.reports)
 	m.jobs.KeepToHalf(m.alerts.Name())

@@ -23,6 +23,8 @@ const (
 	FromValues   ChoicesFrom = "values"
 	FromColumn   ChoicesFrom = "column"
 	FromQuestion ChoicesFrom = "question"
+	// FromNothing is only in what a program sends, and never stored: it takes the list away, see Choices.Instead.
+	FromNothing ChoicesFrom = "none"
 )
 
 // Choice is a value with what people read instead of it.
@@ -75,6 +77,18 @@ func (c *Choices) ForUse() *Choices {
 		used.DependsOn = append(used.DependsOn, Dependency{On: d.On})
 	}
 	return used
+}
+
+// Instead returns the list that is stored after a program sent this one. Programs that do not know of lists leave
+// them out, so without one, the list from before stays.
+func (c *Choices) Instead(before *Choices) *Choices {
+	switch {
+	case c == nil:
+		return before
+	case c.From == FromNothing:
+		return nil
+	}
+	return c
 }
 
 // Clean leaves out what does not belong to where the list comes from, so that nothing is stored that nobody checked.
@@ -160,6 +174,8 @@ func (p Parameter) checkChoices(declared []Parameter) error {
 			return invalidChoices(p, "needs a table and a column.")
 		}
 	case FromQuestion: // Without one, it was deleted.
+	case FromNothing:
+		fallthrough
 	default:
 		return invalidChoices(p, "must come from values, a column or a question.")
 	}

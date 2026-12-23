@@ -146,11 +146,19 @@ func (s *Service) createFolder(w http.ResponseWriter, r *http.Request) {
 	if !server.ReadJSON(w, r, &in) {
 		return
 	}
+	created, err := s.addFolder(r, in)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	server.WriteJSON(w, http.StatusCreated, created)
+}
+
+func (s *Service) addFolder(r *http.Request, in folderInput) (created folder, err error) {
 	if in.Name == nil {
 		in.Name = new(string)
 	}
-	created := folder{}
-	err := in.validate()
+	err = in.validate()
 	if err == nil {
 		err = s.change(r, func(ctx context.Context, tx pgx.Tx, folders tree) error {
 			parent, err := folders.find(in.ParentID)
@@ -168,11 +176,10 @@ func (s *Service) createFolder(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	if err != nil {
-		s.fail(w, r, fmt.Errorf("create a folder: %w", err))
-		return
+		return folder{}, fmt.Errorf("create a folder: %w", err)
 	}
 	s.info(r.Context(), "folder created", slog.String("folder_id", created.ID))
-	server.WriteJSON(w, http.StatusCreated, created)
+	return created, nil
 }
 
 // find returns the identifier of a folder that somebody chose, or that of the top for nil.

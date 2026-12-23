@@ -127,17 +127,20 @@ What Plotgres does:
 - It has 260 random bits, and the database has only a hash of it. It is not in any log, the history or the audit log.
 - Making one needs the password. People who only sign in through a provider have none, so whoever takes over their session can make a token. You see it in the audit log.
 - Pages of other sites cannot use the API, also not with a token.
+- **A token cannot publish.** It cannot change a dashboard with a public link or a report, a question on it, or one with an alert, unless the report or alert is of its person and tells only them. Its own alerts tell only its person. So a program that was misled, such as an AI application, does not send your data out in this way. See [what it builds](public-api.md#what-it-builds).
+- It can overwrite the shared questions and dashboards that its person can edit, and write data into texts that others read. It takes away nothing that others depend on. The log has the `token_id` of each change.
+- With the scope `schedule:write`, it makes schedules and alerts that go on when the token has ended. They end with the access of their person.
 - Service tokens are no users. They have only the access that you name, and nothing from groups.
 - The history has every query with the name of the token. The audit log has every token that was made or revoked, with what it could do, and the token of everything that was done with one.
 
 ### AI applications
 
-The [MCP server](public-api.md#the-mcp-server) lets an AI application read data. It is off until you allow it, also if tokens are allowed.
+The [MCP server](public-api.md#the-mcp-server) lets an AI application read data and, if its token allows it, build questions and dashboards. It is off until you allow it, also if tokens are allowed.
 
 - **What an application reads leaves your network**, unless its model runs there too. Decide who may do that with which data.
-- **A model can follow instructions that somebody wrote into the data.** Plotgres tells it not to, but that is no protection. The tools only read, so the danger is what else the application can do with the data. [What to look out for](public-api.md#before-you-connect-an-ai-application).
+- **A model can follow instructions that somebody wrote into the data.** Plotgres tells it not to, but that is no protection. In Plotgres, it could change questions and dashboards if its token has the scope `library:write`, but publish nothing and delete nothing. The greater danger is what else the application can do with the data. [What to look out for](public-api.md#before-you-connect-an-ai-application).
 
-[ADR 23](adr/0023-public-api.md) has the reasons.
+[ADR 23](adr/0023-public-api.md) and [ADR 27](adr/0027-building-with-tokens.md) have the reasons.
 
 ## A read-only role for your data
 

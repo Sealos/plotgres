@@ -63,7 +63,11 @@ func ClientIP(ctx context.Context) string {
 
 // RequestAttrs identifies the request in log entries.
 func RequestAttrs(ctx context.Context) []slog.Attr {
-	return []slog.Attr{slog.String("request_id", RequestID(ctx)), slog.String("client_ip", ClientIP(ctx))}
+	attrs := []slog.Attr{slog.String("request_id", RequestID(ctx)), slog.String("client_ip", ClientIP(ctx))}
+	if token := CurrentToken(ctx); token != nil {
+		attrs = append(attrs, slog.String("token_id", token.ID))
+	}
+	return attrs
 }
 
 // withRequestID always creates the identifier, because one sent by the client

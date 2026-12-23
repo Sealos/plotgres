@@ -50,7 +50,7 @@ func (s *Service) Routes() []server.Route {
 		{Method: http.MethodGet, Path: "/api/alerts", Access: server.SignedIn, Handler: s.handler(s.listOwn)},
 		{Method: http.MethodGet, Path: "/api/alerts/all", Access: server.Administrator, Handler: s.handler(s.listAll)},
 		{Method: http.MethodGet, Path: "/api/questions/{id}/alerts", Access: server.SignedIn, Handler: s.handler(s.listForQuestion)},
-		{Method: http.MethodPost, Path: "/api/questions/{id}/alerts", Access: server.SignedIn, Handler: s.saving(s.create)},
+		{Method: http.MethodPost, Path: "/api/questions/{id}/alerts", Access: server.SignedIn, Handler: s.saving(s.createAt)},
 		{Method: http.MethodPost, Path: "/api/questions/{id}/alerts/test", Access: server.SignedIn, Handler: http.HandlerFunc(s.try)},
 		{Method: http.MethodGet, Path: "/api/alerts/{id}", Access: server.SignedIn, Handler: s.handler(s.get)},
 		{Method: http.MethodPut, Path: "/api/alerts/{id}", Access: server.SignedIn, Handler: s.saving(s.update)},
@@ -230,8 +230,12 @@ func (s *Service) listForQuestion(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	return s.onQuestion(r, id)
+}
+
+func (s *Service) onQuestion(r *http.Request, id string) (b questionBody, err error) {
 	ctx := r.Context()
-	b := questionBody{Channels: []string{}}
+	b.Channels = []string{}
 	if s.outbox.Has(delivery.Email) {
 		b.Channels = append(b.Channels, delivery.Email)
 	}
@@ -342,12 +346,19 @@ func (s *Service) saving(save func(*http.Request, *input) (any, error)) http.Han
 	})
 }
 
-func (s *Service) create(r *http.Request, in *input) (any, error) {
+func (s *Service) createAt(r *http.Request, in *input) (any, error) {
 	questionID, err := access.PathID(r, "id")
 	if err != nil {
 		return nil, err
 	}
-	var b body
+	b, err := s.create(r, questionID, in)
+	if err != nil {
+		return nil, err
+	}
+	return b, nil
+}
+
+func (s *Service) create(r *http.Request, questionID string, in *input) (b body, err error) {
 	err = store.InTx(r.Context(), s.db, func(tx pgx.Tx) error {
 		ctx, err := s.recheck(tx, r)
 		if err != nil {
@@ -378,7 +389,7 @@ func (s *Service) create(r *http.Request, in *input) (any, error) {
 		return err
 	})
 	if err != nil {
-		return nil, fmt.Errorf("create an alert: %w", err)
+		return body{}, fmt.Errorf("create an alert: %w", err)
 	}
 	s.info(r, "alert created", b.ID)
 	return b, nil

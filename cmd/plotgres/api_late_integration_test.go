@@ -416,7 +416,7 @@ var lateRequests = map[string]lateRequest{
 	// These are sent with a token of the person.
 	"POST /api/v1/connections/{id}/run": {make: ask("/api/v1/connections/{connection}/run", object{"sql": "SELECT 1"})},
 	"POST /api/v1/questions": {needs: access.SQL, make: func(l *lateScene, _ *person) request {
-		return request{"/api/v1/questions", object{"connection_id": l.connection, "name": "New", "sql": "SELECT 1"}}
+		return request{"/api/v1/questions", object{"connection_id": l.connection, "name": "New", "folder_id": library.Top, "sql": "SELECT 1"}}
 	}},
 	"PATCH /api/v1/questions/{id}": {private: true, make: func(l *lateScene, _ *person) request {
 		return request{"/api/v1/questions/" + l.question(l.connection, "SELECT 1"), object{"version": 1, "name": "New", "sql": "SELECT 2"}}
@@ -439,7 +439,26 @@ var lateRequests = map[string]lateRequest{
 		return request{"/api/v1/executions/" + scan[string](l.t, l.metadata, `INSERT INTO plotgres.executions (id, user_id, connection_id, kind, sql, status, token_id, token_name)
 			SELECT gen_random_uuid(), $1, $2, 'sql', 'SELECT 1', 'running', id, name FROM plotgres.api_tokens WHERE user_id = $1 RETURNING id::text`, who.id, l.connection) + "/cancel", nil}
 	}},
-	"POST /api/mcp":          {tool: true, private: true, needs: access.View, make: onTool("run_question", object{})},
+	"POST /api/mcp": {tool: true, private: true, needs: access.View, make: onTool("run_question", object{})},
+	"PUT /api/v1/questions/{id}/schedule": {private: true, make: func(l *lateScene, _ *person) request {
+		return request{"/api/v1/questions/" + l.question(l.connection, "SELECT 1") + "/schedule", daily}
+	}},
+	"POST /api/v1/questions/{id}/alerts": {private: true, make: func(l *lateScene, _ *person) request {
+		return request{"/api/v1/questions/" + l.question(l.connection, "SELECT 1") + "/alerts", quietAlert}
+	}},
+	"POST /api/v1/dashboards": {private: true, needs: access.View, make: func(l *lateScene, _ *person) request {
+		return request{"/api/v1/dashboards", object{"name": "New", "folder_id": library.Top, "cards": []object{{"question_id": l.question(l.connection, "SELECT 1")}}}}
+	}},
+	"PATCH /api/v1/dashboards/{id}: its cards": {private: true, needs: access.View, make: func(l *lateScene, _ *person) request {
+		return request{"/api/v1/dashboards/" + l.dashboard()["id"].(string), object{"version": 1, "add_cards": []object{{"question_id": l.question(l.connection, "SELECT 1")}}}}
+	}},
+	"POST /api/v1/folders":                  {make: func(*lateScene, *person) request { return request{"/api/v1/folders", object{"name": rand.Text()}} }},
+	"POST /api/v1/library/move":             {private: true, make: onItem("/api/v1/library/move", object{"folder_id": library.Top})},
+	"POST /api/mcp: a new question":         {tool: true, needs: access.SQL, more: []loss{{name: "lower role", sql: demote, statuses: []int{http.StatusForbidden}}}, make: onTool("create_question", object{"name": "New", "folder_id": "personal", "sql": "SELECT 1"})},
+	"POST /api/mcp: a change of a question": {tool: true, private: true, needs: access.SQL, more: []loss{{name: "lower role", sql: demote, statuses: []int{http.StatusForbidden}}}, make: onTool("change_question", object{"version": 1, "name": "New"})},
+	"POST /api/mcp: a new dashboard": {tool: true, private: true, needs: access.View, make: func(l *lateScene, _ *person) request {
+		return request{"/api/mcp", call("create_dashboard", object{"name": "New", "folder_id": library.Top, "cards": []object{{"question_id": l.question(l.connection, "SELECT 1")}}})}
+	}},
 	"POST /api/mcp: any SQL": {tool: true, needs: access.SQL, make: onTool("run_sql", object{"sql": "SELECT 1"})},
 }
 
