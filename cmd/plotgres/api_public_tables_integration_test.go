@@ -3,11 +3,15 @@
 package main
 
 import (
+	"context"
+	"crypto/rand"
 	"fmt"
 	"net/http"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/config"
@@ -502,6 +506,39 @@ func TestMarksOfStoredResults(t *testing.T) {
 		return scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.question_results WHERE completed_at IS NOT NULL AND tables_doubt = ''") == 1
 	})
 	a.admin.at(b).wantMarks("after the next run", connection, "orders pay")
+}
+
+// A name with 63 bytes at most in its own database can have more in ours.
+func TestMarksOfStoredResultsWithNamesInAnotherEncoding(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.allowLinks()
+	database, name := "plotgres_test_"+strings.ToLower(rand.Text()), strings.Repeat("é", 40)
+	a.execData("CREATE DATABASE " + database + " TEMPLATE template0 ENCODING 'LATIN1' LC_COLLATE 'C' LC_CTYPE 'C'")
+	t.Cleanup(func() { a.execData("DROP DATABASE " + database + " WITH (FORCE)") })
+	config := a.data.Config().Copy()
+	config.Database, config.RuntimeParams["client_encoding"] = database, "UTF8"
+	data, err := pgx.ConnectConfig(t.Context(), config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = data.Close(context.Background()) }()
+	if _, err := data.Exec(t.Context(), `CREATE TABLE "`+name+`" (id int)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := data.Exec(t.Context(), `GRANT SELECT ON "`+name+`" TO `+a.reader); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _, _ = data.Exec(context.Background(), "DROP OWNED BY "+a.reader) }()
+	connection := a.connection("name", "Shop", "database", database)
+	question := a.question(connection, `SELECT id FROM "`+name+`"`)
+	a.admin.share(a.dashboard(cardFor(question))["id"].(string), object{})
+	a.admin.schedule(question, daily)
+	a.admin.see(question)
+	if got := scan[string](t, a.metadata, "SELECT coalesce(string_agg(table_name, ' '), '') FROM plotgres.question_result_tables"); got != name {
+		t.Errorf("the tables %q are stored", got)
+	}
+	a.admin.wantMarks("stored", connection, name)
 }
 
 // PostgreSQL writes each query that it refuses into its log, so a page that stays open must not make it do so all the time.
