@@ -15,9 +15,10 @@ import { canEdit, newQuestionPath } from "./access";
 import { AccessEditor } from "./AccessEditor";
 import { ConnectionEditor } from "./ConnectionEditor";
 import styles from "./ConnectionPage.module.css";
+import { ForeignDatabases } from "./ForeignDatabases";
 import { useSchema } from "./useSchema";
 
-const sections = ["settings", "access", "schema"] as const;
+const sections = ["settings", "access", "schema", "databases"] as const;
 type Section = (typeof sections)[number];
 
 const back = { to: "/connections", label: "Go to the connections" };
@@ -82,6 +83,7 @@ function Connection({ connection, section }: { connection: ConnectionSummary; se
             { id: "settings", label: "Settings", content: <ConnectionEditor connection={connection} /> },
             { id: "access", label: "Access", content: <AccessEditor connection={connection} /> },
             { id: "schema", label: "Schema", content: <Schema connectionId={id} /> },
+            { id: "databases", label: "Other databases", content: <ForeignDatabases connection={connection} /> },
           ]}
         />
       ) : access === "view" ? (

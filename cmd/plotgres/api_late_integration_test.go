@@ -253,15 +253,19 @@ var lateRequests = map[string]lateRequest{
 		l.grant(l.connection, bo, access.View)
 		return request{"/api/connections/" + l.connection + "/grants/" + bo.id, nil}
 	}},
-	"POST /api/connections/{id}/run":               {make: ask("/api/connections/{connection}/run", object{"sql": "SELECT 1"})},
-	"POST /api/connections/{id}/preview":           {make: ask("/api/connections/{connection}/preview", object{"schema": "public", "table": "items"})},
-	"POST /api/connections/{id}/export":            {make: ask("/api/connections/{connection}/export", object{"sql": "SELECT 1"})},
-	"POST /api/connections/{id}/schema/refresh":    {make: ask("/api/connections/{connection}/schema/refresh", nil)},
-	"POST /api/connections/{id}/builder/compile":   {make: ask("/api/connections/{connection}/builder/compile", object{"definition": countItems})},
-	"POST /api/connections/{id}/builder/choices":   {make: ask("/api/connections/{connection}/builder/choices", object{"definition": countItems})},
-	"POST /api/connections/{id}/builder/run":       {make: ask("/api/connections/{connection}/builder/run", object{"definition": countItems})},
-	"POST /api/connections/{id}/builder/export":    {make: ask("/api/connections/{connection}/builder/export", object{"definition": countItems})},
-	"POST /api/connections/{id}/builder/json-keys": {make: ask("/api/connections/{connection}/builder/json-keys", object{"schema": "public", "table": "items", "column": "details"})},
+	"POST /api/connections/{id}/run":            {make: ask("/api/connections/{connection}/run", object{"sql": "SELECT 1"})},
+	"POST /api/connections/{id}/preview":        {make: ask("/api/connections/{connection}/preview", object{"schema": "public", "table": "items"})},
+	"POST /api/connections/{id}/export":         {make: ask("/api/connections/{connection}/export", object{"sql": "SELECT 1"})},
+	"POST /api/connections/{id}/schema/refresh": {make: ask("/api/connections/{connection}/schema/refresh", nil)},
+	"POST /api/connections/{id}/foreign-servers/sql": {make: ask("/api/connections/{connection}/foreign-servers/sql", object{
+		"host": "db.example.com", "port": 5432, "database": "x", "tls_mode": "disable", "server": "x", "local_schema": "x", "schemas": []object{{"name": "x"}},
+	})},
+	"POST /api/connections/{id}/foreign-servers/check": {make: ask("/api/connections/{connection}/foreign-servers/check", object{"server": "x"})},
+	"POST /api/connections/{id}/builder/compile":       {make: ask("/api/connections/{connection}/builder/compile", object{"definition": countItems})},
+	"POST /api/connections/{id}/builder/choices":       {make: ask("/api/connections/{connection}/builder/choices", object{"definition": countItems})},
+	"POST /api/connections/{id}/builder/run":           {make: ask("/api/connections/{connection}/builder/run", object{"definition": countItems})},
+	"POST /api/connections/{id}/builder/export":        {make: ask("/api/connections/{connection}/builder/export", object{"definition": countItems})},
+	"POST /api/connections/{id}/builder/json-keys":     {make: ask("/api/connections/{connection}/builder/json-keys", object{"schema": "public", "table": "items", "column": "details"})},
 
 	"POST /api/questions": {make: func(l *lateScene, _ *person) request {
 		return request{"/api/questions", questionOn(l.connection, "SELECT 2", "name", "New")}

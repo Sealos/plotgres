@@ -82,6 +82,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/sharing` | Public links: the settings, the links, and what visitors can ask for |
 | `internal/store` | Metadata database: connection pool and migrations |
 | `internal/catalog` | What a connection's role can read: tables, columns, types, keys, the cache of it and its routes |
+| `internal/foreign` | Combining databases: the SQL for `postgres_fdw` and its check |
 | `internal/builder` | Turns the definition of a visual question into SQL |
 | `internal/server` | HTTP: routes, access policies, middleware, web app files |
 | `internal/secret` | Encryption of connection passwords and stored results |
@@ -303,6 +304,7 @@ Files that need PostgreSQL start with `//go:build integration`. Call `testdb.New
 Most of the time of these tests is waiting, so what they wait for counts:
 
 - `storetest.New(t)` returns a metadata database that has every migration already. The migrations run once in each package, and each test gets a copy. The package needs `func TestMain(m *testing.M) { storetest.Main(m) }`. Use `testdb.New(t)` for the databases that people query, and where the migrations are what is tested.
+- `testdb.NewForeign(t)` returns a database on another server, for tests of foreign tables. CI gives a PostgreSQL 14 to the tests with 18, and the other way round, with `PLOTGRES_TEST_FOREIGN_DATABASE_URL`, and with `PLOTGRES_TEST_FOREIGN_ADDRESS` for the host and port that the first server has to use. Without them, it is the same server, which then connects to itself.
 - Wait for a signal, such as a line in the log or a row, with `await`, and never for a time. A time is right only to show that something does *not* happen.
 - PostgreSQL sends rows when it has 8 kB of them. A slow query with short rows seems to hang until then: add `repeat('x', 9000)`.
 - Failed sign-ins to one account wait longer each time, up to 8 seconds. Use a new e-mail address for each.

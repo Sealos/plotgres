@@ -287,8 +287,14 @@ func failedJob(f *failure, err error) error {
 	case f.status >= http.StatusInternalServerError:
 		return err // Only the log says more.
 	}
-	return &results.RunError{Message: message, Passing: isPassing(f.status, f.Code, f.SQLState),
-		Database: f.Code == "sql_error" || f.Code == notFilled || f.Code == "query_timed_out" || isUnreachable(f.Code)}
+	foreign, isForeign := strings.CutPrefix(f.Code, foreignCode)
+	passing := isPassing(f.status, f.Code, f.SQLState)
+	if failure := query.ForeignFailure(foreign); isForeign {
+		// Such as a lock there. The code of a wrong password is that of any lost connection.
+		passing = failure.IsPassing() || failure == query.ForeignFailed && isPassing(f.status, "sql_error", f.SQLState)
+	}
+	return &results.RunError{Message: message, Passing: passing,
+		Database: isForeign || f.Code == "sql_error" || f.Code == notFilled || f.Code == "query_timed_out" || isUnreachable(f.Code)}
 }
 
 // isCanceledByPerson reports whether someone at the database ended a query. A time limit of the
@@ -297,8 +303,7 @@ func failedJob(f *failure, err error) error {
 // English this is false, and the query is tried again.
 func isCanceledByPerson(err error) bool {
 	sql := new(query.SQLError)
-	return errors.As(err, &sql) && sql.SQLState == "57014" && !errors.Is(err, query.ErrTimedOut) &&
-		sql.Message == "canceling statement due to user request"
+	return errors.As(err, &sql) && !errors.Is(err, query.ErrTimedOut) && query.IsCanceledByPerson(sql.SQLState, sql.Message)
 }
 
 // isUnreachable reports whether a query could not run because of the data server or the way to

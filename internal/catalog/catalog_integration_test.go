@@ -449,6 +449,8 @@ func TestRestrictedRole(t *testing.T) {
 	equal(t, "schemas", len(c.Schemas), 1)
 	equal(t, "columns of target", columnList(find(t, c, "public", "target")), []string{"id"})
 	partly := find(t, c, "public", "partly")
+	equal(t, "partly has more columns", partly.SomeColumns, true)
+	equal(t, "refers has all columns", find(t, c, "public", "refers").SomeColumns, false)
 	equal(t, "columns of partly", columnList(partly), []string{"id", "target_id", "target_code", "secret_id", "hidden_id"})
 	equal(t, "primary key with an unreadable column", partly.PrimaryKey, []string(nil))
 	equal(t, "unique", partly.Unique, [][]string{{"id"}})
