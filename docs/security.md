@@ -1,6 +1,6 @@
 # Security
 
-This page is for people who run Plotgres. It says what you have to do yourself, and what Plotgres does. [Issue #22](https://github.com/Sealos/plotgres/issues/22) is the security review before the first stable version.
+This page is for people who run Plotgres. It says what you have to do yourself, and what Plotgres does. The project reviewed its own code for security before version 0.2.0 and fixed what it found, but nobody outside has audited it. [Issue #22](https://github.com/Sealos/plotgres/issues/22) has what is still open.
 
 ## What Plotgres protects, and what it does not
 
@@ -329,20 +329,30 @@ Old entries of both are deleted. [How long they are kept](configuration.md#histo
 
 ## Update from version 0.1.0
 
-Some connections can stop working with a later version. Before you update, look for these:
+No new setting is required. **[Make a backup](installation.md#back-up) first.** The update changes the tables of Plotgres, and version 0.1.0 does not start with them any more. To go back, [restore the backup](installation.md#restore-a-backup). What people made after the update is then gone.
+
+Some connections can stop working. Before you update, look for these:
 
 | Connection | What happens | What to do |
 |---|---|---|
 | TLS mode `require` or `disable`, and the server or the connection pooler asks for the password in clear text, as with LDAP, PAM or `auth_type = plain` of PgBouncer | It fails | Use `verify-full`, or `verify-ca` with the certificate of your own authority. [Why](#the-password-on-its-way) |
 | On the server that has the data of Plotgres, with a role that may run `lo_export`, or that has `CREATEROLE` on PostgreSQL 14 or 15 | It is refused, and no setting allows it | [Create a role that can only read](#a-read-only-role-for-your-data) |
 
+Look at these before you update too, because more people can see or send data afterwards:
+
+- **The level Explore now lets editors read data.** Before, they saw only the names of tables and columns. Now they can [build questions without SQL](daily-use.md#questions-without-sql), and so read every table that the role of the connection can read. If that is too much for some of them, choose the level View instead, also where Explore is the default access level.
+- **Results can be stored.** Editors can put the questions that they may change on a [schedule](daily-use.md#schedules). The results are then in the database of Plotgres, encrypted. To forbid this, choose [**Do not store results**](#stored-results) in the connection after the update.
+- **Everyone who may open a question can make an [alert](#alerts-leave-plotgres) on it**, also viewers. Nothing is sent until you set up email or Slack.
+
 After the update:
 
+- **Reload every tab in which Plotgres is open**, also on a screen that always shows a dashboard. A tab from before the update says that queries returned no rows, although there are some.
 - **Allow a user that can control the database server** is on for every connection that you had before, so that it keeps working. Everyone with the level SQL on it can then do [what its role can do on that server](#roles-that-control-the-server), such as running programs. Turn it off in each connection, and press **Test connection**. If Plotgres then refuses the role, create a better one. For new connections it is off.
 - A query or an export stops when the person loses the access. Before, it went on until its end.
-- One person can use about half of the places of a connection at once. If someone needs more, for example a script, raise the maximum number of connections.
+- One person can use about half of the places of a connection at once. Further queries of theirs wait, for up to 5 minutes, and appear in the history once they run. If someone needs more, for example a script, raise the maximum number of connections.
 - The oldest queries in the history can be deleted earlier, because their SQL has [a limit for its size](configuration.md#history-and-audit-log) now.
 - With an `https://` address, browsers use [only HTTPS](configuration.md#the-public-address) for that host name from then on.
+- Scripts that use the [HTTP API](api.md#result-stream) get new lines in the answer of a query, which say whether it waits or runs. A card of a dashboard now takes the values of [filters](api.md#filters), not those of parameters.
 
 While the instances of Plotgres are replaced one by one, the old ones do not know these rules yet. A connection that is created on an old one gets the setting above turned off.
 

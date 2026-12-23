@@ -6,13 +6,15 @@ Plotgres is a lightweight, self-hosted business intelligence platform for teams 
 
 ![A dashboard in Plotgres with invented data of a shop.](docs/images/dashboard-light.webp)
 
-You build a question from a table, or write it in SQL, draw the answer as a chart, and put it on a dashboard. You decide for each person what they may do with each database.
+You build a question from a table, or write it in SQL, draw the answer as a chart, and put it on a dashboard. Questions can run on a schedule, and alerts tell people by email or in Slack when a result needs attention. You decide for each person what they may do with each database.
 
-**Status:** young. There are [releases](https://github.com/Sealos/plotgres/releases), but the security review has not happened yet. The [roadmap](docs/roadmap.md#what-is-missing) says what is missing.
+**Status:** young, with [releases](https://github.com/Sealos/plotgres/releases). The project reviewed its own code for security before version 0.2.0 and fixed what it found, but nobody outside has audited it. [Make backups](docs/installation.md#back-up). The [roadmap](docs/roadmap.md#what-is-missing) says what is missing.
 
 - [Try it in your browser](https://sealos.github.io/plotgres/demo/), with the data of an invented shop and nothing to install
-- [Installation](docs/installation.md), with Docker, or on [Kubernetes](docs/kubernetes.md)
+- [Installation](docs/installation.md), with Docker, or on [Kubernetes](docs/kubernetes.md), also with [Terraform](docs/terraform.md)
 - [Getting started](docs/getting-started.md), from a new installation to a dashboard
+- [Daily use](docs/daily-use.md): questions without SQL, charts, filters, schedules and alerts
+- [Configuration](docs/configuration.md), with email and Slack, and [sign-in with Google, Microsoft or OpenID Connect](docs/sign-in.md)
 - [Security](docs/security.md), before you connect a database that matters
 - [Development](docs/development.md), to work on it
 
