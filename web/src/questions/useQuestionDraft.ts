@@ -40,8 +40,8 @@ export type QuestionDialogName = "save" | "copy" | "history" | "delete" | "sched
 function settleDraft<D extends Draft>(current: D, sent: D, stored: D): D {
   const { name, description, tags, showAs } = stored;
   // Its columns can have other names by now.
-  const { chart } = stored.kind === "builder" && current.kind === "builder" && current.definition ? redefine(stored, current.definition) : stored;
-  return settle(current, sent, { name, description, tags, ...(current.chart === sent.chart ? { showAs, chart } : {}) } as Partial<D>);
+  const { chart, columns } = stored.kind === "builder" && current.kind === "builder" && current.definition ? redefine(stored, current.definition) : stored;
+  return settle(current, sent, { name, description, tags, ...(current.columns === sent.columns ? { columns } : {}), ...(current.chart === sent.chart ? { showAs, chart } : {}) } as Partial<D>);
 }
 
 /** What changes do to a question need, in the words of its kind. */

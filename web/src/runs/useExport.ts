@@ -16,7 +16,7 @@ function save(file: Blob, name: string) {
   window.setTimeout(() => { URL.revokeObjectURL(address); }, 60_000);
 }
 
-/** Runs a query again and saves its whole result as a CSV file. */
+/** Runs a query again and saves its whole result as a file. */
 export function useExport() {
   const { api } = useSession();
   const toast = useToast();

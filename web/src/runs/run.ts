@@ -1,7 +1,7 @@
 import type { ApiClient } from "../api/client";
 import { isAborted } from "../api/errors";
 import { toApiError } from "../api/failures";
-import type { Question } from "../api/types";
+import type { Question, TableColumn } from "../api/types";
 import { ResultBuilder, type ResultColumn, type ResultSet, type Value } from "../results/resultSet";
 import type { PeriodDays } from "../sql/periods";
 import type { Execution, QueryError, Waiting } from "../workspace/execution";
@@ -38,6 +38,12 @@ export const savedExport = ({ id }: Pick<Question, "id">, values: object, shown:
   path: `/api/questions/${id}/export`,
   body: { values, ...(shown === undefined ? {} : { stored: true }) },
 });
+
+export type FileFormat = "csv" | "xlsx";
+
+/** The same export for a file of Excel, which looks as the table on the screen. A CSV file has every column as it is. */
+export const exportAs = ({ body, ...request }: RunRequest, format: FileFormat, columns: readonly TableColumn[]): RunRequest =>
+  ({ ...request, body: format === "csv" ? body : { ...body, format, columns } });
 
 export type Outcome = Extract<Execution, { state: "succeeded" | "failed" | "cancelled" }>;
 

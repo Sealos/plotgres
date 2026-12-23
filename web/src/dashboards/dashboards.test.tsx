@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Card, Dashboard } from "../api/types";
 import { SessionContext } from "../session/session";
 import { columnsLine, lastLine, ndjson, stateLine, testQuestion, testSession } from "../test/api";
+import { viewOf } from "../results/looks";
 import { resultFromColumns } from "../results/resultSet";
 import { ToastProvider } from "../ui";
 import { rebase, toDashboardInput, toEdited } from "./cards";
@@ -233,7 +234,7 @@ describe("key figures", () => {
   const show = (cut: boolean) => {
     vi.spyOn(Element.prototype, "scrollWidth", "get").mockReturnValue(cut ? 200 : 80);
     vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(80);
-    render(<Figures result={resultFromColumns([{ name: "average_order_without_tax", type: "integer" }], [["5"]])} />);
+    render(<Figures result={viewOf(resultFromColumns([{ name: "average_order_without_tax", type: "integer" }], [["5"]]))} />);
   };
 
   it("show a name that is cut as a whole when it is pressed", () => {

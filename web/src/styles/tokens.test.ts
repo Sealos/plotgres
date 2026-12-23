@@ -70,6 +70,8 @@ describe.each<Theme>(["light", "dark"])("%s theme", (theme) => {
     ["rail-text", "rail"],
     ["rail-text", "rail-hover"],
     ["text", "control-hover"],
+    // The grounds of cells in a table, also for links.
+    ...["danger-soft", "warning-soft", "success-soft", "info-soft", "control"].flatMap((ground): [string, string][] => [["text", ground], ["link", ground]]),
     ["text-muted", "control"],
     ["on-accent", "accent"],
     ["on-accent", "accent-hover"],

@@ -12,11 +12,12 @@ import { itemOf, partName } from "../builder/words";
 import { canEdit, newQuestionPath } from "../connections/access";
 import { useSchema } from "../connections/useSchema";
 import { ParameterInputs } from "../editor/Parameters";
-import { takesTyped, useSettling } from "../editor/settling";
+import { useSettling } from "../editor/settling";
 import { SettlingContext } from "../editor/settlingContext";
 import { listsOfDraft } from "../lists/load";
 import { answerFor, type Asked } from "../runs/answer";
-import { type RunRequest, savedExport, savedRun } from "../runs/run";
+import type { ResultColumn } from "../results/resultSet";
+import { exportAs, type FileFormat, type RunRequest, savedExport, savedRun } from "../runs/run";
 import { useExport } from "../runs/useExport";
 import { useRun } from "../runs/useRun";
 import { withinSentence } from "../schedules/words";
@@ -43,6 +44,9 @@ import {
 } from "./draft";
 import { HistoryDialog } from "./HistoryDialog";
 import { noticeOf, QuestionDialogs, QuestionMenu, QuestionSubtitle } from "./QuestionControls";
+import { ResultButtons } from "./ResultButtons";
+import { TablePane } from "./TablePane";
+import { followTable, toSent } from "./tableColumns";
 import { type QuestionEditorProps, useQuestionDraft } from "./useQuestionDraft";
 import { followColumns, hasColumnsOf, isWhole, type NamedChartSpec, suggestChart } from "./visualization";
 
@@ -73,6 +77,8 @@ export function BuilderQuestion(props: QuestionEditorProps) {
   const [problems, setProblems] = useState<Readonly<Record<string, string>>>();
   const [openPart, setOpenPart] = useState<string>();
   const [view, setView] = useState<ResultView>(draft.showAs);
+  /** Whether the settings of the table are open. */
+  const [arranging, setArranging] = useState(false);
   const [calls, setCalls] = useState(0);
   const { answer, start, cancel, reset } = useRun();
   const { exporting, start: startExport } = useExport();
@@ -109,7 +115,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
   const settling = useSettling();
   // What happens later acts on what the screen has then: an answer arrives, or what is typed first
   // becomes a value.
-  const latest = useRef<Record<"save" | "readTables", () => void> & Record<"run" | "follow" | "exportRows", (counted: ParameterInput | undefined) => void>>(undefined);
+  const latest = useRef<Record<"save" | "readTables", () => void> & Record<"run" | "follow", (counted: ParameterInput | undefined) => void> & { exportRows: typeof exportRows }>(undefined);
   const run = (resolved: Asked["values"], { stored }: { stored: boolean } = { stored: false }) => {
     sent.current = `${connectionId} ${text}`;
     if (answer.execution.state !== "running") {
@@ -184,11 +190,13 @@ export function BuilderQuestion(props: QuestionEditorProps) {
     // Nothing is in between if the columns are those of the rows again, however that came about.
     setSince({ about, steps: JSON.stringify(shown) === JSON.stringify(columns) ? [columns] : [...before, columns] });
   }
-  const [toShown, toDraft] = useMemo(() => {
-    const through = (steps: typeof since.steps) => (chart: NamedChartSpec | undefined) =>
-      steps.reduce((now, step, index) => followColumns(now, steps[index - 1] ?? step, step), chart);
-    return [through(since.steps.toReversed()), through(since.steps)];
+  const [toShown, toDraft, tableToShown, tableToDraft] = useMemo(() => {
+    const through = <T,>(steps: typeof since.steps, follow: (now: T, before: readonly Column[], after: readonly Column[]) => T) => (chart: T) =>
+      steps.reduce((now, step, index) => follow(now, steps[index - 1] ?? step, step), chart);
+    const back = since.steps.toReversed();
+    return [through<NamedChartSpec | undefined>(back, followColumns), through<NamedChartSpec | undefined>(since.steps, followColumns), through(back, followTable), through(since.steps, followTable)];
   }, [since]);
+  const shownTable = useMemo(() => tableToShown(draft.columns), [tableToShown, draft.columns]);
   const shownChart = useMemo(() => toShown(draft.chart), [toShown, draft.chart]);
   useFittingView(execution, shownChart, view, setView);
   const suggested = toDraft(result && suggestChart(result));
@@ -245,9 +253,12 @@ export function BuilderQuestion(props: QuestionEditorProps) {
   };
   // The server checks the definition once more, so this does not wait for what it says now.
   const save = () => { settling.settle("save", () => { latest.current?.save(); }); };
-  const exportRows = (counted: ParameterInput | undefined) => {
+  const exportRows = (counted: ParameterInput | undefined, format: FileFormat) => {
     whenFiltered("export the rows", () => {
-      whenComplete(counted, (resolved) => { void startExport(editing.saved !== undefined && stored !== undefined ? savedExport(editing.saved, resolved, stored) : requestFor("export", resolved)); });
+      whenComplete(counted, (resolved) => {
+        const request = editing.saved !== undefined && stored !== undefined ? savedExport(editing.saved, resolved, stored) : requestFor("export", resolved);
+        void startExport(exportAs(request, format, toSent(draft.columns)));
+      });
     });
   };
 
@@ -286,6 +297,18 @@ export function BuilderQuestion(props: QuestionEditorProps) {
     }
     writeDraft(user.id, name, { ...emptyDraft, connectionId: on, ...settings, sql, isJustMade: true } satisfies SqlDraft);
     void navigate(`${newQuestionPath("sql", on)}&draft=${encodeURIComponent(name)}`);
+  };
+
+  // The rows have to be those of the question on the screen, so that a name stands for the same column.
+  const onSort = definition === undefined || outdated !== undefined ? undefined : ({ name }: ResultColumn, descending: boolean) => {
+    const column = columnNames(definition.columns).indexOf(name);
+    if (column >= 0) {
+      change(redefine(draft, sortFirst(definition, column, descending)));
+    }
+  };
+  const canSort = ({ name }: ResultColumn) => {
+    const column = definition?.columns[columnNames(columns).indexOf(name)];
+    return definition !== undefined && column !== undefined && isSortable(choices.data, tablesOf(schema.catalog, definition), column);
   };
 
   const isWaiting = !isDirect && isReady && outdated === "query" && execution.state !== "running";
@@ -371,18 +394,18 @@ export function BuilderQuestion(props: QuestionEditorProps) {
         view={view}
         calls={calls}
         onViewChange={setView}
-        // The rows have to be those of the question on the screen, so that a name stands for the same column.
-        onSort={definition === undefined || outdated !== undefined ? undefined : ({ name }, descending) => {
-          const column = columnNames(definition.columns).indexOf(name);
-          if (column >= 0) {
-            change(redefine(draft, sortFirst(definition, column, descending)));
-          }
-        }}
-        canSort={({ name }) => {
-          const column = definition?.columns[columnNames(columns).indexOf(name)];
-          return definition !== undefined && column !== undefined && isSortable(choices.data, tablesOf(schema.catalog, definition), column);
-        }}
         keepsChart={(rows) => shownChart === undefined || hasColumnsOf(rows, shownChart)}
+        table={(rows) => (
+          <TablePane
+            result={rows}
+            label={`Result of ${title}`}
+            settings={shownTable}
+            open={arranging}
+            onChange={(columns) => { change({ columns: tableToDraft(columns) }); }}
+            onSort={onSort}
+            canSort={canSort}
+          />
+        )}
         chart={(rows) => (
           <ChartPane result={rows} label={title} chart={shownChart} onChange={(chart) => { change({ chart: toDraft(chart), showAs: "chart" }); }} />
         )}
@@ -402,6 +425,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
                         description: draft.description,
                         showAs: draft.showAs,
                         chart: draft.chart,
+                        columns: draft.columns,
                       });
                     }); }
                   : undefined
@@ -432,14 +456,11 @@ export function BuilderQuestion(props: QuestionEditorProps) {
           </QuestionMenu>
         }
         resultActions={
-          <Button
-            {...takesTyped}
-            variant="quiet"
-            pending={exporting}
-            onClick={() => { settling.settle("export", (counted) => { latest.current?.exportRows(counted); }); }}
-          >
-            Export as CSV
-          </Button>
+          <ResultButtons
+            exporting={exporting}
+            onExport={(format) => { settling.settle("export", (counted) => { latest.current?.exportRows(counted, format); }); }}
+            columns={{ open: arranging, onOpen: (open) => { setArranging(open); setView("table"); } }}
+          />
         }
       />
       <QuestionDialogs editing={editing} view={view} suggestion={suggestion} result={result} onLoad={show} onScheduled={() => {

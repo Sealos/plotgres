@@ -103,7 +103,7 @@ function QuestionContent({ question, title, run }: { question: Question; title: 
     <Answer
       execution={run.execution}
       shape={spec === undefined ? "rows" : "bars"}
-      draw={(result) => <CardResult result={result} spec={spec} title={title} />}
+      draw={(result) => <CardResult result={result} spec={spec} columns={question.visualization.columns} title={title} />}
     />
   );
 }
