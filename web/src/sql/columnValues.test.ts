@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { hugeCatalog } from "../test/catalog";
 import { growth, linear } from "../test/growth";
 import type { Catalog, CatalogColumn, CatalogType } from "./catalog";
-import { suggest, suggestCommon } from "./completion";
+import { endOfStringAt, suggest, suggestCommon } from "./completion";
 
 const types = {
   "1": { category: "enum", values: ["sad", "it's ok", "happy"] },
@@ -210,6 +210,34 @@ describe("inside of quotes", () => {
     expect(accept("select * from orders where status in ('new', '|)", "paid")).toBe("select * from orders where status in ('new', 'paid')");
     expect(accept("select case when status = '| then 'a' else 'b' end from orders", "paid")).toBe("select case when status = 'paid' then 'a' else 'b' end from orders");
     expect(accept("select * from orders where status = 'pa|id' and note = 'it", "sent")).toBe("select * from orders where status = 'sent' and note = 'it");
+  });
+
+  it.each([
+    // The apostrophe in the comment makes the quotes even, so the string seems to end in front of bob.
+    ["on the next line", "select * from orders where status = '|\nand note = 'bob' -- it's", "\nand note = 'bob' -- it's"],
+    ["with another line break", "select * from orders where status = '|\r\nand note = 'bob' -- it's", "\r\nand note = 'bob' -- it's"],
+    ["on the next line, without a comment", "select * from orders where status = '|\nand note = 'bob'", "\nand note = 'bob'"],
+    ["in the lines of a string", "select * from orders where status = '|one\ntwo'", "one\ntwo'"],
+    ["on the same line", "select * from orders where status = '| and note = 'bob' -- it's", " and note = 'bob' -- it's"],
+    ["behind a type", "select * from orders where status = '| and note > text 'bob' -- it's", " and note > text 'bob' -- it's"],
+    ["behind a word", "select * from orders where status = '| or note like 'b' or note = 'it", " or note like 'b' or note = 'it"],
+    ["with a second open quote", "select * from orders where status = '| or note = 'bob' or note = 'it", " or note = 'bob' or note = 'it"],
+    ["in the same list", "select * from orders where status in ('|,'b') -- it's", ",'b') -- it's"],
+    ["without spaces", "select * from orders where status='|)or(note='b' -- it's", ")or(note='b' -- it's"],
+  ])("keep the SQL that follows an open quote %s", (_, text, rest) => {
+    const before = text.slice(0, text.indexOf("|"));
+    expect(accept(text, "paid")).toBe(`${before}paid'${rest}`);
+    expect(endOfStringAt(before + rest, before.length)).toBe(before.length);
+  });
+
+  it("replace a value with spaces", () => {
+    expect(accept("select * from orders where status = '|not yet' and note = 'x'", "paid")).toBe("select * from orders where status = 'paid' and note = 'x'");
+    expect(accept("select * from orders where status = 'not| yet'", "paid")).toBe("select * from orders where status = 'paid'");
+  });
+
+  it("are not those of a column in another line", () => {
+    expect(at("select * from orders where status = 'new\nand note = '|")).toBeUndefined();
+    expect(at("select * from orders where status = 'new\nand note = 'x|' -- it's")).toBeUndefined();
   });
 
   it("say where they come from", () => {

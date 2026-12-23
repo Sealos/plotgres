@@ -350,6 +350,19 @@ describe("in the middle of a name", () => {
     expect(accept('select "Ord| from orders', '"Order Date"')).toBeUndefined();
     expect(accept('select * from "Sto| where a = "b"', '"Stock"')).toBe('select * from "Stock" where a = "b"');
   });
+
+  it.each([
+    ["on the next line", '\nwhere "a" = 1 -- 5" wide'],
+    ["on the same line", ' where "a" = 1 -- 5" wide'],
+    ["with a second open quote", ' where "a" = 1 and "b'],
+    ["in the same list", ',"b" -- 5" wide'],
+  ])("keeps the SQL that follows an open quote %s", (_, rest) => {
+    expect(accept(`select * from "Sto|${rest}`, '"Stock"')).toBe(`select * from "Stock"${rest}`);
+  });
+
+  it("suggests nothing where a quote of another line is open", () => {
+    expect(at('select "Order\nfrom ord|" -- 5" wide')).toBeUndefined();
+  });
 });
 
 it("suggests the other parameters of the text, but not the one that is being written", () => {

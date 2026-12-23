@@ -67,7 +67,7 @@ export function suggest(
     if (last.kind === "comment" || last.kind === "dollar-string" || last.kind === "number") {
       return undefined;
     }
-    if (last.kind === "quoted-name" && last.to === at && last.text.length > 1 && last.text.endsWith('"')) {
+    if (last.kind === "quoted-name" && ((last.to === at && last.text.length > 1 && last.text.endsWith('"')) || hasLineBreak(sql.slice(last.from, at)))) {
       return undefined;
     }
   }
@@ -124,12 +124,15 @@ export function suggest(
 
 /** Strings such as E'…' have other rules, and what is written there stays as it is. */
 const isPlainString = ({ kind, text }: Token) => kind === "string" && text.startsWith("'");
+/** Whether something in quotes lasts until the end of the text because nothing closes it. */
 const isOpen = ({ kind, text }: Token) =>
-  kind === "string" && (/^e/i.test(text) ? text.replace(/\\./gs, "") : text).split("'").length % 2 === 0;
+  (kind === "string" && (/^e/i.test(text) ? text.replace(/\\./gs, "") : text).split("'").length % 2 === 0) ||
+  (kind === "quoted-name" && text.split('"').length % 2 === 0);
 
 /** The values that fit in the string around the cursor. */
 function valuesInString(sql: string, at: number, tokens: readonly Token[], string: Token, catalog: Catalog): Suggestions | undefined {
-  if (!isPlainString(string) || (string.to === at && !isOpen(string))) {
+  // A value has no line break, so what is above belongs to something else.
+  if (!isPlainString(string) || (string.to === at && !isOpen(string)) || hasLineBreak(sql.slice(string.from, at))) {
     return undefined;
   }
   const ends = isClosed(sql, at, tokens, string);
@@ -147,10 +150,37 @@ function valuesInString(sql: string, at: number, tokens: readonly Token[], strin
     : { from: string.from + 1, to: ends ? string.to : at, items, inString: true, ...(unknown !== undefined && { unknown }) };
 }
 
-/** While a quote is open, the next one seems to close it, and strings after it seem to be between strings. */
-function isClosed(sql: string, at: number, tokens: readonly Token[], string: Token): boolean {
-  const last = tokens.at(-1);
-  return !(last !== undefined && isOpen(last)) || /^[^'\s]*'/.test(sql.slice(at, string.to));
+const hasLineBreak = (text: string) => /[\n\r]/.test(text);
+
+/** Words behind which something in quotes can start. Types are not here, because names such as "Order date" end with one. */
+const beforeQuotes = new Set([
+  "and", "as", "between", "by", "case", "distinct", "else", "from", "ilike", "in", "into", "is", "join", "like", "not", "on", "or", "select", "then",
+  "update", "using", "when", "where",
+]);
+
+/**
+ * Whether the quote at the end of a string or a name belongs to it. While a quote is open, the next one seems to
+ * close it, and what follows is read wrong. A suggestion replaces everything up to that quote, so
+ * in doubt it belongs to something else.
+ */
+function isClosed(sql: string, at: number, tokens: readonly Token[], quoted: Token): boolean {
+  const rest = sql.slice(at, quoted.to - 1);
+  if (isOpen(quoted) || hasLineBreak(rest)) {
+    return false;
+  }
+  if (rest === "") {
+    return true;
+  }
+  const inFront = tokenize(rest).at(-1);
+  if (inFront?.kind === "operator" || (inFront?.kind === "punctuation" && inFront.text !== ")") || beforeQuotes.has(keywordOf(inFront) ?? "")) {
+    return false;
+  }
+  if (!/\s/.test(rest)) {
+    return true;
+  }
+  // Read in the other way, there has to be a quote too many. After its end, no word can follow at once.
+  const isOdd = (all: readonly Token[]) => all.some(isOpen);
+  return !isOdd(tokens) && isOdd(tokenize(sql.slice(at))) && !/^[\p{L}\p{N}_]/u.test(sql.slice(quoted.to));
 }
 
 /** Behind the string around an offset, or the offset itself if nothing closes the string. */
@@ -215,10 +245,7 @@ const isQualified = (label: string) => label.includes(".") && tokenize(label).le
 
 /** The end of the name around the cursor. */
 function typedNameEnd(sql: string, tokens: readonly Token[], typed: Token, at: number): number {
-  // While a quote is open, the next one seems to close it, and names after it seem to be between names.
-  const last = tokens.at(-1);
-  const open = last?.kind === "quoted-name" && (last.text.length === last.text.indexOf('"') + 1 || !last.text.endsWith('"'));
-  return typed.kind === "word" || !open ? typed.to : sql[at] === '"' ? at + 1 : at;
+  return typed.kind === "word" || isClosed(sql, at, tokens, typed) ? typed.to : at;
 }
 
 function parameterSuggestions(sql: string, at: number, typed: number, parameters: readonly string[]): Suggestions | undefined {
