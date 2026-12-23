@@ -3,8 +3,8 @@ import { flushSync } from "react-dom";
 import { Link, useLocation, useNavigate } from "react-router";
 
 import { type Library, visualizationIcons } from "../app/library";
-import { cx, Icon, IconButton, type IconName, Menu, MenuGroup, MenuItem } from "../ui";
-import { isSame, type OpenTab, pathOf, tabOf, useOpenTabs } from "./openTabs";
+import { cx, Icon, IconButton, type IconName, Menu, MenuGroup, MenuItem, useWide } from "../ui";
+import { closing, isSame, type OpenTab, pathOf, tabOf, useOpenTabs } from "./openTabs";
 import { useShortcuts } from "./shortcuts";
 import styles from "./Strip.module.css";
 
@@ -18,6 +18,9 @@ const pages: readonly [RegExp, string, IconName][] = [
   [/^\/activity/, "Activity", "history"],
   [/^\/account/, "Your account", "user"],
 ];
+
+/** For a tab whose own name is not known. */
+const kindNames = { dashboards: "Dashboard", questions: "Question" } as const;
 
 /** The least width of a tab, in pixels. The same as in the styles. */
 const narrowest = 112;
@@ -34,13 +37,17 @@ interface StripProps {
 
 /** What is open. The current tab is the title of the page below it. */
 export function Strip({ library, userId, start, startRef, title }: StripProps) {
-  const { pathname, search } = useLocation();
+  const location = useLocation();
+  const { pathname } = location;
+  // A phone does not show the tabs, so no key acts on them.
+  const wide = useWide();
   const navigate = useNavigate();
-  const { tabs, addressOf, close: forget, keepOnly } = useOpenTabs(userId, { pathname, search });
+  const { tabs, addressOf, close: forget, keepOnly } = useOpenTabs(userId, location);
   const current = tabOf(pathname);
   const list = useRef<HTMLUListElement>(null);
   const strip = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(Infinity);
+  const failed = { dashboards: library.dashboards.error !== undefined, questions: library.questions.error !== undefined };
   const dashboards = library.dashboards.data?.dashboards;
   const questions = library.questions.data?.questions;
 
@@ -53,7 +60,7 @@ export function Strip({ library, userId, start, startRef, title }: StripProps) {
     }
     const question = tab.kind === "questions" ? questions?.find(({ id }) => id === tab.id) : undefined;
     const icon: IconName = tab.kind === "dashboards" ? "dashboards" : question === undefined ? "questions" : visualizationIcons[question.visualization_type];
-    return [{ tab, icon, name: (isSame(tab, current) ? title : undefined) ?? item?.name ?? (items === undefined || title !== undefined ? "" : "Not found") }];
+    return [{ tab, icon, name: (isSame(tab, current) ? title : undefined) ?? item?.name ?? (items === undefined ? (failed[tab.kind] ? kindNames[tab.kind] : "") : title !== undefined ? "" : "Not found") }];
   });
   const page = current !== undefined ? undefined : pages.find(([pattern]) => pattern.test(pathname)) ?? (title === undefined ? undefined : [/./, title, "administration"] as const);
 
@@ -74,8 +81,7 @@ export function Strip({ library, userId, start, startRef, title }: StripProps) {
     const index = shown.findIndex((other) => isSame(other.tab, tab));
     const next = shown[index + 1] ?? shown[index - 1];
     if (index === at) {
-      forget(tab);
-      void navigate(next === undefined ? `/${tab.kind}` : addressOf(next.tab));
+      void navigate(next === undefined ? `/${tab.kind}` : addressOf(next.tab), { state: closing(tab) });
       return;
     }
     const hadFocus = list.current?.children[index]?.contains(document.activeElement) === true;
@@ -85,7 +91,7 @@ export function Strip({ library, userId, start, startRef, title }: StripProps) {
       list.current?.children[Math.min(index, list.current.children.length - 1)]?.querySelector("a")?.focus();
     }
   };
-  useShortcuts({
+  useShortcuts(!wide ? {} : {
     ...Object.fromEntries(shown.slice(0, 9).map((_, index) => [String(index + 1), () => { go(index); }])),
     "[": () => { go(at <= 0 ? shown.length - 1 : at - 1); },
     "]": () => { go((at + 1) % shown.length); },
@@ -139,7 +145,7 @@ export function Strip({ library, userId, start, startRef, title }: StripProps) {
               </Link>
               <span className={styles.end}>
                 {index < 9 && <span aria-hidden="true" className={styles.number}>{index + 1}</span>}
-                <button type="button" aria-label={`Close ${name}`} className={styles.close} onClick={() => { close(tab); }}>
+                <button type="button" aria-label={`Close ${name === "" ? kindNames[tab.kind].toLowerCase() : name}`} className={styles.close} onClick={() => { close(tab); }}>
                   <Icon name="close" size={12} />
                 </button>
               </span>

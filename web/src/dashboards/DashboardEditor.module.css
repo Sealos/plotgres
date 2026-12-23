@@ -22,15 +22,11 @@ p + .tools {
   font-weight: 600;
 }
 
-/* A narrow screen shows part of the grid, because its places are those of a wide one. */
-.scroller {
-  margin: -4px;
-  padding: 4px;
-  overflow-x: auto;
-}
-
-.canvas {
-  min-width: 42rem;
+/* The places are those of a wide screen, so a phone shows all of them smaller. */
+@media (width < 48rem) {
+  .item > section {
+    --card-x: var(--space-2);
+  }
 }
 
 .grid {

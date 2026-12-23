@@ -4,7 +4,7 @@ import { Link, useNavigate } from "react-router";
 import type { DashboardSummary, QuestionSummary } from "../api/types";
 import { type Facets, type LibraryKind, visualizationIcons, visualizationNames } from "../app/library";
 import { matches } from "../app/search";
-import { Icon, type IconName, Kbd, Skeleton } from "../ui";
+import { Button, Icon, type IconName, Kbd, Skeleton } from "../ui";
 import styles from "./SideList.module.css";
 
 type Item = DashboardSummary | QuestionSummary;
@@ -20,6 +20,8 @@ interface SideListProps {
   kind: LibraryKind;
   /** undefined while they load. */
   items: readonly Item[] | undefined;
+  /** Why there are none, and how to ask again. */
+  failure?: { message: string; onRetry: () => void } | undefined;
   current: string | undefined;
   /** Left out where tabs above it name it. */
   heading?: boolean;
@@ -30,7 +32,7 @@ interface SideListProps {
 }
 
 /** All dashboards or questions beside the one that is open. The arrow keys go from the search through the list. */
-export function SideList({ kind, items, current, heading = true, search, action }: SideListProps) {
+export function SideList({ kind, items, failure, current, heading = true, search, action }: SideListProps) {
   const navigate = useNavigate();
   const own = useState("");
   const [text, setText] = search ?? own;
@@ -76,7 +78,12 @@ export function SideList({ kind, items, current, heading = true, search, action 
         <Kbd keys="/" />
       </label>
       <nav aria-label={words[kind].title} className={styles.scroller}>
-        {found === undefined ? (
+        {found === undefined && failure !== undefined ? (
+          <div role="alert" className={styles.failure}>
+            <p>The {kind} could not be loaded. {failure.message}</p>
+            <Button onClick={failure.onRetry}>Try again</Button>
+          </div>
+        ) : found === undefined ? (
           <Skeleton shape="rows" />
         ) : (
           <ul>

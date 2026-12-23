@@ -1,0 +1,56 @@
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { createMemoryRouter, RouterProvider } from "react-router";
+import { beforeEach, expect, it, vi } from "vitest";
+
+import { routes } from "../routes";
+import { serve } from "../test/server";
+import { setSingleKeys } from "./shortcuts";
+
+// A phone, or a window at 200 %, which can have a keyboard.
+vi.mock("../ui/useWide", () => ({ useWide: () => false, useVeryWide: () => false }));
+
+beforeEach(() => {
+  localStorage.clear();
+  sessionStorage.setItem("plotgres.open.u1", "/dashboards/d1 /dashboards/d2");
+  const dashboard = (id: string) => ({ id, name: id === "d1" ? "Sales" : "Stock", description: "", refresh_seconds: null, filters: [], version: 1, cards: [], created_by: { id: "u1", name: "Ada" }, updated_at: "2026-01-31T12:00:00Z" });
+  serve({
+    "GET /api/account": () => Response.json({ id: "u1", name: "Ada", email: "ada@example.com", role: "editor" }),
+    "GET /api/connections": () => Response.json({ connections: [] }),
+    "GET /api/questions": () => Response.json({ questions: [] }),
+    "GET /api/dashboards": () => Response.json({ dashboards: [dashboard("d1"), dashboard("d2")] }),
+    "GET /api/dashboards/d1": () => Response.json(dashboard("d1")),
+    "GET /api/dashboards/d2": () => Response.json(dashboard("d2")),
+  });
+});
+
+async function open() {
+  const router = createMemoryRouter(routes, { initialEntries: ["/dashboards/d1"] });
+  render(<RouterProvider router={router} />);
+  await screen.findByRole("heading", { level: 1, name: "Sales" });
+  return () => router.state.location.pathname;
+}
+
+it("has the dialog about the keyboard in its last menu, also while single keys are off", async () => {
+  setSingleKeys(false);
+  await open();
+  fireEvent.click(screen.getByRole("button", { name: "More" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Keyboard" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Keyboard" }));
+  const box = dialog.getByRole<HTMLInputElement>("checkbox", { name: "Keys that work alone" });
+  expect(box.checked).toBe(false);
+  fireEvent.click(box);
+  expect(box.checked).toBe(true);
+  // The tabs are not shown here.
+  expect(dialog.queryByText("Close the tab")).toBeNull();
+});
+
+it("has no keys for tabs that nobody can see", async () => {
+  const path = await open();
+  for (const key of ["2", "]", "[", "w"]) {
+    fireEvent.keyDown(document.body, { key });
+    expect(path()).toBe("/dashboards/d1");
+  }
+  // Other keys still work.
+  fireEvent.keyDown(document.body, { key: "?" });
+  expect(await screen.findByRole("dialog", { name: "Keyboard" })).toBeDefined();
+});

@@ -237,6 +237,7 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
         }
         editorFirst={startsWriting}
         text={sql}
+        mistake={marked?.malformed === true ? marked : undefined}
         editor={
           <SqlEditor
             ref={editorRef}

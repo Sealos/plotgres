@@ -1,4 +1,4 @@
-import { Checkbox, Dialog, nameKeys } from "../ui";
+import { Checkbox, Dialog, nameKeys, useWide } from "../ui";
 import kbd from "../ui/Kbd.module.css";
 import styles from "./ShortcutsDialog.module.css";
 import { setSingleKeys, shortcuts, useSingleKeys } from "./shortcuts";
@@ -6,10 +6,11 @@ import { setSingleKeys, shortcuts, useSingleKeys } from "./shortcuts";
 /** Everything that the keyboard can do. */
 export function ShortcutsDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const isOn = useSingleKeys();
+  const wide = useWide();
   return (
     <Dialog open={open} wide title="Keyboard" onClose={onClose}>
       <div className={styles.groups}>
-        {shortcuts.map(({ title, keys }) => (
+        {shortcuts.filter(({ onlyWide }) => wide || onlyWide !== true).map(({ title, keys }) => (
           <section key={title} className={styles.group}>
             <h3>{title}</h3>
             <dl>

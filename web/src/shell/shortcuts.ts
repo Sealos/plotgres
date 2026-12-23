@@ -45,6 +45,14 @@ function isTaken(event: KeyboardEvent): boolean {
   );
 }
 
+const isBracket = ({ key }: KeyboardEvent) => key === "[" || key === "]";
+
+/** Whether Ctrl and Alt only are how the keyboard writes a bracket: Windows reports AltGr as both. */
+const isAltGraph = (event: KeyboardEvent) => !isMac && event.altKey && event.ctrlKey && isBracket(event);
+
+/** With the key for commands, Enter opens a link in a new tab. */
+const opensLink = ({ key, target }: KeyboardEvent) => key === "Enter" && target instanceof Element && target.closest("a[href]") !== null;
+
 /**
  * Keys that act on the page as a whole, by what they type: { r: refresh }. "mod+k" also works
  * while somebody types. The last ones to be shown come first.
@@ -54,11 +62,13 @@ export function useShortcuts(actions: Readonly<Record<string, (() => void) | und
   useEffect(() => { latest.current = actions; });
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      const mod = isMac ? event.metaKey : event.ctrlKey;
-      const other = isMac ? event.ctrlKey : event.metaKey;
+      // The SQL editor runs with both of them.
+      const isEither = event.key === "Enter";
+      const mod = isEither ? event.metaKey || event.ctrlKey : isMac ? event.metaKey : event.ctrlKey && !isAltGraph(event);
+      const other = !isEither && (isMac ? event.ctrlKey : event.metaKey);
       // Many keyboards have the brackets behind Alt.
-      const isPlain = !other && (!event.altKey || event.key === "[" || event.key === "]") && !(mod && event.shiftKey);
-      if (event.defaultPrevented || !isPlain || (mod ? document.querySelector("dialog[open]") !== null : isTaken(event))) {
+      const isPlain = !other && (!event.altKey || isBracket(event)) && !(mod && event.shiftKey);
+      if (event.defaultPrevented || !isPlain || opensLink(event) || (mod ? document.querySelector("dialog[open]") !== null : isTaken(event))) {
         return;
       }
       const action = latest.current[`${mod ? "mod+" : ""}${event.key.toLowerCase()}`];
@@ -112,7 +122,7 @@ export function focusSearch() {
 }
 
 /** What the dialog about the keyboard lists. */
-export const shortcuts: readonly { title: string; keys: readonly (readonly [keys: string, does: string])[] }[] = [
+export const shortcuts: readonly { title: string; /** Not on phones, which do not show what they act on. */ onlyWide?: boolean; keys: readonly (readonly [keys: string, does: string])[] }[] = [
   {
     title: "Everywhere",
     keys: [
@@ -126,6 +136,7 @@ export const shortcuts: readonly { title: string; keys: readonly (readonly [keys
   },
   {
     title: "Open tabs",
+    onlyWide: true,
     keys: [
       ["1 to 9", "Go to that tab"],
       ["[", "Previous tab"],

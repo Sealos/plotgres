@@ -27,6 +27,22 @@ test.describe("as an editor", () => {
     await expect(tabs(page)).toHaveText([second.name]);
   });
 
+  test("the hint in the search for tables fits the narrowest pane", async ({ page, library }) => {
+    await page.goto(`/questions/new?connection=${(await library.connection({ default_access: "sql" })).id}`);
+    const edge = page.getByRole("separator", { name: "Width of the schema" });
+    await edge.press("Home");
+    await expect(edge).toHaveAttribute("aria-valuenow", "180");
+    const room = await page.getByRole("searchbox", { name: "Search tables and columns" }).evaluate((field: HTMLInputElement) => {
+      const pen = document.createElement("canvas").getContext("2d");
+      if (pen === null) {
+        throw new Error("no canvas");
+      }
+      pen.font = getComputedStyle(field).font;
+      return field.clientWidth - pen.measureText(field.placeholder).width;
+    });
+    expect(room).toBeGreaterThanOrEqual(0);
+  });
+
   test("the list of questions says more about the one that is pointed at", async ({ page, library }) => {
     const question = await library.question(await library.connection({ default_access: "sql" }), "select 2 as two", { name: unique("Preview") });
     await page.goto("/questions");
@@ -56,5 +72,21 @@ test.describe("on a phone", () => {
     await page.getByRole("button", { name: "Run", exact: true }).tap();
     await expect(drawing).toBeVisible();
     await screenshot(page, "phone-question");
+    await page.getByRole("button", { name: "SQL", exact: true }).tap();
+    await page.getByRole("button", { name: "Explain", exact: true }).tap();
+    await page.getByRole("menuitem", { name: /without running it/ }).tap();
+    await expect(page.getByRole("tab", { name: "Plan" })).toBeVisible();
+    await expect(editor).toBeHidden();
+  });
+
+  test("the keys that work alone can be turned off and on again", async ({ page }) => {
+    await page.goto("/dashboards");
+    const box = page.getByRole("checkbox", { name: "Keys that work alone" });
+    for (const isOn of [false, true]) {
+      await page.getByRole("button", { name: "More", exact: true }).tap();
+      await page.getByRole("menuitem", { name: "Keyboard" }).tap();
+      await box.setChecked(isOn);
+      await page.getByRole("button", { name: "Close" }).tap();
+    }
   });
 });

@@ -272,6 +272,9 @@
     height: 100dvh;
     padding-bottom: var(--space-2);
     background: var(--color-rail);
+    /* A low window, such as a phone on its side, does not have room for all of it. */
+    overflow: hidden auto;
+    scrollbar-width: none;
   }
 
   .header {

@@ -41,6 +41,8 @@ export interface QuestionWorkspaceProps {
   editorFirst?: boolean;
   /** What is in the editor. A phone shows it again if it changes from elsewhere. */
   text?: string;
+  /** What is wrong in the editor before anything is sent. A phone shows the editor for each new one. */
+  mistake?: object | undefined;
   /** Between the editor and the result, for the values of parameters. */
   parameters?: ReactNode;
   /** Buttons for the question as a whole, after Save. */
@@ -93,6 +95,7 @@ export function QuestionWorkspace({
   editor,
   editorFirst = false,
   text,
+  mistake,
   parameters,
   actions,
   tools,
@@ -134,6 +137,31 @@ export function QuestionWorkspace({
     setLastText(text);
     setWrites(true);
   }
+  const [lastMistake, setLastMistake] = useState(mistake);
+  if (lastMistake !== mistake) {
+    setLastMistake(mistake);
+    if (mistake !== undefined) {
+      setWrites(true);
+    }
+  }
+  // Asked for by name, from a menu that a phone also has while something covers them.
+  const [lastView, setLastView] = useState(view);
+  if (lastView !== view) {
+    setLastView(view);
+    if (view === "plan" || view === "sql") {
+      setCoversOnPhone(false);
+      setWrites(false);
+    }
+  }
+  // Whatever asked: Run, Explain, or a key in the editor or in the field of a parameter.
+  const running = execution.state === "running";
+  const [wasRunning, setWasRunning] = useState(running);
+  if (wasRunning !== running) {
+    setWasRunning(running);
+    if (running) {
+      setWrites(false);
+    }
+  }
   // At once, because the caller may then move the focus to the editor.
   const reveal = () => { flushSync(() => { setWrites(true); }); };
   const showsEditor = hasEditor && (wide || writes);
@@ -147,11 +175,14 @@ export function QuestionWorkspace({
   };
 
   const frame = useFrame(title);
-  const running = execution.state === "running";
   const ask = () => {
     setCoversOnPhone(false);
-    setWrites(false);
     onRun();
+  };
+  const show = (next: ResultView) => {
+    setCoversOnPhone(false);
+    setWrites(false);
+    onViewChange(next);
   };
 
   useShortcuts({
@@ -161,8 +192,8 @@ export function QuestionWorkspace({
         onSave();
       }
     },
-    t: () => { onViewChange("table"); },
-    v: () => { onViewChange("chart"); },
+    t: () => { show("table"); },
+    v: () => { show("chart"); },
     b: browser === undefined && !hasList ? undefined : () => { setBrowserOpen(!browserOpen); },
   });
 
@@ -344,7 +375,7 @@ export function QuestionWorkspace({
               aside={
                 <div className={styles.about}>
                   <Status execution={execution} note={shown === "plan" ? noteOf("Plan", planOutdated) : "result" in execution && noteOf("Rows", outdated)} />
-                  {execution.state !== "idle" && resultActions}
+                  {resultActions}
                 </div>
               }
               tabs={[

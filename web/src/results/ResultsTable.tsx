@@ -10,12 +10,12 @@ import {
   useState,
 } from "react";
 
-import { createFormat } from "../charts/format";
 import { Badge, Button, cx, ErrorBoundary } from "../ui";
 import { CellDetail } from "./CellDetail";
 import { type CellRange, copyText, rangeToText } from "./clipboard";
 import styles from "./ResultsTable.module.css";
-import { displayText, isNumeric, isReference, isRightAligned, type ResultColumn, type ResultSet, type Value } from "./resultSet";
+import { displayText, isNumeric, isRightAligned, type ResultColumn, type ResultSet, type Value } from "./resultSet";
+import { numberWriter } from "./writeNumber";
 
 const rowHeight = 28;
 const headerHeight = 30;
@@ -108,7 +108,7 @@ function Grid({ result, label, bare = false }: ResultsTableProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const fit = () => ({
     toRows: rowCount > 0,
-    amounts: columns.map(({ name, type }) => isNumeric(type) && !isReference(name)),
+    writers: columns.map(({ name, type }) => (isNumeric(type) ? numberWriter(name, true) : (value: string) => displayText(value, type))),
     widths: columns.map((_, column) => fittingWidth(result, column, 100, 360)),
   });
   const [fitted, setFitted] = useState(fit);
@@ -128,6 +128,8 @@ function Grid({ result, label, bare = false }: ResultsTableProps) {
     observer.observe(element);
     return () => { observer.disconnect(); };
   }, []);
+  /** The number of the first column that has values, for screen readers. */
+  const firstColumn = bare ? 1 : 2;
   const gutterWidth = bare ? 0 : Math.max(String(rowCount).length * 7 + 20, 40);
   // Not too far apart, or a line is hard to follow.
   const stretch = Math.min(Math.max((room - gutterWidth) / fitted.widths.reduce((sum, width) => sum + width, 0), 1), 2.2);
@@ -383,7 +385,7 @@ function Grid({ result, label, bare = false }: ResultsTableProps) {
         aria-label={label}
         aria-describedby={`${id}-help`}
         aria-rowcount={rowCount + 1}
-        aria-colcount={columns.length + 1}
+        aria-colcount={columns.length + firstColumn - 1}
         aria-multiselectable="true"
         className={styles.scroller}
         onFocus={(event) => {
@@ -425,6 +427,7 @@ function Grid({ result, label, bare = false }: ResultsTableProps) {
                     id={`${id}-${String(headerRow)}-${String(index)}`}
                     column={column}
                     index={index}
+                    position={index + firstColumn}
                     start={start}
                     width={size}
                     tabStop={active.row === headerRow && active.column === index}
@@ -470,7 +473,7 @@ function Grid({ result, label, bare = false }: ResultsTableProps) {
                     key={column}
                     id={`${id}-${String(row)}-${String(column)}`}
                     role="gridcell"
-                    aria-colindex={column + 2}
+                    aria-colindex={column + firstColumn}
                     aria-selected={isSelected(row, column)}
                     tabIndex={isActive ? 0 : -1}
                     data-row={row}
@@ -478,7 +481,7 @@ function Grid({ result, label, bare = false }: ResultsTableProps) {
                     className={cx(styles.cell, isRightAligned(type) && styles.right, isActive && used && styles.active)}
                     style={{ left, width: size }}
                   >
-                    <CellText value={result.value(row, column)} type={type} isAmount={fitted.amounts[column] ?? false} />
+                    <CellText value={result.value(row, column)} write={fitted.writers[column]} />
                   </div>
                 );
               })}
@@ -532,11 +535,7 @@ function describe(intent: Selection, { top, bottom, left, right }: CellRange): s
   return `Selected ${count(bottom - top + 1, "row")} by ${count(right - left + 1, "column")}`;
 }
 
-const amounts = createFormat();
-/** Groups the digits of large numbers, as charts do. Four digits are often years. What is copied has none of it. */
-const writeAmount = (text: string) => (/^-?\d{5}/.test(text) ? amounts.number(text) : text);
-
-function CellText({ value, type, isAmount }: { value: Value; type: string; isAmount: boolean }) {
+function CellText({ value, write = (text) => text }: { value: Value; write: ((text: string) => string) | undefined }) {
   if (value === null) {
     return (
       <span className={styles.null}>
@@ -553,7 +552,7 @@ function CellText({ value, type, isAmount }: { value: Value; type: string; isAmo
       </span>
     );
   }
-  const text = isAmount ? writeAmount(value) : displayText(value, type);
+  const text = write(value);
   const shown = (text.length > maxCellText ? `${text.slice(0, maxCellText)}…` : text).replace(/\r\n|\r|\n/g, "↵");
   if (text.trim() === "") {
     return (
@@ -570,6 +569,8 @@ interface HeaderCellProps {
   id: string;
   column: ResultColumn;
   index: number;
+  /** Its number for screen readers, which count that of the rows. */
+  position: number;
   start: number;
   width: number;
   /** Whether it is the active cell, which Tab leads to. */
@@ -580,14 +581,14 @@ interface HeaderCellProps {
   onFit: () => void;
 }
 
-function HeaderCell({ id, column, index, start, width, tabStop, marked, onResize, onFit }: HeaderCellProps) {
+function HeaderCell({ id, column, index, position, start, width, tabStop, marked, onResize, onFit }: HeaderCellProps) {
   const drag = useRef<{ x: number; width: number }>(undefined);
   const { name, type } = column;
   return (
     <div
       id={id}
       role="columnheader"
-      aria-colindex={index + 2}
+      aria-colindex={position}
       tabIndex={tabStop ? 0 : -1}
       data-row={headerRow}
       data-column={index}

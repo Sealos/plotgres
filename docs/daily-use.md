@@ -9,7 +9,7 @@ The rail at the left leads to dashboards, questions and the other pages. Beside 
 - **What you opened stays in the line of tabs**, also after a reload. The current tab is the title of the page, and the buttons of the page are at the end of the line. If there is no room for all of them, a menu after them has every open tab. After twelve, the one that you opened first gives way.
 - **Go to**, with Ctrl+K, finds dashboards, questions, pages and what you can create. It starts with what you opened last, and so do the lists. Only this browser knows what that was.
 - **The list of questions** says more about one of them at the right, if the window is wide enough: what it is about, its connection and author, and its SQL or its steps. Point at a question, or go to it with the arrow keys. People who may not see the SQL do not see it here either.
-- **On a phone**, the pages are at the bottom, with the rest behind **More**. A question shows its result or its SQL, and **SQL** and **Result** change between them.
+- **On a phone**, the pages are at the bottom, with the rest behind **More**. A question shows its result or its SQL, and **SQL** and **Result** change between them. While a dashboard is edited, the grid is as wide as the screen. **More** also has the list of keys, for a phone or a narrow window with a keyboard.
 
 ## Shortcuts
 
@@ -47,7 +47,7 @@ On a Mac, use ⌘ in place of Ctrl, except for the list of suggestions. Hold Ctr
 | Ctrl+A | Select everything |
 | Ctrl+C | Copy the selected cells, ready to paste into a spreadsheet |
 
-Tables group the digits of large numbers, such as 1,234,567, unless the column is named like a number that counts nothing: `id`, `customer_id`, `year`, `zip`. What you copy or export has the number as PostgreSQL wrote it.
+Tables group the digits of numbers with five or more digits before the point, such as 1,234,567, and all numbers have the decimal point or comma of the browser's language. Digits stay together if the name of the column ends in `id`, `zip`, `code` or `year`, such as `customer_id`, `orderid` or `zipcode`. What you copy or export has the number as PostgreSQL wrote it.
 
 A query is one SQL statement. Plotgres runs it in a read-only transaction, in which PostgreSQL refuses `INSERT`, `UPDATE`, `DELETE` and `CREATE TABLE`. Some functions have effects outside of a transaction, so this is not a full protection. What the role of the connection may do is [the real limit](security.md#a-read-only-role-for-your-data).
 

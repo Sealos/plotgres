@@ -160,6 +160,7 @@ export function AppShell({
           </div>
         ) : (
           <PhoneBar items={items} onGoTo={onGoTo} create={createItems}>
+            {onShowShortcuts !== undefined && <MenuItem icon="keyboard" onSelect={onShowShortcuts}>Keyboard</MenuItem>}
             <AccountItems user={user} onOpenAccount={onOpenAccount} onSignOut={onSignOut} />
           </PhoneBar>
         )}

@@ -85,5 +85,15 @@ export function displayText(value: string, type: string): string {
   return value;
 }
 
-/** Numbers that name something, such as an order or a year, are no amounts. */
-export const isReference = (name: string) => /(^|_)(ids?|year|number|no|nr|code|zip|postcode|phone|version)$/i.test(name) || /[a-z]Id$/.test(name);
+/** Whole words, or endings, that only look like "id" or "zip": amount_paid, highestBid, size_gzip, sales_per_year. */
+const noReference = /(^|[^a-z])(bid|aid|valid|invalid|void|solid|liquid|fluid|grid|hybrid|covid|gzip)$|paid$|per[^a-z]?year$/i;
+
+/**
+ * Numbers that name something, such as an order or a year, are no amounts. The short words only
+ * count on their own, because many others end like them: "casino", "phone_version".
+ */
+export function isReference(name: string): boolean {
+  // "highestBid" has two words, and "orderID" ends with one in capitals.
+  const words = name.trim().replace(/([a-z\d])([A-Z])/g, "$1_$2");
+  return /(id|zip|code|year)$|(^|[^a-z])(ids|number|no|nr|phone|version)$/i.test(words) && !noReference.test(words);
+}

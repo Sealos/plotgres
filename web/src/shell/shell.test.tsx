@@ -89,6 +89,35 @@ describe("the line of tabs", () => {
     expect(path()).toBe("/dashboards/d1/edit");
   });
 
+  it("does not close it later either, when the person leaves in another way", async () => {
+    const { path } = open("/dashboards/d1/edit");
+    fireEvent.click(await screen.findByRole("button", { name: "Name and refresh" }));
+    fireEvent.input(screen.getByLabelText("Name"), { target: { value: "Changed" } });
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    const dialog = () => screen.findByRole("alertdialog", { name: "Leave without saving?" });
+    fireEvent.click(screen.getByRole("button", { name: /^Close Changed/ }));
+    fireEvent.click(within(await dialog()).getByRole("button", { name: "Cancel" }));
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Dashboards" })).getByRole("link", { name: "Stock" }));
+    fireEvent.click(within(await dialog()).getByRole("button", { name: "Discard changes" }));
+    await waitFor(() => { expect(path()).toBe("/dashboards/d2"); });
+    expect(tabs()).toEqual(["Sales", "Stock"]);
+  });
+
+  it("closes the tab once the changes are discarded, and not again on the way back", async () => {
+    const { go, router, path } = open("/dashboards/d1");
+    await title("Sales");
+    await go("/dashboards/d2");
+    await title("Stock");
+    key("w");
+    await waitFor(() => { expect(path()).toBe("/dashboards/d1"); });
+    expect(tabs()).toEqual(["Sales"]);
+    await go("/dashboards/d2");
+    await title("Stock");
+    await act(() => router.navigate(-1));
+    await title("Sales");
+    expect(tabs()).toEqual(["Sales", "Stock"]);
+  });
+
   it("keeps the filters of a dashboard, but does not store them", async () => {
     const { go, router } = open("/dashboards/d1?country=IT");
     await title("Sales");
@@ -147,6 +176,20 @@ describe("the keyboard", () => {
     await waitFor(() => { expect(path()).toBe("/users"); });
   });
 
+  it("takes the brackets of keyboards that write them with AltGr", async () => {
+    const { go, path } = open("/dashboards/d1");
+    await title("Sales");
+    await go("/dashboards/d2");
+    await title("Stock");
+    // As Windows reports it.
+    key("[", { ctrlKey: true, altKey: true });
+    await waitFor(() => { expect(path()).toBe("/dashboards/d1"); });
+    key("]", { ctrlKey: true, altKey: true });
+    await waitFor(() => { expect(path()).toBe("/dashboards/d2"); });
+    key("[", { ctrlKey: true });
+    expect(path()).toBe("/dashboards/d2");
+  });
+
   it("leaves the keys that work alone to people who turned them off", async () => {
     const { path } = open("/dashboards/d1");
     await title("Sales");
@@ -189,6 +232,32 @@ describe("the keyboard", () => {
     fireEvent.keyUp(document.body, { key: "Control" });
     expect(document.documentElement.dataset.hints).toBeUndefined();
     vi.useRealTimers();
+  });
+});
+
+describe("a list that cannot be loaded", () => {
+  it.each([["/dashboards/d1", "/api/dashboards", "Dashboards", "Stock"], ["/questions/q1", "/api/questions", "Questions", "Visits"]])("says so beside %s, and can be asked for again", async (at, api, list, other) => {
+    const whole = answers[api];
+    answers = Object.fromEntries(Object.entries(answers).filter(([path]) => path !== api));
+    open(at);
+    if (list === "Questions") {
+      fireEvent.click(await screen.findByRole("button", { name: "Questions" }));
+    }
+    const side = within(await screen.findByRole("navigation", { name: list }));
+    expect((await side.findByRole("alert")).textContent).toContain("could not be loaded. Nothing here.");
+    answers[api] = whole;
+    fireEvent.click(side.getByRole("button", { name: "Try again" }));
+    expect(await side.findByRole("link", { name: other })).toBeDefined();
+  });
+
+  it("leaves no tab without a name", async () => {
+    delete answers["/api/dashboards"];
+    const { go } = open("/dashboards/d1");
+    await title("Sales");
+    await go("/dashboards/d2");
+    await title("Stock");
+    await waitFor(() => { expect(tabs()).toEqual(["Dashboard", "Stock"]); });
+    expect(screen.getByRole("button", { name: "Close Dashboard" })).toBeDefined();
   });
 });
 

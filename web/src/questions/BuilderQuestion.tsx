@@ -90,7 +90,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
   });
   // What happens later acts on what the screen has then: an answer arrives, or a key first
   // completes what is typed.
-  const latest = useRef<Record<"runAgain" | "save" | "readTables", () => void>>(undefined);
+  const latest = useRef<Record<"save" | "readTables", () => void>>(undefined);
   const run = (resolved: Asked["values"]) => {
     sent.current = `${connectionId} ${text}`;
     if (answer.execution.state !== "running") {
@@ -195,7 +195,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
     forget();
   }
 
-  useLayoutEffect(() => { latest.current = { runAgain, save, readTables: schema.onRefresh }; });
+  useLayoutEffect(() => { latest.current = { save, readTables: schema.onRefresh }; });
 
   const mayWriteSql = connection !== undefined && canEdit("sql", connection.access);
   const continueInSql = (sql: string, on: string, settings: Partial<SqlDraft>) => {
@@ -213,12 +213,9 @@ export function BuilderQuestion(props: QuestionEditorProps) {
     <div
       style={{ display: "contents" }}
       onKeyDown={(event: KeyboardEvent) => {
-        // The same as in the SQL editor.
+        // The same as in the SQL editor. The workspace has the key that runs it.
         if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && dialog === undefined) {
-          if (event.key === "Enter" && execution.state !== "running") {
-            event.preventDefault();
-            latest.current?.runAgain();
-          } else if (event.key === "s") {
+          if (event.key === "s") {
             event.preventDefault();
             if (saving) {
               toast("error", "An earlier save is still running. Save again when it is done.");

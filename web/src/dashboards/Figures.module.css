@@ -21,11 +21,34 @@
 }
 
 .figures dt {
-  overflow: hidden;
   color: var(--color-text-muted);
   font-size: var(--text-label);
+}
+
+/* Looks like the names that fit. */
+.whole {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+
+.name {
+  display: block;
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.name[data-whole] {
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .figures dd {

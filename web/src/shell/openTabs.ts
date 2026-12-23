@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { NavigationType, useNavigationType } from "react-router";
 
 import type { LibraryKind } from "../app/library";
 
@@ -33,24 +34,29 @@ function read(userId: string): readonly OpenTab[] {
 interface State {
   tabs: readonly OpenTab[];
   pathname: string;
-  /** One that is closed as soon as the page changes, unless the person stays to save something. */
-  leaving?: OpenTab | undefined;
   /** The part of an address after the path, such as the filters of a dashboard. Not stored: it can have personal data. */
   searches: ReadonlyMap<string, string>;
 }
 
+/**
+ * What goes with the way to another page if the tab that is open now closes. So it stays if the person
+ * stays to save something, and whatever they do later has nothing to do with it.
+ */
+export const closing = (tab: OpenTab) => ({ closes: pathOf(tab) });
+
 /** The dashboards and questions that are open in this tab of the browser, in the order in which they were opened. */
-export function useOpenTabs(userId: string, { pathname, search }: { pathname: string; search: string }) {
+export function useOpenTabs(userId: string, { pathname, search, state: sent }: { pathname: string; search: string; state: unknown }) {
+  // Back and Forward bring what was sent once more, when it is long done.
+  const isNew = useNavigationType() !== NavigationType.Pop;
   const [state, setState] = useState<State>(() => ({ tabs: read(userId), pathname: "", searches: new Map() }));
   const current = tabOf(pathname);
   if (state.pathname !== pathname) {
-    const { leaving } = state;
-    const kept = leaving === undefined || isSame(leaving, current) ? state.tabs : state.tabs.filter((tab) => !isSame(tab, leaving));
+    const closes = isNew ? (sent as Partial<ReturnType<typeof closing>> | null)?.closes : undefined;
+    const kept = state.tabs.filter((tab) => pathOf(tab) !== closes);
     setState({
       ...state,
       tabs: current === undefined || kept.some((tab) => isSame(tab, current)) ? kept : [...kept, current].slice(-most),
       pathname,
-      leaving: undefined,
     });
   }
   const path = current && pathOf(current);
@@ -69,9 +75,8 @@ export function useOpenTabs(userId: string, { pathname, search }: { pathname: st
     tabs,
     /** Where a tab leads: to what its page showed last. */
     addressOf: (tab: OpenTab) => pathOf(tab) + (searches.get(pathOf(tab)) ?? ""),
-    close: (tab: OpenTab) => {
-      setState((last) => (isSame(tab, current) ? { ...last, leaving: tab } : { ...last, tabs: last.tabs.filter((other) => !isSame(other, tab)) }));
-    },
+    /** Closes one that is not open now. For the other one, see `closing`. */
+    close: (tab: OpenTab) => { setState((last) => ({ ...last, tabs: last.tabs.filter((other) => !isSame(other, tab)) })); },
     keepOnly: (tab: OpenTab) => { setState((last) => ({ ...last, tabs: last.tabs.filter((other) => isSame(other, tab)) })); },
   };
 }

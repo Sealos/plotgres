@@ -188,7 +188,26 @@
   overflow: visible;
 }
 
-/* While the dashboard is edited, the buttons of the card are there. */
-.header:has(button) + .content .chart {
-  --toggle-right: 3.75rem;
+/* A phone shows the whole grid: the title has the first line, and the buttons share the second one. */
+@container (width < 14rem) {
+  .header:has(button) {
+    --control-height: 1.75rem;
+
+    flex-wrap: wrap;
+    gap: 0;
+    padding-right: var(--card-x) !important;
+  }
+
+  .header:has(button) h2 {
+    flex-basis: 100%;
+  }
+
+  .header:has(button) p {
+    display: none;
+  }
+
+  /* There is no room beside them. The dashboard itself has it. */
+  .header:has(button) + .content .chart {
+    --toggle-visibility: hidden;
+  }
 }

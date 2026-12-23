@@ -13,6 +13,8 @@ export interface FormatSpec {
   prefix?: string;
   suffix?: string;
   dates?: DateStyle;
+  /** Groups digits only in numbers with five or more before the point. */
+  fromFiveDigits?: boolean;
 }
 
 export interface PointInTime {
@@ -69,7 +71,8 @@ export type Format = ReturnType<typeof createFormat>;
  * are written if the settings do not say how many. Only averages have more, see combineValues.
  */
 export function createFormat(spec: FormatSpec = {}, language = browserLanguage(), mostDigits = Infinity) {
-  const { numbers = "auto", decimals, prefix = "", suffix = "", dates = "auto" } = spec;
+  const { numbers = "auto", decimals, prefix = "", suffix = "", dates = "auto", fromFiveDigits = false } = spec;
+  const useGrouping = numbers !== "plain" && (fromFiveDigits ? "min2" : "always");
   const known = new Map<string, Intl.NumberFormat | Intl.DateTimeFormat>();
   // Making one is slow, and a table has many cells.
   const numberFormat = (options: Intl.NumberFormatOptions) => {
@@ -100,7 +103,11 @@ export function createFormat(spec: FormatSpec = {}, language = browserLanguage()
   const exactly = (text: string, digits: number) => {
     const isPercent = numbers === "percent";
     const exact = rounded(text, decimals ?? (isPercent ? 2 : digits), isPercent ? 2 : 0);
-    return withUnits(`${decimals === undefined ? canonical(exact) : exact}${isPercent ? "%" : ""}`);
+    const [, sign = "", whole = "", fraction] = /^(-?)(\d+)(?:\.(\d+))?$/.exec(decimals === undefined ? canonical(exact) : exact) ?? [];
+    // The same marks as in the numbers that Intl writes, which can be beside it.
+    const written = numberFormat({ useGrouping: numbers === "auto" && useGrouping }).format(BigInt(whole));
+    const point = numberFormat({}).formatToParts(0.5).find(({ type }) => type === "decimal")?.value ?? ".";
+    return withUnits(`${sign}${written}${fraction === undefined ? "" : `${point}${fraction.replace(/\d/g, (digit) => numberFormat({}).format(Number(digit)))}`}${isPercent ? "%" : ""}`);
   };
 
   const timeOf = (clock: number): Intl.DateTimeFormatOptions => ({
@@ -132,7 +139,7 @@ export function createFormat(spec: FormatSpec = {}, language = browserLanguage()
       } else if (decimals === undefined && digits > 20) {
         return exactly(text, digits); // More than every browser can write.
       } else {
-        options = { useGrouping: numbers !== "plain", minimumFractionDigits: decimals ?? (scale > digits ? 0 : digits), maximumFractionDigits: decimals ?? digits };
+        options = { useGrouping, minimumFractionDigits: decimals ?? (scale > digits ? 0 : digits), maximumFractionDigits: decimals ?? digits };
       }
       // As text, it is rounded from all its digits.
       return withUnits(numberFormat({ ...options, signDisplay: "negative" }).format(text as Intl.StringNumericLiteral));

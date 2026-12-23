@@ -6,9 +6,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Card, Dashboard } from "../api/types";
 import { SessionContext } from "../session/session";
 import { columnsLine, lastLine, ndjson, testQuestion, testSession } from "../test/api";
+import { resultFromColumns } from "../results/resultSet";
 import { ToastProvider } from "../ui";
 import { rebase, toDashboardInput, toEdited } from "./cards";
 import { DashboardEditor } from "./DashboardEditor";
+import { Figures } from "./Figures";
 import { toDashboardDraft } from "./draft";
 import { DashboardView } from "./DashboardView";
 import { useAutoRefresh } from "./useAutoRefresh";
@@ -161,5 +163,28 @@ describe("editing a dashboard", () => {
     expect(asks()).toBe(true);
     rename("Sales");
     expect(asks()).toBe(false);
+  });
+});
+
+describe("key figures", () => {
+  const show = (cut: boolean) => {
+    vi.spyOn(Element.prototype, "scrollWidth", "get").mockReturnValue(cut ? 200 : 80);
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(80);
+    render(<Figures result={resultFromColumns([{ name: "average_order_without_tax", type: "integer" }], [["5"]])} />);
+  };
+
+  it("show a name that is cut as a whole when it is pressed", () => {
+    show(true);
+    const name = screen.getByRole("button", { name: "average_order_without_tax" });
+    expect(name.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(name);
+    expect(name.getAttribute("aria-expanded")).toBe("true");
+    expect(name.querySelector("[data-whole]")?.textContent).toBe("average_order_without_tax");
+  });
+
+  it("have no button for a name that fits", () => {
+    show(false);
+    expect(screen.getByText("average_order_without_tax")).toBeDefined();
+    expect(screen.queryByRole("button")).toBeNull();
   });
 });

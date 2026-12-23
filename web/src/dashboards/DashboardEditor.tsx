@@ -360,8 +360,8 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
       )}
       <div className="visually-hidden" role="status">{moved}</div>
       {/* What would change while it is saved would be lost. */}
-      <div className={styles.scroller} inert={saving}>
-        <div ref={containerRef} className={styles.canvas}>
+      <div inert={saving}>
+        <div ref={containerRef}>
           {mounted && (
             <GridLayout
               width={width}

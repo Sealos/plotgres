@@ -3,7 +3,7 @@ import { Outlet, ScrollRestoration, useLocation, useMatches, useNavigate, useSea
 
 import { toApiError } from "../api/failures";
 import type { ConnectionSummary, DashboardSummary, QuestionSummary } from "../api/types";
-import { useResource } from "../api/useResource";
+import { type Resource, useResource } from "../api/useResource";
 import { canEdit, newQuestionPath } from "../connections/access";
 import { DashboardDialog } from "../dashboards/DashboardDialog";
 import { hasDrafts } from "../session/drafts";
@@ -37,6 +37,8 @@ const readSide = () => {
   }
 };
 
+const failureOf = ({ error, reload }: Pick<Resource<unknown>, "error" | "reload">) => error && { message: error.message, onRetry: reload };
+
 /** The shell around every screen of a signed-in person. */
 export function SignedInLayout() {
   const { user, signOut } = useSession();
@@ -59,7 +61,7 @@ export function SignedInLayout() {
 
   // The names and what exists can have changed since the last page.
   const { reload: reloadDashboards } = dashboards;
-  const { reload: reloadQuestions } = questions;
+  const { reload: reloadQuestions, error: questionsError } = questions;
   const listed = useRef(pathname);
   useEffect(() => {
     if (listed.current !== pathname) {
@@ -123,13 +125,13 @@ export function SignedInLayout() {
       side = <SideFilters kind={kind} items={items} facets={facets} />;
     }
   } else if (open?.kind === "dashboards") {
-    side = <SideList kind="dashboards" items={dashboards.data?.dashboards} current={open.id} action={newDashboard} />;
+    side = <SideList kind="dashboards" items={dashboards.data?.dashboards} failure={failureOf(dashboards)} current={open.id} action={newDashboard} />;
   }
   // A question has its own pane, which holds the list too.
   const [listSearch, setListSearch] = useState("");
   const workspaceList = useMemo(
-    () => <SideList kind="questions" heading={false} items={questions.data?.questions} current={open?.id} search={[listSearch, setListSearch]} />,
-    [questions.data, open?.id, listSearch],
+    () => <SideList kind="questions" heading={false} items={questions.data?.questions} failure={failureOf({ error: questionsError, reload: reloadQuestions })} current={open?.id} search={[listSearch, setListSearch]} />,
+    [questions.data, questionsError, reloadQuestions, open?.id, listSearch],
   );
 
   useHints();

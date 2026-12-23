@@ -64,9 +64,11 @@ describe("numbers", () => {
   it("are never infinite or zero because they are too large or too small for JavaScript", () => {
     const large = combineValues(["1e308", "1e308"], "sum") ?? "";
     const digits = `2${"0".repeat(308)}`;
-    expect(write(large)).toBe(digits);
+    expect(write(large)).toBe(`200${",000".repeat(102)}`);
+    expect(write(`${large}.5`, {}, "de")).toBe(`200${".000".repeat(102)},5`);
+    expect(write(large, { numbers: "plain" })).toBe(digits);
     expect(write(large, { numbers: "compact", prefix: "€" })).toBe(`€${digits}`);
-    expect(write(`-${large}.55`, { decimals: 1 })).toBe(`-${digits}.6`);
+    expect(write(`-${large}.55`, { decimals: 1 })).toBe(`-200${",000".repeat(102)}.6`);
     expect(write(large, { numbers: "percent" })).toBe(`${digits}00%`);
     expect(write("1e-400", { numbers: "compact" })).toBe(`0.${"0".repeat(399)}1`);
     expect(write("0e-400", { numbers: "compact" })).toBe("0");

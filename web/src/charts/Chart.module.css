@@ -84,7 +84,8 @@
   position: absolute;
   z-index: 1;
   top: var(--toggle-top, 0);
-  right: var(--toggle-right, 0);
+  right: 0;
+  visibility: var(--toggle-visibility, inherit);
 }
 
 .legend {

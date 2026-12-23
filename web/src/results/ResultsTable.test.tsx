@@ -295,6 +295,19 @@ it("shows spaces, which can explain why a filter finds nothing", () => {
   ]);
 });
 
+it("counts the column with the numbers of the rows only where there is one", () => {
+  const numbers = () => {
+    const grid = screen.getByRole("grid");
+    const first = [grid.querySelector('[role="columnheader"][data-column="0"]'), grid.querySelector('[role="gridcell"]')];
+    return [grid.getAttribute("aria-colcount"), ...first.map((cell) => cell?.getAttribute("aria-colindex"))];
+  };
+  const result = wide(2, 3);
+  const { rerender } = render(<ResultsTable result={result} label="Orders" />);
+  expect(numbers()).toEqual(["4", "2", "2"]);
+  rerender(<ResultsTable result={result} label="Orders" bare />);
+  expect(numbers()).toEqual(["3", "1", "1"]);
+});
+
 it("says that a query returned nothing", () => {
   render(<ResultsTable result={orders(0)} label="Orders" />);
   expect(screen.getByText("The query ran and returned no rows.")).toBeDefined();
