@@ -293,8 +293,9 @@ type errorDetail struct {
 
 // enums has the texts that a type can have.
 var enums = map[reflect.Type][]string{
-	reflect.TypeFor[access.Level]():   {string(access.View), string(access.Explore), string(access.SQL)},
-	reflect.TypeFor[questions.Kind](): {string(questions.KindSQL), string(questions.KindBuilder)},
+	reflect.TypeFor[access.Level]():        {string(access.View), string(access.Explore), string(access.SQL)},
+	reflect.TypeFor[questions.ChartType](): questions.ChartTypes(),
+	reflect.TypeFor[questions.Kind]():      {string(questions.KindSQL), string(questions.KindBuilder)},
 	reflect.TypeFor[catalog.Kind](): {string(catalog.KindTable), string(catalog.KindPartitionedTable), string(catalog.KindView),
 		string(catalog.KindMaterializedView), string(catalog.KindForeignTable)},
 	reflect.TypeFor[parameters.Type](): {string(parameters.Text), string(parameters.Integer), string(parameters.Number), string(parameters.Boolean),

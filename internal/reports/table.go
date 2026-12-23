@@ -133,7 +133,7 @@ func (t *table) follow(values [][]byte) {
 // endsWithLatest reports whether the last rows are the latest. In a result that was cut they are not, and
 // neither in one that the question itself cut.
 func (t *table) endsWithLatest(summary query.Summary) bool {
-	return t.dates != nil && t.dates.Rises() && t.question.Visualization.Type != questions.Pie && len(t.last) > 0 &&
+	return t.dates != nil && t.dates.Rises() && t.question.Visualization.Type.Kind().Report != questions.ReportShares && len(t.last) > 0 &&
 		summary.Truncation == query.Complete && !summary.Limited
 }
 
@@ -244,10 +244,11 @@ func (t *table) isDrawn(column int) bool {
 }
 
 // single returns the columns of a chart with one series, or -1.
-func (t *table) single(types ...questions.ChartType) (series, at int) {
+func (t *table) single(forms ...questions.ReportForm) (series, at int) {
 	v := t.question.Visualization
+	kind := v.Type.Kind()
 	// A pie shows its first series, and has no groups.
-	if !slices.Contains(types, v.Type) || len(v.Series) == 0 || v.Type != questions.Pie && (len(v.Series) > 1 || v.GroupColumn != nil) {
+	if !slices.Contains(forms, kind.Report) || len(v.Series) == 0 || kind.Series != 1 && (len(v.Series) > 1 || v.GroupColumn != nil) {
 		return -1, -1
 	}
 	series, at = t.numbersOf(&v.Series[0].Column), t.indexOf(v.XColumn)
@@ -257,9 +258,11 @@ func (t *table) single(types ...questions.ChartType) (series, at int) {
 	return series, at
 }
 
-func (t *table) trendOf() (series, at int)  { return t.single(questions.Line, questions.Area) }
-func (t *table) barsOf() (series, at int)   { return t.single(questions.Bar, questions.Pie) }
-func (t *table) slicesOf() (series, at int) { return t.single(questions.Pie) }
+func (t *table) trendOf() (series, at int) { return t.single(questions.ReportTrend) }
+func (t *table) barsOf() (series, at int) {
+	return t.single(questions.ReportBars, questions.ReportShares)
+}
+func (t *table) slicesOf() (series, at int) { return t.single(questions.ReportShares) }
 
 // section shows the result, and says if periods without rows are missing in it.
 func (t *table) section(title string, summary query.Summary) delivery.Section {
@@ -368,7 +371,7 @@ func (t *table) figures() []delivery.Figure {
 		return nil
 	}
 	first, v := t.rows[0], t.question.Visualization
-	if v.Type == questions.KPI && len(v.Series) > 0 {
+	if v.Type.Kind().Report == questions.ReportFigure && len(v.Series) > 0 {
 		column, before := t.numbersOf(&v.Series[0].Column), t.numbersOf(v.CompareColumn)
 		if column < 0 || v.CompareColumn != nil && before < 0 {
 			return nil

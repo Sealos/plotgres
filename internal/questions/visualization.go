@@ -13,24 +13,8 @@ import (
 	"github.com/Sealos/plotgres/internal/server"
 )
 
-// ChartType says how a result is drawn.
-type ChartType string
-
-// The values are the ones stored in the metadata database.
-const (
-	Table   ChartType = "table"
-	Line    ChartType = "line"
-	Area    ChartType = "area"
-	Bar     ChartType = "bar"
-	Pie     ChartType = "pie"
-	Scatter ChartType = "scatter"
-	KPI     ChartType = "kpi"
-	Pivot   ChartType = "pivot"
-)
-
 // The values of the settings that are a choice. The first one is the default.
 var (
-	chartTypes   = []ChartType{Table, Line, Area, Bar, Pie, Scatter, KPI, Pivot}
 	combinations = []string{"none", "sum", "average", "min", "max"}
 	numberStyles = []string{"auto", "plain", "compact", "percent"}
 	dateStyles   = []string{"auto", "iso", "short", "long", "month", "year"}
@@ -75,40 +59,46 @@ type Visualization struct {
 	Series       []Series `json:"series"`
 }
 
-// drawnSeries is how many series a chart draws at most. A pivot table has all of them.
-const drawnSeries = 8
-
 // Drawn returns the visualization with only those of its columns that a chart of its type draws.
 // prepareChart in web/src/charts/model.ts decides that, so both have to change
 // together. web/src/charts/drawnCases.json has examples that the tests of both check.
 func (v Visualization) Drawn() Visualization {
-	most := drawnSeries
-	switch v.Type {
-	case KPI:
-		v.XColumn, v.GroupColumn, most = nil, nil, 1
-	case Pie:
-		v.GroupColumn, most = nil, 1
-	case Pivot:
-		most = len(v.Series)
-	case Table, Line, Area, Bar, Scatter:
-		if v.GroupColumn != nil {
-			most = 1
-		}
+	kind := v.Type.Kind()
+	if !kind.Places {
+		v.XColumn = nil
 	}
-	if v.Type != KPI {
+	if !kind.Groups {
+		v.GroupColumn = nil
+	}
+	if !kind.Compares {
 		v.CompareColumn = nil
 	}
-	v.Series = v.Series[:min(most, len(v.Series))]
+	most := kind.Series
+	if kind.Axes && v.GroupColumn != nil {
+		most = 1
+	}
+	if most > 0 {
+		v.Series = v.Series[:min(most, len(v.Series))]
+	}
 	return v
 }
 
 // DrawnRows returns how many rows of a result are drawn at most, or 0 for all of them. A key figure is
 // from the first row, and so is the number that it is compared with.
-func (v Visualization) DrawnRows() int {
-	if v.Type == KPI {
-		return 1
+func (v Visualization) DrawnRows() int { return v.Type.Kind().Rows }
+
+// UsedColumns returns the names of the columns of the result that the visualization names.
+func (v Visualization) UsedColumns() []string {
+	var names []string
+	for _, name := range []*string{v.XColumn, v.GroupColumn, v.CompareColumn} {
+		if name != nil {
+			names = append(names, *name)
+		}
 	}
-	return 0
+	for _, s := range v.Series {
+		names = append(names, s.Column)
+	}
+	return names
 }
 
 // Series is a result column with values to draw.
@@ -134,31 +124,30 @@ func invalidVisualization(message string) error {
 
 // validate also fills in the settings that are left out.
 func (v *Visualization) validate() error {
-	if !slices.Contains(chartTypes, v.Type) {
-		return invalidVisualization("The type of a visualization must be table, line, area, bar, pie, scatter, kpi or pivot.")
+	if !slices.Contains(ChartTypes(), string(v.Type)) {
+		return invalidVisualization("The type of a visualization must be " + typesInWords() + ".")
 	}
 	return errors.Join(v.checkColumns(), v.checkSeries(), v.checkSettings())
 }
 
 func (v *Visualization) checkColumns() error {
-	switch v.Type {
-	case Table:
+	kind := v.Type.Kind()
+	switch {
+	case v.Type == Table:
 		if v.XColumn != nil || v.GroupColumn != nil || len(v.Series) > 0 {
 			return invalidVisualization("A table shows every column, so it has no axis and no series.")
 		}
-	case KPI:
+	case !kind.Places:
 		if v.XColumn != nil || v.GroupColumn != nil || len(v.Series) == 0 {
 			return invalidVisualization("A KPI card needs a column with its value, and has no axis and no groups.")
 		}
-	case Line, Area, Bar, Pie, Scatter, Pivot:
-		if v.XColumn == nil || len(v.Series) == 0 {
-			return invalidVisualization("A chart needs a column for its axis and at least one with values.")
-		}
+	case v.XColumn == nil || len(v.Series) == 0:
+		return invalidVisualization("A chart needs a column for its axis and at least one with values.")
 	}
-	if v.CompareColumn != nil && v.Type != KPI {
+	if v.CompareColumn != nil && !kind.Compares {
 		return invalidVisualization("Only a KPI card compares its value with another one.")
 	}
-	if v.Stacked && v.Type != Area && v.Type != Bar {
+	if v.Stacked && !kind.Stacks {
 		return invalidVisualization("Only areas and bars can be stacked.")
 	}
 	for _, column := range []*string{v.XColumn, v.GroupColumn, v.CompareColumn} {

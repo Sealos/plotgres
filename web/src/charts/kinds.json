@@ -1,0 +1,10 @@
+[
+  {"type": "table", "places": false, "groups": false, "compares": false, "axes": false, "stacks": false, "in_order": false, "series": 0},
+  {"type": "line", "places": true, "groups": true, "compares": false, "axes": true, "stacks": false, "in_order": true, "series": 8},
+  {"type": "area", "places": true, "groups": true, "compares": false, "axes": true, "stacks": true, "in_order": true, "series": 8},
+  {"type": "bar", "places": true, "groups": true, "compares": false, "axes": true, "stacks": true, "in_order": true, "series": 8},
+  {"type": "pie", "places": true, "groups": false, "compares": false, "axes": false, "stacks": false, "in_order": false, "series": 1},
+  {"type": "scatter", "places": true, "groups": true, "compares": false, "axes": true, "stacks": false, "in_order": true, "series": 8},
+  {"type": "kpi", "places": false, "groups": false, "compares": true, "axes": false, "stacks": false, "in_order": false, "series": 1},
+  {"type": "pivot", "places": true, "groups": true, "compares": false, "axes": false, "stacks": false, "in_order": true, "series": 0}
+]

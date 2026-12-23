@@ -1,0 +1,103 @@
+package questions
+
+import (
+	"slices"
+	"strings"
+)
+
+// ChartType says how a result is drawn.
+type ChartType string
+
+// The values are the ones stored in the metadata database.
+const (
+	Table   ChartType = "table"
+	Line    ChartType = "line"
+	Area    ChartType = "area"
+	Bar     ChartType = "bar"
+	Pie     ChartType = "pie"
+	Scatter ChartType = "scatter"
+	KPI     ChartType = "kpi"
+	Pivot   ChartType = "pivot"
+)
+
+// ChartKind is what the server has to know of a ChartType. Everything that differs between them is here, and nothing
+// else lists them. web/src/charts/kinds.ts is the same for the web app, and web/src/charts/kinds.json has the facts that
+// the tests of both check. docs/development.md says how to add one.
+type ChartKind struct {
+	Type ChartType `json:"type"`
+	// Places is whether an x_column says where the values are. A table shows every column, and a key figure is a single number.
+	Places bool `json:"places"`
+	// Groups is whether a group_column can split the values.
+	Groups bool `json:"groups"`
+	// Compares is whether it shows the number of a compare_column.
+	Compares bool `json:"compares"`
+	// Axes is whether the values are along a vertical axis.
+	Axes bool `json:"axes"`
+	// Stacks is whether its series can be stacked.
+	Stacks bool `json:"stacks"`
+	// InOrder is whether its places have an order, so that dates among them make a time series of it.
+	InOrder bool `json:"in_order"`
+	// Series is how many series it draws at most, or 0 for all of them. With groups, a kind with axes draws one.
+	Series int `json:"series"`
+	// Rows is how many rows it draws at most, or 0 for all of them.
+	Rows int `json:"rows"`
+	// Report is what a report by email adds to the rows, or has in their place.
+	Report ReportForm `json:"report"`
+	// Small is whether a quarter of the width of a dashboard is enough.
+	Small bool `json:"small"`
+}
+
+// ReportForm is how a report by email shows a chart. It has no drawings, because mail programs block images.
+type ReportForm string
+
+// Without a form, there are only the rows.
+const (
+	ReportRows   ReportForm = "rows"
+	ReportFigure ReportForm = "figure"
+	ReportTrend  ReportForm = "trend"
+	ReportBars   ReportForm = "bars"
+	// ReportShares are bars with the largest first.
+	ReportShares ReportForm = "shares"
+)
+
+// drawnSeries is how many series a chart draws at most: the colours that can be told apart.
+const drawnSeries = 8
+
+// chartKinds are in the order in which people read them.
+var chartKinds = []ChartKind{
+	{Type: Table, Report: ReportRows},
+	{Type: Line, Places: true, Groups: true, Axes: true, InOrder: true, Series: drawnSeries, Report: ReportTrend},
+	{Type: Area, Places: true, Groups: true, Axes: true, Stacks: true, InOrder: true, Series: drawnSeries, Report: ReportTrend},
+	{Type: Bar, Places: true, Groups: true, Axes: true, Stacks: true, InOrder: true, Series: drawnSeries, Report: ReportBars},
+	{Type: Pie, Places: true, Series: 1, Report: ReportShares},
+	{Type: Scatter, Places: true, Groups: true, Axes: true, InOrder: true, Series: drawnSeries, Report: ReportRows},
+	{Type: KPI, Compares: true, Series: 1, Rows: 1, Report: ReportFigure, Small: true},
+	{Type: Pivot, Places: true, Groups: true, InOrder: true, Report: ReportRows},
+}
+
+// ChartKinds returns all kinds.
+func ChartKinds() []ChartKind { return slices.Clone(chartKinds) }
+
+// Kind describes a type. That of an unknown one has none of the properties.
+func (t ChartType) Kind() ChartKind {
+	if i := slices.IndexFunc(chartKinds, func(k ChartKind) bool { return k.Type == t }); i >= 0 {
+		return chartKinds[i]
+	}
+	return ChartKind{Type: t}
+}
+
+// ChartTypes returns the names of all kinds.
+func ChartTypes() []string {
+	names := make([]string, len(chartKinds))
+	for i, k := range chartKinds {
+		names[i] = string(k.Type)
+	}
+	return names
+}
+
+// typesInWords is "a, b or c".
+func typesInWords() string {
+	names := ChartTypes()
+	last := len(names) - 1
+	return strings.Join(names[:last], ", ") + " or " + names[last]
+}

@@ -281,7 +281,7 @@ func drawnColumns(v questions.Visualization, columns []query.Column) (positions 
 		}
 		return true
 	}
-	if len(v.Series) == 0 || v.XColumn == nil && v.Type != questions.KPI ||
+	if len(v.Series) == 0 || v.XColumn == nil && v.Type.Kind().Places ||
 		v.XColumn != nil && !add(*v.XColumn, false) || v.GroupColumn != nil && !add(*v.GroupColumn, false) || v.CompareColumn != nil && !add(*v.CompareColumn, true) {
 		return nil, false
 	}

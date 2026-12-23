@@ -141,7 +141,7 @@ type series struct {
 }
 
 type visualization struct {
-	Type questions.ChartType `json:"type" enum:"table,line,area,bar,pie,scatter,kpi,pivot" doc:"kpi is one large number, from the first row."`
+	Type questions.ChartType `json:"type" doc:"kpi is one large number, from the first row."`
 	// The names of columns are those of the result, so nobody checks them when a question is saved.
 	XColumn       *string  `json:"x_column,omitempty" doc:"The column of the horizontal axis, of the names of a pie, or of the rows of a pivot. Every type but table and kpi needs one."`
 	GroupColumn   *string  `json:"group_column,omitempty" doc:"Splits the values into one series for each of its values. For a pivot, it has the columns."`
@@ -370,16 +370,7 @@ func (t trial) Columns() []string {
 	if t.Visualization == nil {
 		return nil
 	}
-	var names []string
-	for _, name := range []*string{t.Visualization.XColumn, t.Visualization.GroupColumn, t.Visualization.CompareColumn} {
-		if name != nil {
-			names = append(names, *name)
-		}
-	}
-	for _, s := range t.Visualization.Series {
-		names = append(names, s.Column)
-	}
-	return names
+	return t.Visualization.internal().UsedColumns()
 }
 
 type cardPlace struct {
