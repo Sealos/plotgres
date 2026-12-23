@@ -253,7 +253,7 @@ Never use `now()` or `random()` there. Changing existing data can break tests th
 - The server knows what a definition of the builder can have: `builder/choices.ts` has its answer. Do not repeat these rules in the web app. Changes to a definition are functions in `builder/definition.ts`. They keep the sorts at their columns.
 - An answer of the builder follows each change, unless the last one was slow or was cancelled. Then it waits for Run. So does unsaved work that was made on another connection than the one that was chosen now: `isMoved` in its draft says so. A query that is already slow is not replaced by a change.
 - Hide what the role or the access level does not allow, but only as a courtesy: the server decides.
-- Cancelling a query closes its connection, which works with any number of instances. `runs/run.ts` reads every result.
+- Cancelling a query closes its connection, which works with any number of instances. `runs/run.ts` reads every result, also the lines that say what a query waits for. A dashboard runs at most 3 cards at once on each connection and 5 in all, see `dashboards/useCardRuns.ts`. The others wait in the browser.
 - Show a long list with `PagedView`, which loads more on request. On the server, `server.Cursor` marks where a page ended.
 - Pages that need the editor, charts or the grid are loaded with `lazy` in `routes.tsx`. The lists and the sign-in are part of the first load.
 - The values of the filters of a dashboard are only in the address, and `dashboards/filters.ts` reads them. A name of a filter has no hyphen, so an address can have other settings whose names have one.

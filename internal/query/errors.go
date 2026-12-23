@@ -73,6 +73,8 @@ func (e *BusyError) Error() string {
 		return "this dashboard is running too many queries at once; try again shortly"
 	case LimitBackground:
 		return "too much background work is running already; try again shortly"
+	case LimitWaiting:
+		return "too many of your queries are waiting already; try again shortly"
 	case LimitTotal:
 	}
 	return "Plotgres is running too many queries at once; try again shortly"

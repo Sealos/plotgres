@@ -66,7 +66,7 @@ describe("answers of cards", () => {
     await settled();
     expect(screen.getByRole("grid")).toBeDefined();
     answer(rows("2"));
-    await waitFor(() => { expect(screen.getByRole("button", { name: "Refresh" }).getAttribute("aria-busy")).toBeNull(); });
+    await waitFor(() => { expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull(); });
 
     state.dashboard = { ...dashboard, cards: [asking(testQuestion({ name: "February", version: 4 }))] };
     press("Refresh");
@@ -76,6 +76,21 @@ describe("answers of cards", () => {
     expect(within(card).queryByRole("grid")).toBeNull();
     answer(rows("3", 4));
     expect(await within(card).findByRole("grid")).toBeDefined();
+  });
+
+  it("can be cancelled and asked for again while they run", async () => {
+    const card = "POST /api/dashboards/d1/cards/a/run";
+    const { sent } = start("/dashboards/d1", { [card]: () => new Promise(() => undefined) }, [asking(testQuestion())]);
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    expect(screen.getByText("Cancelled")).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Refresh" }));
+
+    press("Refresh");
+    await waitFor(() => { expect(sent(card)).toHaveLength(2); });
+    expect(screen.getByText("Running the query")).toBeDefined();
+    press("Refresh");
+    await waitFor(() => { expect(sent(card)).toHaveLength(3); });
   });
 
   const january = asking(testQuestion({ name: "January" }));
@@ -123,7 +138,7 @@ describe("answers of cards", () => {
     routes["GET /api/account"] = () => Response.json({ id: "u1", name: "Ada", email: "ada@example.com", role: "editor" });
     fireEvent.focus(window);
     await screen.findByRole("region", { name: "No access" });
-    await waitFor(() => { expect(screen.getByRole("button", { name: "Refresh" }).getAttribute("aria-busy")).toBeNull(); });
+    await waitFor(() => { expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull(); });
   });
 
   it("are not waited for once their card was discarded", async () => {
@@ -133,8 +148,8 @@ describe("answers of cards", () => {
     expect(await screen.findByText("Running the query")).toBeDefined();
     fireEvent.click(within(screen.getByRole("main")).getByRole("button", { name: "Cancel" }));
     press("Discard changes");
-    const refresh = await screen.findByRole("button", { name: "Refresh" });
-    await waitFor(() => { expect(refresh.getAttribute("aria-busy")).toBeNull(); });
+    await screen.findByRole("button", { name: "Refresh" });
+    await waitFor(() => { expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull(); });
   });
 });
 

@@ -33,15 +33,16 @@ func (m *Manager) Borrow(ctx context.Context, principal string, c Connection, us
 		return err
 	}
 	defer end()
-	release, err := m.limits.acquire(ctx, m.patience(), claim{principal: principal, demands: []demand{
+	within, _ := ctx.Value(executionKey{}).(*Execution)
+	place, err := m.limits.acquire(ctx, m.patience(), claim{principal: principal, turn: within.turn(), demands: []demand{
 		{principalConnection(principal, c), math.MaxInt},
 		{limitKey{LimitConnection, c.ID}, c.MaxConnections},
 		{limitKey{LimitTotal, ""}, m.options.MaxTotal},
-	}})
+	}}, nil)
 	if err != nil {
 		return waitError(ctx, err)
 	}
-	defer release()
+	defer place.release()
 
 	for fresh := false; ; fresh = true {
 		session, err := m.pools.get(ctx, c, fresh)

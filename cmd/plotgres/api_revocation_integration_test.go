@@ -525,7 +525,9 @@ func TestWaitingForAPlace(t *testing.T) {
 	a.awaitActive(1)
 	signedOut, demoted := send(elsewhere, path, object{"sql": "SELECT 1"}), send(person, "/api/questions/"+question+"/run", object{})
 	// Longer than anyone waits for the queries of others.
-	(<-send(other, path, object{"sql": "SELECT 1"})).wantError(http.StatusTooManyRequests, "too_many_queries")
+	if r := parse(t, (<-send(other, path, object{"sql": "SELECT 1"})).want(http.StatusOK).body); r.failure()["code"] != "too_many_queries" {
+		t.Errorf("someone who waited for others gets %v", r.last)
+	}
 	time.Sleep(time.Second)
 	if len(signedOut)+len(demoted) > 0 {
 		t.Fatal("somebody did not wait for their own query")
@@ -535,7 +537,9 @@ func TestWaitingForAPlace(t *testing.T) {
 	}
 	hash := sha256.Sum256([]byte(elsewhere.cookie))
 	a.exec("DELETE FROM plotgres.sessions WHERE token_hash = $1", hash[:])
-	(<-signedOut).wantError(http.StatusUnauthorized, "sign_in_required")
+	if r := parse(t, (<-signedOut).want(http.StatusOK).body); r.failure()["code"] != "sign_in_required" {
+		t.Errorf("someone who was signed out gets %v", r.last)
+	}
 	a.exec("UPDATE plotgres.connection_grants SET access = 'view' WHERE user_id = $1", person.id)
 	// That also ends the query that has the place, because it needs more than that.
 	if got := (<-demoted).want(http.StatusOK).body; strings.Contains(got, "secret") || !strings.Contains(got, "sql_error") {
