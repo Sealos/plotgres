@@ -11,7 +11,7 @@ People who come from other tools expect filters that can be left empty, periods 
 `[[ AND country = {{country}} ]]` is left out while one of its parameters has no value.
 
 - The person who writes the SQL decides what is left out. Nothing is guessed from the names of columns.
-- PostgreSQL itself has `[[` only in arrays of arrays, which means right after `ARRAY` or inside of other brackets. There it keeps that meaning. So every query that worked before works as it did, and no escape is needed.
+- PostgreSQL itself has `[[` only in arrays of arrays, which means right after `ARRAY`, or inside of other brackets after `[` or a comma. There it keeps that meaning. So every query that worked before works as it did, and no escape is needed. Anywhere else inside of brackets it is no valid SQL, so it is refused with an explanation.
 - A part without a parameter, one inside of another and one that is not closed are refused with their line. They would otherwise be errors of PostgreSQL about something that the person did not write.
 - The brackets become spaces, so the positions of errors stay right with little work.
 - The server and the web app each have their own small parser, tested with the same table of cases.
@@ -51,7 +51,7 @@ A parameter of the type period is one word, such as `last-7-days`, and gives SQL
 A parameter with several values is one array: `country = ANY({{countries}})`.
 
 - PostgreSQL gets one bound value, however many there are. The SQL is the same for one country and for ten, and no value is ever put into it. Each is quoted inside the array, so a text such as `NULL` or `{a,b}` stays that text.
-- `IN ({{countries}})` would compare a column with the whole array as a text, and find nothing without an error. So it is refused when a question is saved or run, with what to write instead. The check reads only what is right before the parameter. A cast after it, such as `{{countries}}::text[]`, says that somebody knows what it is.
+- `IN ({{countries}})` would compare a column with the whole array as a text, and find nothing without an error. So it is refused when a question is saved or run, with what to write instead. The check knows the other comparisons, parentheses around the parameter, and lists such as `IN ('FR', {{countries}})`. A cast after it, such as `{{countries}}::text[]`, says that somebody knows what it is.
 - An empty list is no value, as an empty field is, so optional parts work the same.
 - At most 1,000 values, each as long as a single one can be, and all within the limits that exist.
 - They are stored as typed arrays, or as one row for each value of a report. The address repeats the name.
@@ -62,18 +62,25 @@ A list is written by hand, or comes from a column or from a saved question. It b
 
 **Who sees the values**
 
-- Each time that somebody opens a list or types in its search, their access is checked as for a run: to the question or the dashboard, and to what gives the list. A list from a question needs access to that question too. Somebody without it can still type a value.
+- Each time that somebody opens a list or types in its search, their access is checked as for a run: to the question or the dashboard, and to what gives the list. A list from a question needs access to that question too, and one from a column access to its connection.
+- **Somebody without that access** does not get the values. They can still type one, unless only values of the list are accepted. Then they have only the default, and every other value is refused with the reason. To accept it unchecked would break what the author wanted, and to say whether it is in the list would tell them what they may not see. The page where the list is made says this. The combination is not refused there, because who can see a question changes later.
 - A list from a column shows what no question may show. So only someone who may explore the connection can offer one, as they could offer a question with the same values. The builder makes the SQL, so the system catalogs and everything that the builder does not offer are out of reach.
 - People who may not explore the connection learn that there is a list, and not from which table. An editor among them can change the rest of the dashboard, and the list stays.
 - A public link shows no list unless its maker allows it. The audit log has that.
 
 **The cache.** What was read is kept for two minutes, at most 16 MB in each instance, for the same person or link, the same SQL with the same values and the same settings of the connection. It is never shared between people, because row-level security can give each of them other rows. The check of the access comes before the cache.
 
-**Long lists.** At most 5,000 values are read. If a column has more, the database searches it. The answer of a question is not searched by the database, because its SQL would have to be put into another query, which breaks with some of the SQL that people write. It ends there, and the page says that there are more.
+**The same list is read once at a time.** The cards of a dashboard ask for it together, and wait for one query. One that took longer than its connection allows is not tried again for that person for 30 seconds. Otherwise each card and each letter in a search would start it again.
 
-**Other values are accepted**, unless the author says otherwise. A list helps to write a value, and is no protection by itself: what somebody may see depends on their access. With "only values of this list", each run looks the value up, for people, jobs and visitors alike. The default is what the author wrote, so it is not looked up. Then dashboards and schedules need no other query.
+**Long lists.** At most 5,000 values are read. If a column has more, the database searches it. A list says that it is complete only if it is: rows are counted, because a value with several labels has several. The answer of a question is not searched by the database, because its SQL would have to be put into another query, which breaks with some of the SQL that people write. A search ends there, and the page says that there are more.
 
-**Depending lists.** The author says which column, or which parameter of the question, has the value of another field. Nothing is taken from foreign keys, which many databases do not have. When a value changes, what the lists that depend on it do not offer any more is taken away, and a note says so. Otherwise a dashboard would show nothing for a city in the wrong country. A strict list also tells a visitor of a public link whether a value is in it, one at a time, also if the link shows no lists. Nothing else would refuse the value. A strict list on a card is narrowed only by filters that also act on that card, because a card hears of no others.
+**A single value is looked up in all of the source**, and not only among those that were read. For a column, the database compares the text that it would show, so that this works for every type, and uses an index where the type allows it. For a question, its whole answer is read once more, up to the limits of the connection. If even that is not all, nobody knows whether the value is there. Then it is neither refused nor taken away, and the page says so. A list helps to write a value. To refuse one that is right would be worse than to accept one that finds nothing.
+
+**The history** has the queries behind lists apart from the others. People do not look for them, and they fill at most a fifth of it.
+
+**Other values are accepted**, unless the author says otherwise. A list helps to write a value, and is no protection by itself: what somebody may see depends on their access. With "only values of this list", each run looks the value up, for people, jobs and visitors alike. The default, also that of a filter, is what the author wrote, so it is not looked up. Then dashboards and schedules need no other query.
+
+**Depending lists.** The author says which column, or which parameter of the question, has the value of another field. Nothing is taken from foreign keys, which many databases do not have. Once a value counts, the lists that depend on it are asked, and what they do not offer any more is taken away, with a note. Otherwise a dashboard would show nothing for a city in the wrong country. Only then all of it is applied, as one step in the history of the browser, so that nobody sees or goes back to a combination that nobody chose. Values that come from the address, also with Back, stay exactly as they are. If a list does not answer within 10 seconds, or cannot, its values stay and a note says that they were not checked. A default cannot be taken away, so a note says that the list does not have it. A strict list also tells a visitor of a public link whether a value is in it, one at a time, also if the link shows no lists. Nothing else would refuse the value. A strict list on a card is narrowed only by filters that also act on that card, because a card hears of no others.
 
 ## The builder
 
@@ -86,6 +93,10 @@ A list is written by hand, or comes from a column or from a saved question. It b
 - What is chosen counts at once, and what is typed with Enter or when the field is left. Half a word is no value.
 - A button "Apply" is there only if a card took more than 5 seconds. Then several changes should start the queries once. It stays for as long as the page is open. Visitors of a public link always have it, because they use the database of somebody else and their requests are limited.
 - A phone shows one line that says what is chosen, and opens the fields when it is pressed, if there are more than two.
+
+## Programs
+
+[The public API and the MCP server](0023-public-api.md) take several values and periods as the app does, and say which days a period meant. A value that is not in a list with nothing else is refused for them too, and the list is read with the access of the token. The API says of a parameter only whether it takes other values than those of its list. It has no address to read or change lists, because what it has can never be taken back. So a change of the parameters keeps the lists of those that keep their names, and one that a list does not fit is refused.
 
 ## During an update
 

@@ -82,7 +82,13 @@ curl --fail-with-body --header "Authorization: Bearer $TOKEN" --json '{"values":
 }
 ```
 
-Every value is the text of PostgreSQL, or `null`. So large numbers and decimals stay exact, and your program decides what to make of them.
+A parameter or a filter can also take other values than one text:
+
+- **Several values**, if it has `"multiple": true`, are a list: `{"countries": ["IT", "DE"]}`.
+- **A period**, of the type `period`, is a word such as `last-7-days` or `this-month`, or two days such as `2026-01-01..2026-01-31`. [All words](daily-use.md#periods) mean the same as in the app. The answer then has `periods`, with the days that it used: `{"days": {"start": "2026-01-01", "end": "2026-02-01"}}`. The end is the day after the last one.
+- **Values of a list.** With `"only_listed": true`, any other one is refused with `value_not_listed`. The list is read with the access of the token. If that does not reach where the list comes from, only the default works, and the error is `choices_failed`. Lists are made in the app: if you change `parameters`, one that keeps its name keeps its list.
+
+Every value in the answer is the text of PostgreSQL, or `null`. So large numbers and decimals stay exact, and your program decides what to make of them.
 
 For a CSV file, ask for one:
 
@@ -176,7 +182,7 @@ The form of this file is another one in some applications. What they need is the
 |---|---|---|
 | `search` | `library:read` | Finds questions and dashboards |
 | `get_question`, `get_dashboard` | `library:read` | Reads one, with the parameters of a question |
-| `run_question` | `library:read` | Runs a question with values |
+| `run_question` | `library:read` | Runs a question with values, also several and periods. It says which days a period meant |
 | `list_connections` | any | Lists the connections that you may use |
 | `get_schema` | `schema:read` | Lists the tables, or describes some of them |
 | `run_sql` | `sql:run` | Runs SQL that reads |

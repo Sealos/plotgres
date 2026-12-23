@@ -169,9 +169,10 @@ How they work:
 
 - **People see only what they may see.** A list from a question is there only for people who can open that question, and a list from a column needs access to its connection. This is checked each time. Only someone who may explore a connection can offer its columns.
 - **A list is kept for two minutes** for the person who opened it. **Load again** reads it at once.
-- **Long lists are searched by typing.** 100 values are shown at a time. A column of texts is searched completely. Of a question, and of other columns, the first 5,000 values count.
-- **Other values can be typed too**, unless **Only values of this list** is on. Then every other value is refused, also in the address, in exports and in public links. The default always works.
-- **Narrowed by:** a list can follow another value, such as the cities of the chosen country. Choose which column, or which parameter of the question, has that value. If you change the country, cities that are not in the list any more are taken away, and a note says so.
+- **Long lists are searched by typing.** 100 values are shown at a time. What is exactly what you typed comes first. A column is searched completely. A search in the result of a question ends after 5,000 values, but a whole value is found behind them too.
+- **Other values can be typed too**, unless **Only values of this list** is on. Then every other value is refused, also in the address, in exports, in public links and for [programs](public-api.md). The default always works. If the result of a question is longer than its connection allows, a value that is not in the first part is accepted, and a note says that it could not be checked.
+- **Somebody without access to where a list comes from** does not get its values. They can type one. With **Only values of this list**, they have only the default, so choose a question that everybody can open who needs the filter.
+- **Narrowed by:** a list can follow another value, such as the cities of the chosen country. Choose which column, or which parameter of the question, has that value. If you choose another country, or type one and leave the field, cities that are not in the list any more are taken away, and a note says so. Then both count together, and Back brings both of them back. What cannot be checked stays, with a note.
 - **A public link** shows lists only if you allow it when you make the link, because a list shows all of its values.
 
 ## Filters of a dashboard
@@ -353,7 +354,7 @@ The plan is a table. Each step stands above the steps whose rows it uses. **Own 
 
 ## Your recent queries
 
-**Recent queries** lists what you ran, newest first, with the result and the time of each query. Choose one to put its SQL back into the editor. It replaces what is there. From a question that is built, it opens as a new one.
+**Recent queries** lists what you ran, without the queries behind lists of values, newest first, with the result and the time of each query. Choose one to put its SQL back into the editor. It replaces what is there. From a question that is built, it opens as a new one.
 
 - **Search** finds queries by words in their SQL, and by the name of the saved question that ran. All words have to be there, in any order. You can also see only the queries of one connection.
 - You see only your own queries. Those whose SQL you may not see any more are neither in the list nor found: you lost the access to the connection, or the question became private to someone else.
