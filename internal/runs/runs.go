@@ -747,7 +747,18 @@ func simple(code, message string) *failure {
 	return &failure{status: http.StatusUnprocessableEntity, Code: code, Message: message}
 }
 
+// notFilled is the code of a query that reads a materialized view that was never refreshed.
+const notFilled = "view_not_filled"
+
 func explainSQL(j job, statement parameters.Statement, sql *query.SQLError) *failure {
+	if sql.NotFilled {
+		// It is no mistake of the question, and says nothing about its SQL.
+		f := simple(notFilled, "This reads a materialized view that has no data yet. Someone who may change the database has to fill it with REFRESH MATERIALIZED VIEW.")
+		if j.showSQL {
+			f.Detail = sql.Message // It has the name.
+		}
+		return f
+	}
 	f := simple("sql_error", sql.Message)
 	f.SQLState = sql.SQLState
 	if !j.showSQL {

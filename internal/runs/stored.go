@@ -288,7 +288,7 @@ func failedJob(f *failure, err error) error {
 		return err // Only the log says more.
 	}
 	return &results.RunError{Message: message, Passing: isPassing(f.status, f.Code, f.SQLState),
-		Database: f.Code == "sql_error" || f.Code == "query_timed_out" || isUnreachable(f.Code)}
+		Database: f.Code == "sql_error" || f.Code == notFilled || f.Code == "query_timed_out" || isUnreachable(f.Code)}
 }
 
 // isCanceledByPerson reports whether someone at the database ended a query. A time limit of the
@@ -323,5 +323,5 @@ func isPassing(status int, code, sqlState string) bool {
 		}
 		return false
 	}
-	return status == http.StatusTooManyRequests || status >= http.StatusInternalServerError || strings.HasPrefix(code, "data_server_")
+	return code == notFilled || status == http.StatusTooManyRequests || status >= http.StatusInternalServerError || strings.HasPrefix(code, "data_server_")
 }

@@ -60,6 +60,8 @@ type Query struct {
 
 	head, tail string
 	conditions []condition
+	// margin is the start of the lines with conditions, which can be inside of a WITH.
+	margin     string
 	parameters map[string]bool
 }
 
@@ -111,9 +113,9 @@ func Compile(c *catalog.Catalog, d Definition) (*Query, error) {
 	for name := range b.parameters {
 		query.parameters[name] = true
 	}
-	selected, groups, nullable := b.columns(query)
+	list := b.columns(query)
 	query.conditions = b.filters()
-	order := b.sorts(query.Columns, nullable)
+	order := b.sorts(query.Columns, list.nullable)
 	if d.RowLimit < 0 || d.RowLimit > maxRowLimit {
 		b.fail("row_limit", "must be between 0 and %d", maxRowLimit)
 	}
@@ -122,9 +124,17 @@ func Compile(c *catalog.Catalog, d Definition) (*Query, error) {
 	}
 
 	query.Warnings = b.warnings()
-	query.head = "SELECT\n  " + strings.Join(selected, ",\n  ") + "\nFROM " + strings.Join(from, "\n")
-	if len(groups) > 0 {
-		query.tail += "\nGROUP BY " + strings.Join(groups, ", ")
+	if d.FillPeriods {
+		query.margin = "  "
+	}
+	// Names can have line breaks, so this is not indented afterwards.
+	line := "\n" + query.margin
+	query.head = query.margin + "SELECT" + line + "  " + strings.Join(list.selected, ","+line+"  ") + line + "FROM " + strings.Join(from, line)
+	if len(list.groups) > 0 {
+		query.tail += line + "GROUP BY " + strings.Join(list.groups, ", ")
+	}
+	if d.FillPeriods {
+		query.fillPeriods(list.fill)
 	}
 	if len(order) > 0 {
 		query.tail += "\nORDER BY " + strings.Join(order, ", ")
@@ -198,9 +208,9 @@ func (q *Query) write(conditions []condition, writeOperand func(operand) string)
 	sql.WriteString(q.head)
 	for i, c := range conditions {
 		if i == 0 {
-			sql.WriteString("\nWHERE ")
+			sql.WriteString("\n" + q.margin + "WHERE ")
 		} else {
-			sql.WriteString("\n  AND ")
+			sql.WriteString("\n" + q.margin + "  AND ")
 		}
 		for _, part := range c.parts {
 			switch part := part.(type) {
@@ -457,6 +467,10 @@ func (b *compiler) field(part string, f Field) (expression, bool) {
 			b.fail(part+".json_path", "is required to read a value as %s", f.JSONType)
 			return expression{}, false
 		}
+		if f.JSONLenient {
+			b.fail(part+".json_type", "is required to leave out what does not fit it")
+			return expression{}, false
+		}
 		return e, true
 	}
 
@@ -480,12 +494,39 @@ func (b *compiler) field(part string, f Field) (expression, bool) {
 	}
 	e.sql += jsonPathSQL(f.JSONPath)
 	e.name, e.t, e.nullable = f.JSONPath[len(f.JSONPath)-1], t, true
+	if f.JSONType == JSONText {
+		return e, true
+	}
+	cast := t.name
 	if f.JSONType == JSONTimestamp {
-		e.sql = "(" + e.sql + ")::timestamptz"
-	} else if f.JSONType != JSONText {
-		e.sql = "(" + e.sql + ")::" + t.name
+		cast = "timestamptz"
+	}
+	if f.JSONLenient {
+		e.sql = "substring(" + e.sql + " FROM '" + fitting[f.JSONType] + "')::" + cast
+	} else {
+		e.sql = "(" + e.sql + ")::" + cast
 	}
 	return e, true
+}
+
+// realDay matches the days that exist from the year 1 to 9999, without 30 February and with
+// 29 February only in leap years.
+const realDay = `(?!0000)(?:[0-9]{4}-(?:(?:0[1-9]|1[0-2])-(?:0[1-9]|1[0-9]|2[0-8])|(?:0[13-9]|1[0-2])-(?:29|30)|(?:0[13578]|1[02])-31)` +
+	`|(?:[0-9]{2}(?:0[48]|[2468][048]|[13579][26])|(?:[02468][048]|[13579][26])00)-02-29)`
+
+// fitting has a regular expression for each type, whose first group is a text that the
+// cast to the type accepts. substring() returns null for everything else, so the cast
+// cannot fail. PostgreSQL has functions for this only since version 16. They have no
+// backslash, which would need another form of literals.
+//
+// A number has at most 255 digits on each side of the point: numeric has a limit too. A day
+// can be followed by a time, which is left out. Words such as "today" are no dates.
+var fitting = map[JSONType]string{
+	JSONNumber:  `^ *([+-]?(?:[0-9]{1,255}[.]?[0-9]{0,255}|[.][0-9]{1,255})(?:[eE][+-]?[0-9]{1,3})?) *$`,
+	JSONBoolean: `(?i)^ *(true|false|yes|no|on|off|t|f|y|n|1|0) *$`,
+	JSONDate:    `^ *(` + realDay + `)(?:[Tt ][0-9]{2}:.*)?$`,
+	JSONTimestamp: `^ *(` + realDay + `(?:[Tt ](?:[01][0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9](?:[.][0-9]{1,9})?)?` +
+		`(?: ?(?:[Zz]|[+-](?:0[0-9]|1[0-4])(?::?[0-5][0-9])?))?)?) *$`,
 }
 
 // jsonPathSQL uses arrows, which only find keys, unless a number could be an index.

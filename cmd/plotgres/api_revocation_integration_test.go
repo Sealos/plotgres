@@ -319,6 +319,7 @@ func TestLateBodiesDoNothing(t *testing.T) {
 		"compile":          {"POST", builder + "compile", object{"definition": countItems}, false, true},
 		"choices":          {"POST", builder + "choices", object{"definition": countItems}, false, true},
 		"keys":             {"POST", builder + "json-keys", object{"schema": "public", "table": "items", "column": "details"}, false, true},
+		"view":             {"GET", "/api/connections/" + connection + "/materialized-view?schema=public&name=stock", nil, false, true},
 		"run the builder":  {"POST", builder + "run", object{"definition": countItems}, false, true},
 		"export from it":   {"POST", builder + "export", object{"definition": countItems}, false, true},
 		"run a built one":  {"POST", "/api/questions/" + built + "/run", object{}, true, true},

@@ -11,6 +11,9 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
+// materializedViewTime is how long to wait for a view that is being refreshed.
+const materializedViewTime = 5 * time.Second
+
 // Limits of LoadJSONKeys. The rows are the first ones PostgreSQL finds, so the
 // answer is a suggestion: keys that are rare or only in newer rows can be missing.
 const (
@@ -19,41 +22,50 @@ const (
 	jsonKeysTime = 5 * time.Second
 )
 
-// ErrNotJSONB means that LoadJSONKeys was asked about a column of another type.
-var ErrNotJSONB = errors.New("the column is not of type jsonb")
+// ErrNotJSON means that LoadJSONKeys was asked about a column of another type.
+var ErrNotJSON = errors.New("the column is not of type json or jsonb")
 
 // MaterializedView holds what is too slow to read for every view at once.
 type MaterializedView struct {
 	// SizeBytes includes indexes.
-	SizeBytes  int64  `json:"size_bytes"`
-	Populated  bool   `json:"populated"`
-	Definition string `json:"definition"`
+	SizeBytes int64 `json:"size_bytes"`
+	// Populated is false until the view is refreshed for the first time. PostgreSQL then
+	// refuses to read it.
+	Populated bool `json:"populated"`
+	// AnalyzedAt is when PostgreSQL last made its statistics, or nil if it does not know.
+	AnalyzedAt *time.Time `json:"analyzed_at,omitempty"`
+	Definition string     `json:"definition,omitempty"`
 }
 
 const materializedViewSQL = `
-SELECT pg_total_relation_size(c.oid), c.relispopulated, pg_get_viewdef(c.oid)
+SELECT pg_total_relation_size(c.oid), c.relispopulated, pg_get_viewdef(c.oid),
+	greatest(pg_stat_get_last_analyze_time(c.oid), pg_stat_get_last_autoanalyze_time(c.oid))
 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 WHERE n.nspname = $1 AND c.relname = $2 AND c.relkind = 'm' AND ` + usableSchemas + ` AND ` + readableRelations
 
 // LoadMaterializedView describes one materialized view, or returns ErrNotFound.
-// It waits while the view is being refreshed without CONCURRENTLY, so the context
-// or the connection needs a time limit.
+// While the view is being refreshed without CONCURRENTLY it waits, for about five seconds,
+// and then returns context.DeadlineExceeded.
 func LoadMaterializedView(ctx context.Context, conn *pgconn.PgConn, schema, name string) (*MaterializedView, error) {
 	// Null when the view was dropped after it was found.
 	var size *int64
 	var definition *string
 	var view MaterializedView
 	read := func() error {
-		return readOne(ctx, conn, materializedViewSQL, []any{&size, &view.Populated, &definition}, schema, name)
+		return readOne(ctx, conn, materializedViewSQL, []any{&size, &view.Populated, &definition, &view.AnalyzedAt}, schema, name)
 	}
-	err := readOnly(ctx, conn, catalogSettings, read)
+	settings := catalogSettings + "; " + timeLimit(materializedViewTime)
+	err := readOnly(ctx, conn, settings, read)
 	// PostgreSQL reports an internal error if the view is dropped while it is being
 	// described. Looking again then finds nothing, or a new view with that name.
 	for range 3 {
 		if sqlState(err) != internalError {
 			break
 		}
-		err = readOnly(ctx, conn, catalogSettings, read)
+		err = readOnly(ctx, conn, settings, read)
+	}
+	if sqlState(err) == queryCanceled && ctx.Err() == nil {
+		err = context.DeadlineExceeded
 	}
 	if err != nil {
 		return nil, fmt.Errorf("read the materialized view: %w", err)
@@ -65,17 +77,22 @@ func LoadMaterializedView(ctx context.Context, conn *pgconn.PgConn, schema, name
 	return &view, nil
 }
 
-// JSONKeys lists the keys of the objects in a jsonb column, the most frequent first.
+// JSONKeys lists the keys of the objects in a json or jsonb column, the most frequent
+// first. Rows is how many were looked at.
 type JSONKeys struct {
+	Rows      int64     `json:"rows"`
 	Keys      []JSONKey `json:"keys"`
 	Truncated bool      `json:"truncated,omitempty"`
 }
 
 // JSONKey has the types its values were seen with: object, array, string, number,
-// boolean or null.
+// boolean or null. Rows is how many of the rows have it. Dates says what all of its
+// strings look like: "date" for days, "timestamp" for days with a time.
 type JSONKey struct {
 	Key   string   `json:"key"`
 	Types []string `json:"types"`
+	Rows  int64    `json:"rows"`
+	Dates string   `json:"dates,omitempty"`
 }
 
 const columnTypeSQL = `
@@ -87,18 +104,34 @@ WHERE n.nspname = $1 AND c.relname = $2 AND a.attname = $3 AND a.attnum > 0 AND 
 	AND ` + usableSchemas + ` AND ` + readableRelations
 
 // jsonKeysSQL leaves out keys above 1,000 bytes, which are data and not names.
-// The table and column are put in place of %s. It keeps the search_path, on which
-// the functions in a view can depend, so every name and operator is qualified.
+// The column, the table and the type are put in place of %s. It keeps the search_path, on
+// which the functions in a view can depend, so every name and operator is qualified. A
+// json column can have a key twice in one row, and a text that PostgreSQL cannot take out of
+// it, so the texts are looked at as they are written, with their quotes. The first row of the answer, without a key,
+// has the number of rows.
 const jsonKeysSQL = `
-SELECT entry.key, pg_catalog.array_agg(DISTINCT pg_catalog.jsonb_typeof(entry.value))
-FROM (SELECT %s::pg_catalog.jsonb OPERATOR(pg_catalog.#>) $1::pg_catalog.text[] AS value FROM %s LIMIT ` + jsonKeyRows + `) document
-CROSS JOIN LATERAL pg_catalog.jsonb_each(
-	CASE WHEN pg_catalog.jsonb_typeof(document.value) OPERATOR(pg_catalog.=) 'object' THEN document.value END
+WITH document AS MATERIALIZED (
+	SELECT pg_catalog.row_number() OVER () AS row, sample.value
+	FROM (SELECT %[1]s::pg_catalog.%[3]s OPERATOR(pg_catalog.#>) $1::pg_catalog.text[] AS value FROM %[2]s LIMIT ` + jsonKeyRows + `) sample
+)
+SELECT '' AS key, '{}'::pg_catalog.text[] AS types, pg_catalog.count(*) AS rows, '' AS dates FROM document
+UNION ALL
+(SELECT entry.key, pg_catalog.array_agg(DISTINCT pg_catalog.%[3]s_typeof(entry.value)), pg_catalog.count(DISTINCT document.row),
+	CASE WHEN pg_catalog.bool_and(text.value OPERATOR(pg_catalog.~) '^"[0-9]{4}-[01][0-9]-[0-3][0-9]"$') THEN 'date'
+		WHEN pg_catalog.bool_and(text.value OPERATOR(pg_catalog.~) '^"[0-9]{4}-[01][0-9]-[0-3][0-9][T ][0-2][0-9]:[0-5][0-9]') THEN 'timestamp'
+		ELSE '' END
+FROM document
+CROSS JOIN LATERAL pg_catalog.%[3]s_each(
+	CASE WHEN pg_catalog.%[3]s_typeof(document.value) OPERATOR(pg_catalog.=) 'object' THEN document.value END
 ) entry
+CROSS JOIN LATERAL (
+	SELECT CASE WHEN pg_catalog.%[3]s_typeof(entry.value) OPERATOR(pg_catalog.=) 'string'
+		THEN pg_catalog.left(entry.value::pg_catalog.text, 20) END AS value
+) text
 WHERE pg_catalog.octet_length(entry.key) OPERATOR(pg_catalog.<=) 1000
 GROUP BY entry.key
-ORDER BY pg_catalog.count(*) DESC, entry.key COLLATE "C"
-LIMIT $2::pg_catalog.int8`
+ORDER BY 3 DESC, entry.key COLLATE "C"
+LIMIT $2::pg_catalog.int8)`
 
 // LoadJSONKeys reads up to 1,000 rows to find the keys of the objects at path,
 // which is empty for the top level. Unlike Load it reads data, so call it only when
@@ -124,17 +157,19 @@ func LoadJSONKeys(ctx context.Context, conn *pgconn.PgConn, prepare func(context
 		return err
 	}
 
-	err := readOnly(limited, conn, catalogSettings+"; "+timeLimit(time.Until(deadline)), func() error {
-		return requireJSONB(limited, conn, schema, table, column)
+	var category Category // Also the name of the type and of its functions.
+	err := readOnly(limited, conn, catalogSettings+"; "+timeLimit(time.Until(deadline)), func() (err error) {
+		category, err = requireJSON(limited, conn, schema, table, column)
+		return err
 	})
 	if err != nil {
-		return nil, fmt.Errorf("find the jsonb column: %w", timedOut(err))
+		return nil, fmt.Errorf("find the json column: %w", timedOut(err))
 	}
 
 	if path == nil {
 		path = []string{} // nil would be sent as null.
 	}
-	sql := fmt.Sprintf(jsonKeysSQL, pgx.Identifier{column}.Sanitize(), pgx.Identifier{schema, table}.Sanitize())
+	sql := fmt.Sprintf(jsonKeysSQL, pgx.Identifier{column}.Sanitize(), pgx.Identifier{schema, table}.Sanitize(), category)
 	result := &JSONKeys{}
 	// The search_path stays, because functions in a view can depend on it.
 	err = readOnly(limited, conn, timeLimit(time.Until(deadline)), func() error {
@@ -151,11 +186,14 @@ func LoadJSONKeys(ctx context.Context, conn *pgconn.PgConn, prepare func(context
 		if err != nil {
 			return err
 		}
-		result.Keys, err = pgx.CollectRows(rows, pgx.RowToStructByPos[JSONKey])
+		found, err := pgx.CollectRows(rows, pgx.RowToStructByPos[JSONKey])
+		if len(found) > 0 {
+			result.Rows, result.Keys = found[0].Rows, found[1:]
+		}
 		return err
 	})
 	if err != nil {
-		return nil, fmt.Errorf("read jsonb keys: %w", timedOut(err))
+		return nil, fmt.Errorf("read json keys: %w", timedOut(err))
 	}
 	if len(result.Keys) > maxJSONKeys {
 		result.Keys, result.Truncated = result.Keys[:maxJSONKeys], true
@@ -176,19 +214,20 @@ func sqlState(err error) string {
 	return ""
 }
 
-func requireJSONB(ctx context.Context, conn *pgconn.PgConn, schema, table, column string) error {
+func requireJSON(ctx context.Context, conn *pgconn.PgConn, schema, table, column string) (Category, error) {
 	var oid uint32
 	if err := readOne(ctx, conn, columnTypeSQL, []any{&oid}, schema, table, column); err != nil {
-		return err
+		return "", err
 	}
 	types, err := loadTypes(ctx, conn, []uint32{oid}, 0)
 	if err != nil {
-		return err
+		return "", err
 	}
-	if types.resolve(oid).Category != CategoryJSONB {
-		return ErrNotJSONB
+	category := types.resolve(oid).Category
+	if category != CategoryJSON && category != CategoryJSONB {
+		return "", ErrNotJSON
 	}
-	return nil
+	return category, nil
 }
 
 func readOne(ctx context.Context, conn *pgconn.PgConn, sql string, targets []any, args ...any) error {

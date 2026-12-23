@@ -512,7 +512,7 @@ func TestStrangeNames(t *testing.T) {
 			t.Errorf("keys of %q: %v", name, err)
 			continue
 		}
-		equal(t, "keys", keys.Keys, []JSONKey{{"key", []string{"number"}}})
+		equal(t, "keys", keys.Keys, []JSONKey{{"key", []string{"number"}, 1, ""}})
 	}
 }
 
@@ -583,7 +583,7 @@ func TestHostileSearchPath(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			equal(t, "keys", keys.Keys, []JSONKey{{"a", []string{"number"}}})
+			equal(t, "keys", keys.Keys, []JSONKey{{"a", []string{"number"}, 1, ""}})
 
 			var after string
 			if err := conn.QueryRow(t.Context(), "SHOW search_path").Scan(&after); err != nil {
@@ -713,18 +713,30 @@ func TestMaterializedView(t *testing.T) {
 		CREATE TABLE plain (id integer);
 		CREATE VIEW a_view AS SELECT id FROM plain;
 		CREATE MATERIALIZED VIEW filled AS SELECT n AS id FROM generate_series(1, 1000) n;
-		CREATE MATERIALIZED VIEW empty AS SELECT id FROM plain WITH NO DATA;`)
+		CREATE MATERIALIZED VIEW empty AS SELECT id FROM plain WITH NO DATA;
+		CREATE SCHEMA "My ""views"""; CREATE MATERIALIZED VIEW "My ""views"""."Größe; --" AS SELECT 1;`)
 	before, err := LoadMaterializedView(t.Context(), conn.PgConn(), "public", "filled")
 	if err != nil {
 		t.Fatal(err)
 	}
-	exec(t, conn, "CREATE INDEX ON filled (id)")
+	if before.AnalyzedAt != nil {
+		t.Errorf("analyzed at %v", before.AnalyzedAt)
+	}
+	exec(t, conn, "CREATE INDEX ON filled (id); ANALYZE filled")
+	// Before PostgreSQL 15, statistics reach other statements after a moment.
+	exec(t, conn, "DO $$ BEGIN FOR i IN 1..100 LOOP EXIT WHEN pg_stat_get_last_analyze_time('filled'::regclass) IS NOT NULL; PERFORM pg_sleep(0.1), pg_stat_clear_snapshot(); END LOOP; END $$")
 	after, err := LoadMaterializedView(t.Context(), conn.PgConn(), "public", "filled")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !before.Populated || before.SizeBytes < 1000*28 || after.SizeBytes <= before.SizeBytes {
 		t.Errorf("before the index %+v, after it %+v", before, after)
+	}
+	if after.AnalyzedAt == nil || time.Since(*after.AnalyzedAt).Abs() > time.Hour {
+		t.Errorf("analyzed at %v", after.AnalyzedAt)
+	}
+	if quoted, err := LoadMaterializedView(t.Context(), conn.PgConn(), `My "views"`, "Größe; --"); err != nil || !quoted.Populated {
+		t.Errorf("quoted names: %+v, %v", quoted, err)
 	}
 	if !strings.Contains(before.Definition, "generate_series(1, 1000)") {
 		t.Errorf("definition = %q", before.Definition)
@@ -760,7 +772,7 @@ func TestJSONKeys(t *testing.T) {
 		return LoadJSONKeys(t.Context(), conn.PgConn(), nil, "public", table, column, path)
 	}
 	top := []JSONKey{
-		{"often", []string{"null", "number", "string"}}, {"a", []string{"array", "object"}}, {"b", []string{"number"}},
+		{"often", []string{"null", "number", "string"}, 3, ""}, {"a", []string{"array", "object"}, 2, ""}, {"b", []string{"number"}, 1, ""},
 	}
 	tests := []struct {
 		table string
@@ -769,8 +781,8 @@ func TestJSONKeys(t *testing.T) {
 	}{
 		{"t", nil, top},
 		{"a_view", nil, top},
-		{"t", []string{"a", "x"}, []JSONKey{{"deep", []string{"boolean"}}}},
-		{"t", []string{"0"}, []JSONKey{{"in_array", []string{"number"}}}},
+		{"t", []string{"a", "x"}, []JSONKey{{"deep", []string{"boolean"}, 1, ""}}},
+		{"t", []string{"0"}, []JSONKey{{"in_array", []string{"number"}, 1, ""}}},
 		{"t", []string{`quo"te, '`}, []JSONKey{}},
 	}
 	for _, test := range tests {
@@ -778,7 +790,7 @@ func TestJSONKeys(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		equal(t, fmt.Sprintf("keys of %s at %q", test.table, test.path), got, &JSONKeys{Keys: test.want})
+		equal(t, fmt.Sprintf("keys of %s at %q", test.table, test.path), got, &JSONKeys{Rows: 1000, Keys: test.want})
 	}
 
 	wide, err := keys("wide", "body")
@@ -789,7 +801,20 @@ func TestJSONKeys(t *testing.T) {
 		t.Errorf("%d keys, truncated = %v", len(wide.Keys), wide.Truncated)
 	}
 
-	for column, want := range map[string]error{"plain": ErrNotJSONB, "id": ErrNotJSONB, "missing": ErrNotFound, "ctid": ErrNotFound} {
+	// A json column keeps a key that is there twice, and texts that jsonb would refuse.
+	exec(t, conn, `CREATE DOMAIN old AS json; CREATE TABLE plain (body old); INSERT INTO plain VALUES
+		('{"twice": 1, "twice": "x", "day": "2026-01-31", "at": "2026-01-31T08:30:00Z", "mixed": "2026-01-31", "no": 1}'),
+		('{"day": "2026-02-01", "at": "2026-01-31 08:30", "mixed": "soon", "bad": "\\u0000"}'), ('{"day": null}'), (NULL)`)
+	plain, err := keys("plain", "body")
+	if err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "keys of json", plain, &JSONKeys{Rows: 4, Keys: []JSONKey{
+		{"day", []string{"null", "string"}, 3, "date"}, {"at", []string{"string"}, 2, "timestamp"}, {"mixed", []string{"string"}, 2, ""},
+		{"bad", []string{"string"}, 1, ""}, {"no", []string{"number"}, 1, ""}, {"twice", []string{"number", "string"}, 1, ""},
+	}})
+
+	for column, want := range map[string]error{"id": ErrNotJSON, "missing": ErrNotFound, "ctid": ErrNotFound} {
 		if _, err := keys("t", column); !errors.Is(err, want) {
 			t.Errorf("%s: error = %v, want %v", column, err, want)
 		}

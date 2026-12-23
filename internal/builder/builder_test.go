@@ -537,12 +537,12 @@ func TestOptions(t *testing.T) {
 	}
 	equal(t, "point", options("spot"), `{"operators":[{"operator":"is_empty","operands":"none","keeps_empty":true},`+
 		`{"operator":"is_not_empty","operands":"none"}],"aggregates":[{"aggregate":"count",`+
-		`"window_functions":["running_total","change","percent_of_total"]}]}`)
+		`"window_functions":["running_total","change","change_percent","percent_of_total","percent_of_period","rank"]}]}`)
 	equal(t, "boolean", options("gift"), `{"operators":[{"operator":"equals","operands":"one","parameter_types":["boolean"]},`+
 		`{"operator":"not_equals","operands":"one","parameter_types":["boolean"],"keeps_empty":true},`+
 		`{"operator":"is_empty","operands":"none","keeps_empty":true},{"operator":"is_not_empty","operands":"none"}],`+
-		`"aggregates":[{"aggregate":"count","window_functions":["running_total","change","percent_of_total"]},`+
-		`{"aggregate":"count_distinct","window_functions":["change"]}],"sortable":true}`)
+		`"aggregates":[{"aggregate":"count","window_functions":["running_total","change","change_percent","percent_of_total","percent_of_period","rank"]},`+
+		`{"aggregate":"count_distinct","window_functions":["change","change_percent","rank"]}],"sortable":true}`)
 	equal(t, "buckets of a date", OptionsForJSON(JSONDate).TimeBuckets, []TimeBucket{Day, Week, Month, Quarter, Year})
 	equal(t, "path", OptionsForColumn(c, findTable(c, "shop", "customers").Columns[5]).JSONPath, true)
 }
@@ -569,6 +569,109 @@ func TestDefinitionIsFlat(t *testing.T) {
 		}
 	}
 	check("", reflect.TypeFor[Definition](), 0)
+}
+
+// TestCalculations has the SQL of what is calculated over the result.
+func TestCalculations(t *testing.T) {
+	t.Parallel()
+	month := Column{Field: field("orders", "created_at"), TimeBucket: Month, Label: "month"}
+	state := Column{Field: field("orders", "state")}
+	count := func(window WindowFunction, label string) Column {
+		return Column{Aggregate: Count, WindowFunction: window, Label: label}
+	}
+	query := mustCompile(t, shop(), Definition{Source: orders, Columns: []Column{month, state,
+		count(ChangePercent, "growth"), count(PercentOfPeriod, "share"), count(Rank, "place"),
+		{Field: field("orders", "total"), Aggregate: Average, WindowFunction: Rank, Label: "dearest"}}})
+	equal(t, "groups", query.SQL(), `SELECT
+  date_trunc('month', created_at) AS month,
+  state,
+  100.0 * (count(*) - lag(count(*)) OVER (PARTITION BY state ORDER BY date_trunc('month', created_at))) / NULLIF(abs(lag(count(*)) OVER (PARTITION BY state ORDER BY date_trunc('month', created_at))), 0) AS growth,
+  100.0 * count(*) / NULLIF(sum(count(*)) OVER (PARTITION BY date_trunc('month', created_at)), 0) AS share,
+  rank() OVER (PARTITION BY date_trunc('month', created_at) ORDER BY count(*) DESC) AS place,
+  rank() OVER (PARTITION BY date_trunc('month', created_at) ORDER BY avg(total) DESC) AS dearest
+FROM shop.orders
+GROUP BY 1, 2`)
+
+	query = mustCompile(t, shop(), Definition{Source: orders, FillPeriods: true, RowLimit: 5,
+		Columns: []Column{month, state, count("", ""), count(Change, "more"), {Field: field("orders", "took"), Aggregate: Sum}, {Field: field("orders", "total"), Aggregate: Maximum}},
+		Filters: []Filter{{Field: field("orders", "gift"), Operator: Equals, Operands: []string{"true"}}, {Field: field("orders", "total"), Operator: Greater, Operands: []string{"5"}}},
+		Sorts:   []Sort{{Column: 0}, {Column: 5, Descending: true}},
+	})
+	equal(t, "periods without rows", query.SQL(), `WITH result AS (
+  SELECT
+    date_trunc('month', created_at) AS month,
+    state,
+    count(*) AS count,
+    count(*) AS more,
+    sum(took) AS sum_took,
+    max(total) AS maximum_total
+  FROM shop.orders
+  WHERE gift = true
+    AND total > 5
+  GROUP BY 1, 2
+), periods AS (
+  SELECT date_trunc('month', period)::timestamptz AS month
+  FROM (SELECT min(month)::timestamp AS first, max(month)::timestamp AS last FROM result WHERE isfinite(month)) AS span,
+    generate_series(last, greatest(first, last - interval '1000 years'), interval '-1 month') AS period
+), missing AS (
+  SELECT month, state FROM periods CROSS JOIN (SELECT DISTINCT state FROM result) AS others
+  EXCEPT
+  SELECT month, state FROM result
+), complete AS (
+  SELECT * FROM result
+  UNION ALL
+  SELECT month, state, '0', '0', '0', NULL FROM missing
+)
+SELECT
+  month,
+  state,
+  count,
+  more - lag(more) OVER (PARTITION BY state ORDER BY month) AS more,
+  sum_took,
+  maximum_total
+FROM complete
+ORDER BY month, maximum_total DESC NULLS LAST
+LIMIT 5`)
+
+	tag := Column{Field: field("orders", "tags"), EachElement: true}
+	query = mustCompile(t, shop(), Definition{Source: orders, Columns: []Column{tag, count("", ""), count(PercentOfTotal, "share")}})
+	equal(t, "each value of a list", query.SQL(), `SELECT
+  unnest(tags) AS tags,
+  count(*) AS count,
+  100.0 * count(*) / NULLIF(sum(count(*)) OVER (), 0) AS share
+FROM shop.orders
+GROUP BY 1`)
+	if len(query.Warnings) != 1 || query.Warnings[0].Part != "columns[2]" {
+		t.Errorf("warnings = %v", query.Warnings)
+	}
+
+	price := field("orders", "raw", "it's")
+	price.JSONType, price.JSONLenient = JSONNumber, true
+	equal(t, "what does not fit is empty", mustCompile(t, shop(), Definition{Source: orders, Columns: []Column{{Field: price}}}).SQL(),
+		"SELECT\n  substring(raw ->> 'it''s' FROM '^ *([+-]?(?:[0-9]{1,255}[.]?[0-9]{0,255}|[.][0-9]{1,255})(?:[eE][+-]?[0-9]{1,3})?) *$')::numeric AS \"it's\"\nFROM shop.orders")
+
+	for name, test := range map[string]struct {
+		d    Definition
+		part string
+	}{
+		"no period":            {Definition{FillPeriods: true, Columns: []Column{state, count("", "")}}, "fill_periods"},
+		"two periods":          {Definition{FillPeriods: true, Columns: []Column{month, {Field: field("orders", "due"), TimeBucket: Day}, count("", "")}}, "fill_periods"},
+		"periods in a list":    {Definition{FillPeriods: true, Columns: []Column{month}}, "fill_periods"},
+		"no list":              {Definition{Columns: []Column{{Field: field("orders", "state"), EachElement: true}, count("", "")}}, "columns[0].each_element"},
+		"two lists":            {Definition{Columns: []Column{tag, tag, count("", "")}}, "columns[1].each_element"},
+		"list of rows":         {Definition{Columns: []Column{tag}}, "columns[0].each_element"},
+		"calculated list":      {Definition{Columns: []Column{{Field: tag.Field, EachElement: true, Aggregate: Count}}}, "columns[0].each_element"},
+		"lenient without path": {Definition{Columns: []Column{{Field: Field{Alias: "orders", Column: "raw", JSONLenient: true}}}}, "columns[0].json_type"},
+		"no other group":       {Definition{Columns: []Column{month, count(PercentOfPeriod, "")}}, "columns[1].window_function"},
+		"percent of durations": {Definition{Columns: []Column{month, {Field: field("orders", "took"), Aggregate: Sum, WindowFunction: ChangePercent}}}, "columns[1].window_function"},
+	} {
+		test.d.Source = orders
+		_, err := Compile(shop(), test.d)
+		var problems Errors
+		if !errors.As(err, &problems) || problems[0].Part != test.part {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
 }
 
 func TestExplain(t *testing.T) {
