@@ -18,7 +18,7 @@ import (
 type scene struct {
 	connection, question, dashboard, card string
 	other                                 *person
-	execution, session                    string // of the other person
+	execution, session, schedule          string // of the other person
 }
 
 type request struct {
@@ -39,7 +39,7 @@ type policy struct {
 func at(path string, body any) func(*api, scene) request {
 	return func(_ *api, s scene) request {
 		return request{strings.NewReplacer("{connection}", s.connection, "{question}", s.question, "{dashboard}", s.dashboard,
-			"{card}", s.card, "{user}", s.other.id, "{execution}", s.execution, "{session}", s.session).Replace(path), body}
+			"{card}", s.card, "{user}", s.other.id, "{execution}", s.execution, "{session}", s.session, "{schedule}", s.schedule).Replace(path), body}
 	}
 }
 
@@ -108,6 +108,10 @@ var policies = map[string]policy{
 	"GET /api/executions":                           {server.SignedIn, "", 200, at("/api/executions", nil)},
 	"GET /api/executions/all":                       {server.Administrator, "", 200, at("/api/executions/all", nil)},
 	"GET /api/audit-events":                         {server.Administrator, "", 200, at("/api/audit-events", nil)},
+	"GET /api/schedules":                            {server.Administrator, "", 200, at("/api/schedules", nil)},
+	"GET /api/schedule-runs":                        {server.Administrator, "", 200, at("/api/schedule-runs", nil)},
+	"POST /api/schedules/{id}/resume":               {server.Administrator, "", 204, at("/api/schedules/{schedule}/resume", nil)},
+	"PUT /api/schedules/{id}/owner":                 {server.Administrator, "", 422, at("/api/schedules/{schedule}/owner", object{})},
 	// One that has ended, because who may cancel depends on whose it is: see TestCancel.
 	"POST /api/executions/{id}/cancel": {server.SignedIn, "", 404, at("/api/executions/{execution}/cancel", nil)},
 }
@@ -255,6 +259,8 @@ func (a *api) sceneWith(question func(connection string) object) scene {
 	s.dashboard, s.card = dashboard["id"].(string), cardsOf(dashboard)[0]["id"].(string)
 	s.execution = scan[string](a.t, a.metadata, `INSERT INTO plotgres.executions (id, user_id, connection_id, kind, sql, status)
 		VALUES (gen_random_uuid(), $1, $2, 'sql', 'SELECT 1', 'interrupted') RETURNING id::text`, s.other.id, s.connection)
+	s.schedule = scan[string](a.t, a.metadata, `INSERT INTO plotgres.schedules (kind, owner_id, frequency, interval_minutes, next_run_at, due_at)
+		VALUES ('test', $1, 'interval', 60, now(), now()) RETURNING id::text`, s.other.id)
 	s.session = scan[string](a.t, a.metadata, "SELECT id::text FROM plotgres.sessions WHERE user_id = $1", s.other.id)
 	return s
 }

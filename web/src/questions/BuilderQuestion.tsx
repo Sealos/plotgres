@@ -148,7 +148,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
     return [through(since.steps.toReversed()), through(since.steps)];
   }, [since]);
   const shownChart = useMemo(() => toShown(draft.chart), [toShown, draft.chart]);
-  const suggested = toDraft(result && suggestChart(result.columns));
+  const suggested = toDraft(result && suggestChart(result));
   const suggestion = suggested && isWhole(suggested) ? suggested : undefined;
 
   /** Calls `action` if the question works as far as it is known, otherwise says why not. */
