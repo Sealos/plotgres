@@ -306,6 +306,12 @@ func TestLongAndEmptyTexts(t *testing.T) {
 		}
 	}
 	// Exactly what fits is not shortened, and nothing is empty.
+	if got := escape(strings.Repeat("a", 150), 150); got != strings.Repeat("a", 150) {
+		t.Errorf("what just fits becomes %q", got)
+	}
+	if got := escape(strings.Repeat("&", 31), 150); got != strings.Repeat("&amp;", 29)+"…" {
+		t.Errorf("too many escaped characters become %q", got)
+	}
 	if got := escape(strings.Repeat("a", 149), 150); len(got) != 149 {
 		t.Errorf("%d characters", len(got))
 	}

@@ -93,7 +93,7 @@ A `PUT` replaces the whole resource. Questions and dashboards send back the `ver
 ## Email
 
 - `GET /api/email` answers with `{"settings"}`, which is null if email is not configured. They have no password.
-- `POST /api/email/test` sends a message to the administrator who asks, and waits for the answer of the SMTP server. If it fails, 422 `email_failed` says why. All administrators together can do this 5 times a minute.
+- `POST /api/email/test` sends a message to the administrator who asks, and waits for the answer of the SMTP server. If it fails, 422 `email_failed` says why. All administrators together can do this 5 times a minute on each instance.
 - `GET /api/deliveries` lists the messages, newest first and 50 at a time, with `next_before` as the [history](#history) does. `?user_id=` has those about the account of one user, so none to Slack. `channel` is `email` or `slack`. `status` is `waiting`, `sent`, `failed` or `cancelled`. `next_attempt_at` is null unless it waits for one, so also while it is being sent. `error` is why the last attempt failed. The text of a message is not stored.
 
 ## Slack
@@ -101,7 +101,7 @@ A `PUT` replaces the whole resource. Questions and dashboards send back the `ver
 - `GET /api/slack` answers with `{"settings"}`, which is null if Slack is not connected. They have `method`, which is `webhook` or `bot_token`, `default_channel` and `channels`, which includes the default one. Both are empty for a webhook. `source` is `environment` or `app`. The token and the address of the webhook are never returned.
 - `PUT /api/slack` takes `method`, `secret`, `default_channel` and `channels`, and answers as `GET`. Without a `secret`, the stored one stays, but only for the same `method`: otherwise 422 `secret_required`. `DELETE /api/slack` removes everything, and answers 204 also if there is nothing.
 - Both are 409 `slack_set_by_server` if environment variables set up Slack. `PUT` and the test are 409 `public_url_required` without `PLOTGRES_PUBLIC_URL`.
-- `POST /api/slack/test` takes `{"channel"}`, one of the list, or nothing for the default one. It waits for the answer of Slack. If it fails, 422 `slack_failed` says why. All administrators together can do this 5 times a minute.
+- `POST /api/slack/test` takes `{"channel"}`, one of the list, or nothing for the default one. It waits for the answer of Slack. If it fails, 422 `slack_failed` says why. All administrators together can do this 5 times a minute on each instance.
 - `GET /api/slack/channels` is for whoever chooses where a message goes. It answers with `channels` and `default`, which is null if Slack is not connected. For a webhook the only one is `webhook`.
 
 ## Connections

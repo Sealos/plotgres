@@ -11,6 +11,7 @@ import (
 
 	"github.com/Sealos/plotgres/internal/audit"
 	"github.com/Sealos/plotgres/internal/config"
+	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/secret"
 	"github.com/Sealos/plotgres/internal/server"
 )
@@ -170,6 +171,11 @@ func (s *Service) save(ctx context.Context, tx pgx.Tx, c config.Slack) error {
 	if err != nil {
 		return fmt.Errorf("save the channels for Slack: %w", err)
 	}
+	if replaced {
+		if err := delivery.EndPause(ctx, tx, delivery.Slack); err != nil {
+			return err
+		}
+	}
 	return record(ctx, tx, before, c, replaced)
 }
 
@@ -211,6 +217,9 @@ func remove(ctx context.Context, tx pgx.Tx) error {
 		return err
 	}
 	if _, err := tx.Exec(ctx, "DELETE FROM plotgres.slack_channels"); err != nil {
+		return err
+	}
+	if err := delivery.EndPause(ctx, tx, delivery.Slack); err != nil {
 		return err
 	}
 	return audit.Record(ctx, tx, audit.Event{Action: audit.SlackDisconnected, Actor: audit.CurrentUser(ctx)})

@@ -90,7 +90,23 @@ func TestSlackIsConnectedInTheApp(t *testing.T) {
 		t.Errorf("request = %+v", got)
 	}
 	a.admin.send("PUT", "/api/slack", object{"method": "webhook"}).wantError(http.StatusUnprocessableEntity, "secret_required")
+	// Slack asked the earlier workspace to wait, not the new one.
+	pauses := func() int { return scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.delivery_pauses") }
+	pause := func() {
+		if _, err := a.metadata.Exec(t.Context(), "INSERT INTO plotgres.delivery_pauses VALUES ('slack', now() + interval '1 hour')"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pause()
+	a.admin.send("PUT", "/api/slack", viaToken("secret", nil, "default_channel", "sales", "channels", []string{})).want(http.StatusOK)
+	if pauses() != 1 {
+		t.Error("the pause ended although the token is the same")
+	}
 	a.admin.send("PUT", "/api/slack", object{"method": "webhook", "secret": slackWebhook}).want(http.StatusOK)
+	if pauses() != 0 {
+		t.Error("the new workspace waits for the earlier one")
+	}
+	pause()
 	a.admin.send("POST", "/api/slack/test", object{}).want(http.StatusNoContent)
 	if got := fake.Requests()[3]; got.Host != "hooks.slack.com" || got.Path != "/services/T000/B000/hunter2" {
 		t.Errorf("request = %+v", got)
@@ -101,6 +117,9 @@ func TestSlackIsConnectedInTheApp(t *testing.T) {
 	a.admin.send("PUT", "/api/slack", object{"method": "webhook"}).want(http.StatusOK) // Changes nothing.
 	a.admin.send("DELETE", "/api/slack", nil).want(http.StatusNoContent)
 	a.admin.send("DELETE", "/api/slack", nil).want(http.StatusNoContent)
+	if pauses() != 0 {
+		t.Error("the pause stayed without a workspace")
+	}
 	if n := scan[int](t, a.metadata, "SELECT (SELECT count(*) FROM plotgres.slack_workspace) + (SELECT count(*) FROM plotgres.slack_channels)"); n != 0 {
 		t.Errorf("%d rows are left", n)
 	}

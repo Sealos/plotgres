@@ -97,6 +97,8 @@ func escape(s string, most int) string {
 	var (
 		out  strings.Builder
 		size int
+		// cut is how much of out leaves space for the ellipsis.
+		cut int
 	)
 	for _, r := range strings.TrimSpace(strings.ToValidUTF8(s, "�")) {
 		part := string(r)
@@ -110,12 +112,12 @@ func escape(s string, most int) string {
 		case r != '\n' && unicode.IsControl(r):
 			part = " "
 		}
-		n := len(utf16.Encode([]rune(part)))
-		if size+n > most-1 {
-			out.WriteString("…")
-			break
+		if size < most {
+			cut = out.Len()
 		}
-		size += n
+		if size += len(utf16.Encode([]rune(part))); size > most {
+			return out.String()[:cut] + "…"
+		}
 		out.WriteString(part)
 	}
 	if out.Len() == 0 {
