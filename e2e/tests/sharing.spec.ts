@@ -184,6 +184,9 @@ test.describe("as an editor", () => {
 /** A dashboard whose questions join tables and read a view, on a connection that editors can explore. */
 async function joined(library: Library, more: readonly string[] = []) {
   await library.send("PUT", "/api/sharing", { enabled: true });
+  // Links that other tests left count for every connection to this database.
+  const { links } = await library.send<{ links: { id: string }[] }>("GET", "/api/share-links");
+  await Promise.all(links.map(({ id }) => library.send("DELETE", `/api/share-links/${id}`)));
   const connection = await library.connection({ default_access: "sql" });
   const orders = await library.question(connection, "select o.id, c.name from orders o left join customers c on c.id = o.customer_id order by o.id limit 5", { name: "Newest orders" });
   const months = await library.question(connection, "select month, sum(revenue) as revenue from monthly_sales group by month order by month limit 12", { name: "Revenue by month", ...chart("line", "month", "revenue") });
