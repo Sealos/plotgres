@@ -364,7 +364,9 @@ func Retention(days, rows int) []retention.Rule {
 	bytes.Name, bytes.Bytes, bytes.Size = "long executions", int64(rows)*storedSQLPerRow, "pg_column_size(sql)"
 	visitors := retention.Rule{Name: "executions of public links", Table: rule.Table, Time: rule.Time, Except: rule.Except,
 		Where: "share_link_id IS NOT NULL", Rows: max(1, rows/visitorsInHistory)}
-	return []retention.Rule{visitors, rule, bytes}
+	visitorBytes := visitors
+	visitorBytes.Name, visitorBytes.Rows, visitorBytes.Bytes, visitorBytes.Size = "long executions of public links", 0, max(1, bytes.Bytes/visitorsInHistory), bytes.Size
+	return []retention.Rule{visitors, visitorBytes, rule, bytes}
 }
 
 // entry is an execution in the history. The fields that can be nil are hidden

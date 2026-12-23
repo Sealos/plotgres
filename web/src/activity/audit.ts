@@ -111,7 +111,7 @@ function nameOfValue(field: string, value: string): string {
   if (field === "recipients" || field === "embed_origins") {
     return value === "" ? "nobody" : value;
   }
-  if (["owner", "slack_default_channel", "slack_channels", "share_link", "share_link_maker", "share_card", "expires_at"].includes(field)) {
+  if (["owner", "question", "slack_default_channel", "slack_channels", "share_link", "share_link_maker", "share_card", "expires_at"].includes(field)) {
     return value; // A name, whatever it is.
   }
   if (field === "slack_method") {

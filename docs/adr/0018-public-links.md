@@ -25,11 +25,12 @@ People want to show a dashboard to others who have no account, and inside of oth
 - A link runs with the access that its maker has at that moment, as [a schedule does](0011-scheduled-jobs.md). The maker has to be active, and an editor or administrator. `server.WithVisitor` makes them the current user, with the link in the place of a session.
 - `internal/access` is the only place that knows what a visitor may do. Everywhere it would check a session, it checks the link. Every level above `view` counts as `view`, and a closed connection as `none`. So everything that already asks it, such as the check of a card, the reading of a stored result and the watcher that ends queries each second, holds for visitors without code of its own.
 - Whoever makes a link needs `view` on every connection of the cards. Later, cards that the maker may not see are left out, without a word. If no question is left, the link does not work.
-- Every editor sees that a dashboard is public, and each change to it is in the audit log.
+- Every editor sees that a dashboard is public, and each change to it, or to a question on it, is in the audit log.
 
 **What a visitor gets**
 
 - `dashboards.VisitorView` and the lines of `runs/visitor.go` have only what the page draws. They are types of their own, so a new field of a question does not get there by itself. A test lists every field.
+- The cards move up where one is left out, so that no gap tells of it. Types that the database defines are called `text`, because their names can have that of a schema.
 - There are no identifiers of dashboards, cards, questions or connections. A card has a key, which is a hash of the link and the card.
 - Errors are a short list. Everything that is not on it is "This card cannot be shown now". The server log has the reason. What is wrong with the value of a filter is said, because the visitor entered it.
 - Only the filters of the dashboard set parameters, as for everybody.
@@ -45,7 +46,7 @@ People want to show a dashboard to others who have no account, and inside of oth
 **The page**
 
 - `shared.html` is a second, small app in the same build. It uses the charts, the table and the filters of the web app, but not the router, the session or the editor. The build fails if one of them gets in.
-- `/embed` is the only address with `frame-ancestors` other than `'none'`, and only with the listed sites. `/shared` is the same page for a window of its own. Everything else keeps its headers. Neither is ever cached, because the list can change.
+- `/embed` is the only address with `frame-ancestors` other than `'none'`, and only with the listed sites. `/shared` is the same page for a window of its own. Everything else keeps its headers. Browsers never keep them, because the list can change. The server remembers the list for one second, so that strangers who ask for the page do not reach the database each time.
 - Routes with the policy `server.PublicLink` never look at the session, and the page sends no cookies. So it makes no difference who is signed in at the browser, and there is nothing that a page around it could make them do.
 - The API has no CORS headers. Other sites show the page, and cannot ask for the data with a script.
 - Search engines are told with a header and in the page not to list it.
@@ -69,5 +70,8 @@ People want to show a dashboard to others who have no account, and inside of oth
 - A visitor can see for up to a minute what was true before, but nothing that the link may not show now.
 - A visitor can copy what is on the screen. Nothing that was seen can be taken back.
 - An editor who can change a question or a dashboard that is public changes what everybody sees.
+- On connections with two or three places, visitors and schedules share the one that background work has. A schedule there can fail while many people look, and is tried again.
+- The links of someone who was deactivated work again after they are activated. After an account was taken over, withdraw them.
+- The history is cleaned up once an hour, so between two times visitors can fill more than their part.
 - When a dashboard gets rules of its own for who may see it, `access.ValidLink` or `dashboards.OpenForVisitor` has to know them.
 - During an update, an instance of an older version does not know the setting for a connection. It has no public links either.

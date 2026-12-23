@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -37,11 +39,32 @@ type Service struct {
 	// fixed is what the environment decides.
 	fixed  config.Sharing
 	limits *limits
+	embed  embedders
+}
+
+// embedders are the sites that may show public links, as they were a moment ago. Strangers can
+// ask for the page as often as they want, and the database must not hear of each time.
+type embedders struct {
+	mu      sync.Mutex // held while the database is asked, so that only one request does
+	until   time.Time
+	origins []string
+}
+
+const (
+	embedTime    = time.Second
+	embedTimeout = 5 * time.Second
+)
+
+// forget is for after a change.
+func (e *embedders) forget() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.until = time.Time{}
 }
 
 // New returns a Service.
 func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck, runner Runner, fixed config.Sharing) *Service {
-	return &Service{db, logger, recheck, runner, fixed, newLimits()}
+	return &Service{db: db, logger: logger, recheck: recheck, runner: runner, fixed: fixed, limits: newLimits()}
 }
 
 // Routes returns the endpoints of this package.
@@ -120,17 +143,24 @@ func (s *Service) EmbedOrigins(ctx context.Context) []string {
 	if s.isForbidden() {
 		return nil
 	}
+	s.embed.mu.Lock()
+	defer s.embed.mu.Unlock()
+	if time.Now().Before(s.embed.until) {
+		return s.embed.origins
+	}
+	// The answer is for others too, so it does not matter whether this client leaves.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), embedTimeout)
+	defer cancel()
 	now, err := s.current(ctx, s.db)
 	if err != nil {
-		if ctx.Err() == nil {
-			s.logger.LogAttrs(ctx, slog.LevelError, "no site can show public links", append(server.RequestAttrs(ctx), slog.Any("error", err))...)
-		}
-		return nil
+		s.logger.LogAttrs(ctx, slog.LevelError, "no site can show public links", append(server.RequestAttrs(ctx), slog.Any("error", err))...)
 	}
-	if !now.Enabled {
-		return nil
+	s.embed.origins = nil
+	if err == nil && now.Enabled {
+		s.embed.origins = now.EmbedOrigins
 	}
-	return now.EmbedOrigins
+	s.embed.until = time.Now().Add(embedTime)
+	return s.embed.origins
 }
 
 // isForbidden reports whether the environment turns public links off.
@@ -205,6 +235,7 @@ func (s *Service) putSettings(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, fmt.Errorf("save the settings for public links: %w", err))
 		return
 	}
+	s.embed.forget()
 	s.logger.LogAttrs(r.Context(), slog.LevelInfo, "public links configured", append(server.RequestAttrs(r.Context()),
 		slog.String("actor_id", server.CurrentUser(r.Context()).ID), slog.Bool("enabled", now.Enabled), slog.Int("sites", len(now.EmbedOrigins)))...)
 	server.WriteJSON(w, http.StatusOK, now)

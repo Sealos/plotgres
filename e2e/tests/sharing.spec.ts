@@ -58,7 +58,8 @@ test.afterAll(async ({ playwright, sessionOf }) => {
 test.describe("as an administrator", () => {
   test.use({ role: "administrator" });
 
-  test("public links are off until they are allowed in the settings", async ({ page, library }) => {
+  test("public links are off until they are allowed in the settings", async ({ page, library, browserErrors }) => {
+    browserErrors.expect(/status of 422/);
     const { dashboard } = await sales(library);
     await page.goto(`/dashboards/${dashboard.id}`);
     await page.getByRole("button", { name: "Share" }).click();
@@ -113,7 +114,7 @@ test.describe("as an editor", () => {
     await screenshot(visitor, "shared");
     // The token is in no address that a server or a proxy writes down, and the app stays away.
     expect(requests.length).toBeGreaterThan(5);
-    expect(requests.filter(({ url: requested, referer, cookie }) => requested.includes(token) || referer !== undefined || cookie !== undefined)).toEqual([]);
+    expect(requests.filter(({ url: requested, referer, cookie }) => requested.includes(token) || (referer ?? "") !== "" || cookie !== undefined)).toEqual([]);
     expect(requests.filter(({ url: requested }) => /CodeEditor|DashboardEditor|DashboardPage|BuilderQuestion|\/assets\/index/.test(requested))).toEqual([]);
 
     await visitor.getByLabel(/^Country/).fill("IT");

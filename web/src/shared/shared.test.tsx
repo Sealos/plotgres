@@ -68,12 +68,17 @@ it("says the same for every link that does not work, and shows nothing of it any
 });
 
 it("loads the dashboard again if it changed", async () => {
-  const server = open({ [run]: () => Response.json({ error: { code: "dashboard_changed", message: "This was changed just now." } }, { status: 409 }) });
-  await waitFor(() => { expect(server.sent(run)).toHaveLength(1); });
-  server.routes["GET /api/public/dashboard"] = () => Response.json({ ...dashboard, version: 5, name: "Newer" });
-  server.routes[run] = () => rows("8");
+  let version = 4;
+  const server = open({
+    "GET /api/public/dashboard": () => Response.json({ ...dashboard, version }),
+    [run]: (body) => {
+      version = 5;
+      return (body as { version: number }).version === 5 ? rows("8")
+        : Response.json({ error: { code: "dashboard_changed", message: "This was changed just now." } }, { status: 409 });
+    },
+  });
   expect(await screen.findByText("8")).toBeDefined();
-  expect(server.sent(run).at(-1)).toEqual({ version: 5, filters: {} });
+  expect(server.sent(run)).toEqual([{ version: 4, filters: {} }, { version: 5, filters: {} }]);
 });
 
 it("shows what went wrong with one card, and the others", async () => {
@@ -91,12 +96,10 @@ it("comes again by itself when too many people look", async () => {
   expect(attempts).toBe(2);
 });
 
-it("names one card by its title, over the whole width", async () => {
-  open({ "GET /api/public/dashboard": () => Response.json({ ...dashboard, name: "", description: "", cards: [{ ...card, x: 6 }] }) }, { embedded: true });
+it("names one card by its title", async () => {
+  open({ "GET /api/public/dashboard": () => Response.json({ ...dashboard, name: "", description: "", cards: [card] }) }, { embedded: true });
   expect(await screen.findByText("7")).toBeDefined();
   expect(document.title).toBe("Orders");
-  const place = screen.getByRole("region", { name: "Orders" }).parentElement;
-  expect([place?.style.getPropertyValue("--x"), place?.style.getPropertyValue("--width")]).toEqual(["1", "12"]);
 });
 
 it("tells its height only to sites that are listed", () => {

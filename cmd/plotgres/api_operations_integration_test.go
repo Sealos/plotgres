@@ -709,7 +709,10 @@ func TestSecretsStayOutOfLogsAndEvents(t *testing.T) {
 	// A public link, with which people can also enter what is secret.
 	send(a.admin, "PUT", "/api/sharing", object{"enabled": true, "embed_origins": []string{"https://zebra@example.com"}}).want(http.StatusUnprocessableEntity)
 	send(a.admin, "PUT", "/api/sharing", object{"enabled": true}).want(http.StatusOK)
-	public, _ := a.admin.share(board["id"].(string), object{})
+	// The audit log has the name of the dashboard, so this one has another.
+	open := send(a.admin, "POST", "/api/dashboards", object{"name": "Open", "filters": filtered["filters"],
+		"cards": []object{with(cardFor(saved), "mappings", []object{{"parameter": "zebra", "filter": "zebra"}})}}).want(http.StatusCreated).id()
+	public, _ := a.admin.share(open, object{})
 	secrets = append(secrets, public.token)
 	shown, cards := public.cards()
 	public.run(shown, cards[0], values).want(http.StatusOK)

@@ -430,7 +430,7 @@ func (s *Service) run(w http.ResponseWriter, asked *http.Request, j job, b *batc
 		f.keepsAll = j.visitor
 		s.execute(f, user, j, connection)
 		if j.visitor && f.keeping && f.err == nil {
-			s.recent.add(key, &recentAnswer{f.kept, f.summary})
+			s.recent.add(key, &recentAnswer{result: f.kept, summary: f.summary})
 		}
 	}
 	if ctx.Err() != nil && (!first || !f.placed) {

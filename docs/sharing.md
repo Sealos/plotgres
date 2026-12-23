@@ -23,9 +23,9 @@ Editors and administrators can make one, if they have access to every card that 
 
 - Everybody who has the link sees the texts, the charts and the tables, and can change the filters. They see later changes of the dashboard too, so it is marked as **Public** for everyone who can edit it.
 - They do not see the SQL, the names of your databases or who made what, and cannot export. Descriptions of questions are left out too.
-- **The link runs with your access**, as it is at that time. Cards that you lose access to disappear. The link stops if nothing is left, if you are deactivated, or if you are not an editor any more.
+- **The link runs with your access**, as it is at that time. Cards that you lose access to disappear. The link stops if nothing is left, if you are deactivated, or if you are not an editor any more. If that is given back to you, it works again, unless somebody withdrew it.
 - Cards of some connections are always left out: those that [tell the database who runs a query](security.md#tell-the-database-who-runs-a-query), and those that an administrator set to **Never show it in public links**.
-- To withdraw a link, press **Withdraw** beside it. It stops within a second, also for people who look at it. You see the links that you made. Administrators see all of them in the settings.
+- To withdraw a link, press **Withdraw** beside it. It stops within a second, and what runs for a visitor ends. What is on a screen already stays there until the page loads something again. You see the links that you made. Administrators see all of them in the settings.
 - You can preset filters. Add them after the link, as in `https://plotgres.example.com/shared#<link>?country=Italy`. This is not a protection: everybody can remove them.
 
 Many people can look at the same time, so their queries have [small limits](#limits). If a card is slow, give its question a [schedule](daily-use.md#schedules). Then visitors see the stored result at once, and your database does nothing.
@@ -63,10 +63,10 @@ If the site has a content security policy, it needs `frame-src` with the address
 
 These protect your database, and people who work with Plotgres, from many visitors. Each instance counts by itself.
 
-- All visitors together get at most a quarter of the places of a connection, at least one, and wait behind everybody who is signed in. One link gets at most half of that. If a connection has only one place, a visitor can still keep others waiting for up to 30 seconds, so give it at least two.
+- All visitors together get at most a quarter of the places of a connection, at least one, and wait behind everybody who is signed in. One link gets at most half of that, and at least one. If a connection has only one place, a visitor can still keep others waiting for up to 30 seconds, so give it at least two.
 - A query for a visitor ends after 30 seconds, 10,000 rows or 5 MB, or earlier if the connection says so.
 - An answer that was just given is given again for one minute. It is kept in memory only. With a schedule, visitors get the stored result.
-- One address can send 300 requests at once and then 5 each second, with 30 at the same time. Opening a dashboard needs one request, and one for each card. People behind one router share this. One link gets 3,000 requests at once and then 50 each second. The page waits by itself when there are too many.
+- One address can send 300 requests at once and then 5 each second, with 30 at the same time. Opening a dashboard needs one request, and one for each card. People behind one router share this. One link gets 3,000 requests at once and then 50 each second, with 60 at the same time. The page waits by itself when there are too many.
 - Set [`PLOTGRES_TRUSTED_PROXIES`](reverse-proxy.md) behind a proxy. Otherwise all visitors seem to have its address and share one limit.
 - A dashboard that refreshes by itself does so at most once a minute for visitors.
 - A dashboard can have 50 links.

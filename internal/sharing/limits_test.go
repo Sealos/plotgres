@@ -65,11 +65,20 @@ func TestRequestsAtTheSameTime(t *testing.T) {
 func TestLimitOfALink(t *testing.T) {
 	l, _ := newTestLimits()
 	for i := range linkBurst + 1 {
-		if wait := l.use("a"); (wait > 0) != (i == linkBurst) {
+		leave, wait := l.use("a")
+		if (wait > 0) != (i == linkBurst) {
 			t.Fatalf("request %d has to wait for %f seconds", i, wait)
 		}
+		if leave != nil {
+			leave()
+		}
 	}
-	if l.use("b") > 0 {
+	for i := range linkParallel + 1 {
+		if leave, _ := l.use("b"); (leave != nil) != (i < linkParallel) {
+			t.Errorf("request %d at the same time: %t", i, leave != nil)
+		}
+	}
+	if leave, _ := l.use("c"); leave == nil {
 		t.Error("another link has to wait")
 	}
 }

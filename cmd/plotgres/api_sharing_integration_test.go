@@ -330,6 +330,18 @@ func TestPublicAnswersContainNothingElse(t *testing.T) {
 	if len(cards) != 2 || dashboard["name"] != "Sales" || dashboard["description"] != "For partners" || dashboard["refresh_seconds"] != 60.0 {
 		t.Fatalf("the dashboard is %v", dashboard)
 	}
+	// The card that is left out was between these two, and its place tells nobody.
+	gaps := s.api.dashboard(cardFor(s.question), with(cardFor(s.hiddenQuestion), "y", 4), object{"kind": "text", "body": "x", "x": 3, "y": 8, "width": 6, "height": 2})
+	s.grant(s.people, s.editor, access.View)
+	beside, _ := s.editor.share(gaps["id"].(string), object{})
+	last, _ := s.editor.share(gaps["id"].(string), object{"card_id": cardsOf(gaps)[1]["id"]})
+	if _, one := last.cards(); one[0]["y"] != 0.0 || one[0]["x"] != 0.0 || one[0]["width"] != 12.0 {
+		t.Errorf("a single card is at %v", one[0])
+	}
+	s.grant(s.people, s.editor, access.None)
+	if _, left := beside.cards(); len(left) != 2 || left[1]["y"] != 4.0 {
+		t.Errorf("the gap can be seen: %v", left)
+	}
 	fields := func(o object) string {
 		var names []string
 		for name := range o {
@@ -381,6 +393,13 @@ func TestPublicAnswersContainNothingElse(t *testing.T) {
 		}
 		answers += got
 	}
+	s.execData("CREATE SCHEMA zebra; CREATE TYPE zebra.zebra_state AS ENUM ('open'); GRANT USAGE ON SCHEMA zebra TO " + s.reader)
+	change("SELECT 'open'::zebra.zebra_state AS state, {{city}}::text")
+	typed := run(key, object{"version": version})
+	if !strings.Contains(typed, `{"name":"state","type":"text"}`) || !strings.Contains(typed, `["open",`) {
+		t.Errorf("a type of the database: %s", typed)
+	}
+	answers += typed
 	for _, settings := range []object{with(s.settings, "password", "zebra-password"), with(s.settings, "host", "zebra.invalid", "password", "x"), with(s.settings, "host", "127.0.0.1", "port", 1, "password", "x")} {
 		s.admin.send("PUT", "/api/connections/"+s.orders, with(settings, "name", "Zebra")).want(http.StatusOK)
 		got := run(key, object{"version": version})
@@ -761,13 +780,15 @@ func TestWhoMakesAndSeesLinks(t *testing.T) {
 	s.admin.send("DELETE", "/api/share-links/"+id, nil).want(http.StatusNoContent)
 	s.admin.send("DELETE", "/api/share-links/"+id, nil).wantError(http.StatusNotFound, "not_found")
 
+	// So is a question that the dashboard shows.
+	s.admin.send("PUT", "/api/questions/"+s.question, questionOn(s.orders, "SELECT 1", "name", "New", "version", 1)).want(http.StatusOK)
 	// What visitors see from now on is a decision that the audit log has.
 	s.admin.send("PUT", "/api/dashboards/"+s.dashboardID, object{"name": "Sales", "version": 1, "cards": []object{}}).want(http.StatusOK)
 	var actions []string
 	for _, event := range s.admin.events("?kind=sharing") {
 		actions = append(actions, event["action"].(string))
 	}
-	if got := strings.Join(actions, " "); got != "public_dashboard_changed share_link_revoked share_link_created share_link_created public_links_changed" {
+	if got := strings.Join(actions, " "); got != "public_dashboard_changed public_dashboard_changed share_link_revoked share_link_created share_link_created public_links_changed" {
 		t.Errorf("the audit log has %s", got)
 	}
 }

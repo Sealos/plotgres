@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -154,8 +155,17 @@ func (o *forVisitor) tell(now state) {
 	o.batches.repeat([]byte(line))
 }
 
+// firstOwnType is where the identifiers of types begin that PostgreSQL does not bring itself.
+const firstOwnType = 16384
+
 func (o *forVisitor) Columns(ctx context.Context, columns []query.Column) error {
 	o.executionID = "" // So that it is left out.
+	columns = slices.Clone(columns)
+	for i := range columns {
+		if columns[i].TypeOID >= firstOwnType {
+			columns[i].Type = "text" // The name can have that of a schema. The page shows them all as texts.
+		}
+	}
 	return o.ndjson.Columns(ctx, columns)
 }
 
@@ -208,6 +218,7 @@ type recent struct {
 type recentAnswer struct {
 	result  result
 	summary query.Summary
+	expiry  *time.Timer
 }
 
 func (r *recent) find(key string) *recentAnswer {
@@ -229,7 +240,7 @@ func (r *recent) add(key string, a *recentAnswer) {
 	}
 	r.answers[key] = a
 	r.bytes += a.size()
-	time.AfterFunc(recentTime, func() {
+	a.expiry = time.AfterFunc(recentTime, func() {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		r.remove(key, a)
@@ -241,6 +252,7 @@ func (r *recent) remove(key string, a *recentAnswer) {
 	if a != nil && r.answers[key] == a {
 		delete(r.answers, key)
 		r.bytes -= a.size()
+		a.expiry.Stop() // Until it fires, it would keep the answer in memory.
 	}
 }
 

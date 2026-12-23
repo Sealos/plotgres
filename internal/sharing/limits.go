@@ -24,6 +24,8 @@ const (
 
 	linkBurst = 3000
 	linkRate  = 50.0
+	// linkParallel keeps the visitors of one link from holding up those of all others.
+	linkParallel = 60
 
 	// allParallel is far below the number of connections that the server accepts.
 	allParallel = 200
@@ -36,7 +38,7 @@ const (
 type limits struct {
 	mu        sync.Mutex
 	running   int
-	parallel  map[string]int
+	parallel  map[string]int // by address, and by link
 	addresses buckets
 	links     buckets
 	now       func() time.Time
@@ -64,22 +66,42 @@ func (l *limits) enter(clientIP string) (leave func(), retryAfter float64) {
 		return nil, wait
 	}
 	l.running++
-	l.parallel[key]++
+	release := l.hold(key)
 	return func() {
 		l.mu.Lock()
 		defer l.mu.Unlock()
 		l.running--
-		if l.parallel[key]--; l.parallel[key] == 0 {
-			delete(l.parallel, key)
-		}
+		release()
 	}, 0
 }
 
-// use counts a request for a link that works, and returns how many seconds it is too early.
-func (l *limits) use(linkID string) (retryAfter float64) {
+// use is enter for a link that works. Its request was counted by enter too.
+func (l *limits) use(linkID string) (leave func(), retryAfter float64) {
+	key := "link " + linkID // No address looks like this.
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.links.take(linkID, l.now())
+	if l.parallel[key] >= linkParallel {
+		return nil, 1
+	}
+	if wait := l.links.take(linkID, l.now()); wait > 0 {
+		return nil, wait
+	}
+	release := l.hold(key)
+	return func() {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		release()
+	}, 0
+}
+
+// hold needs the mutex, and so does what it returns.
+func (l *limits) hold(key string) (release func()) {
+	l.parallel[key]++
+	return func() {
+		if l.parallel[key]--; l.parallel[key] == 0 {
+			delete(l.parallel, key)
+		}
+	}
 }
 
 // buckets let everyone with a key do burst things at once, and then rate of them each second.

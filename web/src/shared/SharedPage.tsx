@@ -57,6 +57,14 @@ function Shared({ token, values, embedded, onChange }: SharedProps) {
     setLoading(true);
     setRound((count) => count + 1);
   }, []);
+  const outdatedAt = useRef(-Infinity);
+  /** Several cards notice it at once, and if loading again does not help, doing so at once does not either. */
+  const reloadOutdated = useCallback(() => {
+    if (performance.now() - outdatedAt.current > 5000) {
+      outdatedAt.current = performance.now();
+      reload();
+    }
+  }, [reload]);
   useEffect(() => {
     const controller = new AbortController();
     loadShared(token, controller.signal).then((data) => {
@@ -88,7 +96,7 @@ function Shared({ token, values, embedded, onChange }: SharedProps) {
             <h1>{title}</h1>
             {dashboard.description !== "" && <p>{dashboard.description}</p>}
           </header>
-          <Cards token={token} dashboard={dashboard} values={values} onChange={onChange} onOutdated={reload} />
+          <Cards token={token} dashboard={dashboard} values={values} onChange={onChange} onOutdated={reloadOutdated} />
         </main>
       ) : error !== undefined ? (
         <main>
@@ -111,8 +119,6 @@ function Cards({ token, dashboard, values, onChange, onOutdated }: Pick<SharedPr
   const filters = useMemo<readonly ParameterDeclaration[]>(
     () => dashboard.filters.map(({ name, label, type, default_value: defaultValue, required }) => ({ name, label, type, defaultValue, required })), [dashboard]);
   const known = useMemo(() => Object.fromEntries(Object.entries(values).filter(([name]) => filters.some((filter) => filter.name === name))), [values, filters]);
-  // The only card has all of the width.
-  const isSingle = dashboard.name === "";
   return (
     <>
       {filters.length > 0 && <FilterBar filters={filters} values={known} onApply={onChange} />}
@@ -123,7 +129,7 @@ function Cards({ token, dashboard, values, onChange, onOutdated }: Pick<SharedPr
               key={card.key}
               className={viewStyles.place}
               data-kind={card.kind}
-              style={{ "--x": isSingle ? 1 : card.x + 1, "--y": isSingle ? 1 : card.y + 1, "--width": isSingle ? gridColumns : card.width, "--height": card.height } as CSSProperties}
+              style={{ "--x": card.x + 1, "--y": card.y + 1, "--width": card.width, "--height": card.height } as CSSProperties}
             >
               <Card card={card} state={states.get(card.key)} />
             </div>

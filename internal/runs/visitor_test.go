@@ -39,3 +39,16 @@ func TestRecentAnswersHaveALimit(t *testing.T) {
 		t.Error("the newest answer is gone")
 	}
 }
+
+// An answer that made room for others must not stay in memory until its time is over.
+func TestForgottenAnswersAreFreed(t *testing.T) {
+	r := &recent{answers: map[string]*recentAnswer{}}
+	first := &recentAnswer{result: result{bytes: maxSharedBytes}}
+	r.add("first", first)
+	for i := 0; r.find("first") != nil; i++ { // Which one makes room is up to chance.
+		r.add(fmt.Sprint(i), &recentAnswer{result: result{bytes: maxSharedBytes}})
+	}
+	if first.expiry.Stop() {
+		t.Error("its timer still runs, and keeps it")
+	}
+}

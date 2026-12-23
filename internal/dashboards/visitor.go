@@ -102,10 +102,28 @@ func OpenForVisitor(ctx context.Context, tx pgx.Tx, dashboardID string, cardID *
 			view.Filters = append(view.Filters, visitorFilter{f.Name, f.Label, f.Type, f.DefaultValue, required})
 		}
 	}
+	closeGaps(shown)
+	if cardID != nil {
+		shown[0].X, shown[0].Width = 0, gridColumns
+	}
 	for _, c := range shown {
 		view.Cards = append(view.Cards, forVisitor(*visitor.Link, c, view.Filters))
 	}
 	return view, nil
+}
+
+// closeGaps moves cards up as far as they go, as the web app does while somebody arranges them.
+// Otherwise a gap would tell that a card was left out. The cards are in the order of their places.
+func closeGaps(cards []cardBody) {
+	for i := range cards {
+		c, y := &cards[i], 0
+		for _, above := range cards[:i] {
+			if above.X < c.X+c.Width && c.X < above.X+above.Width {
+				y = max(y, above.Y+above.Height)
+			}
+		}
+		c.Y = y
+	}
 }
 
 // actsOn reports whether a filter gives one of these cards a value, and whether one of them

@@ -1,9 +1,11 @@
 package sharing
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
 	"strconv"
@@ -35,6 +37,9 @@ func (s *Service) forVisitor(next func(http.ResponseWriter, *http.Request, visit
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 		w.Header().Set("Referrer-Policy", "no-referrer")
+		// It is small. While somebody sends it slowly, they must not have a place that others need.
+		body, err := io.ReadAll(r.Body)
+		r.Body = io.NopCloser(io.MultiReader(bytes.NewReader(body), failing{err}))
 		leave, retryAfter := s.limits.enter(server.ClientIP(r.Context()))
 		if leave == nil {
 			s.refuseBusy(w, r, retryAfter)
@@ -46,12 +51,24 @@ func (s *Service) forVisitor(next func(http.ResponseWriter, *http.Request, visit
 			s.fail(w, r, err)
 			return
 		}
-		if retryAfter := s.limits.use(visited.ID); retryAfter > 0 {
+		leaveLink, retryAfter := s.limits.use(visited.ID)
+		if leaveLink == nil {
 			s.refuseBusy(w, r, retryAfter)
 			return
 		}
+		defer leaveLink()
 		next(w, r.WithContext(server.WithVisitor(r.Context(), visited.maker, visited.Link)), visited)
 	})
+}
+
+// failing gives the error of a body that was read before to whoever reads it now.
+type failing struct{ err error }
+
+func (f failing) Read([]byte) (int, error) {
+	if f.err == nil {
+		return 0, io.EOF
+	}
+	return 0, f.err
 }
 
 func (s *Service) refuseBusy(w http.ResponseWriter, r *http.Request, retryAfter float64) {
