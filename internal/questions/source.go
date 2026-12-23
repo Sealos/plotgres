@@ -52,16 +52,15 @@ func findNested(ctx context.Context, db access.DB, user server.User, connectionI
 	d.Source.Nested = nested
 	switch {
 	case slices.Contains(above, id):
-		nested.Problem = "reads this question, so this one cannot read it."
+		nested.Problem = "reads this question, so this one cannot read it"
 	case len(above) > maxNested:
-		nested.Problem = fmt.Sprintf("is one too many: at most %d questions can stand on each other.", maxNested)
+		nested.Problem = fmt.Sprintf("is one too many: at most %d questions can stand on each other", maxNested)
 	case q.Kind != KindBuilder:
-		nested.Problem = "is written in SQL. Only a question that was built can be read here."
+		nested.Problem = "is written in SQL. Only a question that was built can be read here"
 	case q.Connection.ID != connectionID:
-		nested.Problem = "belongs to another connection."
+		nested.Problem = "belongs to another connection"
 	}
 	if nested.Problem != "" {
-		nested.Problem = nested.Problem[:len(nested.Problem)-1] // The sentence gets its own end.
 		return nil
 	}
 	definition, err := findDefinition(ctx, db, id)
@@ -96,11 +95,13 @@ func (c *Compiler) Nest(r *http.Request, connectionID string, d *builder.Definit
 	})
 }
 
+// above is where findNested begins. A question that is not saved yet counts too.
 func above(questionID string) []string {
-	if id, err := access.ParseID(questionID); err == nil {
-		return []string{id}
+	id, err := access.ParseID(questionID)
+	if err != nil {
+		id = ""
 	}
-	return nil
+	return []string{id}
 }
 
 // checkNested makes sure, in the transaction that saves a question, that the one it reads may be read, and that they make no
@@ -133,15 +134,8 @@ func checkNested(ctx context.Context, tx pgx.Tx, id string, in input) error {
 	if err := findNested(ctx, tx, server.CurrentUser(ctx), in.ConnectionID, &checked, above(id)...); err != nil {
 		return err
 	}
-	return builderProblem(checked.Source)
-}
-
-// builderProblem is what the builder would say about a source.
-func builderProblem(source builder.Source) error {
-	for ; source.QuestionID != ""; source = source.Nested.Definition.Source {
-		if err := builder.CheckSource(source); err != nil {
-			return Problems{err}.APIError(KindBuilder.Editing())
-		}
+	if problems := builder.CheckSources(checked); problems != nil {
+		return Problems{problems}.APIError(KindBuilder.Editing())
 	}
 	return nil
 }

@@ -69,6 +69,14 @@ func TestRandomDefinitions(t *testing.T) {
 		checkTypes(t, conn, c, d)
 		if r.IntN(3) == 0 { // Another question reads it.
 			d.RowLimit = 0 // Which rows it leaves is open, so two runs can differ.
+			for i := range d.Columns { // Joins below use the number of a row.
+				if d.Columns[i].Label == "id" {
+					d.Columns[i].Label = "identifier"
+				}
+			}
+			if !slices.Contains(mustCompile(t, c, d).Columns, "id") {
+				d.Columns = append(d.Columns, Column{Field: field(d.Source.Alias, "id"), Label: "id"})
+			}
 			nested := Nested{Name: "Nested", Definition: d, Values: map[string][]string{}}
 			for name, value := range values {
 				nested.Values[name] = []string{value}
@@ -178,7 +186,9 @@ func checkTypes(t *testing.T, conn *pgx.Conn, c *catalog.Catalog, d Definition) 
 	}
 	for i, column := range query.results {
 		known := query.types[column.TypeOID]
-		if got := described.Fields[i]; got.Name != column.Name || known.Base == "" && got.DataTypeOID != column.TypeOID {
+		// The smallest citext is a text if the schema of the extension is not in the search_path. Both are used alike.
+		isText := known.Category == catalog.CategoryText && described.Fields[i].DataTypeOID == 25
+		if got := described.Fields[i]; got.Name != column.Name || known.Base == "" && !isText && got.DataTypeOID != column.TypeOID {
 			t.Errorf("column %+v of the type %+v is %+v\n%s", column, known, got, statement.SQL)
 		}
 	}
@@ -204,7 +214,7 @@ func randomDefinition(r *rand.Rand, c *catalog.Catalog, from *Source) (Definitio
 	}
 	uses := map[string]*catalog.Table{aliases[0]: findTable(c, table[0], table[1])}
 	for i := range r.IntN(4) {
-		if suggestions := SuggestJoins(c, d); r.IntN(2) == 0 {
+		if suggestions := SuggestJoins(c, d); len(suggestions) > 0 && r.IntN(2) == 0 {
 			join := pick(r, suggestions).Join
 			join.Alias, join.Type = aliases[i+1], pick(r, []JoinType{JoinInner, JoinLeft})
 			d.Joins = append(d.Joins, join)
@@ -281,7 +291,10 @@ func randomDefinition(r *rand.Rand, c *catalog.Catalog, from *Source) (Definitio
 	}
 	aggregated, bucketed, elements := r.IntN(2) == 0, false, false
 	if aggregated && r.IntN(2) == 0 {
-		for !bucketed {
+		for range 1000 { // A question can return no date.
+			if bucketed {
+				break
+			}
 			f, _, options := randomField()
 			if len(options.TimeBuckets) > 0 {
 				d.Columns = append(d.Columns, Column{Field: f, TimeBucket: pick(r, options.TimeBuckets)})

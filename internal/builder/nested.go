@@ -53,6 +53,23 @@ func CheckSource(source Source) Errors {
 	return Errors{{Part: sourceQuestion, Message: message}}
 }
 
+// CheckSources is CheckSource for all questions below a definition.
+func CheckSources(d Definition) Errors {
+	if problems := CheckSource(d.Source); problems != nil || d.Source.Nested == nil {
+		return problems
+	}
+	if problems := CheckSources(d.Source.Nested.Definition); problems != nil {
+		return Errors{stopped(d.Source.Nested.Name, problems)}
+	}
+	return nil
+}
+
+// stopped is the problem of whatever reads a question that has problems.
+func stopped(name string, problems Errors) Error {
+	why := strings.TrimSuffix(problems.Explain(), ".") // The sentence gets its own end.
+	return Error{Part: sourceQuestion, Message: strconv.Quote(name) + " does not work any more. " + why, stale: problems.Missing()}
+}
+
 // nest compiles the question that the definition reads, and adds its result to the catalog as if it was a table. It is
 // nil if there is none, or if it does not work.
 func (b *compiler) nest(margin string) *subquery {
@@ -66,8 +83,7 @@ func (b *compiler) nest(margin string) *subquery {
 	}
 	query, err := nestedQuery(b.catalog, *source.Nested, margin+"    ")
 	if err != nil {
-		b.fail(sourceQuestion, "%s does not work any more. %s", strconv.Quote(source.Nested.Name), err.Explain())
-		b.errors[len(b.errors)-1].stale = err.Missing()
+		b.errors = append(b.errors, stopped(source.Nested.Name, err))
 		return nil
 	}
 	b.catalog = withResult(b.catalog, source.QuestionID, query)

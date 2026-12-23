@@ -1118,7 +1118,7 @@ it("starts from another question, whose columns come from the server", async () 
   const listed = () => within(screen.getByRole("listbox", { name: "Search tables" })).queryAllByRole("option");
   await waitFor(() => { expect(listed()).not.toEqual([]); });
   expect(listed().map((option) => option.textContent)).toEqual(["Totals by cityquestion"]);
-  fireEvent.click(listed()[0]!);
+  fireEvent.click(listed()[0] ?? search);
   await waitFor(() => {
     expect(ran().at(-1)).toMatchObject({
       source: { alias: "totals_by_city", schema: "", table: "", question_id: "q7" },

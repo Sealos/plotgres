@@ -554,6 +554,10 @@ func (s *Service) saved(r *http.Request, find func(pgx.Tx) (string, valuesFor, e
 		j.source = source.AskedOn(now, q.Periods())
 	}
 	if q.Kind == questions.KindBuilder {
+		// Otherwise it would seem to be missing itself, because it may not run without what it reads.
+		if problems := builder.CheckSources(*q.Definition); problems != nil {
+			return job{}, false, j.apiError(questions.Problems{Errors: problems})
+		}
 		err := s.recheck.Read(r, s.db, j.need(), func(r *http.Request, level access.Level) error {
 			j.setLevel(level)
 			j.headings, j.order = builder.Headings(*q.Definition), questions.OrderOfDefinition(*q.Definition)

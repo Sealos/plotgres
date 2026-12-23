@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { ApiError } from "../api/errors";
 import { describeError } from "../api/failures";
@@ -69,10 +69,15 @@ export function BuilderPanel(props: BuilderPanelProps) {
     [catalog, schema.publicTables, library, connectionId, questionId],
   );
   const latest = useLatest();
+  // People go on changing the question while the columns of another one are on their way.
+  const now = useRef({ definition, onChange });
+  useLayoutEffect(() => { now.current = { definition, onChange }; });
   /** Finds what was chosen, and calls `take` with it. The columns of a question are not known before. */
   const choose = (key: string, take: (schema: string, table: CatalogTable, question?: string) => void) => {
     const id = questionOf(key);
     if (id === undefined) {
+      latest.stop();
+      setLoading(false);
       const found = tableOf(catalog, key);
       if (found !== undefined) {
         take(found.schema, found.table);
@@ -104,7 +109,7 @@ export function BuilderPanel(props: BuilderPanelProps) {
         takesFocus={hasChosen}
         sources={sources}
         sourceName={choices?.source?.table.name === definition.source.question_id ? choices.source.name : library?.questions.find(({ id }) => id === definition.source.question_id)?.name}
-        onSource={(key, tables) => { choose(key, (found, table, question) => { onChange(changeSource(definition, found, table, tables, question)); }); }}
+        onSource={(key, tables) => { choose(key, (found, table, question) => { now.current.onChange(changeSource(now.current.definition ?? definition, found, table, tables, question)); }); }}
       />
     );
   } else if (catalog !== undefined) {
@@ -120,7 +125,7 @@ export function BuilderPanel(props: BuilderPanelProps) {
             onChoose={(key) => {
               choose(key, (found, table, question) => {
                 setHasChosen(true);
-                onChange(startWith(found, table, question));
+                now.current.onChange(startWith(found, table, question));
                 onDone();
               });
             }}
