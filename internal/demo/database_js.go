@@ -159,7 +159,7 @@ func (s *session) run() error {
 		if err := s.execute(batch, ends, s.conn); err != nil {
 			return err
 		}
-		if s.status == idle && !s.exclusive {
+		if ends && s.status == idle && !s.exclusive {
 			s.pass()
 		}
 	}
@@ -208,7 +208,6 @@ func (s *session) execute(message []byte, ends bool, to io.Writer) error {
 	defer onData.Release()
 
 	finished := make(chan struct{})
-	defer close(finished)
 	go func() {
 		select {
 		case <-finished:
@@ -225,6 +224,7 @@ func (s *session) execute(message []byte, ends bool, to io.Writer) error {
 	}()
 
 	err := await(s.host.Call("execute", s.index, fromBytes(message), onData))
+	close(finished) // Not later: a slow reader is no reason to throw PGlite away.
 	chunks.close()
 	if err != nil {
 		s.status = idle // Whatever was open is gone.

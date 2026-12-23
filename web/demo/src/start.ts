@@ -101,8 +101,18 @@ const canStore = () =>
 /** Stops what runs in this tab. */
 let stop: (() => void) | undefined;
 
+let startsAgain = false;
+// The app asks about unsaved changes, but nobody can stay when everything is deleted. This
+// comes before the app adds its question, because the first listener is called first.
+window.addEventListener("beforeunload", (event) => {
+  if (startsAgain) {
+    event.stopImmediatePropagation();
+  }
+});
+
 function startAgain() {
   stop?.();
+  startsAgain = true;
   forget().then(() => { window.location.replace(base); }, (error: unknown) => { window.alert(reasonOf(error)); });
 }
 
@@ -115,12 +125,21 @@ function showLoading({ loaded, total }: { loaded: number; total: number }) {
 
 /** Runs the demo until this tab has to give it up. */
 async function run() {
-  const persistent = await canStore();
-  const server = new ServerWorker();
   let givenUp = false;
+  stop = () => { givenUp = true; };
+  let persistent = await canStore();
+  if (givenUp as boolean) {
+    return; // Another tab took over meanwhile.
+  }
+  const server = new ServerWorker();
   stop = () => {
     givenUp = true;
     server.terminate();
+  };
+  const showKept = () => {
+    element("demo-kept", HTMLSpanElement).textContent = persistent
+      ? "Your changes stay here."
+      : "Your changes are gone when you close it.";
   };
   const fail = (reason: string) => {
     if (!givenUp) {
@@ -137,6 +156,9 @@ async function run() {
     } else if (data.type === "starting") {
       progress.removeAttribute("value");
       text.textContent = "Starting PostgreSQL and Plotgres";
+    } else if (data.type === "notStored") {
+      persistent = false;
+      showKept();
     } else if (data.type === "failed") {
       fail(data.reason);
     } else if (data.type === "ready") {
@@ -149,9 +171,7 @@ async function run() {
     }
     // Rendered by this import, so it has to come last.
     await import("../../src/main");
-    element("demo-kept", HTMLSpanElement).textContent = persistent
-      ? "Your changes stay here."
-      : "Your changes are gone when you close it.";
+    showKept();
     document.documentElement.dataset.demo = "";
     startScreen.hidden = true;
     note.hidden = false;

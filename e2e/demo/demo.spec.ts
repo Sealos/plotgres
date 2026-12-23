@@ -49,7 +49,7 @@ async function openEditor(page: Page) {
 }
 
 async function writeAndRun(page: Page, sql: string) {
-  await editor(page).click();
+  await editor(page).focus(); // The list of suggestions can be in the way of a click.
   await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.insertText(sql);
   await page.getByRole("button", { name: "Run", exact: true }).click();
@@ -117,6 +117,13 @@ test("somebody tries it, comes back, and starts again", async ({ page }) => {
   await expect(page.getByRole("region", { name: "My products" }).getByRole("gridcell", { name: "House blend" })).toBeVisible();
   await expect(page).toHaveURL(/\/demo\/dashboards\/[\da-f-]{36}$/);
 
+  // The browser does not ask about unsaved changes, because everything is deleted anyway.
+  await page.getByRole("link", { name: "Edit" }).click();
+  await page.getByRole("button", { name: "Add text" }).click();
+  const text = page.getByRole("dialog", { name: "Add text" });
+  await text.getByRole("textbox").last().fill("Not saved");
+  await text.getByRole("button", { name: "Add text" }).click();
+  page.on("dialog", (dialog) => { problems.push(`the browser asked: ${dialog.type()}`); void dialog.dismiss(); });
   await note(page).getByRole("button", { name: "Start again" }).click();
   await page.getByRole("dialog", { name: "Start again?" }).getByRole("button", { name: "Start again" }).click();
   await expect(page.getByRole("heading", { name: "Coffee and tea" })).toBeVisible();
@@ -196,7 +203,8 @@ test("it works in a browser that blocks storage", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Coffee and tea" })).toBeVisible();
   await expect(note(page)).toContainText("Your changes are gone when you close it.");
   await note(page).getByRole("button", { name: "Start again" }).click();
+  const again = page.waitForEvent("load");
   await page.getByRole("dialog", { name: "Start again?" }).getByRole("button", { name: "Start again" }).click();
-  await expect(page.getByText(/^(?:Loading|Starting)/)).toBeVisible();
+  await again;
   await expect(page.getByRole("heading", { name: "Coffee and tea" })).toBeVisible();
 });

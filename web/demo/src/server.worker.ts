@@ -121,6 +121,7 @@ async function start(persistent: boolean, timeZone: string) {
   // PGlite gives its database in IndexedDB this name.
   const known = persistent && (await indexedDB.databases()).some(({ name }) => name === `/pglite/${storeName}`);
   metadata = new Database(postgres, { store: persistent ? storeName : undefined, empty: known ? undefined : empty });
+  metadata.onNotStored = () => { scope.postMessage({ type: "notStored" }); };
   const databases = [metadata, new Database(postgres, { sql: shop, empty })];
   const [module, , ...versions] = await Promise.all([
     files.server.then((compiled) => {

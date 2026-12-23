@@ -16,6 +16,8 @@ export type FromServer =
   | { type: "starting" }
   /** `home` is the page of the web app to open first, if it is still there. */
   | { type: "ready"; home: string | undefined }
+  /** The browser refused to keep a change, for example because its storage is full. */
+  | { type: "notStored" }
   /** Nothing works any more. */
   | { type: "failed"; reason: string }
   | { type: "head"; id: number; status: number; headers: Headers }
@@ -55,6 +57,8 @@ export type FromDatabase =
   | { type: "data"; bytes: Uint8Array<ArrayBuffer> }
   | { type: "done" }
   | { type: "stored" }
+  /** Comes before `stored` if it did not work. */
+  | { type: "notStored" }
   | { type: "failed"; reason: string };
 
 /** `self` in a worker, whose types cannot be used together with those of a page. */

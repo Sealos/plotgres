@@ -95,7 +95,10 @@ async function store(files: PatientFiles) {
       await files.store();
       stored = current;
     }
-  }).catch((error: unknown) => { console.warn("The changes could not be stored.", error); });
+  }).catch((error: unknown) => {
+    console.warn("The changes could not be stored.", error);
+    scope.postMessage({ type: "notStored" });
+  });
   await storing;
 }
 

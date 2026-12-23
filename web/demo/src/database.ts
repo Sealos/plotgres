@@ -29,6 +29,8 @@ export function createEmpty(files: PostgresFiles): Promise<Blob> {
 export class Database {
   /** The version of PostgreSQL. */
   ready: Promise<string>;
+  /** Called if the browser refuses to keep changes. */
+  onNotStored: (() => void) | undefined;
   #worker: Worker | undefined;
   #onData: ((bytes: Uint8Array<ArrayBuffer>) => void) | undefined;
   #settle: ((outcome: FromDatabase) => void) | undefined;
@@ -82,6 +84,8 @@ export class Database {
         this.#onData?.(data.bytes);
       } else if (data.type === "stored") {
         this.#onStored.shift()?.();
+      } else if (data.type === "notStored") {
+        this.onNotStored?.();
       } else {
         this.#settle?.(data);
       }
