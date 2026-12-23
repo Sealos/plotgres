@@ -140,8 +140,27 @@ The role says what someone may do in Plotgres. The access level says what they m
 | SQL | for editors, also write and run their own SQL, and save, change and delete questions |
 
 - A viewer never gets more than View, whatever the level says.
+- If several people need the same, [make a group](#groups).
 - Whoever has the level SQL can read everything that the role of the connection can read. Give that role only what these people may see.
 - Everyone who can sign in sees the names, descriptions and texts of all dashboards. See [what everyone may see](security.md#what-everyone-who-signs-in-can-see).
+
+### Groups
+
+A group gives everyone in it access to connections, so that you choose it once and not for each person.
+
+1. Open **Users**, then **Groups**, and make a group.
+2. Press **Add people**, and choose who is in it.
+3. Under **Access to connections**, choose a connection and a level.
+
+- **The highest level counts**: that of any group, or what the person has without one. A group never takes access away, and an exception for a person does not take away what a group gives, also not None. To take it from somebody, take them out of the group.
+- **To give data only to a group**, set the default access of the connection to **None**.
+- Everything applies at once. If you take somebody out, what they run with this access stops.
+- A group gives no role. Viewers never get more than View from it.
+- The page of a user, under **Access**, says for each connection which group gives the access. The page of a connection has all its groups and the people in them.
+
+[Groups at a sign-in provider](sign-in.md#groups) are in the same list. There, the provider decides who is in them.
+
+[Folders](daily-use.md#the-library) are for order and restrict nothing. For data that only some may see, make a connection of its own, with [a role](security.md#a-read-only-role-for-your-data) that can read only that, and give it to a group.
 
 Then **create a second administrator**. If the only one forgets the password, [nobody can set a new one](security.md#users-and-passwords).
 

@@ -65,6 +65,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/slack` | Sends messages to channels of Slack, and stores, shows and tests its settings |
 | `internal/config` | Environment variables and their validation |
 | `internal/access` | The access level of a user on a connection. Every handler that touches one asks it |
+| `internal/groups` | Groups of people that are made in Plotgres: who is in them, and what they give |
 | `internal/connections` | Stored connections, their tests and grants |
 | `internal/parameters` | `{{name}}` in SQL, and the validation of values |
 | `internal/readable` | Dates of periods in words, for messages |
@@ -112,6 +113,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `web/src/sharing` | The dialog to share a dashboard, and the list of public links |
 | `web/src/tokens` | Access tokens in the account and in the settings |
 | `web/src/shared` | The page for visitors with a public link. `shared.html` starts it, without the rest of the app |
+| `web/src/groups` | The list of the groups of both kinds, and their pages |
 | `web/src/users`, `web/src/account` | The administration of users, and what everyone changes about themselves |
 | `web/src/builder` | The visual query builder: the definition, its words, and the panel that changes it |
 | `web/src/schedules` | When a question runs, in words and as a form, and how old its result is |
@@ -266,7 +268,7 @@ curl -b cookies localhost:8080/api/account
 - `auth.Person.Groups` is nil if groups are not read. If they are not known, set `Problem`, and never give a part of them. No names at all means that the person is in no group.
 - `internal/auth/groups.go` stores who is in which group, and `roles.go` decides the role. Whatever ends a group or an identity calls `settleRoles` in the same transaction, after `lockAdministrators`. `users.role` is always the role that applies, so nothing else has to know about groups. If the provider did not say that the person left, end groups with `endUnconfirmed`, which holds a lower role. Every new way to sign in has to call `applyGroups` with `signsIn`, because each sign-in ends what it does not confirm.
 - `access.HasGroups` and `access.GroupsUntil` say who has something from groups, and until when. Sessions and the pause of tokens use them.
-- `internal/access` adds what groups give to each level. Nothing else may read `connection_grants` to decide something.
+- `internal/access` adds what groups give to each level. `access.GroupAccess` is the only place that knows who has something from a group, of a provider or [made in Plotgres](adr/0033-groups-of-people.md). Nothing else may read `connection_grants` or the tables of the groups to decide something. A test about access from groups should try both kinds: see `bothKinds` in `cmd/plotgres/api_groups_integration_test.go`.
 - Dex sends groups for `greta@example.org`, with the scope `groups`. For Microsoft Graph and for wrong claims, the server in `internal/openid` answers what a test wants.
 
 [ADR 20](adr/0020-saml.md) has the reasons for SAML.
