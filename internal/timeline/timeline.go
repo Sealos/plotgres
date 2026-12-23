@@ -220,6 +220,8 @@ const (
 // without a date is the latest one: there is nothing to choose, for example for a count and the last date of nothing. The
 // result must have a row.
 func (d *Dates) Find(summary query.Summary) (int, Unknown) {
+	// If the question asks for the newest row alone, it has chosen between several with the same date.
+	isChosen := d.Rows == 1 && d.column.NewestFirst && d.Latest == 1
 	switch {
 	case d.Rows == 1 && d.Dated == 0 && d.Endless == 0 && summary.Truncation == query.Complete && !summary.Limited:
 		return 1, Known
@@ -227,8 +229,7 @@ func (d *Dates) Find(summary query.Summary) (int, Unknown) {
 		return 0, Endless
 	case summary.Truncation != query.Complete && !d.isLatestThere():
 		return 0, Cut
-	// If the question asks for the newest row alone, it has chosen between several with the same date.
-	case summary.Limited && !d.isLatestThere() && !(d.Rows == 1 && d.column.NewestFirst && d.Latest == 1):
+	case summary.Limited && !d.isLatestThere() && !isChosen:
 		return 0, Limited
 	case d.Latest == 0 && d.Later > 0:
 		return 0, AllLater

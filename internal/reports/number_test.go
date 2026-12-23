@@ -2,10 +2,11 @@ package reports
 
 import (
 	"encoding/json"
-	"github.com/Sealos/plotgres/internal/timeline"
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/Sealos/plotgres/internal/timeline"
 )
 
 // cases are what the tests of the web app check too, so that a report never shows another
