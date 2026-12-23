@@ -16,11 +16,16 @@ CREATE UNIQUE INDEX folders_top_key ON plotgres.folders ((true)) WHERE parent_id
 CREATE UNIQUE INDEX folders_parent_id_name_key ON plotgres.folders (parent_id, lower(name));
 
 -- What exists is shared, so it goes to the top. The default is for instances of the version
--- before, which can still write during an update.
+-- before, which can still write during an update. Null is the personal folder of the owner, which
+-- nobody else but administrators can see. The owner is null while it is whoever created it.
 ALTER TABLE plotgres.questions
-    ADD COLUMN folder_id uuid DEFAULT '00000000-0000-4000-8000-000000000001' REFERENCES plotgres.folders ON DELETE RESTRICT;
+    ADD COLUMN folder_id uuid DEFAULT '00000000-0000-4000-8000-000000000001' REFERENCES plotgres.folders ON DELETE RESTRICT,
+    ADD COLUMN owner_id uuid REFERENCES plotgres.users,
+    ADD CONSTRAINT questions_private_check CHECK (folder_id IS NOT NULL OR owner_id IS NOT NULL);
 ALTER TABLE plotgres.dashboards
-    ADD COLUMN folder_id uuid DEFAULT '00000000-0000-4000-8000-000000000001' REFERENCES plotgres.folders ON DELETE RESTRICT;
+    ADD COLUMN folder_id uuid DEFAULT '00000000-0000-4000-8000-000000000001' REFERENCES plotgres.folders ON DELETE RESTRICT,
+    ADD COLUMN owner_id uuid REFERENCES plotgres.users,
+    ADD CONSTRAINT dashboards_private_check CHECK (folder_id IS NOT NULL OR owner_id IS NOT NULL);
 
 CREATE INDEX questions_folder_id_idx ON plotgres.questions (folder_id);
 CREATE INDEX dashboards_folder_id_idx ON plotgres.dashboards (folder_id);

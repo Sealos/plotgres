@@ -161,7 +161,7 @@ func (s *Service) record(ctx context.Context, tx pgx.Tx, run *jobs.Run, before *
 	}
 	// What was read must not be told for someone who lost the access meanwhile.
 	mayTell := true
-	err = access.Require(ctx, tx, run.Owner, a.connectionID, access.View)
+	err = a.requireQuestion(ctx, tx, run.Owner)
 	switch {
 	case errors.Is(err, access.ErrNotFound):
 		*found, mayTell = failed(noAccess), false

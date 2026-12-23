@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/questions"
 	"github.com/Sealos/plotgres/internal/server"
 )
@@ -102,7 +104,7 @@ func show(ctx context.Context, tx pgx.Tx, user server.User, cards []card) ([]car
 			b.Status = statusQuestionDeleted
 			if c.QuestionID != nil {
 				b.Status = statusNoAccess
-				if q, ok := found[*c.QuestionID]; ok && levels.Of(q.Connection.ID).Allows(access.View) {
+				if q, ok := found[*c.QuestionID]; ok && q.MaySee(user, levels.Of(q.Connection.ID)) {
 					q = q.For(levels.Of(q.Connection.ID))
 					b.Status, b.Question = statusReady, &q
 				}
@@ -202,7 +204,11 @@ func writeCards(ctx context.Context, tx pgx.Tx, user server.User, dashboardID st
 				if _, err := tx.Exec(ctx, "SELECT FROM plotgres.questions WHERE id = $1 FOR KEY SHARE", id); err != nil {
 					return nil, fmt.Errorf("lock question: %w", err)
 				}
-				if _, _, err := questions.Open(ctx, tx, user, id); err != nil {
+				q, _, err := questions.Open(ctx, tx, user, id)
+				if err != nil {
+					return nil, err
+				}
+				if err := checkPrivate(ctx, tx, q, dashboardID); err != nil {
 					return nil, err
 				}
 				in.QuestionID = &id
@@ -237,6 +243,24 @@ func writeCards(ctx context.Context, tx pgx.Tx, user server.User, dashboardID st
 		return nil, fmt.Errorf("write cards: %w", err)
 	}
 	return ids, nil
+}
+
+// checkPrivate refuses a private question on a dashboard that others see. On one that is private to
+// the same person it is fine.
+func checkPrivate(ctx context.Context, tx pgx.Tx, q questions.Question, dashboardID string) error {
+	if q.FolderID != library.Personal {
+		return nil
+	}
+	var same bool
+	err := tx.QueryRow(ctx, "SELECT folder_id IS NULL AND owner_id = $2 FROM plotgres.dashboards WHERE id = $1", dashboardID, q.Owner.ID).Scan(&same)
+	if err != nil {
+		return fmt.Errorf("find who sees a dashboard: %w", err)
+	}
+	if !same {
+		return &server.APIError{Status: http.StatusConflict, Code: "private_question",
+			Message: fmt.Sprintf("%s is in a personal folder, and others can see this dashboard. Move the question to a folder of the team first.", q.Name)}
+	}
+	return nil
 }
 
 // lockQuestions keeps the questions of a dashboard as they are until the end of

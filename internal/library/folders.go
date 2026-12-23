@@ -297,8 +297,12 @@ func (s *Service) deleteFolder(w http.ResponseWriter, r *http.Request) {
 }
 
 // Place returns the folder in which something is saved, and keeps it from being deleted until
-// the transaction ends. Without a choice it is the one at the top.
+// the transaction ends. Without a choice it is the one at the top. It is nil for Personal, and the
+// item then needs an owner.
 func Place(ctx context.Context, tx pgx.Tx, chosen string) (*string, error) {
+	if chosen == Personal {
+		return nil, nil //nolint:nilnil // That is how it is stored.
+	}
 	if chosen == "" {
 		chosen = Top
 	}

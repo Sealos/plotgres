@@ -15,10 +15,12 @@ import (
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/jobs"
+	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/query"
 	"github.com/Sealos/plotgres/internal/results"
 	"github.com/Sealos/plotgres/internal/retention"
 	"github.com/Sealos/plotgres/internal/secret"
+	"github.com/Sealos/plotgres/internal/server"
 )
 
 // Runner runs a saved question with its default values, and with the access that a person has
@@ -108,9 +110,14 @@ type origin struct {
 	forbidden bool
 }
 
-// showsValue reports whether someone with these levels may see the value of a check.
-func (a *alert) showsValue(levels access.Levels, from origin) bool {
-	return !a.forbidden && !from.forbidden && levels.Of(a.connectionID).Allows(access.View) && levels.Of(from.connectionID).Allows(access.View)
+// showsQuestion reports whether a user with these levels may know about the question.
+func (a *alert) showsQuestion(user server.User, levels access.Levels) bool {
+	return levels.Of(a.connectionID).Allows(access.View) && library.MaySee(user, a.questionFolder, a.questionOwner)
+}
+
+// showsValue reports whether a user with these levels may see the value of a check.
+func (a *alert) showsValue(user server.User, levels access.Levels, from origin) bool {
+	return !a.forbidden && !from.forbidden && a.showsQuestion(user, levels) && levels.Of(from.connectionID).Allows(access.View)
 }
 
 // sealValue encrypts what a check found, because the key protects everything that is stored of

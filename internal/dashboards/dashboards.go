@@ -52,10 +52,12 @@ type summary struct {
 	RefreshSeconds *int            `json:"refresh_seconds"`
 	Version        int             `json:"version"`
 	CreatedBy      questions.Named `json:"created_by"`
-	FolderID       string          `json:"folder_id"`
-	Tags           []string        `json:"tags"`
-	CreatedAt      time.Time       `json:"created_at"`
-	UpdatedAt      time.Time       `json:"updated_at"`
+	// FolderID is library.Personal if only the owner and administrators may know about the dashboard.
+	FolderID  string          `json:"folder_id"`
+	Owner     questions.Named `json:"owner"`
+	Tags      []string        `json:"tags"`
+	CreatedAt time.Time       `json:"created_at"`
+	UpdatedAt time.Time       `json:"updated_at"`
 }
 
 type body struct {
@@ -64,14 +66,16 @@ type body struct {
 	Cards   []cardBody   `json:"cards"`
 }
 
-func selectSummaries(ctx context.Context, db access.DB, only *string) ([]summary, error) {
+// selectSummaries returns the dashboards for which a condition is true, whose alias is d.
+func selectSummaries(ctx context.Context, db access.DB, condition string, args ...any) ([]summary, error) {
 	rows, _ := db.Query(ctx, `
-		SELECT d.id, d.name, d.description, d.refresh_seconds, d.version, u.id, u.name, d.folder_id, `+library.TagsOf(library.Dashboard, "d.id")+`, d.created_at, d.updated_at
+		SELECT d.id, d.name, d.description, d.refresh_seconds, d.version, u.id, u.name, `+library.FolderOf("d")+`, o.id, o.name, `+library.TagsOf(library.Dashboard, "d.id")+`, d.created_at, d.updated_at
 		FROM plotgres.dashboards d JOIN plotgres.users u ON u.id = d.created_by
-		WHERE $1::uuid IS NULL OR d.id = $1
-		ORDER BY lower(d.name), d.id`, only)
+		JOIN plotgres.users o ON o.id = `+library.OwnerOf("d")+`
+		WHERE `+condition+`
+		ORDER BY lower(d.name), d.id`, args...)
 	found, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (d summary, err error) {
-		return d, row.Scan(&d.ID, &d.Name, &d.Description, &d.RefreshSeconds, &d.Version, &d.CreatedBy.ID, &d.CreatedBy.Name, &d.FolderID, &d.Tags, &d.CreatedAt, &d.UpdatedAt)
+		return d, row.Scan(&d.ID, &d.Name, &d.Description, &d.RefreshSeconds, &d.Version, &d.CreatedBy.ID, &d.CreatedBy.Name, &d.FolderID, &d.Owner.ID, &d.Owner.Name, &d.Tags, &d.CreatedAt, &d.UpdatedAt)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("find dashboards: %w", err)
@@ -80,7 +84,7 @@ func selectSummaries(ctx context.Context, db access.DB, only *string) ([]summary
 }
 
 func (s *Service) list(w http.ResponseWriter, r *http.Request) {
-	found, err := selectSummaries(r.Context(), s.db, nil)
+	found, err := selectSummaries(r.Context(), s.db, library.Listed("d", "$1"), server.CurrentUser(r.Context()).ID)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -93,11 +97,11 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) {
 // open returns a dashboard as this user may see it. tx must be a snapshot, or have
 // locked the dashboard and its questions.
 func open(ctx context.Context, tx pgx.Tx, user server.User, id string) (body, error) {
-	found, err := selectSummaries(ctx, tx, &id)
+	found, err := selectSummaries(ctx, tx, "d.id = $1", id)
 	if err != nil {
 		return body{}, err
 	}
-	if len(found) == 0 {
+	if len(found) == 0 || !library.MaySee(user, found[0].FolderID, found[0].Owner.ID) {
 		return body{}, access.ErrNotFound
 	}
 	cards, err := findCards(ctx, tx, id)
@@ -184,7 +188,7 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) {
 			return "", err
 		}
 		err = tx.QueryRow(ctx, `
-			INSERT INTO plotgres.dashboards (name, description, refresh_seconds, folder_id, created_by) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+			INSERT INTO plotgres.dashboards (name, description, refresh_seconds, folder_id, created_by, owner_id) VALUES ($1, $2, $3, $4, $5, $5) RETURNING id`,
 			in.Name, in.Description, in.RefreshSeconds, folderID, server.CurrentUser(ctx).ID).Scan(&id)
 		return id, err
 	})
@@ -204,7 +208,11 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request) {
 			return "", access.ErrNotFound
 		case err != nil:
 			return "", err
-		case version != in.Version:
+		}
+		if err := library.RequireDashboard(ctx, tx, server.CurrentUser(ctx), id); err != nil {
+			return "", err
+		}
+		if version != in.Version {
 			return "", errVersionConflict
 		}
 		_, err = tx.Exec(ctx, `
@@ -276,6 +284,12 @@ func (s *Service) delete(w http.ResponseWriter, r *http.Request) {
 		err = store.InTx(r.Context(), s.db, func(tx pgx.Tx) error {
 			ctx, err := s.recheck(tx, r)
 			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, "SELECT FROM plotgres.dashboards WHERE id = $1 FOR UPDATE", id); err != nil {
+				return fmt.Errorf("lock a dashboard: %w", err)
+			}
+			if err := library.RequireDashboard(ctx, tx, server.CurrentUser(ctx), id); err != nil {
 				return err
 			}
 			var name string

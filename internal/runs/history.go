@@ -21,6 +21,7 @@ import (
 
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/audit"
+	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/query"
 	"github.com/Sealos/plotgres/internal/questions"
 	"github.com/Sealos/plotgres/internal/retention"
@@ -545,7 +546,7 @@ func (s *Service) each(ctx context.Context, user server.User, sql, condition, or
 	}
 	rows, err := s.db.Query(ctx, `
 		SELECT e.id, u.id, u.name, e.status, e.sqlstate, e.started_at, e.duration_ms, e.row_count, e.kind, `+sql+`,
-			c.id, c.name, q.id, q.name, q.connection_id, e.scheduled
+			c.id, c.name, q.id, q.name, q.connection_id, `+library.FolderOf("q")+`, `+library.OwnerOf("q")+`::text, e.scheduled
 		FROM plotgres.executions e
 		JOIN plotgres.users u ON u.id = e.user_id
 		LEFT JOIN plotgres.connections c ON c.id = e.connection_id
@@ -578,9 +579,11 @@ func scanEntry(row pgx.Row, user server.User, levels access.Levels) (entry, erro
 		sql                                                                string
 		rowCount                                                           *int64
 		connectionID, connectionName, questionID, questionName, questionOn *string
+		questionFolder                                                     string
+		questionOwner                                                      *string
 	)
 	err := row.Scan(&e.ID, &e.User.ID, &e.User.Name, &e.Status, &e.SQLState, &e.StartedAt, &e.DurationMS, &rowCount, &kind, &sql,
-		&connectionID, &connectionName, &questionID, &questionName, &questionOn, &e.Scheduled)
+		&connectionID, &connectionName, &questionID, &questionName, &questionOn, &questionFolder, &questionOwner, &e.Scheduled)
 	if err != nil {
 		return entry{}, err
 	}
@@ -597,8 +600,8 @@ func scanEntry(row pgx.Row, user server.User, levels access.Levels) (entry, erro
 			e.Connection = &questions.Named{ID: *connectionID, Name: *connectionName}
 		}
 	}
-	// The question can have moved to another connection since.
-	if questionID != nil && level.Allows(access.View) && levels.Of(*questionOn).Allows(access.View) {
+	// The question can have moved to another connection since, or to a personal folder.
+	if questionID != nil && level.Allows(access.View) && levels.Of(*questionOn).Allows(access.View) && library.MaySee(user, questionFolder, *questionOwner) {
 		e.Question = &questions.Named{ID: *questionID, Name: *questionName}
 	}
 	if level.Allows(kind.Editing()) {

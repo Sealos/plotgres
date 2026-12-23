@@ -146,7 +146,7 @@ func (s *Service) describe(ctx context.Context, db access.DB, alerts []*alert) (
 	}
 	_, err = pgx.ForEachRow(rows, []any{&id, &last.ID, &last.CheckedAt, &last.State, &sealed, &last.Problem, &last.Notified, &last.Dropped, &from.connectionID, &from.forbidden}, func() error {
 		check := last
-		if byID[id].showsValue(levels, from) {
+		if byID[id].showsValue(server.CurrentUser(ctx), levels, from) {
 			check.Value = s.shown(check.ID, sealed)
 		}
 		checks[id] = check
@@ -163,7 +163,7 @@ func (s *Service) describe(ctx context.Context, db access.DB, alerts []*alert) (
 		}
 		b := body{ID: a.id, Name: a.name, Owner: state.Owner, Condition: a.condition, Schedule: state.Schedule, Repeat: a.repeat, Include: a.include,
 			Destinations: a.destinations, State: a.state, StateSince: a.stateSince, MutedUntil: a.mutedUntil, Paused: state.Paused, NextRunAt: state.NextRunAt}
-		if levels.Of(a.connectionID).Allows(access.View) {
+		if a.showsQuestion(server.CurrentUser(ctx), levels) {
 			b.Question = &questions.Named{ID: a.questionID, Name: a.questionName}
 		}
 		if last, ok := checks[a.id]; ok {
@@ -792,7 +792,7 @@ func (s *Service) listChecks(r *http.Request) (any, error) {
 		answer.Checks, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (*historyBody, error) {
 			b, sealed, from := &historyBody{Messages: []messageBody{}}, []byte(nil), origin{}
 			err := row.Scan(&b.ID, &b.CheckedAt, &b.State, &sealed, &b.Problem, &b.Notified, &b.Dropped, &from.connectionID, &from.forbidden)
-			if a.showsValue(levels, from) {
+			if a.showsValue(server.CurrentUser(ctx), levels, from) {
 				b.Value = s.shown(b.ID, sealed)
 			}
 			return b, err

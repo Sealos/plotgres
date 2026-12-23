@@ -75,6 +75,11 @@ const (
 	QuestionDeleted  Action = "question_deleted"
 	DashboardDeleted Action = "dashboard_deleted"
 
+	// These are about a question or a dashboard.
+	LibraryShared      Action = "library_shared"       // moved from a personal folder to one of the team
+	LibraryMadePrivate Action = "library_made_private" // the other way
+	LibraryTransferred Action = "library_transferred"
+
 	FolderDeleted Action = "folder_deleted"
 	TagRenamed    Action = "tag_renamed" // or became one with another
 )
@@ -91,7 +96,7 @@ var kinds = map[string][]Action{
 	"slack":      {SlackConnected, SlackChanged, SlackDisconnected},
 	"export":     {ResultExported},
 	"deletion":   {ConnectionDeleted, QuestionDeleted, DashboardDeleted, ScheduleDeleted, AlertDeleted, FolderDeleted},
-	"library":    {FolderDeleted, TagRenamed},
+	"library":    {LibraryShared, LibraryMadePrivate, LibraryTransferred, FolderDeleted, TagRenamed},
 }
 
 // Named is something at the time of the event.

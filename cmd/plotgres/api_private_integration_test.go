@@ -1,0 +1,269 @@
+//go:build integration
+
+package main
+
+import (
+	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/library"
+	"github.com/Sealos/plotgres/internal/server"
+	"github.com/Sealos/plotgres/internal/testsmtp"
+)
+
+const missingID = "00000000-0000-4000-8000-00000000000f"
+
+// sql returns an editor who may do everything with a connection.
+func (a *api) sql(connection, name string) *person {
+	a.t.Helper()
+	p := a.person(name, server.RoleEditor)
+	a.grant(connection, p, access.SQL)
+	return p
+}
+
+func (p *person) dashboardIn(folder string, cards ...object) string {
+	p.a.t.Helper()
+	return p.send("POST", "/api/dashboards", object{"name": "Private plans", "folder_id": folder, "cards": append([]object{}, cards...)}).want(http.StatusCreated).id()
+}
+
+func (p *person) questionIn(folder, connection string) string {
+	p.a.t.Helper()
+	return p.send("POST", "/api/questions", questionOn(connection, "SELECT 1 AS n", "name", "Private plans", "folder_id", folder)).want(http.StatusCreated).id()
+}
+
+// failure is what somebody can learn from a refusal.
+func (r answer) failure() string {
+	r.t.Helper()
+	failure := r.decode()["error"].(object)
+	return fmt.Sprint(r.status, failure["code"], failure["message"])
+}
+
+// Nobody but the owner and administrators can tell a private item from one that does not exist.
+func TestPrivateItemsAreHidden(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	connection := a.connection()
+	owner, colleague := a.sql(connection, "Owner"), a.sql(connection, "Colleague")
+	question := owner.questionIn(library.Personal, connection)
+	dashboard := owner.dashboardIn(library.Personal, cardFor(question))
+	card := cardsOf(owner.send("GET", "/api/dashboards/"+dashboard, nil).want(http.StatusOK).decode())[0]["id"].(string)
+	schedule := owner.schedule(question, daily)
+	if schedule["schedule"] == nil {
+		t.Errorf("a private question has no schedule: %v", schedule)
+	}
+	for _, test := range []struct {
+		method, path, id string
+		body             any
+	}{
+		{"GET", "/api/questions/ID", question, nil},
+		{"PUT", "/api/questions/ID", question, questionOn(connection, "SELECT 1", "version", 1)},
+		{"DELETE", "/api/questions/ID", question, nil},
+		{"POST", "/api/questions/ID/run", question, object{}},
+		{"POST", "/api/questions/ID/run", question, object{"stored": true}},
+		{"POST", "/api/questions/ID/export", question, object{}},
+		{"GET", "/api/questions/ID/schedule", question, nil},
+		{"PUT", "/api/questions/ID/schedule", question, daily},
+		{"DELETE", "/api/questions/ID/schedule", question, nil},
+		{"GET", "/api/questions/ID/alerts", question, nil},
+		{"POST", "/api/questions/ID/alerts", question, returnsRows},
+		{"POST", "/api/questions/ID/alerts/test", question, object{"condition": object{"kind": "rows"}}},
+		{"GET", "/api/dashboards/ID", dashboard, nil},
+		{"PUT", "/api/dashboards/ID", dashboard, object{"name": "New", "version": 7, "cards": []any{}}},
+		{"DELETE", "/api/dashboards/ID", dashboard, nil},
+		{"POST", "/api/dashboards/ID/cards/" + card + "/run", dashboard, object{}},
+		{"POST", "/api/library/move", question, object{"items": []object{ref("question", "ID")}}},
+		{"POST", "/api/library/move", dashboard, object{"items": []object{ref("dashboard", "ID")}, "with_questions": true}},
+		{"POST", "/api/library/transfer", dashboard, object{"items": []object{ref("dashboard", "ID")}, "owner_id": colleague.id}},
+		{"POST", "/api/dashboards", question, object{"name": "New", "cards": []object{cardFor("ID")}}},
+	} {
+		send := func(id string) string {
+			body := test.body
+			if fields, ok := body.(object); ok {
+				if _, chosen := fields["items"]; chosen {
+					body = with(fields, "items", []object{ref(fields["items"].([]object)[0]["kind"].(string), id)})
+				} else if cards, isNew := fields["cards"].([]object); isNew {
+					body = with(fields, "cards", []object{with(cards[0], "question_id", id)})
+				}
+			}
+			return colleague.send(test.method, strings.Replace(test.path, "ID", id, 1), body).failure()
+		}
+		if hidden, missing := send(test.id), send(missingID); hidden != missing || !strings.HasPrefix(hidden, "404") {
+			t.Errorf("%s %s: hidden %q, missing %q", test.method, test.path, hidden, missing)
+		}
+	}
+	for _, who := range []*person{colleague, a.admin} {
+		if who.listed("question", question) != nil || who.listed("dashboard", dashboard) != nil {
+			t.Error("a private item is in the list of someone else")
+		}
+	}
+	if q := owner.listed("question", question); q["folder_id"] != "personal" || q["owner"].(object)["id"] != owner.id || owner.listed("dashboard", dashboard) == nil {
+		t.Errorf("the owner has %v", q)
+	}
+	// Administrators open them, and have a list of them.
+	a.admin.send("GET", "/api/questions/"+question, nil).want(http.StatusOK)
+	a.admin.send("GET", "/api/dashboards/"+dashboard, nil).want(http.StatusOK)
+	private := a.admin.send("GET", "/api/library/private", nil).want(http.StatusOK)
+	if items := private.decode()["items"].([]any); len(items) != 2 || items[0].(object)["owner"].(object)["name"] != "Owner" {
+		t.Errorf("private items = %s", private.body)
+	}
+	if answer := owner.send("POST", "/api/questions/"+question+"/run", object{}); parse(t, answer.want(http.StatusOK).body).failure() != nil {
+		t.Errorf("the owner gets %s", answer.body)
+	}
+}
+
+// What others made about a question while it was shared says nothing about it once it is private.
+func TestAQuestionBecomesPrivate(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t, withMail((&testsmtp.Server{}).Start(t)))
+	a.execData("CREATE TABLE counter AS SELECT 12 AS n; GRANT SELECT ON counter TO " + a.reader)
+	connection := a.connection()
+	owner, colleague := a.sql(connection, "Owner"), a.sql(connection, "Colleague")
+	question := owner.send("POST", "/api/questions", questionOn(connection, "SELECT n FROM counter", "name", "Secret question")).want(http.StatusCreated).id()
+	alert := colleague.alert(question, alertWhen(above10, "destinations", to("bo@example.com"), "include", object{"question": true, "condition": false, "value": true}))
+	colleague.send("POST", "/api/questions/"+question+"/run", object{}).want(http.StatusOK)
+	other := colleague.dashboardIn(library.Personal, cardFor(question))
+
+	colleague.send("POST", "/api/library/move", moveTo(library.Personal, ref("question", question))).wantError(http.StatusForbidden, "not_owner")
+	owner.send("POST", "/api/library/move", moveTo(library.Personal, ref("question", question))).want(http.StatusNoContent)
+
+	for path, body := range map[string]string{
+		"the history": colleague.send("GET", "/api/executions", nil).body, "the alert": colleague.send("GET", "/api/alerts/"+alert, nil).body,
+		"the alerts": colleague.send("GET", "/api/alerts", nil).body, "the dashboard": colleague.send("GET", "/api/dashboards/"+other, nil).body,
+	} {
+		if strings.Contains(body, "Secret question") || strings.Contains(body, question) {
+			t.Errorf("%s names the question: %s", path, body)
+		}
+	}
+	if status := cardsOf(colleague.send("GET", "/api/dashboards/"+other, nil).decode())[0]["status"]; status != "no_access" {
+		t.Errorf("the card is %v", status)
+	}
+	if last := a.check(alert); last["state"] != "failed" || last["notified"] != false || last["value"] != nil {
+		t.Errorf("the check found %v", last)
+	}
+	// Who may see it then sees everything again.
+	owner.send("POST", "/api/library/move", moveTo("", ref("question", question))).want(http.StatusNoContent)
+	if last := a.check(alert); last["state"] != "triggered" {
+		t.Errorf("the check found %v", last)
+	}
+	events := a.admin.send("GET", "/api/audit-events?kind=library", nil).body
+	if !strings.Contains(events, `"library_made_private"`) || !strings.Contains(events, `"library_shared"`) {
+		t.Errorf("events = %s", events)
+	}
+}
+
+func TestARunningQueryEndsWhenItsQuestionBecomesPrivate(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.work()
+	connection := a.connection()
+	owner, colleague := a.sql(connection, "Owner"), a.sql(connection, "Colleague")
+	question := owner.send("POST", "/api/questions", questionOn(connection, "SELECT pg_sleep(60)")).want(http.StatusCreated).id()
+	running := colleague.start(t.Context(), "POST", "/api/questions/"+question+"/run", object{})
+	a.awaitActive(1)
+	owner.send("POST", "/api/library/move", moveTo(library.Personal, ref("question", question))).want(http.StatusNoContent)
+	if r := parse(t, readAll(t, running)); r.failure() == nil {
+		t.Errorf("it went on: %v", r)
+	}
+	a.awaitActive(0)
+}
+
+// A dashboard that others see never has a question that they may not know about.
+func TestNoPrivateQuestionOnASharedDashboard(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	connection := a.connection()
+	owner := a.sql(connection, "Owner")
+	private, shared := owner.questionIn(library.Personal, connection), owner.questionIn("", connection)
+	folder := owner.folder("Sales", nil)
+	owner.send("POST", "/api/dashboards", object{"name": "D", "cards": []object{cardFor(private)}}).wantError(http.StatusConflict, "private_question")
+	team := owner.dashboardIn("", cardFor(shared))
+	owner.send("PUT", "/api/dashboards/"+team, object{"name": "D", "version": 1, "cards": []object{cardFor(private)}}).wantError(http.StatusConflict, "private_question")
+	owner.send("POST", "/api/library/move", moveTo(library.Personal, ref("question", shared))).wantError(http.StatusConflict, "on_shared_dashboard")
+	// Together it is fine.
+	owner.send("POST", "/api/library/move", moveTo(library.Personal, ref("question", shared), ref("dashboard", team))).want(http.StatusNoContent)
+
+	own := owner.dashboardIn(library.Personal, cardFor(private), with(cardFor(shared), "y", 4))
+	move := moveTo(folder, ref("dashboard", own))
+	owner.send("POST", "/api/library/move", move).wantError(http.StatusConflict, "private_question")
+	owner.send("POST", "/api/library/move", with(move, "with_questions", true)).want(http.StatusNoContent)
+	for _, id := range []string{private, shared} {
+		if got := a.admin.listed("question", id); got == nil || got["folder_id"] != folder {
+			t.Errorf("the question is %v", got)
+		}
+	}
+	// One that is private to somebody else is not shared by accident.
+	other := a.sql(connection, "Other")
+	owner.send("POST", "/api/library/move", moveTo(library.Personal, ref("dashboard", own), ref("question", private))).want(http.StatusNoContent)
+	owner.send("POST", "/api/library/transfer", object{"items": []object{ref("dashboard", own)}, "owner_id": other.id}).want(http.StatusNoContent)
+	other.send("POST", "/api/library/move", with(move, "with_questions", true)).wantError(http.StatusConflict, "private_to_others")
+	if body := other.send("POST", "/api/library/move", move).body; strings.Contains(body, private) {
+		t.Errorf("the refusal has the question: %s", body)
+	}
+}
+
+// Adding a question to a shared dashboard and making it private at the same time never does both.
+func TestPrivacyUnderTwoChanges(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	connection := a.connection()
+	owner := a.sql(connection, "Owner")
+	for range 8 {
+		question := owner.questionIn("", connection)
+		team, own := owner.dashboardIn(""), owner.dashboardIn(library.Personal, cardFor(question))
+		at2(func() int {
+			return owner.send("PUT", "/api/dashboards/"+team, object{"name": "D", "version": 1, "cards": []object{cardFor(question)}}).status
+		}, func() int {
+			return owner.send("POST", "/api/library/move", moveTo(library.Personal, ref("question", question))).status
+		})
+		at2(func() int { return owner.send("POST", "/api/library/move", moveTo("", ref("dashboard", own))).status },
+			func() int {
+				return owner.send("POST", "/api/library/move", moveTo(library.Personal, ref("question", question))).status
+			})
+		if n := scan[int](t, a.metadata, `SELECT count(*) FROM plotgres.cards c JOIN plotgres.questions q ON q.id = c.question_id
+			JOIN plotgres.dashboards d ON d.id = c.dashboard_id WHERE q.folder_id IS NULL AND d.folder_id IS NOT NULL`); n != 0 {
+			t.Fatal("a shared dashboard has a private question")
+		}
+	}
+}
+
+func TestTakingOver(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	connection := a.connection()
+	leaver, heir := a.sql(connection, "Leaver"), a.sql(connection, "Heir")
+	stranger, viewer := a.person("Stranger", server.RoleEditor), a.person("Viewer", server.RoleViewer)
+	question := leaver.questionIn(library.Personal, connection)
+	dashboard := leaver.dashboardIn(library.Personal, cardFor(question))
+	shared := leaver.questionIn("", connection)
+	give := func(owner string, items ...object) object {
+		return object{"items": items, "owner_id": owner, "with_questions": true}
+	}
+	heir.send("POST", "/api/library/transfer", give(heir.id, ref("question", shared))).wantError(http.StatusForbidden, "not_owner")
+	for _, nobody := range []string{viewer.id, missingID, "x"} {
+		a.admin.send("POST", "/api/library/transfer", give(nobody, ref("question", shared))).wantError(http.StatusUnprocessableEntity, "invalid_owner")
+	}
+	a.admin.send("POST", "/api/library/transfer", give(stranger.id, ref("question", shared))).wantError(http.StatusUnprocessableEntity, "owner_without_access")
+	if _, err := a.metadata.Exec(t.Context(), "UPDATE plotgres.users SET active = false WHERE id = $1", leaver.id); err != nil {
+		t.Fatal(err)
+	}
+	a.admin.send("POST", "/api/library/transfer", give(heir.id, ref("dashboard", dashboard), ref("question", shared))).want(http.StatusNoContent)
+	for kind, id := range map[string]string{"dashboard": dashboard, "question": question} {
+		if got := heir.listed(kind, id); got == nil || got["folder_id"] != "personal" || got["owner"].(object)["id"] != heir.id || got["created_by"].(object)["id"] != leaver.id {
+			t.Errorf("the heir has %v", got)
+		}
+	}
+	if status := cardsOf(heir.send("GET", "/api/dashboards/"+dashboard, nil).want(http.StatusOK).decode())[0]["status"]; status != "ready" {
+		t.Errorf("the card is %v", status)
+	}
+	// An administrator can also take it, or share it.
+	a.admin.send("POST", "/api/library/move", object{"items": []object{ref("dashboard", dashboard)}, "folder_id": "personal", "with_questions": true}).want(http.StatusNoContent)
+	if a.admin.listed("dashboard", dashboard) == nil || heir.listed("dashboard", dashboard) != nil {
+		t.Error("the administrator did not take it")
+	}
+	if got := a.admin.send("GET", "/api/library/owners", nil).body; strings.Contains(got, "Leaver") || strings.Contains(got, "Viewer") || !strings.Contains(got, "Heir") {
+		t.Errorf("owners = %s", got)
+	}
+}
