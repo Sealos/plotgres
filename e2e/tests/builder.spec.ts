@@ -272,7 +272,7 @@ test.describe("someone who may write SQL", () => {
     await page.getByLabel("Condition").selectOption("is");
     await page.getByRole("button", { name: "Value: No value" }).click();
     await page.getByRole("combobox", { name: /for Value$/ }).fill("20");
-    await page.getByRole("dialog", { name: "Value" }).getByRole("option").first().click();
+    await page.getByRole("dialog", { name: "Value" }).getByRole("option", { name: /^20(\.0+)?$/ }).click();
     await add(page, "Add a filter", "customer_id");
     await page.getByLabel("Condition").selectOption("is less than");
     await page.getByRole("textbox", { name: "Value", exact: true }).fill("30");
