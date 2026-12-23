@@ -200,6 +200,17 @@ server.Route{
 - `Stored.Read` gives a result to a `query.Consumer`, as if it had just been queried. The caller has checked the access before.
 - `Runner` runs a question for a job, with any `query.Consumer`. The checks of [alerts](adr/0016-alerts.md) use it too, and store no result. [Reports](adr/0021-scheduled-reports.md) use `RunCard`, which does the same for a card with its filters.
 
+## Maps
+
+[ADR 30](adr/0030-maps.md) has the reasons.
+
+- `query.Request.ConvertPlaces` puts a statement around the one of the person, which makes GeoJSON of the values of PostGIS: see `internal/query/places.go`. Everything but an export asks for it. A new way to run a query should too, unless it makes a file.
+- A value that could not be converted stays as PostGIS writes it. The web app reads from its first bytes whether the reference system is missing.
+- `prepareMap` in `web/src/charts/mapModel.ts` decides what is drawn, and needs no browser. `MapCanvas.tsx` draws it with Leaflet, and is loaded only then.
+- Never give Leaflet a string from a result: it takes it for HTML. Give it an element with `textContent`.
+- `scripts/map-outlines.ts` makes the coastlines and borders from two files of Natural Earth.
+- The tests with PostGIS are skipped where PostgreSQL does not have it. To run them, set `PLOTGRES_TEST_DATABASE_URL` to a server from the image `postgis/postgis`, which exists only for amd64.
+
 ## Public links
 
 [ADR 18](adr/0018-public-links.md) has the reasons. A visitor is `server.WithVisitor`: the person who made the link, with `User.Link` in the place of a session.

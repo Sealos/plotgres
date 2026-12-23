@@ -222,6 +222,7 @@ Open **Chart** above the result. Plotgres suggests one from the result: lines ov
 | Pie | Parts of a whole. The seven largest and the sum of the others, if there are more than eight |
 | Scatter | A dot for each row, over numbers or dates |
 | KPI card | One number, from the first row. **Compare with** shows the change since another column |
+| Map | [Places](#maps) as points, lines or areas |
 | Pivot table | The values of one column as rows, and those of another one as columns |
 
 The table button above a chart shows the rows behind it.
@@ -233,6 +234,34 @@ The table button above a chart shows the rows behind it.
 - **Long names** are cut. Point at one, touch it or go to it with the Tab key to read all of it. Below an axis, the table has the whole names.
 - **A single line over time** has its latest value above it, which is that of the latest date up to now, as [for alerts](#the-row-that-counts). Pointing at a line or at bars over time also shows the change since the point before.
 - **If a new result lacks the columns of the chart**, it opens as a table. The settings of the chart stay and say what is missing.
+
+### Maps
+
+A result with places becomes a map. Plotgres suggests one if it finds:
+
+- a column of the type `geometry` or `geography` of PostGIS, with points, lines or areas
+- two columns with numbers called `latitude` and `longitude`, or `lat` and `lng`, also `store_lat` and `store_lng`. This needs no PostGIS
+- GeoJSON in a `jsonb`, `json` or `text` column
+
+A text column with encoded polylines, as many route planners return them, works too. Plotgres suggests it if the column is called `polyline` or `route`, for example. Otherwise choose it under **Places**. The lines need five decimals, which is the usual form.
+
+```sql
+SELECT name, kind, revenue, place FROM stores
+```
+
+- **Colour by** gives each name a colour. More than eight names share a grey. Numbers get a scale of five blues, with about as many places in each. A number that names something, such as a year, counts as a name.
+- **Size by** makes the area of a point follow a number, and the width of a line.
+- **Shown of a place** is what people read when they click on one. With a [public link](sharing.md), visitors get these columns and no others.
+- **With the keyboard**, go to the map with Tab. The arrow keys move it, plus and minus zoom. The arrow button goes through the places one by one. The table button shows all rows, with places in words.
+- **The wheel zooms** after a click on the map. Before, it scrolls the page. On a phone, two fingers move the map.
+- **What is missing is said below the map**: rows without a place, places outside of the Earth, and what is above the limits of 20,000 places and 300,000 points.
+- **Shapes with more than 200 points are simplified**, so that they look the same as long as the whole shape is on the screen. Closer than that, small bends are missing.
+
+PostGIS converts every place to longitude and latitude, whichever reference system it has. If a place has none, only you can know where it is, so it is not drawn. Say it in the query, for example `ST_SetSRID(place, 28992)`.
+
+In a table and in a report by email, places are in words, such as “52.37° N, 4.9° E”. An exported file has what PostgreSQL writes. For something readable there, use `ST_AsText(place)` or `ST_AsGeoJSON(place)` in the query.
+
+Below the places are coastlines and borders, which show a country but no city. An administrator can add [a map with streets](configuration.md#maps).
 
 ### Group by a column
 

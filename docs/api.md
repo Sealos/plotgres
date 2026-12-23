@@ -9,6 +9,7 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | Route | Role | Level |
 |---|---|---|
 | `GET` and `POST /api/setup`, `POST` and `DELETE /api/session` | nobody needs to be signed in | |
+| `GET /api/map` | nobody needs to be signed in: visitors with a public link see maps too | |
 | `POST /api/password-link/check`, `POST /api/password-link` | nobody needs to be signed in: the token in the body counts | |
 | `POST /api/password-reset` | nobody needs to be signed in | |
 | `GET` and `PATCH /api/account`, `PUT /api/account/password` | any | |
@@ -192,7 +193,8 @@ A table has `some_columns` if the role may not read all of it. A foreign table h
 
 The `visualization` of a question names columns of its result. Whether the result has them is only known after a run. What is left out is off, empty or the first of its choices.
 
-- `type` is `table`, `line`, `area`, `bar`, `pie`, `scatter`, `kpi` or `pivot`. A table has no columns. Every other type needs `series`, a list of `{"column", "label", "color"}`, and all but `kpi` need `x_column`.
+- `type` is `table`, `line`, `area`, `bar`, `pie`, `scatter`, `kpi`, `pivot` or `map`. A table has no columns. Every other type but `map` needs `series`, a list of `{"column", "label", "color"}`, and all but `kpi` need `x_column`.
+- A `map` has its places in `x_column`, or in `latitude_column` and `longitude_column`. `size_column` is for it too. Its `group_column` has the colours, and its `series` what is shown of a place.
 - `group_column` splits the values. `combine` says what becomes of several rows for one place: `none`, `sum`, `average`, `min` or `max`.
 - `compare_column` is for `kpi`, `show_totals` for `pivot`, and `stacked` for `area` and `bar`.
 - `x_title`, `y_title`, `y_min` and `y_max` belong to the axes, `show_legend` and `show_labels` to what is drawn.
