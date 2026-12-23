@@ -4,8 +4,9 @@ import { NavLink, useLocation, useNavigate } from "react-router";
 
 import { inDemo } from "../demo";
 import { setTheme, type ThemeChoice, useThemeChoice } from "../theme/theme";
-import { cx, Icon, IconButton, Menu, MenuChoice, MenuGroup, MenuItem, Tooltip, useWide } from "../ui";
+import { cx, Icon, IconButton, Menu, MenuChoice, MenuGroup, MenuItem, Tooltip, useVeryWide, useWide } from "../ui";
 import styles from "./AppShell.module.css";
+import { useRailWords } from "./railWords";
 import { type Frame, FrameContext, useFrame } from "./frame";
 import { Logo } from "./Logo";
 import { type NavigationItem, letterOf, navigationFor, roleNames, type User } from "./navigation";
@@ -98,6 +99,9 @@ export function AppShell({
   }
   const going = useGoing(items);
   const wide = useWide();
+  const veryWide = useVeryWide();
+  const [words, setWords] = useRailWords(user.id ?? "");
+  const hasWords = veryWide && words;
   const [start, setStart] = useState<HTMLElement | null>(null);
   const [end, setEnd] = useState<HTMLElement | null>(null);
   const [column, setColumn] = useState<HTMLElement | null>(null);
@@ -107,7 +111,7 @@ export function AppShell({
   const createItems = create.map(({ label, onSelect }) => <MenuItem key={label} onSelect={onSelect}>{label}</MenuItem>);
   return (
     <FrameContext value={hasBar ? frame : undefined}>
-      <div className={styles.shell} data-layout={layout}>
+      <div className={styles.shell} data-layout={layout} data-words={hasWords || undefined}>
         <a href="#content" className={styles.skip}>
           Skip to content
         </a>
@@ -135,7 +139,7 @@ export function AppShell({
                       {() => (
                         <NavLink to={item.path} className={cx(styles.item)}>
                           <Icon name={item.icon} size={18} />
-                          <span className="visually-hidden">{item.label}</span>
+                          <span className={hasWords ? styles.word : "visually-hidden"}>{item.label}</span>
                           <span data-letter={letterOf(item)} className={styles.letter} />
                         </NavLink>
                       )}
@@ -144,6 +148,9 @@ export function AppShell({
                 ))}
               </ul>
             </nav>
+            {veryWide && (
+              <IconButton icon="panel" label={hasWords ? "Hide the words" : "Show the words"} side="right" className={cx(styles.tool)} onClick={() => { setWords(!words); }} />
+            )}
             {onShowShortcuts !== undefined && (
               <IconButton icon="keyboard" label="Keyboard" keys="?" side="right" className={cx(styles.tool)} onClick={onShowShortcuts} />
             )}
@@ -153,6 +160,7 @@ export function AppShell({
                 <button {...props} type="button" className={styles.account}>
                   <span aria-hidden="true" className={styles.initials}>{initialsOf(user.name)}</span>
                   <span className="visually-hidden">Account: {user.name}</span>
+                  {hasWords && <span aria-hidden="true" className={styles.word}>{user.name}</span>}
                 </button>
               )}
             >
