@@ -346,13 +346,13 @@ Look at these before you update too, because more people can see or send data af
 
 After the update:
 
-- **Reload every tab in which Plotgres is open**, also on a screen that always shows a dashboard. A tab from before the update says that queries returned no rows, although there are some.
+- Reload the tabs in which Plotgres is open, also on a screen that always shows a dashboard. Until then they keep the old app. It goes on showing results.
 - **Allow a user that can control the database server** is on for every connection that you had before, so that it keeps working, apart from those in the table. Everyone with the level SQL on it can then do [what its role can do on that server](#roles-that-control-the-server), such as running programs. Turn it off in each connection, and press **Test connection**. If Plotgres then refuses the role, create a better one. For new connections it is off.
 - A query or an export stops when the person loses the access or [their session ends](#when-access-ends). Before, it went on until its end.
 - One person can run about half as many queries at once as the connection allows. Further queries of theirs wait, for up to 5 minutes, and appear in the history once they run. If someone needs more, for example a script, raise the maximum number of connections.
 - The oldest queries in the history can be deleted earlier, because their SQL has [a limit for its size](configuration.md#history-and-audit-log) now.
 - With an `https://` address, browsers use [only HTTPS](configuration.md#the-public-address) for that host name from then on.
-- Scripts that use the [HTTP API](api.md#result-stream) get new lines in the answer of a query, which say whether it waits or runs. A card of a dashboard now takes the values of [filters](api.md#filters), and refuses `values`. Saving connections to more than 20 new hosts in a minute is refused too.
+- For scripts that use the [HTTP API](api.md): a card of a dashboard now takes the values of [filters](api.md#filters), and refuses `values`. Saving connections to more than 20 new hosts in a minute is refused too.
 
 While the instances of Plotgres are replaced one by one, the old ones do not know these rules yet. A connection that is created on an old one gets the setting above turned off.
 
