@@ -23,7 +23,7 @@ export function PeriodField({ name, label, value, fallback = null, optional = fa
   const id = useId();
   const [open, setOpen] = useState(false);
   const popover = useRef<HTMLDivElement>(null);
-  const text = value !== "" ? describePeriod(value) : fallback !== null ? describePeriod(fallback) : "Any time";
+  const text = value !== "" ? describePeriod(value) : fallback !== null ? describePeriod(fallback) : "No value";
   return (
     <Field name={name} label={label} optional={optional} error={error} hint={hint}>
       {({ className, "aria-invalid": isInvalid, ...control }) => (
@@ -58,7 +58,7 @@ export function PeriodField({ name, label, value, fallback = null, optional = fa
             {open && (
               <Choices
                 value={value === "" ? (fallback ?? "") : value}
-                clear={value === "" ? undefined : fallback === null ? "Any time" : `Default: ${describePeriod(fallback)}`}
+                clear={value === "" ? undefined : fallback === null ? "Take the value away" : `Default: ${describePeriod(fallback)}`}
                 onChoose={(next) => {
                   popover.current?.togglePopover(false);
                   onChange(next);

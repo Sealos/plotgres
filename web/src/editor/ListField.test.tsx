@@ -70,7 +70,7 @@ describe("one value from a list", () => {
     const { button, onChange } = await open({ source: sourceOf(countries), value: "IT" });
     await waitFor(() => { expect(button.textContent).toBe("Italy"); });
     expect(button.getAttribute("aria-label")).toBe("Country: Italy");
-    fireEvent.click(screen.getByRole("button", { name: "Any" }));
+    fireEvent.click(screen.getByRole("button", { name: "Take the value away" }));
     expect(onChange).toHaveBeenCalledWith("");
   });
 

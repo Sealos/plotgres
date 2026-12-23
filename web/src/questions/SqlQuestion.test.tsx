@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -53,6 +53,32 @@ function open(question?: Question) {
 const press = (name: string | RegExp) => { fireEvent.click(screen.getByRole("button", { name })); };
 /** Changes something that is saved, without the editor, which needs a real browser to type in. */
 const changeConnection = () => { fireEvent.change(screen.getByLabelText("Connection"), { target: { value: "c2" } }); };
+
+it("offers the values of a column, and runs while a list is not complete", async () => {
+  routes["GET /api/connections/c1/schema"] = () => Response.json({ loaded_at: "", schemas: [{ name: "public", tables: [{ name: "places", kind: "table", columns: [
+    { name: "city", position: 1, type: "text", type_oid: 25 }, { name: "country", position: 2, type: "text", type_oid: 25 }] }] }] });
+  routes["GET /api/connections"] = () => Response.json({ connections });
+  routes["POST /api/choices"] = () => Response.json({ choices: [{ value: "Rome", label: "Rome" }], selected: [], more: false });
+  const parameter = (name: string) => ({ name, label: "", type: "text" as const, default_value: null, required: false });
+  open(testQuestion({ sql: "select {{city}}, {{country}}", parameters: [parameter("city"), parameter("country")] }));
+  await waitFor(() => { expect(sent("POST /api/connections/c1/run")).toHaveLength(1); });
+  press("Parameters");
+  const list = within(await screen.findByRole("group", { name: "List of city" }));
+  fireEvent.change(list.getByLabelText("Choose from"), { target: { value: "column" } });
+  press("Run");
+  await waitFor(() => { expect(sent("POST /api/connections/c1/run")).toHaveLength(2); });
+  expect(JSON.stringify(sent("POST /api/connections/c1/run")[1])).not.toContain("choices");
+  fireEvent.click(list.getByRole("button", { name: "Choose a table" }));
+  fireEvent.click(await screen.findByRole("option", { name: "places" }));
+  fireEvent.change(list.getByLabelText("Column with the value"), { target: { value: "city" } });
+  fireEvent.change(list.getByLabelText("Narrowed by country"), { target: { value: "country" } });
+  press("Done");
+  fireEvent.click(screen.getByRole("button", { name: "city: No value" }));
+  fireEvent.click(await screen.findByRole("option", { name: "Rome" }));
+  expect(sent("POST /api/choices")[0]).toMatchObject({ parameter: "city", parameters: [
+    { name: "city", choices: { from: "column", connection_id: "c1", schema: "public", table: "places", value_column: "city", depends_on: [{ on: "country", target: "country" }] } }, { name: "country" }] });
+  expect(screen.getByRole("button", { name: "city: Rome" })).toBeDefined();
+});
 
 it("runs a saved question at once, and unsaved changes only on request", async () => {
   const { unmount } = open(testQuestion());

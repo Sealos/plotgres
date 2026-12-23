@@ -41,7 +41,7 @@ export function ListField({ name, label, type, value, multiple, source, fallback
   const draft = useRef<string>(undefined);
   const labels = useLabels(source, valuesIn(value === "" ? (fallback ?? "") : value, multiple));
   const shown = valuesIn(value === "" ? (fallback ?? "") : value, multiple).map((each) => labels.get(each) ?? each);
-  const text = shown.length === 0 ? "Any" : shown.length > 3 ? `${shown.slice(0, 2).join(", ")} +${String(shown.length - 2)}` : shown.join(", ");
+  const text = shown.length === 0 ? "No value" : shown.length > 3 ? `${shown.slice(0, 2).join(", ")} +${String(shown.length - 2)}` : shown.join(", ");
   const close = () => { popover.current?.togglePopover(false); };
   return (
     <Field name={name} label={label} optional={optional} error={error} hint={hint}>
@@ -92,7 +92,7 @@ export function ListField({ name, label, type, value, multiple, source, fallback
                 multiple={multiple}
                 source={source}
                 labels={labels}
-                clear={value === "" ? undefined : fallback === null ? "Any" : "Use the default"}
+                clear={value === "" ? undefined : fallback === null ? "Take the value away" : "Use the default"}
                 onChange={(next, done) => {
                   draft.current = next === undefined ? "" : fromSentValue(next, multiple);
                   if (done) {

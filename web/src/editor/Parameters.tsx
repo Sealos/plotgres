@@ -138,7 +138,10 @@ function useDependents(parameters: readonly ParameterDeclaration[], values: Para
           return;
         }
         change(dependent.name, dependent.multiple === true ? writeList(kept) : "");
-        setNotes((before) => ({ ...before, [dependent.name]: `Not in the list any more: ${gone.slice(0, 3).join(", ")}${gone.length > 3 ? ` and ${String(gone.length - 3)} more` : ""}` }));
+        const names = gone.slice(0, 3).join(", ") + (gone.length > 3 ? ` and ${String(gone.length - 3)} more` : "");
+        // Without a value, the answer can be about much more than before.
+        const left = kept.length > 0 ? "" : dependent.defaultValue === null ? " It has no value now." : " It has its default now.";
+        setNotes((before) => ({ ...before, [dependent.name]: `Taken away, because the list does not have it any more: ${names}.${left}` }));
       }, () => {
         // Then the values stay, and the answer shows what they find.
       });

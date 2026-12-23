@@ -118,7 +118,6 @@ const optionsWith = (names: readonly string[], chosen: string | undefined, first
 ];
 
 function OfColumn({ name, choices, others, connectionId: fixed, onChange }: SourceProps & { connectionId: string | undefined }) {
-  const connections = useConnections().data?.connections.filter(({ access }) => access === "explore" || access === "sql") ?? [];
   const connectionId = fixed ?? choices.connection_id ?? "";
   const { catalog, error } = useSchema(connectionId === "" ? undefined : connectionId);
   const table = findTable(catalog, choices);
@@ -127,12 +126,10 @@ function OfColumn({ name, choices, others, connectionId: fixed, onChange }: Sour
   return (
     <>
       {fixed === undefined && (
-        <Select
-          name={`${name}-connection`}
-          label="Connection"
-          options={[{ value: "", label: "Choose one" }, ...connections.map(({ id, name: label }) => ({ value: id, label }))]}
+        <ConnectionOf
+          name={name}
           value={connectionId}
-          onChange={(event) => { onChange({ connection_id: event.target.value, schema: "", table: "", value_column: "", label_column: "", depends_on: [] }); }}
+          onChange={(id) => { onChange({ connection_id: id, schema: "", table: "", value_column: "", label_column: "", depends_on: [] }); }}
         />
       )}
       {connectionId !== "" && (
@@ -175,6 +172,20 @@ function OfColumn({ name, choices, others, connectionId: fixed, onChange }: Sour
         </>
       )}
     </>
+  );
+}
+
+/** Only connections whose tables this person may see. */
+function ConnectionOf({ name, value, onChange }: { name: string; value: string; onChange: (id: string) => void }) {
+  const connections = useConnections().data?.connections.filter(({ access }) => access === "explore" || access === "sql") ?? [];
+  return (
+    <Select
+      name={`${name}-connection`}
+      label="Connection"
+      options={[{ value: "", label: "Choose one" }, ...connections.map(({ id, name: label }) => ({ value: id, label }))]}
+      value={value}
+      onChange={(event) => { onChange(event.target.value); }}
+    />
   );
 }
 

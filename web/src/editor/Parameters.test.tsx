@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
+import type { LoadList } from "../sql/choices";
 import type { ParameterDeclaration, ParameterInput } from "../sql/parameters";
 import { ParameterInputs, ParameterPanel } from "./Parameters";
 
@@ -40,6 +41,47 @@ describe("ParameterInputs", () => {
     const field = screen.getByLabelText("minimum (optional)");
     expect(field.getAttribute("aria-invalid")).toBe("true");
     expect(document.getElementById(field.getAttribute("aria-describedby") ?? "")?.textContent).toBe("Enter a number.");
+  });
+});
+
+describe("a list that depends on another value", () => {
+  const country: ParameterDeclaration = { name: "country", label: "Country", type: "text", defaultValue: null, required: false, choices: { from: "values", values: [{ value: "IT", label: "Italy" }, { value: "DE", label: "" }] } };
+  const cities: ParameterDeclaration = { name: "cities", label: "Cities", type: "text", defaultValue: null, required: false, multiple: true, choices: { from: "", hidden: true, depends_on: [{ on: "country" }] } };
+  const inCountry: Record<string, readonly string[]> = { IT: ["Rome", "Milan"], DE: ["Bonn"] };
+
+  function open(initial: ParameterInput) {
+    const loadList = vi.fn<LoadList>((_, { selected, values }) => {
+      const found = inCountry[String(values.country)] ?? Object.values(inCountry).flat();
+      const all = found.map((value) => ({ value, label: value }));
+      return Promise.resolve({ choices: all, selected: all.filter(({ value }) => selected.includes(value)), more: false });
+    });
+    const onChange = vi.fn();
+    function Example() {
+      const [values, setValues] = useState<ParameterInput>(initial);
+      return <ParameterInputs parameters={[country, cities]} values={values} loadList={loadList} onSubmit={vi.fn()} onChange={(next, name) => { setValues(next); onChange(next, name); }} />;
+    }
+    render(<Example />);
+    return { loadList, onChange };
+  }
+  const choose = async (name: RegExp) => {
+    fireEvent.click(screen.getByRole("button", { name: /^Country: / }));
+    fireEvent.click(await screen.findByRole("option", { name }));
+  };
+
+  it("loses the values that it does not have any more, and says so", async () => {
+    const { loadList, onChange } = open({ country: "IT", cities: '["Rome","Milan"]' });
+    await choose(/DE/);
+    expect(await screen.findByText("Taken away, because the list does not have it any more: Rome, Milan. It has no value now.")).toBeDefined();
+    expect(onChange.mock.calls).toEqual([[{ country: "DE", cities: '["Rome","Milan"]' }, "country"], [{ country: "DE", cities: "" }, "cities"]]);
+    expect(loadList.mock.calls).toMatchObject([["cities", { selected: ["Rome", "Milan"], values: { country: "DE" } }, expect.anything()]]);
+    expect(screen.getByRole("button", { name: "Cities: No value" })).toBeDefined();
+  });
+
+  it("keeps the values that are still there", async () => {
+    const { onChange } = open({ cities: '["Rome","Bonn"]' });
+    await choose(/Italy/);
+    expect(await screen.findByText(/it any more: Bonn\.$/)).toBeDefined();
+    expect(onChange).toHaveBeenLastCalledWith({ country: "IT", cities: '["Rome"]' }, "cities");
   });
 });
 
