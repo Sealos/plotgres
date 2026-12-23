@@ -76,6 +76,12 @@ test.describe("as an administrator", () => {
     await page.getByRole("tab", { name: "Access" }).click();
     await expect(page.getByRole("row", { name: new RegExp(connection.name) })).toContainText("Group “Data Team” at Example Inc.");
     await screenshot(page, "groups-user-access");
+    // On a phone the reason is below the access.
+    const size = page.viewportSize() ?? { width: 1280, height: 720 };
+    await page.setViewportSize({ width: 375, height: 740 });
+    await expect(page.getByRole("cell", { name: /^SQL ?Group “Data Team” at Example Inc\./ })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+    await page.setViewportSize(size);
     await page.goto(`/connections/${connection.id}/access`);
     await expect(page.getByRole("table", { name: "People in these groups" })).toContainText("Greta Grouped");
     await screenshot(page, "groups-connection-access");

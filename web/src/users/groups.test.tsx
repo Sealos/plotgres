@@ -70,7 +70,8 @@ it("shows where the access to each connection comes from", async () => {
     { id: "b", name: "Stock", default_access: "none", grant: "explore", groups: [group("Readers", "view")], access: "explore" },
   ]);
   const table = within(await screen.findByRole("table", { name: "What Bo can use" }));
-  expect(await table.findByText(/Group “Analysts” at Example Inc\./)).toBeDefined();
+  // Once in a column of its own, and once below the access, for phones.
+  expect(await table.findAllByText(/Group “Analysts” at Example Inc\./)).toHaveLength(2);
   expect(table.getByRole("row", { name: /^Shop/ }).textContent).toContain("Default: None");
   expect(table.getByRole("row", { name: /^Stock/ }).textContent).toContain("Exception");
   expect(table.getByRole("row", { name: /^Stock/ }).textContent).not.toContain("Readers");

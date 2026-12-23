@@ -29,13 +29,24 @@ export function UserAccess({ user, onRefused }: { user: UserAccount; onRefused: 
 
   const columns: ListColumn<UserConnection>[] = [
     { header: "Connection", cell: ({ id, name }) => <Link to={`/connections/${id}/access`}>{name}</Link> },
-    { header: "Can use", cell: ({ access }) => <Badge>{accessNames[access]}</Badge> },
+    {
+      header: "Can use",
+      cell: (connection) => (
+        <>
+          <Badge>{accessNames[connection.access]}</Badge>
+          {/* On a phone there is no room for a column of reasons. */}
+          {!administrator && fromGroups(connection, user.role).length > 0 && (
+            <span className={styles.narrowOnly}><Reasons connection={connection} role={user.role} providerName={providerName} /></span>
+          )}
+        </>
+      ),
+    },
   ];
   if (administrator) {
     columns.push({ header: "Because of", cell: () => "Their role" });
   } else {
     columns.push(
-      { header: "Because of", cell: (connection) => <Reasons connection={connection} role={user.role} providerName={providerName} /> },
+      { header: "Because of", cell: (connection) => <Reasons connection={connection} role={user.role} providerName={providerName} />, wideOnly: true },
       {
         header: "By hand",
         cell: ({ id, name, default_access, grant }) => (
@@ -79,10 +90,13 @@ export function UserAccess({ user, onRefused }: { user: UserAccount; onRefused: 
   );
 }
 
+const fromGroups = ({ default_access: byDefault, grant, groups = [] }: UserConnection, role: Role) => deciding(groups, grant ?? byDefault, role);
+
 /** What decides the access, and what else there is. */
-function Reasons({ connection: { default_access: byDefault, grant, groups = [] }, role, providerName }: { connection: UserConnection; role: Role; providerName: (id: string) => string }) {
+function Reasons({ connection, role, providerName }: { connection: UserConnection; role: Role; providerName: (id: string) => string }) {
+  const { default_access: byDefault, grant } = connection;
   const byHand = grant === null ? "Default" : "Exception";
-  const higher = deciding(groups, grant ?? byDefault, role);
+  const higher = fromGroups(connection, role);
   return higher.length === 0 ? byHand : (
     <>
       {higher.length === 1 ? "Group" : "Groups"} {higher.map((group) => describeGroup(group, providerName)).join(", ")}
