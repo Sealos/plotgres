@@ -46,7 +46,8 @@ async function rename(name: string) {
 }
 async function addQuestion() {
   fireEvent.click(await screen.findByRole("button", { name: "Add question" }));
-  fireEvent.click(await screen.findByRole("button", { name: /^Orders/ }));
+  fireEvent.click(await screen.findByRole("checkbox", { name: /^Orders/ }));
+  press("Add 1 question");
 }
 const conflict = () => Response.json({ error: { code: "version_conflict", message: "Someone else changed it." } }, { status: 409 });
 

@@ -6,6 +6,8 @@ import type { QuestionAlerts } from "../alerts/types";
 import type { Question, QuestionSchedule } from "../api/types";
 import { useResource } from "../api/useResource";
 import { ParameterInputs } from "../editor/Parameters";
+import { AddToDashboard } from "../dashboards/AddToDashboard";
+import { useSession } from "../session/session";
 import { answerFor, type Asked, outdatedBy } from "../runs/answer";
 import { savedExport, savedRun } from "../runs/run";
 import { useExport } from "../runs/useExport";
@@ -37,6 +39,7 @@ export function QuestionView({
   notice?: ReactNode;
 }) {
   usePageTitle(question.name);
+  const { user } = useSession();
   const { answer, start, cancel } = useRun();
   const { exporting, start: startExport } = useExport();
   const declarations = useMemo(() => question.parameters.map(toDeclaration), [question]);
@@ -52,6 +55,7 @@ export function QuestionView({
   const [chart, setChart] = useState(() => toChartSpec(question.visualization));
   const [view, setView] = useState<ResultView>(chart === undefined ? "table" : "chart");
   const [alerting, setAlerting] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [loaded, setLoaded] = useState(question);
   if (loaded !== question) {
     // It was loaded again, for example after signing in again, so it also runs again.
@@ -130,7 +134,12 @@ export function QuestionView({
         view={view}
         onViewChange={setView}
         chart={(result) => <ChartPane result={result} label={question.name} chart={chart} onChange={setChart} />}
-        actions={<IconButton icon="bell" label="Alerts" onClick={() => { setAlerting(true); }} />}
+        actions={
+          <>
+            {user.role !== "viewer" && <Button icon="dashboards" onClick={() => { setAdding(true); }}>Add to dashboard</Button>}
+            <IconButton icon="bell" label="Alerts" onClick={() => { setAlerting(true); }} />
+          </>
+        }
         resultActions={
           <Button
             variant="quiet"
@@ -156,6 +165,7 @@ export function QuestionView({
           </>
         }
       />
+      {user.role !== "viewer" && <AddToDashboard open={adding} question={question} onClose={() => { setAdding(false); }} onMoved={onNewer} />}
       <AlertsDialog open={alerting} questionId={id} columns={resultOf(execution)?.columns ?? []} onClose={() => { setAlerting(false); alerts.reload(); }} />
     </>
   );

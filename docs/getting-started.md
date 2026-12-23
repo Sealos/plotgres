@@ -97,8 +97,8 @@ Press **Save** and name it `Orders per month`. **Show it as** decides what a das
 
 ## Make a dashboard
 
-1. Press **Create**, then **Dashboard**. Name it `Sales`.
-2. Press **Add question** and choose `Orders per month`.
+1. On the page of the question, press **Add to dashboard**. Choose **New dashboard** and name it `Sales`.
+2. **Open the dashboard**, and press **Edit**. **Add question** adds others, also several at once.
 3. Drag the card by its title, and change its size at the corner. **Add text** adds a card with an explanation.
 4. Press **Save**.
 
