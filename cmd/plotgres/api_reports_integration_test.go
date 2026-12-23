@@ -548,7 +548,7 @@ func TestNamesOfMissingCardsNeedTheAccess(t *testing.T) {
 	slow, unlock := a.lock(4721)
 	board = a.dashboard(at0(cardFor(a.question(open, slow)), 0), at0(cardFor(broken), 4))
 	owner.send("DELETE", "/api/reports/"+id, nil).want(http.StatusNoContent)
-	id = owner.report(board["id"], weekly())
+	owner.report(board["id"], weekly())
 	a.runDue(func() bool {
 		if scan[int](t, a.data, "SELECT count(*) FROM pg_stat_activity WHERE usename = $1 AND state = 'active'", a.reader) == 1 {
 			a.grant(closing, owner, access.None)
