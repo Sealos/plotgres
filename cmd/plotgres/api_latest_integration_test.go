@@ -55,9 +55,9 @@ func TestTheOldestRowOfAList(t *testing.T) {
 	t.Parallel()
 	a := newAPI(t)
 	question := a.question(a.connection(), "SELECT day::date, 'a' AS host, 5 AS n FROM generate_series(timestamp '2026-01-01', '2026-01-04', '1 day') day LIMIT 4")
-	for _, condition := range []object{{"kind": "rows"}, {"kind": "above", "column": "n", "upper": "1"}} {
+	for _, condition := range []object{{"kind": "rows"}, {"kind": "above", "column": "n", "upper": "1"}, {"kind": "above", "column": "n", "upper": "1", "latest_by": "day"}} {
 		got := a.admin.send("POST", "/api/questions/"+question+"/alerts/test", object{"condition": condition}).want(http.StatusOK).decode()
-		if got["oldest_by"] != "day" || got["series_by"] != nil || condition["column"] != nil && got["date"] != "2026-01-01" {
+		if got["oldest_by"] != "day" || got["series_by"] != nil || condition["column"] != nil && condition["latest_by"] == nil && got["date"] != "2026-01-01" {
 			t.Errorf("%v: %v", condition, got)
 		}
 	}

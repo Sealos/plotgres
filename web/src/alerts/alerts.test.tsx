@@ -93,7 +93,7 @@ describe("the form of an alert", () => {
   const months = () => ndjson([sourceLine(3), { columns: monthly }, ["2025-01-01 00:00:00+00", "851"], ["2026-12-01 00:00:00+00", "593"], lastLine]);
 
   it("reads the latest row of a time series, unless somebody chooses the first", async () => {
-    let finding = { state: "triggered", value: "593", date: "Dec 2026", problem: null, fields: monthly, oldest_by: null as string | null };
+    let finding = { state: "triggered", value: "593", date: "Dec 2026", problem: null, fields: monthly, oldest_by: "ordered_at_month" };
     const server = open("/questions/q1", {
       "GET /api/questions/q1/alerts": () => Response.json(settings),
       "POST /api/questions/q1/run": months,
@@ -117,8 +117,12 @@ describe("the form of an alert", () => {
     const latest = { kind: "below", column: "count", latest_by: "ordered_at_month", lower: "700" };
     expect(server.sent("POST /api/questions/q1/alerts/test")).toEqual([{ condition: latest }]);
 
-    // The first row is the oldest one, and one click leads back.
+    // The first row is the oldest one, and one click leads back. A try that failed does not take that away.
+    finding = { ...finding, state: "failed", fields: [] };
+    press("Try it");
+    await screen.findByText(/^Plotgres cannot tell whether/);
     fill("Row", "");
+    expect(screen.getByText("The first row is the oldest one by Month of ordered at.")).toBeDefined();
     finding = { ...finding, state: "normal", value: "851", date: "Jan 2025", oldest_by: "ordered_at_month" };
     press("Try it");
     expect(await screen.findByText("The condition is not met now. Number of rows: 851 on Jan 2025, the first row.")).toBeDefined();

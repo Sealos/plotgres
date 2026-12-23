@@ -153,9 +153,6 @@ type Dates struct {
 	mixed  bool // whether they cannot
 }
 
-// maxStarts is twice as many as there can be, which is more than a year of hours.
-const maxStarts = 20_000
-
 // Place is where a row is compared with those before.
 type Place int
 
@@ -215,14 +212,7 @@ func (d *Dates) collect(clock time.Time) {
 		d.starts, d.mixed = nil, true
 		return
 	}
-	if d.starts = append(d.starts, clock); len(d.starts) < maxStarts {
-		return
-	}
-	// The same dates come again for each group.
-	slices.SortFunc(d.starts, time.Time.Compare)
-	if d.starts = slices.CompactFunc(d.starts, time.Time.Equal); len(d.starts) > maxStarts/2 {
-		d.starts, d.mixed = nil, true
-	}
+	d.starts = append(d.starts, clock)
 }
 
 // Period returns what the dates were cut to. The builder says so, and of SQL the dates themselves tell, as in

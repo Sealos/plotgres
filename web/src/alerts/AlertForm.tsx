@@ -168,8 +168,10 @@ export function AlertForm({ questionId, alert, settings, slack, result, axis, is
         {/* Another condition starts without the answer of this one. */}
         <TryCondition key={JSON.stringify(condition)} questionId={questionId} condition={condition} titles={titles} isWhole={Object.keys(conditionProblems()).length === 0}
           onFound={({ fields: next = [], oldest_by: oldest = null }) => {
-            setFields(next.length > 0 ? next : fields);
-            setOldestBy(oldest);
+            if (next.length > 0) { // Otherwise the question failed, which says nothing about its rows.
+              setFields(next);
+              setOldestBy(oldest);
+            }
           }} />
         <TimingFields timing={timing} label="Check it" />
       </FormFields>

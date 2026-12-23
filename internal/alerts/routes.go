@@ -641,7 +641,7 @@ type tryBody struct {
 	// columns with their types.
 	Columns []string `json:"columns"`
 	Fields  []field  `json:"fields"`
-	// OldestBy is that of an alert.
+	// OldestBy is that of an alert that reads the first row, whatever the condition is.
 	OldestBy *string `json:"oldest_by"`
 	// SeriesBy is the column of dates by which the result is a time series, or nil. Then a new alert
 	// reads the latest row by it, unless somebody chooses another one.
@@ -710,8 +710,8 @@ func (s *Service) try(w http.ResponseWriter, r *http.Request) {
 	}
 	b := tryBody{State: found.state, Value: textOrNil(found.value), Date: textOrNil(found.date), Problem: textOrNil(found.problem),
 		Columns: []string{}, Fields: []field{}, OldestBy: textOrNil(found.oldestBy), SeriesBy: textOrNil(seen.seriesBy())}
-	if oldest := seen.oldest(); !in.Condition.compares() && oldest != nil {
-		b.OldestBy = &oldest.column.Name // For the form, which reads the columns in this way.
+	if oldest := seen.oldest(); oldest != nil {
+		b.OldestBy = &oldest.column.Name // For the form, where the row can still be chosen.
 	}
 	for _, column := range seen.columns {
 		b.Columns, b.Fields = append(b.Columns, column.Name), append(b.Fields, field{column.Name, column.Type, column.Title, column.Period})

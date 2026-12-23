@@ -24,7 +24,7 @@ type observation struct {
 	rows      int64
 	first     *string // the value in the first row, as in reading
 	// series is the column by which the result can be a time series, and latest that of latestBy. They
-	// can be the same one, or nil. others are the other columns of dates, if the first row is read.
+	// can be the same one, or nil. others are the columns of dates besides series.
 	series, latest *sequence
 	others         []*sequence
 }
@@ -77,7 +77,7 @@ func (o *observation) Columns(_ context.Context, columns []query.Column) error {
 		}
 	}
 	for at, column := range columns {
-		if o.latestBy == "" && isDate(column.TypeOID) && column.Name != "" && o.find(column.Name).matches == 1 && (o.series == nil || o.series.at != at) {
+		if isDate(column.TypeOID) && column.Name != "" && o.find(column.Name).matches == 1 && (o.series == nil || o.series.at != at) {
 			o.others = append(o.others, follow(at))
 		}
 	}
