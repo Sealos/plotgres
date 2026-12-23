@@ -215,7 +215,7 @@ func TestForeignTablesInTheSchemaAndBuilder(t *testing.T) {
 	source := func(schema object) (found any) {
 		for _, each := range schema["schemas"].([]any) {
 			for _, table := range each.(object)["tables"].([]any) {
-				if table.(object)["name"] == "stock" {
+				if table.(object)["name"] == "stock" && table.(object)["foreign"] != nil { // A local view has this name too.
 					found = table.(object)["foreign"]
 				}
 			}
