@@ -81,12 +81,13 @@ export default function MapCanvas({ chart, hidden, label }: MapCanvasProps) {
   const [tiles, setTiles] = useState<Tiles | null>();
   const visible = useMemo(() => chart.places.filter(({ group }) => !hidden.has(group.key)), [chart, hidden]);
   /** What the details go through: all places, or those under the pointer. */
-  const [chosen, setChosen] = useState<{ among: readonly MapPlace[]; at: number }>();
+  const [chosen, setChosen] = useState<{ among: readonly MapPlace[]; place: MapPlace }>();
   const among = useMemo(() => {
     const shown = new Set(visible);
     return chosen?.among.filter((place) => shown.has(place)) ?? [];
   }, [chosen, visible]);
-  const selected = chosen === undefined ? undefined : among[Math.min(chosen.at, among.length - 1)];
+  // One that is switched off, or was replaced by new data, is not shown any more.
+  const selected = chosen !== undefined && among.includes(chosen.place) ? chosen.place : undefined;
   const isSized = chart.places.some(({ size }) => size !== undefined);
 
   const fit = useCallback(() => {
@@ -212,7 +213,7 @@ export default function MapCanvas({ chart, hidden, label }: MapCanvasProps) {
           element.getContainer().focus({ preventScroll: true });
           element.scrollWheelZoom.enable();
           const here = placesAt(element, all, event.containerPoint);
-          setChosen({ among: here.includes(place) ? here : [place], at: Math.max(0, here.indexOf(place)) });
+          setChosen({ among: here.includes(place) ? here : [place], place });
         });
         // Text only: a tooltip would take a string for HTML.
         const name = () => {
@@ -274,23 +275,20 @@ export default function MapCanvas({ chart, hidden, label }: MapCanvasProps) {
     }
   }, [fit, chart]);
 
-  const show = (at: number, places: readonly MapPlace[]) => {
-    const place = places[at];
+  /** Shows the place before or after the chosen one, or the first. */
+  const step = (by: number, places: readonly MapPlace[]) => {
+    const from = selected === undefined ? -1 : places.indexOf(selected);
+    const place = places[(from + by + places.length) % places.length];
     const element = map.current;
     if (place === undefined || element === undefined) {
       return;
     }
-    setChosen({ among: places, at });
+    setChosen({ among: places, place });
     const bounds = boundsOf([place]);
     if (!element.getBounds().contains(bounds)) {
       moved.current = true;
       element.panTo(bounds.getCenter(), { animate: !reducesMotion() });
     }
-  };
-  const step = (by: number) => {
-    const places = selected === undefined ? visible : among;
-    const from = selected === undefined ? (by > 0 ? -1 : 0) : places.indexOf(selected);
-    show((from + by + places.length) % places.length, places);
   };
   const described = selected === undefined ? undefined : chart.describe(selected);
 
@@ -299,16 +297,17 @@ export default function MapCanvas({ chart, hidden, label }: MapCanvasProps) {
       <div ref={container} className={styles.canvas} role="application" aria-roledescription="map" aria-label={`${label}, ${places(visible.length)}. The arrow keys move the map, plus and minus zoom.`} />
       <div className={styles.tools}>
         <IconButton icon="expand" label="Show all places" onClick={fit} />
-        {selected === undefined && visible.length > 0 && <IconButton icon="chevron-right" label="Go through the places" onClick={() => { step(1); }} />}
+        {/* It stays when it was pressed, so that the keyboard does not lose its place. */}
+        {visible.length > 0 && <IconButton icon="chevron-right" label="Go through the places" onClick={() => { step(1, visible); }} />}
       </div>
       <div className={styles.details}>
         {selected !== undefined && (
           <div className={styles.steps}>
             {among.length > 1 && (
               <>
-                <IconButton icon="chevron-right" className={styles.back ?? ""} label="Previous place" onClick={() => { step(-1); }} />
+                <IconButton icon="chevron-right" className={styles.back ?? ""} label="Previous place" onClick={() => { step(-1, among); }} />
                 <span>{`${(among.indexOf(selected) + 1).toLocaleString("en")} of ${among.length.toLocaleString("en")}`}</span>
-                <IconButton icon="chevron-right" label="Next place" onClick={() => { step(1); }} />
+                <IconButton icon="chevron-right" label="Next place" onClick={() => { step(1, among); }} />
               </>
             )}
             <IconButton icon="close" label="Close the details" onClick={() => { setChosen(undefined); container.current?.focus({ preventScroll: true }); }} />

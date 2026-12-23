@@ -23,7 +23,7 @@ func TestQuestionRoundTrip(t *testing.T) {
 		object{"name": "since", "label": "Since", "type": "date", "default_value": "2026-01-01", "required": true},
 		object{"name": "city", "label": "", "type": "text", "default_value": nil, "required": false},
 	}
-	visualization := object{"type": "bar", "x_column": "month", "group_column": "channel", "compare_column": nil, "combine": "sum",
+	visualization := object{"type": "bar", "x_column": "month", "group_column": "channel", "compare_column": nil, "latitude_column": nil, "longitude_column": nil, "size_column": nil, "combine": "sum",
 		"stacked": true, "show_legend": true, "show_labels": false, "show_totals": false, "x_title": "Month", "y_title": "Euros", "y_min": -1.5, "y_max": 1e9,
 		"number_style": "compact", "decimals": 1, "number_prefix": "€ ", "number_suffix": "/day", "date_style": "month",
 		"series": []any{object{"column": "total", "label": "Total", "color": 3}, object{"column": "tax", "label": "", "color": nil}}}

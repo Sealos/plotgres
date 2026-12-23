@@ -36,7 +36,7 @@ test.describe("as an editor", () => {
     await expect(settings(page).getByLabel("Size by")).toHaveValue("sales");
     await expect(map(page)).toBeVisible();
     // Another kind of chart has other roles for its columns.
-    await settings(page).getByRole("radio", { name: "Bar chart" }).check();
+    await settings(page).getByText("Bar", { exact: true }).click();
     await expect(settings(page).getByLabel("Horizontal axis")).toHaveValue("name");
   });
 
@@ -76,8 +76,9 @@ test.describe("as a viewer", () => {
     await expect(details(page)).toHaveText(["Amsterdam", "Shop", "912", "52.37° N, 4.9° E"]);
     await page.getByRole("button", { name: "Next place" }).press("Enter");
     await expect(details(page).first()).toHaveText("Berlin");
-    // What is switched off is not among them.
+    // What is switched off is not among them, and not shown any more.
     await page.getByRole("button", { name: "Shop", exact: true }).click();
+    await expect(details(page)).toHaveCount(0);
     await page.getByRole("button", { name: "Go through the places" }).click();
     await expect(details(page).first()).toHaveText("Bologna");
     await expectAccessible(page, () => expect(details(page).first()).toHaveText("Bologna"));
