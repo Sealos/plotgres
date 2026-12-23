@@ -49,7 +49,7 @@ export function ColumnsSection() {
     }
     const options = group.options.flatMap((option) => {
       const category = tables.category(fieldOf(option.key));
-      const inside = { key: insideKey(option.key), label: `A value inside ${option.label}`, icon: "plus" as const };
+      const inside = { key: insideKey(option.key), label: `A value inside ${option.label}`, icon: "plus" as const, leadsOn: true };
       return category === "json" || category === "jsonb" ? [option, inside] : [option];
     });
     return { ...group, options: [{ key: all, label: "All columns" }, ...options] };

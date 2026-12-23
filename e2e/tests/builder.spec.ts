@@ -239,7 +239,7 @@ test.describe("someone who may write SQL", () => {
     expect(await exported(page)).toEqual(expected);
   });
 
-  test("compares months, also those without rows, and counts each value of a list", async ({ page, library }) => {
+  test("compares months, also those without rows", async ({ page, library }) => {
     const connection = await library.connection();
     await startWith(page, connection, "orders");
     await add(page, "Add a filter", "discount_percent");
@@ -247,21 +247,24 @@ test.describe("someone who may write SQL", () => {
     await page.getByRole("textbox", { name: "Value", exact: true }).fill("20");
     await add(page, "Add a filter", "customer_id");
     await page.getByLabel("Condition").selectOption("is less than");
-    await page.getByRole("textbox", { name: "Value", exact: true }).fill("100");
+    await page.getByRole("textbox", { name: "Value", exact: true }).fill("30");
     await add(page, "Add a group", "ordered_at");
     await page.getByRole("button", { name: "Number of rows" }).first().click();
     await page.getByLabel("Show it as").selectOption("Change since the period before");
     await expect(page.getByText("Compares with the month right before. A month without rows counts as 0.")).toBeVisible();
     const months = await written(library, connection, `
       with counts as (
-        select m, (select count(*) from orders where discount_percent = 20 and customer_id < 100 and date_trunc('month', ordered_at) = m) as n
+        select m, (select count(*) from orders where discount_percent = 20 and customer_id < 30 and date_trunc('month', ordered_at) = m) as n
         from (select min(date_trunc('month', ordered_at)) as a, max(date_trunc('month', ordered_at)) as b from orders
-          where discount_percent = 20 and customer_id < 100) s, generate_series(a, b, interval '1 month') m)
+          where discount_percent = 20 and customer_id < 30) s, generate_series(a, b, interval '1 month') m)
       select m, n - lag(n) over (order by m) from counts order by m`);
     await expect(page.getByText(new RegExp(`^${String(months.length - 1)} rows in`))).toBeVisible();
     expect(await exported(page)).toEqual(months);
     await screenshot(page, "builder-periods");
+  });
 
+  test("counts the rows for each value of a list", async ({ page, library }) => {
+    const connection = await library.connection();
     await startWith(page, connection, "customers");
     await add(page, "Add a group", "interests");
     await expect(page.getByLabel("A group for")).toHaveValue("each");
@@ -307,7 +310,7 @@ test.describe("someone who may write SQL", () => {
       await page.getByRole("combobox", { name: "Search tables" }).fill(schema);
       await page.getByRole("option", { name: /^totals/ }).click();
       await expect(panel(page).getByText(/^totals has no data yet/)).toBeVisible();
-      await expect(result(page).getByText("No data yet")).toBeVisible();
+      await expect(result(page).getByRole("heading", { name: "No data yet" })).toBeVisible();
       await screenshot(page, "materialized-view-not-filled");
       await database.client.query(`REFRESH MATERIALIZED VIEW ${schema}.totals`);
       await page.getByRole("button", { name: "Run", exact: true }).click();
@@ -378,5 +381,26 @@ test.describe("on a phone", () => {
     await screenshot(page, "builder-phone");
     await page.getByRole("button", { name: "Answer" }).click();
     await expect(page.getByText(/^1 row in/)).toBeVisible();
+  });
+
+  test("a comparison of months can be read and changed", async ({ page, library }) => {
+    const connection = await library.connection({ default_access: "explore" });
+    const question = await library.built(connection, {
+      source: { alias: "orders", schema: "public", table: "orders" },
+      columns: [{ alias: "orders", column: "ordered_at", time_bucket: "month" }, { aggregate: "count", window_function: "change_percent" }],
+      sorts: [{ column: 0 }],
+      fill_periods: true,
+    });
+    await page.goto(`/questions/${question.id}`);
+    await expect(page.getByText(/^24 rows in/)).toBeVisible();
+    await page.getByRole("button", { name: "Change", exact: true }).click();
+    await page.getByRole("button", { name: /^ordered_at by month/ }).click();
+    await expect(page.getByRole("checkbox", { name: "Show every month, also without rows" })).toBeChecked();
+    await screenshot(page, "builder-phone-periods");
+    await page.getByRole("button", { name: /^Number of rows, change/ }).click();
+    await page.getByLabel("Show it as").selectOption("Rank, from the largest");
+    await expect(page.getByText("1 is the largest. Equal values share a rank.")).toBeVisible();
+    await page.getByRole("button", { name: "Answer" }).click();
+    await expect(page.getByRole("columnheader", { name: /^count_rank/ })).toBeVisible();
   });
 });
