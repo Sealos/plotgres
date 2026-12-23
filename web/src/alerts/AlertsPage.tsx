@@ -23,7 +23,9 @@ export function AlertsPage() {
   const [editing, setEditing] = useState<Alert>();
   return (
     <>
-      <PageHeader title="Alerts" />
+      <PageHeader title="Alerts">
+        {alerts.data !== undefined && alerts.data.alerts.length > 0 && <SearchField label="Search alerts" value={search} onChange={setSearch} />}
+      </PageHeader>
       <ResourceView resource={alerts} loading="Loading the alerts" failed="The alerts could not be loaded">
         {({ alerts: items }) => {
           if (items.length === 0) {
@@ -34,14 +36,9 @@ export function AlertsPage() {
             );
           }
           const found = items.filter(({ name, question, owner, condition }) => matches(search, name, question?.name ?? "", owner.name, describeCondition(condition)));
-          return (
-            <>
-              <SearchField label="Search alerts" value={search} onChange={setSearch} />
-              {found.length === 0
-                ? <EmptyState title="Nothing found">No alert has these words in its name, its question or its condition.</EmptyState>
-                : <AlertList isWhole alerts={found} onEdit={setEditing} onChanged={alerts.reload} />}
-            </>
-          );
+          return found.length === 0
+            ? <EmptyState title="Nothing found">No alert has these words in its name, its question or its condition.</EmptyState>
+            : <AlertList isWhole alerts={found} onEdit={setEditing} onChanged={alerts.reload} />;
         }}
       </ResourceView>
       <AlertsDialog
