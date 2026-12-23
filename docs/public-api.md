@@ -148,7 +148,7 @@ curl --fail-with-body --header "Authorization: Bearer $TOKEN" --json '{
 
 The answer has the `url` of its page, its `version` and the `id` of each card. A change needs the version that you read, and has only what should change: `add_cards`, `change_cards`, `remove_cards`, `order_cards`, `set_filters`, `remove_filters` and the rest. If somebody else changed it meanwhile, the answer is 409 `version_conflict`: read it again.
 
-Whatever is new needs a `folder_id`: `personal`, or a folder from `GET /folders`, where others see it. Without one, the answer is 422 `folder_required`. If the server has no [`PLOTGRES_PUBLIC_URL`](configuration.md#all-settings), `url` is only the path of the page.
+A new question or dashboard needs a `folder_id`: `personal`, or a folder from `GET /folders`, where others see it. Without one, the answer is 422 `folder_required`. If the server has no [`PLOTGRES_PUBLIC_URL`](configuration.md#all-settings), `url` is only the path of the page.
 
 ### All addresses
 
