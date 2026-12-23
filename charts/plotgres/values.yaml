@@ -88,7 +88,7 @@ settings:
   # PLOTGRES_RESULT_TOTAL_MEGABYTES: size of all stored results together, in the
   # database of Plotgres. The oldest are deleted first. Default: 1000.
   resultTotalMegabytes: null
-  # PLOTGRES_RESULT_DAYS: how long a stored result is kept. Default: 30.
+  # PLOTGRES_RESULT_DAYS: how long a stored result is kept. Default: 35.
   resultDays: null
   # PLOTGRES_SCHEDULES_PER_USER: how many scheduled questions one person can have.
   # Default: 50.

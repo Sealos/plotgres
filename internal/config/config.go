@@ -83,7 +83,7 @@ func Load(getenv func(string) string) (Config, error) {
 	cfg.AuditDays, errs[12] = positiveNumber(getenv, "PLOTGRES_AUDIT_DAYS", 365, maxDays)
 	cfg.ResultMegabytes, errs[13] = positiveNumber(getenv, "PLOTGRES_RESULT_MAX_MEGABYTES", 10, math.MaxInt32)
 	cfg.ResultTotalMegabytes, errs[14] = positiveNumber(getenv, "PLOTGRES_RESULT_TOTAL_MEGABYTES", 1000, math.MaxInt32)
-	cfg.ResultDays, errs[15] = positiveNumber(getenv, "PLOTGRES_RESULT_DAYS", 30, maxDays)
+	cfg.ResultDays, errs[15] = positiveNumber(getenv, "PLOTGRES_RESULT_DAYS", 35, maxDays)
 	cfg.SchedulesPerUser, errs[16] = positiveNumber(getenv, "PLOTGRES_SCHEDULES_PER_USER", 50, math.MaxInt32)
 	if errs[13] == nil && errs[14] == nil && cfg.ResultMegabytes > cfg.ResultTotalMegabytes {
 		errs[17] = errors.New("PLOTGRES_RESULT_MAX_MEGABYTES must not be more than PLOTGRES_RESULT_TOTAL_MEGABYTES")

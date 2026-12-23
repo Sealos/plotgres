@@ -26,7 +26,7 @@ A heavy query on a dashboard runs for each person who opens it. A schedule can r
 - `questions.query_version` increases when the SQL, the definition, the parameters or the connection of a question change, but not for its name, its chart or a label. `connections.source_version` increases when the host, port, database, user, encryption, time zone or the setting for the identity change. The transaction of the change also deletes the results.
 - A result is stored and shown only with the versions it was made for. So a query that was running during the change cannot leave an old result behind, and a deletion that was missed would show nothing.
 - Deleting the question or the connection deletes it too.
-- Results are deleted after 30 days, and the oldest ones when all together have more than 1 GB. One result can have 10 MB. These sizes are those of the stored data, which is compressed. All limits are [settings](../configuration.md#stored-results).
+- Results are deleted after 35 days, which is more than a month so that monthly results stay until the next run, and the oldest ones when all together have more than 1 GB. One result can have 10 MB. These sizes are those of the stored data, which is compressed. All limits are [settings](../configuration.md#stored-results).
 
 **Who sees it**
 

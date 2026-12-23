@@ -269,7 +269,7 @@ func TestSecretsAreNeverPrinted(t *testing.T) {
 
 func TestLimitsOfStoredResults(t *testing.T) {
 	cfg, err := Load(env(nil))
-	if err != nil || cfg.ResultMegabytes != 10 || cfg.ResultTotalMegabytes != 1000 || cfg.ResultDays != 30 || cfg.SchedulesPerUser != 50 {
+	if err != nil || cfg.ResultMegabytes != 10 || cfg.ResultTotalMegabytes != 1000 || cfg.ResultDays != 35 || cfg.SchedulesPerUser != 50 {
 		t.Errorf("defaults: %+v, %v", cfg, err)
 	}
 	_, err = Load(env(map[string]string{"PLOTGRES_RESULT_MAX_MEGABYTES": "20", "PLOTGRES_RESULT_TOTAL_MEGABYTES": "10"}))

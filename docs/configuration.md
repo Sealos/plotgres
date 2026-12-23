@@ -24,7 +24,7 @@ Two settings are required: the address of its database and the encryption key. I
 | `PLOTGRES_AUDIT_DAYS` | 365 | Days that the [audit log](#history-and-audit-log) is kept |
 | `PLOTGRES_RESULT_MAX_MEGABYTES` | 10 | Size of one [stored result](#stored-results), as it is stored, so compressed |
 | `PLOTGRES_RESULT_TOTAL_MEGABYTES` | 1000 | Size of all stored results together. The oldest are deleted first |
-| `PLOTGRES_RESULT_DAYS` | 30 | Days that a stored result is kept, unless a newer one replaces it |
+| `PLOTGRES_RESULT_DAYS` | 35 | Days that a stored result is kept, unless a newer one replaces it |
 | `PLOTGRES_SCHEDULES_PER_USER` | 50 | Scheduled questions that one person can have |
 | `PLOTGRES_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 
@@ -158,7 +158,7 @@ The last result of each question [with a schedule](daily-use.md#schedules) is st
 
 - **One result** can have 10 MB. It is compressed, so that is often 30 to 50 MB of data. The limits of the connection for rows and size apply before. A larger result is not stored: the question then runs for each person, and the run of the schedule says why.
 - **All results together** can have 1,000 MB. When a new one does not fit, the oldest are deleted. The limit for one result cannot be higher than this one. PostgreSQL can need up to twice as much space on the disk if results are replaced often.
-- **After 30 days** a result is deleted, for example that of a schedule that is paused.
+- **After 35 days** a result is deleted, for example that of a schedule that is paused. With fewer than 31, the result of a monthly schedule can be gone before the next run.
 - **One person** can have 50 scheduled questions. An administrator can give someone more than that.
 
 To allow no stored results at all, turn them off in each connection, under **Access**.
