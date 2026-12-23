@@ -79,6 +79,8 @@ export function momentOf({ timeZone, askedAt }: Pick<ResultSet, "timeZone" | "as
 export interface Axis {
   type: VisualizationType;
   x?: string | number | null | undefined;
+  /** The goals of a chart that are a number, which an alert can have as its limits. */
+  limits?: readonly { label: string; value: string }[];
 }
 
 /** Also money and durations, which charts do not draw. */

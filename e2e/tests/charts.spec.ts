@@ -47,6 +47,41 @@ test.describe("as an editor", () => {
     await expect(settings(page).getByLabel("Vertical title")).toHaveValue("Revenue in euros");
   });
 
+  test("bars have a line on a second axis and goals", async ({ page, library }) => {
+    const connection = await library.connection({ default_access: "sql" });
+    const question = await library.question(connection, `select month, sum(revenue) as revenue, round(sum(revenue) / sum(sum(revenue)) over (), 3) as share, 100000 as plan
+      from monthly_sales where month >= '2026-01-01' group by month order by month`, {
+      name: unique("Shares"), visualization: { type: "bar", x_column: "month", show_legend: true, series: [{ column: "revenue", label: "" }, { column: "share", label: "" }] },
+    });
+    await page.goto(`/questions/${question.id}`);
+    await settings(page).getByText("Lines and second axis", { exact: true }).click();
+    await settings(page).getByLabel("Draw share as").selectOption("right");
+    await expect(settings(page).getByText(/^Both axes have the same unit/)).toBeVisible();
+    await settings(page).getByLabel("Numbers on the right").selectOption("percent");
+    await expect(settings(page).getByText(/^Both axes have the same unit/)).toBeHidden();
+    await settings(page).getByText("Goals and limits", { exact: true }).click();
+    await settings(page).getByRole("button", { name: "Add a goal" }).click();
+    await settings(page).getByLabel("Name of goal").fill("Target");
+    await settings(page).getByLabel("Value of goal").fill("150000");
+    await settings(page).getByRole("button", { name: "Add another goal" }).click();
+    await settings(page).getByLabel("Number of goal 2").selectOption("plan");
+    const name = /^Bar chart of revenue, share \(a line on the right axis\) by month, with 6 points\..* Target: 150,000\. plan: 100,000\.$/;
+    await expect(page.getByRole("img", { name })).toBeVisible();
+    await screenshot(page, "second-axis-settings");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByText("Not saved")).toBeHidden();
+    await page.reload();
+    await expect(page.getByRole("img", { name })).toBeVisible();
+    await expect(settings(page).getByLabel("Title of the right axis")).toBeVisible();
+
+    const dashboard = await library.dashboard([{ question, width: 6, height: 5 }, { question, title: "Small", x: 6, width: 3, height: 3 }]);
+    await page.goto(`/dashboards/${dashboard.id}`);
+    await expect(page.getByRole("img", { name })).toHaveCount(2);
+    await screenshot(page, "second-axis-cards");
+    await card(page, "Small").getByRole("button", { name: "Show as table" }).click();
+    await expect(card(page, "Small").getByRole("columnheader", { name: /Target/ })).toBeVisible();
+  });
+
   test("a question that was built is grouped by a column, whatever its heading is", async ({ page, library }) => {
     const connection = await library.connection({ default_access: "explore" });
     const definition = {
