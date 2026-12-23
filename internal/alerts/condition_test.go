@@ -221,7 +221,11 @@ func TestMessagesHaveOnlyWhatWasChosen(t *testing.T) {
 	at := time.Date(2026, 3, 1, 8, 5, 0, 0, time.UTC)
 	everything := func(state State) string {
 		m := a.message(state, "7", at, "https://plotgres.example.com")
-		return strings.Join(append([]string{m.Title}, m.Paragraphs...), "\n") + "\n" + m.Link.Label + m.Link.URL + "\n" + m.Note
+		lines := append([]string{m.Title}, m.Paragraphs...)
+		for _, field := range m.Fields {
+			lines = append(lines, field.Name+": "+field.Value)
+		}
+		return strings.Join(lines, "\n") + "\n" + m.Link.Label + m.Link.URL + "\n" + m.Note
 	}
 	for _, state := range []State{Normal, Triggered, Failed} {
 		got := everything(state)

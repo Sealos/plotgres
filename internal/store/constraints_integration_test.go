@@ -125,8 +125,8 @@ func TestConstraintsKeepInvalidStatesOut(t *testing.T) {
 		"UPDATE plotgres.alerts SET pause_minutes = 5":                      "23514",
 		"UPDATE plotgres.alerts SET state = 'normal'":                       "23514",
 		"UPDATE plotgres.alert_checks SET state = 'failed'":                 "23514", // Why?
-		"INSERT INTO plotgres.deliveries (channel, kind, user_id, recipient, expires_at, alert_check_id) SELECT 'email', 'invitation', created_by, 'a', now(), '00000000-0000-0000-0000-000000000008' FROM plotgres.dashboards": "23514",
-		"INSERT INTO plotgres.schedule_runs (schedule_id, owner_id, scheduled_for) SELECT schedule_id, owner_id, now() FROM plotgres.schedule_runs":                                                                             "23505",
+		"INSERT INTO plotgres.deliveries (channel, kind, user_id, recipient, expires_at) SELECT 'email', 'alert', created_by, 'a', now() FROM plotgres.dashboards": "23514",
+		"INSERT INTO plotgres.schedule_runs (schedule_id, owner_id, scheduled_for) SELECT schedule_id, owner_id, now() FROM plotgres.schedule_runs":                "23505",
 	} {
 		_, err := pool.Exec(t.Context(), sql)
 		code := ""
