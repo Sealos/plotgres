@@ -1,4 +1,4 @@
-import type { CatalogIndex, Relation } from "./catalog";
+import type { CatalogColumn, CatalogIndex, Relation } from "./catalog";
 import { isReserved } from "./quoting";
 import { nameOf, type Token } from "./tokens";
 
@@ -13,6 +13,13 @@ export interface SourceColumn {
   /** Unknown for computed columns. */
   type?: string;
   comment?: string;
+  /** The column of a table whose values these are, if a query in between passes them on. See `originOf`. */
+  origin?: ColumnOrigin;
+}
+
+export interface ColumnOrigin {
+  relation: Relation;
+  column: CatalogColumn;
 }
 
 /** Something in FROM, by the name that the query uses for it. */
@@ -147,8 +154,15 @@ class Reader {
   output(nodes: readonly Node[], outer: readonly NamedQuery[]): readonly SourceColumn[] {
     const { queries, rest } = this.named(nodes, outer);
     const named = [...outer, ...queries];
-    // The first part of a UNION names the columns.
-    const first = segments(rest)[0] ?? [];
+    // The first part of a UNION names the columns, whose values come from all parts.
+    const [first = [], ...others] = segments(rest);
+    if (others.length > 0) {
+      return this.output(first, named).map(({ name, type, comment }) => ({
+        name,
+        ...(type !== undefined && { type }),
+        ...(comment !== undefined && { comment }),
+      }));
+    }
     if (keywordOf(first[0]) === "values") {
       const row = first[1];
       return isGroup(row) ? splitAtCommas(row.nodes).map((_, index) => ({ name: `column${String(index + 1)}` })) : [];
@@ -374,14 +388,16 @@ function outputOf(item: readonly Node[], sources: readonly Source[]): readonly S
   const last = item.at(-1);
   if (isMark(last, "*") && (item.length === 1 || isMark(item.at(-2), "."))) {
     const of = nameAt(item.at(-3));
-    return (item.length === 1 ? sources : sources.filter(({ name }) => name === of)).flatMap(({ columns }) => columns);
+    return (item.length === 1 ? sources : sources.filter(({ name }) => name === of)).flatMap((source) =>
+      source.relation === undefined ? source.columns : source.columns.map((_, index) => traced(source, index)),
+    );
   }
   const name = nameAt(last);
   const as = keywordOf(item.at(-2)) === "as";
   const isWord = keywordOf(last) !== undefined && isReserved(keywordOf(last) ?? "");
   if (name !== undefined && (as || (!isWord && endsExpression(item.at(-2))))) {
-    const type = columnAt(item.slice(0, as ? -2 : -1), sources)?.type;
-    return [{ name, ...(type !== undefined && { type }) }];
+    const { type, origin } = columnAt(item.slice(0, as ? -2 : -1), sources) ?? {};
+    return [{ name, ...(type !== undefined && { type }), ...(origin !== undefined && { origin }) }];
   }
   const cast = item.findIndex((node) => isMark(node, "::"));
   if (cast > 0) {
@@ -402,14 +418,27 @@ function outputOf(item: readonly Node[], sources: readonly Source[]): readonly S
 
 function columnAt(path: readonly Node[], sources: readonly Source[]): SourceColumn | undefined {
   const name = nameAt(path.at(-1));
-  const candidates = path.length === 1 ? sources : path.length === 3 ? sources.filter((source) => source.name === nameAt(path[0])) : [];
-  for (const { columns } of candidates) {
-    const column = columns.find((candidate) => candidate.name === name);
-    if (column !== undefined) {
-      return column;
+  const isQualified = path.length === 3 && isMark(path[1], ".");
+  const candidates = path.length === 1 ? sources : isQualified ? sources.filter((source) => source.name === nameAt(path[0])) : [];
+  for (const source of candidates) {
+    const index = source.columns.findIndex((candidate) => candidate.name === name);
+    if (index >= 0) {
+      return traced(source, index);
     }
   }
   return undefined;
+}
+
+/** The column of a table that the column at an index of a source is, or undefined if it is computed or not known. */
+export function originOf({ columns, relation }: Source, index: number): ColumnOrigin | undefined {
+  const column = relation?.table.columns[index];
+  return relation === undefined || column === undefined ? columns[index]?.origin : { relation, column };
+}
+
+function traced(source: Source, index: number): SourceColumn {
+  const column = source.columns[index] ?? { name: "" };
+  const origin = originOf(source, index);
+  return origin === undefined ? column : { ...column, origin };
 }
 
 const contains = ({ open, close }: Group, at: number) => open.to <= at && (close === undefined || at <= close.from);

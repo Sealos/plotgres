@@ -51,7 +51,7 @@ On a Mac, use ⌘ in place of Ctrl, except for the list of suggestions. Hold Ctr
 | Ctrl+. | Cancel the query |
 | Ctrl+S | Save the question |
 | Shift+Alt+F | Format the SQL |
-| Ctrl+Space | Suggest tables, columns, functions and parameters. This is Ctrl on a Mac too |
+| Ctrl+Space | Suggest tables, columns, [values](#values-while-you-write), functions and parameters. This is Ctrl on a Mac too |
 | Ctrl+F | Search in the SQL |
 | Ctrl+/ | Turn lines into comments and back |
 | Escape, then Tab | Leave the editor. Tab alone indents the line |
@@ -70,6 +70,15 @@ A query is one SQL statement. Plotgres runs it in a read-only transaction, in wh
 
 Questions and changes to a dashboard that you did not save stay in the browser tab, also after a reload. Values in the fields of parameters do not. All of it is gone when you close the tab. Signing out removes it in every tab of the browser. A session that only expired does not: sign in again and go on.
 
+### Values while you write
+
+After `status = '` or in `status IN ('`, the editor suggests the values that the column can have. Enter or Tab writes the value with its closing quote. Before the quote, press Ctrl+Space. The line beside the list says where the values come from:
+
+- **Allowed by the type** or **by a check of the table**: the schema fixes them. These are enums, true and false, and columns or domains with a `CHECK` such as `status IN ('new', 'paid')`. All of them are there, in the order of the enum or of the check. A check counts only if PostgreSQL has made sure that every row follows it, so not with `NOT VALID`. A check of a table counts only for its first 80 columns, including those that were dropped since.
+- **One of the most common values**: the column has at most 50 different ones, all of them short, such as countries. They come from the statistics of PostgreSQL. Without statistics, for example for a view, Plotgres reads the column once if that takes less than a second. The list can miss values that are new or rare. Plotgres keeps it for five minutes, only for you, or until somebody refreshes the schema. It never reads a foreign table that was not analyzed.
+
+There are no suggestions for names, emails and other columns with many different values. The column must come from a table, also through a subquery or `WITH`, and not from a function or a calculation. An administrator can turn off the common values for a connection.
+
 ## Look at a table
 
 Choose a table in the schema, beside the SQL editor or on the page of its connection, and press **Preview**. You see its first 100 rows without writing a query. This also works for views. It needs the access **Explore**.
@@ -82,7 +91,7 @@ Choose a table in the schema, beside the SQL editor or on the page of its connec
 **Create**, then **Question**, asks for a table and shows its first 1,000 rows. The panel on the left changes the question, from top to bottom, and the answer follows:
 
 - **Table** adds others. Those that a foreign key connects come first. Tables of [another database](combine-databases.md) have no such keys, so Plotgres suggests them by the names of their columns, and you confirm. If it says that rows are repeated, counts and sums of the first table can be too high: the place where this happens has a warning.
-- **Filter** keeps the rows that fit. A date starts with **is within**, which takes a [period](#periods) such as the last 7 days. For **is**, **is not**, **is any of** and **is none of**, the values that the column has can be chosen. Without a value, a filter is left out, and the panel and the result say **Not applied**. If you clear a value to type another one, the rows from before stay until then. Give it a value or remove it before you save, export or continue in SQL. **Between** needs both values.
+- **Filter** keeps the rows that fit. A date starts with **is within**, which takes a [period](#periods) such as the last 7 days. For **is**, **is not**, **is any of** and **is none of**, the values that the column has can be chosen, or [those that the schema allows](#values-while-you-write), also if no row has them. Without a value, a filter is left out, and the panel and the result say **Not applied**. If you clear a value to type another one, the rows from before stay until then. Give it a value or remove it before you save, export or continue in SQL. **Between** needs both values.
 - **Summarize** counts and calculates, and **For each** says for what: each country, or each month. The first calculation replaces the list of rows.
 - **Show it as**, in a calculation, compares its results: a running total, the change since the period before, a percentage, or a rank. A sentence below says how it treats groups and gaps.
 - **Show every month, also without rows**, in a group by time, adds the months that have none, with 0 for counts and sums. A change turns this on, because it compares only with the month right before, and is empty if that one is missing. It works for hours, days, weeks, quarters and years too. A gap of more than 1,000 of them stays open, so that one wrong date does no harm, and nothing is added if there would be more than a million rows. The result then says **Some periods without rows are missing**.

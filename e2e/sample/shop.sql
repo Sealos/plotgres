@@ -119,7 +119,7 @@ CREATE TABLE warehouse.returns (
   id int PRIMARY KEY,
   order_id int NOT NULL,
   line_number int NOT NULL,
-  reason text,
+  reason text CHECK (reason IN ('Damaged', 'Wrong size', 'Changed my mind')),
   received_on date NOT NULL,
   FOREIGN KEY (order_id, line_number) REFERENCES order_lines
 );

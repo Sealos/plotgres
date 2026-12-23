@@ -207,7 +207,7 @@ export interface Tables {
   category: (field: Field) => TypeCategory;
   /** Of what a list or a range contains, or of the value itself. */
   element: (field: Field) => TypeCategory;
-  /** The choices of an enum, or none if they are not known. */
+  /** All values that the schema allows, for the column or for what its lists contain: of an enum, or of a check. None if they are not known. */
   values: (field: Field) => readonly string[];
 }
 
@@ -234,7 +234,7 @@ export function tablesOf(catalog: Catalog | undefined, definition: Pick<Definiti
     column,
     category,
     element: (field) => (field.json_type === "" ? type(field)?.element : undefined) ?? category(field),
-    values: (field) => (field.json_type === "" ? (type(field)?.values ?? []) : []),
+    values: (field) => (field.json_type === "" ? (column(field)?.allowed ?? type(field)?.allowed ?? type(field)?.values ?? []) : []),
   };
 }
 

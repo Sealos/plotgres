@@ -80,3 +80,23 @@ it("starts with the day of the person, which can be another one than in UTC", ()
     document.body.innerHTML = "";
   }
 });
+
+it.each(["enum", "text", "number"] as const)("offers the known values of a column of the type %s", (category) => {
+  const onChange = vi.fn();
+  const { rerender } = render(<Operands name="status" category={category} values={["2", "1"]} count="many" operands={["1", "7"]} onChange={onChange} />);
+  // One that is not allowed any more can be taken away.
+  expect(screen.getAllByRole("checkbox").map((box) => [(box as HTMLInputElement).labels?.[0]?.textContent, (box as HTMLInputElement).checked])).toEqual([["7", true], ["2", false], ["1", true]]);
+  fireEvent.click(screen.getByRole("checkbox", { name: "2" }));
+  expect(onChange).toHaveBeenLastCalledWith(["7", "2", "1"]);
+  rerender(<Operands name="status" category={category} values={["2", "1"]} count="one" operands={["1"]} onChange={onChange} />);
+  expect(screen.getAllByRole("option").map(({ textContent }) => textContent)).toEqual(["2", "1"]);
+  fireEvent.change(field(), { target: { value: "2" } });
+  expect(onChange).toHaveBeenLastCalledWith(["2"]);
+});
+
+it("can ask for an empty text that a check allows", () => {
+  const onChange = vi.fn();
+  render(<Operands name="status" category="text" values={["", "new"]} count="many" operands={[]} onChange={onChange} />);
+  fireEvent.click(screen.getByRole("checkbox", { name: "(empty)" }));
+  expect(onChange).toHaveBeenLastCalledWith([""]);
+});

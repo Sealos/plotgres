@@ -20,6 +20,7 @@ export interface ConnectionValues {
   exposeUserIdentity: boolean;
   forbidStoredResults: boolean;
   forbidPublicLinks: boolean;
+  forbidValueSuggestions: boolean;
   /** Accepts a database user that can take over the database server. */
   allowServerPrograms: boolean;
 }
@@ -103,6 +104,7 @@ export const newConnection: ConnectionValues = {
   exposeUserIdentity: false,
   forbidStoredResults: false,
   forbidPublicLinks: false,
+  forbidValueSuggestions: false,
   allowServerPrograms: false,
 };
 
@@ -128,6 +130,7 @@ export function toConnectionInput(values: ConnectionValues, before: ConnectionVa
     ...(values.forbidStoredResults === before.forbidStoredResults ? {} : { forbid_stored_results: values.forbidStoredResults }),
     ...(values.firstWeekday === before.firstWeekday ? {} : { first_weekday: values.firstWeekday }),
     ...(values.forbidPublicLinks === before.forbidPublicLinks ? {} : { forbid_public_links: values.forbidPublicLinks }),
+    ...(values.forbidValueSuggestions === before.forbidValueSuggestions ? {} : { forbid_value_suggestions: values.forbidValueSuggestions }),
     ...(values.allowServerPrograms === before.allowServerPrograms ? {} : { allow_server_programs: values.allowServerPrograms }),
   };
 }
@@ -152,6 +155,7 @@ export function toConnectionValues(connection: ConnectionDetails): ConnectionVal
     exposeUserIdentity: connection.expose_user_identity,
     forbidStoredResults: connection.forbid_stored_results ?? false,
     forbidPublicLinks: connection.forbid_public_links ?? false,
+    forbidValueSuggestions: connection.forbid_value_suggestions ?? false,
     allowServerPrograms: connection.allow_server_programs ?? false,
   };
 }

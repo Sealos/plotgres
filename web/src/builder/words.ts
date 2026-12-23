@@ -133,7 +133,7 @@ export const categoryNames: Record<TypeCategory, string> = {
   other: "other",
 };
 
-/** A key inside of JSON can be an empty text. */
+/** A key inside of JSON can be an empty text, and so can a value. */
 export const keyName = (key: string) => (key === "" ? "(empty)" : key);
 
 /** The value, and its table if the question has several. */
@@ -169,7 +169,7 @@ export function filterValue({ operator, operands, parameter }: Filter, labelOf: 
     const words = describePeriod(operands[0]);
     return words.charAt(0).toLowerCase() + words.slice(1);
   }
-  const shown = operands.slice(0, 4).map((value) => value.replace(/^(\d{4}-\d\d-\d\d)T/, "$1 "));
+  const shown = operands.slice(0, 4).map((value) => keyName(value.replace(/^(\d{4}-\d\d-\d\d)T/, "$1 ")));
   return operands.length === 0 ? "…" : shown.join(", ") + (operands.length > shown.length ? ` and ${String(operands.length - shown.length)} more` : "");
 }
 

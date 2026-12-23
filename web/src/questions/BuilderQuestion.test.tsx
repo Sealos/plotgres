@@ -155,6 +155,33 @@ it("leaves out a filter without a value, and then follows what is chosen", async
   expect(screen.queryByText(/Not applied/)).toBeNull();
 });
 
+it("offers the values of a check like those of an enum, and asks no database for them", async () => {
+  const [schema] = catalog.schemas;
+  const [orders, customers] = schema?.tables ?? [];
+  server.routes["GET /api/connections/c1/schema"] = () => Response.json({ ...catalog, schemas: [{ ...schema, tables: [
+    { ...orders, columns: orders?.columns.map((column) => (column.name === "place" ? { ...column, allowed: ["shop", "market", ""] } : column)) }, customers,
+  ] }] });
+  server.routes["POST /api/choices"] = () => Response.json({ choices: [], selected: [], more: false });
+  open(built());
+  await settled();
+  await pick("Add a filter", /^place/);
+  fireEvent.click(await screen.findByRole("checkbox", { name: "market" }));
+  await waitFor(() => { expect(ran()[1]?.filters).toMatchObject([{ column: "place", operator: "in", operands: ["market"] }]); });
+  fireEvent.change(screen.getByLabelText("Condition"), { target: { value: "equals" } });
+  expect(within(screen.getByLabelText("Value")).getAllByRole("option").map(({ textContent }) => textContent)).toEqual(["shop", "market"]);
+  // The empty text is a value only in a list.
+  fireEvent.change(screen.getByLabelText("Condition"), { target: { value: "in" } });
+  fireEvent.click(screen.getByRole("checkbox", { name: "market" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "(empty)" }));
+  expect(await screen.findByRole("button", { name: /^place is any of \(empty\)/ })).toBeDefined();
+  fireEvent.change(screen.getByLabelText("Condition"), { target: { value: "equals" } });
+  expect(await screen.findByText("Not applied: enter a value.")).toBeDefined();
+  // A part of a value can be anything.
+  fireEvent.change(screen.getByLabelText("Condition"), { target: { value: "contains" } });
+  expect(screen.getByLabelText("Value").tagName).toBe("INPUT");
+  expect(server.sent("POST /api/choices")).toEqual([]);
+});
+
 /** Without a layout, the table shows no cells. */
 function layout() {
   vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(900);

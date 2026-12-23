@@ -39,6 +39,9 @@ export interface SqlEditorHandle {
   goToProblem: () => void;
 }
 
+/** Asks for the values of a column that has only a few, or none. It never fails. */
+export type LoadValues = (column: { schema: string; table: string; column: string }) => Promise<readonly string[]>;
+
 export interface SqlEditorProps {
   ref?: Ref<SqlEditorHandle>;
   /** Names the editor for screen readers. */
@@ -54,6 +57,8 @@ export interface SqlEditorProps {
   readOnly?: boolean;
   /** Completes names and joins. Without it only keywords and functions are suggested. */
   catalog?: Catalog | undefined;
+  /** Suggests values where the schema does not say which a column can have. */
+  loadValues?: LoadValues | undefined;
   /** Names that are suggested between {{ and }}. */
   parameters?: readonly string[];
   /** Marked in the text until that part of it changes. Pass a new object for each attempt. */

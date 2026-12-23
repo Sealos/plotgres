@@ -60,6 +60,28 @@ const shape = ({ columns: all, sorts }: Definition) => ({
   sorts: sorts.map(({ column, descending }) => `${String(column)} ${descending ? "down" : "up"}`),
 });
 
+it("knows the values that the schema allows, the narrowest ones first", () => {
+  const typed = (name: string, type_oid: number, allowed?: string[]) => ({ name, position: 1, type: "text", type_oid, ...(allowed && { allowed }) });
+  const known: Catalog = {
+    loaded_at: "",
+    schemas: [{ name: "public", tables: [{ name: "t", kind: "table", columns: [
+      typed("checked", 1, ["new", "paid"]), typed("free", 1), typed("domain", 2), typed("both", 2, ["ch"]),
+      typed("mood", 3), typed("good_mood", 4), typed("moods", 5), typed("countries", 6), typed("body", 7, ["{}"]),
+    ] }] }],
+    types: {
+      1: { category: "text" }, 2: { category: "text", allowed: ["ch", "de"] }, 3: { category: "enum", values: ["sad", "ok"] },
+      4: { category: "enum", values: ["sad", "ok"], allowed: ["ok"] }, 5: { category: "array", element: "enum", values: ["sad", "ok"] },
+      6: { category: "array", element: "text", allowed: ["ch", "de"] }, 7: { category: "jsonb" },
+    },
+  };
+  const { values } = tablesOf(known, { source: { alias: "t", schema: "public", table: "t" }, joins: [] });
+  const of = (column: string, changes = {}) => values({ ...emptyField, alias: "t", column, ...changes });
+  expect(["checked", "free", "domain", "both", "mood", "good_mood", "moods", "countries", "gone"].map((name) => of(name))).toEqual([
+    ["new", "paid"], [], ["ch", "de"], ["ch"], ["sad", "ok"], ["ok"], ["sad", "ok"], ["ch", "de"], [],
+  ]);
+  expect(of("body", { json_path: ["a"], json_type: "text" })).toEqual([]);
+});
+
 describe("a question", () => {
   it("starts with the first rows of a table", () => {
     expect(shape(start)).toEqual({ columns: ["id", "customer_id", "status", "total"], sorts: [] });

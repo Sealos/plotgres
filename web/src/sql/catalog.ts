@@ -26,6 +26,8 @@ export interface CatalogType {
   element?: TypeCategory;
   /** The labels of an enum. Absent if they are too many to load. */
   values?: readonly string[];
+  /** All values that a domain accepts, if its conditions list them. */
+  allowed?: readonly string[];
 }
 
 export interface CatalogSchema {
@@ -58,6 +60,8 @@ export interface CatalogColumn {
   type_oid: number;
   nullable?: boolean;
   comment?: string;
+  /** All values that the conditions of the table accept, if they list them. */
+  allowed?: readonly string[];
 }
 
 export interface CatalogForeignKey {
