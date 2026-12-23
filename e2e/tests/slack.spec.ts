@@ -9,13 +9,13 @@ test("an administrator connects Slack and disconnects it", async ({ page, browse
   const section = page.getByRole("region", { name: "Slack", exact: true });
   await page.goto("/settings");
   await expect(section.getByText("Slack is not connected.")).toBeVisible();
-  await section.getByLabel("Webhook address").fill("https://example.com/services/T/B/made-up");
+  await section.getByLabel("Webhook address", { exact: true }).fill("https://example.com/services/T/B/made-up");
   await section.getByRole("button", { name: "Connect Slack" }).click();
   await expect(section.getByText("The address must be one of an incoming webhook")).toBeVisible();
   await screenshot(page, "slack-refused");
 
   await section.getByLabel("Connect with").selectOption("bot_token");
-  await section.getByLabel("Bot token").fill("xoxb-made-up-token");
+  await section.getByLabel("Bot token", { exact: true }).fill("xoxb-made-up-token");
   await section.getByLabel("Default channel").fill("alerts");
   await section.getByLabel("Other channels").fill("#sales, C0123456789");
   await section.getByRole("button", { name: "Connect Slack" }).click();
@@ -31,4 +31,5 @@ test("an administrator connects Slack and disconnects it", async ({ page, browse
   await section.getByRole("button", { name: "Disconnect" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Disconnect" }).click();
   await expect(section.getByText("Slack is not connected.")).toBeVisible();
+  await expect(section).toBeFocused();
 });
