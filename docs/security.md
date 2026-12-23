@@ -117,7 +117,7 @@ With an [access token](public-api.md), a program reads data without signing in. 
 
 - **A token is as good as a password for the data that it opens**, and lies in files, scripts and other services. Choose a short longest time, and give each program its own token with only what it needs.
 - **Everyone can then make tokens with their own access**, also viewers. You see all of them in the settings, and can revoke each.
-- Programs that look for secrets in code can find tokens by their beginning, `plotgres_pat_` and `plotgres_svc_`.
+- Programs that look for secrets in code can find tokens by their beginning, `plotgres_pat_` and `plotgres_svc_`. Those of applications that signed in begin with `plotgres_app_` and `plotgres_ref_`.
 
 What Plotgres does:
 
@@ -140,7 +140,15 @@ The [MCP server](public-api.md#the-mcp-server) lets an AI application read data 
 - **What an application reads leaves your network**, unless its model runs there too. Decide who may do that with which data.
 - **A model can follow instructions that somebody wrote into the data.** Plotgres tells it not to, but that is no protection. In Plotgres, it could change questions and dashboards if its token has the scope `library:write`, but publish nothing and delete nothing. The greater danger is what else the application can do with the data. [What to look out for](public-api.md#before-you-connect-an-ai-application).
 
-[ADR 23](adr/0023-public-api.md) and [ADR 27](adr/0027-building-with-tokens.md) have the reasons.
+People can [connect an application by signing in](public-api.md#connect-by-signing-in), once you name its host. What they allow is an access token, so all of the above holds for it. In addition:
+
+- **The hosts are what you trust.** An application is what the document at its host says. The page shows the host, and nobody can use a name such as Claude from a host that you did not allow. Do not add a host where everybody can put files.
+- Plotgres sends the answer only to an address on that host, or to a program on the computer of the person. It cannot tell which program that is, and the page says so.
+- Agreeing needs a click, and the password of people who have one. Nothing happens by opening a link.
+- What the application holds changes at least every hour. A code or a refresh token that comes twice ends the connection, because somebody else has it. The log has a warning then.
+- Plotgres opens only `https://` addresses at the hosts of the list, only for people who are signed in, and only if the name leads to an address of the internet. These hosts need not be in `PLOTGRES_ALLOWED_HOSTS`.
+
+[ADR 23](adr/0023-public-api.md), [ADR 27](adr/0027-building-with-tokens.md) and [ADR 34](adr/0034-sign-in-for-applications.md) have the reasons.
 
 ## A read-only role for your data
 

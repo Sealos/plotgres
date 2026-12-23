@@ -31,7 +31,7 @@ The [MCP specification of 2026-07-28](https://modelcontextprotocol.io/specificat
 
 - There is one setting: the hosts whose applications can connect, such as `claude.ai`. Nobody can until there is one. There is no second switch, because an empty list says the same.
 - An application is what its host says about it. Its identifier is an address with `https://`, and the document there has its name and where answers go. So nobody can call themselves Claude without having `claude.ai`, or without an administrator who lists another host.
-- Removing a host stops what its applications have, within about a second, as turning off tokens does. They work again if it comes back.
+- Removing a host stops what its applications have, within about a second, as turning off tokens does. A refresh meanwhile gets the status 403 and not `invalid_grant`, so an application can keep what it has and goes on if the host comes back.
 - It needs access tokens and the MCP server to be on, and `PLOTGRES_PUBLIC_URL` with `https://`, or on `localhost`. The descriptions, the name of this server and the resource all come from there. A request could name any host, so nothing is taken from one.
 
 **Rules for a request**
@@ -65,6 +65,7 @@ The [MCP specification of 2026-07-28](https://modelcontextprotocol.io/specificat
 | Call an application "Claude" | The page shows the host beside the name, and the host must be on the list |
 | Take the code of somebody else: from the history, a log or another program on the computer | Without the secret of PKCE it is worth nothing, it works once and for a minute, and a second use ends the connection |
 | Give a person the code of the attacker, so that they work in the wrong account | PKCE: the application has another secret. The application checks `state` |
+| Send somebody a link with which they connect the application of the attacker | The application has to notice that another browser comes back, by `state`. Plotgres cannot see it. The page says to go on only if you just started this, and only applications of listed hosts are possible |
 | Let the application send a code to the wrong server (mix-up) | The answer names this server in `iss`, and the description says that it does. The application compares |
 | Let a person agree without knowing: in a frame, or with a request from another site | No other site can show the page in a frame. Agreeing is a request with JSON from the same origin, and needs the password if there is one |
 | A program on the computer of the person says that it is Claude Code | It cannot be told apart, because everybody can use the identifier and any port. The page says so, and asks whether the person just started this |

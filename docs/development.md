@@ -58,6 +58,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `cmd/plotgres` | The program: reads the configuration, connects the packages, runs the server or the health check |
 | `internal/auth` | Setup, sign-in, sessions and users |
 | `internal/signin` | What sign-in providers of every protocol share: the sign-in that a browser started, requests to the provider, the rule for emails |
+| `internal/oauth` | What an application may ask for that people connect to the MCP server by signing in, and who it is |
 | `internal/openid` | Signing in through Google, Microsoft and other providers with OpenID Connect |
 | `internal/saml` | Signing in with SAML 2.0 |
 | `internal/delivery` | Messages to people: the table, retries and the list. Independent of email |
@@ -230,6 +231,7 @@ server.Route{
 - The tag `input` is for the schema of a tool: `optional` for what only answers always have, and `-` for what a program cannot send.
 - A tool of the MCP server needs its scopes, what it `does` and the sentence `asData` in its description. It returns an `answer` made of parts, with `long` or `list` for whatever can be long. `answer.encode` marks it as data and keeps the limit in bytes, for every tool. `encodeError` does so for errors.
 - The end-to-end tests run every example of `docs/public-api.md` with `curl` and `python3`, in `e2e/tests/tokens.spec.ts`. They replace the address, the token and the identifier of the question that stand there.
+- **Applications that sign in** are in `internal/oauth`, which has the rules of the protocol and no database, and `internal/tokens/applications.go`. [ADR 34](adr/0034-sign-in-for-applications.md) has the reasons. Their tokens work only on routes with `ForApplications`. A route with `Form` takes a form from a program. To try it with `make dev`, set `PLOTGRES_PUBLIC_URL=http://localhost:5173`: then an application can be on your computer too, with an address such as `http://localhost:9000/client.json`. `e2e/application.ts` is a small one.
 - `TestTokensWorkNowhereElse` sends a token to every other route. The rest of what must not be possible is in the tests that begin with `Attack`.
 
 ## Users and sessions

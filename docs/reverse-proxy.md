@@ -125,6 +125,12 @@ If you use [public links](sharing.md), the proxy must pass on the header `Plotgr
 
 If you let only some networks reach Plotgres, these are the addresses that visitors need: `/shared`, `/embed`, `/shared-theme.js`, `/icon.svg`, `/assets/` and `/api/public/`.
 
+## Applications in the cloud
+
+An [AI application in the cloud](public-api.md#connect-by-signing-in) needs these addresses: `/api/mcp`, `/api/oauth/token`, `/.well-known/oauth-protected-resource/api/mcp` and `/.well-known/oauth-authorization-server`. Its people open the page to sign in themselves, in their browser. So the rest of Plotgres can stay inside your network. Many companies say from which networks their applications come, so you can let in only those.
+
+Some proxies answer addresses below `/.well-known/` themselves, for example for certificates. They have to pass these two on.
+
 ## Check it
 
 **The cookie.** Sign in through the proxy with your own account. If the password contains `"` or `\`, write a `\` before each of them. The command shows the attributes of the cookie, but not its value:
