@@ -11,7 +11,7 @@ import { type Handler, serve, signInRequired } from "../test/server";
 const connection: ConnectionDetails = {
   id: "c1", name: "Shop", access: "sql", host: "db.internal", port: 5432, database: "shop", username: "reader",
   tls_mode: "require", ca_certificate: "", max_connections: 5, statement_timeout_seconds: 60, row_limit: 1000,
-  byte_limit_megabytes: 50, time_zone: "UTC", default_access: "sql", expose_user_identity: false, allow_server_programs: false, has_password: true,
+  byte_limit_megabytes: 50, time_zone: "UTC", default_access: "sql", expose_user_identity: false, forbid_stored_results: false, allow_server_programs: false, has_password: true,
 };
 const summary = ({ access, created_by, ...question }: Question): QuestionSummary => ({
   ...question, access, created_by, visualization_type: "table",

@@ -555,9 +555,7 @@ func (e *Execution) enter(ctx context.Context, r Request) error {
 		demands = append(demands, demand{limitKey{LimitDashboard, r.Dashboard}, m.options.MaxPerDashboard})
 	}
 	if r.Background {
-		demands = append(demands,
-			demand{limitKey{LimitBackground, r.Connection.ID}, max(1, r.Connection.MaxConnections/2)},
-			demand{limitKey{LimitBackground, ""}, max(1, m.options.MaxTotal/2)})
+		demands = append(demands, m.backgroundDemands(r.Connection)...)
 	}
 	place, err := m.limits.acquire(ctx, m.patience(), claim{r.Principal, demands, r.Background, e.turn()}, r.Waiting)
 	if err != nil {
@@ -568,6 +566,14 @@ func (e *Execution) enter(ctx context.Context, r Request) error {
 		return r.Admitted()
 	}
 	return nil
+}
+
+// backgroundDemands keep background work to half of the slots.
+func (m *Manager) backgroundDemands(c Connection) []demand {
+	return []demand{
+		{limitKey{LimitBackground, c.ID}, max(1, c.MaxConnections/2)},
+		{limitKey{LimitBackground, ""}, max(1, m.options.MaxTotal/2)},
+	}
 }
 
 // turn is zero until it had a slot. It can be called without an execution.

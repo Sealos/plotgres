@@ -10,6 +10,20 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
+type backgroundKey struct{}
+
+// InBackground marks work that nobody waits for, for Borrow. It has the rules of
+// Request.Background.
+func InBackground(ctx context.Context) context.Context {
+	return context.WithValue(ctx, backgroundKey{}, true)
+}
+
+// IsBackground reports whether ctx is one of InBackground.
+func IsBackground(ctx context.Context) bool {
+	background, _ := ctx.Value(backgroundKey{}).(bool)
+	return background
+}
+
 // Borrow lends a session to Plotgres itself, for example to describe the
 // database. Unlike Execute it does not protect the session: use must send only
 // statements of Plotgres, never SQL that a person wrote, and end its own
@@ -34,11 +48,16 @@ func (m *Manager) Borrow(ctx context.Context, principal string, c Connection, us
 	}
 	defer end()
 	within, _ := ctx.Value(executionKey{}).(*Execution)
-	place, err := m.limits.acquire(ctx, m.patience(), claim{principal: principal, turn: within.turn(), demands: []demand{
+	background := IsBackground(ctx)
+	demands := []demand{
 		{principalConnection(principal, c), math.MaxInt},
 		{limitKey{LimitConnection, c.ID}, c.MaxConnections},
 		{limitKey{LimitTotal, ""}, m.options.MaxTotal},
-	}}, nil)
+	}
+	if background {
+		demands = append(demands, m.backgroundDemands(c)...)
+	}
+	place, err := m.limits.acquire(ctx, m.patience(), claim{principal, demands, background, within.turn()}, nil)
 	if err != nil {
 		return waitError(ctx, err)
 	}

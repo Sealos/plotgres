@@ -3,6 +3,7 @@ import { lazy, type ReactNode, Suspense, useMemo } from "react";
 import type { Card, Question } from "../api/types";
 import { Chart } from "../charts/Chart";
 import { toChartSpec } from "../questions/visualization";
+import { StoredAge } from "../schedules/ScheduleStrip";
 import { ErrorBoundary, LoadingState } from "../ui";
 import { Answer } from "../workspace/QuestionWorkspace";
 import styles from "./CardFrame.module.css";
@@ -40,12 +41,14 @@ interface CardFrameProps {
   run: CardRun | undefined;
   /** Replaces the title, for example with a link. */
   heading?: ReactNode;
+  /** Whether to say if the rows were stored before, and when. */
+  showsAge?: boolean;
   /** Buttons beside the title. */
   actions?: ReactNode;
 }
 
 /** A card with its content. What goes wrong stays inside. */
-export function CardFrame({ card, run: last, heading, actions }: CardFrameProps) {
+export function CardFrame({ card, run: last, heading, showsAge = false, actions }: CardFrameProps) {
   const run = card.question && runFor(last, card.question);
   const title = titleOf(card);
   return (
@@ -53,6 +56,9 @@ export function CardFrame({ card, run: last, heading, actions }: CardFrameProps)
       {(title !== "" || actions !== undefined) && (
         <header className={styles.header}>
           <h2 title={title}>{heading ?? title}</h2>
+          {showsAge && run?.execution.state === "succeeded" && (
+            <span className={styles.age}>{run.stored === undefined ? "Live" : <StoredAge stored={run.stored} />}</span>
+          )}
           {actions}
         </header>
       )}

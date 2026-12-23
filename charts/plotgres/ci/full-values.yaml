@@ -26,6 +26,10 @@ settings:
   historyDays: 30
   historyMaxRows: 3000000
   auditDays: 730
+  resultMaxMegabytes: 20
+  resultTotalMegabytes: 5000
+  resultDays: 7
+  schedulesPerUser: 10
   logLevel: debug
   listenAddress: ":9000"
 signIn:

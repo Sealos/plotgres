@@ -1,6 +1,6 @@
 import { areSent, type ParameterDeclaration, type ParameterInput } from "../sql/parameters";
 import type { Execution } from "../workspace/execution";
-import type { Source } from "./run";
+import type { Source, StoredInfo } from "./run";
 
 /** What was asked. Every answer carries it, because the screen can change before and after it arrives. */
 export interface Asked {
@@ -19,6 +19,8 @@ export interface Answer {
   execution: Execution;
   /** Absent before the first run. */
   about?: Asked | undefined;
+  /** There if the rows were stored before. */
+  stored?: StoredInfo | undefined;
 }
 
 /** What the screen would ask now. */

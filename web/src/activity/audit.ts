@@ -7,6 +7,7 @@ export const eventKinds = [
   { value: "sign_in", label: "Signing in and out" },
   { value: "user", label: "Users and passwords" },
   { value: "access", label: "Access" },
+  { value: "schedule", label: "Schedules" },
   { value: "connection", label: "Connections" },
   { value: "export", label: "Exports" },
   { value: "deletion", label: "Deletions" },
@@ -34,6 +35,10 @@ const sentences: Record<string, (target: string | undefined, connection: string 
   password_chosen: () => "Chose a password with a link",
   access_granted: (target, connection) => `Set the access of ${target ?? ""} to ${connection ?? ""}`,
   access_removed: (target, connection) => `Set the access of ${target ?? ""} to ${connection ?? ""} back to the default`,
+  schedule_created: (target, connection) => `Scheduled ${target ?? ""} on ${connection ?? ""}, so its results are stored`,
+  schedule_changed: (target) => `Changed the schedule of ${target ?? ""}`,
+  schedule_deleted: (target) => `Removed the schedule of ${target ?? ""} and its stored result`,
+  schedule_paused: (target) => `Paused the schedule of ${target ?? ""}`,
   schedule_reassigned: (target) => `Gave the schedule of ${target ?? ""} to someone else`,
   schedule_resumed: (target) => `Started the paused schedule of ${target ?? ""} again`,
   connection_created: (target) => `Added the connection ${target ?? ""}`,
@@ -66,6 +71,7 @@ const fieldNames: Record<string, string> = {
   byte_limit_megabytes: "Size limit",
   connect_by_email: "Connecting to a provider by email",
   expose_user_identity: "Telling the database who runs a query",
+  forbid_stored_results: "Not storing results",
   allow_server_programs: "Allowing a user that can control the database server",
 };
 

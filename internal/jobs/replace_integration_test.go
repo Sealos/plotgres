@@ -174,7 +174,7 @@ func TestScheduleThatIsLostEachTimeIsPaused(t *testing.T) {
 	}
 	lose(1)
 	w.nothingDue(s)
-	if pause, ok := paused().(object); !ok || pause["reason"] != pauseReason || pause["at"] == nil {
+	if pause, ok := paused().(object); !ok || pause["reason"] != crashReason || pause["at"] == nil {
 		t.Errorf("paused = %v", paused())
 	}
 	if got := get[string](w, "SELECT string_agg(DISTINCT status, ' ' ORDER BY status) FROM plotgres.schedule_runs"); got != "failed replaced" {

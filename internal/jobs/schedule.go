@@ -201,8 +201,8 @@ func Create(ctx context.Context, tx pgx.Tx, kind, ownerID string, schedule Sched
 	return id, nil
 }
 
-// Change replaces when a job runs. A run in progress goes on, and a paused schedule starts
-// again.
+// Change replaces when a job runs. A run in progress goes on. A schedule that was paused
+// because the job crashed starts again, but not one that an administrator paused.
 func Change(ctx context.Context, tx pgx.Tx, id string, schedule Schedule) error {
 	// Locked first, so that the end of a run does not come between.
 	if _, err := lock(ctx, tx, id); err != nil {
@@ -215,12 +215,25 @@ func Change(ctx context.Context, tx pgx.Tx, id string, schedule Schedule) error 
 	_, err = tx.Exec(ctx, `
 		UPDATE plotgres.schedules s
 		SET frequency = $1, interval_minutes = $2, time_of_day = $3::text::time, weekdays = $4, month_day = $5, time_zone = $6,
-			next_run_at = $8, updated_at = now(), losses = 0, paused_at = NULL,
+			next_run_at = $8, updated_at = now(), losses = 0,
+			paused_at = CASE WHEN losses = 0 THEN paused_at END,
 			due_at = CASE (SELECT status FROM plotgres.schedule_runs r WHERE r.schedule_id = s.id AND r.ended_at IS NULL)
 				WHEN 'running' THEN due_at WHEN 'waiting' THEN least(due_at, $8) ELSE $8 END
 		WHERE id = $7`, append(schedule.columns(), id, next)...)
 	if err != nil {
 		return fmt.Errorf("change a schedule: %w", err)
+	}
+	return nil
+}
+
+// SetOwner gives a schedule to someone else, whose access the job has from then on. The
+// caller decides who may do that, and makes sure that the new owner is active.
+func SetOwner(ctx context.Context, tx pgx.Tx, id, ownerID string) error {
+	if _, err := lock(ctx, tx, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, "UPDATE plotgres.schedules SET owner_id = $2, updated_at = now() WHERE id = $1", id, ownerID); err != nil {
+		return fmt.Errorf("set the owner of a schedule: %w", err)
 	}
 	return nil
 }

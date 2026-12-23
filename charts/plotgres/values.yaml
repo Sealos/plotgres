@@ -82,6 +82,17 @@ settings:
   historyMaxRows: null
   # PLOTGRES_AUDIT_DAYS: how long the audit log is kept. Default: 365.
   auditDays: null
+  # PLOTGRES_RESULT_MAX_MEGABYTES: size of one stored result of a scheduled question,
+  # compressed. Default: 10.
+  resultMaxMegabytes: null
+  # PLOTGRES_RESULT_TOTAL_MEGABYTES: size of all stored results together, in the
+  # database of Plotgres. The oldest are deleted first. Default: 1000.
+  resultTotalMegabytes: null
+  # PLOTGRES_RESULT_DAYS: how long a stored result is kept. Default: 35.
+  resultDays: null
+  # PLOTGRES_SCHEDULES_PER_USER: how many scheduled questions one person can have.
+  # Default: 50.
+  schedulesPerUser: null
   # PLOTGRES_LOG_LEVEL: debug, info, warn or error. Default: info.
   logLevel: ""
   # PLOTGRES_LISTEN_ADDRESS: port in the container, as ":8080", which is the default,
