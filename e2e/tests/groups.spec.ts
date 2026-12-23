@@ -113,7 +113,7 @@ test.describe("as an administrator", () => {
     await using person = await elsewhere(browser);
     await signInWithSAML(person.page, "gesa");
     const { id, name, email } = (await (await person.page.request.get("/api/account")).json()) as { id: string; name: string; email: string };
-    expect((await page.request.put(`/api/users/${id}/password`, { data: { password } })).status()).toBe(204);
+    expect((await page.request.put(`/api/users/${id}/password`, { data: { password, disconnect_providers: false } })).status()).toBe(204);
     await forget(page, "gesa");
     await addGroup(page, "Example SAML", "gesa", "None: only access to connections", connection, "View");
     await person.page.context().clearCookies();
