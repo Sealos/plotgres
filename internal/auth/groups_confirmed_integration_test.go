@@ -457,6 +457,14 @@ func TestTheAccountSaysWhatAPasswordEnded(t *testing.T) {
 	says("a lower role, which stays", false)
 	a.signsIn(in(email, "sellers"))
 	says("access again", true)
+	// Nothing is lost if as much is given by hand.
+	admin.send("PATCH", "/api/users/"+id, object{"role": "editor"}).want(http.StatusOK)
+	a.exec("INSERT INTO plotgres.connection_grants (connection_id, user_id, access) VALUES ($1, $2, 'sql')", shop, id)
+	a.signsIn(in(email, "sellers"))
+	says("the same by hand", false)
+	a.exec("DELETE FROM plotgres.connection_grants")
+	a.signsIn(in(email, "sellers"))
+	says("access once more", true)
 	before := a.methods.Providers
 	a.methods.Providers = providers()
 	says("groups are not read any more", false)
@@ -518,6 +526,11 @@ func TestChoosingARoleWhereGroupsAreNotRead(t *testing.T) {
 	}
 	a.wantRole("not read here", id, "viewer, held by oidc")
 	forGood(true)
+	a.methods.Providers[0].Groups, a.methods.Providers[0].Issuers[0].URL = source, "https://new.test"
+	a.start()
+	a.wantRole("another issuer", id, "viewer, held by oidc")
+	forGood(true)
+	a.methods.Providers[0].Groups, a.methods.Providers[0].Issuers[0].URL = config.Groups{}, issuer
 	// The first one ends the hold. Also the role that they have already can be chosen.
 	for _, role := range []string{"editor", "editor", "viewer", "administrator"} {
 		admin.send("PATCH", "/api/users/"+id, object{"role": role}).want(http.StatusOK)

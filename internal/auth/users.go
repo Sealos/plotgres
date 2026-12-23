@@ -33,7 +33,8 @@ const (
 	userColumns = "id, email, name, role, active, created_at, password_hash IS NOT NULL, last_sign_in_at, connect_by_email, " +
 		"ARRAY (SELECT issuer FROM plotgres.user_identities i WHERE i.user_id = users.id ORDER BY i.id), " +
 		"ARRAY (SELECT coalesce(domain, '') FROM plotgres.user_identities i WHERE i.user_id = users.id ORDER BY i.id), " +
-		"role_by_hand, role_held, group_account"
+		"role_by_hand, role_held, group_account, " +
+		"ARRAY (SELECT h.issuer FROM plotgres.role_holds h JOIN plotgres.group_mappings m ON m.id = h.mapping_id WHERE h.user_id = users.id AND m.provider = users.role_held)"
 )
 
 type userBody struct {
@@ -63,7 +64,10 @@ type userBody struct {
 	RoleByHand   *server.Role `json:"role_by_hand"`
 	RoleHeld     *string      `json:"role_held"`
 	GroupAccount *string      `json:"group_account"`
-	// RoleHeldForGood is whether RoleHeld is a provider whose groups are not read any more, so that no sign-in ends it.
+	// HeldIssuers are the issuers that would have to confirm RoleHeld.
+	HeldIssuers []string `json:"-"`
+	// RoleHeldForGood is whether RoleHeld is a provider that cannot do that any more, so that no sign-in ends it:
+	// its groups are not read, or it has another issuer now.
 	RoleHeldForGood bool `json:"role_held_for_good" db:"-"`
 	// RoleGroups are the groups that give Role. Only the answers about users have it.
 	RoleGroups []roleGroup `json:"role_groups" db:"-"`
@@ -76,7 +80,8 @@ func (s *Service) scanUser(row pgx.CollectableRow) (userBody, error) {
 		user.HasIdentity = user.HasIdentity || s.methods.opens(issuer, user.Domains[i])
 		user.ConnectedProviders = append(user.ConnectedProviders, s.methods.label(issuer))
 	}
-	user.RoleHeldForGood = user.RoleHeld != nil && *user.RoleHeld != heldAsLast && s.methods.withGroups(*user.RoleHeld) == nil
+	user.RoleHeldForGood = user.RoleHeld != nil && *user.RoleHeld != heldAsLast &&
+		!slices.ContainsFunc(user.HeldIssuers, func(issuer string) bool { return s.methods.confirms(*user.RoleHeld, issuer) })
 	user.CanAllowEmail = user.Active && !user.ConnectByEmail && len(s.methods.connecting(user.Email, user.Issuers)) > 0
 	return user, err
 }

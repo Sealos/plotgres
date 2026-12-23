@@ -41,9 +41,10 @@ Somebody who signs in only through a provider, such as your company's, cannot si
 - If nobody can sign in with a password on your server, this is so for everyone.
 - An administrator can choose another number of days. A session lasts up to 30 days, so with fewer days a token can pause while its person still uses Plotgres in the browser. Signing out and in again helps. **0 turns it off. Then the token of somebody who was removed only at the provider goes on until it expires.**
 
-**For people with something from a group**, two more things count, also if they have a password:
+**For people with something from a group**, more things count, also if they have a password:
 
 - If there is [a shorter time for groups](sign-in.md#when-changes-apply), their tokens pause when that is over, also if you turned the pause off with 0.
+- If you remove the group while their tokens are paused, they stay paused until the next sign-in.
 - They have to sign in through the provider. A sign-in with their password makes the tokens work too, but ends what the groups gave.
 
 **It does not help for other people with a password.** They can sign in without the provider, so nothing tells Plotgres that they left. Deactivate them.

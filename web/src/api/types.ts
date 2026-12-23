@@ -37,7 +37,7 @@ export interface UserAccount extends Account {
   role_by_hand?: Role | null;
   /** Why the role stays although no group gives it any more: `last_administrator`, or the provider that has to confirm it. */
   role_held?: string | null;
-  /** Whether that is a provider whose groups are not read any more, so that no sign-in there ends it. */
+  /** Whether that provider cannot confirm it any more, because its groups are not read or it changed, so that no sign-in there ends it. */
   role_held_for_good?: boolean;
   /** Set if they have an account only because of a group: active, or ended when they left the last one. */
   group_account?: "active" | "ended" | null;

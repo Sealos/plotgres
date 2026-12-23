@@ -221,7 +221,7 @@ func save(ctx context.Context, tx pgx.Tx, in settingsInput) error {
 func (s *Service) WarnIfUnwatched(ctx context.Context) {
 	now, err := s.current(ctx, s.db)
 	if err == nil && now.Enabled && now.SignInDays == 0 {
-		s.logger.LogAttrs(ctx, slog.LevelWarn, "access tokens of people without a password, or with access from groups, do not pause when they stop signing in: "+
+		s.logger.LogAttrs(ctx, slog.LevelWarn, "access tokens of people without a password, or with access from groups, do not pause when they stop signing in, except when a time for groups is over: "+
 			"deactivate everyone who leaves in Plotgres too, or set PLOTGRES_API_TOKEN_SIGN_IN_DAYS")
 	}
 }

@@ -51,7 +51,7 @@ function GroupsEnded({ identities }: { identities: readonly Identity[] }) {
   const names = identities.filter((identity) => identity.groups_ended_by_password).map((identity) => identityName(identity, identities)).join(" or ");
   return names !== "" && (
     <p>
-      <strong>What your groups at {names} gave you has ended,</strong> because you signed in with your password: sign out, and sign in through {names} to get it back.
+      <strong>What your groups at {names} gave you has ended,</strong> because you signed in with your password: sign out, and sign in through {names} to get back what they still give.
     </p>
   );
 }

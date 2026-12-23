@@ -82,7 +82,7 @@ func (s *Service) groupsMatter(ctx context.Context, tx pgx.Tx) (used bool, err e
 	if s.methods.readGroups() {
 		return true, nil
 	}
-	err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM plotgres.group_mappings) OR EXISTS (SELECT FROM plotgres.users WHERE role_held IS NOT NULL)
+	err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM plotgres.group_mappings) OR EXISTS (SELECT FROM plotgres.users WHERE role_held IS NOT NULL OR signed_in_with_groups)
 		OR EXISTS (SELECT FROM plotgres.user_identities WHERE groups_problem IS NOT NULL)`).Scan(&used)
 	if err != nil {
 		return false, fmt.Errorf("find out whether groups are used: %w", err)
@@ -174,6 +174,11 @@ func (s *Service) applyGroups(ctx context.Context, tx pgx.Tx, user *accountBody,
 	if err := s.endOldGroups(ctx, tx, user.ID, user.Name, record); err != nil {
 		return false, err
 	}
+	// Only a sign-in takes the mark away, see access.TokenPausesAt.
+	_, err = tx.Exec(ctx, "UPDATE plotgres.users u SET signed_in_with_groups = "+access.HasGroups+" OR u.signed_in_with_groups AND NOT $2 WHERE u.id = $1", user.ID, bool(when))
+	if err != nil {
+		return false, fmt.Errorf("note whether something comes from groups: %w", err)
+	}
 	if err := s.settleRoles(ctx, tx, []string{user.ID}, false, record); err != nil {
 		return false, err
 	}
@@ -186,28 +191,35 @@ func (s *Service) applyGroups(ctx context.Context, tx pgx.Tx, user *accountBody,
 // endWithPassword is applyGroups for a sign-in with a password, which confirms no group. It notes for
 // which identities the person lost something by it, so that their account can say why.
 func (s *Service) endWithPassword(ctx context.Context, tx pgx.Tx, user *accountBody) (active bool, err error) {
-	rows, _ := tx.Query(ctx, `
-		SELECT i.id::text, u.role, EXISTS (SELECT FROM plotgres.identity_groups g JOIN plotgres.group_mapping_access a ON a.mapping_id = g.mapping_id WHERE g.identity_id = i.id)
-		FROM plotgres.user_identities i JOIN plotgres.users u ON u.id = i.user_id
-		WHERE u.id = $1 AND EXISTS (SELECT FROM plotgres.identity_groups g WHERE g.identity_id = i.id)`, user.ID)
-	ending, err := pgx.CollectRows(rows, pgx.RowToStructByPos[struct {
-		ID          string
-		Role        server.Role
-		GivesAccess bool
-	}])
+	rows, _ := tx.Query(ctx, `SELECT i.id::text FROM plotgres.user_identities i
+		WHERE i.user_id = $1 AND EXISTS (SELECT FROM plotgres.identity_groups g WHERE g.identity_id = i.id)`, user.ID)
+	ending, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil {
 		return false, fmt.Errorf("find what a password ends: %w", err)
 	}
-	if active, err = s.applyGroups(ctx, tx, user, Person{}, signsIn); err != nil {
+	present := server.User{ID: user.ID}
+	if err := tx.QueryRow(ctx, "SELECT role FROM plotgres.users WHERE id = $1", user.ID).Scan(&present.Role); err != nil {
+		return false, fmt.Errorf("read the role: %w", err)
+	}
+	before, err := access.All(ctx, tx, present)
+	if err != nil {
 		return false, err
 	}
-	var lost []string
-	for _, identity := range ending {
-		if identity.GivesAccess || rank(user.Role) < rank(identity.Role) {
-			lost = append(lost, identity.ID)
-		}
+	if active, err = s.applyGroups(ctx, tx, user, Person{}, signsIn); err != nil || len(ending) == 0 {
+		return active, err
 	}
-	if _, err := tx.Exec(ctx, "UPDATE plotgres.user_identities SET groups_ended_by_password = true WHERE id = ANY ($1)", lost); err != nil {
+	after, err := access.All(ctx, tx, server.User{ID: user.ID, Role: user.Role})
+	if err != nil {
+		return false, err
+	}
+	lost := rank(user.Role) < rank(present.Role)
+	for connection, level := range before {
+		lost = lost || !after.Of(connection).Allows(level)
+	}
+	if !lost {
+		return active, nil
+	}
+	if _, err := tx.Exec(ctx, "UPDATE plotgres.user_identities SET groups_ended_by_password = true WHERE id = ANY ($1)", ending); err != nil {
 		return false, fmt.Errorf("note what a password ended: %w", err)
 	}
 	return active, nil
@@ -379,7 +391,7 @@ func limitSessions(ctx context.Context, tx pgx.Tx, userID *string) error {
 
 // prepareGroups is for a sign-in with a password, before it locks the user. It reports whether
 // something can end by it: what comes from groups, which a password does not confirm, or a role
-// that was only kept for lack of another administrator.
+// that was only kept for lack of another administrator, or the mark that they signed in with groups.
 func (s *Service) prepareGroups(ctx context.Context, tx pgx.Tx, userID string) (ends bool, err error) {
 	if used, err := s.groupsMatter(ctx, tx); err != nil || !used {
 		return false, err
@@ -388,7 +400,7 @@ func (s *Service) prepareGroups(ctx context.Context, tx pgx.Tx, userID string) (
 	if _, err := lockAdministrators(ctx, tx); err != nil {
 		return false, err
 	}
-	err = tx.QueryRow(ctx, "SELECT "+access.HasGroups+` OR coalesce(u.role_held = '`+heldAsLast+`', false)
+	err = tx.QueryRow(ctx, "SELECT "+access.HasGroups+` OR u.signed_in_with_groups OR coalesce(u.role_held = '`+heldAsLast+`', false)
 		OR EXISTS (SELECT FROM plotgres.user_identities i WHERE i.user_id = u.id AND i.groups_problem IS NOT NULL) FROM plotgres.users u WHERE u.id = $1`, userID).Scan(&ends)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil

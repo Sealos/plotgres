@@ -108,13 +108,13 @@ it("lets an administrator allow tokens and make one for nobody", async () => {
   fireEvent.click(screen.getByLabelText("Allow access tokens"));
   type("Longest time of a token, in days", "20");
   type("Pause tokens after days without a sign-in", "0");
-  expect(screen.queryByText("Tokens never pause.")).toBeNull();
+  expect(screen.queryByText("Tokens never pause,")).toBeNull();
   const form = screen.getByLabelText("Allow access tokens").closest("form");
   fireEvent.click(within(form ?? document.body).getByRole("button", { name: "Save" }));
   fireEvent.click(await screen.findByRole("button", { name: "New service token" }));
   expect(sent("PUT /api/api-settings")).toEqual([{ enabled: true, max_days: 20, sign_in_days: 0, mcp: false }]);
 
-  expect(screen.getByText("Tokens never pause.")).toBeDefined();
+  expect(screen.getByText("Tokens never pause,")).toBeDefined();
   type("Name", "Warehouse");
   type("Role", "editor");
   type("Access to Shop", "sql");

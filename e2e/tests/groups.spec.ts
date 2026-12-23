@@ -112,7 +112,7 @@ test.describe("as an administrator", () => {
     const password = "made-up password";
     await using person = await elsewhere(browser);
     await signInWithSAML(person.page, "gesa");
-    const { id, email } = (await (await person.page.request.get("/api/account")).json()) as { id: string; email: string };
+    const { id, name, email } = (await (await person.page.request.get("/api/account")).json()) as { id: string; name: string; email: string };
     expect((await page.request.put(`/api/users/${id}/password`, { data: { password } })).status()).toBe(204);
     await forget(page, "gesa");
     await addGroup(page, "Example SAML", "gesa", "None: only access to connections", connection, "View");
@@ -121,7 +121,7 @@ test.describe("as an administrator", () => {
     expect(await connectionsOf(person.page)).toContainEqual(expect.objectContaining({ id: connection.id, access: "view" }));
 
     await person.page.context().clearCookies();
-    await signIn(person.page.request, { email, password });
+    await signIn(person.page.request, { name, email, password });
     expect(await connectionsOf(person.page)).not.toContainEqual(expect.objectContaining({ id: connection.id }));
     await person.page.goto("/account");
     const reason = person.page.getByText("What your groups at Example SAML gave you has ended,");

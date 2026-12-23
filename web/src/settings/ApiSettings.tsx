@@ -134,7 +134,7 @@ function SettingsForm({ settings, onChange }: { settings: Settings; onChange: (s
         />
         {settings.sign_in_days === 0 && (
           <p>
-            <strong>Tokens never pause.</strong> Whoever leaves and is only removed at the provider keeps their access through a token, until you deactivate them in Plotgres too.
+            <strong>Tokens never pause,</strong> except when a shorter time under Groups is over. Whoever leaves and is only removed at the provider keeps their access through a token, until you deactivate them in Plotgres too.
           </p>
         )}
       </FormFields>

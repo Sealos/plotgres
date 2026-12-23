@@ -118,7 +118,8 @@ settings:
   # to 3650. Default: an administrator decides in Plotgres, 90 at first.
   apiTokenMaxDays: null
   # PLOTGRES_API_TOKEN_SIGN_IN_DAYS: the tokens of people without a password in Plotgres, or
-  # with something from a group, pause after this many days without a sign-in, from 0 to 3650. With 0 they never pause, and go on
+  # with something from a group, pause after this many days without a sign-in, from 0 to 3650. With 0 they pause only
+  # when the time for groups is over, if administrators chose one, and otherwise go on
   # after somebody leaves the company until you deactivate them in Plotgres. Default: an
   # administrator decides in Plotgres, 30 at first.
   apiTokenSignInDays: null

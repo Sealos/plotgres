@@ -202,6 +202,25 @@ func TestTokensOfPeopleWithGroupsPause(t *testing.T) {
 	}
 }
 
+// Attack: leave the company, and wait until an administrator removes the group.
+func TestRemovingAGroupWakesNoToken(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t, withGroups, tokensOn)
+	connection := a.connection()
+	member, group := a.member(connection)
+	token := member.issue("Program", "library:read")
+	name := scan[string](t, a.metadata, "SELECT group_name FROM plotgres.group_mappings WHERE '/api/groups/' || id = $1", group)
+	member.comesBack(auth.Groups{Names: []string{name}})
+	a.exec(pauseWithGroups, member.id)
+	token.send("GET", "/api/v1/connections", nil).wantError(http.StatusUnauthorized, "token_paused")
+	a.admin.send("DELETE", group, nil).want(http.StatusNoContent)
+	token.send("GET", "/api/v1/connections", nil).wantError(http.StatusUnauthorized, "token_paused")
+	// No group is left at all, and the sign-in still ends the pause for good.
+	member.signsInWithPassword()
+	a.exec(pauseWithGroups, member.id)
+	token.send("GET", "/api/v1/connections", nil).want(http.StatusOK)
+}
+
 // Nothing that is stored about groups is about a service token, also not if someone had its identifier.
 func TestAServiceTokenGetsNothingFromGroups(t *testing.T) {
 	t.Parallel()

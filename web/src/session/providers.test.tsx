@@ -182,7 +182,7 @@ it("says why the access from groups ended, and what to do", async () => {
   open("/account", own(true, [{ ...identity, groups_ended_by_password: true }, { ...identity, id: "i2", provider: "Okta" }]));
   const reason = await screen.findByText(/^What your groups at Google gave you has ended,/);
   expect(reason.parentElement?.textContent).toBe(
-    "What your groups at Google gave you has ended, because you signed in with your password: sign out, and sign in through Google to get it back.",
+    "What your groups at Google gave you has ended, because you signed in with your password: sign out, and sign in through Google to get back what they still give.",
   );
 });
 

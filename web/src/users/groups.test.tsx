@@ -31,9 +31,14 @@ function open(path: string, user: Partial<UserAccount> = {}, changes: Partial<Id
 
 it("says why the role cannot be changed", async () => {
   open("/users/2");
-  expect(await screen.findByText(/It comes from the group “Readers” at Example Inc\., so it cannot be changed here.*The role by hand is Editor\./)).toBeDefined();
+  expect(await screen.findByText(/It comes from the group “Readers” at Example Inc\., so it cannot be changed here\. It lasts until they sign in there without the group\..*The role by hand is Editor\./)).toBeDefined();
   expect(screen.getByLabelText<HTMLSelectElement>("Role").disabled).toBe(true);
   expect((await screen.findByRole("table", { name: "Connected providers" })).textContent).toContain("3 groups");
+});
+
+it("says that any other sign-in ends a higher role", async () => {
+  open("/users/2", { role: "editor", role_by_hand: "viewer" });
+  expect(await screen.findByText(/It lasts until they sign in without the group, or in another way, such as with a password\./)).toBeDefined();
 });
 
 it.each([
