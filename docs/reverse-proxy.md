@@ -121,9 +121,9 @@ In both cases, keep the port published on `127.0.0.1` only. Otherwise people can
 
 ## Public links
 
-If you use [public links](sharing.md), the proxy must pass on the header `Plotgres-Link`, and must not add `X-Frame-Options` to `/embed` or replace its `Content-Security-Policy`. The link itself is never in the address that the proxy sees. Do not log that header.
+If you use [public links](sharing.md), the proxy must pass on the header `Plotgres-Link`, and must not add `X-Frame-Options` to `/embed` or replace its `Content-Security-Policy`. For dashboards [inside of other sites](embedding.md), the same holds for the header `Plotgres-Embed` and `/embed/signed`. The link itself is never in the address that the proxy sees. Do not log these headers.
 
-If you let only some networks reach Plotgres, these are the addresses that visitors need: `/shared`, `/embed`, `/shared-theme.js`, `/icon.svg`, `/assets/` and `/api/public/`.
+If you let only some networks reach Plotgres, these are the addresses that visitors need: `/shared`, `/embed`, `/shared-theme.js`, `/icon.svg`, `/assets/` and `/api/public/`. For signed tokens, they are `/embed/signed` and `/api/embed/` in place of `/shared`, `/embed` and `/api/public/`.
 
 ## Check it
 

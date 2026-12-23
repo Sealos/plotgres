@@ -16,6 +16,7 @@ You build a question from a table, or write it in SQL, draw the answer as a char
 - [Daily use](docs/daily-use.md): questions without SQL, charts, filters, folders, schedules, alerts and reports
 - [Combine databases](docs/combine-databases.md): tables of several databases in one question
 - [Share a dashboard](docs/sharing.md), also with people who have no account, or inside of another site
+- [Show each customer their own data](docs/embedding.md) in your site, with signed tokens
 - [Configuration](docs/configuration.md), with email and Slack, and [sign-in with Google, Microsoft, OpenID Connect or SAML](docs/sign-in.md)
 - [Security](docs/security.md), before you connect a database that matters
 - [Development](docs/development.md), to work on it

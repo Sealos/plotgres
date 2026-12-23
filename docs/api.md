@@ -73,6 +73,9 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `GET /api/dashboards/{id}/public-tables` | editor | cards without `view` are left out |
 | `GET /api/connections/{id}/public-tables` | editor | `explore` |
 | `GET /api/share-links`, `GET` and `PUT /api/sharing` | administrator | |
+| `GET` and `PUT /api/embedding`, `POST /api/embedding/keys`, `DELETE /api/embedding/keys/{id}` | administrator | |
+| `GET`, `PUT` and `DELETE /api/dashboards/{id}/embed` | editor | `view` for each card, to save |
+| `GET /api/embed/dashboard`, `POST /api/embed/cards/{key}/run`, `POST /api/embed/filters/{name}/choices` | nobody needs to be signed in: the token of another site in the header counts | |
 | `GET /api/public/dashboard`, `POST /api/public/cards/{key}/run`, `POST /api/public/filters/{name}/choices` | nobody needs to be signed in: the public link in the header counts | |
 | `GET /api/executions` (one's own), `POST /api/executions/{id}/cancel` | any | |
 | `GET /api/executions/all` | administrator | |
@@ -251,7 +254,7 @@ Some filters act on cards that a person cannot see:
 - `GET /api/library/private` has the private items of others, with their `kind` and `owner`.
 - `DELETE /api/questions/{id}`, `DELETE /api/dashboards/{id}` and, for several `items`, `POST /api/library/archive` move something to the archive. After that, every address of it answers 404. `GET /api/library/archive` has what you may restore, with `archived_at` and `archived_by`. `POST /api/library/restore` and `POST /api/library/delete`, which deletes for good and is for the owner and administrators, take `items` too. A private question can be on a dashboard that was shared while it was in the archive. Restoring it then answers 409 `restored_question_private`, unless `private_questions` is `share`, which puts it into the folder of the dashboard, or `remove`, which takes it off.
 - `POST /api/library/favourite` takes a `kind`, an `id` and `favourite`. The lists have `favourite` for whoever asks, and `updated_by`, which is null if nobody knows.
-- `GET /api/questions/{id}/usage` has the `dashboards` with the question that you may see, and its `alerts`. `GET /api/dashboards/{id}/usage` has the `reports` of a dashboard. Both have those of the user, or all for an administrator. `public_links` is the number of links to the dashboard that work, or would if public links were turned on. It is 0 for viewers.
+- `GET /api/questions/{id}/usage` has the `dashboards` with the question that you may see, and its `alerts`. `GET /api/dashboards/{id}/usage` has the `reports` of a dashboard. Both have those of the user, or all for an administrator. `public_links` is the number of links to the dashboard that work, or would if public links were turned on. It is 0 for viewers. `embedded` says the same about other sites that show it with signed tokens.
 - `GET /api/dashboards/{id}/audience` says who will not see all of a dashboard. `connections` has each connection of its cards without which some active people are, with the ids of those `cards`, the `count` of the people and, only for administrators, the first 100 of them as `people`. `filters` has the ids of the filters whose list of values comes from that connection, which these people do not get; `cards` can then be empty. Connections that the editor may not use are left out, and it is empty for a private dashboard.
 - A dashboard has `ask` if the person has no access to one of its cards: the names of up to three administrators.
 - `GET /api/library/search?q=…` has the `kind` and the `id` of what you may see and has all words of `q`, the best first, at most 1,000. A word can be the beginning of one. It looks at names, descriptions, tags, authors, owners, connections and, on connections where you have the level `sql`, at the SQL.
@@ -273,6 +276,18 @@ The routes for visitors take the token in the header `Plotgres-Link`. They never
 - `GET /api/public/dashboard` answers with the name, texts, filters and cards. A card has a `key`, which only this link knows.
 - `POST /api/public/cards/{key}/run` takes `version`, that of the dashboard, and `filters`. It answers with lines as in the [result stream](#result-stream), but with less in them: `{"stored_at"}` if the result was stored, `{"state": "waiting"}` or `{"state": "running"}`, `{"columns"}` without the time zone and with shorter titles for values inside JSON, the rows, and at the end `{"row_count", "truncated", "has_gaps", "limited", "error"}`. If the visualization is not a table, `columns` and the rows have only the columns that it draws, and of a key figure only the first row. If the result does not have them, there are none, and the error is `card_failed`.
 - Every reason for which a link or a card is not there is 404 `link_not_found`. The other errors are 409 `dashboard_changed`, 429 `busy`, 422 `card_slow`, 422 `card_empty` if there is no data yet, 422 `card_failed`, and those about the value of a filter. After the first line, they are in the last one.
+
+## Other sites
+
+[The guide](embedding.md) has the token, and [ADR 40](adr/0040-signed-embedding.md) the reasons.
+
+- `GET /api/embedding` answers with `enabled`, `enabled_source`, `embed_origins`, the `keys` without their secrets, and the `embeds` of all dashboards. `PUT` takes `enabled`. It is 409 `set_by_environment` if the environment decides it.
+- `last_used_at` of a key is exact to a minute, and null if it was never used. `readable` is false if the server does not have the encryption key for it.
+- `POST /api/embedding/keys` takes a `name` and answers with `{"key", "secret"}`. This is the only answer with the secret. It is 422 `too_many_keys` if there are 20.
+- `GET /api/dashboards/{id}/embed` answers with `enabled`, `embed_origins`, `private`, the `filters` that can be chosen, and `embed`, or null. An embed has `id`, `saved_by`, with whose access it runs, `works`, its `filters` with `signed` and the `name` in the token, and `left_out`: the cards that visitors do not get, with the signed `filters` that do not act on them. That list is empty if the reason is another one. `filter_id` is null for a filter that was deleted.
+- `PUT` takes `signed` and `open`, the identifiers of filters, and makes the embed or changes it. It is 403 `embedding_off`, 409 `private_dashboard`, 422 `nothing_signed`, 422 `invalid_filter`, 422 `share_no_access` or `share_nothing` as for a public link, and 422 `cards_not_filtered` with the names of the cards.
+
+The routes for visitors take the token in the header `Plotgres-Embed`. They are those of [public links](#public-links) with `/api/embed` in place of `/api/public`, and answer the same, with these differences: 401 `embed_expired` asks for a new token, and `filters` can have only those that visitors can change. Every other reason is 404 `link_not_found`, and the server log says which.
 
 ## Access tokens
 
@@ -428,7 +443,7 @@ Entries come newest first, at most 50 at a time, and fewer if they have more tha
 
 `GET /api/executions/all` has the queries of everyone. It takes `user_id`, `connection_id` and `status`, and `order=slowest` for those that took longest, which leaves out the ones without a duration. `status=running&order=oldest` has all running queries at once, the oldest first. Their SQL is cut after 10,000 characters, and after 200 once the entries before have more than 1 MB of it together. `sql_cut` says so. An administrator sees the SQL of everyone, because their level is `sql` on every connection.
 
-`public` is true if a visitor ran the query through a public link of the user. It has no `sql` then, but `question_version`, the version of the question whose SQL ran. `scheduled` is true if a schedule of the user ran the query. `for_list` is true if the query read the values of a [list to choose from](#lists-of-values). `GET /api/executions` leaves all three out.
+`public` is true if a visitor ran the query through a public link of the user, or in [another site](#other-sites): then `embedded` is true too. It has no `sql` then, but `question_version`, the version of the question whose SQL ran. `scheduled` is true if a schedule of the user ran the query. `for_list` is true if the query read the values of a [list to choose from](#lists-of-values). `GET /api/executions` leaves all three out.
 
 `token` has the `id` and the `name` of the access token that ran the query, and is null otherwise. `user` is null for a service token, which is nobody. `GET /api/executions` also has what the tokens of the user ran.
 

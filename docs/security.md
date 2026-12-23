@@ -8,7 +8,7 @@ Plotgres stands between people and your databases. These are the borders that it
 
 | Between | Plotgres makes sure that |
 |---|---|
-| Someone without an account and Plotgres | they see nothing but the sign-in, and guessing passwords is slow. With a [public link](#public-links), if you allow them, they see that dashboard and nothing else, and with an [access token](#access-tokens) what it is for |
+| Someone without an account and Plotgres | they see nothing but the sign-in, and guessing passwords is slow. With a [public link](#public-links), if you allow them, they see that dashboard and nothing else, [inside of another site](#dashboards-inside-of-other-sites) only what that site signed for them, and with an [access token](#access-tokens) what it is for |
 | Another website and the browser of your people | it cannot act in their name |
 | A person and a connection | they do only what their role and [access level](getting-started.md#roles-and-access-levels) allow. It is checked again for every request, and while a query runs |
 | Plotgres and your databases | queries run in read-only transactions with limits, and the role cannot read the data of Plotgres itself |
@@ -36,15 +36,16 @@ openssl rand -base64 32
 
 **Make a backup of the key, and keep it apart from the backups of the database.** Someone who has both can read the passwords. Someone who has only one cannot.
 
-- The key also protects what [connects Slack](configuration.md#slack), if an administrator entered that in Plotgres.
+- The key also protects what [connects Slack](configuration.md#slack), if an administrator entered that in Plotgres, and the [keys of other sites](embedding.md).
 - If you lose the key, you have to enter the password of every connection again, and connect Slack again. Everything else survives.
 - Do not commit the key to a Git repository, also not to a private one.
-- To replace the key, set the new one, and move the old one to `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS`, which you have to [add as a setting](configuration.md#add-or-change-a-setting). A stored password gets the new key when its connection is saved again. Keep the old key until you saved every connection, and the settings for Slack if they were entered in Plotgres. If environment variables set up Slack since then, the earlier settings are still stored: `DELETE FROM plotgres.slack_channels; DELETE FROM plotgres.slack_workspace;` removes them. This command, in the database of Plotgres, shows which connections share a key. When it gives one row, no password needs the old key any more. In both commands, write the name of the schema instead of `plotgres` if you [chose another](configuration.md#the-schema), in double quotes if it has capital letters, spaces or other special characters:
+- To replace the key, set the new one, and move the old one to `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS`, which you have to [add as a setting](configuration.md#add-or-change-a-setting). A stored password gets the new key when its connection is saved again. Keep the old key until you saved every connection, and the settings for Slack if they were entered in Plotgres, and [replaced the keys of other sites](embedding.md#stop-it). If environment variables set up Slack since then, the earlier settings are still stored: `DELETE FROM plotgres.slack_channels; DELETE FROM plotgres.slack_workspace;` removes them. This command, in the database of Plotgres, shows which connections share a key. When it gives one row, no password needs the old key any more. In both commands, write the name of the schema instead of `plotgres` if you [chose another](configuration.md#the-schema), in double quotes if it has capital letters, spaces or other special characters:
 
   ```sql
   SELECT key_id, string_agg(name, ', ') AS connections FROM (
     SELECT key_id, name FROM plotgres.connections WHERE key_id IS NOT NULL
     UNION ALL SELECT key_id, '(Slack)' FROM plotgres.slack_workspace
+    UNION ALL SELECT key_id, '(key of the site ' || name || ')' FROM plotgres.embed_keys
   ) AS encrypted GROUP BY key_id;
   ```
 
@@ -91,7 +92,7 @@ To forbid reports for a connection, choose **Do not store results** there.
 
 With a [public link](sharing.md), everybody who has it sees a dashboard without signing in. They are off until an administrator allows them, or `PLOTGRES_PUBLIC_LINKS` does. Before you do:
 
-- **Every editor can then make data public** that they have access to. To keep a connection out of it, turn on **Never show it in public links** in that connection.
+- **Every editor can then make data public** that they have access to. To keep a connection out of it, turn on **Never show it in public links and other sites** in that connection.
 - **You see which tables that concerns.** The dialog lists them before a link is made, and later [a globe marks them](sharing.md#see-which-tables-are-public) in the list of tables.
 - **A link can be passed on**, and Plotgres cannot know by whom. Give it an end. Whoever thinks that a link got into the wrong hands withdraws it.
 - **Everything on the dashboard counts**: the texts, the titles, the names of columns, the filters with their defaults, and what editors add later. They see a mark that it is public, and their changes are in the audit log.
@@ -111,6 +112,28 @@ What Plotgres does:
 - The history has the queries of visitors, marked, with the maker of the link and the version of the question in place of the SQL. The audit log has every link that was made or withdrawn, and by whom.
 
 [ADR 18](adr/0018-public-links.md) has the reasons.
+
+### Dashboards inside of other sites
+
+With [signed tokens](embedding.md), another site shows a dashboard to people who are signed in there, each with only their own rows. This is off until an administrator allows it, or `PLOTGRES_SIGNED_EMBEDDING` does. Before you do:
+
+- **The key of the site opens the data of all its customers**, in every dashboard that other sites can show. Whoever has it can sign for anybody. Give it only to a server, and delete it if it got into the wrong hands.
+- **The site decides who somebody is.** If it takes the customer from an address or a form, visitors can choose it.
+- **The SQL of the questions decides what the signed value means.** Plotgres makes sure that the value reaches each query. It cannot know whether the query filters by it.
+- Every editor can let other sites show a dashboard whose data they have access to. To keep a connection out of it, turn on **Never show it in public links and other sites** in that connection.
+
+What Plotgres does:
+
+- It accepts tokens with one algorithm, HS256, that live at most 10 minutes. They need a value for every signed filter, and an empty one is refused.
+- A visitor cannot change, leave out or add to a signed value. If they try, nothing runs.
+- A card on which a signed filter does not act is never shown, also if somebody changes the dashboard or the question later. If a signed filter is deleted, the dashboard is not shown at all.
+- Answers in memory, queries that are shared and lists of values belong to one embed with the same signed values. Lists that could have the names of other customers are not shown.
+- It stops within a second when it is turned off, when the key is deleted, when an editor stops it, and when the person who saved it loses the access. A token that was not renewed ends by itself.
+- The secret of a key is encrypted, and shown once. Neither it nor a token is in a log, the history or the audit log.
+- Only `/embed/signed` can be shown inside of other sites, and only by those in the list. Nobody's session is used there.
+- The visitor learns no reason if something is refused. The server log has it.
+
+[ADR 40](adr/0040-signed-embedding.md) has the reasons.
 
 ### Access tokens
 

@@ -1,5 +1,9 @@
+import { spawn } from "node:child_process";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import type { Browser, Page } from "@playwright/test";
 
@@ -70,10 +74,10 @@ test.describe("as an administrator", () => {
     await page.getByRole("dialog").getByRole("link", { name: "settings" }).click();
     const settings = page.getByRole("region", { name: "Public links" });
     await settings.getByLabel("Allow public links").check();
-    await settings.getByLabel("Sites that may show them in a frame").fill("https://intranet.example.com/path");
+    await settings.getByLabel("Sites that may show dashboards in a frame").fill("https://intranet.example.com/path");
     await settings.getByRole("button", { name: "Save" }).click();
     await expect(settings.getByText("Each site must be an address")).toBeVisible();
-    await settings.getByLabel("Sites that may show them in a frame").fill("https://intranet.example.com");
+    await settings.getByLabel("Sites that may show dashboards in a frame").fill("https://intranet.example.com");
     await settings.getByRole("button", { name: "Save" }).click();
     await expect(page.getByRole("status").getByText("Saved. Public links are allowed.")).toBeVisible();
     await settings.scrollIntoViewIfNeeded();
@@ -413,4 +417,127 @@ test("one card of a dashboard is shown alone, in light colours", async ({ page, 
   expect(await inFrame(page, () => getComputedStyle(document.documentElement).colorScheme)).toBe("light");
   await screenshot(page, "embedded-card");
   await site.close();
+});
+
+/** The first block of code in this language in the guide, as it stands there. */
+async function exampleIn(guide: string, language: string): Promise<string> {
+  const text = await readFile(new URL(`../../docs/${guide}`, import.meta.url), "utf8");
+  const [, code] = new RegExp(`\`\`\`${language}\\n([\\s\\S]*?)\n\`\`\``).exec(text) ?? [];
+  if (code === undefined) {
+    throw new Error(`${guide} has no example in ${language}`);
+  }
+  return code;
+}
+
+/** Runs the site of the guide. Only its environment is ours. */
+async function portal(settings: Readonly<Record<string, string>>) {
+  const folder = await mkdtemp(join(tmpdir(), "plotgres-portal-"));
+  await writeFile(join(folder, "portal.mjs"), await exampleIn("embedding.md", "js"));
+  const free = await otherSite(() => "");
+  await free.close();
+  const process = spawn("node", [join(folder, "portal.mjs")], { env: { PATH: globalThis.process.env.PATH, PORT: new URL(free.origin).port, PLOTGRES_URL: url, ...settings }, stdio: "inherit" });
+  return {
+    origin: `http://localhost:${new URL(free.origin).port}`,
+    close: async () => {
+      process.kill();
+      await rm(folder, { recursive: true });
+    },
+  };
+}
+
+test.describe("inside of a site with signed tokens", () => {
+  test.use({ role: "administrator" });
+
+  test.afterAll(async ({ playwright, sessionOf }) => {
+    const request = await playwright.request.newContext({ baseURL: url, storageState: await sessionOf("administrator") });
+    await request.put("/api/embedding", { data: { enabled: false } });
+    await request.dispose();
+  });
+
+  test("the site of the guide shows each customer their own rows", async ({ page, browser, library, browserErrors }) => {
+    browserErrors.expect(/status of (?:401|404)|frame-ancestors|Framing/);
+    const connection = await library.connection();
+    const integer = (name: string) => ({ name, label: "", type: "integer", default_value: null, required: false });
+    const text = (name: string) => ({ name, label: "", type: "text", default_value: null, required: false });
+    const orders = await library.question(connection, "select customer_id, count(*) as orders from orders where customer_id = {{customer}} [[ and status = {{status}} ]] group by 1", {
+      name: "My orders", parameters: [integer("customer"), text("status")],
+    });
+    const mappings = [{ parameter: "customer", filter: "customer" }, { parameter: "status", filter: "status" }];
+    const dashboard = await library.dashboard([{ question: orders, width: 12, height: 5, mappings }], {
+      name: unique("Portal"), filters: [{ name: "customer", label: "Customer", type: "integer", default_value: null }, { name: "status", label: "Status", type: "text", default_value: null }],
+    });
+
+    await page.goto("/settings#embedding");
+    const settings = page.getByRole("region", { name: "Dashboards inside of other sites" });
+    await settings.getByLabel("Allow other sites to show dashboards with signed tokens").check();
+    await settings.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByText("Saved. Other sites can show dashboards with a token.").first()).toBeVisible();
+    await settings.getByRole("button", { name: "New key" }).click();
+    const dialog = page.getByRole("dialog");
+    const name = unique("Portal");
+    await dialog.getByLabel("Name").fill(name);
+    await dialog.getByRole("button", { name: "Create key" }).click();
+    const secret = await dialog.getByLabel("Secret").inputValue();
+    const key = await dialog.getByLabel("Identifier").inputValue();
+    expect(secret).toMatch(/^plotgres_embed_[\w-]{43}$/);
+    await screenshot(page, "embedding-key");
+    await dialog.getByRole("button", { name: "Done" }).click();
+
+    await page.goto(`/dashboards/${dashboard.id}`);
+    await page.getByRole("button", { name: "Share" }).click();
+    const share = page.getByRole("dialog").getByRole("region", { name: "People who sign in at another site" });
+    await share.getByLabel("Filter Customer").selectOption("signed");
+    await share.getByLabel("Filter Status").selectOption("open");
+    await share.scrollIntoViewIfNeeded();
+    await screenshot(page, "embedding-choices");
+    await share.getByRole("button", { name: "Allow other sites to show it" }).click();
+    const embed = await share.getByLabel("Identifier for the token").inputValue();
+    await share.scrollIntoViewIfNeeded();
+    await screenshot(page, "embedding-dialog");
+    await expectAccessible(page, async () => { await expect(share.getByLabel("Identifier for the token")).toBeVisible(); });
+
+    const site = await portal({ EMBED_KEY_ID: key, EMBED_SECRET: secret, EMBED_ID: embed });
+    try {
+      await library.send("PUT", "/api/sharing", { enabled: false, embed_origins: [site.origin] });
+      const visit = async (customer: string) => {
+        const context = await browser.newContext({ storageState: signedOut, locale: "en-US", timezoneId: "UTC" });
+        const visitor = await context.newPage();
+        await expect(async () => { await visitor.goto(`${site.origin}/sign-in?as=${customer}`); }).toPass();
+        return visitor;
+      };
+      const [ada, bo] = [await visit("ada"), await visit("bo")];
+      const table = (visitor: Page) => visitor.frameLocator("iframe").getByRole("region", { name: "My orders" });
+      await expect(table(ada).getByRole("gridcell", { name: "42", exact: true })).toBeVisible();
+      await expect(table(bo).getByRole("gridcell", { name: "43", exact: true })).toBeVisible();
+      await expect(table(ada).getByRole("gridcell", { name: "43", exact: true })).toHaveCount(0);
+      // What decides whose rows it is cannot be seen, and the frame is as high as its content.
+      const inside = ada.frameLocator("iframe");
+      await expect(inside.getByLabel(/^Status/)).toBeVisible();
+      await expect(inside.getByLabel(/^Customer/)).toHaveCount(0);
+      await expect.poll(async () => (await ada.getByTitle("Your orders").boundingBox())?.height).not.toBe(600);
+      await screenshot(ada, "embedded");
+      await ada.setViewportSize({ width: 390, height: 844 });
+      await screenshot(ada, "embedded-phone");
+      expect(await inFrame(ada, () => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+
+      // A site that is not in the list shows nothing, and no other page can be shown.
+      const token = (await ada.request.get(`${site.origin}/token`)).text();
+      const stranger = await otherSite(() => `<iframe src="${url}/embed/signed#x"></iframe>`);
+      const refused = await ada.context().newPage();
+      await refused.goto(stranger.origin);
+      await expect(refused.frameLocator("iframe").getByText("This cannot be shown")).toHaveCount(0);
+      await stranger.close();
+      expect((await ada.request.get(`${url}/dashboards/${dashboard.id}`)).headers()["content-security-policy"]).toContain("frame-ancestors 'none'");
+
+      // Without the key, nothing works any more.
+      await library.send("DELETE", `/api/embedding/keys/${key}`);
+      const late = await ada.request.get(`${url}/api/embed/dashboard`, { headers: { "Plotgres-Embed": await token } });
+      expect(late.status()).toBe(404);
+      await ada.reload();
+      await expect(inside.getByText("This cannot be shown")).toBeVisible();
+      await screenshot(ada, "embedded-gone");
+    } finally {
+      await site.close();
+    }
+  });
 });

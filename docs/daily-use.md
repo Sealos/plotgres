@@ -373,7 +373,7 @@ Only you and administrators see your reports. Administrators see all of them und
 
 ## Share a dashboard
 
-**Share**, above a dashboard, has the address for people with an account. If an administrator allows it, you can also make a public link for everybody else, and show the dashboard inside of another site. See [Share a dashboard](sharing.md).
+**Share**, above a dashboard, has the address for people with an account. If an administrator allows it, you can also make a public link for everybody else, and show the dashboard inside of another site. See [Share a dashboard](sharing.md). Another site can also show each of its visitors [only their own rows](embedding.md).
 
 ## Export as CSV
 
