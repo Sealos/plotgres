@@ -7,7 +7,7 @@ import styles from "./ListTable.module.css";
 const LongList = lazy(async () => ({ default: (await import("./LongList")).LongList }));
 
 /** Of a list with more lines, only those are drawn that can be seen. */
-const mostDrawn = 80;
+const mostDrawn = 200;
 
 export interface ListColumn<Item> {
   header: string;
@@ -113,7 +113,7 @@ export function ListTable<Item>({ label, items, groups, keyOf, columns, edge = f
       );
     });
   };
-  const isLong = edge && count > mostDrawn;
+  const isLong = edge && (count > mostDrawn || onEnd !== undefined);
   return (
     <table ref={table} className={cx(styles.list, edge && styles.edge)} aria-label={label} aria-rowcount={isLong ? count + 1 : undefined} onKeyDown={moveBetweenRows}>
       <thead>
@@ -126,7 +126,7 @@ export function ListTable<Item>({ label, items, groups, keyOf, columns, edge = f
         </tr>
       </thead>
       {!isLong ? body() : (
-        <Suspense fallback={body(0, mostDrawn / 2)}>
+        <Suspense fallback={body(0, mostDrawn / 4)}>
           <LongList count={count} size={lineHeight} list={table} onEnd={onEnd}>
             {({ first: from, last: to, before, after, measure }) => (
               <>

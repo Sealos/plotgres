@@ -44,12 +44,13 @@ type Filter struct {
 	Search string
 }
 
-func (f Filter) validate() error {
-	for _, id := range []string{f.Author, f.Connection, f.Folder} {
-		if id == "" || id == Personal {
+// validate also puts the identifiers into their canonical form.
+func (f *Filter) validate() (err error) {
+	for _, id := range []*string{&f.Author, &f.Connection, &f.Folder} {
+		if *id == "" || id == &f.Folder && *id == Personal {
 			continue
 		}
-		if _, err := access.ParseID(id); err != nil {
+		if *id, err = access.ParseID(*id); err != nil {
 			return err
 		}
 	}

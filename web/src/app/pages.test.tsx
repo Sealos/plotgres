@@ -64,17 +64,18 @@ function open(path: string, role = "editor") {
     "POST /api/library/favourite": () => new Response(null, { status: 204 }),
   });
   const asked: string[] = [];
+  let fails = false;
   const known = globalThis.fetch;
   globalThis.fetch = (path, options) => {
     if (typeof path === "string" && path.startsWith("/api/library/items?")) {
       asked.push(path);
-      return Promise.resolve(Response.json(pageOf(path)));
+      return Promise.resolve(fails ? Response.json({ error: { code: "internal_error", message: "Something went wrong." } }, { status: 500 }) : Response.json(pageOf(path)));
     }
     return known(path, options);
   };
   const router = createMemoryRouter(pages, { initialEntries: [path] });
   render(<RouterProvider router={router} />);
-  return { ...server, router, asked };
+  return { ...server, router, asked, fail: (now: boolean) => { fails = now; } };
 }
 const names = (of: HTMLElement) => within(of).getAllByRole("rowheader").flatMap((row) => within(row).queryAllByRole("link").map(({ textContent }) => textContent));
 const type = (field: HTMLElement, value: string) => { fireEvent.change(field, { target: { value } }); };
@@ -94,14 +95,33 @@ describe("a large library", () => {
     expect(names(table).length).toBeLessThan(100);
   });
 
+  it("keeps what is there when more cannot be loaded, and asks again only when somebody presses the button", async () => {
+    const { asked, fail } = open("/questions");
+    const table = await screen.findByRole("table", { name: "Questions" });
+    fail(true);
+    fireEvent.click(await screen.findByRole("button", { name: "Load more" }));
+    const again = await screen.findByRole("button", { name: "Try again" });
+    const before = asked.length;
+    fireEvent.scroll(window);
+    expect(names(table)[0]).toBe("Question 0000");
+    expect(asked).toHaveLength(before);
+    fail(false);
+    fireEvent.click(again);
+    await waitFor(() => { expect(table.getAttribute("aria-rowcount")).toBe("201"); });
+  });
+
   it("is searched and filtered by the server", async () => {
-    open("/questions");
+    const { router } = open("/questions");
     await screen.findByRole("table", { name: "Questions" });
-    type(screen.getByRole("searchbox", { name: "Search questions" }), "question 0951");
+    const search = async (text: string) => {
+      type(screen.getByRole("searchbox", { name: "Search questions" }), text);
+      await waitFor(() => { expect(new URLSearchParams(router.state.location.search).get("search") ?? "").toBe(text); });
+    };
+    await search("question 0951");
     await waitFor(() => { expect(names(screen.getByRole("table", { name: "Questions" }))).toEqual(["Question 0951"]); });
-    type(screen.getByRole("searchbox", { name: "Search questions" }), "no such");
+    await search("no such");
     expect(await screen.findByText("Nothing found")).toBeDefined();
-    type(screen.getByRole("searchbox", { name: "Search questions" }), "");
+    await search("");
     // The filters beside the list count everything, also what is not loaded.
     const filters = screen.getByRole("navigation", { name: "Filters" });
     expect(within(filters).getByRole("link", { name: /^All\s*1,000$/ })).toBeDefined();

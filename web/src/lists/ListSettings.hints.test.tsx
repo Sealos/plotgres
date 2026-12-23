@@ -6,7 +6,7 @@ import type { Choices } from "../sql/choices";
 import { testSession } from "../test/api";
 import { ListSettings } from "./ListSettings";
 
-vi.mock("../api/useResource", () => ({ useResource: () => ({}) }));
+vi.mock("../api/useResource", () => ({ useResource: () => ({ reload: vi.fn() }) }));
 vi.mock("../app/connections", () => ({ useConnections: () => ({}) }));
 vi.mock("../connections/useSchema", () => ({ useSchema: () => ({}) }));
 

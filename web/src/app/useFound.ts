@@ -8,14 +8,14 @@ const pause = 300;
 /** The server refuses more. */
 export const longest = 200;
 
-/** A text once somebody stops typing. */
-export function useSettled(text: string): string {
+/** A text once somebody stops typing. The first one counts at once. */
+export function useSettled<Text extends string | undefined>(text: Text): Text {
   const [settled, setSettled] = useState(text);
   useEffect(() => {
     const timer = window.setTimeout(() => { setSettled(text); }, pause);
     return () => { window.clearTimeout(timer); };
   }, [text]);
-  return settled;
+  return settled ?? text;
 }
 
 /**

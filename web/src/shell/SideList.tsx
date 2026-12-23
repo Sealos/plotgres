@@ -115,11 +115,11 @@ export function SideList({ kind, folders, current, heading = true, search, actio
           // Only what can be seen is drawn, so the lines of all folders are in one list.
           <Suspense fallback={<Skeleton shape="rows" />}>
             <div ref={list}>
-              <LongList count={lines.length} size={lineHeight} list={list} scroller={scroller} onEnd={pages.onMore}>
+              <LongList count={lines.length} size={lineHeight} list={list} scroller={scroller} reveal={{ line: lines.findIndex(({ id }) => id === current), key: current }} onEnd={pages.onEnd}>
                 {({ first: from, last: to, before, after, measure }) => (
                   <ul style={{ paddingTop: before, paddingBottom: after }}>
                     {lines.slice(from, to + 1).map((line, at) => (
-                      <li key={line.id} ref={measure} data-index={from + at}>{"heading" in line ? <h3>{line.heading}</h3> : itemLink(line.item)}</li>
+                      <li key={line.id} ref={measure} data-index={from + at} aria-setsize={lines.length} aria-posinset={from + at + 1}>{"heading" in line ? <h3>{line.heading}</h3> : itemLink(line.item)}</li>
                     ))}
                   </ul>
                 )}

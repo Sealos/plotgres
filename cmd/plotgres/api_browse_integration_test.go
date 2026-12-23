@@ -113,6 +113,7 @@ func TestPagesOfTheLibrary(t *testing.T) {
 	for query, want := range map[string][]string{
 		"folder=" + sales:                         {board},
 		"folder=" + sales + "&inside=true":        {inItaly, board},
+		"folder=" + strings.ToUpper(sales) + "&inside=true": {inItaly, board},
 		"folder=personal":                         {own},
 		"tag=food":                                {inItaly, board},
 		"tag=food&tag=weekly":                     {inItaly},

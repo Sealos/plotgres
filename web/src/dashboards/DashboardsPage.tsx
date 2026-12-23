@@ -101,7 +101,7 @@ export function DashboardsPage() {
               {found === undefined ? undefined : found.length === 0 ? (
                 <EmptyState title="Nothing found">No dashboard fits the search and the filters.</EmptyState>
               ) : (
-                <ListTable label="Dashboards" items={found} groups={groups} keyOf={({ id }) => id} columns={columns} edge onEnd={listed.onMore} />
+                <ListTable label="Dashboards" items={found} groups={groups} keyOf={({ id }) => id} columns={columns} edge onEnd={listed.onEnd} />
               )}
               <MoreItems list={listed} failed="The dashboards could not be loaded" />
             </>

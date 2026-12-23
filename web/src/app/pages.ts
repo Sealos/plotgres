@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 
 import type { ApiClient } from "../api/client";
 import { type ApiError, isAborted } from "../api/errors";
@@ -79,6 +79,8 @@ export interface Pages<Item = LibraryItem> {
   items: readonly Item[] | undefined;
   /** Loads the next page. Absent on the last one. */
   onMore?: (() => void) | undefined;
+  /** The same for when somebody comes close to the end. Absent after a failure too, or it would be tried again and again. */
+  onEnd?: (() => void) | undefined;
   loading: boolean;
   error: ApiError | undefined;
   reload: () => void;
@@ -91,12 +93,13 @@ export function usePages(query: ItemQuery | undefined): Pages {
   // After a change, everything is asked for again: one that was made here, or that the first page tells of.
   const changes = library?.changes;
   const [dashboards, questions] = [library?.dashboards.data, library?.questions.data];
-  const search = useSettled(query?.search ?? "");
+  const text = query?.search;
+  const search = useSettled(text) ?? "";
   const address = query && addressOf({ ...query, search });
-  /** The same for each search in it. */
-  const place = query && addressOf({ ...query, search: "" });
   // A lower role can see less, so it never gets what a higher one has seen.
   const key = `${role} ${address ?? ""}`;
+  /** The same for each search in it. */
+  const place = query && `${role} ${addressOf({ ...query, search: "" })}`;
   const [state, setState] = useState<{ key: string; place: string | undefined; pages?: readonly Page[]; error?: ApiError }>();
   const [reloads, setReloads] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -125,7 +128,13 @@ export function usePages(query: ItemQuery | undefined): Pages {
         }
       } catch (error) {
         if (!isAborted(error, signal)) {
-          setState({ key, place, error: toApiError(error) });
+          const failure = toApiError(error);
+          // What was taken away must not stay. Other failures say nothing about it.
+          const stays = known.length > 0 && failure.status !== 403 && failure.status !== 404;
+          if (!stays) {
+            seen.get(api)?.delete(key);
+          }
+          setState({ key, place, error: failure, ...(stays && { pages: known }) });
           setBusy(false);
         }
       }
@@ -159,17 +168,29 @@ export function usePages(query: ItemQuery | undefined): Pages {
     });
   }, [api, loads, busy, current, next, address, key, place]);
 
+  /** Whether the pages answer what is asked now. Until then, only what fits it counts, or Enter would open something else. */
+  const isAnswer = current?.pages !== undefined && search === (text ?? "");
   return {
-    items: useMemo(() => pages?.flatMap(({ items }) => items), [pages]),
+    items: useMemo(() => {
+      const items = pages?.flatMap((page) => page.items);
+      const fitting = isAnswer ? items : items?.filter((item) => matches(text ?? "", item.name, item.description, "connection" in item ? item.connection.name : "", ...item.tags));
+      return !isAnswer && fitting?.length === 0 ? undefined : fitting;
+    }, [pages, isAnswer, text]),
     onMore: next === null ? undefined : onMore,
-    loading: address !== undefined && (busy || current === undefined),
+    onEnd: next === null || current?.error !== undefined ? undefined : onMore,
+    loading: address !== undefined && (busy || current === undefined || search !== (text ?? "")),
     error: current?.error,
     reload: useCallback(() => { setReloads((count) => count + 1); }, []),
   };
 }
 
 /** The item with a key of recent.ts. */
-export const referenceOf = (key: string): ItemReference => ({ kind: key.startsWith("dashboards/") ? "dashboard" : "question", id: key.replace(/^\w+\//, "") });
+const referenceOf = (key: string): ItemReference => ({ kind: key.startsWith("dashboards/") ? "dashboard" : "question", id: key.replace(/^\w+\//, "") });
+
+/** The server refuses anything else, with all that is asked for beside it. An address can have it by mistake, and a draft has other names. */
+const canExist = (key: string) => /^\w+\/[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(key);
+
+export const referencesOf = (keys: readonly string[]) => keys.filter(canExist).map(referenceOf);
 
 const keyOf = (item: LibraryItem) => recentKey(isQuestion(item) ? "questions" : "dashboards", item.id);
 
@@ -240,7 +261,7 @@ export function useFiltered<Kind extends LibraryKind>(kind: Kind, facets: Facets
   const byServer = useFound(isComplete ? search : "");
   const query: ItemQuery | undefined = isComplete || items === undefined ? undefined : { ...facets, kind: kindOfList[kind], inside: facets.folder !== undefined, search };
   const pages = usePages(query);
-  const last = recent.filter((key) => key.startsWith(`${kind}/`)).map(referenceOf);
+  const last = referencesOf(recent.filter((key) => key.startsWith(`${kind}/`)));
   const opened = usePages(query === undefined || last.length === 0 ? undefined : { ...query, items: last });
   if (!isComplete) {
     const listed = pages.items as readonly Kinds[Kind][] | undefined; // The query names the kind.
@@ -252,6 +273,13 @@ export function useFiltered<Kind extends LibraryKind>(kind: Kind, facets: Facets
   const found = items?.filter((item) =>
     fits(item, facets, folders) && (matches(search, item.name, item.description, ...item.tags, "connection" in item ? item.connection.name : "") || byServer.has(item.id)));
   return { items: found, loading: false, error: undefined, reload, groups: found && groupByRecent(found, kind, recent) };
+}
+
+/** Asks once for the questions as they are now, for a dialog in which somebody chooses from them. Another tab can have saved one. */
+export function useFreshQuestions() {
+  const { reload } = useQuestions();
+  const ask = useEffectEvent(reload);
+  useEffect(() => { ask(); }, []);
 }
 
 /** What a search finds among those of one kind, for choosing from it. */
@@ -276,7 +304,7 @@ export function useNamed(keys: readonly string[]): (key: string) => LibraryItem 
     [lists.dashboards.items, lists.questions.items]);
   const missing = keys.filter((key) => {
     const list = lists[key.startsWith("dashboards/") ? "dashboards" : "questions"];
-    return list.items !== undefined && !list.isComplete && !first.has(key);
+    return list.items !== undefined && !list.isComplete && !first.has(key) && canExist(key);
   });
   const wanted = missing.join(" ");
   // After a change, also what is known can be another one. What a higher role saw does not count.
@@ -287,7 +315,7 @@ export function useNamed(keys: readonly string[]): (key: string) => LibraryItem 
     }
     const signal = loads.begin();
     const asked = wanted.split(" ");
-    api.request<Page>(addressOf({ items: asked.map(referenceOf), limit: 200 }), { signal }).then((page) => {
+    api.request<Page>(addressOf({ items: referencesOf(asked), limit: 200 }), { signal }).then((page) => {
       if (!signal.aborted) {
         const answers = new Map(page.items.map((item) => [keyOf(item), item]));
         setFound({ of, items: new Map(asked.map((key) => [key, answers.get(key) ?? null])) });
@@ -298,7 +326,7 @@ export function useNamed(keys: readonly string[]): (key: string) => LibraryItem 
   return (key) => {
     const list = lists[key.startsWith("dashboards/") ? "dashboards" : "questions"];
     const known = first.get(key);
-    if (known !== undefined || list.isComplete) {
+    if (known !== undefined || list.isComplete || (list.items !== undefined && !canExist(key))) {
       return known ?? null;
     }
     // While they are asked for again, the last names stay.

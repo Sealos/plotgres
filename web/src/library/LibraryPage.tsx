@@ -13,7 +13,7 @@ import { ResourceView } from "../app/ResourceView";
 import { PrivateMark, RowName } from "../app/RowName";
 import { SearchField } from "../app/SearchField";
 import { MoreItems } from "../app/MoreItems";
-import { referenceOf, useFirst, usePages } from "../app/pages";
+import { referencesOf, useFirst, usePages } from "../app/pages";
 import { matches } from "../app/search";
 import { Tags } from "../app/Tags";
 import { TimeAgo } from "../app/TimeAgo";
@@ -78,7 +78,7 @@ function FolderPage({ view }: { view: LibraryView | undefined }) {
   const isInView = (item: LibraryItem) =>
     view === "favourites" ? item.favourite === true : view === "mine" ? item.owner.id === user.id : view === "recent" ? placeOf(item) >= 0 : true;
   // The server does the same with a library that is not loaded completely.
-  const opened = view === "recent" ? recent.map(referenceOf) : undefined;
+  const opened = view === "recent" ? referencesOf(recent) : undefined;
   const pages = usePages(isComplete || !isLoaded || opened?.length === 0 ? undefined : {
     ...facets,
     ...(view === undefined && { folder: isTop && isNarrowed ? "" : (open?.id ?? topFolder) }),
@@ -88,7 +88,7 @@ function FolderPage({ view }: { view: LibraryView | undefined }) {
     favourite: view === "favourites",
     search,
   });
-  const listed = isComplete || opened?.length === 0 ? { ...pages, items, onMore: undefined } : pages;
+  const listed = isComplete || opened?.length === 0 ? { ...pages, items, onMore: undefined, onEnd: undefined } : pages;
   const found = !isComplete ? [...(pages.items ?? [])] : items.filter((item) =>
     isInView(item) &&
     fits(item, view === undefined ? { ...facets, folder: within(item) } : facets, folders) &&
@@ -203,7 +203,7 @@ function FolderPage({ view }: { view: LibraryView | undefined }) {
               </EmptyState>
             ) : (
               <>
-                <ListTable label={title} items={rows.flatMap((group) => group.items)} groups={rows.length > 1 ? rows : undefined} keyOf={keyOf} columns={columns} edge onEnd={listed.onMore} />
+                <ListTable label={title} items={rows.flatMap((group) => group.items)} groups={rows.length > 1 ? rows : undefined} keyOf={keyOf} columns={columns} edge onEnd={listed.onEnd} />
                 <MoreItems list={listed} failed="The library could not be loaded" />
               </>
             )}

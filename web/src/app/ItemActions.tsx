@@ -47,10 +47,11 @@ export function FilingItems({ item, canChange, onAct }: FilingItemsProps) {
   const reload = useReloadLibrary();
   const toast = useToast();
   const key = recentKey(item.kind === "question" ? "questions" : "dashboards", item.id);
-  const known = useNamed([key])(key);
-  // A list has it already, also if the shell has not.
-  const listed = item.favourite === undefined ? known : item;
-  const isFavourite = (known ?? listed)?.favourite === true;
+  // A line of a list knows it. Each has this menu, so none may ask for itself.
+  const isKnown = item.favourite !== undefined;
+  const known = useNamed(isKnown ? [] : [key])(key);
+  const listed = isKnown ? item : known;
+  const isFavourite = listed?.favourite === true;
   const mark = async () => {
     try {
       await api.request("/api/library/favourite", { method: "POST", body: { ...referTo(item), favourite: !isFavourite } });

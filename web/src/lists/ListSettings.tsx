@@ -3,7 +3,7 @@ import { useState } from "react";
 import type { Question } from "../api/types";
 import { useResource } from "../api/useResource";
 import { useConnections } from "../app/connections";
-import { useSearched } from "../app/pages";
+import { useFreshQuestions, useSearched } from "../app/pages";
 import { Picker } from "../builder/Picker";
 import { useSchema } from "../connections/useSchema";
 import type { Catalog, CatalogTable } from "../sql/catalog";
@@ -199,7 +199,8 @@ function ConnectionOf({ name, value, onChange }: { name: string; value: string; 
 
 function OfQuestion({ name, choices, others, onChange }: SourceProps) {
   const [search, setSearch] = useState("");
-  const { items: found, loading } = useSearched("questions", search);
+  const { items: found, loading, onMore } = useSearched("questions", search);
+  useFreshQuestions();
   const id = choices.question_id ?? "";
   const question = useResource<Question>(id === "" ? undefined : `/api/questions/${encodeURIComponent(id)}`);
   const label = id === "" ? "Choose a question" : (question.data?.name ?? (question.error === undefined ? "Loading" : "A question that you cannot see"));
@@ -215,10 +216,8 @@ function OfQuestion({ name, choices, others, onChange }: SourceProps) {
             options: found?.map((each) => ({ key: each.id, label: each.name, detail: each.connection.name })) ?? [],
           }]}
           onSearch={setSearch}
-          onChoose={(key) => {
-            setSearch(""); // The search starts anew each time.
-            onChange({ question_id: key, value_column: "", label_column: "", depends_on: [] });
-          }}
+          hasMore={onMore !== undefined}
+          onChoose={(key) => { onChange({ question_id: key, value_column: "", label_column: "", depends_on: [] }); }}
           trigger={(props) => <Button {...props} aria-label={id === "" ? label : `Question: ${label}`}>{label}</Button>}
         />
       </div>

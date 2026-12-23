@@ -1,5 +1,5 @@
 import { useVirtualizer, useWindowVirtualizer, type Virtualizer } from "@tanstack/react-virtual";
-import { type ReactNode, type RefObject, useEffect, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useEffectEvent, useState } from "react";
 
 interface LongListProps {
   count: number;
@@ -8,6 +8,8 @@ interface LongListProps {
   /** Where the lines are. They scroll with the window, or with `scroller`. */
   list: RefObject<HTMLElement | null>;
   scroller?: RefObject<HTMLElement | null>;
+  /** A line that is brought into view, and what it is about: another one is brought there too. */
+  reveal?: { line: number; key: string | undefined };
   /** Called when the end comes close. */
   onEnd?: (() => void) | undefined;
   /** Draws the lines from `first` to `last`. Each needs `measure` as its ref, and its index as data-index. The others need the room `before` and `after`. */
@@ -24,7 +26,7 @@ const heightOr = (size: number) => (line: Element) => (line as HTMLElement).offs
 export const LongList = ({ scroller, ...props }: LongListProps) =>
   scroller === undefined ? <InWindow {...props} /> : <InScroller {...props} scroller={scroller} />;
 
-function InWindow(props: Omit<LongListProps, "scroller">) {
+function InWindow(props: Omit<LongListProps, "scroller" | "reveal">) {
   const { count, size, list } = props;
   const [margin, setMargin] = useState(0);
   // What is above the list can get another height, and the page has it too then. The browser calls it at once as well.
@@ -37,11 +39,20 @@ function InWindow(props: Omit<LongListProps, "scroller">) {
   return <Lines {...props} lines={lines} margin={margin} />;
 }
 
-function InScroller({ scroller, ...props }: Omit<LongListProps, "scroller"> & { scroller: RefObject<HTMLElement | null> }) {
+function InScroller({ scroller, reveal, ...props }: Omit<LongListProps, "scroller"> & { scroller: RefObject<HTMLElement | null> }) {
   const { count, size } = props;
   // The React Compiler, which this rule prepares for, is not in use.
   // eslint-disable-next-line react-hooks/incompatible-library
   const lines = useVirtualizer({ count, estimateSize: () => size, measureElement: heightOr(size), overscan, getScrollElement: () => scroller.current });
+  const line = reveal?.line ?? -1;
+  const bring = useEffectEvent(() => { lines.scrollToIndex(line); });
+  const isThere = line >= 0;
+  const key = reveal?.key;
+  useEffect(() => {
+    if (isThere) {
+      bring();
+    }
+  }, [isThere, key]);
   return <Lines {...props} lines={lines} margin={0} />;
 }
 

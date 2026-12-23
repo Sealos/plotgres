@@ -49,8 +49,6 @@ type limiter struct {
 	// waiting is in the order in which they came, see inTurn.
 	waiting []*waiter
 	arrived uint64
-	// rounds has the highest round of those that got a slot of each connection, while it is in use.
-	rounds map[string]uint64
 	// joined counts the requests of each principal that wait without asking for a slot.
 	joined map[string]int
 }
@@ -74,7 +72,7 @@ type claim struct {
 //
 // Of the people who wait for a connection, each one gets a slot before anyone gets a second one. So somebody new
 // waits behind at most one query of each of the others, however many those asked for. The first query of a person that
-// waits is in the next round, and each further one in the round after that.
+// waits is in the round that is next, and each further one in the round after that. Whoever had a slot is in round 0.
 type turn struct{ round, arrival uint64 }
 
 // connection is the one whose slots the execution needs. It is empty if that is not saved.
@@ -113,7 +111,7 @@ type patience struct {
 }
 
 func newLimiter() *limiter {
-	return &limiter{used: map[limitKey]int{}, own: map[ownKey]int{}, rounds: map[string]uint64{}, joined: map[string]int{}}
+	return &limiter{used: map[limitKey]int{}, own: map[ownKey]int{}, joined: map[string]int{}}
 }
 
 // place is a slot that must be released once.
@@ -178,7 +176,6 @@ func (l *limiter) acquire(ctx context.Context, p patience, c claim, waiting func
 		}
 		if err != nil {
 			l.waiting = slices.Delete(l.waiting, index, index+1)
-			l.forgetRounds(c)
 			l.mu.Unlock()
 			return nil, err
 		}
@@ -258,23 +255,25 @@ func (l *limiter) blocking(demands []demand) (Limit, bool) {
 	return "", false
 }
 
-// nextRound is the one of somebody new. Background work has rounds of its own.
+// nextRound is the one of somebody new. Those who wait only for their own queries can be many rounds behind, so what counts
+// is the lowest round that waits, and not the last one that got a slot. Background work has rounds of its own.
 func (l *limiter) nextRound(c claim) uint64 {
-	last := l.rounds[c.connection()]
+	var lowest, own uint64
 	for _, w := range l.waiting {
-		if c.principal != "" && w.principal == c.principal && w.background == c.background && w.connection() == c.connection() {
-			last = max(last, w.turn.round)
+		if w.background != c.background || w.connection() != c.connection() || w.turn.round == 0 {
+			continue
+		}
+		if lowest == 0 || w.turn.round < lowest {
+			lowest = w.turn.round
+		}
+		if c.principal != "" && w.principal == c.principal {
+			own = max(own, w.turn.round)
 		}
 	}
-	return last + 1
-}
-
-// forgetRounds is called after somebody left. The rounds begin again once nobody needs the connection.
-func (l *limiter) forgetRounds(c claim) {
-	connection := c.connection()
-	if l.used[limitKey{LimitConnection, connection}] == 0 && !slices.ContainsFunc(l.waiting, func(w *waiter) bool { return w.connection() == connection }) {
-		delete(l.rounds, connection)
+	if own > 0 {
+		return own + 1
 	}
+	return max(lowest, 1)
 }
 
 // inTurn returns those that wait, with the next one first. The rounds of different connections cannot be compared, and
@@ -297,7 +296,6 @@ func (l *limiter) inTurn() []*waiter {
 }
 
 func (l *limiter) take(c claim) {
-	l.rounds[c.connection()] = max(l.rounds[c.connection()], c.turn.round)
 	for _, d := range c.demands {
 		l.used[d.limitKey]++
 		l.own[ownKey{d.limitKey, c.principal}]++
@@ -325,7 +323,6 @@ func (l *limiter) giveBack(c claim) {
 			w.wake()
 		}
 	}
-	l.forgetRounds(c)
 	l.noteOthers()
 }
 

@@ -205,7 +205,7 @@ func TestWaitingForADashboard(t *testing.T) {
 		}
 		// Someone else was there before and gets the place, so from then on others are in the way.
 		other := onDashboard("b", "d")
-		other.turn = turn{1, 1}
+		other.turn = turn{arrival: 1}
 		before := try(t.Context(), l, other)
 		first()
 		theirs := <-before
@@ -263,8 +263,35 @@ func TestEveryoneHasATurn(t *testing.T) {
 		if want := []string{"busy", "other", "new", "busy", "other", "busy"}; !slices.Equal(order, want) {
 			t.Errorf("the order was %v instead of %v", order, want)
 		}
-		if len(l.rounds)+len(l.waiting) != 0 {
-			t.Errorf("%v is left, and %d wait", l.rounds, len(l.waiting))
+	})
+}
+
+// Somebody who waits for their own queries has many in the queue, while others come and go beside them.
+func TestSomebodyNewIsNotBehindAWholeQueue(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newLimiter()
+		busy := []func(){taken(t, l, on("busy", "c", 4, false)), taken(t, l, on("busy", "c", 4, false))}
+		var waiting []<-chan attempt
+		for range testPatience.most {
+			waiting = append(waiting, try(t.Context(), l, on("busy", "c", 4, false)))
+		}
+		for range 8 {
+			taken(t, l, on("quick", "c", 4, false))()
+		}
+		others := []func(){taken(t, l, on("b", "c", 4, false)), taken(t, l, on("c", "c", 4, false))}
+		newcomer := try(t.Context(), l, on("new", "c", 4, false))
+		busy[0]()
+		(<-waiting[0]).release()
+		synctest.Wait()
+		if len(newcomer) != 1 {
+			t.Error("somebody new waits behind more than one query of the same person")
+		}
+		busy[1]()
+		others[0]()
+		others[1]()
+		(<-newcomer).release()
+		for _, w := range waiting[1:] {
+			(<-w).release()
 		}
 	})
 }
@@ -306,7 +333,9 @@ func TestAnotherAttemptKeepsItsTurn(t *testing.T) {
 			later = append(later, try(t.Context(), l, on("a", "c", 1, false)))
 		}
 		p.release()
-		again := try(t.Context(), l, p.claim)
+		had := p.claim
+		had.turn = turn{arrival: had.turn.arrival} // As Execution.turn does.
+		again := try(t.Context(), l, had)
 		running := <-later[0]
 		if running.err != nil || len(again) > 0 {
 			t.Fatal("the place went to nobody")

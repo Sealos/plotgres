@@ -8,16 +8,17 @@ const pause = 300;
 export function useListSearch(): [text: string, setText: (text: string) => void] {
   const [params, setParams] = useSearchParams();
   const address = params.get("search") ?? "";
-  const [{ text, known }, setState] = useState({ text: address, known: address });
+  const [{ text, known, sent }, setState] = useState<{ text: string; known: string; sent?: string }>({ text: address, known: address });
   if (known !== address) {
     // Another address was opened, unless it only got what was typed here a moment ago.
-    setState({ text: text.startsWith(address) && address !== "" ? text : address, known: address });
+    setState({ text: address === sent || (text.startsWith(address) && address !== "") ? text : address, known: address });
   }
   useEffect(() => {
     if (text === address) {
       return undefined;
     }
     const timer = window.setTimeout(() => {
+      setState((current) => ({ ...current, sent: text }));
       setParams((current) => {
         if (text === "") {
           current.delete("search");

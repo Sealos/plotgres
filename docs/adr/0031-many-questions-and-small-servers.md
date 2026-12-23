@@ -8,7 +8,7 @@ With 10,000 questions, every page loaded all of them, 6.5 MB, and drew all of th
 
 ## Decisions
 
-**The browser has the first 200 questions and the first 200 dashboards.** A library that is not larger is complete with them. It is searched and filtered in the browser, at once, as before. Of a larger one, the server searches, filters and sorts, and the browser asks for pages of 100: for lists, for "Go to", for the names of open tabs and for whatever else chooses a question. `GET /api/library/items` is the only address with pages, for both kinds together, because the library shows them in one order. A page begins after the name of the last item, and not after a number of items, so nothing is left out when something changes meanwhile.
+**The browser has the first 200 questions and the first 200 dashboards.** A library that is not larger is complete with them. It is searched and filtered in the browser, at once, as before. Of a larger one, the server searches, filters and sorts, and the browser asks for pages of 100: for lists, for "Go to", for the names of open tabs and for whatever else chooses a question. `GET /api/library/items` is the only address with pages, for both kinds together, because the library shows them in one order. A page begins after the name of the last item, and not after a number of items, so nothing is left out when an item is added, changed or deleted meanwhile. Only in the order of the folders, a folder that is renamed or moved at that moment can take others off the list until it is loaded again.
 
 - One way for all sizes would be less code. But nearly every installation is small, and would then wait for the server after each letter.
 - The numbers beside the filters come from the server too, in one request for all of them.
@@ -42,7 +42,7 @@ What was read before a check says no stays in the memory of the server, and no a
 ## Consequences
 
 - In a large library, the search answers a moment later than in a small one, and the browser cannot find words in what is not loaded. The search of the browser itself (Ctrl+F) finds only what is drawn.
-- Lists draw only what can be seen from 80 lines on. A screen reader hears the number of all lines that are loaded.
+- Lists with more than 200 lines, or of which not all is loaded, draw only what can be seen. A screen reader hears the number of all lines that are loaded.
 - The names in a list are sorted by the rules of the database of Plotgres.
 - A dashboard still runs each card with a request of its own.
 - Ten people who open the same dashboard run its queries ten times, because each one can see other rows. A [schedule](0014-stored-results.md) is for that.

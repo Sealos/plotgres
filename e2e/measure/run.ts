@@ -137,10 +137,11 @@ async function measurePages(version: Version) {
   const page = await context.newPage();
   const session = await context.newCDPSession(page);
   await session.send("Network.enable");
-  let bytes = 0;
+  let [bytes, last] = [0, 0];
   const paths = new Map<string, string>();
   session.on("Network.responseReceived", ({ requestId, response }) => { paths.set(requestId, new URL(response.url).pathname); });
   session.on("Network.loadingFinished", ({ requestId, encodedDataLength }) => {
+    last = performance.now();
     if (paths.get(requestId)?.startsWith("/api/") === true) {
       bytes += encodedDataLength;
     }
@@ -149,7 +150,9 @@ async function measurePages(version: Version) {
     bytes = 0;
     await go();
     await page.waitForURL((url) => url.pathname === path);
-    await page.waitForLoadState("networkidle");
+    // Not the event of the browser: it comes only once, and most of these pages open without loading anew.
+    last = performance.now();
+    await until("The page", () => performance.now() - last > 2000);
     note(`${what}: bytes from the API`, version, bytes);
   };
   await visit("Open the questions", "/questions", () => page.goto(`${version.url}/questions`));

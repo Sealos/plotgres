@@ -38,6 +38,8 @@ interface OptionListProps {
   autoFocus?: boolean;
   /** For options that are not all here: whoever gives them searches, and changes `groups` to what was found. */
   onSearch?: ((text: string) => void) | undefined;
+  /** Whether there are others that a search can find. */
+  hasMore?: boolean;
 }
 
 /** More would be slow to draw, and nobody reads them. */
@@ -65,7 +67,7 @@ function search(groups: readonly PickerGroup[], query: string, isDone: boolean) 
 }
 
 /** A list to search and choose from. The focus stays in the search, which names the active option. */
-export function OptionList({ label, groups, onChoose, selected, empty, autoFocus = false, onSearch }: OptionListProps) {
+export function OptionList({ label, groups, onChoose, selected, empty, autoFocus = false, onSearch, hasMore = false }: OptionListProps) {
   const id = useId();
   const [query, setQuery] = useState("");
   const [activeKey, setActiveKey] = useState<string>();
@@ -77,6 +79,8 @@ export function OptionList({ label, groups, onChoose, selected, empty, autoFocus
     }
   }, [autoFocus]);
 
+  // The field is empty when it appears, whatever was searched before.
+  useEffect(() => { onSearch?.(""); }, [onSearch]);
   const { shown, options, best, more } = useMemo(() => search(groups, query, onSearch !== undefined), [groups, query, onSearch]);
   const moved = options.findIndex(({ key }) => key === activeKey);
   const activeIndex = moved < 0 ? best : moved;
@@ -203,6 +207,7 @@ export function OptionList({ label, groups, onChoose, selected, empty, autoFocus
           </div>
         ))}
         {more > 0 && <p className={styles.note}>{`${more.toLocaleString("en")} more. Search to find them.`}</p>}
+        {more === 0 && hasMore && <p className={styles.note}>There are more. Search to find them.</p>}
       </div>
     </div>
   );

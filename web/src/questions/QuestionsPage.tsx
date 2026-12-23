@@ -124,7 +124,7 @@ export function QuestionsPage() {
               keyOf={({ id }) => id}
               columns={columns}
               edge
-              onEnd={listed.onMore}
+              onEnd={listed.onEnd}
               {...(hasPreview ? { marked: shown?.id, onMark: setMarked } : {})}
             />
             <MoreItems list={listed} failed="The questions could not be loaded" />

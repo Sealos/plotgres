@@ -7,7 +7,7 @@ import { useFolders, useQuestions, visualizationNames } from "../app/library";
 import { useMove } from "../app/moving";
 import { ResourceView } from "../app/ResourceView";
 import { SearchField } from "../app/SearchField";
-import { useSearched } from "../app/pages";
+import { useFreshQuestions, useSearched } from "../app/pages";
 import { Badge, Button, Dialog, EmptyState } from "../ui";
 import styles from "./AddQuestionDialog.module.css";
 
@@ -36,6 +36,7 @@ function Questions({ onAdd, onClose, folderId }: Omit<AddQuestionDialogProps, "o
   /** Whether some are private, about which the person has to decide. */
   const [isAsking, setIsAsking] = useState(false);
   const questions = useQuestions();
+  useFreshQuestions();
   const [search, setSearch] = useState("");
   const { items: found = [], onMore, loading, error: missing } = useSearched("questions", search);
   const [pending, setPending] = useState(false);
