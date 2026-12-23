@@ -144,6 +144,7 @@ var quietRoutes = map[string]quiet{
 	"POST /api/reports/{id}/pause":  {hidden: one("report", "/api/reports/ID/pause", nil)},
 	"POST /api/reports/{id}/resume": {hidden: one("report", "/api/reports/ID/resume", nil)},
 	"GET /api/slack/channels":       {not: "It has the names of channels, which administrators choose."},
+	"GET /api/webhooks/names":       {not: "It has the names of webhooks, which administrators choose."},
 
 	"POST /api/library/move": {hidden: append(both("/api/library/move", object{"folder_id": library.Top}),
 		naming{"dashboard", "/api/library/move", object{"items": []object{ref("dashboard", "ID")}, "folder_id": library.Top, "with_questions": true}})},

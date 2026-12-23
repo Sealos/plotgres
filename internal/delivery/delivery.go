@@ -5,6 +5,7 @@ package delivery
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -46,6 +47,11 @@ var delays = []time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute, tim
 // Message is what to say, in a form that each channel can show in its own way. All of it
 // is plain text, which the channel escapes.
 type Message struct {
+	// ID is the same at every attempt, so that a receiver can recognise a message that it has
+	// already. The Outbox sets it.
+	ID string
+	// About is for channels that programs read. It is nil if there is nothing to say.
+	About *About
 	Title string
 	// Heading stands above the rest of a long message. It is empty for most.
 	Heading    string
@@ -59,6 +65,15 @@ type Message struct {
 	Files []File
 }
 
+// About is what a message is about, for programs.
+type About struct {
+	Kind     Kind
+	ID, Name string
+	// State is that of an alert. Value is what its check found, if it may be sent.
+	State, Value string
+	Time         time.Time
+}
+
 // Field is a fact with its name.
 type Field struct{ Name, Value string }
 
@@ -66,7 +81,8 @@ type Field struct{ Name, Value string }
 type Link struct{ Label, URL string }
 
 // Destination is where a message goes: a channel of this package and, for Email, an
-// address. For Slack it is a channel there, as the settings of Slack name it.
+// address. For Slack it is a channel there, as the settings of Slack name it, and for Teams
+// and Webhook the name that an administrator gave to the address, which is a secret.
 type Destination struct{ Channel, Recipient string }
 
 // Channel is a way to send messages.
@@ -81,8 +97,10 @@ type Channel interface {
 
 // The names of the channels, as they are stored.
 const (
-	Email = "email"
-	Slack = "slack"
+	Email   = "email"
+	Slack   = "slack"
+	Teams   = "teams"
+	Webhook = "webhook"
 )
 
 // SlackWebhook is the recipient for the channel of a webhook, which only Slack knows.
@@ -96,6 +114,9 @@ type Error struct {
 	// RetryAfter is how long the channel takes no message from anyone. It is 0 if the
 	// channel did not say.
 	RetryAfter time.Duration
+	// OnlyThis means that RetryAfter is about this message and not about the channel, because
+	// its recipients have nothing to do with each other.
+	OnlyThis bool
 }
 
 func (e *Error) Error() string { return e.Reason }
@@ -109,7 +130,7 @@ const (
 	Invitation        Kind = "invitation"         // to a user without a password
 	PasswordReset     Kind = "password_reset"     // by an administrator
 	PasswordForgotten Kind = "password_forgotten" // asked for at the sign-in
-	// Failed tells the owner of a message to Slack that it could not be sent.
+	// Failed tells the owner of a message that is no email that it could not be sent.
 	Failed Kind = "delivery_failed"
 	// Alert is to anybody, about a check of an alert. The user is the owner of the alert.
 	Alert Kind = "alert"
@@ -191,6 +212,7 @@ func (o *Outbox) SendNow(ctx context.Context, to Destination, message Message) e
 	}
 	ctx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
+	message.ID = rand.Text()
 	return c.Send(ctx, to.Recipient, message)
 }
 
@@ -215,8 +237,8 @@ func Room(ctx context.Context, tx pgx.Tx, kind Kind, userID string) (int, error)
 	return max(0, messagesPerDay-made), nil
 }
 
-// Has reports whether a channel is configured. Slack always is, because it can be connected
-// at any time: ask Accepts.
+// Has reports whether a channel is configured. All but Email always are, because they can be
+// connected at any time: ask Accepts.
 func (o *Outbox) Has(channel string) bool { return o.channels[channel] != nil }
 
 // Accepts reports whether a message can go there now. It can read the metadata database, so
@@ -343,6 +365,7 @@ func (o *Outbox) next(ctx, late context.Context, channel Channel) (found bool, e
 	}
 	message, err := o.compose(ctx, d)
 	if err == nil {
+		message.ID = d.id
 		sending, cancel := context.WithTimeout(ctx, sendTimeout)
 		err = channel.Send(sending, d.To.Recipient, message)
 		cancel()
@@ -417,7 +440,7 @@ func (o *Outbox) fail(ctx context.Context, d claimed, cause error) error {
 		level = slog.LevelError
 	}
 	o.logger.LogAttrs(ctx, level, "message not sent", append(d.attrs(), slog.Any("error", cause))...)
-	if failure.RetryAfter > 0 {
+	if failure.RetryAfter > 0 && !failure.OnlyThis {
 		if err := o.hold(ctx, d.To.Channel, failure.RetryAfter); err != nil {
 			return err
 		}

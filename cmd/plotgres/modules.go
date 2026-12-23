@@ -42,6 +42,7 @@ import (
 	"github.com/Sealos/plotgres/internal/slack"
 	"github.com/Sealos/plotgres/internal/store"
 	"github.com/Sealos/plotgres/internal/tokens"
+	"github.com/Sealos/plotgres/internal/webhooks"
 )
 
 const bytesPerMegabyte = 1_000_000
@@ -65,6 +66,7 @@ type modules struct {
 	calendars      *calendar.Source
 	email          *email.Service
 	slack          *slack.Service
+	webhooks       *webhooks.Service
 	outbox         *delivery.Outbox
 	jobs           *jobs.Service
 	alerts         *alerts.Service
@@ -142,7 +144,8 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 	}
 	var sender *email.Sender
 	workspace := slack.New(db, logger, keys, cfg.PublicOrigin, cfg.Slack)
-	channels := []delivery.Channel{workspace}
+	addresses := webhooks.New(db, logger, keys, cfg.PublicOrigin, dialer, cfg.TeamsWebhooks, cfg.Webhooks)
+	channels := append([]delivery.Channel{workspace}, addresses.Channels()...)
 	if cfg.SMTP != nil {
 		sender = email.NewSender(*cfg.SMTP, cfg.PublicOrigin)
 		channels = append(channels, sender)
@@ -152,6 +155,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 		PasswordsOff: cfg.SignIn.PasswordsOff, Providers: append(providers.Methods(cfg.PublicOrigin), samlProvider.Methods()...),
 	})
 	workspace.UseRecheck(authentication.Recheck)
+	addresses.UseRecheck(authentication.Recheck)
 	calendars := &calendar.Source{}
 	stored := results.New(db, logger, authentication.Recheck, keys, results.Limits{
 		Bytes: int64(cfg.ResultMegabytes) * bytesPerMegabyte, TotalBytes: int64(cfg.ResultTotalMegabytes) * bytesPerMegabyte,
@@ -170,9 +174,10 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 		retention: retention.New(db, logger,
 			slices.Concat(audit.Retention(cfg.AuditDays), runs.Retention(cfg.HistoryDays, cfg.HistoryRows), results.Retention(cfg.ResultDays), reports.Retention(cfg.HistoryDays, cfg.HistoryRows),
 				[]retention.Rule{jobs.Retention(cfg.HistoryDays, cfg.HistoryRows), alerts.Retention(cfg.HistoryDays, cfg.HistoryRows), delivery.Retention(), saml.Retention(), sharing.Retention(), tokens.Retention()})...),
-		email:  email.New(db, sender, cfg.PublicOrigin, logger, authentication.Recheck),
-		slack:  workspace,
-		outbox: outbox,
+		email:    email.New(db, sender, cfg.PublicOrigin, logger, authentication.Recheck),
+		slack:    workspace,
+		webhooks: addresses,
+		outbox:   outbox,
 	}
 	m.library = library.New(db, logger, authentication.Recheck, func(kind string) access.Level { return questions.Kind(kind).Editing() }, kept{stored})
 	m.catalog = catalog.New(db, logger, m.connections, queries, authentication.Recheck)
@@ -196,7 +201,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 
 func (m *modules) routes() []server.Route {
 	return slices.Concat(m.authentication.Routes(), m.providers.Routes(), m.saml.Routes(), m.connections.Routes(), m.questions.Routes(), m.dashboards.Routes(), m.library.Routes(), m.runs.Routes(),
-		m.catalog.Routes(), m.foreign.Routes(), m.audit.Routes(), m.jobs.Routes(), m.results.Routes(), m.alerts.Routes(), m.reports.Routes(), m.email.Routes(), m.slack.Routes(), m.outbox.Routes(), m.sharing.Routes(),
+		m.catalog.Routes(), m.foreign.Routes(), m.audit.Routes(), m.jobs.Routes(), m.results.Routes(), m.alerts.Routes(), m.reports.Routes(), m.email.Routes(), m.slack.Routes(), m.webhooks.Routes(), m.outbox.Routes(), m.sharing.Routes(),
 		m.tokens.Routes(), m.publicAPI.Routes(), m.mcp.Routes())
 }
 
