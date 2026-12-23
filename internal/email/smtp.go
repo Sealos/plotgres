@@ -89,7 +89,7 @@ func (s *Sender) Send(ctx context.Context, recipient string, message delivery.Me
 // ends the connection.
 func (s *Sender) connect(ctx context.Context) (*smtp.Client, error) {
 	c := s.config
-	conn, err := s.dialer.Dial(ctx, c.Host, c.Port)
+	raw, err := s.dialer.Dial(ctx, c.Host, c.Port)
 	if err != nil {
 		reason := err.Error()
 		if refused := new(pgdial.Error); errors.As(err, &refused) {
@@ -97,8 +97,8 @@ func (s *Sender) connect(ctx context.Context) (*smtp.Client, error) {
 		}
 		return nil, &delivery.Error{Reason: fmt.Sprintf("Plotgres cannot connect to %s, port %d: %s.", c.Host, c.Port, reason)}
 	}
-	context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Unix(1, 0)) })
-	conn = &limitedConn{conn, io.LimitReader(conn, maxAnswers)}
+	context.AfterFunc(ctx, func() { _ = raw.SetDeadline(time.Unix(1, 0)) })
+	var conn net.Conn = &limitedConn{raw, io.LimitReader(raw, maxAnswers)}
 	tlsConfig := &tls.Config{ServerName: strings.TrimSuffix(c.Host, "."), MinVersion: tls.VersionTLS12, RootCAs: s.roots}
 	if c.TLS == config.SMTPImplicit {
 		encrypted := tls.Client(conn, tlsConfig)
