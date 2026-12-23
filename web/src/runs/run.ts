@@ -41,9 +41,10 @@ export const savedExport = ({ id }: Pick<Question, "id">, values: object, shown:
 
 export type FileFormat = "csv" | "xlsx";
 
-/** The same export for a file of Excel, which looks as the table on the screen. A CSV file has every column as it is. */
+/** The same export for a file of Excel, which looks as the table on the screen. A CSV file has every column as it is.
+ * Links and colours are not in the file, and can be half written. */
 export const exportAs = ({ body, ...request }: RunRequest, format: FileFormat, columns: readonly TableColumn[]): RunRequest =>
-  ({ ...request, body: format === "csv" ? body : { ...body, format, columns } });
+  ({ ...request, body: format === "csv" ? body : { ...body, format, columns: columns.map((column) => ({ ...column, link: null, colors: [] })) } });
 
 export type Outcome = Extract<Execution, { state: "succeeded" | "failed" | "cancelled" }>;
 

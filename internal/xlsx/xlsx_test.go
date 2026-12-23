@@ -194,7 +194,7 @@ func TestFormatsAreThoseOfTheTable(t *testing.T) {
 		{Column{Type: "numeric", Numbers: "auto", Decimals: &two}, "#,##0.00"},
 		{Column{Type: "numeric", Numbers: "auto", Decimals: &zero}, "#,##0"},
 		{Column{Type: "numeric", Numbers: "plain", Decimals: &two}, "0.00"},
-		{Column{Type: "numeric", Numbers: "percent"}, "0.##%"},
+		{Column{Type: "numeric", Numbers: "percent"}, "0.00%"},
 		{Column{Type: "numeric", Numbers: "percent", Decimals: &two}, "0.00%"},
 		{Column{Type: "integer", Prefix: "€"}, `\€#,##0`},
 		{Column{Type: "numeric", Suffix: " kg"}, `General\ \k\g`},

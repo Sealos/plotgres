@@ -48,8 +48,12 @@
   background: var(--color-hover);
 }
 
-.list > li[data-over] {
+.list > li[data-over="above"] {
   box-shadow: 0 -2px 0 var(--color-emphasis);
+}
+
+.list > li[data-over="below"] {
+  box-shadow: 0 2px 0 var(--color-emphasis);
 }
 
 .name {

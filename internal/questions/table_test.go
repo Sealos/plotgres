@@ -188,6 +188,16 @@ func TestVisitorsGetNoHiddenColumnsAndNoLinksInside(t *testing.T) {
 	if v.Columns[3].Link == nil || (Visualization{Type: Table}).SentToVisitors(names) != nil {
 		t.Error("the question itself changed, or a table without settings is arranged")
 	}
+	// Without the column that has the link, or with two of them, no link needs the hidden one.
+	for _, names := range [][]string{{"id", "city"}, {"id", "name", "name"}} {
+		if got := v.SentToVisitors(names); slices.Contains(got, 0) {
+			t.Errorf("of %v visitors get %v", names, got)
+		}
+	}
+	broken := Visualization{Type: Table, Columns: []Column{{Column: "name", Link: &Link{Kind: LinkURL, URL: "https://example.org/{{id}}/{{gone}}"}}, {Column: "id", Hidden: true}}}
+	if got := broken.SentToVisitors([]string{"name", "id"}); !slices.Equal(got, []int{0}) {
+		t.Errorf("for a link that never works, visitors get %v", got)
+	}
 	v.Type = Line
 	if got := v.Drawn().Columns; len(got) != 0 {
 		t.Errorf("a chart has the columns %v", got)

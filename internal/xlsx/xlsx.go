@@ -182,7 +182,7 @@ func formatOf(c Column, k kind) string {
 	format := "0" + digits
 	switch {
 	case c.Numbers == "percent" && c.Decimals == nil:
-		format = "0.##%"
+		format = "0.00%" // With # there would be a point after a whole number.
 	case c.Numbers == "percent":
 		format += "%"
 	case c.Decimals == nil && k != asWhole:
@@ -234,7 +234,7 @@ func widthOf(c Column, k kind) float64 {
 	if c.Width > 0 {
 		return float64(max(c.Width-5, 7)) / 7
 	}
-	least := map[kind]int{asText: 20, asDate: 12, asTime: 20, asZonedTime: 20, asWhole: 12, asNumber: 14, asFloat: 14}[k]
+	least := map[kind]int{asText: 20, asDate: 12, asTime: 20, asZonedTime: 20, asClock: 10, asWhole: 12, asNumber: 14, asFloat: 14}[k]
 	if c.Dates == "long" {
 		least += 8
 	}

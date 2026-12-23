@@ -42,8 +42,8 @@ interface ResultsTableProps {
   bare?: boolean;
   /** Which columns it shows, and how. */
   settings?: readonly TableColumn[] | undefined;
-  /** Keeps a width as a setting. Without it, a width that somebody chose lasts as long as the table. */
-  onWidth?: ((column: ResultColumn, width: number) => void) | undefined;
+  /** Keeps a width as a setting, and returns whether it did. Without it, a width that somebody chose lasts as long as the table. */
+  onWidth?: ((column: ResultColumn, width: number) => boolean) | undefined;
   /** Sorts the question itself, so that the database looks at every row. Absent where that is not simple. */
   onSort?: ((column: ResultColumn, descending: boolean) => void) | undefined;
   /** Whether the database can sort by a column. Every one is, unless this says no. */
@@ -314,9 +314,7 @@ function Grid({ result, label, bare = false, sort, onHeading, onKeep, onWidth }:
   function resize(column: number, width: number) {
     const next = clamp(Math.round(width), minColumnWidth, 1200);
     const described = columns[column];
-    if (onWidth !== undefined && described !== undefined) {
-      onWidth(described, next);
-    } else {
+    if (described === undefined || onWidth?.(described, next) !== true) {
       setResized(new Map(resized).set(placeOf(column), next));
     }
   }
@@ -497,6 +495,8 @@ function Grid({ result, label, bare = false, sort, onHeading, onKeep, onWidth }:
           const target = positionOf(event);
           if (target?.row === headerRow && !event.shiftKey) {
             sortBy(target.column);
+          } else if (event.shiftKey) {
+            event.preventDefault(); // It selects cells, and must not open their links.
           }
         }}
         onDoubleClick={(event) => {

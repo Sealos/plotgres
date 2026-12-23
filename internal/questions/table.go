@@ -169,9 +169,21 @@ func (v Visualization) SentToVisitors(names []string) []int {
 	for _, s := range v.Arrange(names) {
 		sent = append(sent, s.Position)
 	}
+	// Only for links that the page can draw. The query can have lost a column that one needs, or the one that has it.
+	inLinks := map[string]bool{}
 	for _, c := range v.columnsForVisitors() {
-		if at := uniqueIndex(names, c.Column); c.Hidden && at >= 0 {
-			sent = append(sent, at)
+		needed := c.Link.Columns()
+		isGone := func(name string) bool { return uniqueIndex(names, name) < 0 }
+		if isGone(c.Column) || slices.ContainsFunc(needed, isGone) {
+			continue
+		}
+		for _, name := range needed {
+			inLinks[name] = true
+		}
+	}
+	for _, c := range v.Columns {
+		if c.Hidden && inLinks[c.Column] {
+			sent = append(sent, uniqueIndex(names, c.Column))
 		}
 	}
 	return sent
@@ -308,7 +320,7 @@ func checkLinks(ctx context.Context, tx pgx.Tx, id string, columns []Column) err
 				return invalidVisualization("The dashboard of a link is private, and others can open this question. Move the dashboard to a folder of the team first.")
 			}
 		}
-		if err := checkLinkFilters(ctx, tx, dashboardID, link.Filters); err != nil {
+		if err := checkLinkFilters(ctx, tx, dashboardID, link.Filters, kept); err != nil {
 			return err
 		}
 	}
@@ -317,7 +329,9 @@ func checkLinks(ctx context.Context, tx pgx.Tx, id string, columns []Column) err
 
 var errNoDashboard = invalidVisualization("The dashboard of a link does not exist, or you cannot see it.")
 
-func checkLinkFilters(ctx context.Context, tx pgx.Tx, dashboardID string, filters []LinkFilter) error {
+// checkLinkFilters lets a filter stay that became one for a period, because the link just does not work then. kept is
+// whether the question had a link to the dashboard before.
+func checkLinkFilters(ctx context.Context, tx pgx.Tx, dashboardID string, filters []LinkFilter, kept bool) error {
 	rows, _ := tx.Query(ctx, "SELECT id::text, type FROM plotgres.dashboard_filters WHERE dashboard_id = $1 FOR KEY SHARE", dashboardID)
 	types := map[string]parameters.Type{}
 	var (
@@ -335,7 +349,7 @@ func checkLinkFilters(ctx context.Context, tx pgx.Tx, dashboardID string, filter
 		if err != nil || types[id] == "" {
 			return invalidVisualization("A filter that a link sets is not on its dashboard any more. Choose another one.")
 		}
-		if types[id] == parameters.Period {
+		if types[id] == parameters.Period && !kept {
 			return invalidVisualization("A link cannot set a filter for a period, because a value of a row is none.")
 		}
 		filters[i].FilterID = &id

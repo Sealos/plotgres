@@ -7,6 +7,7 @@ import { InnerLinksContext } from "../results/links";
 import { resultFromColumns } from "../results/resultSet";
 import { SessionContext } from "../session/session";
 import { testSession } from "../test/api";
+import { plainColumn } from "./tableColumns";
 import { TablePane } from "./TablePane";
 
 beforeEach(() => {
@@ -126,4 +127,21 @@ it("leads to other sites and to dashboards with the value as a filter", async ()
   act(() => { inside.closest<HTMLElement>('[role="gridcell"]')?.focus(); });
   expect(screen.getByRole("link", { name: "Open link" }).getAttribute("href")).toBe("/dashboards/d1?town=Oslo");
   expect(settings()[0]?.link).toMatchObject({ kind: "dashboard", dashboard_id: "d1", filters: [{ filter_id: "f1", column: "city" }] });
+});
+it("takes a dragged column to the place of another one, also the last", async () => {
+  const { headings } = await show();
+  const row = (name: string) => screen.getByRole("button", { name }).parentElement as HTMLElement;
+  const dataTransfer = { effectAllowed: "" };
+  fireEvent.dragStart(row("id"), { dataTransfer });
+  fireEvent.dragOver(row("day"), { dataTransfer });
+  fireEvent.drop(row("day"), { dataTransfer });
+  expect(headings()).toEqual(["city", "total", "day", "id"]);
+});
+
+it("selects cells with Shift and does not open their links", async () => {
+  const link = { kind: "url" as const, url: "https://example.org/{{id}}", dashboard_id: null, dashboard_name: null, filters: [] };
+  const { grid } = await show([{ ...plainColumn("city"), link }]);
+  const cell = within(grid).getByRole("link", { name: "Oslo" });
+  expect(fireEvent.click(cell, { shiftKey: true })).toBe(false);
+  expect(fireEvent.click(cell)).toBe(true);
 });

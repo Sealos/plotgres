@@ -125,7 +125,8 @@ export function addressOf(link: TableLink | null | undefined, own: Cell, valueOf
       return undefined;
     }
   }
-  return address.length > longest ? undefined : address;
+  // In bytes, as the server counts.
+  return new TextEncoder().encode(address).length > longest ? undefined : address;
 }
 
 /** Short enough to be calculated with. */

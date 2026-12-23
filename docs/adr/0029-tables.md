@@ -14,7 +14,7 @@ A table showed what PostgreSQL returned: every column, in the order and with the
 - Names are all that SQL gives a result. A new name in the query loses the settings. The builder knows its columns, so there the settings follow.
 - If several columns have one name, nobody knows which one is meant. Hiding is the exception: it hides them all, because the other mistake would show what somebody wanted to hide.
 
-**Hidden is not secret, but strangers do not get it.** Whoever may open a question can run it, so hiding is only a matter of space there. A visitor with a public link does not get hidden columns, neither their values nor their names, and the files of a report do not have them, because the author will expect that. If a visible link has a hidden column in its address, visitors would read it there anyway, so they get it.
+**Hidden is not secret, but strangers do not get it.** Whoever may open a question can run it, so hiding is only a matter of space there. A visitor with a public link does not get hidden columns, neither their values nor their names, and the files of a report do not have them, because the author will expect that. If a visible link has a hidden column in its address, visitors would read it there anyway, so they get it, as long as the link can be drawn.
 
 **Links**
 

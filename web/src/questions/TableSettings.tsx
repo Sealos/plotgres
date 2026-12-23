@@ -54,7 +54,7 @@ export function TableSettings({ result, settings, onChange }: TableSettingsProps
           return (
             <li
               key={column}
-              data-over={(over === column && dragged !== column) || undefined}
+              data-over={over !== column || dragged === undefined || dragged === column ? undefined : columns.findIndex((other) => other.column === dragged) < index ? "below" : "above"}
               onDragOver={(event) => {
                 if (dragged !== undefined) {
                   event.preventDefault();
@@ -64,8 +64,7 @@ export function TableSettings({ result, settings, onChange }: TableSettingsProps
               onDrop={(event) => {
                 if (dragged !== undefined) {
                   event.preventDefault();
-                  const from = columns.findIndex((other) => other.column === dragged);
-                  move(dragged, from < index ? index - 1 : index);
+                  move(dragged, index); // It takes the place of this one.
                 }
               }}
             >
@@ -253,7 +252,9 @@ function DashboardFields({ link, column, columns, names, onChange }: LinkFieldsP
   const headings = new Map(columns.map((each) => [each.name, headingOf(each)]));
   const isKnown = chosen === null || list.some(({ id }) => id === chosen);
   const filters = (target.data?.filters ?? []).flatMap((filter) => (filter.id === undefined || filter.type === "period" ? [] : [{ ...filter, id: filter.id }]));
-  const lost = link.filters.filter(({ filter_id }) => filter_id === null);
+  const isLost = ({ filter_id, type }: TableLink["filters"][number]) =>
+    filter_id === null || type === "period" || (target.data !== undefined && !filters.some(({ id }) => id === filter_id));
+  const lost = link.filters.filter(isLost);
   return (
     <>
       <Select
@@ -298,8 +299,8 @@ function DashboardFields({ link, column, columns, names, onChange }: LinkFieldsP
       {target.data !== undefined && filters.length === 0 && <p className={styles.hint}>This dashboard has no filter that a value can set, so every link opens it as it is.</p>}
       {lost.length > 0 && (
         <>
-          <p className={styles.hint}>A filter that this link set was deleted. Until you remove it here, there is no link.</p>
-          <div><Button onClick={() => { onChange({ ...link, filters: link.filters.filter(({ filter_id }) => filter_id !== null) }); }}>Remove it</Button></div>
+          <p className={styles.hint}>A filter that this link sets was deleted, or is one for a period now. Until you remove it here, there is no link.</p>
+          <div><Button onClick={() => { onChange({ ...link, filters: link.filters.filter((filter) => !isLost(filter)) }); }}>Remove it</Button></div>
         </>
       )}
       {leadsToDashboard(link) && <p className={styles.hint}>A value that is NULL has no link. Neither does a table behind a public link.</p>}
