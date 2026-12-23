@@ -91,45 +91,40 @@ func (s *Service) deliverStored(w http.ResponseWriter, r *http.Request, j *job, 
 	return true
 }
 
-// recorded also stores what is delivered, if the question has a schedule. So the answer that
-// one person waited for is there for everyone else. discard must be called at the end.
-func (s *Service) recorded(ctx context.Context, j job, out output) (_ output, discard func()) {
-	if j.source == nil {
-		return out, func() {}
+// recorded also stores the rows that a query returns, if the question has a schedule. So the
+// answer that one person waited for is there for everyone else. It is between the query and
+// the flight, because a client that leaves must not cut what is stored. The recorder is nil
+// if nothing is stored, and must be discarded otherwise.
+func (s *Service) recorded(ctx context.Context, j job, to query.Consumer) (query.Consumer, *results.Recorder) {
+	if j.source == nil || j.export || j.scheduled { // A job has a recorder of its own.
+		return to, nil
 	}
 	recorder, err := s.results.Record(ctx, *j.source)
 	if err != nil {
 		s.logger.LogAttrs(ctx, slog.LevelWarn, "a result is not stored", append(server.RequestAttrs(ctx), slog.Any("error", err))...)
-		return out, func() {}
+		return to, nil
 	}
-	return recording{out, recorder}, recorder.Discard
+	return recording{to, recorder}, recorder
 }
 
-// recording gives a result to a person and to a recorder. The person gets it also if it
-// cannot be stored, so errors of the recorder are left to its end.
+// recording gives a result to people and to a recorder. They get it also if it cannot be
+// stored, so errors of the recorder are left to its end.
 type recording struct {
-	output
+	query.Consumer
 	recorder *results.Recorder
 }
 
 func (o recording) Columns(ctx context.Context, columns []query.Column) error {
 	_ = o.recorder.Columns(ctx, columns)
-	return o.output.Columns(ctx, columns)
+	return o.Consumer.Columns(ctx, columns)
 }
 
 func (o recording) Row(ctx context.Context, values [][]byte) error {
 	_ = o.recorder.Row(ctx, values)
-	return o.output.Row(ctx, values)
+	return o.Consumer.Row(ctx, values)
 }
 
-func (o recording) end(summary query.Summary, failed *failure) {
-	if failed == nil {
-		o.recorder.Save(summary)
-	}
-	o.output.end(summary, failed)
-}
-
-// forJob is the output of a job, which gets its outcome from perform.
+// forJob is the output of a job, which gets its outcome from execute.
 type forJob struct{ query.Consumer }
 
 func (forJob) begin(string)                {}
@@ -139,7 +134,9 @@ func (forJob) end(query.Summary, *failure) {}
 func (s *Service) RunForJob(ctx context.Context, user server.User, questionID string,
 	record func(*results.Source) (query.Consumer, error)) (query.Summary, error) {
 	r := (&http.Request{}).WithContext(server.WithUser(ctx, user))
-	j, _, err := s.saved(r, nil, func(pgx.Tx) (string, error) { return questionID, nil })
+	j, _, err := s.saved(r, func(pgx.Tx) (string, valuesFor, error) {
+		return questionID, func([]parameters.Parameter) (parameters.Values, error) { return nil, nil }, nil
+	})
 	if err != nil {
 		return query.Summary{}, refusedJob(err)
 	}
@@ -148,21 +145,27 @@ func (s *Service) RunForJob(ctx context.Context, user server.User, questionID st
 	if err != nil {
 		return query.Summary{}, err
 	}
-	p, err := s.perform(r, j, forJob{consumer}, func() {})
+	connection, err := s.connections.Load(ctx, j.connectionID)
 	if err != nil {
 		return query.Summary{}, refusedJob(err)
 	}
-	if p.err == nil {
-		return p.summary, nil
-	}
-	if ctx.Err() != nil {
-		return p.summary, context.Cause(ctx)
+	// Without a key, so that no person waits for it.
+	f, _ := s.flights.join(ctx, "", forJob{consumer}, &batches{})
+	defer context.AfterFunc(ctx, func() { f.leave(true) })()
+	s.execute(f, user, j, connection)
+	switch {
+	case f.refused != nil:
+		return query.Summary{}, refusedJob(f.refused)
+	case f.err == nil:
+		return f.summary, nil
+	case ctx.Err() != nil:
+		return f.summary, context.Cause(ctx)
 	}
 	// The error is stored, and others than the owner see it. So it says only what someone may
 	// know who can use the connection and nothing else.
 	j.showSQL = false
 	anyone := server.WithUser(ctx, server.User{ID: user.ID, Role: server.RoleViewer})
-	return p.summary, failedJob(s.explain(r.WithContext(anyone), j, p.statement, p.id, p.err), p.err)
+	return f.summary, failedJob(s.explain(r.WithContext(anyone), j, f.statement, f.id, f.err), f.err)
 }
 
 // refusedJob explains why a job did not start.

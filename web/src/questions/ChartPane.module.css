@@ -1,6 +1,6 @@
 .pane {
   display: grid;
-  grid-template-columns: 12rem minmax(0, 1fr);
+  grid-template-columns: 13rem minmax(0, 1fr);
   gap: var(--space-4);
   height: 100%;
   min-height: 0;
@@ -27,12 +27,57 @@
   font-weight: 600;
 }
 
+.fold {
+  border-top: 1px solid var(--color-border);
+  padding-top: var(--space-2);
+}
+
+.fold > summary {
+  border-radius: var(--radius-control);
+  color: var(--color-text-muted);
+  cursor: pointer;
+  font-size: var(--text-label);
+  font-weight: 600;
+}
+
+.fold > summary:hover {
+  color: var(--color-text);
+}
+
+.folded {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-2) 0 var(--space-1);
+}
+
+.item {
+  display: grid;
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.item + .item {
+  padding-top: var(--space-3);
+  border-top: 1px dashed var(--color-border);
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.hint {
+  color: var(--color-text-muted);
+  font-size: var(--text-small);
+}
+
 .chart {
   min-width: 0;
   min-height: 0;
 }
 
-/* Phones: the settings above, in one line that scrolls. */
+/* Phones: the settings above, in one line that scrolls. What is open makes it higher, up to a limit. */
 @media (width < 48rem) {
   .pane {
     grid-template: auto minmax(14rem, 1fr) / minmax(0, 1fr);
@@ -42,6 +87,7 @@
   .settings {
     grid-auto-columns: minmax(8rem, max-content);
     grid-auto-flow: column;
+    max-height: 14rem;
     padding: 2px 2px var(--space-2);
     border-right: 0;
     border-bottom: 1px solid var(--color-border);
@@ -51,5 +97,10 @@
     align-content: start;
     max-height: 7rem;
     overflow: auto;
+  }
+
+  .fold {
+    padding-top: 0;
+    border-top: 0;
   }
 }

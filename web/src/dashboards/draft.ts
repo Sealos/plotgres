@@ -1,9 +1,8 @@
-import type { EditedCard } from "./cards";
-import type { DashboardDetails } from "./DashboardDialog";
+import type { EditedCard, EditedDetails } from "./cards";
 
 /** The unsaved changes of a dashboard, as the session storage keeps them. */
 export interface DashboardDraft {
-  details: DashboardDetails;
+  details: EditedDetails;
   cards: readonly EditedCard[];
   /** The version that was changed. */
   version: number;
@@ -17,7 +16,7 @@ export const dashboardDraftName = (id: string) => `${prefix}${id}`;
 export const dashboardOfDraft = (name: string) => (name.startsWith(prefix) ? name.slice(prefix.length) : undefined);
 
 /** Without the SQL and the definitions of the questions, which nobody changes here. */
-export const toDashboardDraft = (details: DashboardDetails, cards: readonly EditedCard[], version: number): DashboardDraft => ({
+export const toDashboardDraft = (details: EditedDetails, cards: readonly EditedCard[], version: number): DashboardDraft => ({
   details,
   version,
   cards: cards.map(({ question, ...card }) => {
@@ -37,7 +36,8 @@ export function parseDashboardDraft(stored: unknown): DashboardDraft | undefined
     return undefined;
   }
   const { details, cards, version } = stored as Partial<DashboardDraft>;
-  const valid = typeof details?.name === "string" && typeof version === "number" && Array.isArray(cards);
+  const valid = typeof details?.name === "string" && typeof version === "number" && Array.isArray(cards) &&
+    (details.filters === undefined || Array.isArray(details.filters));
   return valid && cards.every((card: Partial<EditedCard>) => typeof card.key === "string" && typeof card.place === "object")
     ? (stored as DashboardDraft)
     : undefined;

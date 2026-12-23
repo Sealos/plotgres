@@ -1,0 +1,252 @@
+package runs
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"fmt"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/Sealos/plotgres/internal/config"
+	"github.com/Sealos/plotgres/internal/parameters"
+	"github.com/Sealos/plotgres/internal/query"
+)
+
+const (
+	// maxSharedBytes is the largest result that requests share. Whoever waits for a larger
+	// one runs the query again, alone.
+	maxSharedBytes = 512 << 10
+	// valueOverhead is about what a value takes in memory besides its bytes.
+	valueOverhead = 32
+	// replayTime is how long a client can take for a result that is kept for it.
+	replayTime = 30 * time.Second
+)
+
+// flights has the executions that can be joined, by what they ask. If a person asks the
+// same again before the first row arrived, the query runs once and both requests get its
+// rows. Later it runs again, because the rows that were already sent are not kept.
+type flights struct {
+	mu    sync.Mutex
+	byKey map[string]*flight
+}
+
+// flight is one execution. The request that came first runs it to the end, even if its own
+// client has left and only others still wait.
+//
+// A result for more than one request is kept until it is complete, and then each of them
+// sends it by itself. So no client can slow down the query or another client. If the result
+// becomes too large for that, the others are told to run alone, and the rest goes straight
+// to the first client, as it does if nobody else waits. It is a query.Consumer.
+type flight struct {
+	flights *flights
+	key     string // empty if nobody can join, or not any more
+	// ctx ends when nobody waits any more.
+	ctx    context.Context
+	cancel context.CancelFunc
+	// The first request.
+	out     output
+	batches *batches
+
+	// Guarded by flights.mu.
+	first  bool // whether the first request still waits
+	others int  // how many others do
+
+	// Only for the goroutine that runs the query, until settled is closed.
+	keeping bool
+	kept    result
+
+	// settled is closed once the others can go on. The rest is how it ended, which they
+	// can read then.
+	settled   chan struct{}
+	tooLarge  bool // they must run alone, and nothing else here is for them
+	id        string
+	refused   error // why it never began
+	statement parameters.Statement
+	summary   query.Summary
+	err       error
+}
+
+// result is what a query returned.
+type result struct {
+	described bool // whether it came as far as having columns
+	columns   []query.Column
+	rows      [][][]byte
+	bytes     int
+}
+
+// flightKey is the same only for the same version of a question for the same person, with
+// the same values, settings of the connection and right to see errors. It has the dashboard,
+// because each has a limit of its own, and nobody should wait for that of another one.
+func flightKey(principal, identity string, c query.Connection, j job) string {
+	if j.questionID == nil || j.export {
+		// Whoever writes SQL can want it to run twice at once, and a file has other limits.
+		return ""
+	}
+	hash := sha256.New()
+	password := c.Target.Password.Reveal()
+	c.Target.Password = config.Secret{}
+	_, _ = fmt.Fprintf(hash, "%q %q %#v %q %q %q %d %q %t", principal, identity, c, password, j.dashboardID, *j.questionID, j.version, j.kind, j.showSQL)
+	for _, statement := range j.statements {
+		_, _ = fmt.Fprintf(hash, " %q", statement.SQL)
+		for _, value := range statement.Values {
+			if value == nil {
+				_, _ = fmt.Fprint(hash, " NULL")
+			} else {
+				_, _ = fmt.Fprintf(hash, " %q", *value)
+			}
+		}
+	}
+	return string(hash.Sum(nil))
+}
+
+// join returns the flight with this key, or a new one, which the caller must run. Nobody
+// can join one without a key.
+func (all *flights) join(ctx context.Context, key string, out output, b *batches) (f *flight, first bool) {
+	all.mu.Lock()
+	defer all.mu.Unlock()
+	if f := all.byKey[key]; f != nil {
+		f.others++
+		return f, false
+	}
+	f = &flight{flights: all, key: key, out: out, batches: b, first: true, settled: make(chan struct{})}
+	f.ctx, f.cancel = context.WithCancel(context.WithoutCancel(ctx))
+	if key != "" {
+		all.byKey[key] = f
+	}
+	return f, true
+}
+
+// land makes sure that nobody else joins.
+func (f *flight) land() {
+	f.flights.mu.Lock()
+	defer f.flights.mu.Unlock()
+	f.landLocked()
+}
+
+func (f *flight) landLocked() {
+	if f.key != "" {
+		delete(f.flights.byKey, f.key)
+		f.key = ""
+	}
+}
+
+// leave is for a request that does not wait any more. The last one ends the execution.
+func (f *flight) leave(first bool) {
+	f.flights.mu.Lock()
+	defer f.flights.mu.Unlock()
+	if first {
+		f.first = false
+	} else {
+		f.others--
+	}
+	f.stopIfAloneLocked()
+}
+
+func (f *flight) stopIfAloneLocked() {
+	if !f.first && f.others <= 0 {
+		f.landLocked()
+		f.cancel()
+	}
+}
+
+// wait returns once the flight is settled, or false if the client left before.
+func (f *flight) wait(ctx context.Context) bool {
+	select {
+	case <-f.settled:
+		return true
+	case <-ctx.Done():
+		f.leave(false)
+		return false
+	}
+}
+
+// Columns implements query.Consumer.
+func (f *flight) Columns(ctx context.Context, columns []query.Column) error {
+	f.flights.mu.Lock()
+	f.landLocked()
+	f.keeping = f.others > 0
+	f.flights.mu.Unlock()
+	if !f.keeping {
+		return f.out.Columns(ctx, columns)
+	}
+	f.kept.described, f.kept.columns = true, append([]query.Column(nil), columns...)
+	return nil
+}
+
+// Row implements query.Consumer.
+func (f *flight) Row(ctx context.Context, values [][]byte) error {
+	if !f.keeping {
+		return f.out.Row(ctx, values)
+	}
+	size := valueOverhead
+	for _, value := range values {
+		size += valueOverhead + len(value)
+	}
+	if f.kept.bytes+size <= maxSharedBytes {
+		row := make([][]byte, len(values))
+		for i, value := range values {
+			row[i] = bytes.Clone(value) // nil stays nil.
+		}
+		f.kept.rows, f.kept.bytes = append(f.kept.rows, row), f.kept.bytes+size
+		return nil
+	}
+
+	f.flights.mu.Lock()
+	f.others = 0
+	f.stopIfAloneLocked()
+	f.flights.mu.Unlock()
+	f.keeping, f.tooLarge = false, true
+	close(f.settled)
+	kept := f.kept
+	f.kept = result{}
+	if err := kept.sendTo(ctx, f.out); err != nil {
+		return err
+	}
+	return f.out.Row(ctx, values)
+}
+
+// ended tells the first client that no row follows, see batches.watch. Otherwise what is
+// kept is still to be sent, with a limit of its own.
+func (f *flight) ended() {
+	f.land()
+	if !f.keeping {
+		f.batches.ended.Store(true)
+	}
+}
+
+// finish lets everyone go on with how it ended.
+func (f *flight) finish() {
+	f.land()
+	f.cancel()
+	if !f.tooLarge {
+		close(f.settled)
+	}
+}
+
+// deliver sends what is kept, if there is something, to one of the clients.
+func (f *flight) deliver(r *http.Request, out output) {
+	if !f.keeping {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), replayTime)
+	defer cancel()
+	// An error means that the client is gone, and then the last line fails too.
+	_ = f.kept.sendTo(ctx, out)
+}
+
+func (r result) sendTo(ctx context.Context, out output) error {
+	if !r.described {
+		return nil
+	}
+	if err := out.Columns(ctx, r.columns); err != nil {
+		return err
+	}
+	for _, row := range r.rows {
+		if err := out.Row(ctx, row); err != nil {
+			return err
+		}
+	}
+	return nil
+}

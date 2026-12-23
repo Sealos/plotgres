@@ -59,7 +59,21 @@ In SQL, write `{{name}}` where a value goes, without quotes. A field for it appe
 
 - **If PostgreSQL cannot determine the type** of a parameter, write it behind the parameter, as in `{{country}}::text` or `{{limit}}::int`.
 - **Required** means that the query does not run without a value.
-- **A dashboard always uses the defaults.** Give a required parameter a default, or its card fails. A dashboard has no filters of its own yet.
+- **On a dashboard**, a parameter has its default, unless a [filter](#filters-of-a-dashboard) gives it a value.
+
+## Filters of a dashboard
+
+A filter is a field above the cards. Its value goes to parameters of the questions below, so one date can change all of them.
+
+An editor adds one with **Edit**, then **Filters**. Plotgres suggests the parameters that have no filter yet. Choose which ones get the value.
+
+- **A filter has one type**, and so do its parameters. If one question asks for a date and another for a date and time, change one of them or make two filters.
+- **An empty field** uses the default of the filter. Without a default, each question does what it does without the filter: it uses its own default, or `NULL`.
+- **If a question changes** and loses the parameter, or its type changes, its card says so as soon as the filter has a value. The other cards go on. Open **Filters** and choose again.
+
+The values are in the address of the page, for example `?since=2026-01-01&country=Italy`. They stay after a reload, and the Back button returns to the values before. Copy the address to send someone the dashboard as you see it.
+
+**Take care with personal data.** An address stays in the history of the browser, and reverse proxies often write it to their logs. Do not filter by an email address or a name if that must not happen. Plotgres itself does not log or store the values.
 
 ## Results and their limits
 
@@ -67,16 +81,48 @@ A result ends at 10,000 rows or 50 MB, unless an administrator changed the conne
 
 If a badge says "Rows of an earlier query" or "Rows of earlier values", you changed something after the last run. Run again.
 
-A chart can be a line, an area, bars, a pie or dots. You choose its axis and its values, and for areas and bars, whether they are stacked. To draw one line for each category, make a column for each:
+## Charts
+
+Open **Chart** above the result. Plotgres suggests one from the result: lines over time, bars over names, and a card for a number alone. You choose the type, the axis and the values beside it.
+
+| Type | What it shows |
+|---|---|
+| Line, area, bar | Values along an axis. Areas and bars can be stacked. Areas with values above and below zero are drawn as lines instead |
+| Pie | Parts of a whole. The seven largest and the sum of the others, if there are more than eight |
+| Scatter | A dot for each row, over numbers or dates |
+| KPI card | One number, from the first row. **Compare with** shows the change since another column |
+| Pivot table | The values of one column as rows, and those of another one as columns |
+
+**Show as table** below a chart shows the rows behind it, as PostgreSQL wrote them.
+
+### Group by a column
+
+**Group by** draws a line, or bars, for each value of a column. This query needs nothing else:
 
 ```sql
-SELECT date_trunc('month', ordered_at)::date AS month,
-  count(*) FILTER (WHERE country = 'Italy') AS italy,
-  count(*) FILTER (WHERE country = 'Spain') AS spain
-FROM orders GROUP BY month ORDER BY month
+SELECT date_trunc('month', ordered_at)::date AS month, country, count(*) AS orders
+FROM orders GROUP BY month, country ORDER BY month
 ```
 
-Grouping by a column, the legend and the labels cannot be changed yet.
+- **Several rows for the same place.** If two rows have the same month and the same country, a chart asks how to combine them: add them up, or take the average, the smallest or the largest. A pivot table adds them up unless you change that. A note below says how many values were combined.
+- **More than eight groups.** A stack shows the seven largest and adds up the others, so its height is right. If some of the others are below zero, those have a sum of their own. A scatter chart shows the others in grey. Other charts show the eight largest and say so.
+- **Colours belong to names.** The same name has the same colour after a refresh, and in most charts: if two names in a chart want the same colour, one of them gets another. For columns you can choose the colour yourself.
+- **The order** of names is that of the query. If the groups have them in different orders, dates and numbers go upwards, or downwards if the query has them so.
+- **A group without a row** leaves a gap in a line. It is not zero, because only the query knows that.
+
+### Totals and incomplete results
+
+Sums, averages and totals are exact, also for numbers with more digits than a browser can calculate with. The total of averages is the average of all rows. An average has up to four digits more than the values, unless you choose **Decimals**.
+
+If the result ended at a limit, a badge says so. Values that were combined can then be incomplete, and a pivot table has no totals. Group in the query to have fewer rows.
+
+### Settings
+
+What is needed rarely is folded away: the legend, values in the chart, names and colours, titles and ends of the axes, and how numbers and dates are written. Without a choice, numbers and dates follow the language of the browser, so two people can see the same chart written differently. The table always has the text of PostgreSQL.
+
+- **Short** writes 1,200,000 as 1.2M. **Percent** writes 0.5 as 50%. If your values are already percentages, write `%` into **After** instead.
+- **Lowest** and **Highest** fix the ends of the vertical axis. Bars and areas always include zero. A note says how many values are outside.
+- **Dates** can be written as months or years only. If different dates would then look the same, they are written in full, and a note says so.
 
 ## Schedules
 
@@ -84,7 +130,7 @@ Open a saved question that you may edit, and choose **Schedule** in its menu: ev
 
 - **Above the result** you see from when it is, such as "From 07:00 today", and when the question runs next. **Run now** gets a new result, for everyone. On a dashboard, each card with a schedule has a button for that, and says when its result is from. **Live** means that the card just ran.
 - **Old** means that there should be a newer result by now. The last run failed or is late, and the earlier result stays. You see the reason if you own the schedule or may edit the question. A run that fails because of the query is tried again at the next regular time.
-- **Only the default values of the parameters are used.** With other values, the question runs as always.
+- **Only the default values of the parameters are used.** With other values, also from a [filter of a dashboard](#filters-of-a-dashboard), the question runs as always.
 - **It runs with your access**, as it is at that time. If you lose the access to the connection, it fails. If you are deactivated, it stands still until an administrator gives the schedule to someone else. Whoever saves the schedule becomes its owner.
 - **If you change the SQL, a default or the connection**, the stored result is deleted. A new name or chart keeps it.
 - A result that is too large is not stored. Return fewer rows, for example by summarizing them.

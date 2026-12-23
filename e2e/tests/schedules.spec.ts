@@ -90,12 +90,12 @@ test.describe("as an editor", () => {
     await page.getByRole("button", { name: "Refresh" }).click();
     await expect(card(page, "Orders by month")).toContainText(/From \d\d:\d\d today/);
     await expect(card(page, "Most expensive products")).toContainText("Live");
-    expect(bodies).toEqual([{ stored: true }, {}]);
+    expect(bodies).toEqual([{ version: 1, filters: {}, stored: true }, { version: 1, filters: {} }]);
     await screenshot(page, "dashboard-stored-and-live");
 
     await card(page, "Orders by month").getByRole("button", { name: "Run Orders by month now" }).click();
     await expect(card(page, "Orders by month")).not.toContainText("From");
-    expect(bodies.at(-1)).toEqual({ stored: false });
+    expect(bodies.at(-1)).toEqual({ version: 1, filters: {}, stored: false });
   });
 });
 

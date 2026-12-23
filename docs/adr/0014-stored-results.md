@@ -1,4 +1,4 @@
-# 12. Scheduled questions with stored results
+# 14. Scheduled questions with stored results
 
 Status: accepted. This changes the earlier rule that Plotgres never stores results.
 

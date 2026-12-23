@@ -75,6 +75,8 @@ type cardBody struct {
 	Title    *string             `json:"title,omitempty"`
 	Body     *string             `json:"body,omitempty"`
 	Question *questions.Question `json:"question,omitempty"`
+	// Mappings are there if Question is.
+	Mappings []mapping `json:"mappings,omitzero"`
 }
 
 // show applies the user's access to each card.
@@ -123,6 +125,8 @@ type cardInput struct {
 	QuestionID *string  `json:"question_id"`
 	Title      *string  `json:"title"`
 	Body       *string  `json:"body"`
+	// Mappings are the filters of the parameters of its question.
+	Mappings *[]mapping `json:"mappings"`
 	place
 }
 
@@ -175,30 +179,31 @@ func checkOptional(check func(string, string, int, int) error, field string, val
 
 var errUnknownCard = invalidCard("A card with an id must be on this dashboard, and only once.")
 
-// writeCards makes the cards of a dashboard the given ones.
-func writeCards(ctx context.Context, tx pgx.Tx, user server.User, dashboardID string, cards []cardInput) error {
+// writeCards makes the cards of a dashboard the given ones, and returns their identifiers.
+func writeCards(ctx context.Context, tx pgx.Tx, user server.User, dashboardID string, cards []cardInput) (ids []string, err error) {
 	current, err := findCards(ctx, tx, dashboardID)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	ids = make([]string, len(cards))
 	removed := make(map[string]card, len(current))
 	for _, c := range current {
 		removed[c.ID] = c
 	}
 	batch := &pgx.Batch{}
-	for _, in := range cards {
+	for i, in := range cards {
 		if in.ID == nil {
 			if in.QuestionID != nil {
 				// Only someone who can see a question may show it to others.
 				id, err := access.ParseID(*in.QuestionID)
 				if err != nil {
-					return err
+					return nil, err
 				}
 				if _, err := tx.Exec(ctx, "SELECT FROM plotgres.questions WHERE id = $1 FOR KEY SHARE", id); err != nil {
-					return fmt.Errorf("lock question: %w", err)
+					return nil, fmt.Errorf("lock question: %w", err)
 				}
 				if _, _, err := questions.Open(ctx, tx, user, id); err != nil {
-					return err
+					return nil, err
 				}
 				in.QuestionID = &id
 			}
@@ -207,17 +212,19 @@ func writeCards(ctx context.Context, tx pgx.Tx, user server.User, dashboardID st
 				title = *in.Title
 			}
 			batch.Queue(`INSERT INTO plotgres.cards (dashboard_id, kind, question_id, title, body, x, y, width, height)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-				dashboardID, in.Kind, in.QuestionID, title, in.Body, in.X, in.Y, in.Width, in.Height)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+				dashboardID, in.Kind, in.QuestionID, title, in.Body, in.X, in.Y, in.Width, in.Height).
+				QueryRow(func(row pgx.Row) error { return row.Scan(&ids[i]) })
 			continue
 		}
 		existing, ok := removed[*in.ID]
 		if !ok {
-			return errUnknownCard
+			return nil, errUnknownCard
 		}
 		delete(removed, *in.ID)
+		ids[i] = existing.ID
 		if err := in.checkUnchanged(existing); err != nil {
-			return err
+			return nil, err
 		}
 		batch.Queue(`UPDATE plotgres.cards
 			SET title = coalesce($2, title), body = coalesce($3, body), x = $4, y = $5, width = $6, height = $7
@@ -227,9 +234,9 @@ func writeCards(ctx context.Context, tx pgx.Tx, user server.User, dashboardID st
 		batch.Queue("DELETE FROM plotgres.cards WHERE id = $1", id)
 	}
 	if err := tx.SendBatch(ctx, batch).Close(); err != nil {
-		return fmt.Errorf("write cards: %w", err)
+		return nil, fmt.Errorf("write cards: %w", err)
 	}
-	return nil
+	return ids, nil
 }
 
 // lockQuestions keeps the questions of a dashboard as they are until the end of
@@ -256,20 +263,4 @@ func (in cardInput) checkUnchanged(existing card) error {
 		return invalidCard("A card keeps its question. Leave out question_id for a card that has an id, or add another card.")
 	}
 	return nil
-}
-
-// QuestionOf returns the question that a card shows, or access.ErrNotFound. The
-// caller checks the user's access to it.
-func QuestionOf(ctx context.Context, db access.DB, dashboardID, cardID string) (questionID string, err error) {
-	rows, _ := db.Query(ctx, `
-		SELECT question_id FROM plotgres.cards
-		WHERE id = $1 AND dashboard_id = $2 AND question_id IS NOT NULL`, cardID, dashboardID)
-	questionID, err = pgx.CollectExactlyOneRow(rows, pgx.RowTo[string])
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", access.ErrNotFound
-	}
-	if err != nil {
-		return "", fmt.Errorf("find the question of a card: %w", err)
-	}
-	return questionID, nil
 }

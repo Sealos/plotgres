@@ -639,7 +639,13 @@ func TestSecretsStayOutOfLogsAndEvents(t *testing.T) {
 	a.awaitRun(failing, "failed")
 	send(person, "POST", "/api/questions", questionOn("zebra", "SELECT 'zebra'")).want(http.StatusNotFound)
 	board := a.dashboard(cardFor(saved), object{"kind": "text", "body": "zebra", "x": 0, "y": 5, "width": 6, "height": 4})
-	send(person, "POST", "/api/dashboards/"+board["id"].(string)+"/cards/"+cardsOf(board)[0]["id"].(string)+"/run", object{"values": values}).want(http.StatusOK)
+	filtered := object{"name": "zebra", "version": 1, "filters": []object{{"name": "zebra", "label": "zebra", "type": "text", "default_value": "zebra"}},
+		"cards": []object{with(keep(cardsOf(board)[0]), "mappings", []object{{"parameter": "zebra", "filter": "zebra"}})}}
+	send(person, "PUT", "/api/dashboards/"+board["id"].(string), with(filtered, "filters", []object{})).want(http.StatusUnprocessableEntity)
+	send(person, "PUT", "/api/dashboards/"+board["id"].(string), filtered).want(http.StatusOK)
+	run := "/api/dashboards/" + board["id"].(string) + "/cards/" + cardsOf(board)[0]["id"].(string) + "/run"
+	send(person, "POST", run, object{"filters": values}).want(http.StatusOK)
+	send(person, "POST", run, object{"filters": object{"zebra_other": "zebra"}}).want(http.StatusUnprocessableEntity)
 	send(person, "GET", "/api/zebra", nil).want(http.StatusNotFound)
 	send(person, "GET", "/api/questions/zebra?values=zebra", nil).want(http.StatusNotFound)
 	send(a.admin, "GET", "/api/audit-events?kind=zebra", nil).want(http.StatusUnprocessableEntity)

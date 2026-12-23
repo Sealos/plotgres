@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"net/http"
 	"runtime"
@@ -160,6 +161,55 @@ func TestStoredResultIsShownToEveryone(t *testing.T) {
 	a.admin.send("DELETE", path+"/schedule", nil).want(http.StatusNoContent)
 	if got := a.storedResults() + scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.schedules"); got != 0 {
 		t.Errorf("%d results and schedules are left", got)
+	}
+}
+
+// A filter gives a card other values than those that are stored, unless they are the same.
+func TestStoredResultsWithFilters(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	sql, next := a.counter()
+	question := a.question(a.connection(), sql+" WHERE n > {{least}}", "parameters", []object{parameter("least", "integer", "default_value", "0")})
+	a.admin.schedule(question, daily)
+	a.admin.see(question)
+	next()
+	dashboard := a.admin.send("POST", "/api/dashboards", object{"name": "D", "filters": []object{filter("least", "integer")},
+		"cards": []object{with(cardFor(question), "mappings", feeds("least", "least"))}}).want(http.StatusCreated).decode()
+	path := runPath(dashboard, cardsOf(dashboard)[0])
+	for value, isStored := range map[string]bool{"": true, "0": true, "1": false} {
+		want := "2"
+		if isStored {
+			want = "1"
+		}
+		if r := a.admin.runAt(path, object{"stored": true, "filters": object{"least": value}}); (r.source["stored"] != nil) != isStored || rowsOf(r) != want {
+			t.Errorf("with the filter %q: %v %v", value, r.source, r.rows)
+		}
+	}
+}
+
+// When requests share a query, its result is stored whole, also if the client that started
+// it does not read it to the end.
+func TestSharedRunIsStoredWhole(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	question := a.question(a.connection(), "SELECT n FROM generate_series(1, 900) n, (SELECT pg_advisory_xact_lock_shared(4713) OFFSET 0) l")
+	a.admin.schedule(question, daily)
+	path := "/api/questions/" + question + "/run"
+	a.execData("SELECT pg_advisory_lock(4713)")
+	ctx, leave := context.WithCancel(t.Context())
+	a.admin.start(ctx, "POST", path, object{})
+	other := a.admin.waiting(t.Context(), path, object{})
+	a.awaitActive(1)
+	leave()
+	a.execData("SELECT pg_advisory_unlock(4713)")
+	if r := parse(t, other()); r.failure() != nil || len(r.rows) != 900 {
+		t.Fatalf("the other request has %d rows and %v", len(r.rows), r.last)
+	}
+	if r := a.admin.see(question); r.source["stored"] == nil || len(r.rows) != 900 {
+		t.Errorf("%d rows were stored: %v", len(r.rows), r.source)
+	}
+	if got := a.executions(); got != 1 {
+		t.Errorf("%d queries ran", got)
 	}
 }
 

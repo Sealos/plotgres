@@ -142,27 +142,28 @@ describe("the dialog", () => {
 
 it("says for each card of a dashboard whether it is stored, and refreshes without running those", async () => {
   const card = (id: string, y: number, title: string, isScheduled: boolean): Card => (
-    { id, kind: "question", status: "ready", title, question: testQuestion({ id: `q${id}`, scheduled: isScheduled }), x: 0, y, width: 6, height: 4 }
+    { id, kind: "question", status: "ready", title, question: testQuestion({ id: `q${id}`, scheduled: isScheduled }), x: 0, y, width: 6, height: 4, mappings: [] }
   );
   const { sent } = open("/dashboards/d1", {
     "GET /api/dashboards/d1": () => Response.json({
-      id: "d1", name: "Sales", description: "", refresh_seconds: null, version: 1, created_by: ada, updated_at: at,
+      id: "d1", name: "Sales", description: "", refresh_seconds: null, version: 1, created_by: ada, updated_at: at, filters: [],
       cards: [card("a", 0, "Orders", true), card("b", 4, "Visits", false)],
     }),
     "POST /api/dashboards/d1/cards/a/run": byStored,
     "POST /api/dashboards/d1/cards/b/run": () => rows("5"),
   }, "viewer");
+  const live = { version: 1, filters: {} };
   const orders = await screen.findByRole("region", { name: "Orders" });
   const visits = screen.getByRole("region", { name: "Visits" });
   expect(await within(orders).findByText("From 07:00 today")).toBeDefined();
   expect(await within(visits).findByText("Live")).toBeDefined();
   expect(within(visits).queryByRole("button", { name: "Run Visits now" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
-  await waitFor(() => { expect(sent("POST /api/dashboards/d1/cards/b/run")).toEqual([{}, {}]); });
+  await waitFor(() => { expect(sent("POST /api/dashboards/d1/cards/b/run")).toEqual([live, live]); });
   await waitFor(() => { expect(within(orders).getByRole("button", { name: "Run Orders now" }).ariaBusy).not.toBe("true"); });
   fireEvent.click(within(orders).getByRole("button", { name: "Run Orders now" }));
   await waitFor(() => { expect(within(orders).queryByText("From 07:00 today")).toBeNull(); });
-  expect(sent("POST /api/dashboards/d1/cards/a/run")).toEqual([{ stored: true }, { stored: true }, { stored: false }]);
+  expect(sent("POST /api/dashboards/d1/cards/a/run")).toEqual([{ ...live, stored: true }, { ...live, stored: true }, { ...live, stored: false }]);
 });
 
 it("shows administrators the schedules and runs, and lets them pause and give one away", async () => {

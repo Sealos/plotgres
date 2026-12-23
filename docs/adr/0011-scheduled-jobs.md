@@ -45,7 +45,7 @@ Stored results, alerts and reports all need work that runs at certain times, wit
 
 **What administrators see**
 
-The API lists schedules, runs and failures, changes owners, and pauses schedules and starts them again. The screen is under **Activity**. [ADR 12](0012-stored-results.md) has the first kind of job.
+The API lists schedules, runs and failures, changes owners, and pauses schedules and starts them again. The screen is under **Activity**. [ADR 14](0014-stored-results.md) has the first kind of job.
 
 ## Alternatives
 
