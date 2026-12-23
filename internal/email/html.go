@@ -3,6 +3,7 @@ package email
 import (
 	"fmt"
 	"html"
+	"slices"
 	"strings"
 
 	"github.com/Sealos/plotgres/internal/delivery"
@@ -53,7 +54,7 @@ func writeSection(b *strings.Builder, s delivery.Section) {
 		b.WriteString("</div>")
 	}
 	if s.Trend != "" {
-		b.WriteString(`<div aria-hidden="true" style="font-size:22px;line-height:1.2;color:#c79a1b">` + html.EscapeString(s.Trend) + "</div>")
+		writeTrend(b, s.Trend)
 		text(`<p class="quiet" style="margin:0 0 8px;color:#6b6759;font-size:14px">`, s.TrendNote)
 	}
 	if s.Table != nil {
@@ -65,6 +66,17 @@ func writeSection(b *strings.Builder, s delivery.Section) {
 	text(quiet, s.Note)
 	text(quiet, s.FileNote)
 	b.WriteString("</div>")
+}
+
+// writeTrend draws columns, because the block characters differ in size where a font lacks
+// some of them. The height of a line is the only one that all programs respect.
+func writeTrend(b *strings.Builder, trend string) {
+	b.WriteString(`<table aria-hidden="true" width="100%" cellpadding="0" cellspacing="1" style="max-width:360px"><tr valign="bottom">`)
+	marks := []rune(delivery.TrendMarks)
+	for _, mark := range trend {
+		fmt.Fprintf(b, `<td><div style="background:#e8c33c;font-size:1px;line-height:%dpx">&nbsp;</div></td>`, 4*(slices.Index(marks, mark)+1))
+	}
+	b.WriteString("</tr></table>")
 }
 
 func writeTable(b *strings.Builder, t *delivery.Table) {
@@ -82,7 +94,7 @@ func writeTable(b *strings.Builder, t *delivery.Table) {
 		cell("th", column.Name, column.Right)
 	}
 	if len(t.Bars) > 0 {
-		b.WriteString(`<td width="120"></td>`)
+		b.WriteString(`<td width="120" style="border-top:1px solid #e3decd"></td>`)
 	}
 	b.WriteString("</tr>")
 	for i, row := range t.Rows {

@@ -194,6 +194,40 @@ An alert runs a question at certain times, and tells people when its answer need
 
 Only you and administrators see your alerts. Administrators see all of them under **Alerts**, and can pause one, delete it or give it to someone else. The recipients stay then.
 
+## Reports
+
+A report sends a dashboard to people regularly, by email or to Slack. Everyone who may open a dashboard can make one: choose **Reports** in its menu. All your reports are under **Reports** in the navigation.
+
+- **Filters.** A new report begins with the values that are on the screen. A field that you leave empty has the default of the dashboard, as it is on the day of the report. If a filter with a value is removed from the dashboard later, nothing is sent until you save the report again.
+- **When.** Every hour, every day, on chosen days or every month, at a time in a time zone.
+- **To whom.** Up to 10 recipients: email addresses, which need [a mail server](configuration.md#email), and [channels of Slack](configuration.md#slack) that an administrator allows. Each one gets a message of their own.
+- **Recipients may have no access to Plotgres**, and see everything that is in the report. **Preview** shows the email before you save, and **Send a test to me** sends it to your own address.
+
+**What is in an email:**
+
+| Card | In the email |
+|---|---|
+| A key figure, or a single row with up to 6 numbers | The numbers, large, with the change if the figure compares two |
+| A bar or pie chart with one series | A table with a bar beside each row |
+| A line or area chart with one series | A small line of the whole chart, and a table |
+| Everything else | A table |
+| A text | The text |
+
+- A table has the first 20 rows and 8 columns, and says how many more there are. If the dashboard has more than 6 cards, each table has fewer rows, but at least 5. Sort the question so that the important rows come first.
+- **CSV files** have all rows, up to 2 MB for each file and 4 MB for all. A file that is cut says so in its last line. They follow the rules of the [export](#export-as-csv).
+- Slack gets the numbers, the first 10 rows and 5 columns of tables, and a link, but no files.
+- **Cards that could not be included** keep their place and say why. The history has more details for you. If a database was not available, the report is tried again for about 15 minutes before it goes out without the card.
+- A report runs at most 30 questions, for 15 minutes together.
+
+**What ends or changes a report:**
+
+- **It runs with your access**, as it is at that time. Cards that you may not see any more are missing. If none is left, nothing is sent. If you are deactivated, the report stands still until an administrator gives it to someone else.
+- **Pause** stops it, and drops what waits to be sent.
+- Connections that tell the database who runs a query, and those where an administrator does not allow stored results, cannot be in a report.
+- All reports of a person together send at most 200 messages a day.
+
+Only you and administrators see your reports. Administrators see all of them under **Reports**, and can pause one, delete it or give it to someone else. The recipients stay then.
+
 ## Export as CSV
 
 The button with the arrow runs the question again and saves the whole result, not only the rows on the screen. If the result on the screen was stored by a schedule, the file has exactly that one, unless it was cut at a limit. Everyone who may open a question may also export it.

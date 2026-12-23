@@ -15,8 +15,8 @@ type Section struct {
 	Text string
 	// Figures are a few numbers that are read at once.
 	Figures []Figure
-	// Trend is a line of block characters that shows how a number went, and TrendNote says
-	// from where to where.
+	// Trend is a line of TrendMarks that shows how a number went, and TrendNote says from where
+	// to where.
 	Trend, TrendNote string
 	Table            *Table
 	// Note is less important than the rest. FileNote is another one, about a file of the
@@ -24,6 +24,9 @@ type Section struct {
 	Note     string
 	FileNote string
 }
+
+// TrendMarks are what a trend is made of, from the lowest to the highest.
+const TrendMarks = "▁▂▃▄▅▆▇█"
 
 // Figure is a number with its name. Detail can be empty.
 type Figure struct {

@@ -21,7 +21,7 @@ const (
 
 	// maxPoints is of how many rows a trend can be, and maxMarks how wide it is.
 	maxPoints = 10_000
-	maxMarks  = 40
+	maxMarks  = 30
 )
 
 // table is a query.Consumer that keeps the first rows of a result, and what a trend needs.
@@ -228,7 +228,7 @@ func (t *table) bars() []float64 {
 	return bars
 }
 
-var marks = []rune("▁▂▃▄▅▆▇█")
+var marks = []rune(delivery.TrendMarks)
 
 // trend draws the line of a chart with one series. Each mark is the average of as many rows as
 // needed.

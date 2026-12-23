@@ -39,6 +39,10 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `POST /api/alerts/{id}/mute`, `.../pause`, `.../resume` | the owner | |
 | `GET /api/alerts/all` | administrator | |
 | `GET /api/dashboards`, `GET /api/dashboards/{id}` | any | |
+| `GET` and `POST /api/dashboards/{id}/reports`, `POST /api/dashboards/{id}/reports/preview`, `.../reports/test` | any | `view` for each card that is included |
+| `GET /api/reports` (one's own), `GET /api/reports/{id}`, `GET /api/reports/{id}/runs`, `DELETE /api/reports/{id}` | any, for their own. Administrators for all | |
+| `PUT /api/reports/{id}`, `POST /api/reports/{id}/pause`, `.../resume` | the owner | |
+| `GET /api/reports/all` | administrator | |
 | `POST /api/dashboards`, `PUT /api/dashboards/{id}` | editor | `view` for each question that is added, and for every card of a filter that is changed |
 | `DELETE /api/dashboards/{id}` | editor | |
 | `POST /api/dashboards/{id}/cards/{card_id}/run` | any | `view` |
@@ -327,7 +331,7 @@ Old entries are deleted, see [Configuration](configuration.md#history-and-audit-
 ```
 
 - `frequency` is `interval` with `interval_minutes` from 1 to 1440, `daily`, `weekly` with `weekdays` from 1 for Monday to 7 for Sunday, or `monthly` with `month_day`. All but the first have a `time` and a `time_zone`, which is a name from `pg_timezone_names`. `UTC+2` is refused, because PostgreSQL reads it as two hours behind UTC.
-- `paused` is null, or has `at`, `by` and a `reason` for people: the `owner` of an alert or an `administrator` paused it, or `plotgres`, because it stopped five times in a row while the job ran. The schedule then stands still until an administrator gives it to another owner or sends `POST /api/schedules/{id}/resume`. In the last case it also starts again when it is changed.
+- `paused` is null, or has `at`, `by` and a `reason` for people: the `owner` of an alert or a report or an `administrator` paused it, or `plotgres`, because it stopped five times in a row while the job ran. The schedule then stands still until an administrator gives it to another owner or sends `POST /api/schedules/{id}/resume`. In the last case it also starts again when it is changed.
 - `POST /api/schedules/{id}/pause` and `resume` answer with 204, also if nothing changes. A run in progress goes on. Pausing does not stop an editor from deleting the schedule and making a new one: `forbid_stored_results` of the [connection](#connections) does.
 - `subject` is what the schedule is about. It is null for a kind that this version does not know.
 - If the owner is not `active`, the schedule stands still, and `next_run_at` can be in the past.
@@ -375,6 +379,42 @@ The answers have the same fields, and these:
 - Administrators pause and start the alerts of others, and give them to someone else, with the routes of [all schedules](#all-schedules): the identifier is the same, and `kind` is `alert`. Someone else's alert is 403 for them in `PUT`, `mute`, `pause` and `resume`, and 404 for everybody else.
 - `GET /api/alerts/{id}/checks` has the history, newest first and 50 at a time, with `next_before` as the history of queries. Each check also has `messages` with `channel`, `recipient`, `status` as in `GET /api/deliveries`, and for administrators the `error`. They are gone after 30 days.
 
+## Reports
+
+[ADR 21](adr/0021-scheduled-reports.md) describes how they work. `POST /api/dashboards/{id}/reports` makes one, and `PUT /api/reports/{id}` replaces it:
+
+```json
+{
+  "name": "Sales of the week",
+  "schedule": {"frequency": "weekly", "weekdays": [1], "time": "07:00", "time_zone": "Europe/Rome"},
+  "filters": {"country": "IT"},
+  "include_files": true,
+  "destinations": [{"channel": "email", "recipient": "ada@example.com"}, {"channel": "slack", "recipient": "#sales"}]
+}
+```
+
+- `filters` has values by the names of the [filters](#dashboards) of the dashboard. Those that are left out have their defaults. An unknown name is refused with 422 `unknown_filter`, and a missing value that a card needs with `filter_required`.
+- `schedule` is that of [all schedules](#all-schedules). An interval has at least 60 minutes.
+- `destinations` has 1 to 10, as those of [alerts](#alerts), with the same refusals. Without any, it is refused with 422 `recipients_required`.
+- It is refused with 422 `report_refused` if no card can be included, and with 409 `too_many_reports` if the user has as many as [allowed](configuration.md#all-settings).
+
+The answers have the same fields, and these:
+
+```json
+{
+  "id": "7c1d…", "dashboard": {"id": "4a8e…", "name": "Sales"}, "owner": {"id": "5b1e…", "name": "Ada", "active": true},
+  "paused": null, "next_run_at": "2026-02-02T06:00:00Z",
+  "last_run": {"id": "0f3c…", "ran_at": "2026-01-26T06:00:02Z", "problem": null, "missing": 1, "dropped": 0}
+}
+```
+
+- `problem` is why nothing was sent, `missing` how many cards could not be included, and `dropped` how many messages were not made, because the reports of the owner had made 200 within a day.
+- `lost_filters` is how many values the report has for filters that the user cannot see on the dashboard. Nothing is sent until the report is saved again. The lists of all reports have neither this nor `filters`.
+- `GET /api/dashboards/{id}/reports` has the user's `reports` of a dashboard, or all of them for an administrator. `refusal` says why there cannot be one. `channels` has `email` if it is configured, and `may_test` is whether the user can get a test.
+- `POST /api/dashboards/{id}/reports/preview` takes the same body, runs the cards as the user, and answers with `title`, `html`, `text`, the `files` with their `name` and `bytes`, and `omitted` with the `title` and `reason` of each missing card. `POST .../test` sends the same as an email to the user, and answers with 204. Both ignore the recipients and store nothing. The answer can take minutes. Another request of the same user meanwhile gets 429 `too_many_previews`.
+- `pause` and `resume` answer with 204, as those of alerts. Administrators use the routes of [all schedules](#all-schedules), where `kind` is `report`.
+- `GET /api/reports/{id}/runs` has the history, newest first and 50 at a time, with `next_before` as the history of queries. Each run also has `omitted`, where a `title` is null if the user may not know it, and `messages` as the checks of an alert.
+
 ## Audit events
 
 `GET /api/audit-events` answers with `events`, newest first and 50 at a time, and `next_before` as the history does.
@@ -392,7 +432,7 @@ The answers have the same fields, and these:
 
 - `actor` is null if nobody was signed in. `target` is null if it is the actor, and also after a failed sign-in with an unknown email. The email itself is not recorded.
 - `connection` is the one that is involved if it is not the target, for example that of an exported question.
-- `changes` names the fields. The values are there only for `role`, `active`, `access`, `default_access`, `allow_server_programs`, the `owner` of a schedule, the `recipients` of an alert, and the method and channels for Slack.
+- `changes` names the fields. The values are there only for `role`, `active`, `access`, `default_access`, `allow_server_programs`, the `owner` of a schedule, the `recipients` of an alert or a report, the `dashboard` of a new report, and the method and channels for Slack.
 - Names are as they were at that time, and what they belong to can be gone.
-- `user_id` finds what a user did and what was done to them. `kind` is `sign_in`, `user`, `access`, `schedule`, `alert`, `connection`, `slack`, `export` or `deletion`. `from` and `to` are times such as `2026-01-31T00:00:00Z`, and `to` itself is not included.
+- `user_id` finds what a user did and what was done to them. `kind` is `sign_in`, `user`, `access`, `schedule`, `alert`, `report`, `connection`, `slack`, `export` or `deletion`. `from` and `to` are times such as `2026-01-31T00:00:00Z`, and `to` itself is not included.
 - `internal/audit/audit.go` lists the actions. A change that changes nothing has no event.
