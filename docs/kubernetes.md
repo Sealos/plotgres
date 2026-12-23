@@ -140,6 +140,7 @@ Each setting of Plotgres has a value. Those you leave empty are not passed on, s
 | `settings.logLevel` | `PLOTGRES_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 | `settings.listenAddress` | `PLOTGRES_LISTEN_ADDRESS` | `:8080` | Port in the container. Only for all addresses, as `:8080`, `0.0.0.0:8080` or `[::]:8080`, because Kubernetes has to reach it |
 | `signIn.passwords` | `PLOTGRES_PASSWORD_SIGN_IN` | true | `false` turns off passwords |
+| `signIn.requireSecondFactor` | `PLOTGRES_REQUIRE_SECOND_FACTOR` | an administrator decides, off at first | `true` asks everyone who signs in with a password for [a second factor](security.md#a-second-factor) too |
 | `signIn.oidc.issuer` | `PLOTGRES_OIDC_ISSUER` | none | Address of the provider |
 | `signIn.oidc.clientId` | `PLOTGRES_OIDC_CLIENT_ID` | none | Client ID |
 | `signIn.oidc.clientSecret` or `signIn.oidc.existingSecret` | `PLOTGRES_OIDC_CLIENT_SECRET` | none | Client secret |

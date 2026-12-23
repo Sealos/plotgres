@@ -149,6 +149,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 	}
 	outbox := delivery.New(db, logger, channels...)
 	authentication := auth.New(db, logger, cfg.PublicOrigin, outbox, auth.Methods{
+		Keys: keys, RequireSecondFactor: cfg.SignIn.RequireSecondFactor,
 		PasswordsOff: cfg.SignIn.PasswordsOff, Providers: append(providers.Methods(cfg.PublicOrigin), samlProvider.Methods()...),
 	})
 	workspace.UseRecheck(authentication.Recheck)

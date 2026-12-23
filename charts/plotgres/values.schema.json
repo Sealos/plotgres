@@ -416,6 +416,13 @@
           ],
           "description": "PLOTGRES_PASSWORD_SIGN_IN"
         },
+        "requireSecondFactor": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "PLOTGRES_REQUIRE_SECOND_FACTOR"
+        },
         "oidc": {
           "type": "object",
           "additionalProperties": false,

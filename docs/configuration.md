@@ -36,6 +36,7 @@ Two settings are required: the address of its database and the encryption key. I
 | `PLOTGRES_API_TOKEN_SIGN_IN_DAYS` | an administrator decides, 30 at first | [The tokens of people without a password, or with something from a group,](public-api.md#when-people-leave) pause after this many days without a sign-in, from 0 to 3650. **With 0 they pause only when [the time for groups](sign-in.md#when-changes-apply) is over, if there is one**, and whoever leaves keeps their access through a token until you deactivate them in Plotgres |
 | `PLOTGRES_MCP` | an administrator decides, off at first | `true` allows [the MCP server](public-api.md#the-mcp-server), with which AI applications read data with an access token. It also needs access tokens. `false` forbids it |
 | `PLOTGRES_PASSWORD_SIGN_IN` | `true` | `false` [turns off passwords](sign-in.md#turn-off-passwords). It needs one of the providers below |
+| `PLOTGRES_REQUIRE_SECOND_FACTOR` | an administrator decides, off at first | `true` asks everyone who signs in with a password for [a second factor](security.md#a-second-factor) too. `false` asks only those who set one up |
 | `PLOTGRES_SMTP_HOST` | none | Server that takes [email](#email), only its name. Without it, Plotgres sends none |
 | `PLOTGRES_SMTP_PORT` | 587 | Port of that server. The default is 465 with `PLOTGRES_SMTP_TLS=tls`, and 25 with `disable` |
 | `PLOTGRES_SMTP_TLS` | `starttls` | `starttls`, `tls` or `disable` |

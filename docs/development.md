@@ -113,6 +113,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `web/src/sharing` | The dialog to share a dashboard, and the list of public links |
 | `web/src/tokens` | Access tokens in the account and in the settings |
 | `web/src/shared` | The page for visitors with a public link. `shared.html` starts it, without the rest of the app |
+| `web/src/secondFactor` | Setting up an authenticator app, its codes and the recovery codes, for the sign-in and the account |
 | `web/src/users`, `web/src/account` | The administration of users, and what everyone changes about themselves |
 | `web/src/builder` | The visual query builder: the definition, its words, and the panel that changes it |
 | `web/src/schedules` | When a question runs, in words and as a form, and how old its result is |

@@ -16,6 +16,7 @@ import (
 
 	"github.com/Sealos/plotgres/internal/audit"
 	"github.com/Sealos/plotgres/internal/config"
+	"github.com/Sealos/plotgres/internal/secret"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
 )
@@ -24,6 +25,10 @@ import (
 type Methods struct {
 	PasswordsOff bool
 	Providers    []Provider
+	// Keys encrypt second factors. RequireSecondFactor is what the environment decides, or nil if
+	// administrators do.
+	Keys                *secret.Keyring
+	RequireSecondFactor *bool
 }
 
 // Provider is an identity provider, whatever its protocol.
@@ -579,7 +584,7 @@ func (s *Service) getMethods(w http.ResponseWriter, _ *http.Request) {
 
 // getMethodSettings shows administrators what the server was started with. Secrets are
 // named, but have no value.
-func (s *Service) getMethodSettings(w http.ResponseWriter, _ *http.Request) {
+func (s *Service) getMethodSettings(w http.ResponseWriter, r *http.Request) {
 	type settingsBody struct {
 		providerBody
 		RedirectURL string           `json:"redirect_url"`
@@ -596,10 +601,19 @@ func (s *Service) getMethodSettings(w http.ResponseWriter, _ *http.Request) {
 		}
 		providers = append(providers, settingsBody{providerBody{p.ID, p.Name}, p.RedirectURL, p.EntityID, p.MetadataURL, problem, p.Settings})
 	}
+	required, err := s.secondFactorRequired(r.Context(), s.db)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	server.WriteJSON(w, http.StatusOK, struct {
 		Password  bool           `json:"password"`
 		Providers []settingsBody `json:"providers"`
-	}{!s.methods.PasswordsOff, providers})
+		// SecondFactorRequired is for everyone with a password. If the environment decides it, nobody
+		// can change it here.
+		SecondFactorRequired bool `json:"second_factor_required"`
+		SecondFactorFixed    bool `json:"second_factor_set_by_environment"`
+	}{!s.methods.PasswordsOff, providers, required, s.methods.RequireSecondFactor != nil})
 }
 
 func (s *Service) getOwnMethods(w http.ResponseWriter, r *http.Request) {
@@ -614,10 +628,15 @@ func (s *Service) getOwnMethods(w http.ResponseWriter, r *http.Request) {
 		HasPassword bool           `json:"has_password"`
 		Providers   []ownProvider  `json:"providers"`
 		Identities  []identityBody `json:"identities"`
+		// SecondFactor is only for the password.
+		SecondFactor ownSecondFactor `json:"second_factor"`
 	}{Password: !s.methods.PasswordsOff, Providers: []ownProvider{}}
 	err := s.db.QueryRow(ctx, "SELECT password_hash IS NOT NULL FROM plotgres.users WHERE id = $1", user.ID).Scan(&body.HasPassword)
 	if err == nil {
 		body.Identities, err = s.identitiesOf(ctx, user.ID)
+	}
+	if err == nil {
+		body.SecondFactor, err = s.ownSecondFactor(ctx, user.ID)
 	}
 	if err != nil {
 		s.fail(w, r, err)

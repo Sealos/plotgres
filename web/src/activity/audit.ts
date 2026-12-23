@@ -40,6 +40,11 @@ const sentences: Record<string, (target: string | undefined, connection: string 
   invitation_requested: (target) => `Asked for an email that tells ${target ?? ""} how to sign in`,
   password_forgotten: (target) => `Someone asked for a new password for ${target ?? ""}`,
   password_chosen: () => "Chose a password with a link",
+  second_factor_added: () => "Set up a second factor",
+  second_factor_removed: () => "Turned off their second factor",
+  second_factor_reset: (target) => `Reset the second factor of ${target ?? ""}`,
+  recovery_code_used: () => "Signed in with a recovery code, or used one to change their second factor",
+  sign_in_settings_changed: () => "Changed whether everyone needs a second factor",
   access_granted: (target, connection) => `Set the access of ${target ?? ""} to ${connection ?? ""}`,
   access_removed: (target, connection) => `Set the access of ${target ?? ""} to ${connection ?? ""} back to the default`,
   group_mapping_created: (target) => `Added the group ${target ?? ""} of a sign-in provider`,
@@ -103,6 +108,9 @@ export function describeEvent({ action, target, connection, changes }: AuditEven
   if (action === "sign_in_failed" && target === null && changes.some(({ field }) => field === "provider")) {
     return "Refused someone who came from a provider";
   }
+  if (action === "sign_in_failed" && target !== null && changes.some(({ field }) => field === "second_factor")) {
+    return `Failed sign-in as ${target.name}, with the right password but no valid code`;
+  }
   const sentence = sentences[action];
   // Another instance can already have a newer version, with events that this page does not know.
   return sentence === undefined ? action.replaceAll("_", " ") : sentence(target?.name, connection?.name);
@@ -111,6 +119,8 @@ export function describeEvent({ action, target, connection, changes }: AuditEven
 /** The names of the fields in the forms where they are changed. */
 const fieldNames: Record<string, string> = {
   active: "Active",
+  second_factor: "Second factor",
+  second_factor_required: "Second factor for everyone with a password",
   access: "Access",
   default_access: "Default access",
   username: "Database user",

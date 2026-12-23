@@ -4,7 +4,11 @@ package main
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha1"
+	"encoding/base32"
+	"encoding/binary"
 	"fmt"
 	"maps"
 	"net/http"
@@ -190,6 +194,32 @@ func onTool(name string, arguments object) func(*lateScene, *person) request {
 	}
 }
 
+const latePassword = "a long enough password"
+
+// beginFactor gives a person a password, and returns what stores their second factor.
+func (l *lateScene) beginFactor(who *person) (secret string, setup object) {
+	l.t.Helper()
+	l.admin.send("PUT", "/api/users/"+who.id+"/password", object{"password": latePassword}).want(http.StatusNoContent)
+	*who = *who.again(rand.Text()) // That ended the first session.
+	begun := who.send("POST", "/api/account/second-factor", object{"password": latePassword}).want(http.StatusOK).decode()
+	secret = begun["secret"].(string)
+	return secret, object{"ticket": begun["ticket"], "code": appCode(l.t, secret, 0)}
+}
+
+// appCode is what an authenticator app shows some periods from now.
+func appCode(t *testing.T, secret string, later int64) string {
+	t.Helper()
+	key, err := base32.StdEncoding.DecodeString(secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mac := hmac.New(sha1.New, key)
+	_ = binary.Write(mac, binary.BigEndian, time.Now().Unix()/30+later)
+	sum := mac.Sum(nil)
+	start := sum[len(sum)-1] & 15
+	return fmt.Sprintf("%06d", (binary.BigEndian.Uint32(sum[start:])&0x7fffffff)%1_000_000)
+}
+
 const nobodySignedIn = "Nobody is signed in there, so there is no access to lose."
 
 // lateRequests has every route that changes something. If one does different things, there is another request
@@ -201,6 +231,8 @@ var lateRequests = map[string]lateRequest{
 	"POST /api/password-link/check":           {not: nobodySignedIn},
 	"POST /api/password-link":                 {not: nobodySignedIn},
 	"POST /api/password-reset":                {not: nobodySignedIn},
+	"POST /api/second-factor":                 {not: nobodySignedIn},
+	"POST /api/account/second-factor":         {not: "It stores nothing. The session is checked when somebody uses the ticket that it answers with."},
 	"POST /api/sign-in/{provider}":            {not: nobodySignedIn},
 	"POST /api/sign-in/saml":                  {not: nobodySignedIn},
 	"POST /api/sign-in/saml/acs":              {not: nobodySignedIn},
@@ -218,6 +250,25 @@ var lateRequests = map[string]lateRequest{
 		l.admin.send("PUT", "/api/users/"+who.id+"/password", object{"password": password}).want(http.StatusNoContent)
 		*who = *who.again(rand.Text()) // That ended the first session.
 		return request{"/api/account/password", object{"current_password": password, "new_password": "another long password"}}
+	}},
+	"PUT /api/account/second-factor": {password: true, make: func(l *lateScene, who *person) request {
+		_, setup := l.beginFactor(who)
+		return request{"/api/account/second-factor", setup}
+	}},
+	"DELETE /api/account/second-factor": {password: true, make: func(l *lateScene, who *person) request {
+		secret, setup := l.beginFactor(who)
+		who.send("PUT", "/api/account/second-factor", setup).want(http.StatusOK)
+		// That of the next period, because each works once.
+		return request{"/api/account/second-factor", object{"password": latePassword, "code": appCode(l.t, secret, 1)}}
+	}},
+	"PUT /api/sign-in/settings": {make: func(l *lateScene, _ *person) request {
+		l.exec("UPDATE plotgres.instance_settings SET second_factor_required = true")
+		return request{"/api/sign-in/settings", object{"second_factor_required": false}}
+	}},
+	"DELETE /api/users/{id}/second-factor": {make: func(l *lateScene, _ *person) request {
+		bo := l.person("Bo", server.RoleViewer)
+		l.exec("INSERT INTO plotgres.second_factors (user_id, secret, last_period) VALUES ($1, 'x', 0)", bo.id)
+		return request{"/api/users/" + bo.id + "/second-factor", nil}
 	}},
 	"DELETE /api/account/sessions": {make: func(_ *lateScene, who *person) request {
 		who.again(rand.Text())

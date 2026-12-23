@@ -20,6 +20,7 @@ export interface Account {
 /** For administrators only. */
 export interface UserAccount extends Account {
   active: boolean;
+  has_second_factor?: boolean;
   /** False until the person has chosen one with a link. */
   has_password: boolean;
   /** null if none is recorded, which does not mean that there was none: see docs/api.md. */
@@ -93,6 +94,15 @@ export interface OwnSignIn extends SignInMethods {
   providers: readonly (SignInProvider & { can_connect: boolean })[];
   has_password: boolean;
   identities: readonly Identity[];
+  /** `since` is null without one. */
+  second_factor?: { since: string | null; recovery_codes: number; required: boolean };
+}
+
+/** What brings a new secret into an authenticator app. With the ticket and a code of the app, the server stores it. */
+export interface SecondFactorSetup {
+  secret: string;
+  address: string;
+  ticket: string;
 }
 
 /** For administrators only. The settings are environment variables of the server. */
@@ -108,6 +118,9 @@ export interface SignInSettings {
     /** `value` is null for a secret. */
     settings: readonly { variable: string; value: string | null }[];
   })[];
+  /** Whether everyone with a password needs one. */
+  second_factor_required?: boolean;
+  second_factor_set_by_environment?: boolean;
 }
 
 /** Shown once. With the token, a person chooses a password. */

@@ -26,7 +26,7 @@ A password that leaks opens an account of Plotgres, and with it the databases be
 
 **Ten recovery codes** of 80 random bits, shown once and stored as SHA-256 hashes. They are too long to guess, so they also work while codes of the app are stopped, and need no slow hash. Each works once. New ones come only with a new second factor, which is one part less.
 
-**Sessions and tokens.** Setting up or removing a second factor ends every other session of the person. Access tokens go on: a program cannot enter a code, each token has rights and an end of its own, and the account page lists them. Making a token still asks for the password. The session that asks has passed the second factor, so both are proven.
+**Sessions and tokens.** Setting up or removing a second factor ends every other session of the person. Access tokens go on: a program cannot enter a code, each token has rights and an end of its own, and the account page lists them. Making a token, or connecting a provider, still asks for the password only: the session that asks has passed the second factor, so both are proven. The QR code is made in the browser by `uqr`, which has 27 kB, no dependencies, and is loaded only for this.
 
 **Requiring it** is a switch for administrators, or `PLOTGRES_REQUIRE_SECOND_FACTOR`, which then decides alone. Someone without one sets it up during the next sign-in, before they get a session. Each session remembers whether it was started with only a password. These end when it becomes required, and at every start and once an hour while it is, so that the variable has the same effect as the switch. An administrator who signs in with a password has to have a second factor before they can turn the switch on.
 

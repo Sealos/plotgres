@@ -8,6 +8,7 @@ import { PageSection } from "../app/PageSection";
 import { ResourceView } from "../app/ResourceView";
 import { exactTime } from "../app/time";
 import { TimeAgo } from "../app/TimeAgo";
+import { inDemo } from "../demo";
 import { minPasswordLength, passwordProblem } from "../screens/passwords";
 import { useSession } from "../session/session";
 import { TokenSection } from "../tokens/TokenSection";
@@ -16,6 +17,7 @@ import { roleNames } from "../shell/navigation";
 import styles from "./AccountPage.module.css";
 import { identityName } from "./identityName";
 import { ProviderSection } from "./ProviderSection";
+import { SecondFactorSection } from "./SecondFactorSection";
 import { Badge, Button, Form, type FormErrors, ListTable, PasswordField, requireFields, textOf, TextField, useToast } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 
@@ -38,6 +40,9 @@ export function AccountPage() {
           <PageSection title="Password" description="Changing it signs you out in every other browser, and ends your access tokens.">
             <PasswordForm connected={signIn.data?.identities ?? []} onChanged={() => { sessions.reload(); setPasswords((count) => count + 1); }} />
           </PageSection>
+        )}
+        {!inDemo && signIn.data?.password === true && signIn.data.has_password && signIn.data.second_factor !== undefined && (
+          <SecondFactorSection factor={signIn.data.second_factor} onChanged={() => { signIn.reload(); sessions.reload(); }} />
         )}
         {signIn.data !== undefined && <ProviderSection signIn={signIn.data} onChanged={signIn.reload} />}
         <TokenSection key={passwords} />

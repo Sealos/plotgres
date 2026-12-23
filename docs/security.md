@@ -37,6 +37,7 @@ openssl rand -base64 32
 **Make a backup of the key, and keep it apart from the backups of the database.** Someone who has both can read the passwords. Someone who has only one cannot.
 
 - The key also protects what [connects Slack](configuration.md#slack), if an administrator entered that in Plotgres.
+- The key also protects the [second factors](#a-second-factor) of people. If you replace it, keep the old one as a previous key until everyone has signed in again. Without it, they need a recovery code or a reset.
 - If you lose the key, you have to enter the password, the client key and the SSH key of every connection again, and connect Slack again. Everything else survives.
 - Do not commit the key to a Git repository, also not to a private one.
 - To replace the key, set the new one, and move the old one to `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS`, which you have to [add as a setting](configuration.md#add-or-change-a-setting). A stored password gets the new key when its connection is saved again. Keep the old key until you saved every connection, and the settings for Slack if they were entered in Plotgres. If environment variables set up Slack since then, the earlier settings are still stored: `DELETE FROM plotgres.slack_channels; DELETE FROM plotgres.slack_workspace;` removes them. This command, in the database of Plotgres, shows which connections share a key. When it gives one row, no password needs the old key any more. In both commands, write the name of the schema instead of `plotgres` if you [chose another](configuration.md#the-schema), in double quotes if it has capital letters, spaces or other special characters:
@@ -374,6 +375,20 @@ An administrator adds users. With a [default role for a sign-in provider](sign-i
 
 People can also sign in [through Google, Microsoft or another provider](sign-in.md). Then whoever administers the provider can sign in as anyone of the domains that you listed.
 
+### A second factor
+
+Everyone with a password can add a code from an authenticator app on their phone, in their account under **Second factor**. From then on, the sign-in asks for the code after the password, so a password that leaked is not enough. People who sign in through a [provider](sign-in.md) are not asked: set it up at the provider.
+
+- **To require it from everybody with a password**, open **Settings**, or set [`PLOTGRES_REQUIRE_SECOND_FACTOR`](configuration.md#all-settings) to `true`, which nobody can then change in Plotgres. Whoever signed in with only a password is signed out. They set up an app during the next sign-in, before they see anything. An administrator who turns it on needs a second factor first.
+- **Whoever knows the password of an account without a second factor can add their own.** Require it early, and look for **Set up a second factor** in the activity log.
+- **Recovery codes.** Setting it up shows ten codes, once. Each signs in once in place of the app. New ones come with setting up the app again.
+- **Somebody lost their phone and the codes.** An administrator opens them under **Users** and chooses **Reset second factor**. Check that the request really comes from this person. A new password alone does not remove it.
+- **The last administrator lost both.** Run `plotgres password-link` on the server, as in [If no administrator can sign in](sign-in.md#if-no-administrator-can-sign-in). It gives a new password and removes the second factor.
+- **Wrong codes.** The fifth in a row stops all codes of the app for a minute, and each one after that for twice as long, up to an hour. A recovery code still works. If you see **Failed sign-in, with the right password but no valid code** in the activity log, somebody has the password: reset it.
+- **What ends.** Setting it up or turning it off signs the person out in every other browser. Access tokens go on, because programs cannot enter a code. Each has its own rights and end, and the account lists them.
+- **The clock of the server has to be right**, to about 30 seconds. Otherwise no code works.
+- Someone who shows a false sign-in page can pass on a code while it is valid. Look at the address before you enter one. A provider with passkeys protects against that.
+
 ### Groups at a sign-in provider
 
 If you let [groups at a provider](sign-in.md#groups) decide about roles and access, whoever manages these groups decides who can read your data.
@@ -432,7 +447,7 @@ Plotgres records each query: who ran it, when, the SQL and the outcome, but not 
 
 The values of the filters of a dashboard are in the address of the page. Plotgres does not log addresses with their values, but browsers keep them, and your reverse proxy probably logs them. See [Daily use](daily-use.md#filters-of-a-dashboard).
 
-The audit log, also under **Activity**, says who signed in or failed to, who asked for a new password, who changed users, connections, access, what groups give, schedules, alerts, reports, public links, access tokens and the settings for Slack and the API, who started an export or deleted something, and who shared a private question or dashboard, made one private or gave it to another owner, with the time and the address. Of a changed connection it names the fields that changed, with the old and the new value only for the default access and for allowing a user that can control the server. It never has a password. An administrator of PostgreSQL can change it, so copy it elsewhere if you need proof against them.
+The audit log, also under **Activity**, says who signed in or failed to, who set up or lost a second factor, who asked for a new password, who changed users, connections, access, what groups give, schedules, alerts, reports, public links, access tokens and the settings for Slack and the API, who started an export or deleted something, and who shared a private question or dashboard, made one private or gave it to another owner, with the time and the address. Of a changed connection it names the fields that changed, with the old and the new value only for the default access and for allowing a user that can control the server. It never has a password. An administrator of PostgreSQL can change it, so copy it elsewhere if you need proof against them.
 
 These are not in the audit log: a new or changed question or dashboard, unless the dashboard is public, and a query that someone cancelled. The history shows that a query was cancelled, and the server log says by whom.
 

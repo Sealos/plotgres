@@ -137,6 +137,10 @@ a test there fails if one is missing. Secret values are only referenced.
 - name: PLOTGRES_PASSWORD_SIGN_IN
   value: {{ $signIn.passwords | quote }}
 {{- end }}
+{{- if kindIs "bool" $signIn.requireSecondFactor }}
+- name: PLOTGRES_REQUIRE_SECOND_FACTOR
+  value: {{ $signIn.requireSecondFactor | quote }}
+{{- end }}
 {{- with $signIn.oidc }}
 {{- with .issuer }}
 - name: PLOTGRES_OIDC_ISSUER
@@ -408,6 +412,7 @@ PLOTGRES_MCP: settings.mcp
 PLOTGRES_LOG_LEVEL: settings.logLevel
 PLOTGRES_LISTEN_ADDRESS: settings.listenAddress
 PLOTGRES_PASSWORD_SIGN_IN: signIn.passwords
+PLOTGRES_REQUIRE_SECOND_FACTOR: signIn.requireSecondFactor
 PLOTGRES_OIDC_ISSUER: signIn.oidc.issuer
 PLOTGRES_OIDC_CLIENT_ID: signIn.oidc.clientId
 PLOTGRES_OIDC_NAME: signIn.oidc.name

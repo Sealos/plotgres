@@ -43,6 +43,7 @@ settings:
   listenAddress: ":9000"
 signIn:
   passwords: false
+  requireSecondFactor: true
   oidc:
     issuer: https://login.example.com
     clientId: plotgres
